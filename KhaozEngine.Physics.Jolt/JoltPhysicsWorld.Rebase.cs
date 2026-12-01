@@ -20,7 +20,7 @@ public sealed partial class JoltPhysicsWorld
         }
     }
 
-    public void Rebase(Vector3 newOrigin)
+    public unsafe void Rebase(Vector3 newOrigin)
     {
         using var write = _gate.EnterWrite();
         RequireLive();
@@ -32,8 +32,14 @@ public sealed partial class JoltPhysicsWorld
 
         long generation = checked(_geometryGeneration + 1);
         long staticGeneration = checked(_staticGeneration + 1);
-        TickEvidence staged = TranslateEvidence(_evidence, delta, _pendingReadback);
-        int status = KhaozNative.khaoz_physics_rebase(_native.Token, PhysicsBatch.Vector(newOrigin));
+        _pendingReadback.Reserve(_evidence.Bodies.Length, _evidence.Contacts.Length);
+        var bodies = _pendingReadback.Bodies.AsMemory(0, _evidence.Bodies.Length);
+        var contacts = _pendingReadback.Contacts.AsMemory(0, _evidence.Contacts.Length);
+        int status;
+        fixed (khaoz_body_record* bodyRows = bodies.Span)
+        fixed (khaoz_contact_record* contactRows = contacts.Span)
+            status = KhaozNative.khaoz_physics_rebase_readback(_native.Token, PhysicsBatch.Vector(newOrigin),
+                bodyRows, (uint)bodies.Length, contactRows, (uint)contacts.Length);
         GC.KeepAlive(_native);
         if (status != 0)
         {
@@ -42,29 +48,9 @@ public sealed partial class JoltPhysicsWorld
         }
 
         (_completedReadback, _pendingReadback) = (_pendingReadback, _completedReadback);
-        _evidence = staged;
+        _evidence = new TickEvidence(_evidence.Tick, bodies, contacts);
         _geometryGeneration = generation;
         _staticGeneration = staticGeneration;
         _origin = newOrigin;
     }
-
-    private static TickEvidence TranslateEvidence(TickEvidence source, Vector3 delta, TickReadback scratch)
-    {
-        scratch.Reserve(source.Bodies.Length, source.Contacts.Length);
-        var bodies = scratch.Bodies.AsMemory(0, source.Bodies.Length);
-        var contacts = scratch.Contacts.AsMemory(0, source.Contacts.Length);
-        source.Bodies.Span.CopyTo(bodies.Span);
-        source.Contacts.Span.CopyTo(contacts.Span);
-        foreach (ref khaoz_body_record row in bodies.Span)
-            row.pose.position = Translate(row.pose.position, delta);
-        foreach (ref khaoz_contact_record row in contacts.Span)
-        {
-            row.witness_a = Translate(row.witness_a, delta);
-            row.witness_b = Translate(row.witness_b, delta);
-        }
-        return new TickEvidence(source.Tick, bodies, contacts);
-    }
-
-    private static khaoz_vec3 Translate(khaoz_vec3 point, Vector3 delta)
-        => PhysicsBatch.Vector(Vector(point) + delta);
 }

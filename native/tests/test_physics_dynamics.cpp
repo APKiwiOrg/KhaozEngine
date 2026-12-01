@@ -1,8 +1,10 @@
 #include <doctest/doctest.h>
 
 #include "khaoz/khaoz_dynamics.h"
+#include "physics/world/world.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <limits>
@@ -60,6 +62,33 @@ class DynamicsWorld {
 } // namespace
 
 TEST_SUITE("physics_dynamics") {
+    TEST_CASE("KinematicMeshHasUsableSolverMass") {
+        DynamicsWorld world;
+        constexpr khaoz_pose pose{{0, 0, 0}, {0, 0, 0, 1}};
+        constexpr std::array<khaoz_vec3, 3> points{{{-1, 0, -1}, {-1, 0, 1}, {1, 0, 1}}};
+        constexpr std::array<uint32_t, 3> indices{0, 1, 2};
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_MESH, 0, 3, 0, 3, pose, {}};
+        const khaoz_shape_desc shape{&leaf, points.data(), indices.data(), 1, 3, 3};
+        const khaoz_body_install body{1, pose, KHAOZ_MOBILITY_KINEMATIC, 1, 1, 0, 0};
+        const khaoz_rigid_motion motion{{1, 0, 0}, {}, 0};
+        khaoz_installed_shape installed{};
+        khaoz_operation_error error{};
+        REQUIRE(khaoz_physics_install_dynamic(world.token, &shape, &body, &motion, &installed, &error) == KHAOZ_OK);
+
+        std::shared_ptr<khaoz::physics::World> owner;
+        REQUIRE(khaoz::physics::World::acquire(world.token, owner) == KHAOZ_OK);
+        JPH::BodyIDVector bodies;
+        auto& physics = owner->physics();
+        physics.GetBodies(bodies);
+        REQUIRE(bodies.size() == 1);
+        const JPH::BodyLockRead lock(physics.GetBodyLockInterface(), bodies.front());
+        REQUIRE(lock.SucceededAndIsInBroadPhase());
+        REQUIRE(lock.GetBody().IsKinematic());
+        const float inverse_mass = lock.GetBody().GetMotionPropertiesUnchecked()->GetInverseMassUnchecked();
+        CHECK(std::isfinite(inverse_mass));
+        CHECK(inverse_mass > 0.0f);
+    }
+
     TEST_CASE("BodyRemovalInvalidatesStagedConstraintAndRefusesEntireBatch") {
         DynamicsWorld world;
         const auto body = world.add_dynamic();

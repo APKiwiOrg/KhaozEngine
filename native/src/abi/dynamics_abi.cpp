@@ -26,3 +26,13 @@ khaoz_status KHAOZ_CALL khaoz_physics_rebase(khaoz_token world, khaoz_vec3 new_o
     return with_world<std::unique_lock<std::shared_mutex>>(world,
                                                            [&](auto& owner) { return owner.rebase(new_origin); });
 }
+
+khaoz_status KHAOZ_CALL khaoz_physics_rebase_readback(khaoz_token world, khaoz_vec3 new_origin,
+                                                      khaoz_body_record* bodies, uint32_t body_capacity,
+                                                      khaoz_contact_record* contacts, uint32_t contact_capacity) {
+    if ((!bodies && body_capacity != 0) || (!contacts && contact_capacity != 0))
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    const khaoz::physics::RebaseReadback readback{{bodies, body_capacity}, {contacts, contact_capacity}};
+    return with_world<std::unique_lock<std::shared_mutex>>(
+        world, [&](auto& owner) { return owner.rebase(new_origin, &readback); });
+}

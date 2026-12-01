@@ -81,6 +81,11 @@ enum class RecordKind : uint8_t {
     live_leaf_bounds = KHAOZ_RECORD_LIVE_LEAF_BOUNDS,
 };
 
+struct RebaseReadback {
+    std::span<khaoz_body_record> bodies;
+    std::span<khaoz_contact_record> contacts;
+};
+
 class World {
   public:
     World(uint32_t identity, const khaoz_world_desc& desc, StepArenaMemory arena);
@@ -94,7 +99,7 @@ class World {
     khaoz_status install_shape(const khaoz_shape_desc& desc, const BodyInstall& install, khaoz_installed_shape& result,
                                khaoz_operation_error& error, const khaoz_rigid_motion* motion = nullptr);
     khaoz_status read_dynamic(khaoz_token token, khaoz_body_record& record) const;
-    khaoz_status rebase(khaoz_vec3 new_origin);
+    khaoz_status rebase(khaoz_vec3 new_origin, const RebaseReadback* readback = nullptr);
     khaoz_status shape_geometry(khaoz_token shape, GeometryRecordKind kind, void* dst, uint32_t cap,
                                 khaoz_counts& counts) const;
     khaoz_status query(const khaoz_selection& selection, std::span<const khaoz_query> requests, khaoz_query_result* dst,

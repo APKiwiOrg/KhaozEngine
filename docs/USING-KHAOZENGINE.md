@@ -11685,7 +11685,8 @@ same opt-in-backend pattern the `WorldStore.*` durable backends use.
   - `ConstraintDescription.WeldJoint(a, b, anchorA)` - glue two bodies at their current relative pose.
   - `.WithSpring(stiffnessHz, dampingRatio)` overrides the default spring (30 Hz, critically damped); a
     frictionless hinge/slider with no motor conserves energy and keeps moving (damped settling comes from a
-    powered drive below).
+    powered drive below). See the [native physics domain](../native/README.md#physics-domain) for the optional
+    Jolt adapter's joint tuning support.
 - **Motors and servos** (powered joints): layer a drive onto a joint description. A MOTOR chases a target
   velocity (an ever-spinning door-opener, a conveyor); a SERVO chases a target position/angle/length and holds
   there (a door that stops at 90 degrees, a lift that parks, a winch that reels to a length):

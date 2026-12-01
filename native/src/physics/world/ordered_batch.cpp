@@ -1,6 +1,7 @@
 #include "world.hpp"
 
 #include "fp_scope.hpp"
+#include "physics/dynamics/rigid_speed.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -73,6 +74,13 @@ bool decode_target(const khaoz_batch_view& view, const khaoz_operation& command,
 bool decode_velocity(const khaoz_batch_view& view, const khaoz_operation& command,
                      khaoz_set_dynamic_velocity& velocity) {
     return decode_payload(view, command, velocity) && finite(velocity.linear) && finite(velocity.angular);
+}
+
+khaoz_status validate_velocity(const khaoz_set_dynamic_velocity& velocity, khaoz_operation_error& error) {
+    if (supported_rigid_speed(to_vec(velocity.linear)) && supported_rigid_speed(to_vec(velocity.angular)))
+        return KHAOZ_OK;
+    error.reason = KHAOZ_DYNAMICS_REFUSAL_VELOCITY_MAGNITUDE_OUT_OF_RANGE;
+    return KHAOZ_ERROR_INVALID_ARGUMENT;
 }
 
 void set_velocity(JPH::BodyInterface& bodies, JPH::BodyID id, const khaoz_set_dynamic_velocity& velocity) {
@@ -204,6 +212,8 @@ struct BatchPreflight {
         error.logical_id = body->GetUserData();
         if (body->IsStatic())
             return KHAOZ_ERROR_WRONG_KIND;
+        if (const auto status = validate_velocity(payload, error); status != KHAOZ_OK)
+            return status;
         staged.emplace_back(ChangeVelocity{payload, body->GetUserData()});
         return KHAOZ_OK;
     }
@@ -247,7 +257,8 @@ struct BatchPreflight {
             return KHAOZ_ERROR_INVALID_ARGUMENT;
 
         auto entry = std::make_shared<ConstraintEntry>();
-        if (const auto status = prepare_constraint(bodies, ends[0], ends[1], payload, *entry); status != KHAOZ_OK)
+        if (const auto status = prepare_constraint(bodies, ends[0], ends[1], payload, *entry, error);
+            status != KHAOZ_OK)
             return status;
         entry->token = joint_slots.take();
         if (entry->token == 0)
@@ -419,6 +430,8 @@ khaoz_status World::apply_single_velocity(const khaoz_batch_view& batch, khaoz_o
     error.logical_id = body->GetUserData();
     if (body->IsStatic())
         return KHAOZ_ERROR_WRONG_KIND;
+    if (const auto status = validate_velocity(velocity, error); status != KHAOZ_OK)
+        return status;
 
     try {
         set_velocity(physics_.GetBodyInterfaceNoLock(), entry->id, velocity);

@@ -1,6 +1,7 @@
 #include "physics/shapes/authored_hull.hpp"
 #include "physics/world/world.hpp"
 
+#include "physics/dynamics/rigid_speed.hpp"
 #include "physics/world/fp_scope.hpp"
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -346,6 +347,8 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape
     settings.mUserData = install.logical_id;
     settings.mLinearDamping = 0;
     settings.mAngularDamping = 0;
+    settings.mMaxLinearVelocity = max_rigid_speed;
+    settings.mMaxAngularVelocity = max_rigid_speed;
     settings.mAllowSleeping = motion == JPH::EMotionType::Dynamic && (!initial || initial->sleep_threshold != 0);
     if (initial) {
         if (!finite(initial->linear_velocity) || !finite(initial->angular_velocity) ||
@@ -353,8 +356,16 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape
             throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT};
         settings.mLinearVelocity = to_vec(initial->linear_velocity);
         settings.mAngularVelocity = to_vec(initial->angular_velocity);
+        if (!supported_rigid_speed(settings.mLinearVelocity) || !supported_rigid_speed(settings.mAngularVelocity))
+            throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT,
+                                     KHAOZ_DYNAMICS_REFUSAL_VELOCITY_MAGNITUDE_OUT_OF_RANGE};
     }
-    if (motion == JPH::EMotionType::Dynamic) {
+    if (motion == JPH::EMotionType::Kinematic) {
+        // Jolt initializes mass and inertia even for kinematic meshes, which provide neither.
+        settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+        settings.mMassPropertiesOverride.mMass = 1.0f;
+        settings.mMassPropertiesOverride.mInertia = JPH::Mat44::sIdentity();
+    } else if (motion == JPH::EMotionType::Dynamic) {
         settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
         settings.mMassPropertiesOverride.mMass = install.mass;
         const auto properties = settings.GetMassProperties();
@@ -373,7 +384,8 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape
                                 install.logical_id,
                                 0,
                                 install.mobility,
-                                install.layer_mask};
+                                install.layer_mask,
+                                shape.solver->GetCenterOfMass()};
     if (!valid_bounds(body->GetWorldSpaceBounds()) || !capture_leaf_bounds(nullptr, placed, 0))
         throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT};
     return body;

@@ -299,7 +299,7 @@ PlacedGeometry BodyEntry::place(const JPH::Body& body, khaoz_token token) const 
     return {shape.geometry,     body.GetCenterOfMassPosition(),
             body.GetRotation(), logical_id,
             shape_token(token), mobility(body),
-            layer_mask};
+            layer_mask,         body.GetShape()->GetCenterOfMass()};
 }
 
 bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>* records, const PlacedGeometry& placed, uint64_t generation) {

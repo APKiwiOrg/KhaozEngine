@@ -2,6 +2,8 @@
 
 #include "physics/world/fp_scope.hpp"
 
+#include <algorithm>
+
 namespace khaoz::physics {
 namespace {
 
@@ -43,7 +45,7 @@ khaoz_status World::stage_rebased_bodies(JPH::Vec3Arg delta, JPH::BodyIDVector& 
     return KHAOZ_OK;
 }
 
-khaoz_status World::rebase(khaoz_vec3 new_origin) {
+khaoz_status World::rebase(khaoz_vec3 new_origin, const RebaseReadback* readback) {
     if (faulted_)
         return KHAOZ_ERROR_FAULTED;
     if (pending_.id != 0 || !finite(new_origin))
@@ -52,8 +54,20 @@ khaoz_status World::rebase(khaoz_vec3 new_origin) {
     const auto delta = to_vec(origin_) - to_vec(new_origin);
     if (!finite(from_vec(delta)))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (delta == JPH::Vec3::sZero())
+    if (readback &&
+        (completed_.bodies.size() > readback->bodies.size() || completed_.contacts.size() > readback->contacts.size()))
+        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+
+    const auto copy_completed = [&] {
+        if (readback) {
+            std::copy(completed_.bodies.begin(), completed_.bodies.end(), readback->bodies.begin());
+            std::copy(completed_.contacts.begin(), completed_.contacts.end(), readback->contacts.begin());
+        }
+    };
+    if (delta == JPH::Vec3::sZero()) {
+        copy_completed();
         return KHAOZ_OK;
+    }
     if (generation_ == UINT64_MAX)
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
 
@@ -71,16 +85,20 @@ khaoz_status World::rebase(khaoz_vec3 new_origin) {
         return KHAOZ_ERROR_INVALID_ARGUMENT;
 
     auto staged = completed_;
-    for (auto& row : staged.bodies)
-        if (!translate(row.pose.position, delta))
-            return KHAOZ_ERROR_INVALID_ARGUMENT;
+    if (staged.bodies.size() != staged.leaf_placements.size())
+        return KHAOZ_ERROR_INTERNAL;
     for (auto& row : staged.contacts)
         if (!translate(row.witness_a, delta) || !translate(row.witness_b, delta))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
     staged.leaves.clear();
-    for (auto& placed : staged.leaf_placements) {
+    for (size_t index = 0; index < staged.bodies.size(); ++index) {
+        auto& row = staged.bodies[index];
+        auto& placed = staged.leaf_placements[index];
+        if (row.logical_id != placed.logical_id)
+            return KHAOZ_ERROR_INTERNAL;
         placed.center += delta;
-        if (!capture_leaf_bounds(&staged.leaves, placed, generation_ + 1))
+        row.pose.position = from_vec(placed.center - placed.rotation * placed.shape_center_of_mass);
+        if (!finite(row.pose.position) || !capture_leaf_bounds(&staged.leaves, placed, generation_ + 1))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
     }
 
@@ -93,6 +111,7 @@ khaoz_status World::rebase(khaoz_vec3 new_origin) {
         std::swap(completed_, staged);
         origin_ = new_origin;
         ++generation_;
+        copy_completed();
         return KHAOZ_OK;
     } catch (...) {
         faulted_ = true;

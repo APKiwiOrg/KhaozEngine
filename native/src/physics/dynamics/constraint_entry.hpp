@@ -24,7 +24,8 @@ struct ConstraintEntry {
 };
 
 khaoz_status prepare_constraint(JPH::BodyInterface& bodies, JPH::Body* a, JPH::Body* b,
-                                const khaoz_constraint_desc& desc, ConstraintEntry& entry);
+                                const khaoz_constraint_desc& desc, ConstraintEntry& entry,
+                                khaoz_operation_error& error);
 void wake_constraint(JPH::BodyInterface& bodies, const ConstraintEntry& entry);
 
 } // namespace khaoz::physics

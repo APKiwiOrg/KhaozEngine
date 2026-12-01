@@ -16,6 +16,12 @@ enum khaoz_dynamics_operation_tag {
     KHAOZ_OP_SET_BODY_MATERIAL = 8
 };
 
+/* Dynamics details in khaoz_operation_error.reason use a separate range from shape details. */
+enum khaoz_dynamics_refusal_reason {
+    KHAOZ_DYNAMICS_REFUSAL_VELOCITY_MAGNITUDE_OUT_OF_RANGE = 0x100,
+    KHAOZ_DYNAMICS_REFUSAL_UNSUPPORTED_SPRING_TUNING = 0x101
+};
+
 enum khaoz_constraint_kind {
     KHAOZ_CONSTRAINT_BALL_SOCKET = 0,
     KHAOZ_CONSTRAINT_HINGE = 1,
@@ -91,6 +97,12 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_read_dynamic(khaoz_token world, 
                                                              khaoz_body_record* output);
 /* Moves the scene into the target frame. The last completed tick retains its ID. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_rebase(khaoz_token world, khaoz_vec3 new_origin);
+
+/* Copies the retained rows as part of rebase. An insufficient capacity leaves the world and buffers untouched. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_rebase_readback(khaoz_token world, khaoz_vec3 new_origin,
+                                                                khaoz_body_record* bodies, uint32_t body_capacity,
+                                                                khaoz_contact_record* contacts,
+                                                                uint32_t contact_capacity);
 #ifdef __cplusplus
 }
 #endif

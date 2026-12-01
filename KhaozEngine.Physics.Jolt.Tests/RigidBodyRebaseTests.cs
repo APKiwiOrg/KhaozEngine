@@ -166,19 +166,32 @@ public sealed class RigidBodyRebaseTests
         var pose = new Pose(new Vector3(0.0041f, 0, 0),
             Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4));
         StaticHandle original = world.AddStatic(compound, pose);
+        var offsetCompound = new CompoundShape(
+        [
+            new(box, Pose.At(new Vector3(0.003f, 0, 0))),
+            new(box, Pose.At(new Vector3(0.003f, 0.03f, 0))),
+        ]);
+        DynamicBodyHandle offsetBody = world.AddDynamic(offsetCompound, Pose.At(new Vector3(-100_000, 8, 0)),
+            DynamicBodyDescription.WithMass(1));
         world.Step(Dt);
         ulong tick = world.CompletedTick;
         var originalBounds = world.ReadCompletedLeafBounds().Span[1];
+        StaticHandle current = original;
         if (replaceBody)
         {
             world.RemoveStatic(original);
-            world.AddStatic(compound, pose);
+            current = world.AddStatic(compound, pose);
         }
 
         ((IPhysicsWorld)world).Rebase(new Vector3(-100_000, 0, 0));
 
         Assert.Equal(tick, world.CompletedTick);
-        var live = world.CopyLiveLeafBounds()[1];
+        var dynamicRow = Assert.Single(world.ReadCompletedBodies().ToArray(), row => row.logical_id == (ulong)offsetBody.Value);
+        Pose livePose = world.GetDynamicPose(offsetBody);
+        Assert.Equal(livePose.Position, Vector(dynamicRow.pose.position));
+        var orientation = dynamicRow.pose.orientation;
+        Assert.Equal(livePose.Orientation, new Quaternion(orientation.x, orientation.y, orientation.z, orientation.w));
+        var live = Assert.Single(world.CopyLiveLeafBounds(), row => row.logical_id == (ulong)current.Value && row.leaf_id == 1);
         var completed = world.ReadCompletedLeafBounds().Span[1];
         var rotation = live.pose.orientation;
         double z = rotation.z;
@@ -208,11 +221,19 @@ public sealed class RigidBodyRebaseTests
         Assert.InRange(((IPhysicsWorld)world).GetDynamicPose(load).Position.Length(), 0.95f, 1.05f);
     }
 
-    [NativeFact]
-    public void KinematicBodiesHaveNonstaticQueryMobility()
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void KinematicBodiesHaveNonstaticQueryMobility(bool mesh)
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
-        ((IPhysicsWorld)world).AddDynamic(Box, Pose.Identity, new DynamicBodyDescription(0));
+        PhysicsShape shape = mesh
+            ? new TriangleMeshShape([new(-1, 0, -1), new(-1, 0, 1), new(1, 0, 1), new(1, 0, -1)], [0, 2, 1, 0, 3, 2])
+            : Box;
+        var body = world.AddDynamic(shape, Pose.Identity,
+            new DynamicBodyDescription(0) { LinearVelocity = Vector3.UnitX });
+        world.Step(Dt);
+        AssertPosition(Dt * Vector3.UnitX, world.GetDynamicPose(body).Position);
         Vector3 from = 2 * Vector3.UnitY;
         Assert.True(world.Raycast(from, -Vector3.UnitY, 4, out RayHit hit, QueryFilter.DynamicsOnly));
         Assert.Null(hit.Body);

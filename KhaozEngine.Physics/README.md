@@ -297,6 +297,7 @@ Ordinary column probes, support admission and movement do not request this capab
   **`ConstraintAttachment`**: `OnBody(handle)` for a dynamic body, or `AtWorld(pose)`/`AtWorld(position)` for a
   fixed world-space anchor. At least one end must be a dynamic body. Removing either connected body cleans up the
   constraint automatically. **`ConstraintHandle`** is the opaque handle.
+  The optional Jolt adapter documents its [joint tuning support](../native/README.md#physics-domain).
 - **Motors and servos** (powered joints) - layer a drive onto the description with `WithHingeMotor(velocity)` /
   `WithHingeServo(angle)` / `WithSliderMotor(velocity)` / `WithSliderServo(offset)` / `WithWinch(length)`. A MOTOR
   chases a target velocity (rad/s or m/s), a SERVO chases and holds a target position/angle/length. Each takes

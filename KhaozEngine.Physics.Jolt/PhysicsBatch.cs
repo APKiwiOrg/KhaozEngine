@@ -20,6 +20,8 @@ public enum PhysicsWorldFailureReason
     MeshCookingTriangleLoss,
     ShapeGeometryAuditFailed,
     HullPartitionUnavailable,
+    VelocityMagnitudeOutOfRange,
+    UnsupportedSpringTuning,
 }
 
 public class PhysicsWorldException : InvalidOperationException
@@ -86,21 +88,25 @@ internal static unsafe class PhysicsBatch
     };
 
     internal static void Check(int status, in khaoz_operation_error error)
-        => Check(status, error.operation_index, error.logical_id, (khaoz_shape_refusal_reason)error.reason);
+        => Check(status, error.operation_index, error.logical_id, error.reason);
 
     internal static void Check(int status, uint operationIndex = uint.MaxValue, ulong logicalId = 0,
-        khaoz_shape_refusal_reason shapeReason = khaoz_shape_refusal_reason.KHAOZ_SHAPE_REFUSAL_NONE)
+        uint operationReason = 0)
     {
         if (status == (int)khaoz_status_code.KHAOZ_OK)
             return;
 
-        PhysicsWorldFailureReason reason = shapeReason switch
+        PhysicsWorldFailureReason reason = operationReason switch
         {
-            khaoz_shape_refusal_reason.KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE => PhysicsWorldFailureReason.UnsupportedShape,
-            khaoz_shape_refusal_reason.KHAOZ_SHAPE_REFUSAL_INVALID_MESH_INPUT => PhysicsWorldFailureReason.InvalidMeshInput,
-            khaoz_shape_refusal_reason.KHAOZ_SHAPE_REFUSAL_COOKING_TRIANGLE_LOSS => PhysicsWorldFailureReason.MeshCookingTriangleLoss,
-            khaoz_shape_refusal_reason.KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED => PhysicsWorldFailureReason.ShapeGeometryAuditFailed,
-            khaoz_shape_refusal_reason.KHAOZ_SHAPE_REFUSAL_HULL_PARTITION_UNAVAILABLE => PhysicsWorldFailureReason.HullPartitionUnavailable,
+            (uint)khaoz_shape_refusal_reason.KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE => PhysicsWorldFailureReason.UnsupportedShape,
+            (uint)khaoz_shape_refusal_reason.KHAOZ_SHAPE_REFUSAL_INVALID_MESH_INPUT => PhysicsWorldFailureReason.InvalidMeshInput,
+            (uint)khaoz_shape_refusal_reason.KHAOZ_SHAPE_REFUSAL_COOKING_TRIANGLE_LOSS => PhysicsWorldFailureReason.MeshCookingTriangleLoss,
+            (uint)khaoz_shape_refusal_reason.KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED => PhysicsWorldFailureReason.ShapeGeometryAuditFailed,
+            (uint)khaoz_shape_refusal_reason.KHAOZ_SHAPE_REFUSAL_HULL_PARTITION_UNAVAILABLE => PhysicsWorldFailureReason.HullPartitionUnavailable,
+            (uint)khaoz_dynamics_refusal_reason.KHAOZ_DYNAMICS_REFUSAL_VELOCITY_MAGNITUDE_OUT_OF_RANGE =>
+                PhysicsWorldFailureReason.VelocityMagnitudeOutOfRange,
+            (uint)khaoz_dynamics_refusal_reason.KHAOZ_DYNAMICS_REFUSAL_UNSUPPORTED_SPRING_TUNING =>
+                PhysicsWorldFailureReason.UnsupportedSpringTuning,
             _ => (PhysicsWorldFailureReason)status,
         };
         throw new PhysicsWorldException(reason, operationIndex == uint.MaxValue ? null : operationIndex, logicalId);

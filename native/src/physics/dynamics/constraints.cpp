@@ -5,9 +5,8 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/EmptyShape.h>
 #include <Jolt/Physics/Constraints/DistanceConstraint.h>
-#include <Jolt/Physics/Constraints/FixedConstraint.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
-#include <Jolt/Physics/Constraints/PointConstraint.h>
+#include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 
 #include <cmath>
@@ -55,6 +54,32 @@ bool valid_constraint(const khaoz_constraint_desc& desc) {
     return !limited || (std::isfinite(desc.minimum) && std::isfinite(desc.maximum) && desc.minimum <= desc.maximum);
 }
 
+JPH::TwoBodyConstraint* build_spring_joint(JPH::Body& a, JPH::Body& b, JPH::Vec3Arg point_a, JPH::Vec3Arg point_b,
+                                           const JPH::SpringSettings& spring, bool weld) {
+    using Axis = JPH::SixDOFConstraintSettings::EAxis;
+    JPH::SixDOFConstraintSettings settings;
+    settings.mSpace = local;
+    settings.mPosition1 = point_a;
+    settings.mPosition2 = point_b;
+    for (auto axis : {Axis::TranslationX, Axis::TranslationY, Axis::TranslationZ}) {
+        settings.MakeFixedAxis(axis);
+        settings.mLimitsSpringSettings[axis] = spring;
+    }
+    if (weld) {
+        const auto relative = b.GetRotation().Conjugated() * a.GetRotation();
+        settings.mAxisX2 = relative * JPH::Vec3::sAxisX();
+        settings.mAxisY2 = relative * JPH::Vec3::sAxisY();
+        for (auto axis : {Axis::RotationX, Axis::RotationY, Axis::RotationZ})
+            settings.mMotorSettings[axis].mSpringSettings = spring;
+    }
+
+    auto* joint = static_cast<JPH::SixDOFConstraint*>(settings.Create(a, b));
+    if (weld)
+        for (auto axis : {Axis::RotationX, Axis::RotationY, Axis::RotationZ})
+            joint->SetMotorState(axis, JPH::EMotorState::Position);
+    return joint;
+}
+
 JPH::TwoBodyConstraint* build_joint(JPH::Body& a, JPH::Body& b, const khaoz_constraint_desc& desc,
                                     ConstraintEntry& entry) {
     const auto point_a = to_vec(desc.a.anchor) - a.GetShape()->GetCenterOfMass();
@@ -63,13 +88,8 @@ JPH::TwoBodyConstraint* build_joint(JPH::Body& a, JPH::Body& b, const khaoz_cons
     const auto rotation_b_inverse = b.GetRotation().Conjugated();
     const JPH::SpringSettings spring(JPH::ESpringMode::FrequencyAndDamping, entry.frequency, entry.damping);
     switch (desc.kind) {
-    case KHAOZ_CONSTRAINT_BALL_SOCKET: {
-        JPH::PointConstraintSettings settings;
-        settings.mSpace = local;
-        settings.mPoint1 = point_a;
-        settings.mPoint2 = point_b;
-        return settings.Create(a, b);
-    }
+    case KHAOZ_CONSTRAINT_BALL_SOCKET:
+        return build_spring_joint(a, b, point_a, point_b, spring, false);
     case KHAOZ_CONSTRAINT_HINGE: {
         JPH::HingeConstraintSettings settings;
         settings.mSpace = local;
@@ -121,15 +141,10 @@ JPH::TwoBodyConstraint* build_joint(JPH::Body& a, JPH::Body& b, const khaoz_cons
         settings.mLimitsSpringSettings = spring;
         return settings.Create(a, b);
     }
-    case KHAOZ_CONSTRAINT_WELD: {
-        JPH::FixedConstraintSettings settings;
-        settings.mSpace = local;
-        settings.mPoint1 = point_a;
-        settings.mPoint2 = b.GetInverseCenterOfMassTransform() * (a.GetCenterOfMassTransform() * point_a);
-        settings.mAxisX2 = rotation_b_inverse * (rotation_a * JPH::Vec3::sAxisX());
-        settings.mAxisY2 = rotation_b_inverse * (rotation_a * JPH::Vec3::sAxisY());
-        return settings.Create(a, b);
-    }
+    case KHAOZ_CONSTRAINT_WELD:
+        return build_spring_joint(a, b, point_a,
+                                  b.GetInverseCenterOfMassTransform() * (a.GetCenterOfMassTransform() * point_a),
+                                  spring, true);
     default:
         return nullptr;
     }
@@ -173,12 +188,18 @@ void drive_distance(ConstraintEntry& entry, float dt) {
 } // namespace
 
 khaoz_status prepare_constraint(JPH::BodyInterface& bodies, JPH::Body* a, JPH::Body* b,
-                                const khaoz_constraint_desc& desc, ConstraintEntry& entry) {
+                                const khaoz_constraint_desc& desc, ConstraintEntry& entry,
+                                khaoz_operation_error& error) {
     const FpScope fp;
     if (!valid_constraint(desc))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     if (desc.kind > KHAOZ_CONSTRAINT_WELD)
         return KHAOZ_ERROR_UNSUPPORTED;
+    if ((desc.kind == KHAOZ_CONSTRAINT_HINGE || desc.kind == KHAOZ_CONSTRAINT_SLIDER) &&
+        (desc.stiffness > 0.0f || desc.damping_ratio > 0.0f)) {
+        error.reason = KHAOZ_DYNAMICS_REFUSAL_UNSUPPORTED_SPRING_TUNING;
+        return KHAOZ_ERROR_UNSUPPORTED;
+    }
     if (!a || !b) {
         const auto& end = a ? desc.b : desc.a;
         if (!valid_pose(end.world_pose))

@@ -12,6 +12,12 @@ internal enum khaoz_dynamics_operation_tag
     KHAOZ_OP_SET_BODY_MATERIAL = 8,
 }
 
+internal enum khaoz_dynamics_refusal_reason
+{
+    KHAOZ_DYNAMICS_REFUSAL_VELOCITY_MAGNITUDE_OUT_OF_RANGE = 0x100,
+    KHAOZ_DYNAMICS_REFUSAL_UNSUPPORTED_SPRING_TUNING = 0x101,
+}
+
 internal enum khaoz_constraint_kind
 {
     KHAOZ_CONSTRAINT_BALL_SOCKET = 0,
@@ -127,4 +133,8 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_physics_rebase([NativeTypeName("khaoz_token")] ulong world, khaoz_vec3 new_origin);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_physics_rebase_readback([NativeTypeName("khaoz_token")] ulong world, khaoz_vec3 new_origin, khaoz_body_record* bodies, [NativeTypeName("uint32_t")] uint body_capacity, khaoz_contact_record* contacts, [NativeTypeName("uint32_t")] uint contact_capacity);
 }

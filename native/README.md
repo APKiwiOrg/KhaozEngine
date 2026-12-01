@@ -432,17 +432,29 @@ static IDs before comparing distance or penetration depth. Equal results prefer 
 authored leaf and feature IDs, followed by witness and normal ordering.
 
 Positive-mass rigid bodies use convex collision shapes. Nonpositive mass selects a kinematic
-body that moves by velocity and appears in nonstatic queries. Velocity changes wake dynamic bodies.
-The world owns ball sockets, hinges, sliders, distance joints and welds. World-anchor bodies are
-invisible to queries. Removing a body retires its attached constraints. Driven joints accept updated
-targets. Contacts use constant pair friction and apply each moving body's restitution on impact.
+body that moves by velocity and appears in nonstatic queries, including when its shape is a mesh.
+Jolt receives finite placeholder mass and inertia to construct kinematics. They still respond
+as infinite-mass bodies during simulation. Velocity changes wake dynamic bodies. Installation and
+velocity writes preserve accepted vectors. Linear and angular magnitudes are capped at 2^63 in
+metres and radians per second respectively so Jolt's squared lengths stay finite. Values above that
+ceiling return `VelocityMagnitudeOutOfRange` through the managed refusal.
+
+The world owns ball sockets, hinges, sliders, distance joints and welds. Ball sockets and welds
+apply frequency and damping to their translation, and welds also apply both to their rotation.
+Distance joints apply tuning at their limits. Jolt's hinge and slider types only expose limit
+springs. They return `UnsupportedSpringTuning` for explicit positive frequency or damping because
+their pin and alignment would retain rigid response. World-anchor bodies are invisible to queries.
+Removing a body retires its attached constraints. Driven joints accept updated targets. Contacts use
+constant pair friction and apply each moving body's restitution on impact.
 
 Rebase takes a target origin between steps. It stages translated bounds and retained tick rows
 before shifting solver bodies, sleep samples and world anchors. The bulk refit preserves activation,
-velocities and body-local cached contacts. Published world-space witnesses and leaf bounds move to
-the new frame with the same completed tick ID. Rebase commits the origin and geometry generations
-together. A static mutation lease captured in the prior frame refuses further use. The managed adapter reuses the pending tick buffers so a warmed rebase allocates no managed
-memory.
+velocities and body-local cached contacts. Retained body poses are reconstructed from the shifted
+centre of mass and captured shape offset. Published witnesses and leaf bounds move to the new
+frame with the same completed tick ID. Rebase commits the origin and geometry generations together.
+A static mutation lease captured in the prior frame refuses further use. The managed adapter receives
+the translated body and contact rows in its reusable pending buffers as part of the native transaction.
+A warmed rebase allocates no managed memory.
 
 `KhaozEngine.Physics.Jolt` is the source-only managed adapter. Its explicit factory checks the
 runtime ABI and the world, shapes and dynamics exports before constructing a world. A refusal carries its reason,

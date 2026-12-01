@@ -72,17 +72,17 @@ struct PlacedGeometry {
     khaoz_token shape;
     uint32_t mobility;
     uint32_t layer_mask;
+    JPH::Vec3 shape_center_of_mass;
 };
 
 using BodyInstall = khaoz_body_install;
 
 struct BodyInstallRefusal final : std::exception {
-    explicit BodyInstallRefusal(khaoz_status status,
-                                khaoz_shape_refusal_reason reason = KHAOZ_SHAPE_REFUSAL_NONE) noexcept
+    explicit BodyInstallRefusal(khaoz_status status, uint32_t reason = KHAOZ_SHAPE_REFUSAL_NONE) noexcept
         : status(status), reason(reason) {}
 
     khaoz_status status;
-    khaoz_shape_refusal_reason reason;
+    uint32_t reason;
 };
 
 struct UnassignedBodyDeleter {

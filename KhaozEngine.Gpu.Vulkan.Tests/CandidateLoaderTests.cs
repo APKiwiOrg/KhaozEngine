@@ -130,7 +130,7 @@ public sealed partial class CandidateTests
         Assert.Equal(args[0] switch
         {
             "missing" => (uint?)null,
-            "stale" => 5u,
+            "stale" => NativeTestAbi.Stale,
             "missing-pipeline-export" => ExpectedAbi,
             _ => throw new ArgumentOutOfRangeException(nameof(args)),
         }, error.ActualAbi);

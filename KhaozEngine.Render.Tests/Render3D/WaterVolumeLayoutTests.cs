@@ -123,6 +123,24 @@ public sealed class WaterVolumeLayoutTests
         }
     }
 
+    // Written apart from ExpectedWaterRegisters, so a receiver dropped from that switch fails here.
+    static readonly string[] ShippedWaterReaderIds =
+    [
+        "foliage.lit", "foliage.lit-motion", "foliage.opaque", "foliage.opaque-motion",
+        "ground.relief", "ground.relief-hex", "ground.relief-hex-motion", "ground.relief-motion",
+        "ground.splat", "ground.splat-motion", "ground.tile", "ground.tile-motion",
+        "model.cpu-skinned-dissolve-motion", "model.cpu-skinned-motion", "model.rigid", "model.rigid-dissolve",
+        "model.rigid-motion", "model.skinned", "model.skinned-dissolve", "model.skinned-dissolve-motion",
+        "model.skinned-motion",
+    ];
+
+    [Fact]
+    public void TheWaterReaderTheoryCoversExactlyTheShippedReceivers()
+    {
+        string[] selected = [.. BundledWaterReaders.Select(row => (string)row[0]).Distinct().Order(StringComparer.Ordinal)];
+        Assert.Equal(ShippedWaterReaderIds.Order(StringComparer.Ordinal), selected);
+    }
+
     [Theory, MemberData(nameof(BundledWaterReaders))]
     public void EveryBundledLitVariantRetainsItsWaterReaderAfterOptimization(string id, string variant)
     {

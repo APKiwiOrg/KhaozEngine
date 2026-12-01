@@ -26,7 +26,7 @@ internal readonly record struct MetalCpuRead(MetalCpuResource Resource, ulong Of
 /// <summary>Shares the queue's submit lock. Publishing prefix reads and CPU writes are atomic against one another.
 /// Explicit read drains cover unsignalled prefixes outside the gate. A zero final value keeps a frame
 /// quarantined even after that drain.</summary>
-internal sealed class MetalCpuReadProtection(object gate, Func<ulong> completed, Func<ulong> lastSubmitted,
+internal sealed partial class MetalCpuReadProtection(object gate, Func<ulong> completed, Func<ulong> lastSubmitted,
     int framesInFlight = MetalFramesInFlight.Default)
 {
     record struct Frame(ulong Id, int Segment, MetalRecordedReads Reads)
@@ -37,8 +37,6 @@ internal sealed class MetalCpuReadProtection(object gate, Func<ulong> completed,
         internal bool QueueDrained;
     }
     readonly List<Frame> _frames = new(framesInFlight);
-    readonly Dictionary<object, List<(MetalCpuRead Range, bool Writable)>> _mappings = new(ReferenceEqualityComparer.Instance);
-    readonly Stack<List<(MetalCpuRead Range, bool Writable)>> _freeMappings = new();
     ulong _nextFrame;
     internal object Gate => gate;
     internal ulong Protect(int segment, MetalRecordedReads reads)
@@ -47,10 +45,7 @@ internal sealed class MetalCpuReadProtection(object gate, Func<ulong> completed,
         {
             RetireCompleted();
             ulong id = ++_nextFrame;
-            foreach (var maps in _mappings.Values)
-                foreach (var map in maps)
-                    if (map.Writable && reads.Overlaps(map.Range))
-                        throw Refusal(MetalFrameAccessFailure.MappedPrefix, map.Range, id);
+            CheckMappedWrites(reads, id);
             _frames.Add(new(id, segment, reads));
             return id;
         }
@@ -140,35 +135,6 @@ internal sealed class MetalCpuReadProtection(object gate, Func<ulong> completed,
         if (value is { } known) ReleaseCompleted(known);
     }
 
-    internal void MapWritable(object owner, MetalCpuResource resource, ulong offset, ulong length)
-        => Map(owner, resource, offset, length, writable: true);
-
-    internal void Map(object owner, MetalCpuResource resource, ulong offset, ulong length, bool writable)
-    {
-        lock (gate)
-        {
-            if (writable) RequireWritable(resource, offset, length, MetalFrameAccessFailure.WritableMapping);
-            if (!_mappings.TryGetValue(owner, out var maps))
-            {
-                maps = _freeMappings.Count == 0 ? [] : _freeMappings.Pop();
-                _mappings.Add(owner, maps);
-            }
-            maps.Add((new(resource, offset, length), writable));
-        }
-    }
-    internal void Unmap(object owner)
-    {
-        lock (gate)
-        {
-            if (!_mappings.TryGetValue(owner, out var maps)) return;
-            maps.RemoveAt(maps.Count - 1);
-            if (maps.Count == 0)
-            {
-                _mappings.Remove(owner);
-                _freeMappings.Push(maps);
-            }
-        }
-    }
     void RetireCompleted()
     {
         if (_frames.Count == 0) return;

@@ -30,8 +30,8 @@ namespace KhaozEngine.Tests.Gpu
                 Timeline = new FakeD3D11FenceTimeline { SubmitLock = SubmitLock };
                 Memory = new FakeD3D11StagingMemory(bytes: (int)StagingBytes) { SubmitLock = SubmitLock };
                 Fences = new D3D11FenceSubsystem(Timeline, SubmitLock, Liveness);
-                Reads = new D3D11CompletedReads(new D3D11StagingAccess(Memory, SubmitLock), Fences, SubmitLock,
-                    Liveness);
+                Access = new D3D11StagingAccess(Memory, SubmitLock);
+                Reads = new D3D11CompletedReads(Access, Fences, SubmitLock, Liveness);
                 Staging = new FakeStagingBuffer(StagingBytes, owner: Liveness);
                 for (int i = 0; i < Memory.Bytes.Length; i++) Memory.Bytes[i] = (byte)(0x10 + i);
             }
@@ -41,6 +41,7 @@ namespace KhaozEngine.Tests.Gpu
             internal FakeD3D11FenceTimeline Timeline { get; }
             internal FakeD3D11StagingMemory Memory { get; }
             internal D3D11FenceSubsystem Fences { get; }
+            internal D3D11StagingAccess Access { get; }
             internal D3D11CompletedReads Reads { get; }
             internal FakeStagingBuffer Staging { get; }
 
@@ -124,6 +125,48 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(0, rig.Timeline.FlushCount);
             Assert.Empty(rig.Memory.Calls);
             Assert.Equal(1, rig.Timeline.PollCount);
+        }
+
+        [Fact]
+        public void ReadbackRefusesAWriteMapWhileTheImmediateContextIsHeld()
+        {
+            using var rig = new Rig();
+            using IGpuFence completion = rig.SubmittedFence();
+            byte[] destination = Untouched();
+            _ = rig.Access.Map(rig.Staging, GpuMapMode.Write);
+            using var held = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            var holder = new Thread(() =>
+            {
+                lock (rig.SubmitLock)
+                {
+                    held.Set();
+                    release.Wait();
+                }
+            });
+            holder.Start();
+            held.Wait();
+
+            try
+            {
+                var refusal = Assert.Throws<GpuStagingMapStateException>(
+                    () => rig.Reads.TryReadBuffer(rig.Staging, completion, 0, destination));
+                Assert.Equal(GpuStagingMapRefusal.AlreadyMapped, refusal.Reason);
+                Assert.Equal(GpuBackendKind.Direct3D11Native, refusal.Backend);
+                Assert.Equal(GpuMapMode.Write, refusal.ExistingMode);
+                Assert.Equal(GpuMapMode.Read, refusal.RequestedMode);
+                Assert.Equal(Untouched(), destination);
+            }
+            finally
+            {
+                release.Set();
+                holder.Join();
+                rig.Access.Unmap(rig.Staging);
+            }
+
+            rig.Timeline.Completed = rig.Timeline.Issued;
+            Assert.True(rig.Reads.TryReadBuffer(rig.Staging, completion, 0, destination));
+            Assert.Equal(new byte[] { 0x10, 0x11, 0x12, 0x13 }, destination);
         }
 
         [Fact]

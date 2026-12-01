@@ -452,10 +452,12 @@ submissions. A queue drain also covers newly flushed setup work and committed pr
 completion or an earlier explicit drain, including abandoned recordings. Those buffers signal no timeline
 value. A write mapping flushes setup without draining, because the caller is the producer.
 
-**`TryReadBuffer` does not wait at all.** It polls the completion fence and copies from the staging buffer's
+**`TryReadBuffer` does not wait for GPU work.** It polls the completion fence and copies from the staging buffer's
 `contents()` pointer, calling neither `Map` nor `WaitForIdle`, the setup flush, a submit or the submit lock. A
 Shared buffer a blit wrote is visible to the CPU once that command buffer has completed, which is what the fence
-reports, and the copy is recorded in the submitted list rather than the setup batch.
+reports, and the copy is recorded in the submitted list rather than the setup batch. A staging buffer
+with an open map refuses the read with `AlreadyMapped`, `Backend`, `ExistingMode` and
+`RequestedMode` set to `Read`. A fenced read map checks the same state on its staging texture.
 
 `IGpuFencedReadback.MapForRead(staging, fence)` returns the same pointer once the fence has signaled, with no
 flush, no drain and no storage-mode synchronisation, because a staging texture is Shared storage and never Managed.

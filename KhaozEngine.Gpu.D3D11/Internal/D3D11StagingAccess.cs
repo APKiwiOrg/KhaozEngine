@@ -142,31 +142,25 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         {
             ID3D11ReadableStaging buffer = RequireReadable(staging, offsetBytes, destination.Length);
 
+            Maps.RequireUnmapped(staging, GpuMapMode.Read);
             if (!Monitor.TryEnter(_submitLock)) return false;
             try
             {
-                Maps.Open(staging, GpuMapMode.Read);
+                Maps.RequireUnmapped(staging, GpuMapMode.Read);
+                int hresult = _memory.TryMapBufferRead(buffer.MapTarget, out IntPtr data);
+                if (hresult == WasStillDrawing) return false;
+
+                D3D11StagingMaps.RequireMapped(hresult, _loss);
                 try
                 {
-                    int hresult = _memory.TryMapBufferRead(buffer.MapTarget, out IntPtr data);
-                    if (hresult == WasStillDrawing) return false;
-
-                    D3D11StagingMaps.RequireMapped(hresult, _loss);
-                    try
-                    {
-                        GpuReadWindow.CopyOut(data, offsetBytes, destination);
-                    }
-                    finally
-                    {
-                        _memory.UnmapBuffer(buffer.MapTarget);
-                    }
-
-                    return true;
+                    GpuReadWindow.CopyOut(data, offsetBytes, destination);
                 }
                 finally
                 {
-                    Maps.Close(staging);
+                    _memory.UnmapBuffer(buffer.MapTarget);
                 }
+
+                return true;
             }
             finally
             {

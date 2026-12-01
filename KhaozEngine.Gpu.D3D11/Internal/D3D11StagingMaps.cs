@@ -24,23 +24,26 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     /// division by nothing.
     /// </para>
     /// <para>
-    /// ONE PER DEVICE, and NOT thread-safe by itself. The submit lock is what serializes it: decision W4 has
-    /// staging <c>Map</c> and <c>Unmap</c> take that lock for the duration of the map call and nothing longer, so
-    /// two threads mapping two staging resources are serialized against each other and against a replay. See
-    /// <see cref="D3D11StagingAccess"/>, which is where that lock is taken, and the package README's threading
-    /// section for the contract.
+    /// Map bookkeeping supports admission checks before an attempt to take the immediate-context lock.
     /// </para>
     /// </summary>
     internal sealed class D3D11StagingMaps
     {
+        readonly object _gate = new();
         readonly Dictionary<object, GpuMapMode> _open = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>How many mappings are open right now. Zero at every frame boundary in a correct consumer, and
         /// the number a leak check reads.</summary>
-        internal int OpenCount => _open.Count;
+        internal int OpenCount
+        {
+            get { lock (_gate) return _open.Count; }
+        }
 
         /// <summary>Whether <paramref name="resource"/> is mapped right now.</summary>
-        internal bool IsMapped(object resource) => _open.ContainsKey(resource);
+        internal bool IsMapped(object resource)
+        {
+            lock (_gate) return _open.ContainsKey(resource);
+        }
 
         /// <summary>
         /// Take the bookkeeping for a map of <paramref name="resource"/>, refusing a second one. Called INSIDE the
@@ -50,21 +53,24 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         {
             ArgumentNullException.ThrowIfNull(resource);
 
-            if (_open.TryGetValue(resource, out GpuMapMode existing))
+            lock (_gate)
             {
-                throw new GpuStagingMapStateException(GpuStagingMapRefusal.AlreadyMapped,
-                    $"This staging resource is already mapped for {existing} on the native Direct3D 11 backend, so "
-                    + $"a second map for {mode} would fail in the runtime and return a null pointer. Unmap the "
-                    + "first mapping before taking another. A readback is Map, read, Unmap, and holding one open "
-                    + "across a frame also blocks every copy into it.")
-                {
-                    Backend = GpuBackendKind.Direct3D11Native,
-                    ExistingMode = existing,
-                    RequestedMode = mode,
-                };
+                RequireUnmapped(resource, mode);
+                _open.Add(resource, mode);
             }
+        }
 
-            _open.Add(resource, mode);
+        internal void RequireUnmapped(object resource, GpuMapMode mode)
+        {
+            lock (_gate)
+                if (_open.TryGetValue(resource, out GpuMapMode existing))
+                    throw new GpuStagingMapStateException(GpuStagingMapRefusal.AlreadyMapped,
+                        $"The native Direct3D 11 staging resource is already mapped for {existing}.")
+                    {
+                        Backend = GpuBackendKind.Direct3D11Native,
+                        ExistingMode = existing,
+                        RequestedMode = mode,
+                    };
         }
 
         /// <summary>
@@ -75,7 +81,8 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         {
             ArgumentNullException.ThrowIfNull(resource);
 
-            if (_open.Remove(resource)) return;
+            lock (_gate)
+                if (_open.Remove(resource)) return;
 
             throw new GpuStagingMapStateException(GpuStagingMapRefusal.NotMapped,
                 "This staging resource is not mapped on the native Direct3D 11 backend, so there is nothing to "
@@ -94,9 +101,12 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// </summary>
         internal int Forget()
         {
-            int open = _open.Count;
-            _open.Clear();
-            return open;
+            lock (_gate)
+            {
+                int open = _open.Count;
+                _open.Clear();
+                return open;
+            }
         }
 
         /// <summary>

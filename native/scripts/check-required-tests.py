@@ -118,7 +118,8 @@ REQUIRED = {
             "SingleSampleAttachmentProfileRejectsMultisampling",
             "FramebufferShapeRefusalIdentifiesTheMismatchedAttachment",
             "GraphicsPipelineRefusesMismatchedCompiledBindings",
-            "MappedBufferReadbackRefusesWithBothModes",
+            "MappedBufferReadbackRefusesWithBothModes(candidate: True)",
+            "MappedBufferReadbackRefusesWithBothModes(candidate: False)",
             "MappedBufferCopyAndUpdatesReportTheUsingCommand",
             "FencedTextureReadMapRefusesUnsignaledFence",
             "MappedTextureRefusalsBelongToTheCopyAndSubmitOperations",
@@ -146,6 +147,8 @@ REQUIRED = {
         GPU_CLASS + case for case in (
             "InconclusiveWaitPreservesWorkForTheNextDrain",
             "InterleavedRecordingsKeepTheirDataAcrossListAndFenceReuse",
+            "ControlResetPendingFenceTracksOnlyReplacementSubmission",
+            "ResetPendingFenceTracksOnlyReplacementSubmission",
             "GraphicsPipelineReportsStageResourceLimit",
             "GraphicsPipelineReportsColorAttachmentBlendFormat",
             "UnusedVertexLayoutStreamDoesNotRequireABuffer(sameStream: False)",

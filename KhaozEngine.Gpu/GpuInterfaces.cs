@@ -629,14 +629,15 @@ namespace KhaozEngine.Gpu
         /// <summary>
         /// Copy <paramref name="destination"/>'s length of bytes out of a <see cref="GpuBufferUsage.Staging"/>
         /// buffer at <paramref name="offsetBytes"/> IF the submission <paramref name="completion"/> was handed to
-        /// has completed, WITHOUT EVER WAITING. Answers false, with <paramref name="destination"/> untouched, while
+        /// has completed, without waiting for GPU work. Answers false, with <paramref name="destination"/> untouched, while
         /// the fence is unsignalled (including a fence never submitted) or the backend's native access is busy,
         /// so a caller polls it again on a later frame. True means the bytes were copied and any native mapping
         /// was closed before returning.
         /// <para>
         /// SEPARATE FROM <see cref="GpuReadback"/> AND FROM <see cref="Map(IGpuBuffer, GpuMapMode)"/>, which are
         /// synchronous: a read map drains the device on Metal and Vulkan and waits on the resource on Direct3D 11.
-        /// This member never drains, flushes, submits or blocks on a lock, on any backend. The bytes are the ones
+        /// This member never drains, flushes, submits or waits for a submit lock. Map bookkeeping can use a separate
+        /// lock that holds no driver operation. The bytes are the ones
         /// an <see cref="IGpuCommandList.CopyBuffer"/> recorded into <paramref name="staging"/> wrote, inside the
         /// list submitted with <paramref name="completion"/> through
         /// <see cref="Submit(IGpuCommandList, IGpuFence)"/>.
@@ -661,7 +662,9 @@ namespace KhaozEngine.Gpu
         /// <see cref="GpuStagingMapArgumentException"/> with <see cref="GpuStagingMapRefusal.StagingUsageRequired"/>. An
         /// unaligned or past-the-end <paramref name="offsetBytes"/> throws
         /// <see cref="ArgumentOutOfRangeException"/> naming <c>offsetBytes</c>, and a window that starts inside
-        /// the buffer but runs off its end names <c>destination</c>.
+        /// the buffer but runs off its end names <c>destination</c>. An open map on the buffer throws
+        /// <see cref="GpuStagingMapStateException"/> with <see cref="GpuStagingMapRefusal.AlreadyMapped"/>,
+        /// its existing mode and requested mode <see cref="GpuMapMode.Read"/>.
         /// </para>
         /// <para>
         /// DEFAULT-IMPLEMENTED to throw <see cref="NotSupportedException"/>, so an implementer that cannot read

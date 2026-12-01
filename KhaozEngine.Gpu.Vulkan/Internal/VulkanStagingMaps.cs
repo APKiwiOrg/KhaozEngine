@@ -31,85 +31,108 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// the Veldrid path it mirrors defaulted the subresource to 0 at the same call. The rest of the layout table
     /// exists because a COPY writes every subresource, not because a map can name one.</para>
     ///
-    /// <para><b>ONE PER DEVICE, AND NOT THREAD-SAFE BY ITSELF.</b> The device's <c>Map</c> and <c>Unmap</c> take
-    /// the submit lock for the duration of the call, exactly as 11.4 says, so two threads mapping two staging
-    /// resources are serialised against each other and against a submit.</para>
+    /// <para>A bookkeeping gate orders explicit maps and fenced reads on the same staging resource.</para>
     /// </summary>
     internal sealed class VulkanStagingMaps
     {
-        readonly Dictionary<object, GpuMapMode> _open = new(ReferenceEqualityComparer.Instance);
+        readonly record struct Mapping(GpuMapMode Mode, bool Readback);
+        readonly object _gate = new();
+        readonly Dictionary<object, Mapping> _open = new(ReferenceEqualityComparer.Instance);
 
-        /// <summary>The one subresource the seam can name. See the class note.</summary>
+        /// <summary>The one subresource the seam can name.</summary>
         internal const uint Subresource = 0;
 
-        /// <summary>How many mappings are open right now. Zero at every frame boundary in a correct consumer, and
-        /// the number a leak shows up in.</summary>
-        internal int OpenCount => _open.Count;
+        /// <summary>How many mappings are open right now.</summary>
+        internal int OpenCount
+        {
+            get { lock (_gate) return _open.Count; }
+        }
 
-        /// <summary>Whether <paramref name="resource"/> is mapped.</summary>
-        internal bool IsMapped(object resource) => _open.ContainsKey(resource);
+        /// <summary>Whether a mapping is open on this resource.</summary>
+        internal bool IsMapped(object resource)
+        {
+            lock (_gate) return _open.ContainsKey(resource);
+        }
 
-        /// <summary>
-        /// Record a mapping, refusing a second one of the same resource.
-        /// </summary>
-        /// <exception cref="GpuStagingMapStateException">It is already mapped.</exception>
+        internal void RequireUnmapped(object resource, GpuMapMode mode)
+        {
+            lock (_gate)
+                if (_open.TryGetValue(resource, out var existing) && !existing.Readback)
+                    throw AlreadyMapped(existing.Mode, mode);
+        }
+
         internal void Open(object resource, GpuMapMode mode)
         {
             ArgumentNullException.ThrowIfNull(resource);
-
-            if (_open.TryGetValue(resource, out GpuMapMode existing))
+            lock (_gate)
             {
-                throw new GpuStagingMapStateException(GpuStagingMapRefusal.AlreadyMapped,
-                    $"That native Vulkan staging resource is already mapped for {existing}, so a second map for "
-                    + $"{mode} is a caller that lost track of one. Vulkan would hand back the same pointer and "
-                    + "report nothing at all, so the second reader would see whatever the first left behind. "
-                    + "Unmap the first mapping before taking another: a readback is Map, read, Unmap, and holding "
-                    + "one open across a frame is what this refusal is really about.")
-                {
-                    Backend = GpuBackendKind.VulkanNative,
-                    ExistingMode = existing,
-                    RequestedMode = mode,
-                };
+                if (_open.TryGetValue(resource, out var existing)) throw AlreadyMapped(existing.Mode, mode);
+                _open.Add(resource, new(mode, Readback: false));
             }
-
-            _open.Add(resource, mode);
         }
 
-        /// <summary>
-        /// Close a mapping and answer which mode it was taken in, so the caller knows whether host writes have to
-        /// be made visible to the device.
-        /// </summary>
-        /// <exception cref="GpuStagingMapStateException">It was never mapped.</exception>
-        internal GpuMapMode Close(object resource)
+        internal bool TryBeginReadback(object resource)
+        {
+            lock (_gate)
+            {
+                if (_open.TryGetValue(resource, out var existing))
+                {
+                    if (existing.Readback) return false;
+                    throw AlreadyMapped(existing.Mode, GpuMapMode.Read);
+                }
+                _open.Add(resource, new(GpuMapMode.Read, Readback: true));
+                return true;
+            }
+        }
+
+        static GpuStagingMapStateException AlreadyMapped(GpuMapMode existing, GpuMapMode requested)
+            => new(GpuStagingMapRefusal.AlreadyMapped,
+                $"The native Vulkan staging resource is already mapped for {existing}.")
+            {
+                Backend = GpuBackendKind.VulkanNative,
+                ExistingMode = existing,
+                RequestedMode = requested,
+            };
+
+        internal GpuMapMode RequireMapping(object resource)
         {
             ArgumentNullException.ThrowIfNull(resource);
-
-            if (!_open.Remove(resource, out GpuMapMode mode))
+            lock (_gate)
             {
+                if (_open.TryGetValue(resource, out var mapping) && !mapping.Readback)
+                    return mapping.Mode;
                 throw new GpuStagingMapStateException(GpuStagingMapRefusal.NotMapped,
-                    "Unmap was called on a native Vulkan staging resource that is not mapped. Vulkan has nothing "
-                    + "to say about that (there is no vkUnmapMemory on this path at all: host-visible memory is "
-                    + "mapped once at chunk creation and never unmapped, V-M3), so the mistake would be silent. "
-                    + "Either the Map was never made or an earlier Unmap already closed it.")
-                {
-                    Backend = GpuBackendKind.VulkanNative,
-                };
+                    "The native Vulkan staging resource has no explicit mapping.")
+                { Backend = GpuBackendKind.VulkanNative };
             }
-
-            return mode;
         }
 
-        /// <summary>
-        /// Drop every mapping WITHOUT closing it, for a device that is dead or being torn down. After the device is
-        /// gone the mappings do not exist, and a later Unmap against one would be a caller error about a resource
-        /// that has no memory behind it any more.
-        /// </summary>
-        /// <returns>How many were dropped, for the report line.</returns>
+        internal GpuMapMode Close(object resource)
+        {
+            lock (_gate)
+            {
+                var mode = RequireMapping(resource);
+                _open.Remove(resource);
+                return mode;
+            }
+        }
+
+        internal void EndReadback(object resource)
+        {
+            lock (_gate)
+                if (_open.TryGetValue(resource, out var mapping) && mapping.Readback)
+                    _open.Remove(resource);
+        }
+
+        /// <summary>Drop the map bookkeeping during device teardown.</summary>
         internal int Forget()
         {
-            int count = _open.Count;
-            _open.Clear();
-            return count;
+            lock (_gate)
+            {
+                int count = _open.Count;
+                _open.Clear();
+                return count;
+            }
         }
 
         /// <summary>Whether <paramref name="mode"/> reads, and therefore whether the map has to WAIT on the

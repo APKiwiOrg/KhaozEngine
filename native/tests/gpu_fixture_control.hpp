@@ -110,4 +110,6 @@ enum class gpu_fixture_command : uint8_t {
     omit_instance_layers,
     observe_setup_texture,
     observe_upload_target,
+    enable_legacy_dispatch,
+    disable_legacy_dispatch,
 };

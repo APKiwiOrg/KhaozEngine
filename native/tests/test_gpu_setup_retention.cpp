@@ -13,20 +13,25 @@ khaoz_gpu_device_desc sync_request() {
     return request;
 }
 
-khaoz_gpu_handle queue_texture_setup(const headless& gpu, const wait_control& control) {
+khaoz_gpu_handle queue_texture_clear(const headless& gpu, const wait_control& control) {
     control.invoke(gpu_fixture_command::observe_setup_texture);
     constexpr uint32_t usage = abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET) | abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED);
     const khaoz_gpu_texture_desc desc{
         sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 1, 1, 1, 1, abi_u32(KHAOZ_GPU_FORMAT_RGBA8_UNORM), usage, 1, 0};
     const auto texture = gpu.texture(desc);
+    const auto setup = control.setup_texture_state();
+    REQUIRE(setup.clear_recorded);
+    REQUIRE_FALSE(setup.submitted);
+    return texture;
+}
+
+void queue_texture_upload(const headless& gpu, const wait_control& control, khaoz_gpu_handle texture) {
     constexpr std::array<uint8_t, 4> pixel{13, 79, 151, 255};
     const khaoz_gpu_texture_region region{sizeof(region), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0, 1, 1};
     ok(khaoz_gpu_texture_update(gpu.id, texture, &region, pixel.data(), static_cast<uint32_t>(pixel.size()), nullptr));
     const auto setup = control.setup_texture_state();
-    REQUIRE(setup.clear_recorded);
     REQUIRE(setup.upload_recorded);
     REQUIRE_FALSE(setup.submitted);
-    return texture;
 }
 
 khaoz_gpu_handle submit_empty(const headless& gpu) {
@@ -68,7 +73,8 @@ TEST_SUITE("GpuWait") {
         REQUIRE(wait(gpu, forever) == 1);
         REQUIRE(signaled(gpu, earlier) == 1);
 
-        const auto texture = queue_texture_setup(gpu, control);
+        const auto texture = queue_texture_clear(gpu, control);
+        queue_texture_upload(gpu, control, texture);
         revoke(gpu, texture);
         ok(khaoz_gpu_resource_destroy(gpu.id, earlier, nullptr));
         const auto open = control.setup_texture_state();
@@ -91,7 +97,7 @@ TEST_SUITE("GpuWait") {
         const wait_control control;
         control.invoke(gpu_fixture_command::require_sync_validation);
         headless gpu{sync_request()};
-        const auto texture = queue_texture_setup(gpu, control);
+        const auto texture = queue_texture_clear(gpu, control);
         revoke(gpu, texture);
         REQUIRE(control.setup_texture_state().live);
 

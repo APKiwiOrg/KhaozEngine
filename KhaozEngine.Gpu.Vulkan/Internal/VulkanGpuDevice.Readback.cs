@@ -57,11 +57,20 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             GpuReadWindow.Require(buffer.SizeInBytes, offsetBytes, destination.Length);
 
+            _maps.RequireUnmapped(buffer, GpuMapMode.Read);
             if (!fence.Signaled) return false;
 
-            if (!destination.IsEmpty) buffer.Allocation.Invalidate(offsetBytes, (ulong)destination.Length);
-            GpuReadWindow.CopyOut(buffer.MappedPointer, offsetBytes, destination);
-            return true;
+            if (!_maps.TryBeginReadback(buffer)) return false;
+            try
+            {
+                if (!destination.IsEmpty) buffer.Allocation.Invalidate(offsetBytes, (ulong)destination.Length);
+                GpuReadWindow.CopyOut(buffer.MappedPointer, offsetBytes, destination);
+                return true;
+            }
+            finally
+            {
+                _maps.EndReadback(buffer);
+            }
         }
     }
 }

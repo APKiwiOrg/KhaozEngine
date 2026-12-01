@@ -1467,7 +1467,9 @@ its boundary W5.
   explicit drain, and the wait is bounded by the work already submitted against that one resource rather than
   by a frame. The alternative, mapping with `DO_NOT_WAIT` and spinning outside the lock, trades a bounded wait
   for a spin that can starve. `TryReadBuffer` is the non-blocking read and the one place that waits on neither:
-  it TRIES the lock with `Monitor.TryEnter`, polls the completion fence inside it and maps with `DO_NOT_WAIT`,
+  it checks for an open map before trying the immediate-context lock. An open map refuses with
+  `AlreadyMapped`, `Backend` and both map modes. It then tries the lock with `Monitor.TryEnter`,
+  polls the completion fence inside it and maps with `DO_NOT_WAIT`,
   answering `false` at any step that would have waited (`DXGI_ERROR_WAS_STILL_DRAWING` included), then copies
   and unmaps before releasing the lock. It never spins, because the caller polls again on a later frame.
 - The process-wide `GpuDeviceContext._lifecycleGate` is unchanged, and still serializes device creation and
@@ -1540,7 +1542,7 @@ and `AlignmentBytes`. Staging contract refusals use the shared types in `KhaozEn
 | `D3D11CompilerEvidenceStateException`, `D3D11CompilerEvidenceRefusal.ReadProfileMismatch` | Refuses a compiler read using a different fixed evidence profile. | `RequestedProfile`, `RequiredProfile` |
 | `D3D11CompilerEvidenceStateException`, `D3D11CompilerEvidenceRefusal.ReflectionNotCaptured` | Refuses a compiler read without captured reflection for every stage. | `MissingStages` |
 | `D3D11ShaderPlatformException`, `D3D11ShaderPlatformRefusal.FxcUnavailableOnPlatform` | Refuses native FXC validation on a platform without d3dcompiler. | `Compiler`, `RequiredOperatingSystem`, `SupportProbe`, `PortableValidator` |
-| `GpuStagingMapStateException`, `GpuStagingMapRefusal.AlreadyMapped` | A second map of an open resource | `Backend`, `ExistingMode`, `RequestedMode` |
+| `GpuStagingMapStateException`, `GpuStagingMapRefusal.AlreadyMapped` | An attempt to map or read an already mapped staging resource | `Backend`, `ExistingMode`, `RequestedMode` |
 | `GpuStagingMapStateException`, `GpuStagingMapRefusal.NotMapped` | An unmap of a resource without an open mapping | `Backend` |
 | `GpuStagingMapStateException`, `GpuStagingMapRefusal.CompletionNotSignaled` | A fenced read map before completion | `Command` |
 | `GpuStagingMapArgumentException`, `GpuStagingMapRefusal.StagingUsageRequired` | A resource without mappable staging usage | `ParamName` where previously supplied, `Backend`, `ResourceKind`, `RequiredBufferUsage` or `RequiredTextureUsage` |

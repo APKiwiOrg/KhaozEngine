@@ -187,9 +187,16 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             lock (_submitLock)
             {
-                GpuMapMode mode = _maps.Close(target);
-                if (!_liveness.IsDead && VulkanStagingMaps.Writes(mode))
-                    target.Allocation.Flush(0, target.SizeInBytes);
+                GpuMapMode mode = _maps.RequireMapping(target);
+                try
+                {
+                    if (!_liveness.IsDead && VulkanStagingMaps.Writes(mode))
+                        target.Allocation.Flush(0, target.SizeInBytes);
+                }
+                finally
+                {
+                    _maps.Close(target);
+                }
             }
         }
 

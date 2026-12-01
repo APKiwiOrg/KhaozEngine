@@ -29,6 +29,7 @@ public sealed partial class CandidateTests
         Assert.False(firstFence.Signaled);
 
         first.Begin();
+        Assert.False(firstFence.Signaled);
         first.UpdateBuffer(firstTarget, 0, replacement);
         first.End();
         second.End();

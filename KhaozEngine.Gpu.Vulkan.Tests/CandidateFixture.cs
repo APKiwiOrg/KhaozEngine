@@ -48,6 +48,8 @@ internal sealed class CandidateFixture : IDisposable
         OmitInstanceExtensions = 45,
         FailNextInstanceCreation = 46,
         OmitInstanceLayers = 47,
+        EnableLegacyDispatch = 50,
+        DisableLegacyDispatch = 51,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -89,6 +91,13 @@ internal sealed class CandidateFixture : IDisposable
     internal uint TransferSourceState()
         => Marshal.GetDelegateForFunctionPointer<ReadTransferSourceState>(
             NativeLibrary.GetExport(_library, "gpu_fixture_transfer_source_state"))();
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    delegate int CompleteFixtureSubmission();
+
+    internal int CompleteFirstSubmission()
+        => Marshal.GetDelegateForFunctionPointer<CompleteFixtureSubmission>(
+            NativeLibrary.GetExport(_library, "gpu_fixture_complete_first_submission"))();
 
     internal void Invoke(Command command) => _control(command);
 

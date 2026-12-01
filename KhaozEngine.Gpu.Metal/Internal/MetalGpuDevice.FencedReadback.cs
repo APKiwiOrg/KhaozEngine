@@ -45,6 +45,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
             }
 
             MetalGpuFence own = RequireFence(fence, _timeline);
+            var maps = _rings.CpuReads;
+            maps.RequireUnmappedForRead(metal);
             if (!own.Signaled)
             {
                 throw new GpuStagingMapStateException(GpuStagingMapRefusal.CompletionNotSignaled,
@@ -56,8 +58,9 @@ namespace KhaozEngine.Gpu.Metal.Internal
             }
 
             var layout = metal.SubresourceLayout(0, 0);
-            _rings.CpuReads.Map(metal, metal.CpuResource, layout.Offset, layout.Size, writable: false);
-            return metal.Mapped(subresource: 0);
+            var mapped = metal.Mapped(subresource: 0);
+            maps.OpenFencedMap(metal, metal.CpuResource, layout.Offset, layout.Size);
+            return mapped;
         }
     }
 }

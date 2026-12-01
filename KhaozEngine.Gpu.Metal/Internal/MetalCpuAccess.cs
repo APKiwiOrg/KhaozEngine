@@ -22,7 +22,7 @@ internal sealed class MetalCpuAccess(MetalCpuReadProtection protection, Func<boo
         lock (protection.Gate)
         {
             physicalBase = buffer.Ring?.CurrentSegmentBaseBytes ?? 0;
-            protection.Map(buffer, buffer.CpuResource, physicalBase, buffer.SizeInBytes, mode != GpuMapMode.Read);
+            protection.Map(buffer, buffer.CpuResource, physicalBase, buffer.SizeInBytes, mode);
         }
         // Setup flushing and readback may block. Segment rotation must remain possible during those waits.
         try { DrainForRead(mode); return buffer.Mapped(physicalBase); }
@@ -32,7 +32,7 @@ internal sealed class MetalCpuAccess(MetalCpuReadProtection protection, Func<boo
     internal MappedData Map(MetalTexture texture, GpuMapMode mode)
     {
         var layout = texture.SubresourceLayout(0, 0);
-        protection.Map(texture, texture.CpuResource, layout.Offset, layout.Size, mode != GpuMapMode.Read);
+        protection.Map(texture, texture.CpuResource, layout.Offset, layout.Size, mode);
         try { DrainForRead(mode); return texture.Mapped(subresource: 0); }
         catch { protection.Unmap(texture); throw; }
     }

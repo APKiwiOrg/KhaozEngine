@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Numerics;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -371,24 +372,20 @@ public sealed class CoverageTableBuilderTests
     [InlineData(false, true)]
     public async Task Executable_build_and_verify_publish_evidence_without_native_images(bool texturedHost, bool texturedSupport)
     {
-        string assembly = typeof(Program).Assembly.Location;
-        Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(assembly)!, "*khaoz_native*", SearchOption.AllDirectories));
         using var files = new CoverageBuildFiles(texturedHost: texturedHost, texturedSupport: texturedSupport);
         await Execute("build");
         byte[] bytes = File.ReadAllBytes(files.TablePath);
         File.Delete(files.EvidencePath);
         await Execute("verify-samples");
         Assert.Equal(bytes, File.ReadAllBytes(files.TablePath));
+        using var evidence = JsonDocument.Parse(File.ReadAllBytes(files.EvidencePath));
+        Assert.True(evidence.RootElement.GetProperty("complete").GetBoolean());
+        Assert.Equal("declared-samples-only", evidence.RootElement.GetProperty("scope").GetString());
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(bytes)), evidence.RootElement.GetProperty("tableSha256").GetString());
         async Task Execute(string command)
         {
-            var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
-            { WorkingDirectory = files.Folder, RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };
-            foreach (string argument in new[] { assembly, command, "--manifest", files.ManifestPath, "--table", files.TablePath, "--evidence", files.EvidencePath }) start.ArgumentList.Add(argument);
-            start.Environment["KE_GPU_TESTS"] = "0";
-            start.Environment.Remove("KE_RUNTIME_IMAGE_CODEC");
-            start.Environment.Remove("LD_LIBRARY_PATH");
-            start.Environment.Remove("DYLD_LIBRARY_PATH");
-            start.Environment.Remove("DYLD_FALLBACK_LIBRARY_PATH");
+            var start = CoverageToolProcess.CreateSourceWithoutNativeImages(
+                [command, "--manifest", files.ManifestPath, "--table", files.TablePath, "--evidence", files.EvidencePath], files.Folder);
             using var process = Process.Start(start)!;
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();

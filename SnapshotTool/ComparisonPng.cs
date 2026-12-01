@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using KhaozEngine.Imaging;
 
@@ -5,9 +6,13 @@ namespace SnapshotTool;
 
 internal readonly record struct ComparisonPng(byte[] Pixels, int Width, int Height)
 {
+    // Retain the visual PNG decoder's per-axis limit for comparison inputs.
+    const int MaxDimension = 1 << 24;
+
     internal static ComparisonPng Load(string path)
     {
-        PngImage png = PngReader.Decode(File.ReadAllBytes(path));
+        PngImage png = PngReader.Decode(File.ReadAllBytes(path), Array.MaxLength, outputPixelBytes: 4,
+            maxDimension: MaxDimension);
         if (png is { Channels: 4, BitDepth: 8 })
             return new ComparisonPng(png.Bytes, png.Width, png.Height);
 

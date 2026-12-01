@@ -14,14 +14,16 @@ namespace KhaozEngine.Tests.Tools.Coverage;
 
 public sealed class CoverageVerifyProcessTests
 {
-    [Fact]
-    public async Task Verify_publishes_complete_dense_and_whole_skin_evidence()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Verify_publishes_complete_dense_and_whole_skin_evidence(bool texturedHost)
     {
-        using var files = Files();
-        Assert.Equal(0, Program.Main(Args(files, "build")));
+        using var files = Files(texturedHost);
+        Assert.Equal(0, (await ExecuteStock("build")).ExitCode);
         // A full verification has its own evidence scope and can replace sample evidence for these same inputs.
         File.Delete(files.EvidencePath);
-        var result = await Execute(files);
+        var result = await ExecuteStock("verify");
         Assert.Equal(0, result.ExitCode);
         Assert.Empty(result.Error);
         using var json = JsonDocument.Parse(File.ReadAllBytes(files.EvidencePath));
@@ -40,8 +42,11 @@ public sealed class CoverageVerifyProcessTests
         Assert.Equal(0, replay.GetProperty("changedRecordUpperEstimateMm").GetDouble());
         Assert.Equal(0, replay.GetProperty("unresolvedChangedRecordPoses").GetInt32());
         byte[] accepted = File.ReadAllBytes(files.EvidencePath);
-        Assert.Equal(0, (await Execute(files)).ExitCode);
+        Assert.Equal(0, (await ExecuteStock("verify")).ExitCode);
         Assert.Equal(accepted, File.ReadAllBytes(files.EvidencePath));
+
+        Task<(int ExitCode, string Error)> ExecuteStock(string command) =>
+            Run(CoverageToolProcess.CreateSourceWithoutNativeImages(Args(files, command), files.Folder));
     }
 
     [Theory]
@@ -197,9 +202,9 @@ public sealed class CoverageVerifyProcessTests
         Assert.Equal(0, (await Execute(files)).ExitCode);
     }
 
-    internal static CoverageBuildFiles Files()
+    internal static CoverageBuildFiles Files(bool texturedHost = false)
     {
-        var files = new CoverageBuildFiles("task7");
+        var files = new CoverageBuildFiles("task7", texturedHost: texturedHost);
         var rows = new JsonArray();
         for (int i = 0; i < 5; i++)
         {
@@ -220,12 +225,17 @@ public sealed class CoverageVerifyProcessTests
         return files;
     }
     static string[] Args(CoverageBuildFiles files, string command) => [command, "--manifest", files.ManifestPath, "--table", files.TablePath, "--evidence", files.EvidencePath];
-    static async Task<(int ExitCode, string Error)> Execute(CoverageBuildFiles files)
+    static Task<(int ExitCode, string Error)> Execute(CoverageBuildFiles files)
     {
         var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         start.ArgumentList.Add(typeof(Program).Assembly.Location);
         foreach (string arg in Args(files, "verify")) start.ArgumentList.Add(arg);
         start.Environment["KE_GPU_TESTS"] = "0";
+        return Run(start);
+    }
+
+    static async Task<(int ExitCode, string Error)> Run(ProcessStartInfo start)
+    {
         using var process = Process.Start(start)!;
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();

@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection.PortableExecutable;
 using System.Threading.Tasks;
 using KhaozEngine.Imaging;
 using Xunit;
 using SnapshotTool;
+using static KhaozEngine.Tests.Imaging.PngReaderTests;
 
 namespace KhaozEngine.Tests.Snapshot
 {
@@ -63,15 +65,16 @@ namespace KhaozEngine.Tests.Snapshot
         [InlineData("score")]
         public async Task PngComparisonRunsWithoutTheNativeImageLibrary(string verb)
         {
-            string assembly = typeof(DiffCommands).Assembly.Location;
-            Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(assembly)!, "*khaoz_native*", SearchOption.AllDirectories));
+            string deployment = Directory.CreateDirectory(Path_("deployment")).FullName;
+            string assembly = DeployManagedTool(deployment);
+            Assert.Empty(Directory.EnumerateFiles(deployment, "*khaoz_native*", SearchOption.AllDirectories));
             string image = WriteSolidPng("red.png", 255, 0, 0, w: 1, h: 1);
             string golden = Path_("red.txt");
             File.WriteAllText(golden, "# KhaozEngine golden grid 1x1\n1 0 0\n");
 
             var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
             {
-                WorkingDirectory = _dir,
+                WorkingDirectory = deployment,
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -88,6 +91,36 @@ namespace KhaozEngine.Tests.Snapshot
             Task<string> error = child.StandardError.ReadToEndAsync();
             await child.WaitForExitAsync();
             Assert.True(child.ExitCode == DiffCommands.ExitPass, $"Exit {child.ExitCode}. {await output}{await error}");
+        }
+
+        static string DeployManagedTool(string deployment)
+        {
+            string assembly = typeof(DiffCommands).Assembly.Location;
+            foreach (string library in Directory.EnumerateFiles(Path.GetDirectoryName(assembly)!, "*.dll"))
+            {
+                using var image = new PEReader(File.OpenRead(library));
+                if (image.HasMetadata)
+                    File.Copy(library, Path.Combine(deployment, Path.GetFileName(library)));
+            }
+            foreach (string extension in new[] { "deps.json", "runtimeconfig.json" })
+            {
+                string manifest = Path.ChangeExtension(assembly, extension);
+                File.Copy(manifest, Path.Combine(deployment, Path.GetFileName(manifest)));
+            }
+            return Path.Combine(deployment, Path.GetFileName(assembly));
+        }
+
+        [Fact]
+        public void ComparisonAdmitsEightKSquareRgbaBeforeReadingImageData()
+        {
+            byte[] header = Join(Signature, Chunk("IHDR", Header(8192, 8192, 8, 6, 0)));
+            string path = Path_("header.png");
+            File.WriteAllBytes(path, header);
+
+            var defaultRefusal = Assert.Throws<PngDecodeDataException>(() => PngReader.Decode(header));
+            Assert.Equal(PngDecodeRefusal.DecodedAllocationCapExceeded, defaultRefusal.Reason);
+            var comparisonRefusal = Assert.Throws<PngDecodeDataException>(() => ComparisonPng.Load(path));
+            Assert.Equal(PngDecodeRefusal.EndChunkMissing, comparisonRefusal.Reason);
         }
 
         // ---- diff ----

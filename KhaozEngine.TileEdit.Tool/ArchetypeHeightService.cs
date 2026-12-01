@@ -49,24 +49,16 @@ public sealed class ArchetypeHeightService(TileEditSession session)
             })
             .ToArray());
 
-        var geometry = new GltfTileMeshGeometry(root);
+        var geometry = new ArchetypeMeshHeights(root);
         var entries = new List<MeasuredArchetypeHeight>(archetypes.Length);
         foreach (TileObjectArchetype a in archetypes)
         {
-            float? height = null;
-            string? error;
-            if (geometry.TryLoad(a.MeshRef, out var mesh, out string? failure))
+            var (height, error) = geometry.Measure(a.MeshRef);
+            if (height is float top && !(float.IsFinite(top) && top > 0f))
             {
-                float top = mesh.Max.Y;
-                error = top > 0f
-                    ? null
-                    : $"the model top is {top.ToString(CultureInfo.InvariantCulture)} m, not above 0, so this " +
-                      "archetype needs a hand-set height.";
-                if (error is null) height = top;
-            }
-            else
-            {
-                error = $"the archetype's mesh did not load ({failure}).";
+                height = null;
+                error = $"the model top is {top.ToString(CultureInfo.InvariantCulture)} m, not above 0, so this " +
+                    "archetype needs a hand-set height.";
             }
             entries.Add(new MeasuredArchetypeHeight(a.Id, a.CollisionKind.ToString(), height, a.CollisionHeight, error));
         }

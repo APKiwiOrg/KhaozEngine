@@ -74,7 +74,7 @@ public sealed class PngDecodeDataException : MalformedDataException
     /// <summary>The decoded raster byte count calculated from IHDR. Null when this identifier does not apply.</summary>
     public long? RasterBytes { get; init; }
 
-    /// <summary>The maximum palette-expanded byte count, or raster byte count for other color types. Null when this identifier does not apply.</summary>
+    /// <summary>The largest of the raster, palette expansion and requested packed output byte counts. Null when this identifier does not apply.</summary>
     public long? ExpandedBytes { get; init; }
 
     /// <summary>The filtered byte count calculated from IHDR, including row filter bytes. Null when this identifier does not apply.</summary>

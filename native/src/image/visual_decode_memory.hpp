@@ -1,5 +1,7 @@
 #pragma once
 
+#include "khaoz/khaoz_image.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -103,6 +105,8 @@ class DecodeMemory {
         Allocation* previous;
         Allocation* next;
     };
+
+    static_assert(sizeof(Allocation) <= KHAOZ_IMAGE_ALLOCATION_HEADER_BYTES);
 
     static Allocation* allocation(void* data) noexcept { return static_cast<Allocation*>(data) - 1; }
 

@@ -36,11 +36,7 @@ namespace KhaozEngine.Render3D
                 || (ChannelImage(mat, "Emissive") != null && ReadEmissiveFactor(mat) != Vector3.Zero);
         }
 
-        /// <summary>Decode a material's baseColor / normal / metallicRoughness / emissive textures to raw RGBA8 and
-        /// read its alpha cutoff and emissive factor. Each absent or undecodable channel becomes a null map
-        /// (graceful degrade, never a throw). metallicRoughness is passed through unchanged (the shader reads
-        /// roughness from .g); normal stays tangent-space RGB. <paramref name="assetDirectory"/> is the folder an
-        /// external image resolves against, null for a glb read from memory.</summary>
+        /// <summary>Reads a material's maps as RGBA8 with its alpha cutoff and emissive factor. Absent, corrupt or unsupported image data is a null map, and an unavailable native image library throws <see cref="KhaozEngine.Render2D.ImageDecodeException"/>.</summary>
         static GltfMaterialMaps ReadMaterialMaps(GltfMaterial? mat, string? assetDirectory)
         {
             if (mat == null) return default;   // all-null (alpha cutoff 0 = OPAQUE, no emissive)

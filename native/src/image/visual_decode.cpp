@@ -2,6 +2,7 @@
 
 #include "abi/last_error.hpp"
 #include "bmp_compatibility.hpp"
+#include "png_image_data.hpp"
 #include "visual_decode_memory.hpp"
 
 #include <limits>
@@ -82,6 +83,11 @@ khaoz_status read_header(std::span<const uint8_t> encoded, khaoz_image_info& inf
                       "Unrecognized visual image format.");
     }
 
+    if (read == stbi__png_info && png_has_cgbi(encoded.subspan(8))) {
+        return refuse(info, KHAOZ_ERROR_UNSUPPORTED, KHAOZ_IMAGE_REASON_UNSUPPORTED,
+                      "CgBI PNG channel order and premultiplied alpha are unsupported.");
+    }
+
     stbi_info_res header{};
     const bool found = read(&stream, &header) != 0;
     if (const khaoz_status status = memory_result(memory, info); status != KHAOZ_OK) {
@@ -110,6 +116,8 @@ khaoz_status read_header(std::span<const uint8_t> encoded, khaoz_image_info& inf
 }
 
 } // namespace
+
+size_t jpeg_workspace_bytes() noexcept { return sizeof(stbi__jpeg); }
 
 khaoz_status probe(const uint8_t* encoded, int length, khaoz_image_info& info) noexcept {
     DecodeMemory memory(unbounded);

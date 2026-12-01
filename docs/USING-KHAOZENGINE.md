@@ -3915,6 +3915,9 @@ inside the callback: the command list it is recording into still names them unti
 - `ImageRgba` (CPU, no GPU): `ImageRgba.Load(path)` / `Decode(bytes)` / `Surface2D.LoadImageRgba(path)` give a
   tightly-packed RGBA8 image with `AlphaAt` / `IsOpaqueAt(threshold)` for opaque-pixel collision masks. Pass
   `img.Pixels` to `Surface2D.CreateTexture` to also draw it without re-decoding.
+- Visual decoding uses the native codec by default on the four supported desktop RIDs. See the
+  [visual image decoding contract](../KhaozEngine.Render2D/README.md#visual-image-decoding) for configuration,
+  HDR support and structured refusals.
 - Offscreen capture (headless / tooling): `Surface2D.CaptureToTexture(...)` and `CaptureToRgba(...)`.
 - Blend mode: `batch.BlendMode = BlendMode.Additive` switches subsequent draws to additive compositing (glows,
   sparks, beams); it can change mid-batch (per quad) and painter's order is preserved across modes. Each `Begin`
@@ -4458,8 +4461,11 @@ scene.Draw(gun, sockets["socket_nose"] * shipWorld, Color.White);
   tangent-space RGB). Upload them with `scene.LoadSurfaceMaps(maps)` → `SurfaceMaps`, or skip a step with the
   one-call overloads `scene.LoadMesh(mesh, maps)` / `scene.LoadSkinnedMesh(mesh, maps)` (both taking a
   `GltfMaterialMaps`), whose mesh owns its map references and releases them when it unloads. Path overloads read
-  embedded GLB images and external image files. A material with no textures, or a missing/undecodable image, yields an
-  all-absent bundle (`maps.IsEmpty`) and falls back to the renderer defaults, never a throw. The default
+  embedded GLB images and external image files. A material with no textures, or an image that is absent or holds
+  corrupt or unsupported data, yields an absent map and falls back to the renderer defaults (`maps.IsEmpty` when
+  every map is absent). An unavailable or incompatible native image library is not image data. The loader then
+  throws `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and its `BackendFailure` record, see
+  [visual image decoding](../KhaozEngine.Render2D/README.md#visual-image-decoding). The default
   explicit-`SurfaceMaps` path is unchanged, so this is purely a convenience on top.
   For a GLB snapshot, use `LoadSkinnedWithMaterial(glb, identity)` and
   [read the clips from the same bytes](#under-the-hood-the-pieces-characteravatar-composes).
@@ -12569,7 +12575,10 @@ format, argument and JSON value-reading failures are translated only while readi
 original exceptions, and strict validation keeps `GltfImportStateException` with `ValidationFailed`.
 Every byte overload requires a nonblank `identity`. Null throws `ArgumentNullException`, and empty or whitespace
 throws `ArgumentException`. The strict overload's metadata admission can refuse earlier with `GltfDecodeRefusal`
-and `GltfDecodeStatus.Invalid`.
+and `GltfDecodeStatus.Invalid`. Its image decode refuses with `GltfDecodeStatus.BackendUnavailable` and the
+codec's `BackendFailure` record when the native image library is unavailable or incompatible. The ordinary
+material-reading overloads keep corrupt or unsupported image data as an absent map, and throw
+`ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and the same record for that library failure.
 `PropLoader` normalization uses `PropLoadRefusal.DeclaredHeightOutsideRange`, `NoMeasurableHeight` or
 `ScaleOutsideRange` with the declared or measured values and validation bounds. Empty material parts use
 `PropLoadArgumentException`, `PropLoadRefusal.MaterialPartsEmpty`, `PartCount` and `ParamName`.

@@ -51,7 +51,7 @@ GPU-free building blocks almost every other package sits on.
 | [KhaozEngine.Content](../KhaozEngine.Content/README.md) | Loads JSON configuration, validates schemas, and enforces content schemas during consumer builds. | Diagnostics, Serialization, Primitives (+ JsonSchema.Net) | Every umbrella |
 | [KhaozEngine.Ecs](../KhaozEngine.Ecs/README.md) | Archetype entity-component system with by-reference components, safe iteration, deferred commands, parallel queries, and world snapshots. | Serialization, Simulation, Primitives | Every umbrella |
 | [KhaozEngine.Determinism](../KhaozEngine.Determinism/README.md) | Controls and restores per-thread floating-point settings for deterministic fixed-tick simulations. | Diagnostics | Every umbrella |
-| [KhaozEngine.Imaging](../KhaozEngine.Imaging/README.md) | PNG reading and writing, JPEG encoding, thumbnail decoding and image regression comparisons. | Primitives | Every umbrella |
+| [KhaozEngine.Imaging](../KhaozEngine.Imaging/README.md) | BCL PNG reading and writing, JPEG encoding, thumbnail decoding and image regression comparisons. | Primitives | Every umbrella |
 | [KhaozEngine.Http](../KhaozEngine.Http/README.md) | Sends HTTP requests with bounded attempts, per-attempt timeouts, configurable backoff, and cancellation-aware retries. | None | Every umbrella |
 
 ## GPU and windowing
@@ -72,7 +72,7 @@ What draws, plays and lays out a frame, plus the game loop and headless screensh
 
 | Package | What it gives you | Depends on | Carried by |
 |---|---|---|---|
-| [KhaozEngine.Render2D](../KhaozEngine.Render2D/README.md) | Sprites, fonts, text layout, cameras, primitives and offscreen capture. | Windowing, Gpu, Primitives, Imaging, Native | Game2D, Game3D |
+| [KhaozEngine.Render2D](../KhaozEngine.Render2D/README.md) | Sprites, fonts, visual RGBA8 decoding with a native desktop default, text layout, cameras, primitives and offscreen capture. | Windowing, Gpu, Primitives, Imaging, Native | Game2D, Game3D |
 | [KhaozEngine.Render3D](../KhaozEngine.Render3D/README.md) | Mesh rendering, animation, materials, lighting, shadows, cameras, water, visual effects and skinned GLB loading from paths or bytes. | Windowing, Gpu, Render2D, Collision, Physics, Primitives, Diagnostics | Game3D |
 | [KhaozEngine.Render3D.Ecs](../KhaozEngine.Render3D.Ecs/README.md) | Components and a scene binder for drawing entities with 3D transforms, meshes and materials. | Ecs, Render3D | Game3D |
 | [KhaozEngine.Gui](../KhaozEngine.Gui/README.md) | Immediate-mode controls, retained widgets, screen stacks, menus, notifications and editor tools. | App, Windowing, Render2D, Updates, Diagnostics, Netcode | Game2D, Game3D |

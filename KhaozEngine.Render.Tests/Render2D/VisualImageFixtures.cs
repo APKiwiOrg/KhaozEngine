@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using System.IO.Compression;
 using KhaozEngine.Imaging;
 using KhaozEngine.Render2D;
 
@@ -22,7 +23,17 @@ internal static class VisualImageFixtures
         "png" when bounded => Png.Encode(Raster(96, 80), 96, 80),
         "png" => Png.Encode(Sample(), Width, Height),
         "png-realloc" => PngWithSplitImageData(),
+        "png-expansion" => PngWithExtraInflatedData(),
+        "png-bad-tail" => PrefixPng(cgbi: false),
+        "png-truncated-idat" => PngWithTruncatedChunk("IDAT"u8),
+        "png-truncated-ancillary" => PngWithTruncatedChunk("tEXt"u8),
+        "png-missing-iend" => Encode("png")[..^12],
+        "png-trailing-bytes" => [.. Encode("png"), .. new byte[512]],
+        "png-cgbi" => PrefixPng(cgbi: true),
+        "jpeg-padded" => JpegWithInsertedMarker(false),
+        "jpeg-lossless-before-sof" => JpegWithInsertedMarker(true),
         "jpeg" => JpegWriter.Encode(Raster(96, 80), 96, 80, 90),
+        "jpeg-tiny" => JpegWriter.Encode(Sample(), Width, Height, 90),
         "bmp" => Bmp(),
         "bmp-top-down" => Bmp(topDown: true),
         "bmp-top-down-bitfields" => Bmp(topDown: true, depth: 32, bitfields: true),
@@ -33,8 +44,11 @@ internal static class VisualImageFixtures
         "gif" => Gif(),
         "hdr" => RleHdr(),
         "hdr-flat" => FlatHdr(),
+        "hdr-flat-wide" => WideFlatHdr(),
         "psd" => Psd(),
         "tga" => Tga(),
+        _ when Path.GetExtension(format) is ".png" or ".jpg" =>
+            File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "image-decode", format)),
         _ => throw new ArgumentOutOfRangeException(nameof(format)),
     };
 
@@ -58,14 +72,84 @@ internal static class VisualImageFixtures
         return rebuilt.ToArray();
     }
 
-    private static void WriteImageData(Stream stream, ReadOnlySpan<byte> payload)
+    private static byte[] PngWithExtraInflatedData()
+    {
+        const int dataOffset = 41;
+        byte[] pixels = Sample();
+        byte[] png = Png.Encode(pixels, Width, Height);
+        int originalLength = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(dataOffset - 8));
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
+        {
+            for (int row = 0; row < Height; row++)
+            {
+                zlib.WriteByte(0);
+                zlib.Write(pixels.AsSpan(row * Width * 4, Width * 4));
+            }
+            zlib.Write(new byte[4096]);
+        }
+
+        using var rebuilt = new MemoryStream();
+        rebuilt.Write(png.AsSpan(0, dataOffset - 8));
+        WriteImageData(rebuilt, compressed.ToArray());
+        rebuilt.Write(png.AsSpan(dataOffset + originalLength + 4));
+        return rebuilt.ToArray();
+    }
+
+    private static byte[] JpegWithInsertedMarker(bool frame)
+    {
+        byte[] jpeg = Encode("rgb444-progressive0.jpg");
+        int offset = 4 + BinaryPrimitives.ReadUInt16BigEndian(jpeg.AsSpan(4));
+        byte[] insertion = frame ? [255, 195, 0, 11, 8, 0, 1, 0, 1, 1, 1, 17, 0] : [0];
+        return [.. jpeg.AsSpan(0, offset), .. insertion, .. jpeg.AsSpan(offset)];
+    }
+
+    private static byte[] PngWithTruncatedChunk(ReadOnlySpan<byte> chunk)
+    {
+        byte[] png = Encode("png");
+        return [.. png.AsSpan(0, png.Length - 12), 0, 0, 0, 32, .. chunk, 0, 0, 0, 0];
+    }
+
+    private static byte[] PrefixPng(bool cgbi)
+    {
+        const int dataOffset = 41;
+        byte[] pixels = Sample();
+        byte[] png = Png.Encode(pixels, Width, Height);
+        int originalLength = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(dataOffset - 8));
+        const byte rowSize = Width * 4;
+        const byte rawSize = (rowSize + 1) * Height;
+        using var data = new MemoryStream();
+        if (!cgbi)
+            data.Write([0x78, 0x01]);
+        data.Write([(byte)(cgbi ? 1 : 0), rawSize, 0, (byte)(255 - rawSize), 255]);
+        for (int row = 0; row < Height; row++)
+        {
+            data.WriteByte(0);
+            data.Write(pixels.AsSpan(row * rowSize, rowSize));
+        }
+        if (!cgbi)
+            data.WriteByte(7);
+
+        using var rebuilt = new MemoryStream();
+        rebuilt.Write(png.AsSpan(0, 8));
+        if (cgbi)
+            WriteChunk(rebuilt, "CgBI"u8, []);
+        rebuilt.Write(png.AsSpan(8, dataOffset - 16));
+        WriteImageData(rebuilt, data.ToArray());
+        rebuilt.Write(png.AsSpan(dataOffset + originalLength + 4));
+        return rebuilt.ToArray();
+    }
+
+    private static void WriteImageData(Stream stream, ReadOnlySpan<byte> payload) => WriteChunk(stream, "IDAT"u8, payload);
+
+    private static void WriteChunk(Stream stream, ReadOnlySpan<byte> kind, ReadOnlySpan<byte> payload)
     {
         Span<byte> word = stackalloc byte[4];
         BinaryPrimitives.WriteInt32BigEndian(word, payload.Length);
         stream.Write(word);
-        stream.Write("IDAT"u8);
+        stream.Write(kind);
         stream.Write(payload);
-        uint crc = Crc32(Crc32(uint.MaxValue, "IDAT"u8), payload);
+        uint crc = Crc32(Crc32(uint.MaxValue, kind), payload);
         BinaryPrimitives.WriteUInt32BigEndian(word, ~crc);
         stream.Write(word);
     }
@@ -178,6 +262,12 @@ internal static class VisualImageFixtures
         .. "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 3\n"u8,
         128, 0, 0, 129, 0, 128, 0, 129, 0, 0, 128, 129,
         80, 28, 1, 124, 10, 40, 90, 127, 10, 10, 10, 128,
+    ];
+
+    private static byte[] WideFlatHdr() =>
+    [
+        .. "#?RGBE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 8\n"u8,
+        .. new byte[8 * 2 * 4],
     ];
 
     private static byte[] Gif()

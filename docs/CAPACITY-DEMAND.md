@@ -409,6 +409,50 @@ If the native allocator refuses an allocation, the same gate reports the attempt
 including the RGBA destination and any realloc overlap. Both checks use the caller's allowance
 and its originating profile fields.
 
+The gate takes the larger of the native and managed live heap stages for the encoded layout.
+Each tracked allocation uses the 32-byte bookkeeping bound
+`KHAOZ_IMAGE_ALLOCATION_HEADER_BYTES`. The caller allowance remains the native allocator's
+hard cap. Fixed call stack and system allocator metadata are outside these heap estimates.
+
+- **PNG** first validates complete chunk framing through IEND. The declared length of each
+  chunk must fit the input. The model, count and decoders use that envelope, and trailing bytes
+  beyond IEND do not contribute to decoder scratch. PNG adds a filter byte per packed row. Adam7 sums the nonempty passes with their own row
+  widths. Native inflates only the exact scanline payload. Reconstruction holds the inflated
+  rows, its raster and two packed filter rows, and Adam7 also holds the full interleaved raster.
+  Native frees the inflated rows before palette or channel conversion. The estimate charges
+  the final format conversion, including simultaneous RGBA16 and RGBA8 during depth reduction.
+  Grayscale reserves a possible transparency channel.
+- **Managed PNG** starts IDAT storage at the larger of 4,096 bytes and the first nonempty chunk.
+  IDAT growth charges both blocks. The port also holds its read transfer array at twice the
+  largest request that grew it, including old and new arrays during growth. Inflation starts
+  from its non-interlaced row guess and doubles as needed, charging the old and new blocks.
+  The inflated allocation stays live through reconstruction and palette conversion. A
+  count-only DEFLATE pass walks the IDAT chunks before managed pixel decode. It counts surplus
+  inflated bytes as well and uses that length to price the same growth stages. Native ignores
+  bytes that would inflate beyond the scanlines, including an invalid DEFLATE remainder.
+- **JPEG** charges the whole MCU-padded component planes and alignment, the resampling rows,
+  the RGBA8 output, and the 20,480-byte fixed workspace reserve. Progressive frames add two
+  coefficient bytes per padded sample plus their own plane alignment. Native releases
+  coefficients before resampling and uses the larger of those stages. StbImageSharp retains
+  coefficients through resampling and conversion, so its stage includes both.
+- **Encoded bytes and delivery** are accounted for by their owners. Native borrows its input
+  and reserves the caller destination throughout decode. The managed estimate charges its
+  `encoded.ToArray()` as well as simultaneous unmanaged and managed RGBA at final copy.
+  Strict glTF and map material reservations pass the evaluated decoder demand into decode
+  so the managed count runs once per logical image in a strict glTF load. Admission and decode
+  use the same GLB document and look up each texture's demand by its image index. The caller keeps
+  the input unchanged throughout the call. The model loader borrows the caller's array segment or
+  copies non-array-backed input once for its stream. SharpGLTF reads the chunks into its own arrays.
+  Managed PNG evaluation uses the fixed decode ceiling. Reservation checks the live balance. Composed loaders account
+  for their own model or defensive resource copy and retained RGBA separately.
+
+`ImageDecodeAdmission.PeakBytesFor` uses the layout estimate to gate both providers. The
+managed PNG pass adjusts the gate's requested bytes when surplus needs more memory.
+The JPEG gate adds the fixed workspace reserve to `maxPeakBytes`, saturating at
+`long.MaxValue`. PNG uses the supplied allowance directly. Both paths refuse a budget
+below the evaluated demand before pixel decode. CgBI PNG and JPEG frame types that the
+decoder cannot read return the typed unsupported result.
+
 | Source | Site expression | Limit expression |
 | --- | --- | --- |
 | KhaozEngine.Render2D/ImageDecodeAdmission.cs | `"ImageRgba.MaxPeakBytes.1"` | `"MaxPeakBytes"` |

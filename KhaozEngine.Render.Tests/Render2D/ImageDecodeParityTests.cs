@@ -51,36 +51,70 @@ public class ImageDecodeParityTests
         Assert.Equal(managed, native);
     }
 
-    [NativeFact]
-    public async Task NativeFlatHdrConvertsEveryScanlineWithOpaqueAlpha()
+    [NativeTheory]
+    [InlineData(null)]
+    [InlineData("native")]
+    public async Task NativeFlatHdrConvertsEveryScanlineWithOpaqueAlpha(string? provider)
     {
-        string managed = await ImageDecodeProcess.Run("managed", "decode", "hdr-flat");
-        string native = await ImageDecodeProcess.Run("native", "decode", "hdr-flat");
-        Assert.StartsWith("3x2:/wAA/wD/AP8AAP//", managed);
+        string native = await ImageDecodeProcess.Run(provider, "decode", "hdr-flat");
         Assert.Equal("3x2:/xUV/xX/Ff8VFf//KxsH/yxQdP88PDz/", native);
     }
 
+    [Theory]
+    [InlineData("hdr-flat")]
+    [InlineData("hdr-flat-wide")]
+    public Task ManagedDecoderRefusesFlatHdr(string format) =>
+        ImageDecodeProcess.Run("managed", "flat-hdr-refusal", format);
+
     [NativeTheory]
-    [InlineData("jpeg")]
-    [InlineData("png")]
-    public async Task BoundedDecodeMatchesManagedAtTheDeclaredAllowance(string format)
+    [InlineData("jpeg", "bounded")]
+    [InlineData("jpeg-tiny", "bounded")]
+    [InlineData("png", "bounded")]
+    [InlineData("png-realloc", "bounded")]
+    [InlineData("rgba8-interlace0.png", "bounded")]
+    [InlineData("rgba8-interlace1.png", "bounded")]
+    [InlineData("rgba16-interlace0.png", "bounded")]
+    [InlineData("rgba16-interlace1.png", "bounded")]
+    [InlineData("rgb444-progressive0.jpg", "bounded")]
+    [InlineData("rgb444-progressive1.jpg", "bounded")]
+    [InlineData("rgb420-progressive0.jpg", "bounded")]
+    [InlineData("rgb420-progressive1.jpg", "bounded")]
+    [InlineData("palette2.png", "bounded")]
+    [InlineData("png-expansion", "bounded-expansion")]
+    [InlineData("png-bad-tail", "native-prefix")]
+    [InlineData("png-cgbi", "unsupported")]
+    [InlineData("png-truncated-idat", "invalid-envelope")]
+    [InlineData("png-truncated-ancillary", "invalid-envelope")]
+    [InlineData("png-missing-iend", "invalid-envelope")]
+    [InlineData("png-trailing-bytes", "after-iend")]
+    [InlineData("jpeg-padded", "bounded")]
+    [InlineData("jpeg-lossless-before-sof", "unsupported")]
+    [InlineData("rgba16-interlace1.png", "composed-boundary")]
+    [InlineData("webp-fallback", "texture-override")]
+    [InlineData("duplicate-images", "invalid-document")]
+    [InlineData("two-images", "budget-release")]
+    [InlineData("map-material", "composed-count")]
+    [InlineData("map-tiers", "composed-count")]
+    [InlineData("corrupt-image", "absent-map")]
+    public async Task BoundedDecodeMatchesManagedAtTheDeclaredAllowance(string format, string scenario)
     {
-        string managed = await ImageDecodeProcess.Run("managed", "bounded", format);
-        string native = await ImageDecodeProcess.Run("native", "bounded", format);
+        string managed = await ImageDecodeProcess.Run("managed", scenario, format);
+        string native = await ImageDecodeProcess.Run("native", scenario, format);
         Assert.Equal(managed, native);
     }
 
     [NativeFact]
     public async Task ComposedStartupIconAndWorkerDecodeShareTheFrozenProvider()
     {
-        string result = await ImageDecodeProcess.Run("native", "startup-icon");
+        string result = await ImageDecodeProcess.Run(null, "startup-icon");
         Assert.Equal(Convert.ToBase64String(VisualImageFixtures.Sample()), result);
     }
 
     [NativeTheory]
+    [InlineData(null)]
     [InlineData("managed")]
     [InlineData("native")]
-    public async Task StaleAbiRefusesExplicitNativeAndLeavesManagedUsable(string provider)
+    public async Task StaleAbiRefusesNativeSelectionAndLeavesManagedUsable(string? provider)
     {
         await ImageDecodeProcess.Run(provider, "stale-abi");
     }
@@ -132,14 +166,21 @@ public class ImageDecodeParityTests
         Assert.Equal(VisualImageFixtures.Sample(), pixels);
     }
 
-    [NativeFact]
-    public async Task DeclaredPngBudgetRefusesReallocOverlapAndHigherBudgetSucceeds()
+    [NativeTheory]
+    [InlineData("png-realloc", "allocator")]
+    [InlineData("png-expansion", "allocator")]
+    [InlineData("png-expansion", "facade")]
+    public Task PngBudgetRefusalReportsRequiredPeak(string format, string entryPoint)
     {
-        byte[] png = VisualImageFixtures.Encode("png-realloc");
+        if (entryPoint == "facade")
+            return ImageDecodeProcess.Run("native", "facade-native-refusal", format);
+
+        byte[] png = VisualImageFixtures.Encode(format);
         ImageDecodeInfo info = ImageDecodeAdmission.Probe(png);
-        long allowance = ImageDecodeAdmission.Demand(info);
         int count = info.Width * info.Height;
         var pixels = new byte[count * 4];
+        var measured = NativeVisualImageCodec.DecodeInto(png, pixels, info.Width, info.Height);
+        long allowance = checked((long)measured.CombinedBytes - 1);
         byte[] untouched = Filled(pixels);
         var failure = Assert.Throws<ImageDecodeException>(() =>
             NativeVisualImageCodec.DecodeInto(png, pixels, info.Width, info.Height, allowance, count));
@@ -150,10 +191,7 @@ public class ImageDecodeParityTests
         var peak = NativeVisualImageCodec.DecodeInto(png, pixels, info.Width, info.Height, required, count);
         Assert.Equal((ulong)required, peak.CombinedBytes);
         Assert.Equal(VisualImageFixtures.Sample(), pixels);
-
-        string managed = await ImageDecodeProcess.Run("managed", "bounded", "png-realloc");
-        Assert.Equal($"{info.Width}x{info.Height}:{Convert.ToBase64String(pixels)}", managed);
-        await ImageDecodeProcess.Run("native", "bounded-refusal", "png-realloc");
+        return Task.CompletedTask;
     }
 
     [NativeFact]

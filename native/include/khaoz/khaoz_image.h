@@ -8,6 +8,8 @@ extern "C" {
 #endif
 
 #define KHAOZ_IMAGE_RECORD_VERSION 1u
+#define KHAOZ_IMAGE_JPEG_WORKSPACE_BYTES 20480u
+#define KHAOZ_IMAGE_ALLOCATION_HEADER_BYTES 32u
 
 enum khaoz_image_reason {
     KHAOZ_IMAGE_REASON_NONE = 0,

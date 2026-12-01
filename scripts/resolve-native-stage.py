@@ -134,7 +134,7 @@ def matches_run(metadata, run):
     return all(metadata.get(key) == value for key, value in expected.items()) and same_repository(metadata)
 
 
-def pull_request_jobs(run):
+def attempt_jobs(run):
     run_id = run["databaseId"]
     if type(run_id) is not int or run_id <= 0:
         return None
@@ -184,7 +184,7 @@ def rows_for_job(job):
 
 def pull_request_checkout(run):
     try:
-        job = producer(pull_request_jobs(run), PACKAGE_JOB)
+        job = producer(attempt_jobs(run), PACKAGE_JOB)
     except ValueError:
         return None
     return checkout_from_job(job, rows_for_job(job))
@@ -197,7 +197,7 @@ def verified_checkout(run, origin, *, observed_checkout=None):
         return False
     pull_request = run["event"] == "pull_request"
     expected = (observed_checkout or pull_request_checkout(run)) if pull_request else head
-    if commit != expected:
+    if commit != expected or (observed_checkout is not None and observed_checkout != expected):
         return False
     actual, parents = checkout_identity(commit)
     return origin == actual and (not pull_request or (len(parents) == 2 and head in parents))
@@ -284,12 +284,12 @@ def check_stage(stage, domains, source):
     return stage
 
 
-def pr_stage_inputs(run, scratch, native_inputs):
-    jobs = pull_request_jobs(run)
+def immutable_stage_inputs(run, scratch, native_inputs):
+    jobs = attempt_jobs(run)
     pack_job = producer(jobs, PACKAGE_JOB)
     rows = rows_for_job(pack_job)
     checkout = checkout_from_job(pack_job, rows)
-    if not checkout:
+    if not checkout or (run["event"] != "pull_request" and checkout != run["headSha"]):
         return None
     package_artifact = logged_upload(pack_job, rows, PACKAGE_ARTIFACT)
     package = scratch / "package"
@@ -311,6 +311,8 @@ def pr_stage_inputs(run, scratch, native_inputs):
         artifacts[name] = artifact
     for name, artifact in artifacts.items():
         download_verified(artifact, parts / name)
+    print(f"native-stage: verified attempt {pack_job['run_attempt']} package {package_artifact} RID parts {artifacts}",
+          file=sys.stderr)
     return match
 
 
@@ -343,9 +345,8 @@ def hosted_stage(cache, domains, source, *, verify_repository=False):
         with tempfile.TemporaryDirectory(prefix=".stage-", dir=cache.parent) as temp:
             scratch = Path(temp)
             try:
-                if verify_repository and not pull_request and not matches_run(github_object(f"actions/runs/{run_id}"), run):
-                    continue
-                collect = pr_stage_inputs if pull_request else named_stage_inputs
+                immutable = pull_request or verify_repository
+                collect = immutable_stage_inputs if immutable else named_stage_inputs
                 match = collect(run, scratch, source["native_inputs"])
                 if match is None:
                     continue
@@ -357,7 +358,7 @@ def hosted_stage(cache, domains, source, *, verify_repository=False):
                     raise ValueError("RID parts differ from the Product CI package inventory")
                 check_stage(stage, domains, source)
             except (*INVALID_INVENTORY, BadZipFile, subprocess.CalledProcessError):
-                if pull_request:
+                if immutable:
                     continue
                 raise
             print(f"native-stage: using Product CI run https://github.com/{REPO}/actions/runs/{run_id}", file=sys.stderr)

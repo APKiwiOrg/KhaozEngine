@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <unordered_map>
+#include <utility>
 
 namespace khaoz::physics {
 namespace {
@@ -37,8 +38,8 @@ bool finite(khaoz_vec3 value) noexcept {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
 
-World::World(uint32_t identity, const khaoz_world_desc& desc)
-    : runtime_(runtime()), scratch_(desc.scratch_capacity), bodies_(identity), identity_(identity),
+World::World(uint32_t identity, const khaoz_world_desc& desc, StepArenaMemory arena)
+    : runtime_(runtime()), scratch_(desc.scratch_capacity, std::move(arena)), bodies_(identity), identity_(identity),
       body_capacity_(desc.body_capacity), contact_capacity_(desc.contact_capacity), worker_mode_(desc.worker_mode) {
     physics_.Init(desc.body_capacity, 0, desc.pair_capacity, desc.contact_capacity, layers_, layers_, layers_);
     auto settings = physics_.GetPhysicsSettings();
@@ -73,6 +74,10 @@ khaoz_status World::construct(const khaoz_world_desc& desc, std::shared_ptr<Worl
         desc.scratch_capacity > max_scratch_capacity || desc.worker_mode > KHAOZ_WORKER_POOL)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
 
+    auto arena = try_allocate_step_arena(desc.scratch_capacity);
+    if (!arena)
+        return KHAOZ_ERROR_OUT_OF_MEMORY;
+
     uint32_t identity;
     auto& owners = registry();
     {
@@ -82,7 +87,7 @@ khaoz_status World::construct(const khaoz_world_desc& desc, std::shared_ptr<Worl
         identity = owners.next_identity++;
     }
 
-    world = std::make_shared<World>(identity, desc);
+    world = std::make_shared<World>(identity, desc, std::move(arena));
     return KHAOZ_OK;
 }
 

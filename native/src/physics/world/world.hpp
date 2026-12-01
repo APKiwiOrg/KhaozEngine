@@ -1,9 +1,8 @@
 #pragma once
 
 #include "handle_table.hpp"
-#include <Jolt/Jolt.h>
+#include "step_scratch.hpp"
 
-#include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
@@ -43,19 +42,6 @@ class WorldLayers final : public JPH::BroadPhaseLayerInterface,
     }
 };
 
-class StepScratch final : public JPH::TempAllocator {
-  public:
-    explicit StepScratch(uint32_t capacity);
-    void* Allocate(JPH::uint size) override;
-    void Free(void* address, JPH::uint size) override;
-    bool exceeded() const noexcept { return exceeded_.load(std::memory_order_relaxed); }
-
-  private:
-    JPH::TempAllocatorImpl arena_;
-    JPH::TempAllocatorMalloc fallback_;
-    std::atomic<bool> exceeded_ = false;
-};
-
 class ContactCollector final : public JPH::ContactListener {
   public:
     void begin(size_t limit);
@@ -86,7 +72,7 @@ enum class RecordKind : uint8_t {
 
 class World {
   public:
-    World(uint32_t identity, const khaoz_world_desc& desc);
+    World(uint32_t identity, const khaoz_world_desc& desc, StepArenaMemory arena);
     ~World();
     JPH::PhysicsSystem& physics() noexcept { return physics_; }
     khaoz_status apply(const khaoz_batch_view& batch, khaoz_operation_error& error);

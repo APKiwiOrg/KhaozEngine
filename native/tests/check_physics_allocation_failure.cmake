@@ -1,4 +1,11 @@
+if(MODE STREQUAL "first-touch")
+    execute_process(COMMAND "${PROBE}" heap-control RESULT_VARIABLE result ERROR_VARIABLE diagnostic)
+    if(NOT result MATCHES "^-?[0-9]+$" OR result EQUAL 0 OR NOT diagnostic MATCHES "Allocation probe: TLS storage requested after failure")
+        message(FATAL_ERROR "The probe did not intercept first-touch TLS storage, got exit ${result}: ${diagnostic}")
+    endif()
+endif()
+
 execute_process(COMMAND "${PROBE}" "${MODE}" RESULT_VARIABLE result ERROR_VARIABLE diagnostic)
-if(NOT result STREQUAL "1" OR NOT diagnostic MATCHES "KhaozEngine physics: Jolt allocation failed")
+if(NOT result MATCHES "^-?[0-9]+$" OR result EQUAL 0 OR NOT diagnostic MATCHES "KhaozEngine physics: Jolt allocation failed")
     message(FATAL_ERROR "Expected fatal Jolt allocation diagnostic for ${MODE}, got exit ${result}: ${diagnostic}")
 endif()

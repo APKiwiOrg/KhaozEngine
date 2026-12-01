@@ -2,6 +2,7 @@ set(world_fp_boundaries world.cpp ordered_batch.cpp tick_publication.cpp worker_
 target_sources(khaoz_native_physics_objects PRIVATE
     "${PROJECT_SOURCE_DIR}/src/abi/world_abi.cpp"
     solver_allocator.cpp
+    step_scratch.cpp
     ${world_fp_boundaries})
 
 if(MSVC)
@@ -40,5 +41,16 @@ if(BUILD_TESTING)
             "-DPROBE=$<TARGET_FILE:khaoz_native_physics_allocation>" "-DMODE=${mode}"
             -P "${PROJECT_SOURCE_DIR}/tests/check_physics_allocation_failure.cmake")
     endforeach()
+    if(APPLE)
+        add_executable(khaoz_native_physics_allocation_first_touch
+            "${PROJECT_SOURCE_DIR}/tests/test_physics_allocation_first_touch.cpp" solver_allocator.cpp)
+        target_include_directories(khaoz_native_physics_allocation_first_touch PRIVATE "${PROJECT_SOURCE_DIR}/src")
+        target_link_libraries(khaoz_native_physics_allocation_first_touch PRIVATE Jolt khaoz_native_warnings Threads::Threads)
+        target_compile_options(khaoz_native_physics_allocation_first_touch
+            PRIVATE ${physics_precise_options} -femulated-tls)
+        add_test(NAME physics.AllocationFailure.first-touch COMMAND "${CMAKE_COMMAND}"
+            "-DPROBE=$<TARGET_FILE:khaoz_native_physics_allocation_first_touch>" "-DMODE=first-touch"
+            -P "${PROJECT_SOURCE_DIR}/tests/check_physics_allocation_failure.cmake")
+    endif()
     khaoz_add_doctest(physics.World 10 --case-sensitive=true --test-suite=physics_world)
 endif()

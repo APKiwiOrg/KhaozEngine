@@ -1,39 +1,47 @@
 #include "solver_allocator.hpp"
 
-#include <Jolt/Core/TempAllocator.h>
-
-#include <cstdio>
 #include <cstdlib>
-#include <new>
-#include <utility>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+#include <intrin.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace khaoz::physics {
 namespace {
 
-SolverAllocationFunctions platform;
-thread_local bool constructing_arena = false;
+constinit SolverAllocationFunctions platform;
+constexpr char allocation_diagnostic[] = "KhaozEngine physics: Jolt allocation failed\n";
 
-class ArenaAllocationScope {
-  public:
-    ArenaAllocationScope() = default;
-    ~ArenaAllocationScope() { constructing_arena = previous_; }
+#ifndef _WIN32
+// These addresses bind the imports before the failure path can need them.
+constinit auto* const volatile write_stderr = &::write;
+constinit auto* const volatile exit_immediately = &::_exit;
+#endif
 
-    ArenaAllocationScope(const ArenaAllocationScope&) = delete;
-    ArenaAllocationScope& operator=(const ArenaAllocationScope&) = delete;
+[[noreturn]] void fail_solver_allocation() noexcept {
+#ifdef _WIN32
+    DWORD written = 0;
+    (void)::WriteFile(::GetStdHandle(STD_ERROR_HANDLE), allocation_diagnostic,
+                      static_cast<DWORD>(sizeof(allocation_diagnostic) - 1), &written, nullptr);
+    (void)::TerminateProcess(::GetCurrentProcess(), EXIT_FAILURE);
+    __fastfail(FAST_FAIL_FATAL_APP_EXIT);
+#else
+    (void)write_stderr(STDERR_FILENO, allocation_diagnostic, sizeof(allocation_diagnostic) - 1);
+    exit_immediately(EXIT_FAILURE);
+    __builtin_unreachable();
+#endif
+}
 
-  private:
-    bool previous_ = std::exchange(constructing_arena, true);
-};
-
-void* require_allocation(void* block) {
-    if (block)
-        return block;
-    if (constructing_arena)
-        throw std::bad_alloc();
-
-    std::fputs("KhaozEngine physics: Jolt allocation failed\n", stderr);
-    std::fflush(stderr);
-    std::_Exit(EXIT_FAILURE);
+void* require_allocation(void* block) noexcept {
+    if (!block)
+        fail_solver_allocation();
+    return block;
 }
 
 void* allocate(size_t size) { return require_allocation(platform.allocate(size)); }
@@ -62,10 +70,10 @@ void install_solver_allocator(SolverAllocationFunctions overrides) {
     (void)installed;
 }
 
-JPH::TempAllocatorImpl make_step_arena(uint32_t capacity) {
-    // The arena constructor performs its one allocation before any solver work.
-    const ArenaAllocationScope scope;
-    return JPH::TempAllocatorImpl(capacity);
+StepArenaMemory try_allocate_step_arena(uint32_t capacity) {
+    install_solver_allocator();
+    auto* block = static_cast<std::byte*>(platform.aligned_allocate(capacity, JPH_RVECTOR_ALIGNMENT));
+    return StepArenaMemory(block, JPH::AlignedFree);
 }
 
 } // namespace khaoz::physics

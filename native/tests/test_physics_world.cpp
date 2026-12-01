@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <future>
 #include <limits>
+#include <memory>
 #include <new>
 #include <span>
 #include <thread>
@@ -26,16 +27,15 @@
 
 namespace {
 
-khaoz_world_desc descriptor(uint32_t pairs = 64, uint32_t contacts = 64) {
-    return {sizeof(khaoz_world_desc), KHAOZ_NATIVE_ABI_VERSION, {0, -9.81f, 0}, 16, pairs, contacts, 1024 * 1024,
-            KHAOZ_WORKER_SINGLE};
+khaoz_world_desc descriptor(uint32_t mode = KHAOZ_WORKER_SINGLE) {
+    return {sizeof(khaoz_world_desc), KHAOZ_NATIVE_ABI_VERSION, {0, -9.81f, 0}, 16, 64, 64, 1024 * 1024, mode};
 }
 
 class WorldOwner {
   public:
-    explicit WorldOwner(uint32_t mode = KHAOZ_WORKER_SINGLE) {
-        auto desc = descriptor();
-        desc.worker_mode = mode;
+    explicit WorldOwner(uint32_t mode = KHAOZ_WORKER_SINGLE) : WorldOwner(descriptor(mode)) {}
+
+    explicit WorldOwner(const khaoz_world_desc& desc) {
         REQUIRE(khaoz_physics_world_create(&desc, &token) == KHAOZ_OK);
     }
 
@@ -342,10 +342,14 @@ TEST_SUITE("physics_world") {
     }
 
     TEST_CASE("CapacityFaultDoesNotPublishTick") {
-        auto desc = descriptor();
+        auto desc = descriptor(KHAOZ_WORKER_POOL);
         SUBCASE("limited contacts") { desc.contact_capacity = 1; }
-        SUBCASE("adequate capacity in the pool") { desc.worker_mode = KHAOZ_WORKER_POOL; }
-        khaoz::physics::World world(1, desc);
+        SUBCASE("limited scratch") { desc.scratch_capacity = 1; }
+        SUBCASE("adequate capacity") {}
+        const WorldOwner owner(desc);
+        std::shared_ptr<khaoz::physics::World> live;
+        REQUIRE(khaoz::physics::World::acquire(owner.token, live) == KHAOZ_OK);
+        auto& world = *live;
         uint64_t first = 0;
         uint64_t pending = 0;
         REQUIRE(world.prepare(1.0f / 60, 1, pending) == KHAOZ_OK);
@@ -362,7 +366,7 @@ TEST_SUITE("physics_world") {
 
         const auto status = world.prepare(1.0f / 60, 1, pending);
         uint64_t completed = 0;
-        if (desc.contact_capacity == 1) {
+        if (desc.contact_capacity == 1 || desc.scratch_capacity == 1) {
             CHECK(status == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
             CHECK(pending == 0);
             CHECK(world.publish(pending, true, completed) == KHAOZ_ERROR_FAULTED);

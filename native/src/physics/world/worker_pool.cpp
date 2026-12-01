@@ -75,22 +75,6 @@ WorldRuntime& runtime() {
     return runtime;
 }
 
-StepScratch::StepScratch(uint32_t capacity) : arena_(make_step_arena(capacity)) {}
-
-void* StepScratch::Allocate(JPH::uint size) {
-    if (arena_.CanAllocate(size))
-        return arena_.Allocate(size);
-    exceeded_.store(true, std::memory_order_relaxed);
-    return fallback_.Allocate(size);
-}
-
-void StepScratch::Free(void* address, JPH::uint size) {
-    if (address != nullptr && arena_.OwnsMemory(address))
-        arena_.Free(address, size);
-    else
-        fallback_.Free(address, size);
-}
-
 khaoz_status World::update(float dt, uint32_t collision_steps) {
     const std::lock_guard admission(runtime_.step_admission);
     const FpScope fp;

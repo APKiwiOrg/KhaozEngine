@@ -9,7 +9,11 @@ from pathlib import Path
 from compile_commands import compiler_options, read_compile_commands
 
 PHYSICS_TARGETS = {"Jolt.dir", "khaoz_native_physics_objects.dir"}
-PHYSICS_TEST_TARGETS = {"khaoz_native_physics_world_tests.dir", "khaoz_native_physics_allocation.dir"}
+PHYSICS_TEST_TARGETS = {
+    "khaoz_native_physics_world_tests.dir",
+    "khaoz_native_physics_allocation.dir",
+    "khaoz_native_physics_allocation_first_touch.dir",
+}
 SHARED_TARGETS = {"khaoz_native_objects.dir", "khaoz_native_tests.dir"}
 UNSAFE_FP_OPTIONS = {
     "-Ofast", "-ffast-math", "-funsafe-math-optimizations", "-fassociative-math",

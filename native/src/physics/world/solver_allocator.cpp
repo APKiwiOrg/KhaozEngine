@@ -9,6 +9,7 @@
 
 #include <intrin.h>
 #else
+#include <pthread.h>
 #include <unistd.h>
 #endif
 
@@ -20,6 +21,7 @@ constexpr char allocation_diagnostic[] = "KhaozEngine physics: Jolt allocation f
 
 #ifndef _WIN32
 // These addresses bind the imports before the failure path can need them.
+constinit auto* const volatile set_cancellation_state = &::pthread_setcancelstate;
 constinit auto* const volatile write_stderr = &::write;
 constinit auto* const volatile exit_immediately = &::_exit;
 #endif
@@ -32,6 +34,9 @@ constinit auto* const volatile exit_immediately = &::_exit;
     (void)::TerminateProcess(::GetCurrentProcess(), EXIT_FAILURE);
     __fastfail(FAST_FAIL_FATAL_APP_EXIT);
 #else
+    // The diagnostic write is a cancellation point.
+    int previous_state = 0;
+    (void)set_cancellation_state(PTHREAD_CANCEL_DISABLE, &previous_state);
     (void)write_stderr(STDERR_FILENO, allocation_diagnostic, sizeof(allocation_diagnostic) - 1);
     exit_immediately(EXIT_FAILURE);
     __builtin_unreachable();

@@ -36,7 +36,11 @@ if(BUILD_TESTING)
         khaoz_native_objects khaoz_native_warnings Jolt Threads::Threads)
     target_compile_options(khaoz_native_physics_allocation PRIVATE ${physics_precise_options})
     add_test(NAME physics.ScratchAdmission COMMAND khaoz_native_physics_allocation scratch)
-    foreach(mode allocate reallocate aligned)
+    set(allocation_modes allocate reallocate aligned)
+    if(UNIX)
+        list(APPEND allocation_modes deferred-cancel)
+    endif()
+    foreach(mode IN LISTS allocation_modes)
         add_test(NAME "physics.AllocationFailure.${mode}" COMMAND "${CMAKE_COMMAND}"
             "-DPROBE=$<TARGET_FILE:khaoz_native_physics_allocation>" "-DMODE=${mode}"
             -P "${PROJECT_SOURCE_DIR}/tests/check_physics_allocation_failure.cmake")

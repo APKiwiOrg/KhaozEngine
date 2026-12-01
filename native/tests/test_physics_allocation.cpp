@@ -6,6 +6,10 @@
 #include <string_view>
 #include <thread>
 
+#ifndef _WIN32
+#include <pthread.h>
+#endif
+
 namespace {
 
 constexpr uint32_t scratch_limit = 256u * 1024u * 1024u;
@@ -54,6 +58,16 @@ int scratch_admission(khaoz_world_desc desc) {
 }
 
 void attempt_allocation(std::string_view mode) {
+#ifndef _WIN32
+    if (mode == "deferred-cancel") {
+        int previous_type = 0;
+        if (::pthread_setcanceltype(PTHREAD_CANCEL_DEFERRED, &previous_type) != 0 ||
+            ::pthread_cancel(::pthread_self()) != 0) {
+            std::fputs("Allocation probe: could not queue deferred cancellation\n", stderr);
+            std::_Exit(EXIT_FAILURE);
+        }
+    }
+#endif
     if (mode == "reallocate") {
         void* old = JPH::Allocate(32);
         void* result = JPH::Reallocate(old, 32, fail_size);
@@ -83,7 +97,12 @@ int main(int argc, char** argv) {
     khaoz_token token = 0;
     if (khaoz_physics_world_create(&desc, &token) != KHAOZ_OK || token == 0)
         return EXIT_FAILURE;
-    if (mode != "allocate" && mode != "reallocate" && mode != "aligned")
+#ifdef _WIN32
+    constexpr bool cancellation_probe = false;
+#else
+    const bool cancellation_probe = mode == "deferred-cancel";
+#endif
+    if (!cancellation_probe && mode != "allocate" && mode != "reallocate" && mode != "aligned")
         return EXIT_FAILURE;
     fail_size = 73;
     if (mode == "allocate") {

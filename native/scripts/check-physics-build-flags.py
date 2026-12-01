@@ -74,6 +74,24 @@ def verify_release_options(rid, source, options, definitions):
             raise ValueError(f"{source}: unexpected compile definition {name}")
 
 
+def verify_vptr_scope(source, options, target, includes_jolt):
+    enabled = False
+    excluded = False
+    for option in options:
+        flag, _, kinds = option.partition("=")
+        if not {"undefined", "vptr"}.intersection(kinds.split(",")):
+            continue
+        if flag == "-fsanitize":
+            enabled = True
+            excluded = False
+        elif flag == "-fno-sanitize":
+            excluded = True
+    if enabled and includes_jolt and target != "Jolt.dir" and not excluded:
+        raise ValueError(f"{source}: Jolt consumers require -fno-sanitize=vptr")
+    if not includes_jolt and "-fno-sanitize=vptr" in options:
+        raise ValueError(f"{source}: the Jolt vptr exception leaked into another target")
+
+
 def audit_release_fp(rid, entries):
     counts = Counter()
     for entry in entries:
@@ -85,6 +103,8 @@ def audit_release_fp(rid, entries):
         if target is None:
             raise ValueError(f"{source}: missing CMake target in compile output")
         name = target[1]
+        includes_jolt = DETERMINISM in definitions
+        verify_vptr_scope(source, options, name, includes_jolt)
         if name not in PHYSICS_TARGETS | PHYSICS_TEST_TARGETS:
             if name in SHARED_TARGETS and (
                     any(define.startswith("JPH_") for define in definitions) or any(

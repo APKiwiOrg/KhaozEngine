@@ -64,6 +64,21 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
                 "linux-x64", linux_entries("-ffp-model=precise", "-ffp-contract=off", "-funsafe-math-optimizations"),
             )
 
+    def test_sanitized_jolt_consumers_require_only_the_vptr_exception(self):
+        entries = linux_entries("-ffp-contract=off", "-fsanitize=address,undefined")
+        with self.assertRaises(ValueError):
+            AUDIT["audit_release_fp"]("linux-x64", entries)
+        entries[1]["arguments"].append("-fno-sanitize=vptr")
+        entries.append({
+            "file": "ordinary.cpp",
+            "output": "CMakeFiles/khaoz_native_objects.dir/ordinary.cpp.o",
+            "arguments": ["clang++", "-fsanitize=address,undefined", "-c", "ordinary.cpp"],
+        })
+        AUDIT["audit_release_fp"]("linux-x64", entries)
+        entries[-1]["arguments"].append("-fno-sanitize=vptr")
+        with self.assertRaises(ValueError):
+            AUDIT["audit_release_fp"]("linux-x64", entries)
+
     def test_refuses_jolt_fp_options_on_shared_linux_test_sources(self):
         entries = linux_entries("-ffp-contract=off")
         entries.append({

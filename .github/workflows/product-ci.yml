@@ -817,6 +817,9 @@ jobs:
           cmake --preset "$SANITIZER_PRESET" -DKHAOZ_NATIVE_DOMAINS="$DOMAINS"
           python3 scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET"
           python3 -B scripts/check-physics-fp-scope.py "out/build/$SANITIZER_PRESET/compile_commands.json"
+          if [[ ";$DOMAINS;" == *";physics;"* ]]; then
+            python3 -B scripts/check-physics-build-flags.py linux-x64 "out/build/$SANITIZER_PRESET/compile_commands.json"
+          fi
           git ls-files -z -- 'include/*.h' 'src/*.h' 'src/*.hpp' 'src/*.c' 'src/*.cpp' 'tests/*.c' 'tests/*.cpp' |
             xargs -0 clang-format --dry-run --Werror --
           python3 -B scripts/check-vendored-includes.py -p "out/build/$SANITIZER_PRESET" --list-first-party |

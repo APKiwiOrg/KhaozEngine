@@ -1960,7 +1960,8 @@ KhaozEngine.Gpu.Vulkan -> Veldrid*                            (never, asserted t
 ```
 
 The internal headless candidate uses the native GPU domain for buffer and texture transfers,
-samplers, compiled graphics shaders, submission and readback. The candidate uses the
+samplers, compiled graphics shaders, submission and readback. It uses the same negative-height
+viewport as the managed provider and reports `ClipSpaceYInverted` as false. The candidate uses the
 SPIR-V entry point emitted by the shader build and preserves the managed float-controls
 policy for precise vertex stages. The shared shader request observer sees bundle payloads and
 refused legacy attempts at candidate factory ingress, so the textured scene's bundle-only guard

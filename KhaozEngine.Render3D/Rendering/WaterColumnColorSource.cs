@@ -10,6 +10,7 @@ internal sealed class WaterColumnColorSource : IDisposable
     readonly IGpuDevice _device;
     readonly GpuRetireQueue _retired;
     readonly IGpuTexture _placeholder;
+    bool _placeholderReleased;
     IGpuTexture? _copy;
     RenderResources? _targets;
     IGpuTexture? _color;
@@ -73,7 +74,9 @@ internal sealed class WaterColumnColorSource : IDisposable
 
     public void Dispose()
     {
-        _copy?.Dispose();
-        _placeholder.Dispose();
+        var release = new ResourceRelease();
+        release.Free(ref _copy);
+        if (!_placeholderReleased) _placeholderReleased = release.TryFree(_placeholder);
+        release.ThrowIfFailed();
     }
 }

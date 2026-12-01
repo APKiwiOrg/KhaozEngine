@@ -90,7 +90,7 @@ The occupied-centre rule still holds, so the border stays outside the whole silh
    baseline and compare its independently measured coverage with the outlined image. Assert zero
    highlight pixels in the target interior, including limb and canopy overlap bands. Include a
    foreground wall, multiple groups, alpha-cutout holes and a backfacing one-sided plane.
-2. Add `Rendering/TargetOutlineRenderer.cs`, `Internal/ShaderSources.TargetOutline.cs` and a
+2. Add `Rendering/TargetOutlineRenderer.cs`, `Shaders/outline/` and a
    cohesive `Scene3D.TargetOutlinePass.cs`. Keep mask creation, bounded edge search and frame
    submission responsibilities separate. Add the frame-local group type and argument checks.
 3. Wire group queue clearing, final-output composition and disposal into `Scene3D`. Cover mask

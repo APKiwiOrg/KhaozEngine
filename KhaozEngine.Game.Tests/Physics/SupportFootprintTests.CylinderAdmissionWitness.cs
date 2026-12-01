@@ -72,7 +72,7 @@ public partial class SupportFootprintTests
         foreach (int end in new[] { -1, 1 })
         {
             double height = end * s * 0.75;
-            int cap = geometry.CapKind(end > 0 ? SupportNeighborhoodCurved.TopCap : SupportNeighborhoodCurved.BottomCap);
+            int cap = geometry.CapKind(end > 0 ? SupportCurvedGeometry.TopCap : SupportCurvedGeometry.BottomCap);
             int opposite = cap == 2 ? 3 : 2;
             Assert.True(Certify(cap, end, 0, 0.01, height - 0.01, height + 0.01));
             Assert.False(Certify(opposite, end, 0, 0.01, height - 0.01, height + 0.01));
@@ -161,7 +161,7 @@ public partial class SupportFootprintTests
             B x = part.Centre.X + t * part.Axis.X;
             B z = part.Centre.Z + t * part.Axis.Z;
             B y = part.Centre.Y + t * part.Axis.Y;
-            int cap = geometry.CapKind(end > 0 ? SupportNeighborhoodCurved.TopCap : SupportNeighborhoodCurved.BottomCap);
+            int cap = geometry.CapKind(end > 0 ? SupportCurvedGeometry.TopCap : SupportCurvedGeometry.BottomCap);
             bool Certify(int kind, B px, B py, B pz, bool up = false) =>
                 geometry.HasFiniteAdmissionWitness(SupportCurvedShape.Cylinder, kind, px.Middle, pz.Middle,
                     0.0001, py.Middle - 0.0001, py.Middle + 0.0001, up);

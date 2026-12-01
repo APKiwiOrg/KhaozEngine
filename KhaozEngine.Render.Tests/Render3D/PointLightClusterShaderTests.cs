@@ -1,11 +1,39 @@
 using System;
+using System.Linq;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
 
 public sealed class PointLightClusterShaderTests
 {
+    [Theory]
+    [InlineData("model.rigid", "")]
+    [InlineData("model.skinned", "")]
+    [InlineData("ground.splat", "")]
+    [InlineData("ground.tile", "")]
+    [MemberData(nameof(ReliefProgramKeys))]
+    public void CompiledPointLightRecordsAndClusterWordsBindAsReadOnlyWords(string id, string variant)
+    {
+        var program = Render3DShaderBundle.Get(id, variant);
+        var fragment = new LitModelPackingTests.SpirvPacking(program.Fragment.Spirv.Span);
+        fragment.AssertWordStorage(0, 1);
+        fragment.AssertWordStorage(0, 2);
+        var vertex = new LitModelPackingTests.SpirvPacking(program.Vertex.Spirv.Span);
+        vertex.AssertNoBinding(0, 2);
+    }
+
+    public static TheoryData<string, string> ReliefProgramKeys()
+    {
+        var keys = new TheoryData<string, string>();
+        var bundle = GpuShaderBundle.FromAssembly(typeof(Render3DShaderBundle).Assembly);
+        foreach (var program in bundle.Programs.Where(program => program.Id.StartsWith("ground.relief", StringComparison.Ordinal)))
+            keys.Add(program.Id, program.Variant);
+        return keys;
+    }
+
     [Fact]
     public void EveryLitFragmentReadsTheSharedClusterBufferAtSetZeroBindingTwo()
     {
@@ -17,15 +45,11 @@ public sealed class PointLightClusterShaderTests
             ("ModelDissolveFrag", ShaderSources.ModelDissolveFrag),
             ("SkinnedModelFrag", ShaderSources.SkinnedModelFrag),
             ("SkinnedModelDissolveFrag", ShaderSources.SkinnedModelDissolveFrag),
-            ("SplatFrag", ShaderSources.SplatFrag),
-            ("TileGroundFrag", ShaderSources.TileGroundFrag),
         })
             Assert.Contains(declaration, source, StringComparison.Ordinal);
 
         Assert.DoesNotContain("PointLightClusterBuffer", ShaderSources.ModelVert, StringComparison.Ordinal);
         Assert.DoesNotContain("PointLightClusterBuffer", ShaderSources.SkinnedModelVert, StringComparison.Ordinal);
-        Assert.DoesNotContain("PointLightClusterBuffer", ShaderSources.SplatVert, StringComparison.Ordinal);
-        Assert.DoesNotContain("PointLightClusterBuffer", ShaderSources.TileGroundVert, StringComparison.Ordinal);
     }
 
     [Fact]

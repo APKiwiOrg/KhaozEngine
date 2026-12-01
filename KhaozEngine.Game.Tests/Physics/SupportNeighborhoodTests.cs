@@ -398,7 +398,7 @@ public class SupportNeighborhoodTests
         Assert.Equal(500, poses);
     }
 
-    // SupportNeighborhoodPolyhedra.FaceStride, the element id stride of a polyhedron leaf.
+    // SupportPolygons.FaceStride, the element id stride of a polyhedron leaf.
     const int SupportNeighborhoodPolyhedraStride = 256;
 
     static Query RidgeQuery(FootSupportScene ridge, float x)

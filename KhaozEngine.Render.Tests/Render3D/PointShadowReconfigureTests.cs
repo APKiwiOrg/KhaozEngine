@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
@@ -199,15 +200,35 @@ public sealed class PointShadowReconfigureTests
     /// under the same pressure that caused the failure. The order now matches the cascade replacement's, which
     /// builds, binds and only then retires, so this case is the allocation case again.
     /// </summary>
-    [Fact]
-    public void AReshapeWhoseRebindFailsKeepsThePreviousAtlasBoundAndShadowing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReshapeWhoseRebindFailsKeepsThePreviousAtlasBoundAndShadowing(bool refuseCleanup)
     {
         using var rig = new ReconfigureRig();
+        var texture = rig.Scene.LoadTexture([255, 255, 255, 255], 1, 1);
+        rig.Scene.LoadMesh(MeshPrimitives.Box(1f), texture);
         rig.RenderTwoFrames(LightShadow.Static(1));
         var live = (FakeTexture)rig.Scene.PointShadowTexture!;
         int texturesBefore = rig.TextureCount;
-
-        rig.FailTheRebindAfterTheAllocation();
+        int setsBefore = rig.Factory.ResourceSets.Count;
+        int pipelinesBefore = rig.Factory.Pipelines.Count;
+        bool setupPending = false;
+        bool? setupPendingAtRelease = null;
+        rig.Device.OnWaitForIdle = () => setupPending = false;
+        rig.Factory.ResourceSetCreationFailure = description =>
+        {
+            if (rig.Factory.Textures.ElementAtOrDefault(texturesBefore) is not { } candidate
+                || !description.Resources.Contains(candidate)) return null;
+            var receivers = rig.Factory.ResourceSets.Skip(setsBefore)
+                .Where(set => set.Resources.Contains(candidate)).ToArray();
+            if (receivers.Length < 2) return null;
+            setupPending = true;
+            candidate.OnDispose = () => setupPendingAtRelease = setupPending;
+            if (refuseCleanup)
+                receivers[0].OnDispose = () => throw new InvalidOperationException("refused receiver disposal");
+            return new InvalidOperationException("refused receiver allocation");
+        };
         rig.Settings.PointShadows.FaceResolution = 384;
         rig.RenderFrame(LightShadow.Static(1));
 
@@ -215,7 +236,13 @@ public sealed class PointShadowReconfigureTests
         Assert.Same(live, rig.Scene.BoundPointShadowTexture);
         Assert.Same(live, rig.Scene.PointShadowTexture);
         Assert.False(live.Disposed);
-        Assert.Equal(0, rig.Factory.LiveSetsNamingAFreedTexture);
+        Assert.False(setupPendingAtRelease);
+        Assert.NotEmpty(rig.Factory.Pipelines.Skip(pipelinesBefore));
+        Assert.All(rig.Factory.Pipelines.Skip(pipelinesBefore), pipeline => Assert.True(pipeline.Disposed));
+        var rejectedSets = rig.Factory.ResourceSets.Skip(setsBefore).ToArray();
+        var failedReceiver = refuseCleanup ? Assert.Single(rejectedSets, set => set.OnDispose is not null) : null;
+        if (failedReceiver is not null) Assert.False(failedReceiver.Disposed);
+        Assert.All(rejectedSets.Where(set => !ReferenceEquals(set, failedReceiver)), set => Assert.True(set.Disposed));
 
         // The attempt's own atlas pair went back whole, because nothing in the scene ever pointed at it.
         Assert.Equal(texturesBefore + 2, rig.TextureCount);
@@ -233,8 +260,11 @@ public sealed class PointShadowReconfigureTests
 
         // And the light it was already shadowing is still shadowed, on this frame and on the next.
         Assert.Equal(1, rig.Scene.PointShadowedLights);
+        int texturesAfterRefusal = rig.TextureCount;
         rig.RenderFrame(LightShadow.Static(1));
         Assert.Equal(1, rig.Scene.PointShadowedLights);
+        Assert.Equal(texturesAfterRefusal, rig.TextureCount);
+        Assert.Equal(refused, rig.Scene.ResolvedPointShadows);
     }
 
     /// <summary>A refused REBIND latches exactly as a refused allocation does, for the same reason: the whole

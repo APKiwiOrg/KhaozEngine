@@ -8,99 +8,8 @@ namespace KhaozEngine.Tests.Gpu
     public sealed class ShaderSourceValidationTests
     {
         [Fact]
-        public void InteriorHighlightPairs()
-        {
-            foreach (string fragment in new[] { ShaderSources.TargetOutlineRigidFullMaskFrag, ShaderSources.TargetOutlineRigidVisibleMaskFrag })
-                ShaderValidation.ValidatePair(ShaderSources.TargetOutlineMaskVert, fragment, "RigidOutline");
-            foreach (string fragment in new[] { ShaderSources.TargetOutlineFullMaskFrag, ShaderSources.TargetOutlineVisibleMaskFrag })
-                ShaderValidation.ValidatePair(ShaderSources.TargetOutlineSkinnedMaskVert, fragment, "SkinnedOutline");
-            ShaderValidation.ValidatePair(ShaderSources.SilhouetteVert, ShaderSources.SilhouetteFrag, "Silhouette");
-            ShaderValidation.ValidatePair(ShaderSources.SilhouetteVert, ShaderSources.SilhouetteMotionFrag, "SilhouetteMotion");
-        }
-
-        [Fact]
-        public void InteriorShadowPairs()
-        {
-            foreach (var (vertex, fragment, _) in KhaozEngine.Tests.Render3D.InteriorCutShadowTests.RigidPairs())
-                ShaderValidation.ValidatePair(vertex, fragment, "InteriorShadow");
-        }
-
-        [Fact]
-        public void Model()
-            => ShaderValidation.ValidatePair(ShaderSources.ModelVert, ShaderSources.ModelFrag, "Model");
-
-        [Fact]
         public void Foliage()
             => ShaderValidation.ValidatePair(ShaderSources.FoliageVert, ShaderSources.ModelFrag, "Foliage");
-
-        [Fact]
-        public void Splat()
-            => ShaderValidation.ValidatePair(ShaderSources.SplatVert, ShaderSources.SplatFrag, "Splat");
-
-        // The tile-world ground pass (tile-world design section 7.5): one albedo array, four corner material
-        // slots per triangle. Same gap-free-interpolant shape as the splat pair it sits beside, and since #727
-        // the same two-set split as well: the shared frame block at set 0, the material's own params at set 1.
-        [Fact]
-        public void TileGround()
-            => ShaderValidation.ValidatePair(ShaderSources.TileGroundVert, ShaderSources.TileGroundFrag, "TileGround");
-
-        // Its relief variant: the plain vertex shader with the relief fragment (TileGroundRelief), a second array
-        // and a larger params block at set 1, built once a relief material loads.
-        [Fact]
-        public void TileGroundRelief()
-            => ShaderValidation.ValidatePair(ShaderSources.TileGroundVert, ShaderSources.TileGroundReliefFrag, "TileGroundRelief");
-
-        // The same relief fragment with hex-tiling compiled in, its own program so the plain relief one never holds its registers.
-        [Fact]
-        public void TileGroundReliefHex()
-            => ShaderValidation.ValidatePair(ShaderSources.TileGroundVert, ShaderSources.TileGroundReliefHexFrag, "TileGroundReliefHex");
-
-        [Fact]
-        public void ShadowDepth()
-            => ShaderValidation.ValidatePair(ShaderSources.ShadowDepthVert, ShaderSources.ShadowDepthFrag, "ShadowDepth");
-
-        // The dissolve-aware depth pair (issue #287). Worth its own fact for the HLSL cross-compile specifically:
-        // it declares the model pass's full 0..13 vertex-input set and sinks every unread one, which is what keeps
-        // FXC/WARP from miscompiling a holed signature (see the ShaderSources.Shadow.cs note).
-        [Fact]
-        public void ShadowDepthDissolve()
-            => ShaderValidation.ValidatePair(ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveFrag, "ShadowDepthDissolve");
-
-        [Fact]
-        public void Line()
-            => ShaderValidation.ValidatePair(ShaderSources.LineVert, ShaderSources.LineFrag, "Line");
-
-        [Fact]
-        public void Billboard()
-            => ShaderValidation.ValidatePair(ShaderSources.BillboardVert, ShaderSources.BillboardFrag, "Billboard");
-
-        [Fact]
-        public void TexturedBillboard()
-            => ShaderValidation.ValidatePair(ShaderSources.BillboardVert, ShaderSources.TexturedBillboardFrag, "TexturedBillboard");
-
-        [Fact]
-        public void Particle()
-            => ShaderValidation.ValidatePair(ShaderSources.ParticleVert, ShaderSources.ParticleFrag, "Particle");
-
-        [Fact]
-        public void Distortion()
-            => ShaderValidation.ValidatePair(ShaderSources.DistortionVert, ShaderSources.DistortionFrag, "Distortion");
-
-        [Fact]
-        public void Trail()
-            => ShaderValidation.ValidatePair(ShaderSources.TrailVert, ShaderSources.TrailFrag, "Trail");
-
-        [Fact]
-        public void Beam()
-            => ShaderValidation.ValidatePair(ShaderSources.BeamVert, ShaderSources.BeamFrag, "Beam");
-
-        [Fact]
-        public void OverlayUnlit()
-            => ShaderValidation.ValidatePair(ShaderSources.OverlayUnlitVert, ShaderSources.OverlayUnlitFrag, "OverlayUnlit");
-
-        [Fact]
-        public void Decal()
-            => ShaderValidation.ValidatePair(ShaderSources.DecalVert, ShaderSources.DecalFrag, "Decal");
 
         [Fact]
         public void LegacyAtmosphereSolarClippingMirrorsCpuHorizonCosine()
@@ -113,8 +22,8 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Fact]
-        public void Water()
-            => ShaderValidation.ValidatePair(ShaderSources.WaterVert, ShaderSources.WaterFrag, "Water");
+        public void LegacyGlsl_Water()
+            => ShaderValidation.ValidatePair(FrozenWaterShaders.SurfaceVertex, FrozenWaterShaders.SurfaceFragment, "Water");
 
         [Fact]
         public void PostTemporalSharpen()
@@ -150,98 +59,8 @@ namespace KhaozEngine.Tests.Gpu
                 "TemporalAccumulate");
 
         [Fact]
-        public void ModelDissolve()
-            => ShaderValidation.ValidatePair(ShaderSources.ModelVert, ShaderSources.ModelDissolveFrag, "ModelDissolve");
-
-        [Fact]
-        public void SkinnedModel()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelFrag, "SkinnedModel");
-
-        [Fact]
-        public void SkinnedModelDissolve()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelDissolveFrag, "SkinnedModelDissolve");
-
-        // The rigid temporal variant: ModelVert plus the motion block, a vertex-stage structured buffer and
-        // the motion slot at location 15.
-        [Fact]
-        public void ModelMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.ModelMotionVert, ShaderSources.ModelMotionFrag, "ModelMotion");
-
-        [Fact]
-        public void SkinnedModelMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedModelMotionVert, ShaderSources.SkinnedModelMotionFrag, "SkinnedModelMotion");
-
-        [Fact]
-        public void SkinnedModelDissolveMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedModelMotionVert, ShaderSources.SkinnedModelDissolveMotionFrag, "SkinnedModelDissolveMotion");
-
-        [Fact]
-        public void ModelCpuSkinnedMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.ModelCpuSkinnedMotionVert, ShaderSources.ModelMotionFrag, "ModelCpuSkinnedMotion");
-
-        [Fact]
-        public void ModelCpuSkinnedDissolveMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.ModelCpuSkinnedMotionVert, ShaderSources.ModelDissolveMotionFrag, "ModelCpuSkinnedDissolveMotion");
-
-        [Fact]
         public void FoliageMotion()
             => ShaderValidation.ValidatePair(ShaderSources.FoliageMotionVert, ShaderSources.ModelMotionFrag, "FoliageMotion");
-
-        [Fact]
-        public void SplatMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.SplatMotionVert, ShaderSources.SplatMotionFrag, "SplatMotion");
-
-        [Fact]
-        public void TileGroundMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundMotionFrag, "TileGroundMotion");
-
-        [Fact]
-        public void TileGroundReliefMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefMotionFrag, "TileGroundReliefMotion");
-
-        [Fact]
-        public void TileGroundReliefHexMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefHexMotionFrag, "TileGroundReliefHexMotion");
-
-        // The transparent passes' temporal variants: each base fragment plus a zero fourth output its blend discards.
-        [Fact]
-        public void TexturedBillboardMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.BillboardVert, ShaderSources.TexturedBillboardMotionFrag, "TexturedBillboardMotion");
-
-        [Fact]
-        public void BeamMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.BeamVert, ShaderSources.BeamMotionFrag, "BeamMotion");
-
-        [Fact]
-        public void TrailMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.TrailVert, ShaderSources.TrailMotionFrag, "TrailMotion");
-
-        [Fact]
-        public void OverlayMeshMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.OverlayUnlitVert, ShaderSources.OverlayUnlitMotionFrag, "OverlayMeshMotion");
-
-        [Fact]
-        public void SilhouetteMotion()
-            => ShaderValidation.ValidatePair(ShaderSources.SilhouetteVert, ShaderSources.SilhouetteMotionFrag, "SilhouetteMotion");
-
-        [Fact]
-        public void SkinnedShadowDepth()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedShadowDepthVert, ShaderSources.ShadowDepthFrag, "SkinnedShadowDepth");
-
-        // The dissolve-aware skinned depth vertex (issue #387), paired with its uncut skinned fragment.
-        [Fact]
-        public void SkinnedShadowDepthDissolve()
-            => ShaderValidation.ValidatePair(ShaderSources.SkinnedShadowDepthDissolveVert, ShaderSources.SkinnedShadowDepthDissolveFrag, "SkinnedShadowDepthDissolve");
-
-        // The alpha-cutout depth pair and its inverted-dither sibling (issue #15): the only depth fragments that
-        // sample a texture, at set 1.
-        [Fact]
-        public void ShadowDepthCutout()
-            => ShaderValidation.ValidatePair(ShaderSources.ShadowDepthCutoutVert, ShaderSources.ShadowDepthCutoutFrag, "ShadowDepthCutout");
-
-        [Fact]
-        public void ShadowDepthCutoutInverted()
-            => ShaderValidation.ValidatePair(ShaderSources.ShadowDepthCutoutVert, ShaderSources.ShadowDepthCutoutInvertedFrag, "ShadowDepthCutoutInverted");
 
         [Fact]
         public void BrokenSourceThrows()

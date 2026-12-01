@@ -1,0 +1,5 @@
+{
+  "programs": [
+    { "id": "causticFixtures.atlas-marker", "source": "atlas-marker.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+  ]
+}

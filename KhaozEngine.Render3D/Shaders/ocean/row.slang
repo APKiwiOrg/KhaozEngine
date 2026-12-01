@@ -1,8 +1,8 @@
 import khaoz.oceanFft;
 
 [[vk::binding(0, 0)]] ConstantBuffer<OceanParams> Params;
-[[vk::binding(1, 0)]] RWStructuredBuffer<float4> H0Buf;
-[[vk::binding(2, 0)]] RWStructuredBuffer<float2> WorkBuf;
+[[vk::binding(1, 0)]] RWByteAddressBuffer H0Buf;
+[[vk::binding(2, 0)]] RWByteAddressBuffer WorkBuf;
 
 static const float Gravity = 9.81f;
 static const float TanhLimit = 20.0f;
@@ -17,7 +17,7 @@ void packedFields(uint c, uint m, uint n, float tile, float t,
     f3 = float2(0.0f);
 
     float depth = Params.Timing.w;
-    float4 h = H0Buf[c * Texels + n * N + m];
+    float4 h = loadSpectrum(H0Buf, c * Texels + n * N + m);
     float dk = TwoPi / tile;
     float kx = (float(m) - float(N) * 0.5f) * dk;
     float kz = (float(n) - float(N) * 0.5f) * dk;
@@ -70,7 +70,7 @@ void computeMain(uint3 localId : SV_GroupThreadID, uint3 groupId : SV_GroupID)
     uint rowBase = c * Fields * Texels + n * N;
     for (uint f = 0u; f < Fields; f++)
     {
-        WorkBuf[f * Texels + rowBase + t] = Line[f * N + t];
-        WorkBuf[f * Texels + rowBase + t + Half] = Line[f * N + t + Half];
+        storeWork(WorkBuf, f * Texels + rowBase + t, Line[f * N + t]);
+        storeWork(WorkBuf, f * Texels + rowBase + t + Half, Line[f * N + t + Half]);
     }
 }

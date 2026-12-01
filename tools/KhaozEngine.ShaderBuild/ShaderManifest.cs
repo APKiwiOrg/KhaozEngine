@@ -11,6 +11,7 @@ namespace KhaozEngine.ShaderBuild;
 public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
 {
     private static readonly Regex Identifier = new(@"^[A-Za-z_][A-Za-z0-9_]*\z");
+    private static readonly Regex VariantName = new(@"^[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*\z");
 
     /// <summary>Reads and validates a manifest and its family manifests, returning sources relative to the root folder.</summary>
     public static ShaderManifest Load(string path)
@@ -127,8 +128,8 @@ public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
         foreach (var variant in Required(element, "variants", JsonValueKind.Array).EnumerateArray())
         {
             var name = Required(variant, "name", JsonValueKind.String).GetString()!;
-            if (name.Length > 0 && !Identifier.IsMatch(name))
-                throw new FormatException($"variant name '{name}' must be empty or an identifier");
+            if (name.Length > 0 && !VariantName.IsMatch(name))
+                throw new FormatException($"variant name '{name}' must be empty or an identifier with optional hyphen-separated segments");
             if (!names.Add(name))
                 throw new FormatException($"variant '{name}' appears twice");
             var defines = new Dictionary<string, string>(StringComparer.Ordinal);

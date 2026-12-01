@@ -15,6 +15,35 @@ public static const float TwoPi = 6.28318530717958648f;
 
 public groupshared float2 Line[4 * KE_OCEAN_N];
 
+static const uint SpectrumElementBytes = 16u;
+static const uint WorkElementBytes = 8u;
+static const uint FoamElementBytes = 4u;
+
+public float4 loadSpectrum(RWByteAddressBuffer spectrum, uint index)
+{
+    return asfloat(spectrum.Load4(index * SpectrumElementBytes));
+}
+
+public float2 loadWork(RWByteAddressBuffer work, uint index)
+{
+    return asfloat(work.Load2(index * WorkElementBytes));
+}
+
+public void storeWork(RWByteAddressBuffer work, uint index, float2 value)
+{
+    work.Store2(index * WorkElementBytes, asuint(value));
+}
+
+public float loadFoam(RWByteAddressBuffer foam, uint index)
+{
+    return asfloat(foam.Load(index * FoamElementBytes));
+}
+
+public void storeFoam(RWByteAddressBuffer foam, uint index, float value)
+{
+    foam.Store(index * FoamElementBytes, asuint(value));
+}
+
 public float2 complexMultiply(float2 a, float2 b)
 {
     return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);

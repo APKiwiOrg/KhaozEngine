@@ -31,16 +31,15 @@ public sealed class MotionTargetSkinnedWiringTests
     // The frames below queue no rigid instances, so these are exactly the CPU-skinned draws.
     static RecordingGpuCommandList.DrawBindings[] ModelDraws(RecordingGpuCommandList cl) =>
         cl.Bindings.Where(d => d.Pipeline is FakePipeline { Request: { } r }
-            && (r.VertexGlsl == ShaderSources.ModelVert || r.VertexGlsl == ShaderSources.ModelMotionVert
-                || r.VertexGlsl == ShaderSources.ModelCpuSkinnedMotionVert)).ToArray();
+            && r.Program?.Id is "model.rigid" or "model.rigid-dissolve" or "model.cpu-skinned-motion" or "model.cpu-skinned-dissolve-motion").ToArray();
 
     static FakeGraphicsPipelineRequest Request(RecordingGpuCommandList.DrawBindings draw) =>
         ((FakePipeline)draw.Pipeline!).Request!.Value;
 
     [Theory]
-    [InlineData(4, 4, "ModelCpuSkinnedMotion", "ModelCpuSkinnedDissolveMotion")]
-    [InlineData(5, 5, "ModelCpuSkinnedMotionVisibility", "ModelCpuSkinnedDissolveMotionVisibility")]
-    [InlineData(8, 5, "ModelCpuSkinnedMotionVisibility", "ModelCpuSkinnedDissolveMotionVisibility")]
+    [InlineData(4, 4, "model.cpu-skinned-motion", "model.cpu-skinned-dissolve-motion")]
+    [InlineData(5, 5, "model.cpu-skinned-motion/visibility4", "model.cpu-skinned-dissolve-motion/visibility4")]
+    [InlineData(8, 5, "model.cpu-skinned-motion/visibility4", "model.cpu-skinned-dissolve-motion/visibility4")]
     public void CpuSkinnedDrawsBindTheirTemporalVariantsThroughTheScenesBindSitesAndTheBasePipelinesOtherwise(
         int maxColorAttachments, int outputs, string plain, string dissolve)
     {
@@ -65,7 +64,7 @@ public sealed class MotionTargetSkinnedWiringTests
 
         using RecordingGpuCommandList off = Frame(harness, Queue);
         RecordingGpuCommandList.DrawBindings[] baseDraws = ModelDraws(off);
-        Assert.Equal(new[] { "Model", "ModelDissolve", "Model" },
+        Assert.Equal(new[] { "model.rigid", "model.rigid-dissolve", "model.rigid" },
             baseDraws.Select(d => MotionTargetPrograms.Name(Request(d))).ToArray());
         Assert.All(baseDraws, draw =>
         {

@@ -37,6 +37,8 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
+    <!-- Render3D closes its unpublished retirement queues after constructor rollback. -->
+    <InternalsVisibleTo Include="KhaozEngine.Render3D" />
     <InternalsVisibleTo Include="Coverage.Verify.Tests" />
     <!-- The editor tests link FakeGpuDevice, including the shared completion-fence validation. -->
     <InternalsVisibleTo Include="KhaozEngine.MapEditor.Tests" />

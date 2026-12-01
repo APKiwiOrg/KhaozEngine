@@ -684,7 +684,7 @@ Original design D limits remain on every other comparison.
 
 | Metal comparison | Original enforced maximum | Current parameter | Current maximum |
 | --- | ---: | ---: | ---: |
-| S 8 px advancing textured tail / 1 px tail | 1.5 times slow tail | multiplier 1.610798383033032 | 0.004814773364463 at slow tail 0.0029890602170812297 |
+| S 8 px advancing textured tail / 1 px tail | 1.5 times slow tail | multiplier 1.6110857276476138 | 0.004814718453646 at slow tail 0.0029884930212103486 |
 | S 8 px retreating absolute textured tail | 0.007221576276167364 | baseline 0.007580620435507 | 0.007581120435507 |
 | MS 2 leading textured rim error | 0.00352495 | baseline 0.003235554347737 | 0.003559659782511 |
 
@@ -693,7 +693,9 @@ with reference, temporal-error and other fields unchanged. The advancing multipl
 Native S 8 px advancing. Backend-specific values may rise only to that backend's measured cost and
 only within 10 percent of its original design D bound. Any other failing design D comparison or any
 increase above that ceiling requires owner approval. These limits are fixed independently
-of later milestones.
+of later milestones. Each cost is measured on the shipped compiled shaders. A compiler change that
+lowers the same arithmetic differently, such as fused against separate multiply and add, moves a cost
+by single FP16 colour steps, and that cost is measured again under the same ceiling.
 
 WARP and lavapipe use their own measured costs under the same rule. Only these software parameters
 change. Lavapipe's Native MS 2 leading textured rim

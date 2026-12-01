@@ -3,6 +3,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.MapDoc.Interiors;
 using KhaozEngine.MapDoc.Render3D;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
@@ -68,6 +69,33 @@ public sealed class NativeMapGoldenGpuTests(NativeMapGoldenScene scene) : IClass
             Assert.NotEmpty(evidence.FoliageUniforms); Assert.Empty(control.FoliageUniforms);
         }
         GoldenCompare.AssertOrUpdate("native-map-" + variant, positive.Rgba, 640, 480);
+    }
+
+    [GpuFact]
+    public void NativeMapBoundedWaterClipsTheTransformedNotchInsideAnOtherwiseWetMesh()
+    {
+        var mesh = new GltfMesh(
+            [new(new(0, 0, 0), Vector3.UnitY, Vector4.One), new(new(6, 0, 0), Vector3.UnitY, Vector4.One),
+                new(new(6, 0, 6), Vector3.UnitY, Vector4.One), new(new(0, 0, 6), Vector3.UnitY, Vector4.One)],
+            new uint[] { 0, 2, 1, 0, 3, 2 });
+        byte[] full = WaterSurfaceDomain.Encode([new(0, 0), new(6, 0), new(6, 6), new(0, 0), new(6, 6), new(0, 6)]);
+        byte[] notch = WaterSurfaceDomain.Encode(
+            [new(0, 0), new(6, 2), new(6, 0), new(0, 0), new(6, 2), new(0, 2),
+                new(0, 2), new(2, 2), new(2, 6), new(0, 2), new(0, 6), new(2, 6)]);
+        var transform = new Matrix4x4(0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, .3f, 6.5f, 1);
+        var look = new WaterLook
+        {
+            WaveSource = WaterWaveSource.Procedural, SwellAmplitude = 0, Opacity = 1,
+            ShallowColor = new Color(.05f, .5f, .8f, 1), DeepColor = new Color(.05f, .5f, .8f, 1)
+        };
+        var bare = scene.Capture("water", true, false, MapRoofMode.AlwaysHidden, null, resolveTemporal: false);
+        var uncut = scene.CaptureBounded(mesh, full, transform, look);
+        var clipped = scene.CaptureBounded(mesh, notch, transform, look);
+        var wet = NativeMapGoldenAssertions.GroundRoi(scene.LastEvidence, 1.5f, 1.4f, 2.1f, 2.1f);
+        var dry = NativeMapGoldenAssertions.GroundRoi(scene.LastEvidence, 4.3f, 1.2f, 5.1f, 1.9f);
+        NativeMapGoldenAssertions.FeatureVisible(clipped, bare, wet);
+        NativeMapGoldenAssertions.FeatureVisible(uncut, bare, dry);
+        Assert.Equal(0, NativeMapGoldenAssertions.Changed(clipped, bare, dry, 1));
     }
 
     [GpuTheory]

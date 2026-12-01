@@ -16,20 +16,20 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class WaterOpticsRolledEmissionTests
 {
-    const string Evidence = "/tmp/khaozengine-water-triangles/destination-selects/emission/triangle-structure";
-
-    // Catch loss of sharing or local loop controls in the actual pinned compiler output.
     [Fact]
-    public void ProductionRetainsSharedArithmeticMappingAndPredicateBodies()
+    public void FrozenOriginalRetainsSharedArithmeticMappingAndPredicateBodies()
     {
-        Directory.CreateDirectory(Evidence);
-        byte[] vertex = SpirvFrontEnd.ToSpirv(ShaderSources.WaterVert, GpuShaderStages.Vertex, "WaterTriangle");
-        byte[] fragment = SpirvFrontEnd.ToSpirv(ShaderSources.WaterTriangleFrag, GpuShaderStages.Fragment, "WaterTriangle");
+        string? evidence = WaterOpticsReadback.EvidenceDirectory("legacy-triangle-structure");
+        byte[] vertex = SpirvFrontEnd.ToSpirv(FrozenWaterShaders.SurfaceVertex, GpuShaderStages.Vertex, "WaterTriangle");
+        byte[] fragment = SpirvFrontEnd.ToSpirv(FrozenWaterShaders.TriangleFragment, GpuShaderStages.Fragment, "WaterTriangle");
         string hlsl = SpirvCrossCompile.VertexFragmentToHlsl(vertex, fragment, "WaterTriangle").FragmentSource;
         string msl = SpirvCrossCompile.VertexFragmentToMsl(vertex, fragment, "WaterTriangle").FragmentSource;
-        File.WriteAllBytes(Path.Combine(Evidence, "water.frag.spv"), fragment);
-        File.WriteAllText(Path.Combine(Evidence, "water.frag.hlsl"), hlsl);
-        File.WriteAllText(Path.Combine(Evidence, "water.frag.msl"), msl);
+        if (evidence is not null)
+        {
+            File.WriteAllBytes(Path.Combine(evidence, "water.frag.spv"), fragment);
+            File.WriteAllText(Path.Combine(evidence, "water.frag.hlsl"), hlsl);
+            File.WriteAllText(Path.Combine(evidence, "water.frag.msl"), msl);
+        }
         Loop[] loops = HlslLoops(hlsl);
         var opcodes = new Dictionary<uint, int>();
         var controls = new List<uint>();
@@ -63,7 +63,7 @@ public sealed class WaterOpticsRolledEmissionTests
             offset += 4 * words;
         }
         Assert.Equal(fragment.Length, offset);
-        File.WriteAllText(Path.Combine(Evidence, "structure.json"), JsonSerializer.Serialize(new
+        if (evidence is not null) File.WriteAllText(Path.Combine(evidence, "structure.json"), JsonSerializer.Serialize(new
         {
             SpirvFrontEndPin.Identity,
             HlslPin = HlslCrossCompilePin.Identity,

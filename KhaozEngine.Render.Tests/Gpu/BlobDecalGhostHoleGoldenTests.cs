@@ -6,36 +6,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// THE PICTURE THE <see href="https://github.com/APKiwiOrg/KhaozEngine/issues/483">#483</see> FIX CORRECTS.
-    /// Everything else about that issue is a timeline: uploads, draw ordinals and byte comparisons. This is the one
-    /// row that looks at the render.
-    ///
-    /// <para><b>THE MECHANISM, END TO END.</b> A frame with a shadow blob AND a queued ground decal runs
-    /// <c>GroundDecalRenderer.Draw</c> twice. Before 17.39.0 both passes wrote the same uniform range, so on the
-    /// three engine-owned native backends the ring handed the blob pass the MAIN pass's <c>TimeQ.w = 1</c>, which is
-    /// the dynamic-geometry reject turned on. The blob pass runs at <c>Scene3D.cs:1903</c> after a DEPTH-ONLY
-    /// resolve, so under MSAA the normal target it would sample is the PREVIOUS frame's resolve, and the reject
-    /// discards every pixel that frame tagged dynamic (<c>ShaderSources.Decal.cs</c>, the
-    /// <c>TimeQ.w &gt; 0.5 &amp;&amp; NormalTex.a &lt; 0.03</c> line). A skinned character therefore punches a
-    /// character-shaped GHOST HOLE in this frame's blob, one frame late and in the place the character has already
-    /// left.</para>
-    ///
-    /// <para><b>SO THE CHARACTER IS THERE ON FRAME ONE AND GONE ON FRAME TWO,</b> and the assertion reads the floor
-    /// where it stood. That is what makes the fault visible and what no committed golden covers: a golden that
-    /// draws a blob draws the same thing every frame, and a stale tag that matches this frame's tag hides in the
-    /// character's own silhouette.</para>
-    ///
-    /// <para><b>MSAA IS LOAD-BEARING.</b> Without it there is no resolve at all: <c>NormalTex</c> IS the model
-    /// pass's own attachment, already written THIS frame, so the reject reads current tags and the stale read
-    /// cannot happen. (The FIRST frame is not the case to assert either, for the neighbouring reason that an
-    /// unresolved target holds whatever the driver left in it, which on Metal reads opaque and rejects nothing.)</para>
-    ///
-    /// <para>Backend-independent: it asserts that floor inside the blob is DARKER than floor outside it, not
-    /// committed pixels. The "Golden" in the name enrols it in the cross-backend GPU matrix, which is where it
-    /// earns its keep, because the fault exists only on the native backends and the incumbents render it
-    /// correctly. Skipped unless KE_GPU_TESTS=1.</para>
-    /// </summary>
+    /// <summary>Guards the MSAA ghost-hole regression when a departed character's stale normal tags suppress a blob shadow.</summary>
     public sealed class BlobDecalGhostHoleGoldenTests
     {
         const int W = 360, H = 360;
@@ -81,7 +52,7 @@ namespace KhaozEngine.Tests.Gpu
             scene.Camera.Frame(new Vector3(0f, 1.0f, 0f), new Vector3(6f, 5f, 6f));
             Assert.True(scene.Post.EffectiveMsaaSamples >= 2, "MSAA did not survive the AA selection");
 
-            // FRAME ONE: the character stands in the middle of the blob and tags its pixels dynamic.
+            // The early blob pass resolves depth only, so MSAA still exposes this frame's normal tags next frame.
             preview.Capture(s =>
             {
                 Standing(s, floor);
@@ -89,8 +60,7 @@ namespace KhaozEngine.Tests.Gpu
                     new Color(0.2f, 0.8f, 0.35f, 1f));
             });
 
-            // FRAME TWO: the character is gone. The blob must cover the floor it was standing on, and does only if
-            // the blob pass is reading its OWN uniform slot with the reject off.
+            // Removing the character exposes the floor where a stale normal tag would suppress the blob.
             preview.Capture(s => Standing(s, floor));
 
             byte[] rgba = preview.ReadbackRgba();

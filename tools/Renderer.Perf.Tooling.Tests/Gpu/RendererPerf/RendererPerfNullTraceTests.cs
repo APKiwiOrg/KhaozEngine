@@ -44,9 +44,9 @@ public sealed class RendererPerfNullTraceTests
         Assert.Contains(observer.Passes, p => p.Key.Id == "shadow.directional");
         Assert.Contains(observer.Passes, p => p.Key.Id == (gpu ? "opaque.gpu-skinned" : "opaque.cpu-skinned"));
         var draws = rig.Commands.Events.Where(e => e.Op.StartsWith("draw", StringComparison.Ordinal)).ToArray();
-        string skinningVertex = gpu ? ShaderSources.SkinnedModelMotionVert : ShaderSources.ModelCpuSkinnedMotionVert;
+        string skinningProgram = gpu ? "model.skinned-motion" : "model.cpu-skinned-motion";
         Assert.Contains(draws, e => e.Pipeline is FakePipeline { Request: { } request }
-            && request.VertexGlsl == skinningVertex);
+            && request.Program?.Id == skinningProgram);
         if (age == 0) Assert.Contains(observer.Skipped, p => p.Id == "shadow.point");
         else
         {

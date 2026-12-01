@@ -65,11 +65,12 @@ public sealed class ModelVisibilityShaderTests
     {
         using var device = new FakeGpuDevice();
         GpuOutputDescription outputs = TemporalVisibilityLayoutTests.Layout(motion: true, visibility);
-        using var silhouettes = new SilhouetteRenderer(device, outputs);
-        using var billboards = new TexturedBillboardRenderer(device, outputs);
-        using var overlays = new OverlayMeshRenderer(device, outputs);
-        using var trails = new TrailRenderer(device, outputs);
-        using var beams = new BeamRenderer(device, outputs);
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, frameDelay: 1);
+        using var silhouettes = new SilhouetteRenderer(device, outputs, retired);
+        using var billboards = new TexturedBillboardRenderer(device, outputs, retired);
+        using var overlays = new OverlayMeshRenderer(device, outputs, retired);
+        using var trails = new TrailRenderer(device, outputs, retired);
+        using var beams = new BeamRenderer(device, outputs, retired);
 
         Assert.Equal(!visibility, silhouettes.HoldsMotionShadersForTests);
         Assert.Equal(!visibility, billboards.HoldsMotionShadersForTests);

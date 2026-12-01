@@ -46,7 +46,8 @@ namespace KhaozEngine.Tests.Render3D
             using var gd = new FakeGpuDevice();
             var outputs = new GpuOutputDescription(GpuPixelFormat.D32FloatS8UInt,
                 GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R32Float);
-            using var overlay = new OverlayMeshRenderer(gd, outputs);
+            using var retired = GpuRetireQueue.CreateFrameCounted(gd, frameDelay: 1);
+            using var overlay = new OverlayMeshRenderer(gd, outputs, retired);
 
             var vp = Matrix4x4.CreateTranslation(0.5f, 1.5f, 2.5f);
             var worlds = new[]
@@ -84,7 +85,8 @@ namespace KhaozEngine.Tests.Render3D
             using var gd = new FakeGpuDevice();
             var outputs = new GpuOutputDescription(GpuPixelFormat.D32FloatS8UInt,
                 GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R32Float);
-            using var overlay = new OverlayMeshRenderer(gd, outputs);
+            using var retired = GpuRetireQueue.CreateFrameCounted(gd, frameDelay: 1);
+            using var overlay = new OverlayMeshRenderer(gd, outputs, retired);
             overlay.EnsureCapacity(4);
             overlay.BeginFrame(Matrix4x4.Identity);
 
@@ -99,7 +101,8 @@ namespace KhaozEngine.Tests.Render3D
             using var gd = new FakeGpuDevice();
             var outputs = new GpuOutputDescription(GpuPixelFormat.D32FloatS8UInt,
                 GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R32Float);
-            using var overlay = new OverlayMeshRenderer(gd, outputs);
+            using var retired = GpuRetireQueue.CreateFrameCounted(gd, frameDelay: 1);
+            using var overlay = new OverlayMeshRenderer(gd, outputs, retired);
             IGpuBuffer vb = gd.Factory.CreateBuffer(new GpuBufferDescription(64, GpuBufferUsage.VertexBuffer));
             IGpuBuffer ib = gd.Factory.CreateBuffer(new GpuBufferDescription(64, GpuBufferUsage.IndexBuffer));
 

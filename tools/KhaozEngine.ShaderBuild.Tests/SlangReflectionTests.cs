@@ -10,10 +10,12 @@ namespace KhaozEngine.Tests.ShaderBuild;
 
 public sealed class SlangReflectionTests
 {
+    private const string StorageProgramId = "storage-reflection";
+
     [Fact]
     public void Joins_the_sprite_reflection_into_three_bindings()
     {
-        var bindings = SlangReflection.Join(Recorded("spirv"), Recorded("metal"), Recorded("hlsl"));
+        var bindings = SlangReflection.Join("sprite", Recorded("spirv"), Recorded("metal"), Recorded("hlsl"));
 
         Assert.Equal(
             new[]
@@ -29,6 +31,7 @@ public sealed class SlangReflectionTests
     public void Storage_reflection_joins_by_name_across_target_categories()
     {
         var bindings = SlangReflection.Join(
+            StorageProgramId,
             Recorded("spirv", "storage.compute"), Recorded("metal", "storage.compute"), Recorded("hlsl", "storage.compute"));
 
         Assert.Equal(
@@ -44,15 +47,28 @@ public sealed class SlangReflectionTests
             bindings);
     }
 
+    [Fact]
+    public void Byte_address_input_uses_the_existing_read_only_storage_binding()
+    {
+        var binding = Assert.Single(SlangReflection.Join(
+            StorageProgramId,
+            Reflection("RawInput", """{ "kind": "descriptorTableSlot", "space": 1, "index": 0 }""", ByteAddressType),
+            Reflection("RawInput", """{ "kind": "constantBuffer", "index": 6 }""", ByteAddressType),
+            Reflection("RawInput", """{ "kind": "shaderResource", "index": 13 }""", ByteAddressType)));
+
+        Assert.Equal(new BundleBinding("RawInput", 1, 0, BundleResourceKind.StructuredBufferReadOnly, 6, 13), binding);
+    }
+
     [Theory]
     [InlineData(BufferType, "constantBuffer", "constantBuffer", true)]
-    [InlineData(StructuredType, "constantBuffer", "shaderResource", true)]
-    [InlineData(MutableStructuredType, "constantBuffer", "unorderedAccess", true)]
+    [InlineData(ByteAddressType, "constantBuffer", "shaderResource", true)]
+    [InlineData(MutableByteAddressType, "constantBuffer", "unorderedAccess", true)]
     [InlineData(StorageImageType, "shaderResource", "unorderedAccess", false)]
     public void Only_metal_buffer_arguments_reserve_indices_above_fifteen(
         string type, string metalTable, string hlslFile, bool isBuffer)
     {
         IReadOnlyList<BundleBinding> JoinAt(int index) => SlangReflection.Join(
+            StorageProgramId,
             Reflection("Resource", """{ "kind": "descriptorTableSlot", "index": 0 }""", type),
             Reflection("Resource", $$"""{ "kind": "{{metalTable}}", "index": {{index}} }""", type),
             Reflection("Resource", $$"""{ "kind": "{{hlslFile}}", "index": 0 }""", type));
@@ -97,6 +113,7 @@ public sealed class SlangReflectionTests
             """;
 
         var binding = Assert.Single(SlangReflection.Join(
+            StorageProgramId,
             Reflection("Image", """{ "kind": "descriptorTableSlot", "index": 0 }""", ImageType("write")),
             Reflection("Image", """{ "kind": "shaderResource", "index": 0 }""", ImageType("write")),
             Reflection("Image", """{ "kind": "unorderedAccess", "index": 0 }""", ImageType("readWrite"))));
@@ -106,9 +123,6 @@ public sealed class SlangReflectionTests
 
     [Theory]
     [InlineData("Source", """{ "kind": "resource", "baseShape": "textureBuffer" }""")]
-    [InlineData("Input", """{ "kind": "resource", "baseShape": "byteAddressBuffer" }""")]
-    [InlineData("Output", """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "append" }""")]
-    [InlineData("Output", """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "consume" }""")]
     [InlineData("Image", """{ "kind": "resource", "baseShape": "texture2D", "array": true, "multisample": true, "access": "write" }""")]
     [InlineData("Image", """{ "kind": "resource", "baseShape": "texture3D", "array": true, "access": "write" }""")]
     [InlineData("Image", """{ "kind": "resource", "baseShape": "textureCube", "array": true, "access": "write" }""")]
@@ -117,16 +131,30 @@ public sealed class SlangReflectionTests
     {
         string Changed(string target) => WithParameterField(target, parameter, "type", type);
 
-        var refusal = Assert.Throws<ShaderBuildException>(() => SlangReflection.Join(Changed("spirv"), Changed("metal"), Changed("hlsl")));
+        var refusal = Assert.Throws<ShaderBuildException>(() => SlangReflection.Join(StorageProgramId, Changed("spirv"), Changed("metal"), Changed("hlsl")));
 
         Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
         Assert.Equal(parameter, refusal.Parameter);
     }
 
     [Theory]
+    [InlineData("append")]
+    [InlineData("consume")]
+    public void Reflected_structured_storage_refusal_names_the_program_and_parameter(string access)
+    {
+        string Changed(string target) => WithParameterField(target, "Output", "type",
+            $$"""{ "kind": "resource", "baseShape": "structuredBuffer", "access": "{{access}}" }""");
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => SlangReflection.Join(StorageProgramId, Changed("spirv"), Changed("metal"), Changed("hlsl")));
+
+        Assert.Equal((ShaderBuildFailure.StructuredStorageUnsupported, StorageProgramId, "Output"),
+            (refusal.Failure, refusal.ProgramId, refusal.Parameter));
+    }
+
+    [Theory]
     [InlineData("spirv", "Image", "type", """{ "kind": "resource", "baseShape": "texture2D", "array": true }""")]
     [InlineData("metal", "Image", "type", """{ "kind": "resource", "baseShape": "texture2D", "access": "write" }""")]
-    [InlineData("hlsl", "Source", "type", """{ "kind": "resource", "baseShape": "structuredBuffer" }""")]
+    [InlineData("hlsl", "Source", "type", ByteAddressType)]
     [InlineData("spirv", "Input", "binding", """{ "kind": "descriptorTableSlot", "space": -1, "index": 0 }""")]
     [InlineData("spirv", "Input", "binding", """{ "kind": "descriptorTableSlot", "space": 1, "index": 0, "count": 2 }""")]
     [InlineData("metal", "Input", "binding", """{ "kind": "shaderResource", "index": 2 }""")]
@@ -144,7 +172,7 @@ public sealed class SlangReflectionTests
             ? WithParameterField(backend, parameter, field, value)
             : Recorded(backend, "storage.compute");
 
-        var refusal = Assert.Throws<ShaderBuildException>(() => SlangReflection.Join(Reflected("spirv"), Reflected("metal"), Reflected("hlsl")));
+        var refusal = Assert.Throws<ShaderBuildException>(() => SlangReflection.Join(StorageProgramId, Reflected("spirv"), Reflected("metal"), Reflected("hlsl")));
 
         Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
         Assert.Equal(parameter, refusal.Parameter);
@@ -160,6 +188,7 @@ public sealed class SlangReflectionTests
         const string spirvBinding = """{ "kind": "descriptorTableSlot", "index": 0 }""";
         const string hlslBinding = """{ "kind": "constantBuffer", "index": 0 }""";
         var refusal = Assert.Throws<ShaderBuildException>(() => SlangReflection.Join(
+            StorageProgramId,
             Reflection("Config", spirvBinding, BufferType),
             Reflection("Config", metalBinding, BufferType),
             Reflection("Config", hlslBinding, BufferType)));
@@ -172,6 +201,7 @@ public sealed class SlangReflectionTests
     public void A_duplicate_reflected_name_is_refused_by_parameter()
     {
         var refusal = Assert.Throws<ShaderBuildException>(() => SlangReflection.Join(
+            StorageProgramId,
             Recorded("spirv", "storage.compute"),
             WithParameterField("metal", "Output", "name", "\"Config\""),
             Recorded("hlsl", "storage.compute")));
@@ -204,6 +234,7 @@ public sealed class SlangReflectionTests
             """;
 
         return SlangReflection.Join(
+            StorageProgramId,
             Target("""{ "kind": "descriptorTableSlot", "index": 0 }""", $$"""{ "kind": "descriptorTableSlot", "index": {{sampBinding}} }"""),
             Target("""{ "kind": "shaderResource", "index": 0 }""", """{ "kind": "samplerState", "index": 0 }"""),
             Target("""{ "kind": "shaderResource", "index": 0 }""", """{ "kind": "samplerState", "index": 0 }"""));
@@ -211,13 +242,14 @@ public sealed class SlangReflectionTests
 
     private static IReadOnlyList<BundleBinding> JoinShaderResource(string name, string type)
         => SlangReflection.Join(
+            StorageProgramId,
             Reflection(name, """{ "kind": "descriptorTableSlot", "index": 0 }""", type),
             Reflection(name, """{ "kind": "shaderResource", "index": 0 }""", type),
             Reflection(name, """{ "kind": "shaderResource", "index": 0 }""", type));
 
     private const string BufferType = """{ "kind": "constantBuffer" }""";
-    private const string StructuredType = """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "read" }""";
-    private const string MutableStructuredType = """{ "kind": "resource", "baseShape": "structuredBuffer", "access": "readWrite" }""";
+    private const string ByteAddressType = """{ "kind": "resource", "baseShape": "byteAddressBuffer" }""";
+    private const string MutableByteAddressType = """{ "kind": "resource", "baseShape": "byteAddressBuffer", "access": "readWrite" }""";
     private const string StorageImageType = """{ "kind": "resource", "baseShape": "texture2D", "array": true, "access": "write" }""";
 
     private static string Reflection(string name, string binding, string type)

@@ -6659,16 +6659,16 @@ are reported by `scene.AmbientOcclusionFailure` and `scene.ColorGradeFailure`. S
     sorted transparent batches. Time is driven by the same
     `Scene3D.EffectTimeSeconds` clock the beam pulse/scroll uses, so freezing it (`EffectTimeSeconds = 0`) gives a
     fully deterministic frame for tests/goldens despite the animated per-pixel wave math.
-  - **Shore fade**: on an unbound plane, samples the resolved scene linear depth (the same `gl_FragCoord` +
-    raw-inverse-view-projection reconstruction the ground-decal pass uses) to recover the first opaque surface under
-    each water pixel. A plane bound to an optical field reads its own bed depth instead. Either way the pass softens
+  - **Shore fade**: on an unbound plane, samples resolved scene depth at the pixel centre and uses the raw inverse
+    view projection, as ground decals do, to recover the first opaque surface under each water pixel. A plane bound
+    to an optical field reads its own bed depth instead. Either way the pass softens
     alpha to 0 as that depth approaches zero over `ShoreFadeDistance` world units, so the waterline
     reads as a soft transition instead of a hard clip. A flat, deep lakebed reads fully opaque in open water; a
     shallow shelf near the shore fades progressively.
   - The pure math (`WaterMath`, internal: the three-layer wave normal, the domain warp, the distance detail fade,
     the shallow-blend and shore-fade curves, Schlick fresnel, Blinn-Phong glint, grid tessellation sizing, plus
-    `GerstnerWaves` for the swell, whose offset `WaterVert` mirrors and whose normal and fold `WaterFrag` mirrors)
-    is headless-tested and mirrors the GLSL `WaterFrag`/`WaterVert` exactly.
+    `GerstnerWaves` for the swell) is headless-tested. The water surface programs evaluate the swell offset
+    at vertices and evaluate the analytic normal and fold at pixels.
 - `IsoCamera3D`: `Azimuth`/`Elevation`/`Target`/`OrthoSize`/`Zoom`, `Frame(target, azimuth, size)`,
   `ScreenToRay`, `ScreenToGround`, and the `View`/`Projection`/`ViewProjection` matrices.
 - `IsoCameraController`: input-agnostic gestures driving an `IsoCamera3D` (pure `System.Numerics`, headless-testable;
@@ -8681,9 +8681,8 @@ Flipbook = new ParticleFlipbook(atlas, Columns: 8, Rows: 8, Loop: true, FlipV: t
 **Distant sheets do not bleed between cells.** The fragment shader picks its own sampling LOD and caps it at the
 coarsest mip level where a cell still holds 4 texels on its shorter side. Past that point a bilinear tap at a cell
 edge reaches into the neighbouring frame, which reads as a distant sprite shimmering between cells (worst on a
-static icon, hidden by an animating sheet). The cap comes from the packed grid and `textureSize`, so it needs
-nothing from the caller: load the atlas however you like and adopt this by version bump. `TextureMipPolicy.AtlasGrid`
-computes the same cap on the upload side if you would rather not allocate the levels at all.
+static icon, hidden by an animating sheet). The shader derives the cap from the packed grid and the texture
+dimensions. `TextureMipPolicy.AtlasGrid` computes the same cap on upload to avoid allocating unused levels.
 
 `FlipV` mirrors each cell vertically, `FlipU` mirrors it horizontally, and both together are a 180 degree rotation.
 They flip only the coordinate WITHIN a cell, never which cell the frame index selects, so playback order is
@@ -22096,10 +22095,10 @@ And an element the emitted shader does not reference in a stage is NOT bound for
 indices: `GpuResourceLayoutElement`'s `Stages` is what you declared and the emission is what the compiler did,
 and this backend binds on the second.
 
-**The shader path takes the same GLSL 450 every other backend takes.** Sources become an `MTLLibrary`
-and an `MTLFunction` per stage, and compute shaders report their declared thread-group sizes. The engine
-assigns each resource an index from its declared `(set, binding)` through `MslIndexRemap`, then installs
-that mapping in SPIRV-Cross. The native backend binds against the same authored indices.
+The backend loads bundled MSL directly and cross-compiles GLSL through SPIRV-Cross. Both paths create an
+`MTLLibrary` and an `MTLFunction` per stage, and compute shaders report their declared thread-group sizes.
+Bundled programs use their reflected Metal indices. The GLSL path assigns indices from `(set, binding)`
+through `MslIndexRemap` and installs the mapping in SPIRV-Cross.
 
 Texture sampling can be conditional and can occur in a different order from resource declarations.
 `MetalConditionalTextureOrderGpuTests` proves this on the native device by reading a higher binding first
@@ -22664,9 +22663,8 @@ dynamic buffer today, which is why the divergence is safe to have.
 
 ### Shaders on the native Direct3D 11 backend (17.32.0)
 
-GLSL 450 stays the single source. That backend cross-compiles it to HLSL with the same SPIRV-Cross every other
-backend uses, then calls FXC itself to `vs_5_0` / `ps_5_0` / `cs_5_0`. Nothing about how you write or hand over
-a shader changes. Three things reach you.
+The backend reads bundled HLSL directly and uses SPIRV-Cross to emit HLSL for GLSL programs.
+FXC compiles both paths to `vs_5_0`, `ps_5_0` or `cs_5_0`.
 
 **Validate your own shaders through FXC too, not only through `ShaderValidation`.**
 `ShaderValidation.ValidatePair` cross-compiles to HLSL and MSL and stops there: it has never
@@ -27203,8 +27201,9 @@ overload `AssertComplete(IEnumerable<string> keys, rm, cultures...)` takes an ex
 
 `SpriteBatch` and `GpuScaledCopy` use Slang programs, as do the post passes in `Render3DSurface`,
 `Render3DPreview` and `Render3DSnapshot`. The same Render3D bundle supplies the atmosphere LUTs, sky,
-starfield, opaque ambient occlusion and ocean FFT compute variants. The engine embeds the bundles in
-their owning assemblies. Custom renderers and factory decorators can use the same API without a shader tool.
+starfield, opaque ambient occlusion, effects, overlays, ground decals, lit model and motion variants, cascade
+and point shadows, and ocean FFT compute variants. The engine embeds the bundles in their owning assemblies.
+Custom renderers and factory decorators can use the same API without a shader tool.
 
 ```csharp
 var bundle = GpuShaderBundle.FromAssembly(typeof(SpriteBatch).Assembly);
@@ -27319,27 +27318,20 @@ Bundled compute uses default math. Slang graphics can opt in to
 
 ### A shader source is compiled to SPIR-V once per process (17.37.0)
 
-Nothing to call and nothing to configure, but worth knowing about if you have ever wondered why standing up a
-scene was slow. Every GLSL-to-SPIR-V compile in the engine, whichever backend you are on and whether it comes
-through `CreateShadersFromSpirv`, `CreateComputeShaderFromSpirv` or `ShaderValidation`, now goes through a
-process-wide memo keyed on the source, the stage and the compile options. A repeat is a dictionary lookup.
-Bundled programs bypass that memo and load their build-time payloads.
+The engine memoizes GLSL-to-SPIR-V compilation across backends for `CreateShadersFromSpirv`,
+`CreateComputeShaderFromSpirv` and `ShaderValidation`. The key includes the source, stage and compile
+options. Bundled programs load their build-time payloads.
 
-That matters because shader sources are constants and the engine compiled them again for every object that wanted
-one. `new Scene3D(...)` asks its device for 34 shader sets, which is 68 stage compiles, and on an M-series Mac
-those compiles were 2515 ms of a 2560 ms constructor
-([#640](https://github.com/APKiwiOrg/KhaozEngine/issues/640)). The constructor is now 21 ms, the first scene in
-the process apart. What you get for free:
+`Scene3D` loads bundled programs at construction, so the first and later scenes compile zero GLSL sources
+even with the memo disabled. Runtime GLSL callers share memo entries across devices because the SPIR-V
+depends on the source and compile options.
 
-- **A level reload, a second window, an editor preview or a headless capture stops paying for shaders.** The memo
-  is process-wide rather than per device, because SPIR-V is device-free, so a fresh device is as cheap as a warm
-  one.
 - **A cold cache still pays once.** This memo is memory-only. Native backends check their disk caches before
   reaching it, including Vulkan's GLSL-to-SPIR-V byte cache, so a warm disk cache can avoid the first compile
   in a new process as well.
 - **`KE_SPIRV_CACHE=off` turns it off** for the run, taking the same five disable words the disk caches take
-  (`off`, `0`, `false`, `no`, `none`). Reach for it if you are chasing a miscompile and need to state that every
-  module in the run came out of the compiler rather than out of a dictionary.
+  (`off`, `0`, `false`, `no`, `none`). Disable the backend disk cache alongside it to force runtime GLSL requests
+  through the compiler.
 
 **On a native backend, that switch alone does not buy you a fresh compile.** Each native backend answers a repeat out of its own shader disk cache before the front end is reached, so with a warm cache
 they compile nothing whether or not this memo is off, and the run is not the fresh one you asked for. Set the

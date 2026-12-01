@@ -6,6 +6,7 @@
     <KhaozShaderPins Condition="'$(KhaozShaderPins)' == ''">$(MSBuildThisFileDirectory)slangc.pins.json</KhaozShaderPins>
     <KhaozShaderBundle>$(IntermediateOutputPath)khaoz.shaders.json</KhaozShaderBundle>
     <_KhaozShaderInputList>$(IntermediateOutputPath)khaoz.shaders.inputs</_KhaozShaderInputList>
+    <_KhaozShaderStageCache>$(IntermediateOutputPath)khaoz.shader-stages</_KhaozShaderStageCache>
     <KhaozShaderDotnet>$(DOTNET_HOST_PATH)</KhaozShaderDotnet>
     <KhaozShaderDotnet Condition="'$(KhaozShaderDotnet)' == ''">dotnet</KhaozShaderDotnet>
     <_KhaozShaderManifestDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$([System.IO.Path]::GetDirectoryName('$(KhaozShaderManifest)'))'))</_KhaozShaderManifestDirectory>
@@ -44,11 +45,17 @@
     <PropertyGroup>
       <_KhaozShaderSlangcArgument Condition="'$(SLANGC)' != ''"> --slangc &quot;$(SLANGC)&quot;</_KhaozShaderSlangcArgument>
     </PropertyGroup>
-    <Exec Command="&quot;$(KhaozShaderDotnet)&quot; exec &quot;@(KhaozShaderBuildTool->'%(FullPath)')&quot; --manifest &quot;$([System.IO.Path]::GetFullPath('$(KhaozShaderManifest)'))&quot; --out &quot;$([System.IO.Path]::GetFullPath('$(KhaozShaderBundle)'))&quot; --pins &quot;$(KhaozShaderPins)&quot;$(_KhaozShaderSlangcArgument)"
+    <Exec Command="&quot;$(KhaozShaderDotnet)&quot; exec &quot;@(KhaozShaderBuildTool->'%(FullPath)')&quot; --manifest &quot;$([System.IO.Path]::GetFullPath('$(KhaozShaderManifest)'))&quot; --out &quot;$([System.IO.Path]::GetFullPath('$(KhaozShaderBundle)'))&quot; --pins &quot;$(KhaozShaderPins)&quot; --cache-dir &quot;$([System.IO.Path]::GetFullPath('$(_KhaozShaderStageCache)'))&quot;$(_KhaozShaderSlangcArgument)"
           StandardOutputImportance="low" />
     <ItemGroup>
       <FileWrites Include="$(KhaozShaderBundle)" />
     </ItemGroup>
+  </Target>
+
+  <Target Name="_KhaozCleanShaderStageCache"
+          AfterTargets="CoreClean"
+          Condition="'$(KhaozShaderManifest)' != '' and '$(DesignTimeBuild)' != 'true'">
+    <RemoveDir Directories="$(_KhaozShaderStageCache)" />
   </Target>
 
   <!-- Separate from KhaozBuildShaders so the resource is declared on an up-to-date build too. Explicit culture

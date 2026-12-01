@@ -8,8 +8,12 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
 
 Custom GPU factories and decorators used by `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
 must implement or forward `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` for the bundled graphics
-programs. This applies even when optional post effects are disabled.
+programs. Scene construction makes zero GLSL compiles. It loads bundled shaders for lit models, splat and
+plain tile ground, shadow casters, the silhouette hull, target outline masks and composite, and `water.surface`.
+Relief and hex tile ground, clipmap, triangle-optics and bounded water, and caustics load on demand.
 See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-shader-bundles-gpushaderbundle-createshaders-24120).
+The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3D passes, including effects,
+  overlays, ground decals and AO blob shadows.
 
 - `IsoCamera3D` provides orthographic projection, `ScreenToRay` and `ScreenToGround` picking, and
   `Frame` to fit bounds. At the default azimuth and elevation, each ground axis rises about 0.447
@@ -158,6 +162,8 @@ See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-
   `GameApp3D` uses the window frame's existing owner automatically, so coverage can be queued from
   `OnDraw3D`. Shared retirement defers when completion capacity is full, with the
   [queue's drain bound](../KhaozEngine.Gpu/README.md), rather than terminating the host frame.
+  Model and shadow replacements check device readiness and keep the working draw path on refusal.
+  [Render resource creation failures](../docs/RENDER-PIPELINE.md#render-resource-creation-failures)
 - Shared material textures: `Scene3D.LoadSurfaceMaps` uploads each present glTF material map, or takes a
   reference to the texture already resident for its `DecodedImage.Identity` (`file:` absolute path for an external
   image, `sha256:` of the encoded bytes for an embedded one), so one image is one texture per scene however many
@@ -302,8 +308,8 @@ See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-
     companion's own companion is never followed. `TileGroundMaterialConfig.BuildParams` refuses a companion that
     names its own layer, names a slot outside the set, carries a band that does not rise strictly inside
     (0, 90) degrees, or carries one whose two ends pack to the same cosine. `Scene3D.LoadTileGroundMaterial` packs
-    the params before it creates any GPU resource, so a refused set leaks nothing. Every derivative stays hoisted into uniform control flow and every side tap is a
-    `textureGrad`.
+    the params before it creates any GPU resource, so a refused set leaks nothing. World-position
+    derivatives are taken before the material branches, and each projection samples with explicit gradients.
     Repeated active corner or overlay roles reuse the complete sample for their clamped slot ID, including its
     steep companion. Each role keeps its original weight threshold and ordered weighted addition. Equal-slot
     weights are never combined, so the optimization preserves rounding and output pixels.
@@ -311,9 +317,8 @@ See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-
     and hex-tiling, on `TileGroundLayerImage`: `SurfaceRgba` with `NormalMapped` and `RoughnessMapped`,
     `HeightMapped`, `HeightBlendSharpness`, `FeatherBreakup` and `AntiTiling`. Load them with
     `LoadTileGroundMaterial(width, height, layers, surfaceWidth, surfaceHeight, baseSpecStrength, sampler)`.
-    - **Nothing changes for a set that uses none of it.** `TileGroundRelief.UsesRelief` is false, the set loads
-      exactly as before and its meshes draw through the unchanged plain program, so a consumer that ships no maps
-      keeps today's shader, pixels and cost. Its shader hash rows did not move when the relief programs landed.
+    - **Sets with only plain layers.** `TileGroundRelief.UsesRelief` is false. These sets use the plain material
+      layout and draw through `ground.tile` or `ground.tile-motion`.
     - **A mesh draws with the cheapest program its slots need.** A relief set also keeps a plain-program resource
       set, and `LoadMesh(mesh, material)` reads every slot the mesh names in its five lanes (map-less lanes
       included, read the way the fragment reads them) and picks the plain program when it names no relief layer,
@@ -1201,16 +1206,15 @@ See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-
   outline pass reads is untouched - matching the ground-decal/beam/textured-billboard depth-interleave convention).
   Time is driven by the same `Scene3D.EffectTimeSeconds` clock the beam pulse/scroll uses (freeze it for a
   deterministic frame). On an UNBOUND plane the depth grading, the shore foam and the shore fade reconstruct the
-  first opaque surface under each water pixel from the resolved scene depth via the same `gl_FragCoord` +
-  raw-inverse-view-projection convention the ground-decal pass uses. That surface can be a creature or a prop as
+  first opaque surface under each water pixel from resolved scene depth. Water and ground decals both
+  reconstruct from pixel centres with the raw inverse view projection. That surface can be a creature or a prop as
   well as the bed. A plane bound to an optical field reads its own bed depth instead, described in the next item.
   Either measurement is taken under the DISPLACED surface, so a passing crest carries the waterline and the foam
   line up the beach for free. The pure math is `WaterMath` (the ripple
   normal, domain warp, distance detail fade, grid layout and focus warp, absorption, reflection blend, GGX and
   legacy glint, roughness widening, foam), `RippleSpectrum` (the ripple spectrum, the footprint band-limit and the
   variance transfer) and `GerstnerWaves` (the swell, whose offset the vertex stage mirrors and whose normal and
-  fold the fragment stage mirrors), all internal, headless-tested and mirroring the GLSL `WaterVert`/`WaterFrag`
-  exactly.
+  fold the fragment stage mirrors). The bundled water surface programs share this math.
 - Water volume (`WaterPlane.FloorY`, default `null` = unbounded below): set the optional trailing constructor
   argument to the lowest world Y of the body's volume under the plane rectangle. Receivers below that floor are
   outside the body. This is a conservative slab rather than exact local containment, so a dry space inside the slab
@@ -1317,8 +1321,8 @@ See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-
   for reports below three, with `LitReceiverRefusal.FragmentStorageBufferLimitInsufficient`, `RequiredCount`,
   `AvailableCount` and `CapabilityName` (`maxPerStageDescriptorStorageBuffers`). The buffers are point-light
   records, point-light clusters and water volumes. A buffer joins a layout with its first shader reader:
-  optimization removes unread declarations and would shift Direct3D11 material registers away from the C#
-  layouts. Shaderc preserve-bindings stays unchanged.
+  optimization removes unread declarations and would shift Direct3D 11 material registers away from the C#
+  layouts. The [shader guide](../docs/SHADERS.md) describes how the bundle preserves the binding contract.
 - Per-plane water look (`WaterPlane.Look`, a `WaterLook`, since 17.7.0, **default `null` = the scene's look, byte-
   identical**): the optional `look` constructor parameter on `WaterPlane`, so every ordinary call written before this
   existed still compiles and still packs from the caller's own `WaterSettings` object unchanged. Every field on
@@ -1359,7 +1363,7 @@ See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-
   `GpuCapabilities.SupportsCompute` and degrades to `Procedural` silently without it. Priming costs one GPU stall.
   Steady frames consume the previous frame's row results without a stall. `Internal.OceanSpectrum` bakes the
   spectrum. `Rendering.OceanFftProducer` selects the bundled Slang row and column variants at 32, 64, 128 or
-  256 points. The column pass writes the array sampled by the GLSL water shaders. Custom factories serving
+  256 points. The column pass writes the array sampled by the water surface programs. Custom factories serving
   this path forward `CreateComputeShader(GpuComputeProgram)`.
   See the [FFT ocean design](../docs/design/FFT-OCEAN-DESIGN-2026-07-26.md) and [attribution](../NOTICE.md).
 - Water surface grid (`WaterSettings.GridMode`, a `WaterGridMode`): `CameraFocused` (the default) is the fixed
@@ -1406,7 +1410,7 @@ See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-
   surf into a white slab. The surge direction is the DEPTH GRADIENT, not the wind heading, so
   anything shallow - a rock, a bar - breaks around itself with no authoring. Outside the rectangle the surface
   reads as deep open water, so a coastal strip can be baked at a useful resolution instead of an ocean at a
-  useless one. Pure math is `Internal.WaterShoaling` (headless-tested, mirrors the GLSL). Rationale:
+  useless one. The headless-tested `Internal.WaterShoaling` mirrors the compiled water shaders. See
   `docs/design/WATER-SHORE-DESIGN-2026-07-27.md`. `WaterSeaState.DepthMetres` is a separate bake-time reference
   depth for the whole FFT spectrum. Choose it from the broad water body, while bathymetry describes local shelves
   and shore. Different values are often intentional.
@@ -1420,7 +1424,7 @@ See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-
   is a two-tap blend over a ring of fixed lattice rotations rather than a per-position rotation of the sampling
   coordinate, because the latter is degenerate (it maps the whole plane onto one ray of the map and renders a
   bullseye); above strength 0 the surface takes two cascade samples per stage instead of one, and the sector count
-  is free. Pure math is `Internal.OceanFocus` (headless-tested, mirrors the GLSL). Rationale:
+  is free. The headless-tested `Internal.OceanFocus` mirrors the compiled surface shaders. Rationale:
   `docs/design/WATER-SAMPLING-FRAME-DESIGN-2026-07-26.md`.
 - `OceanPresets` + `OceanPresetKind` (17.6.0) - the `EnvironmentPresets` idea applied to the sea.
   `OceanPresets.Apply(kind, post.Water)` writes one coherent group of `Calm`/`Moderate`/`Rough` values: the
@@ -1455,7 +1459,7 @@ See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-
   (a 1x1 dummy atlas + neutral motion sheet keep procedural runs in the same one pipeline). Atlas and motion taps
   go through an explicit sampling LOD capped at the coarsest mip level where a cell still holds 4 texels on its
   shorter side, so a distant sprite stops averaging its cell together with the ones around it. The cap is derived
-  in the shader from the packed grid and `textureSize`, so a consumer adopts it by version bump.
+  in the shader from the packed grid and the texture dimensions.
   `ParticleOrientation` is `CameraFacing` (default) or `FlatGround` (the quad lies in the XZ plane, for shockwave
   rings and ground glows). The whole queue sorts back-to-front and BOTH blend modes interleave in the one stream,
   because the fragment premultiplies colour and zeroes the alpha lane for additive sprites. Depth state is test
@@ -1464,13 +1468,12 @@ See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-
   per sprite by `SoftFadeScale`. The fade is skipped for flat-ground sprites (they lie coplanar with the floor the
   fade measures against, so it would erase a ground ring's near/far arcs at a grazing angle; `SoftFadeScale` is
   ignored there). `Scene3D.ParticleQuality` (`Full`/`Reduced`, host-set, not cleared by `Begin`) drops the second
-  noise octave and the ember flicker on weak GPUs. The pass obeys the engine one-UBO rule: a single set-0 frame
-  uniform, every per-sprite value on an instanced vertex-attribute stream, and the textures at set 0 bindings 1..5
-  in the order they are sampled (scene depth + its sampler at 1 and 2, then the motion, atlas, and atlas sampler at
-  3, 4, 5 for flipbook playback), the Metal-safe pattern the ground-decal pass proves. The untextured
-  `DrawBillboard(Vector3, float, Color, BillboardBlend)` overlay remains the LEGACY particle path (post-post,
-  unoccluded, always crisp, still fully supported for on-top markers), and the textured `DrawBillboard(TextureHandle, ...)`
-  overloads remain the artist-texture path. The turn-key `ParticleSystem`/`ParticleEffectPlayer` mapping lives in
+  noise octave and the ember flicker on weak GPUs. The bundled pass uses per-sprite vertex attributes and a
+  set-0 frame uniform at binding 0. Scene depth and its sampler are at 1 and 2, followed by the motion texture,
+  atlas and atlas sampler at 3 through 5. The atmosphere uniform, sky-view texture and sampler follow at 6
+  through 8. The untextured `DrawBillboard(Vector3, float, Color, BillboardBlend)` overlay draws after post
+  for crisp markers without depth occlusion. The textured `DrawBillboard(TextureHandle, ...)` overloads
+  remain the artist-texture path. The turn-key `ParticleSystem`/`ParticleEffectPlayer` mapping lives in
   `KhaozEngine.Particles.Render3D`. See `docs/USING-KHAOZENGINE.md`.
 - Screen-space distortion: `Scene3D.DrawDistortion(in DistortionSprite)` / `DrawDistortions(ReadOnlySpan<DistortionSprite>)`
   queue heat-haze / refractive-shockwave / splash-lens sprites that WARP the pixels behind them instead of drawing

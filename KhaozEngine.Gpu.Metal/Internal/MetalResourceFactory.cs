@@ -171,6 +171,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// <inheritdoc/>
         public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions vertexOptions)
         {
+            GpuShaderRequestObservation.Observe(GpuBackendKind.MetalNative, vertGlsl, fragGlsl, vertexOptions);
             if (!KhaozEngineMetal.IsPlatformSupported) throw PlatformRefusalForTests("A GPU shader set");
             return CreateShaderSetOnMacOs(vertGlsl, fragGlsl, vertexOptions);
         }
@@ -179,6 +180,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         public IGpuShaderSet CreateShaders(GpuShaderProgram program)
         {
             ArgumentNullException.ThrowIfNull(program);
+            GpuShaderRequestObservation.Observe(GpuBackendKind.MetalNative, program);
             if (!KhaozEngineMetal.IsPlatformSupported) throw PlatformRefusalForTests("A GPU shader set");
             return CreateShaderSetOnMacOs(program);
         }
@@ -192,6 +194,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// <inheritdoc/>
         public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl, GpuShaderCompileOptions options)
         {
+            GpuShaderRequestObservation.Observe(GpuBackendKind.MetalNative, computeGlsl, options);
             if (!KhaozEngineMetal.IsPlatformSupported) throw PlatformRefusalForTests("A GPU compute shader");
             return CreateComputeShaderOnMacOs(computeGlsl, options);
         }
@@ -200,6 +203,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
         {
             ArgumentNullException.ThrowIfNull(program);
+            GpuShaderRequestObservation.Observe(GpuBackendKind.MetalNative, program);
             if (!KhaozEngineMetal.IsPlatformSupported) throw PlatformRefusalForTests("A GPU compute shader");
             return CreateComputeShaderOnMacOs(program);
         }

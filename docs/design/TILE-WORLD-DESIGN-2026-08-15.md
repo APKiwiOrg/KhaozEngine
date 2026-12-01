@@ -470,10 +470,10 @@ as a blue strip, roads as tan strips. Section 14 had deferred textured ground an
 only, UVs and `Kind = Water` reserved". This is that item, designed against the renderer as it stands.
 
 **What already exists, and why it is not simply reused.** The continuous terrain (`Terrain.Render3D`) draws
-through a splat pipeline (`ShaderSources.Terrain`, `Scene3D.LoadSplatMaterial`, `LoadMesh(mesh,
+through a splat pipeline (`ground.splat`, `Scene3D.LoadSplatMaterial`, `LoadMesh(mesh,
 SplatMaterialHandle)`) that is already a texture ARRAY, triplanar or planar world-space tiling, per-layer tint
-and tiles-per-metre, lit and shadowed by the same `LightingCommonGlsl` block the model path uses. It takes any
-`GltfMesh`. What it cannot do is N materials: its layer count is a `const 5`, the four leading weights ride in
+and tiles-per-metre. Splat and tile ground use the same Slang lighting helpers as the bundled models.
+The splat pipeline takes any `GltfMesh`. Its layer count is fixed at five, the four leading weights ride in
 `ModelVertex.Color` and the fifth is the remainder, the tint UBO is `vec4[5]`. A tile world's catalog is open
 ended (Hollowmere's ground catalog has 13 materials and one region touches 11 of them), so five fixed slots per
 mesh cannot hold it. Fold-in (widen the splat pipeline to N) was weighed and rejected: it is the reference consumer's live
@@ -530,8 +530,9 @@ three MRTs. One UBO holds everything per material set: the frame block the model
 catalog larger than that is split across sets by the caller and is not a 2026 problem). The pipeline is built
 beside the splat one in `ModelRenderer.BuildPipelines` (same vertex + instance layouts, a resource layout of
 UBO, albedo array, sampler, then the shadow map and its sampler LAST because Metal samples in binding order),
-every interpolant the fragment reads sits gap-free from location 0 (the FXC rule the terrain pass learned), and
-it is one more entry in the memoised shader set, so the second `Scene3D` in a process compiles nothing new.
+every interpolant the fragment reads sits gap-free from location 0 (the FXC rule the terrain pass learned).
+The plain tile pipeline loads `ground.tile` from the Render3D bundle. Both the first and subsequent
+`Scene3D` constructors compile zero GLSL, even with the GLSL memo disabled.
 The ground CASTS shadows, as it does today through the model path (the splat terrain is the one that opts
 out), so the shadow-caster loop treats a tile-ground mesh like a model mesh, and the rebaked goldens move only
 for the texturing.

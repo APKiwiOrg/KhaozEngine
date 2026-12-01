@@ -63,7 +63,7 @@ public sealed class RendererPerfEffectsRecipeTests
         ui.Load(rig.Device);
         using var batch = new SpriteBatch(rig.Device, rig.Target.Outputs);
         rig.Frame(recipe, 64);
-        rig.Frame(recipe, 65);
+        rig.Frame(recipe, 65, tracePasses: true);
         Assert.Equal(16, recipe.Facts.TerrainChunks);
         Assert.Equal(64, recipe.Facts.PropInstances);
         Assert.Equal(4, rig.Scene.DrawnSkinnedInstances);
@@ -80,20 +80,32 @@ public sealed class RendererPerfEffectsRecipeTests
         Assert.Equal(4, rig.Scene.MeshOutlinePartCount);
         Assert.Equal(1, recipe.Facts.Schedule.Features!.TemporalOutlineDraws);
         Assert.Equal(0, rig.Scene.PointShadowedLights);
-        foreach (string fragment in new[] { ShaderSources.DecalFrag, ShaderSources.ParticleFrag,
-            ShaderSources.TexturedBillboardMotionFrag, ShaderSources.BeamMotionFrag, ShaderSources.TrailMotionFrag,
-            ShaderSources.OverlayUnlitMotionFrag, ShaderSources.SilhouetteMotionFrag, ShaderSources.DistortionFrag,
-            ShaderSources.TargetOutlineFullMaskFrag, ShaderSources.TargetOutlineVisibleMaskFrag,
-            ShaderSources.TargetOutlineCompositeFrag,
-            ShaderSources.TemporalDepthStoreFrag, ShaderSources.TemporalSharpenFrag })
+        foreach (string fragment in new[] { ShaderSources.TemporalDepthStoreFrag, ShaderSources.TemporalSharpenFrag })
             Assert.Contains(rig.Record.CommandTrace!, c => c.Kind == "draw" && (c.Pipeline as FakePipeline)?.Request?.FragmentGlsl == fragment);
-        foreach (string program in new[] { PostProgramIds.Blit, PostProgramIds.Tonemap, PostProgramIds.DistortionApply,
+        foreach (var (pass, program) in new[]
+        {
+            ("effects.particles", "effects.particle"),
+            ("effects.textured-billboards", "effects.textured-billboard-motion"),
+            ("effects.beams", "effects.beam-motion"),
+            ("effects.trails", "effects.trail-motion"),
+            ("effects.overlay-meshes", "effects.overlay-mesh-motion"),
+            ("effects.distortion", "effects.distortion"),
+            ("effects.silhouettes", "outline.silhouette-motion"),
+            ("outline.mask", "outline.skinned-full"),
+            ("outline.visible-mask", "outline.skinned-visible"),
+            ("outline.composite", "outline.composite"),
+            ("effects.decals", "decal.ground"),
+            ("post.distortion-apply", PostProgramIds.DistortionApply),
+        })
+            Assert.Contains(rig.PassTrace.Events, e => IsDraw(e) && e.Owner?.Id == pass
+                && (e.Pipeline as FakePipeline)?.Request?.ProgramId == program);
+        foreach (string program in new[] { PostProgramIds.Blit, PostProgramIds.Tonemap,
             PostProgramIds.BloomBright, PostProgramIds.BloomBlur, PostProgramIds.BloomComposite })
             Assert.Contains(rig.Record.CommandTrace!, c => c.Kind == "draw" && (c.Pipeline as FakePipeline)?.Request?.ProgramId == program);
         Assert.Single(rig.Record.CommandTrace!, c => c.Kind == "draw"
             && (c.Pipeline as FakePipeline)?.Request?.ProgramId == PostProgramIds.EdgeTemporal);
         Assert.Equal(4, rig.Record.CommandTrace!.Count(c => c.Kind == "draw"
-            && (c.Pipeline as FakePipeline)?.Request?.FragmentGlsl == ShaderSources.TargetOutlineCompositeFrag));
+            && (c.Pipeline as FakePipeline)?.Request?.ProgramId == "outline.composite"));
         Assert.True(rig.Scene.Post.Outline && rig.Scene.Post.Bloom.Enabled && rig.Scene.Post.Hdr.Enabled);
         Assert.True(rig.Scene.TemporalHistory.IsValid);
         rig.Record.Clear();
@@ -173,23 +185,26 @@ public sealed class RendererPerfEffectsRecipeTests
         recipe.ResetBlock(rig.Scene);
         foreach (int index in RendererPerfRecipe.WarmupIndices) rig.Frame(recipe, index);
         rig.Record.CapturePayloads = true;
-        rig.Frame(recipe, 0);
+        rig.Frame(recipe, 0, tracePasses: true);
         float time = 256f * (1f / 60f);
         Assert.Multiple(
-            () => Assert.Equal(time, Time(ShaderSources.DecalFrag, 512, 320)),
-            () => Assert.Equal(time, Time(ShaderSources.ParticleFrag, 192, 172)),
-            () => Assert.Equal(time, Time(ShaderSources.BeamMotionFrag, 80, 64)),
-            () => Assert.Equal(time, Time(ShaderSources.DistortionFrag, 192, 172)));
+            () => Assert.Equal(time, Time("effects.decals", p => p.ProgramId == "decal.ground", 512, 320)),
+            () => Assert.Equal(time, Time("effects.particles", p => p.ProgramId == "effects.particle", 192, 172)),
+            () => Assert.Equal(time, Time("effects.beams", p => p.ProgramId == "effects.beam-motion", 80, 64)),
+            () => Assert.Equal(time, Time("effects.distortion", p => p.ProgramId == "effects.distortion", 192, 172)));
 
-        float Time(string fragment, uint bytes, int offset)
+        float Time(string pass, Func<FakeGraphicsPipelineRequest, bool> match, uint bytes, int offset)
         {
-            var draws = rig.Record.CommandTrace!.Where(c => c.Kind is "draw" or "dispatch").ToArray();
-            int draw = Array.FindIndex(draws, c => (c.Pipeline as FakePipeline)?.Request?.FragmentGlsl == fragment);
+            var draws = rig.PassTrace.Events.Where(c => IsDraw(c) || c.Op == "dispatch").ToArray();
+            int draw = Array.FindIndex(draws, c => IsDraw(c) && c.Owner?.Id == pass
+                && (c.Pipeline as FakePipeline)?.Request is { } pipeline && match(pipeline));
             Assert.InRange(draw, 0, draws.Length - 1);
             var upload = rig.Record.Uploads.Last(u => u.Bytes == bytes && u.DrawsBefore <= draw);
             return BitConverter.ToSingle(upload.Data!, offset);
         }
     }
+
+    static bool IsDraw(GeometryTraceCommands.Event e) => e.Op is "draw" or "draw-instanced" or "draw-indexed";
 
     [Fact]
     public void Clipmap_event_sequence_is_repeatable()
@@ -331,6 +346,7 @@ public sealed class RendererPerfEffectsRecipeTests
         internal readonly Scene3D Scene;
         internal readonly CommandTallyGpuCommandList Commands;
         internal readonly RecordingGpuCommandList Record;
+        internal readonly GeometryTraceCommands PassTrace;
         internal EffectsRig()
         {
             _target = Device.Factory.CreateTexture(GpuTextureDescription.Texture2D(1920, 1080,
@@ -340,8 +356,9 @@ public sealed class RendererPerfEffectsRecipeTests
             Scene = new Scene3D(Spy, Target.Outputs);
             Commands = new CommandTallyGpuCommandList(Device.Factory.CreateCommandList());
             Record = new RecordingGpuCommandList(Commands) { CommandTrace = [] };
+            PassTrace = new GeometryTraceCommands(Record);
         }
-        internal void Frame(RendererPerfRecipe? recipe, int index)
+        internal void Frame(RendererPerfRecipe? recipe, int index, bool tracePasses = false)
         {
             Commands.Clear();
             Record.Clear();
@@ -349,9 +366,18 @@ public sealed class RendererPerfEffectsRecipeTests
             Scene.Begin();
             recipe?.Queue(Scene, index);
             Scene.PrepareFrame();
-            Record.Begin();
-            Scene.RenderInternal(Record, 1920, 1080, Target);
-            Record.End();
+            PassTrace.Events.Clear();
+            var observer = tracePasses ? new PostTraceObserver(PassTrace) : null;
+            Scene.PassObserver = observer;
+            IGpuCommandList frame = tracePasses ? PassTrace : Record;
+            try
+            {
+                frame.Begin();
+                Scene.RenderInternal(frame, 1920, 1080, Target);
+                frame.End();
+                observer?.AssertClosed();
+            }
+            finally { Scene.PassObserver = null; }
             Assert.Equal(1, Device.PeakOpenLists);
         }
         public void Dispose() { Scene.Dispose(); Record.Dispose(); Target.Dispose(); _target.Dispose(); Device.Dispose(); }

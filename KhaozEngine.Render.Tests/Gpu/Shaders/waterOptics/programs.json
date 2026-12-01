@@ -1,0 +1,8 @@
+{
+  "programs": [
+    { "id": "waterOptics.field", "source": "readback.slang", "vertex": "probeVertex", "fragment": "fieldFragment" },
+    { "id": "waterOptics.physical", "source": "readback.slang", "vertex": "probeVertex", "fragment": "physicalFragment" },
+    { "id": "waterOptics.predicate", "source": "predicate.slang", "vertex": "probeVertex", "fragment": "predicateFragment" },
+    { "id": "waterOptics.wide-field", "source": "readback.slang", "vertex": "probeVertex", "fragment": "wideFieldFragment" }
+  ]
+}

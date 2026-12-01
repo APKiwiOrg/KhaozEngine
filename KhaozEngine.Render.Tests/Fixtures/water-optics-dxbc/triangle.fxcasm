@@ -1,0 +1,78 @@
+// GitHub Actions run 46378008763 at 9c32cb1cf4e7a323a3a4856953d8ae093b3041ee.
+// Identical optimized FXC excerpts for water.triangle and water.clipmap-triangle.
+// Quotient loop
+loop
+ilt r17.x, r13.x, l(27)
+if_z r17.x
+break
+endif
+ishl r15.x, r16.x, l(1)
+uge r17.x, r15.y, r13.y
+imad r18.x, r16.x, l(2), l(1)
+iadd r18.y, -r13.y, r15.y
+movc r16.xy, r17.xxxx, r18.xyxx, r15.xyxx
+ine r15.x, r13.x, l(26)
+ishl r17.x, r16.y, l(1)
+movc r15.y, r15.x, r17.x, r16.y
+iadd r13.x, r13.x, l(1)
+endloop
+// Result path to interpolation latch
+or r13.x, r16.x, l(1)
+movc r13.x, r15.y, r13.x, r16.x
+ige r13.y, l(0), r14.y
+if_nz r13.y
+iadd r13.y, -r14.y, l(1)
+ilt r15.x, l(0), r13.y
+ige r16.y, r13.y, l(32)
+movc r17.x, r13.x, l(1), l(0)
+ushr r17.y, r13.x, r13.y
+iadd r13.y, -r13.y, l(32)
+ishl r13.y, r13.x, r13.y
+movc r13.y, r13.y, l(1), l(0)
+or r13.y, r13.y, r17.y
+movc r13.y, r16.y, r17.x, r13.y
+movc r13.x, r15.x, r13.y, r13.x
+mov r14.y, l(1)
+endif
+and r13.y, r13.x, l(7)
+ushr r15.x, r13.x, l(3)
+ult r16.y, l(4), r13.y
+ieq r13.y, r13.y, l(4)
+ubfe r13.x, l(1), l(3), r13.x
+ine r13.x, r13.x, l(0)
+and r13.x, r13.x, r13.y
+or r13.x, r13.x, r16.y
+iadd r14.x, -r13.x, r15.x
+uge r13.x, r14.x, l(0x01000000)
+iadd r55.w, r14.y, l(1)
+movc r13.xy, r13.xxxx, r55.zwzz, r14.xyxx
+ilt r14.x, r13.y, l(255)
+ult r14.y, r13.x, l(0x00800000)
+ishl r13.y, r13.y, l(23)
+movc r13.y, r14.y, l(0), r13.y
+bfi r11.y, l(31), l(0), r13.y, r11.y
+bfi r11.y, l(23), l(0), r13.x, r11.y
+movc r23.y, r14.x, r11.y, r23.y
+else
+mov r23.y, r12.y
+endif
+endif
+endif
+endif
+movc r6.x, r8.w, r6.x, r23.y
+ieq r62.xyzw, r8.wwww, l(1, 2, 3, 4)
+movc r6.y, r62.x, r23.y, r6.y
+movc r9.xy, r62.zyzz, r23.yyyy, r9.xyxx
+movc r10.x, r62.w, r23.y, r10.x
+ieq r62.xyzw, r8.wwww, l(5, 6, 7, 8)
+movc r10.y, r62.x, r23.y, r10.y
+movc r54.y, r62.y, r23.y, r54.y
+movc r2.w, r62.z, r23.y, r2.w
+movc r61.y, r62.w, r23.y, r61.y
+ieq r62.xyzw, r8.wwww, l(9, 10, 11, 12)
+movc r61.xzw, r62.xxyz, r23.yyyy, r61.xxzw
+movc r19.y, r62.w, r23.y, r19.y
+ieq r21.xyw, r8.wwww, l(13, 14, 0, 15)
+movc r19.xw, r21.xxxy, r23.yyyy, r19.xxxw
+movc r55.x, r21.w, r23.y, r55.x
+iadd r7.y, r7.y, l(1)

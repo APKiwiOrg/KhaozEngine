@@ -39,24 +39,20 @@ internal sealed partial class PointShadowRenderer
     byte[] _skinnedCasterImage = Array.Empty<byte>();
 
     void InitializeSkinnedResources(IGpuResourceFactory factory, GpuOutputDescription outputs,
-        List<IDisposable> built)
+        ResourceConstruction construction)
     {
-        _skinnedShaders = Built(built, factory.CreateShadersFromSpirv(
-            ShaderSources.PointShadowSkinnedVert, ShaderSources.PointShadowRigidFrag));
-        _skinnedDissolveShaders = Built(built, factory.CreateShadersFromSpirv(
-            ShaderSources.PointShadowSkinnedDissolveVert, ShaderSources.PointShadowSkinnedDissolveFrag));
-        _skinnedDissolveInvertedShaders = Built(built, factory.CreateShadersFromSpirv(
-            ShaderSources.PointShadowSkinnedDissolveVert, ShaderSources.PointShadowSkinnedDissolveInvertedFrag));
-        _skinnedCasterLayout = Built(built, factory.CreateResourceLayout(new GpuResourceLayoutDescription(
+        _skinnedShaders = construction.Own(factory.CreateShaders(Render3DShaderBundle.Get("shadow.point-skinned")));
+        _skinnedDissolveShaders = construction.Own(factory.CreateShaders(Render3DShaderBundle.Get("shadow.point-skinned-dissolve")));
+        _skinnedDissolveInvertedShaders = construction.Own(factory.CreateShaders(Render3DShaderBundle.Get("shadow.point-skinned-dissolve-inverted")));
+        _skinnedCasterLayout = construction.Own(factory.CreateResourceLayout(new GpuResourceLayoutDescription(
             new GpuResourceLayoutElement("Caster", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex,
                 dynamic: true))));
-        _skinnedPipeline = Built(built, BuildSkinnedPipeline(factory, outputs, _skinnedShaders));
-        _skinnedDissolvePipeline = Built(built, BuildSkinnedPipeline(factory, outputs, _skinnedDissolveShaders));
-        _skinnedDissolveInvertedPipeline = Built(built,
-            BuildSkinnedPipeline(factory, outputs, _skinnedDissolveInvertedShaders));
+        _skinnedPipeline = construction.Own(BuildSkinnedPipeline(factory, outputs, _skinnedShaders));
+        _skinnedDissolvePipeline = construction.Own(BuildSkinnedPipeline(factory, outputs, _skinnedDissolveShaders));
+        _skinnedDissolveInvertedPipeline = construction.Own(BuildSkinnedPipeline(factory, outputs, _skinnedDissolveInvertedShaders));
         (_skinnedCasterUbo, _skinnedCasterSet, _skinnedCasterSlots) = AllocateSkinnedCasterSlots(1);
-        Built(built, _skinnedCasterUbo);
-        Built(built, _skinnedCasterSet);
+        construction.Own(_skinnedCasterUbo);
+        construction.Own(_skinnedCasterSet);
         _skinnedCasterImage = new byte[SkinnedCasterSlotBytes];
     }
 
@@ -98,7 +94,7 @@ internal sealed partial class PointShadowRenderer
         }
         catch
         {
-            buffer.Dispose();
+            ResourceConstruction.TryRelease(buffer.Dispose);
             throw;
         }
     }
@@ -167,16 +163,7 @@ internal sealed partial class PointShadowRenderer
         cl.DrawIndexed((uint)indexCount, 1, 0, baseVertex, drawIndex);
     }
 
-    void DisposeSkinnedResources()
-    {
-        _skinnedCasterSet.Dispose();
-        _skinnedCasterUbo.Dispose();
-        _skinnedDissolveInvertedPipeline.Dispose();
-        _skinnedDissolvePipeline.Dispose();
-        _skinnedPipeline.Dispose();
-        _skinnedCasterLayout.Dispose();
-        _skinnedDissolveInvertedShaders.Dispose();
-        _skinnedDissolveShaders.Dispose();
-        _skinnedShaders.Dispose();
-    }
+    void ReleaseSkinnedResources(ref ResourceRelease release) => release.FreeEach(
+        _skinnedCasterSet, _skinnedCasterUbo, _skinnedDissolveInvertedPipeline, _skinnedDissolvePipeline,
+        _skinnedPipeline, _skinnedCasterLayout, _skinnedDissolveInvertedShaders, _skinnedDissolveShaders, _skinnedShaders);
 }

@@ -45,6 +45,45 @@ public sealed class RigidPointShadowFallbackTests
     }
 
     [Fact]
+    public void RefusedTransientRebindWithThrowingAtlasCleanupKeepsTheLiveBindingAndLatches()
+    {
+        using var rig = new RigidPointShadowRig();
+        rig.Frame(skinned: true);
+        rig.Frame(skinned: true);
+        var live = rig.Scene.BoundPointShadowTexture;
+        var liveTransient = rig.Scene.BoundPointShadowTransientTexture;
+        int firstTexture = rig.Factory.Textures.Count;
+        int firstFramebuffer = rig.Factory.Framebuffers.Count;
+        bool setupPending = false;
+        bool? setupPendingAtRelease = null;
+        rig.Device.OnWaitForIdle = () => setupPending = false;
+        rig.Factory.ResourceSetCreationFailure = description =>
+        {
+            if (rig.Factory.Textures.ElementAtOrDefault(firstTexture) is not { } candidate
+                || !description.Resources.Contains(candidate)) return null;
+            setupPending = true;
+            candidate.OnDispose = () => setupPendingAtRelease = setupPending;
+            rig.Factory.Framebuffers[firstFramebuffer].OnDispose =
+                () => throw new InvalidOperationException("refused transient framebuffer disposal");
+            return new InvalidOperationException("refused transient receiver allocation");
+        };
+
+        rig.Frame(0.5f, skinned: true);
+
+        Assert.Same(live, rig.Scene.BoundPointShadowTexture);
+        Assert.Same(liveTransient, rig.Scene.BoundPointShadowTransientTexture);
+        Assert.True(rig.Scene.ResolvedPointShadows.Degraded);
+        Assert.False(setupPendingAtRelease);
+        Assert.NotEmpty(rig.Factory.Textures.Skip(firstTexture));
+        Assert.All(rig.Factory.Textures.Skip(firstTexture), texture => Assert.True(texture.Disposed));
+        var refused = rig.Scene.ResolvedPointShadows;
+        int texturesAfterRefusal = rig.Factory.Textures.Count;
+        rig.Frame(0.5f, skinned: true);
+        Assert.Equal(texturesAfterRefusal, rig.Factory.Textures.Count);
+        Assert.Equal(refused, rig.Scene.ResolvedPointShadows);
+    }
+
+    [Fact]
     public void FallbackDisappearanceClearsGhostsOutsideOrdinaryBudget()
     {
         using var rig = new RigidPointShadowRig();

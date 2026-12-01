@@ -1,5 +1,8 @@
 using System;
 using System.Linq;
+using System.Numerics;
+using KhaozEngine.Gpu;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
@@ -39,6 +42,86 @@ public sealed class TemporalLitVisibilityGpuTests(LitVisibilityGpuScene stage, I
         var image = stage.Capture(s => { s.Receiver(family); s.Caster(); });
         Nontrivial(image.Visibility);
         Assert.Equal(motion, stage.Scene.MotionResourcesForTests is not null);
+    }
+
+    [GpuTheory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    [InlineData(4, false)]
+    [InlineData(4, true)]
+    [InlineData(5, false)]
+    [InlineData(5, true)]
+    [InlineData(6, false)]
+    [InlineData(6, true)]
+    [InlineData(7, false)]
+    [InlineData(7, true)]
+    public void OpaqueAmbientOutputCarriesOnlyTheFogTransmittedIndirectLight(int family, bool motion)
+    {
+        byte[] albedo = [128, 64, 192, 255];
+        TileGroundAntiTiling? relief = family switch
+        {
+            6 => TileGroundAntiTiling.None,
+            7 => TileGroundAntiTiling.Rotate,
+            _ => null,
+        };
+        using var stage = new LitVisibilityGpuScene(albedo, relief);
+        output.WriteLine($"{stage.Device.Backend} {stage.Device.Capabilities.DeviceName}");
+        stage.Configure(motion);
+        var scene = stage.Scene;
+        scene.Post.Hdr.Enabled = true;
+        scene.Post.IndirectDiffuse = IndirectDiffuseMode.Uniform;
+        scene.Post.Atmosphere.Enabled = true;
+        scene.Post.Atmosphere.AerialDistanceScale = 100f;
+        scene.Post.Atmosphere.HazeDensityPerKm = .25f;
+        scene.Post.AmbientOcclusion.Enabled = false;
+        scene.Post.AmbientOcclusion.Strength = .000001f;
+
+        void Draw(LitVisibilityGpuScene gpu) { gpu.Receiver(family); gpu.Caster(); }
+
+        var ordinary = stage.Capture(Draw);
+        Nontrivial(ordinary.Visibility);
+        var ordinaryDepth = TemporalTextureIo.Read(stage.Device, scene.ResolvedDepthTarget);
+        Assert.Null(scene.AmbientDiffuseTargetForTests);
+
+        scene.Post.AmbientOcclusion.Enabled = true;
+        var jitter = scene.CurrentFrameView.JitterPixels;
+        var combined = stage.Capture(_ => { }, begin: false);
+        Assert.Equal(jitter, scene.CurrentFrameView.JitterPixels);
+        Assert.Equal(AmbientOcclusionStatus.Active, scene.EffectiveAmbientOcclusion);
+        Assert.Equal(ordinary.Visibility, combined.Visibility);
+        Assert.Equal(ordinaryDepth, TemporalTextureIo.Read(stage.Device, scene.ResolvedDepthTarget));
+        Assert.Equal(ordinary.Color, combined.Color);
+        var target = Assert.IsAssignableFrom<IGpuTexture>(scene.AmbientDiffuseTargetForTests);
+        float[] ambient = TemporalTextureIo.Read(stage.Device, target);
+
+        int center = (LitVisibilityGpuScene.H / 2) * LitVisibilityGpuScene.W + LitVisibilityGpuScene.W / 2;
+        Assert.True(Matrix4x4.Invert(scene.CurrentFrameView.View, out var camera));
+        Assert.True(Matrix4x4.Invert(scene.CurrentFrameView.JitteredViewProjection, out var inverse));
+        Vector4 position = Vector4.Transform(new Vector4(1f / LitVisibilityGpuScene.W,
+            -1f / LitVisibilityGpuScene.H, ordinaryDepth[center], 1f), inverse);
+        var world = new Vector3(position.X, position.Y, position.Z) / position.W;
+        var transmission = AtmosphereFog.Transmittance(scene.Post.Atmosphere, (world - camera.Translation).Length(),
+            camera.Translation.Y, world.Y);
+        Assert.InRange(transmission.X, .05f, .95f);
+        Color ambientLight = scene.Post.AmbientColor;
+        var linearAlbedo = new Vector3(albedo[0], albedo[1], albedo[2]) / 255f;
+        var unweighted = new Vector3(ambientLight.R, ambientLight.G, ambientLight.B) * transmission;
+        var expected = linearAlbedo * unweighted;
+        Assert.True(Vector3.Distance(expected, unweighted) > .02f);
+        Assert.InRange(MathF.Abs(ambient[4 * center] - expected.X), 0f, .002f);
+        Assert.InRange(MathF.Abs(ambient[4 * center + 1] - expected.Y), 0f, .002f);
+        Assert.InRange(MathF.Abs(ambient[4 * center + 2] - expected.Z), 0f, .002f);
+        Assert.Equal(1f, ambient[4 * center + 3]);
+
+        Assert.Contains(Enumerable.Range(0, combined.Visibility.Length),
+            i => combined.Visibility[i] < 100 && ambient[4 * i + 3] == 1f);
+        var discarded = stage.Capture(gpu => { if (family < 3) gpu.Receiver(family, cutout: true); });
+        Assert.All(discarded.Visibility, visibility => Assert.Equal(255, visibility));
+        Assert.All(TemporalTextureIo.Read(stage.Device, target), value => Assert.Equal(0f, value));
     }
 
     [GpuTheory]
@@ -103,6 +186,105 @@ public sealed class TemporalLitVisibilityGpuTests(LitVisibilityGpuScene stage, I
                 output.WriteLine($"writer {writer} preserved opaque R8 at {samples} samples");
             }
         }
+    }
+
+    [GpuTheory]
+    [InlineData(false, 0)]
+    [InlineData(false, 1)]
+    [InlineData(false, 2)]
+    [InlineData(false, 3)]
+    [InlineData(true, 0)]
+    [InlineData(true, 1)]
+    [InlineData(true, 2)]
+    [InlineData(true, 3)]
+    public void CompiledEffectsPreservePrefilledAttachmentsWhileChangingColor(bool motion, int writer)
+    {
+        Identity();
+        stage.Configure(motion);
+        const byte visibilitySeed = 64;
+        var motionSeed = new Vector2(MotionMath.Sentinel, -.375f);
+        Color Prefill(IGpuFramebuffer framebuffer, uint slot, Color original)
+        {
+            if (!ShadowVisibilityTargets.HasVisibility(framebuffer.Outputs)) return original;
+            if (slot == ShadowVisibilityTargets.Attachment(motion))
+                return new Color(visibilitySeed / 255f, 0, 0, 0);
+            if (motion && slot == MotionMath.Attachment)
+                return new Color(motionSeed.X, motionSeed.Y, 0, 0);
+            return original;
+        }
+
+        var bare = stage.Capture(_ => { }, mapColorClear: Prefill);
+        Assert.Equal(LitVisibilityGpuScene.W * LitVisibilityGpuScene.H, bare.Visibility.Length);
+        Assert.All(bare.Visibility, value => Assert.Equal(visibilitySeed, value));
+        if (motion) AssertMotion();
+
+        var over = stage.Capture(s => s.Preserver(writer), begin: false, mapColorClear: Prefill);
+        Assert.False(bare.Color.SequenceEqual(over.Color));
+        Assert.Equal(bare.Visibility, over.Visibility);
+        if (motion) AssertMotion();
+
+        void AssertMotion()
+        {
+            var motionPixels = stage.Scene.ReadMotionTargetForTests().Motion;
+            Assert.Equal(bare.Visibility.Length, motionPixels.Length);
+            Assert.All(motionPixels, value => Assert.Equal(motionSeed, value));
+        }
+    }
+
+    [GpuTheory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    public void PreserverColorMatchesWithOrdinaryAndMotionOutputs(int writer, bool visibility)
+    {
+        using var limited = visibility ? null : new LitVisibilityGpuScene(4);
+        var fixture = limited ?? stage;
+        output.WriteLine($"{fixture.Device.Backend} {fixture.Device.Capabilities.DeviceName}");
+
+        float[] CaptureModelColor(bool motion, bool draw)
+        {
+            fixture.Configure(motion);
+            fixture.Scene.Post.Hdr.Enabled = true;
+            if (motion)
+            {
+                fixture.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
+                fixture.Scene.Post.Temporal.Upscale = TemporalUpscale.Native;
+            }
+
+            IGpuFramebuffer? modelTarget = null;
+            Color ObserveModelClear(IGpuFramebuffer framebuffer, uint slot, Color original)
+            {
+                if (slot == 2) modelTarget = framebuffer;
+                return original;
+            }
+
+            fixture.Capture(s => { if (draw) s.Preserver(writer); }, mapColorClear: ObserveModelClear);
+            if (motion) fixture.Capture(_ => { }, begin: false, mapColorClear: ObserveModelClear);
+            Assert.Equal(Vector2.Zero, fixture.Scene.CurrentFrameView.JitterPixels);
+            Assert.Equal(motion, fixture.Scene.MotionResourcesForTests is not null);
+            Assert.NotNull(modelTarget);
+            GpuPixelFormat[] expected =
+            [
+                GpuPixelFormat.R16G16B16A16Float, GpuPixelFormat.R8G8B8A8UNorm, GpuPixelFormat.R32Float,
+                .. motion ? new[] { GpuPixelFormat.R16G16Float } : Array.Empty<GpuPixelFormat>(),
+                .. visibility ? new[] { GpuPixelFormat.R8UNorm } : Array.Empty<GpuPixelFormat>(),
+            ];
+            Assert.Equal(expected, modelTarget.Outputs.Colour);
+            return TemporalTextureIo.Read(fixture.Device, fixture.Scene.ColorTargetsForTests.ColorTex);
+        }
+
+        float[] empty = CaptureModelColor(motion: false, draw: false);
+        float[] ordinary = CaptureModelColor(motion: false, draw: true);
+        var ordinaryProjection = fixture.Scene.CurrentFrameView.JitteredViewProjection;
+        float[] motion = CaptureModelColor(motion: true, draw: true);
+        Assert.Equal(ordinaryProjection, fixture.Scene.CurrentFrameView.JitteredViewProjection);
+        Assert.False(empty.SequenceEqual(ordinary));
+        Assert.Equal(ordinary, motion);
     }
 
     [GpuFact]

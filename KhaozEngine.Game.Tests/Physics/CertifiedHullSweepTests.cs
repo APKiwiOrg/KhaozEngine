@@ -158,7 +158,7 @@ public sealed class CertifiedHullSweepTests
         ref Compound wrapper = ref shapes.GetShape<Compound>(native.Shape.Index);
         var child = wrapper.Children[0];
         Assert.True(CapsuleSweepGeometry.TryCaptureHull(shapes, child.ShapeIndex, out var bare));
-        Assert.True(InstalledPoseOperator.TryCreate(child.LocalPose, out var map));
+        Assert.True(BepuInstalledPose.TryCreate(child.LocalPose, out var map));
         bare!.PublishPose(child.LocalPose, child.LocalPose, map);
         Assert.True(CapsuleSweepGeometry.TryReadLeaf(shapes, child.ShapeIndex, child.LocalPose, bare, 0, out var leaf));
         var work = new CapsuleSweepWork();
@@ -229,8 +229,8 @@ public sealed class CertifiedHullSweepTests
         var geometry = identity.InstalledSweepStaticsForTests[handle.Value]!;
         Assert.Equal(6, geometry.FaceCount);
         Assert.Equal(8, geometry.VertexCount);
-        Assert.Equal(12, geometry.EdgeCount);
-        Assert.Equal(6, geometry.SurfaceCount);
+        Assert.Equal(12, geometry.Topology.EdgeCount);
+        Assert.Equal(6, geometry.Topology.SurfaceCount);
         HitContains(Read(identity, new(-2, 0, 0), new(4, 0, 0)), 1.25, 1.25);
         Clear(Read(identity, new(0.6875f, 0.4375f, 0), new(0, 0, 0.0625f), length: 0), 0.0625f);
         using var tilted = new BepuPhysicsWorld(Vector3.Zero);
@@ -367,7 +367,7 @@ public sealed class CertifiedHullSweepTests
         for (int face = 0; face < geometry.FaceCount; face++)
             for (int i = 0; i < geometry.InteriorFaceSize(face); i++)
             {
-                Vector3 point = geometry.Vertex(geometry.InteriorFaceVertex(face, i));
+                Vector3 point = geometry.Vertex(geometry.Topology.InteriorFaceVertex(face, i));
                 bits.Add(BitConverter.SingleToInt32Bits(point.X));
                 bits.Add(BitConverter.SingleToInt32Bits(point.Y));
                 bits.Add(BitConverter.SingleToInt32Bits(point.Z));

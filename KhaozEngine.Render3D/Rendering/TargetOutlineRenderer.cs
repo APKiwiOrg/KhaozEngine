@@ -36,62 +36,50 @@ internal sealed partial class TargetOutlineRenderer : IDisposable
     int _capacity;
     Matrix4x4 _viewProj;
 
-    IGpuTexture? _fullCoverage;
-    IGpuTexture? _visibleCoverage;
-    IGpuTexture? _visibleDepth;
-    IGpuTexture? _msFullCoverage;
-    IGpuTexture? _msVisibleCoverage;
-    IGpuTexture? _msVisibleDepth;
-    IGpuTexture? _privateDepth;
-    IGpuTexture? _boundSceneDepth;
-    IGpuFramebuffer? _fullFramebuffer;
-    IGpuFramebuffer? _visibleFramebuffer;
-    IGpuPipeline? _fullPipeline;
-    IGpuPipeline? _visiblePipeline;
-    IGpuPipeline? _skinnedFullPipeline;
-    IGpuPipeline? _skinnedVisiblePipeline;
-    IGpuPipeline _compositePipeline;
-    int _resourceGeneration = -1;
+    readonly IGpuPipeline _compositePipeline;
+    readonly GpuRetireQueue? _targetRetireQueue;
+    MaskTargets? _targets;
 
-    public TargetOutlineRenderer(IGpuDevice gd, GpuOutputDescription targetOutputs)
+    public TargetOutlineRenderer(IGpuDevice gd, GpuOutputDescription targetOutputs, GpuRetireQueue? retired = null)
     {
         _gd = gd;
         _targetOutputs = targetOutputs;
+        _targetRetireQueue = retired;
         var f = gd.Factory;
-        _fullShaders = f.CreateShadersFromSpirv(ShaderSources.TargetOutlineMaskVert,
-            ShaderSources.TargetOutlineRigidFullMaskFrag);
-        _visibleShaders = f.CreateShadersFromSpirv(ShaderSources.TargetOutlineMaskVert,
-            ShaderSources.TargetOutlineRigidVisibleMaskFrag);
-        _skinnedFullShaders = f.CreateShadersFromSpirv(ShaderSources.TargetOutlineSkinnedMaskVert,
-            ShaderSources.TargetOutlineFullMaskFrag);
-        _skinnedVisibleShaders = f.CreateShadersFromSpirv(ShaderSources.TargetOutlineSkinnedMaskVert,
-            ShaderSources.TargetOutlineVisibleMaskFrag);
-        _compositeShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
-            ShaderSources.TargetOutlineCompositeFrag);
-        _drawLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
+        using var construction = new ResourceConstruction(gd.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
+        _fullShaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("outline.rigid-full")));
+        _visibleShaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("outline.rigid-visible")));
+        (_skinnedFullShaders, _skinnedVisibleShaders) = CreateSkinnedMaskShaders(f, construction);
+        _compositeShaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("outline.composite")));
+        _drawLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
             new GpuResourceLayoutElement("Draw", GpuResourceKind.UniformBuffer,
-                GpuShaderStages.Vertex | GpuShaderStages.Fragment, dynamic: true)));
-        _materialLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
+                GpuShaderStages.Vertex | GpuShaderStages.Fragment, dynamic: true))));
+        _materialLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
             new GpuResourceLayoutElement("Albedo", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-            new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));
-        _interiorCutLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
+            new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment))));
+        _interiorCutLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
             new GpuResourceLayoutElement("InteriorCut", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-            new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));
-        _interiorCutBinding = new InteriorCutBinding(gd, _interiorCutLayout);
-        _compositeLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
+            new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment))));
+        _interiorCutBinding = construction.Own(new InteriorCutBinding(gd, _interiorCutLayout));
+        _compositeLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
             new GpuResourceLayoutElement("FullCoverage", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
             new GpuResourceLayoutElement("VisibleCoverage", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
             new GpuResourceLayoutElement("VisibleDepth", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
             new GpuResourceLayoutElement("SceneDepth", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
             new GpuResourceLayoutElement("PointSamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
             new GpuResourceLayoutElement("LinearSamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
-            new GpuResourceLayoutElement("Composite", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));
-        _white = f.CreateTexture(GpuTextureDescription.Texture2D(1, 1, GpuPixelFormat.R8G8B8A8UNorm,
-            GpuTextureUsage.Sampled));
+            new GpuResourceLayoutElement("Composite", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment))));
+        _white = construction.Own(f.CreateTexture(GpuTextureDescription.Texture2D(1, 1, GpuPixelFormat.R8G8B8A8UNorm,
+            GpuTextureUsage.Sampled)));
         gd.UpdateTexture(_white, new byte[] { 255, 255, 255, 255 }, 0, 0, 1, 1);
-        _defaultMaterialSet = CreateMaterialSet(_white);
-        _skinning = new TargetOutlineSkinningStore(gd);
-        _compositePipeline = BuildCompositePipeline(f);
+        _defaultMaterialSet = construction.Own(CreateMaterialSet(_white));
+        _skinning = construction.Own(new TargetOutlineSkinningStore(gd));
+        _compositePipeline = construction.Own(BuildCompositePipeline(f));
+        _fullShaders.EnsureCompilationReady();
+        _visibleShaders.EnsureCompilationReady();
+        _skinnedFullShaders.EnsureCompilationReady();
+        _skinnedVisibleShaders.EnsureCompilationReady();
+        construction.Commit();
     }
 
     public IGpuResourceSet CreateMaterialSet(IGpuTexture albedo) =>
@@ -157,36 +145,37 @@ internal sealed partial class TargetOutlineRenderer : IDisposable
             cl.UpdateBuffer(_drawUbo!, 0, (ReadOnlySpan<byte>)_drawImage);
         }
 
+        var targets = _targets!;
         using (Profiling?.Pass(cl, "outline.mask", styleIndex) ?? default)
         {
-            cl.SetFramebuffer(_fullFramebuffer!);
+            cl.SetFramebuffer(targets.FullFramebuffer);
             cl.ClearColorTarget(0, Color.Transparent);
             cl.ClearDepthStencil(1f);
-            DrawQueue(cl, full: true);
+            DrawQueue(cl, targets, full: true);
         }
         using (Profiling?.Pass(cl, "outline.mask-resolve", styleIndex, executed: resources.Msaa) ?? default)
-            if (resources.Msaa) cl.ResolveTexture(_msFullCoverage!, _fullCoverage!);
-        using (Profiling?.Pass(cl, "outline.mask-mips", styleIndex, executed: _fullCoverage!.MipLevels > 1) ?? default)
-            if (_fullCoverage!.MipLevels > 1) cl.GenerateMipmaps(_fullCoverage);
+            if (resources.Msaa) cl.ResolveTexture(targets.MsFullCoverage!, targets.FullCoverage);
+        using (Profiling?.Pass(cl, "outline.mask-mips", styleIndex, executed: targets.FullCoverage.MipLevels > 1) ?? default)
+            if (targets.FullCoverage.MipLevels > 1) cl.GenerateMipmaps(targets.FullCoverage);
 
         // A border nothing hides reads only the full union, so the scene-depth visible pass is skipped.
         if (occluded)
         {
             using (Profiling?.Pass(cl, "outline.visible-mask", styleIndex) ?? default)
             {
-                cl.SetFramebuffer(_visibleFramebuffer!);
+                cl.SetFramebuffer(targets.VisibleFramebuffer);
                 cl.ClearColorTarget(0, Color.Transparent);
                 cl.ClearColorTarget(1, new Color(backgroundDepth, 0f, 0f, 0f));
-                DrawQueue(cl, full: false);
+                DrawQueue(cl, targets, full: false);
             }
             using (Profiling?.Pass(cl, "outline.visible-resolve", styleIndex, executed: resources.Msaa) ?? default)
                 if (resources.Msaa)
                 {
-                    cl.ResolveTexture(_msVisibleCoverage!, _visibleCoverage!);
-                    cl.ResolveTexture(_msVisibleDepth!, _visibleDepth!);
+                    cl.ResolveTexture(targets.MsVisibleCoverage!, targets.VisibleCoverage);
+                    cl.ResolveTexture(targets.MsVisibleDepth!, targets.VisibleDepth);
                 }
-            using (Profiling?.Pass(cl, "outline.visible-mips", styleIndex, executed: _visibleCoverage!.MipLevels > 1) ?? default)
-                if (_visibleCoverage!.MipLevels > 1) cl.GenerateMipmaps(_visibleCoverage);
+            using (Profiling?.Pass(cl, "outline.visible-mips", styleIndex, executed: targets.VisibleCoverage.MipLevels > 1) ?? default)
+                if (targets.VisibleCoverage.MipLevels > 1) cl.GenerateMipmaps(targets.VisibleCoverage);
         }
         else
         {
@@ -202,12 +191,12 @@ internal sealed partial class TargetOutlineRenderer : IDisposable
             Mode = new Vector4(pixelated ? 1f : 0f,
                 pixelated ? 0f : MathF.Max(0f, MathF.Max(target.Width / (float)resources.Width,
                     target.Height / (float)resources.Height) - 1f),
-                _visibleCoverage!.MipLevels > 1
+                targets.VisibleCoverage.MipLevels > 1
                     ? MathF.Max(0f, MathF.Log2(MathF.Max(resources.Width / (float)target.Width,
                         resources.Height / (float)target.Height))) : 0f,
                 occluded ? 0f : 1f),
         };
-        EnsureCompositeSlot(styleIndex);
+        EnsureCompositeSlot(styleIndex, targets);
         using (Profiling?.Pass(cl, "outline.composite", styleIndex) ?? default)
         {
             cl.UpdateBuffer(_compositeUbos[styleIndex], 0, in composite);
@@ -218,14 +207,14 @@ internal sealed partial class TargetOutlineRenderer : IDisposable
         }
     }
 
-    void DrawQueue(IGpuCommandList cl, bool full)
+    void DrawQueue(IGpuCommandList cl, MaskTargets targets, bool full)
     {
         foreach (QueuedDraw draw in _queue)
         {
             if (draw.Geometry == QueuedGeometry.Coverage) { DrawCoverageMask(cl, draw, full); continue; }
             IGpuPipeline pipeline = draw.Geometry == QueuedGeometry.GpuSkinned
-                ? full ? _skinnedFullPipeline! : _skinnedVisiblePipeline!
-                : full ? _fullPipeline! : _visiblePipeline!;
+                ? full ? targets.SkinnedFullPipeline : targets.SkinnedVisiblePipeline
+                : full ? targets.FullPipeline : targets.VisiblePipeline;
             cl.SetPipeline(pipeline);
             cl.SetGraphicsResourceSet(0, _drawSet!, (uint)(draw.DrawIndex * DrawSlotBytes));
             cl.SetGraphicsResourceSet(1, draw.MaterialSet);
@@ -242,71 +231,7 @@ internal sealed partial class TargetOutlineRenderer : IDisposable
         }
     }
 
-    void BindTargets(RenderResources resources)
-    {
-        if (_resourceGeneration == resources.Generation) return;
-        DisposeTargets();
-        try
-        {
-            CreateTargets(resources);
-            _resourceGeneration = resources.Generation;
-        }
-        catch
-        {
-            DisposeTargets();
-            _resourceGeneration = -1;
-            throw;
-        }
-    }
-
-    void CreateTargets(RenderResources resources)
-    {
-        var f = _gd.Factory;
-        uint width = (uint)resources.Width;
-        uint height = (uint)resources.Height;
-        uint samples = (uint)resources.SampleCount;
-        uint coverageMips = resources.Mipped ? SplatMaterialConfig.MipLevelCount(resources.Width,
-            resources.Height) : 1u;
-        var sampledTarget = GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled;
-        var coverageUsage = resources.Mipped ? sampledTarget | GpuTextureUsage.GenerateMipmaps : sampledTarget;
-        _fullCoverage = f.CreateTexture(new GpuTextureDescription(width, height, GpuPixelFormat.R8UNorm,
-            coverageUsage, coverageMips, 1, 1));
-        _visibleCoverage = f.CreateTexture(new GpuTextureDescription(width, height, GpuPixelFormat.R16G16Float,
-            coverageUsage, coverageMips, 1, 1));
-        _visibleDepth = f.CreateTexture(new GpuTextureDescription(width, height, GpuPixelFormat.R32Float,
-            sampledTarget, 1, 1, 1));
-        _privateDepth = f.CreateTexture(new GpuTextureDescription(width, height, GpuPixelFormat.D32FloatS8UInt,
-            GpuTextureUsage.DepthStencil, 1, 1, samples));
-
-        IGpuTexture fullCoverageTarget = _fullCoverage;
-        IGpuTexture visibleTarget = _visibleCoverage;
-        IGpuTexture visibleDepthTarget = _visibleDepth;
-        if (resources.Msaa)
-        {
-            _msFullCoverage = f.CreateTexture(new GpuTextureDescription(width, height, GpuPixelFormat.R8UNorm,
-                GpuTextureUsage.RenderTarget, 1, 1, samples));
-            _msVisibleCoverage = f.CreateTexture(new GpuTextureDescription(width, height, GpuPixelFormat.R16G16Float,
-                GpuTextureUsage.RenderTarget, 1, 1, samples));
-            _msVisibleDepth = f.CreateTexture(new GpuTextureDescription(width, height, GpuPixelFormat.R32Float,
-                GpuTextureUsage.RenderTarget, 1, 1, samples));
-            fullCoverageTarget = _msFullCoverage;
-            visibleTarget = _msVisibleCoverage;
-            visibleDepthTarget = _msVisibleDepth;
-        }
-
-        _fullFramebuffer = f.CreateFramebuffer(_privateDepth, fullCoverageTarget);
-        _visibleFramebuffer = f.CreateFramebuffer(resources.DepthStencil, visibleTarget, visibleDepthTarget);
-        _boundSceneDepth = resources.DepthColorTex;
-        BuildCoverageMaskPipelines(f);
-        _fullPipeline = BuildMaskPipeline(f, _fullShaders, _fullFramebuffer.Outputs, full: true);
-        _visiblePipeline = BuildMaskPipeline(f, _visibleShaders, _visibleFramebuffer.Outputs, full: false);
-        _skinnedFullPipeline = BuildSkinnedMaskPipeline(f, _skinnedFullShaders,
-            _fullFramebuffer.Outputs, full: true);
-        _skinnedVisiblePipeline = BuildSkinnedMaskPipeline(f, _skinnedVisibleShaders,
-            _visibleFramebuffer.Outputs, full: false);
-    }
-
-    void EnsureCompositeSlot(int styleIndex)
+    void EnsureCompositeSlot(int styleIndex, MaskTargets targets)
     {
         while (_compositeUbos.Count <= styleIndex)
             _compositeUbos.Add(_gd.Factory.CreateBuffer(new GpuBufferDescription(48,
@@ -315,7 +240,7 @@ internal sealed partial class TargetOutlineRenderer : IDisposable
         {
             int index = _compositeSets.Count;
             _compositeSets.Add(_gd.Factory.CreateResourceSet(new GpuResourceSetDescription(_compositeLayout,
-                _fullCoverage!, _visibleCoverage!, _visibleDepth!, _boundSceneDepth!, _gd.PointSampler,
+                targets.FullCoverage, targets.VisibleCoverage, targets.VisibleDepth, targets.BoundSceneDepth, _gd.PointSampler,
                 _gd.LinearSampler,
                 _compositeUbos[index])));
         }
@@ -363,42 +288,6 @@ internal sealed partial class TargetOutlineRenderer : IDisposable
             Outputs = _targetOutputs,
         });
 
-    void DisposeTargets()
-    {
-        if (_fullFramebuffer != null) _gd.WaitForIdle();
-        foreach (IGpuResourceSet set in _compositeSets) set.Dispose();
-        _compositeSets.Clear();
-        _coverageFullPipeline?.Dispose(); _coverageFullPipeline = null;
-        _coverageVisiblePipeline?.Dispose(); _coverageVisiblePipeline = null;
-        _fullPipeline?.Dispose();
-        _visiblePipeline?.Dispose();
-        _skinnedFullPipeline?.Dispose();
-        _skinnedVisiblePipeline?.Dispose();
-        _fullFramebuffer?.Dispose();
-        _visibleFramebuffer?.Dispose();
-        _fullCoverage?.Dispose();
-        _visibleCoverage?.Dispose();
-        _visibleDepth?.Dispose();
-        _msFullCoverage?.Dispose();
-        _msVisibleCoverage?.Dispose();
-        _msVisibleDepth?.Dispose();
-        _privateDepth?.Dispose();
-        _fullPipeline = null;
-        _visiblePipeline = null;
-        _skinnedFullPipeline = null;
-        _skinnedVisiblePipeline = null;
-        _fullFramebuffer = null;
-        _visibleFramebuffer = null;
-        _fullCoverage = null;
-        _visibleCoverage = null;
-        _visibleDepth = null;
-        _msFullCoverage = null;
-        _msVisibleCoverage = null;
-        _msVisibleDepth = null;
-        _privateDepth = null;
-        _boundSceneDepth = null;
-    }
-
     struct CompositeUbo
     {
         public Vector4 OutlineColor;
@@ -431,7 +320,8 @@ internal sealed partial class TargetOutlineRenderer : IDisposable
 
     public void Dispose()
     {
-        DisposeTargets();
+        if (_targets is not null) _gd.WaitForIdle();
+        ReplaceTargets(null, (null, null), retired: null);
         DisposeCoveragePulling();
         _defaultMaterialSet.Dispose();
         _white.Dispose();

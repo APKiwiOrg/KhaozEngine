@@ -288,9 +288,7 @@ namespace KhaozEngine.Render3D
         /// the near distance (equivalent to a single cascade). Pure.</summary>
         public float ResolvedMaxDistance => MathF.Max(ShadowMaxDistance, ShadowNearDistance);
 
-        // The two atlas-shaping knobs (ShadowMapResolution, ShadowCascadeCount) are read ONCE when the scene builds its
-        // shadow atlas. Scene3D calls CommitAtlas right after, freezing them so a later write fails loudly instead of
-        // silently no-opping (issue #27).
+        // Commit only after successful scene construction so a refused construction leaves the settings editable.
         bool _atlasCommitted;
 
         /// <summary>True once the owning scene has built its shadow atlas from these settings and the atlas-shaping

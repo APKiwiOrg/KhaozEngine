@@ -209,9 +209,8 @@ A texel whose top is not above its floor is empty. A zero texel is empty, so a c
 default both cut nothing.
 
 The field is read with `texelFetch`. Filtering would blend a span with an empty neighbour into a height that
-belongs to neither, so the read is unfiltered by construction. The engine's shaders write a fetch as
-`texelFetch(sampler2D(Tex, Samp), coord, 0)` (`ShaderSources.Decal.cs`), and each pass pairs the texture with a
-sampler it already binds or one bound beside the texture.
+belongs to neither, so the read is unfiltered by construction. GLSL passes use
+`texelFetch(sampler2D(Tex, Samp), coord, 0)` with a sampler already bound by the pass or one bound beside the texture.
 
 ### Cell size
 
@@ -435,16 +434,12 @@ merged HLOD draw (`SceneBackend.DrawMerged`) never sets it.
 | A per-draw uniform | Yes | Splits mixed runs | A uniform update per run | Rejected |
 | A pipeline variant | Yes | A switch per run, and mixed runs split | Another pipeline per pass | Rejected |
 
-- `SpecParams.w` is unread by every shader. `x` is specular strength, `y` shininess and `z` the alpha-cutout
-  threshold (`ModelRenderer.InstanceData`, `ShaderSources.Model.cs`). The rigid and skinned packers write `w = 0`
-  (`Scene3D.InstanceGrouping.cs` and `Scene3D.SkinnedSubmission.cs`), the foliage vertex writes
-  `vSpecParams = vec4(0.0, 32.0, FoliageParameters.w, 0.0)` (`ShaderSources.Foliage.cs`), and
-  `TileWorldSceneSkinnedTests` already pins it at 0.
+- `SpecParams.x` is specular strength, `y` shininess and `z` the alpha-cutout threshold.
+  `Scene3D.InstanceGrouping.cs` sets `w` for opted-in rigid draws. Skinned and foliage submissions keep it at zero.
 - `InstanceData` is exactly 128 bytes and full (`ModelRenderer.cs`, `SizeInBytes = 128`). A new attribute is not
-  available either: the temporal vertex puts `IMotionSlot` at location 15, "the one attribute Vulkan guarantees
-  above the instance stream's 5 to 14" (`ShaderSources.MotionModel.cs`).
-- The instanced dissolve design kept `SpecParams.z` and `w` out of its own field to avoid the cutout lane. The
-  `w` lane was free then and is free now.
+  available either. The rigid motion entry in `Shaders/model/rigid.slang` uses location 15 for the motion slot,
+  the attribute Vulkan guarantees above the instance stream at 5 through 14.
+- Dissolve uses separate fields so its threshold and edge width can coexist with cutout and interior cut.
 
 Grass, ground cover and animated foliage draw through `DrawGroundCover` (`TileWorldView.Foliage.cs`,
 `TileWorldView.AnimatedFoliage.cs`). Its GPU path draws a `FoliageBatch` whose vertex writes `w = 0`, and nothing on
@@ -481,11 +476,10 @@ position and precision follows camera-relative rendering.
 
 ### Bindings
 
-- **Colour and temporal passes.** The Model layout gains one texture, `InteriorCut`, at set 0 binding 14, after
-  the atmosphere block at 11 to 13 (`AtmosphereBindingsAt11Glsl`, appended by `AtmosphereBindings.AppendLayout`).
-  Appending after the atmosphere leaves every existing binding number alone. The fetch reuses `Samp` at binding 6.
-  The foliage pipelines share this layout (`ModelRenderer.Foliage.cs`) and the temporal fragment is derived from
-  `ModelFrag` (`ShaderSources.Motion.cs`), so both carry it with no extra work.
+- **Colour and temporal passes.** The rigid model layout binds `InteriorCut` at set 0 binding 14 after the
+  atmosphere block at 11 through 13, preserving the other binding numbers. The ordinary and motion entries
+  share `Shaders/model/rigid.slang`. Its cut uses an integer texel load. The legacy foliage layout also
+  carries the texture.
 - **Every backend.** Since 18.0.0 the Metal argument index is authored from the reflected layout in ascending
   `(set, binding)` (`MslBindingOrderGuardTests`), so binding 14 needs no first-sample ordering. Direct3D 11 flattens
   registers in layout order (`D3D11RegisterNumberingTests`, named in `VulkanDescriptorLimitTests`), which adds
@@ -507,48 +501,30 @@ position and precision follows camera-relative rendering.
 
 ### The discard
 
-One GLSL helper, `InteriorCutGlsl`, shared by every fragment that cuts. Each pass splices it with its own names for
-the texture, sampler and the two vec4:
+The model, shadow, rigid outline and silhouette programs share `khaoz.interiorcut`. The helper maps the
+render-relative XZ position to a cell, loads mip zero and decodes the low and high height words.
+A nonempty interval cuts from its low bound inclusive to its high bound exclusive.
 
-```glsl
-bool interiorCut(vec3 p) {                            // p render-relative
-    if (InteriorCutWindow.w <= 0.0) return false;
-    vec2 c = (p.xz - InteriorCutWindow.xy) * InteriorCutWindow.z;
-    if (any(lessThan(c, vec2(0.0))) || any(greaterThanEqual(c, vec2(InteriorCutWindow.w)))) return false;
-    uvec4 b = uvec4(round(texelFetch(sampler2D(InteriorCut, Samp), ivec2(c), 0) * 255.0));
-    float lo = float(b.r * 256u + b.g), hi = float(b.b * 256u + b.a);
-    float q = (p.y - InteriorCutHeights.x) * InteriorCutHeights.y;
-    return hi > lo && q >= lo && q < hi;
-}
-```
-
-- **Colour.** `ModelFrag` adds `if (vSpecParams.w > 0.5 && interiorCut(vWorldPos)) discard;` beside the
-  alpha-cutout test, after the three material samples, which is where `ModelFrag` keeps every discard so the
-  implicit-LOD derivatives stay defined. The fetch itself has no derivatives. The per-instance gate comes first, so
-  an instance that did not opt in never fetches.
-- **Temporal.** `ModelMotionFrag` is built from `ModelFrag`, so a cut pixel writes no colour and no motion.
-- **Cascade shadow.** The dissolve and cutout depth vertices already compute world position and pass a varying to
-  the fragment. They add a `vCut` varying (`vec4(world.xyz, ISpecParams.w)`), and each of the four fragments
-  (`ShadowDepthDissolveFrag`, its inverted twin, `ShadowDepthCutoutFrag` and its inverted twin) adds the same gated
-  discard before writing depth. Varyings stay affine in world space, so interpolating the position is exact.
-- **Point shadow.** `PointShadowRigidDissolveFrag` and its inverted twin, the same way. A lantern inside a building
-  therefore throws no shadow from a cut branch onto its floor.
+- **Colour.** The ordinary rigid fragment checks `SpecParams.w` after sampling the material maps so their
+  gradients stay defined. Only opted-in draws evaluate the cut.
+- **Temporal.** `model.rigid-motion` uses the same cut, so a cut pixel writes neither colour nor motion.
+- **Cascade shadow.** The rigid dissolve and cutout programs carry the render-relative position and the
+  instance's cut flag to the fragment. The fragment evaluates the cut before it writes depth. The cutout programs
+  sample albedo first so implicit derivatives are valid before the first discard.
+- **Point shadow.** The rigid dissolve programs apply the same per-instance cut before writing the caster's distance.
+  A lantern inside a building throws no shadow from the cut portion of a branch onto its floor.
 - **Target outline and silhouette.** See the next section.
 
 ### Caster routing
 
 `Scene3D.ClassifyCaster` (`Scene3D.ShadowCasters.cs`) sends an opted-in caster that is not dissolving to
 `ShadowCastKind.Dissolving` instead of `Opaque`. `ShadowDepthSelection.ForRigidSpan` then picks `Dissolve`, or
-`Cutout` for a MASK mesh, exactly as for a fading caster. The dissolve fragment at threshold 0 writes depth
-unconditionally ("Gated exactly like ModelFrag: threshold 0 writes depth unconditionally" in
-`ShaderSources.Shadow.cs`), so the cut is the only discard it adds. The point shadow pass reads the same kinds
-(`PointShadowRenderer`), so it follows.
+`Cutout` for a MASK mesh, exactly as for a fading caster. At threshold 0 with complement disabled, the ordinary
+dissolve fragment applies only the interior cut.
+`PointShadowRenderer` reads the same caster kinds and follows the same route.
 
-**Decision: fold the cut into the existing dissolve and cutout casters rather than add cut variants.** The
-alternative is four new rigid depth pipelines and two point ones (opaque cut, and cut beside each existing
-variant), each needing its own `ShadowDepthVariant` member, shader pair and caster-signature case. Folding costs a
-cut tree trunk the move from the depth-only pipeline to the dissolve one, which samples nothing when the gate is
-off and discards only cut fragments. The plain `ShadowDepthFrag` path and every non-opted caster are untouched.
+**Decision. Fold the cut into the dissolve and cutout casters.** This reuses the existing pipeline variants
+and signatures. Only opted-in rigid casters evaluate the interior texture, and plain casters keep the depth-only pass.
 The cost of that move is a stated risk with its own measurement, below.
 
 ### Combinations
@@ -597,13 +573,12 @@ field as the colour pass (OC10). Three were found, and all three reach opted-in 
 - **The target outline.** `TileWorldView.SetOutlinedObject` draws through `TileWorldPropClusters.DrawOutline`
   (`TileWorldPropClusters.Outline.cs`) for a layer object. It outlines the individual parts with
   `Scene3D.DrawMeshOutlineDissolved` and, past the HLOD distance, a placement mesh built from the merged sources. The
-  mask pass is `TargetOutlineMaskVert` with `TargetOutlineFullMaskFrag` and `TargetOutlineVisibleMaskFrag`
-  (`ShaderSources.TargetOutline.cs`), and `TargetOutlineRenderer` composites the border from those coverage
-  targets.
+  `outline.rigid-full` and `outline.rigid-visible` programs write the masks, and `TargetOutlineRenderer`
+  composites the border from those coverage targets.
 - **The silhouette.** `TileWorldView.SetSilhouettedObject` draws the object's parts from the view's `_propMeshes`,
   which holds every archetype including the layer ones (`TileWorldView.cs`, where `TileWorldPropClusters` takes
   its full meshes from the same dictionary), as an inverted hull through `Scene3D.DrawMeshSilhouette`
-  (`SilhouetteVert`, `SilhouetteFrag`, `SilhouetteRenderer`).
+  and the compiled silhouette programs.
 
 `EditorPicking`, `MapWorldQueries` and the physics raycasts serve MapDoc, the editor and collision, not TileWorld
 prop pixels, and are out of this round.
@@ -637,14 +612,13 @@ archetype only, so the next candidate wins.
 
 ### Target outline
 
-- The rigid mask fragments gain the gated cut. The skinned mask pipelines bind the bone palette at set 2 and share
-  today's fragments, so the rigid pair becomes two new fragment constants, the existing ones plus the cut, and the
-  skinned pair keeps the existing ones unchanged.
+- The compiled rigid mask fragments apply the gated cut using the cut map and sampler at set 2. The skinned
+  mask pipelines bind the bone palette at set 2.
 - `Params.w` in the draw slot is the flag. The skinned writer already puts 0 there
   (`TargetOutlineRenderer.Skinned.cs`, `WriteDrawPayload`), and the rigid writer does too until a cut part asks.
-- `vWorldPos` in the mask vertex is absolute (`world.xyz + RenderOrigin.xyz`), so the fragment calls
-  `interiorCut(vWorldPos - RenderOrigin.xyz)`. That subtraction rounds at the scale of the absolute coordinate,
-  about a millimetre at 10 km, which is far inside one cell.
+- An opted-in rigid mask interpolates render-relative position for the cut predicate. The visible mask adds
+  `RenderOrigin.xyz` for dissolve, which uses absolute position. A mask without cut enabled interpolates
+  absolute position directly and retains the existing dissolve coordinates.
 - Both coverage targets cut. A cut part is absent, so neither the through-geometry border nor the visible border
   traces it.
 - `Scene3D.DrawMeshOutlineDissolved` gains an overload with `cutInsideInteriors`, carried on the queued part.
@@ -653,9 +627,8 @@ archetype only, so the next candidate wins.
 
 ### Silhouette
 
-- `SilhouetteVert` hands the fragment the extruded render-relative position, and `SilhouetteFrag` adds the gated
-  cut. `SilhouetteMotionFrag` is built from `SilhouetteFrag` (`ShaderSources.MotionPreserve.cs`), so the temporal
-  variant follows.
+- The vertex stage in `Shaders/outline/silhouette.slang` supplies the extruded render-relative position.
+  The ordinary, motion and visibility variants all apply the same gated cut.
 - `Params.y` in the draw payload is the flag. `Params.x` is the width today.
 - `Scene3D.DrawMeshSilhouette` gains an overload with `cutInsideInteriors`. `TileWorldView.DrawSilhouettedObject`
   passes true when the object's archetype is in an opted-in layer.
@@ -822,9 +795,8 @@ an existing overload forwards to them.
 - `UboLayoutTests` pins the new tail offsets and the 1376-byte size.
 - `VulkanDescriptorLimitTests` and `D3D11RegisterNumberingTests` carry the new elements, and the heaviest pipeline
   still spends six dynamic uniform descriptors.
-- Shader contract tests assert the gated discard line in `ModelFrag`, the six shadow fragments, the two rigid
-  outline mask fragments and `SilhouetteFrag`, as `ShadowShaderContractTests` does for the cutout, and that the
-  skinned outline mask fragments are unchanged. `ShaderValidation.ValidatePair` compiles every changed pair.
+- `InteriorCutShadowTests` checks the bundled caster routes and bindings. Bundle build and binding checks
+  cover the compiled model, shadow, rigid outline and silhouette entries.
 - A field version change dirties the cascade pass and the point caster signatures.
 - The outline and silhouette payload writers put the flag and the two vec4 at their offsets.
 

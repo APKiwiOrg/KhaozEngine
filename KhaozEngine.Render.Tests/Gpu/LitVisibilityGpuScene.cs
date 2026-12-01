@@ -15,9 +15,16 @@ public sealed class LitVisibilityGpuScene : IDisposable
     GpuDeviceContext? _gpu;
     IGpuDevice? _device;
     readonly int? _maxAttachments;
+    readonly byte[]? _receiverAlbedo;
+    readonly TileGroundAntiTiling? _tileRelief;
 
     public LitVisibilityGpuScene() { }
     internal LitVisibilityGpuScene(int maxAttachments) => _maxAttachments = maxAttachments;
+    internal LitVisibilityGpuScene(byte[] receiverAlbedo, TileGroundAntiTiling? tileRelief = null)
+    {
+        _receiverAlbedo = receiverAlbedo;
+        _tileRelief = tileRelief;
+    }
     Scene3D? _scene;
     IGpuTexture? _color;
     IGpuFramebuffer? _target;
@@ -45,7 +52,8 @@ public sealed class LitVisibilityGpuScene : IDisposable
         // Keep the certificate and visibility checks on the Display resolve.
         _scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
         GltfMesh plane = MeshPrimitives.Plane(12f, 12f);
-        _plane = _scene.LoadMesh(plane);
+        var receiverMaps = _receiverAlbedo is null ? default : new Scene3D.SurfaceMaps(_scene.LoadTexture(_receiverAlbedo, 1, 1));
+        _plane = _receiverAlbedo is null ? _scene.LoadMesh(plane) : _scene.LoadMesh(plane, receiverMaps);
         _box = _scene.LoadMesh(MeshPrimitives.Box(1f));
         _handoffFloor = _scene.LoadMesh(MeshPrimitives.Tile(160f, .1f));
         _handoffBox = _scene.LoadMesh(MeshPrimitives.Box(1.6f));
@@ -62,12 +70,25 @@ public sealed class LitVisibilityGpuScene : IDisposable
             BoneWeights = new Vector4(1, 0, 0, 0),
         }).ToArray();
         var skinMesh = new SkinnedGltfMesh(vertices, plane.Indices32, [Matrix4x4.Identity], [Matrix4x4.Identity]);
-        _skin = _scene.LoadSkinnedMesh(skinMesh);
+        _skin = _receiverAlbedo is null ? _scene.LoadSkinnedMesh(skinMesh) : _scene.LoadSkinnedMesh(skinMesh, receiverMaps);
         _skinCutout = _scene.LoadSkinnedMesh(skinMesh, new Scene3D.SurfaceMaps(clear, alphaCutoff: .5f));
-        var splat = _scene.LoadSplatMaterial(4, 4, GroundLayerImages.FlatSplatLayers(4));
-        var tile = _scene.LoadTileGroundMaterial(4, 4, GroundLayerImages.FlatGroundLayers(4));
+        var splatLayers = GroundLayerImages.FlatSplatLayers(4);
+        var tileLayers = GroundLayerImages.FlatGroundLayers(4);
+        if (_receiverAlbedo is not null)
+        {
+            byte[] layer = Enumerable.Range(0, 16).SelectMany(_ => _receiverAlbedo).ToArray();
+            splatLayers[0].AlbedoRgba = layer;
+            tileLayers[0].AlbedoRgba = layer;
+        }
+        if (_tileRelief is { } tiling)
+        {
+            tileLayers[0].FeatherBreakup = 0.5f;
+            tileLayers[0].AntiTiling = tiling;
+        }
+        var splat = _scene.LoadSplatMaterial(4, 4, splatLayers);
+        var tile = _scene.LoadTileGroundMaterial(4, 4, tileLayers);
         var groundVertices = plane.Vertices.Select(v => new ModelVertex(v.Position, v.Normal,
-            new Vector4(1, 0, 0, 0), v.Uv, Vector4.Zero)).ToArray();
+            new Vector4(1, 0, 0, 0), Vector2.Zero, new Vector4(0, 0, 1, 0))).ToArray();
         _splat = _scene.LoadMesh(new GltfMesh(groundVertices, plane.Indices32), splat);
         _tile = _scene.LoadMesh(new GltfMesh(groundVertices, plane.Indices32), tile);
         var foliageVertices = plane.Vertices.Select(v => new ModelVertex(
@@ -121,7 +142,8 @@ public sealed class LitVisibilityGpuScene : IDisposable
             Assert.Equal(1, s.DrawFoliage(cutout ? _foliageCutout! : _foliage!, Vector3.Zero,
                 new FoliageRenderSettings { DrawRadius = 100f, DistantDensity = 1f, WindStrength = .1f }));
         else
-            s.Draw(new RigidInstanceDraw(family == 4 ? _splat : family == 5 ? _tile : cutout ? _cutout : _plane, Matrix4x4.CreateTranslation(0, height, 0))
+            s.Draw(new RigidInstanceDraw(family == 4 ? _splat : family is 5 or 6 or 7 ? _tile : cutout ? _cutout : _plane,
+                Matrix4x4.CreateTranslation(0, height, 0))
             {
                 CastsShadows = false,
                 Dissolve = dissolve,
@@ -169,7 +191,8 @@ public sealed class LitVisibilityGpuScene : IDisposable
         }
     }
 
-    internal (byte[] Visibility, byte[] Color) Capture(Action<LitVisibilityGpuScene> draw, bool begin = true, bool cameraCut = true)
+    internal (byte[] Visibility, byte[] Color) Capture(Action<LitVisibilityGpuScene> draw, bool begin = true,
+        bool cameraCut = true, Func<IGpuFramebuffer, uint, Color, Color>? mapColorClear = null)
     {
         Scene3D s = Scene;
         if (begin)
@@ -180,8 +203,11 @@ public sealed class LitVisibilityGpuScene : IDisposable
         s.EffectTimeSeconds = 1;
         draw(this);
         s.PrepareFrame();
+        IGpuCommandList commands = _commands!;
+        if (mapColorClear is not null)
+            commands = new RecordingGpuCommandList(commands) { MapColorClear = mapColorClear };
         using (GpuRecording.Open(Device, _commands!, nameof(LitVisibilityGpuScene)))
-            s.RenderInternal(_commands!, W, H, _target!);
+            s.RenderInternal(commands, W, H, _target!);
         Device.Submit(_commands!);
         Device.WaitForIdle();
         byte[] visibility = s.ResolvedVisibilityTarget is { } target ? ReadR8(Device, target) : [];

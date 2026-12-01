@@ -163,8 +163,8 @@ public sealed class RendererPerfGeometryTraceTests
         Assert.Contains(rig.Commands.Events, e => e.Op == "draw-indexed");
         var renderFailure = new InvalidOperationException("render failed");
         Assert.Contains(rig.Commands.Events, e => e.Op == "draw-indexed"
-            && e.Pipeline is FakePipeline { Request: { } request } && request.VertexGlsl == ShaderSources.ModelMotionVert);
-        rig.Commands.FailureVertex = ShaderSources.ModelMotionVert;
+            && e.Pipeline is FakePipeline { Request: { } request } && request.Program?.Id == "model.rigid-motion");
+        rig.Commands.FailureProgram = "model.rigid-motion";
         rig.Commands.Failure = renderFailure;
         Assert.Same(renderFailure, Assert.Throws<InvalidOperationException>(() => rig.Frame()));
         Assert.Same(failure, rig.Scene.PassObserverFailure);
@@ -173,16 +173,11 @@ public sealed class RendererPerfGeometryTraceTests
     static bool IsGeometry(IGpuPipeline? pipeline)
     {
         if ((pipeline as FakePipeline)?.Request is not { } request) return false;
-        return request.VertexGlsl == ShaderSources.ModelVert || request.VertexGlsl == ShaderSources.ModelMotionVert
-            || request.VertexGlsl == ShaderSources.SkinnedModelVert || request.VertexGlsl == ShaderSources.SkinnedModelMotionVert
-            || request.VertexGlsl == ShaderSources.ShadowDepthVert || request.VertexGlsl == ShaderSources.ShadowDepthCutoutVert
+        return request.Program?.Id.StartsWith("model.", StringComparison.Ordinal) == true
+            || request.Program?.Id.StartsWith("shadow.", StringComparison.Ordinal) == true
             || request.VertexGlsl == ShaderSources.FoliageVert || request.VertexGlsl == ShaderSources.FoliageMotionVert
-            || request.VertexGlsl == ShaderSources.FoliageDepthVert || request.VertexGlsl == ShaderSources.ShadowDepthDissolveVert
-            || request.VertexGlsl == ShaderSources.SkinnedShadowDepthVert || request.VertexGlsl == ShaderSources.SkinnedShadowDepthDissolveVert
-            || request.VertexGlsl == ShaderSources.PointShadowRigidVert || request.VertexGlsl == ShaderSources.PointShadowRigidDissolveVert
-            || request.VertexGlsl == ShaderSources.PointShadowSkinnedVert || request.VertexGlsl == ShaderSources.PointShadowSkinnedDissolveVert
-            || request.VertexGlsl == ShaderSources.PointShadowClearVert || request.VertexGlsl == ShaderSources.SplatMotionVert
-            || request.VertexGlsl == ShaderSources.TileGroundMotionVert || request.VertexGlsl == ShaderSources.ModelCpuSkinnedMotionVert
+            || request.Program?.Id is "ground.splat-motion" or "ground.tile-motion" or "ground.relief-motion" or "ground.relief-hex-motion"
+            || request.VertexGlsl == ShaderSources.FoliageDepthVert
             || request.Program is { Variant: "",
                 Id: "sky.transmittance" or "sky.multi-scattering" or "sky.sky-view" or "sky.background" or "sky.starfield" };
     }

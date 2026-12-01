@@ -167,9 +167,8 @@ the scene default.
   the packed slot, and leaving it null leaves the packed slot equal to the scene's. This is the test
   that keeps the resolver honest as fields are added.
 - **Scene-wide fields are not forkable.** A look cannot change `SeaState` or `Bathymetry` identity.
-- **UBO layout unchanged.** The existing `UboLayoutTests` water assertions (`PayloadBytes == 2*64 +
-  34*16`, slot alignment, GLSL block parity) must pass untouched. If any of them needs editing, the
-  implementation has gone wrong.
+- **UBO layout.** `UboLayoutTests` checks the 1136-byte water payload, the 1280-byte dynamic slot,
+  and field offsets in both stages of each compiled surface program.
 - **Demand-driven ocean.** A scene defaulting to `Procedural` with one `FftOcean` plane activates the
   producer. A scene defaulting to `FftOcean` with every plane overridden to `Procedural` does not.
 - **`scene3d_water` golden passes unbaked.** It queues one plane with no look. If it needs a rebake,

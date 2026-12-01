@@ -74,9 +74,4 @@ internal sealed partial class ModelRenderer
         else _preparedFoliagePipeline = pipeline;
         _preparedFoliageOutputs = _foliageOutputs;
     }
-    void DisposePreparedFoliage()
-    {
-        _preparedFoliagePipeline?.Dispose(); _preparedFoliageOpaquePipeline?.Dispose();
-        _preparedFoliageShaders?.Dispose(); _preparedFoliageOpaqueShaders?.Dispose(); _preparedAnchorLayout?.Dispose();
-    }
 }

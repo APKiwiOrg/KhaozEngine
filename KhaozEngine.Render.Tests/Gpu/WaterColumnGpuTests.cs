@@ -284,17 +284,17 @@ public sealed class WaterColumnGpuTests(WaterColumnRiverScene scene, ITestOutput
     public void Golden_FragmentVariantsEmitCurrentIsolatedHlsl()
     {
         Directory.CreateDirectory(WaterColumnRiverScene.Scratch);
-        string[] names = ["Water", "WaterClipmap", "WaterTriangle", "WaterClipmapTriangle"];
-        ShippedGraphicsProgram[] programs = ShippedShaderPrograms.GraphicsPrograms().Where(p => names.Contains(p.Name)).ToArray();
-        Assert.Equal(4, programs.Length);
-        foreach (ShippedGraphicsProgram program in programs)
+        foreach (string id in new[] { "water.surface", "water.clipmap", "water.triangle", "water.clipmap-triangle", "water.bounded" })
         {
-            byte[] vertex = SpirvFrontEnd.ToSpirv(program.VertexGlsl, GpuShaderStages.Vertex, program.Name);
-            byte[] fragment = SpirvFrontEnd.ToSpirv(program.FragmentGlsl, GpuShaderStages.Fragment, program.Name);
-            CrossCompiledPair hlsl = SpirvCrossCompile.VertexFragmentToHlsl(vertex, fragment, program.Name);
-            Assert.Equal(17, Assert.Single(hlsl.Reflection.ResourceLayouts).Elements.Length);
-            File.WriteAllText(Path.Combine(WaterColumnRiverScene.Scratch, program.Name + ".frag.hlsl"), hlsl.FragmentSource);
-            output.WriteLine($"{program.Name}.frag.hlsl SHA256={Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(hlsl.FragmentSource)))}");
+            var program = Render3DShaderBundle.Get(id);
+            Assert.Equal(17, program.Bindings.Count(b => b.Set == 0));
+            WriteFragment(id, program.Fragment.Hlsl);
+        }
+
+        void WriteFragment(string name, string hlsl)
+        {
+            File.WriteAllText(Path.Combine(WaterColumnRiverScene.Scratch, name + ".frag.hlsl"), hlsl);
+            output.WriteLine($"{name}.frag.hlsl SHA256={Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(hlsl)))}");
         }
     }
 

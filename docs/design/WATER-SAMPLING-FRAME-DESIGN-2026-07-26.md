@@ -171,10 +171,8 @@ therefore runs the other way round.
 - The byte-identity claim is itself a test rather than an assumption: the same scene with every new knob written
   EXPLICITLY at its default has to come out byte-equal to one that never touched them.
 
-The exact-identity requirement is why several defaults are reached by an early return rather than by evaluating
-the maths at zero. GLSL allows `sin`/`cos` a couple of ULP, so a backend answering 0.99999994 for `cos(0)` would
-scale every sample position by that, and the unfocused ocean would stop being bit-identical to the one that
-shipped before any of this existed.
+The exact-identity requirement is why several defaults take an early return. A backend can approximate
+`cos(0)`. Even one ULP away from 1 scales every sample position and changes the unfocused ocean.
 
 ## Deferred, deliberately
 

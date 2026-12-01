@@ -172,9 +172,10 @@ internal sealed partial class ModelRenderer
         return ShadowLayoutReplacementResult.Replaced;
     }
 
-    void DisposeMaterialSampling()
+    void ReleaseMaterialSampling(ref ResourceRelease release)
     {
-        if (!ReferenceEquals(_materialSampler, _sampler)) _materialSampler.Dispose();
-        _zeroMaterialParams.Dispose();
+        if (!ReferenceEquals(_materialSampler, _sampler)) release.TryFree(_materialSampler);
+        release.TryFree(_zeroMaterialParams);
     }
+
 }

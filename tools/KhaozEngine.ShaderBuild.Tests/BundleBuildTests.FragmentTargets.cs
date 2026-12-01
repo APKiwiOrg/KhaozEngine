@@ -263,7 +263,7 @@ public sealed partial class BundleBuildTests
         CopyFixtures(Path.Combine(AppContext.BaseDirectory, "Fixtures", "fragmentTargets"), folder, crlf: false,
             "programs.json", "precision.slang");
 
-    private static void AssertStageBytesEqual(GpuShaderStageCode expected, GpuShaderStageCode actual)
+    internal static void AssertStageBytesEqual(GpuShaderStageCode expected, GpuShaderStageCode actual)
     {
         Assert.Equal(expected.EntryPoint, actual.EntryPoint);
         Assert.True(expected.Spirv.Span.SequenceEqual(actual.Spirv.Span));

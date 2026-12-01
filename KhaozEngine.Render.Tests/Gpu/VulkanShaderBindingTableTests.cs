@@ -51,7 +51,6 @@ namespace KhaozEngine.Tests.Gpu
         static readonly IReadOnlyDictionary<string, string> ProgramPipelines =
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["Model"] = "ModelRenderer",
                 ["Foliage"] = "ModelRenderer foliage",
                 ["PreparedFoliage"] = "ModelRenderer prepared foliage",
                 ["PreparedFoliageOpaque"] = "ModelRenderer prepared foliage opaque",
@@ -61,115 +60,23 @@ namespace KhaozEngine.Tests.Gpu
                 ["PreparedFoliageDepthCutout"] = "FoliageShadowRenderer prepared cutout depth",
                 ["PreparedFoliagePoint"] = "PointShadowRenderer prepared foliage",
                 ["FoliageOpaque"] = "ModelRenderer foliage opaque",
-                ["ModelDissolve"] = "ModelRenderer dissolve",
-                ["SkinnedModel"] = "ModelRenderer skinned",
-                ["SkinnedModelDissolve"] = "ModelRenderer skinned dissolve",
-                ["Splat"] = "ModelRenderer splat",
-                ["TileGround"] = "ModelRenderer tile ground",
-                ["TileGroundRelief"] = "ModelRenderer tile ground relief",
-                ["TileGroundReliefHex"] = "ModelRenderer tile ground relief hex",
-                ["ModelMotion"] = "ModelRenderer motion",
-                ["SkinnedModelMotion"] = "ModelRenderer skinned motion",
-                ["SkinnedModelDissolveMotion"] = "ModelRenderer skinned motion",
-                ["ModelCpuSkinnedMotion"] = "ModelRenderer cpu skinned motion",
-                ["ModelCpuSkinnedDissolveMotion"] = "ModelRenderer cpu skinned motion",
                 ["FoliageMotion"] = "ModelRenderer foliage motion",
                 ["FoliageOpaqueMotion"] = "ModelRenderer foliage opaque motion",
-                ["SplatMotion"] = "ModelRenderer splat motion",
-                ["TileGroundMotion"] = "ModelRenderer tile ground motion",
-                ["TileGroundReliefMotion"] = "ModelRenderer tile ground relief motion",
-                ["TileGroundReliefHexMotion"] = "ModelRenderer tile ground relief hex motion",
-                ["TexturedBillboardMotion"] = "TexturedBillboardRenderer",
-                ["BeamMotion"] = "BeamRenderer",
-                ["TrailMotion"] = "TrailRenderer",
-                ["OverlayMeshMotion"] = "OverlayMeshRenderer",
-                ["SilhouetteMotion"] = "SilhouetteRenderer",
 
                 // Visibility adds fragment outputs and preserves each program's resource layout.
-                ["ModelVisibility"] = "ModelRenderer",
                 ["FoliageVisibility"] = "ModelRenderer foliage",
                 ["PreparedFoliageVisibility"] = "ModelRenderer prepared foliage",
                 ["PreparedFoliageOpaqueVisibility"] = "ModelRenderer prepared foliage opaque",
                 ["PreparedFoliageOpaqueMotionVisibility"] = "ModelRenderer prepared foliage opaque motion",
                 ["PreparedFoliageMotionVisibility"] = "ModelRenderer prepared foliage motion",
                 ["FoliageOpaqueVisibility"] = "ModelRenderer foliage opaque",
-                ["ModelDissolveVisibility"] = "ModelRenderer dissolve",
-                ["SkinnedModelVisibility"] = "ModelRenderer skinned",
-                ["SkinnedModelDissolveVisibility"] = "ModelRenderer skinned dissolve",
-                ["SplatVisibility"] = "ModelRenderer splat",
-                ["TileGroundVisibility"] = "ModelRenderer tile ground",
-                ["TileGroundReliefVisibility"] = "ModelRenderer tile ground relief",
-                ["TileGroundReliefHexVisibility"] = "ModelRenderer tile ground relief hex",
-                ["ModelMotionVisibility"] = "ModelRenderer motion",
-                ["SkinnedModelMotionVisibility"] = "ModelRenderer skinned motion",
-                ["SkinnedModelDissolveMotionVisibility"] = "ModelRenderer skinned motion",
-                ["ModelCpuSkinnedMotionVisibility"] = "ModelRenderer cpu skinned motion",
-                ["ModelCpuSkinnedDissolveMotionVisibility"] = "ModelRenderer cpu skinned motion",
                 ["FoliageMotionVisibility"] = "ModelRenderer foliage motion",
                 ["FoliageOpaqueMotionVisibility"] = "ModelRenderer foliage opaque motion",
-                ["SplatMotionVisibility"] = "ModelRenderer splat motion",
-                ["TileGroundMotionVisibility"] = "ModelRenderer tile ground motion",
-                ["TileGroundReliefMotionVisibility"] = "ModelRenderer tile ground relief motion",
-                ["TileGroundReliefHexMotionVisibility"] = "ModelRenderer tile ground relief hex motion",
-                ["TexturedBillboardVisibility"] = "TexturedBillboardRenderer",
-                ["TexturedBillboardMotionVisibility"] = "TexturedBillboardRenderer",
-                ["BeamVisibility"] = "BeamRenderer",
-                ["BeamMotionVisibility"] = "BeamRenderer",
-                ["TrailVisibility"] = "TrailRenderer",
-                ["TrailMotionVisibility"] = "TrailRenderer",
-                ["OverlayMeshVisibility"] = "OverlayMeshRenderer",
-                ["OverlayMeshMotionVisibility"] = "OverlayMeshRenderer",
-                ["SilhouetteVisibility"] = "SilhouetteRenderer",
-                ["SilhouetteMotionVisibility"] = "SilhouetteRenderer",
 
-                // Rigid dissolve adds the cut set, while opaque and excluded skinned depth keep their layouts.
                 ["FoliageDepth"] = "FoliageShadowRenderer depth",
                 ["FoliageDepthCutout"] = "FoliageShadowRenderer cutout depth",
-                ["ShadowDepth"] = "ShadowMapRenderer depth",
-                ["ShadowDepthDissolve"] = "ShadowMapRenderer dissolve depth",
-                ["ShadowDepthDissolveInverted"] = "ShadowMapRenderer dissolve depth",
-                ["SkinnedShadowDepth"] = "ShadowMapRenderer skinned depth",
-                ["SkinnedShadowDepthDissolve"] = "ShadowMapRenderer skinned depth",
-                ["SkinnedShadowDepthDissolveInverted"] = "ShadowMapRenderer skinned depth",
-                // Rigid cutout keeps albedo at set 1 and appends the interior cut at set 2.
-                ["ShadowDepthCutout"] = "ShadowMapRenderer cutout depth",
-                ["ShadowDepthCutoutInverted"] = "ShadowMapRenderer cutout depth",
 
-                // Point-light rigid dissolve also appends the cut set. Opaque, clear and skinned stay uncut.
-                ["PointShadowRigid"] = "PointShadowRenderer",
-                ["PointShadowRigidDissolve"] = "PointShadowRenderer dissolve",
-                ["PointShadowRigidDissolveInverted"] = "PointShadowRenderer dissolve",
-                ["PointShadowSkinned"] = "PointShadowRenderer skinned",
-                ["PointShadowSkinnedDissolve"] = "PointShadowRenderer skinned dissolve",
-                ["PointShadowSkinnedDissolveInverted"] = "PointShadowRenderer skinned dissolve inverted",
-                ["PointShadowClear"] = "PointShadowRenderer",
 
-                ["Beam"] = "BeamRenderer",
-                // The Line pair has three call sites and two of them go through OverlayRenderer, whose layout is
-                // the same single uniform block. Its primary one is named here, as in the catalog.
-                ["Line"] = "DepthLineRenderer",
-                ["Billboard"] = "BillboardRenderer",
-                ["TexturedBillboard"] = "TexturedBillboardRenderer",
-                ["Particle"] = "ParticleRenderer",
-                ["Trail"] = "TrailRenderer",
-                ["Distortion"] = "DistortionRenderer",
-                ["GroundDecal"] = "GroundDecalRenderer",
-                ["OverlayMesh"] = "OverlayMeshRenderer",
-
-                ["TargetOutlineRigidFull"] = "TargetOutlineRenderer rigid full",
-                ["TargetOutlineRigidVisible"] = "TargetOutlineRenderer rigid visible",
-                ["TargetOutlineComposite"] = "TargetOutlineRenderer composite",
-                ["TargetOutlineSkinnedFull"] = "TargetOutlineRenderer skinned full",
-                ["TargetOutlineSkinnedVisible"] = "TargetOutlineRenderer skinned visible",
-
-                ["Water"] = "WaterRenderer",
-                ["WaterClipmap"] = "WaterRenderer",
-                ["BoundedWater"] = "WaterRenderer bounded",
-                ["WaterTriangle"] = "WaterRenderer",
-                ["WaterClipmapTriangle"] = "WaterRenderer",
-                ["WaterSurfaceField"] = "WaterCausticRenderer field",
-                ["WaterCausticSubtract"] = "WaterCausticRenderer subtract",
-                ["WaterCausticSheet"] = "WaterCausticRenderer sheet",
 
                 ["PostTemporalSharpen"] = "TemporalSharpenPass",
 
@@ -267,11 +174,9 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Theory]
-        [InlineData("Water")]
-        [InlineData("WaterClipmap")]
-        [InlineData("BoundedWater")]
-        [InlineData("WaterTriangle")]
-        [InlineData("WaterClipmapTriangle")]
+        [InlineData("water.bounded")]
+        [InlineData("water.triangle")]
+        [InlineData("water.clipmap-triangle")]
         public void WaterAndClipmap_AppendAtmosphereAfterTheDynamicWaterUniform(string name)
         {
             var elements = VulkanDescriptorLimitTests.ShippedLayouts["Water"].Elements!;
@@ -291,9 +196,9 @@ namespace KhaozEngine.Tests.Gpu
                 new(0, 15, GpuResourceKind.TextureReadOnly, "ColumnSceneColor"),
                 new(0, 16, GpuResourceKind.Sampler, "ColumnColorSampler"),
             ];
-            ShippedGraphicsProgram program = GraphicsByName[name];
-            Assert.Equal(atmosphere, Parse(program.FragmentGlsl).Where(d => d.Set == 0 && d.Binding >= 7)
-                .OrderBy(d => d.Binding).ToArray());
+            var program = Render3DShaderBundle.Get(name);
+            Assert.Equal(atmosphere, program.Bindings.Where(d => d.Set == 0 && d.Binding >= 7)
+                .Select(d => new Declaration(d.Set, d.Binding, d.Kind, d.Name)).ToArray());
         }
 
         /// <summary>
@@ -333,6 +238,50 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render2D", "sprite", "", "SpriteBatch"),
             ("KhaozEngine.Render2D", "sprite.masked", "", "SpriteBatch masked"),
             ("KhaozEngine.Gpu", "scaledCopy", "", "GpuScaledCopy"),
+            ("KhaozEngine.Render3D", "shadow.cascade", "", "ShadowMapRenderer depth"),
+            ("KhaozEngine.Render3D", "shadow.cascade-dissolve", "", "ShadowMapRenderer dissolve depth"),
+            ("KhaozEngine.Render3D", "shadow.cascade-dissolve-inverted", "", "ShadowMapRenderer dissolve depth"),
+            ("KhaozEngine.Render3D", "shadow.cascade-cutout", "", "ShadowMapRenderer cutout depth"),
+            ("KhaozEngine.Render3D", "shadow.cascade-cutout-inverted", "", "ShadowMapRenderer cutout depth"),
+            ("KhaozEngine.Render3D", "shadow.cascade-skinned", "", "ShadowMapRenderer skinned depth"),
+            ("KhaozEngine.Render3D", "shadow.cascade-skinned-dissolve", "", "ShadowMapRenderer skinned depth"),
+            ("KhaozEngine.Render3D", "shadow.cascade-skinned-dissolve-inverted", "", "ShadowMapRenderer skinned depth"),
+            ("KhaozEngine.Render3D", "shadow.point", "", "PointShadowRenderer"),
+            ("KhaozEngine.Render3D", "shadow.point-dissolve", "", "PointShadowRenderer dissolve"),
+            ("KhaozEngine.Render3D", "shadow.point-dissolve-inverted", "", "PointShadowRenderer dissolve"),
+            ("KhaozEngine.Render3D", "shadow.point-clear", "", "PointShadowRenderer"),
+            ("KhaozEngine.Render3D", "shadow.point-skinned", "", "PointShadowRenderer skinned"),
+            ("KhaozEngine.Render3D", "shadow.point-skinned-dissolve", "", "PointShadowRenderer skinned dissolve"),
+            ("KhaozEngine.Render3D", "shadow.point-skinned-dissolve-inverted", "", "PointShadowRenderer skinned dissolve inverted"),
+            ("KhaozEngine.Render3D", "effects.beam", "", "BeamRenderer"),
+            ("KhaozEngine.Render3D", "effects.beam", "visibility3", "BeamRenderer"),
+            ("KhaozEngine.Render3D", "effects.beam-motion", "", "BeamRenderer"),
+            ("KhaozEngine.Render3D", "effects.beam-motion", "visibility4", "BeamRenderer"),
+            ("KhaozEngine.Render3D", "effects.billboard", "", "BillboardRenderer"),
+            ("KhaozEngine.Render3D", "effects.distortion", "", "DistortionRenderer"),
+            ("KhaozEngine.Render3D", "effects.line", "", "DepthLineRenderer"),
+            ("KhaozEngine.Render3D", "effects.overlay-mesh", "", "OverlayMeshRenderer"),
+            ("KhaozEngine.Render3D", "effects.overlay-mesh", "visibility3", "OverlayMeshRenderer"),
+            ("KhaozEngine.Render3D", "effects.overlay-mesh-motion", "", "OverlayMeshRenderer"),
+            ("KhaozEngine.Render3D", "effects.overlay-mesh-motion", "visibility4", "OverlayMeshRenderer"),
+            ("KhaozEngine.Render3D", "effects.particle", "", "ParticleRenderer"),
+            ("KhaozEngine.Render3D", "effects.textured-billboard", "", "TexturedBillboardRenderer"),
+            ("KhaozEngine.Render3D", "effects.textured-billboard", "visibility3", "TexturedBillboardRenderer"),
+            ("KhaozEngine.Render3D", "effects.textured-billboard-motion", "", "TexturedBillboardRenderer"),
+            ("KhaozEngine.Render3D", "effects.textured-billboard-motion", "visibility4", "TexturedBillboardRenderer"),
+            ("KhaozEngine.Render3D", "effects.trail", "", "TrailRenderer"),
+            ("KhaozEngine.Render3D", "effects.trail", "visibility3", "TrailRenderer"),
+            ("KhaozEngine.Render3D", "effects.trail-motion", "", "TrailRenderer"),
+            ("KhaozEngine.Render3D", "effects.trail-motion", "visibility4", "TrailRenderer"),
+            ("KhaozEngine.Render3D", "outline.silhouette", "", "SilhouetteRenderer"),
+            ("KhaozEngine.Render3D", "outline.silhouette", "visibility3", "SilhouetteRenderer"),
+            ("KhaozEngine.Render3D", "outline.silhouette-motion", "", "SilhouetteRenderer"),
+            ("KhaozEngine.Render3D", "outline.silhouette-motion", "visibility4", "SilhouetteRenderer"),
+            ("KhaozEngine.Render3D", "outline.rigid-full", "", "TargetOutlineRenderer rigid full"),
+            ("KhaozEngine.Render3D", "outline.rigid-visible", "", "TargetOutlineRenderer rigid visible"),
+            ("KhaozEngine.Render3D", "outline.skinned-full", "", "TargetOutlineRenderer skinned full"),
+            ("KhaozEngine.Render3D", "outline.skinned-visible", "", "TargetOutlineRenderer skinned visible"),
+            ("KhaozEngine.Render3D", "outline.composite", "", "TargetOutlineRenderer composite"),
             ("KhaozEngine.Render3D", PostProgramIds.Blit, "", "PixelPostProcess blit"),
             ("KhaozEngine.Render3D", PostProgramIds.Edge, "", "PixelPostProcess edge"),
             ("KhaozEngine.Render3D", PostProgramIds.EdgeTemporal, "", "PixelPostProcess temporal edge"),
@@ -354,7 +303,89 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "sky.starfield", "", "StarfieldRenderer"),
             ("KhaozEngine.Render3D", "ao.horizon", "", "OpaqueAmbientOcclusion horizon"),
             ("KhaozEngine.Render3D", "ao.composite", "", "OpaqueAmbientOcclusion composite"),
+            ("KhaozEngine.Render3D", "decal.ground", "", "GroundDecalRenderer"),
+            ("KhaozEngine.Render3D", "decal.ground", "ambient-blob", "GroundDecalRenderer ambient blob"),
+            ("KhaozEngine.Render3D", "ground.relief", "", "ModelRenderer tile ground relief"),
+            ("KhaozEngine.Render3D", "ground.relief", "visibility3", "ModelRenderer tile ground relief"),
+            ("KhaozEngine.Render3D", "ground.relief", "ambient3", "ModelRenderer tile ground relief"),
+            ("KhaozEngine.Render3D", "ground.relief", "visibility3-ambient4", "ModelRenderer tile ground relief"),
+            ("KhaozEngine.Render3D", "ground.relief-hex", "", "ModelRenderer tile ground relief hex"),
+            ("KhaozEngine.Render3D", "ground.relief-hex", "visibility3", "ModelRenderer tile ground relief hex"),
+            ("KhaozEngine.Render3D", "ground.relief-hex", "ambient3", "ModelRenderer tile ground relief hex"),
+            ("KhaozEngine.Render3D", "ground.relief-hex", "visibility3-ambient4", "ModelRenderer tile ground relief hex"),
+            ("KhaozEngine.Render3D", "ground.relief-motion", "", "ModelRenderer tile ground relief motion"),
+            ("KhaozEngine.Render3D", "ground.relief-motion", "visibility4", "ModelRenderer tile ground relief motion"),
+            ("KhaozEngine.Render3D", "ground.relief-motion", "ambient4", "ModelRenderer tile ground relief motion"),
+            ("KhaozEngine.Render3D", "ground.relief-motion", "visibility4-ambient5", "ModelRenderer tile ground relief motion"),
+            ("KhaozEngine.Render3D", "ground.relief-hex-motion", "", "ModelRenderer tile ground relief hex motion"),
+            ("KhaozEngine.Render3D", "ground.relief-hex-motion", "visibility4", "ModelRenderer tile ground relief hex motion"),
+            ("KhaozEngine.Render3D", "ground.relief-hex-motion", "ambient4", "ModelRenderer tile ground relief hex motion"),
+            ("KhaozEngine.Render3D", "ground.relief-hex-motion", "visibility4-ambient5", "ModelRenderer tile ground relief hex motion"),
+            ("KhaozEngine.Render3D", "ground.splat", "", "ModelRenderer splat"),
+            ("KhaozEngine.Render3D", "ground.splat", "visibility3", "ModelRenderer splat"),
+            ("KhaozEngine.Render3D", "ground.splat", "ambient3", "ModelRenderer splat"),
+            ("KhaozEngine.Render3D", "ground.splat", "visibility3-ambient4", "ModelRenderer splat"),
+            ("KhaozEngine.Render3D", "ground.splat-motion", "", "ModelRenderer splat motion"),
+            ("KhaozEngine.Render3D", "ground.splat-motion", "visibility4", "ModelRenderer splat motion"),
+            ("KhaozEngine.Render3D", "ground.splat-motion", "ambient4", "ModelRenderer splat motion"),
+            ("KhaozEngine.Render3D", "ground.splat-motion", "visibility4-ambient5", "ModelRenderer splat motion"),
+            ("KhaozEngine.Render3D", "ground.tile", "", "ModelRenderer tile ground"),
+            ("KhaozEngine.Render3D", "ground.tile", "visibility3", "ModelRenderer tile ground"),
+            ("KhaozEngine.Render3D", "ground.tile", "ambient3", "ModelRenderer tile ground"),
+            ("KhaozEngine.Render3D", "ground.tile", "visibility3-ambient4", "ModelRenderer tile ground"),
+            ("KhaozEngine.Render3D", "ground.tile-motion", "", "ModelRenderer tile ground motion"),
+            ("KhaozEngine.Render3D", "ground.tile-motion", "visibility4", "ModelRenderer tile ground motion"),
+            ("KhaozEngine.Render3D", "ground.tile-motion", "ambient4", "ModelRenderer tile ground motion"),
+            ("KhaozEngine.Render3D", "ground.tile-motion", "visibility4-ambient5", "ModelRenderer tile ground motion"),
+            ("KhaozEngine.Render3D", "model.cpu-skinned-dissolve-motion", "", "ModelRenderer cpu skinned motion"),
+            ("KhaozEngine.Render3D", "model.cpu-skinned-dissolve-motion", "visibility4", "ModelRenderer cpu skinned motion"),
+            ("KhaozEngine.Render3D", "model.cpu-skinned-dissolve-motion", "ambient4", "ModelRenderer cpu skinned motion"),
+            ("KhaozEngine.Render3D", "model.cpu-skinned-dissolve-motion", "visibility4-ambient5", "ModelRenderer cpu skinned motion"),
+            ("KhaozEngine.Render3D", "model.cpu-skinned-motion", "", "ModelRenderer cpu skinned motion"),
+            ("KhaozEngine.Render3D", "model.cpu-skinned-motion", "visibility4", "ModelRenderer cpu skinned motion"),
+            ("KhaozEngine.Render3D", "model.cpu-skinned-motion", "ambient4", "ModelRenderer cpu skinned motion"),
+            ("KhaozEngine.Render3D", "model.cpu-skinned-motion", "visibility4-ambient5", "ModelRenderer cpu skinned motion"),
+            ("KhaozEngine.Render3D", "model.rigid", "", "ModelRenderer"),
+            ("KhaozEngine.Render3D", "model.rigid", "visibility3", "ModelRenderer"),
+            ("KhaozEngine.Render3D", "model.rigid", "ambient3", "ModelRenderer"),
+            ("KhaozEngine.Render3D", "model.rigid", "visibility3-ambient4", "ModelRenderer"),
+            ("KhaozEngine.Render3D", "model.rigid-dissolve", "", "ModelRenderer dissolve"),
+            ("KhaozEngine.Render3D", "model.rigid-dissolve", "visibility3", "ModelRenderer dissolve"),
+            ("KhaozEngine.Render3D", "model.rigid-dissolve", "ambient3", "ModelRenderer dissolve"),
+            ("KhaozEngine.Render3D", "model.rigid-dissolve", "visibility3-ambient4", "ModelRenderer dissolve"),
+            ("KhaozEngine.Render3D", "model.rigid-motion", "", "ModelRenderer motion"),
+            ("KhaozEngine.Render3D", "model.rigid-motion", "visibility4", "ModelRenderer motion"),
+            ("KhaozEngine.Render3D", "model.rigid-motion", "ambient4", "ModelRenderer motion"),
+            ("KhaozEngine.Render3D", "model.rigid-motion", "visibility4-ambient5", "ModelRenderer motion"),
+            ("KhaozEngine.Render3D", "model.skinned", "", "ModelRenderer skinned"),
+            ("KhaozEngine.Render3D", "model.skinned", "visibility3", "ModelRenderer skinned"),
+            ("KhaozEngine.Render3D", "model.skinned", "ambient3", "ModelRenderer skinned"),
+            ("KhaozEngine.Render3D", "model.skinned", "visibility3-ambient4", "ModelRenderer skinned"),
+            ("KhaozEngine.Render3D", "model.skinned-dissolve", "", "ModelRenderer skinned dissolve"),
+            ("KhaozEngine.Render3D", "model.skinned-dissolve", "visibility3", "ModelRenderer skinned dissolve"),
+            ("KhaozEngine.Render3D", "model.skinned-dissolve", "ambient3", "ModelRenderer skinned dissolve"),
+            ("KhaozEngine.Render3D", "model.skinned-dissolve", "visibility3-ambient4", "ModelRenderer skinned dissolve"),
+            ("KhaozEngine.Render3D", "model.skinned-dissolve-motion", "", "ModelRenderer skinned motion"),
+            ("KhaozEngine.Render3D", "model.skinned-dissolve-motion", "visibility4", "ModelRenderer skinned motion"),
+            ("KhaozEngine.Render3D", "model.skinned-dissolve-motion", "ambient4", "ModelRenderer skinned motion"),
+            ("KhaozEngine.Render3D", "model.skinned-dissolve-motion", "visibility4-ambient5", "ModelRenderer skinned motion"),
+            ("KhaozEngine.Render3D", "model.skinned-motion", "", "ModelRenderer skinned motion"),
+            ("KhaozEngine.Render3D", "model.skinned-motion", "visibility4", "ModelRenderer skinned motion"),
+            ("KhaozEngine.Render3D", "model.skinned-motion", "ambient4", "ModelRenderer skinned motion"),
+            ("KhaozEngine.Render3D", "model.skinned-motion", "visibility4-ambient5", "ModelRenderer skinned motion"),
+            ("KhaozEngine.Render3D", "water.bounded", "", "WaterRenderer bounded"),
+            ("KhaozEngine.Render3D", "water.caustic-field", "", "WaterCausticRenderer field"),
+            ("KhaozEngine.Render3D", "water.caustic-sheet", "", "WaterCausticRenderer sheet"),
+            ("KhaozEngine.Render3D", "water.caustic-subtract", "", "WaterCausticRenderer subtract"),
+            ("KhaozEngine.Render3D", "water.clipmap", "", "WaterRenderer"),
+            ("KhaozEngine.Render3D", "water.clipmap-triangle", "", "WaterRenderer"),
+            ("KhaozEngine.Render3D", "water.surface", "", "WaterRenderer"),
+            ("KhaozEngine.Render3D", "water.triangle", "", "WaterRenderer"),
         ];
+
+        internal static IEnumerable<(string Id, string Variant, string Pipeline)> ShadowPrograms =>
+            BundledProgramPipelines.Where(row => row.Program.StartsWith("shadow.", StringComparison.Ordinal))
+                .Select(row => (row.Program, row.Variant, row.Pipeline));
 
         public static TheoryData<string, string, string, string> BundledPrograms
         {
@@ -428,15 +459,8 @@ namespace KhaozEngine.Tests.Gpu
                     // Other programs do not export the opaque receiver's atmosphere layout.
                     int prefix = name switch
                     {
-                        "Model" or "ModelDissolve" or "Foliage" or "ModelMotion" or "ModelCpuSkinnedMotion"
-                            or "ModelCpuSkinnedDissolveMotion" or "FoliageMotion"
-                            or "PreparedFoliage" or "PreparedFoliageMotion" => 11,
+                        "Foliage" or "FoliageMotion" or "PreparedFoliage" or "PreparedFoliageMotion" => 11,
                         "FoliageOpaque" or "FoliageOpaqueMotion" or "PreparedFoliageOpaque" or "PreparedFoliageOpaqueMotion" => 7,
-                        "SkinnedModel" or "SkinnedModelDissolve" or "SkinnedModelMotion"
-                            or "SkinnedModelDissolveMotion" => 4,
-                        "Splat" or "TileGround" or "SplatMotion" or "TileGroundMotion"
-                            or "TileGroundRelief" or "TileGroundReliefMotion"
-                            or "TileGroundReliefHex" or "TileGroundReliefHexMotion" => 3,
                         _ => -1,
                     };
                     if (prefix >= 0) cases.Add(program.Name, prefix);

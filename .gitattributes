@@ -21,8 +21,6 @@ KhaozEngine.Render3D/Internal/ShaderSources*.cs text eol=lf
 KhaozEngine.Render3D/Internal/TemporalResolveUniforms.cs text eol=lf
 KhaozEngine.Render3D/Internal/TemporalDetailMath.Glsl.cs text eol=lf
 KhaozEngine.Render3D/Internal/CascadeShadowSelectionSource.cs text eol=lf
-KhaozEngine.Render3D/Internal/WaterColumnShaderSource.cs text eol=lf
-KhaozEngine.Render3D/Internal/WaterColumnShadowSource.cs text eol=lf
 KhaozEngine.Render3D/Internal/WaterRefractionShaderSource.cs text eol=lf
 # Test literals that are frozen copies of those sources, or snippets compared with, spliced into or hashed with
 # them, take the same pin. Otherwise a Windows checkout compares CRLF test text against LF shipped text.
@@ -32,6 +30,7 @@ KhaozEngine.Render.Tests/Gpu/TemporalVisibilityFrozenDLaterChanges.cs text eol=l
 KhaozEngine.Render.Tests/Gpu/TemporalVisibilityEquivalenceProbe.cs text eol=lf
 KhaozEngine.Render.Tests/Fixtures/taa-fine-frozen/*.glsl text eol=lf
 KhaozEngine.Render.Tests/Fixtures/taa-visibility-frozen/*.glsl text eol=lf
+KhaozEngine.Render.Tests/Fixtures/water-optics-dxbc/*.fxcasm text eol=lf
 KhaozEngine.Render.Tests/Gpu/TemporalLockReleaseProbe.cs text eol=lf
 KhaozEngine.Render.Tests/Gpu/TemporalDetailGateReadback.cs text eol=lf
 KhaozEngine.Render.Tests/Gpu/TemporalDetailResultGpuTests.cs text eol=lf

@@ -6,8 +6,23 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 ## 24.12.0
 
-2026-11-30
+2026-12-01
 
+- Terrain splat, plain tile ground, relief and hex relief load compiled Slang shaders, including their motion,
+  shadow visibility and ambient diffuse variants. Relief programs still load on demand.
+  [Shader programs](docs/SHADERS.md#lit-ground)
+- Entity silhouettes and rigid and skinned target outlines load compiled Slang shaders on Vulkan, Metal
+  and Direct3D 11. Silhouettes preserve motion and visibility buffers. Both visible masks compute the
+  depth slope before discard. Rigid masks pass UV gradients calculated before the interior cut to the alpha
+  sample after the cut. Skinned masks sample alpha in uniform flow before discard.
+  [Shader programs](docs/SHADERS.md#silhouettes-and-target-outlines)
+- Beams, overlay meshes, textured billboards and trails retain shader sets for GPU retirement if a later
+  shader acquisition fails and the immediate rollback release throws.
+- Water, the ocean FFT, models and particles keep resources that may still have pending GPU setup when a
+  rollback or teardown drain fails, and release them through their owner's retirement queue after a later
+  successful drain. A failed constructor releases everything on a retirement queue it created, and scene
+  teardown hands its drain result to water.
+  [Resource creation failures](docs/RENDER-PIPELINE.md#render-resource-creation-failures)
 - Width-bounded swing guides form a collision sheet from their roots to their virtual tips. Capsules and
   lower-layer chains can contact the cloth between guides. A detected crossing keeps its opening side
   while the row solves guide lengths and local contact. [Attachment motion](docs/design/ATTACHMENT-MOTION-DESIGN.md)
@@ -30,6 +45,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [#1265](https://github.com/APKiwiOrg/KhaozEngine/issues/1265)
 - Ground-only route following checks the water at the predicted landing. A wading body holds on shore when the
   next step would put it in swimming depth. [#1281](https://github.com/APKiwiOrg/KhaozEngine/issues/1281)
+- Bepu's capsule witness, sweep and support proofs live in an internal geometry layer in `KhaozEngine.Physics`,
+  so a second physics backend can share them. Bepu query results are unchanged. [Physics pipeline](docs/PHYSICS-PIPELINE.md)
 - The SQLite account store reports `AccountDataRefusal.UpdateReturnedNoRow` when an adopted table discards a
   whitelist change, ban or unban for an existing account. It rolls back trigger writes and returns `null` for a
   missing account. [#1718](https://github.com/APKiwiOrg/KhaozEngine/issues/1718)
@@ -76,9 +93,22 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Shaders](docs/SHADERS.md)
 - Render3D loads the three physical atmosphere LUT pipelines, sky, starfield and both opaque ambient
   occlusion passes from its embedded Slang shader bundle. [Shaders](docs/SHADERS.md#engine-programs)
+- Render3D loads lines, fills, billboards, beams, trails, overlay meshes, particles, distortion, lit models
+  with their motion and dissolve variants, and cascade and point shadows from its embedded Slang shader
+  bundle. Transparent effects preserve the opaque surface's motion and visibility.
+  [Shaders](docs/SHADERS.md#engine-programs)
+- Render3D loads flat, clipmap, triangle-optics and bounded water surfaces and the caustic passes
+  from its embedded Slang shader bundle. Triangle optics preserve ordered binary32 interpolation
+  across shader targets. Scene construction makes zero GLSL compiles.
+  [Water shaders](docs/SHADERS.md#water-surface)
+- Render3D loads ordinary ground decals and the ambient occlusion blob decal from its embedded Slang shader bundle.
+  The blob attenuates indirect light while retaining its coverage. [Shaders](docs/SHADERS.md#ground-decals)
+- Effect, decal, model and shadow pipeline replacements become device-ready before publication, so a refused
+  rebuild keeps the working draw path. [Render resource creation failures](docs/RENDER-PIPELINE.md#render-resource-creation-failures)
 - The ocean FFT loads its Slang row and column programs from the Render3D bundle for 32, 64, 128 and 256 points.
-  The column pass writes the same displacement and derivative layers for water to sample. A replacement bake
-  prepares both native shaders and primes its row pass before it replaces the working bake.
+  Both programs use byte-address storage to match Direct3D 11's raw buffer views. The bundle builder refuses
+  structured buffer declarations. The column pass writes the same displacement and derivative layers for water
+  to sample. A replacement bake prepares both native shaders and primes its row pass before it replaces the working bake.
   [Ocean FFT](docs/SHADERS.md#ocean-fft)
 - Shader bundles now use format v2 with typed graphics and compute entries. Compute entries carry their
   validated workgroup dimensions. Rebuild assemblies that embed v1 bundles before loading them with this

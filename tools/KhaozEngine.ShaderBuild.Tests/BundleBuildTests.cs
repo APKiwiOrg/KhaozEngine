@@ -139,6 +139,118 @@ public sealed partial class BundleBuildTests : IDisposable
         Assert.Equal(new[] { entry[1], 17u, 8u, 4u, 2u }, size);
     }
 
+    [Theory]
+    [InlineData("StructuredBuffer<uint>", "ByteAddressBuffer", GpuResourceKind.StructuredBufferReadOnly)]
+    [InlineData("RWStructuredBuffer<uint>", "RWByteAddressBuffer", GpuResourceKind.StructuredBufferReadWrite)]
+    public void Structured_storage_is_refused_where_byte_address_storage_builds(
+        string structuredType, string byteAddressType, GpuResourceKind kind)
+    {
+        Directory.CreateDirectory(_folder);
+        var manifest = Path.Combine(_folder, "programs.json");
+        File.WriteAllText(manifest, """
+            { "programs": [{ "id": "storage-probe", "source": "probe.slang", "compute": "computeMain",
+              "variants": [{ "name": "probe-variant" }] }] }
+            """);
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithStorage(structuredType));
+        Assert.Equal((ShaderBuildFailure.StructuredStorageUnsupported, "storage-probe", "probe-variant", "Storage"),
+            (refusal.Failure, refusal.ProgramId, refusal.Variant, refusal.Parameter));
+
+        using var stream = new MemoryStream(BuildWithStorage(byteAddressType));
+        var program = GpuShaderBundle.Load(stream, "storage-probe").GetCompute("storage-probe", "probe-variant");
+        Assert.Equal(kind, Assert.Single(program.Bindings, binding => binding.Name == "Storage").Kind);
+
+        byte[] BuildWithStorage(string resourceType)
+        {
+            File.WriteAllText(Path.Combine(_folder, "probe.slang"), $$"""
+                [[vk::binding(0, 0)]] {{resourceType}} Storage;
+                [[vk::binding(1, 0)]] [[vk::image_format("r32ui")]] WTexture2D<uint> Result;
+
+                [shader("compute")]
+                [numthreads(1, 1, 1)]
+                void computeMain(uint3 id : SV_DispatchThreadID)
+                {
+                    Result.Store(id.xy, Storage.Load(0));
+                }
+                """);
+            return BuildWithParallelism(manifest, "1");
+        }
+    }
+
+    [Theory]
+    [InlineData("preserver", new[] { 4, 4, 1, 1 })]
+    [InlineData("opaque", new[] { 4, 4, 1, 2, 1, 4 })]
+    public void Literal_model_outputs_keep_locations_and_float_widths_on_every_target(string variant, int[] components)
+    {
+        var (exit, error, bytes) = Build(Path.Combine(AppContext.BaseDirectory, "Fixtures", "modelOutputs"));
+        Assert.True(exit == 0, error);
+        Assert.Equal(string.Empty, error);
+        using var stream = new MemoryStream(bytes);
+        var program = GpuShaderBundle.Load(stream, "model-outputs-test").Get("model-outputs", variant);
+        var expected = components.Select((width, location) => (location, width)).ToArray();
+        Assert.Equal(expected, ReadTextOutputs(program.Fragment.Hlsl,
+            @"\b(?<type>\w+)\s+\w+\s*:\s*SV_Target(?<location>\d+)\b"));
+        Assert.Equal(expected, ReadTextOutputs(program.Fragment.Msl,
+            @"\b(?<type>\w+)\s+\w+\s*\[\[color\((?<location>\d+)\)\]\]"));
+        Assert.Equal(expected, ReadSpirvOutputs(program.Fragment.Spirv.Span));
+    }
+
+    private static (int Location, int Components)[] ReadTextOutputs(string source, string pattern) =>
+        Regex.Matches(source, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            .Select(match => (Location: int.Parse(match.Groups["location"].Value, CultureInfo.InvariantCulture),
+                Components: match.Groups["type"].Value switch
+                {
+                    "float" => 1,
+                    "float2" => 2,
+                    "float3" => 3,
+                    "float4" => 4,
+                    _ => throw new InvalidOperationException($"Unexpected fragment output type '{match.Groups["type"].Value}'."),
+                }))
+            .OrderBy(output => output.Location).ToArray();
+
+    private static (int Location, int Components)[] ReadSpirvOutputs(ReadOnlySpan<byte> bytes)
+    {
+        const uint typeFloat = 22, typeVector = 23, typePointer = 32, variable = 59, decorate = 71;
+        const uint locationDecoration = 30, outputStorage = 3;
+        var floats = new Dictionary<uint, uint>();
+        var vectors = new Dictionary<uint, (uint Scalar, uint Components)>();
+        var pointers = new Dictionary<uint, uint>();
+        var outputs = new Dictionary<uint, uint>();
+        var locations = new Dictionary<uint, int>();
+        Assert.Equal(0x07230203u, ReadWord(bytes, 0));
+        for (var offset = 20; offset < bytes.Length;)
+        {
+            var instruction = ReadWord(bytes, offset);
+            var wordCount = (int)(instruction >> 16);
+            Assert.InRange(wordCount, 1, (bytes.Length - offset) / 4);
+            var operands = bytes.Slice(offset + 4, (wordCount - 1) * 4);
+            switch (instruction & 0xffff)
+            {
+                case typeFloat: floats.Add(ReadWord(operands, 0), ReadWord(operands, 4)); break;
+                case typeVector: vectors.Add(ReadWord(operands, 0), (ReadWord(operands, 4), ReadWord(operands, 8))); break;
+                case typePointer: pointers.Add(ReadWord(operands, 0), ReadWord(operands, 8)); break;
+                case variable when ReadWord(operands, 8) == outputStorage:
+                    outputs.Add(ReadWord(operands, 4), ReadWord(operands, 0));
+                    break;
+                case decorate when ReadWord(operands, 4) == locationDecoration:
+                    locations.Add(ReadWord(operands, 0), (int)ReadWord(operands, 8));
+                    break;
+            }
+            offset += wordCount * 4;
+        }
+
+        return outputs.Select(output =>
+        {
+            uint type = pointers[output.Value];
+            var (scalar, components) = vectors.TryGetValue(type, out var vector) ? vector : (type, 1u);
+            Assert.Equal(32u, floats[scalar]);
+            return (Location: locations[output.Key], Components: (int)components);
+        }).OrderBy(output => output.Location).ToArray();
+    }
+
+    private static uint ReadWord(ReadOnlySpan<byte> bytes, int offset) =>
+        BinaryPrimitives.ReadUInt32LittleEndian(bytes[offset..]);
+
     [Fact]
     public void Imported_resource_parameters_keep_the_entry_layout_and_stage_linkage()
     {
@@ -218,15 +330,53 @@ public sealed partial class BundleBuildTests : IDisposable
             .ToArray();
 
     [Fact]
-    public void Two_staging_folders_build_the_same_bytes_for_an_importing_program()
+    public void Parallel_builds_match_serial_bytes_for_importing_programs()
     {
         var folder = CopyFamilyFixture(Path.Combine(_folder, "family"));
-        var first = Build(folder);
-        var second = Build(folder);
+        var serial = BuildWithParallelism(Path.Combine(folder, "programs.json"), "1");
+        var parallel = BuildWithParallelism(Path.Combine(folder, "programs.json"), "4");
 
-        Assert.True(first.Exit == 0 && second.Exit == 0, first.Error + second.Error);
-        Assert.Equal(first.Bundle, second.Bundle);
+        Assert.Equal(serial, parallel);
     }
+
+    [Fact]
+    public void Parallel_builds_report_the_first_failing_program_in_manifest_order()
+    {
+        var folder = CopyFixture("two-failures", crlf: false);
+        var manifest = Path.Combine(folder, "programs.json");
+        File.WriteAllText(manifest, """
+            {
+              "programs": [
+                { "id": "z-first", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "missingFragment" },
+                { "id": "a-second", "source": "sprite.slang", "vertex": "missingVertex", "fragment": "fragmentMain" }
+              ]
+            }
+            """);
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithParallelism(manifest, "4"));
+
+        Assert.Equal(ShaderBuildFailure.CompileFailed, refusal.Failure);
+        Assert.Equal("z-first", refusal.ProgramId);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("many")]
+    public void An_invalid_parallelism_override_is_refused(string degree)
+    {
+        var folder = CopyFixture("invalid-parallelism", crlf: false);
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithParallelism(Path.Combine(folder, "programs.json"), degree));
+
+        Assert.Equal(ShaderBuildFailure.InvalidParallelism, refusal.Failure);
+        Assert.Equal("KHAOZ_SHADER_BUILD_JOBS", refusal.OverrideVariable);
+    }
+
+    private static byte[] BuildWithParallelism(string manifest, string degree) =>
+        ShaderBundleBuilder.Build(manifest, PinnedSlangc.Value, "2026.23",
+            name => name == "KHAOZ_SHADER_BUILD_JOBS" ? degree : Environment.GetEnvironmentVariable(name), TextWriter.Null);
 
     [Fact]
     public void A_crlf_checkout_builds_the_same_bundle_bytes()

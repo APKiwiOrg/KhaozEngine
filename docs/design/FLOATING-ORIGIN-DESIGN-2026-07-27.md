@@ -1538,9 +1538,9 @@ the camera, and those slide by the render origin every time it steps:
 
 | Shader | Use | Site |
 |---|---|---|
-| Terrain | triplanar UVs from `vWorldPos.yz/.xz/.xy * tile` | `ShaderSources.Terrain.cs:177-179`, `vWorldPos` set at `:60-67` |
-| Model | dissolve noise `dnoise(vWorldPos * 6.0)`, explicitly "World-space noise so the pattern is stable as instances move" | `ShaderSources.Model.cs:175,245,494` |
-| Water | `vWorldPos = p` for ripple and foam anchoring | `ShaderSources.Water.cs:174,190` |
+| Terrain | Triplanar UVs use absolute world position scaled by the layer's tiling rate | [Shaders/ground/splat.slang](../../KhaozEngine.Render3D/Shaders/ground/splat.slang) and [Shaders/khaoz/ground.slang](../../KhaozEngine.Render3D/Shaders/khaoz/ground.slang) |
+| Model | Dissolve noise uses render-relative world position plus the render origin so the pattern stays anchored | `Shaders/model/rigid.slang`, `Shaders/model/skinned.slang`, `khaoz.dissolve` |
+| Water | Displacement, ripples and foam use XZ reconstructed from the render-relative position and render origin | `khaoz.watergeometry` and `khaoz.waterfragment` |
 
 **Fix: pass `RenderOrigin` as a uniform and reconstruct `vWorldPos_abs = world.xyz + RenderOrigin` for
 texturing and noise ONLY.** Lighting, eye vectors and depth stay render-relative, because those are
@@ -1555,9 +1555,10 @@ Two constraints on the implementation, both from prior engine lessons:
   That is the honest claim: the fix PRESERVES world-anchored shading rather than improving it, and section 11
   qualifies release 1's promise accordingly.
 
-Notably, the terrain shader already applies a per-instance model matrix (`ShaderSources.Terrain.cs:60-67`), so
-the geometry half of the terrain fix needs **no shader change at all**, and the UV/normal/splat vertex
-attributes are position-independent and already safe. Only the `RenderOrigin` uniform is new.
+The splat vertex stage applies the per-instance model matrix before projection. Its UV, normal and splat
+attributes are position-independent. The ground projection helper adds `RenderOrigin` when reconstructing
+the absolute position for texturing. [Shaders/ground/splat.slang](../../KhaozEngine.Render3D/Shaders/ground/splat.slang)
+and [Shaders/khaoz/ground.slang](../../KhaozEngine.Render3D/Shaders/khaoz/ground.slang)
 
 ### Terrain texturing at range: the qualification, and the decision
 

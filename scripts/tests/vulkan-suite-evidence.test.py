@@ -21,9 +21,10 @@ def lifetime(identity, sync=False, mode=2, layer=True, purpose=0):
              "sync": sync, "disabled": False, "layer_spec": 4}]
     if layer:
         rows.append({"kind": "messenger", "instance": instance, "handle": messenger,
-                     "errors_enabled": True, "mode": mode})
+                     "message_severity": 0x1100, "message_types": 0x7, "mode": mode, "session": identity})
     rows.extend(({"kind": "physical", "instance": instance, "physical": physical},
-                 {"kind": "device", "handle": device, "physical": physical, "purpose": purpose, "driver_id": 13}))
+                 {"kind": "device", "handle": device, "physical": physical, "purpose": purpose,
+                  "driver_id": 13, "session": identity if layer else 0}))
     end = [("device", device), ("messenger", messenger), ("instance", instance)]
     for kind, handle in end:
         if kind == "messenger" and not layer:
@@ -31,6 +32,10 @@ def lifetime(identity, sync=False, mode=2, layer=True, purpose=0):
         rows.extend(({"kind": "destroy_" + kind, "handle": handle, "teardown": handle},
                      {"kind": "destroyed", "teardown": handle}))
     return rows
+
+
+def pump(session, mode="Strict", purpose=0, errors=0):
+    return {"Mode": mode, "Purpose": purpose, "Errors": errors, "Closed": True, "Session": session}
 
 
 class ReceiptTests(unittest.TestCase):
@@ -50,7 +55,7 @@ class ReceiptTests(unittest.TestCase):
         }
         self.trace = lifetime(1)
         self.suite_instances = []
-        self.pumps = [{"Mode": "Strict", "Purpose": 0, "Errors": 0, "Closed": True}]
+        self.pumps = [pump(1)]
         self.inventory = [self.CASE]
         self.results = ET.Element(TRX + "TestRun")
         self.row(self.CASE, "Passed")
@@ -158,10 +163,31 @@ class ReceiptTests(unittest.TestCase):
         self.pumps[0]["Mode"] = "Sync"
         self.trace = lifetime(1, sync=True, mode=3)
         self.assertEqual([], self.receipt("sync")["problems"])
+        self.pumps.append(pump(2, "Sync"))
         self.suite_instances = lifetime(2, sync=False, mode=3)
         self.assertIn("VALIDATION_TIER_MISMATCH", self.receipt("sync")["problems"])
 
+    def test_probe_only_trace_cannot_cover_later_suite_pumps(self):
+        self.pumps[0]["Mode"] = "Sync"
+        self.pumps.append(pump(2, "Sync"))
+        self.trace = lifetime(1, sync=True, mode=3)
+        self.suite_instances = lifetime(2, sync=True, mode=3)
+        self.assertEqual([], self.receipt("sync")["problems"])
+        self.pumps[-1]["Session"] = 3
+        self.assertIn("VALIDATION_SESSION_MISMATCH", self.receipt("sync")["problems"])
+        self.pumps[-1]["Session"] = 2
+        self.suite_instances = []
+        self.assertIn("VALIDATION_SESSION_MISMATCH", self.receipt("sync")["problems"])
+
+    def test_suite_messenger_must_subscribe_to_validation_messages(self):
+        self.pumps.append(pump(2))
+        self.suite_instances = lifetime(2)
+        self.assertEqual([], self.receipt()["problems"])
+        self.suite_instances[1]["message_types"] = 0x1
+        self.assertIn("VALIDATION_TIER_MISMATCH", self.receipt()["problems"])
+
     def test_suite_device_messenger_must_use_requested_pump_mode(self):
+        self.pumps.append(pump(2))
         self.suite_instances = lifetime(2)
         self.assertEqual([], self.receipt()["problems"])
         self.suite_instances = lifetime(2, mode=1)
@@ -171,7 +197,7 @@ class ReceiptTests(unittest.TestCase):
         self.suite_instances = (lifetime(2, layer=False, purpose=1)
                                 + lifetime(3, layer=False, purpose=2)
                                 + lifetime(4, mode=1, purpose=3))
-        self.pumps.append({"Mode": "On", "Purpose": 3, "Errors": 1, "Closed": True})
+        self.pumps.append(pump(4, "On", purpose=3, errors=1))
         summary = self.receipt()
         self.assertEqual([], summary["problems"])
         self.assertEqual(1, summary["expected_validation_errors"])
@@ -180,6 +206,7 @@ class ReceiptTests(unittest.TestCase):
         self.assertIn("VALIDATION_ERRORS", self.receipt()["problems"])
 
     def test_suite_teardown_must_finish(self):
+        self.pumps.append(pump(2))
         self.suite_instances = lifetime(2)
         self.assertEqual([], self.receipt()["problems"])
         self.suite_instances.pop()

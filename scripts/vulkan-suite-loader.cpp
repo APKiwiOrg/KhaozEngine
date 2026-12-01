@@ -18,6 +18,7 @@
 namespace {
 thread_local int purpose;
 thread_local int mode;
+thread_local int64_t session;
 std::atomic_uint64_t next_teardown{1};
 
 template<class T> uintptr_t id(T handle) {
@@ -118,9 +119,10 @@ void record_driver(VkPhysicalDevice physical, VkDevice device) {
     info.pNext = &driver;
     if (describe != nullptr) describe(physical, &info);
     std::fprintf(log, "{\"kind\":\"device\",\"handle\":%" PRIuPTR ",\"physical\":%" PRIuPTR ",\"purpose\":%d,"
-                     "\"vendor\":%u,\"device\":%u,\"driver_id\":%u,\"driver_version\":%u,\"api_version\":%u,"
+                     "\"session\":%" PRId64 ",\"vendor\":%u,\"device\":%u,\"driver_id\":%u,\"driver_version\":%u,"
+                     "\"api_version\":%u,"
                      "\"color_samples\":%u,\"depth_samples\":%u}\n",
-                 id(device), id(physical), purpose, info.properties.vendorID, info.properties.deviceID,
+                 id(device), id(physical), purpose, session, info.properties.vendorID, info.properties.deviceID,
                  static_cast<unsigned>(driver.driverID), info.properties.driverVersion, info.properties.apiVersion,
                  info.properties.limits.framebufferColorSampleCounts, info.properties.limits.framebufferDepthSampleCounts);
     std::fclose(log);
@@ -129,9 +131,10 @@ void record_driver(VkPhysicalDevice physical, VkDevice device) {
 
 #define AUDIT_EXPORT extern "C" __attribute__((visibility("default"))) VKAPI_ATTR
 
-AUDIT_EXPORT void VKAPI_CALL ke_vulkan_audit_set_context(int intent, int pump_mode) {
+AUDIT_EXPORT void VKAPI_CALL ke_vulkan_audit_set_context(int intent, int pump_mode, int64_t pump_session) {
     purpose = intent;
     mode = pump_mode;
+    session = pump_session;
 }
 
 AUDIT_EXPORT VkResult VKAPI_CALL vkCreateInstance(const VkInstanceCreateInfo* info,
@@ -177,8 +180,8 @@ AUDIT_EXPORT VkResult VKAPI_CALL vkCreateDebugUtilsMessengerEXT(VkInstance insta
     if (result == VK_SUCCESS) {
         if (FILE* log = receipt()) {
             std::fprintf(log, "{\"kind\":\"messenger\",\"instance\":%" PRIuPTR ",\"handle\":%" PRIuPTR
-                         ",\"mode\":%d,\"errors_enabled\":%s}\n", id(instance), id(*messenger), mode,
-                         (info->messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) != 0 ? "true" : "false");
+                         ",\"mode\":%d,\"session\":%" PRId64 ",\"message_severity\":%u,\"message_types\":%u}\n",
+                         id(instance), id(*messenger), mode, session, info->messageSeverity, info->messageType);
             std::fclose(log);
         }
     }

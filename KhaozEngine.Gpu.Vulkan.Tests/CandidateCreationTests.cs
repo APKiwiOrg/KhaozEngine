@@ -63,8 +63,10 @@ public sealed partial class CandidateTests
         var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
         var settings = provider.ResolveHeadlessSettings(new(false, false));
         const string unavailable = "uuid:00000000000000000000000000000000";
-        var error = Assert.Throws<VulkanBackendCreationStateException>(
-            () => provider.CreateHeadless(settings.WithAdapter(unavailable)));
+        VulkanBackendCreationStateException error;
+        using (VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal))
+            error = Assert.Throws<VulkanBackendCreationStateException>(
+                () => provider.CreateHeadless(settings.WithAdapter(unavailable)));
         Assert.Equal(VulkanBackendCreationRefusal.PinnedAdapterUnavailable, error.Reason);
         Assert.Equal(unavailable, error.AdapterKey);
 

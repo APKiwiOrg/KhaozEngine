@@ -46,7 +46,8 @@ def observations(directory, provider, digest, validation, hosts, problems):
         pumps = json.loads(pumps_path.read_text()) if pumps_path.is_file() else []
         full_audit = directory / f"vulkan-{process}.jsonl"
         full_trace = [json.loads(line) for line in full_audit.read_text().splitlines()] if full_audit.is_file() else []
-        lifetimes, lifecycle_problems = check_lifecycle(full_trace, validation)
+        suite_pumps = [pump for pump in pumps if pump["Purpose"] == SUITE]
+        lifetimes, lifecycle_problems = check_lifecycle(full_trace, validation, suite_pumps)
         problems.extend(lifecycle_problems)
         armed_instances = [event for event in trace
                            if event["kind"] == "instance" and event["purpose"] == SUITE and event["layer"]]
@@ -59,7 +60,6 @@ def observations(directory, provider, digest, validation, hosts, problems):
             problems.append("ADAPTER_MISMATCH")
         if proof["Armed"] is not True:
             problems.append("VALIDATION_NOT_ARMED")
-        suite_pumps = [pump for pump in pumps if pump["Purpose"] == SUITE]
         if (len(armed_instances) != 1 or armed_instances[0]["sync"] != (validation == "sync")
                 or not suite_pumps or any(pump["Mode"] != mode for pump in suite_pumps)):
             problems.append("VALIDATION_TIER_MISMATCH")

@@ -9,10 +9,11 @@ internal enum VulkanTestPurpose
     SupportProbe,
     ValidationFixture,
     ExpectedValidationError,
+    ExpectedCreationRefusal,
 }
 
 [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-internal delegate void VulkanAuditSetContext(int purpose, int mode);
+internal delegate void VulkanAuditSetContext(int purpose, int mode, long session);
 
 internal static class VulkanTestAudit
 {
@@ -24,7 +25,11 @@ internal static class VulkanTestAudit
 
     internal static Scope Enter(VulkanTestPurpose purpose) => Change(_context with { Purpose = purpose });
 
-    internal static Scope WithPump(VulkanValidationMode mode) => Change(_context with { Mode = mode });
+    internal static Scope WithPump(VulkanValidationPump? pump) => Change(_context with
+    {
+        Mode = pump?.Mode ?? VulkanValidationMode.Off,
+        Session = pump?.TestSession ?? 0,
+    });
 
     static Scope Change(Context context)
     {
@@ -37,10 +42,10 @@ internal static class VulkanTestAudit
     static void Apply(Context context)
     {
         _context = context;
-        SetContext?.Invoke((int)context.Purpose, (int)context.Mode);
+        SetContext?.Invoke((int)context.Purpose, (int)context.Mode, context.Session);
     }
 
-    internal readonly record struct Context(VulkanTestPurpose Purpose, VulkanValidationMode Mode);
+    internal readonly record struct Context(VulkanTestPurpose Purpose, VulkanValidationMode Mode, long Session);
 
     internal readonly struct Scope(Context previous) : IDisposable
     {

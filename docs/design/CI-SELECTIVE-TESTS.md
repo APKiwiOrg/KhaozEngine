@@ -206,8 +206,9 @@ a native library from a verified same-repository Product CI stage whose recipe a
 inputs match the checkout. The resolver checks the completed run attempt and the producing
 jobs' logged artifact IDs and archive digests for every dispatch stage. The shard summary also
 requires a passing receipt, which reconciles discovery, execution and GPU host proofs. The receipt
-checks the validation layer, sync feature, messenger mode and teardown of each audited suite
-device. Deliberate support probes and validation fixtures have distinct audit purposes.
+joins each suite validation pump to its native instance, messenger and devices, checking the
+layer, sync feature, messenger mode, error and validation subscription and teardown. Deliberate
+support probes, pre-device creation refusals and validation fixtures have distinct audit purposes.
 Comparison inventories exclude tests requiring a separate Vulkan fixture. Full candidate dispatches produce a separate census for the fixture-free native
 contracts. The short Product CI textured gate and change-based selection continue independently.
 

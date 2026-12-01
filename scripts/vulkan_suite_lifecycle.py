@@ -1,7 +1,14 @@
 """Check the Vulkan loader's instance, device and messenger lifetime events."""
 
-SUITE, SUPPORT_PROBE, VALIDATION_FIXTURE, EXPECTED_VALIDATION_ERROR = range(4)
+SUITE, SUPPORT_PROBE, VALIDATION_FIXTURE, EXPECTED_VALIDATION_ERROR, EXPECTED_CREATION_REFUSAL = range(5)
+PURPOSES = (SUITE, SUPPORT_PROBE, VALIDATION_FIXTURE, EXPECTED_VALIDATION_ERROR, EXPECTED_CREATION_REFUSAL)
 MODES = {"strict": 2, "sync": 3}
+VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT = 0x1000
+VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT = 0x2
+
+
+def valid_session(session):
+    return type(session) is int and session > 0
 
 
 class Lifecycle:
@@ -13,6 +20,7 @@ class Lifecycle:
         self.devices = {}
         self.messengers = {}
         self.teardowns = {}
+        self.suite_messenger_sessions = set()
         self.issues = set()
 
     def record(self, row):
@@ -29,6 +37,11 @@ class Lifecycle:
             self.open_device(row)
         elif kind == "messenger":
             instance = self.live_instances[row["instance"]]
+            if instance["purpose"] == SUITE:
+                session = row["session"]
+                if not valid_session(session) or session in self.suite_messenger_sessions:
+                    raise ValueError("Invalid Vulkan messenger session")
+                self.suite_messenger_sessions.add(session)
             self.attach(row, instance, self.messengers, "messengers")
         elif kind.startswith("destroy_"):
             self.retire(kind, row)
@@ -39,7 +52,7 @@ class Lifecycle:
 
     def open_instance(self, row):
         handle, purpose = row["instance"], row["purpose"]
-        if handle in self.live_instances or purpose not in (SUITE, SUPPORT_PROBE, VALIDATION_FIXTURE, EXPECTED_VALIDATION_ERROR):
+        if handle in self.live_instances or purpose not in PURPOSES:
             raise ValueError("Invalid instance identity or purpose")
         instance = {**row, "devices": [], "messengers": [], "closed": False}
         self.instances.append(instance)
@@ -53,8 +66,13 @@ class Lifecycle:
         instance = self.physicals[row["physical"]]
         if row["purpose"] != instance["purpose"]:
             raise ValueError("Device purpose differs from its instance")
-        if instance["purpose"] == SUITE and not self.has_validation(instance):
-            self.issues.add("VALIDATION_TIER_MISMATCH")
+        if instance["purpose"] == SUITE:
+            session = row["session"]
+            if not valid_session(session):
+                self.issues.add("VALIDATION_SESSION_MISMATCH")
+                return
+            if not self.has_validation(instance, session):
+                self.issues.add("VALIDATION_TIER_MISMATCH")
         self.attach(row, instance, self.devices, "devices")
 
     @staticmethod
@@ -66,9 +84,23 @@ class Lifecycle:
         instance[collection].append(item)
         active[handle] = (instance, item)
 
-    def has_validation(self, instance):
-        return any(parent is instance and messenger["errors_enabled"] and messenger["mode"] == self.mode
+    def has_validation(self, instance, session):
+        return any(parent is instance and messenger["session"] == session and messenger["mode"] == self.mode
+                   and messenger["message_severity"] & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT
+                   and messenger["message_types"] & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
                    for parent, messenger in self.messengers.values())
+
+    def check_sessions(self, pumps):
+        sessions = [pump.get("Session") for pump in pumps]
+        if any(not valid_session(session) for session in sessions):
+            self.issues.add("VALIDATION_SESSION_MISMATCH")
+            return
+        unique_sessions = set(sessions)
+        device_sessions = {device["session"] for instance in self.instances if instance["purpose"] == SUITE
+                           for device in instance["devices"]}
+        if (len(unique_sessions) != len(sessions)
+                or unique_sessions != self.suite_messenger_sessions or unique_sessions != device_sessions):
+            self.issues.add("VALIDATION_SESSION_MISMATCH")
 
     def retire(self, kind, row):
         handle, token = row["handle"], row["teardown"]
@@ -84,15 +116,15 @@ class Lifecycle:
             _, item = self.devices.pop(handle)
         elif kind == "destroy_messenger":
             instance, item = self.messengers.pop(handle)
-            if (instance["purpose"] == SUITE and any(not device["closed"] for device in instance["devices"])
-                    and not self.has_validation(instance)):
+            if instance["purpose"] == SUITE and any(
+                    device["session"] == item["session"] and not device["closed"] for device in instance["devices"]):
                 self.issues.add("VALIDATION_TIER_MISMATCH")
         else:
             raise ValueError("Unknown Vulkan teardown kind")
         self.teardowns[token] = item
 
 
-def check_lifecycle(trace, validation):
+def check_lifecycle(trace, validation, suite_pumps):
     audit = Lifecycle(validation)
     if not trace:
         audit.issues.add("VULKAN_LIFECYCLE_MISSING")
@@ -103,4 +135,5 @@ def check_lifecycle(trace, validation):
             audit.issues.add("INVALID_VULKAN_LIFECYCLE")
     if audit.live_instances or audit.devices or audit.messengers or audit.teardowns:
         audit.issues.add("VALIDATION_TEARDOWN_MISSING")
+    audit.check_sessions(suite_pumps)
     return audit.instances, sorted(audit.issues)

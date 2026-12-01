@@ -106,7 +106,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                              | DebugUtilsMessageTypeFlagsEXT.PerformanceBitExt,
                 pfnUserCallback: new PfnDebugUtilsMessengerCallbackEXT(&OnMessage));
 
-            using var audit = VulkanTestAudit.WithPump(pump.Mode);
+            using var audit = VulkanTestAudit.WithPump(pump);
             Result created = debugUtils.CreateDebugUtilsMessenger(instance, in info, null,
                 out DebugUtilsMessengerEXT messenger);
             if (created != Result.Success)

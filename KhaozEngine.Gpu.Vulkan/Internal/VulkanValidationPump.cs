@@ -69,7 +69,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly VulkanValidationRateLimit _limit;
         readonly ILogger _log;
 
+        static long _nextTestSession;
         internal static ConcurrentBag<VulkanValidationPump>? TestPumps { get; set; }
+        internal long TestSession { get; } = TestPumps is null ? 0 : Interlocked.Increment(ref _nextTestSession);
         internal VulkanValidationMode Mode => _mode;
         volatile bool _testClosed;
         internal bool TestClosed => _testClosed;

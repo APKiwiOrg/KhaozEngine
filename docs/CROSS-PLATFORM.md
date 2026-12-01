@@ -555,9 +555,11 @@ The `vulkan-suite-*` artifacts separate the setup probe from the suite. Executed
 their test process and must match that process's provider, device and native library proof. The
 audit redirects Vulkan library resolution and preserves Shaderc's normal resolution. It records
 each instance's validation layer and synchronization feature, the device's driver version and
-the active validation messenger's mode. The receipt checks the suite lifetimes through teardown
-and reports deliberate support probes and validation fixtures separately. Callback totals come
-from the pumps. Console lines remain available for diagnosis.
+the active validation messenger's mode and subscription masks. The receipt matches each suite
+pump to its messenger, instance and devices through teardown. The messenger must subscribe to
+error severity and validation message type. Deliberate support probes, pre-device creation
+refusals and validation fixtures are reported separately. Callback totals come from the pumps. Console lines remain available
+for diagnosis.
 
 The selected discovery list is reconciled with the TRX, including theory rows expanded at
 execution. Required GPU facts and exact skip reasons live in the comparison roster. The current

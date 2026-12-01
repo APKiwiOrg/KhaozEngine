@@ -2,7 +2,6 @@ using System;
 using System.Numerics;
 using BepuPhysics;
 using BepuPhysics.Collidables;
-using BepuUtilities;
 
 namespace KhaozEngine.Physics.Bepu;
 
@@ -18,7 +17,7 @@ internal static class CapsuleSweepLeafProjection
             return default;
 
         double lower = double.NegativeInfinity, upper = double.NegativeInfinity;
-        Matrix3x3 identity = Matrix3x3.Identity;
+        RepresentedBasis identity = new(Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ);
         for (int corner = 0; corner < 8; corner++)
         {
             Vector3 local = new((corner & 1) == 0 ? -box.HalfWidth : box.HalfWidth,

@@ -43,7 +43,7 @@ public partial class SupportFootprintTests
                     InstallLyingLogCompound(scene, capsule, radius, rotation, layout == 2);
                 int leafId = layout == 2 ? 1 : 0;
                 SupportCurvedLeaf leaf = CheckRepresentedCapture(scene, owner, leafId);
-                int side = leafId * SupportNeighborhoodOracle.TangentLeafStride + SupportNeighborhoodCurved.Side;
+                int side = leafId * SupportNeighborhoodOracle.TangentLeafStride + SupportCurvedGeometry.Side;
                 using var lease = scene.World.AcquireQueryReadLease();
                 // Flank, crest and one end. Longitudinal coordinates follow the installed axis.
                 foreach ((float across, float along) in new[] { (sign * 0.25f, 0f), (0f, 0f), (0f, sign * 0.55f) })
@@ -126,7 +126,7 @@ public partial class SupportFootprintTests
         Assert.Equal(owner, sample.Static);
         Assert.InRange(sample.HeightError, 0f, 0.0005f);
         if (!tilted) CheckRepresentedTangents(scene, owner, lease, new(0, top, 0),
-            row == "upright-cylinder" ? SupportNeighborhoodCurved.TopCap : 0);
+            row == "upright-cylinder" ? SupportCurvedGeometry.TopCap : 0);
     }
 
     // The requests of the former tilted boundary rows. Their source box touched the horizontal stratum. The
@@ -180,7 +180,7 @@ public partial class SupportFootprintTests
             var elements = new SupportElement[256];
             var joins = new ulong[1024];
             var dualAdmissions = new StrongBox<int>();
-            StrongBox<int>? prior = InstalledPoseOperator.ObserveDualAdmissions(dualAdmissions);
+            StrongBox<int>? prior = BepuInstalledPose.ObserveDualAdmissions(dualAdmissions);
             SupportNeighborhoodResult neighborhood;
             SupportFootprintResult footprint;
             try
@@ -190,7 +190,7 @@ public partial class SupportFootprintTests
                 footprint = Capability(scene.World).QuerySupportFootprint(lease, Request(z: 0.05f, lower: 0.2, upper: 0.8),
                     members, joins);
             }
-            finally { InstalledPoseOperator.ObserveDualAdmissions(prior); }
+            finally { BepuInstalledPose.ObserveDualAdmissions(prior); }
             Assert.True(CapsuleFeatureStatus.Complete == neighborhood.Status, $"{name} neighborhood {neighborhood.Status}");
             Assert.True(neighborhood.Elements > 0, name);
             Assert.True(CapsuleFeatureStatus.Complete == footprint.Status, $"{name} footprint {footprint.Status}");

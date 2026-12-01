@@ -15,15 +15,21 @@ namespace KhaozEngine.Windowing
         /// frame loop calls it every frame and a monitor move or OS scale change lands on the next frame.</summary>
         LogicalMetrics CurrentLogicalMetrics()
         {
-            var framebuffer = _window.FramebufferSize;
-            var size = _window.Size;
+            if (UsesNativeWindow)
+            {
+                var metrics = ReadNativeMetrics();
+                return DisplayScale.Logical(metrics.drawable_width, metrics.drawable_height,
+                    metrics.bounds.width, metrics.bounds.height, metrics.content_scale_x, metrics.content_scale_y);
+            }
+            var framebuffer = SilkWindow.FramebufferSize;
+            var size = SilkWindow.Size;
             return DisplayScale.Logical(framebuffer.X, framebuffer.Y, size.X, size.Y, WindowContentScale());
         }
 
         /// <summary>The OS content scale of this window, or NaN when the backend or export is unavailable.</summary>
         unsafe float WindowContentScale()
         {
-            nint glfwWindow = _window.Native?.Glfw ?? 0;
+            nint glfwWindow = SilkWindow.Native?.Glfw ?? 0;
             if (glfwWindow == 0) return float.NaN;
             ResolveScaleExports(GlfwProvider.GLFW.Value);
             if (s_getWindowContentScale == null) return float.NaN;

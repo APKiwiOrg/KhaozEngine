@@ -20,6 +20,8 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
+from native_compile_sources import is_sdl_generated_source
+
 
 LINEMARKER = re.compile(rb'^#\s+\d+\s+"((?:\\.|[^"\\])*)"((?:\s+\d+)*)\s*$')
 # These options take a separate operand. The value is the separator for their
@@ -60,6 +62,7 @@ TARGET_FEATURES = {
     "strict-align", "unaligned-access", "xsave", "xsavec", "xsaveopt", "xsaves",
 }
 FORWARDED_FLAGS = {
+    "-ffunction-sections", "-fdata-sections",
     "-nostdinc", "-nostdinc++", "-nostdlibinc", "-nobuiltininc", "-pthread",
     "-m32", "-m64", "-mx32", "-marm", "-mthumb", "-mbig-endian", "-mlittle-endian",
     "-msoft-float", "-mhard-float",
@@ -236,7 +239,7 @@ def main():
         for entry in entries:
             directory = (build / entry["directory"]).resolve()
             source = (directory / entry["file"]).resolve()
-            if source.is_relative_to(vendor):
+            if source.is_relative_to(vendor) or is_sdl_generated_source(build, directory, source, entry):
                 continue
             subject = source
             checked += 1

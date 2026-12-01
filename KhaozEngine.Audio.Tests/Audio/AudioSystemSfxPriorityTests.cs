@@ -1,3 +1,6 @@
+using System.Threading.Tasks;
+using KhaozEngine.Tests.Native;
+using KhaozEngine.Tests.Audio;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -16,6 +19,9 @@ namespace KhaozEngine.Tests;
 /// </summary>
 public sealed class AudioSystemSfxPriorityTests : IDisposable
 {
+    [NativeFact]
+    public Task NativeOneShotsRotateAmongTheLowestPriority() => NativeAudioProbe.Run("priority");
+
     private readonly string _dir;
 
     public AudioSystemSfxPriorityTests()

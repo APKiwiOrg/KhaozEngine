@@ -291,6 +291,25 @@ public sealed class NativeLoaderTests
             Assert.Equal((uint)Marshal.OffsetOf<T>(field), native(member++));
     }
 
+    [NativeFact]
+    public void AudioStatusLayoutPreservesAbi5Offsets()
+    {
+        Assert.Equal(56, Unsafe.SizeOf<khaoz_audio_status>());
+        int[] offsets = [
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.frames_mixed)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.sink_frames)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.sink_silence_frames)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.music_underrun_frames)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.music_state)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.music_decode_reason)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.active_one_shots)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.active_loops)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.device_available)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.device_backend)),
+        ];
+        Assert.Equal(new[] { 0, 8, 16, 24, 32, 36, 40, 44, 48, 52 }, offsets);
+    }
+
     private static uint OffsetOf(string field) => (uint)Marshal.OffsetOf<LayoutRecord>(field);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -401,7 +420,7 @@ public sealed class NativeLoaderTests
                 AssertRefused(NativeProbeStatus.AbiMismatch, 5u);
                 break;
             case "missing-export":
-                AssertRefused(NativeProbeStatus.MissingExport, 6u);
+                AssertRefused(NativeProbeStatus.MissingExport, 7u);
                 break;
             case "missing-abi":
                 AssertRefused(NativeProbeStatus.MissingExport, null);
@@ -420,8 +439,8 @@ public sealed class NativeLoaderTests
                 NativeTestGateProbe.VerifyDeferred(args[1], args[0] == "native-deferred-ready").GetAwaiter().GetResult();
                 break;
             case "current":
-                Assert.Equal(6u, KhaozNative.khaoz_native_abi_version());
-                Assert.Equal(new(NativeProbeStatus.Ready, RuntimeInformation.RuntimeIdentifier, 6u, 6u), NativeLibraryGate.Probe());
+                Assert.Equal(7u, KhaozNative.khaoz_native_abi_version());
+                Assert.Equal(new(NativeProbeStatus.Ready, RuntimeInformation.RuntimeIdentifier, 7u, 7u), NativeLibraryGate.Probe());
                 Assert.NotEqual(nint.Zero, NativeLibraryGate.Require());
                 byte initial = 1;
                 Assert.Equal(0u, KhaozNative.khaoz_last_error_message((sbyte*)&initial, 1u));
@@ -438,7 +457,7 @@ public sealed class NativeLoaderTests
     {
         var importFailure = Assert.Throws<NativeLibraryUnavailableException>(() => KhaozNative.khaoz_native_abi_version());
         var explicitFailure = Assert.Throws<NativeLibraryUnavailableException>(() => NativeLibraryGate.Require());
-        Assert.Equal(new(reason, RuntimeInformation.RuntimeIdentifier, 6u, actualAbi), NativeLibraryGate.Probe());
+        Assert.Equal(new(reason, RuntimeInformation.RuntimeIdentifier, 7u, actualAbi), NativeLibraryGate.Probe());
         AssertRefusal(importFailure, reason, actualAbi);
         AssertRefusal(explicitFailure, reason, actualAbi);
     }
@@ -447,7 +466,7 @@ public sealed class NativeLoaderTests
     {
         Assert.Equal(reason, error.Reason);
         Assert.Equal(RuntimeInformation.RuntimeIdentifier, error.RuntimeIdentifier);
-        Assert.Equal(6u, error.ExpectedAbi);
+        Assert.Equal(7u, error.ExpectedAbi);
         Assert.Equal(actualAbi, error.ActualAbi);
     }
 }

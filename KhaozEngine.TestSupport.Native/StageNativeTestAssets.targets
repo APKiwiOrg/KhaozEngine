@@ -1,28 +1,30 @@
 <Project>
-  <Target Name="StageNativeTestAssetsOnBuild" AfterTargets="CopyFilesToOutputDirectory"
-          Condition="'$(KhaozNativeLibPath)' != ''" DependsOnTargets="StageNativeTestAssets" />
+  <Import Project="../build/StageNativeAssets.targets" />
+
   <!-- A no-build VSTest run must record its copies for incremental clean. -->
   <Target Name="StageNativeTestAssetsWithoutBuild" BeforeTargets="VSTest"
           Condition="'$(VSTestNoBuild)' == 'true' and '$(KhaozNativeLibPath)' != ''"
-          DependsOnTargets="StageNativeTestAssets;_CleanRecordFileWrites" />
+          DependsOnTargets="StageNativeAssets;_CleanRecordFileWrites" />
 
-  <Target Name="StageNativeTestAssets">
+  <Target Name="StageImageCodecAbiFixture" AfterTargets="StageNativeAssets"
+          Condition="'$(StageImageCodecAbiFixture)' == 'true'">
     <PropertyGroup>
-      <_NativeTestRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_NativeTestRid>
-      <_NativeTestRid Condition="'$(_NativeTestRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_NativeTestRid>
-      <_NativeTestExtension Condition="'$(_NativeTestRid)' == 'win-x64'">.dll</_NativeTestExtension>
-      <_NativeTestExtension Condition="'$(_NativeTestRid)' == 'osx-arm64'">.dylib</_NativeTestExtension>
-      <_NativeTestExtension Condition="'$(_NativeTestRid)' == 'linux-x64' or '$(_NativeTestRid)' == 'linux-arm64'">.so</_NativeTestExtension>
-      <_NativeTestPrefix Condition="'$(_NativeTestRid)' != 'win-x64'">lib</_NativeTestPrefix>
-      <_NativeTestLibrary>$(_NativeTestPrefix)khaoz_native$(_NativeTestExtension)</_NativeTestLibrary>
-      <_NativeTestSource>$(KhaozNativeLibPath)/$(_NativeTestLibrary)</_NativeTestSource>
+      <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
+      <_ImageCodecAbiFixture>$(_KhaozNativePrefix)khaoz_native_stale_abi_fixture$(_KhaozNativeExtension)</_ImageCodecAbiFixture>
     </PropertyGroup>
-    <Error Condition="'$(_NativeTestExtension)' == ''" Text="No native test assets for RID '$(_NativeTestRid)'." />
-    <Error Condition="!Exists('$(_NativeTestSource)')" Text="Missing native test asset '$(_NativeTestSource)' for '$(_NativeTestRid)'." />
-    <Copy SourceFiles="$(_NativeTestSource)" DestinationFolder="$(TargetDir)">
+    <Copy SourceFiles="$(KhaozNativeFixturePath)/$(_ImageCodecAbiFixture)"
+          DestinationFolder="$(TargetDir)ImageCodecTestAssets">
       <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
     </Copy>
-    <Copy SourceFiles="$(_NativeTestSource)" DestinationFolder="$(TargetDir)runtimes/$(_NativeTestRid)/native">
+  </Target>
+  <Target Name="StagePlatformFixture" AfterTargets="StageNativeAssets"
+          Condition="'$(StagePlatformFixture)' == 'true'">
+    <PropertyGroup>
+      <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
+      <_PlatformFixture>$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_platform_fixture$(_KhaozNativeExtension)</_PlatformFixture>
+    </PropertyGroup>
+    <Copy Condition="Exists('$(_PlatformFixture)')" SourceFiles="$(_PlatformFixture)"
+          DestinationFolder="$(TargetDir)PlatformTestAssets">
       <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
     </Copy>
   </Target>

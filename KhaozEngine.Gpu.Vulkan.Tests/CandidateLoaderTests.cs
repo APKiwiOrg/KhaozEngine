@@ -15,7 +15,7 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
-    const uint ExpectedAbi = 6;
+    const uint ExpectedAbi = 7;
 
     [NativeTheory]
     [InlineData("missing")]
@@ -129,7 +129,7 @@ public sealed partial class CandidateTests
         Assert.Equal(args[0] switch
         {
             "missing" => (uint?)null,
-            "stale" => ExpectedAbi - 1,
+            "stale" => 5u,
             "missing-pipeline-export" => ExpectedAbi,
             _ => throw new ArgumentOutOfRangeException(nameof(args)),
         }, error.ActualAbi);

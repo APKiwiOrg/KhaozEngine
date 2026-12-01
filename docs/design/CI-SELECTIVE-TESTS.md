@@ -170,14 +170,16 @@ native artifact. The shipping recipe lives under `native/` and is part of the st
 The native build and lint contracts are in the [native README](../../native/README.md).
 
 The render segment requires the Linux x64 native Vulkan candidate gate. This includes the scene
-and shader proof tests, shader inputs and both GPU projects. A partial run with a scene selection
-and no selected native project or test project can reuse a verified stage when its native inputs
-match the scope baseline. Pushes use the last passing commit selected by the pinned scope action.
+and shader proof tests, shader inputs and both GPU projects. A partial render selection can reuse a
+verified stage when its native inputs match the scope baseline, any Render.Tests changes are in
+`Gpu/`, and Render.Tests is the only selected native test or project. Changes to the image or
+windowing tests in Render.Tests trigger fresh native validation. Pushes use the last passing commit selected by the pinned scope action.
 Pull requests use the merge base of the checked-out tree and the PR base. The reuse path runs the
 current scene proof on both Vulkan providers. Full runs and explicit native selections build and
 validate the native artifacts. The resolver refuses unverifiable or expired
 stages. A full Product CI dispatch can produce fresh artifacts. Native build runs also exercise the
-driver rosters and sanitizer tests.
+driver rosters and sanitizer tests. The additional candidate build roots are included when Product
+CI requests its candidate gate. The foliage workflow builds the roots selected for foliage.
 
 The last job, `CI passed`, covers Scope, Linux, ARM64 water and the native jobs and writes the run
 summary. A passing full run records its tested tree. A main push or nightly can reuse a trusted, unexpired full pass for

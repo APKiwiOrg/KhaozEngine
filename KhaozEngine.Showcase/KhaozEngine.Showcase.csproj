@@ -10,6 +10,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <IsPackable>false</IsPackable>
+    <KhaozStageNativeAssets>true</KhaozStageNativeAssets>
   </PropertyGroup>
   <ItemGroup>
     <!-- Window/Dock icon: the KhaozEngine brand mark, linked from the committed generated pack (one

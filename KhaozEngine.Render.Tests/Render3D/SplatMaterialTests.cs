@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -92,6 +93,13 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(distinctTint.G, p.TintTiling2.Y, 4);
             Assert.Equal(distinctTint.B, p.TintTiling2.Z, 4);
             Assert.Equal(0.3f, p.TintTiling2.W, 4);          // tiling for layer 2 still correct
+        }
+
+        [Fact]
+        public void BlendedRoughnessDrivesSplatSpecularStrengthAndExponent()
+        {
+            string hlsl = Render3DShaderBundle.Get("ground.splat").Fragment.Hlsl;
+            Assert.Matches(@"\.w \* \(1\.0f - (\w+)\), max\(lerp\(48\.0f, 8\.0f, \1\), 1\.0f\)", hlsl);
         }
 
         [Fact]

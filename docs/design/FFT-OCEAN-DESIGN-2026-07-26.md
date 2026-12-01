@@ -185,40 +185,22 @@ summing the cascades additively is correct by construction - there is no energy 
 counting to compensate for. The tile ladder is two knobs (largest tile, ratio) rather than a list, and the ratio
 defaults to 4.2 rather than 4 so no two cascades share a repeat period.
 
-### One map array, bound first: three Metal-only landmines
+### One map array and Metal bindings
 
-This is the part that cost the most, and all three failures had the same shape - correct on Vulkan and
-Direct3D11, silently wrong on Metal, with nothing wrong in the GLSL.
+The legacy GLSL cross-compiler assigned Metal resource indices in SPIR-V first-reference order. The row
+kernel read `H0` before the uniform block, which swapped their Metal slots and fed a zero tile size into
+the FFT. Veldrid also counted texture slots across the whole layout while the compiler numbered each stage
+densely. The legacy surface shared one ocean array between the stages and placed it ahead of fragment-only
+scene depth so both stages agreed with the layout. `MslBindingOrderGuardTests` preserves the historical
+surface pair as a frozen fixture.
 
-1. **Metal resource slots are numbered in first-reference order.** Metal has no binding decorations, so the
-   cross-compiler assigns `[[buffer(n)]]` / `[[texture(n)]]` indices itself, in SPIR-V id order - which follows
-   where each resource is first referenced across the emitted function bodies, and a helper function is emitted
-   before `main`. The row kernel read `H0` (binding 1) inside a helper before anything read the uniform block
-   (binding 0), so the two swapped: the kernel read its cascade tile size out of the spectrum buffer, got 0,
-   divided by it, and produced a NaN surface. The compiled Slang kernels carry a named binding table with
-   reflected Metal indices. `OceanFftFramePrepareTests` checks every variant's table against the producer's
-   layouts. `OceanFftGpuTests` reads back both output layer ranges and checks them against a direct DFT.
+The [bundled water bindings](../SHADERS.md#water-surface) carry reflected Metal argument indices for each
+stage. Metal binds from that table, so sample order and layout prefixes do not determine the indices.
+`OceanFftFramePrepareTests` checks each compute variant against the producer layout, and `OceanFftGpuTests`
+reads back both array ranges against a direct DFT.
 
-2. **Veldrid numbers resources with one counter PER KIND over the whole layout, while the cross-compiler numbers
-   each STAGE densely.** They agree only when every stage's resources are a PREFIX of the layout. A vertex-only
-   displacement texture sitting after the fragment-only scene depth therefore cannot line up at any binding
-   number: the vertex sees dense index 0 and Veldrid binds at global index 1, so the vertex samples an unbound
-   slot and reads zero. This is why the ocean is ONE array texture (displacement layers then derivative layers)
-   declared identically in both stages and bound FIRST, ahead of the scene depth. It is not tidiness; it is the
-   only arrangement that works. The same rule is why the fragment samples the ocean before the depth.
-
-3. **A one-layer array texture is not an array texture.** With a single cascade the map was allocated with one
-   layer, which the backend creates as a plain 2D texture, and binding that to a `texture2DArray` slot writes
-   nothing and reads zero. A single-cascade ocean produced a perfectly correct foam BUFFER and an entirely blank
-   map. The allocation now floors at two layers.
-
-The GLSL water shaders now use engine-assigned Metal indices, independent of the order of reads in shader
-source. `MslBindingOrderGuardTests` checks that lifting the fragment's scene-depth read above the cascade
-block preserves this contract.
-
-The common lesson, and the reason all three are written down at the code rather than only here: on Metal a
-resource binding mistake does not fail, it reads zero, and a wave simulation that reads zero looks like a calm
-sea.
+The live programs share one texture array for displacement and derivatives. Each cascade consumes two
+layers, so a single cascade still binds a two-layer array to the shader's array slot.
 
 ### Foam is a buffer, and it crosses the frame boundary
 

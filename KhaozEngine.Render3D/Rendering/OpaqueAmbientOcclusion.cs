@@ -10,6 +10,7 @@ namespace KhaozEngine.Render3D.Rendering;
 /// <summary>The optional opaque MRT and its two fullscreen passes, scoped to the source targets.</summary>
 internal sealed class OpaqueAmbientOcclusion : IDisposable
 {
+    internal const uint UniformBytes = 160;
     const GpuPixelFormat HorizonFormat = GpuPixelFormat.R8UNorm;
     static readonly GpuBlendAttachment SubtractRgb = new(true,
         GpuBlendFactor.One, GpuBlendFactor.One, GpuBlendFunction.ReverseSubtract,
@@ -23,9 +24,16 @@ internal sealed class OpaqueAmbientOcclusion : IDisposable
 
     internal IGpuFramebuffer ModelFramebuffer { get; }
     internal IGpuFramebuffer BlobFramebuffer { get; }
+    internal IGpuTexture DiffuseTexture { get; }
     internal long TextureBytes { get; }
 
-    record struct Uniforms(Matrix4x4 InverseProjection, Matrix4x4 View, Vector4 ProjectionScale, Vector4 Parameters);
+    internal readonly struct Uniforms(Matrix4x4 inverseProjection, Matrix4x4 view, Vector4 projectionScale, Vector4 parameters)
+    {
+        internal readonly Matrix4x4 InverseProjection = inverseProjection;
+        internal readonly Matrix4x4 View = view;
+        internal readonly Vector4 ProjectionScale = projectionScale;
+        internal readonly Vector4 Params = parameters;
+    }
 
     internal OpaqueAmbientOcclusion(IGpuDevice device, RenderResources targets)
     {
@@ -35,12 +43,12 @@ internal sealed class OpaqueAmbientOcclusion : IDisposable
         TextureBytes = (long)w * h * 8 + (long)halfW * halfH;
         try
         {
-            var diffuse = Own(MakeTarget(w, h, AmbientDiffuseTarget.Format));
+            var diffuse = DiffuseTexture = Own(MakeTarget(w, h, AmbientDiffuseTarget.Format));
             ModelFramebuffer = Own(targets.CreateModelFramebuffer(targets.ColorTex, targets.NormalTex, targets.DepthColorTex, diffuse));
             BlobFramebuffer = Own(factory.CreateFramebuffer(targets.DepthStencil, targets.ColorTex, diffuse));
             var occlusion = Own(MakeTarget(halfW, halfH, HorizonFormat));
             _horizonTarget = Own(factory.CreateFramebuffer(null, occlusion));
-            _uniforms = Own(factory.CreateBuffer(new GpuBufferDescription(160, GpuBufferUsage.UniformBuffer)));
+            _uniforms = Own(factory.CreateBuffer(new GpuBufferDescription(UniformBytes, GpuBufferUsage.UniformBuffer)));
             var horizonLayout = Own(factory.CreateResourceLayout(new GpuResourceLayoutDescription(
                 T("DeviceDepth"), T("GeometryNormal"), T("Diffuse"), S("Point"), U("AoFrame"))));
             var compositeLayout = Own(factory.CreateResourceLayout(new GpuResourceLayoutDescription(
@@ -49,8 +57,8 @@ internal sealed class OpaqueAmbientOcclusion : IDisposable
                 targets.DepthColorTex, targets.NormalTex, diffuse, device.PointSampler, _uniforms)));
             _compositeSet = Own(factory.CreateResourceSet(new GpuResourceSetDescription(compositeLayout,
                 targets.DepthColorTex, targets.NormalTex, diffuse, device.PointSampler, _uniforms, occlusion)));
-            var horizonShaders = Own(factory.CreateShadersFromSpirv(ShaderSources.FullscreenVert, ShaderSources.AmbientOcclusionHorizon));
-            var compositeShaders = Own(factory.CreateShadersFromSpirv(ShaderSources.FullscreenVert, ShaderSources.AmbientOcclusionComposite));
+            var horizonShaders = Own(factory.CreateShaders(Render3DShaderBundle.Get("ao.horizon")));
+            var compositeShaders = Own(factory.CreateShaders(Render3DShaderBundle.Get("ao.composite")));
             _horizon = Own(TemporalResolveRenderer.Fullscreen(factory, horizonShaders, horizonLayout, _horizonTarget.Outputs));
             _composite = Own(TemporalResolveRenderer.Fullscreen(factory, compositeShaders, [compositeLayout],
                 targets.ColorDepthFB.Outputs, SubtractRgb));
@@ -59,7 +67,7 @@ internal sealed class OpaqueAmbientOcclusion : IDisposable
         }
         catch
         {
-            Dispose();
+            ResourceConstruction.TryRelease(Dispose);
             throw;
         }
 
@@ -100,7 +108,9 @@ internal sealed class OpaqueAmbientOcclusion : IDisposable
 
     public void Dispose()
     {
-        for (int i = _owned.Count - 1; i >= 0; --i) _owned[i].Dispose();
-        _owned.Clear();
+        var release = new ResourceRelease();
+        for (int i = _owned.Count - 1; i >= 0; i--)
+            if (release.TryFree(_owned[i])) _owned.RemoveAt(i);
+        release.ThrowIfFailed();
     }
 }

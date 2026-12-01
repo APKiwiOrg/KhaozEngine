@@ -116,6 +116,7 @@ on:
       - 'KhaozEngine.Render.Tests/AllocSensitiveCollection.cs'
       - 'KhaozEngine.Render.Tests/Gpu/GpuBackendProvidersCollection.cs'
   pull_request:
+    types: [opened, synchronize, reopened, unlabeled]
     paths:
       - 'tools/Coverage.Verify/**'
       - 'tools/Coverage.Verify.Tests/**'
@@ -253,13 +254,22 @@ permissions:
 
 concurrency:
   # Use a dedicated prefix because a reusable workflow sees the caller's github.workflow.
-  # Only the first attempt of a direct pull request run joins the pull request group. A rerun keeps
-  # its old commit, so in that group it would cancel the run for the pull request's current commit.
-  group: ${{ github.event_name == 'pull_request' && inputs.ref == '' && inputs.trusted-ref == '' && github.run_attempt == 1 && format('tooling-validation-pr-{0}', github.event.pull_request.number) || format('tooling-validation-run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && inputs.ref == '' && inputs.trusted-ref == '' && github.run_attempt == 1 }}
+  # Reruns keep their old commit. Label-removal events can come from unrelated labels.
+  group: >-
+    ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' &&
+        inputs.ref == '' && inputs.trusted-ref == '' && github.run_attempt == 1 &&
+        format('tooling-validation-pr-{0}', github.event.pull_request.number) ||
+        format('tooling-validation-run-{0}', github.run_id) }}
+  cancel-in-progress: >-
+    ${{ github.event_name == 'pull_request' && github.event.action != 'unlabeled' &&
+        inputs.ref == '' && inputs.trusted-ref == '' && github.run_attempt == 1 }}
 
 jobs:
   select:
+    if: >-
+      github.event_name != 'pull_request' || inputs.ref != '' || inputs.trusted-ref != '' ||
+      (!contains(github.event.pull_request.labels.*.name, 'ci/product-only') &&
+       (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only'))
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
@@ -541,7 +551,7 @@ jobs:
 
   renderer-result:
     needs: [select, renderer]
-    if: always()
+    if: always() && needs.select.result != 'skipped'
     runs-on: ubuntu-26.04
     timeout-minutes: 2
     steps:

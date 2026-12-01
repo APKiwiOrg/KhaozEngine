@@ -1,0 +1,8 @@
+{
+  "programs": [
+    { "id": "groundOracle.tile-uncached", "source": "tile.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_GROUND_UNCACHED": "1" } }
+      ] }
+  ]
+}

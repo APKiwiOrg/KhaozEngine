@@ -6,7 +6,7 @@ using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
-using Number = KhaozEngine.Physics.Bepu.SupportCurvedSourceArithmetic.Number;
+using Number = KhaozEngine.Physics.Geometry.SupportCurvedSourceArithmetic.Number;
 using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
 using P = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Point;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
@@ -28,7 +28,7 @@ public partial class SupportFootprintTests
         {
             var column = new Vector3(component, y, 0);
             var kernel = new SupportTiltedCurved(NewCurvedWork());
-            GeometrySign result = kernel.Measure(new(1), ColumnLeaf(column), SupportNeighborhoodCurved.Side, request,
+            GeometrySign result = kernel.Measure(new(1), ColumnLeaf(column), SupportCurvedGeometry.Side, request,
                 out var member);
             var part = ColumnPart(column, Vector3.Zero, OracleSurface.CylinderSide, 0);
             var reference = SupportFootprintOracle.Curved(part.Tangent, request)!;
@@ -50,7 +50,7 @@ public partial class SupportFootprintTests
         {
             var column = new Vector3(component, y, 0);
             var kernel = new SupportTiltedCurved(NewCurvedWork());
-            Assert.Equal(GeometrySign.Positive, kernel.Measure(new(1), ColumnLeaf(column), SupportNeighborhoodCurved.TopCap,
+            Assert.Equal(GeometrySign.Positive, kernel.Measure(new(1), ColumnLeaf(column), SupportCurvedGeometry.TopCap,
                 request, out var member));
             var part = ColumnPart(column, Vector3.Zero, OracleSurface.CylinderTop, 1);
             CheckTiltedMember(member, SupportFootprintOracle.Curved(part.Tangent, request)!, part, request);
@@ -84,7 +84,7 @@ public partial class SupportFootprintTests
             Assert.True(reference.Admitted);
             Assert.Equal(y > 0, reference.HasDiscMaximum);
             var kernel = new SupportTiltedCurved(NewCurvedWork());
-            Assert.Equal(GeometrySign.Positive, kernel.Measure(new(1), ColumnLeaf(column), SupportNeighborhoodCurved.TopCap,
+            Assert.Equal(GeometrySign.Positive, kernel.Measure(new(1), ColumnLeaf(column), SupportCurvedGeometry.TopCap,
                 request, out var member));
             Assert.False(kernel.ObservationForTests.AdmissionCapacityRefused);
             CheckTiltedMember(member, reference, part, request);
@@ -125,7 +125,7 @@ public partial class SupportFootprintTests
             var column = new Vector3(1, sy, 0);
             var kernel = new SupportTiltedCurvedGeometry(NewCurvedWork());
             Assert.True(kernel.Begin(ColumnLeaf(column), x, 0.1, 0.2));
-            Assert.Equal(GeometrySign.Positive, kernel.Cap(SupportNeighborhoodCurved.BottomCap, false, out var witness, out var maximum));
+            Assert.Equal(GeometrySign.Positive, kernel.Cap(SupportCurvedGeometry.BottomCap, false, out var witness, out var maximum));
             var part = ColumnPart(column, Vector3.Zero, OracleSurface.CylinderBottom, 1);
             P axis = part.Axis;
             B u = (B)R.One / B.Root(R.One + R.From(sy).Square()), k = axis.Y;

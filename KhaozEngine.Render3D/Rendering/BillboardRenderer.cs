@@ -32,19 +32,18 @@ namespace KhaozEngine.Render3D.Rendering
 
         public BillboardRenderer(IGpuDevice gd, GpuOutputDescription targetOutput, AtmosphereBindings? atmosphere = null)
         {
+            using var construction = new ResourceConstruction(gd.WaitForIdle);
             _ownsAtmosphere = atmosphere is null;
-            _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
+            _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));
             var vertexLayout = new GpuVertexLayoutDescription(
                 new GpuVertexElement("Position", GpuVertexElementFormat.Float3),
                 new GpuVertexElement("Uv", GpuVertexElementFormat.Float2),
                 new GpuVertexElement("Color", GpuVertexElementFormat.Float4));
-
-            // Two pipelines share the layout/UBO/shaders: [0] alpha, [1] additive
-            // (out = src.rgb*src.a + dst*1) for glowy accumulation on sparks/flashes.
             _overlay = new OverlayRenderer<BillboardVertex>(gd, targetOutput,
-                ShaderSources.BillboardVert, ShaderSources.BillboardFrag,
+                Render3DShaderBundle.Get("effects.billboard"),
                 vertexLayout, BillboardVertex.SizeInBytes, GpuPrimitiveTopology.TriangleList,
                 _atmosphere, GpuBlendAttachment.AlphaBlend, GpuBlendAttachment.Additive);
+            construction.Commit();
         }
 
         /// <summary>Draw <paramref name="verts"/> as a triangle list into <paramref name="target"/> (no clear;
@@ -55,8 +54,7 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            _overlay.Dispose();
-            if (_ownsAtmosphere) _atmosphere.Dispose();
+            ResourceRelease.DisposeAll(_overlay, _ownsAtmosphere ? _atmosphere : null);
         }
     }
 }

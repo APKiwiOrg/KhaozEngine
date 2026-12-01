@@ -11,15 +11,22 @@ public static class SlangReflection
     /// <summary>The highest Metal buffer index a resource may take, because vertex streams count down from buffer 30.</summary>
     public const int MaxMetalBufferIndex = 15;
 
-    /// <summary>Returns the bindings sorted by set, then binding.</summary>
-    public static IReadOnlyList<BundleBinding> Join(string spirvJson, string metalJson, string hlslJson)
+    /// <summary>Validates the named program's resources and returns bindings sorted by set, then binding.</summary>
+    public static IReadOnlyList<BundleBinding> Join(
+        string programId, string spirvJson, string metalJson, string hlslJson)
+        => Join(programId, spirvJson, metalJson, hlslJson, entryPoint: null);
+
+    internal static IReadOnlyList<BundleBinding> Join(
+        string programId, string spirvJson, string metalJson, string hlslJson, string? entryPoint)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(programId);
         string? current = null;
         try
         {
             using var spirv = JsonDocument.Parse(spirvJson);
             using var metal = JsonDocument.Parse(metalJson);
             using var hlsl = JsonDocument.Parse(hlslJson);
+            SlangResourcePlacement.RequireBindable(programId, entryPoint, spirv.RootElement, metal.RootElement, hlsl.RootElement);
             var metalByName = ByName(metal);
             var hlslByName = ByName(hlsl);
             var bindings = new List<BundleBinding>();
@@ -70,7 +77,9 @@ public static class SlangReflection
     private static BundleBinding JoinOne(string name, JsonElement spirv, JsonElement metal, JsonElement hlsl)
     {
         var resource = Classify(spirv.GetProperty("type"));
-        if (resource != Classify(metal.GetProperty("type")) || resource != Classify(hlsl.GetProperty("type")))
+        var metalResource = Classify(metal.GetProperty("type"));
+        var hlslResource = Classify(hlsl.GetProperty("type"));
+        if (resource != metalResource || resource != hlslResource)
             throw new FormatException("its reflected resource kind or shape differs across targets");
 
         var (set, binding) = ReadSlot(spirv, "SPIR-V", "descriptorTableSlot", allowSets: true);
@@ -131,8 +140,8 @@ public static class SlangReflection
 
         var kind = (shape, access) switch
         {
-            ("structuredBuffer", "read") when !array && !multisample => BundleResourceKind.StructuredBufferReadOnly,
-            ("structuredBuffer", "readWrite") when !array && !multisample => BundleResourceKind.StructuredBufferReadWrite,
+            ("byteAddressBuffer", "read") when !array && !multisample => BundleResourceKind.StructuredBufferReadOnly,
+            ("byteAddressBuffer", "readWrite") when !array && !multisample => BundleResourceKind.StructuredBufferReadWrite,
             ("texture1D" or "texture2D" or "texture3D" or "textureCube", "read") => BundleResourceKind.TextureReadOnly,
             ("texture1D" or "texture2D" or "texture3D", "write" or "readWrite")
                 when !multisample && (!array || shape != "texture3D") => BundleResourceKind.TextureReadWrite,

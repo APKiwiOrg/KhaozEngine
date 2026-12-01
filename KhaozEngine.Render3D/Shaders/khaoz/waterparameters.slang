@@ -1,0 +1,50 @@
+module "khaoz.waterparameters";
+
+public struct WaterParameters
+{
+    // Column-major storage reads the host Matrix4x4 rows as columns.
+    public float4x4 ViewProj;
+    public float4x4 InvViewProj;
+    public float4 LightDir;
+    public float4 LightColor;
+    public float4 CameraPos;
+    public float4 DeepColor;
+    public float4 ShallowColor;
+    public float4 HorizonColor;
+    public float4 WaveParams;
+    public float4 ShoreGlint;
+    public float4 DetailParams;
+    public float4 SkyHorizon;
+    public float4 SkyZenith;
+    public float4 SkyParams;
+    public float4 ReflectGlint;
+    public float4 SwellParams;
+    public float4 SwellShape;
+    public float4 Absorption;
+    public float4 FoamColor;
+    public float4 FoamParams;
+    public float4 RippleSpectrum;
+    public float4 FootprintParams;
+    public float4 FftParams;
+    public float4 FftTiles;
+    public float4 FftVariance;
+    public float4 FftFocus;
+    public float4 FftRotCos;
+    public float4 FftRotSin;
+    public float4 FftSector;
+    public float4 FftWave;
+    public float4 BathyRect;
+    public float4 BathyParams;
+    public float4 SurfParams;
+    public float4 SurfShape;
+    public float4 RenderOrigin;
+    public float4 SkyGround;
+    public float4 SkyDiscColor[8];
+    public float4 SkyDiscDir[8];
+    public float4 SkyDiscHalo[8];
+    public float4 OpticsRect;
+    public float4 OpticsParams;
+    public float4 ColumnExtinction;
+    public float4 ColumnScattering;
+    public float4 ColumnAlbedo;
+};

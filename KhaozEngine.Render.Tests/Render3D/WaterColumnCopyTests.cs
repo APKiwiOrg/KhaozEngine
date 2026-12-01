@@ -207,6 +207,29 @@ public sealed class WaterColumnCopyTests
     }
 
     [Fact]
+    public void FailedCopyReleaseStillReleasesThePlaceholderAndAllowsRetry()
+    {
+        using var device = new FakeGpuDevice();
+        using var retired = GpuRetireQueue.CreateFrameCounted(device, 3);
+        using var targets = new RenderResources(device, 96, 64, false);
+        using var source = new WaterColumnColorSource(device, retired);
+        var placeholder = Assert.IsType<FakeTexture>(source.Texture);
+        source.Prepare(targets, wanted: true);
+        var copy = Assert.IsType<FakeTexture>(source.Texture);
+        Assert.NotSame(placeholder, copy);
+        var refusal = new InvalidOperationException();
+        copy.OnDispose = () => throw refusal;
+
+        try { Assert.Same(refusal, Assert.Throws<InvalidOperationException>(source.Dispose)); }
+        finally { copy.OnDispose = null; }
+        Assert.True(placeholder.Disposed);
+        Assert.False(copy.Disposed);
+
+        source.Dispose();
+        Assert.True(copy.Disposed);
+    }
+
+    [Fact]
     public void OffSourceKeepsOnePlaceholderWithoutAllocationsOrTransfers()
     {
         using var device = new FakeGpuDevice(maxMsaaSampleCount: 4);
@@ -280,8 +303,12 @@ public sealed class WaterColumnCopyTests
         void NoteDraw()
         {
             string? fragment = _pipeline?.Request?.FragmentGlsl;
-            Entries.Add(new(fragment == ShaderSources.DecalFrag ? "decal"
-                : fragment == ShaderSources.WaterFrag || fragment == ShaderSources.WaterTriangleFrag ? "water" : "draw"));
+            Entries.Add(new(_pipeline?.Request?.ProgramId switch
+            {
+                "decal.ground" => "decal",
+                "water.surface" or "water.clipmap" or "water.triangle" or "water.clipmap-triangle" or "water.bounded" => "water",
+                _ => "draw",
+            }));
         }
         public void Begin() => inner.Begin();
         public void End() => inner.End();

@@ -18,31 +18,16 @@ public sealed class MaterialParamsLayoutTests
 {
     const string Block = "uniform MaterialParams { vec4 MaterialEmissive; };";
     const string RigidDeclaration = "layout(set=0, binding=22) " + Block;
-    const string SkinnedDeclaration = "layout(set=1, binding=12) " + Block;
-
-    /// <summary>Every program the model renderer builds on a material layout, with the declaration that layout
-    /// expects: the rigid, foliage, dissolve, CPU-skinned and motion programs on the rigid layout and the GPU-skinned
-    /// ones on the skinned layout, each with its shadow-visibility variant.</summary>
     static readonly Dictionary<string, string> Roster = BuildRoster();
 
     static Dictionary<string, string> BuildRoster()
     {
-        string[] rigid =
-        [
-            "Model", "Foliage", "PreparedFoliage", "PreparedFoliageMotion", "ModelDissolve", "ModelMotion",
-            "ModelCpuSkinnedMotion", "ModelCpuSkinnedDissolveMotion", "FoliageMotion",
-        ];
-        string[] skinned = ["SkinnedModel", "SkinnedModelDissolve", "SkinnedModelMotion", "SkinnedModelDissolveMotion"];
+        string[] rigid = ["Foliage", "PreparedFoliage", "PreparedFoliageMotion", "FoliageMotion"];
         var roster = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (string name in rigid)
         {
             roster.Add(name, RigidDeclaration);
             roster.Add(name + "Visibility", RigidDeclaration);
-        }
-        foreach (string name in skinned)
-        {
-            roster.Add(name, SkinnedDeclaration);
-            roster.Add(name + "Visibility", SkinnedDeclaration);
         }
         return roster;
     }

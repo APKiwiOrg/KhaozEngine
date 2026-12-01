@@ -21,8 +21,7 @@ namespace KhaozEngine.Render3D.Rendering
     /// </summary>
     internal sealed class ParticleRenderer : IDisposable
     {
-        /// <summary>Per-instance sprite attributes, matching the <c>I*</c> inputs of
-        /// <see cref="ShaderSources.ParticleVert"/> (6 x vec4 = 96 bytes, every member 16-byte aligned).</summary>
+        /// <summary>Per-instance attributes for the <c>effects.particle</c> vertex stage.</summary>
         public struct ParticleInstance
         {
             public Vector4 CenterSize;    // xyz world center, w half-size
@@ -36,7 +35,7 @@ namespace KhaozEngine.Render3D.Rendering
         /// <summary>The single per-frame uniform block, declared identically in both shader stages (ONE uniform
         /// buffer per pipeline, the Metal contract). 192 bytes.</summary>
         [StructLayout(LayoutKind.Sequential)]
-        struct FrameUniforms
+        internal struct FrameUniforms
         {
             public Matrix4x4 ViewProj;      // GpuClip-corrected
             public Matrix4x4 InvViewProj;   // RAW (un-clip-corrected), matching Camera.ScreenToRay
@@ -51,7 +50,7 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuDevice _gd;
         readonly IGpuShaderSet _shaders;
         readonly IGpuResourceLayout _layout;
-        IGpuPipeline _pipeline;                    // rebuilt by SetOutputs when the target sample count changes
+        EffectPipelineSet _pipelines;
         readonly IGpuBuffer _frameUbo;
         readonly GpuRetireQueue _retired;
         IGpuBuffer? _instances;
@@ -87,44 +86,47 @@ namespace KhaozEngine.Render3D.Rendering
         public ParticleRenderer(IGpuDevice gd, GpuOutputDescription colorOutput, GpuRetireQueue retired, AtmosphereBindings? atmosphere = null)
         {
             _gd = gd;
-            _ownsAtmosphere = atmosphere is null;
-            _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
             _retired = retired;
             var f = gd.Factory;
-            _shaders = f.CreateShadersFromSpirv(ShaderSources.ParticleVert, ShaderSources.ParticleFrag);
+            using var construction = new ResourceConstruction(gd.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
+            _shaders = construction.Own(f.CreateShaders(Render3DShaderBundle.Get("effects.particle")));
+            _ownsAtmosphere = atmosphere is null;
+            _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));
             // Binding order matches the fragment shader exactly: Frame(0), DepthTex(1), Samp(2), MotionTex(3),
             // AtlasTex(4), AtlasSamp(5). Motion precedes atlas so the Metal static-sample order (binding order) lets
             // the two-tap warp read the motion vectors before offsetting the atlas taps.
-            _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
+            _layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
                 new GpuResourceLayoutElement("Frame", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("DepthTex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("MotionTex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("AtlasTex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("AtlasSamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment))));
-            _frameUbo = f.CreateBuffer(new GpuBufferDescription(192, GpuBufferUsage.UniformBuffer));
-            _dummyAtlas = MakeSolid1x1(f, gd, 255, 255, 255, 255);
-            _dummyMv = MakeSolid1x1(f, gd, 128, 128, 0, 255);
-            _pipeline = Pipe(f, colorOutput);
+                new GpuResourceLayoutElement("AtlasSamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)))));
+            _frameUbo = construction.Own(f.CreateBuffer(new GpuBufferDescription(192, GpuBufferUsage.UniformBuffer)));
+            _dummyAtlas = MakeSolid1x1(construction, f, gd, 255, 255, 255, 255);
+            _dummyMv = MakeSolid1x1(construction, f, gd, 128, 128, 0, 255);
+            _pipelines = EffectPipelineSet.Build(_shaders, shaders => Pipe(f, colorOutput, shaders));
+            construction.Commit();
         }
 
         // 1x1 RGBA8 texture of a single colour, no mip chain. Backs the dummy atlas + neutral motion sheet.
-        static IGpuTexture MakeSolid1x1(IGpuResourceFactory f, IGpuDevice gd, byte r, byte g, byte b, byte a)
+        static IGpuTexture MakeSolid1x1(ResourceConstruction construction, IGpuResourceFactory f, IGpuDevice gd,
+            byte r, byte g, byte b, byte a)
         {
-            IGpuTexture tex = f.CreateTexture(new GpuTextureDescription(1u, 1u, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled, 1u));
+            IGpuTexture tex = construction.Own(f.CreateTexture(new GpuTextureDescription(1u, 1u, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled, 1u)));
             gd.UpdateTexture(tex, new byte[] { r, g, b, a }, 0, 0, 1, 1);
             return tex;
         }
 
-        /// <summary>Rebuild the pipeline for a new color-target output description (e.g. the target became
-        /// multisampled for MSAA). Layout/shaders/buffers are kept.</summary>
+        /// <summary>Rebuilds the pipeline for a new color target description.</summary>
         public void SetOutputs(GpuOutputDescription colorOutput)
         {
-            _retired.Retire(_pipeline);
-            _pipeline = Pipe(_gd.Factory, colorOutput);
+            var candidate = EffectPipelineSet.Build(_shaders, shaders => Pipe(_gd.Factory, colorOutput, shaders));
+            _retired.Retire(_pipelines.Primary, _pipelines.Secondary, null);
+            _pipelines = candidate;
         }
 
-        IGpuPipeline Pipe(IGpuResourceFactory f, GpuOutputDescription outputs) =>
+        IGpuPipeline Pipe(IGpuResourceFactory f, GpuOutputDescription outputs, IGpuShaderSet shaders) =>
             f.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendFactor = Vector4.Zero,
@@ -135,7 +137,7 @@ namespace KhaozEngine.Render3D.Rendering
                 Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: false, scissorTestEnabled: false),
                 Topology = GpuPrimitiveTopology.TriangleList,
                 ResourceLayouts = new[] { _layout },
-                ShaderSet = _shaders,
+                ShaderSet = shaders,
                 // One instance-rate vertex stream carrying the six per-sprite vec4 attributes (locations 0..5,
                 // no holes, every attribute consumed by the vertex stage: the D3D11 contiguous-input contract).
                 VertexLayouts = new List<GpuVertexLayoutDescription>
@@ -161,22 +163,13 @@ namespace KhaozEngine.Render3D.Rendering
         void EnsureBound(RenderResources res)
         {
             if (ReferenceEquals(_bound, res) && res.Generation == _boundGen) return;
-            ClearSets(_retired);   // queued draws retain their previous depth binding through completion
+            RetireSets(_retired);   // queued draws retain their previous depth binding through completion
             _bound = res; _boundGen = res.Generation;
         }
 
-        // Drop the set cache, freeing the sets through <paramref name="retire"/> when the caller has a retire queue
-        // and behind a device drain when it does not. A cached set may still be referenced by queued draws, which is
-        // why one of the two is mandatory. Rebinding and mid-life unload use the queue, teardown takes the drain.
-        void ClearSets(GpuRetireQueue? retire)
+        void RetireSets(GpuRetireQueue retired)
         {
-            if (_sets.Count == 0) return;
-            if (retire is null) _gd.WaitForIdle();
-            foreach (var kv in _sets)
-            {
-                if (retire is null) kv.Value.Dispose();
-                else retire.Retire(kv.Value);
-            }
+            foreach (var set in _sets.Values) retired.Retire(set);
             _sets.Clear();
         }
 
@@ -187,7 +180,7 @@ namespace KhaozEngine.Render3D.Rendering
         /// the stall that path was moved off
         /// (<see href="https://github.com/APKiwiOrg/KhaozEngine/issues/383">#383</see>). A scene that draws
         /// particles at all would have kept its per-unload drain otherwise, through here.</para></summary>
-        public void InvalidateTextureSets(GpuRetireQueue retire) => ClearSets(retire);
+        public void InvalidateTextureSets(GpuRetireQueue retire) => RetireSets(retire);
 
         // Get (creating + caching on first use) the resource set for one atlas pair. -1 indices (or a resolver that
         // returns null for a since-unloaded slot) fall back to the dummy textures. Binding order matches _layout.
@@ -348,7 +341,7 @@ namespace KhaozEngine.Render3D.Rendering
             int runCount = BuildRuns(sorted, _runs);
 
             cl.SetFramebuffer(res.ColorDepthFB);
-            cl.SetPipeline(_pipeline);
+            cl.SetPipeline(_pipelines.Primary!);
             cl.SetVertexBuffer(0, _instances!);
             for (int r = 0; r < runCount; r++)
             {
@@ -361,14 +354,13 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            ClearSets(null);   // teardown, where a stall costs nothing
-            _dummyAtlas.Dispose();
-            _dummyMv.Dispose();
-            _pipeline.Dispose();
-            _layout.Dispose(); _shaders.Dispose();
-            _frameUbo.Dispose();
-            _instances?.Dispose();
-            if (_ownsAtmosphere) _atmosphere.Dispose();
+            if (_sets.Count > 0) _gd.WaitForIdle();
+            var release = new ResourceRelease();
+            release.FreeEntries(_sets, static set => set);
+            release.FreeEach(_dummyAtlas, _dummyMv);
+            _pipelines.Release(ref release);
+            release.FreeEach(_layout, _shaders, _frameUbo, _instances, _ownsAtmosphere ? _atmosphere : null);
+            release.ThrowIfFailed();
         }
     }
 }

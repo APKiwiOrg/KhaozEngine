@@ -4,56 +4,7 @@ using System.Threading;
 
 namespace KhaozEngine.Gpu.Internal
 {
-    /// <summary>
-    /// GLSL 450 TO SPIR-V, COMPILED ONCE PER PROCESS INSTEAD OF ONCE PER CALL
-    /// (<see href="https://github.com/APKiwiOrg/KhaozEngine/issues/640">#640</see>). A memo in front of glslang,
-    /// keyed on the source, the stage and the identity of the option set the caller compiles under.
-    ///
-    /// <para>
-    /// <b>WHAT IT IS FOR, MEASURED RATHER THAN ASSUMED.</b> A <c>Scene3D</c> asks its device for 34 shader sets,
-    /// which is 68 stage compiles, and on an M-series Mac those 68 calls are 2515 ms of the constructor's 2560 ms.
-    /// Neither the cross-compile to MSL (21 ms) nor the driver's own shader-object creation (about 14 ms) is
-    /// anywhere near it. The sources are <c>const string</c> fields, so the second scene in a process compiled the
-    /// same characters to the same bytes again, and so did the tenth, and so did the first scene on a second
-    /// device. That is the whole defect: it is CPU work with no device in it, repeated verbatim.
-    /// </para>
-    /// <para>
-    /// <b>PROCESS-WIDE AND NOT PER DEVICE, WHICH IS THE POINT.</b> SPIR-V is device-free by construction: the same
-    /// source under the same options is the same module whichever device is about to consume it, which is exactly
-    /// why <c>VulkanShaderModuleCache</c> can key a device's modules on a hash of these bytes alone. A per-device
-    /// memo would leave the shape that costs the most untouched, since a GPU test creates a device per capture and
-    /// a game creates one per window, and both would recompile from scratch every time.
-    /// </para>
-    /// <para>
-    /// <b>THE OPTIONS IDENTITY IS IN THE KEY BECAUSE A CALLER MAY OWN ITS OWN SET.</b> Every engine-owned compile
-    /// runs through <see cref="SpirvFrontEnd"/> under <see cref="SpirvFrontEndPin"/>, but the memo is keyed on the
-    /// identity string rather than the source alone, so a caller compiling the same source under different options
-    /// gets its own entry instead of the other caller's bytes. That divergence produces two entries rather than
-    /// one wrong answer, and it would otherwise be silent.
-    /// </para>
-    /// <para>
-    /// <b>EVERY CALLER GETS ITS OWN ARRAY.</b> <see cref="GetOrCompile"/> hands back a copy, so the cached module
-    /// cannot be mutated through a returned reference by a caller that has no idea it is holding shared state. The
-    /// copy is tens of microseconds against a compile that is tens of milliseconds, and it keeps the callers'
-    /// contract exactly what it was before this type existed: a fresh array they own.
-    /// </para>
-    /// <para>
-    /// <b>BOUNDED, BECAUSE THE KEY HOLDS THE SOURCE ALIVE.</b> The engine ships 76 stage emissions across 59
-    /// distinct modules, so <see cref="DefaultCapacity"/> is far above what any engine-owned run reaches. A
-    /// consumer that GENERATES shader sources per frame would otherwise grow this without limit, so past the
-    /// capacity the cache stops inserting and keeps compiling, which is the behaviour that existed before it. It
-    /// never evicts, since an eviction policy on a set that is a compile-time constant in every shipped case is
-    /// machinery with nothing to do. The capacity check is not taken under a lock, so a burst of concurrent misses
-    /// can land a few entries past it. That is a bound of capacity plus the number of threads compiling at once,
-    /// which is still a bound, and closing the window would cost a lock on the one path that is already the slow
-    /// one for a reason nobody would ever observe.
-    /// </para>
-    /// <para>
-    /// <b>THE KILL SWITCH IS <c>KE_SPIRV_CACHE</c></b>, read once, with the disable words <see cref="GpuDiskCache"/>
-    /// already takes. It exists for the same reason that one's does: a session chasing a miscompile needs to be
-    /// able to state that every module in the run came out of glslang rather than out of a dictionary.
-    /// </para>
-    /// </summary>
+    /// <summary>Shares device-independent SPIR-V for runtime GLSL requests across the process.</summary>
     internal sealed class SpirvCompileCache
     {
         /// <summary>How many distinct modules the cache will hold. Above every engine-owned run by a wide margin,
@@ -105,18 +56,13 @@ namespace KhaozEngine.Gpu.Internal
             };
         }
 
-        /// <summary>Whether this cache memoizes at all, which is what <see cref="DisableVariable"/> decides for
-        /// <see cref="Shared"/>. A test that pins "this compiled nothing" has to read it, because the whole claim
-        /// is off when the kill switch is set and a run that asked to be cacheless must not go red for
-        /// succeeding.</summary>
+        /// <summary>Whether runtime GLSL requests reuse modules in this memo.</summary>
         internal bool Enabled => _enabled;
 
-        /// <summary>How many times a source actually reached the compiler through this cache. The number a test
-        /// pins when it asserts that a second scene on a warm process compiles nothing.</summary>
+        /// <summary>Counts runtime GLSL requests that reached the compiler, including requests with memoization disabled.</summary>
         internal long CompileCount => Interlocked.Read(ref _compiles);
 
-        /// <summary>How many calls were answered from the dictionary. With <see cref="CompileCount"/> this is the
-        /// hit rate, and the pair is what makes the claim in this type's summary observable.</summary>
+        /// <summary>Counts runtime GLSL requests served by the memo.</summary>
         internal long HitCount => Interlocked.Read(ref _hits);
 
         /// <summary>How many distinct modules are held right now, which is what <see cref="DefaultCapacity"/>

@@ -63,6 +63,16 @@ public sealed class PointShadowUboLayoutTests
         Assert.Equal(uniforms.Heights, MemoryMarshal.Read<Vector4>(face.AsSpan(160)));
         Assert.All(cascade.AsSpan(128, 128).ToArray(), value => Assert.Equal(0, value));
         Assert.All(face.AsSpan(176, 80).ToArray(), value => Assert.Equal(0, value));
+        var cascadeBlock = new LitModelPackingTests.SpirvPacking(
+            Render3DShaderBundle.Get("shadow.cascade-dissolve").Fragment.Spirv.Span);
+        cascadeBlock.AssertNamedBlock(0, 0,
+            [("LightViewProj", 0), ("RenderOrigin", 64), ("DissolveParams", 80),
+             ("InteriorCutWindow", 96), ("InteriorCutHeights", 112)]);
+        var pointBlock = new LitModelPackingTests.SpirvPacking(
+            Render3DShaderBundle.Get("shadow.point-dissolve").Fragment.Spirv.Span);
+        pointBlock.AssertNamedBlock(0, 0,
+            [("LightVp", 0), ("LightPosRadius", 64), ("Noise", 80), ("Near", 96),
+             ("ExclusionMin", 112), ("ExclusionMax", 128), ("InteriorCutWindow", 144), ("InteriorCutHeights", 160)]);
         Assert.Equal(256u, PointShadowRenderer.FaceSlotBytes);
     }
 
@@ -289,11 +299,18 @@ public sealed class PointShadowUboLayoutTests
         // of the block, which is the same trap the render origin left when it was appended (see UboLayoutTests).
         (string Name, string Source)[] shaders = ShadersDeclaringTheFrameBlock().ToArray();
 
-        // A reflection walk that finds nothing passes every assertion under it, so pin the floor: ten model,
-        // skinned, splat and tile-ground stages plus FoliageVert.
-        Assert.True(shaders.Length >= 11,
-            $"only {shaders.Length} shader sources carry the frame block. The discovery above has stopped "
-            + "finding them, so this test is asserting nothing.");
+        Assert.Equal(new[]
+        {
+            nameof(ShaderSources.CompactFrameBlockGlsl),
+            nameof(ShaderSources.FoliageMotionVert),
+            nameof(ShaderSources.FoliageVert),
+            nameof(ShaderSources.ModelDissolveFrag),
+            nameof(ShaderSources.ModelFrag),
+            nameof(ShaderSources.ModelVert),
+            nameof(ShaderSources.SkinnedModelDissolveFrag),
+            nameof(ShaderSources.SkinnedModelFrag),
+            nameof(ShaderSources.SkinnedModelVert),
+        }, shaders.Select(shader => shader.Name));
 
         foreach ((string name, string src) in shaders)
         {

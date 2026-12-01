@@ -34,15 +34,15 @@ internal static class InstalledSweepBounds
         // Rounded axis multiplication and addition contribute the final two terms for
         // every s in [-h,h]. Each sum is outward in binary64. No geometric radius is enlarged.
         GeometryInterval bound = BaseOperationalError(extent, halfCylinderLength);
-        if (leaf.Geometry.LocalPose.Position != Vector3.Zero)
+        if (leaf.LocalPose.Position != Vector3.Zero)
         {
             // Mesh and hull recentering add the rotated child offset after the original relative
             // root path in ConvexSweepTaskCommon.ConstructSamples. A composed world pose
             // adds it before subtracting the query. Cancellation can make those intermediate
             // magnitudes much larger than the final leaf offset, so account for them explicitly.
-            RigidPose root = leaf.Geometry.ParentPose;
-            if (!InstalledPoseOperator.TryCreate(root, out var rootMap)) return false;
-            GeometryVector offset = rootMap.RoundedDirection(FeaturePoint.Exact(leaf.Geometry.LocalPose.Position).Bounds);
+            Pose root = leaf.ParentPose;
+            if (!BepuInstalledPose.TryCreate(new RigidPose(root.Position, root.Orientation), out var rootMap)) return false;
+            GeometryVector offset = rootMap.RoundedDirection(FeaturePoint.Exact(leaf.LocalPose.Position).Bounds);
             if (!offset.IsResolved) return false;
             double h = Math.Max(Math.Max(Math.Abs(offset.X.Lower), Math.Abs(offset.X.Upper)),
                 Math.Max(Math.Max(Math.Abs(offset.Y.Lower), Math.Abs(offset.Y.Upper)), Math.Max(Math.Abs(offset.Z.Lower), Math.Abs(offset.Z.Upper))));
@@ -117,7 +117,7 @@ internal static class InstalledSweepBounds
     {
         minimum = maximum = default;
         if (!geometry.TryComposePose(pose, out RigidPose leafPose) ||
-            !InstalledPoseOperator.TryCreate(leafPose, out InstalledPoseOperator map) || !CapsuleSweepPruning.Validate(map, leafPose.Orientation)) return false;
+            !BepuInstalledPose.TryCreate(leafPose, out InstalledPoseOperator map) || !CapsuleSweepPruning.Validate(map, leafPose.Orientation)) return false;
         if (geometry.Children is { } children)
         {
             Vector3 childMin = new(float.PositiveInfinity), childMax = new(float.NegativeInfinity);

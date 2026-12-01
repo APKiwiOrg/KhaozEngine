@@ -43,7 +43,8 @@ public sealed class MotionTargetWiringTests
         Frame(harness, Queue).Dispose();
         Frame(harness, Queue).Dispose();
         Assert.Throws<InvalidOperationException>(() => harness.Scene.ReadMotionTargetForTests());   // no target
-        Assert.DoesNotContain(factory.GraphicsPipelines, p => p.FragmentGlsl.Contains("oMotion", StringComparison.Ordinal));
+        Assert.DoesNotContain(factory.GraphicsPipelines, p => p.Program?.Id.EndsWith("-motion", StringComparison.Ordinal) == true ||
+            p.FragmentGlsl.Contains("oMotion", StringComparison.Ordinal));
         Assert.Null(harness.Scene.MotionResourcesForTests);
         int texturesBefore = factory.Textures.Count;
 
@@ -53,7 +54,7 @@ public sealed class MotionTargetWiringTests
         // none of them is recreated by it, so the motion target is the one new RG16F texture.
         FakeTexture motion = Assert.Single(factory.Textures.Skip(texturesBefore), t => t.Format == GpuPixelFormat.R16G16Float);
         Assert.NotNull(harness.Scene.MotionResourcesForTests);
-        Assert.Contains(factory.GraphicsPipelines, p => p.VertexGlsl == ShaderSources.ModelMotionVert);
+        Assert.Contains(factory.GraphicsPipelines, p => p.Program?.Id == "model.rigid-motion");
 
         harness.Scene.ForceTemporalForTests = false;
         Frame(harness, Queue).Dispose();
@@ -146,16 +147,15 @@ public sealed class MotionTargetWiringTests
         Assert.Equal(0f, MemoryMarshal.Read<float>(Payload(second, motion.SlotBuffer)));   // the keyed box's last frame
     }
 
-    // One frame recorded with every indexed draw's bindings, the draws whose vertex program is one of `vertex`.
     static RecordingGpuCommandList.DrawBindings[] DrawsOf(MotionTestScene harness, Action<Scene3D> queue,
-        params string[] vertex)
+        params string[] programs)
     {
         harness.Scene.Begin();
         queue(harness.Scene);
         harness.Scene.PrepareFrame();
         using var cl = new RecordingGpuCommandList(new NullGpuCommandList()) { CaptureBindings = true };
         harness.Scene.RenderInternal(cl, MotionTestScene.Width, MotionTestScene.Height, harness.Target);
-        return cl.Bindings.Where(d => d.Pipeline is FakePipeline { Request: { } r } && vertex.Contains(r.VertexGlsl))
+        return cl.Bindings.Where(d => d.Pipeline is FakePipeline { Request: { } r } && programs.Contains(r.Program?.Id))
             .ToArray();
     }
 
@@ -173,16 +173,14 @@ public sealed class MotionTargetWiringTests
             s.DrawSkinned(new SkinnedInstanceDraw(tube, Matrix4x4.CreateTranslation(-1f, 0f, 0f)), mesh.RestPose);
         }
 
-        RecordingGpuCommandList.DrawBindings[] off = DrawsOf(harness, Queue, ShaderSources.ModelVert,
-            ShaderSources.SkinnedModelVert);
+        RecordingGpuCommandList.DrawBindings[] off = DrawsOf(harness, Queue, "model.rigid", "model.skinned");
         Assert.Equal(3, off.Length);
         Assert.Equal(new uint[] { 0 }, off[0].Sets.Keys.Order().ToArray());          // rigid: the material alone
         Assert.Equal(new uint[] { 0, 1 }, off[0].VertexBuffers.Keys.Order().ToArray());
         Assert.All(off[1..], d => Assert.Equal(new uint[] { 0, 1, 2 }, d.Sets.Keys.Order().ToArray()));
 
         scene.ForceTemporalForTests = true;
-        RecordingGpuCommandList.DrawBindings[] on = DrawsOf(harness, Queue, ShaderSources.ModelMotionVert,
-            ShaderSources.SkinnedModelMotionVert);
+        RecordingGpuCommandList.DrawBindings[] on = DrawsOf(harness, Queue, "model.rigid-motion", "model.skinned-motion");
         ModelMotionResources motion = scene.MotionResourcesForTests!;
         Assert.Equal(3, on.Length);
         Assert.Same(motion.RigidSet, on[0].Sets[1].Set);
@@ -201,11 +199,11 @@ public sealed class MotionTargetWiringTests
             .Where(p => p.Description.Outputs.Depth is not null && p.Description.Outputs.Colour.Length >= 3).ToArray();
 
     [Theory]
-    [InlineData(4, 4, "")]
-    [InlineData(5, 5, "Visibility")]
-    [InlineData(8, 5, "Visibility")]
+    [InlineData(4, 4)]
+    [InlineData(5, 5)]
+    [InlineData(8, 5)]
     public void AMotionToggleAtAFixedSizeRebuildsTheModelPassPipelinesForTheCapabilityAndBackForThree(
-        int maxColorAttachments, int outputs, string suffix)
+        int maxColorAttachments, int outputs)
     {
         using var harness = new MotionTestScene(maxColorAttachments);
         var factory = (FakeGpuResourceFactory)harness.Device.Factory;
@@ -229,15 +227,16 @@ public sealed class MotionTargetWiringTests
         Assert.Equal(1, harness.Scene.ModelSampleCountForTests);
         Assert.Equal(idles, harness.Device.WaitForIdleCalls);
         Assert.All(on, p => MotionTargetPrograms.AssertLayout(p, outputs));
-        string[] programs =
-        {
-            "ModelMotion", "ModelCpuSkinnedMotion", "ModelCpuSkinnedDissolveMotion",
-            "SkinnedModelMotion", "SkinnedModelDissolveMotion", "SplatMotion", "TileGroundMotion",
-            "TileGroundReliefMotion", "TileGroundReliefHexMotion",
-            "TexturedBillboardMotion", "TexturedBillboardMotion", "BeamMotion",
-            "TrailMotion", "TrailMotion", "OverlayMeshMotion", "SilhouetteMotion",
-        };
-        Assert.Equal(programs.Select(p => p + suffix).Order().ToArray(),
+        string variant = outputs == 5 ? "/visibility4" : "";
+        string[] compiledPrograms =
+        [
+            "effects.textured-billboard-motion", "effects.textured-billboard-motion", "effects.beam-motion",
+            "effects.trail-motion", "effects.trail-motion", "effects.overlay-mesh-motion", "outline.silhouette-motion",
+            "model.rigid-motion", "model.cpu-skinned-motion", "model.cpu-skinned-dissolve-motion",
+            "model.skinned-motion", "model.skinned-dissolve-motion",
+            "ground.splat-motion", "ground.tile-motion", "ground.relief-motion", "ground.relief-hex-motion",
+        ];
+        Assert.Equal(compiledPrograms.Select(p => p + variant).Order().ToArray(),
             on.Select(MotionTargetPrograms.Name).Order().ToArray());
 
         built = factory.GraphicsPipelines.Count;
@@ -249,10 +248,13 @@ public sealed class MotionTargetWiringTests
         Assert.Equal(idles, harness.Device.WaitForIdleCalls);
         Assert.NotEmpty(off);
         Assert.All(off, p => MotionTargetPrograms.AssertLayout(p, 3));
-        Assert.Contains(off, p => p.VertexGlsl == ShaderSources.ModelVert && p.FragmentGlsl == ShaderSources.ModelFrag);
-        Assert.Contains(off, p => p.FragmentGlsl == ShaderSources.TexturedBillboardFrag);
-        Assert.Contains(off, p => p.FragmentGlsl == ShaderSources.TileGroundReliefFrag);
-        Assert.Contains(off, p => p.FragmentGlsl == ShaderSources.TileGroundReliefHexFrag);
+        Assert.Contains(off, p => p.ProgramId == "model.rigid");
+        Assert.Contains(off, p => p.ProgramId == "ground.splat");
+        Assert.Contains(off, p => p.ProgramId == "ground.tile");
+        Assert.Contains(off, p => p.ProgramId == "effects.textured-billboard");
+        Assert.Contains(off, p => p.ProgramId == "outline.silhouette");
+        Assert.Contains(off, p => p.ProgramId == "ground.relief");
+        Assert.Contains(off, p => p.ProgramId == "ground.relief-hex");
     }
 
     [Theory]
@@ -271,11 +273,12 @@ public sealed class MotionTargetWiringTests
         Frame(harness, Queue).Dispose();
         bool visibility = maxColorAttachments >= 5;
         Assert.Equal(!visibility, harness.Scene.TransparentMotionShadersHeldForTests);
-        string[] preserving = { ShaderSources.TexturedBillboardMotionFrag, ShaderSources.BeamMotionFrag,
-            ShaderSources.TrailMotionFrag, ShaderSources.OverlayUnlitMotionFrag, ShaderSources.SilhouetteMotionFrag };
-        string[] fragments = preserving.Select(p => visibility ? ShadowVisibilityTargets.Fragment(p, motion: true, preserve: true) : p).ToArray();
-        FakeShaderSet[] programs = factory.ShaderSets.Where(s => fragments.Contains(s.FragmentGlsl)).ToArray();
-        Assert.Equal(5, programs.Length);
+        string variant = visibility ? "visibility4" : "";
+        string[] preserving = ["effects.textured-billboard-motion", "effects.beam-motion",
+            "effects.trail-motion", "effects.overlay-mesh-motion", "outline.silhouette-motion"];
+        FakeShaderSet[] programs = factory.ShaderSets.Where(s =>
+            s.Program is { } program && preserving.Contains(program.Id) && program.Variant == variant).ToArray();
+        Assert.All(preserving, id => Assert.Contains(programs, p => p.Program?.Id == id));
 
         harness.Scene.ForceTemporalForTests = false;
         Frame(harness, Queue).Dispose();

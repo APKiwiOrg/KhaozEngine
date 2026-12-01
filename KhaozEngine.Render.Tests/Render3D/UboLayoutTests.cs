@@ -1,48 +1,22 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Linq;
+using System.Text.RegularExpressions;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
     /// <summary>Checks buffer layouts shared by C# and the renderer's GLSL and Slang shaders.</summary>
-    public class UboLayoutTests
+    public partial class UboLayoutTests
     {
         [Fact]
-        public void AtmosphereUbo_Is320BytesAndAllOffsetsMatch()
+        public void AtmosphereUbo_Is384BytesWith24Std140Slots()
             => AtmosphereRendererTests.VerifyUboLayout();
-
-        [Fact]
-        public void Skinned_target_outline_vertex_has_contiguous_inputs_outputs_and_palette()
-        {
-            string source = ShaderSources.TargetOutlineSkinnedMaskVert;
-            Assert.Contains("layout(set=2, binding=0) uniform Palette", source);
-            Assert.Contains("mat4 bones[128];", source);
-            for (int location = 0; location <= 6; location++)
-                Assert.Contains($"layout(location={location}) in", source);
-            Assert.Contains("layout(location=0) out vec2 vUv;", source);
-            Assert.Contains("layout(location=1) out vec3 vWorldPos;", source);
-            Assert.Contains("wsum < 1e-8", source);
-            Assert.Contains("vWorldPos = world.xyz + RenderOrigin.xyz;", source);
-        }
-
-        [Fact]
-        public void Target_outline_masks_cut_out_before_coverage_and_only_visible_mask_dissolves()
-        {
-            string full = ShaderSources.TargetOutlineFullMaskFrag;
-            string visible = ShaderSources.TargetOutlineVisibleMaskFrag;
-
-            Assert.True(full.IndexOf("texture(sampler2D(Albedo, Samp), vUv).a < Params.x",
-                    StringComparison.Ordinal) < full.IndexOf("oCoverage = 1.0", StringComparison.Ordinal));
-            Assert.True(visible.IndexOf("texture(sampler2D(Albedo, Samp), vUv).a < Params.x",
-                    StringComparison.Ordinal) < visible.IndexOf("oCoverage = vec2(1.0, 0.0)",
-                    StringComparison.Ordinal));
-            Assert.DoesNotContain("dnoise(", full);
-            Assert.Contains("float mask = dnoise(vWorldPos * 6.0);", visible);
-        }
 
         // ---- Model pass: FrameUbo header + point-light tail = the combined UBO size ----
 
@@ -127,9 +101,7 @@ namespace KhaozEngine.Tests.Render3D
                 ("SkinnedModelVert", ShaderSources.SkinnedModelVert),
                 ("SkinnedModelFrag", ShaderSources.SkinnedModelFrag),
                 ("SkinnedModelDissolveFrag", ShaderSources.SkinnedModelDissolveFrag),
-                ("SplatVert", ShaderSources.SplatVert), ("SplatFrag", ShaderSources.SplatFrag),
-                ("TileGroundVert", ShaderSources.TileGroundVert), ("TileGroundFrag", ShaderSources.TileGroundFrag),
-                ("WaterVert", ShaderSources.WaterVert), ("WaterFrag", ShaderSources.WaterFrag),
+                ("WaterVert", FrozenWaterShaders.SurfaceVertex), ("WaterFrag", FrozenWaterShaders.SurfaceFragment),
             }.Concat(MotionUboLayoutTests.FrameBlockSources))
                 Assert.True(src.Contains("vec4 RenderOrigin;"),
                     $"{name} lost 'vec4 RenderOrigin;': the camera-relative render origin dropped out of its uniform " +
@@ -179,7 +151,6 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Contains("1.0 - clamp(vDynamic, 0.0, 1.0)", ShaderSources.SkinnedModelFrag);
             Assert.Contains("1.0 - clamp(vDynamic, 0.0, 1.0)", ShaderSources.SkinnedModelDissolveFrag);
             Assert.Contains("vDynamic = P[3].x;", ShaderSources.SkinnedModelVert);
-            Assert.Contains("oNormal = vec4(Ngeo * 0.5 + 0.5, 1.0);", ShaderSources.SplatFrag);
         }
 
         [Fact]
@@ -209,10 +180,9 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void SplatParamsData_SizeInBytes_MatchesGlslTail_7Vec4()
+        public void SplatParamsData_SizeInBytes_MatchesSevenMaterialVectors()
         {
-            // The SplatParams tail in the SplatFrag `U` block is TintTiling[5] + Roughness + Misc = 5 + 1 + 1 = 7
-            // vec4 = 112 bytes. The 5 comes from SplatMaterialConfig.LayerCount.
+            // The fragment material block stores a tint and tiling vector per layer, followed by roughness and misc.
             int expected = (SplatMaterialConfig.LayerCount + 2) * 16;
             Assert.Equal((int)SplatParamsData.SizeInBytes, expected);
         }
@@ -220,14 +190,19 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void SplatParams_AreTheirOwnFragmentOnlyBlockAtSetOne()
         {
-            // The params used to be APPENDED to the frame block, so this pinned the append offset against
-            // ModelRenderer.UboBytes. #604 gave them their own buffer, and what is worth pinning now is the split
-            // itself: the block is declared at set 1 binding 0, in the FRAGMENT alone. Re-declaring it in SplatVert
-            // would put a second buffer in the vertex stage for no reason, and folding it back into `U` would
-            // reinstate the per-material frame re-sync the unfold deleted.
-            Assert.Contains("layout(set=1, binding=0) uniform SplatParams {", ShaderSources.SplatFrag);
-            Assert.DoesNotContain("SplatParams", ShaderSources.SplatVert);
-            Assert.DoesNotContain("TintTiling", ShaderSources.SplatVert);
+            var program = Render3DShaderBundle.Get("ground.splat");
+            var binding = Assert.Single(program.Bindings, binding => binding.Set == 1 && binding.Binding == 0);
+            Assert.Equal(("SplatParams", GpuResourceKind.UniformBuffer), (binding.Name, binding.Kind));
+            Assert.DoesNotContain("SplatParams", program.Vertex.Hlsl, StringComparison.Ordinal);
+            var fragment = new LitModelPackingTests.SpirvPacking(program.Fragment.Spirv.Span);
+            uint layers = SplatMaterialConfig.LayerCount;
+            var members = fragment.AssertNamedBlock(1, 0, [("TintTiling", 0), ("Roughness", layers * 16),
+                ("Misc", (layers + 1) * 16)]);
+            fragment.AssertArray(members, 0, layers, 16);
+            fragment.AssertSampledImage(1, 1, array: true);
+            fragment.AssertSampledImage(1, 2, array: true);
+            for (int bindingIndex = 6; bindingIndex <= 7; bindingIndex++)
+                fragment.AssertSampledImage(1, bindingIndex, array: false);
         }
 
         // ---- GPU-skinning uniform split (ModelRenderer.SkinnedHeaderBytes / SkinnedMainSlotBytes,
@@ -279,15 +254,17 @@ namespace KhaozEngine.Tests.Render3D
             // palette at a different SLOT (2 in the model pair, 1 in the depth pipeline), which is legal precisely
             // because a set layout carries no set number of its own.
             Assert.Contains("layout(set=2, binding=0) uniform Palette {", ShaderSources.SkinnedModelVert);
-            Assert.Contains("layout(set=1, binding=0) uniform Palette {", ShaderSources.SkinnedShadowDepthVert);
             Assert.DoesNotContain("Palette", ShaderSources.SkinnedModelFrag);
             Assert.DoesNotContain("Palette", ShaderSources.SkinnedModelDissolveFrag);
-            Assert.DoesNotContain("Palette", ShaderSources.ShadowDepthFrag);
+            var cascade = Render3DShaderBundle.Get("shadow.cascade-skinned");
+            Assert.DoesNotContain("Palette", cascade.Fragment.Hlsl, StringComparison.Ordinal);
+            var depthVertex = new LitModelPackingTests.SpirvPacking(cascade.Vertex.Spirv.Span);
+            var paletteBlock = depthVertex.AssertNamedBlock(1, 0, [("Bones", 0)]);
+            depthVertex.AssertArray(paletteBlock, 0, SkinningMath.MaxBonesPerDraw, 64, matrix: true);
 
             // Both vertex stages declare the SAME window, which is what makes one buffer and one set serve both.
             string palette = "mat4 bones[" + SkinningMath.MaxBonesPerDraw + "];";
             Assert.Contains(palette, ShaderSources.SkinnedModelVert);
-            Assert.Contains(palette, ShaderSources.SkinnedShadowDepthVert);
             Assert.Equal((uint)SkinningMath.MaxBonesPerDraw * 64, SkinnedBonePalette.SlotBytes);
         }
 
@@ -300,7 +277,10 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(ModelRenderer.SkinnedHeaderMats * 64, ModelRenderer.SkinnedHeaderBytes);
             Assert.Equal(256u, ModelRenderer.SkinnedMainSlotBytes);          // 128 -> 256
             Assert.Equal(256u, ShadowMapRenderer.SkinnedDepthSlotBytes);     // 64 -> 256
-            Assert.DoesNotContain("bones[", ShaderSources.SkinnedShadowDepthVert.Split("uniform Palette")[0]);
+            var vertex = new LitModelPackingTests.SpirvPacking(
+                Render3DShaderBundle.Get("shadow.cascade-skinned").Vertex.Spirv.Span);
+            var block = vertex.AssertNamedBlock(0, 0, [("LightMvp", 0)]);
+            vertex.AssertMatrix(block[0], 0);
         }
 
         // ---- Post-process UBOs (PixelPostProcess) ----
@@ -417,56 +397,6 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void SplatShaders_DeclarePointLightArrays_SizedByMaxPointLights()
-        {
-            // SplatVert/SplatFrag share the same frame UBO header (incl. the two point-light arrays) as the model
-            // pass. Same tripwire, other half in ShaderSources.SplatVert/Frag.
-            string posArray = "vec4 PointPosRadius[" + ModelRenderer.MaxPointLights + "];";
-            string colArray = "vec4 PointColorIntensity[" + ModelRenderer.MaxPointLights + "];";
-
-            Assert.True(ShaderSources.SplatVert.Contains(posArray),
-                $"SplatVert lost '{posArray}': drifted from ModelRenderer.MaxPointLights ({ModelRenderer.MaxPointLights}). Fix ShaderSources.SplatVert or the constant.");
-            Assert.True(ShaderSources.SplatVert.Contains(colArray),
-                $"SplatVert lost '{colArray}': drifted from ModelRenderer.MaxPointLights ({ModelRenderer.MaxPointLights}). Fix ShaderSources.SplatVert or the constant.");
-            Assert.True(ShaderSources.SplatFrag.Contains(posArray),
-                $"SplatFrag lost '{posArray}': drifted from ModelRenderer.MaxPointLights ({ModelRenderer.MaxPointLights}). Fix ShaderSources.SplatFrag or the constant.");
-            Assert.True(ShaderSources.SplatFrag.Contains(colArray),
-                $"SplatFrag lost '{colArray}': drifted from ModelRenderer.MaxPointLights ({ModelRenderer.MaxPointLights}). Fix ShaderSources.SplatFrag or the constant.");
-        }
-
-        [Fact]
-        public void SplatFrag_DeclaresTintTilingArray_SizedByLayerCount()
-        {
-            // The per-material params block begins with TintTiling[LayerCount]. Build the GLSL spelling from the C#
-            // SplatMaterialConfig.LayerCount so bumping the layer count without editing the shader trips. The other
-            // half lives in the SplatParams block of ShaderSources.SplatFrag, and only there since #604: the vertex
-            // stage reads no per-material data.
-            string tintTiling = "vec4 TintTiling[" + SplatMaterialConfig.LayerCount + "];";
-
-            Assert.True(ShaderSources.SplatFrag.Contains(tintTiling),
-                $"SplatFrag lost '{tintTiling}': drifted from SplatMaterialConfig.LayerCount ({SplatMaterialConfig.LayerCount}). Fix ShaderSources.SplatFrag or the constant.");
-        }
-
-        [Fact]
-        public void SplatFrag_PerLayerLoopAndArrays_SizedByLayerCount()
-        {
-            // The fragment reconstructs per-layer weight/roughness arrays and loops over the layers with the literal
-            // count. Assert the loop bound and the fixed-size float arrays are spelled with LayerCount, so the shader
-            // body stays in sync with SplatMaterialConfig.LayerCount too (not just the UBO array).
-            int n = SplatMaterialConfig.LayerCount;
-            string loop = "for (int L = 0; L < " + n + "; L++)";
-            string wArray = "float w[" + n + "] = float[" + n + "]";
-            string rghArray = "float rgh[" + n + "] = float[" + n + "]";
-
-            Assert.True(ShaderSources.SplatFrag.Contains(loop),
-                $"SplatFrag lost '{loop}': the per-layer loop bound drifted from SplatMaterialConfig.LayerCount ({n}). Fix ShaderSources.SplatFrag or the constant.");
-            Assert.True(ShaderSources.SplatFrag.Contains(wArray),
-                $"SplatFrag lost '{wArray}': the weight array size drifted from SplatMaterialConfig.LayerCount ({n}). Fix ShaderSources.SplatFrag or the constant.");
-            Assert.True(ShaderSources.SplatFrag.Contains(rghArray),
-                $"SplatFrag lost '{rghArray}': the roughness array size drifted from SplatMaterialConfig.LayerCount ({n}). Fix ShaderSources.SplatFrag or the constant.");
-        }
-
-        [Fact]
         public void AllFrameUboShaders_DeclareCascadedShadowTail()
         {
             // The cascaded shadow tail (mat4 ShadowMat[4] + vec4 ShadowParams + vec4 ShadowParams2 + vec4
@@ -479,8 +409,6 @@ namespace KhaozEngine.Tests.Render3D
             foreach (var (name, src) in new[]
             {
                 ("ModelVert", ShaderSources.ModelVert), ("ModelFrag", ShaderSources.ModelFrag),
-                ("SplatVert", ShaderSources.SplatVert), ("SplatFrag", ShaderSources.SplatFrag),
-                ("TileGroundVert", ShaderSources.TileGroundVert), ("TileGroundFrag", ShaderSources.TileGroundFrag),
                 ("SkinnedModelVert", ShaderSources.SkinnedModelVert),
                 ("SkinnedModelFrag", ShaderSources.SkinnedModelFrag),
                 ("SkinnedModelDissolveFrag", ShaderSources.SkinnedModelDissolveFrag),
@@ -498,38 +426,14 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void ModelAndSplatFrag_SampleTheShadowMap_ViaSharedHelper()
+        public void ModelFragSamplesTheShadowMapViaTheSharedHelper()
         {
-            // Both fragments must call the single-sourced PCF helper so model + terrain shadow IDENTICALLY. If either
-            // stops calling it, that surface silently stops receiving shadows (the lockstep invariant breaks).
             Assert.Contains("sampleKeyShadow(", ShaderSources.LightingCommonGlsl);
             Assert.Contains("sampleKeyShadow(ShadowMap, ShadowSamp", ShaderSources.ModelFrag);
-            Assert.Contains("sampleKeyShadow(ShadowMap, ShadowSamp", ShaderSources.SplatFrag);
-            Assert.Contains("sampleKeyShadow(ShadowMap, ShadowSamp", ShaderSources.TileGroundFrag);
-        }
-
-        // ---- Tile-ground material params block ----
-
-        [Fact]
-        public void TileGroundShaders_DeclarePointLightArrays_SizedByMaxPointLights()
-        {
-            // TileGroundVert/Frag share the same frame UBO header (incl. the two point-light arrays) as the model
-            // and splat passes. Same tripwire, other half in ShaderSources.TileGround.cs.
-            string posArray = "vec4 PointPosRadius[" + ModelRenderer.MaxPointLights + "];";
-            string colArray = "vec4 PointColorIntensity[" + ModelRenderer.MaxPointLights + "];";
-
-            Assert.True(ShaderSources.TileGroundVert.Contains(posArray),
-                $"TileGroundVert lost '{posArray}': drifted from ModelRenderer.MaxPointLights ({ModelRenderer.MaxPointLights}). Fix ShaderSources.TileGroundVert or the constant.");
-            Assert.True(ShaderSources.TileGroundVert.Contains(colArray),
-                $"TileGroundVert lost '{colArray}': drifted from ModelRenderer.MaxPointLights ({ModelRenderer.MaxPointLights}). Fix ShaderSources.TileGroundVert or the constant.");
-            Assert.True(ShaderSources.TileGroundFrag.Contains(posArray),
-                $"TileGroundFrag lost '{posArray}': drifted from ModelRenderer.MaxPointLights ({ModelRenderer.MaxPointLights}). Fix ShaderSources.TileGroundFrag or the constant.");
-            Assert.True(ShaderSources.TileGroundFrag.Contains(colArray),
-                $"TileGroundFrag lost '{colArray}': drifted from ModelRenderer.MaxPointLights ({ModelRenderer.MaxPointLights}). Fix ShaderSources.TileGroundFrag or the constant.");
         }
 
         [Fact]
-        public void TileGroundParamsBytes_MatchesGlslTail_TwoMaterialArraysPlusTwoGlobals()
+        public void TileGroundParamsBytes_MatchesTwoMaterialArraysPlusTwoGlobals()
         {
             // The TileGroundParams block is TintTiling[MaxMaterials] + Misc + Triplanar + SteepBand[MaxMaterials],
             // and BuildParams returns exactly that many vec4. A drift sizes the block's buffer wrong.
@@ -540,88 +444,26 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void TileGroundFrag_DeclaresTintTilingArray_SizedByMaxMaterials()
-        {
-            // Build the GLSL spelling from the C# constant, so raising MaxMaterials without editing the shader
-            // trips here rather than reading past the array on the GPU. The other half lives in the
-            // TileGroundParams block of ShaderSources.TileGroundFrag, and only there since #727: the vertex stage
-            // reads no per-material data.
-            string tintTiling = "vec4 TintTiling[" + TileGroundMaterialConfig.MaxMaterials + "];";
-
-            Assert.True(ShaderSources.TileGroundFrag.Contains(tintTiling),
-                $"TileGroundFrag lost '{tintTiling}': drifted from TileGroundMaterialConfig.MaxMaterials ({TileGroundMaterialConfig.MaxMaterials}). Fix ShaderSources.TileGroundFrag or the constant.");
-        }
-
-        [Fact]
-        public void TileGroundFrag_ClampsSlotsToTheLastRealMaterialLayer()
-        {
-            string maxSlot = "int maxSlot = min(" + (TileGroundMaterialConfig.MaxMaterials - 1)
-                + ", max(0, int(Misc.y + 0.5) - 1));";
-            Assert.Contains(maxSlot, ShaderSources.TileGroundFrag);
-            Assert.Contains("clamp(int(vSlots.x + 0.5), 0, maxSlot)", ShaderSources.TileGroundFrag);
-            Assert.Contains("clamp(int(vSlots.w + 0.5), 0, maxSlot)", ShaderSources.TileGroundFrag);
-        }
-
-        [Fact]
         public void TileGroundParams_AreTheirOwnFragmentOnlyBlockAtSetOne()
         {
-            // The params used to be APPENDED to the frame block, so this pinned the append offset against
-            // ModelRenderer.UboBytes. #727 gave them their own buffer, the same split #604 gave the splat pass,
-            // and what is worth pinning now is the split itself: the block is declared at set 1 binding 0, in the
-            // FRAGMENT alone. Re-declaring it in TileGroundVert would put a second buffer in the vertex stage for
-            // no reason, and folding it back into `U` would reinstate the per-material frame re-sync the unfold
-            // deleted.
-            Assert.Contains("layout(set=1, binding=0) uniform TileGroundParams {", ShaderSources.TileGroundFrag);
-            Assert.DoesNotContain("TileGroundParams", ShaderSources.TileGroundVert);
-            Assert.DoesNotContain("TintTiling", ShaderSources.TileGroundVert);
-        }
-
-        [Fact]
-        public void TileGroundFrag_BlendsCornerSlotsAndOptionalOverlay_AndRoundsSlotIds()
-        {
-            // Four corner slots and an optional overlay share the existing vertex. A float slot is read back
-            // with the +0.5 round the splat pass uses. A change to either without the C# side is a silent
-            // mis-material, so pin both spellings.
-            Assert.Contains("for (int L = 0; L < 5; L++)", ShaderSources.TileGroundFrag);
-            Assert.Contains("float w[5] = float[5]", ShaderSources.TileGroundFrag);
-            // Clamped to the last valid slot, since the index reaches the UBO array AND the texture array layer,
-            // and an out-of-range uniform-array index is undefined rather than wrapped. The maxSlot declaration
-            // above pins the shader's hard ceiling to the C# constant.
-            string firstSlot = "int slot[5] = int[5](clamp(int(vSlots.x + 0.5), 0, maxSlot)";
-            Assert.True(ShaderSources.TileGroundFrag.Contains(firstSlot),
-                $"TileGroundFrag lost '{firstSlot}': the slot clamp drifted from TileGroundMaterialConfig.MaxMaterials ({TileGroundMaterialConfig.MaxMaterials}). Fix ShaderSources.TileGroundFrag or the constant.");
-            // Only the positive overlay slot enables the fifth-layer remainder. Hard meshes still renormalise.
-            Assert.Contains("vOverlaySlot > 0.5 ? clamp(1.0 - wsum, 0.0, 1.0) : 0.0", ShaderSources.TileGroundFrag);
+            var program = Render3DShaderBundle.Get("ground.tile");
+            var binding = Assert.Single(program.Bindings, binding => binding.Set == 1 && binding.Binding == 0);
+            Assert.Equal(("TileGroundParams", GpuResourceKind.UniformBuffer), (binding.Name, binding.Kind));
+            Assert.DoesNotContain("TileGroundParams", program.Vertex.Hlsl, StringComparison.Ordinal);
+            var fragment = new LitModelPackingTests.SpirvPacking(program.Fragment.Spirv.Span);
+            uint layers = TileGroundMaterialConfig.MaxMaterials;
+            var members = fragment.AssertNamedBlock(1, 0, [("TintTiling", 0), ("Misc", layers * 16),
+                ("Triplanar", (layers + 1) * 16), ("SteepBand", (layers + 2) * 16)]);
+            fragment.AssertArray(members, 0, layers, 16);
+            fragment.AssertArray(members, 3, layers, 16);
+            fragment.AssertSampledImage(1, 1, array: true);
+            for (int bindingIndex = 5; bindingIndex <= 6; bindingIndex++)
+                fragment.AssertSampledImage(1, bindingIndex, array: false);
         }
 
         [Fact]
         public void FogBlendBlocks_AppendOneVec4WithoutChangingMatrixPrefix()
             => AtmosphereRendererTests.VerifyFogBlendLayout();
-
-        // ---- Sky background pass UBO (SkyRenderer) ----
-
-        [Fact]
-        public void SkyUbo_AppendsDirectionsAt480()
-        {
-            Assert.Equal(608, Marshal.SizeOf<SkyRenderer.SkyUbo>());
-            Assert.Equal((int)SkyRenderer.UboBytes, Marshal.SizeOf<SkyRenderer.SkyUbo>());
-            Assert.Equal(480, (int)Marshal.OffsetOf<SkyRenderer.SkyUbo>("DiscDirection"));
-            Assert.Equal(0, (int)Marshal.OffsetOf<SkyRenderer.SkyUbo>("Horizon"));
-            Assert.Equal(96, (int)Marshal.OffsetOf<SkyRenderer.SkyUbo>("DiscColor"));
-            Assert.Equal(224, (int)Marshal.OffsetOf<SkyRenderer.SkyUbo>("DiscPlace"));
-            Assert.Equal(352, (int)Marshal.OffsetOf<SkyRenderer.SkyUbo>("DiscHalo"));
-        }
-
-        [Fact]
-        public void SkyFrag_DeclaresEveryBlockMember()
-        {
-            // Assert every member of the Sky block is present (in the fragment that reads it), so a rename/reorder on
-            // the shader side that silently changes the layout trips here. Other half: ShaderSources.SkyFrag.
-            foreach (var member in new[] { "vec4 Horizon;", "vec4 Zenith;", "vec4 Res;", "vec4 Ground;",
-                "vec4 HorizonRay;", "vec4 HorizonUp;", "vec4 DiscColor[8];", "vec4 DiscPlace[8];", "vec4 DiscHalo[8];", "vec4 DiscDirection[8];" })
-                Assert.True(ShaderSources.SkyFrag.Contains(member),
-                    $"SkyFrag lost '{member}': the Sky UBO block drifted from SkyRenderer.SkyUbo. Fix ShaderSources.SkyFrag or the struct.");
-        }
 
         // ---- Water surface pass UBO (WaterRenderer) ----
 
@@ -657,12 +499,31 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(sky.SunEnabled ? 1 : 0, enabled.SkyDiscHalo[0].Z);
         }
 
+        [Theory]
+        [InlineData("water.surface")]
+        [InlineData("water.clipmap")]
+        [InlineData("water.triangle")]
+        [InlineData("water.clipmap-triangle")]
+        [InlineData("water.bounded")]
+        public void WaterBlock_MatchesTheEmbeddedStages(string id)
+        {
+            Type host = typeof(WaterRenderer.WaterUbo);
+            var members = host.GetFields().Select(field => (field.Name,
+                (uint)Marshal.OffsetOf(host, field.Name), (nuint)Marshal.SizeOf(field.FieldType)))
+                .OrderBy(member => member.Item2).ToArray();
+            var program = Render3DShaderBundle.Get(id);
+            BackgroundUboLayoutTests.VerifyUniformBlock<WaterRenderer.WaterUbo>(
+                program.Vertex.Spirv.Span, 6, 1136, members);
+            BackgroundUboLayoutTests.VerifyUniformBlock<WaterRenderer.WaterUbo>(
+                program.Fragment.Spirv.Span, 6, 1136, members);
+        }
+
         [Fact]
-        public void WaterFrag_DeclaresAllMembers()
+        public void LegacyGlsl_WaterFrag_DeclaresAllMembers()
         {
             // Assert every member of the Water block is present (in the fragment that reads it), so a
             // rename/reorder on the shader side that silently changes the layout trips here. Other half:
-            // ShaderSources.WaterFrag.
+            // FrozenWaterShaders.SurfaceFragment.
             foreach (var member in new[] { "mat4 ViewProj;", "mat4 InvViewProj;", "vec4 LightDir;", "vec4 LightColor;",
                 "vec4 CameraPos;", "vec4 DeepColor;", "vec4 ShallowColor;", "vec4 HorizonColor;", "vec4 WaveParams;",
                 "vec4 ShoreGlint;", "vec4 DetailParams;", "vec4 SkyHorizon;", "vec4 SkyZenith;",
@@ -672,12 +533,12 @@ namespace KhaozEngine.Tests.Render3D
                 "vec4 FftRotSin;", "vec4 FftSector;", "vec4 FftWave;", "vec4 BathyRect;", "vec4 BathyParams;",
                 "vec4 SurfParams;", "vec4 SurfShape;", "vec4 RenderOrigin;", "vec4 SkyGround;", "vec4 OpticsRect;", "vec4 OpticsParams;",
                 "vec4 SkyDiscColor[8];", "vec4 SkyDiscDir[8];", "vec4 SkyDiscHalo[8];", "vec4 ColumnExtinction;", "vec4 ColumnScattering;", "vec4 ColumnAlbedo;" })
-                Assert.True(ShaderSources.WaterFrag.Contains(member),
-                    $"WaterFrag lost '{member}': the Water UBO block drifted from WaterRenderer.WaterUbo. Fix ShaderSources.WaterFrag or the struct.");
+                Assert.True(FrozenWaterShaders.SurfaceFragment.Contains(member),
+                    $"WaterFrag lost '{member}': the Water UBO block drifted from WaterRenderer.WaterUbo. Fix FrozenWaterShaders.SurfaceFragment or the struct.");
         }
 
         [Fact]
-        public void WaterVert_DeclaresSameBlockAsWaterFrag()
+        public void LegacyGlsl_WaterVert_DeclaresSameBlockAsWaterFrag()
         {
             // The vertex stage only READS ViewProj, but the block must be declared identically in both stages
             // (same one-UBO-per-set buffer) or the two stages disagree on the layout the driver builds.
@@ -690,12 +551,12 @@ namespace KhaozEngine.Tests.Render3D
                 "vec4 FftRotSin;", "vec4 FftSector;", "vec4 FftWave;", "vec4 BathyRect;", "vec4 BathyParams;",
                 "vec4 SurfParams;", "vec4 SurfShape;", "vec4 RenderOrigin;", "vec4 SkyGround;", "vec4 OpticsRect;", "vec4 OpticsParams;",
                 "vec4 SkyDiscColor[8];", "vec4 SkyDiscDir[8];", "vec4 SkyDiscHalo[8];", "vec4 ColumnExtinction;", "vec4 ColumnScattering;", "vec4 ColumnAlbedo;" })
-                Assert.True(ShaderSources.WaterVert.Contains(member),
-                    $"WaterVert lost '{member}': the Water UBO block declaration drifted from WaterFrag's. Fix ShaderSources.WaterVert.");
+                Assert.True(FrozenWaterShaders.SurfaceVertex.Contains(member),
+                    $"WaterVert lost '{member}': the Water UBO block declaration drifted from WaterFrag's. Fix FrozenWaterShaders.SurfaceVertex.");
         }
 
         [Fact]
-        public void WaterClipmapVert_DeclaresSameBlockAsWaterFrag()
+        public void LegacyGlsl_WaterClipmapVert_DeclaresSameBlockAsWaterFrag()
         {
             // The clipmap grid runs its own vertex shader against the SAME resource set and the same dynamic-offset
             // buffer, so its block declaration has to match too - a drift here would reinterpret one plane's bytes
@@ -709,45 +570,67 @@ namespace KhaozEngine.Tests.Render3D
                 "vec4 FftRotSin;", "vec4 FftSector;", "vec4 FftWave;", "vec4 BathyRect;", "vec4 BathyParams;",
                 "vec4 SurfParams;", "vec4 SurfShape;", "vec4 RenderOrigin;", "vec4 SkyGround;", "vec4 OpticsRect;", "vec4 OpticsParams;",
                 "vec4 SkyDiscColor[8];", "vec4 SkyDiscDir[8];", "vec4 SkyDiscHalo[8];", "vec4 ColumnExtinction;", "vec4 ColumnScattering;", "vec4 ColumnAlbedo;" })
-                Assert.True(ShaderSources.WaterClipmapVert.Contains(member),
+                Assert.True(FrozenWaterShaders.ClipmapVertex.Contains(member),
                     $"WaterClipmapVert lost '{member}': the Water UBO block declaration drifted from WaterFrag's.");
         }
 
-        [Fact]
-        public void GroundDecalFrameUbo_MatchesItsPayloadAndShaderBlock()
+        [Theory]
+        [InlineData("")]
+        [InlineData("ambient-blob")]
+        public void GroundDecalFrameUbo_MatchesItsPayloadAndShaderBlock(string variant)
         {
             Assert.Equal((int)GroundDecalRenderer.FramePayloadBytes,
                 Marshal.SizeOf<GroundDecalRenderer.FrameUniforms>());
             Assert.Equal(64 + 2 * 16, (int)GroundDecalRenderer.FramePayloadBytes);
-            foreach (string member in new[] { "mat4 InvViewProj;", "vec4 TimeQ;", "vec4 RenderOrigin;" })
-                Assert.Contains(member, ShaderSources.DecalFrag);
+            Assert.Equal(0, Marshal.OffsetOf<GroundDecalRenderer.FrameUniforms>(nameof(GroundDecalRenderer.FrameUniforms.InvViewProj)).ToInt32());
+            Assert.Equal(64, Marshal.OffsetOf<GroundDecalRenderer.FrameUniforms>(nameof(GroundDecalRenderer.FrameUniforms.TimeQ)).ToInt32());
+            Assert.Equal(80, Marshal.OffsetOf<GroundDecalRenderer.FrameUniforms>(nameof(GroundDecalRenderer.FrameUniforms.RenderOrigin)).ToInt32());
+            var program = Render3DShaderBundle.Get("decal.ground", variant);
+            AssertBlock(program.Fragment.Hlsl, "DecalFrameParameters", ["float4x4 InvViewProj", "float4 TimeQ", "float4 RenderOrigin"]);
+            Assert.DoesNotContain("DecalFrameParameters", program.Vertex.Hlsl, StringComparison.Ordinal);
         }
 
-        // ---- Distortion offset-field pass UBO (DistortionRenderer) ----
-
         [Fact]
-        public void DistortionFrameUbo_MarshalSize_EqualsFrameBufferBytes_And_GlslBlock()
+        public void DistortionFrameUbo_MatchesItsAllocation()
         {
-            // GLSL Frame block: 2 mat4 (ViewProj, InvViewProj) + 4 vec4 (CamRight, CamUp, CamPosTime, Params) =
-            // 128 + 64 = 192 bytes. If the struct or the shader block drift apart, the per-frame distortion UBO
-            // upload smears the camera basis / params. The other half lives in ShaderSources.DistortionVert/Frag.
             Assert.Equal((int)DistortionRenderer.FrameBufferBytes, Marshal.SizeOf<DistortionRenderer.FrameUniforms>());
-            Assert.Equal(2 * 64 + 4 * 16, (int)DistortionRenderer.FrameBufferBytes);
+            Assert.Equal(192u, DistortionRenderer.FrameBufferBytes);
         }
 
         [Fact]
-        public void DistortionShaders_DeclareTheFrameBlockMembers_InBothStages()
+        public void ParticleFrameUboMatchesTheInstancedDrawLayout()
         {
-            // Assert every member of the Frame block is present in BOTH stages (one UBO per set, declared identically
-            // in vertex and fragment or the driver builds two conflicting layouts). Other half: ShaderSources.Distortion*.
-            foreach (var member in new[] { "mat4 ViewProj;", "mat4 InvViewProj;", "vec4 CamRight;",
-                "vec4 CamUp;", "vec4 CamPosTime;", "vec4 Params;" })
-            {
-                Assert.True(ShaderSources.DistortionVert.Contains(member),
-                    $"DistortionVert lost '{member}': the Frame UBO block drifted from DistortionRenderer.FrameUniforms.");
-                Assert.True(ShaderSources.DistortionFrag.Contains(member),
-                    $"DistortionFrag lost '{member}': the Frame UBO block drifted from DistortionVert's declaration.");
-            }
+            Assert.Equal(192, Marshal.SizeOf<ParticleRenderer.FrameUniforms>());
+            Assert.Equal(128, (int)Marshal.OffsetOf<ParticleRenderer.FrameUniforms>("CamRight"));
+            Assert.Equal(176, (int)Marshal.OffsetOf<ParticleRenderer.FrameUniforms>("Params"));
+        }
+
+        [Theory]
+        [InlineData("effects.line", "LineParameters", "float4x4 ViewProj")]
+        [InlineData("effects.billboard", "FogBlendParameters", "float4x4 ViewProj", "float4 FogBlend")]
+        [InlineData("effects.textured-billboard", "FogBlendParameters", "float4x4 ViewProj", "float4 FogBlend")]
+        [InlineData("effects.trail", "FogBlendParameters", "float4x4 ViewProj", "float4 FogBlend")]
+        [InlineData("effects.beam", "BeamParameters", "float4x4 ViewProj", "float4 Time")]
+        [InlineData("effects.overlay-mesh", "DrawParameters", "float4x4 ViewProj", "float4x4 World")]
+        [InlineData("effects.distortion", "EffectFrameParameters", "float4x4 ViewProj", "float4x4 InvViewProj",
+            "float4 CamRight", "float4 CamUp", "float4 CamPosTime", "float4 Params")]
+        [InlineData("effects.particle", "EffectFrameParameters", "float4x4 ViewProj", "float4x4 InvViewProj",
+            "float4 CamRight", "float4 CamUp", "float4 CamPosTime", "float4 Params")]
+        public void EffectStageBlocksMatchHostPacking(string id, string block, params string[] fields)
+        {
+            GpuShaderProgram program = Render3DShaderBundle.Get(id);
+            AssertBlock(program.Vertex.Hlsl, block, fields);
+            if (id is not ("effects.line" or "effects.overlay-mesh"))
+                AssertBlock(program.Fragment.Hlsl, block, fields);
+        }
+
+        static void AssertBlock(string hlsl, string block, string[] fields)
+        {
+            Assert.Contains("#pragma pack_matrix(column_major)", hlsl);
+            var body = Regex.Match(hlsl, @"struct " + block + @"_\d+\s*{([^}]*)}").Groups[1].Value;
+            string[] members = Regex.Matches(body, @"(float4(?:x4)? \w+)_\d+;")
+                .Select(m => m.Groups[1].Value).ToArray();
+            Assert.Equal(fields, members);
         }
 
         // ---- Starfield background pass UBO (StarfieldRenderer) ----

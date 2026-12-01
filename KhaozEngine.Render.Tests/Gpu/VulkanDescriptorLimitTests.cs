@@ -155,7 +155,6 @@ namespace KhaozEngine.Tests.Gpu
 
                 // Render3D/Rendering/OverlayMeshRenderer.cs:54
                 ["OverlayMesh"] = L(U("Draw", V, dynamic: true)),
-                // Render3D/Rendering/SilhouetteRenderer.cs:50-54, both stages read one dynamic-offset window.
                 ["Silhouette"] = L(U("Draw", VF, dynamic: true)),
                 // OverlayRenderer retains the debug layout and appends atmosphere for billboard pipelines only.
                 ["Overlay"] = L(U("U", V)),
@@ -245,6 +244,9 @@ namespace KhaozEngine.Tests.Gpu
                 // Render3D/Rendering/SkyRenderer.cs:63 and StarfieldRenderer.cs:53
                 ["Sky"] = L(AtmosphereBindings.AppendLayout(U("Sky", F))),
                 ["Starfield"] = L(U("Starfield", F)),
+                ["AO.horizon"] = L(T("DeviceDepth"), T("GeometryNormal"), T("Diffuse"), S("Point"), U("AoFrame", F)),
+                ["AO.composite"] = L(T("DeviceDepth"), T("GeometryNormal"), T("Diffuse"), S("Point"), U("AoFrame", F),
+                    T("Occlusion")),
 
                 // Render3D/Rendering/TexturedBillboardRenderer.cs:38 and TrailRenderer.cs:53
                 ["TexturedBillboard"] = L(AtmosphereBindings.AppendLayout(U("U", VF, dynamic: true), T("Tex"), S("Samp"))),
@@ -313,6 +315,7 @@ namespace KhaozEngine.Tests.Gpu
             ("DepthLineRenderer", ["DepthLine"]),
             ("DistortionRenderer", ["Distortion"]),
             ("GroundDecalRenderer", ["GroundDecal"]),
+            ("GroundDecalRenderer ambient blob", ["GroundDecal"]),
             ("ModelRenderer", ["Model"]),
             ("ModelRenderer foliage", ["Model", "Foliage"]),
             ("ModelRenderer foliage opaque", ["Model.foliageOpaque", "Foliage"]),
@@ -397,6 +400,8 @@ namespace KhaozEngine.Tests.Gpu
             ("ShadowMapRenderer cutout depth", ["Shadow.interiorFrame", "Shadow.cutout", "InteriorCut"]),
             ("SkyRenderer", ["Sky"]),
             ("StarfieldRenderer", ["Starfield"]),
+            ("OpaqueAmbientOcclusion horizon", ["AO.horizon"]),
+            ("OpaqueAmbientOcclusion composite", ["AO.composite"]),
             ("TexturedBillboardRenderer", ["TexturedBillboard"]),
             ("TrailRenderer", ["Trail"]),
             ("TransitionRenderer solid", ["Transition.solid"]),
@@ -417,15 +422,8 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void EveryShippedPipeline_StaysWithinTheRequiredMinimumDynamicUniformBuffers()
         {
-            // Masked SpriteBatch adds one layout and pipeline. Main adds certified temporal resolve and accumulation layouts and four pipeline shapes.
-            // R8a adds bounded water and prepared foliage colour, motion, opaque cascade, cutout cascade
-            // and point shadow, with BoundedWater, SceneAnchor and the empty opaque material gap.
-            // The three caustic programs each add one dense layout and pipeline row.
-            // T8-R1 keeps completeness independent of the catalogs themselves.
-            // The tile-ground relief variants add their material layout and their plain and motion pipelines, two each.
-            // The detail history adds four layouts and six pipelines.
-            Assert.Equal(81, ShippedLayouts.Count);
-            Assert.Equal(99, ShippedPipelines.Count);
+            Assert.Equal(83, ShippedLayouts.Count);
+            Assert.Equal(102, ShippedPipelines.Count);
             Assert.Equal(ShippedPipelines.Count,
                 ShippedPipelines.Select(p => p.Pipeline).Distinct(StringComparer.Ordinal).Count());
             Assert.Equal(ShippedLayouts.Keys.Order(StringComparer.Ordinal),

@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
@@ -42,7 +43,10 @@ public sealed class RendererPerfNullTraceTests
         Assert.Equal(age >= 3 ? 1 : 0, rig.Scene.LastShadowPassDiagnostics.PointTransientRowsRendered);
         Assert.Contains(observer.Passes, p => p.Key.Id == "shadow.directional");
         Assert.Contains(observer.Passes, p => p.Key.Id == (gpu ? "opaque.gpu-skinned" : "opaque.cpu-skinned"));
-        AssertDraw(gpu ? ShaderSources.SkinnedModelMotionVert : ShaderSources.ModelCpuSkinnedMotionVert, fragment: false);
+        var draws = rig.Commands.Events.Where(e => e.Op.StartsWith("draw", StringComparison.Ordinal)).ToArray();
+        string skinningProgram = gpu ? "model.skinned-motion" : "model.cpu-skinned-motion";
+        Assert.Contains(draws, e => e.Pipeline is FakePipeline { Request: { } request }
+            && request.Program?.Id == skinningProgram);
         if (age == 0) Assert.Contains(observer.Skipped, p => p.Id == "shadow.point");
         else
         {
@@ -56,15 +60,21 @@ public sealed class RendererPerfNullTraceTests
             Assert.Equal(age == 0 || invalidated, observer.Passes.Any(p => p.Key.Id == id));
             Assert.Equal(age > 0 && !invalidated, observer.Skipped.Any(p => p.Id == id));
         }
-        AssertDraw(ShaderSources.AtmosphereTransmittanceFrag, fragment: true, expected: age == 0 || invalidated);
-        AssertDraw(ShaderSources.AtmosphereMultiScatteringFrag, fragment: true, expected: age == 0 || invalidated);
-        AssertDraw(ShaderSources.AtmosphereSkyViewFrag, fragment: true);
+        AssertBundledDraw("sky.transmittance", "atmosphere.transmittance", age == 0 || invalidated);
+        AssertBundledDraw("sky.multi-scattering", "atmosphere.multiple-scattering", age == 0 || invalidated);
+        AssertBundledDraw("sky.sky-view", "atmosphere.sky-view", expected: true);
+        AssertBundledDraw("sky.background", "background.sky", expected: true);
+        AssertBundledDraw("sky.starfield", "background.starfield", expected: false);
         Assert.Equal(Trace(rig.Commands), Trace(direct.Commands));
 
-        void AssertDraw(string shader, bool fragment, bool expected = true) =>
-            Assert.Equal(expected, rig.Commands.Events.Any(e => e.Op.StartsWith("draw", System.StringComparison.Ordinal)
-                && e.Pipeline is FakePipeline { Request: { } request }
-                && (fragment ? request.FragmentGlsl : request.VertexGlsl) == shader));
+        void AssertBundledDraw(string programId, string passId, bool expected)
+        {
+            var matching = draws.Where(e => e.Pipeline is FakePipeline { Request: { Program: { Variant: "" } program } }
+                && program.Id == programId).ToArray();
+            Assert.Equal(expected, matching.Length > 0);
+            Assert.All(matching, e => Assert.Equal(passId, e.Owner?.Id));
+            Assert.Equal(matching, draws.Where(e => e.Owner?.Id == passId));
+        }
     }
 
     static GeometryTraceCommands.Event[] Trace(GeometryTraceCommands commands) =>

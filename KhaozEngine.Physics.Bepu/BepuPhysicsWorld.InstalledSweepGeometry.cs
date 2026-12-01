@@ -74,7 +74,7 @@ public sealed partial class BepuPhysicsWorld
         Vector3 requiredMin, Vector3 requiredMax)
     {
         if (!geometry.TryComposePose(pose, out RigidPose leafPose) ||
-            !InstalledPoseOperator.TryCreate(leafPose, out InstalledPoseOperator map)) return false;
+            !BepuInstalledPose.TryCreate(leafPose, out InstalledPoseOperator map)) return false;
         bool active = reference.Mobility != CollidableMobility.Static && _sim.Bodies[reference.BodyHandle].Awake;
         int index = reference.Mobility == CollidableMobility.Static
             ? _sim.Statics[_sim.Statics.HandleToIndex[reference.StaticHandle.Value]].BroadPhaseIndex : _sim.Bodies[reference.BodyHandle].Collidable.BroadPhaseIndex;

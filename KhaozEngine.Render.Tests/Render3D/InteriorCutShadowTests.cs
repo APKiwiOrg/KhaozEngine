@@ -4,7 +4,6 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -76,40 +75,20 @@ public sealed class InteriorCutShadowTests
     }
 
     [Fact]
-    public void SkinnedShadowPairsRemainUncut()
+    public void LegacyCoverageShadowFragmentsRemainUncut()
     {
-        string[] hashes = ["641265448f5a8fbed2b10a027e8b80f9fea6044d2dd223bc3d95b70c4f4293c5",
-            "798d9cb352ccc0653b9d1da24b8a0586f13a2a4f2c14802c6de5c36ecfb00061",
-            "09b5e48e5a63e3af140422a6bc3cfccb2bd7c4e8b94706dc9f234ee57d153b31",
-            "0f31914686c170254fc8841b55be8a2a2219f437b19e60bdc0044210c9d0d550"];
-        int index = 0;
-        foreach (var (vertex, fragment, name, layouts) in new[]
+        var fragments = new (string Fragment, string Sha256)[]
         {
-            (ShaderSources.SkinnedShadowDepthDissolveVert, ShaderSources.SkinnedShadowDepthDissolveFrag,
-                nameof(ShaderSources.SkinnedShadowDepthDissolveFrag), 2),
-            (ShaderSources.SkinnedShadowDepthDissolveVert, ShaderSources.SkinnedShadowDepthDissolveInvertedFrag,
-                nameof(ShaderSources.SkinnedShadowDepthDissolveInvertedFrag), 2),
-            (ShaderSources.PointShadowSkinnedDissolveVert, ShaderSources.PointShadowSkinnedDissolveFrag,
-                nameof(ShaderSources.PointShadowSkinnedDissolveFrag), 3),
-            (ShaderSources.PointShadowSkinnedDissolveVert, ShaderSources.PointShadowSkinnedDissolveInvertedFrag,
-                nameof(ShaderSources.PointShadowSkinnedDissolveInvertedFrag), 3),
-        })
+            (ShaderSources.SkinnedShadowDepthDissolveFrag, "641265448f5a8fbed2b10a027e8b80f9fea6044d2dd223bc3d95b70c4f4293c5"),
+            (ShaderSources.SkinnedShadowDepthDissolveInvertedFrag, "798d9cb352ccc0653b9d1da24b8a0586f13a2a4f2c14802c6de5c36ecfb00061"),
+            (ShaderSources.PointShadowSkinnedDissolveFrag, "09b5e48e5a63e3af140422a6bc3cfccb2bd7c4e8b94706dc9f234ee57d153b31"),
+            (ShaderSources.PointShadowSkinnedDissolveInvertedFrag, "0f31914686c170254fc8841b55be8a2a2219f437b19e60bdc0044210c9d0d550"),
+        };
+        foreach (var (fragment, sha256) in fragments)
         {
             Assert.DoesNotContain("interiorCut", fragment);
-            Assert.Equal(hashes[index++], Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(fragment.ReplaceLineEndings("\n")))));
-            var pair = SpirvCrossCompile.GlslPairToHlsl(vertex, fragment);
-            Assert.Equal(layouts, pair.Reflection.ResourceLayouts.Length);
-            Assert.All(pair.Reflection.ResourceLayouts, layout => Assert.Single(layout.Elements));
-            ShaderValidation.ValidatePair(vertex, fragment, name);
+            Assert.Equal(sha256, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(fragment.ReplaceLineEndings("\n")))));
         }
-        using var stage = new Stage();
-        stage.Frame();
-        stage.Frame();
-        var pipelines = ((FakeGpuResourceFactory)stage.Device.Factory).GraphicsPipelines;
-        foreach (string fragment in new[] { ShaderSources.SkinnedShadowDepthDissolveFrag,
-            ShaderSources.SkinnedShadowDepthDissolveInvertedFrag, ShaderSources.PointShadowSkinnedDissolveFrag,
-            ShaderSources.PointShadowSkinnedDissolveInvertedFrag })
-            Assert.Contains(pipelines, pipeline => pipeline.FragmentGlsl == fragment);
     }
 
     [Fact]
@@ -186,36 +165,6 @@ public sealed class InteriorCutShadowTests
         stage.Dispose();
         Assert.True(resized.Disposed);
     }
-
-    [Fact]
-    public void RigidPairsReflectTheCutWithoutAnotherUniformDescriptor()
-    {
-        foreach (var (vertex, fragment, set) in RigidPairs())
-        {
-            Assert.Contains(ShaderSources.InteriorCutGlsl, fragment);
-            Assert.Contains("if (vCut.w > 0.5 && interiorCut(vCut.xyz)) discard;", fragment);
-            var pair = SpirvCrossCompile.GlslPairToHlsl(vertex, fragment);
-            var layouts = pair.Reflection.ResourceLayouts;
-            Assert.Equal(set + 1, layouts.Length);
-            var buffer = Assert.Single(layouts[0].Elements);
-            Assert.Equal(GpuResourceKind.UniformBuffer, buffer.Kind);
-            Assert.Equal(GpuShaderStages.Vertex | GpuShaderStages.Fragment, buffer.Stages);
-            Assert.Equal(new[] { GpuResourceKind.TextureReadOnly, GpuResourceKind.Sampler },
-                layouts[set].Elements.Select(element => element.Kind));
-            Assert.All(layouts[set].Elements, element => Assert.Equal(GpuShaderStages.Fragment, element.Stages));
-            ShaderValidation.ValidatePair(vertex, fragment, "InteriorShadow");
-        }
-    }
-
-    internal static (string Vertex, string Fragment, int Set)[] RigidPairs() =>
-    [
-        (ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveFrag, 1),
-        (ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveInvertedFrag, 1),
-        (ShaderSources.ShadowDepthCutoutVert, ShaderSources.ShadowDepthCutoutFrag, 2),
-        (ShaderSources.ShadowDepthCutoutVert, ShaderSources.ShadowDepthCutoutInvertedFrag, 2),
-        (ShaderSources.PointShadowRigidDissolveVert, ShaderSources.PointShadowRigidDissolveFrag, 1),
-        (ShaderSources.PointShadowRigidDissolveVert, ShaderSources.PointShadowRigidDissolveInvertedFrag, 1),
-    ];
 
     internal static InteriorHeightField Field(float minimum = -2, int cells = 32) => InteriorHeightFieldBuilder.Build([new InteriorVolume
     {

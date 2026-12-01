@@ -45,5 +45,7 @@ namespace KhaozEngine.Render3D
         internal IGpuTexture ResolvedNormalTarget => _res.NormalTex!;
 
         internal IGpuTexture? ResolvedVisibilityTarget => _res.LitVisibilityTex;
+
+        internal IGpuTexture? AmbientDiffuseTargetForTests => _res.AmbientOcclusion?.DiffuseTexture;
     }
 }

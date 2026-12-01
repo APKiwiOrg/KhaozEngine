@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>Screen-space sky math mirrored by <c>SkyFrag</c> for both perspective and orthographic cameras.</summary>
+    /// <summary>Screen-space sky math mirrored by <c>sky.background</c> for both perspective and orthographic cameras.</summary>
     internal static class SkyMath
     {
         /// <summary>The sun direction the sky faces INTO, derived from the key-light travel direction. A directional
@@ -17,19 +17,7 @@ namespace KhaozEngine.Render3D.Internal
             return -Vector3.Normalize(lightDirection);
         }
 
-        /// <summary>
-        /// Place the sun disc at a screen NDC point according to <paramref name="anchor"/>: the world-anchored
-        /// point-at-infinity projection (<see cref="SunAnchor.World"/>, the default) or the legacy stylized backdrop
-        /// (<see cref="SunAnchor.StylizedBackdrop"/>). Returns <c>false</c> (disc suppressed) when the sun has no
-        /// on-screen position for that anchor (behind the camera, below the horizon, or a directional sun under an
-        /// orthographic projection). Called once per frame by <see cref="Rendering.SkyRenderer.PackUbo"/>. The shader
-        /// reads only the resulting NDC, so both anchors share the same GLSL <c>SkyFrag</c> unchanged.
-        /// </summary>
-        /// <param name="anchor">World (physical projection) or StylizedBackdrop (camera-relative placement).</param>
-        /// <param name="view">The camera view matrix (rotation used, translation ignored, w=0).</param>
-        /// <param name="projection">The camera projection matrix (used by <see cref="SunAnchor.World"/> only).</param>
-        /// <param name="sunDir">World-space direction TO the sun.</param>
-        /// <param name="ndc">Sun's screen NDC (x,y in [-1,1], y up) when visible, else <see cref="Vector2.Zero"/>.</param>
+        /// <summary>Projects the directional sun to NDC using the selected anchor.</summary>
         public static bool ProjectSunToNdc(SunAnchor anchor, Matrix4x4 view, Matrix4x4 projection, Vector3 sunDir, out Vector2 ndc)
             => anchor == SunAnchor.StylizedBackdrop
                 ? ProjectSunStylizedToNdc(view, sunDir, out ndc)
@@ -157,8 +145,7 @@ namespace KhaozEngine.Render3D.Internal
             public SkyDisc Disc { get; }
         }
 
-        /// <summary>The sky at one pixel with any number of discs, blended in order (a later disc goes over an
-        /// earlier one) and then covered by the ground band. <c>SkyFrag</c> mirrors this loop exactly.</summary>
+        /// <summary>Shades the sky at one pixel, blending discs in order before applying the ground band.</summary>
         public static Vector3 ShadeDiscs(Vector2 ndc, float aspect, Vector3 horizon, Vector3 zenith,
             ReadOnlySpan<ScreenDisc> discs, SkyHorizonFrame worldHorizon = default)
         {

@@ -20,7 +20,6 @@ namespace KhaozEngine.Tests.Gpu
         static IEnumerable<ShippedGraphicsProgram> BaseGraphicsPrograms()
         {
             // Render3D model and terrain.
-            yield return new("Model", ShaderSources.ModelVert, ShaderSources.ModelFrag, 15);
             yield return new("Foliage", ShaderSources.FoliageVert, ShaderSources.ModelFrag, 15);
             yield return new("PreparedFoliage", ShaderSources.PreparedFoliage(ShaderSources.FoliageVert, 2), ShaderSources.ModelFrag, 15);
             yield return new("PreparedFoliageOpaque", ShaderSources.PreparedFoliage(ShaderSources.FoliageVert, 2), ShaderSources.FoliageOpaqueFrag, 10);
@@ -31,128 +30,17 @@ namespace KhaozEngine.Tests.Gpu
             yield return new("PreparedFoliageDepthCutout", ShaderSources.PreparedFoliage(ShaderSources.FoliageDepthVert, 3), ShaderSources.FoliageDepthCutoutFrag);
             yield return new("PreparedFoliagePoint", ShaderSources.PreparedPointFoliageVert, ShaderSources.PointShadowRigidFrag);
             yield return new("FoliageOpaque", ShaderSources.FoliageVert, ShaderSources.FoliageOpaqueFrag, 10);
-            yield return new("ModelDissolve", ShaderSources.ModelVert, ShaderSources.ModelDissolveFrag, 15);
-            yield return new("SkinnedModel", ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelFrag, 7);
-            yield return new("SkinnedModelDissolve",
-                ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelDissolveFrag, 7);
-            // The terrain pass. One half of decision S5's regression evidence: its interpolant ORDERING is what
-            // keeps the fragment-used outputs a gap-free prefix.
-            yield return new("Splat", ShaderSources.SplatVert, ShaderSources.SplatFrag, 6);
-            // The tile-world ground pass. Same lesson applied ahead of the incident: every interpolant it emits is
-            // read by the fragment, so its pixel-input block is gap-free by construction.
-            yield return new("TileGround", ShaderSources.TileGroundVert, ShaderSources.TileGroundFrag, 6);
-            // Its relief variant (TileGroundRelief): the same vertex shader, so the same interpolants, with its own
-            // fragment and material set. Built only once a relief material loads.
-            yield return new("TileGroundRelief", ShaderSources.TileGroundVert, ShaderSources.TileGroundReliefFrag, 6);
-            yield return new("TileGroundReliefHex", ShaderSources.TileGroundVert, ShaderSources.TileGroundReliefHexFrag, 6);
 
             // Temporal variants (TEMPORAL-FOUNDATIONS-DESIGN section 3). Built only against a model target that carries
             // the motion attachment. VulkanShippedVertexLayoutTests builds one to capture them.
-            yield return new("ModelMotion", ShaderSources.ModelMotionVert, ShaderSources.ModelMotionFrag, 15);
-            yield return new("SkinnedModelMotion", ShaderSources.SkinnedModelMotionVert, ShaderSources.SkinnedModelMotionFrag, 7);
-            yield return new("SkinnedModelDissolveMotion",
-                ShaderSources.SkinnedModelMotionVert, ShaderSources.SkinnedModelDissolveMotionFrag, 7);
-            yield return new("ModelCpuSkinnedMotion", ShaderSources.ModelCpuSkinnedMotionVert, ShaderSources.ModelMotionFrag, 15);
-            yield return new("ModelCpuSkinnedDissolveMotion",
-                ShaderSources.ModelCpuSkinnedMotionVert, ShaderSources.ModelDissolveMotionFrag, 15);
             yield return new("FoliageMotion", ShaderSources.FoliageMotionVert, ShaderSources.ModelMotionFrag, 15);
             yield return new("FoliageOpaqueMotion", ShaderSources.FoliageMotionVert, ShaderSources.FoliageOpaqueMotionFrag, 10);
-            yield return new("SplatMotion", ShaderSources.SplatMotionVert, ShaderSources.SplatMotionFrag, 6);
-            yield return new("TileGroundMotion", ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundMotionFrag, 6);
-            yield return new("TileGroundReliefMotion", ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefMotionFrag, 6);
-            yield return new("TileGroundReliefHexMotion", ShaderSources.TileGroundMotionVert, ShaderSources.TileGroundReliefHexMotionFrag, 6);
-            yield return new("TexturedBillboardMotion", ShaderSources.BillboardVert, ShaderSources.TexturedBillboardMotionFrag);
-            yield return new("BeamMotion", ShaderSources.BeamVert, ShaderSources.BeamMotionFrag);
-            yield return new("TrailMotion", ShaderSources.TrailVert, ShaderSources.TrailMotionFrag);
-            yield return new("OverlayMeshMotion", ShaderSources.OverlayUnlitVert, ShaderSources.OverlayUnlitMotionFrag);
-            // The silhouette's base pair is not in this catalog (a gap that predates this plan, see its issue). Its
-            // temporal variant is, with the pipeline and layout rows the binding tests need.
-            yield return new("SilhouetteMotion", ShaderSources.SilhouetteVert, ShaderSources.SilhouetteMotionFrag);
 
-            // Render3D shadow atlas. The other half of the S5 evidence: every one of these vertex sources carries
-            // the sink that stops SPIRV-Cross dropping a declared-but-unread input and holing the signature.
-            yield return new("ShadowDepth", ShaderSources.ShadowDepthVert, ShaderSources.ShadowDepthFrag);
             yield return new("FoliageDepth", ShaderSources.FoliageDepthVert, ShaderSources.ShadowDepthFrag);
             yield return new("FoliageDepthCutout", ShaderSources.FoliageDepthVert, ShaderSources.FoliageDepthCutoutFrag);
-            yield return new("ShadowDepthDissolve",
-                ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveFrag);
-            yield return new("ShadowDepthDissolveInverted",
-                ShaderSources.ShadowDepthDissolveVert, ShaderSources.ShadowDepthDissolveInvertedFrag);
-            yield return new("SkinnedShadowDepth",
-                ShaderSources.SkinnedShadowDepthVert, ShaderSources.ShadowDepthFrag);
-            // The alpha-cutout pair (issue #15), the only depth fragments that sample a texture, and the
-            // dissolve-aware skinned vertex (issue #387), which keeps its original uncut dissolve fragment.
-            yield return new("ShadowDepthCutout",
-                ShaderSources.ShadowDepthCutoutVert, ShaderSources.ShadowDepthCutoutFrag);
-            yield return new("ShadowDepthCutoutInverted",
-                ShaderSources.ShadowDepthCutoutVert, ShaderSources.ShadowDepthCutoutInvertedFrag);
-            yield return new("SkinnedShadowDepthDissolve",
-                ShaderSources.SkinnedShadowDepthDissolveVert, ShaderSources.SkinnedShadowDepthDissolveFrag);
-            yield return new("SkinnedShadowDepthDissolveInverted",
-                ShaderSources.SkinnedShadowDepthDissolveVert, ShaderSources.SkinnedShadowDepthDissolveInvertedFrag);
 
-            // Render3D point-light shadow atlas, the same three caster variants one geometry over plus the
-            // per-row clear quad. The casters carry the same input sink the cascade ones do, for the same
-            // FXC/WARP reason. The clear pair declares no vertex input at all (it is a fullscreen triangle off
-            // gl_VertexIndex), which is why the vertex-layout sweep skips it and the hash tables do not.
-            yield return new("PointShadowRigid",
-                ShaderSources.PointShadowRigidVert, ShaderSources.PointShadowRigidFrag);
-            yield return new("PointShadowRigidDissolve",
-                ShaderSources.PointShadowRigidDissolveVert, ShaderSources.PointShadowRigidDissolveFrag);
-            yield return new("PointShadowRigidDissolveInverted",
-                ShaderSources.PointShadowRigidDissolveVert, ShaderSources.PointShadowRigidDissolveInvertedFrag);
-            yield return new("PointShadowSkinned",
-                ShaderSources.PointShadowSkinnedVert, ShaderSources.PointShadowRigidFrag);
-            yield return new("PointShadowSkinnedDissolve",
-                ShaderSources.PointShadowSkinnedDissolveVert, ShaderSources.PointShadowSkinnedDissolveFrag);
-            yield return new("PointShadowSkinnedDissolveInverted",
-                ShaderSources.PointShadowSkinnedDissolveVert, ShaderSources.PointShadowSkinnedDissolveInvertedFrag);
-            yield return new("PointShadowClear",
-                ShaderSources.PointShadowClearVert, ShaderSources.PointShadowClearFrag);
-
-            // Render3D effects and overlays.
-            yield return new("Beam", ShaderSources.BeamVert, ShaderSources.BeamFrag);
-            // Three call sites: DepthLineRenderer, and LineRenderer plus FillRenderer via OverlayRenderer.
-            yield return new("Line", ShaderSources.LineVert, ShaderSources.LineFrag);
-            yield return new("Billboard", ShaderSources.BillboardVert, ShaderSources.BillboardFrag);
-            yield return new("TexturedBillboard",
-                ShaderSources.BillboardVert, ShaderSources.TexturedBillboardFrag);
-            yield return new("Particle", ShaderSources.ParticleVert, ShaderSources.ParticleFrag);
-            yield return new("Trail", ShaderSources.TrailVert, ShaderSources.TrailFrag);
-            yield return new("Distortion", ShaderSources.DistortionVert, ShaderSources.DistortionFrag);
-            yield return new("GroundDecal", ShaderSources.DecalVert, ShaderSources.DecalFrag);
-            yield return new("OverlayMesh", ShaderSources.OverlayUnlitVert, ShaderSources.OverlayUnlitFrag);
-
-            // Render3D target outlines. Rigid masks cut interiors, skinned masks stay uncut, and both share a composite.
-            yield return new("TargetOutlineRigidFull",
-                ShaderSources.TargetOutlineMaskVert, ShaderSources.TargetOutlineRigidFullMaskFrag);
-            yield return new("TargetOutlineRigidVisible",
-                ShaderSources.TargetOutlineMaskVert, ShaderSources.TargetOutlineRigidVisibleMaskFrag);
-            yield return new("TargetOutlineComposite",
-                ShaderSources.FullscreenVert, ShaderSources.TargetOutlineCompositeFrag);
-            yield return new("TargetOutlineSkinnedFull",
-                ShaderSources.TargetOutlineSkinnedMaskVert, ShaderSources.TargetOutlineFullMaskFrag);
-            yield return new("TargetOutlineSkinnedVisible",
-                ShaderSources.TargetOutlineSkinnedMaskVert, ShaderSources.TargetOutlineVisibleMaskFrag);
-
-            // Render3D background and water.
-            yield return new("Sky", ShaderSources.SkyVert, ShaderSources.SkyFrag);
-            yield return new("Starfield", ShaderSources.StarfieldVert, ShaderSources.StarfieldFrag);
-            yield return new("Water", ShaderSources.WaterVert, ShaderSources.WaterFrag);
-            // Built lazily, only for a scene that asks for the clipmap grid, but it ships and it compiles.
-            yield return new("WaterClipmap", ShaderSources.WaterClipmapVert, ShaderSources.WaterFrag);
-            yield return new("BoundedWater", ShaderSources.BoundedWaterVert, ShaderSources.BoundedWaterFrag);
-            yield return new("WaterTriangle", ShaderSources.WaterVert, ShaderSources.WaterTriangleFrag);
-            yield return new("WaterClipmapTriangle", ShaderSources.WaterClipmapVert, ShaderSources.WaterTriangleFrag);
-            // The underwater caustic passes: the surface field, the map subtract and the sun-view sheets.
-            yield return new("WaterSurfaceField", ShaderSources.WaterSurfaceFieldVert, ShaderSources.WaterSurfaceFieldFrag);
-            yield return new("WaterCausticSubtract", ShaderSources.WaterCausticSubtractVert, ShaderSources.WaterCausticSubtractFrag);
-            yield return new("WaterCausticSheet", ShaderSources.WaterCausticSheetVert, ShaderSources.WaterCausticSheetFrag);
 
             // Render3D fullscreen passes, all sharing FullscreenVert.
-            yield return new("AtmosphereTransmittance", ShaderSources.FullscreenVert, ShaderSources.AtmosphereTransmittanceFrag);
-            yield return new("AtmosphereMultiScattering", ShaderSources.FullscreenVert, ShaderSources.AtmosphereMultiScatteringFrag);
-            yield return new("AtmosphereSkyView", ShaderSources.FullscreenVert, ShaderSources.AtmosphereSkyViewFrag);
             yield return new("PostTemporalSharpen", ShaderSources.FullscreenVert, ShaderSources.TemporalSharpenFrag);
             // Render3D temporal resolve and its depth store, sharing FullscreenVert.
             yield return new("TemporalResolve", ShaderSources.FullscreenVert, ShaderSources.TemporalResolveFrag);

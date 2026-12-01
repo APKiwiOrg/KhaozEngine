@@ -246,17 +246,18 @@ concurrency:
   group: >-
     ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
         format('cross-platform-gpu-{0}-{1}', github.event_name, github.ref) ||
-        (github.event_name == 'pull_request' && github.run_attempt == 1 &&
+        (github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1 &&
         format('cross-platform-gpu-pr-{0}', github.event.pull_request.number) ||
         format('cross-platform-gpu-{0}-{1}', github.event_name, github.run_id)) }}
   cancel-in-progress: >-
     ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-        (github.event_name == 'pull_request' && github.run_attempt == 1) }}
+        (github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1) }}
 
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, unlabeled]
   # Weekly full suite on all backends, including both Vulkan validation tiers.
   schedule:
     - cron: '0 18 * * 0'
@@ -397,6 +398,12 @@ jobs:
   # The leg table supplies the backend and shard combinations. The Scope step on push and pull_request
   # publishes whether the matrix should run. GitHub evaluates the job condition before expanding the matrix.
   legs:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (!contains(github.event.pull_request.labels.*.name, 'ci/product-only') &&
+       !contains(github.event.pull_request.labels.*.name, 'ci/gpu-by-dispatch') &&
+       (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' ||
+        github.event.label.name == 'ci/gpu-by-dispatch'))
     name: select legs
     runs-on: ubuntu-26.04
     # Takes seconds. Five minutes is the floor for a job this short.
@@ -847,8 +854,10 @@ jobs:
         env:
           BUILD_TARGET: ${{ steps.build-inputs.outputs.target }}
 
+      # Only main saves. PR runs restore main's entry, because a 1.2 GB copy per PR ref pushed the repository
+      # past its Actions cache limit and evicted other jobs' caches.
       - name: Save the NuGet package cache
-        if: runner.os == 'Windows' && matrix.primary == '1' && steps.nuget-cache.outputs.cache-hit != 'true'
+        if: runner.os == 'Windows' && matrix.primary == '1' && steps.nuget-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -1074,21 +1083,24 @@ jobs:
           mkdir -p TestResults
           spirv_probe_cache=$(mktemp -d)
           trap 'rm -rf "$spirv_probe_cache"' EXIT
+          probe() {
+            dotnet test KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --no-build --no-restore --filter FullyQualifiedName~Repeated_raw_shader_requests_report_glsl_compiles --logger "console;verbosity=detailed" 2>&1 | tee "TestResults/spirv-cache-$1.log"
+          }
           for pass in cold warm; do
-            KE_VULKAN_SPIRV_CACHE="$spirv_probe_cache" dotnet test KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --no-build --no-restore --filter FullyQualifiedName~A_second_scene_on_the_same_device_compiles_nothing_new --logger "console;verbosity=detailed" 2>&1 | tee "TestResults/spirv-cache-$pass.log"
+            KE_VULKAN_SPIRV_CACHE="$spirv_probe_cache" probe "$pass"
           done
-          KE_VULKAN_SPIRV_CACHE=off dotnet test KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --no-build --no-restore --filter FullyQualifiedName~A_second_scene_on_the_same_device_compiles_nothing_new --logger "console;verbosity=detailed" 2>&1 | tee TestResults/spirv-cache-disabled.log
+          KE_VULKAN_SPIRV_CACHE=off probe disabled
           python3 - <<'PY'
           import pathlib, re
           def counts(mode):
               output = pathlib.Path(f"TestResults/spirv-cache-{mode}.log").read_text()
-              match = re.search(r"Initial scene compiles: (\d+)\. Second scene compiles: (\d+)\.", output)
+              match = re.search(r"Initial raw shader GLSL compiles: (\d+)\. Second raw shader GLSL compiles: (\d+)\.", output)
               assert match, f"Missing compiler counters for {mode}"
               return tuple(map(int, match.groups()))
           cold, warm, disabled = counts("cold"), counts("warm"), counts("disabled")
-          assert cold[0] > 0 and cold[1] == 0, ("cold", cold)
+          assert cold == (2, 0), ("cold", cold)
           assert warm == (0, 0), ("warm", warm)
-          assert disabled[0] > 0 and disabled[1] > 0, ("disabled", disabled)
+          assert disabled == (2, 2), ("disabled", disabled)
           print(f"SPIR-V compile counters: cold={cold}, warm={warm}, disabled={disabled}")
           PY
 

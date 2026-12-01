@@ -36,8 +36,8 @@
 2948 KhaozEngine.MapEditor/MapEditorScene.cs
 2109 KhaozEngine.MapEditor.Tests/MapEditor/EditorCommandsTests.cs
 1896 KhaozEngine.MapEditor/EditorCommands.cs
-1822 KhaozEngine.Render3D/Scene3D.cs
 1808 KhaozEngine.MapEditor.Tests/MapEditor/EditorToolTests.cs
+1757 KhaozEngine.Render3D/Scene3D.cs
 1632 KhaozEngine.Render.Tests/Gpu/GoldenSnapshotTests.cs
 1298 KhaozEngine.Showcase/Room2DGui.cs
 1035 KhaozEngine.MapEdit.Tool/MutationService.cs

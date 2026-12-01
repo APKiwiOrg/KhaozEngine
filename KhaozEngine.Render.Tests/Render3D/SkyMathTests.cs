@@ -8,11 +8,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
-    /// <summary>
-    /// Pure headless coverage for the screen-space sky math (vertical gradient interpolation, sun-disc + halo
-    /// falloff, sun-direction defaulting to the key light, sun projection to screen NDC) and the settings / UBO
-    /// plumbing. No GPU; SkyMath is the single source both this test and the GLSL SkyFrag follow.
-    /// </summary>
+    /// <summary>Checks the CPU sky gradient, sun-disc shading, projection and packing.</summary>
     public class SkyMathTests
     {
         static readonly Vector3 Horizon = new(0.6f, 0.7f, 0.8f);

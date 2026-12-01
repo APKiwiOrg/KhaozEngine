@@ -97,9 +97,18 @@ internal sealed partial class PointShadowRenderer
 
     void DisposeCoverage(GpuRetireQueue? retired = null)
     {
-        foreach (var pipeline in _coveragePipelines) ResourceRetirement.Free(pipeline, retired);
-        foreach (var shaders in _coverageShaders) ResourceRetirement.Free(shaders, retired);
-        ResourceRetirement.Free(_coveragePull, retired);
+        var release = new ResourceRelease();
+        ReleaseCoverage(ref release, retired);
+        release.ThrowIfFailed();
+    }
+
+    void ReleaseCoverage(ref ResourceRelease release, GpuRetireQueue? retired = null)
+    {
+        bool released = true;
+        foreach (var pipeline in _coveragePipelines) released &= release.TryFree(pipeline, retired);
+        foreach (var shaders in _coverageShaders) released &= release.TryFree(shaders, retired);
+        released &= release.TryFree(_coveragePull, retired);
+        if (!released) return;
         _coveragePipelines = []; _coverageShaders = []; _coveragePull = null;
         _coverageCompilationReady = false;
     }

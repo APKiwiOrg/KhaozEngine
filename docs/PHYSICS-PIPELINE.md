@@ -28,6 +28,7 @@ flowchart TD
         IPW["IPhysicsWorld and IPhysicsWorldQueryView<br/>AddStatic / RemoveStatic / Step<br/>Raycast / SweepCapsule / ComputePenetration<br/>AddDynamic / RemoveDynamic / GetDynamicPose /<br/>GetDynamicVelocity / IsAwake<br/>AddConstraint / RemoveConstraint / SetConstraintTarget"]
         SHAPE["PhysicsShape (value types)<br/>Sphere / Capsule / Box / Cylinder /<br/>ConvexHull / TriangleMesh / Compound"]
         AUX["Pose / PhysicsMaterial / QueryFilter<br/>StaticHandle / RayHit / SweepHit<br/>DynamicBodyHandle / DynamicBodyDescription<br/>ConstraintHandle / ConstraintDescription"]
+        GEOMETRY["KhaozEngine.Physics.Geometry<br/>internal capsule, support and static evidence proofs"]
     end
 
     BEPU["KhaozEngine.Physics.Bepu - BepuPhysicsWorld : IPhysicsWorld<br/>(the only assembly referencing BepuPhysics)"]
@@ -41,6 +42,7 @@ flowchart TD
     IPW --- SHAPE
     IPW --- AUX
     IPW --> BEPU
+    BEPU -->|"installed geometry and candidate samples"| GEOMETRY
     BEPU --> LIB
 ```
 
@@ -49,6 +51,11 @@ jump targeting, line-of-sight, ground probes, and move-and-slide are all express
 different backend (a native Jolt/PhysX wrapper, say) is a new `KhaozEngine.Physics.<X>` package with **zero**
 changes upstream. Unlike the GPU seam there is no auto-selector yet: a consumer constructs the backend
 directly (`new BepuPhysicsWorld()`) and hands the `IPhysicsWorld` down.
+
+Bepu captures represented geometry from installed shapes and validates coverage against its own
+trees. Queries that take a read lease authenticate it against the selected view. The shared
+`KhaozEngine.Physics.Geometry` routines use the captured evidence to bound capsule sweeps, classify
+incident faces, and certify support witnesses and joins. Results use the public Physics query types.
 
 Beyond static bodies, the seam also carries dynamic rigid bodies and joints. `AddDynamic` takes a
 `PhysicsShape` (the same box/sphere/capsule/cylinder/hull/compound descriptors as statics) plus a

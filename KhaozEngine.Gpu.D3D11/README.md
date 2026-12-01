@@ -1170,11 +1170,9 @@ whose neighbours are the caller's own files.
 the vertex stage does not read, and names each survivor `TEXCOORD<location>`, so dropping the middle of a
 declared range holes the emitted signature, and FXC plus WARP miscompile a holed signature silently. It has cost
 this engine two production incidents: the shadow depth pass corrupted WARP so the main model and splat passes
-rendered no colour, and the terrain blew to flat white. The workarounds in the GLSL stay, and are now asserted
-from three directions. The shader path checks every module it compiles, pipeline creation re-checks the vertex
-bytecode an input layout is about to be validated against (so a module served from the disk cache is checked
-too), and `KhaozEngineD3D11.ValidateShaderPair` / `ValidateComputeShader` run the same path with no device at
-all, which is what the Windows CI leg calls over every shipped program on every push.
+rendered no colour, and the terrain blew to flat white. The shader path checks every module it compiles.
+Pipeline creation checks the vertex bytecode again so it also covers modules loaded from the disk cache.
+The Windows tests exercise the GLSL validation APIs and compile the bundled programs' emitted HLSL with FXC.
 
 Those two validation entry points are the half `KhaozEngine.Gpu`'s own `ShaderValidation` cannot cover: it
 cross-compiles to both shipped shading languages and stops, so it has never compiled the HLSL it produced, which is
@@ -1184,7 +1182,8 @@ precisely how both incidents got past it. They are Windows-only (FXC is `d3dcomp
 `SupportProbe` and `PortableValidator`. Compiler and signature failures remain `ShaderValidationException`.
 `D3D11FxcRejected` carries `Label`, `Profile`, the native `HResult` and `Diagnostic`.
 `D3D11UserSemanticHole` carries `Label`, `Semantic`, `FirstMissingIndex` when there is a hole, and the
-read-only `RepairSourcePaths` snapshot pointing to `ShaderSources.Shadow.cs` and `ShaderSources.Terrain.cs`.
+read-only `RepairSourcePaths` snapshot pointing to `ShaderSources.Shadow.cs` and `Shaders/ground/splat.slang`.
+The [Slang varying rules](../docs/SHADERS.md#direct3d-11-varyings) apply to bundled shadow and ground stages.
 
 **`KE_D3D11_DEBUG` compiles shaders with debug information and no optimization**, so a RenderDoc or PIX capture's
 disassembly maps back to the emitted HLSL. The flags are part of the cache key, so a debug session and an

@@ -42,7 +42,7 @@ public sealed partial class BepuPhysicsWorld
         }
         if (geometry.Mesh is { } mesh)
         {
-            if (!geometry.TryComposePose(root, out var pose) || !InstalledPoseOperator.TryCreateSupport(pose, out var map))
+            if (!geometry.TryComposePose(root, out var pose) || !BepuInstalledPose.TryCreateSupport(pose, out var map))
             { evidence.Status = PhysicsEvidenceStatus.Unsupported; return evidence; }
             if (!mesh.ProvePose(pose, map)) { evidence.Status = PhysicsEvidenceStatus.Unresolved; return evidence; }
             evidence.Mesh ??= new(mesh);

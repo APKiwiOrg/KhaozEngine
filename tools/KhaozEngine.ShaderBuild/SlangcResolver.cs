@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 
 namespace KhaozEngine.ShaderBuild;
 
-/// <summary>Finds the pinned slangc: a version-checked override, else a digest-verified download cached per version and host.</summary>
+/// <summary>Finds the pinned slangc as a version-checked override or as a download cached by its verified archive digest.</summary>
 public static class SlangcResolver
 {
     public const string OverrideVariable = "SLANGC";
@@ -33,9 +33,14 @@ public static class SlangcResolver
         string cacheRoot,
         HttpMessageHandler? handler = null,
         Func<string, string>? versionProbe = null)
-        => Resolve(pins, slangcOverride, cacheRoot, handler, versionProbe, HostRid(), SlangcCacheLock.DefaultTimeout);
+        => ResolveToolchain(pins, slangcOverride, cacheRoot, handler, versionProbe).Executable;
 
-    internal static string Resolve(
+    internal static ResolvedSlangc ResolveToolchain(
+        SlangcPins pins, string? slangcOverride, string cacheRoot,
+        HttpMessageHandler? handler = null, Func<string, string>? versionProbe = null)
+        => ResolveToolchain(pins, slangcOverride, cacheRoot, handler, versionProbe, HostRid(), SlangcCacheLock.DefaultTimeout);
+
+    internal static ResolvedSlangc ResolveToolchain(
         SlangcPins pins,
         string? slangcOverride,
         string cacheRoot,
@@ -49,7 +54,7 @@ public static class SlangcResolver
         if (!string.IsNullOrEmpty(slangcOverride))
         {
             RequireVersion(pins, slangcOverride, probe);
-            return slangcOverride;
+            return new ResolvedSlangc(slangcOverride, ArchiveSha256: null);
         }
 
         if (hostRid is null || !pins.Assets.TryGetValue(hostRid, out var asset))
@@ -59,14 +64,12 @@ public static class SlangcResolver
                 + $"Set {OverrideVariable} to a slangc {pins.Version} executable.",
                 overrideVariable: OverrideVariable);
 
-        var folder = Path.Combine(cacheRoot, pins.Version, hostRid);
+        var folder = Path.Combine(cacheRoot, "sha256", asset.Sha256);
         var executable = ExecutablePath(folder, asset);
         // Only the lock holder moves a cache folder, and only after finding no executable, so a seen one stays put.
-        if (File.Exists(executable))
-            return executable;
-
-        Install(pins, hostRid, asset, cacheRoot, folder, handler, probe, lockTimeout);
-        return executable;
+        if (!File.Exists(executable))
+            Install(pins, hostRid, asset, cacheRoot, folder, handler, probe, lockTimeout);
+        return new ResolvedSlangc(executable, asset.Sha256);
     }
 
     private static void Install(
@@ -219,3 +222,5 @@ public static class SlangcResolver
         _ => null,
     };
 }
+
+internal sealed record ResolvedSlangc(string Executable, string? ArchiveSha256);

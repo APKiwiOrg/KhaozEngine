@@ -19,7 +19,7 @@ public partial class SupportFootprintTests
         M represented = InstalledPoseOracle.Represented(rotation);
         float radius = represented.X.X.AsSingle();
         Assert.Equal(0.7960838079452515, (double)radius);
-        Assert.True(InstalledPoseOperator.TryCreate(new RigidPose(Vector3.Zero, rotation), out var old));
+        Assert.True(BepuInstalledPose.TryCreate(new RigidPose(Vector3.Zero, rotation), out var old));
         // Evaluate the old transformed-vertex enclosure's endpoints as rationals. The coefficient box
         // reaches equality, while its affine arithmetic enclosure straddles membership independently.
         R radiusSquared = R.From(radius).Square();
@@ -69,7 +69,7 @@ public partial class SupportFootprintTests
     public void RepresentedSourceMapRejectsDualInputAndUsesTwelveBitPatterns()
     {
         var pose = new RigidPose(Vector3.Zero, Quaternion.CreateFromYawPitchRoll(0.37f, 0.1f, -0.05f));
-        Assert.True(InstalledPoseOperator.TryCreate(pose, out var dual));
+        Assert.True(BepuInstalledPose.TryCreate(pose, out var dual));
         Assert.False(dual.X.IsExact && dual.Y.IsExact && dual.Z.IsExact);
         var polygon = new SupportPolygon();
         polygon.Begin(new(1), 0, 3);
@@ -85,7 +85,7 @@ public partial class SupportFootprintTests
         var singular = InstalledPoseOperator.CreateForTests(FeaturePoint.Exact(Vector3.Zero), y, z, Vector3.Zero, x, y, z);
         Assert.False(singular.IsResolved);
         Assert.Throws<InvalidOperationException>(() => polygon.BeginSource(singular));
-        Assert.True(InstalledPoseOperator.TryCreateSupport(pose, out var map));
+        Assert.True(BepuInstalledPose.TryCreateSupport(pose, out var map));
         polygon.BeginSource(map);
         Vector3[] local = [new(-1, 0, -1), new(-1, 0, 1), new(1, 0, 1)];
         for (int i = 0; i < 3; i++)
@@ -165,7 +165,7 @@ public partial class SupportFootprintTests
                 var reference = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
                 Assert.Equal(optimized, Describe(reference, members, joins));
             }
-            Assert.True(InstalledPoseOperator.TryCreateSupport(new RigidPose(pose.Position, pose.Orientation), out var map));
+            Assert.True(BepuInstalledPose.TryCreateSupport(new RigidPose(pose.Position, pose.Orientation), out var map));
             M exact = InstalledPoseOracle.Represented(pose.Orientation);
             Assert.True(SupportFootprintBounds.TryCreate(request, out var bounds));
             for (int i = 0; i < 8; i++)

@@ -565,6 +565,14 @@ namespace KhaozEngine.Gpu
             // (a recycled fence gets Reset on its next submit, and resetting one still in flight is a validation
             // error, so the drain has to have retired every in-flight submission first).
             _drainDevice();
+            ReleaseHolding(disposeBarrier);
+        }
+
+        /// <summary>Releases an unpublished queue after its owner's rollback drain attempt.</summary>
+        internal void DisposeAfterConstructionFailure() => ReleaseHolding(disposeBarrier: true);
+
+        void ReleaseHolding(bool disposeBarrier)
+        {
             List<Exception>? failures = null;
             ReleaseAll(ref failures);
             foreach (Batch b in _batches) ReleaseOwnedFence(b, ref failures);

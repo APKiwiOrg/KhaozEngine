@@ -38,56 +38,52 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuResourceLayout _layout;   // UBO (vertex)
         readonly IGpuResourceSet _set;
         readonly IGpuResourceSet _additiveSet;
-        readonly IGpuShaderSet _shaders;
-        readonly ModelVisibilityShaders _visibilityShaders = new();
-        IGpuShaderSet? _motionShaders;   // TrailMotionFrag, built only for a temporal model target
-        IGpuPipeline _additive;                // rebuilt by SetOutputs when the MRT sample count (MSAA) changes
-        IGpuPipeline _alpha;
+        readonly EffectModelPipelines _pipelines;
         IGpuBuffer? _vb;
         uint _vbCapacity;                      // capacity in vertices
 
-        public TrailRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, AtmosphereBindings? atmosphere = null)
+        public TrailRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, GpuRetireQueue retired,
+            AtmosphereBindings? atmosphere = null)
         {
             _gd = gd;
-            _ownsAtmosphere = atmosphere is null;
-            _atmosphere = atmosphere ?? new AtmosphereBindings(gd);
             var factory = gd.Factory;
+            using var construction = new ResourceConstruction(gd.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
+            _pipelines = new EffectModelPipelines(factory, "effects.trail", "effects.trail-motion",
+                modelOutputs, construction, out var shaders);
 
-            _ubo = factory.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer));
-            _additiveUbo = factory.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer));
+            _ownsAtmosphere = atmosphere is null;
+            _atmosphere = atmosphere ?? construction.Own(new AtmosphereBindings(gd));
+
+            _ubo = construction.Own(factory.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer)));
+            _additiveUbo = construction.Own(factory.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer)));
             var uniforms = new AtmosphereBindings.FogBlendUniforms { ViewProj = Matrix4x4.Identity, FogBlend = Vector4.Zero };
             gd.UpdateBuffer(_ubo, 0, in uniforms);
             uniforms.FogBlend = Vector4.UnitX;
             gd.UpdateBuffer(_additiveUbo, 0, in uniforms);
-            _layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
-                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment))));
-            _set = factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_ubo)));
-            _additiveSet = factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_additiveUbo)));
-            _shaders = factory.CreateShadersFromSpirv(ShaderSources.TrailVert, ShaderSources.TrailFrag);
+            _layout = construction.Own(factory.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
+                new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex | GpuShaderStages.Fragment)))));
+            _set = construction.Own(factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_ubo))));
+            _additiveSet = construction.Own(factory.CreateResourceSet(new GpuResourceSetDescription(_layout, _atmosphere.AppendResources(_additiveUbo))));
 
-            _additive = BuildPipeline(factory, modelOutputs, GpuBlendAttachment.Additive);
-            _alpha = BuildPipeline(factory, modelOutputs, GpuBlendAttachment.AlphaBlend);
+            _pipelines.Initialize(shaders, construction,
+                selected => BuildPipeline(factory, modelOutputs, selected, GpuBlendAttachment.Additive),
+                selected => BuildPipeline(factory, modelOutputs, selected, GpuBlendAttachment.AlphaBlend));
+            construction.Commit();
         }
 
-        /// <summary>Rebuild both pipelines for a new model-MRT output description (e.g. multisampled for MSAA - a
-        /// pipeline's sample count must match its framebuffer). Layout/shaders/buffers are kept.</summary>
+        /// <summary>Rebuild both pipelines for a new model-MRT output description.</summary>
         public void SetOutputs(GpuOutputDescription modelOutputs, GpuRetireQueue? retired = null)
         {
-            if (!ShadowVisibilityTargets.HasVisibility(modelOutputs)) _visibilityShaders.Release(retired);
-            ResourceRetirement.Free(_additive, retired);
-            ResourceRetirement.Free(_alpha, retired);
-            _additive = BuildPipeline(_gd.Factory, modelOutputs, GpuBlendAttachment.Additive);
-            _alpha = BuildPipeline(_gd.Factory, modelOutputs, GpuBlendAttachment.AlphaBlend);
-            if (MotionMath.IsTemporal(modelOutputs)) return;
-            // The old pipelines and their temporal program share the completion boundary.
-            ResourceRetirement.Free(_motionShaders, retired);
-            _motionShaders = null;
+            var factory = _gd.Factory;
+            _pipelines.Rebuild(modelOutputs, retired,
+                shaders => BuildPipeline(factory, modelOutputs, shaders, GpuBlendAttachment.Additive),
+                shaders => BuildPipeline(factory, modelOutputs, shaders, GpuBlendAttachment.AlphaBlend));
         }
 
         /// <summary>Whether the temporal program is held. For tests.</summary>
-        internal bool HoldsMotionShadersForTests => _motionShaders is not null;
+        internal bool HoldsMotionShadersForTests => _pipelines.HoldsMotionShaders;
 
-        IGpuPipeline BuildPipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs, GpuBlendAttachment color0)
+        IGpuPipeline BuildPipeline(IGpuResourceFactory factory, GpuOutputDescription modelOutputs, IGpuShaderSet shaders, GpuBlendAttachment color0)
         {
             var vertexLayout = new GpuVertexLayoutDescription(
                 new GpuVertexElement("Position", GpuVertexElementFormat.Float3),
@@ -108,11 +104,7 @@ namespace KhaozEngine.Render3D.Rendering
                 Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
                 Topology = GpuPrimitiveTopology.TriangleList,
                 ResourceLayouts = new[] { _layout },
-                ShaderSet = _visibilityShaders.TrySelect(factory, modelOutputs, ShaderSources.TrailVert,
-                    MotionMath.IsTemporal(modelOutputs) ? ShaderSources.TrailMotionFrag : ShaderSources.TrailFrag, preserve: true, out IGpuShaderSet visibilityShaders)
-                    ? visibilityShaders : MotionMath.IsTemporal(modelOutputs)
-                        ? _motionShaders ??= factory.CreateShadersFromSpirv(ShaderSources.TrailVert, ShaderSources.TrailMotionFrag)
-                        : _shaders,
+                ShaderSet = shaders,
                 VertexLayouts = new List<GpuVertexLayoutDescription> { vertexLayout },
                 Outputs = modelOutputs,
             });
@@ -141,7 +133,7 @@ namespace KhaozEngine.Render3D.Rendering
             cl.UpdateBuffer(_vb!, 0, verts);
 
             cl.SetFramebuffer(target);
-            cl.SetPipeline(blend == TrailBlend.Alpha ? _alpha : _additive);
+            cl.SetPipeline(blend == TrailBlend.Alpha ? _pipelines.Secondary : _pipelines.Primary);
             cl.SetGraphicsResourceSet(0, blend == TrailBlend.Alpha || !_atmosphere.Enabled ? _set : _additiveSet);
             cl.SetVertexBuffer(0, _vb!);
             cl.Draw((uint)verts.Length, 1, 0, 0);
@@ -157,17 +149,8 @@ namespace KhaozEngine.Render3D.Rendering
 
         public void Dispose()
         {
-            _additive.Dispose();
-            _alpha.Dispose();
-            _shaders.Dispose(); _visibilityShaders.Dispose();
-            _motionShaders?.Dispose();
-            _set.Dispose();
-            _additiveSet.Dispose();
-            _layout.Dispose();
-            _ubo.Dispose();
-            _additiveUbo.Dispose();
-            _vb?.Dispose();
-            if (_ownsAtmosphere) _atmosphere.Dispose();
+            ResourceRelease.DisposeAll(_pipelines, _set, _additiveSet, _layout, _ubo, _additiveUbo, _vb,
+                _ownsAtmosphere ? _atmosphere : null);
         }
     }
 }

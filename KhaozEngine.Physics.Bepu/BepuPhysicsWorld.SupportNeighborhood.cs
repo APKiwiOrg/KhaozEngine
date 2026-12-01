@@ -49,9 +49,8 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportNeighborhood
             throw new ArgumentException("The join span must hold elements.Length * JoinWordsFor(elements.Length) words.",
                 nameof(joins));
         // The same proven domain as the feature query: an upright probe of bounded size and a bounded band.
-        if (pose.Orientation.X != 0f || pose.Orientation.Z != 0f ||
-            probe.Radius is < 0.01f or > 2f || probe.Length > 8f || bandMetres > 0.01f ||
-            !InstalledPoseOperator.TryCreateSupport(new RigidPose(pose.Position, pose.Orientation), out _))
+        if (!PhysicsProofQueries.UprightProbe(probe, pose, bandMetres) ||
+            !BepuInstalledPose.TryCreateSupport(new RigidPose(pose.Position, pose.Orientation), out _))
             return SupportNeighborhoodResult.Refused(CapsuleFeatureStatus.Unsupported);
         QueryScratch scratch = scope.Scratch;
         SupportNeighborhoodCollector collector = scratch.Neighborhoods.Take();

@@ -26,7 +26,7 @@ maps.
 | A map-less consumer keeps today's cost | 6 (register pressure of untaken code) | 10 (unchanged program) |
 | A map-less consumer keeps today's pixels | 5 (whole fragment recompiles) | 10 (shader bytes unchanged) |
 | Plumbing | 9 | 6 (second layout, more programs and hash rows) |
-| Physically based lighting later | 8 | 7 (two fragments share GLSL helpers) |
+| Physically based lighting later | 8 | 7 (the fragments share lighting helpers) |
 | Total | 28 | 33 |
 
 The pair was then refined by measurement. The first relief fragment, with every feature in one program, cost about

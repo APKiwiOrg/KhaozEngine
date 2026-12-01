@@ -3,6 +3,7 @@ using System.Numerics;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -321,10 +322,10 @@ namespace KhaozEngine.Tests.Render3D
         /// a surface that shades differently from the geometry it was displaced by.
         /// </summary>
         [Fact]
-        public void BothStagesCarryTheMirroredShoreConstantsAndHelpers()
+        public void LegacyGlsl_BothStagesCarryTheMirroredShoreConstantsAndHelpers()
         {
             foreach (string source in new[]
-                { ShaderSources.WaterFrag, ShaderSources.WaterVert, ShaderSources.WaterClipmapVert })
+                { FrozenWaterShaders.SurfaceFragment, FrozenWaterShaders.SurfaceVertex, FrozenWaterShaders.ClipmapVertex })
             {
                 Assert.Contains($"const float KE_SHOAL_TANH_LIMIT = {WaterShoaling.TanhArgumentLimit:0.0};", source);
                 Assert.Contains($"const float KE_SURF_BACK_GAIN = {WaterShoaling.BackFaceGain:0.0};", source);
@@ -338,13 +339,13 @@ namespace KhaozEngine.Tests.Render3D
             }
             // The surge and its two extra depth taps are FRAGMENT-only: the vertex stage collapses amplitude, it
             // does not paint foam.
-            Assert.Contains("float oceanSurge(float riseN, float backFace)", ShaderSources.WaterFrag);
-            Assert.Contains("float oceanSurfFoam(float band, float surge)", ShaderSources.WaterFrag);
+            Assert.Contains("float oceanSurge(float riseN, float backFace)", FrozenWaterShaders.SurfaceFragment);
+            Assert.Contains("float oceanSurfFoam(float band, float surge)", FrozenWaterShaders.SurfaceFragment);
             Assert.Contains("surf = clamp(oceanSurfFoam(surfBand, oceanSurge(riseN, back)) * SurfParams.x, 0.0, 1.0);",
-                ShaderSources.WaterFrag);
+                FrozenWaterShaders.SurfaceFragment);
             Assert.Contains(
                 "foam = clamp(max(max(crest, band) * mask * foamStrength, surf), 0.0, 1.0);",
-                ShaderSources.WaterFrag);
+                FrozenWaterShaders.SurfaceFragment);
         }
 
         /// <summary>
@@ -354,10 +355,10 @@ namespace KhaozEngine.Tests.Render3D
         /// are cheap to catch.
         /// </summary>
         [Fact]
-        public void TheBathymetryBindingLeadsTheOceanInBothDeclarationAndFirstUse()
+        public void LegacyGlsl_TheBathymetryBindingLeadsTheOceanInBothDeclarationAndFirstUse()
         {
             foreach (string source in new[]
-                { ShaderSources.WaterFrag, ShaderSources.WaterVert, ShaderSources.WaterClipmapVert })
+                { FrozenWaterShaders.SurfaceFragment, FrozenWaterShaders.SurfaceVertex, FrozenWaterShaders.ClipmapVertex })
             {
                 Assert.True(source.IndexOf("binding=0) uniform texture2D BathyTex", StringComparison.Ordinal)
                             < source.IndexOf("binding=2) uniform texture2DArray OceanMap", StringComparison.Ordinal),
@@ -368,8 +369,8 @@ namespace KhaozEngine.Tests.Render3D
                     "the depth field must be SAMPLED before the ocean maps: the Metal cross-compiler numbers a " +
                     "stage's textures by first reference, so the wrong order swaps them silently.");
             }
-            int depthTex = ShaderSources.WaterFrag.IndexOf("sampler2D(DepthTex, Samp)", StringComparison.Ordinal);
-            Assert.True(depthTex > ShaderSources.WaterFrag.IndexOf("sampler2DArray(OceanMap, OceanSamp)",
+            int depthTex = FrozenWaterShaders.SurfaceFragment.IndexOf("sampler2D(DepthTex, Samp)", StringComparison.Ordinal);
+            Assert.True(depthTex > FrozenWaterShaders.SurfaceFragment.IndexOf("sampler2DArray(OceanMap, OceanSamp)",
                 StringComparison.Ordinal), "the scene depth is binding 4 and must be sampled last");
         }
     }

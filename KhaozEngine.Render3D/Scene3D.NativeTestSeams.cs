@@ -10,6 +10,7 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
+    internal ModelRenderer ModelForTests => _model;
     internal object BoundedWaterBufferIdentityForTests(MeshHandle mesh) => _water.DomainBufferIdentityForTests(mesh);
     internal static bool BufferMatchesIdentityForTests(IGpuBuffer buffer, object identity) => ReferenceEquals(TestObservationIdentity.For(buffer), identity);
     internal IReadOnlyList<(MeshHandle Mesh, RenderAnchor Anchor, Matrix4x4 LocalTransform, float? Opacity,

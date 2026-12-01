@@ -8,11 +8,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
-    /// <summary>
-    /// Headless coverage of the sky's disc LIST (#1041): which discs a frame draws and in what order, several bodies
-    /// in one sky and one reflection, every disc setting through the world horizon, and both uniform blocks carrying
-    /// each disc along its own direction. <c>SkyFrag</c> and the water's <c>skyAlongDirection</c> mirror these loops.
-    /// </summary>
+    /// <summary>Checks disc resolution and blending for the sky and its water reflection.</summary>
     public class SkyDiscsTests
     {
         static readonly Vector3 HorizonRgb = new(0.6f, 0.7f, 0.8f);

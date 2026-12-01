@@ -39,7 +39,7 @@ public sealed class SlangcResolverTests : IDisposable
         var first = Resolve(pins, new ServingHandler(archive));
         var reused = Resolve(pins, new FailingHandler());
 
-        Assert.Equal(Path.Combine(_cacheRoot, Version, Rid, "bin", "slangc"), first);
+        Assert.Equal(Path.Combine(PinnedFolder(pins), "bin", "slangc"), first);
         Assert.True(File.Exists(first));
         if (!OperatingSystem.IsWindows())
             Assert.True(File.GetUnixFileMode(first).HasFlag(UnixFileMode.UserExecute));
@@ -47,17 +47,29 @@ public sealed class SlangcResolverTests : IDisposable
     }
 
     [Fact]
+    public void A_same_version_pin_with_a_new_digest_resolves_the_new_archive()
+    {
+        var firstArchive = Archive("first toolchain");
+        var secondArchive = Archive("second toolchain");
+        var first = Resolve(Pins(firstArchive), new ServingHandler(firstArchive));
+        var second = Resolve(Pins(secondArchive), new ServingHandler(secondArchive));
+
+        Assert.Equal("first toolchain", File.ReadAllText(first));
+        Assert.Equal("second toolchain", File.ReadAllText(second));
+    }
+
+    [Fact]
     public void A_damaged_cache_folder_is_replaced_only_under_the_publish_lock()
     {
         var archive = Archive();
         var pins = Pins(archive);
-        var damaged = Path.Combine(_cacheRoot, Version, Rid);
+        var damaged = PinnedFolder(pins);
         Directory.CreateDirectory(Path.Combine(damaged, "lib"));
 
         using (new FileStream(Path.Combine(_cacheRoot, SlangcCacheLock.FileName), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
         {
             var refusal = Assert.Throws<ShaderBuildException>(
-                () => SlangcResolver.Resolve(pins, null, _cacheRoot, new ServingHandler(archive), _ => Version, Rid, TimeSpan.Zero));
+                () => SlangcResolver.ResolveToolchain(pins, null, _cacheRoot, new ServingHandler(archive), _ => Version, Rid, TimeSpan.Zero));
 
             Assert.Equal(ShaderBuildFailure.ToolchainMissing, refusal.Failure);
             Assert.True(Directory.Exists(Path.Combine(damaged, "lib")));
@@ -68,7 +80,7 @@ public sealed class SlangcResolverTests : IDisposable
 
         Assert.True(File.Exists(path));
         Assert.False(Directory.Exists(Path.Combine(damaged, "lib")));
-        AssertCacheHoldsOnlyThePublishedFolder();
+        AssertCacheHoldsOnlyThePublishedFolder(pins);
     }
 
     [Fact]
@@ -109,7 +121,7 @@ public sealed class SlangcResolverTests : IDisposable
 
         Assert.Equal(paths[0], paths[1]);
         Assert.True(File.Exists(paths[0]));
-        AssertCacheHoldsOnlyThePublishedFolder();
+        AssertCacheHoldsOnlyThePublishedFolder(pins);
     }
 
     [Fact]
@@ -142,7 +154,7 @@ public sealed class SlangcResolverTests : IDisposable
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(stub, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
-        var refusal = Assert.Throws<ShaderBuildException>(() => SlangcResolver.Resolve(
+        var refusal = Assert.Throws<ShaderBuildException>(() => SlangcResolver.ResolveToolchain(
             Pins(Archive()), stub, _cacheRoot, new FailingHandler(), null, Rid, SlangcCacheLock.DefaultTimeout, TimeSpan.FromMilliseconds(100)));
 
         Assert.Equal(ShaderBuildFailure.ToolTimedOut, refusal.Failure);
@@ -159,7 +171,7 @@ public sealed class SlangcResolverTests : IDisposable
         });
 
         var refusal = Assert.Throws<ShaderBuildException>(
-            () => SlangcResolver.Resolve(pins, null, _cacheRoot, new FailingHandler(), _ => Version, hostRid, SlangcCacheLock.DefaultTimeout));
+            () => SlangcResolver.ResolveToolchain(pins, null, _cacheRoot, new FailingHandler(), _ => Version, hostRid, SlangcCacheLock.DefaultTimeout));
 
         Assert.Equal(ShaderBuildFailure.ToolchainMissing, refusal.Failure);
         Assert.Equal("SLANGC", refusal.OverrideVariable);
@@ -202,14 +214,18 @@ public sealed class SlangcResolverTests : IDisposable
 
     private string Resolve(
         SlangcPins pins, HttpMessageHandler handler, string? slangcOverride = null, Func<string, string>? probe = null)
-        => SlangcResolver.Resolve(pins, slangcOverride, _cacheRoot, handler, probe ?? (_ => Version), Rid, SlangcCacheLock.DefaultTimeout);
+        => SlangcResolver.ResolveToolchain(
+            pins, slangcOverride, _cacheRoot, handler, probe ?? (_ => Version), Rid, SlangcCacheLock.DefaultTimeout).Executable;
 
-    private void AssertCacheHoldsOnlyThePublishedFolder()
+    private string PinnedFolder(SlangcPins pins) => Path.Combine(_cacheRoot, "sha256", pins.Assets[Rid].Sha256);
+
+    private void AssertCacheHoldsOnlyThePublishedFolder(SlangcPins pins)
     {
+        var archiveRoot = Path.Combine(_cacheRoot, "sha256");
         Assert.Equal(
-            [Path.Combine(_cacheRoot, SlangcCacheLock.FileName), Path.Combine(_cacheRoot, Version)],
+            [Path.Combine(_cacheRoot, SlangcCacheLock.FileName), archiveRoot],
             Directory.GetFileSystemEntries(_cacheRoot).Order(StringComparer.Ordinal));
-        Assert.Equal([Path.Combine(_cacheRoot, Version, Rid)], Directory.GetFileSystemEntries(Path.Combine(_cacheRoot, Version)));
+        Assert.Equal([PinnedFolder(pins)], Directory.GetFileSystemEntries(archiveRoot));
     }
 
     private void AssertNothingCached()

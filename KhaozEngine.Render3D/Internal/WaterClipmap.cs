@@ -4,9 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>One vertex of the <see cref="WaterGridMode.Clipmap"/> surface grid. 28 bytes, matching the vertex
-    /// layout <c>WaterRenderer</c> builds for the clipmap pipeline and the four inputs
-    /// <c>ShaderSources.WaterClipmapVert</c> declares.</summary>
+    /// <summary>The 28-byte vertex stream consumed by both water clipmap programs.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct WaterClipmapVertex
     {

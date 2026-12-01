@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using KhaozEngine.ShaderBuild;
 using Xunit;
@@ -44,6 +45,35 @@ public sealed class ShaderManifestTests : IDisposable
         var soft = Assert.Single(masked.Variants);
         Assert.Equal("soft", soft.Name);
         Assert.Equal("1", soft.Defines["SOFT"]);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("soft_1")]
+    [InlineData("visibility4-ambient5")]
+    public void Reads_named_and_default_variants(string variant)
+    {
+        var program = Assert.Single(ShaderManifest.Load(Write($$"""
+            { "programs": [{ "id": "model", "source": "sprite.slang", "vertex": "v", "fragment": "f",
+              "variants": [{ "name": {{JsonSerializer.Serialize(variant)}} }] }] }
+            """)).Programs);
+
+        Assert.Equal(variant, Assert.Single(program.Variants).Name);
+    }
+
+    [Theory]
+    [InlineData("visibility4--ambient5")]
+    [InlineData("visibility4-ambient5\n")]
+    public void Refuses_a_variant_with_an_invalid_separator_or_trailing_newline(string variant)
+    {
+        var path = Write($$"""
+            { "programs": [{ "id": "model", "source": "sprite.slang", "vertex": "v", "fragment": "f",
+              "variants": [{ "name": {{JsonSerializer.Serialize(variant)}} }] }] }
+            """);
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => ShaderManifest.Load(path));
+        Assert.Equal(ShaderBuildFailure.ManifestInvalid, refusal.Failure);
+        Assert.Equal("model", refusal.ProgramId);
     }
 
     [Theory]
@@ -102,8 +132,16 @@ public sealed class ShaderManifestTests : IDisposable
     {
         var manifest = ShaderManifest.Load(Path.Combine(AppContext.BaseDirectory, "Fixtures", "families", "programs.json"));
 
-        var program = Assert.Single(manifest.Programs);
-        Assert.Equal(("a.one", "a/one.slang"), (program.Id, program.Source));
+        var programs = manifest.Programs.OrderBy(program => program.Id, StringComparer.Ordinal)
+            .Select(program => (program.Id, program.Source));
+        Assert.Equal(
+            new[]
+            {
+                ("a.one", "a/one.slang"),
+                ("a.resource-base1", "a/resourceBase1.slang"),
+                ("a.resource-base7", "a/resourceBase7.slang"),
+            },
+            programs);
     }
 
     [Theory]

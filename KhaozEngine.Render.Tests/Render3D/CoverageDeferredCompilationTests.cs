@@ -57,7 +57,7 @@ public sealed class CoverageDeferredCompilationTests
         Assert.NotEmpty(refused);
         Assert.All(refused, program => Assert.False(program.NativeConsumed));
         Assert.Contains(fixture.Commands.PipelineBinds.OfType<FakePipeline>(), pipeline => pipeline.Request is { } r
-            && (r.VertexGlsl == ShaderSources.SkinnedModelVert || r.VertexGlsl == ShaderSources.SkinnedModelMotionVert));
+            && r.Program?.Id is "model.skinned" or "model.skinned-motion");
         fixture.Submit();
         Assert.Equal(history, fixture.History);
         fixture.Device.FailDeferredCompilation = null;
@@ -90,8 +90,63 @@ public sealed class CoverageDeferredCompilationTests
         Assert.Equal(AmbientOcclusionStatus.ResourceUnavailable, fixture.Scene.EffectiveAmbientOcclusion);
     }
 
-    static int Pipelines(CoveragePublicationFixture fixture, string vertex)
-        => fixture.Device.Resources.Pipelines.Count(pipeline => pipeline.Request?.VertexGlsl == vertex);
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StrictAoRefusalLeavesCoverageUsableAndRetryJoinsOnlyWorkingShaders(bool refuseDisposal)
+    {
+        using var fixture = new CoveragePublicationFixture(deferred: true, maxColorAttachments: 8);
+        fixture.Begin(); fixture.Queue(); fixture.Record(); fixture.Submit();
+        Assert.Contains(fixture.Evidence, entry => entry.Pass == "main");
+        var renderer = fixture.Scene.ModelForTests;
+        var outputs = new GpuOutputDescription(GpuPixelFormat.D32FloatS8UInt,
+            [.. ModelTargets.Temporal.Colour, GpuPixelFormat.R16G16B16A16Float]);
+        var device = fixture.Device;
+        string ambientMotion = AmbientDiffuseTarget.Fragment(ShaderSources.SkinnedModelMotionFrag, 4);
+        device.FailDeferredCompilation = (vertex, fragment) => vertex == ShaderSources.CoverageModelMotionVert
+            && (fragment == ambientMotion || !refuseDisposal && fragment == ShaderSources.SkinnedModelMotionFrag);
+        CoverageDeferredShaderSet? failedCleanup = null;
+        if (refuseDisposal)
+        {
+            device.BeforeDeferredGraphicsJoin = () =>
+            {
+                failedCleanup = Assert.Single(device.DeferredPrograms.OfType<CoverageDeferredShaderSet>(), shader => shader.Fails);
+                failedCleanup.RefuseNextDisposal = true;
+                device.BeforeDeferredGraphicsJoin = null;
+            };
+        }
+
+        Assert.Throws<ShaderValidationException>(() => renderer.ReplaceAmbientOutput(outputs, enabled: true));
+        if (refuseDisposal)
+        {
+            Assert.NotNull(failedCleanup);
+            Assert.False(failedCleanup.RefuseNextDisposal);
+            Assert.False(failedCleanup.Disposed);
+        }
+        Assert.False(renderer.AmbientOutputActive);
+        Assert.Null(renderer.Motion);
+        fixture.Begin(); fixture.Queue(); fixture.Record(); fixture.Submit();
+        Assert.Contains(fixture.Evidence, entry => entry.Pass == "main");
+
+        device.FailDeferredCompilation = null;
+        renderer.ReplaceAmbientOutput(outputs, enabled: true);
+        renderer.CompleteCoverageOutputRebuild();
+        Assert.False(renderer.CoverageRefused);
+        Assert.True(renderer.AmbientOutputActive);
+        fixture.Scene.ForceTemporalForTests = true;
+        fixture.Scene.Post.AmbientOcclusion.Enabled = true;
+        fixture.Begin(); fixture.Queue(); fixture.Record(); fixture.Submit();
+        Assert.Equal(AmbientOcclusionStatus.Active, fixture.Scene.EffectiveAmbientOcclusion);
+        Assert.Contains(fixture.Evidence, entry => entry.Pass == "motion");
+        if (failedCleanup is not null) Assert.True(failedCleanup.Disposed);
+    }
+
+    static int Pipelines(CoveragePublicationFixture fixture, string programOrVertex)
+        => fixture.Device.Resources.Pipelines.Count(pipeline => pipeline.Request is { } request &&
+            (request.Program?.Id ?? request.VertexGlsl) == programOrVertex);
+
+    static int LinePipelines(CoveragePublicationFixture fixture)
+        => fixture.Device.Resources.Pipelines.Count(pipeline => pipeline.Request?.ProgramId == "effects.line");
 
     // The join waits for the whole family, so joining mid-rebuild would hold back every renderer still to queue.
     [Theory]
@@ -102,10 +157,10 @@ public sealed class CoverageDeferredCompilationTests
         using var fixture = new CoveragePublicationFixture(deferred: true);
         fixture.Begin(); fixture.Queue(outlines: true); fixture.Record(); fixture.Submit();
         Assert.NotEmpty(fixture.Evidence);
-        int skinned = Pipelines(fixture, ShaderSources.SkinnedModelMotionVert), lines = Pipelines(fixture, ShaderSources.LineVert);
+        int skinned = Pipelines(fixture, "model.skinned-motion"), lines = LinePipelines(fixture);
         (int Skinned, int Lines)? atJoin = null;
         fixture.Device.BeforeDeferredGraphicsJoin = () =>
-            atJoin ??= (Pipelines(fixture, ShaderSources.SkinnedModelMotionVert), Pipelines(fixture, ShaderSources.LineVert));
+            atJoin ??= (Pipelines(fixture, "model.skinned-motion"), LinePipelines(fixture));
         if (!late) fixture.Scene.ForceTemporalForTests = true;
         fixture.Begin(); fixture.Queue(outlines: true);
         fixture.Record(false, late ? () => fixture.Scene.ForceTemporalForTests = true : null);

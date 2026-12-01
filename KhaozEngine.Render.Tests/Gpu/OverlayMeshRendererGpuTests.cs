@@ -36,8 +36,10 @@ namespace KhaozEngine.Tests.Gpu
             return (r, g, b);
         }
 
-        [GpuFact]
-        public void Overlay_mesh_draw_changes_pixels_over_an_empty_scene()
+        [GpuTheory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Overlay_mesh_draw_changes_pixels_over_an_empty_scene(bool motion)
         {
             var palette = new CollisionOverlayPalette();
             GltfMesh proxy = CollisionShapeMesh.Build(new BoxShape(Vector3.One), palette);
@@ -47,6 +49,7 @@ namespace KhaozEngine.Tests.Gpu
             {
                 handle = scene.LoadMesh(proxy);
                 CleanBackground(scene);
+                scene.ForceTemporalForTests = motion;
                 scene.Camera.Frame(Vector3.Zero, new Vector3(3.5f, 3.5f, 3.5f));
             }
 

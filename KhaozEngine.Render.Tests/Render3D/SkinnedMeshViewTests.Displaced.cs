@@ -53,17 +53,16 @@ public sealed partial class SkinnedMeshViewTests
         var colour = Assert.Single(draws, draw => draw.IndexBuffer == viewIndices && PassOf(draw.Pipeline) == "colour");
         var pipeline = Assert.IsType<FakePipeline>(colour.Pipeline);
         var colourShaders = Assert.IsType<FakeGraphicsPipelineRequest>(pipeline.Request);
-        Assert.Equal(temporal ? ShaderSources.SkinnedModelMotionVert : ShaderSources.SkinnedModelVert, colourShaders.VertexGlsl);
-        string expectedFragment = (temporal, dissolve) switch
+        string expectedProgram = (temporal, dissolve) switch
         {
-            (true, true) => ShaderSources.SkinnedModelDissolveMotionFrag,
-            (true, false) => ShaderSources.SkinnedModelMotionFrag,
-            (false, true) => ShaderSources.SkinnedModelDissolveFrag,
-            _ => ShaderSources.SkinnedModelFrag,
+            (true, true) => "model.skinned-dissolve-motion",
+            (true, false) => "model.skinned-motion",
+            (false, true) => "model.skinned-dissolve",
+            _ => "model.skinned",
         };
-        if (ShadowVisibilityTargets.HasVisibility(colourShaders.Description.Outputs))
-            expectedFragment = ShadowVisibilityTargets.Fragment(expectedFragment, motion: temporal);
-        Assert.Equal(expectedFragment, colourShaders.FragmentGlsl);
+        Assert.Equal(expectedProgram, colourShaders.Program?.Id);
+        Assert.Equal(temporal && ShadowVisibilityTargets.HasVisibility(colourShaders.Description.Outputs)
+            ? "visibility4" : "", colourShaders.Program?.Variant);
         Assert.Equal((uint)(AlternateTriangles.Length * sizeof(ushort)), viewIndices.SizeInBytes);
         Assert.All(draws.Where(draw => draw.IndexBuffer == viewIndices),
             draw => Assert.Same(viewVertices, draw.VertexBuffer));
@@ -134,7 +133,7 @@ public sealed partial class SkinnedMeshViewTests
         Assert.Equal(expected, UploadedModelPositions(frame, outline.VertexBuffer));
         if (temporal)
         {
-            Assert.Equal(ShaderSources.ModelCpuSkinnedMotionVert, Assert.IsType<FakePipeline>(colour.Pipeline).Request?.VertexGlsl);
+            Assert.Equal("model.cpu-skinned-motion", Assert.IsType<FakePipeline>(colour.Pipeline).Request?.Program?.Id);
             IGpuBuffer previous = rig.Scene.MotionResourcesForTests!.CpuPrevious;
             Assert.Equal(expected, MemoryMarshal.Cast<byte, Vector3>(UploadedData(frame, previous)).ToArray());
         }

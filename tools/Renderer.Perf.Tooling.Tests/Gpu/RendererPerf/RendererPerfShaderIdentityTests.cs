@@ -17,8 +17,6 @@ public sealed class RendererPerfShaderIdentityTests
     [InlineData(nameof(ShaderSources.ModelCpuSkinnedMotionVert))]
     [InlineData(nameof(ShaderSources.ModelMotionFrag))]
     [InlineData(nameof(ShaderSources.SkinnedModelMotionFrag))]
-    [InlineData(nameof(ShaderSources.WaterVert))]
-    [InlineData(nameof(ShaderSources.WaterClipmapVert))]
     public void Generated_source_only_change_changes_shader_digest(string field)
     {
         string name = typeof(ShaderSources).FullName + "." + field;
@@ -45,6 +43,21 @@ public sealed class RendererPerfShaderIdentityTests
         var program = GpuShaderBundle.Load(stream, key).GetCompute(id, "n256");
         Assert.Equal((128u, 1u, 1u), (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ));
         Assert.DoesNotContain(oldKey, RendererPerfExecutable.ShaderHashes.Keys);
+    }
+
+    [Theory]
+    [InlineData("water.surface", "surfaceVertex")]
+    [InlineData("water.clipmap", "clipmapVertex")]
+    [InlineData("water.triangle", "surfaceVertex")]
+    [InlineData("water.clipmap-triangle", "clipmapVertex")]
+    [InlineData("water.bounded", "boundedVertex")]
+    public void Hashed_render3d_bundle_contains_water_geometry(string id, string entry)
+    {
+        string key = RendererPerfExecutable.Render3DBundleKey;
+        byte[] bytes = RendererPerfExecutable.ShaderBundlesByName()[key];
+        Assert.Equal(RendererPerfRecipe.Hash(bytes), RendererPerfExecutable.ShaderHashes[key]);
+        using var stream = new MemoryStream(bytes);
+        Assert.Equal(entry, GpuShaderBundle.Load(stream, key).Get(id).Vertex.EntryPoint);
     }
 
     static string Hash(string source) => RendererPerfRecipe.Hash(Encoding.UTF8.GetBytes(source));

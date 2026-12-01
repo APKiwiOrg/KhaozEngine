@@ -18,11 +18,11 @@ public partial class SupportFootprintTests
     {
         var pose = new RigidPose(new(0, -0.25f, 0),
             Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6));
-        Assert.True(InstalledPoseOperator.TryCreate(pose, out var map));
+        Assert.True(BepuInstalledPose.TryCreate(pose, out var map));
         var sx = map.Y.X.Bounds;
         var sy = map.Y.Y.Bounds;
         _output.WriteLine($"legacy source X=[{sx.Lower:R},{sx.Upper:R}] Y=[{sy.Lower:R},{sy.Upper:R}]");
-        Assert.True(InstalledPoseOperator.TryCreateSupport(pose, out var support));
+        Assert.True(BepuInstalledPose.TryCreateSupport(pose, out var support));
         Vector3 column = InstalledSupportPoseTests.Point(support.Y);
         _output.WriteLine($"support column X={column.X:R} Y={column.Y:R}");
         Assert.InRange((double)column.X, sx.Lower, sx.Upper);
@@ -64,7 +64,7 @@ public partial class SupportFootprintTests
         Assert.True(heightCells > 1_000_000_000);
         Assert.True(stationaryCells > 1_000_000);
         _output.WriteLine($"layout witness={Unsafe.SizeOf<SupportFootprintWitness>()} member={Unsafe.SizeOf<SupportFootprintMember>()}");
-        var memberType = typeof(BepuPhysicsWorld).Assembly.GetType("KhaozEngine.Physics.Bepu.SupportFootprintCollector+Member")!;
+        var memberType = typeof(SupportFootprintProof).Assembly.GetType("KhaozEngine.Physics.Geometry.SupportFootprintProof+Member")!;
         var size = typeof(Unsafe).GetMethod(nameof(Unsafe.SizeOf))!.MakeGenericMethod(memberType).Invoke(null, null);
         _output.WriteLine($"collector member={size} legacy witness={Unsafe.SizeOf<LegacyFootprintWitness>()} " +
             $"legacy member={Unsafe.SizeOf<LegacyFootprintMember>()} legacy collector member={Unsafe.SizeOf<LegacyCollectorMember>()}");

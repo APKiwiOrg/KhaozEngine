@@ -1,0 +1,10 @@
+{
+  "programs": [
+    { "id": "decal.ground", "source": "ground.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "", "defines": { "KHAOZ_AMBIENT_BLOB": "0" } },
+        { "name": "ambient-blob", "defines": { "KHAOZ_AMBIENT_BLOB": "1" } }
+      ]
+    }
+  ]
+}

@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Text.Json;
 using KhaozEngine.Render3D;
-using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Render3D;
 using Xunit;
 
@@ -58,7 +57,7 @@ public sealed class RendererPerfRecipeTests
             rig.Frame(1920, 1080, scene => recipe.Queue(scene, 64), commands);
             Assert.Equal(terrain, commands.IndexedDraws.Count(draw =>
                 draw.Pipeline is FakePipeline { Request: { } request }
-                && request.VertexGlsl == ShaderSources.SplatMotionVert));
+                && request.Program?.Id == "ground.splat-motion"));
             Assert.Equal(terrain + buildings + props, rig.Scene.DrawnInstances);
             Assert.Equal(0, rig.Scene.CulledInstances);
             Assert.Equal(terrain == 0 ? 0 : 1, rig.Scene.LiveSplatMaterialCount);
@@ -158,7 +157,7 @@ public sealed class RendererPerfRecipeTests
             Assert.Equal(0, rig.Scene.CulledSkinnedInstances);
             Assert.Equal(32, commands.IndexedDraws.Count(draw =>
                 draw.Pipeline is FakePipeline { Request: { } request }
-                && request.VertexGlsl == ShaderSources.SkinnedModelMotionVert));
+                && request.Program?.Id == "model.skinned-motion"));
             Assert.Equal(0, rig.Scene.LastShadowPassDiagnostics.PointStaticRebuilds);
             Assert.Equal(1, rig.Scene.LastShadowPassDiagnostics.PointDynamicRenders);
             Assert.Equal(1, rig.Scene.LastShadowPassDiagnostics.PointTransientRowsRendered);

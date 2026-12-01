@@ -227,11 +227,9 @@ because the next reader will have the same instinct.
 
 ### The alternative that was taken instead
 
-Split by render domain into `ShaderSources.<Domain>.cs` partial-class files: Lighting, Model,
-Terrain, Shadow, Effects, Post, Decal, Sky. These are responsibility boundaries, not line-count cuts,
-which is what makes this a legitimate split rather than the two-god-halves failure. `partial` keeps
-all 158 external call sites working untouched, and const-concatenation across the partials
-(`ModelFrag` splicing in `LightingCommonGlsl`) still resolves at compile time exactly as before.
+The split grouped the original GLSL by rendering responsibility in `ShaderSources.<Domain>.cs` partials.
+The partial class kept the original call sites and compile-time concatenation intact. The same ownership
+boundaries guide the [shader families](../SHADERS.md#engine-programs) as they move to Slang.
 
 The ratchet result: `.filesize-baseline` went from 24 entries to 23. The 2624-line entry did not get
 frozen at a lower number, it left the debt list entirely, because every partial is comfortably under
@@ -254,10 +252,3 @@ rendering bug that no unit test catches, so it was proven three independent ways
 3. **GPU goldens on real Metal.** `KE_GPU_TESTS=1` turns 250 otherwise-skipped tests on. All 250 ran
    and passed. Worth noting for future work here: a plain `dotnet test` SKIPS every GPU golden, so a
    shader change that only ever saw the default suite has not been visually verified at all.
-
-### Residual case
-
-`DecalFrag` alone is 449 lines and is one indivisible const, so `ShaderSources.Decal.cs` is ~500 and a
-future decal feature could push that single file toward the cap with no further split available.
-That is the one place in this family where an exemption might genuinely be the right answer later.
-It is not the right answer for a 2624-line grab bag today.

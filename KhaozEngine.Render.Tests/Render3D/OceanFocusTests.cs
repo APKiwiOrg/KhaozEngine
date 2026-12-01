@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -524,12 +525,8 @@ namespace KhaozEngine.Tests.Render3D
         // ---- Mirror drift -------------------------------------------------------------------------------------
 
         [Fact]
-        public void BothShaderStagesCarryTheSameSamplingFrameHelpersAndLiterals()
+        public void LegacyGlsl_BothShaderStagesCarryTheSameSamplingFrameHelpersAndLiterals()
         {
-            // The GPU has the only copy that ships, so a mirror that drifts from it is worse than no mirror: every
-            // test above would keep passing while the surface did something else. Guard the helper names and the
-            // literals in both stages (the block is spliced into each), the same way UboLayoutTests guards the
-            // UBO members.
             foreach (string token in new[]
             {
                 "vec2 oceanRotAdd(", "vec2 oceanToSample(", "vec2 oceanToWorld(", "vec2 oceanUnitRot(",
@@ -538,10 +535,10 @@ namespace KhaozEngine.Tests.Render3D
                 "KE_WARP_PEAK = 1.7", "KE_WARP_FREQ_B = 0.57",
             })
             {
-                Assert.True(KhaozEngine.Render3D.Internal.ShaderSources.WaterVert.Contains(token),
-                    $"WaterVert lost '{token}': the sampling frame drifted from OceanFocus. Fix ShaderSources.WaterFft.cs or the mirror.");
-                Assert.True(KhaozEngine.Render3D.Internal.ShaderSources.WaterFrag.Contains(token),
-                    $"WaterFrag lost '{token}': the sampling frame drifted from OceanFocus. Fix ShaderSources.WaterFft.cs or the mirror.");
+                Assert.True(FrozenWaterShaders.SurfaceVertex.Contains(token),
+                    $"Frozen water vertex fixture lacks '{token}'. Live sampling frame changes belong in khaoz.waterfft and OceanFocusGpuTests.");
+                Assert.True(FrozenWaterShaders.SurfaceFragment.Contains(token),
+                    $"Frozen water fragment fixture lacks '{token}'. Live sampling frame changes belong in khaoz.waterfft and OceanFocusGpuTests.");
             }
 
             Assert.Equal(1e-8f, OceanFocus.MinFocusDistanceSquared);

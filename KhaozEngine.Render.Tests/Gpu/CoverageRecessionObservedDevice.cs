@@ -37,6 +37,8 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
     internal readonly Dictionary<IGpuResourceSet, GpuResourceSetDescription> Sets = [];
     internal readonly Dictionary<IGpuResourceLayout, GpuResourceLayoutDescription> Layouts = [];
     internal readonly Dictionary<IGpuPipeline, GpuPipelineDescription> Pipelines = [];
+    internal readonly Dictionary<IGpuShaderSet, GpuShaderProgram> CompiledGraphics = [];
+    internal readonly Dictionary<IGpuTexture, GpuTextureDescription> TextureDescriptions = [];
     readonly Dictionary<IGpuShaderSet, (string Vertex, string Fragment)> shaderPairs = [];
     internal readonly Dictionary<IGpuShaderSet, GpuShaderCompileOptions> ShaderOptions = [];
     internal readonly List<(string Source, GpuShaderCompileOptions Options)> ComputeShaders = [];
@@ -82,7 +84,12 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
     }
     public IGpuTexture CreateTexture(in GpuTextureDescription d)
     {
-        try { return Track(inner.Factory.CreateTexture(d)); }
+        try
+        {
+            var texture = Track(inner.Factory.CreateTexture(d));
+            TextureDescriptions.Add(texture, d);
+            return texture;
+        }
         catch (Exception error) { Capture(nameof(CreateTexture), error); throw; }
     }
     public IGpuFramebuffer CreateFramebuffer(IGpuTexture? depth, params IGpuTexture[] color)
@@ -122,12 +129,14 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
         try
         {
             var shaders = Track(inner.Factory.CreateShaders(program));
+            CompiledGraphics.Add(shaders, program);
             ShaderOptions.Add(shaders, new GpuShaderCompileOptions(program.VertexPreciseMath));
             return shaders;
         }
         catch (Exception error) { Capture(nameof(CreateShaders), error); throw; }
     }
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => CreateComputeShaderFromSpirv(source, default);
+    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program) => Track(inner.Factory.CreateComputeShader(program));
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source, GpuShaderCompileOptions options)
     {
         ComputeShaders.Add((source, options));

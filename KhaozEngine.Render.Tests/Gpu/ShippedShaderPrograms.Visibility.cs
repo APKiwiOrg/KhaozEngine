@@ -19,22 +19,13 @@ public static partial class ShippedShaderPrograms
         }
         foreach (ShippedGraphicsProgram program in BaseGraphicsPrograms())
         {
-            bool lit = program.Name is "Model" or "Foliage" or "PreparedFoliage" or "PreparedFoliageMotion" or "PreparedFoliageOpaque" or "PreparedFoliageOpaqueMotion"
-                or "ModelDissolve" or "SkinnedModel"
-                or "SkinnedModelDissolve" or "Splat" or "TileGround" or "TileGroundRelief" or "TileGroundReliefHex"
-                or "ModelMotion" or "SkinnedModelMotion"
-                or "SkinnedModelDissolveMotion" or "ModelCpuSkinnedMotion" or "ModelCpuSkinnedDissolveMotion"
-                or "FoliageOpaque" or "FoliageOpaqueMotion" or "FoliageMotion" or "SplatMotion" or "TileGroundMotion"
-                or "TileGroundReliefMotion" or "TileGroundReliefHexMotion";
-            bool preserve = program.Name is "TexturedBillboard" or "Beam" or "Trail" or "OverlayMesh"
-                or "TexturedBillboardMotion" or "BeamMotion" or "TrailMotion" or "OverlayMeshMotion" or "SilhouetteMotion";
-            if (!lit && !preserve) continue;
+            bool lit = program.Name is "Foliage" or "PreparedFoliage" or "PreparedFoliageMotion" or "PreparedFoliageOpaque" or "PreparedFoliageOpaqueMotion"
+                or "FoliageOpaque" or "FoliageOpaqueMotion" or "FoliageMotion";
+            if (!lit) continue;
             yield return new(program.Name + "Visibility", program.VertexGlsl,
                 ShadowVisibilityTargets.Fragment(program.FragmentGlsl,
-                    program.Name.Contains("Motion", StringComparison.Ordinal), preserve), program.WaterVolumeBinding);
+                    program.Name.Contains("Motion", StringComparison.Ordinal)), program.WaterVolumeBinding);
         }
-        yield return new("SilhouetteVisibility", ShaderSources.SilhouetteVert,
-            ShadowVisibilityTargets.Fragment(ShaderSources.SilhouetteFrag, false, preserve: true));
         foreach (ShippedGraphicsProgram program in TemporalDetailPrograms()) yield return program;
     }
 }

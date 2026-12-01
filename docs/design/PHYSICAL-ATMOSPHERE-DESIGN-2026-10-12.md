@@ -16,10 +16,10 @@ owner, before each is planned.
 
 ## The problem
 
-The engine sky (`SkySettings`, `SkyFrag`, `SkyMath`) is a two-colour ramp between a horizon and a zenith colour
+The palette sky (`SkySettings`, `sky.background`, `SkyMath`) is a two-colour ramp between a horizon and a zenith colour
 with a sun disc, a halo and extra discs. Games feed it hand-calibrated day, dusk and night palettes through
-`SunCycle`, and the same palettes set the key light, fill and ambient. There is no scattering model, no cloud of
-any kind and no fog term anywhere in the engine ([#45](https://github.com/APKiwiOrg/KhaozEngine/issues/45)).
+`SunCycle`, and the same palettes set the key light, fill and ambient. The physical sky and distance fog
+share a scattering model so they can follow sun angle and altitude instead of the palette gradient.
 
 Grimhollow's owner asked for a higher fidelity sky with a smooth atmospheric gradient and moving realistic
 clouds. Grimhollow uses the screen-space ramp, so its horizon colour does not stay on the horizon when the camera
@@ -101,7 +101,7 @@ defaults to false, so every existing scene, Ruinborne included, renders as befor
 **`AtmosphereModel`**, a public CPU implementation of the same model the shaders evaluate: transmittance, single
 scattering, the multi-scattering approximation, sky radiance along a direction and the derived lighting. It is the
 test oracle, and it drives the lighting so nothing is read back from the GPU. Shader functions name the C# method
-they mirror, the convention `SkyMath` and `SkyFrag` already follow.
+they mirror, as the procedural background follows `SkyMath`.
 
 **`AtmosphereRenderer`**, internal. It owns the LUT render targets and passes, the atmosphere UBO and the binding
 shared with every participating pipeline.
@@ -134,7 +134,8 @@ probe system needs (D3).
 
 ### Lookup textures
 
-Half-float render targets drawn by fullscreen fragment passes, the pattern the engine already uses.
+The bundled fullscreen passes draw into half-float render targets. The
+[shader inventory](../SHADERS.md#atmosphere-and-backgrounds) lists their inputs and shared transport.
 
 | LUT | Size | Rebuilt when |
 | --- | --- | --- |
@@ -159,13 +160,13 @@ it is enabled.
 
 ### Water
 
-`skyAlongDirection` in `WaterFrag` gets an atmosphere branch that samples the sky-view LUT, so reflections match
-the sky. `SkyMath`'s water mirror gains the same branch through `AtmosphereModel`.
+The water surface samples the sky-view LUT so reflections match the sky. The compiled routes use
+`khaoz.atmosphere`, and the CPU mirror uses `AtmosphereModel`.
 
 ### Distance fog
 
-One shared GLSL chunk, `AtmosphereFogGlsl`, with its bindings chunk, spliced by string concatenation the way
-`LightingCommonGlsl` is.
+The compiled effect, decal and water surface programs import the resource-free functions in `khaoz.atmosphere`.
+Remaining GLSL fog consumers compose `AtmosphereFogGlsl` with their declared bindings.
 
 - **Transmittance.** Optical depth from the camera to the fragment through exponential height densities: the
   atmosphere's ground-level Rayleigh and Mie extinction and the haze term, each with its scale height, all scaled
@@ -204,18 +205,17 @@ One shared GLSL chunk, `AtmosphereFogGlsl`, with its bindings chunk, spliced by 
   arithmetic for byte identity. Uncovered taps count as lit, so distant shadowed valley haze beyond the atlas
   and fog on non-lit consumers remain uncorrected. The volume in #1364 also leaves a separate ground-mist
   layer with its own base height open. Haze extinguishes only and takes the Earth air's colour.
-- **Where it applies.** `ModelFrag`, `ModelDissolveFrag`, `SkinnedModelFrag`, `SkinnedModelDissolveFrag`,
-  `SplatFrag`, `TileGroundFrag`, the foliage path, `WaterFrag`, `DecalFrag`, `BillboardFrag`,
-  `TexturedBillboardFrag`, `ParticleFrag`, `TrailFrag` and `BeamFrag`. Debug lines and `DistortionFrag` are left
-  alone.
+- **Where it applies.** Opaque model, skinned, splat, tile-ground and foliage receivers, plus water and
+  ground decals. Within the compiled effects family, billboards, textured billboards, particles, trails
+  and beams apply fog to their colour. Debug lines and distortion have no atmosphere bindings.
 - **Blend handling.** Opaque and alpha-blended draws use the full blend. Decals fog their own colour so their blend
   over an already fogged surface stays correct. Additive effects are attenuated by `T` only, so sparks do not turn
   into glowing fog.
-- **Bindings.** A small atmosphere UBO plus the sky-view LUT at one binding shared by every participating
-  pipeline. Since 20.40.0 the UBO ends with `FogScatter` (Rayleigh and Mie scattering at the camera's scaled
-  altitude), `FogSource` (the multiple-scattering term and the onset) and `FogHorizon` (the sine and cosine of the
-  fog's horizon angle, a per-frame constant of the phase ratio), 368 bytes in all. The exact slots are fixed in the plan against each pipeline's layout. When the atmosphere is off, a
-  uniform flag makes the chunk a no-op, so there are no pipeline permutations.
+- **Bindings.** Each participating pipeline binds the atmosphere uniform, sky-view LUT and sampler in its own
+  layout. Compiled entries pass those resources into `khaoz.atmosphere`. The 384-byte uniform ends with
+  `FogScatter` (Rayleigh and Mie scattering at the camera's scaled altitude), `FogSource` (multiple scattering
+  and onset), `FogHorizon` (sine and cosine of the fog horizon angle) and `FogShadow` (key-light weights and
+  tap count). A uniform flag disables fog without a separate shader variant.
 
 ## Phase 1, lighting
 

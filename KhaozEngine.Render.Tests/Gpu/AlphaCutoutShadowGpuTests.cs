@@ -81,9 +81,10 @@ namespace KhaozEngine.Tests.Gpu
             => Matrix4x4.CreateRotationX(facesLight ? -MathF.PI / 3f : 2f * MathF.PI / 3f)
              * Matrix4x4.CreateTranslation(0f, 1.5f, 0f);
 
-        static byte[] RenderBox(Hole hole, float alphaCutoff) => Render(MeshPrimitives.Box(1f), BoxXform, hole, alphaCutoff);
+        static byte[] RenderBox(Hole hole, float alphaCutoff, bool inverted = false) =>
+            Render(MeshPrimitives.Box(1f), BoxXform, hole, alphaCutoff, inverted);
 
-        static byte[] Render(GltfMesh casterMesh, Matrix4x4 casterXform, Hole hole, float alphaCutoff)
+        static byte[] Render(GltfMesh casterMesh, Matrix4x4 casterXform, Hole hole, float alphaCutoff, bool inverted = false)
         {
             MeshHandle floor = default, caster = default;
             return Render3DSnapshot.Capture(W, H,
@@ -104,7 +105,12 @@ namespace KhaozEngine.Tests.Gpu
                 drawFrame: scene =>
                 {
                     scene.Draw(floor, Matrix4x4.Identity, new Color(0.60f, 0.61f, 0.63f, 1f));
-                    scene.Draw(caster, casterXform);
+                    scene.Draw(new RigidInstanceDraw(caster, casterXform)
+                    {
+                        // A sub-ULP threshold selects the inverted pass without thinning its shadow.
+                        Dissolve = inverted ? 1e-8f : 0f,
+                        InvertShadowDissolve = inverted
+                    });
                 },
                 frames: 2);
         }
@@ -140,11 +146,13 @@ namespace KhaozEngine.Tests.Gpu
             return 0.299f * r / (255f * n) + 0.587f * g / (255f * n) + 0.114f * b / (255f * n);
         }
 
-        [GpuFact]
-        public void A_cutout_hole_leaves_the_receiver_under_it_lit_while_the_rest_still_casts()
+        [GpuTheory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void A_cutout_hole_leaves_the_receiver_under_it_lit_while_the_rest_still_casts(bool inverted)
         {
-            byte[] opaque = RenderBox(Hole.CentreBand, alphaCutoff: 0f);     // the same texture, loaded OPAQUE: no clip
-            byte[] mask = RenderBox(Hole.CentreBand, alphaCutoff: 0.5f);     // loaded MASK: the centre band is a hole
+            byte[] opaque = RenderBox(Hole.CentreBand, alphaCutoff: 0f, inverted);
+            byte[] mask = RenderBox(Hole.CentreBand, alphaCutoff: 0.5f, inverted);
 
             float opaqueLeft = ShadowRatio(opaque, BoxLeftProbes), opaqueCentre = ShadowRatio(opaque, CentreProbes);
             float opaqueRight = ShadowRatio(opaque, BoxRightProbes);

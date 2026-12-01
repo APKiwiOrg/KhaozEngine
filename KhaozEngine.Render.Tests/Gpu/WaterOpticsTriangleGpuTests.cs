@@ -18,42 +18,6 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed partial class WaterOpticsTriangleGpuTests(ITestOutputHelper output)
 {
-    const string Diagnostic = @"#version 450
-#extension GL_EXT_control_flow_attributes : require
-layout(local_size_x=1) in;
-layout(std430,set=0,binding=0) buffer Results { uvec4 Values[]; };
-layout(std140,set=0,binding=1) uniform Inputs {
-    vec4 OpticsRect;
-    vec4 OpticsParams;
-    vec4 Queries[128];
-};
-layout(set=0,binding=10) uniform texture2D OpticsTex;
-layout(set=0,binding=11) uniform sampler OpticsSamp;
-layout(std140,set=0,binding=2) uniform Unused2 { vec4 Keep2; };
-layout(std140,set=0,binding=3) uniform Unused3 { vec4 Keep3; };
-layout(std140,set=0,binding=4) uniform Unused4 { vec4 Keep4; };
-layout(std140,set=0,binding=5) uniform Unused5 { vec4 Keep5; };
-layout(std140,set=0,binding=6) uniform Unused6 { vec4 Keep6; };
-layout(std140,set=0,binding=7) uniform Unused7 { vec4 Keep7; };
-layout(std140,set=0,binding=8) uniform Unused8 { vec4 Keep8; };
-layout(std140,set=0,binding=9) uniform Unused9 { vec4 Keep9; };
-";
-
-    static string Source => Diagnostic + ShaderSources.WaterOpticsTriangleGlsl + @"
-void main() {
-    uint i = gl_GlobalInvocationID.x;
-    uint guard = floatBitsToUint(Keep2.x) | floatBitsToUint(Keep3.x) | floatBitsToUint(Keep4.x)
-        | floatBitsToUint(Keep5.x) | floatBitsToUint(Keep6.x) | floatBitsToUint(Keep7.x)
-        | floatBitsToUint(Keep8.x) | floatBitsToUint(Keep9.x);
-    if (guard != 0u) { Values[2u*i] = uvec4(guard); return; }
-    vec4 q = Queries[i];
-    float depth;
-    bool hit = tryOpticsTriangle(q.xy, depth);
-    uint a = floatBitsToUint(q.z), b = floatBitsToUint(q.w);
-    Values[2u*i] = uvec4(hit ? 1u : 0u, floatBitsToUint(depth), opticsAdd(a,b), opticsAdd(a,b^0x80000000u));
-    Values[2u*i+1u] = uvec4(opticsMul(a,b), opticsDiv(a,b), 0u, 0u);
-}";
-
     [GpuFact]
     public void BothDiagonalsSignedDepthAndFinalBinsMatchOriginalGeometry()
     {
@@ -220,86 +184,9 @@ void main() {
         queries ??= [new(origin + .25f, -origin + .25f, 3, 999),
             new(origin + .5f, -origin + .5f, 5, 999),
             new(origin + 1.5f, -origin + 1.5f, 2, 999), new(origin + 2, -origin + 2, 6, 999)];
-        Assert.InRange(queries.Length, 1, 128);
-        using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
-        IGpuDevice device = gpu.GpuDevice;
-        IGpuResourceFactory f = device.Factory;
-        using var retired = GpuRetireQueue.CreateFrameCounted(device, 2);
-        using var resources = new WaterOpticsResources(device, retired);
-        WaterOpticsHandle handle = resources.LoadTriangles(field);
-        var uniforms = new Vector4[130];
-        uniforms[0] = rectangle ?? new(origin, -origin, .5f, .5f);
-        uniforms[1] = new(3, 2, field.TextureWidth, field.TextureHeight);
-        queries.CopyTo(uniforms, 2);
-        using IGpuBuffer input = f.CreateBuffer(new GpuBufferDescription(130 * 16, GpuBufferUsage.UniformBuffer));
-        using IGpuBuffer zero = f.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.UniformBuffer));
-        device.UpdateBuffer(input, 0, uniforms);
-        device.UpdateBuffer(zero, 0, new Vector4[1]);
-        var elements = new GpuResourceLayoutElement[12];
-        var bindings = new IGpuBindableResource[12];
-        string source = @"#version 450
-#extension GL_EXT_control_flow_attributes : require
-layout(location=0) out vec4 Output;
-layout(std140,set=0,binding=0) uniform Inputs { vec4 OpticsRect; vec4 OpticsParams; vec4 Queries[128]; };
-";
-        string guard = "0u";
-        for (int i = 0; i < 10; i++)
-        {
-            elements[i] = new(i == 0 ? "Inputs" : "Unused" + i, GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment);
-            bindings[i] = i == 0 ? input : zero;
-            if (i == 0) continue;
-            source += $"layout(std140,set=0,binding={i}) uniform Unused{i} {{ vec4 Keep{i}; }};\n";
-            guard += $" | floatBitsToUint(Keep{i}.x)";
-        }
-        source += ShaderSources.WaterTriangleOpticsGlsl + @"
-void main() {
-    vec4 q = Queries[int(gl_FragCoord.x)];
-    float depth = opticalBedDepth(vec3(q.x,q.z,q.y),q.w);
-    uint bits = floatBitsToUint(depth) ^ (" + guard + @");
-    Output = vec4(bits&255u,(bits>>8u)&255u,(bits>>16u)&255u,bits>>24u)/255.0;
-}";
-        elements[10] = new("OpticsTex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment);
-        elements[11] = new("OpticsSamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment);
-        bindings[10] = resources.Resolve(handle).Texture;
-        bindings[11] = device.PointSampler;
-        using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(elements));
-        using IGpuResourceSet set = f.CreateResourceSet(new GpuResourceSetDescription(layout, bindings));
-        using IGpuTexture target = f.CreateTexture(GpuTextureDescription.Texture2D((uint)queries.Length, 1,
-            GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
-        using IGpuFramebuffer framebuffer = f.CreateFramebuffer(null, target);
-        using IGpuShaderSet shaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, source);
-        using IGpuPipeline pipeline = f.CreateGraphicsPipeline(new GpuPipelineDescription
-        {
-            BlendAttachments = [GpuBlendAttachment.OverrideBlend],
-            DepthStencil = GpuDepthStencilState.Disabled,
-            Rasterizer = new(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, false, false),
-            Topology = GpuPrimitiveTopology.TriangleList,
-            ResourceLayouts = [layout],
-            ShaderSet = shaders,
-            VertexLayouts = new List<GpuVertexLayoutDescription>(),
-            Outputs = framebuffer.Outputs
-        });
-        using (IGpuCommandList commands = f.CreateCommandList())
-        {
-            commands.Begin();
-            commands.SetFramebuffer(framebuffer);
-            commands.ClearColorTarget(0, Color.Black);
-            commands.SetPipeline(pipeline);
-            commands.SetGraphicsResourceSet(0, set);
-            commands.Draw(3);
-            commands.End();
-            device.Submit(commands);
-            device.WaitForIdle();
-        }
-        byte[] rgba = GpuReadback.ToRgba(device, target, queries.Length, 1);
-        var depths = new float[queries.Length];
-        for (int i = 0; i < depths.Length; i++) depths[i] = BitConverter.ToSingle(rgba, i * 4);
-        string directory = "/tmp/khaozengine-water-triangles/task-2/" + device.Backend;
-        Directory.CreateDirectory(directory);
-        string name = evidenceName ?? $"physical-{origin}";
-        File.WriteAllBytes(Path.Combine(directory, name + ".rgba"), rgba);
-        File.WriteAllText(Path.Combine(directory, name + ".json"), JsonSerializer.Serialize(depths));
-        return depths;
+        uint[] words = Capture(evidenceName ?? $"physical-{origin}", field, queries, rectangle ?? new(origin, -origin, .5f, .5f),
+            physical: true);
+        return Array.ConvertAll(words, BitConverter.UInt32BitsToSingle);
     }
 
     void AssertBits(float expected, uint actual, int probe, string operation) => Assert.True(
@@ -338,84 +225,37 @@ void main() {
         throw new InvalidOperationException("Original-geometry ray missed a test point.");
     }
 
-    uint[] Capture(string name, WaterOpticsTriangleField field, Vector4[] queries, string? diagnosticSource = null)
+    uint[] Capture(string name, WaterOpticsTriangleField field, Vector4[] queries, Vector4? rectangle = null,
+        bool physical = false, string? probe = null)
     {
         Assert.InRange(queries.Length, 1, 128);
         using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
         IGpuDevice device = gpu.GpuDevice;
-        IGpuResourceFactory f = device.Factory;
         using var retired = GpuRetireQueue.CreateFrameCounted(device, 2);
         using var resources = new WaterOpticsResources(device, retired);
         WaterOpticsHandle handle = resources.LoadTriangles(field);
         var uniforms = new Vector4[130];
-        uniforms[0] = new(0, 0, 1 / field.Size.X, 1 / field.Size.Y);
-        uniforms[1] = new(0, 2, field.TextureWidth, field.TextureHeight);
+        uniforms[0] = rectangle ?? new(0, 0, 1 / field.Size.X, 1 / field.Size.Y);
+        uniforms[1] = new(physical ? 3 : 0, 2, field.TextureWidth, field.TextureHeight);
         queries.CopyTo(uniforms, 2);
-        using IGpuBuffer input = f.CreateBuffer(new GpuBufferDescription(130 * 16, GpuBufferUsage.UniformBuffer));
+        using IGpuBuffer input = device.Factory.CreateBuffer(new GpuBufferDescription(130 * 16, GpuBufferUsage.UniformBuffer));
         device.UpdateBuffer(input, 0, uniforms);
-        using IGpuBuffer result = f.CreateBuffer(new GpuBufferDescription((uint)queries.Length * 32,
-            GpuBufferUsage.StructuredBufferReadWrite, 16));
-        var elements = new GpuResourceLayoutElement[12];
-        var bindings = new IGpuBindableResource[12];
-        elements[0] = new("Results", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute);
-        bindings[0] = result;
-        for (int i = 1; i < 10; i++)
-        {
-            elements[i] = new(i == 1 ? "Inputs" : "Unused" + i, GpuResourceKind.UniformBuffer, GpuShaderStages.Compute);
-            bindings[i] = input;
-        }
-        elements[10] = new("OpticsTex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Compute);
-        elements[11] = new("OpticsSamp", GpuResourceKind.Sampler, GpuShaderStages.Compute);
-        bindings[10] = resources.Resolve(handle).Texture;
-        bindings[11] = device.PointSampler;
-        using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(elements));
-        using IGpuResourceSet set = f.CreateResourceSet(new GpuResourceSetDescription(layout, bindings));
-        using IGpuComputeShader shader = f.CreateComputeShaderFromSpirv(diagnosticSource ?? Source);
-        using IGpuComputePipeline pipeline = f.CreateComputePipeline(new GpuComputePipelineDescription(shader, layout));
         var elapsed = Stopwatch.StartNew();
-        using (IGpuCommandList commands = f.CreateCommandList())
-        {
-            commands.Begin();
-            commands.SetComputePipeline(pipeline);
-            commands.SetComputeResourceSet(0, set);
-            commands.Dispatch((uint)queries.Length, 1, 1);
-            commands.End();
-            device.Submit(commands);
-            device.WaitForIdle();
-        }
-        uint[] values = GpuReadback.ReadBuffer<uint>(device, result, queries.Length * 8);
+        var values = WaterOpticsReadback.Read(device, probe ?? (physical ? "waterOptics.physical" : "waterOptics.field"),
+            queries.Length * (physical ? 1 : 8), input, resources.Resolve(handle).Texture);
         elapsed.Stop();
-        string directory = "/tmp/khaozengine-water-triangles/task-2/" + device.Backend;
-        Directory.CreateDirectory(directory);
-        File.WriteAllBytes(Path.Combine(directory, name + ".bin"), System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.AsSpan()).ToArray());
-        File.WriteAllText(Path.Combine(directory, name + ".json"), JsonSerializer.Serialize(new
-        {
-            device.Backend,
-            device.Capabilities.DeviceName,
-            field.MaximumBinOccupancy,
-            field.TextureBytes,
-            Queries = queries.Select(q => new[] { q.X, q.Y }).ToArray(),
-            Values = values,
-            DispatchAndReadbackMilliseconds = elapsed.Elapsed.TotalMilliseconds
-        }));
-        output.WriteLine($"{name}: {device.Backend}, K={field.MaximumBinOccupancy}, {queries.Length} queries, {elapsed.Elapsed.TotalMilliseconds:F3} ms dispatch and readback");
-        if (!File.Exists(Path.Combine(directory, "water-fragment.spv"))
-            || !File.Exists(Path.Combine(directory, "diagnostic.glsl"))
-            || File.ReadAllText(Path.Combine(directory, "diagnostic.glsl")) != Source)
-        {
-            File.WriteAllText(Path.Combine(directory, "diagnostic.glsl"), Source);
-            File.WriteAllBytes(Path.Combine(directory, "diagnostic.spv"), SpirvFrontEnd.ToSpirv(Source, GpuShaderStages.Compute));
-            File.WriteAllText(Path.Combine(directory, "diagnostic.hlsl"), SpirvCrossCompile.GlslComputeToHlsl(Source).ComputeSource);
-            File.WriteAllText(Path.Combine(directory, "diagnostic.msl"), SpirvCrossCompile.ComputeToMsl(
-                SpirvFrontEnd.ToSpirv(Source, GpuShaderStages.Compute)).ComputeSource);
-            byte[] vertex = SpirvFrontEnd.ToSpirv(ShaderSources.WaterVert, GpuShaderStages.Vertex);
-            byte[] fragment = SpirvFrontEnd.ToSpirv(ShaderSources.WaterTriangleFrag, GpuShaderStages.Fragment);
-            File.WriteAllBytes(Path.Combine(directory, "water-fragment.spv"), fragment);
-            File.WriteAllText(Path.Combine(directory, "water-fragment.hlsl"),
-                SpirvCrossCompile.VertexFragmentToHlsl(vertex, fragment).FragmentSource);
-            File.WriteAllText(Path.Combine(directory, "water-fragment.msl"),
-                SpirvCrossCompile.VertexFragmentToMsl(vertex, fragment).FragmentSource);
-        }
+        if (WaterOpticsReadback.EvidenceDirectory(device.Backend.ToString()) is { } directory)
+            File.WriteAllText(Path.Combine(directory, name + ".json"), JsonSerializer.Serialize(new
+            {
+                device.Backend,
+                device.Capabilities.DeviceName,
+                field.MaximumBinOccupancy,
+                field.TextureBytes,
+                Queries = queries.Select(q => new[] { q.X, q.Y }).ToArray(),
+                Values = values,
+                DrawAndReadbackMilliseconds = elapsed.Elapsed.TotalMilliseconds,
+            }));
+        output.WriteLine($"{name}: {device.Backend}, K={field.MaximumBinOccupancy}, {queries.Length} queries, {elapsed.Elapsed.TotalMilliseconds:F3} ms draw and readback");
         return values;
     }
 }

@@ -75,10 +75,11 @@ flowchart LR
 
 **Shaders are authored once and every backend gets its own form from that one source.** The owning assemblies
 embed the Slang bundles that slangc builds from the [shader manifests](SHADERS.md#engine-programs).
-`PixelPostProcess` uses compiled graphics programs from the Render3D bundle. `OceanFftProducer` uses its
-compiled compute variants for the row and column passes. The column pass writes the map that the water draw
-samples on the same list. The remaining Render3D GLSL lives in the `ShaderSources` partials and
-cross-compiles at load.
+The Render3D bundle supplies graphics programs for post processing, physical atmosphere LUTs,
+sky, starfield, opaque ambient occlusion, ground decals, effects, lit models and shadow casters.
+`OceanFftProducer` uses compiled compute variants for the row and column passes. The column pass
+writes the map that the water draw samples on the same list.
+The remaining Render3D GLSL lives in the `ShaderSources` partials and cross-compiles at load.
 
 ```mermaid
 flowchart LR
@@ -126,9 +127,9 @@ flowchart LR
 5. `GpuBackendSelector` picked the backend at startup (`KE_GRAPHICS_BACKEND` override, then the game's stored
    user preference, then the OS probe, with a fallback if that backend cannot create a device), and `GpuCapabilities`
    /`GpuClip` fold per-backend clip-Y and depth-range differences in so the renderers stay backend-agnostic.
-6. The seam drives the chosen engine-owned backend (`KhaozEngine.Gpu.Metal` / `.D3D11` / `.Vulkan`). Each shader
-   came from one source: a 2D program from its build-time bundle, a 3D shader cross-compiled from one SPIR-V
-   blob at load.
+6. The seam drives the chosen engine-owned backend (`KhaozEngine.Gpu.Metal` / `.D3D11` / `.Vulkan`). Bundled
+   programs load the backend payload from the owning assembly. The runtime GLSL path compiles to SPIR-V
+   at load and emits MSL or HLSL for Metal or Direct3D 11.
 7. The GPU runs the vertex shader (world x view x proj), rasterizes to triangles + fragments, runs the fragment
    shader (lit / cel / textured), and writes the framebuffer. `AppWindow` calls `Present()` to put the
    swapchain image on screen.
@@ -176,19 +177,27 @@ block, so the term adds exactly zero.
 
 ## Opaque ambient occlusion
 
-An optional final opaque MRT stores the same fragment's indirect diffuse RGB multiplied by its
-fog transmission. Alpha marks coverage, including opaque surfaces with zero indirect light.
-Rigid and skinned meshes, terrain, tile ground and foliage share the export. Early blob shadows
-attenuate the stored term by their blend coverage. Direct lights, emissive and fog in-scatter
-stay in the main colour attachment.
+An optional final opaque colour attachment stores the fragment's indirect diffuse RGB after fog
+transmission. Alpha marks coverage, including opaque surfaces with zero indirect light. Rigid and
+skinned meshes, terrain, tile ground and foliage share the export. The diffuse attachment follows colour,
+geometric normal and device depth, plus motion and lit visibility when present. It is colour attachment 3
+in the base opaque layout with neither optional guide. Early blob shadows attenuate the same texture at
+colour attachment 1 in a separate framebuffer with two colour targets, so they keep their own blend
+layout. Direct lights, emissive and fog in-scatter stay in the main colour attachment.
 
-After all opaque draws, the horizon pass reconstructs positions from the R32F zero-to-one device
-depth and the current jittered projection. The depth colour clear equals the background red
-channel. The extra attachment's coverage disambiguates geometry at that same value. The pass
-integrates four horizon slices at half internal resolution using geometric normals and a world
-radius. Joint filtering and upsampling reject unrelated depths and normals. Composition subtracts
-only the occluded fraction of stored indirect RGB through the HDR framebuffer blend and preserves
-alpha. It completes before the opaque temporal copy, later effects, water and the TAA resolve.
+After the opaque draws, `ao.horizon` reconstructs positions from R32F zero-to-one device depth and the
+jittered projection. The depth colour clears to the background's red channel. Coverage distinguishes
+geometry at that depth from the background. The pass integrates four horizon slices within a world-space
+radius using geometric normals.
+It stores loss in R8 UNorm at half internal resolution, rounded up on each axis. Each half-resolution
+texel takes its guides from the bottom-right full-resolution pixel of its 2-by-2 footprint, clamped to
+the full extent so odd dimensions retain their edge pixels.
+
+`ao.composite` filters and upsamples that loss with the same guides to keep unrelated depths and normals
+from bleeding into the result. At full-resolution HDR colour attachment 0 it reverse-subtracts the
+occluded fraction of the already fog-transmitted indirect diffuse RGB and preserves destination alpha.
+Uncovered pixels and pixels with zero indirect diffuse keep their stored colour. Composition completes
+before the opaque temporal copy, later effects, water and the TAA resolve.
 Bloom and the HDR operator receive the resulting scene. AO has no independent history. The
 temporal resolve uses its existing motion, disocclusion and camera-cut handling on the composed
 frame. A change in the active AO settings invalidates previously shaded history.
@@ -199,7 +208,10 @@ Driver alignment, framebuffer and pipeline overhead are separate. Off and zero s
 base pipeline and allocate no AO targets. The feature bypasses MSAA, the legacy UNorm chain,
 and devices with no spare colour attachment. The UNorm chain can clip direct and ambient light
 together before composition, so it cannot recover a reliable indirect-only reduction. The MSAA
-path does not expose per-sample opaque guides for the same subtraction.
+path does not expose per-sample opaque guides for the same subtraction. If AO resource or pipeline
+preparation fails, the scene keeps the ordinary opaque output and reports `ResourceUnavailable` with the
+original `AmbientOcclusionFailure`. It retries when the requested layout changes or AO is turned off and
+back on. Candidate cleanup and published retirement follow the [resource rules](#render-resource-creation-failures).
 
 The optional display colour grade uses two bilinear reads into a 256 by 128 RGBA16F atlas plus
 interpolation between blue slices. This is a trilinear lookup in the 32 cubed RGB lattice.
@@ -247,7 +259,7 @@ resource refusal and lifecycle details.
 ## Terrain splat pipeline (second model-pass pipeline)
 
 Terrain chunks rendered with a `TerrainLayeredMaterial` take a separate pipeline path inside `ModelRenderer`:
-the `SplatFrag` shader samples two `texture2DArray`s (albedo + normal, 5 layers) and blends them per-fragment
+the bundled `ground.splat` program samples two `Texture2DArray` resources (albedo and normal, five layers) and blends them per fragment
 using the splat weights baked into `ModelVertex.Color` (4 packed channels; the 5th is `1 - sum`). World-space
 triplanar projection (`SplatProjection`) tiles each layer without seams across chunk borders. The two arrays
 are created once per `TerrainLayeredMaterial` and shared by every chunk that uses it; a per-layer-scalar-roughness
@@ -263,20 +275,11 @@ generated at load time via
 `IGpuCommandList.GenerateMipmaps`. A mesh with no splat material (`SplatMaterial == -1`) skips
 the splat pass entirely and renders through the standard model pipeline, unchanged.
 
-The per-layer blend runs in a loop with a `if (weight <= 0.001) continue;` early-out, which is data-dependent
-(non-uniform) control flow across a fragment quad. Implicit-LOD `texture()` derivatives are undefined under such a
-branch, so `SplatFrag` instead hoists `dFdx`/`dFdy` of the world position to uniform flow once before the loop and
-samples with `textureGrad`, passing each triplanar plane's gradient (the world derivative scaled by that layer's
-tile rate). This keeps the mip/anisotropic LOD well-defined regardless of the branch (an undefined LOD can collapse
-toward mip 0 and alias the minified, high-frequency ground into distance "fuzz" on backends that do not gracefully
-define it, e.g. D3D11), and lets the anisotropy + LOD bias act on a real gradient. `SplatTerrainDistanceGoldenTests`
-guards this per backend at a grazing distance (the older `SplatTerrainGoldenTests` frames the ground top-down with
-the orthographic iso camera and cannot exhibit distance minification).
-
-`SplatVert`/`SplatFrag` keep their pixel-input interpolants contiguous from location 0 on purpose: a gap (a
-fragment-unused interpolant declared below a used one) miscompiles on D3D11/WARP and rendered the terrain flat
-white until a later fix. The cross-backend shader-authoring rules are in `docs/CROSS-PLATFORM.md` ("Authoring shaders
-that pass on all three backends").
+The per-layer blend skips weights at or below 0.001. The program takes world-position derivatives once
+before that branch and passes each plane's derivatives, scaled by the material tiling rate, to
+`SampleGrad`. This keeps the mip level and anisotropic footprint defined even when neighboring fragments
+choose different layers. `SplatTerrainGridGoldenTests` checks the result near the camera and at a grazing
+distance on each backend.
 
 ## Water depth sources
 
@@ -387,17 +390,25 @@ created only for the first opted-in column frame, so scenes and frames without w
 resources. Later replacements retain deferred retirement. The colour source is released in the existing water
 disposal stage, after its water sets, preserving the later scene disposal stages.
 
-Cascade projection, coverage and blend policy share C# GLSL text fragments with lit receivers. The refraction
-constant is shared separately from water's sun-travel function. Lit composition is pinned as fully composed GLSL, alongside the HLSL, MSL and SPIR-V emission
-pins. `NonWaterShaderSourceEqualityTests` covers all 256 non-water stages. Intentional source changes are
-rebaked with `KE_UPDATE_GLSL_HASHES=1`, `KE_UPDATE_HLSL_HASHES=1`, `KE_UPDATE_MSL_HASHES=1` and
-`KE_UPDATE_SPIRV_HASHES=1`, using the matching equality tests through `build-slot`. Read each table diff.
+If initialization of a neutral resource fails, rollback attempts to drain device setup before releasing the
+candidate. A failed drain transfers the candidate to the retirement queue. Standalone water construction
+releases its private queue during rollback. Standalone teardown retains setup resources for a later disposal
+attempt after a failed drain, and releases independent samplers and pipelines immediately.
+
+The compiled water column reads the model frame's shadow prefix. Both compiled receivers use the same
+clip-space projection, Y flip, atlas margin and depth checks, and cascade PCF. Each receiver transforms
+its own offset sample into clip space and rejects non-positive W before projecting.
+The Slang and remaining GLSL receivers follow the same cascade coverage and blend policy. The water
+refraction module provides the refractive index and sun-travel function. The [bundle tables](SHADERS.md#bundle-hashes)
+pin the SPIR-V, MSL and HLSL payloads for compiled programs. The GLSL source and emission tables pin
+the runtime-compiled paths. Regenerate them with the matching equality tests through `build-slot`
+and review each table diff.
 The point-shadow exact-zero banded-NdotL gate deliberately changes the lit fragments' source while preserving
 every contributing term. GPU comparisons against the ungated arithmetic hold the atlas and all main
 attachments byte for byte. Native Metal's [frame submission](METAL-FRAME-SUBMISSION.md) also defines the
 CPU write boundary and per-attachment store intent.
 
-The first landing reads the copy at the original pixel with mip-zero `texelFetch`. It unprojects two depths
+Water reads the copy at the original pixel with a mip-zero texel load. It unprojects two depths
 through `InvViewProj` to recover the incident direction for perspective and orthographic cameras, then refracts
 through the upward surface normal with the shared index `1.333`. Vertical `opticalBedDepth` gives the path
 `d = h / mu`, where `mu` is the downward refracted view cosine. The virtual endpoint is `S + v*d`.
@@ -488,13 +499,12 @@ Set 0 appends `WaterVolumes` at binding 15 for rigid, foliage and CPU-skinned re
 and 6 for splat and tile ground, with `CausticMap` and `CausticSampler` on the next two bindings. The opaque foliage
 subset closes its gaps, placing the three at 10, 11 and 12. Appending preserves existing binding numbers.
 Direct3D 11 numbers registers across sets, so later sets' texture and sampler registers each move up by one.
-The shared lighting block is read by all six base fragments
-(`ModelFrag`, `ModelDissolveFrag`, `SkinnedModelFrag`, `SkinnedModelDissolveFrag`, `SplatFrag`, `TileGroundFrag`),
-including their motion and key-visibility variants. The `sampleKeyShadow(...)` call statements remain unchanged
-because generated key-visibility exports splice immediately after them. A binding joins a layout with its first
-shader reader. The optimizer removes unread declarations and would shift Direct3D11 material registers away
-from C# layouts. Shaderc preserve-bindings stays unchanged. Scene and standalone lit renderer construction
-require `GpuCapabilities.MaxFragmentStorageBuffers >= 3` before GPU allocation, even without opted-in water.
+Bundled models and ground programs use `khaoz.watervolumes` for these reads across their variants.
+Their visibility output uses the same `sampleKeyShadow` result as lighting.
+Foliage and pulled coverage use the GLSL lighting helpers. The GLSL variants keep each
+bound resource live in the emitted shader so optimization preserves the register layout. Scene and standalone
+lit renderer construction require `GpuCapabilities.MaxFragmentStorageBuffers >= 3` before GPU allocation,
+even without opted-in water.
 Lower reports throw `LitReceiverNotSupportedException` with
 `LitReceiverRefusal.FragmentStorageBufferLimitInsufficient`, `RequiredCount`, `AvailableCount` and
 `CapabilityName` (`maxPerStageDescriptorStorageBuffers`). The three
@@ -597,7 +607,10 @@ for the latest rendered frame, and `Begin` and preparation preserve it.
 repeats the sizing, a no-op unless settings changed after preparation made another body participate, so a planned layer
 always has a column. A larger atlas replaces the lit sets through `ModelRenderer.SetCausticMap`. A failed replacement
 keeps the current sets, keeps the map they name alive and retries on the next frame. Replaced atlases leave through the
-scene's retire queue. They never shrink, including after every body opts out, and go in the water disposal stage. Sizing
+scene's retire queue. Rejected atlases drain creation-time texture setup before releasing their textures, or retire them
+behind the queue if the drain fails. The renderer keeps any rejected atlas or slot resources whose release fails
+and retries those releases at teardown. Atlases never shrink, including after every body opts out, and go in the
+water disposal stage. Caustic teardown attempts all releases and keeps failed handles for retry. Sizing
 ignores the window, so the frame can use fewer layers than the atlas holds. The window block and `CausticAtlas.y` carry
 the capacity, because both address the atlas by its width.
 
@@ -612,7 +625,7 @@ resolves to the same waves, so every rectangle of a tile river shares one layer.
 an offscreen surface still lights onscreen receivers. A sun at or below the horizon skips the pass.
 
 `Record` uploads one uniform image and one instance buffer before its first framebuffer, so a staging backend never
-reopens a target for them. Each body takes one 256-byte `CausticBody` slot through a dynamic offset. Its wave vectors
+reopens a target for them. The [bundled caustic passes](SHADERS.md#water-caustics) share one uniform slot per body. Its wave vectors
 come from `WaterWaveUniforms`, the helper the water pass packs through, so the bands track the visible ripple phase. It
 clears the field to zero and the map to 1 once per frame, as whole targets, and draws each rectangle into its layer's
 column with a scissor. It ends by restoring the full scissor. The blend on the map is one plus one on colour and alpha,
@@ -620,7 +633,7 @@ because the stock additive preset scales by source alpha, which would weight eac
 
 The field fragment evaluates `gerstnerEvaluate` at the texel's absolute still-water XZ and `waterSlope` at that XZ plus
 the swell's horizontal offset, at `EffectTimeSeconds`, the same two positions the water pass uses. It writes
-`(entryOffset.xz, slope.xz)`, with `entryOffset = offset.xz + t0.xz * offset.y / -t0.y` carrying the crest to the still
+`(entryOffset.xz, N.xz / N.y)`, with `entryOffset = offset.xz + t0.xz * offset.y / -t0.y` carrying the crest to the still
 plane. The field is world space, so detail is 1, the footprint is the lattice cell and the swell shading attenuation
 does not apply. The clipped rectangle grows by one cell here, because sheets read bilinearly at an edge that need not
 sit on the lattice.
@@ -662,15 +675,48 @@ shimmer from frame to frame. The bands a river shows sit short of focus, where t
 - An optional quality tier or reconfiguration with a correct image available tries its own creation at
   one boundary. A refusal releases the candidate resources, keeps the working path and reports the failure.
 - A refused request stays latched until the request changes, so a steady frame never retries it.
-- The consumer can read the refusal, and the scene logs it once.
+- The consumer can read the refusal, and the scene attempts to log it once.
 
 The cascade shadow layout, point shadow atlas, material anisotropy sampler, fine temporal history,
-opaque AO and display colour grading follow this rule. AO validates its extended graphics pipelines
-before publication. If a covered mesh's first-use AO variant fails, its ordinary coverage path retries
-before the scene classifies the device. Fine can fall back while allocating its colour pair or binding
-the Fine resolve and update passes. See the
+opaque AO and display colour grading follow this rule. If a covered mesh's first-use AO variant fails,
+its ordinary coverage path retries before the scene classifies the device. Fine can fall back while
+allocating its colour pair or binding the Fine resolve and update passes. See the
 [Fine colour store](design/TEMPORAL-RESOLVE.md#fine-colour-store) for the retry conditions. Each quality
 feature defines which request changes allow a retry.
+
+Effect and decal replacements and required model pipelines reach device readiness before publication.
+Direct3D 11 can defer native creation, so this check keeps a usable set bound until its replacements are
+ready. An ordinary model rebuild defers joining compilation for optional pulled coverage, whose owner
+can retire if that join is refused. An AO replacement requires coverage readiness before publication.
+AO also prepares its extended graphics pipelines and blob pipeline before publishing the AO framebuffer.
+A refused required replacement leaves the working set available for the next draw or a retry. During
+scene construction, post shader preflight runs before the
+late effect owners and the shadow atlas settings commit after they succeed, so a refused construction
+leaves the caller's settings editable.
+
+If a model rebuild fails, it restores the live output and motion state and detaches newly selected shader
+sets. A candidate pipeline whose immediate release fails goes to the shared GPU retirement queue ahead
+of the detached resources it references. A detached set whose own release fails also goes to the queue,
+so the next attempt can select a fresh set. Switching away from ambient diffuse retires its cached variants. A
+visibility-only output retains the non-ambient sets it can still use.
+
+Cascade and point atlas replacements prepare the pass and receiver bindings before committing the new
+atlas. On refusal the live atlas stays bound. Rollback attempts a device drain before releasing rejected
+images because Vulkan may still have setup commands queued for them. After a successful replacement the
+old atlas and its receiver bindings retire through the scene queue.
+
+Failed constructors and unpublished candidates roll back their owned resources. After a failed setup drain,
+rollback paths with a surviving retirement owner can defer setup resources to its queue. Rollback paths without
+one still attempt to release their resources in reverse ownership order. A failed constructor also releases
+the entries on any queue it created, using the same queue cleanup after either drain outcome. The Vulkan setup
+batch hazard is tracked in [#1997](https://github.com/APKiwiOrg/KhaozEngine/issues/1997).
+Effect construction also defers a failed release and the remaining rollback resources to preserve dependency
+order. Cleanup reports secondary failures when possible and suppresses their propagation so the original
+refusal reaches the caller or the optional AO fallback. The AO refusal stays available on the scene and the
+ordinary frame continues if reporting fails. Scene teardown shares its completed drain with water.
+Published effect, decal, atmosphere and AO teardown attempts every owned child and
+rethrows the first release failure with its original stack. If a standalone pipeline replacement
+cannot dispose an outgoing handle, the renderer keeps ownership for a later disposal attempt.
 
 ## Where to look in the code
 
@@ -678,11 +724,11 @@ feature defines which request changes allow a retry.
 |---|---|
 | Frame loop + window + swapchain | `KhaozEngine.Windowing/AppWindow.cs` (`Run`, `GpuDeviceContext.CreateForWindow`, `Present`) |
 | 3D submission API | `KhaozEngine.Render3D/Scene3D.cs` (`LoadMesh`, `Begin`, `Draw`) + `Render3DSurface.cs` |
-| Water optical beds | `KhaozEngine.Render3D/Scene3D.WaterOptics.cs`, `WaterOpticsField.cs`, `WaterOpticsTriangleField.cs`, `Internal/ShaderSources.WaterOptics.cs` |
+| Water optical beds | `KhaozEngine.Render3D/Scene3D.WaterOptics.cs`, `WaterOpticsField.cs`, `WaterOpticsTriangleField.cs`, `Shaders/khaoz/wateroptics.slang`, `Shaders/khaoz/wateropticstriangles.slang` |
 | Underwater key lighting | `KhaozEngine.Render3D/Scene3D.WaterVolumes.cs`, `Rendering/ModelRenderer.WaterVolumes.cs`, `Internal/WaterVolumeClusterBuilder.cs`, `Internal/ShaderSources.Underwater.cs` |
 | 3D instanced draws + post | `KhaozEngine.Render3D/Rendering/` (`ModelRenderer`), `PixelPostProcessSettings.cs` |
 | Model materials and texture residency | `KhaozEngine.Render3D/Scene3D.MaterialTextureResidency.cs`, `Scene3D.MaterialMeshes.cs`, `Scene3D.SurfaceMapUpload.cs`, `Rendering/ModelRenderer.MaterialSampling.cs`, `Models/MaterialImageSource.cs`, `Models/MaterialImageCache.cs`, `Models/GltfLoader.MaterialMapReading.cs` |
-| Terrain splat pipeline | `KhaozEngine.Render3D/Internal/ShaderSources.Terrain.cs` (`SplatFrag`), `Scene3D.cs` (`LoadSplatMaterial`), `KhaozEngine.Terrain.Render3D/TerrainScene3D.cs` (`LoadTerrainMaterial`) |
+| Terrain splat pipeline | `KhaozEngine.Render3D/Shaders/ground/splat.slang`, `Scene3D.cs` (`LoadSplatMaterial`), `KhaozEngine.Terrain.Render3D/TerrainScene3D.cs` (`LoadTerrainMaterial`) |
 | 2D batching | `KhaozEngine.Render2D/SpriteBatch.cs` + `Render2DSurface.cs` |
 | The backend seam | `KhaozEngine.Gpu/GpuDeviceContext.cs`, `GpuBackendSelector.cs`, `GpuCapabilities.cs`, `GpuClip.cs` |
 | Backend implementations | `KhaozEngine.Gpu.Metal/`, `KhaozEngine.Gpu.D3D11/`, `KhaozEngine.Gpu.Vulkan/` |

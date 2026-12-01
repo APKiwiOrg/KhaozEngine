@@ -218,6 +218,6 @@ public partial class SupportFootprintTests
             $"admission cells={observation.AdmissionTotalCells} frontier={observation.AdmissionFrontierHighWater}";
     }
 
-    static KhaozEngine.Physics.Bepu.SupportTiltedCurvedObservation TiltedObservation(object world) =>
+    static KhaozEngine.Physics.Geometry.SupportTiltedCurvedObservation TiltedObservation(object world) =>
         FootprintScratch((KhaozEngine.Physics.Bepu.BepuPhysicsWorld)world).TiltedObservationForTests;
 }

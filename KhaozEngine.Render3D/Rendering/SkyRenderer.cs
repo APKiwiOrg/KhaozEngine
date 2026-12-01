@@ -7,22 +7,10 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering
 {
-    /// <summary>
-    /// Draws the procedural sky (gradient + optional sun disc/halo) as a single fullscreen BACKGROUND pass into the
-    /// lit colour attachment + read-only scene depth (ColorDepthFB): the fullscreen triangle sits at the far plane
-    /// (SkyVert, z=1) and a read-only Equal depth test passes ONLY where the stored depth still EQUALS the cleared
-    /// far plane, i.e. background pixels where no geometry was drawn. Geometry (depth &lt; 1) rejects the sky, so it
-    /// never overwrites the scene and never touches the MRT normal / linear-depth attachments the outline pass reads
-    /// (ColorDepthFB binds only colour + depth). This is the inverse selection to the decal pass's Greater test,
-    /// which under the [0,1]/LessEqual convention passes on GEOMETRY only. Runs after the model pass wrote depth and before the
-    /// decals + post chain, so the sky flows through the pixel post like the rest of the scene. Zero cost when the
-    /// sky is off (the scene skips this pass entirely). Physical atmosphere borrows the scene's LUT and uniforms.
-    /// </summary>
+    /// <summary>Draws the procedural or physical sky at the cleared far depth.</summary>
     internal sealed class SkyRenderer : IDisposable
     {
-        /// <summary>608-byte UBO matching the Sky block in <see cref="ShaderSources.SkyFrag"/> (6 vec4 and four
-        /// <c>vec4[8]</c> disc arrays, every member
-        /// 16-byte aligned, so std140 needs no extra padding). Size-checked by the UboLayoutTests tripwire.</summary>
+        /// <summary>608-byte host layout for the <c>sky.background</c> constant buffer.</summary>
         public struct SkyUbo
         {
             public Vector4 Horizon;   // rgb gradient at the horizon (bottom), w = atmosphere enabled this frame
@@ -59,7 +47,7 @@ namespace KhaozEngine.Render3D.Rendering
             _gd = gd;
             _ownedAtmosphere = ownsAtmosphere ? atmosphere : null;
             var f = gd.Factory;
-            _shaders = f.CreateShadersFromSpirv(ShaderSources.SkyVert, ShaderSources.SkyFrag);
+            _shaders = f.CreateShaders(Render3DShaderBundle.Get("sky.background"));
             _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout(
                 new GpuResourceLayoutElement("Sky", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment))));
             _ubo = f.CreateBuffer(new GpuBufferDescription(UboBytes, GpuBufferUsage.UniformBuffer));
@@ -67,8 +55,7 @@ namespace KhaozEngine.Render3D.Rendering
             _pipe = Pipe(f, colorOutput);
         }
 
-        /// <summary>Rebuild the pipeline for a new colour-target output description (e.g. the MRT became multisampled
-        /// for MSAA - a pipeline's sample count must match its framebuffer). Layout / shaders / buffer are kept.</summary>
+        /// <summary>Rebuilds the pipeline for the new framebuffer outputs while retaining its shaders and resources.</summary>
         public void SetOutputs(GpuOutputDescription colorOutput, GpuRetireQueue? retired = null)
         {
             ResourceRetirement.Free(_pipe, retired);
@@ -80,11 +67,7 @@ namespace KhaozEngine.Render3D.Rendering
             {
                 BlendFactor = Vector4.Zero,
                 BlendAttachments = new[] { GpuBlendAttachment.OverrideBlend },
-                // Read-only, Equal depth test: the far-plane triangle (SkyVert, z=1) passes only where the stored
-                // depth still EQUALS the cleared far plane (fragZ==1==storedZ), i.e. true background where no geometry
-                // was drawn. Geometry sits at depth < 1 (LessEqual model pass) so it fails Equal and occludes the sky.
-                // GreaterEqual would be wrong here: 1 >= any storedZ, so the sky would paint over ALL geometry. No
-                // depth write, so the scene depth is untouched for any later pass (decals, resolve).
+                // Depth equals 1 only where the opaque pass left the clear value.
                 DepthStencil = new GpuDepthStencilState(depthTestEnabled: true, depthWriteEnabled: false, GpuComparison.Equal),
                 Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: false, scissorTestEnabled: false),
                 Topology = GpuPrimitiveTopology.TriangleList,
@@ -152,12 +135,7 @@ namespace KhaozEngine.Render3D.Rendering
             };
         }
 
-        /// <summary>Draw the sky into ColorDepthFB (lit colour + read-only scene depth). Caller guarantees the model
-        /// pass is complete (depth written) and the framebuffer is free to rebind. The sun screen position is
-        /// CPU-projected from the RAW <paramref name="view"/> + <paramref name="projection"/> per
-        /// <see cref="SkySettings.Anchor"/> (the fragment rebuilds NDC from gl_FragCoord, the backend-independent decal
-        /// convention), so the disc lands consistently across backends. Physical atmosphere reconstructs rays
-        /// through its shared camera basis instead of using projected disc centres.</summary>
+        /// <summary>Draws the sky into the lit colour target using the opaque pass depth.</summary>
         public void Draw(IGpuCommandList cl, RenderResources res, Matrix4x4 view, Matrix4x4 projection, Vector3 lightDirection, SkySettings sky,
             bool atmosphereEnabled = false)
         {

@@ -71,6 +71,11 @@ third-party package, public API or project edge. TileWorld.Physics's internal co
 forwards to this single implementation. Both numeric caches can therefore key controls without a
 backend depending on the tile adapter or changing the caller's arithmetic environment.
 
+The internal `KhaozEngine.Physics.Geometry` namespace holds backend-neutral proof routines for
+certified capsule queries, support neighborhoods, support footprints and static geometry evidence.
+Physics.Bepu uses them through its existing reference to Physics. Physics retains zero project
+references, and Physics.Bepu owns the binding to BepuPhysics.
+
 ## Every seam in the engine
 
 | Area | Seam (dependency-free) | Backend(s) | Third-party library |
@@ -2248,6 +2253,9 @@ drain waits out SUBMITTED work, an open list has not been submitted, so the disp
 use-after-free the drain appears to justify. It reads the same register (`GpuRecording.OpenOwner`) and refuses with
 `GpuDrainDuringRecordingException`, which is why the queue holds its `IGpuDevice` at all rather than only the drain
 delegate it used to take.
+
+`KhaozEngine.Gpu` grants `InternalsVisibleTo` to `KhaozEngine.Render3D` for the unpublished retirement queue's
+constructor rollback. The queue uses its ordinary release loop after the construction scope attempts its drain.
 
 **The seam owns the BOUND as well as the mechanism (17.38.0,
 [#425](https://github.com/APKiwiOrg/KhaozEngine/issues/425)).** Fence-polled ripeness means a batch lives until the

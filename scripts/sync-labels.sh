@@ -55,6 +55,8 @@ priority/high|d93f0b|Confirmed and important: verified bugs with real impact, re
 priority/medium|fbca04|Worth doing, not urgent. Clear-value features/polish and plausible leads. The default tier.
 priority/low|ededed|Nice-to-have, speculative, or deferred: pull-gated, possible non-bug, cosmetic, someday.
 parity|f9d0c4|Parity finding from an audit, sweep, or decline: adopt candidate, fit-failure pair, or engine gap.
+ci/product-only|bfdadc|Skip GPU and tooling workflows on held pull requests. Product CI runs normally.
+ci/gpu-by-dispatch|bfdadc|Skip the pull request GPU run when a landing gate dispatches it separately.
 '
 
 printf 'sync-labels: %s\n' "$repo"

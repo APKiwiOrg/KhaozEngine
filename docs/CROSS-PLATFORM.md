@@ -7,8 +7,8 @@ incumbent that used to sit behind all three was deleted in `18.0.0`
 swapped out in the same release ([#691](https://github.com/APKiwiOrg/KhaozEngine/issues/691)). `Veldrid.SPIRV`
 is gone. The runtime toolchain for GLSL shaders is `Silk.NET.Shaderc` (glslang, the GLSL to SPIR-V front end)
 plus `Silk.NET.SPIRV.Cross` (the MSL and HLSL back end), confined to `KhaozEngine.Gpu`. Slang programs,
-including Render3D's post-processing passes and ocean FFT, compile at build time into bundles the owning
-assemblies embed. [SHADERS.md](SHADERS.md) lists the bundled programs.
+including Render3D's lit models, shadow casters, post-processing passes and ocean FFT, compile at build time
+into bundles the owning assemblies embed. [SHADERS.md](SHADERS.md) lists the bundled programs.
 
 ## Equipment coverage verification boundary
 
@@ -204,6 +204,9 @@ Per-backend goldens absorb that while still catching region-scale regressions: a
 sampler address mode or texture slot, a broken shader (coarse 32×18 grid, per-channel tolerance of 0.01, see
 "Tolerance and rebakes" below). They do not see sparse, thin or low-contrast detail or intermediate targets, as
 measured in section 3 of [GOLDEN-TEST-AUDIT-2026-09-23.md](design/GOLDEN-TEST-AUDIT-2026-09-23.md).
+
+The textured mesh golden also has a companion that checks bundled shader routing on the same scene
+and uses the same backend and reference grid. [Factory request observation](SHADERS.md#factory-request-observation)
 
 **THREE FAMILIES SINCE `18.0.0`.** The token is a mapping rather than the enum name, and it has been through
 two moves. Until `17.41.0` it mapped seven kinds onto four families: `GpuBackendKind.Direct3D11Native` resolved
@@ -640,7 +643,9 @@ default configuration, which is Debug. A build guard rejects any Debug output on
 Native matrix and sync builds use `scripts/build-release-tests.sh`, including reduced shard solutions.
 Engine shards do not build the outside-solution renderer tooling or its offline verifier. The explicit
 `Renderer.Perf.Tooling.Tests` target owns that process-test prerequisite.
-The Windows-only NuGet cache still excludes every KhaozEngine extraction. The
+The Windows-only NuGet cache still excludes every KhaozEngine extraction, and only runs on `main` save it,
+because a 1.2 GB copy per PR ref pushed the repository past its Actions cache limit and evicted other
+caches. PR runs restore the entry `main` saved. The
 [measurement record](verification/2026-10-18-gpu-shard-build-cost-1472.md) compares scoped builds with per-OS
 output sharing.
 
@@ -944,10 +949,11 @@ boots and cannot serve the stale entry #614 is looking for. It is on the switch 
 emission to every test in a process, which a cacheless A/B has to be able to rule out, and because a run
 described as cacheless that still memoized would be describing itself falsely.
 
-A normal Vulkan dispatch also verifies its front-end disk cache in three fresh test processes. A temporary
-cache starts cold, the next process reuses it, and a third disables both caching layers. Compiler counters
-must show work only in the first cold scene, no work in the warm process, and work in both disabled-cache
-scenes. `disableGpuDiskCache` skips this separate cache-on exercise so its requested run stays cacheless.
+A normal Vulkan dispatch also verifies its front-end disk cache in three fresh test processes. Each requests
+the same raw vertex and fragment shader pair twice with the process memo disabled. The compiler counters
+must show two stage compiles on the first cold request, zero in the warm process, and two per request when
+the disk cache is disabled. Scene construction has its own zero-GLSL-compile checks on shared and fresh
+devices. `disableGpuDiskCache` skips the separate cache-on exercise so its requested run stays cacheless.
 The cacheless dispatch exists for [#614](https://github.com/APKiwiOrg/KhaozEngine/issues/614), where the metal-native leg fails
 roughly one varying GPU test per boot on the hosted paravirtual adapter, bit-identically wrong when it is
 wrong, while the same commit passes on real Metal locally. A warm
@@ -1274,40 +1280,26 @@ first attempt. Reruns and pushes to main each use their own run group.
 
 Slang programs follow the [shader authoring rules](SHADERS.md#writing-a-program) for exact resource layouts,
 Metal buffer indices and Direct3D 11 registers and graphics varyings. Bundled compute also requires the same
-literal workgroup size on all three targets. The rest of this section is about GLSL shaders.
+literal workgroup size on all three targets.
 
 Shaderc compiles GLSL to SPIR-V for Vulkan. SPIRV-Cross translates that SPIR-V to MSL for Metal and HLSL
 for Direct3D 11, where FXC compiles the HLSL.
 The three backends do NOT fail the same way, so a shader that renders correctly on Metal can be silently wrong on
-D3D11 or Vulkan. The golden matrix above has caught the failures below. Per-shader details are in the
-`ShaderSources` partials.
+D3D11 or Vulkan. The golden matrix above has caught the failures below.
 
 - **Keep a fragment shader's input interpolants CONTIGUOUS from location 0.** If a fragment declares an `in`
   interpolant it never reads, SPIRV-Cross drops it and leaves a HOLE in the pixel-input signature (e.g.
   `vWorldPos`@3 then `vTint`@5, with location 4 absent). On D3D11/WARP that gap misaligns the interpolant
-  registers and the highest live interpolant reads garbage: `SplatFrag`'s declared-but-unused `vUv`@4 corrupted
-  `vEmissive` and rendered the whole terrain flat white (since fixed), while Metal and Vulkan tolerated it.
-  Declare only the interpolants the fragment uses, contiguous from 0; if the paired vertex shader emits extras (a
-  shared interpolant layout), number those ABOVE the fragment's live block. (`ModelFrag` is unaffected because it
-  reads all of its interpolants.) Note: this is NOT an FXC optimizer miscompile - disabling FXC optimization does
-  not fix it; the gapped signature is the cause.
-- **The same hole-in-signature landmine also hits VERTEX input signatures, not just fragment interpolants.** If a
-  vertex shader only reads some of its declared `in` attributes, SPIRV-Cross drops the unread ones and leaves a
-  HOLE in the HLSL vertex-input signature, and FXC/WARP miscompiles it exactly like the fragment case above. In
-  10.19.0 the depth-only shadow pass (`ShadowDepthVert`) only read `Position` + the per-instance model matrix, so
-  SPIRV-Cross dropped `Normal`/`Color`/`TexCoord`/`Tangent`/`ITint`/`IEmissive`/`ISpecParams` from the signature -
-  and building that one pipeline at scene construction corrupted WARP so badly that the MAIN model and splat passes
-  rendered no colour afterward (silhouette/normal/depth survived, only `oColor` went blank). Fix pattern: a
-  numerically negligible LIVE sink that reads every declared input (summed with a `1e-30` scale, so the optimizer
-  cannot fold it away) keeps the signature contiguous without changing the output to the bit. See the in-source
-  hazard note next to `ShadowDepthVert` in `KhaozEngine.Render3D/Internal/ShaderSources.Shadow.cs`. Its
-  dissolve-aware sibling (`ShadowDepthDissolveVert`, 17.x) declares the model pass's full 0..14 input set and
-  carries the same sink over everything it does not genuinely read, for the same reason, and so do the alpha-cutout
-  and dissolve-aware skinned depth vertices. The same sink works on the fragment side:
-  `ShadowDepthCutoutInvertedFrag` has no other use for its location 3 interpolant, and live inputs at 4 and 5 sit
-  above it, so it reads it with a `1e-30` weight rather than leave a hole in the pixel-input signature.
-  `D3D11FxcValidationTests` asserts on the emitted HLSL that every shadow depth vertex's input signature, and the
-  cutout and skinned dissolve fragments' interpolants, are contiguous.
+  registers and the highest live interpolant reads garbage. A gap in the legacy terrain splat shader rendered
+  the terrain flat white on WARP, while Metal and Vulkan tolerated it.
+  Declare only the interpolants the fragment uses, contiguous from 0. If the paired vertex shader emits extra
+  interpolants, number them above the fragment's live block. Disabling FXC optimization leaves the signature gap.
+- **Keep vertex input and fragment interpolant signatures contiguous.** A hole in the original cascade
+  vertex input signature corrupted WARP draws later in the frame. Cascade and point shadow stages use
+  a negligible `1e-30` scale on unused vertex attributes so FXC retains the full input layout. Inverted
+  dissolve keeps its complement interpolant live before any cutout or interior-cut inputs.
+  `D3D11FxcValidationTests` checks the compiled shadow programs' input signatures in HLSL and DXBC.
+  [Slang varying rules](SHADERS.md#direct3d-11-varyings) describe the required declaration order.
 - **Opaque foliage FXC fixtures stay tied to current source.** The four `FoliageOpaque` fragment variants
   retain hosted Windows disassembly and GLSL pins under `Fixtures/foliage-opaque-dxbc`. Dispatch
   `cross-platform-gpu` on the source branch with `legs=direct3d11-native`, `tier=push`, `bake=false` and
@@ -1353,9 +1345,9 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below. Per-shad
   ([#1776](https://github.com/APKiwiOrg/KhaozEngine/issues/1776)). A `textureGrad` tap with both gradients scaled by
   `exp2(bias)` moves the isotropic and the anisotropic LOD by exactly the bias everywhere, whatever rule a backend uses
   for a bias argument, so every material tap takes
-  that form, the model maps through `materialSample` (`ShaderSources.MaterialLodSampleGlsl`) and the ground through its
-  hoisted derivatives (`MaterialLodGradGlsl`). A gradient scale of exactly 1.0 leaves the tap unchanged on all three
-  backends, which is what keeps every golden byte-identical with temporal anti-aliasing off.
+  that form. Bundled models use `SampleGrad` in `khaoz.material`. Splat, tile and relief ground
+  hoist the world-position derivatives in `khaoz.ground` and pass them to `SampleGrad`.
+  A gradient scale of 1.0 leaves the tap unchanged across all three backends when temporal anti-aliasing is off.
   `MaterialMipBiasShaderContractTests` fails a material program that samples around it.
 - **A 1x1 default material texture keeps the device's linear sampler, never an anisotropic one.** Real model
   material maps sample through the anisotropic material sampler, but each slot that falls back to its 1x1 default

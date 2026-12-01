@@ -23,10 +23,7 @@ namespace KhaozEngine.Render3D.Internal
         /// <summary>Depth of the blend below the horizon, in sin-elevation units.</summary>
         public float Softness { get; }
 
-        /// <summary>How much of the ground covers a ray at <paramref name="sinElevation"/>: 0 at and above the
-        /// horizon, 1 once the ray is <see cref="Softness"/> below it. The ground goes OVER the sun, which is what
-        /// lets the disc set through the line. Mirrored by <c>SkyFrag</c> and the water's
-        /// <c>skyAlongDirection</c>.</summary>
+        /// <summary>Returns the ground blend below the world horizon used by sky and water.</summary>
         public float Weight(float sinElevation) =>
             Live ? SkyMath.Smoothstep(0f, MathF.Max(Softness, SkyHorizonMath.MinSoftness), -sinElevation) : 0f;
 
@@ -64,10 +61,7 @@ namespace KhaozEngine.Render3D.Internal
         }
     }
 
-    /// <summary>
-    /// The world-horizon half of the procedural sky (<see cref="SkyHorizon.World"/>): which frames get one, and the
-    /// camera terms the pass needs. Pure, headless-tested, and mirrored by <c>SkyFrag</c>.
-    /// </summary>
+    /// <summary>Builds the camera terms used by the world-horizon gradient in <c>sky.background</c>.</summary>
     internal static class SkyHorizonMath
     {
         /// <summary>Floor on the blend depth, so a zero softness is a one-pixel-ish hard line and never a divide by

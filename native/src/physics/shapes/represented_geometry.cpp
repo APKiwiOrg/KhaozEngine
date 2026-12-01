@@ -1,3 +1,4 @@
+#include "physics/shapes/hull_correspondence.hpp"
 #include "physics/world/world.hpp"
 
 #include <Jolt/AABBTree/NodeCodec/NodeCodecQuadTreeHalfFloat.h>
@@ -210,14 +211,13 @@ bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> po
     std::vector<khaoz_geometry_vertex> vertices;
     vertices.reserve(point_count);
     std::vector<bool> matched(points.size());
-    const auto center = hull.GetCenterOfMass();
+    HullCorrespondence correspondence(hull.GetCenterOfMass());
     for (uint32_t index = 0; index < point_count; ++index) {
         const auto p = hull.GetPoint(index);
-        const auto authored_space = from_vec(p + center);
         size_t feature = 0;
         double best = std::numeric_limits<double>::infinity();
         for (size_t i = 0; i < points.size(); ++i) {
-            const double delta = distance(authored_space, points[i]);
+            const double delta = correspondence.vertex_error(points[i], p);
             if (delta < best) {
                 feature = i;
                 best = delta;
@@ -258,11 +258,6 @@ bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> po
         if (!std::isfinite(alignment) || alignment <= 0)
             return false;
 
-        for (const auto point : points) {
-            const auto separation = plane.SignedDistance(to_vec(point) - center);
-            if (!std::isfinite(separation) || !keep_error(std::max(separation, 0.0f), error))
-                return false;
-        }
         std::sort(face.sorted.begin(), face.sorted.end());
         if (std::adjacent_find(face.sorted.begin(), face.sorted.end()) != face.sorted.end())
             return false;
@@ -274,6 +269,13 @@ bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> po
     for (const auto& [edge, occurrences] : directed_edges) {
         if (occurrences != 1 || !directed_edges.contains({edge.second, edge.first}))
             return false;
+    }
+    if (std::find(matched.begin(), matched.end(), false) != matched.end()) {
+        for (const auto& face : faces)
+            correspondence.add_face(vertices, face.winding);
+        for (size_t i = 0; i < points.size(); ++i)
+            if (!matched[i] && !keep_error(correspondence.solid_error(points[i]), error))
+                return false;
     }
     std::sort(faces.begin(), faces.end(), [](const auto& a, const auto& b) { return a.sorted < b.sorted; });
     if (std::adjacent_find(faces.begin(), faces.end(),
@@ -300,9 +302,9 @@ PlacedGeometry BodyEntry::place(const JPH::Body& body, khaoz_token token) const 
             layer_mask};
 }
 
-bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const PlacedGeometry& placed, uint64_t generation) {
+bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>* records, const PlacedGeometry& placed, uint64_t generation) {
     const auto& leaves = placed.geometry->leaves;
-    if (records.size() > UINT32_MAX - leaves.size())
+    if (records && records->size() > UINT32_MAX - leaves.size())
         return false;
     auto id = uint32_t{0};
     for (const auto& leaf : leaves) {
@@ -327,15 +329,17 @@ bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const PlacedGe
                                  std::nextafter(upper.z, infinity)};
         if (!finite(minimum) || !finite(maximum) || !finite(from_vec(center)) || !rotation.IsNormalized())
             return false;
-        records.push_back({placed.logical_id,
-                           placed.shape,
-                           generation,
-                           id++,
-                           placed.mobility,
-                           {from_vec(center), from_quat(rotation)},
-                           minimum,
-                           maximum,
-                           placed.layer_mask});
+        if (records)
+            records->push_back({placed.logical_id,
+                                placed.shape,
+                                generation,
+                                id,
+                                placed.mobility,
+                                {from_vec(center), from_quat(rotation)},
+                                minimum,
+                                maximum,
+                                placed.layer_mask});
+        ++id;
     }
     return true;
 }
@@ -360,8 +364,6 @@ khaoz_status World::shape_geometry(khaoz_token shape, GeometryRecordKind kind, v
         return copy_records(std::span(geometry.vertices), dst, cap, counts);
     case GeometryRecordKind::triangle:
         return copy_records(std::span(geometry.triangles), dst, cap, counts);
-    case GeometryRecordKind::manifest:
-        return copy_records(std::span(geometry.manifest), dst, cap, counts);
     default:
         return KHAOZ_ERROR_UNSUPPORTED;
     }

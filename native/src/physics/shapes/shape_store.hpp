@@ -40,13 +40,11 @@ struct PartitionedHull {
     std::vector<JPH::Vec3> points;
     uint32_t first_face = 0;
     uint32_t face_count = 0;
-    uint32_t vertex_entries = 0;
 };
 
 struct RepresentedGeometry {
     std::vector<RepresentedLeaf> leaves;
     std::vector<khaoz_geometry_leaf> records;
-    std::vector<khaoz_geometry_manifest> manifest;
     std::map<uint32_t, PartitionedHull> partitions;
     std::vector<khaoz_geometry_face> faces;
     std::vector<khaoz_geometry_vertex> vertices;
@@ -58,8 +56,7 @@ enum class GeometryRecordKind : uint8_t {
     leaf = KHAOZ_GEOMETRY_LEAF,
     face = KHAOZ_GEOMETRY_FACE,
     vertex = KHAOZ_GEOMETRY_VERTEX,
-    triangle = KHAOZ_GEOMETRY_TRIANGLE,
-    manifest = KHAOZ_GEOMETRY_MANIFEST
+    triangle = KHAOZ_GEOMETRY_TRIANGLE
 };
 
 struct PreparedShape {
@@ -106,7 +103,7 @@ PreparedShape prepare_box(khaoz_vec3 half_extents);
 khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output,
                            khaoz_shape_refusal_reason* detail = nullptr);
 UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape, const BodyInstall& install);
-bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>& records, const PlacedGeometry& placed, uint64_t generation);
+bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>* records, const PlacedGeometry& placed, uint64_t generation);
 
 struct PartitionedHullCook {
     JPH::RefConst<JPH::Shape> shape;

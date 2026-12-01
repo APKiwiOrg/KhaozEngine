@@ -120,7 +120,7 @@ bool World::capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t gen
             return false;
         const JPH::BodyLockRead lock(physics_.GetBodyLockInterface(), entry->id);
         if (!lock.SucceededAndIsInBroadPhase() ||
-            !capture_leaf_bounds(records, entry->place(lock.GetBody(), token), generation))
+            !capture_leaf_bounds(&records, entry->place(lock.GetBody(), token), generation))
             return false;
     }
     std::sort(records.begin(), records.end(), [](const auto& a, const auto& b) {

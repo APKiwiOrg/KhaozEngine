@@ -166,7 +166,6 @@ PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, Re
         const auto& face = faces[feature];
         if (face.winding.size() > UINT32_MAX - geometry.vertices.size())
             return {};
-        boundary.vertex_entries += uint32_t(face.winding.size());
         auto& polygon = boundary.polygons.emplace_back();
         polygon.reserve(face.winding.size());
         geometry.faces.push_back(

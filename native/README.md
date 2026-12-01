@@ -249,8 +249,10 @@ and a short read returns the required count while leaving the destination untouc
 
 Static shapes cover boxes, spheres, capsules, base-aligned cylinders and hulls, one-sided triangle
 meshes and flattened convex compounds. Installation copies represented geometry, including authored
-leaf and feature identities, and refuses a geometry audit whose error exceeds 1 mm. Shape tokens and
-live and retained leaf bounds describe the installed representation. Rays, capsule sweeps and static
+leaf and feature identities, and refuses a geometry audit whose error exceeds 1 mm. Hull correspondence
+bounds distance to the represented solid and includes leaf pose drift. Static installs and ordered box
+adds validate publishable leaf bounds before assigning a body ID. Shape tokens and live and retained
+leaf bounds describe the installed representation. Rays, capsule sweeps and static
 penetration queries address a stable world generation. They filter by mobility, layer and excluded
 static IDs before comparing distance or penetration depth. Equal results prefer stable logical body,
 authored leaf and feature IDs, followed by witness and normal ordering.

@@ -249,7 +249,6 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
     auto geometry = std::make_shared<RepresentedGeometry>();
     geometry->leaves.reserve(desc.leaf_count);
     geometry->records.reserve(desc.leaf_count);
-    geometry->manifest.reserve(desc.leaf_count);
     JPH::StaticCompoundShapeSettings compound;
     for (uint32_t id = 0; id < desc.leaf_count; ++id) {
         const auto& leaf = desc.leaves[id];
@@ -292,24 +291,8 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
         row.pose = {from_vec(position + rotation * solver->GetCenterOfMass()), from_quat(rotation)};
         geometry->leaves.push_back({solver, position, rotation});
         geometry->records.push_back(row);
-        khaoz_geometry_manifest manifest{id, row.kind, 1, 0};
-        if (const auto partition = geometry->partitions.find(id); partition != geometry->partitions.end()) {
+        if (const auto partition = geometry->partitions.find(id); partition != geometry->partitions.end())
             partition->second.leaf_pose = leaf.pose;
-            manifest.feature_count = partition->second.face_count;
-            manifest.vertex_entries = partition->second.vertex_entries;
-        } else if (row.kind == KHAOZ_SHAPE_HULL) {
-            const auto& hull = static_cast<const JPH::ConvexHullShape&>(*solver);
-            manifest.feature_count = hull.GetNumFaces();
-            for (uint32_t i = 0; i < manifest.feature_count; ++i)
-                manifest.vertex_entries += hull.GetNumVerticesInFace(i);
-        } else if (mesh) {
-            manifest.feature_count = leaf.index_count / 3;
-        } else if (row.kind == KHAOZ_SHAPE_BOX) {
-            manifest.feature_count = 6;
-        } else if (row.kind == KHAOZ_SHAPE_CYLINDER) {
-            manifest.feature_count = 3;
-        }
-        geometry->manifest.push_back(manifest);
     }
 
     const auto root = cook_root(compound, *geometry);
@@ -346,7 +329,14 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape
     UnassignedBody body(bodies.CreateBodyWithoutID(settings), {&bodies});
     if (!body)
         throw BodyInstallRefusal{KHAOZ_ERROR_OUT_OF_MEMORY};
-    if (!valid_bounds(body->GetWorldSpaceBounds()))
+    const PlacedGeometry placed{shape.geometry,
+                                body->GetCenterOfMassPosition(),
+                                body->GetRotation(),
+                                install.logical_id,
+                                0,
+                                install.mobility,
+                                install.layer_mask};
+    if (!valid_bounds(body->GetWorldSpaceBounds()) || !capture_leaf_bounds(nullptr, placed, 0))
         throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT};
     return body;
 }

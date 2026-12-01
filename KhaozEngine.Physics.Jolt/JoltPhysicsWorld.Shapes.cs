@@ -76,9 +76,6 @@ public sealed partial class JoltPhysicsWorld
     internal khaoz_geometry_leaf[] CopyShapeLeaves(ulong shape)
         => CopyShapeGeometry<khaoz_geometry_leaf>(shape, khaoz_geometry_kind.KHAOZ_GEOMETRY_LEAF);
 
-    internal khaoz_geometry_face[] CopyShapeFaces(ulong shape)
-        => CopyShapeGeometry<khaoz_geometry_face>(shape, khaoz_geometry_kind.KHAOZ_GEOMETRY_FACE);
-
     private T[] CopyShapeGeometry<T>(ulong shape, khaoz_geometry_kind kind) where T : unmanaged
     {
         using var read = EnterQuery();

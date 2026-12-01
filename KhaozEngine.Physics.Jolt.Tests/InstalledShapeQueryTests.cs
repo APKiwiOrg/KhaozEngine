@@ -68,7 +68,7 @@ public sealed class InstalledShapeQueryTests
     [NativeTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ReducedHullWithInteriorPaddingKeepsStockFaces(bool distinctInterior)
+    public void ReducedHullWithInteriorPaddingKeepsTheAuthoredSurface(bool distinctInterior)
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
         var vertices = new Vector3[257];
@@ -82,11 +82,9 @@ public sealed class InstalledShapeQueryTests
 
         StaticHandle installed = world.AddStatic(new ConvexHullShape(vertices), Pose.Identity);
 
-        var leaf = Assert.Single(world.CopyLiveLeafBounds());
-        Assert.Equal((ulong)installed.Value, leaf.logical_id);
-        var faces = world.CopyShapeFaces(leaf.shape);
-        Assert.Equal(6, faces.Length);
-        Assert.All(faces, face => Assert.Equal(4u, face.vertex_count));
+        Assert.True(world.Raycast(2 * Vector3.UnitY, -Vector3.UnitY, 2, out RayHit hit, QueryFilter.StaticsOnly));
+        Assert.Equal(installed, hit.Body);
+        Assert.InRange(hit.Point.Y, vertices[8].Y - 0.001f, vertices[8].Y + 0.001f);
     }
 
     [NativeFact]

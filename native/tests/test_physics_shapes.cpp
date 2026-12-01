@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 
 namespace {
 
@@ -36,6 +37,16 @@ khaoz_installed_shape add_box(const ShapeWorld& world, const khaoz_body_install&
     khaoz_operation_error error{};
     REQUIRE(khaoz_physics_install_shape(world.token, &desc, &install, &result, &error) == KHAOZ_OK);
     return result;
+}
+
+void check_only_existing_leaf(const ShapeWorld& world, const khaoz_installed_shape& existing) {
+    khaoz_counts counts{};
+    khaoz_leaf_bounds row{};
+    REQUIRE(khaoz_physics_read(world.token, existing.generation, KHAOZ_RECORD_LIVE_LEAF_BOUNDS, &row, 1, &counts) ==
+            KHAOZ_OK);
+    REQUIRE(counts.written == 1);
+    CHECK(row.shape == existing.shape);
+    CHECK(row.generation == existing.generation);
 }
 
 } // namespace
@@ -195,6 +206,92 @@ TEST_SUITE("physics_shapes") {
         REQUIRE(counts.written == 1);
         CHECK(row.shape == existing.shape);
         CHECK(row.generation == existing.generation);
+    }
+
+    TEST_CASE("HullAuditBoundsCombinedEdgeSeparation") {
+        ShapeWorld world;
+        std::array<khaoz_vec3, 9> points{};
+        for (uint32_t i = 0; i < 8; ++i)
+            points[i] = {(i & 1u) ? 1.f : -1.f, (i & 2u) ? 1.f : -1.f, (i & 4u) ? 4096.f : -4096.f};
+        points.back() = {1.0006f, 1.0006f, 0};
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_HULL, 0, uint32_t(points.size()), 0, 0, identity, {}};
+        const khaoz_shape_desc desc{&leaf, points.data(), nullptr, 1, uint32_t(points.size()), 0};
+        const auto control = body(1);
+        khaoz_installed_shape accepted{};
+        khaoz_operation_error error{};
+        REQUIRE(khaoz_physics_install_shape(world.token, &desc, &control, &accepted, &error) == KHAOZ_OK);
+        khaoz_geometry_leaf represented{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_shape_geometry(world.token, accepted.shape, KHAOZ_GEOMETRY_LEAF, &represented, 1,
+                                             &counts) == KHAOZ_OK);
+        REQUIRE(counts.written == 1);
+        CHECK(represented.max_vertex_error <= 0.001f);
+
+        points.back() = {1.0008f, 1.0008f, 0};
+        const auto protruding = body(2);
+        const khaoz_installed_shape sentinel{19, 23, 29};
+        auto output = sentinel;
+        REQUIRE(khaoz_physics_install_shape(world.token, &desc, &protruding, &output, &error) ==
+                KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(error.reason == KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED);
+        CHECK(error.logical_id == protruding.logical_id);
+        CHECK(output.body == sentinel.body);
+        CHECK(output.shape == sentinel.shape);
+        CHECK(output.generation == sentinel.generation);
+        check_only_existing_leaf(world, accepted);
+    }
+
+    TEST_CASE("ShapeInstallRefusesUnrepresentableLeafBounds") {
+        ShapeWorld world;
+        const auto existing = add_box(world, body(1));
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, identity, {1, 1, 1}};
+        const khaoz_shape_desc desc{&leaf, nullptr, nullptr, 1, 0, 0};
+        auto pose = identity;
+        pose.position.x = std::numeric_limits<float>::max();
+        const auto extreme = body(2, pose);
+        const khaoz_installed_shape sentinel{19, 23, 29};
+        auto output = sentinel;
+        khaoz_operation_error error{};
+        REQUIRE(khaoz_physics_install_shape(world.token, &desc, &extreme, &output, &error) ==
+                KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(error.logical_id == extreme.logical_id);
+        CHECK(output.body == sentinel.body);
+        CHECK(output.shape == sentinel.shape);
+        CHECK(output.generation == sentinel.generation);
+        check_only_existing_leaf(world, existing);
+
+        CHECK(add_box(world, body(extreme.logical_id)).generation == existing.generation + 1);
+    }
+
+    TEST_CASE("BatchBoxPreflightRefusesUnrepresentableLeafBounds") {
+        ShapeWorld world;
+        const auto existing = add_box(world, body(1));
+        std::array payloads{khaoz_static_box{2, {1, 1, 1}, identity, 1, 0},
+                            khaoz_static_box{3, {1, 1, 1}, identity, 1, 0}};
+        payloads[1].pose.position.x = std::numeric_limits<float>::max();
+        const std::array operations{
+            khaoz_operation{KHAOZ_OP_ADD_STATIC_BOX, 0, sizeof(khaoz_static_box)},
+            khaoz_operation{KHAOZ_OP_ADD_STATIC_BOX, sizeof(khaoz_static_box), sizeof(khaoz_static_box)},
+        };
+        const khaoz_operation_result sentinel{19, 23};
+        std::array results{sentinel, sentinel};
+        const khaoz_batch_view batch{operations.data(), payloads.data(), results.data(), 2, sizeof(payloads), 2};
+        khaoz_operation_error error{};
+        REQUIRE(khaoz_physics_apply(world.token, &batch, &error) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(error.operation_index == 1);
+        CHECK(error.logical_id == payloads[1].logical_id);
+        for (const auto& result : results) {
+            CHECK(result.token == sentinel.token);
+            CHECK(result.logical_id == sentinel.logical_id);
+        }
+        check_only_existing_leaf(world, existing);
+
+        payloads[1].pose = identity;
+        REQUIRE(khaoz_physics_apply(world.token, &batch, &error) == KHAOZ_OK);
+        khaoz_counts counts{};
+        CHECK(khaoz_physics_read(world.token, existing.generation + 1, KHAOZ_RECORD_LIVE_LEAF_BOUNDS, nullptr, 0,
+                                 &counts) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK(counts.required == 3);
     }
 
     TEST_CASE("BulkQueryRefusesInsufficientCapacityAndStaleSelection") {

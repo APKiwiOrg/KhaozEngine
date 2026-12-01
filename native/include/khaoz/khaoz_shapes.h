@@ -31,8 +31,7 @@ enum khaoz_geometry_kind {
     KHAOZ_GEOMETRY_LEAF = 1,
     KHAOZ_GEOMETRY_FACE = 2,
     KHAOZ_GEOMETRY_VERTEX = 3,
-    KHAOZ_GEOMETRY_TRIANGLE = 4,
-    KHAOZ_GEOMETRY_MANIFEST = 5
+    KHAOZ_GEOMETRY_TRIANGLE = 4
 };
 
 enum khaoz_leaf_record_kind { KHAOZ_RECORD_LEAF_BOUNDS = 3, KHAOZ_RECORD_LIVE_LEAF_BOUNDS = 4 };
@@ -117,14 +116,6 @@ typedef struct khaoz_geometry_triangle {
     khaoz_vec3 b;
     khaoz_vec3 c;
 } khaoz_geometry_triangle;
-
-/* Independent install counts, in leaf order. Vertex entries count the full hull face loops. */
-typedef struct khaoz_geometry_manifest {
-    uint32_t leaf_id;
-    uint32_t kind;
-    uint32_t feature_count;
-    uint32_t vertex_entries;
-} khaoz_geometry_manifest;
 
 typedef struct khaoz_leaf_bounds {
     uint64_t logical_id;

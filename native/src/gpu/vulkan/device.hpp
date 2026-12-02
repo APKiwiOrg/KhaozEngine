@@ -10,6 +10,7 @@
 #include "loader.hpp"
 #include "memory.hpp"
 #include "shader_module_cache.hpp"
+#include "texture_support.hpp"
 #include "validation.hpp"
 
 #include <array>
@@ -161,7 +162,8 @@ class device final : public gpu::backend_device {
     }
     void require_image_support(const VkImageCreateInfo& image) const;
     bool supports_color_blend(VkFormat format) const;
-    bool supports_linear_blit(VkFormat format) const;
+    bool supports_linear_blit(VkFormat format) const { return texture_support_.supports_linear_blit(format); }
+    bool supports_texture_image(const VkImageCreateInfo& image) const { return texture_support_.admits(image); }
     bool supports_attachment_format(const khaoz_gpu_texture_desc& request) const noexcept;
     std::shared_ptr<buffer> acquire_upload(uint32_t length);
     void recycle_upload(std::shared_ptr<buffer>& chunk) noexcept;
@@ -258,6 +260,7 @@ class device final : public gpu::backend_device {
     std::atomic_uint64_t completed_{};
     std::mutex retirement_mutex_;
     uint64_t retired_{};
+    texture_support texture_support_;
     std::array<khaoz_gpu_attachment_sample_counts, 32> attachment_samples_{};
     uint32_t sample_count_mask_{};
     uint32_t color_attachment_formats_{};

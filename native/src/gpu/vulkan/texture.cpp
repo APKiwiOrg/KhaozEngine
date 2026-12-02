@@ -11,14 +11,6 @@ namespace {
 
 using namespace khaoz::gpu;
 
-pixel_format color_format(uint32_t format) {
-    const auto mapped = find_color_format(format);
-    if (mapped.format == VK_FORMAT_UNDEFINED)
-        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
-               "The candidate does not support this texture format");
-    return mapped;
-}
-
 [[noreturn]] void refuse_texture_format_usage(const khaoz_gpu_texture_desc& request) {
     khaoz_gpu_refusal details{};
     details.reason = abi_u32(KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE);
@@ -31,7 +23,7 @@ uint32_t layer_count(const khaoz_gpu_texture_desc& request) {
     if ((request.usage & abi_u32(KHAOZ_GPU_TEXTURE_CUBEMAP)) == 0)
         return request.array_layers;
     if (request.width != request.height)
-        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Cubemap faces must be square");
+        refuse_texture_format_usage(request);
     if (request.array_layers > std::numeric_limits<uint32_t>::max() / 6)
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE,
                "The cubemap face count exceeds the supported range");
@@ -84,11 +76,13 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
                                  (multisampled && (desc.mip_levels != 1 || cube || staging_only || storage));
     if (invalid_samples || (!staging_only && (desc.usage & ~supported) != 0) || (color && depth) ||
         (attachment && !owner.supports_attachment_format(desc))) {
-        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
-               "The candidate does not support this texture usage or sample count");
+        refuse_texture_format_usage(desc);
     }
     const bool use_depth_format = depth || (staging_only && combined_depth_format(desc.format));
-    const auto format = use_depth_format ? pixel_format{find_depth_format(desc.format), 4} : color_format(desc.format);
+    const auto format =
+        use_depth_format ? pixel_format{find_depth_format(desc.format), 4} : find_color_format(desc.format);
+    if (format.format == VK_FORMAT_UNDEFINED)
+        refuse_texture_format_usage(desc);
     texel_bytes_ = format.bytes;
     if (depth)
         aspects = depth_aspects(format.format);
@@ -110,13 +104,13 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
         return;
     }
 
-    mip_generation_ = !depth && !multisampled && desc.mip_levels > 1 &&
-                      std::max(desc.width, desc.height) <= static_cast<uint32_t>(std::numeric_limits<int32_t>::max()) &&
-                      owner.supports_linear_blit(format.format);
-    if ((desc.usage & mip_usage) != 0 && !mip_generation_) {
-        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
-               "Mip generation requires a single-sample color texture with linear blit support");
-    }
+    const bool can_blit =
+        !depth && !multisampled &&
+        std::max(desc.width, desc.height) <= static_cast<uint32_t>(std::numeric_limits<int32_t>::max()) &&
+        owner.supports_linear_blit(format.format);
+    mip_generation_ = desc.mip_levels > 1 && can_blit;
+    if ((desc.usage & mip_usage) != 0 && !can_blit)
+        refuse_texture_format_usage(desc);
     if ((desc.usage & sampled_usage) != 0)
         resting = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     else if (!storage && depth)
@@ -140,7 +134,8 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
         .pQueueFamilyIndices = nullptr,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
-    owner.require_image_support(image);
+    if (!owner.supports_texture_image(image))
+        refuse_texture_format_usage(desc);
     VmaAllocationCreateInfo request_memory{};
     request_memory.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
     check(vmaCreateImage(owner.allocator, &image, &request_memory, &handle, &allocation_, nullptr),

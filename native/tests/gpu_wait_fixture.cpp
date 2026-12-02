@@ -1192,8 +1192,17 @@ vkGetInstanceProcAddr(VkInstance instance, const char* name) {
 
 extern "C" __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
 vkGetDeviceProcAddr(VkDevice device, const char* name) {
-    if (device == VK_NULL_HANDLE && allow_null_device_lookups)
-        return nullptr;
+    if (device == VK_NULL_HANDLE && allow_null_device_lookups) {
+        if (held_device != VK_NULL_HANDLE && device_proc != nullptr) {
+            if (const auto address = device_dispatch(held_device, name); address != nullptr)
+                return address;
+        }
+        if (held_instance != VK_NULL_HANDLE) {
+            if (const auto address = vkGetInstanceProcAddr(held_instance, name); address != nullptr)
+                return address;
+        }
+        return vkGetInstanceProcAddr(VK_NULL_HANDLE, name);
+    }
     require_fixture_device(device);
     if (instance_proc == nullptr)
         return nullptr;

@@ -2026,8 +2026,10 @@ Headless settings freeze the capture request before device creation.
 Both Vulkan providers enable `imageCubeArray` on adapters that support it. Unsupported
 adapters refuse cube-array images with `TextureFormatUsageUnsupported`. Upload and copy
 indices address the actual layers, including six faces per cube. Framebuffers bind cube faces through a 2D view of
-mip zero and face zero. Storage textures use a separate mip-zero view over all layers. The adapter
-must admit the requested format and combined image usages.
+mip zero and face zero. Storage textures use a separate mip-zero view over all layers. Both providers record the adapter's format and usage limits during device creation.
+A texture request that exceeds a format and usage profile reports
+`VulkanFeatureException` with `TextureFormatUsageUnsupported`, `Format` and `Usage`
+before creating an image or view.
 
 `GenerateMipmaps` preserves mip zero and records a linear blit over every layer for each remaining
 level. This requires a single-sample color image and adapter support for linear filtering and

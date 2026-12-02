@@ -100,7 +100,9 @@ The core thread-local error buffer also carries a human-readable diagnostic.
 
 The candidate supports buffer and texture upload, copy, staging map and fenced readback.
 Textures can be 2D images, arrays, cubemaps, cube arrays or CPU-mappable staging resources.
-An adapter must support the full image format, usage and shape combination. Attachment sample
+The device records the adapter's image format and usage profiles at startup. Texture creation
+checks the format, usage and shape against these profiles. `KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE`
+identifies the requested format and usage before image allocation. Attachment sample
 counts follow those same limits. A cube array requires the adapter's cube array feature.
 Each cube contributes six consecutive image layers. Framebuffer attachments select mip zero and
 face or layer zero through a 2D view. The storage view selects mip zero over all layers.

@@ -18,15 +18,11 @@ internal sealed unsafe partial class CppGpuFactory
         bool staging = d.Usage == GpuTextureUsage.Staging;
         bool generates = (d.Usage & GpuTextureUsage.GenerateMipmaps) != 0;
         if (!device.Capabilities.SupportsMsaaSampleCount((int)d.SampleCount))
-        {
-            if (generates && GpuSampleCountSet.Contains(GpuSampleCountSet.All, (int)d.SampleCount))
-                throw Unsupported(nameof(CreateTexture));
             throw new ArgumentException("The texture sample count is unsupported by this Vulkan device.", nameof(d));
-        }
         _ = VulkanViewPolicy.ForTexture(d.Usage);
         if ((!staging && (d.Usage & ~supported) != 0) || (color && depth)
             || (!staging && !depth && d.Format is GpuPixelFormat.D24UNormS8UInt or GpuPixelFormat.D32FloatS8UInt))
-            throw Unsupported(nameof(CreateTexture));
+            throw VulkanTextureRefusals.Unsupported(d.Format, d.Usage);
         if (d.Width == 0 || d.Height == 0 || d.MipLevels == 0 || d.ArrayLayers == 0)
             throw new ArgumentOutOfRangeException(nameof(d), "A texture requires nonempty dimensions, levels and layers.");
         if (staging)
@@ -38,7 +34,7 @@ internal sealed unsafe partial class CppGpuFactory
         var attachmentUsage = (d.Usage & attachmentProfile) |
             (generates ? GpuTextureUsage.Sampled : GpuTextureUsage.None);
         if ((color || depth) && device.Capabilities.GetAttachmentUsages(d.Format)?.Contains(attachmentUsage) == false)
-            throw Unsupported(nameof(CreateTexture));
+            throw VulkanTextureRefusals.Unsupported(d.Format, d.Usage);
 
         var desc = new khaoz_gpu_texture_desc
         {

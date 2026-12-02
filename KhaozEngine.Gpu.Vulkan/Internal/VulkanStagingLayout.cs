@@ -83,8 +83,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     ///
     /// <para><b>ARITHMETIC IS IN 64 BITS AND THE RESULT IS REFUSED ABOVE 32.</b> The incumbent computed in
     /// <c>uint</c> throughout and wrapped silently on a texture large enough to overflow, which would create a
-    /// staging buffer far too small and corrupt whatever sits after it. Every value this type produces is identical
-    /// to the incumbent's everywhere the incumbent did not wrap, and above that it throws by name. That is a
+    /// staging buffer far too small and corrupt whatever sits after it. The software layout refuses values that
+    /// exceed its public range. That is a
     /// guard rather than a divergence: <see cref="MappedData.SizeInBytes"/> is a <c>uint</c>, so a staging texture
     /// past this bound cannot be described through the seam at all.</para>
     /// </summary>

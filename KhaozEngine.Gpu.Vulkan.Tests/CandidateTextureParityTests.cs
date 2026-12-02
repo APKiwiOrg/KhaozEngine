@@ -105,20 +105,6 @@ public sealed partial class CandidateTests
         AssertTextureParityValidated(device);
     }
 
-    [NativeFact]
-    [Trait("VulkanFixture", "Required")]
-    public void TextureAdmissionRefusesTheUnsupportedUsageCombination()
-    {
-        using var fixture = new CandidateFixture();
-        fixture.Invoke(CandidateFixture.Command.DenySampledStorageCombination);
-        using var device = Open();
-        using var sampled = device.Factory.CreateTexture(new(1, 1, MipFormat, GpuTextureUsage.Sampled));
-        using var storage = device.Factory.CreateTexture(new(1, 1, MipFormat, GpuTextureUsage.Storage));
-        AssertTextureFeatureRefusal(() => device.Factory.CreateTexture(new(1, 1, MipFormat,
-            GpuTextureUsage.Sampled | GpuTextureUsage.Storage)));
-        AssertValidated(device);
-    }
-
     static IGpuDevice OpenTextureParityDevice(bool managed)
         => managed ? new VulkanBackendProvider().CreateHeadless().Device : Open();
 

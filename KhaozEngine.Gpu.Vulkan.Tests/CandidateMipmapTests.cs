@@ -74,14 +74,13 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
-    [Trait("VulkanFixture", "Required")]
     public void MipCreationRefusesMultisampling()
     {
-        using var fixture = new CandidateFixture();
-        fixture.Invoke(CandidateFixture.Command.AttachmentProfile);
         using var device = Open();
+        uint samples = (uint)device.Capabilities.HighestSupportedMsaaSampleCountAtMost(4);
+        Assert.True(samples > 1);
         AssertTextureFeatureRefusal(() => device.Factory.CreateTexture(
-            new(2, 2, MipFormat, MipUsage, 2, sampleCount: 4)));
+            new(2, 2, MipFormat, MipUsage, 2, sampleCount: samples)), MipFormat, MipUsage);
         using var control = device.Factory.CreateTexture(new(2, 2, MipFormat, MipUsage, 2));
         AssertValidated(device);
     }
@@ -129,7 +128,7 @@ public sealed partial class CandidateTests
         fixture.Invoke((CandidateFixture.Command)feature);
         using var device = Open();
         AssertTextureFeatureRefusal(() =>
-            device.Factory.CreateTexture(new(64, 64, MipFormat, MipUsage, mipLevels: 7)));
+            device.Factory.CreateTexture(new(64, 64, MipFormat, MipUsage, mipLevels: 7)), MipFormat, MipUsage);
         using var control = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             64, 64, MipFormat, GpuTextureUsage.Sampled));
         AssertValidated(device);
@@ -170,11 +169,13 @@ public sealed partial class CandidateTests
         AssertValidated(device);
     }
 
-    static void AssertTextureFeatureRefusal(System.Action create)
+    static void AssertTextureFeatureRefusal(System.Action create, GpuPixelFormat format, GpuTextureUsage usage)
     {
         var refusal = Assert.Throws<VulkanFeatureException>(create);
-        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, refusal.Reason);
+        Assert.Equal(VulkanFeatureRefusal.TextureFormatUsageUnsupported, refusal.Reason);
         Assert.Equal(nameof(IGpuResourceFactory.CreateTexture), refusal.FeatureName);
+        Assert.Equal(format, refusal.Format);
+        Assert.Equal(usage, refusal.Usage);
     }
 
     static byte[] CheckerPixels(int size, uint level)

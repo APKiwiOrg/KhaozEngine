@@ -3,20 +3,11 @@
 namespace khaoz::vulkan {
 namespace {
 
-using gpu::abi_u32;
 VkOffset3D blit_end(VkExtent2D extent) {
     return {static_cast<int32_t>(extent.width), static_cast<int32_t>(extent.height), 1};
 }
 
 } // namespace
-
-bool device::supports_linear_blit(VkFormat format) const {
-    VkFormatProperties features{};
-    instance_api_.vkGetPhysicalDeviceFormatProperties(physical.handle, format, &features);
-    constexpr auto required = abi_u32(VK_FORMAT_FEATURE_BLIT_SRC_BIT) | abi_u32(VK_FORMAT_FEATURE_BLIT_DST_BIT) |
-                              abi_u32(VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
-    return (features.optimalTilingFeatures & required) == required;
-}
 
 void recording::generate_mipmaps(const std::shared_ptr<texture>& target) {
     retain(target);

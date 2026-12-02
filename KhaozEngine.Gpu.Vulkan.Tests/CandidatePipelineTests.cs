@@ -39,10 +39,8 @@ public sealed partial class CandidateTests
         using var pipeline = device.Factory.CreateGraphicsPipeline(desc);
 
         Assert.Empty(device.Capabilities.GetAttachmentUsages(unsupported)!);
-        var textureRefusal = Assert.Throws<VulkanFeatureException>(() =>
-            device.Factory.CreateTexture(new(2, 2, unsupported, depth)));
-        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, textureRefusal.Reason);
-        Assert.Equal(nameof(IGpuResourceFactory.CreateTexture), textureRefusal.FeatureName);
+        AssertTextureFeatureRefusal(() => device.Factory.CreateTexture(new(2, 2, unsupported, depth)),
+            unsupported, depth);
 
         desc.Outputs = new(unsupported, GpuPixelFormat.R8G8B8A8UNorm);
         var pipelineRefusal = Assert.Throws<VulkanFeatureException>(() => device.Factory.CreateGraphicsPipeline(desc));

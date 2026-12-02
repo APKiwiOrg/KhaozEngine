@@ -247,7 +247,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     // anything about a resource sits above them in device-free types, which is what lets the
                     // usage derivation, the eager view set, the resting layouts, the staging arithmetic and the
                     // sampler mapping all run under dotnet test with no loader.
-                    new VulkanResourceApi(vk, device, loss, liveness, features.ImageCubeArray),
+                    new VulkanResourceApi(vk, device, loss, liveness, features.ImageCubeArray,
+                        new VulkanImageAdmission(vk, handles[chosen])),
                     new VulkanSetupSink(vk),
                     // THE DESCRIPTOR SEAM (row 10), a pure driver-call adapter for the same reason the two above
                     // are: the type mapping, the content dedup, the pool sizing, the per-type accounting and the

@@ -20,33 +20,24 @@ static_assert(last_format < 32);
 } // namespace
 
 void device::probe_attachment_formats() {
-    const auto query = [&](VkFormat format, uint32_t usage) {
-        VkImageFormatProperties properties{};
-        if (format == VK_FORMAT_UNDEFINED)
-            return properties;
-        const auto result = instance_api_.vkGetPhysicalDeviceImageFormatProperties(
-            physical.handle, format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, texture_image_usage(usage), 0,
-            &properties);
-        if (result == VK_ERROR_FORMAT_NOT_SUPPORTED)
-            return VkImageFormatProperties{};
-        check(result, {"vkGetPhysicalDeviceImageFormatProperties", "Could not query attachment format support"});
-        return properties;
-    };
-
+    texture_support_.probe(instance_api_, physical.handle);
     const auto& limits = physical.properties.limits;
     for (uint32_t format = 0; format <= last_format; ++format) {
         const auto bit = 1u << format;
         const auto color = find_color_format(format).format;
         const auto depth = find_depth_format(format);
-        const auto sampled_color = query(color, color_usage | sampled_usage);
+        const auto sampled_color = texture_support_.attachment_properties(color, color_usage | sampled_usage);
         const auto depth_limit = (depth_aspects(depth) & VK_IMAGE_ASPECT_STENCIL_BIT) != 0
                                      ? limits.framebufferDepthSampleCounts & limits.framebufferStencilSampleCounts
                                      : limits.framebufferDepthSampleCounts;
         auto& masks = attachment_samples_[format];
-        masks.color = query(color, color_usage).sampleCounts & limits.framebufferColorSampleCounts & supported_samples;
+        masks.color = texture_support_.attachment_properties(color, color_usage).sampleCounts &
+                      limits.framebufferColorSampleCounts & supported_samples;
         masks.sampled_color = sampled_color.sampleCounts & limits.framebufferColorSampleCounts & supported_samples;
-        masks.depth = query(depth, depth_usage).sampleCounts & depth_limit & supported_samples;
-        masks.sampled_depth = query(depth, depth_usage | sampled_usage).sampleCounts & depth_limit & supported_samples;
+        masks.depth =
+            texture_support_.attachment_properties(depth, depth_usage).sampleCounts & depth_limit & supported_samples;
+        masks.sampled_depth = texture_support_.attachment_properties(depth, depth_usage | sampled_usage).sampleCounts &
+                              depth_limit & supported_samples;
 
         if ((masks.color & VK_SAMPLE_COUNT_1_BIT) != 0)
             color_attachment_formats_ |= bit;

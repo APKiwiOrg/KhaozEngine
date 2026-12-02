@@ -62,6 +62,12 @@ uint64_t device::submit(const std::shared_ptr<recording>& work) {
     return submit_recording(work);
 }
 
+uint64_t device::submit_list(const std::shared_ptr<recording>& work) {
+    const auto completion = submit(work);
+    uniforms.submitted(completion);
+    return completion;
+}
+
 uint64_t device::submit_recording(const std::shared_ptr<recording>& work) {
     if (submitted_ == std::numeric_limits<uint64_t>::max()) {
         gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The GPU completion timeline is exhausted");

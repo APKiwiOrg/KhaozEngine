@@ -1,6 +1,5 @@
 using System;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
@@ -11,7 +10,7 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 public sealed partial class CandidateTests
 {
     [NativeFact]
-    public void DormantComputeDispatchPreservesRecordingRefusal()
+    public void ComputeDispatchRequiresRecordingAndABoundPipeline()
     {
         using var device = Open();
         using var commands = device.Factory.CreateCommandList();
@@ -21,16 +20,16 @@ public sealed partial class CandidateTests
         Assert.Equal("Dispatching compute", outside.Command);
 
         commands.Begin();
-        var unavailable = Assert.Throws<VulkanFeatureException>(() => commands.Dispatch(2, 3, 4));
-        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, unavailable.Reason);
-        Assert.Equal(nameof(IGpuCommandList.Dispatch), unavailable.FeatureName);
+        var missing = Assert.Throws<GpuRecordingStateException>(() => commands.Dispatch(2, 3, 4));
+        Assert.Equal(GpuRecordingStateRefusal.ComputePipelineNotBound, missing.Reason);
+        Assert.Equal(GpuBackendKind.VulkanNative, missing.Backend);
+        Assert.Equal(nameof(IGpuCommandList.Dispatch), missing.Command);
         commands.End();
-        Assert.False(device.Capabilities.SupportsCompute);
         AssertValidated(device);
     }
 
     [NativeFact]
-    public void DormantComputePipelineBindPreservesReleasedPipelineIdentifiers()
+    public void ComputePipelineBindPreservesReleasedPipelineIdentifiers()
     {
         using var device = Open();
         using var commands = device.Factory.CreateCommandList();
@@ -51,7 +50,7 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
-    public void DormantComputeBindReportsTheSlotAndCallerOffset()
+    public void ComputeBindReportsTheSlotAndCallerOffset()
     {
         using var device = Open();
         var factory = device.Factory;
@@ -68,15 +67,13 @@ public sealed partial class CandidateTests
         Assert.Equal(3u, offset.Set);
         Assert.Equal(256u, offset.DynamicOffset);
 
-        var unavailable = Assert.Throws<VulkanFeatureException>(() => commands.SetComputeResourceSet(3, set));
-        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, unavailable.Reason);
-        Assert.Equal(nameof(IGpuCommandList.SetComputeResourceSet), unavailable.FeatureName);
+        commands.SetComputeResourceSet(3, set);
         commands.End();
         AssertValidated(device);
     }
 
     [NativeFact]
-    public void DormantComputePipelineChecksBindingsBeforeNativeDispatch()
+    public void ComputePipelineChecksBindingsBeforeNativeDispatch()
     {
         using var device = Open();
         var program = new GpuComputeProgram("compute-layout-mismatch", "", LoadCompiledProgram().Fragment,

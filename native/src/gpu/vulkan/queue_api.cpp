@@ -131,7 +131,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_submit(khaoz_gpu_handle owner, khaoz_gpu_handl
             completions.push_back(std::move(completion));
         }
 
-        const uint64_t value = device.submit(list->active);
+        const uint64_t value = device.submit_list(list->active);
         for (const auto& completion : completions)
             completion->completion = value;
         list->active.reset();

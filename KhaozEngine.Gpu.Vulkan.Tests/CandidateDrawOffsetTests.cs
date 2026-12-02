@@ -44,7 +44,7 @@ public sealed partial class CandidateTests
             Assert.Equal(0ul, refusal.RangeOffset);
             Assert.Equal((ulong)invalidOffset, refusal.DynamicOffset);
             Assert.Equal((ulong)range, refusal.RangeBytes);
-            Assert.Equal((ulong)bufferBytes, refusal.SegmentStride);
+            Assert.Equal(2ul * alignedOffset, refusal.SegmentStride);
             if (scenario == "alignment")
             {
                 Assert.Equal(GpuDynamicBindingRefusal.OffsetMisaligned, refusal.Reason);

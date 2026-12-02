@@ -193,6 +193,11 @@ void device::create_device() {
     enabled_features.depthClamp = available.depthClamp;
     enabled_features.fillModeNonSolid = available.fillModeNonSolid;
     enabled_features.independentBlend = available.independentBlend;
+    enabled_features.shaderStorageImageExtendedFormats = available.shaderStorageImageExtendedFormats;
+    enabled_features.shaderStorageImageReadWithoutFormat = available.shaderStorageImageReadWithoutFormat;
+    enabled_features.shaderStorageImageWriteWithoutFormat = available.shaderStorageImageWriteWithoutFormat;
+    enabled_features.fragmentStoresAndAtomics = available.fragmentStoresAndAtomics;
+    enabled_features.vertexPipelineStoresAndAtomics = available.vertexPipelineStoresAndAtomics;
     auto desc = info<VkDeviceCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
     desc.pNext = &features12;
     desc.pEnabledFeatures = &enabled_features;

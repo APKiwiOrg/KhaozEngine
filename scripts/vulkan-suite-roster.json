@@ -1,0 +1,800 @@
+{
+  "gpu_hosts": [
+    "KhaozEngine.Render.Tests",
+    "KhaozEngine.Gpu.Vulkan.Tests",
+    "KhaozEngine.TileEdit.Tests",
+    "KhaozEngine.MapEditor.Tests"
+  ],
+  "required": {
+    "render-1": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.ImportedResourceParameterGpuTests.Imported_helper_samples_the_bound_tail_after_each_prefix"
+      ]
+    ],
+    "render-3": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_off_allocates_no_half_res_targets"
+      ]
+    ],
+    "render-5": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.CaptureToRgbaGpuTests.RenderToRgba_returns_the_drawn_pixels"
+      ]
+    ],
+    "render-6": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.AlphaCutoutShadowGpuTests.A_cutout_hole_leaves_the_receiver_under_it_lit_while_the_rest_still_casts"
+      ]
+    ],
+    "render-7": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.ParticleAttractorGpuTests.Attractor_AbsorbDrainsPixels"
+      ]
+    ],
+    "render-8": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.ManyPointLightsGpuTests.AnOverflowedClusterFallsBackToTheCompleteQueueWithoutLosingLight"
+      ]
+    ],
+    "render-9": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.HdrPipelineGpuTests.Hdr_bloom_extracts_over_range_only"
+      ]
+    ],
+    "render-10": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.OceanFftGoldenTests.CompiledSurfaceSamplesTheActiveFftArray"
+      ]
+    ],
+    "render-11": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.FarFromOriginGoldenTests.Golden3D_FarFromOrigin_MatchesTheSameSceneAtTheOrigin"
+      ]
+    ],
+    "render-12": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.TemporalAcceptanceRigGpuTests.A_reference_sequence_equals_a_larger_sequence_box_filtered_and_its_lag_is_one_frame_earlier"
+      ]
+    ],
+    "render-4": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.GoldenSnapshotShaderTraceTests.Golden3D_TexturedMeshUsesOnlyBundledShaders"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.GpuReadbackRingGpuTests.A_copied_render_target_reads_back_exactly_through_a_polled_fence"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.GpuReadbackRingGpuTests.Three_slots_cycle_through_six_frames_without_a_device_wait"
+      ]
+    ],
+    "sync": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.GoldenSnapshotShaderTraceTests.Golden3D_TexturedMeshUsesOnlyBundledShaders"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.BundledComputeGpuTests.Shared_scratch_writes_four_channels_to_every_layer_of_a_store_only_rgba16f_array"
+      ]
+    ],
+    "projects-1": [
+      [
+        "KhaozEngine.MapEditor.Tests",
+        "KhaozEngine.Tests.MapEditTool.NativeMapCaptureWireTests.NativeRenderWire_TransportsExactRequest"
+      ]
+    ],
+    "rest": [
+      [
+        "KhaozEngine.WorldMap.Gui.Tests",
+        "KhaozEngine.Tests.WorldMap.Gui.WorldMapViewSnapshotGoldenTests.Capture_SubmitsDrawsAfterEvictionAndViewDisposal"
+      ],
+      [
+        "KhaozEngine.TileEdit.Tests",
+        "KhaozEngine.Tests.TileEdit.RenderServiceTests.RenderTopDown_ProducesAPngOfExactlyTheRectAtThePixelsPerTile"
+      ]
+    ],
+    "probe": [
+      [
+        "KhaozEngine.Gpu.Vulkan.Tests",
+        "KhaozEngine.Tests.Gpu.VulkanCandidate.VulkanSuiteSelectionTests.HeadlessContextUsesTheSelectedImplementationWithValidation"
+      ]
+    ],
+    "contracts": [
+      [
+        "KhaozEngine.Gpu.Vulkan.Tests",
+        "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.HeadlessCreationUsesTheCandidate"
+      ]
+    ]
+  },
+  "positive": [
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.GoldenSnapshotShaderTraceTests.Golden3D_TexturedMeshUsesOnlyBundledShaders"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.GpuReadbackRingGpuTests.A_copied_render_target_reads_back_exactly_through_a_polled_fence"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.GpuReadbackRingGpuTests.Three_slots_cycle_through_six_frames_without_a_device_wait"
+    ],
+    [
+      "KhaozEngine.Gpu.Vulkan.Tests",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.VulkanSuiteSelectionTests.HeadlessContextUsesTheSelectedImplementationWithValidation"
+    ],
+    [
+      "KhaozEngine.Gpu.Vulkan.Tests",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.HeadlessCreationUsesTheCandidate"
+    ]
+  ],
+  "shared_shader_helpers": [
+    "KhaozEngine.Render3D.Rendering.ModelVisibilityShaders.TrySelect",
+    "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShadersFromSpirv"
+  ],
+  "parity_families": [
+    {"family": "compute", "owner": "S3", "reason": ["CandidateFeatureUnavailable", "CompiledProgramsUnavailable", "PreciseMathUnavailable"], "operation": ["CreateComputeShader", "CreateComputeShaderFromSpirv", "CreateComputePipeline", "SetComputePipeline", "SetComputeResourceSet", "Dispatch"]},
+    {"family": "compute", "owner": "S3", "reason": ["CandidateFeatureUnavailable"], "feature": ["StructuredBufferReadWrite", "StorageImage", "Compute", "TextureReadWrite"]},
+    {"family": "textures-msaa", "owner": "S4", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateTexture", "CreateFramebuffer", "ResolveTexture", "ResolveTexturePreserving"]},
+    {"family": "shadow-capability", "owner": "S4", "reason": ["CandidateFeatureUnavailable"], "feature": ["ShadowMaps", "SupportsShadowMaps"]},
+    {"family": "frame-boundary", "owner": "S2 cut 3", "reason": ["CandidateFeatureUnavailable"], "operation": ["Present"]},
+    {"family": "queries-diagnostics", "owner": "S6", "reason": ["TimestampUnsupported"]},
+    {"family": "queries-diagnostics", "owner": "S6", "reason": ["CandidateFeatureUnavailable"], "feature": ["PipelineExecutables", "DeviceCounters", "PipelineDiagnostics", "Timestamps", "pipeline diagnostics"]},
+    {"family": "foliage", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Rendering.ModelRenderer.EnsureFoliage", "KhaozEngine.Render3D.Rendering.ModelRenderer.EnsurePreparedFoliagePipeline", "KhaozEngine.Render3D.Rendering.ModelRenderer.OpaqueFoliagePipeline", "KhaozEngine.Render3D.Rendering.Foliage"]},
+    {"family": "temporal", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Rendering.Temporal"]},
+    {"family": "coverage", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Coverage", "KhaozEngine.Render3D.Rendering.ModelRenderer.CreateCoverage"]},
+    {"family": "legacy-shaders", "owner": "L12", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"]},
+    {"family": "metal", "owner": "Task 6", "reason": ["CandidateFeatureUnavailable"], "feature": ["Metal", "MetalNative"]}
+  ],
+  "skips": [
+    {
+      "assembly": "KhaozEngine.BugReports.Relay.Azure.Tests",
+      "reason": "set KE_BUGREPORTS_STORAGE to a test storage account name to run against pre-created kebugtest resources",
+      "methods": [
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Blob_StoresExplicitContentType",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Media_Areas_AreIndependent",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Media_Delete_Absent_AnswersFalse",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Media_Delete_RemovesBlobAndAnswersTrue",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Media_Exists_ReflectsPut",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Media_Get_Absent_ReturnsNull",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Media_Get_OverMaxBytes_ThrowsInvalidDataException",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Media_List_Absent_ReturnsEmpty",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Media_List_IsScopedToArea",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Media_List_RejectsPrefixWithoutTrailingSlashOrInvalidPath",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Media_List_ReturnsNestedPathsUnderPrefixInOrdinalOrder",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Media_Put_ThenGet_RoundTripsBytes",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Media_Put_WithOverwrite_ReplacesAndReturnsTrue",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Media_Put_WithoutOverwrite_ConcurrentCallers_ExactlyOneWins",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Media_Put_WithoutOverwrite_ExistingPath_ReturnsFalseAndKeepsFirst",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Queue_RoundTripsWorkItem",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Quota_CreateOnly_WhenAbsent_WritesCountOne",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Quota_CreateOnly_WhenPresent_ReturnsFalse",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Quota_Read_Absent_ReturnsNull",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Quota_Write_WithCurrentVersion_SucceedsAndChangesVersion",
+        "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests.Live_Quota_Write_WithStaleVersion_ReturnsFalseAndKeepsCount"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Catalog.AzureBlob.Tests",
+      "reason": "set KE_PACKSTORE_BLOB to a container URL to run",
+      "methods": [
+        "KhaozEngine.Tests.Catalog.AzureBlob.AzureBlobPackStoreLiveTests.A_live_container_round_trips_a_chunk_and_a_delete",
+        "KhaozEngine.Tests.Catalog.AzureBlob.AzureBlobPackStoreLiveTests.A_live_delete_of_an_absent_hash_answers_false",
+        "KhaozEngine.Tests.Catalog.AzureBlob.AzureBlobPackStoreLiveTests.A_live_enumerate_yields_the_hash_that_was_put",
+        "KhaozEngine.Tests.Catalog.AzureBlob.AzureBlobPackStoreLiveTests.A_live_fill_through_ContentOriginFill_is_readable_by_a_client_fetch_loop",
+        "KhaozEngine.Tests.Catalog.AzureBlob.AzureBlobPackStoreLiveTests.A_live_get_and_exists_of_an_absent_hash_answer_null_and_false",
+        "KhaozEngine.Tests.Catalog.AzureBlob.AzureBlobPackStoreLiveTests.A_live_object_carries_the_immutable_cache_control_and_the_binary_content_type",
+        "KhaozEngine.Tests.Catalog.AzureBlob.AzureBlobPackStoreLiveTests.A_live_put_of_a_hash_that_exists_is_a_no_op_and_not_an_error"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Server.Tests",
+      "reason": "set KE_CATALOG_SQLSERVER to run",
+      "methods": [
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogNonmutatingOpenTests.ConflictingStoredIdOrKeyIsRefusedWithoutChangingRows",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogNonmutatingOpenTests.EmptyDatabaseIsRefusedWithoutCreatingCatalogTables",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogNonmutatingOpenTests.ExistingModesStillSynchronizeChangedSettingsAndAddedTypes",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogNonmutatingOpenTests.LegacySchemasAreRefusedWithoutMigration",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogNonmutatingOpenTests.MalformedSchemaIsRefusedWithoutRepair",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogNonmutatingOpenTests.ValidationAndPreviewKeepStoredSettingsTypesAndEveryRowUnchanged",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetArgumentTests.ANullArgumentIsStillANullArgument",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetArgumentTests.AnActorThatIsOneLetterAndTwoHundredBlanksIsWhatLenSaysItIs",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetArgumentTests.AnArgumentTheAuditColumnCannotHoldIsRefusedWithNothingDropped",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetArgumentTests.EveryArgumentAtItsColumnsLimitIsAccepted",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetHostTableTests.AHostKeyDeclaredCascadeFailsTheResetAndTheHostRowsStandUnchanged",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetHostTableTests.AHostKeyDeclaredSetDefaultFailsTheResetAndTheHostRowsStandUnchanged",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetHostTableTests.AHostKeyDeclaredSetNullFailsTheResetAndTheHostRowsStandUnchanged",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetHostTableTests.AResetLeavesTheHostsOwnTablesAndEveryRowInThemStanding",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetLockTests.AResetWaitsBehindTheLockTheSchemaCreateTakes",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetProviderErrorTests.ADeadlockBeforeTheDropIsRethrownRatherThanReportedAsASchemaMismatch",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetRepairTests.ADatabaseCarryingNoCatalogTableIsCreatedRatherThanRefused",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetRepairTests.APartialCatalogIsRefusedWithoutForceAndNothingChanges",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetRepairTests.AResetThenAnImportIsTheWholeFirstReleaseAgainstANewDatabase",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetRepairTests.AnActiveVersionNamingARowThatIsNotThereIsNotReadAsNothingPublished",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetRepairTests.EveryTableStandingWithNoReadableSchemaVersionIsRefusedWithoutForceAndRepairedWithIt",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetRepairTests.ForceRepairsAPartialCatalogAndSaysItCouldNotReadWhatStood",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetRepairTests.VersionOnesTablesStandingWithNoReadableSchemaVersionIsRefusedWithoutForceAndRepairedWithIt",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetSchemaVersionTests.ALedgerRowGoesWithTheCatalogAndTheLedgerTableComesBackEmpty",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetSchemaVersionTests.ANewerSchemaVersionIsRefusedAndNothingIsDroppedEvenWithForce",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetSchemaVersionTests.APartialCatalogAtANewerSchemaVersionIsRefusedEvenWithForce",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetSchemaVersionTests.APartialVersionOneCatalogIsRefusedWithoutForceAndRepairedToTheBuildsVersionWithIt",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetSchemaVersionTests.AVersionOneCatalogIsResetAndComesBackAtTheBuildsVersion",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetSchemaVersionTests.AVersionTwoCatalogIsResetAndComesBackAtTheBuildsVersion",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetTests.AResetDropsEveryTableSoNoRowAndNoIdentityMarkSurvivesIt",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetTests.AResetIsRefusedWhileADraftIsOpenAndForceTakesItAnyway",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetTests.AResetLeavesASchemaTheInitializerValidatesAndACatalogThatPublishedNothing",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetTests.AResetRefusedAfterTheDropLeavesTheCatalogExactlyAsItWas",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetTests.AResetReportsTheActiveVersionAndNotAPinBelowIt",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogResetTests.AfterAResetABundleImportsAsVersionOneWithItsOwnIdsAndAFreshStoresManifest",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogRowTimestampTests.A_publish_stamps_every_row_it_writes_with_the_version_publish_time",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogRowTimestampTests.A_version_2_catalog_with_a_version_3_column_in_another_shape_is_refused",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogRowTimestampTests.A_version_3_catalog_missing_a_row_time_column_is_refused_naming_it",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogRowTimestampTests.Every_catalog_write_path_stamps_its_rows",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogRowTimestampTests.Fresh_catalog_carries_every_version_3_nullable_timestamp_column",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogRowTimestampTests.Half_migrated_catalog_with_every_column_added_finishes_on_reopen",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogRowTimestampTests.Half_migrated_catalog_with_one_column_added_finishes_on_reopen",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogRowTimestampTests.Half_migrated_catalog_with_seven_columns_added_finishes_on_reopen",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogRowTimestampTests.Two_opens_race_one_migration",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogRowTimestampTests.ValidateOnly_refuses_version_2_naming_the_current_migration",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogRowTimestampTests.Version_1_catalog_chains_to_the_current_version",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogRowTimestampTests.Version_2_catalog_migrates_and_backfills_from_publish_time",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogRowTimestampTests.Writes_that_change_nothing_leave_the_update_time_alone",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogSchemaMigrationTests.AMigratedDatabaseWhoseBaseTextIsUnprovenRefusesAStampedPublishWhole",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogSchemaMigrationTests.AutoCreateMigratesAPopulatedVersionOneDatabaseAndKeepsEverythingItHeld",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogSchemaMigrationTests.ReopeningAMigratedDatabaseChangesNothing",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogSchemaMigrationTests.ValidateOnlyOnAVersionOneDatabaseRefusesAndNamesTheMigration",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogSchemaProviderErrorTests.ACatalogWithoutItsMetadataTableIsStillRefusedAsUnreadable",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogSchemaProviderErrorTests.ALockedMetadataTableReportsTheLockRatherThanASchemaToMigrate",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogSchemaProviderErrorTests.CancellationRemainsCancellation",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogSchemaTests.AConstraintUnderTheWrongNameIsRefusedNamingItAndTheMigration",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogSchemaTests.ATypeIdPinnedToOneKeyRefusesAnotherKeyUnderIt",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogSchemaTests.AutoCreateOnAnEmptyDatabaseCreatesTheSchemaAndReportsTheCurrentVersion",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogSchemaTests.ValidateOnlyOnACorrectSchemaSucceeds",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogSchemaTests.ValidateOnlyOnAnEmptyDatabaseRefusesAndNamesTheMigration",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogVersionRowsTests.PublishedDiffAndRollback_ReadWholeVersions",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerCatalogVersionRowsTests.ReopenedWithPartialRegistry_DiffIgnoresStoredUnregisteredTypes",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerContentAuthoringStoreTests.ABundleExportedFromADatabaseImportsIntoAnEmptyOneWithTheSameIds",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerContentAuthoringStoreTests.ADiscardedDraftLeavesNoEditsAndOneAuditRow",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerContentAuthoringStoreTests.ADraftPublishesAndTheVersionReadsBackOutOfItsOwnPack",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerContentAuthoringStoreTests.AFamilyAllocatesFromItsOwnAlignedBlockAndThePlainCounterStaysOutOfIt",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerContentAuthoringStoreTests.APublishAgainstAStaleBaseIsRefusedByTheNumberTheTransactionReReads",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerContentAuthoringStoreTests.ARefusedImportTakesBackOnlyWhatItStagedAndTheStoreImportsAgain",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerContentAuthoringStoreTests.ARollbackBuildsADraftAndPublishesNothing",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerContentAuthoringStoreTests.ASecondEditOfOneTargetReplacesItAndADifferentOperationIsRefused",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerContentAuthoringStoreTests.ASecondPublishClosesTheOldRevisionAndLeavesBothInTheHistory",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerContentAuthoringStoreTests.TheAuditRecordsEveryFieldTheDraftAndThePublishTouched",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerContentAuthoringStoreTests.ThePinIsWrittenClearedAndRefusedForAVersionThatDoesNotExist",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerIdentityTriggerTests.ADraftEditTriggerResultCannotAttachFieldsToTheStandingEdit",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerIdentityTriggerTests.AFamilyTriggerResultCannotRedirectTheNewFamilysBlock",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerResetMetadataRefusalTests.AHostSeedTriggerChangingTheEpochTypeRefusesResetAndRollsBackItsWrite",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerResetMetadataRefusalTests.AHostSeedTriggerChangingTheVersionTypeRefusesResetAndRollsBackItsWrite",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerResetMetadataRefusalTests.AHostSeedTriggerNullingTheEpochRefusesResetAndRollsBackItsWrite",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerResetMetadataRefusalTests.AHostSeedTriggerRemovingMetadataRefusesResetAndRollsBackItsWrite",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerResetMetadataRefusalTests.MissingActiveVersionRefusesResetWithoutChangingContent",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerResetMetadataRefusalTests.NullActiveVersionRefusesResetWithoutChangingContent",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerResetMetadataRefusalTests.WrongClrTypeActiveVersionRefusesResetWithoutChangingContent",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerSchemaRefusalTests.MissingSchemaMetadataRefusesWithoutWritingAndOpensAfterRepair",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerSchemaRefusalTests.NonintegerSchemaVersionNamesItsClrTypeAndOpensAfterRepair",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerSchemaRefusalTests.NullSchemaVersionRefusesWithoutWritingAndOpensAfterRepair",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerSchemaRefusalTests.UnsupportedSchemaVersionNamesTheSupportedVersionAndOpensAfterRepair",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerStoreRefusalTests.AChangedStoredScalarKindReportsItsClrTypesAndReadsAfterRepair",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerStoreRefusalTests.AHostTriggerThatRemovesTheOpenedDraftRefusesAndRollsBackItsOwnWrite",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerStoreRefusalTests.ASuppressedDraftEditInsertReportsItsMissingIdentityAndRollsBack",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerStoreRefusalTests.ASuppressedFamilyInsertReportsItsMissingIdentityAndRollsBack",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerStoreRefusalTests.AnUnrecognizedStoredOperationNamesItsPersistedOrdinalAndReadsAfterRepair",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerStoreRefusalTests.MissingMetadataRefusesReadsUntilTheCatalogRowIsRestored",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextAuthoringTests.A_clock_failure_part_way_through_a_mixed_batch_leaves_nothing_behind",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextAuthoringTests.A_confirmed_plan_commits_its_text_and_consumes_exactly_the_intents_it_froze",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextAuthoringTests.A_frozen_draft_takes_no_write_of_any_kind_and_old_dtos_are_refused_at_confirmation",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextAuthoringTests.A_full_value_publishes_whole_while_every_audit_of_it_is_abbreviated_on_a_whole_character",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextAuthoringTests.A_historical_wire_spelling_survives_reopen_publication_and_exact_recovery",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextAuthoringTests.A_key_with_a_trailing_blank_names_no_row_and_cannot_capture_the_intent_of_the_row_without_it",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextAuthoringTests.A_marker_name_over_the_field_name_column_is_a_typed_refusal_not_a_constraint_error",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextAuthoringTests.A_reopened_draft_keeps_full_values_order_and_introductions_and_still_proves_ownership",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextAuthoringTests.A_supplied_plan_is_confirmed_against_draft_and_chunks_before_any_write",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextAuthoringTests.A_text_audit_fault_rolls_the_mixed_batch_back_out_of_every_table",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextAuthoringTests.Published_text_reopens_with_its_values_empty_languages_and_recorded_hashes",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextAuthoringTests.The_value_length_guards_alone_keep_a_trailing_blank_value_from_matching_its_neighbour",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextAuthoringTests.Values_differing_only_in_trailing_blanks_stay_two_values_through_publish_and_close",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextBundleTests.A_failure_after_staging_on_the_text_route_leaves_the_database_empty_and_a_retry_imports_whole",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextBundleTests.A_row_added_after_the_target_keeps_its_text_through_a_text_rollback",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextBundleTests.An_open_draft_holding_any_work_refuses_a_companion_import_with_nothing_staged",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextBundleTests.An_upgrade_over_a_version_declaring_a_language_plans_on_the_format_two_baseline_and_applies",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.A_fresh_and_a_migrated_catalog_carry_the_same_columns_collations_indexes_and_checks",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.A_migrated_catalog_whose_legacy_versions_are_not_provable_refuses_rollback_with_nothing_written",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.A_migrated_text_free_catalog_publishes_row_only_then_text_and_each_new_version_is_complete",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.A_migrated_text_free_catalog_rolls_back_to_a_pre_migration_version_and_publishes_complete",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.A_version_1_catalog_migrates_to_four_keeping_every_row_and_adding_only_empty_text",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.A_version_2_catalog_migrates_to_four_keeping_every_row_and_adding_only_empty_text",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.A_version_3_catalog_migrates_to_four_keeping_every_row_and_adding_only_empty_text",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.A_whole_version_3_catalog_is_reset_without_force_and_comes_back_at_four",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.An_unknown_base_whose_stored_manifests_name_a_language_refuses_before_any_write",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.Every_text_table_takes_its_times_from_the_one_operation_clock",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.Recorded_chunks_prove_an_empty_base_when_the_pack_lost_its_manifests_until_the_registry_moves",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.The_version_2_check_accepts_a_mismatch_only_when_another_host_already_moved_the_version_past_2",
+        "KhaozEngine.Tests.Catalog.SqlServer.SqlServerTextSchemaMigrationTests.ValidateOnly_refuses_version_3_naming_the_migration_and_writes_nothing",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Dispose"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Server.Tests",
+      "reason": "set KE_COMMERCE_SQLSERVER to run",
+      "methods": [
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreBootstrapTests.A_widening_failure_rolls_back_prior_tables_and_indexes_and_releases_the_lock",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreBootstrapTests.Two_constructors_on_an_empty_database_wait_before_creating_tables_and_indexes",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreBootstrapTests.Two_constructors_on_legacy_tables_wait_before_widening_and_preserve_rows",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreTests.Credit_key_reuse_with_different_intent_conflicts",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreTests.Credit_moves_balance",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreTests.Credit_replay_returns_historical_balance",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreTests.Debit_key_reuse_with_different_intent_conflicts",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreTests.Debit_replay_returns_historical_balance",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreTests.Grant_schedule_rewrite_of_a_sub_second_instant_keeps_the_update_time",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreTests.Key_reuse_across_credit_and_debit_conflicts",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreTests.Keys_and_account_ids_are_case_sensitive",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreTests.Overspend_is_rejected_atomically_with_no_ledger_row",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreTests.Parallel_credits_and_debits_settle_to_the_net_balance",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreTests.Reset_reopens_the_reward_against_a_retained_ledger",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreTests.Same_key_different_accounts_do_not_collide",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreTests.Wallet_balance_and_grant_schedule_stamp_creation_and_update",
+        "KhaozEngine.Tests.Commerce.SqlServerWalletStoreTests.Wallet_tables_from_an_older_build_gain_the_new_columns"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "The running backend is vulkan-native, so this Direct3D 11 timestamp guarantee does not apply.",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.D3D11TimestampTests.FeatureLevel10OrAboveGuaranteesNativeTimestampBatch"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "the VulkanNative device reports SupportedMsaaSampleCounts = One, without the 4 this test asks for, so AntiAliasing.ResolveFor would downgrade the request and the test would measure a different sample count",
+      "provider": "candidate",
+      "requires_missing_msaa": true,
+      "methods": [
+        "KhaozEngine.Tests.Gpu.MsaaPostFxaaGpuTests.PostFilterRunsAfterMultisampleResolveAndPreservesColor",
+        "KhaozEngine.Tests.Gpu.MsaaResolveTargetGoldenTests.Golden3D_MsaaResolvedDepthAndNormalCarryTheSameFrameTheSingleSamplePathDoes",
+        "KhaozEngine.Tests.Gpu.PreservingResolveGoldenTests.GoldenMsaaPreservingResolveSurvivesFurtherDrawingAndTheFinalResolve",
+        "KhaozEngine.Tests.Gpu.TemporalAcceptanceRigGpuTests.On_the_fence_pan_raw_flips_cannot_tell_msaa_from_aliasing_and_the_temporal_error_can",
+        "KhaozEngine.Tests.Gpu.TemporalConvergedStabilityGpuTests.A_slow_pan_over_thin_geometry_flickers_less_than_Msaa4x_once_UltraPerformance_converges",
+        "KhaozEngine.Tests.Gpu.TemporalConvergedStabilityGpuTests.A_slow_pan_over_thin_geometry_on_a_wall_flickers_less_than_Msaa4x_once_UltraPerformance_converges",
+        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryFlickersLessThanMsaa4xAtNative",
+        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryFlickersLessThanMsaa4xAtQuality",
+        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryOnAWallFlickersLessThanMsaa4xAtNative",
+        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryOnAWallFlickersLessThanMsaa4xAtQuality",
+        "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.TheMotionClarityTablePrintsEveryRun"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Game.Tests",
+      "reason": "measurement, not an assertion: see the procedure above, it needs an engine edit to mean anything",
+      "methods": [
+        "KhaozEngine.Tests.Locomotion.WallContactOwnColumnTests.The_perturbation_control_for_every_sensitivity_claim_in_this_chain"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Audio.Tests",
+      "reason": "set KE_AUDIO_DEVICE_TESTS=1 to run tests against the real audio output device",
+      "methods": [
+        "KhaozEngine.Tests.OpenAlDeviceReopenTests.AReopenKeepsSourcesAndBuffersAndAQueuedStreamKeepsPlaying",
+        "KhaozEngine.Tests.OpenAlDeviceReopenTests.TheContextHoldsSourcesThroughADisconnect",
+        "KhaozEngine.Tests.OpenAlDeviceReopenTests.TheMusicBackendKeepsPlayingThroughAReopenWithNothingLogged"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Server.Tests",
+      "reason": "set KE_SQLSERVER_TEST_CONNSTRING to run SQL Server world-store conformance",
+      "methods": [
+        "KhaozEngine.Tests.WorldStore.Journal.MutationJournalCompactionTests.Sql_server_snapshot_prune_and_retry_horizon_are_independent",
+        "KhaozEngine.Tests.WorldStore.Journal.MutationJournalDatabaseClockPurgeTests.Sql_server_age_purge_uses_database_time_under_process_clock_skew",
+        "KhaozEngine.Tests.WorldStore.Journal.MutationJournalDatabaseClockPurgeTests.Sql_server_cutoff_purge_clips_against_database_time_under_process_clock_skew",
+        "KhaozEngine.Tests.WorldStore.Journal.MutationJournalDatabaseClockPurgeTests.Sql_server_purge_guard_resets_after_a_transaction_failure",
+        "KhaozEngine.Tests.WorldStore.Journal.MutationJournalDatabaseClockPurgeTests.Sql_server_unguarded_legacy_delete_rolls_back_children_and_parent",
+        "KhaozEngine.Tests.WorldStore.Journal.MutationJournalDatabaseClockPurgeTests.Sql_server_version_one_migration_restarts_existing_receipt_retention_age",
+        "KhaozEngine.Tests.WorldStore.Journal.MutationJournalDatabaseClockPurgeTests.Sql_server_version_one_test_setup_restores_version_three_after_body_failure",
+        "KhaozEngine.Tests.WorldStore.Journal.MutationJournalFaultMatrixTests.Sql_server_reopen_after_all_nine_fault_phases_leaves_one_durable_outcome",
+        "KhaozEngine.Tests.WorldStore.Journal.MutationJournalProjectionTests.Sql_server_cursor_omission_reset_and_epoch_rotation_preserve_state",
+        "KhaozEngine.Tests.WorldStore.Journal.MutationJournalRecoveryTests.Sql_server_corrupt_snapshot_refuses_recovery_after_reopen",
+        "KhaozEngine.Tests.WorldStore.Journal.MutationJournalRecoveryTests.Sql_server_detects_middle_tail_count_continuation_and_byte_continuation_gaps",
+        "KhaozEngine.Tests.WorldStore.Journal.MutationJournalRecoveryTests.Sql_server_reopen_replays_one_hundred_identical_submissions_and_later_commits",
+        "KhaozEngine.Tests.WorldStore.Journal.MutationJournalRecoveryTests.Sql_server_sequence_gap_is_reported_as_committed_corruption_after_reopen",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalBatchProtocolTests.Trigger_deleted_stream_refuses_the_batch_and_restores_all_content",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalBatchProtocolTests.Trigger_results_refuse_the_batch_and_roll_back_all_content",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetAtomicityTests.A_host_row_that_breaks_the_last_delete_rolls_every_table_back",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetContentionTests.A_reset_waiting_behind_the_schema_lock_stops_when_it_is_cancelled",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetContentionTests.A_reset_waits_behind_the_lock_and_goes_through_once_it_is_released",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetContentionTests.A_reset_while_a_commit_holds_the_lock_shared_is_refused_and_deletes_nothing",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetContentionTests.A_reset_while_maintenance_holds_the_lock_exclusive_is_refused_and_deletes_nothing",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetContentionTests.A_reset_while_schema_initialization_holds_its_lock_is_refused_once_the_lock_timeout_runs_out",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetHostObjectTests.A_host_key_declared_on_delete_cascade_is_refused_and_nothing_is_deleted",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetHostObjectTests.A_host_key_declared_on_delete_set_default_is_refused_and_nothing_is_deleted",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetHostObjectTests.A_host_key_declared_on_delete_set_null_is_refused_and_nothing_is_deleted",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetHostObjectTests.A_host_key_that_fires_nothing_and_holds_no_row_lets_the_reset_through",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetHostObjectTests.A_host_trigger_on_a_journal_table_is_refused_by_the_schema_check_and_nothing_is_deleted",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetTests.A_reset_empties_every_data_table_and_reports_what_each_held",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetTests.A_reset_journal_forgets_every_receipt_and_takes_the_same_keys_again",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetTests.A_reset_leaves_the_metadata_row_and_its_epoch_exactly_as_they_were",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetTests.A_second_reset_finds_nothing_and_reports_zero_for_every_table",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalResetTests.After_a_reset_the_delete_guard_is_shut_and_a_plain_delete_is_refused",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalRowTimestampTests.Every_row_written_carries_its_creation_time",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalRowTimestampTests.Fresh_store_creates_version_3_with_nullable_creation_columns",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalRowTimestampTests.Half_migrated_database_with_every_column_added_finishes_on_reopen",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalRowTimestampTests.Half_migrated_database_with_one_column_added_finishes_on_reopen",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalRowTimestampTests.ReadOnly_refuses_version_2_naming_the_migration",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalRowTimestampTests.Two_opens_race_one_migration",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalRowTimestampTests.ValidateOnly_refuses_version_2_naming_the_migration",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalRowTimestampTests.Version_1_database_chains_to_version_3",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalRowTimestampTests.Version_2_database_migrates_and_backfills_exactly",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalRuntimeRefusalTests.Missing_epoch_refuses_reads_until_repaired",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalRuntimeRefusalTests.Missing_snapshot_refuses_compaction_until_repaired",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalRuntimeRefusalTests.Replacement_limits_keep_the_boundary_and_all_content",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalRuntimeRefusalTests.Snapshot_faults_roll_back_the_trigger_write_before_pruning",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalRuntimeRefusalTests.Stored_limits_report_the_engine_boundary",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalRuntimeRefusalTests.Unexpected_epoch_update_count_rolls_back_the_trigger_write",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalSchemaRefusalTests.Disabled_check_names_the_complete_check_difference_and_rolls_back",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalSchemaRefusalTests.Disabled_foreign_key_names_the_complete_key_difference_and_rolls_back",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalSchemaRefusalTests.Empty_epoch_is_refused_and_rolls_back",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalSchemaRefusalTests.Extra_column_names_the_complete_column_difference_and_rolls_back",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalSchemaRefusalTests.Missing_default_names_the_complete_default_difference_and_rolls_back",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalSchemaRefusalTests.Missing_metadata_row_is_refused_and_rolls_back",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalSchemaRefusalTests.Missing_version_column_names_metadata_shape_and_rolls_back",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalSchemaRefusalTests.Newer_version_names_supported_versions_and_rolls_back",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalSchemaRefusalTests.Noninteger_version_names_its_type_and_rolls_back",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerJournalSchemaRefusalTests.Null_version_is_missing_metadata_and_rolls_back",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalFailureTests.Auto_create_rejects_transactional_malformed_schema_without_persisting_ddl",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalFailureTests.Commit_duplicate_operation_key_returns_conflict",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalFailureTests.Commit_duplicate_operation_key_returns_replay",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalFailureTests.Commit_invokes_shared_mutation_boundaries_in_order",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalFailureTests.Duplicate_event_key_rereads_and_replays_operation_winner",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalFailureTests.Duplicate_event_key_without_operation_winner_surfaces_constraint_failure",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalFailureTests.Failure_after_commit_maps_to_unknown_outcome_and_same_id_replays",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalFailureTests.Failure_after_event_writes_rolls_back_all_mutation_rows",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalFailureTests.Failure_after_projection_writes_rolls_back_all_mutation_rows",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalFailureTests.Failure_after_snapshot_write_preserves_prior_snapshot_and_tail",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalFailureTests.Failure_before_event_prune_preserves_prior_snapshot_and_tail",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalFailureTests.Initialize_duplicate_operation_key_returns_conflict",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalFailureTests.Initialize_duplicate_operation_key_returns_replay",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalFailureTests.Malformed_stored_checksums_map_to_committed_data_corruption",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalFailureTests.Validate_only_rejects_transactional_malformed_schema_without_persisting_ddl",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalReadOnlyTests.Read_only_open_of_a_database_with_no_journal_schema_is_refused",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalReadOnlyTests.Read_only_open_of_an_older_schema_is_refused_and_not_migrated",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalReadOnlyTests.Read_only_schema_command_cancelled_by_the_caller_is_cancelled",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalReadOnlyTests.Read_only_store_lists_reads_and_refuses_every_write_without_changing_the_database",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Auto_create_is_idempotent_and_validate_only_accepts_version_three",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Cancellation_before_work_leaves_no_rows",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Commit_appends_contiguous_versions_and_replaces_projection_sections",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Compaction_preserves_recoverable_snapshot_and_retained_tail",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Competing_same_operation_id_returns_apply_and_exact_replay",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Concurrent_commits_against_one_head_are_linearizable",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Different_operation_on_existing_stream_returns_existing_stream",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Event_page_continuation_stays_bound_to_first_page_head",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Eventless_constraints_do_not_advance_heads_and_cannot_write_projections",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Every_replay_path_verifies_the_stored_result_checksum",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Future_projection_cursor_requests_full_reset_and_replacement",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Identical_initialization_replays_original_receipt_and_result",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Initialization_creates_version_zero_exactly_once",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Malformed_projection_cursor_requests_full_reset_and_replacement",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Matching_identity_replays_original_execution_and_result",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Multi_stream_commit_is_all_or_nothing",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.One_commit_costs_at_most_two_commands_whatever_it_writes",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Prefix_cleanup_preserves_rows_owned_by_another_fixture",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Projection_cursors_bind_epoch_stream_and_section_versions",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Purge_enforces_retry_horizon_and_deterministic_bounded_order",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Purge_removes_replay_children_before_parent_and_preserves_events",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Reused_operation_id_with_different_intent_returns_operation_conflict",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Separate_connections_linearize_competing_expected_versions",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Snapshot_and_ordered_pages_reconstruct_stream_and_pruned_prefix_requires_snapshot",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Snapshot_only_compaction_replaces_snapshot_without_pruning_events",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Stale_epoch_cursor_requests_full_reset",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Stream_and_section_identity_is_ordinal_and_case_sensitive",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Stream_listing_continuation_is_a_key_so_later_streams_ahead_of_it_are_listed",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Stream_listing_filters_by_an_ordinal_case_sensitive_key_prefix",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Stream_listing_of_an_empty_store_is_one_complete_empty_page",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Stream_listing_pages_through_a_continuation_until_the_listing_is_complete",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Stream_listing_reports_when_each_stream_was_created_and_last_changed",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Stream_listing_returns_every_stream_in_ordinal_key_order_with_its_head",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Stream_listing_update_time_moves_when_compaction_moves_the_retained_floor",
+        "KhaozEngine.Tests.WorldStore.Journal.SqlServerMutationJournalStoreTests.Version_conflict_and_missing_stream_write_nothing",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreBootstrapTests.A_widening_failure_preserves_the_legacy_table_and_releases_the_lock",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreBootstrapTests.Two_constructors_on_a_legacy_table_wait_before_widening_and_preserve_rows",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreBootstrapTests.Two_constructors_on_an_empty_database_wait_before_creating_the_table",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreConformanceTests.Bytes_AreExact",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreConformanceTests.Concurrent_DistinctKeys",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreConformanceTests.Delete_PresentThenAbsent",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreConformanceTests.Exists_TracksPresence",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreConformanceTests.Keys_AreIsolated",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreConformanceTests.Load_Absent_ReturnsNull",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreConformanceTests.SaveLoad_RoundTrips",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreConformanceTests.SaveMany_EmptyList_IsNoop",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreConformanceTests.SaveMany_MatchesSequentialSaves",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreConformanceTests.SaveMany_OverwritesExisting_AndInsertsNew_InOneBatch",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreConformanceTests.SaveMany_ParityWithSequentialSaveAsyncLoop",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreConformanceTests.Save_Overwrites",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreConformanceTests.World_store_table_from_an_older_build_gains_created_at",
+        "KhaozEngine.Tests.WorldStore.SqlServerWorldStoreConformanceTests.World_store_upsert_keeps_the_first_creation_time"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Accounts.Tests",
+      "reason": "set KE_ACCOUNTS_SQLSERVER to run",
+      "methods": [
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.ABanExpiry_ReadsBackAsTheSameInstant_InUtc",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.ABanOnABannedAccount_ReplacesTheReasonAndTheExpiry",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.ALapsedTimedBan_StaysFiled_ThroughASignIn_AndInTheBannedList",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.APermanentBan_HasNoExpiry",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.ARepeatSignIn_WithAnOverlongName_ChangesNothing",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.ASignInWithNoName_StoresNone_AndARepeatWithNoName_KeepsTheStoredOne",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.A_write_that_changes_nothing_moves_neither_time",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.Ban_FilesTheReasonAndExpiry_AndReturnsTheAccount",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.Ban_RefusesAnOverlongOrNullReason_AndChangesNothing",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.Changing_an_account_moves_only_its_update_time",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.ConcurrentFirstSignIns_ProduceOneAccount",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.Created_account_reports_its_creation_time",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.Every_write_that_changes_a_stored_value_moves_the_update_time",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.Find_OfAnUnknownSubject_IsNull_AndCreatesNothing",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.FirstSignIn_AppliesWhitelistOnCreate",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.FirstSignIn_MintsProviderColonSubject_AndStoresTheName",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.ListBanned_HoldsEveryFiledBan_LapsedIncluded_InOrdinalOrder",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.List_AfterASubjectNoAccountHas_StartsAtItsPosition",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.List_PagesByKeyset_UntilAnEmptyPage",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.List_RefusesANonPositiveLimit",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.List_ReturnsWholeRecords",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.List_RunsInOrdinalOrder",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.ReadsAndWrites_RefuseANullOrEmptySubject",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.RepeatSignIn_RefreshesTheName_AndKeepsTheWhitelistAndTheBan",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.SetWhitelisted_ReturnsTheAccountAsItStandsAfterwards_AndTouchesNothingElse",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.SignIn_RefusesAMalformedProviderIdOrSubject_AndCreatesNothing",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.SignIn_RefusesAProviderSubjectWithADot_AndCreatesNothing",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.SignIn_RefusesAnOverlongSubjectOrName_AndCreatesNothing",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.SignIn_RefusesTheReservedGuestPrefix_AndCreatesNothing",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.Subjects_CompareByCodePoint_SoCaseMakesTwoAccounts",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.Unban_ClearsTheReasonAndTheExpiry",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.Unban_OfAnAccountWithNoBan_ReturnsItUnchanged",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.ValuesAtTheLimits_RoundTripExactly",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.WhitelistOnCreate_IsCreateOnly_SoARepeatKeepsTheStoredFlag",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreConformanceTests.Writes_OnAnUnknownSubject_ReturnNull_AndCreateNothing",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreLayoutTests.ACaseInsensitiveLegacyTable_StillListsInOrdinalOrder_AndMatchesExactly",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreLayoutTests.AColumnNarrowerThanTheLimits_OrAMissingSchema_IsRefusedOnTheFirstCall_BeforeAnyDdl",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreLayoutTests.AFreshTable_PinsABinarySubject_AndKeepsTheNameNullable",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreLayoutTests.ATableGrimhollowAlreadyTimestamped_ReadsItsTimes_AndIsWrittenAtOffsetZero",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreLayoutTests.ATimeColumnOfAnotherType_IsRefusedOnTheFirstCall_BeforeAnyDdl",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreLayoutTests.Grimhollow_layout_table_gains_the_two_columns_and_keeps_debug",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreLayoutTests.TheOriginalFourColumnTable_IsRead_WidenedWithTheBanPairAndTheTimes_AndBannable",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreLayoutTests.TheWidenedTable_IsAdopted_AndEveryWriteLeavesDebugAlone",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreLayoutTests.ValidateOnly_RefusesAMissingTable_AndCreatesNothing",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreLayoutTests.ValidateOnly_RefusesTheUnwidenedTable_NamingTheColumns_AndAltersNothing",
+        "KhaozEngine.Tests.Accounts.SqlServer.SqlServerAccountStoreLayoutTests.ValidateOnly_ServesATableAnAutoCreateStoreMade"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "FXC runs on Windows.",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.BundledOutlineLinksFxcVaryingsAndTargets",
+        "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.Skinned_program_keeps_the_complete_seven_element_vertex_signature"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "The hosted Windows foliage dump is opt-in.",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpFoliageOpaqueDisassembly"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "Water compile phase proof requires Windows FXC.",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.WaterOpticsCompilePhaseTests.BundledWaterPair_RecordsFxCompilation",
+        "KhaozEngine.Tests.Gpu.WaterOpticsCompilePhaseTests.LegacyGlslWaterPair_RecordsCompilerPhases"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "the visibility DXBC dump needs FXC, which runs on Windows only",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpVisibilityDisassembly"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Server.Tests",
+      "reason": "set KE_CATALOG_SQLSERVER to run",
+      "methods": [
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ACancelledFamilyCreationReservesNothing",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ACarriedAddInsideAFamilysBlockNamingNoFamilyIsRefusedAndChangesNothing",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ACarriedAddIntoAPopulatedCatalogPublishesUnderExactlyThatId",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ACarriedAddOnALiveRowsIdIsRefusedAndChangesNothing",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ACarriedAddOnARetiredRowsIdIsRefusedAndChangesNothing",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ACarriedAddOverTheTypesCeilingIsRefusedAndChangesNothing",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ACarriedAddUnderABurntIdIsAcceptedAndPublishesUnderIt",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ACarriedFamilyIdAdvancesItsOwnBlockCursor",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ACarriedFamilySeedPreservesARivalAdvance",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ADraftHoldingACarriedAddReadsBackWithItsIdIntact",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.AFamilyCreationRefusedAtTheCeilingReservesNothing",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.AFamilyCreationWhoseAuditWriteFailsPreservesExistingReservations",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.AFamilyForkRoundTripsThroughExportAndImportWithTheCopyInsideTheBlock",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ALegacyFamilyForkCopyOutsideEveryBlockIsRefusedOnImportAndLeavesNothing",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ANewStoreHoldsAnEmptyUpgradeLedger",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.APinOfAVersionTheStoreDoesNotHoldIsRefusedAsAnUnknownVersion",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.APlainAllocationThatABlockReservationPassesTakesAnIdAboveTheBlock",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ARebuildLeavesTheStoresAuditAndActiveVersionUnchanged",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ARebuildOfAPublishedVersionReproducesTheManifestHashesTheVersionRowRecords",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.AReleaseForAnEarlierBaseCannotUnfreezeTheCurrentDraft",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ASecondPublishOfOneUpgradeIdIsRefusedAndChangesNothing",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.AStampedPublishWritesOneAppliedRowCarryingThePublishedVersion",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.AStoreLevelAuditRow_NamesNoRowAndCarriesItsOwnNumber",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.AStoreUsedAsTheBootsVersionDirectoryAnswersThePinnedVersionThenTheActiveOne",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.AnAdoptedAndABaselineUpgradeAreRecordedAgainstTheActiveVersion",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.AnImportOverADraftHoldingWorkIsRefusedBeforeStaging",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.AnImportOverAnOpenEmptyDraftSucceeds",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.AnInitialFamilyCreationWhoseAuditWriteFailsReservesNothing",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.AnUnstampedPublishWritesNoLedgerRow",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.BundleImportExcludesRivalDraftIntents",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.CarriedFamilyIdsOnlyAdvanceTheirMatchingBlocks",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.EveryProviderPublishesAnEmptyLanguageListWhichIsWhatARebuildReliesOn",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact01_AutoCreateOnAnEmptyStoreCreatesTheSchemaAndReportsTheCurrentVersion",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact02_ValidateOnlyOnAnEmptyDatabaseRefusesAndNamesTheMigration",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact03_ValidateOnlyOnACorrectSchemaSucceeds",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact04_AKeyDifferingOnlyInCaseIsADifferentKey",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact05_TwoAddsOfOneKeyCollideOnTheUniqueIndex",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact06_AnUpdateMergesFieldsRatherThanReplacingTheRow",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact07_PublishAssignsOneThenTwoAndNeverSkips",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact08_APublishAgainstAStaleBaseIsRefusedAndWritesNothing",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact09_AnUntouchedRowKeepsItsValidFromVersion",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact10_TheLiveSetAtAnOldVersionExcludesARowAddedLater",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact11_ARetireWritesASuccessorRowAndExactlyOneRule",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact12_ARemapRuleCannotBeUpdatedOrDeletedThroughTheApi",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact13_AllocationReservesBeforeItIssues",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact14_NoIdIsEverIssuedTwice",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact15_AFamilyStaysInItsBlockAndReservesASecondWhenFull",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact16_EveryAuditRowCarriesABeforeAndAnAfter",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact17_AnAuditInsertFailureRollsBackTheEdit",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact18_AnImportIntoAnEmptyDatabaseKeepsTheSourceIds",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact19_AnImportIntoANonEmptyDatabaseIsRefusedAndWritesNothing",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact20_AnExportAtAVersionImportsIntoAnEmptyStoreUnchanged",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact21_APublishRefusedByTheValidatorLeavesTheDraftIntact",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact22_TheActivePointerAndTheVersionRowCommitTogether",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact23_APlainAllocationNeverLandsInsideAFamilyBlock",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact24_AnImportRefusedWhileItStagesLeavesNothingStaged",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact25_ADraftEditArrivingWhileAPublishIsInFlightIsRefused",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.Fact26_AStoreLevelChangeWhoseAuditWriteFailsIsNotMade",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.ManyConcurrentPlainAllocationsAreAllIssuedDifferentIds",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.RecordingAnAppliedUpgradeIsRefused",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.RecordingAnUpgradeTheLedgerAlreadyHoldsIsANoOp",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TheLedgerReadsAscendingByOrderThenId",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TheSeedingWriteRaisesAMarkToTheCarriedIdAndNeverLowersOne",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TheUpgradeRunnerHasNothingToDoAfterAFreshInstallRecordsItsBaseline",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TheUpgradeRunnerLeavesItsOwnDraftAloneOnceAnOperatorHasAddedToIt",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TheUpgradeRunnerNeverPublishesAnOperatorEditThatLandsInItsPublishWindow",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TheUpgradeRunnerPreviewSaysAnApplyWouldOnlyRecordAnAlreadyPresentUpgrade",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TheUpgradeRunnerPreviewSaysAnApplyWouldPublishAndWritesNothing",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TheUpgradeRunnerPublishesAPendingUpgradeAsItsOwnVersion",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TheUpgradeRunnerRecoversFromAStaleWriteInsideItsOwnPublishWindow",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TheUpgradeRunnerRefusesWhileAnOperatorDraftIsOpen",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TheUpgradeRunnerWritesNothingOnceEveryUpgradeIsRecorded",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TwoBlockReservationsThatInterleaveNeverOverlap",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TwoCarriedAddsOfOneIdInOneDraftAreRefusedAndChangeNothing",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TwoFamilyAllocationsThatInterleaveAreIssuedDifferentIds",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TwoPlainAllocationsThatInterleaveAreIssuedDifferentIds",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringStoreConformanceTests.TwoRecordersOfOneUpgradeIdWriteExactlyOneRow",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text01_MixedApplyIsAtomicAndItsAuditCarriesTheLanguage",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text02_SetThenRemoveKeepsTheIntroductionAndOnlyAnUndeclaredRemoveIsRefused",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text03_TheLastIntentWinsAndKeepsItsFirstOrdinal",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text04_ATextAuditFaultTakesTheWholeMixedBatchDown",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text05_AFullValueIsHeldWhileItsAuditIsAbbreviatedOnAWholeCharacter",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text06_EveryNewCommitIsCompleteAndAMixedPublishLandsTogether",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text07_SetThenRemovePublishesAnEmptyLanguageAndRemovingTheLastValueKeepsIt",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text08_FreezeRefusesAMovedOrEmptyBaseAndAFrozenDraftTakesNoWrite",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text09_TheExpectedDraftDiscardKeepsARivalAndAuditsEveryCategory",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text10_AnOldDtoReconstructionIsRefusedByTheBackend",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text11_LegacyRollbackRefusesTextVersionsAndRunsOnTextFreeOnes",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text12_ALegacyForkOfARowHoldingTextIsRefusedAndTheCompanionCopiesIt",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text13_CompanionImportLandsACompleteBundleAndRefusesBeforeStaging",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text14_ATextPlanWhoseDraftChangedSinceItsFreezeIsRefusedAtCommit",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text15_CompanionRollbackRestoresValuesAndKeepsEveryDeclaredLanguage",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text16_ExportWritesFormatTwoExactlyWhenTheVersionDeclaresALanguage",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text17_ARowOnlyImportOverADraftHoldingTextIsRefusedBeforeStaging",
+        "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.TextBundleImportExcludesRivalDraftIntents"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Audio.Tests",
+      "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
+      "methods": [
+        "KhaozEngine.Tests.Audio.AudioSystemLoopTests.NativeLoopAppliesBusGainAndUsesTheFirstSfxExtension",
+        "KhaozEngine.Tests.Audio.AudioSystemLoopTests.NativeQuiescedLoopKeepsItsIdentityUntilReleaseSucceeds",
+        "KhaozEngine.Tests.Audio.SfxLoopPoolTests.NativeSlotsRemainProtectedAndReuseChangesTheirIdentity",
+        "KhaozEngine.Tests.AudioDeviceFollowerTests.AudioProviderStaysFrozenAfterTheFirstSystem",
+        "KhaozEngine.Tests.AudioDeviceFollowerTests.NativeAbiMismatchKeepsItsDiagnostic",
+        "KhaozEngine.Tests.AudioDeviceFollowerTests.NativeDeviceAbsenceTakesTheSilentRoute",
+        "KhaozEngine.Tests.AudioDeviceFollowerTests.NativeOutputRecoversWithTheSamePlayback",
+        "KhaozEngine.Tests.AudioDeviceFollowerTests.NativePrimeChecksTheFirstMusicExtensionAndRejectsEmptyTracks",
+        "KhaozEngine.Tests.AudioDeviceFollowerTests.NativeSameBackendRecoveryReportsOnce",
+        "KhaozEngine.Tests.AudioSystemSfxPriorityTests.NativeOneShotsRotateAmongTheLowestPriority",
+        "KhaozEngine.Tests.AudioSystemThreadAffinityTests.NativeAudioUsesTheSameOwnerThread",
+        "KhaozEngine.Tests.NativePcmDecoderTests.BoundedReadsMatchManagedPcm",
+        "KhaozEngine.Tests.NativePcmDecoderTests.Mp3FramingPreservesPhysicalPcm",
+        "KhaozEngine.Tests.NativePcmDecoderTests.Mp3ReadsEachCompleteFrame",
+        "KhaozEngine.Tests.NativePcmDecoderTests.WavReadCanSplitAStereoFrame"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.BugReports.Client.Tests",
+      "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
+      "methods": [
+        "KhaozEngine.Tests.BugReports.Client.Screen.ReportThumbnailsTests.Both_report_paths_require_the_selected_native_library",
+        "KhaozEngine.Tests.BugReports.Client.Screen.ReportThumbnailsTests.Native_matches_managed_report_thumbnail_bytes",
+        "KhaozEngine.Tests.BugReports.Client.Screen.ReportThumbnailsTests.Native_preserves_Jpeg_refusal_families"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
+      "methods": [
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.BoundedDecodeMatchesManagedAtTheDeclaredAllowance",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.BoundedHeaderRejectionDoesNotEnterTheNativePixelPath",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.ComposedStartupIconAndWorkerDecodeShareTheFrozenProvider",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.DecodeDoesNotPublishAnUnadmittedRaster",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.NativeFlatHdrConvertsEveryScanlineWithOpaqueAlpha",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.NativeMatchesManagedRgbaAcrossAdmittedFormats",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.PngBudgetRefusalReportsRequiredPeak",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.ProbeAndDecodeDistinguishMalformedPixelsFromUnsupportedFormat",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.StaleAbiRefusesNativeSelectionAndLeavesManagedUsable",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_clipboard_registration_belongs_to_the_latest_live_owner",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_disposal_is_owner_bound_and_last_window_shuts_down_the_session",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_fullscreen_reports_actual_mode_and_restores_geometry",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_loop_services_input_while_minimized_and_resizes_before_rendering_again",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Shipping_native_provider_refuses_presentation_on_the_offscreen_driver",
+        "KhaozEngine.Tests.Windowing.GamepadStateTests.Native_player_slot_reuse_is_isolated_from_the_disconnected_pad",
+        "KhaozEngine.Tests.Windowing.InputAccumulatorPointsTests.Native_capture_anchors_hit_testing_and_resets_motion_at_transitions",
+        "KhaozEngine.Tests.Windowing.InputAccumulatorPointsTests.Native_capture_refusal_preserves_live_uncaptured_input",
+        "KhaozEngine.Tests.Windowing.InputAccumulatorTests.Native_gestures_follow_focus_order_and_window_ownership",
+        "KhaozEngine.Tests.Windowing.InputAccumulatorTests.Native_provider_publishes_ordered_edges_and_recovers_batches"
+      ]
+    }
+  ],
+  "control_only_hosts": [
+    "KhaozEngine.WorldMap.Gui.Tests"
+  ],
+  "known_control_findings": [
+    {
+      "issue": 1758,
+      "assembly": "KhaozEngine.Render.Tests",
+      "method": "KhaozEngine.Tests.Gpu.DeviceDisposedLatchTests.TextureDisposedAfterDeviceContext_DrainIsALatchedNoOp",
+      "vuid": "VUID-vkDestroyDevice-device-05137",
+      "maximum": 2
+    },
+    {
+      "issue": 1758,
+      "assembly": "KhaozEngine.Render.Tests",
+      "method": "KhaozEngine.Tests.Gpu.DeviceDisposedLatchTests.BufferDisposedAfterDeviceContext_IsANoOp",
+      "vuid": "VUID-vkDestroyDevice-device-05137",
+      "maximum": 1
+    }
+  ]
+}

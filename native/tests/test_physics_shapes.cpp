@@ -164,6 +164,13 @@ TEST_SUITE("physics_shapes") {
         REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
         CHECK(hit.fields == 0);
 
+        sweep.direction.y = -1;
+        REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+        REQUIRE(hit.fields != 0);
+        CHECK(hit.logical_id == mesh.logical_id);
+        CHECK(hit.feature_id == 7);
+        CHECK(hit.distance == 0);
+
         leaf.index_count = 30;
         const auto incomplete = body(4);
         const auto before = installed;

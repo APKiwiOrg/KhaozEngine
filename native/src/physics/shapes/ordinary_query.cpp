@@ -315,7 +315,8 @@ bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, co
         const bool cull_back_faces = (request.flags & KHAOZ_QUERY_CULL_BACK_FACES) != 0;
         if (penetration || request.max_distance == 0) {
             JPH::CollideShapeSettings settings;
-            if (!penetration && !cull_back_faces)
+            // A zero-range sweep culls by direction, while Jolt's overlap filter culls by centre position.
+            if (!penetration)
                 settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
             OverlapCollector collector(nearest, lookup, origin, penetration);
             solver.CollideShape(shape, JPH::Vec3::sOne(), transform, settings, origin, collector, {}, {}, selection);

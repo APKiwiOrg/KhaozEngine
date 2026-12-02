@@ -78,6 +78,7 @@ public class RealBuildingCollisionTests
     public void JumpingAroundAComplexBuilding_NeverPinsTheCapsuleMidAir(bool candidate)
     {
         List<string> pinned = PinnedStarts(candidate, out int total);
+        if (candidate) Assert.Equal(216, total);
         Assert.True(pinned.Count == 0,
             $"capsule pinned mid-air at {pinned.Count}/{total} jump starts around the building (a one-sided mesh must " +
             $"never hold the capsule up against gravity): {string.Join("  ", pinned)}");

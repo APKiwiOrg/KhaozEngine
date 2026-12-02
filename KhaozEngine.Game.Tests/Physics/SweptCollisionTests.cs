@@ -70,6 +70,33 @@ public class SweptCollisionTests
         Assert.Equal(0f, landed.VerticalVelocity);
     }
 
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void StartContactWithAKinematicTopPreservesForwardTravel(bool candidate)
+    {
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        const float propTop = 1.5f, dt = 1f / 60f;
+        var tuning = Tuning with { CapsuleHalfHeight = 0.75f, CapsuleRadius = 0.375f };
+        world.AddDynamic(new BoxShape(new(2, propTop * 0.5f, 2)), Pose.At(new(0, propTop * 0.5f, 0)),
+            new DynamicBodyDescription(0f));
+        world.Step(dt);
+
+        float restHeight = propTop + tuning.CapsuleHalfHeight;
+        var start = new MoveState { Position = new(0, restHeight - 0.00390625f, 0), VerticalVelocity = -50f };
+        var command = new MoveCommand(Vector2.UnitX, run: false, cameraYaw: 0, jump: false);
+        float travel = tuning.WalkSpeed * dt;
+        Vector3 delta = new(travel, start.VerticalVelocity * dt, 0);
+        Assert.True(world.SweepCapsule(CharacterMovement.CapsuleFor(tuning), Pose.At(start.Position),
+            Vector3.Normalize(delta), delta.Length(), out SweepHit startHit, QueryFilter.DynamicsOnly));
+        Assert.Equal(0f, startHit.Distance);
+
+        MoveState landed = CharacterMovement.Step(start, command, dt, Flat, tuning, null, world);
+
+        Assert.True(landed.Grounded);
+        Assert.InRange(landed.Position.Y, restHeight - 0.001f, restHeight + 0.001f);
+        Assert.InRange(landed.Position.X - start.Position.X, travel - 0.001f, travel + 0.001f);
+    }
+
     [Fact]
     public void Diagonal_SlidesAlongWall_NoPenetration()
     {

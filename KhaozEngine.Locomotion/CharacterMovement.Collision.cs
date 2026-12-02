@@ -193,6 +193,15 @@ public static partial class CharacterMovement
             Vector3 remaining = delta - dir * hit.Distance;
             if (!HasSweepImpactNormal(hit))
             {
+                var horizontal = new Vector3(remaining.X, 0f, remaining.Z);
+                if (!grounded && hit.Distance == 0f && hit.Body is null && remaining.Y < 0f &&
+                    CanTraverseAtDynamicFloor(world, capsule, pos, horizontal, cosMaxSlope))
+                {
+                    pos += horizontal;
+                    applied += horizontal;
+                    break;
+                }
+
                 // Start contact can return a normal without a reliable slide plane at a mesh corner.
                 // Gravity moves through the degenerate contact and the support floor clamps a real landing.
                 float gravityEscape = MathF.Min(0f, remaining.Y);

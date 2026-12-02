@@ -18,10 +18,12 @@ internal sealed record SupportEquivalenceQueryAnchor(string Row, Pose Pose, floa
 
 // Owns the historical questions independently of the support geometry oracle. The fixture has only integer
 // float encodings. Capture still compares the original answer fixture and never enables digest replacement.
-internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bool candidate = false)
+internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bool candidate = false,
+    Action<IPhysicsWorld>? prepareFeatureWorld = null)
 {
     const string CaptureVariable = "KHAOZENGINE_SUPPORT_ANCHOR_CAPTURE";
     const string FixtureName = "support-equivalence-queries.json";
+    readonly Action<IPhysicsWorld>? _prepareFeatureWorld = prepareFeatureWorld;
     readonly List<Bits> _observed = [];
     internal sealed class Scene(bool candidate) : IDisposable
     {
@@ -348,6 +350,7 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
                     faces = SupportNeighborhoodOracle.InstalledMesh(world.Control, target, HistoricalPoint);
                     break;
             }
+            anchors._prepareFeatureWorld?.Invoke(world.Receiver);
             using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world.Receiver).AcquireQueryReadLease();
             for (int sample = 0; sample < 4; sample++)
             {

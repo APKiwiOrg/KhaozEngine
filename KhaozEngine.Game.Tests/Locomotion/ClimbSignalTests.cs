@@ -9,14 +9,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
 
-// E1 (signal-driven stair glide): CharacterMovement.Step exports a signed step-climb rate (MoveState.ClimbRate) that is
-// the SINGLE source of truth for "am I climbing" the presentation smoother reads - no more estimating climb state from
-// position deltas. These pin the sign of the signal on the installed box staircase (positive through a CONTINUOUS
-// ascent, exactly 0 on flat / jump / fall / a lone single-riser seat) and the wire quantization round-trip
-// (MovementState.ClimbRateQ). An ISOLATED single step-down is NOT a continuous run, so it does NOT export a ClimbRate:
-// the continuous glide renders a one-tick single raw (it would pop), so an isolated step exports the DISCRETE-STEP
-// impulse (MoveState.StepDeltaY, E5) instead, which a decaying mesh offset eases (see StepOffsetSmoothingTests). A
-// CONTINUOUS run-descent (many risers) still exports a negative ClimbRate through step 4b's descent branch.
+// Continuous climb uses a signed rate for glide. An isolated step carries a displacement for step-offset smoothing.
 public class ClimbSignalTests
 {
     static MoveTuning Tuning() => MoveTuning.Default with { WalkSpeed = 3f, RunSpeed = 6f, CapsuleRadius = 0.4f };

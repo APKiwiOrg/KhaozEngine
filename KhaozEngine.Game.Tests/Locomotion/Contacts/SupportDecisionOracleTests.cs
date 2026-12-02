@@ -123,7 +123,7 @@ public sealed class SupportDecisionOracleTests
         Assert.NotNull(SupportDecisionOracle.AuditNeighborhood(q, relabelled, world, read, result, elements, joins, addresses).NumericFailure);
     }
 
-    [NativePhysicsFact]
+    [NativePhysicsFact, Trait("Category", "PhysicsParity")]
     public void ExportedCornerIdsCannotRelocateAnAuthoredAddress()
     {
         using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.Create(true, Vector3.Zero);

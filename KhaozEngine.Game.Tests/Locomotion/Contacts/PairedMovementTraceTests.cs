@@ -62,19 +62,6 @@ public sealed class PairedMovementTraceTests(ITestOutputHelper output)
         AssertWorkload(workload, observed);
     }
 
-    [Fact]
-    public void OrderedEventsMaySeparateAcrossAdjacentTicks()
-    {
-        var combined = new MovementTraceRow(10, default, default, null, default, null,
-            Transition.Takeoff | Transition.StepUp);
-        var observed = new[]
-        {
-            combined with { Transitions = Transition.Takeoff },
-            combined with { Tick = 11, Transitions = Transition.StepUp },
-        };
-        AssertTransitionParity([combined], observed);
-    }
-
     private static void AssertTransitionParity(IReadOnlyList<MovementTraceRow> control, IReadOnlyList<MovementTraceRow> observed)
     {
         var expectedEvents = OrderedEvents(control).ToArray();

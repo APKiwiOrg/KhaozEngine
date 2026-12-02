@@ -23,13 +23,19 @@ constexpr auto compute_stage = abi_u32(KHAOZ_GPU_SHADER_COMPUTE);
     throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "No literal local size for this SPIR-V compute entry"};
 }
 
-[[noreturn]] void refuse_dimension(uint32_t axis, uint32_t size, uint32_t limit) {
+struct workgroup_dimension {
+    uint32_t axis;
+    uint32_t size;
+    uint32_t limit;
+};
+
+[[noreturn]] void refuse_dimension(workgroup_dimension dimension) {
     khaoz_gpu_refusal details{};
     details.reason = abi_u32(KHAOZ_GPU_REASON_WORKGROUP_DIMENSION);
     details.shader_stage = compute_stage;
-    details.binding = axis;
-    details.invalid_value = size;
-    details.limit = limit;
+    details.binding = dimension.axis;
+    details.invalid_value = dimension.size;
+    details.limit = dimension.limit;
     throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The compute workgroup dimension is invalid"};
 }
 
@@ -52,7 +58,7 @@ dispatch_groups reflected_size(std::span<const uint32_t> module, const khaoz_gpu
     std::vector<compute_execution_mode> sizes;
     const std::string_view name{stage.entry_point, stage.entry_point_bytes};
     for (auto words = module.subspan(5); !words.empty();) {
-        const auto count = words.front() >> 16;
+        const auto count = words.front() >> 16u;
         if (count == 0 || count > words.size())
             refuse_entry(stage);
         const auto instruction = words.first(count);
@@ -88,11 +94,11 @@ void require_workgroup(const VkPhysicalDeviceLimits& limits, const dispatch_grou
     uint32_t invocations = 1;
     for (uint32_t axis = 0; axis < declared.size(); ++axis) {
         if (declared[axis] != reflected[axis])
-            refuse_dimension(axis, declared[axis], reflected[axis]);
+            refuse_dimension({axis, declared[axis], reflected[axis]});
         const auto limit =
             std::min(limits.maxComputeWorkGroupSize[axis], limits.maxComputeWorkGroupInvocations / invocations);
         if (declared[axis] > limit)
-            refuse_dimension(axis, declared[axis], limit);
+            refuse_dimension({axis, declared[axis], limit});
         invocations *= declared[axis];
     }
 }
@@ -120,17 +126,22 @@ std::shared_ptr<compute_program> make_program(device& owner, const shader_progra
     return program;
 }
 
-[[noreturn]] void binding_mismatch(uint32_t set, uint32_t binding) {
+struct binding_position {
+    uint32_t set;
+    uint32_t binding;
+};
+
+[[noreturn]] void binding_mismatch(binding_position position) {
     khaoz_gpu_refusal details{};
     details.reason = abi_u32(KHAOZ_GPU_REASON_PIPELINE_BINDINGS);
     details.shader_stage = compute_stage;
-    details.invalid_value = set;
-    details.binding = binding;
+    details.invalid_value = position.set;
+    details.binding = position.binding;
     throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The compute program and pipeline layout differ"};
 }
 
 bool matches(const layout_binding& binding, uint32_t kind) {
-    if ((binding.stages & VK_SHADER_STAGE_COMPUTE_BIT) == 0)
+    if ((binding.stages & abi_u32(VK_SHADER_STAGE_COMPUTE_BIT)) == 0)
         return false;
     switch (kind) {
     case KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER:
@@ -156,14 +167,14 @@ void require_bindings(const compute_program& program, const pipeline_set_layouts
     for (const auto& row : program.bindings) {
         if (row.set >= layouts.size() || row.binding >= layouts[row.set]->bindings.size() ||
             !matches(layouts[row.set]->bindings[row.binding], row.kind)) {
-            binding_mismatch(row.set, row.binding);
+            binding_mismatch({row.set, row.binding});
         }
         matched.emplace(row.set, row.binding);
     }
     for (uint32_t set = 0; set < layouts.size(); ++set) {
         for (uint32_t binding = 0; binding < layouts[set]->bindings.size(); ++binding) {
             if (!matched.contains({set, binding}))
-                binding_mismatch(set, binding);
+                binding_mismatch({set, binding});
         }
     }
 }
@@ -173,12 +184,21 @@ void require_bindings(const compute_program& program, const pipeline_set_layouts
 compute_pipeline::compute_pipeline(const VolkDeviceTable& api, VkDevice device,
                                    std::shared_ptr<const pipeline_layout> sets, const shader_stage& shader)
     : layout(std::move(sets)), api_(api), device_(device) {
-    auto request = info<VkComputePipelineCreateInfo>(VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO);
-    request.layout = layout->handle;
-    request.stage = info<VkPipelineShaderStageCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO);
-    request.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-    request.stage.module = shader.module;
-    request.stage.pName = shader.entry_point.c_str();
+    const VkComputePipelineCreateInfo request{
+        .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+        .pNext = nullptr,
+        .flags = 0,
+        .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                  .pNext = nullptr,
+                  .flags = 0,
+                  .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+                  .module = shader.module,
+                  .pName = shader.entry_point.c_str(),
+                  .pSpecializationInfo = nullptr},
+        .layout = layout->handle,
+        .basePipelineHandle = VK_NULL_HANDLE,
+        .basePipelineIndex = -1,
+    };
     check(api_.vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &request, nullptr, &handle),
           {"vkCreateComputePipelines", "Could not create a compute pipeline"});
 }
@@ -256,7 +276,7 @@ void device::set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle c
         list->active->set_compute_resource_set(binding.slot, set, binding.dynamic_offset);
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The registry checks device and command-list kinds.
 gpu::dispatch_groups device::compute_dispatch_limits(khaoz_gpu_handle owner, khaoz_gpu_handle commands) {
     require_outside_validation(owner);
     std::lock_guard lock(mutex);
@@ -266,7 +286,7 @@ gpu::dispatch_groups device::compute_dispatch_limits(khaoz_gpu_handle owner, kha
     return {limits[0], limits[1], limits[2]};
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The registry checks device and command-list kinds.
 void device::dispatch_compute(khaoz_gpu_handle owner, khaoz_gpu_handle commands, const gpu::dispatch_groups& groups) {
     require_outside_validation(owner);
     const deliver_validation_on_exit delivery{*this};

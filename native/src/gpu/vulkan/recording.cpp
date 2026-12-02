@@ -1,3 +1,4 @@
+#include "buffer_copy_dependencies.hpp"
 #include "device.hpp"
 
 #include <algorithm>
@@ -5,46 +6,14 @@
 namespace khaoz::vulkan {
 namespace {
 
-constexpr VkAccessFlags2 shader_access =
-    VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-constexpr VkAccessFlags2 geometry_reads = VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT;
-constexpr auto storage_usage =
-    gpu::abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_READ) | gpu::abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE);
-constexpr VkPipelineStageFlags2 shader_stages =
-    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT;
-
 void order_shaders_before_copy(const VolkDeviceTable& api, VkCommandBuffer commands, const buffer& source,
                                const buffer& target, const VkBufferCopy& write) {
-    constexpr auto bound_usage = gpu::abi_u32(KHAOZ_GPU_BUFFER_UNIFORM) | gpu::abi_u32(KHAOZ_GPU_BUFFER_VERTEX) |
-                                 gpu::abi_u32(KHAOZ_GPU_BUFFER_INDEX) | storage_usage;
-
-    auto access = info<VkBufferMemoryBarrier2>(VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2);
-    access.srcStageMask = shader_stages;
-    access.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
-    access.srcQueueFamilyIndex = access.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    access.size = write.size;
-
-    std::array<VkBufferMemoryBarrier2, 2> barriers{};
-    uint32_t count{};
-    if ((source.usage & storage_usage) != 0) {
-        access.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-        access.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
-        access.buffer = source.handle;
-        access.offset = write.srcOffset;
-        barriers[count++] = access;
-    }
-    if ((target.usage & bound_usage) != 0) {
-        access.srcAccessMask = shader_access | geometry_reads;
-        access.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-        access.buffer = target.handle;
-        access.offset = write.dstOffset;
-        barriers[count++] = access;
-    }
-    if (count == 0)
+    const auto plan = prepare_buffer_copy({{source.handle, source.usage}, {target.handle, target.usage}}, write);
+    if (plan.count == 0)
         return;
     auto dependency = info<VkDependencyInfo>(VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
-    dependency.bufferMemoryBarrierCount = count;
-    dependency.pBufferMemoryBarriers = barriers.data();
+    dependency.bufferMemoryBarrierCount = plan.count;
+    dependency.pBufferMemoryBarriers = plan.barriers.data();
     api.vkCmdPipelineBarrier2(commands, &dependency);
 }
 

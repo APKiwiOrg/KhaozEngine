@@ -64,11 +64,11 @@ internal static class TemporalVisibilityPathShareReadback
                 lockDiffers++;
 
         string S(long n) => Share(n, pixels);
-        output.WriteLine($"  frame {frame}, {paths.Pixels} display pixels by visibility path:");
+        output.WriteLine($"  frame {frame}, forced checked export visibility paths over {paths.Pixels} display pixels");
         output.WriteLine($"    not reaching the call site {S(paths.NotReached)}");
         output.WriteLine($"    gated off by a zero lock (R1) {S(paths.GatedByLock)}");
         output.WriteLine($"    gated off otherwise (no history, background, first frame) {S(paths.GatedOtherwise)}");
-        output.WriteLine($"    the check runs {S(paths.FastPath + paths.SlowPath)}: fast {S(paths.FastPath)} "
+        output.WriteLine($"    forced checked export ran the visibility check on {S(paths.FastPath + paths.SlowPath)} of pixels. Fast {S(paths.FastPath)} "
             + $"(range skip {S(paths.RangeSkips)}, change computed {S(paths.FastComputed)}, nothing accepted "
             + $"{S(paths.FastWithoutChange)}), slow {S(paths.SlowPath)} (at an edge {S(paths.SlowEdge)}, "
             + $"on a base deviation {S(paths.SlowDeviation)}, at the border {S(paths.SlowBorder)}, at a binade "

@@ -72,6 +72,7 @@ public sealed class TemporalResolveCostPathShareGpuTests(ITestOutputHelper outpu
             ReportSceneAndSignals(exporting);
             TemporalVisibilityPathShareReadback.RequireExport(exporting, submitted, entry, preset, "footprint");
             RequireCertifiedCompanion(production, submitted, active, preset);
+            output.WriteLine("  certified production companion skipped the visibility check");
             exporting.StopRecordingSteps();
             production.StopRecordingSteps();
             TemporalVisibilityPathShareReadback.ReportAndAssert(exporting, production, frame, output,

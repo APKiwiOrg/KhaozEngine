@@ -11,7 +11,7 @@ khaoz_gpu_device_info_v3 device::describe_capabilities(khaoz_gpu_handle) {
     result.legacy = describe();
     result.max_fragment_storage_buffers = physical.properties.limits.maxPerStageDescriptorStorageBuffers;
     result.max_storage_buffer_range_bytes = physical.properties.limits.maxStorageBufferRange;
-    result.features = gpu::abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES);
+    result.features = gpu::abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES) | gpu::abi_u32(KHAOZ_GPU_FEATURE_COMPUTE);
     result.sample_count_mask = 1;
     for (uint32_t format = 0; format < std::size(result.attachment_samples); ++format) {
         const auto samples = [bit = 1u << format](uint32_t formats) -> uint32_t { return (formats & bit) != 0; };

@@ -261,6 +261,7 @@ format and attachment usage combination. The device-wide mask is the set callers
 across the engine's render targets. These masks describe admission. Texture creation still
 checks the requested extent and usage against the adapter. Timestamp valid bits, binary64
 period bits, diagnostics availability and storage texture formats are zero while unavailable.
+The Vulkan candidate advertises compute and completion fences in the feature mask.
 
 `khaoz_gpu_commands_resolve_texture` takes a sized record with same-device source and
 destination texture handles. It resolves color mip zero and layer zero from a multisampled

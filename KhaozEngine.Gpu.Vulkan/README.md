@@ -2020,7 +2020,7 @@ The candidate reads its implemented capabilities and physical storage-buffer byt
 from the native device. On Vulkan portability-subset adapters, sampler LOD bias is
 available when the device advertises and enables `samplerMipLodBias`. The candidate
 refuses both `ResolveTexture` overloads with `CandidateFeatureUnavailable` and
-provides the feature and device names. Its explicit resolve, shadow map, compute, timestamp
+provides the feature and device names. Its explicit resolve, shadow map, timestamp
 and pipeline diagnostics capabilities remain unavailable.
 
 The candidate's timestamp pool and command methods, including final-on-End, refuse with

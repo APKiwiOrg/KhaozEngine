@@ -52,6 +52,7 @@ public sealed partial class CandidateTests
             () => Assert.Equal(PinnedVulkanSamplerSupport.Read(adapter,
                 Assert.IsType<VulkanHeadlessDiagnosticSettings>(settings).Validation), actual.SamplerLodBias),
             () => Assert.Equal(expected.SupportsCompletionFences, actual.SupportsCompletionFences),
+            () => Assert.Equal(expected.SupportsCompute, actual.SupportsCompute),
             () => Assert.Equal(expected.SupportsShaderFloatControls, actual.SupportsShaderFloatControls),
             () => Assert.Equal(expected.MaxColorAttachments, actual.MaxColorAttachments),
             () => Assert.Equal(expected.MaxRenderTexture2DDimension, actual.MaxRenderTexture2DDimension),

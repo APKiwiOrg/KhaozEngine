@@ -84,6 +84,11 @@ bool descriptor_allocation_entered{};
 bool fail_descriptor_free{};
 bool limit_next_pipeline_descriptors{};
 bool limit_pipeline_descriptors{};
+bool hold_compute_recording{};
+bool compute_recording_entered{};
+enum class compute_limit : uint8_t { none, dynamic_uniforms, stage_images, layout_images };
+compute_limit next_compute_limit{};
+compute_limit active_compute_limit{};
 bool disable_next_bgra8_blending{};
 bool disable_bgra8_blending{};
 bool next_attachment_profile{};
@@ -305,6 +310,19 @@ VKAPI_ATTR void VKAPI_CALL core_properties(VkPhysicalDevice device, VkPhysicalDe
         result->limits.maxDescriptorSetStorageBuffers = 1;
         result->limits.maxDescriptorSetUniformBuffers = 1;
     }
+    switch (active_compute_limit) {
+    case compute_limit::dynamic_uniforms:
+        result->limits.maxDescriptorSetUniformBuffersDynamic = 1;
+        break;
+    case compute_limit::stage_images:
+        result->limits.maxPerStageDescriptorStorageImages = 1;
+        break;
+    case compute_limit::layout_images:
+        result->limits.maxDescriptorSetStorageImages = 1;
+        break;
+    case compute_limit::none:
+        break;
+    }
 }
 
 VKAPI_ATTR void VKAPI_CALL format_properties(VkPhysicalDevice device, VkFormat format, VkFormatProperties* result) {
@@ -465,6 +483,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
     reject_adapters = std::exchange(reject_next_adapters, false);
     disable_float_controls = std::exchange(disable_next_float_controls, false);
     limit_pipeline_descriptors = std::exchange(limit_next_pipeline_descriptors, false);
+    active_compute_limit = std::exchange(next_compute_limit, compute_limit::none);
     disable_bgra8_blending = std::exchange(disable_next_bgra8_blending, false);
     attachment_profile = std::exchange(next_attachment_profile, false);
     limit_fragment_storage = std::exchange(limit_next_fragment_storage, false);
@@ -728,12 +747,37 @@ VKAPI_ATTR VkResult VKAPI_CALL create_sampler(VkDevice device, const VkSamplerCr
     return find<PFN_vkCreateSampler>(device, "vkCreateSampler")(device, &forwarded, allocator, result);
 }
 
+void park_compute_recording() {
+    std::unique_lock lock(control);
+    if (hold_compute_recording) {
+        compute_recording_entered = true;
+        changed.notify_all();
+        changed.wait(lock, [] { return !hold_compute_recording; });
+    }
+}
+
+VKAPI_ATTR void VKAPI_CALL bind_pipeline(VkCommandBuffer command, VkPipelineBindPoint point, VkPipeline pipeline) {
+    if (point == VK_PIPELINE_BIND_POINT_COMPUTE)
+        park_compute_recording();
+    find<PFN_vkCmdBindPipeline>(held_device, "vkCmdBindPipeline")(command, point, pipeline);
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Vulkan fixes the dispatch parameter order.
+VKAPI_ATTR void VKAPI_CALL dispatch_compute(VkCommandBuffer command, uint32_t x, uint32_t y, uint32_t z) {
+    park_compute_recording();
+    find<PFN_vkCmdDispatch>(held_device, "vkCmdDispatch")(command, x, y, z);
+}
+
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const char* name) {
     require_fixture_device(device);
     const std::string_view symbol{name};
     held_device = device;
     if (symbol == "vkQueueSubmit2")
         return entry_point<PFN_vkVoidFunction>(submit);
+    if (symbol == "vkCmdBindPipeline")
+        return entry_point<PFN_vkVoidFunction>(bind_pipeline);
+    if (symbol == "vkCmdDispatch")
+        return entry_point<PFN_vkVoidFunction>(dispatch_compute);
     if (symbol == "vkCmdPipelineBarrier2")
         return entry_point<PFN_vkVoidFunction>(pipeline_barrier);
     if (symbol == "vkCmdCopyBuffer")
@@ -901,6 +945,26 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::limit_pipeline_descriptors:
         limit_next_pipeline_descriptors = true;
+        break;
+    case gpu_fixture_command::hold_compute_recording:
+        hold_compute_recording = true;
+        compute_recording_entered = false;
+        break;
+    case gpu_fixture_command::await_compute_recording:
+        changed.wait(lock, [] { return compute_recording_entered || !hold_compute_recording; });
+        break;
+    case gpu_fixture_command::release_compute_recording:
+        hold_compute_recording = false;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::limit_compute_dynamic_uniforms:
+        next_compute_limit = compute_limit::dynamic_uniforms;
+        break;
+    case gpu_fixture_command::limit_compute_stage_images:
+        next_compute_limit = compute_limit::stage_images;
+        break;
+    case gpu_fixture_command::limit_compute_layout_images:
+        next_compute_limit = compute_limit::layout_images;
         break;
     case gpu_fixture_command::disable_bgra8_blending:
         disable_next_bgra8_blending = true;

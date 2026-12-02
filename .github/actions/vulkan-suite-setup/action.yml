@@ -1,0 +1,73 @@
+name: Prepare Vulkan suite evidence
+description: Pin lavapipe and prove the test host's Vulkan implementation.
+inputs:
+  provider:
+    description: Vulkan implementation expected in the test processes
+    required: true
+  validation:
+    description: Validation mode for the probe and suite
+    required: true
+  native-digest:
+    description: Verified candidate library SHA-256
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/lavapipe-debs
+        key: lavapipe-noble-amd64-${{ hashFiles('native/scripts/lavapipe-packages.txt') }}
+    - name: Install pinned lavapipe
+      shell: bash
+      run: |
+        sh native/scripts/ci-install-lavapipe.sh
+    - name: Fetch the verified candidate library
+      if: inputs.provider == 'candidate'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: vulkan-suite-native-linux-x64
+        path: ${{ runner.temp }}/vulkan-suite-native
+    - name: Build and probe the Vulkan test host
+      shell: bash
+      env:
+        KE_VULKAN_TEST_PROVIDER: ${{ inputs.provider }}
+        KE_GPU_TESTS: '1'
+        KE_GRAPHICS_BACKEND: vulkan-native
+        KE_VULKAN_DEVICE: llvmpipe
+        KE_VULKAN_REQUIRED: '1'
+        KE_VULKAN_VALIDATION: ${{ inputs.validation }}
+        KE_VULKAN_SUITE_EVIDENCE: ${{ github.workspace }}/TestResults/vulkan-probe/observations
+        EXPECTED_DIGEST: ${{ inputs.native-digest }}
+      run: |
+        set -euo pipefail
+        project=KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj
+        dotnet build "$project" -c Release
+        if [ "$KE_VULKAN_TEST_PROVIDER" = candidate ]; then
+          library="$RUNNER_TEMP/vulkan-suite-native/libkhaoz_native.so"
+          printf '%s  %s\n' "$EXPECTED_DIGEST" "$library" | sha256sum --check
+          python3 scripts/vulkan-suite-evidence.py stage "$library"
+          echo "VULKAN_SUITE_NATIVE=$library" >> "$GITHUB_ENV"
+        fi
+        mkdir -p "$KE_VULKAN_SUITE_EVIDENCE"
+        export KE_VULKAN_SUITE_SYSTEM_LOADER=/usr/lib/x86_64-linux-gnu/libvulkan.so.1
+        export KE_VULKAN_SUITE_LOADER="$RUNNER_TEMP/vulkan-suite-loader.so"
+        export KHAOZ_NATIVE_VULKAN_LOADER="$KE_VULKAN_SUITE_LOADER"
+        c++ -std=c++20 -fPIC -shared -fvisibility=hidden -Wall -Wextra -Werror \
+          -I native/third_party/vulkan-headers/include scripts/vulkan-suite-loader.cpp \
+          -Wl,--no-as-needed "$KE_VULKAN_SUITE_SYSTEM_LOADER" -ldl -o "$KE_VULKAN_SUITE_LOADER"
+        {
+          echo "KE_VULKAN_SUITE_SYSTEM_LOADER=$KE_VULKAN_SUITE_SYSTEM_LOADER"
+          echo "KE_VULKAN_SUITE_LOADER=$KE_VULKAN_SUITE_LOADER"
+          echo "KHAOZ_NATIVE_VULKAN_LOADER=$KHAOZ_NATIVE_VULKAN_LOADER"
+        } >> "$GITHUB_ENV"
+        filter='FullyQualifiedName~VulkanSuiteSelectionTests|FullyQualifiedName~PublishedTestKitIgnoresTheCandidateSelector'
+        results=TestResults/vulkan-probe
+        sh scripts/vulkan-suite-discover.sh "$results/discovery.jsonl" "$filter" "$project"
+        dotnet test "$project" -c Release --no-build --filter "$filter" \
+          --results-directory "$PWD/$results" --logger trx
+        library=()
+        if [ "$KE_VULKAN_TEST_PROVIDER" = candidate ]; then library=(--library "$RUNNER_TEMP/vulkan-suite-native/libkhaoz_native.so"); fi
+        python3 scripts/vulkan-suite-evidence.py check "$KE_VULKAN_TEST_PROVIDER" "$KE_VULKAN_SUITE_EVIDENCE" \
+          "$results" "$results/probe.json" --scope probe --validation "$KE_VULKAN_VALIDATION" \
+          --discovery "$results/discovery.jsonl" "${library[@]}"

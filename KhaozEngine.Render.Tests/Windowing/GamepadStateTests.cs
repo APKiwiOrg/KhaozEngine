@@ -10,7 +10,7 @@ namespace KhaozEngine.Tests.Windowing
     /// stick helpers. Built frame-by-frame like the rest of the input model (no device needed); a live
     /// controller is only required for an integration smoke, not for this logic.
     /// </summary>
-    public class GamepadStateTests
+    public partial class GamepadStateTests
     {
         static GamepadState Pad(
             IReadOnlySet<GamepadButton>? down = null, IReadOnlySet<GamepadButton>? pressed = null,

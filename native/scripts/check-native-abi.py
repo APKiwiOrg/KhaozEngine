@@ -341,6 +341,7 @@ def validate_public_header(include_root, path, contents):
 
 def check_gpu_call_layouts(include_root, target):
     layouts = {
+        "khaoz_gpu_device_desc_v2": (64, {"legacy": 0, "frames_in_flight": 56, "reserved": 60}),
         "khaoz_gpu_dynamic_offset_refusal": (24, {
             "ring_base": 0,
             "range_offset": 8,
@@ -349,12 +350,13 @@ def check_gpu_call_layouts(include_root, target):
             "segment_stride": 20,
         }),
         "khaoz_gpu_refusal": (104, {"dynamic_offset": 80}),
-        "khaoz_gpu_device_desc_v2": (72, {
+        "khaoz_gpu_device_diagnostic_desc": (80, {
             "size": 0,
             "version": 4,
             "legacy": 8,
             "backend": 64,
             "diagnostic_features": 68,
+            "frames_in_flight": 72,
         }),
         "khaoz_gpu_timestamp_pool_desc": (12, {
             "size": 0,
@@ -429,7 +431,7 @@ def check_gpu_call_layouts(include_root, target):
         'khaoz_status(KHAOZ_CALL*)(uint64_t, uint64_t, const khaoz_gpu_texture_resolve_desc*, khaoz_gpu_refusal*): '
         '1, default: 0), "gpu-resolve-signature");',
         '_Static_assert(_Generic(&khaoz_gpu_device_create_v2, '
-        'khaoz_status(KHAOZ_CALL*)(const khaoz_gpu_device_desc_v2*, uint64_t*, khaoz_gpu_refusal*): 1, default: 0), '
+        'khaoz_status(KHAOZ_CALL*)(const khaoz_gpu_device_diagnostic_desc*, uint64_t*, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-device_create_v2-signature");',
         '_Static_assert(_Generic(&khaoz_gpu_timestamp_pool_create, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, const khaoz_gpu_timestamp_pool_desc*, uint64_t*, khaoz_gpu_refusal*): 1, default: 0), '
@@ -449,6 +451,11 @@ def check_gpu_call_layouts(include_root, target):
         for member, offset in offsets.items():
             checks.append(f'_Static_assert(__builtin_offsetof({record}, {member}) == {offset}, '
                           f'"gpu-refusal-layout: {record}.{member} offset");')
+    for identifier, value in {
+        "KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES": 10,
+        "KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES": 11,
+    }.items():
+        checks.append(f'_Static_assert({identifier} == {value}, "gpu-refusal-identifier: {identifier}");')
     clang = os.environ.get("CLANG") or "clang"
     subprocess.run(
         [clang, "-x", "c", "-std=c11", "-pedantic-errors", "-ffreestanding", f"--target={target}",

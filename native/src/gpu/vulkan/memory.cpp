@@ -25,10 +25,11 @@ VkBufferUsageFlags native_usage(uint32_t usage) {
 } // namespace
 
 buffer::buffer(VmaAllocator allocator, buffer_allocation request)
-    : size(request.size), usage(request.usage), staging((request.usage & gpu::abi_u32(KHAOZ_GPU_BUFFER_STAGING)) != 0),
-      allocator_(allocator) {
+    : size(request.size), usage(request.usage),
+      staging(request.uniform_stride == 0 && (request.usage & gpu::abi_u32(KHAOZ_GPU_BUFFER_STAGING)) != 0),
+      uniform_stride(request.uniform_stride), allocator_(allocator) {
     auto desc = info<VkBufferCreateInfo>(VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
-    desc.size = size;
+    desc.size = uniform_stride == 0 ? size : frame_base(request.uniform_frames);
     desc.usage = native_usage(request.usage);
     VmaAllocationCreateInfo allocation{};
     allocation.usage =

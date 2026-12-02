@@ -10,9 +10,7 @@ internal sealed unsafe partial class CppGpuFactory(CppGpuDevice device) : IGpuRe
 {
     public IGpuBuffer CreateBuffer(in GpuBufferDescription d)
     {
-        if ((d.Usage & GpuBufferUsage.StructuredBufferReadWrite) != 0)
-            throw Unsupported(nameof(GpuBufferUsage.StructuredBufferReadWrite));
-
+        _ = VulkanBufferRingPolicy.ForBuffer(d.Usage);
         var desc = new khaoz_gpu_buffer_desc
         {
             size = (uint)sizeof(khaoz_gpu_buffer_desc),

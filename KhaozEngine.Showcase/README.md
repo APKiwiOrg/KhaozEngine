@@ -4,8 +4,21 @@ The engine's runnable tour. A tile-menu hub opens feature rooms, each wearing sh
 a controls hint bar, a live status line and toggle toasts. It is also the testbed a windowed performance
 capture runs in. Not a package. It is never packed or published.
 
+Run from the repository root with the .NET 10 SDK and a GPU-capable display. Build the native
+library with the image, audio and platform domains and pass its build directory to the Showcase.
+Use the CMake preset for your host. [Native build prerequisites and presets](../native/README.md#build-and-test)
+
 ```bash
-dotnet run --project KhaozEngine.Showcase
+preset=macos-arm64
+mkdir -p local-feed
+(cd native && cmake --preset "$preset" -DKHAOZ_NATIVE_DOMAINS="image;audio;platform" && cmake --build --preset "$preset")
+dotnet run --project KhaozEngine.Showcase -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/$preset"
+```
+
+For a source launch without native build outputs, select the managed image codec and OpenAL explicitly.
+
+```bash
+mkdir -p local-feed && KE_RUNTIME_IMAGE_CODEC=managed KE_AUDIO_PROVIDER=openal dotnet run --project KhaozEngine.Showcase -c Release
 ```
 
 It opens a GPU window, so it needs a display. Esc leaves a room.
@@ -14,7 +27,7 @@ It opens a GPU window, so it needs a display. Esc leaves a room.
 
 | Room | What it shows | Controls |
 |---|---|---|
-| 2D and GUI | A tabbed toolkit tour: widgets, sprites and text, input gestures, the clock, clipboard and audio, the immediate-mode `GuiSurface`, a screens and dialogs page with the modal Settings dialog, pause overlay, patch notes and toast stack, and a drag-and-drop page with two slot grids, a refused slot and a destroy bin. | Tab and Shift+Tab switch tabs |
+| 2D and GUI | A tabbed toolkit tour: widgets, sprites and text, input gestures, the clock, clipboard and audio, the immediate-mode `GuiSurface`, a screens and dialogs page with the modal Settings dialog, pause overlay, patch notes and toast stack, and a drag-and-drop page with two slot grids, a refused slot and a destroy bin. | Tab and Shift+Tab switch tabs. In Input and Audio, M toggles music, Z plays a blip and X plays a positional thud. |
 | Catcher | A small 2D mini-game. | On the room's hint bar |
 | Boot screen | The turn-key boot screen. | On the room's hint bar |
 | 3D world | A walkable streamed overworld: terrain streaming, a follow camera, the character controller and physics, a village of CC0 houses, a collidable staircase, an authored tree line for cascade testing, and a gradient-sky day and night cycle with cascaded shadows. Retro post effects (cel, outline, palette) toggle live. | WASD move, left or right drag orbits, scroll zooms, Shift runs, F2 collision overlay, T pauses day and night, N sky or starfield, O, C, R and P post effects |
@@ -25,15 +38,18 @@ It opens a GPU window, so it needs a display. Esc leaves a room.
 
 From the menu, use the arrows and Enter or click a tile.
 
+In 2D and GUI, the Input tab reports accumulated scroll, pinch scale and whether it saw momentum. Press
+C to copy a sample string, then switch to Widgets and paste it into the name field.
+
 ## Smoke runs
 
 Every windowed sample honours `KE_MAX_FRAMES=N`: it renders N frames, then exits 0. So the Showcase doubles as
 a smoke test on a GPU machine without anyone closing the window. `KE_SHOWCASE_ROOM` auto-enters the room whose
-title starts with the given text, case-insensitive.
+title starts with the given text, case-insensitive. Use the native build directory from the source launch above.
 
 ```bash
-KE_MAX_FRAMES=5 dotnet run --project KhaozEngine.Showcase
-KE_SHOWCASE_ROOM="3D" KE_MAX_FRAMES=5 dotnet run --project KhaozEngine.Showcase
+KE_MAX_FRAMES=5 dotnet run --project KhaozEngine.Showcase -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/$preset"
+KE_SHOWCASE_ROOM="3D" KE_MAX_FRAMES=5 dotnet run --project KhaozEngine.Showcase -c Release -p:KhaozNativeLibPath="$PWD/native/out/build/$preset"
 ```
 
 ## Field capture
@@ -52,7 +68,8 @@ A bounded capture of the 3D room on a named backend, paced by nothing but the pr
 ```bash
 KE_TELEMETRY_PATH=/tmp/ke-capture.jsonl KE_GRAPHICS_BACKEND=metal-native \
 KE_SHOWCASE_ROOM=3D KE_SHOWCASE_FRAME_CAP=uncapped KE_SHOWCASE_BACKGROUND_THROTTLE=off \
-KE_MAX_FRAMES=8000 dotnet run --project KhaozEngine.Showcase -c Release
+KE_MAX_FRAMES=8000 dotnet run --project KhaozEngine.Showcase -c Release \
+  -p:KhaozNativeLibPath="$PWD/native/out/build/$preset"
 ```
 
 ## Other samples

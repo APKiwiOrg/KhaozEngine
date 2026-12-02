@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan;
-using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Tests.Native;
 using Xunit;
 
@@ -68,7 +67,7 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
-    public void RefusedCompiledComputeRequestRemainsObservable()
+    public void InvalidCompiledComputeEntryRemainsObservable()
     {
         using var device = Open();
         GpuShaderBinding[] bindings =
@@ -79,11 +78,9 @@ public sealed partial class CandidateTests
         var program = new GpuComputeProgram("observed-compute", "default", LoadCompiledProgram().Fragment, bindings, 1, 1, 1);
         GpuShaderRequest request = ObserveShaderRequest(() =>
         {
-            var error = Assert.Throws<GpuCompiledShaderUnsupportedException>(() => device.Factory.CreateComputeShader(program));
-            Assert.Equal(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, error.Reason);
-            Assert.Equal(program.Id, error.ProgramId);
-            Assert.Equal(program.Variant, error.Variant);
-            Assert.Equal(typeof(CppGpuFactory), error.FactoryType);
+            var error = Assert.Throws<ShaderValidationArgumentException>(() => device.Factory.CreateComputeShader(program));
+            Assert.Equal(ShaderValidationRefusal.ShaderEntryPointInvalid, error.Reason);
+            Assert.Equal(GpuShaderStages.Compute, error.Stage);
         });
         Assert.Equal(GpuShaderRequestRoute.Bundled, request.Route);
         Assert.Equal(program.Id, request.ProgramId);
@@ -96,7 +93,7 @@ public sealed partial class CandidateTests
     [NativeTheory]
     [InlineData(4)]
     [InlineData(21)]
-    public void CompiledComputeReportsMalformedSpirvBeforeCapabilityRefusal(int length)
+    public void CompiledComputeReportsMalformedSpirv(int length)
     {
         using var device = Open();
         var stage = new GpuShaderStageCode("compute", new byte[length], "", "");

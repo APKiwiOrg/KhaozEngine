@@ -13,6 +13,8 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClassFixture<FoliageShadowGpuScene>
 {
+    static readonly RenderAnchor Anchor = new(3, -5, 7);
+    static readonly Vector3 AnchorOffset = new(Anchor.X, Anchor.Y, Anchor.Z);
     static readonly FoliageMotionProfile Shrub = new(.3f, .15f, .4f, .035f);
     static FoliageRenderSettings Solid => new() { DrawRadius = 100f, DistantDensity = 1f };
     static FoliageRenderSettings Wind => Solid with { WindStrength = .5f };
@@ -54,12 +56,20 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
         Assert.False(scene.ShadowPassSkippedLastFrame);
     }
 
-    [GpuFact]
-    public void CameraWindFadeAlsoControlsTheDepthPass()
+    [GpuTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void CameraWindFadeAlsoControlsTheDepthPass(bool prepared, bool cutout)
     {
         Scene3D scene = fixture.Scene;
-        using FoliageBatch batch = scene.CreateFoliageBatch(
-            [new(fixture.Shrub, Matrix4x4.Identity, .1f, Shrub, true)]);
+        var albedo = cutout ? scene.LoadTexture([255, 255, 255, 255], 1, 1) : default;
+        var mesh = cutout ? scene.LoadMesh(FoliageShadowGpuScene.ShrubMesh(),
+            new Scene3D.SurfaceMaps(albedo, alphaCutoff: .5f))
+            : fixture.Shrub;
+        using FoliageBatch? batch = prepared ? null
+            : scene.CreateFoliageBatch([new(mesh, Matrix4x4.Identity, .1f, Shrub, true)]);
+        var handle = prepared ? fixture.PublishFoliage(mesh, Matrix4x4.Identity, Anchor, Shrub) : default;
         var camera = new FlyCamera3D
         {
             Position = new Vector3(0f, 3f, 9f),
@@ -68,34 +78,46 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
             AspectRatio = (float)FoliageShadowGpuScene.Width / FoliageShadowGpuScene.Height,
         };
         var faded = Wind with { WindFadeBladePixels = 200f };
-        byte[] moving = fixture.Capture(s =>
+        byte[] Capture(FoliageRenderSettings settings) => fixture.Capture(s =>
         {
             s.CameraOverride = camera;
-            s.DrawFoliage(batch, Vector3.Zero, Wind);
+            if (prepared) s.DrawPreparedFoliage(handle, -AnchorOffset, settings, Anchor);
+            else s.DrawFoliage(batch!, Vector3.Zero, settings);
         });
-        float[] movingDepth = scene.DebugReadShadowMap(out _, out _);
-        byte[] windFaded = fixture.Capture(s =>
+
+        try
         {
-            s.DrawFoliage(batch, Vector3.Zero, faded);
-            s.CameraOverride = camera;
-        });
-        float[] fadedDepth = scene.DebugReadShadowMap(out _, out _);
-        float pixelScale = ModelRenderer.FoliageUniforms.MetresPerPixel(
-            scene.CurrentFrameView.Projection, scene.CurrentFrameView.Height);
-        Assert.Equal(pixelScale, scene.FoliageUniformsForTests[0].WindFade.Y);
-        float cameraDepth = Vector4.Transform(new Vector4(Vector3.Zero, 1f), scene.CurrentFrameView.ViewProjection).W;
-        Assert.InRange(2f / (cameraDepth * pixelScale), 0f, faded.WindFadeBladePixels);
-        Assert.True(2f / pixelScale > 2f * faded.WindFadeBladePixels,
-            "Using orthographic light depth 1 would leave the wind fully active.");
-        byte[] calm = fixture.Capture(s =>
+            byte[] moving = Capture(Wind);
+            float[] movingDepth = scene.DebugReadShadowMap(out _, out _);
+            byte[] windFaded = Capture(faded);
+            float[] fadedDepth = scene.DebugReadShadowMap(out _, out _);
+            float pixelScale = ModelRenderer.FoliageUniforms.MetresPerPixel(
+                scene.CurrentFrameView.Projection, scene.CurrentFrameView.Height);
+            Assert.Equal(pixelScale, scene.FoliageUniformsForTests[0].WindFade.Y);
+            float cameraDepth = Vector4.Transform(new Vector4(Vector3.Zero, 1f), scene.CurrentFrameView.ViewProjection).W;
+            Assert.InRange(2f / (cameraDepth * pixelScale), 0f, faded.WindFadeBladePixels);
+            Assert.True(2f / pixelScale > 2f * faded.WindFadeBladePixels,
+                "Using orthographic light depth 1 would leave the wind fully active.");
+            byte[] calm = fixture.Capture(s =>
+            {
+                s.CameraOverride = camera;
+                s.Draw(mesh, Matrix4x4.Identity);
+            });
+            AssertDepthMatches(scene.DebugReadShadowMap(out _, out _), fadedDepth);
+            if (prepared) AssertPixelsMatch(calm, windFaded);
+            else Assert.Equal(calm, windFaded);
+            Assert.NotEqual(calm, moving);
+            Assert.NotEqual(movingDepth, fadedDepth);
+        }
+        finally
         {
-            s.CameraOverride = camera;
-            s.Draw(fixture.Shrub, Matrix4x4.Identity);
-        });
-        Assert.Equal(calm, windFaded);
-        AssertDepthMatches(scene.DebugReadShadowMap(out _, out _), fadedDepth);
-        Assert.NotEqual(calm, moving);
-        Assert.NotEqual(movingDepth, fadedDepth);
+            if (prepared) scene.ReleaseResource(handle);
+            if (cutout)
+            {
+                scene.UnloadMesh(mesh);
+                scene.UnloadTexture(albedo);
+            }
+        }
     }
 
     [GpuFact]
@@ -113,8 +135,10 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
         Assert.All(clear, depth => Assert.Equal(1f, depth));
     }
 
-    [GpuFact]
-    public void CutoutFoliageCastsItsAlphaSilhouette()
+    [GpuTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CutoutFoliageCastsItsAlphaSilhouette(bool prepared)
     {
         Scene3D scene = fixture.Scene;
         var pixels = new byte[8 * 8 * 4];
@@ -134,10 +158,16 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
         for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
         var solidTexture = scene.LoadTexture(pixels, 8, 8);
         MeshHandle opaque = scene.LoadMesh(card, new Scene3D.SurfaceMaps(solidTexture, alphaCutoff: .5f));
+        var handle = prepared ? fixture.PublishFoliage(masked, transform, Anchor, Shrub) : default;
         try
         {
-            using FoliageBatch batch = scene.CreateFoliageBatch([new(masked, transform, .1f, Shrub, true)]);
-            byte[] cutout = fixture.Capture(s => s.DrawFoliage(batch, Vector3.Zero, Wind));
+            using FoliageBatch? batch = prepared ? null
+                : scene.CreateFoliageBatch([new(masked, transform, .1f, Shrub, true)]);
+            byte[] cutout = fixture.Capture(s =>
+            {
+                if (prepared) s.DrawPreparedFoliage(handle, -AnchorOffset, Wind, Anchor);
+                else s.DrawFoliage(batch!, Vector3.Zero, Wind);
+            });
             float[] depth = scene.DebugReadShadowMap(out _, out _);
             MeshHandle reference = OracleMesh(card, transform, Wind, [], maps);
             try
@@ -157,7 +187,12 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
             Assert.True(GroundLum(cutout, new Vector3(.5f, .1f, 2.4f))
                 < GroundLum(cutout, new Vector3(-3f, .1f, 2.4f)) * .85f);
         }
-        finally { scene.UnloadMesh(masked); scene.UnloadMesh(opaque); }
+        finally
+        {
+            if (prepared) scene.ReleaseResource(handle);
+            scene.UnloadMesh(masked);
+            scene.UnloadMesh(opaque);
+        }
     }
 
     [GpuFact]
@@ -284,6 +319,57 @@ public sealed class FoliageShadowGpuTests(FoliageShadowGpuScene fixture) : IClas
         {
             batch.Dispose();
             fixture.Capture(_ => { });
+        }
+    }
+
+    [GpuTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PreparedPointCasterMatchesRigidAtRestAndHonoursLightClearance(bool exclusionBox)
+    {
+        using var pointScene = new FoliageShadowGpuScene();
+        Scene3D scene = pointScene.Scene;
+        var handle = pointScene.PublishFoliage(pointScene.Shrub, Matrix4x4.Identity, Anchor, Shrub);
+        var light = new Vector3(1.5f, 1f, 0f);
+        Vector3 origin = new(8f, -4f, -6f);
+        var normal = LightShadow.Static(78);
+        var guarded = exclusionBox
+            ? normal.WithExclusionBox(new Vector3(-2f, -1f, -2f), new Vector3(2f, 1f, 2f))
+            : LightShadow.Static(78, 1.35f);
+
+        void DrawPrepared(LightShadow shadow) => pointScene.Capture(s =>
+        {
+            s.DrawPreparedFoliage(handle, -AnchorOffset, Wind, Anchor, colour: false);
+            s.AddLight(light, Color.White, 6f, 1f, shadow);
+        }, origin);
+
+        try
+        {
+            DrawPrepared(normal);
+            DrawPrepared(normal);
+            Assert.Equal(origin, scene.CurrentFrameView.RenderOrigin);
+            Assert.True(scene.FoliagePointShadowDrawCalls > 0);
+            float[] prepared = scene.DebugReadPointShadowAtlas(out _, out _);
+            Assert.Contains(prepared, distance => distance < 1f);
+
+            DrawPrepared(guarded);
+            Assert.True(scene.FoliagePointShadowDrawCalls > 0);
+            var clipped = scene.DebugReadPointShadowAtlas(out _, out _);
+            Assert.Equal(prepared.Length, clipped.Length);
+            Assert.Contains(clipped, distance => distance < 1f);
+            Assert.Contains(prepared.Zip(clipped), depth => depth.Second > depth.First);
+
+            pointScene.Capture(s =>
+            {
+                s.Draw(pointScene.Shrub, Matrix4x4.Identity);
+                s.AddLight(light, Color.White, 6f, 1f, normal);
+            }, origin);
+            AssertDepthMatches(scene.DebugReadPointShadowAtlas(out _, out _), prepared);
+        }
+        finally
+        {
+            scene.ReleaseResource(handle);
+            pointScene.Capture(_ => { });
         }
     }
 

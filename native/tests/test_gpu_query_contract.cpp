@@ -390,7 +390,7 @@ TEST_SUITE("GpuQueryContract") {
     }
 
     TEST_CASE("DiagnosticCreationValidatesModeBeforeBackendDispatch") {
-        auto desc = record<khaoz_gpu_device_desc_v2>();
+        auto desc = record<khaoz_gpu_device_diagnostic_desc>();
         desc.legacy = record<khaoz_gpu_device_desc>();
         desc.legacy.validation = abi_u32(KHAOZ_GPU_VALIDATION_PROBE) + 1;
         desc.backend = KHAOZ_GPU_BACKEND_METAL;
@@ -401,8 +401,21 @@ TEST_SUITE("GpuQueryContract") {
         CHECK(device == 0);
     }
 
+    TEST_CASE("DiagnosticCreationValidatesFrameDepthBeforeBackendDispatch") {
+        auto desc = record<khaoz_gpu_device_diagnostic_desc>();
+        desc.legacy = record<khaoz_gpu_device_desc>();
+        desc.backend = KHAOZ_GPU_BACKEND_METAL;
+        SUBCASE("below minimum") { desc.frames_in_flight = 1; }
+        SUBCASE("above maximum") { desc.frames_in_flight = 17; }
+        khaoz_gpu_handle device{123};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_device_create_v2(&desc, &device, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_INVALID_ARGUMENT));
+        CHECK(device == 0);
+    }
+
     TEST_CASE("DiagnosticCreationIdentifiesAnUnavailableBackend") {
-        auto desc = record<khaoz_gpu_device_desc_v2>();
+        auto desc = record<khaoz_gpu_device_diagnostic_desc>();
         desc.legacy = record<khaoz_gpu_device_desc>();
         desc.backend = KHAOZ_GPU_BACKEND_METAL;
         khaoz_gpu_handle device{123};
@@ -414,7 +427,7 @@ TEST_SUITE("GpuQueryContract") {
     }
 
     TEST_CASE("DiagnosticCreationRefusesTheFrozenOptionalRequest") {
-        auto desc = record<khaoz_gpu_device_desc_v2>();
+        auto desc = record<khaoz_gpu_device_diagnostic_desc>();
         desc.legacy = record<khaoz_gpu_device_desc>();
         desc.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
         khaoz_gpu_handle device{123};
@@ -427,7 +440,7 @@ TEST_SUITE("GpuQueryContract") {
     }
 
     TEST_CASE("DiagnosticCreationValidatesNestedHeader") {
-        auto desc = record<khaoz_gpu_device_desc_v2>();
+        auto desc = record<khaoz_gpu_device_diagnostic_desc>();
         desc.legacy = record<khaoz_gpu_device_desc>();
         ++desc.legacy.version;
         desc.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
@@ -554,7 +567,7 @@ TEST_SUITE("GpuQueryContract") {
     }
 
     TEST_CASE("DiagnosticCreationChecksSize") {
-        auto desc = record<khaoz_gpu_device_desc_v2>();
+        auto desc = record<khaoz_gpu_device_diagnostic_desc>();
         desc.legacy = record<khaoz_gpu_device_desc>();
         --desc.size;
         desc.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
@@ -565,7 +578,7 @@ TEST_SUITE("GpuQueryContract") {
     }
 
     TEST_CASE("DiagnosticCreationChecksVersion") {
-        auto desc = record<khaoz_gpu_device_desc_v2>();
+        auto desc = record<khaoz_gpu_device_diagnostic_desc>();
         desc.legacy = record<khaoz_gpu_device_desc>();
         ++desc.version;
         desc.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;

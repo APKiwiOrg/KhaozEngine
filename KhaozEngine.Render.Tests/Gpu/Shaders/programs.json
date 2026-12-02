@@ -8,6 +8,16 @@
     { "id": "atmosphere-lut-view", "source": "atmosphereLutView.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
       "variants": [{ "name": "" }, { "name": "compressed", "defines": { "COMPRESS_RADIANCE": "1" } }] },
     { "id": "atmosphere-ubo-layout", "source": "atmosphereUboLayout.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
-    { "id": "shared-scratch", "source": "sharedScratch.slang", "compute": "computeMain" }
+    { "id": "shared-scratch", "source": "sharedScratch.slang", "compute": "computeMain" },
+    { "id": "readback-words", "source": "readbackWords.slang", "compute": "computeMain",
+      "variants": [{ "name": "" }, { "name": "later", "defines": { "READBACK_WORD_BASE": "100u" } }] },
+    { "id": "compute-offset", "source": "computeOffset.slang", "compute": "computeMain" },
+    { "id": "compute-storage", "source": "computeStorage.slang", "compute": "computeMain" },
+    { "id": "compute-order-reduce", "source": "computeOrderingReduce.slang", "compute": "computeMain" },
+    { "id": "compute-order-total", "source": "computeOrderingTotal.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "compute-order-tint", "source": "computeOrderingDraw.slang", "vertex": "tintVertex", "fragment": "fragmentMain" },
+    { "id": "compute-order-reader", "source": "computeOrderingDraw.slang", "vertex": "readerVertex", "fragment": "fragmentMain",
+      "variants": [{ "name": "", "defines": { "COMPUTE_ORDER_READER": "1" } }] },
+    { "id": "compute-order-writer", "source": "computeOrderingWrite.slang", "compute": "computeMain" }
   ]
 }

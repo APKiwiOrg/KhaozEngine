@@ -23,8 +23,32 @@ public sealed class BundledFragmentDerivativeTests
         }
     }
 
+    internal static IReadOnlyList<string> FoliageCasterIds { get; } =
+    [
+        "foliage.cascade",
+        "foliage.cascade-cutout",
+        "foliage.prepared-cascade",
+        "foliage.prepared-cascade-cutout",
+        "foliage.prepared-point",
+    ];
+
+    internal static IEnumerable<(string Id, string Variant)> FoliageKeys()
+    {
+        foreach (string material in new[] { "lit", "opaque", "prepared-lit", "prepared-opaque" })
+        {
+            foreach (string variant in new[] { "", "visibility3", "ambient3", "visibility3-ambient4" })
+                yield return ($"foliage.{material}", variant);
+            foreach (string variant in new[] { "", "visibility4", "ambient4", "visibility4-ambient5" })
+                yield return ($"foliage.{material}-motion", variant);
+        }
+        foreach (string id in FoliageCasterIds)
+            yield return (id, "");
+    }
+
     public static IEnumerable<object[]> FragmentKeys()
     {
+        foreach (var (id, variant) in FoliageKeys())
+            yield return [id, variant];
         foreach (var key in GroundKeys())
             yield return key;
         yield return ["outline.silhouette", ""];
@@ -47,10 +71,11 @@ public sealed class BundledFragmentDerivativeTests
     }
 
     [Fact]
-    public void RosterCoversGroundOutlineAndWater()
+    public void RosterCoversFoliageGroundOutlineAndWater()
     {
         var actual = Bundle.Programs
-            .Where(program => program.Id.StartsWith("ground.", StringComparison.Ordinal)
+            .Where(program => program.Id.StartsWith("foliage.", StringComparison.Ordinal)
+                || program.Id.StartsWith("ground.", StringComparison.Ordinal)
                 || program.Id.StartsWith("outline.", StringComparison.Ordinal)
                 || program.Id.StartsWith("water.", StringComparison.Ordinal))
             .Select(program => (program.Id, program.Variant));

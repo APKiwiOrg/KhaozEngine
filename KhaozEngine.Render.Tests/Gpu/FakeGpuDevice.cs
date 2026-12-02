@@ -45,7 +45,14 @@ namespace KhaozEngine.Tests.Gpu
         public GpuBackendKind Backend { get; }
         public GpuCapabilities Capabilities { get; }
         public IGpuResourceFactory Factory => _factory;
-        public IGpuFramebuffer? SwapchainFramebuffer => null;
+        public IGpuFramebuffer? SwapchainFramebuffer
+        {
+            get
+            {
+                OnAcquireSwapchainFramebuffer?.Invoke();
+                return null;
+            }
+        }
         public IGpuSampler PointSampler { get; }
         public IGpuSampler LinearSampler { get; }
         public bool SyncToVerticalBlank { get; set; }
@@ -100,7 +107,9 @@ namespace KhaozEngine.Tests.Gpu
             => throw new NotSupportedException("FakeGpuDevice has no memory to map. Use a real device for readback.");
         public void Unmap(IGpuBuffer staging) { }
 
-        public void ResizeSwapchain(uint w, uint h) { }
+        internal Action<uint, uint>? OnResizeSwapchain { get; init; }
+        internal Action? OnAcquireSwapchainFramebuffer { get; init; }
+        public void ResizeSwapchain(uint w, uint h) => OnResizeSwapchain?.Invoke(w, h);
         public void Present() { }
         public void Dispose() { }
     }
@@ -571,6 +580,7 @@ namespace KhaozEngine.Tests.Gpu
         readonly FakeGpuResourceFactory? _factory;
         internal NullGpuCommandList(FakeGpuResourceFactory? factory = null) => _factory = factory;
         internal Action<IGpuPipeline>? PipelineBinding { get; set; }
+        internal Action<IGpuBuffer>? BufferUpload { get; set; }
         internal Action<IGpuComputePipeline>? ComputePipelineBinding { get; set; }
         public void Begin() { }
         public void End() => _factory?.EndRecording();
@@ -589,7 +599,7 @@ namespace KhaozEngine.Tests.Gpu
         public void Draw(uint vertexCount) { }
         public void DrawIndexed(uint indexCount, uint instanceCount, uint indexStart, int vertexOffset, uint instanceStart) { }
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, in T data) where T : unmanaged { }
-        public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, ReadOnlySpan<T> data) where T : unmanaged { }
+        public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, ReadOnlySpan<T> data) where T : unmanaged => BufferUpload?.Invoke(b);
         public void CopyBuffer(IGpuBuffer src, uint srcOffsetBytes, IGpuBuffer dst, uint dstOffsetBytes, uint sizeInBytes) { }
         public void CopyTexture(IGpuTexture src, IGpuTexture dst) { }
         public void CopyTextureSubresource(IGpuTexture src, uint srcMipLevel, uint srcArrayLayer, IGpuTexture dst, uint width, uint height) { }

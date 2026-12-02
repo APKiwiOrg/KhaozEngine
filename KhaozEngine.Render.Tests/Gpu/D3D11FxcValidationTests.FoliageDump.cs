@@ -1,7 +1,9 @@
 using System;
+using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
-using KhaozEngine.Gpu.D3D11;
+using KhaozEngine.Gpu.D3D11.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -11,21 +13,34 @@ public sealed partial class D3D11FxcValidationTests
     [FoliageDxbcDumpFact]
     public void DumpFoliageOpaqueDisassembly()
     {
-        if (KhaozEngineD3D11.IsPlatformSupported) DumpFoliage();
+        if (!OperatingSystem.IsWindows()) return;
+        DumpFoliage();
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     [SupportedOSPlatform("windows")]
     void DumpFoliage()
     {
-        foreach (ShippedGraphicsProgram program in FoliageOpaqueDxbcFixtureTests.Programs)
+        string? path = Environment.GetEnvironmentVariable("KE_FOLIAGE_DXBC_OUTPUT");
+        using var capture = new StringWriter { NewLine = "\n" };
+        FoliageFxcKey[] keys = FoliageFxcKey.All.ToArray();
+        foreach (FoliageFxcKey key in keys)
         {
-            _output?.WriteLine($"FOLIAGEDXBCSOURCE|{program.Name}|{TemporalVisibilityFrozenD.Sha256(program.FragmentGlsl)}");
-            string listing = Disassemble(program.FragmentGlsl, program.Name).ReplaceLineEndings("\n");
+            var program = key.Load();
+            var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
+            FoliageFxcInspection.Read(compiled).Write(capture, key.FixtureName);
+            capture.WriteLine($"FOLIAGEDXBCSOURCE|{key.FixtureName}|{FoliageFxcKey.HlslPin(program)}");
+            if (!key.IsOpaque) continue;
+
+            string listing = Disassemble(compiled.FragmentDxbc).ReplaceLineEndings("\n");
             int index = 0;
-            foreach (string line in listing.Split('\n')) _output?.WriteLine($"FOLIAGEDXBC|{program.Name}|{index++}|{line}");
+            foreach (string line in listing.Split('\n'))
+                capture.WriteLine($"FOLIAGEDXBC|{key.FixtureName}|{index++}|{line}");
         }
-        Assert.Fail("Foliage DXBC dump printed, failing so the hosted runner retains every line.");
+        capture.WriteLine($"FOLIAGEFXCCOMPLETE|{keys.Length}|{keys.Count(key => key.IsOpaque)}");
+        if (path is null) _output!.WriteLine(capture.ToString());
+        else File.WriteAllText(path, capture.ToString());
+        Assert.Fail("Foliage DXBC capture complete.");
     }
 }
 

@@ -95,30 +95,33 @@ public class MapWaterCompilerFixTests
         Assert.Equal(before.Digest, Ocean(loaded).Digest);
     }
 
-    public static IEnumerable<object[]> NegativeLimits()
+    static readonly Dictionary<string, MapWaterCompileLimits> InvalidLimits = new()
     {
-        yield return new object[] { new MapWaterCompileLimits(MaxPieces: -1), "MaxPieces" };
-        yield return new object[] { new MapWaterCompileLimits(MaxPieceVertices: -1), "MaxPieceVertices" };
-        yield return new object[] { new MapWaterCompileLimits(MaxFootprintCells: -1), "MaxFootprintCells" };
-        yield return new object[] { new MapWaterCompileLimits(MaxBoundFaces: -1), "MaxBoundFaces" };
-        yield return new object[] { new MapWaterCompileLimits(MaxPairChecks: -1), "MaxPairChecks" };
-        yield return new object[] { new MapWaterCompileLimits(MaxTriangles: -1), "MaxTriangles" };
-        yield return new object[] { new MapWaterCompileLimits(MaxBoundCells: -1), "MaxBoundCells" };
-        yield return new object[] { new MapWaterCompileLimits(Reads: new(MaxSourceFacesPerBound: -1)), "Reads.MaxSourceFacesPerBound" };
-        yield return new object[] { new MapWaterCompileLimits(Reads: new(MaxPairChecks: -1)), "Reads.MaxPairChecks" };
-        yield return new object[] { new MapWaterCompileLimits(Reads: new(MaxRefinementFaces: -1)), "Reads.MaxRefinementFaces" };
-        yield return new object[] { new MapWaterCompileLimits(Reads: new(MaxRefinementVertices: -1)), "Reads.MaxRefinementVertices" };
-        yield return new object[] { new MapWaterCompileLimits(Reads: new(MaxContextPatches: -1)), "Reads.MaxContextPatches" };
-        yield return new object[] { new MapWaterCompileLimits(Reads: new(MaxContextFaces: -1)), "Reads.MaxContextFaces" };
-    }
+        ["MaxPieces"] = new(MaxPieces: -1),
+        ["MaxPieceVertices"] = new(MaxPieceVertices: -1),
+        ["MaxFootprintCells"] = new(MaxFootprintCells: -1),
+        ["MaxBoundFaces"] = new(MaxBoundFaces: -1),
+        ["MaxPairChecks"] = new(MaxPairChecks: -1),
+        ["MaxTriangles"] = new(MaxTriangles: -1),
+        ["MaxBoundCells"] = new(MaxBoundCells: -1),
+        ["Reads.MaxSourceFacesPerBound"] = new(Reads: new(MaxSourceFacesPerBound: -1)),
+        ["Reads.MaxPairChecks"] = new(Reads: new(MaxPairChecks: -1)),
+        ["Reads.MaxRefinementFaces"] = new(Reads: new(MaxRefinementFaces: -1)),
+        ["Reads.MaxRefinementVertices"] = new(Reads: new(MaxRefinementVertices: -1)),
+        ["Reads.MaxContextPatches"] = new(Reads: new(MaxContextPatches: -1)),
+        ["Reads.MaxContextFaces"] = new(Reads: new(MaxContextFaces: -1)),
+    };
+
+    public static IEnumerable<object[]> NegativeLimits() =>
+        InvalidLimits.Keys.Select(name => new object[] { name });
 
     [Theory]
     [MemberData(nameof(NegativeLimits))]
-    public void NegativeCompileLimit_IsRejectedAtEntry_EvenWithoutBodies(MapWaterCompileLimits limits, string name)
+    public void NegativeCompileLimit_IsRejectedAtEntry_EvenWithoutBodies(string name)
     {
         MapDocument doc = WaterFixtures.OceanOverCaves();
         ArgumentOutOfRangeException error = Assert.Throws<ArgumentOutOfRangeException>(() =>
-            MapWaterCompiler.Compile(CaveFixtures.View(doc), new MapWaterSet(), limits));
+            MapWaterCompiler.Compile(CaveFixtures.View(doc), new MapWaterSet(), InvalidLimits[name]));
         Assert.Equal(name, error.ParamName);
     }
 

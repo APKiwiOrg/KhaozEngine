@@ -9,19 +9,23 @@ namespace KhaozEngine.Tests.Server.ItemInstances;
 /// missing instance outcomes.</summary>
 public sealed class ContainerOperationEventCodecTests
 {
-    public static TheoryData<ContainerOperation> LegacyOperations => new()
-    {
-        ContainerOperation.Move(Bank, 2, Bag, 4, 1, Instance),
-        ContainerOperation.Split(Bank, 2, 4, 3),
-        ContainerOperation.Merge(Bank, 2, 4, Instance, Instance + 1),
-        ContainerOperation.Grant(Bag, 4, Sword, 1),
-        ContainerOperation.Take(Bank, 2, 1, Instance),
-    };
-
     [Theory]
-    [MemberData(nameof(LegacyOperations))]
-    public void A_legacy_operation_decodes_to_its_exact_canonical_fields(ContainerOperation expected)
+    [InlineData(ContainerOperationKind.Move)]
+    [InlineData(ContainerOperationKind.Split)]
+    [InlineData(ContainerOperationKind.Merge)]
+    [InlineData(ContainerOperationKind.Grant)]
+    [InlineData(ContainerOperationKind.Take)]
+    public void A_legacy_operation_decodes_to_its_exact_canonical_fields(ContainerOperationKind kind)
     {
+        ContainerOperation expected = kind switch
+        {
+            ContainerOperationKind.Move => ContainerOperation.Move(Bank, 2, Bag, 4, 1, Instance),
+            ContainerOperationKind.Split => ContainerOperation.Split(Bank, 2, 4, 3),
+            ContainerOperationKind.Merge => ContainerOperation.Merge(Bank, 2, 4, Instance, Instance + 1),
+            ContainerOperationKind.Grant => ContainerOperation.Grant(Bag, 4, Sword, 1),
+            ContainerOperationKind.Take => ContainerOperation.Take(Bank, 2, 1, Instance),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
         byte[] body = expected.ToCanonicalArray();
 
         Assert.True(ContainerOperationEventCodec.TryRead(expected.EventType, 1, body,

@@ -205,7 +205,9 @@ enum khaoz_gpu_pipeline_limit {
     KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLERS = 6,
     KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_UNIFORM_BUFFERS = 7,
     KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_BUFFERS = 8,
-    KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLED_IMAGES = 9
+    KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLED_IMAGES = 9,
+    KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES = 10,
+    KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES = 11
 };
 
 enum khaoz_gpu_kind {
@@ -315,6 +317,13 @@ typedef struct khaoz_gpu_device_desc {
     khaoz_gpu_validation_sink validation_sink;
     void* validation_context;
 } khaoz_gpu_device_desc;
+
+/* Pass legacy with size set to sizeof(khaoz_gpu_device_desc_v2) to freeze frame depth. */
+typedef struct khaoz_gpu_device_desc_v2 {
+    khaoz_gpu_device_desc legacy;
+    uint32_t frames_in_flight;
+    uint32_t reserved;
+} khaoz_gpu_device_desc_v2;
 
 typedef struct khaoz_gpu_device_info {
     char adapter_name[256];
@@ -986,13 +995,15 @@ enum khaoz_gpu_diagnostic_feature {
     KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS = 2
 };
 
-typedef struct khaoz_gpu_device_desc_v2 {
+typedef struct khaoz_gpu_device_diagnostic_desc {
     uint32_t size;
     uint32_t version;
     khaoz_gpu_device_desc legacy;
     uint32_t backend;
     uint32_t diagnostic_features;
-} khaoz_gpu_device_desc_v2;
+    /* Zero selects the default of three frames. Otherwise the range is two to sixteen. */
+    uint32_t frames_in_flight;
+} khaoz_gpu_device_diagnostic_desc;
 
 typedef struct khaoz_gpu_timestamp_pool_desc {
     uint32_t size;
@@ -1096,7 +1107,7 @@ typedef struct khaoz_gpu_diagnostic_read_result {
 } khaoz_gpu_diagnostic_read_result;
 
 /* Validate both headers. Diagnostic requests are frozen before opening the selected backend. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_device_desc_v2* request,
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_device_diagnostic_desc* request,
                                                              khaoz_gpu_handle* device, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_pool_create(khaoz_gpu_handle device,
                                                                   const khaoz_gpu_timestamp_pool_desc* request,

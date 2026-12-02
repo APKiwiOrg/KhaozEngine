@@ -180,6 +180,7 @@ public sealed partial class CandidateTests
     {
         const uint slot = 2;
         const uint binding = 1;
+        using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.ValidationFixture);
         using var device = OpenWithDrawValidation(mode);
         var factory = device.Factory;
         using var source = factory.CreateTexture(new(1, 1, DrawFormat, GpuTextureUsage.Sampled));

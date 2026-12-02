@@ -1433,9 +1433,8 @@ of pending clears. Graphics and compute bindings are separate, survive framebuff
 and reset at `Begin`, so state from a prior recording cannot silently supply a forgotten pipeline
 ([#1690](https://github.com/APKiwiOrg/KhaozEngine/issues/1690)).
 
-The managed provider checks dispatch group counts against the selected physical device's
-`maxComputeWorkGroupCount` before ending an open render pass. The dormant candidate returns
-`CandidateFeatureUnavailable` before the group-count check.
+Both providers check dispatch group counts against the selected physical device's
+`maxComputeWorkGroupCount` before dispatch changes recording state.
 See the [shared dispatch refusal](../KhaozEngine.Gpu/README.md#refusals).
 
 `SetPipeline(null)` and `SetComputePipeline(null)` throw `ArgumentNullException` with `ParamName` equal to `p`
@@ -1965,15 +1964,17 @@ KhaozEngine.Gpu.Vulkan -> Veldrid*                            (never, asserted t
 ```
 
 The internal headless candidate uses the native GPU domain for buffer and texture transfers,
-samplers, compiled graphics shaders, submission and readback. The candidate uses the
+samplers, compiled graphics and compute programs, submission and readback. It uses the same negative-height
+viewport as the managed provider and reports `ClipSpaceYInverted` as false. The candidate uses the
 SPIR-V entry point emitted by the shader build and preserves the managed float-controls
 policy for precise vertex stages. The shared shader request observer sees bundle payloads and
 refused legacy attempts at candidate factory ingress, so the textured scene's bundle-only guard
 covers both Vulkan providers. See [the native package](../native/README.md#gpu-domain)
 for supported texture formats, validation and runtime requirements.
 
-Headless `Present()` recycles completed frame storage and releases retired resources once their
-submissions complete. It leaves queued setup work alone and returns while GPU work is pending.
+Headless `Present()` advances the uniform segment and releases retired resources once their
+submissions complete. The next recorded uniform write uses the segment opened by `Present()`.
+The candidate leaves queued setup work alone and returns while GPU work is pending.
 Even when idle, `Present()` checks for device loss and reports it through `Diagnostics.IsDeviceLost`.
 `Present()` throws `ObjectDisposedException` after disposal. Headless `ResizeSwapchain()`
 has no effect, including during teardown.
@@ -1982,23 +1983,27 @@ Compiled compute requests reach the shared native shader contract for payload va
 Bindings use logical descriptor sets and slots. Distinct SPIR-V slots can share a reflected
 Metal index. Malformed requests report `ShaderValidationArgumentException` with the relevant
 [shader refusal identifiers](../KhaozEngine.Gpu/README.md#refusals).
-The candidate reports `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` for a well-formed
-request, with its program ID, variant and factory type. The shared native pipeline, set bind
-and dispatch entries report `CandidateFeatureUnavailable` with the refusing operation as
-`FeatureName` for valid work. Their admission checks preserve the relevant binding, slot and
-recording refusals. Compute capability remains disabled.
+The headless candidate reports `SupportsCompute` and checks the compute entry's local size
+against the program and adapter limits.
+Compute pipelines use the same ordered layout cache as graphics. A compute bind ends any open
+rendering scope. Draws and dispatches order conflicting accesses to resources in their active
+sets. Storage images expose a mip-zero view covering all array layers, including for store-only
+textures. The recording transitions the view to general layout before shader access.
+
+Engine test hosts opt into provider selection before discovery with `KE_VULKAN_TEST_PROVIDER=control`
+or `candidate`. Each value runs in its own process, including the textured golden. The published
+TestKit and application registration use the managed provider by default. See [cross-platform testing](../docs/CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml)
+for the hosted selector, stage checks and receipts.
 
 A candidate write map waits for the staging resource's last submitted use before exposing
 host memory. The wait targets that submission and runs outside the device lock.
 The managed Vulkan write map has no GPU wait, so callers using it must avoid overlapping
 GPU access themselves.
 
-Candidate graphics resource sets create pooled descriptors for direct uniform and read-only
-structured buffer windows, sampled textures and samplers. A uniform layout's per-draw option
-selects a dynamic descriptor. Layout visibility follows
-the declared graphics stages. Both Vulkan providers report the adapter's per-stage storage
-buffer limit through `GpuCapabilities.MaxFragmentStorageBuffers`. Writable descriptors
-require compute support.
+Candidate resource sets allocate pooled descriptors for uniforms, structured buffer windows,
+sampled and storage textures, and samplers. Layout visibility follows the declared shader stages.
+Both providers report the adapter's per-stage storage buffer limit through
+`GpuCapabilities.MaxFragmentStorageBuffers`.
 
 Candidate graphics pipeline creation checks the compiled program's bindings against the
 declared resource layouts before calling native code. The Vulkan pipeline uses dynamic-rendering
@@ -2051,11 +2056,11 @@ the bound stream. Indexed vertex values, after applying the signed base vertex, 
 valid elements in every per-vertex stream. The caller supplies valid indices, including
 indices written by the GPU.
 
-The framebuffer supplies the full viewport and default scissor. Resource set binds are
-deferred until the next draw. An ordinary bind passes a zero offset for each dynamic uniform.
-A nonzero byte offset applies to the set's single dynamic uniform. A transfer into a graphics
-buffer orders the written range after earlier draws on the queue. Geometry buffer, pipeline,
-resource set and framebuffer ownership follows the recording through completion.
+The framebuffer supplies the full viewport and default scissor. Resource sets bind at the next
+draw or dispatch. Each uniform offset includes the frame base and window offset. The declared
+dynamic element also includes the caller's offset. The graphics and compute bind points track
+slot changes independently. Transfers order buffer writes against earlier shader use and
+publish compute results to staging. Resources used by the recording stay alive through completion.
 
 
 See [docs/DEPENDENCY-SEAMS.md](../docs/DEPENDENCY-SEAMS.md), "Out-of-package graphics backends", for the

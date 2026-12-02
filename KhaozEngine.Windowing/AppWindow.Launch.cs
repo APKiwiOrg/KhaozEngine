@@ -63,27 +63,15 @@ namespace KhaozEngine.Windowing
             if (index >= 0) MoveToMonitor(index);
         }
 
-        /// <summary>
-        /// Resolve the launch placement (consumer option plus the two environment overrides), write the focus hints
-        /// to GLFW, and only then create the native window. The hints have to be live at <c>glfwCreateWindow</c>, so
-        /// this replaces the bare <c>Initialize</c> call in the constructor rather than sitting anywhere earlier.
-        /// GLFW window hints are sticky process state that Silk never resets (it sets its own hints and never calls
-        /// <c>glfwDefaultWindowHints</c>), so setting them immediately before the create is both sufficient and the
-        /// narrowest window in which they can be disturbed.
-        /// </summary>
-        void InitializeWithLaunchHints(bool focusOnLaunch)
+        /// <summary>Resolve the requested launch focus and monitor before creating the platform window.</summary>
+        void ResolveLaunchPlacement(bool focusOnLaunch)
         {
             _launch = WindowLaunch.FromEnvironment(InitialMonitor.Saved, focusOnLaunch);
-            // Console.Error rather than a logger: this package deliberately takes no KhaozEngine.Diagnostics edge
-            // (docs/DEPENDENCY-SEAMS.md), the constructor has already attached the parent console on Windows, and a
-            // mistyped dev lever has to be visible before a game has configured any logging.
             if (_launch.UnrecognizedMonitorValue is { } badMonitor)
                 Console.Error.WriteLine(WindowLaunch.UnrecognizedMonitorWarning(badMonitor));
             if (_launch.UnrecognizedFocusValue is { } badFocus)
                 Console.Error.WriteLine(WindowLaunch.UnrecognizedFocusWarning(badFocus));
 
-            ApplyFocusHints(_launch.Hints);
-            _window.Initialize(); // creates the native window WITHOUT starting the loop; the handle is valid after this.
         }
 
         /// <summary>

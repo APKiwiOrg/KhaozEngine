@@ -63,6 +63,12 @@ uint64_t device::submit(const std::shared_ptr<recording>& work) {
     return submit_recording(work);
 }
 
+uint64_t device::submit_list(const std::shared_ptr<recording>& work) {
+    const auto completion = submit(work);
+    uniforms.submitted();
+    return completion;
+}
+
 uint64_t device::submit_recording(const std::shared_ptr<recording>& work) {
     const auto submitted = submitted_.load();
     if (submitted == std::numeric_limits<uint64_t>::max()) {

@@ -13,7 +13,9 @@ matches the RID. The Windows build uses an x64 MSVC developer shell. Qualified b
 native inputs from the current commit. In the example, `native_build` is an absolute path
 to a new directory. The shipping build matrix and toolchains come from
 [`ci/build-recipe.json`](ci/build-recipe.json). Product CI installs the recipe's exact CMake and Ninja
-versions from SHA-256-pinned release archives on every shipping RID. Qualified staging compares
+versions from SHA-256-pinned release archives on every shipping RID. CI caches the archives by RID
+and recipe hash, verifies restored archives before extraction and downloads replacements for any
+that fail verification. Failed downloads retry with increasing delays. Qualified staging compares
 the recorded tool versions, compiler and build image with the recipe. The macOS and Windows
 compiler and image rules allow the hosted runner's AppleClang and MSVC versions to roll.
 
@@ -41,9 +43,117 @@ build installs the union for core and the selected domains before CMake runs. Ub
 and lint jobs use the same domains and install their prerequisites from
 `native/ci/linux-lint-packages/<domain>.txt`.
 
+### Platform domain
+
+Pass `-DKHAOZ_NATIVE_DOMAINS=platform` to link the vendored SDL3 static library into `khaoz_native`. It builds
+video, events, joystick and gamepad support with HIDAPI, including offscreen and dummy video
+drivers. It retains Vulkan surface and macOS Metal view support for the engine's render backends.
+The SDL audio, render, GPU, camera, dialog, tray, haptic, sensor, process and storage backends are
+disabled. SDL's dynamic API is disabled. The platform registers its headless CTest cases through
+`khaoz_native_tests`. Hosted macOS CI runs the regression check for SDL's deferred Cocoa warp with
+`KE_NATIVE_COCOA_WARP_TESTS=1`. A separate C executable isolates SDL for runtime dependency inspection.
+
+The [platform ABI](include/khaoz/khaoz_platform.h) creates hidden windows and starts video and
+gamepads at the first creation. Windows share one UI owner thread, which is the process main
+thread on macOS. The last window releases the platform session. Display enumeration and sizing use
+a live window. A primary display query before any window exists returns zero dimensions.
+
+The active host loop calls `khaoz_platform_pump` once per iteration. It routes the process event
+queue by window and samples controllers by instance ID. Each window poll reads its own queue and
+the same controller sample for that pump. The [SDL3 AppWindow provider](../KhaozEngine.Windowing/README.md#native-desktop-provider)
+uses this loop. Pass batch ID zero to take a new batch. A capacity
+refusal returns the required counts and leaves all caller buffers untouched. Retry with the
+returned ID on the same window to copy the retained records, text, metrics and controller sample.
+The next fresh poll replaces that window's retained batch.
+
+An overflow discards that window's pending input and returns a typed refusal. Its next accepted
+batch starts with an input-reset event. Release held keys and buttons before applying subsequent
+edges, and restore the focus value in the reset event's code. Focus changes and capture transitions
+remain ordered with key and pointer events. Key repeats and committed UTF-8 have independent
+records. Capture controls drain posted input before changing relative mode, without an OS pump or
+controller sample. Earlier motion survives SDL's relative-mode flush, which still discards
+the cursor restore SDL emits during an explicit release. Pointer modifiers are sampled when SDL
+posts each event. Mouse coordinates use window points, with event-time scales for
+conversion to framebuffer pixels. Captured movement carries relative deltas while the pointer
+position stays anchored.
+Two-axis wheel records are independent of native gesture samples. Cocoa and Win32 hooks run on the UI owner
+thread and enqueue window-scoped gesture records in SDL event order. Wheel records identify whether they need
+a fallback gesture sample. Cocoa preserves precise scrolling, phase, momentum and magnification, while Win32
+preserves message-time wheel anchors and Control state. A window gesture status query reports attachment and
+the first typed failure. Hooks detach before SDL destroys their window. SDL receives the macOS key repeat
+and scroll momentum hints before video initialization. If SDL selects Cocoa, the platform applies process-local
+overrides before creating the first window, including when another part of the process created NSApp first.
+
+The fullscreen flag follows SDL enter and leave events. Show, fullscreen and geometry controls validate
+the owner and handle under the runtime mutex, then release the mutex for SDL. All platform ABI calls
+refuse owner-thread re-entry with `KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS` until the active call
+returns. This keeps the window and SDL runtime alive while a host callback runs.
+Visible fullscreen requests and deferred requests at show use SDL's synchronization result.
+`KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED` means synchronization failed and the request may still
+complete. The window then reports `KHAOZ_PLATFORM_WINDOW_FULLSCREEN_UNSETTLED` until a later
+synchronization succeeds, which shows the backend drained or cancelled that request. X11 keeps the flag,
+because SDL's X11 synchronization drops a request once it times out and a later success says nothing
+about it. A settled windowed refusal clears SDL's requested display mode.
+
+Clipboard calls use SDL text transport on the UI owner thread. Clipboard reads return the number of UTF-8
+bytes including NUL and copy nothing if the caller's buffer is too small. A fresh SDL error accompanying
+an empty read returns an operation failure. Win32 window icons and class icons
+use individually selected large and small images. The shared class owns independent icon handles so they
+remain valid if the window that set them closes. X11 applies a single size through SDL.
+
+The gamepad sample carries engine button bits and normalized axes. Player slots, deadzones and rumble policy are host-owned.
+
+The owner-thread presentation query borrows a tagged Cocoa window, Win32 window, X11
+display and window, or Wayland display and surface. The values stay valid while the SDL
+window is live. Offscreen windows return `KHAOZ_PLATFORM_REASON_NO_NATIVE_HANDLES`.
+
+Linux builds X11 and Wayland. X11 client libraries, Wayland client, cursor and EGL, xkbcommon,
+udev and D-Bus load at use. D-Bus also carries Fcitx input method traffic. The build excludes
+KMSDRM, libdecor and the Linux console keyboard path. X11 and Wayland handle their own keyboard
+input, and the Linux joystick backend retains its evdev timestamps. Configuration writes the
+extracted timestamp source before Ninja records its compile dependency.
+The bundled build disables SDL's optional `.note.dlopen` metadata because the Ubuntu 24.04
+runtime-floor auditor cannot decode that FDO note type.
+
+The Linux build-tree CMake adaptation gives SDL its own Wayland and D-Bus package queries. They
+use verified header and library paths and installed version metadata. The vendor sources stay
+unchanged, and other domains can use CMake's normal pkg-config commands. The image's
+`wayland-scanner` reads the vendored XML into the build directory. Configuration requires the
+offscreen, dummy, X11 and Wayland drivers on Linux and requires the X11 and Wayland runtime
+loading paths.
+
+On Windows, SDL builds RawInput, XInput, Windows.Gaming.Input, DirectInput and HIDAPI with the
+static CRT. CMake uses SDL's actual SDK probes for XInput, Windows.Gaming.Input and DirectInput and
+requires the resulting drivers. It also requires DXGI and DXGI 1.6 for display and HDR discovery,
+Tablet PC support for pen gesture handling, RoAPI for WinRT initialization and Shell Scaling
+for DPI support.
+
+CMake pre-answers the GameInput header probe as absent because the driver requires GDK sources
+outside the vendor set. It also skips the Direct3D 9, Direct3D 11, DirectDraw and unused DXGI 1.5
+probes, the DirectSound and WASAPI header probes, the Media Foundation camera probe and the
+Windows Sensors probe. The platform build delegates rendering and audio to the engine's backends
+and disables SDL camera and sensor subsystems.
+
+### Native audio output
+
+`khaoz_audio_create_default` starts the mixer and follows the default playback device.
+`khaoz_audio_update` reports device availability and the output backend along with playback state
+and PCM counters. `khaoz_audio_query_output` returns the backend and the generation of the last
+successful start in one snapshot. `khaoz_audio_create` continues to create a device-free context.
+The output prefers WASAPI on Windows, Core Audio on macOS and PulseAudio-compatible playback
+on Linux, falling back to the ALSA default PCM. The ALSA follower reopens only after device loss,
+including a disconnected PCM. The `default` PCM is a configuration alias with no default-change
+notification. Changes to it take effect after device loss or in a fresh process.
+
+The follower opens and closes output on its own thread. WASAPI, ALSA and PulseAudio stop before
+device uninitialization so a blocked backend loop wakes and its callback exits. A candidate receives
+silence until its start succeeds. It then consumes the retained PCM at 48 kHz interleaved float
+stereo, with miniaudio handling device-format conversion. The context retries a failed open
+while it lives. Destroy joins the follower and releases the device before destroying the mixer.
+
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version, fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (11), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -113,6 +223,9 @@ of up to 255 bytes excluding the terminator, and a checked precision flag. SPIR-
 before crossing the ABI. The backend consumes or copies these spans before it returns.
 Compute also carries three positive workgroup dimensions whose product fits in `uint32_t`.
 
+The sized `khaoz_gpu_device_desc_v2` input freezes the uniform frame depth when the device opens.
+The original device descriptor uses three segments.
+
 A binding row carries the logical set and slot, resource kind, visibility and reflected Metal
 namespace and index. Sampled textures and storage textures use separate resource kinds.
 Layout elements carry dynamic-offset eligibility and resource-set bindings carry buffer byte
@@ -120,8 +233,10 @@ windows. Shared validation checks record headers before reading payload fields, 
 payload shape, unique logical slots, resource kinds, stage visibility and workgroup dimensions
 before dispatch. Only MSL payloads require a resource-kind-compatible Metal namespace and a
 unique index within that namespace. The refusal reason identifies the failed check, with field
-meanings documented in `khaoz_gpu.h`. The program handle is written on success. Vulkan currently
-refuses the new typed entries after validation and continues using its existing SPIR-V graphics entry.
+meanings documented in `khaoz_gpu.h`. The program handle is written on success. Vulkan uses the
+typed entry for compute and its existing SPIR-V graphics entry for draws. The compute entry
+matches the named SPIR-V entry and declared local size, then checks the adapter's local size and
+invocation limits before creating the shader module.
 
 The compute pipeline descriptor names a compute program and a borrowed layout span in
 logical set order. The ABI checks the descriptor header, the span and the ownership and kinds
@@ -134,8 +249,11 @@ over-limit refusal reports the axis, count and limit. The managed bridge throws
 `ArgumentOutOfRangeException` with `ParamName` equal to `groupCountX`, `groupCountY` or
 `groupCountZ` and `ActualValue` equal to the rejected `uint` count.
 
-The dormant Vulkan candidate returns the typed feature refusal before a dispatch limit is
-available. The compute capability stays disabled.
+The Vulkan candidate reads the limits from the selected physical device. Compute recording
+ends rendering before dispatch. Storage writes and read-only buffer accesses are tracked for
+the sets reachable through the current pipeline layout. A conflicting draw or dispatch emits
+one shader dependency barrier. Image layout transitions cover mip zero and every layer for a
+storage view and the complete view for sampling. Storage alone does not add sampled usage.
 
 `khaoz_gpu_device_describe_v3` fills a sized capability record. It retains the four
 single-sample attachment usage masks and reports the implemented sample counts for each
@@ -169,7 +287,8 @@ begin. A busy registry can report Pending without waiting. A published device fa
 precedence over contention. Backends recheck loss after polling and before reading ticks.
 
 `khaoz_gpu_device_create_v2` freezes the optional compiler metadata and runtime invocation request
-before opening the selected backend. Its nested legacy descriptor has its own required header.
+and the uniform frame depth before opening the selected backend. Its sized
+`khaoz_gpu_device_diagnostic_desc` has a nested legacy descriptor with its own required header.
 `khaoz_gpu_pipeline_read_diagnostics` reads graphics or compute pipeline evidence outside measured
 frames. The shared entry admits up to 1 MiB of bytes, 1 to 64 executables, up to 256 statistics
 per executable, a total no greater than the product of those row limits, 1 to 256 UTF-8 bytes
@@ -197,12 +316,12 @@ bindings. The device caches modules by the effective words, entry name and preci
 Precise shaders require the adapter's binary32 signed-zero, infinity and NaN preservation.
 Creation releases the device mutex for module lookup and driver work. Teardown waits for
 active creation before releasing the module cache.
-Resource layouts cache native descriptor set layouts by descriptor type and graphics
-stage visibility in binding order. Resource sets allocate from shared pools with separate
+Resource layouts cache native descriptor set layouts by descriptor type, shader stage visibility,
+writability and caller-offset policy in binding order. Resource sets allocate from shared pools with separate
 budgets for each descriptor type and set slot. A set owns strong references to its layout
 and resources. Its final reference returns the allocation to the pool, so a recording can
-keep the full set alive through submission retirement. The descriptor profile covers plain
-and dynamic uniform buffers, read-only structured buffers, sampled textures and samplers.
+keep the full set alive through submission retirement. Resource sets support frame-backed
+uniforms, read-only and writable structured buffers, sampled and storage textures, and samplers.
 Graphics pipelines compile from the program's shader modules and entry points. Each ordered
 set layout list shares one pipeline layout. Dynamic rendering takes the color and depth formats
 from the pipeline description, and the driver cache lives in memory for the device's lifetime.
@@ -233,14 +352,18 @@ vertex must address valid elements in each per-vertex stream, even for GPU-writt
 
 A framebuffer bind sets a full viewport and scissor. Draw preparation checks output signatures,
 required resource sets and geometry buffers before recording. It refuses sampling a bound
-framebuffer attachment. Deferred resource set binds emit one zero offset per dynamic uniform
-for an ordinary bind. A nonzero byte offset selects a window within the set's single dynamic
-uniform. Buffer transfers order the written range after earlier graphics reads, including
-vertex and index input. Recordings retain geometry buffers, pipelines, sets and attachments
-through submission completion. Eligible color textures support recorded mipmap generation. Depth
-transfers, multisampling, compute, timestamps and windowed presentation are unavailable.
+framebuffer attachment. Sets bind independently at each bind point. Each uniform offset adds
+the current frame segment base to its resource window. The authored dynamic element also adds
+the caller's offset. Device-level uniform uploads update every segment. A recorded uniform
+write advances the segment after a prior writing submission, with queued transfers ordering
+updates against earlier reads. Recorded uploads target the current segment. Public buffer
+copies use the supplied offsets in the underlying allocation. Shader writes are visible to a later
+staging copy. Recordings retain geometry buffers, pipelines, sets and attachments through submission completion.
+Eligible color textures support recorded mipmap generation. Depth transfers, multisampling,
+timestamps and windowed presentation are unavailable.
 
-Submission and recording operations serialize per device. Every drain flushes pending setup,
+Compute recording holds a per-list lock and releases the device mutex before entering Vulkan.
+The same list lock orders other commands that touch the recording. Every drain flushes pending setup,
 snapshots the submitted timeline and releases the device lock before waiting. The timeout
 bounds waiting for GPU completion and lock admission. Successful drains collect recordings
 through their captured timeline value. Driver submission and destruction run as CPU work
@@ -251,8 +374,9 @@ read leaves its destination untouched.
 The published handle slots keep that metadata readable without locks. Fence polls, fenced texture
 maps and buffer readback only observe completion. Submit, ordinary maps, explicit resource
 disposal and successful drains release completed recordings outside the device lock.
-`khaoz_gpu_device_frame_boundary` polls submitted work, recycles completed recordings' upload
-storage and frees their retired resources. Vulkan's boundary leaves incomplete submissions and
+`khaoz_gpu_device_frame_boundary` polls submitted work, advances the uniform segment and releases
+completed recordings' storage and retired resources. The next uniform write uses the segment opened
+by the boundary. Vulkan's boundary leaves incomplete submissions and
 queued setup alone, without taking the submission lock or waiting on the GPU. It queries the live
 timeline even when caught up so an idle device can observe device loss. A lost device retains work
 for teardown.
@@ -295,8 +419,9 @@ Each test pins the adapter, verifies the concrete provider and device and counts
 errors through device teardown. The lavapipe result gate requires both named passing results
 and the corresponding Vulkan evidence in their TRX outputs. Changes selected by the render segment
 require these two processes. Partial scene scopes can use the verified Linux x64 asset from a
-prior four-RID stage when the native inputs match the scope baseline and the scope selects no native
-projects or tests. The gate always runs the current managed scene and trace tests. A run that builds
+prior four-RID stage when the native inputs match the scope baseline, any Render.Tests changes are
+in `Gpu/`, and Render.Tests is the only selected native test or project. The gate always runs
+the current managed scene and trace tests. A run that builds
 native code also repeats the candidate test against the dedicated ASan and UBSan library and retains
 all three TRX results.
 
@@ -306,6 +431,68 @@ Mesa, LLVM, loader and validation-layer module suppressions. ASan and UBSan stay
 managed golden. Candidate allocation stacks there include managed runtime frames, so suppressing
 those frames could mask native leaks. The golden's Vulkan validation checks for leaked Vulkan
 objects at destruction. Host-memory paths reached only through the managed host have no leak check.
+
+## Audio and image domains
+
+### Device-free audio mixer
+
+The [audio ABI](include/khaoz/khaoz_audio.h) owns mixer contexts with 16 one-shot voices, four
+protected loops and up to 256 decoded clips. The per-context clip table budgets 32 MiB for retained
+PCM16 storage. One-shots take idle slots first, then steal the lowest-priority voice with rotating tie
+breaks. Loop starts report capacity when all protected slots are active. Clip and playback
+tokens identify one admission in one context. A stale token cannot affect a replacement.
+
+Controls and rendering share a lock between 256-frame blocks. Successful loop stop releases
+the voice's clip reference. Clip unload detaches all voices before releasing the clip, and a
+detach refusal preserves the clip and its playback tokens for retry. Control never waits for
+the sink. Queued output carries only PCM and can drain after stop or unload.
+
+The worker mixes interleaved stereo float PCM at 48 kHz into an output ring of four blocks.
+Mono and stereo assets up to 384 kHz are linearly resampled. Stereo SFX preserve their original
+channel gains. Mono SFX match the incumbent default stereo speaker response, which widens the
+front azimuth toward the sides and gives front and rear different gain. The horizontal gain
+is derived from the rounded listener-space elevation, so very near either vertical pole
+the channels converge as they do in OpenAL Soft. Positional mono also uses the supplied
+clamped inverse-distance curve. The host passes effective gains, including its bus and fade policy, in the start and
+update controls. The internal single-consumer sink copies available frames, zero-fills any
+shortfall and publishes counters without acquiring the control lock.
+
+Music start stops the incumbent before opening a resolved WAV, MP3 or Ogg Vorbis path and
+priming up to 256 source frames. An invalid, unreadable or empty replacement returns a typed
+refusal and leaves music stopped. The decode worker reads outside the mixer lock and stages
+PCM in a bounded source ring. Stop, replacement and destroy cancel the superseded decode.
+The worker can abandon MP3 resync between source reads and while scanning buffered bytes.
+Pause retains the source cursor. Update reports stopped, playing, paused, underrun, EOF or
+decode fault. EOF and faults appear after queued source PCM drains. Device availability is
+zero for the device-free context.
+
+### Visual decode
+
+The `image` domain probes encoded visual headers and decodes into a caller-owned RGBA8 buffer.
+Probe reads metadata only. Decode checks the expected dimensions before and after pixel decoding,
+and publishes pixels only on success. Bounded decode charges live allocations, including allocator
+headers, both blocks during realloc and the used part of the caller's RGBA destination. The result
+reports the measured native and combined byte peaks, plus the attempted peak on budget refusal.
+The domain uses memory input and has no dependency on video or graphics initialization.
+PNG decode allocates the exact concatenated IDAT byte count before copying the chunks. It sizes the
+inflate buffer for the packed scanlines in each pass, stops at that length, and frees it before
+palette or channel conversion. It refuses CgBI PNG because its stored channels and premultiplied
+alpha would not produce straight RGBA. Progressive JPEG frees its coefficient planes after the final transform and before
+resampling. The managed [decode gates](../docs/CAPACITY-DEMAND.md#decode-gates) model these allocation
+stages. The `image.JpegWorkspace` CTest entry checks the fixed JPEG state against the shared
+`KHAOZ_IMAGE_JPEG_WORKSPACE_BYTES` reserve on each RID.
+Top-down BI_RGB and BI_BITFIELDS BMPs use budgeted scratch storage to reverse their rows before
+decode. For 32-bit BI_RGB, the native path preserves the fourth byte as alpha whenever any pixel
+has a nonzero alpha byte. An entirely zero alpha channel becomes opaque, matching StbImageSharp.
+
+### JPEG thumbnails
+
+The image domain also probes and decodes 8-bit baseline and extended sequential Huffman JPEG
+thumbnails at `ceil(width / 8)` by `ceil(height / 8)`. Source edges are limited to 1 through 16384
+pixels. The probe reads through the frame header. The decoder stores one sample per coded block
+and checks the scans through EOI before writing straight RGBA8 into the caller's buffer. Insufficient
+capacity reports the required dimensions and byte count and leaves the destination untouched. The
+peak fields on the shared result record are reserved for visual decode.
 
 ## Managed loader
 
@@ -320,7 +507,8 @@ separate reference to the checked module so the runtime can release a losing con
 
 Reference `KhaozEngine.TestSupport.Native` from the test project and use `[NativeFact]` or
 `[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. An unset
-`KE_NATIVE_TESTS` skips them. Set `KE_NATIVE_TESTS=1` to require the real library before invoking
+`KE_NATIVE_TESTS` skips them. Source test runs with no staged library use the explicit managed
+image comparator. Set `KE_NATIVE_TESTS=1` to require the real library before invoking
 the test. The loader's typed refusal fails the case if the library is unavailable. Other variable
 values fail the case as invalid configuration. A deferred theory with no data rows fails the case.
 
@@ -328,14 +516,19 @@ Import [StageNativeTestAssets.targets](../KhaozEngine.TestSupport.Native/StageNa
 in the test project. Pass `KhaozNativeLibPath` as the build directory or the verified stage's
 `lib/<rid>` directory. The import copies the library beside the test assemblies and under
 `runtimes/<rid>/native` in the same output, so a child launched from that output can resolve it.
-Builds without the property need no native files. The loader suite also takes
-`KhaozNativeFixturePath` for its test-only libraries.
+Builds without the property need no native files. The Native, Render and BugReports.Client test projects copy test-only ABI fixtures. Set `KhaozNativeFixturePath` to the
+native build directory when `KhaozNativeLibPath` points to a separate verified stage.
+The Render platform replays run on the child process's main thread. They load the test fixture
+built with the shipping platform objects and SDL event injectors. The offscreen presentation
+refusal also runs against the staged shipping library. The capture replay uses SDL's headless
+dummy driver, which supports relative mouse mode.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each native RID job runs the listed projects with `KE_NATIVE_TESTS=1` and
-`Category=Native`, using its staged shipping library. An empty registration runs no managed
-tests. Each listed project must produce a passing, nonempty result with no skips. The loader
-suite additionally requires its named cases.
+`Category=Native&VulkanFixture!=Required`, using its staged shipping library. The Linux Vulkan
+candidate gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture.
+An empty registration runs no managed tests. Each listed project must produce a passing, nonempty
+result with no skips. The loader suite additionally requires its named cases.
 
 ## Verified staging and packaging
 
@@ -354,17 +547,28 @@ identity, target flags and measured runtime floor facts. Each entry carries the 
 tree and `native/` tree from a committed checkout. Product CI builds all four RID parts at the
 same commit. A qualified build exports the committed `native/` tree into a fresh directory. It
 audits every compile operation in Ninja's shipping dependency closure and records the audited
-commands and linked library digests. Staging checks those digests and records them beside the
-stripped library digest. Pack verifies all tracked native inputs against the committed blobs and
+commands and linked library digests. The build records the vendored and generated paths from
+those translation units and their compiler-recorded headers. Staging checks the build digests
+and records them beside the stripped library digest and the notice input inventory.
+Pack verifies all tracked native inputs against the committed blobs and
 refuses untracked files outside known build output directories. It uses the `native/` tree as its
 reuse key so managed-only changes outside `native/` can reuse the complete stage.
+
+The complete stage assembles `THIRD-PARTY-NOTICES.txt` from the selected domains and each RID's
+qualified inputs. A compiled component and any matched bundled notice group must have a notice
+for that RID. The pack checks the assembled bytes against the original notice sources. See [Native third-party dependencies](third_party/README.md)
+for the manifest format and source review.
 
 `dotnet pack` on `native/KhaozEngine.Native.csproj` requires `KhaozNativeStage` to point to a
 validated full stage and uses the shared engine version. If the build selected optional domains,
 pass the same set as `KhaozNativeDomains`. Missing or extra paths, incorrect binary RIDs, invalid
-asset digests, ABI or domain mismatches and stale native inputs fail the pack. NuGet receives the managed assembly,
-package README and one `runtimes/<rid>/native/<library>` asset per supported RID. Keep symbols in
-the stage artifact. Pack verification uses an isolated feed outside the checkout.
+asset digests, ABI or domain mismatches and stale native inputs fail the pack. NuGet receives the
+managed assembly, package README, one `runtimes/<rid>/native/<library>` asset per supported RID
+and one notices file. The package's transitive build target copies the notices file into each
+published directory that contains its native assets. This includes the publish root for a
+RID-specific publish and the `runtimes/<rid>/native` directories for a portable publish.
+Keep symbols in the stage artifact. Pack verification
+uses an isolated feed outside the checkout.
 
 Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
 to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under
@@ -390,8 +594,25 @@ and reports the package and installed runtime sizes. Its receipt records the arc
 and source identity. The smoke jobs match the receipt against the downloaded bytes and their
 checkout before restoring the exact version. The smoke runner requires an empty NuGet cache,
 uses its own configuration and clears inherited native search overrides. The four supported
-RID jobs require the expected RID, ABI and loaded package asset in both JIT and NativeAOT. The macOS smoke uses a macOS 15 arm64
-runner. The Linux musl smoke requires the typed unsupported RID refusal.
+RID jobs require the expected RID, ABI and packaged binary and notice digests in both JIT and
+NativeAOT. The headless Linux JIT smoke checks the loader cache and system library directories for
+X11, Wayland, xkbcommon, ALSA, PulseAudio, PipeWire and Vulkan immediately before the probe. The
+scan skips directories the loader's user cannot search and fails if a searchable directory cannot be
+enumerated. Core queries exercise library loading without initializing any domain. The macOS smoke uses
+a macOS 15 arm64 runner and also checks the portable publish layout. The Linux musl smoke requires
+the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
 includes, formatting, clang-tidy, generated bindings, the sanitizer build and the pack contract.
 These jobs contribute to `CI passed`.
+
+The Linux RID jobs and sanitizer leg provision build images before running CMake, Ninja and CTest
+in containers with networking disabled. The sanitizer uses a pinned Ubuntu base and archive
+snapshot for all domain packages, including the Wayland scanner in `libwayland-bin`. GitHub Actions
+caches the sanitizer image layers so repeat lint runs can skip downloads from the Ubuntu snapshot mirror.
+A cold build downloads every package from that mirror, which can serve 502 and 503 responses under load,
+so apt retries each fetch up to ten times. A cold build has taken 59 minutes on a hosted runner, so the lint
+job allows 90 minutes for the build and the lint run after it.
+The isolated configure fixture checks that ordinary pkg-config queries work before and after SDL is configured.
+
+The SDL report reads dependency and source evidence from the qualified build. It applies the
+native ISA rules to SDL's Ninja compile commands separately from the shipping library's audit.

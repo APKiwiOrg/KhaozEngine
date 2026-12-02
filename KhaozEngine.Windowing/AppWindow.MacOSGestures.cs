@@ -62,7 +62,7 @@ public sealed partial class AppWindow
                             (ulong)MacSendUnsigned(inputEvent, _selectors.Modifiers),
                             (ulong)MacSendUnsigned(inputEvent, _selectors.Phase),
                             scroll ? (ulong)MacSendUnsigned(inputEvent, _selectors.Momentum) : 0);
-                        if (NativeGestureNormalization.TryMacOS(input, app._window.Size.Y, app.FramebufferScale(), out var sample))
+                        if (NativeGestureNormalization.TryMacOS(input, app.SilkWindow.Size.Y, app.FramebufferScale(), out var sample))
                             owner.Deliver(window, sample);
                     });
                 }

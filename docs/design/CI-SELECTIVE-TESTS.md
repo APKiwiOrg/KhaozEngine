@@ -170,14 +170,16 @@ native artifact. The shipping recipe lives under `native/` and is part of the st
 The native build and lint contracts are in the [native README](../../native/README.md).
 
 The render segment requires the Linux x64 native Vulkan candidate gate. This includes the scene
-and shader proof tests, shader inputs and both GPU projects. A partial run with a scene selection
-and no selected native project or test project can reuse a verified stage when its native inputs
-match the scope baseline. Pushes use the last passing commit selected by the pinned scope action.
+and shader proof tests, shader inputs and both GPU projects. A partial render selection can reuse a
+verified stage when its native inputs match the scope baseline, any Render.Tests changes are in
+`Gpu/`, and Render.Tests is the only selected native test or project. Changes to the image or
+windowing tests in Render.Tests trigger fresh native validation. Pushes use the last passing commit selected by the pinned scope action.
 Pull requests use the merge base of the checked-out tree and the PR base. The reuse path runs the
 current scene proof on both Vulkan providers. Full runs and explicit native selections build and
 validate the native artifacts. The resolver refuses unverifiable or expired
 stages. A full Product CI dispatch can produce fresh artifacts. Native build runs also exercise the
-driver rosters and sanitizer tests.
+driver rosters and sanitizer tests. The additional candidate build roots are included when Product
+CI requests its candidate gate. The foliage workflow builds the roots selected for foliage.
 
 The last job, `CI passed`, covers Scope, Linux, ARM64 water and the native jobs and writes the run
 summary. A passing full run records its tested tree. A main push or nightly can reuse a trusted, unexpired full pass for
@@ -199,6 +201,26 @@ Metal leg under cross-assembly contention (fixed by raising it to 180s, #217 clo
 Vulkan one-device-at-a-time serialization is now per-assembly only, so Render.Tests and
 MapEditor.Tests device work can overlap on the full path. The first full dispatch over the split
 (run 29636574022) passed all three legs, so the overlap is tolerated so far, tracked as lead #218.
+
+Manual Vulkan runs can also select `control`, `candidate` or `both` with `vulkanImplementation`.
+The provider tag partitions the strict shards, sync subset and artifacts. Candidate rows stage
+a native library from a verified same-repository Product CI stage whose recipe and native
+inputs match the checkout. The resolver checks the completed run attempt and the producing
+jobs' logged artifact IDs and archive digests for every dispatch stage. The shard summary also
+requires a passing receipt, which reconciles discovery, execution and GPU host proofs. The receipt
+joins each suite validation pump to its native instance, messenger and devices, checking the
+layer, sync feature, messenger mode, error and validation subscription and teardown. Deliberate
+support probes, pre-device creation refusals and validation fixtures have distinct audit purposes.
+The discovery inventory preserves full xUnit names and case IDs before the adapter clips names for
+display. Serializable theory arguments expose each expected row before execution. Skip approvals
+match the exact assembly, method and reason. Consumer-shaped WorldMap GUI tests
+run on stock registration in both arms and appear as control-only outcomes. The receipt reports
+known stock validation findings with the filed issue, test and exact VUID. The cap and callback
+counts keep other validation errors failing the check. The candidate receipt records the first
+typed refusal, its wrapper chain and the parity family and owner from the roster. Failed tests
+without a matching refusal remain visible. Comparison inventories exclude tests
+requiring a separate Vulkan fixture. Full candidate dispatches produce a separate census for the fixture-free native
+contracts. The short Product CI textured gate and change-based selection continue independently.
 
 ## Decision 7: a tag run reuses the hosted pre-tag gate
 

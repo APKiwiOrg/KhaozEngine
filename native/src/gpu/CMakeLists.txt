@@ -17,7 +17,8 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp vulkan/vertex_pipeline_input.cpp
     vulkan/graphics_pipeline.cpp vulkan/graphics_pipeline_state.cpp vulkan/graphics_pipeline_api.cpp
     vulkan/attachment_support.cpp vulkan/capability_contract.cpp vulkan/framebuffer.cpp vulkan/rendering.cpp
-    vulkan/compute.cpp vulkan/draw_api.cpp vulkan/draw_recording.cpp vulkan/geometry_api.cpp vulkan/geometry_recording.cpp
+    vulkan/compute.cpp vulkan/compute_recording.cpp vulkan/shader_access_tracker.cpp
+    vulkan/draw_api.cpp vulkan/draw_recording.cpp vulkan/geometry_api.cpp vulkan/geometry_recording.cpp
     vulkan/pipeline_descriptor_limits.cpp
     vulkan/resource_descriptor_api.cpp vulkan/resource_layout.cpp vulkan/resource_set.cpp vulkan/descriptor_pools.cpp
     vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp
@@ -65,7 +66,8 @@ if(BUILD_TESTING)
         TimestampPollRefusesLossDiscoveredByTheBackend TimestampPollPrioritizesValidationReentry
         DiagnosticReadPrioritizesValidationReentry DiagnosticReadRejectsUnboundedEnumeration
         DiagnosticReadRejectsInconsistentStatisticLimits DiagnosticReadAllowsAZeroByteRefusalProbe
-        DiagnosticCreationValidatesModeBeforeBackendDispatch DiagnosticCreationIdentifiesAnUnavailableBackend)
+        DiagnosticCreationValidatesModeBeforeBackendDispatch DiagnosticCreationValidatesFrameDepthBeforeBackendDispatch
+        DiagnosticCreationIdentifiesAnUnavailableBackend)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuQueryContract "--test-case=${case}")
     endforeach()
@@ -94,10 +96,11 @@ if(BUILD_TESTING)
     endforeach()
 
     add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
+        ../../tests/test_gpu_compute.cpp ../../tests/test_gpu_shader_access.cpp
         ../../tests/test_gpu_mipmaps.cpp ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp ../../tests/test_gpu_vertex_reflection.cpp
         ../../tests/test_gpu_descriptor_pools.cpp vulkan/descriptor_pools.cpp vulkan/resource_layout.cpp
         vulkan/image_layout_tracker.cpp vulkan/shader_module_cache.cpp
-        vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp)
+        vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp vulkan/shader_access_tracker.cpp)
     target_include_directories(khaoz_native_gpu_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_gpu_tests PRIVATE khaoz_native khaoz_native_doctest khaoz_native_warnings Threads::Threads khaoz_native_gpu_deps)
     set_target_properties(khaoz_native_gpu_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
@@ -138,11 +141,14 @@ if(BUILD_TESTING)
     endfunction()
 
     add_gpu_suite(Abi DeviceDescribeRejectsShortOutputWithoutWriting DeviceDescribeRejectsWrongOutputVersionWithoutWriting
-        DescriptorSize DescriptorVersion InvalidDevice LoaderUnavailable LayoutTrackerKeepsDepthStencilCoupled
+        DescriptorSize DescriptorVersion DeviceFrameSettingsValidateTheExtendedDescriptor
+        InvalidDevice LoaderUnavailable LayoutTrackerKeepsDepthStencilCoupled
         VertexReflectionEvaluatesSignedAndBooleanDefaults
         ShaderModuleCacheUsesBytesEntryAndPrecision DescriptorLayoutCacheUsesTypeAndStageVisibility
         DescriptorPoolsBudgetTypesAndReuseReleasedSlots DescriptorPoolRetriesExhaustionAndFragmentationWithoutSpendingBudget
-        DescriptorPoolPreservesBudgetAfterNonRetryableFailure DescriptorPoolKeepsFailedFreeCapacitySpent)
+        DescriptorPoolPreservesBudgetAfterNonRetryableFailure DescriptorPoolKeepsFailedFreeCapacitySpent
+        ShaderStorageBarriersDependOnThePreviousAccess ShaderStorageImagesOrderLaterAccessToTheSameImage
+        StagingCopiesOrderShaderWritesToTheSourceRange StorageDependenciesCoverBothShaderBindPoints)
     add_gpu_case(gpu.Abi.RefusesCaseOnlyFilter Abi descriptorSize)
     set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
@@ -159,7 +165,10 @@ if(BUILD_TESTING)
         MipBlitsLeaveBaseAndFilterEveryScale
         MipAdmissionChecksLayerCountWithoutArrayViewFlag
         ShaderProgramCreatesModulesAndRetainsDeviceOwnership GraphicsResourceSetWritesBufferImageAndSamplerDescriptors
-        GraphicsLayoutRefusesWritableKinds GraphicsLayoutRefusesComputeVisibility)
+        LayoutAdmitsWritableKindsAndRefusesDynamicStorage LayoutAdmitsComputeVisibility
+        ComputeProgramRequiresTheNamedComputeEntry ComputeProgramChecksTheDeclaredLocalSizeAgainstSpirv
+        ComputeDispatchRequiresPipelineAndUsesTheDeviceLimit ComputeSetRequiresAStorageViewForAStorageImage
+        ComputeWritableBufferCanAlsoBindReadOnly ComputeDynamicWindowChecksTheRotatedFrameSegment)
     if(UNIX)
         target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
@@ -198,7 +207,8 @@ if(BUILD_TESTING)
             OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice
             PreciseShaderProgramRequiresFloatControls DescriptorFreeFailureReachesDeviceDiagnostics
             GeneratedMipChainIsSampledByTheNextSubmission MipGenerationBreaksRenderingAndOrdersAdjacentBlits
-            RevokedMipTextureRetiresWithItsRecording)
+            RevokedMipTextureRetiresWithItsRecording ComputeRecordingLeavesDeviceAvailable
+            ComputePipelineChecksCombinedStorageImageLimits)
 
     endif()
 endif()

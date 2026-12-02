@@ -2,40 +2,41 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
-using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
 
-/// <summary>The model material params block (issue #1776). Its C# mirror is one std140 vec4, and every shipped program
-/// on the two model material layouts declares that block at the binding its layout gives it (set 0 binding 22 on the
-/// rigid layout, set 1 binding 12 on the skinned fragment layout, docs/RENDER-PIPELINE.md), or the emissive colour is
-/// read from the wrong bytes. The programs are found by the block they declare, one case each, and that set is held to
-/// a roster written from the renderers, so a program that loses the block fails the roster instead of leaving the
-/// validator unnoticed.</summary>
 public sealed class MaterialParamsLayoutTests
 {
-    const string Block = "uniform MaterialParams { vec4 MaterialEmissive; };";
-    const string RigidDeclaration = "layout(set=0, binding=22) " + Block;
-    static readonly Dictionary<string, string> Roster = BuildRoster();
-
-    static Dictionary<string, string> BuildRoster()
+    static readonly GpuShaderBundle Bundle = GpuShaderBundle.FromAssembly(typeof(Render3DShaderBundle).Assembly);
+    static readonly Dictionary<string, (int Set, int Binding)> Roster = new(StringComparer.Ordinal)
     {
-        string[] rigid = ["Foliage", "PreparedFoliage", "PreparedFoliageMotion", "FoliageMotion"];
-        var roster = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (string name in rigid)
-        {
-            roster.Add(name, RigidDeclaration);
-            roster.Add(name + "Visibility", RigidDeclaration);
-        }
-        return roster;
+        ["foliage.lit"] = (0, 22),
+        ["foliage.lit-motion"] = (0, 22),
+        ["foliage.prepared-lit"] = (0, 22),
+        ["foliage.prepared-lit-motion"] = (0, 22),
+        ["model.cpu-skinned-dissolve-motion"] = (0, 22),
+        ["model.cpu-skinned-motion"] = (0, 22),
+        ["model.rigid"] = (0, 22),
+        ["model.rigid-dissolve"] = (0, 22),
+        ["model.rigid-motion"] = (0, 22),
+        ["model.skinned"] = (1, 12),
+        ["model.skinned-dissolve"] = (1, 12),
+        ["model.skinned-dissolve-motion"] = (1, 12),
+        ["model.skinned-motion"] = (1, 12),
+    };
+
+    public static TheoryData<string, string, int, int> DeclaringPrograms()
+    {
+        var cases = new TheoryData<string, string, int, int>();
+        foreach (var program in Bundle.Programs)
+            if (Roster.TryGetValue(program.Id, out var layout))
+                cases.Add(program.Id, program.Variant, layout.Set, layout.Binding);
+        return cases;
     }
-
-    static IEnumerable<ShippedGraphicsProgram> Declaring() => ShippedShaderPrograms.GraphicsPrograms()
-        .Where(p => p.FragmentGlsl.Contains("uniform MaterialParams", StringComparison.Ordinal));
-
-    public static TheoryData<string> DeclaringPrograms() => new(Declaring().Select(p => p.Name));
 
     [Fact]
     public void The_CSharp_mirror_is_one_std140_vec4()
@@ -48,17 +49,20 @@ public sealed class MaterialParamsLayoutTests
     [Fact]
     public void The_programs_declaring_the_block_are_the_material_layout_roster()
     {
-        Assert.Equal(Roster.Keys.Order(StringComparer.Ordinal),
-            Declaring().Select(p => p.Name).Order(StringComparer.Ordinal));
+        var declaring = Bundle.Programs
+            .Where(program => program.Bindings.Any(binding => binding.Name == "MaterialParams"))
+            .Select(program => program.Id).Distinct(StringComparer.Ordinal);
+        Assert.Equal(Roster.Keys.Order(StringComparer.Ordinal), declaring.Order(StringComparer.Ordinal));
     }
 
-    [Theory]
-    [MemberData(nameof(DeclaringPrograms))]
-    public void A_material_program_declares_the_block_at_its_layouts_binding(string name)
+    [Theory, MemberData(nameof(DeclaringPrograms))]
+    public void A_material_program_declares_the_block_at_its_layouts_binding(string id, string variant, int set, int binding)
     {
-        Assert.True(Roster.TryGetValue(name, out string? expected),
-            $"{name} declares MaterialParams but is on neither model material layout");
-        string fragment = ShippedShaderPrograms.GraphicsPrograms().Single(p => p.Name == name).FragmentGlsl;
-        Assert.Contains(expected!, fragment, StringComparison.Ordinal);
+        var program = Bundle.Get(id, variant);
+        var material = Assert.Single(program.Bindings, entry => entry.Name == "MaterialParams");
+        Assert.Equal((set, binding, GpuResourceKind.UniformBuffer), (material.Set, material.Binding, material.Kind));
+        var fragment = new LitModelPackingTests.SpirvPacking(program.Fragment.Spirv.Span);
+        var block = fragment.AssertNamedBlock(set, binding, [("MaterialEmissive", 0)]);
+        fragment.AssertFloat4Member(block, 0);
     }
 }

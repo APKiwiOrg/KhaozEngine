@@ -48,8 +48,9 @@ internal sealed class CandidateFixture : IDisposable
         OmitInstanceExtensions = 45,
         FailNextInstanceCreation = 46,
         OmitInstanceLayers = 47,
-        PortabilityBiasOn = 49,
-        PortabilityBiasOff = 50,
+        LimitComputeDynamicUniforms = 52,
+        PortabilityBiasOn = 55,
+        PortabilityBiasOff = 56,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

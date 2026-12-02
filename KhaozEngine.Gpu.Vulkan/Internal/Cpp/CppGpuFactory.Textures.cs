@@ -11,7 +11,7 @@ internal sealed unsafe partial class CppGpuFactory
     public IGpuTexture CreateTexture(in GpuTextureDescription d)
     {
         const GpuTextureUsage supported = GpuTextureUsage.Sampled | GpuTextureUsage.Cubemap |
-            GpuTextureUsage.RenderTarget | GpuTextureUsage.DepthStencil | GpuTextureUsage.GenerateMipmaps;
+            GpuTextureUsage.RenderTarget | GpuTextureUsage.DepthStencil | GpuTextureUsage.GenerateMipmaps | GpuTextureUsage.Storage;
         bool color = (d.Usage & GpuTextureUsage.RenderTarget) != 0;
         bool depth = (d.Usage & GpuTextureUsage.DepthStencil) != 0;
         bool cube = (d.Usage & GpuTextureUsage.Cubemap) != 0;

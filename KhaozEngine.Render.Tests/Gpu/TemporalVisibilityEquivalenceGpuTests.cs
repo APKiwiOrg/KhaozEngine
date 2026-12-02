@@ -95,7 +95,7 @@ public sealed class TemporalVisibilityEquivalenceGpuTests(ITestOutputHelper outp
         for (int d = 0; d < draws.Length; d++)
         {
             TemporalVisibilityEquivalenceProbe.Outputs outputs = run.Run(textures,
-                new Vector2(displayWidth, displayHeight), draws[d].Jitter, draws[d].Previous, d + 1);
+                new Vector2(displayWidth, displayHeight), draws[d].Jitter, draws[d].Previous, d + 1, expectedDecisionVariant: "");
             var counts = new long[bitsCount];
             for (int i = 0; i < outputs.Centre.Length; i++)
             {
@@ -151,8 +151,7 @@ public sealed class TemporalVisibilityEquivalenceGpuTests(ITestOutputHelper outp
     [InlineData(true)]
     public void SlangDecisionMatchesMaterializedDOnOrdinaryAndBinadeCases(bool binade)
     {
-        var program = TemporalVisibilityProbePrograms.Program("decision");
-        using var run = new TemporalVisibilityEquivalenceProbe(512, SoftwareTarget, compiledDecision: program);
+        using var run = new TemporalVisibilityEquivalenceProbe(512, SoftwareTarget, qualifyFrozenD: true);
         var inputs = new TemporalVisibilityEquivalenceInputs(1707, 960, 1707UL * 7919 + 960);
         using var textures = new TemporalVisibilityEquivalenceProbe.Textures(run.Device, inputs);
         var display = new Vector2(2560, 1440);
@@ -229,7 +228,7 @@ public sealed class TemporalVisibilityEquivalenceGpuTests(ITestOutputHelper outp
         {
             (string name, Vector2 jitter, Vector2 previous) = BinadeDraws[d];
             TemporalVisibilityEquivalenceProbe.Outputs outputs = run.Run(textures,
-                new Vector2(displayWidth, displayHeight), jitter, previous, 11 + d, binade: true);
+                new Vector2(displayWidth, displayHeight), jitter, previous, 11 + d, binade: true, expectedDecisionVariant: "");
             var counts = new long[bitsCount];
             // Per power of two up to 2048, by axis: cases sent to D's path by it, and fast-path cases beside it.
             var sent = new long[2, 12];

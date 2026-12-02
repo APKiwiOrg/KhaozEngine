@@ -447,7 +447,7 @@ void main() {
     readonly List<IDisposable> _owned = [];
     readonly IGpuResourceLayout _caseLayout, _layout;
     readonly Pass _case, _d, _production, _classifier, _unruled;
-    readonly Pass? _legacyD, _translatedD;
+    readonly Pass? _legacyD, _materializedD;
     readonly IGpuBuffer _uniforms;
     readonly IGpuTexture[] _caseTargets;
     internal IGpuDevice Device => _gpu.GpuDevice;
@@ -458,7 +458,7 @@ void main() {
     /// <summary>A probe drawing <paramref name="hardwareSize"/> squared cases a draw, or
     /// <paramref name="softwareSize"/> squared on a software adapter.</summary>
     internal TemporalVisibilityEquivalenceProbe(int hardwareSize, int softwareSize,
-        Func<string, string>? productionSourceForTests = null, GpuShaderProgram? compiledDecision = null)
+        string decisionVariant = "", bool qualifyFrozenD = false)
     {
         Size = Device.Diagnostics.SoftwareAdapter == true ? softwareSize : hardwareSize;
         IGpuResourceFactory f = Device.Factory;
@@ -474,27 +474,22 @@ void main() {
         elements.Add(new("Probe", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment));
         foreach (string name in CaseTargets) elements.Add(new(name, GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment));
         _layout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(elements.ToArray())));
-        _case = compiledDecision is null ? MakePass("case", CaseSource, _caseLayout, CaseTargets.Length)
-            : MakePass("Slang case", "", _caseLayout, CaseTargets.Length, compiled: TemporalVisibilityProbePrograms.Program("case"));
+        _case = MakeBundled("case", _caseLayout, CaseTargets.Length);
         _caseTargets = _case.Targets;
-        _d = compiledDecision is null ? MakePass("legacy D", DSource, _layout, 2)
-            : MakePass("frozen D", TemporalVisibilityFrozenDClosure.Decision, _layout, 2,
-                vertex: TemporalVisibilityFrozenDClosure.FullscreenVertex);
-        if (compiledDecision is not null)
+        _d = MakePass("translated D", "", _layout, 2, compiled: TemporalFrozenOraclePrograms.DecisionProgram);
+        if (qualifyFrozenD)
         {
             _legacyD = MakePass("legacy D", DSource, _layout, 2);
-            _translatedD = MakePass("translated D", "", _layout, 2, compiled: TemporalFrozenOraclePrograms.DecisionProgram);
+            _materializedD = MakePass("materialized D", TemporalVisibilityFrozenDClosure.Decision, _layout, 2,
+                vertex: TemporalVisibilityFrozenDClosure.FullscreenVertex);
         }
-        _production = compiledDecision is null ? MakePass("production decision",
-            productionSourceForTests?.Invoke(ProductionSource)
-                ?? TemporalVisibilityGatherPolicy.ForBackend(ProductionSource, Device.Backend), _layout, 2)
-            : MakePass("Slang decision", "", _layout, 2, compiled: compiledDecision);
-        _classifier = compiledDecision is null ? MakePass("classifier", ClassifierSource, _layout, 2)
-            : MakePass("Slang classifier", "", _layout, 2, compiled: TemporalVisibilityProbePrograms.Program("classifier"));
-        _unruled = compiledDecision is null ? MakePass("without the binade rule",
-            TemporalVisibilityGatherPolicy.ForBackend(UnruledSource, Device.Backend), _layout, 2)
-            : MakePass("Slang unruled", "", _layout, 2, compiled: TemporalVisibilityProbePrograms.Program("unruled"));
+        _production = MakeBundled("decision", _layout, 2, decisionVariant);
+        _classifier = MakeBundled("classifier", _layout, 2);
+        _unruled = MakeBundled("unruled", _layout, 2);
     }
+
+    Pass MakeBundled(string role, IGpuResourceLayout layout, int targets, string variant = "") =>
+        MakePass(role, "", layout, targets, compiled: TemporalVisibilityProbePrograms.Program(role, variant));
 
     Pass MakePass(string name, string source, IGpuResourceLayout layout, int targets,
         GpuShaderProgram? compiled = null, string? vertex = null)
@@ -571,9 +566,8 @@ void main() {
     /// pass runs first, then D, production and the classifier, each its own program. A binade draw places the
     /// centres on power-of-two columns and rows, and also runs the decision without the binade rule.</summary>
     internal Outputs Run(Textures textures, Vector2 display, Vector2 jitter, Vector2 previousJitter, int seed,
-        bool binade = false, string? expectedDecisionVariant = null)
+        bool binade = false, string expectedDecisionVariant = "")
     {
-        Assert.Equal(_translatedD is not null, expectedDecisionVariant is not null);
         float[] uniforms = [0, 0, 1, 0, textures.Inputs.Width, textures.Inputs.Height, display.X, display.Y,
             jitter.X, jitter.Y, 1, 1, previousJitter.X, previousJitter.Y, 1, 0, seed, binade ? 1 : 0, 0, 0];
         Device.UpdateBuffer(_uniforms, 0, uniforms);
@@ -588,31 +582,25 @@ void main() {
         using IGpuResourceSet set = Device.Factory.CreateResourceSet(new GpuResourceSetDescription(_layout,
             resources.ToArray()));
         Draw(_case, caseSet, FixtureIdentity("case"));
-        Draw(_d, set, expectedDecisionVariant is null ? null : TemporalDecisionDrawIdentity.Legacy(Device.Backend,
-            TemporalVisibilityFrozenDClosure.FullscreenVertex, TemporalVisibilityFrozenDClosure.Decision));
+        Draw(_d, set, TemporalDecisionDrawIdentity.Bundled(Device.Backend, TemporalFrozenOraclePrograms.DecisionProgram));
         float[] dFlags = TemporalTextureIo.Read(Device, _d.Targets[0]);
         float[] dChange = TemporalTextureIo.Read(Device, _d.Targets[1]);
-        if (_legacyD is not null)
+        if (_legacyD is not null && _materializedD is not null)
         {
-            Assert.NotSame(_d.Pipeline, _legacyD.Pipeline);
+            Draw(_materializedD, set, TemporalDecisionDrawIdentity.Legacy(Device.Backend,
+                TemporalVisibilityFrozenDClosure.FullscreenVertex, TemporalVisibilityFrozenDClosure.Decision));
+            float[] frozenFlags = TemporalTextureIo.Read(Device, _materializedD.Targets[0]);
+            float[] frozenChange = TemporalTextureIo.Read(Device, _materializedD.Targets[1]);
+            Assert.NotSame(_materializedD.Pipeline, _legacyD.Pipeline);
             Draw(_legacyD, set, TemporalDecisionDrawIdentity.Legacy(Device.Backend, ShaderSources.FullscreenVert, DSource));
-            Assert.Equal(TemporalTextureIo.Read(Device, _legacyD.Targets[0]), dFlags);
+            Assert.Equal(TemporalTextureIo.Read(Device, _legacyD.Targets[0]), frozenFlags);
             float[] legacyChange = TemporalTextureIo.Read(Device, _legacyD.Targets[1]);
-            Assert.True(MemoryMarshal.AsBytes(legacyChange.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(dChange.AsSpan())),
+            Assert.True(MemoryMarshal.AsBytes(legacyChange.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(frozenChange.AsSpan())),
                 "The materialized D decision changed the legacy oracle's change bits.");
+            TemporalHistorySample.Exact(seed, "translated D decision flags", frozenFlags, dFlags);
+            TemporalHistorySample.Exact(seed, "translated D signed change", frozenChange, dChange);
         }
-        if (_translatedD is not null)
-        {
-            Draw(_translatedD, set, TemporalDecisionDrawIdentity.Bundled(Device.Backend, TemporalFrozenOraclePrograms.DecisionProgram));
-            float[] translatedFlags = TemporalTextureIo.Read(Device, _translatedD.Targets[0]);
-            float[] translatedChange = TemporalTextureIo.Read(Device, _translatedD.Targets[1]);
-            TemporalHistorySample.Exact(seed, "translated D decision flags", dFlags, translatedFlags);
-            TemporalHistorySample.Exact(seed, "translated D signed change", dChange, translatedChange);
-            (dFlags, dChange) = (translatedFlags, translatedChange);
-        }
-        Draw(_production, set, expectedDecisionVariant is not null
-            ? TemporalDecisionDrawIdentity.Bundled(Device.Backend, TemporalVisibilityProbePrograms.Program("decision", expectedDecisionVariant))
-            : null);
+        Draw(_production, set, FixtureIdentity("decision", expectedDecisionVariant));
         Draw(_classifier, set, FixtureIdentity("classifier"));
         if (binade) Draw(_unruled, set, FixtureIdentity("unruled"));
         return new Outputs(TemporalTextureIo.Read(Device, _caseTargets[CentreTarget]),
@@ -622,15 +610,14 @@ void main() {
             binade ? TemporalTextureIo.Read(Device, _unruled.Targets[0]) : [],
             binade ? TemporalTextureIo.Read(Device, _unruled.Targets[1]) : []);
 
-        TemporalDecisionDrawIdentity? FixtureIdentity(string stage) => expectedDecisionVariant is null ? null
-            : TemporalDecisionDrawIdentity.Bundled(Device.Backend, TemporalVisibilityProbePrograms.Program(stage));
+        TemporalDecisionDrawIdentity FixtureIdentity(string stage, string variant = "") =>
+            TemporalDecisionDrawIdentity.Bundled(Device.Backend, TemporalVisibilityProbePrograms.Program(stage, variant));
     }
 
-    void Draw(Pass pass, IGpuResourceSet set, TemporalDecisionDrawIdentity? expected = null)
+    void Draw(Pass pass, IGpuResourceSet set, TemporalDecisionDrawIdentity expected)
     {
         using IGpuCommandList commands = Device.Factory.CreateCommandList();
-        var recorder = expected is null ? null : new RecordingGpuCommandList(commands) { Steps = [] };
-        IGpuCommandList draw = (IGpuCommandList?)recorder ?? commands;
+        var draw = new RecordingGpuCommandList(commands) { Steps = [] };
         using (GpuRecording.Open(Device, draw, nameof(TemporalVisibilityEquivalenceProbe) + " " + pass.Name))
         {
             draw.SetFramebuffer(pass.Framebuffer);
@@ -641,13 +628,11 @@ void main() {
         }
         Device.Submit(commands);
         Device.WaitForIdle();
-        if (expected is not null)
-        {
-            var submitted = Assert.Single(recorder!.Steps!);
-            Assert.Same(pass.Framebuffer, submitted.Framebuffer);
-            Assert.Same(pass.Pipeline, submitted.Pipeline);
-            expected.Require(Device.Backend, pass.Shaders, submitted.Pipeline!);
-        }
+        var submitted = Assert.Single(draw.Steps!);
+        Assert.Same(pass.Framebuffer, submitted.Framebuffer);
+        Assert.Same(pass.Pipeline, submitted.Pipeline);
+        Assert.Same(set, submitted.Set0);
+        expected.Require(Device.Backend, pass.Shaders, submitted.Pipeline!);
     }
 
     /// <summary>Case <paramref name="i"/>'s <see cref="Flag"/> bits from one draw's outputs: the classifier's own,

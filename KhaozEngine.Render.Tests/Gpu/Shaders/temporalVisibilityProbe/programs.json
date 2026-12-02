@@ -47,6 +47,44 @@
               "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
             }
           }
+        },
+        {
+          "name": "currentGather"
+        },
+        {
+          "name": "allLoads",
+          "defines": {
+            "KHAOZ_TEMPORAL_CURRENT_LOADS": "1",
+            "KHAOZ_TEMPORAL_PREVIOUS_LOADS": "1",
+            "KHAOZ_TEMPORAL_DEPTH_LOADS": "1"
+          }
+        },
+        {
+          "name": "currentGatherHistoryLoads",
+          "defines": {
+            "KHAOZ_TEMPORAL_PREVIOUS_LOADS": "1",
+            "KHAOZ_TEMPORAL_DEPTH_LOADS": "1"
+          }
+        },
+        {
+          "name": "currentDepthLoads",
+          "defines": {
+            "KHAOZ_TEMPORAL_CURRENT_LOADS": "1",
+            "KHAOZ_TEMPORAL_DEPTH_LOADS": "1"
+          }
+        },
+        {
+          "name": "currentPreviousLoads",
+          "defines": {
+            "KHAOZ_TEMPORAL_CURRENT_LOADS": "1",
+            "KHAOZ_TEMPORAL_PREVIOUS_LOADS": "1"
+          }
+        },
+        {
+          "name": "currentLoads",
+          "defines": {
+            "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+          }
         }
       ]
     },

@@ -434,23 +434,8 @@ namespace KhaozEngine.Gpu.D3D11.Internal
 
         // ---- Device loss ----
 
-        /// <summary>
-        /// Decision G3's one native call at a fault site, implemented by the device itself because it already
-        /// holds the <c>ID3D11Device</c> and the body is one expression. NEVER throws: a reason read that faulted
-        /// during a device loss would replace the diagnostic with a second, less informative failure at exactly
-        /// the moment the first one mattered.
-        /// </summary>
-        int ID3D11RemovedReason.GetDeviceRemovedReason()
-        {
-            try
-            {
-                return ReadRemovedReasonWindows();
-            }
-            catch
-            {
-                return D3D11DeviceLossCodes.Ok;
-            }
-        }
+        /// <summary>Forward the native removal HRESULT and read faults to the device-loss latch.</summary>
+        int ID3D11RemovedReason.GetDeviceRemovedReason() => ReadRemovedReasonWindows();
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         [SupportedOSPlatform("windows")]

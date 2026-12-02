@@ -12,6 +12,7 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class D3D11StagingLossNotificationTests
 {
     [Theory]
+    [Trait("Issue", "2027")]
     [InlineData("texture map", false)]
     [InlineData("buffer map", false)]
     [InlineData("texture upload", false)]

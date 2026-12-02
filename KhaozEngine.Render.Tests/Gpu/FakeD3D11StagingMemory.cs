@@ -72,7 +72,9 @@ namespace KhaozEngine.Tests.Gpu
         internal (object Target, int Subresource, GpuMapMode Mode)? LastTextureMap { get; private set; }
         internal int? LastTextureUnmap { get; private set; }
         internal TextureUpdate? LastTextureUpdate { get; private set; }
+        internal Action<GpuMapMode>? BeforeTextureMap { get; set; }
         internal Action? BeforeTextureRowsWritten { get; set; }
+        internal Action<int>? BeforeTextureUnmap { get; set; }
 
         /// <summary>The submit lock the access under test was built with, so this fake can record whether each
         /// call arrived holding it. Left null by a test that does not care.</summary>
@@ -114,6 +116,7 @@ namespace KhaozEngine.Tests.Gpu
         /// <inheritdoc/>
         public int MapTexture(object texture, int subresource, GpuMapMode mode, out IntPtr data, out uint rowPitchBytes)
         {
+            BeforeTextureMap?.Invoke(mode);
             LastTextureMap = (texture, subresource, mode);
             return MapAny(nameof(MapTexture), texture, out data, out rowPitchBytes);
         }
@@ -121,6 +124,7 @@ namespace KhaozEngine.Tests.Gpu
         /// <inheritdoc/>
         public void UnmapTexture(object texture, int subresource)
         {
+            BeforeTextureUnmap?.Invoke(subresource);
             LastTextureUnmap = subresource;
             UnmapAny(nameof(UnmapTexture), texture);
         }

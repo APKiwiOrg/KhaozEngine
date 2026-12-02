@@ -715,17 +715,19 @@ namespace KhaozEngine.Tests.Gpu
             return hash;
         }
 
-        /// <summary>A counting emitter that also KEEPS the upload bytes, so a test can assert the payload arena
-        /// preserved content rather than only a length and a checksum.</summary>
+        /// <summary>Captures upload bytes and can observe a texture at copy emission.</summary>
         internal readonly struct CapturingEmitter : ID3D11Emitter
         {
             readonly D3D11CountingEmitter _inner;
             readonly List<byte[]> _bytes;
+            readonly Action<IGpuTexture, IGpuTexture>? _observeTextureCopy;
 
-            internal CapturingEmitter(D3D11EmitterCallLog log)
+            internal CapturingEmitter(D3D11EmitterCallLog log,
+                Action<IGpuTexture, IGpuTexture>? observeTextureCopy = null)
             {
                 _inner = new D3D11CountingEmitter(log);
                 _bytes = new List<byte[]>();
+                _observeTextureCopy = observeTextureCopy;
             }
 
             internal IReadOnlyList<byte[]> Bytes => _bytes;
@@ -760,7 +762,11 @@ namespace KhaozEngine.Tests.Gpu
 
             public void CopyBuffer(IGpuBuffer src, uint srcOffsetBytes, IGpuBuffer dst, uint dstOffsetBytes, uint sizeInBytes)
                 => _inner.CopyBuffer(src, srcOffsetBytes, dst, dstOffsetBytes, sizeInBytes);
-            public void CopyTexture(IGpuTexture src, IGpuTexture dst) => _inner.CopyTexture(src, dst);
+            public void CopyTexture(IGpuTexture src, IGpuTexture dst)
+            {
+                _observeTextureCopy?.Invoke(src, dst);
+                _inner.CopyTexture(src, dst);
+            }
             public void CopyTextureSubresource(IGpuTexture src, uint srcMipLevel, uint srcArrayLayer,
                 IGpuTexture dst, uint dstMipLevel, uint dstArrayLayer, uint width, uint height)
                 => _inner.CopyTextureSubresource(src, srcMipLevel, srcArrayLayer, dst, dstMipLevel, dstArrayLayer,

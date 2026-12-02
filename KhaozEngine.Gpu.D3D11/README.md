@@ -1388,7 +1388,8 @@ after every staging `Map` and after replay, and on `DXGI_ERROR_DEVICE_REMOVED` o
 calls `GetDeviceRemovedReason` immediately, records it with the site, flips the liveness token so every later
 release is a no-op, logs an ERROR line saying what the reason means, and hands the session header a stable token
 plus the site as `deviceLossReason`. It latches exactly once: later sites answer "the device is gone" and change
-nothing, because the first site is the only one near the cause.
+nothing, because the first site is the only one near the cause. If the reason query throws, the latch keeps
+the original loss and logs a warning for the failed query.
 
 An ordinary failure is deliberately NOT a device loss. A latch that fired on every failing `HRESULT` would kill
 the device on a plain `DXGI_ERROR_INVALID_CALL`, after which every release is a no-op and nothing anywhere says

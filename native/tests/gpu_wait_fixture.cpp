@@ -32,6 +32,39 @@ size_t released{};
 VkSemaphoreSubmitInfo last_completion{};
 std::mutex control;
 std::condition_variable changed;
+
+struct driver_pause {
+    bool held{};
+    bool entered{};
+
+    void arm() {
+        held = true;
+        entered = false;
+    }
+
+    void park() {
+        std::unique_lock lock(control);
+        if (!held)
+            return;
+        entered = true;
+        changed.notify_all();
+        changed.wait(lock, [&] { return !held; });
+    }
+
+    void await(std::unique_lock<std::mutex>& lock) {
+        changed.wait(lock, [&] { return entered || !held; });
+    }
+
+    void release() {
+        held = false;
+        changed.notify_all();
+    }
+};
+
+driver_pause setup_end_pause;
+driver_pause staging_destroy_pause;
+driver_pause staging_map_pause;
+
 enum class buffer_read : uint8_t { uniform, vertex, index };
 
 struct buffer_write_observer {
@@ -96,6 +129,9 @@ bool deny_next_mip_transfer_chain{};
 bool deny_mip_transfer_chain{};
 bool deny_next_sampled_storage_combination{};
 bool deny_sampled_storage_combination{};
+bool deny_next_cube_arrays{};
+bool deny_cube_arrays{};
+bool allow_null_device_lookups{};
 khaoz::gpu::test::mipmap_observer mipmaps;
 khaoz::gpu::test::portability_profile portability;
 struct shader_modes {
@@ -260,6 +296,8 @@ VKAPI_ATTR void VKAPI_CALL features(VkPhysicalDevice device, VkPhysicalDeviceFea
         entry_point<PFN_vkGetPhysicalDeviceFeatures2>(instance_proc(held_instance, "vkGetPhysicalDeviceFeatures2"));
     query(device, features);
     portability.apply(device, *features);
+    if (deny_cube_arrays)
+        features->features.imageCubeArray = VK_FALSE;
     if (!reject_adapters)
         return;
     for (auto* extension = static_cast<VkBaseOutStructure*>(features->pNext); extension != nullptr;
@@ -270,6 +308,14 @@ VKAPI_ATTR void VKAPI_CALL features(VkPhysicalDevice device, VkPhysicalDeviceFea
             reinterpret_cast<VkPhysicalDeviceVulkan12Features*>(extension)->timelineSemaphore = VK_FALSE;
         }
     }
+}
+
+VKAPI_ATTR void VKAPI_CALL core_features(VkPhysicalDevice device, VkPhysicalDeviceFeatures* features_out) {
+    const auto query =
+        entry_point<PFN_vkGetPhysicalDeviceFeatures>(instance_proc(held_instance, "vkGetPhysicalDeviceFeatures"));
+    query(device, features_out);
+    if (deny_cube_arrays)
+        features_out->imageCubeArray = VK_FALSE;
 }
 
 VKAPI_ATTR void VKAPI_CALL properties(VkPhysicalDevice device, VkPhysicalDeviceProperties2* properties_out) {
@@ -477,6 +523,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
     denied_mipmap_feature = std::exchange(next_denied_mipmap_feature, VkFormatFeatureFlags{0});
     deny_mip_transfer_chain = std::exchange(deny_next_mip_transfer_chain, false);
     deny_sampled_storage_combination = std::exchange(deny_next_sampled_storage_combination, false);
+    deny_cube_arrays = std::exchange(deny_next_cube_arrays, false);
     portability.begin_instance();
     if (std::exchange(require_validation_off, false) && desc->enabledLayerCount != 0)
         return VK_ERROR_INITIALIZATION_FAILED;
@@ -710,7 +757,19 @@ VKAPI_ATTR void VKAPI_CALL bind_index_buffer(VkCommandBuffer command, VkBuffer b
     find<PFN_vkCmdBindIndexBuffer>(held_device, "vkCmdBindIndexBuffer")(command, buffer, offset, format);
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL end_commands(VkCommandBuffer command) {
+    setup_end_pause.park();
+    return find<PFN_vkEndCommandBuffer>(held_device, "vkEndCommandBuffer")(command);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL map_memory(VkDevice device, VkDeviceMemory memory, VkDeviceSize offset,
+                                          VkDeviceSize size, VkMemoryMapFlags flags, void** data) {
+    staging_map_pause.park();
+    return find<PFN_vkMapMemory>(device, "vkMapMemory")(device, memory, offset, size, flags, data);
+}
+
 VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, const VkAllocationCallbacks* allocator) {
+    staging_destroy_pause.park();
     {
         std::lock_guard lock(control);
         transfer_source.destroy(buffer);
@@ -736,6 +795,8 @@ VKAPI_ATTR VkResult VKAPI_CALL create_sampler(VkDevice device, const VkSamplerCr
 }
 
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const char* name) {
+    if (device == VK_NULL_HANDLE && allow_null_device_lookups)
+        return nullptr;
     require_fixture_device(device);
     const std::string_view symbol{name};
     held_device = device;
@@ -749,6 +810,10 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(bind_vertex_buffers);
     if (symbol == "vkCmdBindIndexBuffer")
         return entry_point<PFN_vkVoidFunction>(bind_index_buffer);
+    if (symbol == "vkEndCommandBuffer")
+        return entry_point<PFN_vkVoidFunction>(end_commands);
+    if (symbol == "vkMapMemory")
+        return entry_point<PFN_vkVoidFunction>(map_memory);
     if (symbol == "vkDestroyBuffer")
         return entry_point<PFN_vkVoidFunction>(destroy_buffer);
     if (symbol == "vkCreateImageView")
@@ -921,6 +986,42 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::deny_mipmap_blit_destination:
         next_denied_mipmap_feature = khaoz::gpu::abi_u32(VK_FORMAT_FEATURE_BLIT_DST_BIT);
         break;
+    case gpu_fixture_command::hold_setup_end:
+        setup_end_pause.arm();
+        break;
+    case gpu_fixture_command::await_setup_end:
+        setup_end_pause.await(lock);
+        break;
+    case gpu_fixture_command::release_setup_end:
+        setup_end_pause.release();
+        break;
+    case gpu_fixture_command::hold_staging_destroy:
+        staging_destroy_pause.arm();
+        break;
+    case gpu_fixture_command::await_staging_destroy:
+        staging_destroy_pause.await(lock);
+        break;
+    case gpu_fixture_command::release_staging_destroy:
+        staging_destroy_pause.release();
+        break;
+    case gpu_fixture_command::hold_staging_map:
+        staging_map_pause.arm();
+        break;
+    case gpu_fixture_command::await_staging_map:
+        staging_map_pause.await(lock);
+        break;
+    case gpu_fixture_command::release_staging_map:
+        staging_map_pause.release();
+        break;
+    case gpu_fixture_command::allow_null_device_lookups:
+        allow_null_device_lookups = true;
+        break;
+    case gpu_fixture_command::permit_sampled_storage_queries:
+        deny_sampled_storage_combination = false;
+        break;
+    case gpu_fixture_command::deny_cube_arrays:
+        deny_next_cube_arrays = true;
+        break;
     case gpu_fixture_command::deny_sampled_storage_combination:
         deny_next_sampled_storage_combination = true;
         break;
@@ -1078,6 +1179,8 @@ vkGetInstanceProcAddr(VkInstance instance, const char* name) {
         return entry_point<PFN_vkVoidFunction>(image_format_properties);
     if (symbol == "vkGetPhysicalDeviceFormatProperties")
         return entry_point<PFN_vkVoidFunction>(format_properties);
+    if (symbol == "vkGetPhysicalDeviceFeatures")
+        return entry_point<PFN_vkVoidFunction>(core_features);
     if (symbol == "vkGetPhysicalDeviceFeatures2")
         return entry_point<PFN_vkVoidFunction>(features);
     if (symbol == "vkGetDeviceProcAddr" && instance != VK_NULL_HANDLE) {
@@ -1089,6 +1192,8 @@ vkGetInstanceProcAddr(VkInstance instance, const char* name) {
 
 extern "C" __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
 vkGetDeviceProcAddr(VkDevice device, const char* name) {
+    if (device == VK_NULL_HANDLE && allow_null_device_lookups)
+        return nullptr;
     require_fixture_device(device);
     if (instance_proc == nullptr)
         return nullptr;

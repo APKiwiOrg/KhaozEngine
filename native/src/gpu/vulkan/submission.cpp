@@ -133,12 +133,15 @@ bool device::drain(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns) {
 
 void* device::map_staging(std::unique_lock<std::mutex>& lock, std::shared_ptr<buffer> target,
                           staging_map_request request) {
-    {
+    try {
         const auto serial = lock_texture_setup(lock, false);
         flush_texture_setup_locked(lock);
+        require_map_closed(target->mapping_mode(), {request.id, request.mode});
+        gpu::registry().inspect(token_, request.id, request.kind);
+    } catch (...) {
+        release_child(lock, std::move(target));
+        throw;
     }
-    require_map_closed(target->mapping_mode(), {request.id, request.mode});
-    gpu::registry().inspect(token_, request.id, request.kind);
     constexpr auto forever = std::numeric_limits<uint64_t>::max();
     const auto cutoff = request.mode == gpu::abi_u32(KHAOZ_GPU_MAP_WRITE) ? target->last_use : submitted_.load();
     const active_operation active{*this};

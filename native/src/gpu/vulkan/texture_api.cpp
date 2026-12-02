@@ -96,18 +96,37 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_update(khaoz_gpu_handle owner, khaoz_g
             return;
         }
 
-        if (target->staging->last_use > device.poll()) {
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_TEXTURE_BUSY,
-                   "The texture still has queued GPU accesses", id);
-        }
         const auto layout = target->layout(plane);
         const auto width = static_cast<uint32_t>(row_bytes);
-        auto* destination = static_cast<uint8_t*>(target->staging->map(abi_u32(KHAOZ_GPU_MAP_WRITE)));
-        destination += layout.offset + request.y * layout.row_pitch + request.x * target->texel_bytes();
-        const auto* source = static_cast<const uint8_t*>(data);
-        for (uint32_t row = 0; row < extent.height; ++row)
-            std::memcpy(destination + uint64_t{row} * layout.row_pitch, source + uint64_t{row} * width, width);
-        target->staging->unmap();
+        const auto destination_offset =
+            layout.offset + request.y * layout.row_pitch + request.x * target->texel_bytes();
+        const auto last_use = target->staging->last_use;
+        auto staging = target->staging;
+        constexpr auto write = abi_u32(KHAOZ_GPU_MAP_WRITE);
+        registry().set_map(id, write);
+        staging->reserve_map(write);
+        target.reset();
+        device.while_unlocked(lock, [&] {
+            auto lease = std::move(staging);
+            try {
+                if (last_use > device.poll()) {
+                    refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_TEXTURE_BUSY,
+                           "The texture still has queued GPU accesses", id);
+                }
+                device.require_live();
+                registry().inspect(owner, id, KHAOZ_GPU_KIND_TEXTURE);
+                auto* destination = static_cast<uint8_t*>(lease->map(write, false)) + destination_offset;
+                const auto* source = static_cast<const uint8_t*>(data);
+                for (uint32_t row = 0; row < extent.height; ++row)
+                    std::memcpy(destination + uint64_t{row} * layout.row_pitch, source + uint64_t{row} * width, width);
+                lease->unmap();
+            } catch (...) {
+                lease->cancel_map();
+                registry().clear_map_if_live(id);
+                throw;
+            }
+            registry().clear_map_if_live(id);
+        });
     });
 }
 

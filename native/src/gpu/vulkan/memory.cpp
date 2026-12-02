@@ -57,7 +57,7 @@ void buffer::read(uint32_t offset, void* data, uint32_t length) {
           {"vmaCopyAllocationToMemory", "Could not read buffer bytes"});
 }
 
-void* buffer::map(uint32_t mode) {
+void* buffer::map(uint32_t mode, bool publish) {
     void* data{};
     check(vmaMapMemory(allocator_, allocation_, &data), {"vmaMapMemory", "Could not map the buffer"});
     if (mode != gpu::abi_u32(KHAOZ_GPU_MAP_WRITE)) {
@@ -67,7 +67,8 @@ void* buffer::map(uint32_t mode) {
             check(result, {"vmaInvalidateAllocation", "Could not invalidate the mapped buffer"});
         }
     }
-    map_state_.store(mode + 1);
+    if (publish)
+        map_state_.store(mode + 1);
     return data;
 }
 

@@ -204,6 +204,7 @@ class device final : public gpu::backend_device {
     VkPhysicalDeviceFeatures enabled_features{};
 
   private:
+    friend struct device_activity_fixture;
     class active_operation {
       public:
         explicit active_operation(device& owner);

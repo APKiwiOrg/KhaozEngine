@@ -230,6 +230,7 @@ REQUIRED = {
     },
     "managed-gpu-render": {
         "KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage",
+        "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl",
     },
     "ctest-gpu-abi": set(),
     "ctest-gpu": set(),

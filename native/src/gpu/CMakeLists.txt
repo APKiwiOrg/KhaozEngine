@@ -163,6 +163,7 @@ if(BUILD_TESTING)
             LossRetainsAcceptedUploadUntilIdleIsEstablished DestroyDrainsWorkHeldInFlight
             PollAndReadDoNotWaitBehindAnActiveDrain PollAndReadDoNotWaitBehindSubmission ValidationSinkRunsOutsideSubmissionLock
             ValidationSinksCanCreateBuffersOnEachOthersDevices ValidationSinksCannotDestroyAnotherDeliveringDevice
+            FinalValidationSinkRefusesSameDeviceFrameBoundary
             ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice OrdinaryTextureMapDeliversValidation
             OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice
             PreciseShaderProgramRequiresFloatControls DescriptorFreeFailureReachesDeviceDiagnostics

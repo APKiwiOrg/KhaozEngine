@@ -17,9 +17,13 @@ public sealed class VulkanWaitFixture : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     delegate void Control(byte command);
 
-    public void LimitFragmentStorage() =>
+    public void LimitFragmentStorage() => Invoke(34);
+
+    public void LoseNextCounterRead() => Invoke(48);
+
+    void Invoke(byte command) =>
         Marshal.GetDelegateForFunctionPointer<Control>(
-            NativeLibrary.GetExport(_library, "gpu_fixture_control"))(34);
+            NativeLibrary.GetExport(_library, "gpu_fixture_control"))(command);
 
     public void Dispose() => NativeLibrary.Free(_library);
 }

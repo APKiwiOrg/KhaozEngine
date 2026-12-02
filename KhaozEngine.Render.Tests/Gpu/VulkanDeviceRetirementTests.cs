@@ -12,16 +12,20 @@ public sealed class VulkanDeviceRetirementTests
     {
         using var fixture = new VulkanDeviceFixture();
         using var buffer = fixture.Device.Factory.CreateBuffer(new(256, GpuBufferUsage.VertexBuffer));
-        using var list = fixture.RecordedList();
+        using var target = fixture.StagingBuffer();
+        using var list = fixture.OpenList(new FakeVulkanRenderApi(), new FakeVulkanTransferSink());
+        list.CopyBuffer(buffer, 0, target, 0, sizeof(uint));
+        list.End();
         fixture.Device.Submit(list);
+        ulong retainedBytes = (ulong)buffer.SizeInBytes + target.SizeInBytes;
         buffer.Dispose();
 
         fixture.Device.Present();
-        Assert.Equal(1UL, fixture.Device.ReadMemorySnapshot().LiveResourceCount.Value!.UInt64);
+        Assert.Equal(retainedBytes, fixture.Device.ReadMemorySnapshot().LogicalBufferBytes.Value!.UInt64);
         fixture.Semaphore.Completed = fixture.Timeline.LastSubmitted;
-        Assert.Equal(1UL, fixture.Device.ReadMemorySnapshot().LiveResourceCount.Value!.UInt64);
+        Assert.Equal(retainedBytes, fixture.Device.ReadMemorySnapshot().LogicalBufferBytes.Value!.UInt64);
         fixture.Device.Present();
-        Assert.Equal(0UL, fixture.Device.ReadMemorySnapshot().LiveResourceCount.Value!.UInt64);
+        Assert.Equal((ulong)target.SizeInBytes, fixture.Device.ReadMemorySnapshot().LogicalBufferBytes.Value!.UInt64);
     }
 
     [Theory]

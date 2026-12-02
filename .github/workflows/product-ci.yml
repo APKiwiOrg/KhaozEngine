@@ -685,9 +685,11 @@ jobs:
         run: |
           render="$RUNNER_TEMP/gpu-render"
           results="$RUNNER_TEMP/gpu-results"
+          scene='FullyQualifiedName=KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage'
+          boundary='FullyQualifiedName=KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl'
           KHAOZ_NATIVE_VULKAN_LOADER="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_wait_fixture.so" \
             dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
-            '/TestCaseFilter:FullyQualifiedName=KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage' \
+            "/TestCaseFilter:$scene|$boundary" \
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-preflight.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-preflight.trx" --suite managed-gpu-render
 

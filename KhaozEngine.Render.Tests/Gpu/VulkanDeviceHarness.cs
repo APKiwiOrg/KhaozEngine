@@ -140,12 +140,18 @@ namespace KhaozEngine.Tests.Gpu
         /// </summary>
         internal VulkanCommandList RecordedList()
         {
+            var list = OpenList();
+            list.End();
+            return list;
+        }
+
+        internal VulkanCommandList OpenList(IVulkanRenderApi? render = null, IVulkanTransferSink? transfers = null)
+        {
             var list = new VulkanCommandList(
                 new VulkanCommandPoolRing(CommandApi, FramesInFlight, Timeline, Device.Backpressure),
-                Device.Retired);
+                Device.Retired, render: render, transfers: transfers);
 
             list.Begin();
-            list.End();
             return list;
         }
 

@@ -221,8 +221,9 @@ maps and buffer readback only observe completion. Submit, ordinary maps, explici
 disposal and successful drains release completed recordings outside the device lock.
 `khaoz_gpu_device_frame_boundary` polls submitted work, recycles completed recordings' upload
 storage and frees their retired resources. Vulkan's boundary leaves incomplete submissions and
-queued setup alone, without taking the submission lock or waiting on the GPU. A lost device
-retains work for teardown.
+queued setup alone, without taking the submission lock or waiting on the GPU. It queries the live
+timeline even when caught up so an idle device can observe device loss. A lost device retains work
+for teardown.
 A descriptor free defers while its pool is busy. All release points retry these frees for
 already retired work, and subsequent allocation services the pending frees before using pool capacity.
 Recordings retain their resources through observed completion, including a submission that
@@ -237,6 +238,7 @@ diagnostics, and the ABI delivers them outside native locks at blocking call bou
 If a sink is already delivering diagnostics, frame boundaries, drains and maps leave messages for a later
 call. A validation sink borrows the message ID, name and UTF-8 text for the duration of delivery. The
 ABI refuses calls into the same device on the delivering thread with `KHAOZ_GPU_REASON_VALIDATION_REENTRY`.
+For the frame boundary, this refusal also applies during final delivery after the device token is detached.
 Calls from a sink defer exit delivery to the next blocking boundary or teardown. Teardown from a sink
 uses the same refusal when the target's delivery is busy. The
 managed candidate logs warnings and errors through the shared pump, which reports a strict

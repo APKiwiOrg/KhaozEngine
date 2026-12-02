@@ -27,7 +27,8 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp
         ../../tests/test_gpu_frame_boundary.cpp ../../tests/test_gpu_capability_contract.cpp
-        ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_resolve_lifetime.cpp)
+        ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_resolve_lifetime.cpp
+        ../../tests/test_gpu_staging_cleanup.cpp)
     foreach(case FrameBoundaryRoutesToTheOwningBackend FrameBoundaryRejectsAStaleDevice
         FrameBoundaryRejectsAResourceHandle)
         khaoz_add_doctest("gpu.Abi.${case}" 1
@@ -104,13 +105,15 @@ if(BUILD_TESTING)
     endif()
 
     set_target_properties(khaoz_native_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
-    set(resolve_lifetime_portable)
+    set(wait_portable)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        set(resolve_lifetime_portable PORTABLE "${portable_ctest}")
+        set(wait_portable PORTABLE "${portable_ctest}")
     endif()
-    khaoz_add_doctest(gpu.Wait.TeardownReleasesMipTextureWhileResolveGateWaiterIsParked 1 ${resolve_lifetime_portable}
-        --case-sensitive=true --test-suite=GpuWait --test-case=TeardownReleasesMipTextureWhileResolveGateWaiterIsParked)
-    set_tests_properties(gpu.Wait.TeardownReleasesMipTextureWhileResolveGateWaiterIsParked PROPERTIES LABELS gpu-driver)
+    foreach(case TeardownReleasesMipTextureWhileResolveGateWaiterIsParked StagingUpdateRetainsItsReservationUntilCleanup)
+        khaoz_add_doctest("gpu.Wait.${case}" 1 ${wait_portable}
+            --case-sensitive=true --test-suite=GpuWait "--test-case=${case}")
+        set_tests_properties("gpu.Wait.${case}" PROPERTIES LABELS gpu-driver)
+    endforeach()
 
     function(add_gpu_case name group case)
         set(portable)

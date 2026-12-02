@@ -72,12 +72,13 @@ void* buffer::map(uint32_t mode, bool publish) {
     return data;
 }
 
-void buffer::unmap() {
+void buffer::unmap(bool retire) {
     const VkResult result = mapping_mode() == gpu::abi_u32(KHAOZ_GPU_MAP_READ)
                                 ? VK_SUCCESS
                                 : vmaFlushAllocation(allocator_, allocation_, 0, size);
     vmaUnmapMemory(allocator_, allocation_);
-    map_state_.store(0);
+    if (retire)
+        cancel_map();
     check(result, {"vmaFlushAllocation", "Could not flush the mapped buffer"});
 }
 

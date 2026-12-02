@@ -19,6 +19,7 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
     {
         try
         {
+            using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.SupportProbe);
             using var device = Open(VulkanPhysicalDeviceSelection.FromEnvironment(), null,
                 VulkanValidationMode.Off, VulkanFramesInFlight.Default, HeadlessPurpose.SupportProbe).Device;
             return true;
@@ -89,6 +90,7 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
                 validation.Attach(ref desc.legacy);
             }
             selection.Attach(ref desc.legacy, context);
+            using var audit = validation?.AuditScope() ?? VulkanTestAudit.WithPump(null);
             khaoz_gpu_refusal refusal;
             int status = KhaozNative.khaoz_gpu_device_create(&desc.legacy, &handle, &refusal);
             if (status != 0) RefuseCreation(status, in refusal, selection, selecting: purpose != HeadlessPurpose.Diagnostics);

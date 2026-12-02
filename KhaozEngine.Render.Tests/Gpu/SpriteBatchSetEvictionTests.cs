@@ -29,8 +29,8 @@ namespace KhaozEngine.Tests.Gpu
             SpriteBatch batch = core.Batch;
             batch.SetEvictAfterFrames = 2;   // evict a texture's set after 2 frames unused (default 600)
 
-            Texture2D a = core.CreateTexture(Pixel, 1, 1);
-            Texture2D b = core.CreateTexture(Pixel, 1, 1);
+            using Texture2D a = core.CreateTexture(Pixel, 1, 1);
+            using Texture2D b = core.CreateTexture(Pixel, 1, 1);
 
             void Frame(params Texture2D[] texs)
             {
@@ -84,8 +84,8 @@ namespace KhaozEngine.Tests.Gpu
 
             // Two distinct textures, drawn to two distinct corners, so a wrong binding is a visible colour swap
             // rather than a silently identical white quad.
-            Texture2D a = core.CreateTexture(new byte[] { 220, 40, 40, 255 }, 1, 1);
-            Texture2D b = core.CreateTexture(new byte[] { 40, 80, 220, 255 }, 1, 1);
+            using Texture2D a = core.CreateTexture(new byte[] { 220, 40, 40, 255 }, 1, 1);
+            using Texture2D b = core.CreateTexture(new byte[] { 40, 80, 220, 255 }, 1, 1);
 
             void Frame(bool withA)
             {

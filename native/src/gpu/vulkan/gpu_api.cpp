@@ -34,7 +34,7 @@ device_creation creation_request(const khaoz_gpu_device_desc* input) {
 } // namespace
 
 void khaoz::vulkan::device::require_call(khaoz_gpu_handle owner) {
-    require_outside_validation(owner);
+    gpu::validation_delivery::require_outside(owner);
     std::lock_guard lock(mutex);
     require_live();
 }

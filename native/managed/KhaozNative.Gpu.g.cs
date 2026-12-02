@@ -1329,6 +1329,10 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_device_frame_boundary([NativeTypeName("khaoz_gpu_handle")] ulong device, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_device_wait([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("uint64_t")] ulong timeout_ns, [NativeTypeName("uint32_t *")] uint* completed, khaoz_gpu_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

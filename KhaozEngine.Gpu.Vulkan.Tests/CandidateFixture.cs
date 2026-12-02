@@ -48,7 +48,7 @@ internal sealed class CandidateFixture : IDisposable
         OmitInstanceExtensions = 45,
         FailNextInstanceCreation = 46,
         OmitInstanceLayers = 47,
-        LimitComputeDynamicUniforms = 51,
+        LimitComputeDynamicUniforms = 52,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -87,9 +87,30 @@ internal sealed class CandidateFixture : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     delegate uint ReadTransferSourceState();
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    delegate int CompleteWork();
+
+    internal enum TransferSource : uint { Unobserved, Live, Released }
+
     internal uint TransferSourceState()
         => Marshal.GetDelegateForFunctionPointer<ReadTransferSourceState>(
             NativeLibrary.GetExport(_library, "gpu_fixture_transfer_source_state"))();
+
+    internal TransferSource ObservedTransferSource() => (TransferSource)TransferSourceState();
+
+    internal bool TryCompleteSubmittedWork()
+    {
+        var complete = Marshal.GetDelegateForFunctionPointer<CompleteWork>(
+            NativeLibrary.GetExport(_library, "gpu_fixture_complete_submitted_work"));
+        const int NotReady = 1;
+        return complete() switch
+        {
+            0 => true,
+            NotReady => false,
+            int result => throw new InvalidOperationException(
+                $"The fixture could not complete submitted work (Vulkan result {result})."),
+        };
+    }
 
     internal void Invoke(Command command) => _control(command);
 

@@ -148,6 +148,8 @@ REQUIRED = {
             "CopyRejectsAResourceOwnedByAnotherCandidateDevice",
             "RecordedResourcesSurviveWrapperDisposal",
             "UnsupportedFeatureRefusesWithTheFeatureName",
+            "HeadlessPresentRefusesDisposal",
+            "HeadlessResizeIsIgnoredEvenAfterDisposal",
             "RefusedPinnedAdapterCarriesItsKey",
             "FragmentStorageLimitMatchesTheControlOnThePinnedAdapter",
             'CrossDeviceRefusalIdentifiesTheOffendingArgument(operation: "command-list", parameter: "cl")',
@@ -169,6 +171,9 @@ REQUIRED = {
         GPU_CLASS + case for case in (
             "ComputePipelineReportsTheDynamicUniformLimit",
             "InconclusiveWaitPreservesWorkForTheNextDrain",
+            "PresentRetainsABufferUntilItsSubmissionCompletes",
+            "PresentReclaimsDisposedBuffersEveryCompletedFrame",
+            "PresentDoesNotSubmitQueuedAttachmentSetup",
             "GraphicsPipelineReportsStageResourceLimit",
             "GraphicsPipelineReportsColorAttachmentBlendFormat",
             "UnusedVertexLayoutStreamDoesNotRequireABuffer(sameStream: False)",
@@ -225,6 +230,7 @@ REQUIRED = {
     },
     "managed-gpu-render": {
         "KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage",
+        "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl",
     },
     "ctest-gpu-abi": set(),
     "ctest-gpu": set(),

@@ -3,6 +3,7 @@
 #include "device.hpp"
 #include "gpu/dispatch.hpp"
 #include "gpu/handles.hpp"
+#include "gpu/validation_delivery.hpp"
 
 #include <bit>
 #include <exception>
@@ -26,7 +27,7 @@ inline auto try_device_for(khaoz_gpu_handle id) {
 
 template <class F> khaoz_status with_owner(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body) noexcept {
     return gpu::call(refusal, [&] {
-        require_outside_validation(owner);
+        gpu::validation_delivery::require_outside(owner);
         body();
     });
 }

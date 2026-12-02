@@ -339,7 +339,7 @@ def validate_public_header(include_root, path, contents):
     return guard, fixture_export_line
 
 
-def check_gpu_refusal_layout(include_root, target):
+def check_gpu_call_layouts(include_root, target):
     layouts = {
         "khaoz_gpu_device_desc_v2": (64, {"legacy": 0, "frames_in_flight": 56, "reserved": 60}),
         "khaoz_gpu_dynamic_offset_refusal": (24, {
@@ -351,7 +351,12 @@ def check_gpu_refusal_layout(include_root, target):
         }),
         "khaoz_gpu_refusal": (104, {"dynamic_offset": 80}),
     }
-    checks = ['#include "khaoz/khaoz_gpu.h"']
+    checks = [
+        '#include "khaoz/khaoz_gpu.h"',
+        '_Static_assert(_Generic(&khaoz_gpu_device_frame_boundary, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-frame-boundary-signature");',
+    ]
     for record, (size, offsets) in layouts.items():
         checks.append(f'_Static_assert(sizeof({record}) == {size}, "gpu-refusal-layout: {record} size");')
         for member, offset in offsets.items():
@@ -421,7 +426,7 @@ def source_check(root, exports):
         target_declarations, target_exports[rid] = c_declarations(include_root, umbrella, headers, fixture_exports, rid, target)
         declarations.update(target_declarations)
         if "gpu" in exports:
-            check_gpu_refusal_layout(include_root, target)
+            check_gpu_call_layouts(include_root, target)
     for path, kind, name in sorted(declarations):
         require_engine_name(path, name, ENGINE_CONSTANT if kind == "EnumConstantDecl" else ENGINE_NAME)
 

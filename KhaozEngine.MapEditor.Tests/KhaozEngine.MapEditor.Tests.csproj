@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <DefineConstants>$(DefineConstants);KE_VULKAN_SUITE_SERIALIZED_REPORTING</DefineConstants>
     <IsPackable>false</IsPackable>
     <OutputType>Library</OutputType>
     <!-- Pinned so moved files keep their KhaozEngine.Tests.* namespaces, consistent with every other split
@@ -9,6 +10,7 @@
     <ArchitectureTestSourceRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../test-shared'))</ArchitectureTestSourceRoot>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../KhaozEngine.TestSupport.Gpu/VulkanSuiteTestHost.cs" Link="VulkanSuiteTestHost.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />

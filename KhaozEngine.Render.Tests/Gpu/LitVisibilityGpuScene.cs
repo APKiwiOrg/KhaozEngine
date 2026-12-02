@@ -4,6 +4,7 @@ using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -18,7 +19,10 @@ public sealed class LitVisibilityGpuScene : IDisposable
     readonly byte[]? _receiverAlbedo;
     readonly TileGroundAntiTiling? _tileRelief;
 
+    readonly Action<IGpuDevice>? _beforeMaterial;
+
     public LitVisibilityGpuScene() { }
+    internal LitVisibilityGpuScene(Action<IGpuDevice> beforeMaterial) => _beforeMaterial = beforeMaterial;
     internal LitVisibilityGpuScene(int maxAttachments) => _maxAttachments = maxAttachments;
     internal LitVisibilityGpuScene(byte[] receiverAlbedo, TileGroundAntiTiling? tileRelief = null)
     {
@@ -40,26 +44,28 @@ public sealed class LitVisibilityGpuScene : IDisposable
     void Ensure()
     {
         if (_scene is not null) return;
-        _gpu = GpuDeviceContext.CreateHeadless();
-        IGpuDevice device = _device = _maxAttachments is int max
-            ? new SpyGpuDevice(_gpu.GpuDevice, maxColorAttachments: max) : _gpu.GpuDevice;
-        _color = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(W, H,
-            GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
-        _target = device.Factory.CreateFramebuffer(null, _color);
-        _commands = device.Factory.CreateCommandList();
-        _scene = new Scene3D(device, _target.Outputs,
-            new ShadowSettings { ShadowMapResolution = 512, ShadowCascadeCount = 3 }, requestLitVisibility: true);
+        GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
+        using var construction = new ResourceConstruction(gpu.GpuDevice.WaitForIdle);
+        construction.Own(gpu);
+        IGpuDevice device = _maxAttachments is int max
+            ? new SpyGpuDevice(gpu.GpuDevice, maxColorAttachments: max) : gpu.GpuDevice;
+        IGpuTexture color = construction.Own(device.Factory.CreateTexture(GpuTextureDescription.Texture2D(W, H,
+            GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled)));
+        IGpuFramebuffer target = construction.Own(device.Factory.CreateFramebuffer(null, color));
+        IGpuCommandList commands = construction.Own(device.Factory.CreateCommandList());
+        Scene3D scene = construction.Own(new Scene3D(device, target.Outputs,
+            new ShadowSettings { ShadowMapResolution = 512, ShadowCascadeCount = 3 }, requestLitVisibility: true));
         // Keep the certificate and visibility checks on the Display resolve.
-        _scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
+        scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
         GltfMesh plane = MeshPrimitives.Plane(12f, 12f);
-        var receiverMaps = _receiverAlbedo is null ? default : new Scene3D.SurfaceMaps(_scene.LoadTexture(_receiverAlbedo, 1, 1));
-        _plane = _receiverAlbedo is null ? _scene.LoadMesh(plane) : _scene.LoadMesh(plane, receiverMaps);
-        _box = _scene.LoadMesh(MeshPrimitives.Box(1f));
-        _handoffFloor = _scene.LoadMesh(MeshPrimitives.Tile(160f, .1f));
-        _handoffBox = _scene.LoadMesh(MeshPrimitives.Box(1.6f));
-        _white = _scene.LoadTexture([255, 255, 255, 255], 1, 1);
-        Scene3D.TextureHandle clear = _scene.LoadTexture([255, 255, 255, 0], 1, 1);
-        _cutout = _scene.LoadMesh(plane, new Scene3D.SurfaceMaps(clear, alphaCutoff: .5f));
+        var receiverMaps = _receiverAlbedo is null ? default : new Scene3D.SurfaceMaps(scene.LoadTexture(_receiverAlbedo, 1, 1));
+        _plane = _receiverAlbedo is null ? scene.LoadMesh(plane) : scene.LoadMesh(plane, receiverMaps);
+        _box = scene.LoadMesh(MeshPrimitives.Box(1f));
+        _handoffFloor = scene.LoadMesh(MeshPrimitives.Tile(160f, .1f));
+        _handoffBox = scene.LoadMesh(MeshPrimitives.Box(1.6f));
+        _white = scene.LoadTexture([255, 255, 255, 255], 1, 1);
+        Scene3D.TextureHandle clear = scene.LoadTexture([255, 255, 255, 0], 1, 1);
+        _cutout = scene.LoadMesh(plane, new Scene3D.SurfaceMaps(clear, alphaCutoff: .5f));
         var vertices = plane.Vertices.Select(v => new SkinnedVertex
         {
             Position = v.Position,
@@ -70,8 +76,8 @@ public sealed class LitVisibilityGpuScene : IDisposable
             BoneWeights = new Vector4(1, 0, 0, 0),
         }).ToArray();
         var skinMesh = new SkinnedGltfMesh(vertices, plane.Indices32, [Matrix4x4.Identity], [Matrix4x4.Identity]);
-        _skin = _receiverAlbedo is null ? _scene.LoadSkinnedMesh(skinMesh) : _scene.LoadSkinnedMesh(skinMesh, receiverMaps);
-        _skinCutout = _scene.LoadSkinnedMesh(skinMesh, new Scene3D.SurfaceMaps(clear, alphaCutoff: .5f));
+        _skin = _receiverAlbedo is null ? scene.LoadSkinnedMesh(skinMesh) : scene.LoadSkinnedMesh(skinMesh, receiverMaps);
+        _skinCutout = scene.LoadSkinnedMesh(skinMesh, new Scene3D.SurfaceMaps(clear, alphaCutoff: .5f));
         var splatLayers = GroundLayerImages.FlatSplatLayers(4);
         var tileLayers = GroundLayerImages.FlatGroundLayers(4);
         if (_receiverAlbedo is not null)
@@ -85,20 +91,30 @@ public sealed class LitVisibilityGpuScene : IDisposable
             tileLayers[0].FeatherBreakup = 0.5f;
             tileLayers[0].AntiTiling = tiling;
         }
-        var splat = _scene.LoadSplatMaterial(4, 4, splatLayers);
-        var tile = _scene.LoadTileGroundMaterial(4, 4, tileLayers);
+        _beforeMaterial?.Invoke(device);
+        var splat = scene.LoadSplatMaterial(4, 4, splatLayers);
+        var tile = scene.LoadTileGroundMaterial(4, 4, tileLayers);
         var groundVertices = plane.Vertices.Select(v => new ModelVertex(v.Position, v.Normal,
             new Vector4(1, 0, 0, 0), Vector2.Zero, new Vector4(0, 0, 1, 0))).ToArray();
-        _splat = _scene.LoadMesh(new GltfMesh(groundVertices, plane.Indices32), splat);
-        _tile = _scene.LoadMesh(new GltfMesh(groundVertices, plane.Indices32), tile);
+        _splat = scene.LoadMesh(new GltfMesh(groundVertices, plane.Indices32), splat);
+        _tile = scene.LoadMesh(new GltfMesh(groundVertices, plane.Indices32), tile);
         var foliageVertices = plane.Vertices.Select(v => new ModelVertex(
             v.Position + Vector3.UnitY, v.Normal, v.Color, v.Uv, v.Tangent))
             .Append(new ModelVertex(Vector3.Zero, Vector3.UnitY, Vector4.One)).ToArray();
         var foliageMesh = new GltfMesh(foliageVertices, plane.Indices32);
-        MeshHandle blade = _scene.LoadMesh(foliageMesh);
-        MeshHandle clippedBlade = _scene.LoadMesh(foliageMesh, new Scene3D.SurfaceMaps(clear, alphaCutoff: .5f));
-        _foliage = _scene.CreateFoliageBatch([new FoliageInstance(blade, Matrix4x4.Identity, .1f)]);
-        _foliageCutout = _scene.CreateFoliageBatch([new FoliageInstance(clippedBlade, Matrix4x4.Identity, .1f)]);
+        MeshHandle blade = scene.LoadMesh(foliageMesh);
+        MeshHandle clippedBlade = scene.LoadMesh(foliageMesh, new Scene3D.SurfaceMaps(clear, alphaCutoff: .5f));
+        FoliageBatch foliage = construction.Own(scene.CreateFoliageBatch([new FoliageInstance(blade, Matrix4x4.Identity, .1f)]));
+        FoliageBatch foliageCutout = construction.Own(scene.CreateFoliageBatch([new FoliageInstance(clippedBlade, Matrix4x4.Identity, .1f)]));
+        construction.Commit();
+        _gpu = gpu;
+        _device = device;
+        _color = color;
+        _target = target;
+        _commands = commands;
+        _foliage = foliage;
+        _foliageCutout = foliageCutout;
+        _scene = scene;
     }
 
     internal void Configure(bool motion, int samples = 1)

@@ -8,8 +8,6 @@
 
 namespace khaoz::vulkan {
 
-void require_outside_validation(khaoz_gpu_handle owner);
-
 struct validation {
     std::atomic_uint32_t errors{};
     VkDebugUtilsMessengerEXT messenger{};

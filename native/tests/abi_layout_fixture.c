@@ -1,5 +1,10 @@
 #include "khaoz/khaoz_gpu.h"
 
+_Static_assert(_Generic(&khaoz_gpu_device_frame_boundary,
+                   khaoz_status(KHAOZ_CALL*)(khaoz_gpu_handle, khaoz_gpu_refusal*): 1,
+                   default: 0),
+               "frame boundary signature");
+
 #include <stddef.h>
 
 typedef struct fixture_record {
@@ -315,6 +320,7 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_gpu_abi_layout(uint32_t member) {
         offsetof(khaoz_gpu_dispatch_desc, group_count_z),
         KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES,
         KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES,
+        sizeof(khaoz_gpu_handle),
     };
     return member < sizeof(layout) / sizeof(layout[0]) ? layout[member] : 0;
 }

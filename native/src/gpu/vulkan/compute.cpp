@@ -205,12 +205,19 @@ compute_pipeline::compute_pipeline(const VolkDeviceTable& api, VkDevice device,
 
 compute_pipeline::~compute_pipeline() { api_.vkDestroyPipeline(device_, handle, nullptr); }
 
+void device::require_compute_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands) {
+    gpu::validation_delivery::require_outside(owner);
+    std::lock_guard lock(mutex);
+    require_live();
+    require_recording(owner, commands);
+}
+
 khaoz_gpu_handle device::create_shader_program(khaoz_gpu_handle owner, khaoz_gpu_kind kind,
                                                const gpu::shader_program_request& request) {
     if (kind != KHAOZ_GPU_KIND_COMPUTE_PROGRAM)
         return backend_device::create_shader_program(owner, kind, request);
 
-    require_outside_validation(owner);
+    gpu::validation_delivery::require_outside(owner);
     const deliver_validation_on_exit delivery{*this};
     std::unique_lock lock(mutex);
     require_live();
@@ -224,7 +231,7 @@ khaoz_gpu_handle device::create_shader_program(khaoz_gpu_handle owner, khaoz_gpu
 }
 
 khaoz_gpu_handle device::create_compute_pipeline(khaoz_gpu_handle owner, const gpu::compute_pipeline_request& request) {
-    require_outside_validation(owner);
+    gpu::validation_delivery::require_outside(owner);
     const deliver_validation_on_exit delivery{*this};
     std::unique_lock lock(mutex);
     require_live();
@@ -255,7 +262,7 @@ khaoz_gpu_handle device::create_compute_pipeline(khaoz_gpu_handle owner, const g
 // The registry distinguishes pipeline and command handles by kind.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 void device::set_compute_pipeline(khaoz_gpu_handle owner, khaoz_gpu_handle commands, khaoz_gpu_handle pipeline) {
-    require_outside_validation(owner);
+    gpu::validation_delivery::require_outside(owner);
     const deliver_validation_on_exit delivery{*this};
     std::unique_lock lock(mutex);
     require_live();
@@ -271,7 +278,7 @@ void device::set_compute_pipeline(khaoz_gpu_handle owner, khaoz_gpu_handle comma
 
 void device::set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                       const gpu::resource_set_binding& binding) {
-    require_outside_validation(owner);
+    gpu::validation_delivery::require_outside(owner);
     std::unique_lock lock(mutex);
     require_live();
     const command_list_lock serial(*this, lock, {owner, commands});
@@ -285,7 +292,7 @@ void device::set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle c
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The registry checks device and command-list kinds.
 gpu::dispatch_groups device::compute_dispatch_limits(khaoz_gpu_handle owner, khaoz_gpu_handle commands) {
-    require_outside_validation(owner);
+    gpu::validation_delivery::require_outside(owner);
     std::unique_lock lock(mutex);
     require_live();
     const command_list_lock serial(*this, lock, {owner, commands});
@@ -296,7 +303,7 @@ gpu::dispatch_groups device::compute_dispatch_limits(khaoz_gpu_handle owner, kha
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The registry checks device and command-list kinds.
 void device::dispatch_compute(khaoz_gpu_handle owner, khaoz_gpu_handle commands, const gpu::dispatch_groups& groups) {
-    require_outside_validation(owner);
+    gpu::validation_delivery::require_outside(owner);
     const deliver_validation_on_exit delivery{*this};
     std::unique_lock lock(mutex);
     require_live();

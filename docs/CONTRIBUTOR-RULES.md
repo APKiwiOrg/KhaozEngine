@@ -268,8 +268,8 @@ In this repository:
   `cross-platform-gpu.yml`). Run it on demand with the cross-platform-gpu `renderTestFilter` input set to
   `Category=Diagnostic`. Issue #491 is the precedent: a wall-clock bound that flaked on a loaded shared runner.
 - Rule 14's reference is `tools/Renderer.Perf.Tooling.Tests`, outside `KhaozEngine.slnx`. It runs on the free
-  `tooling-validation.yml` workflow when its own inputs change, never in the engine full suite. `tools/Items.Benchmark.Tests` and
-  `tools/NavCapture.Research.Tests` follow the same pattern. Which project a tooling family lives in is the owner's
+  `tooling-validation.yml` workflow when its own inputs change, never in the engine full suite. `tools/Items.Benchmark.Tests`,
+  `tools/NavCapture.Research.Tests` and `tools/PhysicsTrace.Tests` follow the same pattern. Which project a tooling family lives in is the owner's
   decision, family by family, and moving one means out of the engine's default CI run, never deletion.
 - Rule 6's shared helpers include `test-shared` (allocation measurement, serialized reporting) and each area
   test project's fixtures. Process-global state still needs a `DisableParallelization` collection (see
@@ -327,7 +327,7 @@ resolved roots include this exact project, also build the offline verifier requi
 Canonical project selection uses actual file identity, never a basename match. Ordinary engine CI and
 native engine shards never run or discover the tooling suite. `tooling-validation.yml` owns its free
 three-OS validation and the prerequisite gate for separately authorized renderer campaigns.
-Its `select` job is bounded at five minutes and watches the inputs of the four free tooling suites
+Its `select` job is bounded at five minutes and watches the inputs of the free tooling suites
 on main pushes and pull requests. A new commit on a pull request cancels older runs in its PR group.
 Main pushes, manual dispatches, reusable calls, label removals and reruns each have their own run
 group, so no later event can interrupt a renderer prerequisite and a retried older run cannot cancel

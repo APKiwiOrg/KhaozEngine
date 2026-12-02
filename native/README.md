@@ -420,7 +420,7 @@ Calls restore the caller's FP controls before returning. The ABI exposes only en
 and opaque tokens.
 The build flag audit keeps Jolt settings out of shared sources and allows the JPEG thumbnail
 decoder's source-local rounding option.
-The dynamics CTest executable isolates its allocation counter's process-wide operator replacements.
+The dynamics and checkpoint CTest executables isolate their process-wide allocation replacements.
 
 World creation accepts a scratch arena from 1 byte through 256 MiB. A size outside that range
 returns `KHAOZ_ERROR_INVALID_ARGUMENT`. Failure to allocate the initial arena returns
@@ -506,14 +506,16 @@ capsule-feature address. Public records and locomotion continue to use represent
 The checkpoint area captures a world between steps for restore by the exact same native build and
 schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
 the completed tick and Jolt solver state. Restore allocates an independent world and rebinds captured
-tokens. A bounded read by restored shape token returns the archived authored leaves, vertices and indices.
+tokens. The native world checks each rebound body, shape, logical ID and mobility together before the adapter
+admits its evidence. A bounded read by restored shape token returns the archived authored leaves, vertices and indices.
 The adapter rebuilds its authored-address inventories and admits the restored evidence under the new
 world's write interval before returning it. An excluded view still filters out its excluded shapes.
 
 [PhysicsTrace](../tools/PhysicsTrace/) runs the portable little-endian ordered world recipe. It hashes
 named scalar fields for body state, queries, contacts and retained solver values without hashing ABI
 padding. A comparison reports the first different field and tick. The command stream is portable
-between RIDs. Checkpoint bytes are local to the native build that wrote them.
+between RIDs. Checkpoint bytes are local to the native build that wrote them. The
+[trace tooling tests](../tools/PhysicsTrace.Tests/) run in tooling validation without a native library.
 
 ## Managed loader
 

@@ -2,10 +2,51 @@
 
 #include "khaoz/khaoz_checkpoint.h"
 
+#include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <memory_resource>
 #include <new>
 #include <vector>
+
+namespace {
+
+class FailingWriterAllocation {
+  public:
+    FailingWriterAllocation(const khaoz_counts& counts, bool header) : counts_(counts), header_(header) {
+        active = this;
+    }
+    ~FailingWriterAllocation() { active = nullptr; }
+    FailingWriterAllocation(const FailingWriterAllocation&) = delete;
+    FailingWriterAllocation& operator=(const FailingWriterAllocation&) = delete;
+
+    static bool should_fail() { return active && (active->counts_.required != 0) == active->header_; }
+
+  private:
+    static thread_local const FailingWriterAllocation* active;
+    const khaoz_counts& counts_;
+    bool header_;
+};
+
+thread_local const FailingWriterAllocation* FailingWriterAllocation::active = nullptr;
+
+} // namespace
+
+void* operator new(std::size_t size) {
+    if (FailingWriterAllocation::should_fail())
+        throw std::bad_alloc{};
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): The checkpoint test executable replaces scalar allocation.
+    if (void* memory = std::malloc(size == 0 ? 1 : size))
+        return memory;
+    throw std::bad_alloc{};
+}
+
+void operator delete(void* memory) noexcept {
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Match the test executable's scalar allocation.
+    std::free(memory);
+}
+
+void operator delete(void* memory, std::size_t) noexcept { ::operator delete(memory); }
 
 namespace {
 
@@ -144,6 +185,30 @@ TEST_SUITE("physics_checkpoint") {
         CHECK(counts.written == 0);
         CHECK(counts.required == 0);
         CHECK_FALSE(read_checkpoint(world.token).empty());
+    }
+
+    TEST_CASE("CheckpointWriterFailuresReportSaveFailedAndLeaveDestinationUntouched") {
+        const CheckpointWorld world;
+        REQUIRE(world.add_box(11) != 0);
+        const auto valid = read_checkpoint(world.token);
+        constexpr uint8_t sentinel = 137;
+        std::vector<uint8_t> destination(valid.size(), sentinel);
+        khaoz_counts counts{};
+        const auto attempt = [&](bool header) {
+            const FailingWriterAllocation failure(counts, header);
+            return khaoz_physics_checkpoint_read(world.token, destination.data(), uint32_t(destination.size()),
+                                                 &counts);
+        };
+
+        khaoz_status status = KHAOZ_OK;
+        SUBCASE("topology payload") { status = attempt(false); }
+        SUBCASE("header") { status = attempt(true); }
+
+        CHECK(status == KHAOZ_ERROR_OUT_OF_MEMORY);
+        CHECK(khaoz_physics_checkpoint_failure() == KHAOZ_CHECKPOINT_SAVE_FAILED);
+        CHECK(counts.written == 0);
+        CHECK(std::ranges::all_of(destination, [](uint8_t byte) { return byte == sentinel; }));
+        CHECK(read_checkpoint(world.token) == valid);
     }
 
     TEST_CASE("CheckpointRefusesWrongBuildBeforePublishingAWorld") {

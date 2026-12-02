@@ -31,15 +31,16 @@ set_property(SOURCE ${checkpoint_fp_boundaries} TARGET_DIRECTORY khaoz_native_ph
     APPEND PROPERTY COMPILE_OPTIONS ${checkpoint_fp_options})
 
 if(BUILD_TESTING)
-    add_library(khaoz_native_physics_checkpoint_tests OBJECT
+    add_executable(khaoz_native_physics_checkpoint_tests
+        "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_physics_checkpoint.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_checkpoint_solver_trace.cpp")
     target_include_directories(khaoz_native_physics_checkpoint_tests PRIVATE
         "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_physics_checkpoint_tests PRIVATE
-        Jolt khaoz_native_doctest khaoz_native_warnings Threads::Threads)
+        khaoz_native_objects Jolt khaoz_native_doctest khaoz_native_warnings Threads::Threads)
     target_compile_options(khaoz_native_physics_checkpoint_tests PRIVATE ${physics_precise_options})
-    target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_physics_checkpoint_tests>)
     target_sources(khaoz_native_abi_layout_fixture PRIVATE "${PROJECT_SOURCE_DIR}/tests/checkpoint_layout_fixture.c")
-    khaoz_add_doctest(physics.Checkpoint 8 --case-sensitive=true --test-suite=physics_checkpoint)
+    khaoz_add_doctest(physics.Checkpoint 9 TARGET khaoz_native_physics_checkpoint_tests
+        --case-sensitive=true --test-suite=physics_checkpoint)
 endif()

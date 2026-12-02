@@ -89,6 +89,13 @@ internal sealed unsafe class NativeWorldHandle : SafeHandle
         return token;
     }
 
+    internal int ValidateCheckpointBody(khaoz_checkpoint_body_binding binding)
+    {
+        int status = KhaozNative.khaoz_physics_checkpoint_validate_body(Token, &binding);
+        GC.KeepAlive(this);
+        return status;
+    }
+
     internal int ReadCheckpointShape(ulong shape, khaoz_checkpoint_shape_record kind, void* destination,
         uint capacity, khaoz_counts* counts)
     {

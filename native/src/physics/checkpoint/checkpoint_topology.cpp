@@ -92,14 +92,15 @@ bool rigid_constraint_settings(std::span<const uint8_t> bytes, uint32_t kind) {
     uint32_t type;
     CheckpointReader header(bytes);
     header(type);
+    const auto spring = JPH_RTTI(JPH::SixDOFConstraintSettings)->GetHash();
     switch (kind) {
     case KHAOZ_CONSTRAINT_BALL_SOCKET:
     case KHAOZ_CONSTRAINT_WELD:
-        return type == JPH_RTTI(JPH::SixDOFConstraintSettings)->GetHash();
+        return type == spring;
     case KHAOZ_CONSTRAINT_HINGE:
-        return type == JPH_RTTI(JPH::HingeConstraintSettings)->GetHash();
+        return type == spring || type == JPH_RTTI(JPH::HingeConstraintSettings)->GetHash();
     case KHAOZ_CONSTRAINT_SLIDER:
-        return type == JPH_RTTI(JPH::SliderConstraintSettings)->GetHash();
+        return type == spring || type == JPH_RTTI(JPH::SliderConstraintSettings)->GetHash();
     case KHAOZ_CONSTRAINT_DISTANCE:
         return type == JPH_RTTI(JPH::DistanceConstraintSettings)->GetHash();
     default:

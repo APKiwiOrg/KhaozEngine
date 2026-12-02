@@ -145,6 +145,7 @@ class World {
     khaoz_status read_trace_settings(uint8_t* dst, uint32_t cap, khaoz_counts& counts) const;
     static khaoz_status restore_checkpoint(std::span<const uint8_t> bytes, khaoz_token& token,
                                            khaoz_checkpoint_failure_reason& failure);
+    khaoz_status validate_checkpoint_body(const khaoz_checkpoint_body_binding& binding) const;
     khaoz_status checkpoint_shape(khaoz_token shape, CheckpointShapeRecord kind, void* dst, uint32_t cap,
                                   khaoz_counts& counts) const;
 

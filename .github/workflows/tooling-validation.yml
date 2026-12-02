@@ -5,6 +5,13 @@ on:
   push:
     branches: [main]
     paths:
+      - 'tools/PhysicsTrace/**'
+      - 'tools/PhysicsTrace.Tests/**'
+      - 'KhaozEngine.Physics.Jolt/**'
+      - 'KhaozEngine.Physics/**'
+      - 'native/KhaozEngine.Native.csproj'
+      - 'native/managed/**'
+      - 'build/StageNativeAssets.targets'
       - 'tools/Coverage.Verify/**'
       - 'tools/Coverage.Verify.Tests/**'
       - 'build/FloatUlp.cs'
@@ -118,6 +125,13 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, unlabeled]
     paths:
+      - 'tools/PhysicsTrace/**'
+      - 'tools/PhysicsTrace.Tests/**'
+      - 'KhaozEngine.Physics.Jolt/**'
+      - 'KhaozEngine.Physics/**'
+      - 'native/KhaozEngine.Native.csproj'
+      - 'native/managed/**'
+      - 'build/StageNativeAssets.targets'
       - 'tools/Coverage.Verify/**'
       - 'tools/Coverage.Verify.Tests/**'
       - 'build/FloatUlp.cs'
@@ -233,7 +247,7 @@ on:
       suite:
         description: Explicit tooling suite
         type: choice
-        options: [renderer, items, nav, coverage]
+        options: [renderer, items, nav, coverage, physics-trace]
         default: renderer
   workflow_call:
     inputs:
@@ -281,6 +295,8 @@ jobs:
       nav: ${{ steps.select.outputs.nav }}
       coverage-matrix: ${{ steps.select.outputs.coverage-matrix }}
       coverage: ${{ steps.select.outputs.coverage }}
+      physics-trace-matrix: ${{ steps.select.outputs.physics-trace-matrix }}
+      physics-trace: ${{ steps.select.outputs.physics-trace }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -299,7 +315,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -euo pipefail
-          case "$SUITE" in renderer|items|nav|coverage) ;; *) echo 'Unknown tooling suite' >&2; exit 1 ;; esac
+          case "$SUITE" in renderer|items|nav|coverage|physics-trace) ;; *) echo 'Unknown tooling suite' >&2; exit 1 ;; esac
           if [[ "$SELECTION_EVENT" == workflow_call ]]; then REQUESTED_SHA=$CALL_SHA; fi
           args=(--event "$SELECTION_EVENT" --ref "$REQUESTED_SHA" --trusted-ref "$TRUSTED_SHA")
           if [[ "$SELECTION_EVENT" == push || "$SELECTION_EVENT" == pull_request ]]; then
@@ -310,7 +326,7 @@ jobs:
               args+=(--changed-file "$RUNNER_TEMP/tooling-changed.txt")
             fi
           fi
-          for suite in renderer items nav coverage; do
+          for suite in renderer items nav coverage physics-trace; do
             matrix='{"include":[]}'
             if [[ "$SELECTION_EVENT" == push || "$SELECTION_EVENT" == pull_request || "$SUITE" == "$suite" ]]; then
               matrix=$(python3 scripts/renderer-tooling-selection.py "${args[@]}" --suite "$suite")
@@ -548,6 +564,28 @@ jobs:
             coverage-inventory.txt
             TestResults/coverage.trx
           if-no-files-found: error
+
+  physics-trace:
+    needs: select
+    if: needs.select.outputs.physics-trace == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select.outputs.physics-trace-matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test physics trace tooling
+        shell: bash
+        run: |
+          mkdir -p local-feed
+          dotnet test tools/PhysicsTrace.Tests/PhysicsTrace.Tests.csproj -c Release
 
   renderer-result:
     needs: [select, renderer]

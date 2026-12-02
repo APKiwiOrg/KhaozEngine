@@ -10,6 +10,8 @@ public enum PhysicsCheckpointFailure
     Corrupt = (int)khaoz_checkpoint_failure_reason.KHAOZ_CHECKPOINT_CORRUPT,
     SourceNotCaptured = (int)khaoz_checkpoint_failure_reason.KHAOZ_CHECKPOINT_SOURCE_NOT_CAPTURED,
     SaveFailed = (int)khaoz_checkpoint_failure_reason.KHAOZ_CHECKPOINT_SAVE_FAILED,
+    ForeignSource = (int)khaoz_checkpoint_failure_reason.KHAOZ_CHECKPOINT_FOREIGN_SOURCE,
+    RestoredObjectRemoved = (int)khaoz_checkpoint_failure_reason.KHAOZ_CHECKPOINT_RESTORED_OBJECT_REMOVED,
 }
 
 public sealed class PhysicsCheckpointException : PhysicsWorldException
@@ -23,7 +25,9 @@ public sealed class PhysicsCheckpointException : PhysicsWorldException
     private static PhysicsWorldFailureReason ToWorldReason(PhysicsCheckpointFailure reason) => reason switch
     {
         PhysicsCheckpointFailure.WrongBuild or PhysicsCheckpointFailure.WrongSchema => PhysicsWorldFailureReason.Unsupported,
-        PhysicsCheckpointFailure.SourceNotCaptured => PhysicsWorldFailureReason.StaleHandle,
+        PhysicsCheckpointFailure.SourceNotCaptured or PhysicsCheckpointFailure.RestoredObjectRemoved =>
+            PhysicsWorldFailureReason.StaleHandle,
+        PhysicsCheckpointFailure.ForeignSource => PhysicsWorldFailureReason.WrongWorld,
         PhysicsCheckpointFailure.SaveFailed => PhysicsWorldFailureReason.OutOfMemory,
         _ => PhysicsWorldFailureReason.InvalidArgument,
     };

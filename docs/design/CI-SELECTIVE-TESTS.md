@@ -310,12 +310,16 @@ tooling suite. Its `select` job is bounded at five minutes, and its Scope step s
 independently from the changed paths. The automatic push and pull request filters are exactly the
 selector's inputs, including sources linked by `RendererPerfShared.props`, and the selector fixture
 fails when a filter misses an input or lists a path no suite reads. A base commit that is missing
-from the checkout selects all four suites. General scripts and hooks select Product CI's tooling
-stage. Changes to the tooling workflow itself select all four suites. Manual dispatch and the
+from the checkout selects every tooling suite. General scripts and hooks select Product CI's tooling
+stage. Changes to the tooling workflow itself select every tooling suite. Manual dispatch and the
 reusable prerequisite validate the requested suite. A new commit on a pull request supersedes older
 runs in its PR group. Main pushes, manual dispatches, reusable calls, label removals and reruns use
 run-specific groups to protect the renderer prerequisite for paid runs and isolate label changes.
 A rerun keeps its old commit and would cancel the current run if it joined the PR group.
+
+The `physics-trace` route runs `tools/PhysicsTrace.Tests` on hosted Ubuntu. The suite checks
+named scalar comparisons and stored trace digests with managed inputs. Checkpoint replay
+runs with the Jolt adapter's native tests.
 
 The same selector routes Items benchmark inputs to the explicit outside-solution
 `tools/Items.Benchmark.Tests/Items.Benchmark.Tests.csproj` suite on hosted Ubuntu. Dispatch selects

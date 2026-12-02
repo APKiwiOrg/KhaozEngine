@@ -65,6 +65,9 @@ khaoz_status World::read_checkpoint(uint8_t* dst, uint32_t cap, khaoz_counts& co
 } catch (const CheckpointSaveFailure& error) {
     failure = KHAOZ_CHECKPOINT_SAVE_FAILED;
     return error.status;
+} catch (...) {
+    failure = KHAOZ_CHECKPOINT_SAVE_FAILED;
+    throw;
 }
 
 khaoz_status World::restore_checkpoint(std::span<const uint8_t> bytes, khaoz_token& token,
@@ -136,8 +139,10 @@ khaoz_token World::checkpoint_token(khaoz_token source) const noexcept {
 
 khaoz_status World::rebind_checkpoint(khaoz_token source, khaoz_token& rebound,
                                       khaoz_checkpoint_failure_reason& failure) const {
-    if (checkpoint_source_ == 0 || Token::identity(source) != checkpoint_source_)
+    if (checkpoint_source_ == 0 || Token::identity(source) != checkpoint_source_) {
+        failure = KHAOZ_CHECKPOINT_FOREIGN_SOURCE;
         return KHAOZ_ERROR_WRONG_OWNER;
+    }
     const auto binding = checkpoint_bindings_.find(source);
     if (binding == checkpoint_bindings_.end()) {
         failure = KHAOZ_CHECKPOINT_SOURCE_NOT_CAPTURED;
@@ -156,7 +161,23 @@ khaoz_status World::rebind_checkpoint(khaoz_token source, khaoz_token& rebound,
     }
     if (status == KHAOZ_OK)
         rebound = token;
+    else if (status == KHAOZ_ERROR_STALE_HANDLE)
+        failure = KHAOZ_CHECKPOINT_RESTORED_OBJECT_REMOVED;
     return status;
+}
+
+khaoz_status World::validate_checkpoint_body(const khaoz_checkpoint_body_binding& binding) const {
+    const auto owner = logical_ids_.find(binding.logical_id);
+    if (checkpoint_source_ == 0 || owner == logical_ids_.end() || owner->second != binding.body ||
+        shape_token(binding.body) != binding.shape)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    const BodyEntry* entry;
+    if (const auto status = bodies_.find(binding.body, entry); status != KHAOZ_OK)
+        return status;
+    const JPH::BodyLockRead lock(physics_.GetBodyLockInterface(), entry->id);
+    if (!lock.SucceededAndIsInBroadPhase())
+        return KHAOZ_ERROR_INTERNAL;
+    return mobility(lock.GetBody()) == binding.mobility ? KHAOZ_OK : KHAOZ_ERROR_INVALID_ARGUMENT;
 }
 
 khaoz_status World::checkpoint_shape(khaoz_token shape, CheckpointShapeRecord kind, void* dst, uint32_t cap,

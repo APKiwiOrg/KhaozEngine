@@ -19,7 +19,8 @@ internal sealed class JoltWorldGate
         nameof(khaoz_physics_rebase_readback), nameof(khaoz_physics_preview_rebase),
         nameof(khaoz_physics_checkpoint_read), nameof(khaoz_physics_checkpoint_restore),
         nameof(khaoz_physics_checkpoint_failure), nameof(khaoz_physics_checkpoint_rebind),
-        nameof(khaoz_physics_checkpoint_shape), nameof(khaoz_physics_trace_settings),
+        nameof(khaoz_physics_checkpoint_validate_body), nameof(khaoz_physics_checkpoint_shape),
+        nameof(khaoz_physics_trace_settings),
     ];
 
     internal static NativeWorldHandle CreateNative(khaoz_world_desc descriptor)

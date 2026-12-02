@@ -64,6 +64,7 @@ public sealed class PhysicsBatchTests
 
             layout = (delegate* unmanaged[Cdecl]<uint, uint, uint>)NativeLibrary.GetExport(fixture, "khaoz_test_checkpoint_layout");
             CheckLayout<khaoz_trace_scalar_header>(layout, 0);
+            CheckLayout<khaoz_checkpoint_body_binding>(layout, 1);
         }
         finally
         {

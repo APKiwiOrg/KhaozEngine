@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Security.Cryptography;
-using System.Text.Json;
 using KhaozEngine.Tools.PhysicsTrace;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Physics;
@@ -44,9 +43,11 @@ public sealed class PhysicsCheckpointTests
     }
 
     [NativeTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void RestoreRetainsSpringJointState(bool weld)
+    [InlineData(ConstraintKind.BallSocket)]
+    [InlineData(ConstraintKind.Weld)]
+    [InlineData(ConstraintKind.Hinge)]
+    [InlineData(ConstraintKind.Slider)]
+    public void RestoreRetainsSpringJointState(ConstraintKind kind)
     {
         const float step = 1f / 60f;
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -54,8 +55,14 @@ public sealed class PhysicsCheckpointTests
             new DynamicBodyDescription(1));
         var a = ConstraintAttachment.OnBody(body);
         var b = ConstraintAttachment.AtWorld(Vector3.UnitY);
-        var joint = weld ? ConstraintDescription.WeldJoint(a, b, Vector3.Zero)
-            : ConstraintDescription.BallSocketJoint(a, b, Vector3.Zero, Vector3.Zero);
+        var joint = kind switch
+        {
+            ConstraintKind.BallSocket => ConstraintDescription.BallSocketJoint(a, b, Vector3.Zero, Vector3.Zero),
+            ConstraintKind.Weld => ConstraintDescription.WeldJoint(a, b, Vector3.Zero),
+            ConstraintKind.Hinge => ConstraintDescription.HingeJoint(a, b, Vector3.Zero, Vector3.Zero, Vector3.UnitZ, Vector3.UnitZ),
+            ConstraintKind.Slider => ConstraintDescription.SliderJoint(a, b, Vector3.Zero, Vector3.Zero, Vector3.UnitX, -2, 2),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
         world.AddConstraint(joint with { Stiffness = 20, DampingRatio = 0.7f });
         world.Step(step);
 
@@ -64,19 +71,6 @@ public sealed class PhysicsCheckpointTests
         world.Step(step);
         restored.Step(step);
         Assert.Equal(CanonicalTickFields.Capture(world, []).Hash, CanonicalTickFields.Capture(restored, []).Hash);
-    }
-
-    [NativeFact]
-    public void TraceDiffNamesFirstChangedScalar()
-    {
-        PhysicsTickRecord first = new(12, [new("body[4].linear.x", 0x3f800000)]);
-        PhysicsTickRecord changed = new(12, [new("body[4].linear.x", 0x40000000)]);
-        var expected = new TraceFile([first]);
-        var actual = new TraceFile([changed]);
-
-        Assert.Equal(new TraceDifference(12, "body[4].linear.x", 0x3f800000, 0x40000000),
-            CanonicalTickFields.FirstDifference(expected, actual));
-        Assert.False(CanonicalTickFields.Hash(first).AsSpan().SequenceEqual(CanonicalTickFields.Hash(changed)));
     }
 
     [NativeFact]
@@ -149,24 +143,48 @@ public sealed class PhysicsCheckpointTests
             ((IPhysicsCapsuleGeometryQueries)selected).SweepCapsuleCertified(probe, Pose.At(start), 5 * Vector3.UnitX).Status);
     }
 
-    [NativeFact]
-    public unsafe void CheckpointRebindRejectsPostCaptureAllocation()
+    [NativeTheory]
+    [InlineData(PhysicsCheckpointFailure.SourceNotCaptured, PhysicsWorldFailureReason.StaleHandle)]
+    [InlineData(PhysicsCheckpointFailure.ForeignSource, PhysicsWorldFailureReason.WrongWorld)]
+    [InlineData(PhysicsCheckpointFailure.RestoredObjectRemoved, PhysicsWorldFailureReason.StaleHandle)]
+    public unsafe void CheckpointRebindReportsWhyAValidCheckpointCannotBind(PhysicsCheckpointFailure reason,
+        PhysicsWorldFailureReason worldReason)
     {
-        using var source = NativeWorldHandle.Create(new khaoz_world_desc
+        var descriptor = new khaoz_world_desc
         {
             byte_size = (uint)sizeof(khaoz_world_desc), abi_version = KhaozNative.KHAOZ_NATIVE_ABI_VERSION,
             body_capacity = 16, pair_capacity = 64, contact_capacity = 64, scratch_capacity = 1024 * 1024,
-        });
+        };
+        using var source = NativeWorldHandle.Create(descriptor);
+        ulong captured = AddBox(source, 11);
         khaoz_counts counts = default;
         Assert.Equal((int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY, source.ReadCheckpoint(null, 0, &counts));
         byte[] data = new byte[counts.required];
         fixed (byte* dst = data)
             Assert.Equal(0, source.ReadCheckpoint(dst, (uint)data.Length, &counts));
         using var restored = NativeWorldHandle.Restore(data);
-        ulong token = AddBox(source, 11);
-        AddBox(restored, 42);
+        ulong restoredBody = restored.RebindCheckpoint(captured);
+
+        using var foreign = reason == PhysicsCheckpointFailure.ForeignSource ? NativeWorldHandle.Create(descriptor) : null;
+        ulong token = captured;
+        switch (reason)
+        {
+            case PhysicsCheckpointFailure.SourceNotCaptured:
+                token = AddBox(source, 12);
+                AddBox(restored, 42);
+                break;
+            case PhysicsCheckpointFailure.ForeignSource:
+                token = AddBox(foreign!, 11);
+                break;
+            case PhysicsCheckpointFailure.RestoredObjectRemoved:
+                PhysicsBatch.Apply(restored, khaoz_operation_tag.KHAOZ_OP_REMOVE_STATIC,
+                    new khaoz_remove_static { body = new khaoz_reference { token = restoredBody }, logical_id = 11 });
+                break;
+        }
+
         var failure = Assert.Throws<PhysicsCheckpointException>(() => restored.RebindCheckpoint(token));
-        Assert.Equal(PhysicsCheckpointFailure.SourceNotCaptured, failure.Reason);
+        Assert.Equal(reason, failure.Reason);
+        Assert.Equal(worldReason, ((PhysicsWorldException)failure).Reason);
 
         static ulong AddBox(NativeWorldHandle world, ulong id) => PhysicsBatch.Apply(world,
             khaoz_operation_tag.KHAOZ_OP_ADD_STATIC_BOX, new khaoz_static_box
@@ -340,6 +358,34 @@ public sealed class PhysicsCheckpointTests
     }
 
     [NativeFact]
+    public void RestoreRefusesCoherentPacketWithAnotherLiveBodyToken()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var shape = new BoxShape(Vector3.One);
+        var first = world.AddDynamic(shape, Pose.Identity, new DynamicBodyDescription(1));
+        var second = world.AddDynamic(shape, Pose.At(new Vector3(5, 0, 0)), new DynamicBodyDescription(1));
+        byte[] checkpoint = world.ReadCheckpoint();
+        using var control = JoltPhysicsWorld.Restore(checkpoint);
+        Assert.Equal(world.GetDynamicPose(first), control.GetDynamicPose(first));
+        Assert.Equal(world.GetDynamicPose(second), control.GetDynamicPose(second));
+        Assert.NotEqual(control.GetDynamicPose(first), control.GetDynamicPose(second));
+
+        int metadataStart = 16 + BinaryPrimitives.ReadInt32LittleEndian(checkpoint.AsSpan(8));
+        const int firstDynamicBody = 56;
+        const int dynamicRowBytes = 32;
+        var firstToken = checkpoint.AsSpan(metadataStart + firstDynamicBody, sizeof(ulong));
+        checkpoint.AsSpan(metadataStart + firstDynamicBody + dynamicRowBytes, sizeof(ulong)).CopyTo(firstToken);
+        Seal(checkpoint);
+
+        var failure = Assert.Throws<PhysicsEvidencePublicationException>(() =>
+        {
+            using var restored = JoltPhysicsWorld.Restore(checkpoint);
+        });
+        Assert.Equal(PhysicsEvidencePublicationFailure.StageRejected, failure.Reason);
+        Assert.Equal(world.CompletedTick, failure.PendingTick);
+    }
+
+    [NativeFact]
     public void UnchangedVelocityResetsRetainedSleepStateBeforeTheOutcomesDiverge()
     {
         using var control = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
@@ -444,20 +490,6 @@ public sealed class PhysicsCheckpointTests
 
         var field = Assert.Single(trace.Ticks[0].Fields, row => row.Path == "body[1].position.x");
         Assert.Equal((ulong)BitConverter.SingleToUInt32Bits(-1), field.Bits);
-    }
-
-    [NativeFact]
-    public void TraceReaderRefusesACorruptStoredDigest()
-    {
-        var tick = new PhysicsTickRecord(1, [new("body[1].linear.x", 1)]);
-        using var control = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new TraceFile([tick])));
-        Assert.Equal(tick.Hash, Program.ReadTrace(control).Ticks[0].Hash);
-
-        byte[] invalid = tick.Hash;
-        invalid[0] ^= 1;
-        using var corrupt = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(
-            new { Ticks = new[] { new { tick.Tick, tick.Fields, Hash = invalid } } }));
-        Assert.Throws<InvalidDataException>(() => Program.ReadTrace(corrupt));
     }
 
     private static void Seal(Span<byte> checkpoint)

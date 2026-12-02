@@ -147,6 +147,7 @@ public sealed partial class JoltPhysicsWorld
         for (int row = 0; row < statics; row++)
         {
             var (id, install) = ReadInstall();
+            ValidateInstall(id, install, (uint)khaoz_mobility.KHAOZ_MOBILITY_STATIC);
             if (!_statics.TryAdd(id, install))
                 throw Corrupt();
         }
@@ -157,7 +158,10 @@ public sealed partial class JoltPhysicsWorld
             var (id, install) = ReadInstall();
             uint mobility = reader.ReadUInt32();
             if (mobility is not ((uint)khaoz_mobility.KHAOZ_MOBILITY_KINEMATIC or (uint)khaoz_mobility.KHAOZ_MOBILITY_DYNAMIC) ||
-                _statics.ContainsKey(id) || !_dynamics.TryAdd(id, (install, mobility)))
+                _statics.ContainsKey(id))
+                throw Corrupt();
+            ValidateInstall(id, install, mobility);
+            if (!_dynamics.TryAdd(id, (install, mobility)))
                 throw Corrupt();
         }
 
@@ -201,6 +205,20 @@ public sealed partial class JoltPhysicsWorld
             if (id <= 0 || id >= _nextBodyId || revision > (ulong)_geometryGeneration)
                 throw Corrupt();
             return (id, new khaoz_installed_shape { body = body, shape = shape, generation = revision });
+        }
+
+        void ValidateInstall(int id, in khaoz_installed_shape install, uint mobility)
+        {
+            int status = _native.ValidateCheckpointBody(new khaoz_checkpoint_body_binding
+            {
+                body = install.body,
+                shape = install.shape,
+                logical_id = (ulong)id,
+                mobility = mobility,
+            });
+            if (status == (int)khaoz_status_code.KHAOZ_ERROR_INVALID_ARGUMENT)
+                throw new PhysicsEvidencePublicationException(tick, _geometryGeneration);
+            PhysicsBatch.Check(status);
         }
 
         static DynamicBodyHandle? Body(int id) => id == 0 ? null : new DynamicBodyHandle(id);

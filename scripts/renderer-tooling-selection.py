@@ -70,6 +70,18 @@ COVERAGE_WATCHED = (
 )
 
 
+PHYSICS_TRACE_WATCHED = (
+    'tools/PhysicsTrace/**', 'tools/PhysicsTrace.Tests/**',
+    'KhaozEngine.Physics.Jolt/**', 'KhaozEngine.Physics/**',
+    'native/KhaozEngine.Native.csproj', 'native/managed/**',
+    'build/StageNativeAssets.targets', 'scripts/renderer-tooling-selection.py',
+    'scripts/tests/renderer-tooling-selection.test.py', '.github/workflows/tooling-validation.yml',
+    '.gitattributes', '.testhealth-baseline', '.filesize-baseline',
+    'Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props',
+    'nuget.config', 'global.json', '.config/dotnet-tools.json',
+)
+
+
 def watched_paths(suite='renderer'):
     if suite == 'items':
         return ITEMS_WATCHED
@@ -77,6 +89,8 @@ def watched_paths(suite='renderer'):
         return NAV_WATCHED
     if suite == 'coverage':
         return COVERAGE_WATCHED
+    if suite == 'physics-trace':
+        return PHYSICS_TRACE_WATCHED
     links = ET.parse(ROOT / 'test-shared/RendererPerfShared.props').iter('Compile')
     return (*WATCHED, *(node.attrib['Include'].removeprefix('$(RendererPerfRepositoryRoot)/') for node in links))
 
@@ -84,7 +98,7 @@ def watched_paths(suite='renderer'):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--event', required=True, choices=('push', 'pull_request', 'workflow_call', 'workflow_dispatch'))
-    parser.add_argument('--suite', default='renderer', choices=('renderer', 'items', 'nav', 'coverage'))
+    parser.add_argument('--suite', default='renderer', choices=('renderer', 'items', 'nav', 'coverage', 'physics-trace'))
     parser.add_argument('--ref', required=True, dest='requested')
     parser.add_argument('--trusted-ref', default='')
     parser.add_argument('--changed', action='append', default=[])

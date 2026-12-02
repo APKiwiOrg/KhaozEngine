@@ -31,6 +31,7 @@ ROSTER = [
     'tools/Items.Benchmark.Tests/Items.Benchmark.Tests.csproj',
     'tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj',
     'tools/Physics.Rebase.Perf.Tests/Physics.Rebase.Perf.Tests.csproj',
+    'tools/PhysicsTrace.Tests/PhysicsTrace.Tests.csproj',
     'tools/PhysicsTrace/PhysicsTrace.csproj',
     'tools/Renderer.Perf.Tests/Renderer.Perf.Tests.csproj',
     'tools/Renderer.Perf.Tooling.Tests/Renderer.Perf.Tooling.Tests.csproj',

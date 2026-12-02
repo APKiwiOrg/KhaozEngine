@@ -11,6 +11,23 @@ internal enum khaoz_checkpoint_failure_reason
     KHAOZ_CHECKPOINT_CORRUPT = 4,
     KHAOZ_CHECKPOINT_SOURCE_NOT_CAPTURED = 5,
     KHAOZ_CHECKPOINT_SAVE_FAILED = 6,
+    KHAOZ_CHECKPOINT_FOREIGN_SOURCE = 7,
+    KHAOZ_CHECKPOINT_RESTORED_OBJECT_REMOVED = 8,
+}
+
+internal partial struct khaoz_checkpoint_body_binding
+{
+    [NativeTypeName("khaoz_token")]
+    public ulong body;
+
+    [NativeTypeName("khaoz_token")]
+    public ulong shape;
+
+    [NativeTypeName("uint64_t")]
+    public ulong logical_id;
+
+    [NativeTypeName("uint32_t")]
+    public uint mobility;
 }
 
 internal enum khaoz_checkpoint_shape_record
@@ -49,6 +66,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_physics_checkpoint_rebind([NativeTypeName("khaoz_token")] ulong world, [NativeTypeName("khaoz_token")] ulong source, [NativeTypeName("khaoz_token *")] ulong* rebound);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_physics_checkpoint_validate_body([NativeTypeName("khaoz_token")] ulong world, [NativeTypeName("const khaoz_checkpoint_body_binding *")] khaoz_checkpoint_body_binding* binding);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

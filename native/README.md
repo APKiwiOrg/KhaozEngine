@@ -505,9 +505,10 @@ capsule-feature address. Public records and locomotion continue to use represent
 
 The checkpoint area captures a world between steps for restore by the exact same native build and
 schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
-the completed tick and Jolt solver state. Restore allocates an independent world and rebinds captured
-tokens. The native world checks each rebound body, shape, logical ID and mobility together before the adapter
-admits its evidence. A bounded read by restored shape token returns the archived authored leaves, vertices and indices.
+the completed tick and Jolt solver state. Restore reconstructs an independent world and rebinds
+captured tokens. It validates spring joint limits and springs before creating each joint and checks the
+restored motor modes before publishing the world. The native world checks each rebound body, shape,
+logical ID and mobility together before the adapter admits its evidence. A bounded read by restored shape token returns the archived authored leaves, vertices and indices.
 The adapter rebuilds its authored-address inventories and admits the restored evidence under the new
 world's write interval before returning it. An excluded view still filters out its excluded shapes.
 

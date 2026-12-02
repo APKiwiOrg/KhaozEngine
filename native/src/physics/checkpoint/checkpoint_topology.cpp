@@ -1,4 +1,5 @@
 #include "checkpoint_archive.hpp"
+#include "physics/dynamics/spring_joint_axes.hpp"
 #include "physics/world/fp_scope.hpp"
 #include "physics/world/world.hpp"
 
@@ -286,7 +287,7 @@ void World::restore_constraints(CheckpointReader& in) {
         auto entry = std::make_shared<ConstraintEntry>();
         constraint_fields(in, *entry);
         if (Token::identity(entry->token) != checkpoint_source_ || !filled.insert(entry->token).second ||
-            !logical_ids.insert(entry->logical_id).second || entry->drive > KHAOZ_DRIVE_DISTANCE_LENGTH ||
+            !logical_ids.insert(entry->logical_id).second || !constraint_drive_supported(*entry) ||
             (entry->body_a == 0 && entry->body_b == 0))
             throw InvalidCheckpoint{};
         const auto source_token = entry->token;
@@ -323,6 +324,11 @@ void World::restore_constraints(CheckpointReader& in) {
         entry->settings = JPH::DynamicCast<JPH::TwoBodyConstraintSettings>(decoded.Get());
         if (!entry->settings)
             throw InvalidCheckpoint{};
+        if (const auto* spring = JPH::DynamicCast<JPH::SixDOFConstraintSettings>(decoded.Get())) {
+            const JPH::SpringSettings tuning(JPH::ESpringMode::FrequencyAndDamping, entry->frequency, entry->damping);
+            if (!SpringJointAxes::settings_match(*spring, entry->kind, tuning))
+                throw InvalidCheckpoint{};
+        }
         entry->joint = entry->settings->Create(*a, *b);
         auto* slot = constraints_.restore_slot(entry->token);
         if (!entry->joint || !slot)
@@ -331,6 +337,16 @@ void World::restore_constraints(CheckpointReader& in) {
         *slot = std::move(entry);
         checkpoint_bindings_.emplace(source_token, (*slot)->token);
     }
+}
+
+bool World::restored_spring_motors_match() const {
+    bool match = true;
+    constraints_.for_each([&](const auto& entry) {
+        if (match && entry->joint->GetSubType() == JPH::EConstraintSubType::SixDOF)
+            match =
+                SpringJointAxes::motor_states_match(static_cast<const JPH::SixDOFConstraint&>(*entry->joint), *entry);
+    });
+    return match;
 }
 
 void World::save_tick(CheckpointWriter& out) const {

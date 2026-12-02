@@ -165,6 +165,7 @@ class World {
     void restore_bodies(CheckpointReader& in);
     void save_constraints(CheckpointWriter& out) const;
     void restore_constraints(CheckpointReader& in);
+    bool restored_spring_motors_match() const;
     void save_tick(CheckpointWriter& out) const;
     void restore_tick(CheckpointReader& in);
     khaoz_token checkpoint_token(khaoz_token source) const noexcept;

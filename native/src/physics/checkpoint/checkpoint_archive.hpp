@@ -18,6 +18,13 @@
 
 namespace khaoz::physics {
 
+inline uint64_t checkpoint_checksum(std::span<const uint8_t> payload) {
+    uint64_t result = 14695981039346656037ull;
+    for (const auto byte : payload)
+        result = (result ^ byte) * 1099511628211ull;
+    return result;
+}
+
 struct InvalidCheckpoint final : std::exception {};
 
 struct CheckpointSaveFailure final : std::exception {

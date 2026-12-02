@@ -1,5 +1,7 @@
 #include "physics/world/world.hpp"
 
+#include "spring_joint_axes.hpp"
+
 #include "physics/world/fp_scope.hpp"
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -10,7 +12,6 @@
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 
 #include <cmath>
-#include <span>
 
 namespace khaoz::physics {
 namespace {
@@ -27,26 +28,9 @@ bool has_effective_angular_stop(const khaoz_constraint_desc& desc) {
     return desc.has_angular_limit != 0 && (desc.minimum > -JPH::JPH_PI || desc.maximum < JPH::JPH_PI);
 }
 
-bool valid_drive(const khaoz_constraint_desc& desc) {
-    switch (desc.drive) {
-    case KHAOZ_DRIVE_NONE:
-        return true;
-    case KHAOZ_DRIVE_HINGE_VELOCITY:
-    case KHAOZ_DRIVE_HINGE_ANGLE:
-        return desc.kind == KHAOZ_CONSTRAINT_HINGE;
-    case KHAOZ_DRIVE_SLIDER_VELOCITY:
-    case KHAOZ_DRIVE_SLIDER_POSITION:
-        return desc.kind == KHAOZ_CONSTRAINT_SLIDER;
-    case KHAOZ_DRIVE_DISTANCE_LENGTH:
-        return desc.kind == KHAOZ_CONSTRAINT_DISTANCE;
-    default:
-        return false;
-    }
-}
-
 bool valid_constraint(const khaoz_constraint_desc& desc) {
     if (desc.logical_id == 0 || (desc.a.body == 0 && desc.b.body == 0) || desc.a.body == desc.b.body ||
-        !valid_drive(desc) || !finite(desc.a.anchor) ||
+        !constraint_drive_supported(desc) || !finite(desc.a.anchor) ||
         (desc.kind != KHAOZ_CONSTRAINT_WELD && !finite(desc.b.anchor)) || !std::isfinite(desc.stiffness) ||
         !std::isfinite(desc.damping_ratio))
         return false;
@@ -74,18 +58,12 @@ JPH::TwoBodyConstraint* build_spring_joint(JPH::Body& a, JPH::Body& b, JPH::Vec3
                                            const JPH::SpringSettings& spring) {
     const bool hinge = desc.kind == KHAOZ_CONSTRAINT_HINGE;
     const bool slider = desc.kind == KHAOZ_CONSTRAINT_SLIDER;
-    constexpr Axis rotation_axes[]{Axis::RotationX, Axis::RotationY, Axis::RotationZ};
-    const auto alignment_axes = desc.kind == KHAOZ_CONSTRAINT_BALL_SOCKET
-                                    ? std::span<const Axis>{}
-                                    : std::span<const Axis>{rotation_axes}.subspan(hinge ? 1u : 0u);
+    const auto alignment_axes = SpringJointAxes::position_axes(desc.kind);
     JPH::SixDOFConstraintSettings settings;
     settings.mSpace = local;
     settings.mPosition1 = point_a;
     settings.mPosition2 = point_b;
-    for (auto axis : {Axis::TranslationX, Axis::TranslationY, Axis::TranslationZ}) {
-        settings.MakeFixedAxis(axis);
-        settings.mLimitsSpringSettings[axis] = spring;
-    }
+    SpringJointAxes::configure(settings, desc.kind, spring);
 
     if (hinge || slider) {
         settings.mAxisX1 = axis(desc.a.axis);
@@ -104,15 +82,13 @@ JPH::TwoBodyConstraint* build_spring_joint(JPH::Body& a, JPH::Body& b, JPH::Vec3
             settings.mAxisY2 = JPH::Quat::sFromTo(settings.mAxisX2, axis_b) * settings.mAxisY2;
             settings.mAxisX2 = axis_b;
         }
-        for (auto axis : alignment_axes)
-            settings.mMotorSettings[axis].mSpringSettings = spring;
     }
 
     auto* joint = static_cast<JPH::SixDOFConstraint*>(create_joint(settings, a, b, entry));
     for (auto axis : alignment_axes)
         joint->SetMotorState(axis, JPH::EMotorState::Position);
     if (entry.drive != KHAOZ_DRIVE_NONE) {
-        const auto drive_axis = slider ? Axis::TranslationX : Axis::RotationX;
+        const auto drive_axis = SpringJointAxes::drive_axis(desc.kind);
         auto& motor = joint->GetMotorSettings(drive_axis);
         if (slider)
             motor.SetForceLimit(entry.max_force);

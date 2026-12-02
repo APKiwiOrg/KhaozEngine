@@ -13,13 +13,6 @@ constexpr uint32_t schema = 4;
 constexpr std::string_view build = KHAOZ_CHECKPOINT_BUILD " " __DATE__ " " __TIME__;
 constexpr size_t header_size = 3 * sizeof(uint32_t) + build.size() + sizeof(uint64_t);
 
-uint64_t checksum(std::span<const uint8_t> payload) {
-    uint64_t result = 14695981039346656037ull;
-    for (const auto byte : payload)
-        result = (result ^ byte) * 1099511628211ull;
-    return result;
-}
-
 template <class Archive, class Desc> void descriptor(Archive& ar, Desc& desc) {
     ar(desc.gravity, desc.body_capacity, desc.pair_capacity, desc.contact_capacity, desc.scratch_capacity,
        desc.worker_mode);
@@ -57,7 +50,7 @@ khaoz_status World::read_checkpoint(uint8_t* dst, uint32_t cap, khaoz_counts& co
     header(magic, schema);
     for (const auto c : build)
         header(uint8_t(c));
-    header(uint32_t(payload.bytes().size()), checksum(payload.bytes()));
+    header(uint32_t(payload.bytes().size()), checkpoint_checksum(payload.bytes()));
     std::memcpy(dst, header.bytes().data(), header_size);
     std::memcpy(dst + header_size, payload.bytes().data(), payload.bytes().size());
     counts.written = counts.required;
@@ -95,7 +88,7 @@ khaoz_status World::restore_checkpoint(std::span<const uint8_t> bytes, khaoz_tok
     const auto payload = bytes.subspan(header_size);
     if (payload.size() < size)
         return refuse(KHAOZ_CHECKPOINT_TRUNCATED, KHAOZ_ERROR_INVALID_ARGUMENT);
-    if (payload.size() != size || checksum(payload) != hash)
+    if (payload.size() != size || checkpoint_checksum(payload) != hash)
         return refuse(KHAOZ_CHECKPOINT_CORRUPT, KHAOZ_ERROR_INVALID_ARGUMENT);
 
     const FpScope fp;
@@ -117,7 +110,8 @@ khaoz_status World::restore_checkpoint(std::span<const uint8_t> bytes, khaoz_tok
         world->checkpoint_source_ = source;
         world->restore_topology(reader);
         CheckpointRecorder state(reader.blob());
-        if (!reader.empty() || !world->physics_.RestoreState(state) || !state.consumed())
+        if (!reader.empty() || !world->physics_.RestoreState(state) || !state.consumed() ||
+            !world->restored_spring_motors_match())
             throw InvalidCheckpoint{};
         register_world(std::move(world), token);
         return KHAOZ_OK;

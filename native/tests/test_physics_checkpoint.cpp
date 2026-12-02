@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
 #include "khaoz/khaoz_checkpoint.h"
+#include "khaoz/khaoz_dynamics.h"
+#include "physics/checkpoint/checkpoint_archive.hpp"
 
 #include <algorithm>
 #include <array>
@@ -64,6 +66,15 @@ class CheckpointWorld {
 
     khaoz_token add_box(uint64_t logical_id) const;
 
+    template <class T> khaoz_token apply(uint32_t tag, const T& payload) const {
+        const khaoz_operation operation{tag, 0, sizeof(payload)};
+        khaoz_operation_result result{};
+        khaoz_operation_error error{};
+        const khaoz_batch_view batch{&operation, &payload, &result, 1, sizeof(payload), 1};
+        REQUIRE(khaoz_physics_apply(token, &batch, &error) == KHAOZ_OK);
+        return result.token;
+    }
+
     khaoz_token token{};
 };
 
@@ -78,12 +89,7 @@ std::vector<uint8_t> read_checkpoint(khaoz_token world) {
 
 khaoz_token CheckpointWorld::add_box(uint64_t logical_id) const {
     const khaoz_static_box box{logical_id, {1, 1, 1}, {{}, {0, 0, 0, 1}}, 1, 0};
-    const khaoz_operation operation{KHAOZ_OP_ADD_STATIC_BOX, 0, sizeof(box)};
-    khaoz_operation_result result{};
-    khaoz_operation_error error{};
-    const khaoz_batch_view batch{&operation, &box, &result, 1, sizeof(box), 1};
-    REQUIRE(khaoz_physics_apply(token, &batch, &error) == KHAOZ_OK);
-    return result.token;
+    return apply(KHAOZ_OP_ADD_STATIC_BOX, box);
 }
 
 class FailingRecorderAllocation final : public std::pmr::memory_resource {
@@ -209,6 +215,88 @@ TEST_SUITE("physics_checkpoint") {
         CHECK(counts.written == 0);
         CHECK(std::ranges::all_of(destination, [](uint8_t byte) { return byte == sentinel; }));
         CHECK(read_checkpoint(world.token) == valid);
+    }
+
+    TEST_CASE("CheckpointRejectsSpringJointTaggedAsAnIncompatibleHinge") {
+        const CheckpointWorld source;
+        const khaoz_pose identity{{}, {0, 0, 0, 1}};
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, identity, {1, 1, 1}};
+        const khaoz_shape_desc shape{&leaf, nullptr, nullptr, 1, 0, 0};
+        const khaoz_body_install body{71, identity, KHAOZ_MOBILITY_DYNAMIC, 1, 1, 0, 1};
+        const khaoz_rigid_motion motion{{}, {}, -1.0f};
+        khaoz_installed_shape installed{};
+        khaoz_operation_error error{};
+        REQUIRE(khaoz_physics_install_dynamic(source.token, &shape, &body, &motion, &installed, &error) == KHAOZ_OK);
+
+        khaoz_constraint_desc constraint{};
+        constraint.logical_id = 83;
+        constraint.a.body = installed.body;
+        constraint.a.axis = {1, 0, 0};
+        constraint.b.world_pose = identity;
+        SUBCASE("slider with travel") {
+            constraint.kind = KHAOZ_CONSTRAINT_SLIDER;
+            constraint.minimum = -1;
+            constraint.maximum = 2;
+            constraint.stiffness = 20;
+            constraint.damping_ratio = 0.7f;
+        }
+        SUBCASE("weld with default spring settings") {
+            constraint.kind = KHAOZ_CONSTRAINT_WELD;
+            constraint.stiffness = 2;
+            constraint.damping_ratio = 1;
+        }
+        const auto joint = source.apply(KHAOZ_OP_ADD_CONSTRAINT, constraint);
+        auto bytes = read_checkpoint(source.token);
+        khaoz_token output = 0;
+        REQUIRE(khaoz_physics_checkpoint_restore(bytes.data(), uint32_t(bytes.size()), &output) == KHAOZ_OK);
+        const CheckpointWorld control(output);
+        REQUIRE(control.token != 0);
+
+        using khaoz::physics::checkpoint_checksum;
+        using khaoz::physics::CheckpointReader;
+        using khaoz::physics::CheckpointWriter;
+        const std::span packet(bytes);
+        constexpr size_t footer = sizeof(uint32_t) + sizeof(uint64_t);
+        std::span<uint8_t> payload, digest;
+        for (size_t offset = 2 * sizeof(uint32_t); offset + footer < packet.size(); ++offset) {
+            const auto candidate = packet.subspan(offset + footer);
+            CheckpointReader header(packet.subspan(offset, footer));
+            uint32_t length{};
+            uint64_t hash{};
+            header(length, hash);
+            if (length == candidate.size() && hash == checkpoint_checksum(candidate)) {
+                payload = candidate;
+                digest = packet.subspan(offset + sizeof(length), sizeof(hash));
+                break;
+            }
+        }
+        REQUIRE_FALSE(payload.empty());
+        CheckpointWriter prefix;
+        prefix(joint, constraint.logical_id, constraint.a.body, constraint.b.body);
+        const auto row = std::ranges::search(payload, prefix.bytes());
+        REQUIRE_FALSE(row.empty());
+        CHECK(std::ranges::search(row.end(), payload.end(), prefix.bytes().begin(), prefix.bytes().end()).empty());
+        const std::span kind_bytes(row.end(), payload.end());
+        REQUIRE(kind_bytes.size() >= sizeof(uint32_t));
+        CheckpointReader kind_reader(kind_bytes.first(sizeof(uint32_t)));
+        uint32_t kind{};
+        kind_reader(kind);
+        REQUIRE(kind == constraint.kind);
+        CheckpointWriter replacement;
+        replacement(uint32_t(KHAOZ_CONSTRAINT_HINGE));
+        std::ranges::copy(replacement.bytes(), row.end());
+        CheckpointWriter sealed;
+        sealed(checkpoint_checksum(payload));
+        std::ranges::copy(sealed.bytes(), digest.begin());
+
+        output = 0;
+        const auto status = khaoz_physics_checkpoint_restore(bytes.data(), uint32_t(bytes.size()), &output);
+        const auto reason = khaoz_physics_checkpoint_failure();
+        if (output != 0)
+            CHECK(khaoz_physics_world_destroy(output) == KHAOZ_OK);
+        CHECK(status == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(reason == KHAOZ_CHECKPOINT_CORRUPT);
+        CHECK(output == 0);
     }
 
     TEST_CASE("CheckpointRefusesWrongBuildBeforePublishingAWorld") {

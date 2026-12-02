@@ -25,6 +25,23 @@ struct ConstraintEntry {
     float damping = 0;
 };
 
+bool constraint_drive_supported(const auto& constraint) {
+    switch (constraint.drive) {
+    case KHAOZ_DRIVE_NONE:
+        return true;
+    case KHAOZ_DRIVE_HINGE_VELOCITY:
+    case KHAOZ_DRIVE_HINGE_ANGLE:
+        return constraint.kind == KHAOZ_CONSTRAINT_HINGE;
+    case KHAOZ_DRIVE_SLIDER_VELOCITY:
+    case KHAOZ_DRIVE_SLIDER_POSITION:
+        return constraint.kind == KHAOZ_CONSTRAINT_SLIDER;
+    case KHAOZ_DRIVE_DISTANCE_LENGTH:
+        return constraint.kind == KHAOZ_CONSTRAINT_DISTANCE;
+    default:
+        return false;
+    }
+}
+
 khaoz_status prepare_constraint(JPH::BodyInterface& bodies, JPH::Body* a, JPH::Body* b,
                                 const khaoz_constraint_desc& desc, ConstraintEntry& entry,
                                 khaoz_operation_error& error);

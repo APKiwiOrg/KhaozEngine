@@ -253,6 +253,8 @@ REQUIRED = {
             'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-matrix-control")',
             'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-msaa-copy-control")',
             'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-msaa-copy-candidate")',
+            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-transfer-control")',
+            'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-transfer-candidate")',
             "MipCreationRefusesMultisampling",
             "MipCreationRefusesUnavailableAdapterFeatures(feature: 35)",
             "MipCreationRefusesUnavailableAdapterFeatures(feature: 36)",

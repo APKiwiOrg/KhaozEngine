@@ -25,6 +25,8 @@ public sealed partial class CandidateTests
     [InlineData("texture-probe-msaa-copy-candidate")]
     [InlineData("texture-probe-matrix-control")]
     [InlineData("texture-probe-matrix-candidate")]
+    [InlineData("texture-probe-transfer-control")]
+    [InlineData("texture-probe-transfer-candidate")]
     public async Task TextureAdmissionRefusalsMatchControl(string scenario)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
@@ -48,7 +50,10 @@ public sealed partial class CandidateTests
         if (managed)
             fixture.Invoke(CandidateFixture.Command.AllowNullDeviceLookups);
         bool matrix = scenario.StartsWith("texture-probe-matrix-", StringComparison.Ordinal);
-        if (matrix)
+        bool transfer = scenario.StartsWith("texture-probe-transfer-", StringComparison.Ordinal);
+        if (transfer)
+            fixture.Invoke(CandidateFixture.Command.AdvertiseFourSamples);
+        else if (matrix)
         {
             fixture.Invoke(CandidateFixture.Command.DenySampledStorageCombination);
             fixture.Invoke(CandidateFixture.Command.DenyCubeArrays);
@@ -60,6 +65,11 @@ public sealed partial class CandidateTests
             : Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
         var settings = provider.ResolveHeadlessSettings(new(false, false));
         using var device = provider.CreateHeadless(settings).Device;
+        if (transfer)
+        {
+            VerifyTransferMatrix(device, fixture, managed ? TransferProvider.Control : TransferProvider.Candidate);
+            return 0;
+        }
         if (scenario.StartsWith("texture-probe-msaa-copy-", StringComparison.Ordinal))
         {
             VerifyMultisampledStagingCopies(device);

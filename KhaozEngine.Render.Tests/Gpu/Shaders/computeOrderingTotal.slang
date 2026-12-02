@@ -12,11 +12,10 @@ struct FragmentInput
 };
 
 [shader("vertex")]
-VertexOutput vertexMain(uint vertex : SV_VertexID)
+VertexOutput vertexMain([[vk::location(0)]] float2 position : TEXCOORD0)
 {
-    let corner = float2((vertex << 1) & 2, vertex & 2);
     VertexOutput output;
-    output.Position = float4(corner * 2.0 - 1.0, 0.0, 1.0);
+    output.Position = float4(position, 0.0, 1.0);
     output.Colour = TotalBuf.Load(0u) == 8390656u ? float4(0, 1, 0, 1) : float4(1, 0, 0, 1);
     return output;
 }

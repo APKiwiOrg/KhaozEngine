@@ -16,28 +16,22 @@ struct FragmentInput
     [[vk::location(0)]] float4 Colour : TEXCOORD0;
 };
 
-float4 position(uint vertex)
-{
-    let corner = float2((vertex << 1) & 2, vertex & 2);
-    return float4(corner * 2.0 - 1.0, 0.0, 1.0);
-}
-
 [shader("vertex")]
-VertexOutput tintVertex(uint vertex : SV_VertexID)
+VertexOutput tintVertex([[vk::location(0)]] float2 position : TEXCOORD0)
 {
     VertexOutput output;
     output.Colour = Tint.Colour;
-    output.Position = position(vertex);
+    output.Position = float4(position, 0.0, 1.0);
     return output;
 }
 
 #if defined(COMPUTE_ORDER_READER)
 [shader("vertex")]
-VertexOutput readerVertex(uint vertex : SV_VertexID)
+VertexOutput readerVertex([[vk::location(0)]] float2 position : TEXCOORD0)
 {
     VertexOutput output;
     output.Colour = float4(asfloat(ValueBuf.Load3(0)), Tint.Colour.a);
-    output.Position = position(vertex);
+    output.Position = float4(position, 0.0, 1.0);
     return output;
 }
 #endif

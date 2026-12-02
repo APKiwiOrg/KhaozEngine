@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
@@ -74,6 +73,7 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuResourceSet readerSet = f.CreateResourceSet(new GpuResourceSetDescription(readerLayout, total));
             using IGpuShaderSet readerShaders = f.CreateShaders(programs.Get("compute-order-total"));
             using IGpuPipeline reader = f.CreateGraphicsPipeline(Pipeline(readerShaders, fb, readerLayout));
+            using IGpuBuffer vertices = FullscreenTriangle(device);
 
             // ONE list, ONE submission: pass 1, pass 2 reading pass 1's partials, and a draw reading pass 2's total.
             using (IGpuCommandList cl = f.CreateCommandList())
@@ -88,6 +88,7 @@ namespace KhaozEngine.Tests.Gpu
                 cl.SetFramebuffer(fb);
                 cl.ClearColorTarget(0, Color.Black);
                 cl.SetPipeline(reader);
+                cl.SetVertexBuffer(0, vertices);
                 cl.SetGraphicsResourceSet(0, readerSet);
                 cl.Draw(3);
                 cl.End();
@@ -139,6 +140,7 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuShaderSet valueShaders = f.CreateShaders(programs.Get("compute-order-reader"));
             using IGpuPipeline dropping = f.CreateGraphicsPipeline(Pipeline(tintShaders, fb, tintLayout));
             using IGpuPipeline restoring = f.CreateGraphicsPipeline(Pipeline(valueShaders, fb, tintLayout, valueLayout));
+            using IGpuBuffer vertices = FullscreenTriangle(device);
 
             using (IGpuCommandList cl = f.CreateCommandList())
             {
@@ -154,6 +156,7 @@ namespace KhaozEngine.Tests.Gpu
                 cl.Dispatch(1, 1, 1);
 
                 cl.SetPipeline(dropping);
+                cl.SetVertexBuffer(0, vertices);
                 cl.SetGraphicsResourceSet(0, tintSet);
                 cl.Draw(3);
 
@@ -197,6 +200,7 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuFramebuffer beforeFb = f.CreateFramebuffer(null, before);
             using IGpuFramebuffer afterFb = f.CreateFramebuffer(null, after);
             using IGpuPipeline reader = f.CreateGraphicsPipeline(Pipeline(readerShaders, beforeFb, tintLayout, readerLayout));
+            using IGpuBuffer vertices = FullscreenTriangle(device);
 
             using IGpuComputeShader writerShader = f.CreateComputeShader(programs.GetCompute("compute-order-writer"));
             using IGpuResourceLayout writerLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
@@ -210,6 +214,7 @@ namespace KhaozEngine.Tests.Gpu
                 cl.SetFramebuffer(beforeFb);
                 cl.ClearColorTarget(0, Color.Black);
                 cl.SetPipeline(reader);
+                cl.SetVertexBuffer(0, vertices);
                 cl.SetGraphicsResourceSet(0, tintSet);
                 cl.SetGraphicsResourceSet(1, readerSet);
                 cl.Draw(3);
@@ -240,6 +245,22 @@ namespace KhaozEngine.Tests.Gpu
             return b;
         }
 
+        static IGpuBuffer FullscreenTriangle(IGpuDevice device)
+        {
+            Vector2[] positions = [new(-1, -1), new(3, -1), new(-1, 3)];
+            var vertices = device.Factory.CreateBuffer(new(3 * 2 * sizeof(float), GpuBufferUsage.VertexBuffer));
+            try
+            {
+                device.UpdateBuffer(vertices, 0, positions);
+                return vertices;
+            }
+            catch
+            {
+                vertices.Dispose();
+                throw;
+            }
+        }
+
         static IGpuTexture Target(IGpuResourceFactory f) => f.CreateTexture(GpuTextureDescription.Texture2D(
             Size, Size, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
 
@@ -260,7 +281,7 @@ namespace KhaozEngine.Tests.Gpu
                 Topology = GpuPrimitiveTopology.TriangleList,
                 ResourceLayouts = layouts,
                 ShaderSet = shaders,
-                VertexLayouts = new List<GpuVertexLayoutDescription>(),
+                VertexLayouts = [new GpuVertexLayoutDescription(new GpuVertexElement("Position", GpuVertexElementFormat.Float2))],
                 Outputs = fb.Outputs,
             };
     }

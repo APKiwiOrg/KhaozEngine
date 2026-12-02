@@ -175,7 +175,7 @@ TEST_SUITE("GpuQueryContract") {
         CHECK(live.backend->marker.target.commands == live.list);
         CHECK(live.backend->marker.pool_token == live.pool);
         const auto pool = live.backend->marker.pool;
-        REQUIRE(pool);
+        REQUIRE(pool.get() != nullptr);
         CHECK(pool->capacity == live.pool_desc.capacity);
         CHECK(live.backend->marker.recording_id == live.backend->recording);
 

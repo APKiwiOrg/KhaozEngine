@@ -99,11 +99,17 @@ in the refusal limit. The Vulkan draw path also keeps its original unringed fiel
 The core thread-local error buffer also carries a human-readable diagnostic.
 
 The candidate supports buffer and texture upload, copy, staging map and fenced readback.
-Textures can be 2D images, arrays, single cubemaps or CPU-mappable staging resources.
-Color and depth attachments can use the sample counts admitted for their format and usage. Supported formats are RGBA8, BGRA8 and R8 UNorm, R32, RG16, RGBA16 and RGBA32
-float, subject to the adapter's format and shape limits. Texture transfers select mip levels
-and array layers. Regional copies accept color formats with the same texel size. Staging maps
-expose mip 0 and layer 0. An ordinary map reserves its staging resource before waiting,
+Textures can be 2D images, arrays, cubemaps, cube arrays or CPU-mappable staging resources.
+An adapter must support the full image format, usage and shape combination. Attachment sample
+counts follow those same limits. A sampled cube array requires the adapter's cube array feature.
+Each cube contributes six consecutive image layers. Framebuffer attachments select mip zero and
+face or layer zero through a 2D view. The storage view selects mip zero over all layers.
+
+Texture transfers select mip levels and actual array layers. Regional color copies accept
+formats with the same texel size. Depth transfers copy the depth aspect and transition both
+aspects of combined formats. D32S8 staging retains the five-byte software layout for map
+metadata, with the depth payload transferred as a depth plane. Staging maps expose mip zero
+and layer zero. An ordinary map reserves its staging resource before waiting,
 flushes setup, and drains for read modes.
 A write map waits only through the staging resource's last submitted use before exposing
 host memory. A fenced texture map checks the fence and last submitted use without draining.

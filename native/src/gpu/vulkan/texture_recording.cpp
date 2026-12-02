@@ -6,10 +6,6 @@
 namespace khaoz::vulkan {
 namespace {
 
-VkImageSubresourceRange subresource_range(texture_plane plane) {
-    return {VK_IMAGE_ASPECT_COLOR_BIT, plane.mip, 1, plane.layer, 1};
-}
-
 VkBufferImageCopy staged_region(const texture& image, texture_plane plane, VkExtent2D extent, const texture& staging,
                                 texture_plane staging_plane) {
     const auto layout = staging.layout(staging_plane);
@@ -52,13 +48,14 @@ void recording::transition_texture(const texture& target, VkImageSubresourceRang
 void recording::upload_texture(const std::shared_ptr<texture>& target, texture_plane plane, VkOffset2D offset,
                                VkExtent2D extent, const void* data, uint32_t length) {
     retain(target);
-    const auto start = stage({static_cast<const std::byte*>(data), length}, std::max(4u, target->texel_bytes()));
+    const auto alignment = target->is_depth() ? 4u : std::max(4u, target->texel_bytes());
+    const auto start = stage({static_cast<const std::byte*>(data), length}, alignment);
     VkBufferImageCopy region{};
     region.bufferOffset = start;
     region.imageSubresource = target->subresource(plane);
     region.imageOffset = {offset.x, offset.y, 0};
     region.imageExtent = {extent.width, extent.height, 1};
-    transition_texture(*target, subresource_range(plane), {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, true});
+    transition_texture(*target, target->subresource_range(plane), {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, true});
     owner_.api.vkCmdCopyBufferToImage(commands, upload_chunks_.back()->handle, target->handle,
                                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 }
@@ -75,9 +72,9 @@ void recording::copy_texture(const texture& source, texture_plane source_plane, 
     constexpr auto read = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
     constexpr auto write = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     if (source.handle != VK_NULL_HANDLE)
-        transition_texture(source, subresource_range(source_plane), {read});
+        transition_texture(source, source.subresource_range(source_plane), {read});
     if (target.handle != VK_NULL_HANDLE)
-        transition_texture(target, subresource_range(target_plane), {write, true});
+        transition_texture(target, target.subresource_range(target_plane), {write, true});
 
     if (source.staging != nullptr && target.staging != nullptr) {
         const auto a = source.layout(source_plane);

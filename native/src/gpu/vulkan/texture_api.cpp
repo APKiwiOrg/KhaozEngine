@@ -23,10 +23,14 @@ void require_texture_unmapped(const texture& value, khaoz_gpu_handle id) {
         require_unmapped(*value.staging, id);
 }
 
-void require_color_transfer(const texture& value, khaoz_gpu_handle id) {
-    if ((value.aspects & abi_u32(VK_IMAGE_ASPECT_DEPTH_BIT)) != 0)
-        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
-               "The candidate supports transfers of color textures", id);
+void require_depth_copy_pair(const texture& source, const texture& target, khaoz_gpu_handle id) {
+    if (!source.is_depth() && !target.is_depth())
+        return;
+    if (source.desc.format != target.desc.format ||
+        (source.staging == nullptr && target.staging == nullptr && source.is_depth() != target.is_depth())) {
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "A depth copy requires a compatible depth plane",
+               id);
+    }
 }
 
 void require_distinct_plane(const texture& source, texture_plane a, const texture& target, texture_plane b,
@@ -46,7 +50,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_create(khaoz_gpu_handle owner, const k
         const bool staging = value->staging != nullptr;
         *id = publish_child(device, lock, std::move(value), [&](const auto& child) {
             if (!staging)
-                device.texture_setup().initialize(child);
+                device.record_texture_setup(lock, [&](auto& setup) { setup.initialize(child); });
             return registry().add_memory(owner, KHAOZ_GPU_KIND_TEXTURE, child, 0, staging);
         });
     });
@@ -55,10 +59,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_create(khaoz_gpu_handle owner, const k
 khaoz_status KHAOZ_CALL khaoz_gpu_texture_update(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                  const khaoz_gpu_texture_region* region, const void* data,
                                                  uint32_t length, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto&) {
+    return with_device(owner, refusal, [&](auto& device, auto& lock) {
         const auto& request = descriptor(region);
         auto target = texture_for(owner, id);
-        require_color_transfer(*target, id);
         if (target->desc.sample_count != 1)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
                    "Texture uploads require a single-sample image", id);
@@ -79,8 +82,17 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_update(khaoz_gpu_handle owner, khaoz_g
         require_texture_unmapped(*target, id);
 
         if (target->staging == nullptr) {
-            device.texture_setup().upload_texture(target, plane, offset, extent, data,
-                                                  static_cast<uint32_t>(row_bytes * extent.height));
+            try {
+                device.record_texture_setup(lock, [&](auto& setup) {
+                    const auto image = std::move(target);
+                    setup.upload_texture(image, plane, offset, extent, data,
+                                         static_cast<uint32_t>(row_bytes * extent.height));
+                });
+            } catch (...) {
+                if (target != nullptr)
+                    device.release_child(lock, std::move(target));
+                throw;
+            }
             return;
         }
 
@@ -106,14 +118,13 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle owner, 
                                                         const khaoz_gpu_texture_copy_desc* region,
                                                         khaoz_gpu_refusal* refusal) {
     // NOLINTEND(bugprone-easily-swappable-parameters)
-    return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
-        const auto work = require_recording(owner, commands);
-        const auto source = texture_for(owner, source_id);
-        const auto target = texture_for(owner, target_id);
+    return with_commands({owner, commands}, refusal, [&](auto& device, auto& lock) {
+        auto work = require_recording(owner, commands);
+        auto source = texture_for(owner, source_id);
+        auto target = texture_for(owner, target_id);
         require_texture_unmapped(*source, source_id);
         require_texture_unmapped(*target, target_id);
-        require_color_transfer(*source, source_id);
-        require_color_transfer(*target, target_id);
+        require_depth_copy_pair(*source, *target, target_id);
         if (source->desc.sample_count != target->desc.sample_count)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
                    "Texture copies require matching sample counts", target_id);
@@ -130,9 +141,14 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle owner, 
             source->require_region(a, {}, extent, source_id);
             target->require_region(b, {}, extent, target_id);
             require_distinct_plane(*source, a, *target, b, source_id);
-            work->retain_texture(source);
-            work->retain_texture(target);
-            work->copy_texture(*source, a, *target, b, extent);
+            device.while_unlocked(lock, [&] {
+                const auto active = std::move(work);
+                const auto from = std::move(source);
+                const auto to = std::move(target);
+                active->retain_texture(from);
+                active->retain_texture(to);
+                active->copy_texture(*from, a, *to, b, extent);
+            });
             return;
         }
 
@@ -143,14 +159,19 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle owner, 
                    target_id);
         }
         require_distinct_plane(*source, {}, *target, {}, source_id);
-        work->retain_texture(source);
-        work->retain_texture(target);
-        for (uint32_t layer = 0; layer < source->layers; ++layer) {
-            for (uint32_t mip = 0; mip < source->desc.mip_levels; ++mip) {
-                const texture_plane plane{mip, layer};
-                work->copy_texture(*source, plane, *target, plane, source->extent(mip));
+        device.while_unlocked(lock, [&] {
+            const auto active = std::move(work);
+            const auto from = std::move(source);
+            const auto to = std::move(target);
+            active->retain_texture(from);
+            active->retain_texture(to);
+            for (uint32_t layer = 0; layer < from->layers; ++layer) {
+                for (uint32_t mip = 0; mip < from->desc.mip_levels; ++mip) {
+                    const texture_plane plane{mip, layer};
+                    active->copy_texture(*from, plane, *to, plane, from->extent(mip));
+                }
             }
-        }
+        });
     });
 }
 

@@ -90,7 +90,7 @@ if(BUILD_TESTING)
 
     add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp
         ../../tests/test_gpu_multisampling.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
-        ../../tests/test_gpu_mipmaps.cpp ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp ../../tests/test_gpu_vertex_reflection.cpp
+        ../../tests/test_gpu_mipmaps.cpp ../../tests/test_gpu_texture_parity.cpp ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp ../../tests/test_gpu_vertex_reflection.cpp
         ../../tests/test_gpu_descriptor_pools.cpp vulkan/descriptor_pools.cpp vulkan/resource_layout.cpp
         vulkan/image_layout_tracker.cpp vulkan/shader_module_cache.cpp
         vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp)
@@ -153,7 +153,8 @@ if(BUILD_TESTING)
         NativeIndexBindChecksAlignmentAndEndOffset NativeIndexedDrawChecksTheBoundIndexWindow NativeIndexedDrawChecksDescriptorHeader
         SelectorCanCreateAnotherDevice TextureSubresourceTransfer TextureCopyAllowsSizeCompatibleFormats SamplerCreation
         MipBlitsLeaveBaseAndFilterEveryScale
-        MipAdmissionChecksLayerCountWithoutArrayViewFlag
+        DepthTransfersPreserveTheUploadedDepthPayload LayeredMipsBlitTheLastLayer
+        CubeAttachmentUsesA2DViewOfFaceZero TextureAdmissionQueriesCombinedStorageAndSampledUsage
         ShaderProgramCreatesModulesAndRetainsDeviceOwnership GraphicsResourceSetWritesBufferImageAndSamplerDescriptors
         GraphicsLayoutRefusesWritableKinds GraphicsLayoutRefusesComputeVisibility)
     if(UNIX)

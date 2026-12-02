@@ -10,7 +10,7 @@ internal sealed class CppGpuTexture(CppGpuDevice owner, ulong handle, GpuTexture
     public GpuPixelFormat Format => description.Format;
     internal GpuTextureUsage Usage => description.Usage;
 
-    internal uint Layers => (description.Usage & GpuTextureUsage.Cubemap) != 0 ? 6u : description.ArrayLayers;
+    internal uint Layers => (description.Usage & GpuTextureUsage.Cubemap) != 0 ? checked(6u * description.ArrayLayers) : description.ArrayLayers;
 
     internal void RequirePlane(uint mip, uint layer, string side)
     {

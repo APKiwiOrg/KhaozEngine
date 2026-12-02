@@ -50,6 +50,7 @@ internal sealed class CandidateFixture : IDisposable
         OmitInstanceLayers = 47,
         PortabilityBiasOn = 49,
         PortabilityBiasOff = 50,
+        DenySampledStorageCombination = 51,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

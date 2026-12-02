@@ -190,6 +190,7 @@ void device::create_device() {
     sampler_anisotropy = available.samplerAnisotropy != 0;
     sampler_lod_bias = !physical.portability_subset || physical.portability_sampler_lod_bias;
     enabled_features.samplerAnisotropy = available.samplerAnisotropy;
+    enabled_features.imageCubeArray = available.imageCubeArray;
     enabled_features.depthClamp = available.depthClamp;
     enabled_features.fillModeNonSolid = available.fillModeNonSolid;
     enabled_features.independentBlend = available.independentBlend;

@@ -45,6 +45,15 @@ inline VkFormat find_depth_format(uint32_t format) {
     }
 }
 
+inline bool combined_depth_format(uint32_t format) noexcept {
+    return format == gpu::abi_u32(KHAOZ_GPU_FORMAT_D24_UNORM_S8_UINT) ||
+           format == gpu::abi_u32(KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT);
+}
+
+inline uint32_t depth_staging_bytes(uint32_t format) noexcept {
+    return format == gpu::abi_u32(KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT) ? 5u : 4u;
+}
+
 inline VkImageAspectFlags depth_aspects(VkFormat format) {
     const auto depth = gpu::abi_u32(VK_IMAGE_ASPECT_DEPTH_BIT);
     if (format == VK_FORMAT_D32_SFLOAT_S8_UINT || format == VK_FORMAT_D24_UNORM_S8_UINT)
@@ -61,9 +70,11 @@ inline VkImageUsageFlags texture_image_usage(uint32_t usage) {
     using gpu::abi_u32;
     VkImageUsageFlags result = abi_u32(VK_IMAGE_USAGE_TRANSFER_SRC_BIT) | abi_u32(VK_IMAGE_USAGE_TRANSFER_DST_BIT);
     if ((usage & abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL)) != 0)
-        result = abi_u32(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) | abi_u32(VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+        result |= abi_u32(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
     if ((usage & abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET)) != 0)
         result |= abi_u32(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+    if ((usage & abi_u32(KHAOZ_GPU_TEXTURE_STORAGE)) != 0)
+        result |= abi_u32(VK_IMAGE_USAGE_STORAGE_BIT);
     if (sampled_texture(usage))
         result |= abi_u32(VK_IMAGE_USAGE_SAMPLED_BIT);
     return result;

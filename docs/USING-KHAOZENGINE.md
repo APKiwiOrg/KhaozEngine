@@ -22631,6 +22631,11 @@ Pass `preserveSource: true` when later draws need the individual source samples.
 device's `SupportedMsaaSampleCounts` to choose the sample count. Both Vulkan providers resolve
 mip zero and layer zero outside rendering and preserve the source for either overload.
 
+Both Vulkan providers index cube transfers by face, with six consecutive array layers
+per cube. A cube attachment binds mip zero and face zero. Mipmap generation blits all
+layers of a supported single-sample color image. Depth uploads and copies address the
+depth plane, with a coupled layout transition for combined depth and stencil formats.
+
 Four things reach you, and only the last two can make `GpuBackendKind.VulkanNative` refuse something the other
 backends accept.
 

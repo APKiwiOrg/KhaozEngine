@@ -141,9 +141,24 @@ class device final : public gpu::backend_device {
     uint64_t completed() const { return completed_.load(); }
     bool is_lost() const { return fault_.load() == VK_ERROR_DEVICE_LOST; }
     void queue_check(VkResult result, driver_call call);
-    uint64_t submit(const std::shared_ptr<recording>& work);
-    recording& texture_setup();
-    void flush_texture_setup();
+    template <class F>
+    uint64_t submit(std::unique_lock<std::mutex>& lock, const std::shared_ptr<recording>& work, F require_ready) {
+        const auto serial = lock_texture_setup(lock, false);
+        flush_texture_setup_locked(lock);
+        require_ready();
+        return submit_recording(work);
+    }
+    template <class F> void record_texture_setup(std::unique_lock<std::mutex>& lock, F record) {
+        const auto serial = lock_texture_setup(lock, false);
+        if (texture_setup_sealed_)
+            flush_texture_setup_locked(lock);
+        while_unlocked(lock, [&] {
+            if (texture_setup_ == nullptr)
+                texture_setup_ = std::make_shared<recording>(*this);
+            record(*texture_setup_);
+        });
+        require_live();
+    }
     void require_image_support(const VkImageCreateInfo& image) const;
     bool supports_color_blend(VkFormat format) const;
     bool supports_linear_blit(VkFormat format) const;
@@ -217,6 +232,8 @@ class device final : public gpu::backend_device {
     void create_device();
     void probe_attachment_formats();
     uint64_t submit_recording(const std::shared_ptr<recording>& work);
+    std::unique_lock<std::mutex> lock_texture_setup(std::unique_lock<std::mutex>& lock, bool try_only);
+    void flush_texture_setup_locked(std::unique_lock<std::mutex>& lock);
     struct timeline_wait {
         uint64_t cutoff;
         uint64_t timeout_ns;
@@ -248,6 +265,7 @@ class device final : public gpu::backend_device {
     uint32_t sampled_depth_attachment_formats_{};
     uint32_t max_render_texture_dimension_{};
     std::list<std::shared_ptr<recording>> pending_;
+    std::mutex texture_setup_mutex_;
     std::shared_ptr<recording> texture_setup_;
     bool texture_setup_sealed_{};
     std::array<std::shared_ptr<buffer>, 4> free_uploads_{};

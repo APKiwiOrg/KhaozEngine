@@ -32,34 +32,31 @@ void device::queue_check(VkResult result, driver_call call) {
     check(result, call);
 }
 
-recording& device::texture_setup() {
-    if (texture_setup_sealed_)
-        flush_texture_setup();
-    if (texture_setup_ == nullptr)
-        texture_setup_ = std::make_shared<recording>(*this);
-    return *texture_setup_;
+std::unique_lock<std::mutex> device::lock_texture_setup(std::unique_lock<std::mutex>& lock, bool try_only) {
+    std::unique_lock serial(texture_setup_mutex_, std::try_to_lock);
+    if (!serial && !try_only) {
+        while_unlocked(lock, [&] { serial.lock(); });
+        require_live();
+    }
+    return serial;
 }
 
-void device::flush_texture_setup() {
+void device::flush_texture_setup_locked(std::unique_lock<std::mutex>& lock) {
     if (texture_setup_ == nullptr)
         return;
     if (!texture_setup_sealed_) {
         try {
-            texture_setup_->end();
+            while_unlocked(lock, [&] { texture_setup_->end(); });
         } catch (const gpu::refusal_error& error) {
             publish_fault(static_cast<VkResult>(error.details.driver_result));
             throw;
         }
         texture_setup_sealed_ = true;
+        require_live();
     }
     submit_recording(texture_setup_);
     texture_setup_.reset();
     texture_setup_sealed_ = false;
-}
-
-uint64_t device::submit(const std::shared_ptr<recording>& work) {
-    flush_texture_setup();
-    return submit_recording(work);
 }
 
 uint64_t device::submit_recording(const std::shared_ptr<recording>& work) {
@@ -122,7 +119,12 @@ bool device::drain(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns) {
         return true;
     require_live();
 
-    flush_texture_setup();
+    {
+        const auto serial = lock_texture_setup(lock, timeout_ns != std::numeric_limits<uint64_t>::max());
+        if (!serial)
+            return false;
+        flush_texture_setup_locked(lock);
+    }
     const timeline_wait request{submitted_.load(), timeout_ns};
     const active_operation active{*this};
     lock.unlock();
@@ -131,9 +133,13 @@ bool device::drain(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns) {
 
 void* device::map_staging(std::unique_lock<std::mutex>& lock, std::shared_ptr<buffer> target,
                           staging_map_request request) {
+    {
+        const auto serial = lock_texture_setup(lock, false);
+        flush_texture_setup_locked(lock);
+    }
     require_map_closed(target->mapping_mode(), {request.id, request.mode});
+    gpu::registry().inspect(token_, request.id, request.kind);
     constexpr auto forever = std::numeric_limits<uint64_t>::max();
-    flush_texture_setup();
     const auto cutoff = request.mode == gpu::abi_u32(KHAOZ_GPU_MAP_WRITE) ? target->last_use : submitted_.load();
     const active_operation active{*this};
     auto lease = std::move(target);

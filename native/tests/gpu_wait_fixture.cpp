@@ -94,6 +94,8 @@ VkFormatFeatureFlags next_denied_mipmap_feature{};
 VkFormatFeatureFlags denied_mipmap_feature{};
 bool deny_next_mip_transfer_chain{};
 bool deny_mip_transfer_chain{};
+bool deny_next_sampled_storage_combination{};
+bool deny_sampled_storage_combination{};
 khaoz::gpu::test::mipmap_observer mipmaps;
 khaoz::gpu::test::portability_profile portability;
 struct shader_modes {
@@ -326,6 +328,10 @@ VKAPI_ATTR VkResult VKAPI_CALL image_format_properties(VkPhysicalDevice device, 
     const auto depth = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
     const auto sampled = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_SAMPLED_BIT);
     const auto transfer_destination = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    const auto storage = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_STORAGE_BIT);
+    if (deny_sampled_storage_combination && format == VK_FORMAT_R8G8B8A8_UNORM &&
+        (usage & (sampled | storage)) == (sampled | storage))
+        return VK_ERROR_FORMAT_NOT_SUPPORTED;
     if (attachment_profile && format == VK_FORMAT_R8_UNORM && (usage & color) != 0)
         return VK_ERROR_FORMAT_NOT_SUPPORTED;
     if (attachment_profile && format == VK_FORMAT_D32_SFLOAT_S8_UINT &&
@@ -470,6 +476,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
     limit_fragment_storage = std::exchange(limit_next_fragment_storage, false);
     denied_mipmap_feature = std::exchange(next_denied_mipmap_feature, VkFormatFeatureFlags{0});
     deny_mip_transfer_chain = std::exchange(deny_next_mip_transfer_chain, false);
+    deny_sampled_storage_combination = std::exchange(deny_next_sampled_storage_combination, false);
     portability.begin_instance();
     if (std::exchange(require_validation_off, false) && desc->enabledLayerCount != 0)
         return VK_ERROR_INITIALIZATION_FAILED;
@@ -913,6 +920,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::deny_mipmap_blit_destination:
         next_denied_mipmap_feature = khaoz::gpu::abi_u32(VK_FORMAT_FEATURE_BLIT_DST_BIT);
+        break;
+    case gpu_fixture_command::deny_sampled_storage_combination:
+        deny_next_sampled_storage_combination = true;
         break;
     case gpu_fixture_command::deny_mip_transfer_chain:
         deny_next_mip_transfer_chain = true;

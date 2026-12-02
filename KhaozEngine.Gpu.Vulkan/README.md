@@ -2027,14 +2027,18 @@ Diagnostic capture and pipeline reads refuse with `VulkanFeatureException`. The 
 a `DiagnosticReason`, the capture request when applicable and the pipeline handle on a read.
 Headless settings freeze the capture request before device creation.
 
-The candidate generates mip levels for single-sample, non-array 2D color textures with sampled
-image usage. A partial or full chain can use `Sampled`, `GenerateMipmaps` or both. The adapter
-must support linear blits and the image's sampled and transfer usages. The candidate reports
-`VulkanFeatureException` with `CandidateFeatureUnavailable` for formats without these features,
-array or cube views and multisampled mip requests. Single-level images and staging textures
-use the shared `GpuTextureTransferArgumentException` with `MipChainRequired`.
-`GenerateMipmaps` preserves mip zero, records a linear blit per remaining level and leaves
-the chain ready for sampling or readback.
+The candidate samples 2D arrays, cubemaps and cube arrays. Copy and upload indices address
+the actual layers, including six faces per cube. Framebuffers bind cube faces through a 2D view of
+mip zero and face zero. Storage textures use a separate mip-zero view over all layers. The adapter
+must admit the requested format and combined image usages.
+
+`GenerateMipmaps` preserves mip zero and records a linear blit over every layer for each remaining
+level. This requires a single-sample color image and adapter support for linear filtering and
+transfer blits. Single-level images and staging textures report `MipChainRequired`.
+
+Depth upload and copy operate on the depth aspect. Barriers transition both aspects of combined
+depth and stencil formats. The staging layout and map metadata follow the managed Vulkan layout
+for those formats.
 
 The candidate checks the compiled vertex entry point's input locations and numeric types
 during pipeline creation. SPIR-V vertex input array lengths use the default values of scalar

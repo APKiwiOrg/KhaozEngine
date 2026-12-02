@@ -22653,6 +22653,9 @@ records nothing and leaves a pending render pass open. An upload checks its subr
 payload length before the sample count. A resolve reports a shape mismatch before a closed recording.
 A fenced map of a texture that is already mapped differs: the control reports unfinished work first,
 and the candidate reports the open map without taking the device lock.
+A lost or released device is refused before a map checks staging usage and before an upload checks its
+payload length. The equal-sample rule applies to a copy between two images. Two staging textures copy as
+one texel stream whatever sample counts they declare. A subresource refusal names the copy side in `Side`.
 The extent caps mip levels at
 `1 + floor(log2(max(width, height)))`. For an otherwise valid description, exceeding that
 cap throws `ArgumentException` with parameter `d` before allocating the image or staging buffer.

@@ -20,11 +20,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   padded size passes the 32-bit mapping limit, where the control sizes the packed bytes.
 - Vulkan texture copies refuse a mip level or array layer the image side lacks with `SubresourceOutOfRange`,
   as they did for a staging side, and every copy refusal now leaves the pending render pass open.
+  The refusal names the copy side in `Side`, including on a staging side, which used to leave it unset.
   A texture copy, buffer copy, resolve or mip generation on a list that never began reports
   `CommandOutsideRecording`.
 - The C++ Vulkan candidate reports the control's identifiers for a missing or foreign texture operand
   and a missing copy subresource, and orders its transfer, resolve, upload and map refusals as the control does.
   A fenced map of an already mapped texture still reports the open map first, without the device lock.
+  A lost or released device is still refused ahead of a texture's staging usage and an upload's payload length.
+  Two staging textures copy as one texel stream whatever sample counts they declare.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.

@@ -8,8 +8,8 @@ internal sealed unsafe partial class CppGpuCommands
 {
     public void CopyTexture(IGpuTexture src, IGpuTexture dst)
     {
-        var source = CppGpuTexture.RequireOperand(src, nameof(CopyTexture));
-        var target = CppGpuTexture.RequireOperand(dst, nameof(CopyTexture));
+        var source = CppGpuTexture.RequireOperand(src, "a native Vulkan texture copy");
+        var target = CppGpuTexture.RequireOperand(dst, "a native Vulkan texture copy");
         source.RequireSameShape(target);
         Copy(source, target, null, nameof(CopyTexture));
     }
@@ -21,8 +21,8 @@ internal sealed unsafe partial class CppGpuCommands
         IGpuTexture dst, uint dstMipLevel, uint dstArrayLayer, uint width, uint height)
     {
         const string operation = nameof(CopyTextureSubresource);
-        var source = CppGpuTexture.RequireOperand(src, operation);
-        var target = CppGpuTexture.RequireOperand(dst, operation);
+        var source = CppGpuTexture.RequireOperand(src, "a native Vulkan subresource copy");
+        var target = CppGpuTexture.RequireOperand(dst, "a native Vulkan subresource copy");
 
         var region = new khaoz_gpu_texture_copy_desc
         {
@@ -68,6 +68,6 @@ internal sealed unsafe partial class CppGpuCommands
         if (region != null && refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_RANGE)
             VulkanTransferAdmission.RequireSubresources(source.Side(region->source_mip, region->source_layer),
                 target.Side(region->target_mip, region->target_layer));
-        Check(status, in refusal, operation, parameter, "texture");
+        CheckRendering(status, in refusal, operation, "This command", parameter, "texture");
     }
 }

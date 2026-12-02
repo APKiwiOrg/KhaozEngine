@@ -111,6 +111,7 @@ Buffer/image copies and image uploads refuse a multisampled image with
 `KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE` and its handle. A copy checks its recording, both
 handles, the named subresources and the sample counts, in that order, before a mapped staging side,
 the depth pairing and the region. Staging subresources are checked before image subresources.
+Two images must share a sample count, and two staging textures may declare different ones.
 An upload checks its region and payload length before the sample count. Texture creation refuses
 unknown usage flags as an invalid argument carrying the flags, after the nonzero shape, staging mix
 and format checks and before cube geometry. Staging textures use a buffer

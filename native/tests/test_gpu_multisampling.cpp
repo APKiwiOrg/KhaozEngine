@@ -115,6 +115,8 @@ TEST_SUITE("GpuDevice") {
         image.usage = KHAOZ_GPU_TEXTURE_STAGING;
         const auto first_readback = device.texture(image);
         const auto second_readback = device.texture(image);
+        image.sample_count = count;
+        const auto declared_readback = device.texture(image);
         const khaoz_gpu_framebuffer_desc target{sizeof(target), KHAOZ_GPU_DESCRIPTOR_VERSION, &color, 1, depth};
         khaoz_gpu_handle framebuffer{};
         ok(khaoz_gpu_framebuffer_create(device.id, &target, &framebuffer, nullptr));
@@ -156,6 +158,11 @@ TEST_SUITE("GpuDevice") {
         ok(khaoz_gpu_commands_resolve_texture(device.id, commands, &resolve, nullptr));
         ok(khaoz_gpu_commands_copy_texture(device.id, commands, early, first_readback, nullptr, nullptr));
         ok(khaoz_gpu_commands_copy_texture(device.id, commands, final, second_readback, nullptr, nullptr));
+        ok(khaoz_gpu_commands_copy_texture(device.id, commands, second_readback, declared_readback, nullptr, nullptr));
+        const khaoz_gpu_texture_copy_desc whole_plane{
+            sizeof(whole_plane), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0, 2, 2};
+        ok(khaoz_gpu_commands_copy_texture(device.id, commands, declared_readback, first_readback, &whole_plane,
+                                           nullptr));
         ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
         ok(khaoz_gpu_submit(device.id, commands, nullptr, 0, nullptr));
 

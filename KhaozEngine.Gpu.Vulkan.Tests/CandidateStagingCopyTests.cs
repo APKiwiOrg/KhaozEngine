@@ -20,6 +20,8 @@ public sealed partial class CandidateTests
         using var staging = device.Factory.CreateTexture(new(2, 2, MipFormat, GpuTextureUsage.Staging, sampleCount: samples));
         using var single = device.Factory.CreateTexture(new(2, 2, MipFormat, GpuTextureUsage.Sampled));
         using var readback = device.Factory.CreateTexture(new(2, 2, MipFormat, GpuTextureUsage.Staging, sampleCount: samples));
+        using var plain = device.Factory.CreateTexture(new(2, 2, MipFormat, GpuTextureUsage.Staging));
+        using var relayed = device.Factory.CreateTexture(new(2, 2, MipFormat, GpuTextureUsage.Staging, sampleCount: samples));
         byte[] pixels = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
         device.UpdateTexture(staging, pixels, 0, 0, 2, 2);
         var upload = Assert.Throws<GpuTextureTransferArgumentException>(() => device.UpdateTexture(image, pixels, 0, 0, 2, 2));
@@ -48,19 +50,25 @@ public sealed partial class CandidateTests
             });
             commands.CopyTexture(staging, single);
             commands.CopyTextureSubresource(single, 0, 0, readback, 2, 2);
+            commands.CopyTexture(staging, plain);
+            commands.CopyTextureSubresource(plain, 0, 0, relayed, 0, 0, 2, 2);
         }
         device.Submit(commands);
-        var map = device.Map(readback, GpuMapMode.Read);
-        try
+        // Staging textures hold one texel stream whatever sample count they declare.
+        Assert.All(new[] { readback, plain, relayed }, texture =>
         {
-            var observed = new byte[pixels.Length];
-            Marshal.Copy(map.Data, observed, 0, observed.Length);
-            Assert.Equal(pixels, observed);
-        }
-        finally
-        {
-            device.Unmap(readback);
-        }
+            var map = device.Map(texture, GpuMapMode.Read);
+            try
+            {
+                var observed = new byte[pixels.Length];
+                Marshal.Copy(map.Data, observed, 0, observed.Length);
+                Assert.Equal(pixels, observed);
+            }
+            finally
+            {
+                device.Unmap(texture);
+            }
+        });
         AssertTextureParityValidated(device);
     }
 }

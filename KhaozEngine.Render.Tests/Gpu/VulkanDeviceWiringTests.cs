@@ -211,9 +211,11 @@ namespace KhaozEngine.Tests.Gpu
                 () => fixture.Device.Map(staging, GpuMapMode.Read));
             var written = Assert.Throws<VulkanDeviceMapException>(
                 () => fixture.Device.Map(buffer, GpuMapMode.Write));
+            var image = Assert.Throws<VulkanDeviceMapException>(
+                () => fixture.Device.Map(target, GpuMapMode.Read));
 
             // The reason travels with the refusal, which is the whole difference between this and a null check.
-            foreach (var refusal in new[] { texture, written })
+            foreach (var refusal in new[] { texture, written, image })
             {
                 Assert.Equal(latchLoss ? VulkanDeviceMapRefusal.LossLatched : VulkanDeviceMapRefusal.DeadWithoutLossRecord, refusal.Reason);
                 Assert.Equal(latchLoss ? "VK_ERROR_DEVICE_LOST at vkMapMemory (fault address 0x12)" : null, refusal.LossReason);

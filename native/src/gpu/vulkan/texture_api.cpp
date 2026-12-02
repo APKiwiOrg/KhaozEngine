@@ -56,7 +56,7 @@ void require_copy_samples(const copy_side& source, const copy_side& target) {
         if (image.value.desc.sample_count != 1)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE,
                    "A buffer and image copy requires a single-sample image", image.id);
-    } else if (source.value.desc.sample_count != target.value.desc.sample_count)
+    } else if (source.value.staging == nullptr && source.value.desc.sample_count != target.value.desc.sample_count)
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
                "Texture copies require matching sample counts", target.id);
 }

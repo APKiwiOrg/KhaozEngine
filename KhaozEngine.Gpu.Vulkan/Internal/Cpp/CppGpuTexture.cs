@@ -30,11 +30,23 @@ internal sealed class CppGpuTexture(CppGpuDevice owner, ulong handle, GpuTexture
         return Require<CppGpuTexture>(texture, nameof(texture), context, "texture");
     }
 
-    /// <summary>A staging texture for a map, checked before the native call so the usage refusal keeps its place.</summary>
-    internal static CppGpuTexture RequireMappable(IGpuTexture texture, string operation)
+    /// <summary>The texture as the candidate's own for a device call, refused with the control's identifiers.</summary>
+    internal static CppGpuTexture RequireAccess(IGpuTexture texture)
+        => Require<CppGpuTexture>(texture, nameof(texture), "texture access", "texture");
+
+    /// <summary>The native handle for a map call, with the usage refusal ahead of a released handle's.</summary>
+    internal ulong MapHandle
     {
-        var target = Require<CppGpuTexture>(texture, nameof(texture), operation, "texture");
-        if (target.Usage == GpuTextureUsage.Staging) return target;
+        get
+        {
+            if (IsReleased) RequireStagingUsage();
+            return Handle;
+        }
+    }
+
+    internal void RequireStagingUsage()
+    {
+        if (Usage == GpuTextureUsage.Staging) return;
         throw new GpuStagingMapArgumentException(GpuStagingMapRefusal.StagingUsageRequired,
             "The texture requires staging usage.", "staging")
         {

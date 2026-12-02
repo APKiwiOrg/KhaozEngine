@@ -4,12 +4,19 @@
     <IsPackable>false</IsPackable>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <ManagePackageVersionsCentrally Condition="'$(KhaozNativeVersion)' != ''">false</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <Import Project="PatchedILCompiler.targets" />
-  <ItemGroup>
-    <PackageReference Include="BepuPhysics" />
+  <ItemGroup Condition="'$(KhaozNativeVersion)' == ''">
+    <ProjectReference Include="../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
+    <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(KhaozNativeVersion)' != ''">
+    <PackageReference Include="KhaozEngine.Physics.Bepu" Version="[$(KhaozNativeVersion)]" />
+    <PackageReference Include="KhaozEngine.Physics.Jolt" Version="[$(KhaozNativeVersion)]" />
   </ItemGroup>
   <ItemGroup>
     <RdXmlFile Include="rd.xml" />
+    <Compile Include="../native/smoke/PhysicsSmoke.cs" Link="PhysicsSmoke.cs" />
   </ItemGroup>
 </Project>

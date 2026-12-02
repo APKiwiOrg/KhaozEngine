@@ -2,6 +2,7 @@ KhaozEngine.Game.Tests/KhaozEngine.Game.Tests.csproj
 KhaozEngine.Movement.Tests/KhaozEngine.Movement.Tests.csproj
 KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj
 KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj
+KhaozEngine.Physics.HeadlessLoaderTests/KhaozEngine.Physics.HeadlessLoaderTests.csproj
 KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj
 KhaozEngine.Audio.Tests/KhaozEngine.Audio.Tests.csproj
 KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj

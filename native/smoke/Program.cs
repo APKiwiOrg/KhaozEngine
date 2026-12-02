@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using KhaozEngine.Native.Interop;
+using KhaozEngine.Physics.Bepu;
 
 namespace KhaozEngine.NativeSmoke;
 
@@ -15,7 +16,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         if (args.Length != 2)
-            throw new ArgumentException("Pass the expected process RID and smoke mode (jit, portable, aot or unsupported).");
+            throw new ArgumentException("Pass the expected process RID and smoke mode (jit, portable, aot, staged or unsupported).");
 
         string rid = args[0];
         string mode = args[1];
@@ -27,13 +28,22 @@ internal static class Program
             "jit" or "portable" or "aot" => (mode != "aot") == RuntimeFeature.IsDynamicCodeSupported
                 && probe.Status == NativeProbeStatus.Ready && probe.ActualAbi == ExpectedAbi
                 && CoreQueriesSucceed()
-                && TryConfirmPackagedModule(rid, NativeLibraryGate.Require(), mode == "portable", out checkedAsset),
+                && TryConfirmPackagedModule(rid, NativeLibraryGate.Require(), mode == "portable", out checkedAsset)
+                && PhysicsQueriesSucceed(),
+            "staged" => probe.Status == NativeProbeStatus.Ready && probe.ActualAbi == ExpectedAbi
+                && CoreQueriesSucceed() && PhysicsQueriesSucceed(),
             _ => false,
         };
         Console.WriteLine($"Probe {probe.Status}, RID {probe.RuntimeIdentifier}, ABI {probe.ActualAbi}, module {checkedAsset}");
         if (passed)
             Console.WriteLine($"PASS {rid} {mode}");
         return passed ? 0 : 1;
+    }
+
+    private static bool PhysicsQueriesSucceed()
+    {
+        using var bepu = new BepuPhysicsWorld();
+        return PhysicsSmoke.StepAndQuery(bepu) && PhysicsSmoke.JoltQueriesSucceed();
     }
 
     private static unsafe bool CoreQueriesSucceed() =>

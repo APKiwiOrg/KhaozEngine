@@ -137,11 +137,10 @@ class PhysicsFpScopeTests(unittest.TestCase):
         self.entries[WORKER_POOL]["command"] = f"{command} /I{shadow} /external:Isrc/physics/world"
         self.assert_rejected(self.run_guard(), WORKER_POOL)
 
-    def test_msvc_unresolved_forced_header_cannot_enable_access(self):
+    def test_msvc_unresolved_forced_header_fails_even_with_strict_fp(self):
         self.entries[WORKER_POOL]["command"] = (
-            f"cl.exe /fp:precise /FI{ENVIRONMENT_HEADER} /c {WORKER_POOL}"
+            f"cl.exe /fp:strict /FImissing/fp_environment.hpp /c {WORKER_POOL}"
         )
-        (self.native / ENVIRONMENT_HEADER).rename(self.native / "moved.hpp")
         self.assert_rejected(self.run_guard(), WORKER_POOL)
 
     def test_msvc_force_include_absolute_path_ignores_case(self):

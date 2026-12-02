@@ -3,15 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
-namespace KhaozEngine.Physics.HeadlessLoaderTests;
+namespace KhaozEngine.Tests.Physics;
 
-/// <summary>The headless authoritative-server path: load baked <c>.coll</c> shapes with ONLY the Physics seam
-/// + Bepu backend (no Render3D), build a <see cref="BepuPhysicsWorld"/>, and run the same spatial queries the
-/// client predicts against. The project reference set (see the csproj) is what proves "no Render3D"; these
-/// tests prove the loaded shapes are queryable and byte-identical to the in-memory originals.</summary>
+/// <summary>Checks headless collision loading through each enabled physics backend.</summary>
 public class HeadlessCollisionLoaderTests : IDisposable
 {
     // A unit cube hull centred on the origin (centroid = origin, so a static pose places it directly).
@@ -40,9 +36,9 @@ public class HeadlessCollisionLoaderTests : IDisposable
     }
 
     // Run the standard query battery a server/client uses, so two shapes can be compared bit-for-bit.
-    static (bool rayHit, float rayDist, bool sweepHit, float sweepDist, bool overlap, Vector3 mtv) Query(PhysicsShape shape)
+    static (bool rayHit, float rayDist, bool sweepHit, float sweepDist, bool overlap, Vector3 mtv) Query(PhysicsShape shape, bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         world.AddStatic(shape, Pose.At(new Vector3(0f, 0f, 5f)));
         world.Step(1f / 60f);
 
@@ -53,8 +49,10 @@ public class HeadlessCollisionLoaderTests : IDisposable
         return (rayHit, rh.Distance, sweepHit, sh.Distance, overlap, mtv);
     }
 
-    [Fact]
-    public void LoadDirectory_LoadsBakedColl_AndBuildsAQueryableBepuWorld()
+    [Theory]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void LoadDirectory_LoadsBakedColl_AndBuildsAQueryableWorld(bool candidate)
     {
         // Bake-equivalent: write shapes straight from the seam (no Render3D mesh path needed to PRODUCE a .coll).
         WriteColl(Path.Combine(_dir, "rock.coll"), UnitCubeHull());
@@ -66,8 +64,7 @@ public class HeadlessCollisionLoaderTests : IDisposable
         Assert.IsType<ConvexHullShape>(shapes["rock"]);
         Assert.IsType<CylinderShape>(shapes["tree"]);
 
-        // The whole point: a headless server adds a loaded shape to a BepuPhysicsWorld and queries it.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         world.AddStatic(shapes["rock"], Pose.At(new Vector3(0f, 0f, 5f)));
         world.Step(1f / 60f);
 
@@ -94,18 +91,19 @@ public class HeadlessCollisionLoaderTests : IDisposable
         Assert.IsType<ConvexHullShape>(shapes["boulder_01"]);
     }
 
-    public static IEnumerable<object[]> AllShapeKinds() => new[]
+    public static IEnumerable<object[]> AllShapeKinds() => PhysicsBackendWorlds.WithBackends(new[]
     {
         new object[] { "hull",     (PhysicsShape)UnitCubeHull() },
         new object[] { "cylinder", new CylinderShape(0.4f, 3f) },
         new object[] { "mesh",     new TriangleMeshShape(
             new[] { new Vector3(-1f, -1f, 0f), new Vector3(1f, -1f, 0f), new Vector3(1f, 1f, 0f), new Vector3(-1f, 1f, 0f) },
             new[] { 0, 1, 2, 0, 2, 3 }) },
-    };
+    });
 
     [Theory]
     [MemberData(nameof(AllShapeKinds))]
-    public void HeadlessLoadedShape_ProducesByteIdenticalQueries_ToInMemoryShape(string kind, PhysicsShape original)
+    [Trait("Category", "PhysicsParity")]
+    public void HeadlessLoadedShape_ProducesByteIdenticalQueries_ToInMemoryShape(string kind, PhysicsShape original, bool candidate)
     {
         // The determinism contract: a shape the client holds in memory and the same shape a server loads
         // headless from a .coll must drive identical query results, so client prediction reconciles exactly.
@@ -114,8 +112,8 @@ public class HeadlessCollisionLoaderTests : IDisposable
         PhysicsShape loaded = PropCollisionFormat.LoadDirectory(_dir)[kind];
         Assert.Equal(original.GetType(), loaded.GetType());
 
-        var a = Query(original);
-        var b = Query(loaded);
+        var a = Query(original, candidate);
+        var b = Query(loaded, candidate);
 
         Assert.Equal(a.rayHit, b.rayHit);
         Assert.Equal(a.rayDist, b.rayDist);       // exact, not approximate

@@ -480,7 +480,7 @@ A static mutation lease captured in the prior frame refuses further use. The man
 the translated body and contact rows in its reusable pending buffers as part of the native transaction.
 A warmed rebase allocates no managed memory.
 
-`KhaozEngine.Physics.Jolt` is the source-only managed adapter. Its explicit factory checks the
+`KhaozEngine.Physics.Jolt` is the opt-in managed adapter package. Its explicit factory checks the
 runtime ABI and the world, shapes, dynamics and checkpoint exports before constructing a world. A refusal carries its reason,
 the RID and the ABI values. Bepu remains the default. A Jolt read lease belongs to its acquiring
 thread, admits concurrent readers and keeps the owner alive until it releases. A selected query view retains
@@ -561,6 +561,9 @@ Each build stages its shipping library at `lib/<rid>/<library>` and the debug in
 `symbols/<rid>/`. Linux uses a separate `.debug` file with a GNU debuglink in the shared library,
 macOS uses a `.dSYM` bundle and Windows uses a `.pdb`. Loader fixtures stay in the build tree.
 Staging audits the stripped binary for exact exports, architecture and platform import closure.
+Physics staging checks the private symbol table before stripping. Windows checks the linked Jolt
+archive because PE images lack private symbols. Product CI also checks the qualified compiler flags
+for disabled profiling, external profiling and debug rendering.
 The checker uses the core and selected domain allowlists in `ci/runtime-floor/<rid>/`, one allowed
 system import per line. macOS uses system paths only. Linux uses the allowlisted glibc system
 libraries and the architecture's dynamic loader. Windows accepts allowlisted system DLLs and
@@ -592,8 +595,12 @@ managed assembly, package README, one `runtimes/<rid>/native/<library>` asset pe
 and one notices file. The package's transitive build target copies the notices file into each
 published directory that contains its native assets. This includes the publish root for a
 RID-specific publish and the `runtimes/<rid>/native` directories for a portable publish.
-Keep symbols in the stage artifact. Pack verification
-uses an isolated feed outside the checkout.
+Keep symbols in the stage artifact. Pack verification uses an isolated feed outside the checkout.
+Product CI packs the physics seam and both backends alongside the native package for package-consumer
+smokes. It runs the Bepu world first and enables Jolt with `KE_NATIVE_PHYSICS=1`. The ordered physics
+recipe restores at tick 32 on each packaged RID. The gate compares the per-tick digest receipts.
+The off-by-default `physics-determinism-trials` manual input runs six replays per RID on the same
+package, with two uninterrupted runs and one restore in each worker mode.
 
 Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
 to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under

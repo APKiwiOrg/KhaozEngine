@@ -8,6 +8,11 @@ on:
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
+    inputs:
+      physics-determinism-trials:
+        description: Run the six packaged physics replays per RID on GitHub-hosted runners
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('product-ci-pr-{0}', github.event.pull_request.number) || format('product-ci-{0}-{1}-{2}', github.event_name, github.sha, github.run_id) }}
@@ -525,7 +530,7 @@ jobs:
         with:
           pattern: khaoz-native-stage-*
           path: ${{ runner.temp }}/native-parts
-      - name: Pack and inspect KhaozEngine.Native
+      - name: Pack and inspect the native runtime and physics adapters
         id: pack
         shell: bash
         env:
@@ -534,11 +539,15 @@ jobs:
           mkdir -p local-feed
           stage="$RUNNER_TEMP/native-stage"
           output="$RUNNER_TEMP/native-package"
+          export KHAOZENGINE_FEED="$output/feed"
           python3 -B native/scripts/check-stage.py "$stage" --merge-parts "$RUNNER_TEMP/native-parts" --domains="$KhaozNativeDomains"
           version=$(dotnet msbuild native/KhaozEngine.Native.csproj -getProperty:KhaozEngineVersion)
           dotnet pack native/KhaozEngine.Native.csproj -c Release -p:KhaozNativeStage="$stage" -o "$output/feed"
           python3 -B native/scripts/check-native-package.py "$output/feed/KhaozEngine.Native.$version.nupkg" "$stage" "$version" \
             --receipt "$output/receipt.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          dotnet pack KhaozEngine.Physics -c Release -o "$KHAOZENGINE_FEED"
+          dotnet pack KhaozEngine.Physics.Bepu -c Release -o "$KHAOZENGINE_FEED"
+          dotnet pack KhaozEngine.Physics.Jolt -c Release -o "$KHAOZENGINE_FEED"
           cp "$stage/inventory.json" "$output/"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -569,6 +578,7 @@ jobs:
     env:
       RID: ${{ matrix.rid }}
       KHAOZ_NATIVE_VERSION: ${{ needs.native-pack.outputs.version }}
+      KE_NATIVE_PHYSICS: ${{ contains(format(';{0};', needs.scope.outputs.native-domains), ';physics;') && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -606,7 +616,7 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/src:ro" -w /src \
             -v "$RUNNER_TEMP/native-package/feed:/feed:ro" -v "$RUNNER_TEMP/native-jit:/out" \
             -e XDG_RUNTIME_DIR=/out/runtime -e DOTNET_CLI_HOME=/tmp -e NUGET_PACKAGES=/out/cache -e KHAOZ_NATIVE_FEED=/feed \
-            -e KHAOZ_NATIVE_VERSION "$SDK_IMAGE" \
+            -e KHAOZ_NATIVE_VERSION -e KE_NATIVE_PHYSICS "$SDK_IMAGE" \
             sh native/smoke/run.sh "$RID" jit /out --headless-linux /lib /usr/lib /usr/local/lib
       - name: 'Test: native package JIT and NativeAOT on hosted runtime'
         shell: bash
@@ -625,6 +635,51 @@ jobs:
             NUGET_PACKAGES="$out/portable-cache" sh native/smoke/run.sh "$RID" portable "$out/portable"
           fi
           NUGET_PACKAGES="$out/aot-cache" sh native/smoke/run.sh "$RID" aot "$out/aot"
+
+      - name: 'Test: packaged physics NativeAOT'
+        if: env.KE_NATIVE_PHYSICS == '1'
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/physics-aot"
+          feed="$RUNNER_TEMP/native-package/feed"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            out="$(cygpath -m "$out")"
+            feed="$(cygpath -m "$feed")"
+          fi
+          export KHAOZ_NATIVE_FEED="$feed" NUGET_PACKAGES="$out/cache"
+          dotnet publish KhaozEngine.Physics.AotProbe -c Release -r "$RID" -o "$out/app" \
+            -p:KhaozNativeVersion="$KHAOZ_NATIVE_VERSION" -p:RestoreConfigFile="$PWD/native/smoke/nuget.config" \
+            --artifacts-path "$out/build"
+          mkdir -p "$out/working"
+          cd "$out/working"
+          executable=KhaozEngine.Physics.AotProbe
+          if [[ "$RUNNER_OS" == Windows ]]; then executable="$executable.exe"; fi
+          "$out/app/$executable"
+      - name: 'Test: packaged physics trace'
+        if: env.KE_NATIVE_PHYSICS == '1'
+        shell: bash
+        env:
+          TRACE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.physics-determinism-trials && 'repeat' || 'restore' }}
+        run: |
+          out="$RUNNER_TEMP/physics-trace"
+          feed="$RUNNER_TEMP/native-package/feed"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            out="$(cygpath -m "$out")"
+            feed="$(cygpath -m "$feed")"
+          fi
+          KHAOZ_NATIVE_FEED="$feed" bash native/smoke/run-physics-trace.sh "$TRACE_MODE" "$out"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: env.KE_NATIVE_PHYSICS == '1'
+        with:
+          name: physics-trace-${{ matrix.rid }}
+          path: ${{ runner.temp }}/physics-trace/${{ matrix.rid }}.hashes
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: env.KE_NATIVE_PHYSICS == '1' && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.physics-determinism-trials
+        with:
+          name: physics-trials-${{ matrix.rid }}
+          path: ${{ runner.temp }}/physics-trace/*.json
+          if-no-files-found: ignore
 
   native-smoke-unsupported:
     name: 'Test: native-smoke-unsupported'
@@ -923,6 +978,7 @@ jobs:
           python3 scripts/test_native_abi.py
           python3 -B scripts/test_physics_build_flags.py
           python3 -B scripts/test_physics_fp_scope.py
+          python3 -B scripts/test_physics_trace_hashes.py
           python3 -B scripts/test_vendored_includes.py
           python3 -B scripts/test_floor_audit.py
           python3 -B scripts/test_stage_qualification.py
@@ -975,6 +1031,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.native-smoke.result == 'success' && contains(format(';{0};', needs.scope.outputs.native-domains), ';physics;')
+        with:
+          pattern: physics-trace-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/physics-traces
+      - name: Compare packaged physics traces across RIDs
+        if: needs.native-smoke.result == 'success' && contains(format(';{0};', needs.scope.outputs.native-domains), ';physics;')
+        run: python3 -B native/scripts/check-physics-traces.py compare "$RUNNER_TEMP/physics-traces"
       - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@b1bed5d207afb9174432e91af30548f2c1e12143
         with:
           needs: ${{ toJSON(needs) }}

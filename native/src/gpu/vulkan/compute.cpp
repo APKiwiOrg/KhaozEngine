@@ -4,7 +4,7 @@
 namespace khaoz::vulkan {
 
 void device::require_compute_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands) {
-    require_outside_validation(owner);
+    gpu::validation_delivery::require_outside(owner);
     std::lock_guard lock(mutex);
     require_live();
     require_recording(owner, commands);
@@ -12,7 +12,7 @@ void device::require_compute_recording(khaoz_gpu_handle owner, khaoz_gpu_handle 
 
 void device::set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                       const gpu::resource_set_binding& binding) {
-    require_outside_validation(owner);
+    gpu::validation_delivery::require_outside(owner);
     std::lock_guard lock(mutex);
     require_live();
     commands_for(owner, commands);

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <future>
 #include <latch>
+#include <optional>
 #include <string_view>
 
 using namespace khaoz::gpu::test;
@@ -100,6 +101,37 @@ void exercise_cross_device_delivery(sink_operation operation) {
 } // namespace
 
 TEST_SUITE("GpuWait") {
+    TEST_CASE("FinalValidationSinkRefusesSameDeviceFrameBoundary") {
+        struct sink_result {
+            khaoz_gpu_handle owner{};
+            std::optional<khaoz_status> status;
+            khaoz_gpu_refusal refusal{};
+        } result;
+        auto request = headless_request();
+        request.validation_context = &result;
+        request.validation_sink = [](void* context, uint32_t, int32_t id, const char*, const char*) {
+            if (id != 42)
+                return;
+            auto& observed = *static_cast<sink_result*>(context);
+            observed.status = khaoz_gpu_device_frame_boundary(observed.owner, &observed.refusal);
+        };
+
+        const wait_control control;
+        headless device(request);
+        result.owner = device.id;
+        control.invoke(gpu_fixture_command::report_validation_error);
+        CHECK_FALSE(result.status.has_value());
+
+        const auto status = khaoz_gpu_device_destroy(device.id, nullptr);
+        if (status == KHAOZ_OK)
+            device.id = 0;
+        ok(status);
+        REQUIRE(result.status.has_value());
+        CHECK(result.status == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(result.refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_VALIDATION_REENTRY));
+        CHECK(result.refusal.subject == result.owner);
+    }
+
     TEST_CASE("ValidationSinksCanCreateBuffersOnEachOthersDevices") {
         exercise_cross_device_delivery(sink_operation::create_buffer);
     }

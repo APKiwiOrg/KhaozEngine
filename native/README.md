@@ -153,7 +153,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (9), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (10), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -302,7 +302,7 @@ for an ordinary bind. A nonzero byte offset selects a window within the set's si
 uniform. Buffer transfers order the written range after earlier graphics reads, including
 vertex and index input. Recordings retain geometry buffers, pipelines, sets and attachments
 through submission completion. Eligible color textures support recorded mipmap generation. Depth
-transfers, multisampling, compute, timestamps and presentation are unavailable.
+transfers, multisampling, compute, timestamps and windowed presentation are unavailable.
 
 Submission and recording operations serialize per device. Every drain flushes pending setup,
 snapshots the submitted timeline and releases the device lock before waiting. The timeout
@@ -315,6 +315,11 @@ read leaves its destination untouched.
 The published handle slots keep that metadata readable without locks. Fence polls, fenced texture
 maps and buffer readback only observe completion. Submit, ordinary maps, explicit resource
 disposal and successful drains release completed recordings outside the device lock.
+`khaoz_gpu_device_frame_boundary` polls submitted work, recycles completed recordings' upload
+storage and frees their retired resources. Vulkan's boundary leaves incomplete submissions and
+queued setup alone, without taking the submission lock or waiting on the GPU. It queries the live
+timeline even when caught up so an idle device can observe device loss. A lost device retains work
+for teardown.
 A descriptor free defers while its pool is busy. All release points retry these frees for
 already retired work, and subsequent allocation services the pending frees before using pool capacity.
 Recordings retain their resources through observed completion, including a submission that
@@ -326,9 +331,10 @@ or entry to the next untimed drain releases its native token.
 
 Validation can be off, logging, strict or synchronization validation. The driver callback copies
 diagnostics, and the ABI delivers them outside native locks at blocking call boundaries.
-If a sink is already delivering diagnostics, drains and maps leave messages for a later
+If a sink is already delivering diagnostics, frame boundaries, drains and maps leave messages for a later
 call. A validation sink borrows the message ID, name and UTF-8 text for the duration of delivery. The
 ABI refuses calls into the same device on the delivering thread with `KHAOZ_GPU_REASON_VALIDATION_REENTRY`.
+For the frame boundary, this refusal also applies during final delivery after the device token is detached.
 Calls from a sink defer exit delivery to the next blocking boundary or teardown. Teardown from a sink
 uses the same refusal when the target's delivery is busy. The
 managed candidate logs warnings and errors through the shared pump, which reports a strict

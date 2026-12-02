@@ -275,6 +275,41 @@ public sealed class NativeLoaderTests
                 nameof(khaoz_gpu_draw_indexed_desc.first_index),
                 nameof(khaoz_gpu_draw_indexed_desc.vertex_offset),
                 nameof(khaoz_gpu_draw_indexed_desc.first_instance)]);
+            CheckGpuLayout<khaoz_gpu_shader_payload>(native, ref member,
+                [nameof(khaoz_gpu_shader_payload.size),
+                 nameof(khaoz_gpu_shader_payload.version),
+                 nameof(khaoz_gpu_shader_payload.stage),
+                 nameof(khaoz_gpu_shader_payload.kind),
+                 nameof(khaoz_gpu_shader_payload.bytes),
+                 nameof(khaoz_gpu_shader_payload.entry_point),
+                 nameof(khaoz_gpu_shader_payload.byte_count),
+                 nameof(khaoz_gpu_shader_payload.entry_point_bytes),
+                 nameof(khaoz_gpu_shader_payload.precise_math)]);
+            CheckGpuLayout<khaoz_gpu_shader_binding_v2>(native, ref member,
+                [nameof(khaoz_gpu_shader_binding_v2.size),
+                 nameof(khaoz_gpu_shader_binding_v2.version),
+                 nameof(khaoz_gpu_shader_binding_v2.set),
+                 nameof(khaoz_gpu_shader_binding_v2.binding),
+                 nameof(khaoz_gpu_shader_binding_v2.kind),
+                 nameof(khaoz_gpu_shader_binding_v2.stages),
+                 nameof(khaoz_gpu_shader_binding_v2.metal_index),
+                 nameof(khaoz_gpu_shader_binding_v2.metal_namespace)]);
+            CheckGpuLayout<khaoz_gpu_compute_program_desc>(native, ref member,
+                [nameof(khaoz_gpu_compute_program_desc.size),
+                 nameof(khaoz_gpu_compute_program_desc.version),
+                 nameof(khaoz_gpu_compute_program_desc.shader),
+                 nameof(khaoz_gpu_compute_program_desc.bindings),
+                 nameof(khaoz_gpu_compute_program_desc.binding_count),
+                 nameof(khaoz_gpu_compute_program_desc.workgroup_x),
+                 nameof(khaoz_gpu_compute_program_desc.workgroup_y),
+                 nameof(khaoz_gpu_compute_program_desc.workgroup_z)]);
+            CheckGpuLayout<khaoz_gpu_graphics_program_desc>(native, ref member,
+                [nameof(khaoz_gpu_graphics_program_desc.size),
+                 nameof(khaoz_gpu_graphics_program_desc.version),
+                 nameof(khaoz_gpu_graphics_program_desc.vertex),
+                 nameof(khaoz_gpu_graphics_program_desc.fragment),
+                 nameof(khaoz_gpu_graphics_program_desc.bindings),
+                 nameof(khaoz_gpu_graphics_program_desc.binding_count)]);
             Assert.Equal(0u, native(member));
         }
         finally
@@ -417,7 +452,7 @@ public sealed class NativeLoaderTests
                 AssertRefused(NativeProbeStatus.LoadFailed, null);
                 break;
             case "stale":
-                AssertRefused(NativeProbeStatus.AbiMismatch, KhaozNative.KHAOZ_NATIVE_ABI_VERSION - 1u);
+                AssertRefused(NativeProbeStatus.AbiMismatch, NativeTestAbi.Stale);
                 break;
             case "missing-export":
                 AssertRefused(NativeProbeStatus.MissingExport, KhaozNative.KHAOZ_NATIVE_ABI_VERSION);

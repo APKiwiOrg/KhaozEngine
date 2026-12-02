@@ -6,8 +6,14 @@
 
 namespace khaoz::gpu {
 
+class backend_device;
+
 class handles {
   public:
+    khaoz_gpu_handle add_device(std::shared_ptr<backend_device> device) {
+        return add(0, KHAOZ_GPU_KIND_DEVICE, std::move(device));
+    }
+
     template <class T> khaoz_gpu_handle add(khaoz_gpu_handle owner, khaoz_gpu_kind kind, std::shared_ptr<T> value) {
         std::lock_guard lock(mutex_);
         return slots_.add({owner, abi_u32(kind)}, std::move(value));

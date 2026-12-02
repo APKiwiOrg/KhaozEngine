@@ -13,7 +13,9 @@ matches the RID. The Windows build uses an x64 MSVC developer shell. Qualified b
 native inputs from the current commit. In the example, `native_build` is an absolute path
 to a new directory. The shipping build matrix and toolchains come from
 [`ci/build-recipe.json`](ci/build-recipe.json). Product CI installs the recipe's exact CMake and Ninja
-versions from SHA-256-pinned release archives on every shipping RID. Qualified staging compares
+versions from SHA-256-pinned release archives on every shipping RID. CI caches the archives by RID
+and recipe hash, verifies restored archives before extraction and downloads replacements for any
+that fail verification. Failed downloads retry with increasing delays. Qualified staging compares
 the recorded tool versions, compiler and build image with the recipe. The macOS and Windows
 compiler and image rules allow the hosted runner's AppleClang and MSVC versions to roll.
 
@@ -212,6 +214,22 @@ expose mip 0 and layer 0. An ordinary map reserves its staging resource before w
 flushes setup, and drains for read modes.
 A write map waits only through the staging resource's last submitted use before exposing
 host memory. A fenced texture map checks the fence and last submitted use without draining.
+The typed compute and graphics program entries accept sized stage payloads and binding rows.
+A payload identifies its stage, SPIR-V or UTF-8 MSL kind, borrowed bytes, UTF-8 entry name
+of up to 255 bytes excluding the terminator, and a checked precision flag. SPIR-V encodes its requested float policy
+before crossing the ABI. The backend consumes or copies these spans before it returns.
+Compute also carries three positive workgroup dimensions whose product fits in `uint32_t`.
+
+A binding row carries the logical set and slot, resource kind, visibility and reflected Metal
+namespace and index. Sampled textures and storage textures use separate resource kinds.
+Layout elements carry dynamic-offset eligibility and resource-set bindings carry buffer byte
+windows. Shared validation checks record headers before reading payload fields, then checks
+payload shape, unique logical slots, resource kinds, stage visibility and workgroup dimensions
+before dispatch. Only MSL payloads require a resource-kind-compatible Metal namespace and a
+unique index within that namespace. The refusal reason identifies the failed check, with field
+meanings documented in `khaoz_gpu.h`. The program handle is written on success. Vulkan currently
+refuses the new typed entries after validation and continues using its existing SPIR-V graphics entry.
+
 Texture setup batches initial layout transitions and uploads until the next submit, map or drain.
 Mip generation supports partial or full sampled 2D color chains with one layer and one sample.
 The adapter must support the requested sampled image with both transfer usages and the source,

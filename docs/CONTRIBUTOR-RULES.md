@@ -233,7 +233,7 @@ classification is unclear. The detailed rationale lives in
 
 ## Writing tests
 
-Every test guards something distinct: a contract, a rule, an owner ruling or a past regression. These fifteen
+Every test guards something distinct: a contract, a rule, an owner ruling or a past regression. These seventeen
 rules bind this repository and every game repo. The reasons and worked lessons behind them are the owner's
 private standard and are not published here. Agents receive them when they work on tests. The headlines are
 listed so a rule can be cited by number.
@@ -253,6 +253,8 @@ listed so a rule can be cited by number.
 13. **No sleeps, retries or bigger budgets for flakes.**
 14. **Tooling tests live with their tooling.**
 15. **A refusal test breaks one rule.**
+16. **Cross each real boundary once.**
+17. **A test owns what it touches.**
 
 In this repository:
 

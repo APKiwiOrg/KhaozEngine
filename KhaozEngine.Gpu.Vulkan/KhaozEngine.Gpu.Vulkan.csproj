@@ -20,6 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="../KhaozEngine.Gpu/KhaozEngine.Gpu.csproj" />
     <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
+    <Compile Include="../native/managed/gpu/NativeGpuShaderRefusal.cs" Link="Internal/Cpp/NativeGpuShaderRefusal.cs" />
     <!-- The engine logger, for the one line the support probe writes when it answers no. Declared explicitly
          rather than ridden transitively through KhaozEngine.Gpu, the same way KhaozEngine.Gpu.D3D11 declares it:
          a backend that logs should say so in its own project file. -->

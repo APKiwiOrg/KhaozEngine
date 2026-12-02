@@ -40,13 +40,12 @@ its own approval and frozen workload, as described in
 | Windows | Direct3D 11 (`KhaozEngine.Gpu.D3D11`) | `Direct3D11Native` | `.direct3d11-native.txt` | `Direct3D11`, named by `KE_GRAPHICS_BACKEND=d3d11` | WARP (auto fallback)     |
 | Linux   | Vulkan (`KhaozEngine.Gpu.Vulkan`)     | `VulkanNative`     | `.vulkan-native.txt`     | `Vulkan`, named by `KE_GRAPHICS_BACKEND=vulkan`    | Mesa lavapipe            |
 
-**There is ONE implementation per API since `18.0.0`.** Every row used to carry two, the engine's own and a
-Veldrid one, and the columns swapped at `17.40.0` when the OS probe started naming the engine's. The
-right-hand column is what is LEFT of the incumbent: four `GpuBackendKind` members (`Metal`, `Vulkan`,
-`Direct3D11`, `OpenGL`) kept because the enum is append-only and a consuming game has persisted them as a
-player's saved choice. They are RETIRED, not repointed: nothing builds a device for them, an env token naming
-one runs that API's native backend and warns, and a stored preference for one reports `FallbackAfterFailure`
-so the game clears it. See "Retired backend members" below.
+Public Vulkan registration uses the managed provider. The [native package README](../native/README.md#gpu-domain)
+describes the separate opt-in C++ candidate and its Product CI textured-scene gate.
+Veldrid backends were retired in `18.0.0` after the OS probe switched to the engine's backends in `17.40.0`.
+Their four `GpuBackendKind` values (`Metal`, `Vulkan`, `Direct3D11`, `OpenGL`) remain in the append-only enum
+for saved preferences. An old environment token selects the corresponding current backend and warns.
+A stored preference reports `FallbackAfterFailure` so the game clears it. See "Retired backend members" below.
 
 **The three native backends stopped being opt-in in `18.0.0` too.** They ship in the `Game2D` and `Game3D`
 umbrellas now, all three of them whatever the build machine is, because `KhaozEngine.Gpu` builds no device of
@@ -1415,9 +1414,10 @@ signature against a working sibling. Bisect with many cheap Windows-only `cross-
 This release delivers the **verification mechanism**, not a finished cross-platform product. Open items:
 
 1. **Windowed-app native bundling (mostly resolved).** The headless golden tests use `CreateHeadless`
-   (no window), so they need no windowing natives. The engine windows through Silk.NET.Windowing (GLFW), which
+   (no window), so they need no windowing natives. The stock window provider uses Silk.NET.Windowing (GLFW), which
    bundles its natives per-RID across desktop, so a shipped windowed game needs no hand-bundled SDL2 (no
-   `brew install sdl2` on macOS). The shader toolchain's natives ride along per-RID the same way, as
+   `brew install sdl2` on macOS). The [SDL3 candidate](../KhaozEngine.Windowing/README.md#native-desktop-provider)
+   uses the platform domain in the native RID asset. The shader toolchain's natives ride along per-RID the same way, as
    `Silk.NET.Shaderc.Native` and `Silk.NET.SPIRV.Cross.Native`, and they cover eight RIDs including
    `linux-arm64`, which the outgoing `libveldrid-spirv` did not. No Veldrid package is left in the graph at
    all. The remaining work is run-verifying the windowed path on Windows/Linux hardware (the headless matrix
@@ -1426,9 +1426,8 @@ This release delivers the **verification mechanism**, not a finished cross-platf
    was never verified, and `OpenGL` is a RETIRED `GpuBackendKind` member since `18.0.0`: the token still parses,
    so a script that sets `KE_GRAPHICS_BACKEND=gl` keeps working, and it runs the platform's own default and
    warns. No `.opengl` golden family exists and none ever will.
-   (Clip-space-Y is not a baked Metal assumption: `GpuClip` derives the clip-Y sign
-   from `GpuCapabilities`, identity on Metal / D3D11 and flipped on Vulkan. The Vulkan path is verified in
-   CI against lavapipe (goldens committed) but not yet on real Vulkan hardware.)
+   (Clip-space Y is not a baked Metal assumption. `GpuClip` derives the clip-Y sign from `GpuCapabilities`,
+   and every current backend reports upright clip Y, Vulkan through a negative-height viewport.)
 3. **Deferred port-hardening.** Two items are scoped but not yet built: GPU device-lost / device-removed
    handling (recreate the device + resources on a lost swapchain) and a central `Platform` OS-info seam
    (one place that answers OS / RID / capability questions).

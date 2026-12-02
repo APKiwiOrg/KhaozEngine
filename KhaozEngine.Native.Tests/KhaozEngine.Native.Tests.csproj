@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>KhaozEngine.Tests.Native</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateProgramFile>false</GenerateProgramFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
+    <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
+  </ItemGroup>
+  <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
+  <Target Name="StageNativeTestFixtures" AfterTargets="StageNativeAssets">
+    <PropertyGroup>
+      <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
+      <_NativeTestAssetDirectory>$(TargetDir)NativeTestAssets</_NativeTestAssetDirectory>
+    </PropertyGroup>
+    <ItemGroup>
+      <_NativeTestFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_stale_abi_fixture$(_KhaozNativeExtension)" />
+      <_NativeTestFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_abi_layout_fixture$(_KhaozNativeExtension)" />
+      <_NativeTestFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_missing_export_fixture$(_KhaozNativeExtension)" />
+      <_NativeTestFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_missing_abi_fixture$(_KhaozNativeExtension)" />
+      <_NativeTestFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_diagnostics_fixture$(_KhaozNativeExtension)" />
+    </ItemGroup>
+    <Error Condition="!Exists('%(_NativeTestFixture.Identity)')" Text="Missing native test asset '%(_NativeTestFixture.Identity)' for '$(_KhaozNativeRid)'." />
+    <RemoveDir Directories="$(_NativeTestAssetDirectory)" />
+    <Copy SourceFiles="@(_NativeTestFixture)" DestinationFolder="$(_NativeTestAssetDirectory)">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
+</Project>

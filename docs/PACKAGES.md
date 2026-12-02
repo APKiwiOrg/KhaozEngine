@@ -45,12 +45,13 @@ GPU-free building blocks almost every other package sits on.
 | [KhaozEngine.Diagnostics](../KhaozEngine.Diagnostics/README.md) | Captures logs, crash reports, runtime telemetry, and connection health, with bounded log history and report redaction. | None | Every umbrella |
 | [KhaozEngine.App](../KhaozEngine.App/README.md) | Provides application metadata, data paths, service registration, localization, clean restarts, and single-instance control. | Diagnostics, Platform | Every umbrella |
 | [KhaozEngine.Platform](../KhaozEngine.Platform/README.md) | Connects games to native clipboards, application icons, Windows taskbar identity, developer consoles, and process control. | None | Every umbrella |
+| [KhaozEngine.Native](../native/README.md) | Shared managed interop and native runtime. Vendored feeds need the matching nupkg with all four desktop RID payloads alongside the dependent packages. | None | Game2D, Game3D |
 | [KhaozEngine.Serialization](../KhaozEngine.Serialization/README.md) | Shares tolerant JSON readers and consistent serializer defaults for configuration, persistence, and entity data. | None | Every umbrella |
 | [KhaozEngine.Persistence](../KhaozEngine.Persistence/README.md) | Stores settings and saves with atomic writes, tamper detection, backups, migration, recovery, and queued batch logging. | Diagnostics, App, Serialization | Every umbrella |
 | [KhaozEngine.Content](../KhaozEngine.Content/README.md) | Loads JSON configuration, validates schemas, and enforces content schemas during consumer builds. | Diagnostics, Serialization, Primitives (+ JsonSchema.Net) | Every umbrella |
 | [KhaozEngine.Ecs](../KhaozEngine.Ecs/README.md) | Archetype entity-component system with by-reference components, safe iteration, deferred commands, parallel queries, and world snapshots. | Serialization, Simulation, Primitives | Every umbrella |
 | [KhaozEngine.Determinism](../KhaozEngine.Determinism/README.md) | Controls and restores per-thread floating-point settings for deterministic fixed-tick simulations. | Diagnostics | Every umbrella |
-| [KhaozEngine.Imaging](../KhaozEngine.Imaging/README.md) | PNG reading and writing, JPEG encoding, thumbnail decoding and image regression comparisons. | Primitives | Every umbrella |
+| [KhaozEngine.Imaging](../KhaozEngine.Imaging/README.md) | BCL PNG reading and writing, JPEG encoding, thumbnail decoding and image regression comparisons. | Primitives | Every umbrella |
 | [KhaozEngine.Http](../KhaozEngine.Http/README.md) | Sends HTTP requests with bounded attempts, per-attempt timeouts, configurable backoff, and cancellation-aware retries. | None | Every umbrella |
 
 ## GPU and windowing
@@ -62,8 +63,8 @@ The graphics seam, the three engine-owned backends and the window that drives th
 | [KhaozEngine.Gpu](../KhaozEngine.Gpu/README.md) | Graphics backend selection, device interfaces, resource retirement, compute dispatch, shader validation and diagnostics for renderers. | Diagnostics, Primitives (+ Silk.NET.Shaderc and Silk.NET.SPIRV.Cross, with native packages) | Game2D, Game3D |
 | [KhaozEngine.Gpu.Metal](../KhaozEngine.Gpu.Metal/README.md) | Metal graphics and compute rendering on macOS, with device selection, shader caching and frame capture. | Gpu, Diagnostics | Game2D, Game3D |
 | [KhaozEngine.Gpu.D3D11](../KhaozEngine.Gpu.D3D11/README.md) | Direct3D 11 graphics and compute rendering on Windows, with adapter selection, driver diagnostics and completion fences. | Gpu, Diagnostics (+ Vortice) | Game2D, Game3D |
-| [KhaozEngine.Gpu.Vulkan](../KhaozEngine.Gpu.Vulkan/README.md) | Vulkan graphics and compute rendering on Linux and Windows, with device selection, validation controls and pipeline caching. | Gpu, Diagnostics (+ Silk.NET.Vulkan) | Game2D, Game3D |
-| [KhaozEngine.Windowing](../KhaozEngine.Windowing/README.md) | Desktop windows, frame pacing, DPI-aware viewports, input, gestures and rebindable actions. | Gpu, Platform, Primitives | Game2D, Game3D |
+| [KhaozEngine.Gpu.Vulkan](../KhaozEngine.Gpu.Vulkan/README.md) | Vulkan graphics and compute rendering on Linux and Windows, with device selection, validation controls and pipeline caching. | Gpu, Diagnostics, Native (+ Silk.NET.Vulkan) | Game2D, Game3D |
+| [KhaozEngine.Windowing](../KhaozEngine.Windowing/README.md) | Desktop windows, frame pacing, DPI-aware viewports, input, gestures and rebindable actions. | Gpu, Native, Platform, Primitives | Game2D, Game3D |
 
 ## Rendering, audio and GUI
 
@@ -71,11 +72,11 @@ What draws, plays and lays out a frame, plus the game loop and headless screensh
 
 | Package | What it gives you | Depends on | Carried by |
 |---|---|---|---|
-| [KhaozEngine.Render2D](../KhaozEngine.Render2D/README.md) | Sprites, fonts, text layout, cameras, primitives and offscreen capture. | Windowing, Gpu, Primitives, Imaging | Game2D, Game3D |
+| [KhaozEngine.Render2D](../KhaozEngine.Render2D/README.md) | Sprites, fonts, visual RGBA8 decoding with a native desktop default, text layout, cameras, primitives and offscreen capture. | Windowing, Gpu, Primitives, Imaging, Native | Game2D, Game3D |
 | [KhaozEngine.Render3D](../KhaozEngine.Render3D/README.md) | Mesh rendering, animation, materials, lighting, shadows, cameras, water, visual effects and skinned GLB loading from paths or bytes. | Windowing, Gpu, Render2D, Collision, Physics, Primitives, Diagnostics | Game3D |
 | [KhaozEngine.Render3D.Ecs](../KhaozEngine.Render3D.Ecs/README.md) | Components and a scene binder for drawing entities with 3D transforms, meshes and materials. | Ecs, Render3D | Game3D |
 | [KhaozEngine.Gui](../KhaozEngine.Gui/README.md) | Immediate-mode controls, retained widgets, screen stacks, menus, notifications and editor tools. | App, Windowing, Render2D, Updates, Diagnostics, Netcode | Game2D, Game3D |
-| [KhaozEngine.Audio](../KhaozEngine.Audio/README.md) | Streaming music, one-shot effects, protected loops, positional audio, volume buses and output-device recovery. | Diagnostics, Primitives | Game2D, Game3D |
+| [KhaozEngine.Audio](../KhaozEngine.Audio/README.md) | Streaming music, positional effects, protected loops, volume buses and output-device recovery. Defaults to native output on supported desktop RIDs and OpenAL elsewhere. | Diagnostics, Primitives, Native | Game2D, Game3D |
 | [KhaozEngine.Particles](../KhaozEngine.Particles/README.md) | Deterministic particles, emitter scheduling, motion trails, attraction and screen shake. | Primitives | Game2D, Game3D |
 | [KhaozEngine.Particles.Render3D](../KhaozEngine.Particles.Render3D/README.md) | Draws particle simulations as sprites, trails, lights, flipbooks and distortion effects, with ready-to-use presets. | Particles, Render3D | Game3D |
 | [KhaozEngine.Telegraphs](../KhaozEngine.Telegraphs/README.md) | Animated attack warnings and danger zones with reusable styles and a 2D renderer. | Render2D, Primitives | Game2D, Game3D |

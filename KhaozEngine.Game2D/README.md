@@ -14,7 +14,7 @@ Pulls in:
   A game needs no backend package reference or registration call of its own.
 - `KhaozEngine.Render2D` - `SpriteBatch`, `SpriteFont`, `Texture2D`, `Camera2D`.
 - `KhaozEngine.Gui` - immediate-mode `GuiSurface` + the `ScreenStack`/widget retained UI.
-- `KhaozEngine.Audio` - OpenAL streaming music + SFX/3D positional one-shots.
+- `KhaozEngine.Audio` - streaming music and positional sound effects with native and OpenAL output.
 - `KhaozEngine.Particles` - deterministic particle sim, emitter presets, `ScreenShake`.
 - `KhaozEngine.Telegraphs` - animated attack-telegraph / danger-zone shapes (2D path).
 - `KhaozEngine.Game` - the `GameApp` loop facade + `SceneManager`/`GameScene` state stack.

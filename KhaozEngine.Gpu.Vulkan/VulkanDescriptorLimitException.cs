@@ -23,4 +23,7 @@ public sealed class VulkanDescriptorLimitException : NotSupportedException
 
     /// <summary>The set layout count reported by the refusing validator, when relevant to the reason.</summary>
     public int? SetLayoutCount { get; init; }
+
+    /// <summary>The shader stage subject to a per-stage limit, or null for a whole-layout limit.</summary>
+    public GpuShaderStages? Stage { get; init; }
 }

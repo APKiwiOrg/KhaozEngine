@@ -8,6 +8,21 @@ canonical home of the PNG encoder the headless snapshot harness (`KhaozEngine.Sn
 Render2D's clipboard-copy path use, plus the grid-compare core the golden-image tests and the
 snapshot-diff tool share.
 
+For visual texture, icon and material decoding to RGBA8, see
+[Render2D visual image decoding](../KhaozEngine.Render2D/README.md#visual-image-decoding).
+Imaging's PNG readers, writers and JPEG thumbnail decoder run with the BCL alone on every RID. The
+Render2D default and codec selection apply when callers use the Render2D facade. Its bounded PNG
+estimate uses colour type, bit depth and Adam7 pass sizes, and its JPEG estimate uses frame type,
+component sampling and a fixed workspace reserve. The shared demand bounds both providers.
+A budget between the former header estimate and this working-set bound now returns the typed
+over-budget result on both providers, because the decoder's live allocations need that much.
+The bounded facade validates every PNG chunk through a complete IEND before decode.
+Truncated chunks or missing IEND return a typed invalid result. Bytes after IEND are ignored.
+Native stops once the exact inflated rows are present, even when the remaining DEFLATE is invalid.
+The managed comparator counts those extra bytes and requires room to store them. The facade
+reports CgBI PNG and JPEG frame types it cannot decode as unsupported.
+See [decode gates](../docs/CAPACITY-DEMAND.md#decode-gates) for the byte model.
+
 ## PngWriter
 
 - `PngWriter.Encode(rgba, width, height)` - encodes a top-to-bottom row-major RGBA8 buffer

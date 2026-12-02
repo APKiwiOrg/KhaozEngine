@@ -241,6 +241,15 @@ It does nothing per frame until armed. The armed frame downscales its swapchain 
 A frame whose image cannot be copied leaves the request pending for the next frame that can. That is the first
 frame after construction on Metal and Vulkan, and every frame of a minimised window.
 
+## Report previews
+
+The report screen decodes JPEG screenshots and clip frames at one eighth scale with the same frozen
+[runtime image codec selection](../KhaozEngine.Render2D/README.md#visual-image-decoding) used by PNG
+screenshots. The default uses the BCL [JPEG thumbnail decoder](../KhaozEngine.Imaging/README.md#jpegthumbnaildecoder).
+With the native provider, the equivalent reduced decoder reads JPEG block averages directly.
+Preview decoding runs off the render thread. Screenshots are box downscaled again when needed to fit
+a 320 pixel long edge. A failed decode leaves the screenshot or clip frame out of the preview.
+
 ## Clip defaults
 
 | Option | Default | Meaning |

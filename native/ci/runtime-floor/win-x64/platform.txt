@@ -1,0 +1,10 @@
+advapi32.dll
+comctl32.dll
+gdi32.dll
+imm32.dll
+ole32.dll
+setupapi.dll
+shell32.dll
+user32.dll
+version.dll
+winmm.dll

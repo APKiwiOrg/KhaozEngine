@@ -1,0 +1,89 @@
+"""Audit the production compiler options for every native translation unit."""
+
+from pathlib import Path
+
+from compile_commands import compiler_options
+
+BASELINE_OPTIONS = {
+    "linux-x64": {"-march=x86-64"},
+    "linux-arm64": {"-march=armv8-a"},
+    "osx-arm64": {"-arch=arm64", "-march=armv8-a", "-mmacosx-version-min=15.0"},
+    "win-x64": {"/arch:sse2"},
+}
+OPTIONAL_MACHINE_OPTIONS = {
+    "linux-x64": {"-msse2", "-mfpmath=sse", "-m64"},
+}
+ISA = {"linux-x64": "SSE2", "win-x64": "SSE2", "linux-arm64": "NEON", "osx-arm64": "NEON"}
+TARGET_SELECTORS = {
+    "-arch", "-march", "-mcpu", "-mtune", "-target", "--target",
+    "-target-cpu", "-target-feature", "-triple", "-tune-cpu",
+}
+INDIRECT_OPTION_PREFIXES = (
+    "-X", "--config", "-Wa,", "-Wp,", "-Wl,", "-specs", "--specs", "-wrapper", "-fplugin",
+)
+MACOS_CLANG_PCH_FILES = {
+    "-emit-pch": "cmake_pch.hxx.pch",
+    "-include": "cmake_pch.hxx",
+    "-include-pch": "cmake_pch.hxx.pch",
+}
+
+
+def audit_clang_pch(entry, arguments):
+    option = next(arguments, "")
+    filename = MACOS_CLANG_PCH_FILES.get(option)
+    require(filename is not None, f"{entry['file']}: unexpected Clang forwarding option {option!r}")
+    directory = Path(entry.get("directory", ""))
+    output = directory / entry.get("output", "")
+    target = next((parent for parent in output.parents
+                   if parent.name.endswith(".dir") and parent.parent.name == "CMakeFiles"
+                   and directory in parent.parents), None)
+    require(directory.is_absolute() and target is not None,
+            f"{entry['file']}: expected a CMake output for Clang precompiled header options")
+    expected = target / filename
+    if option == "-emit-pch":
+        require(output == expected and directory / entry["file"] == target / "cmake_pch.hxx.cxx",
+                f"{entry['file']}: unexpected Clang precompiled header generation")
+    else:
+        marker = next(arguments, "")
+        operand = next(arguments, "")
+        require(marker == "-Xclang" and directory / operand == expected,
+                f"{entry['file']}: {option} must forward the target's generated {filename}")
+
+
+def machine_options(rid, entry):
+    arguments = iter(compiler_options(entry, rid))
+    for option in arguments:
+        key, separator, value = option.partition("=")
+        if option == "-Xclang" and rid == "osx-arm64":
+            audit_clang_pch(entry, arguments)
+        elif key in TARGET_SELECTORS:
+            yield f"{key}={value if separator else next(arguments, '')}"
+        elif option.casefold().startswith(("/arch:", "-arch:")):
+            yield "/arch:" + option.split(":", 1)[1].casefold()
+        elif (option.startswith(("-m", "-target", "--target", "+", *INDIRECT_OPTION_PREFIXES))
+              or option.casefold().startswith(("/clang:", "-clang:"))
+              or (rid == "win-x64" and option.casefold() in {"/link", "-link"})):
+            yield option
+
+
+def allowed_machine_options(rid):
+    return BASELINE_OPTIONS[rid] | OPTIONAL_MACHINE_OPTIONS.get(rid, set())
+
+
+def audit_target_flags(rid, entries):
+    require(entries, "expected a nonempty compilation database")
+    required = BASELINE_OPTIONS[rid]
+    allowed = allowed_machine_options(rid)
+    audited = set()
+    for entry in entries:
+        flags = set(machine_options(rid, entry))
+        require(flags <= allowed,
+                f"{entry['file']}: options {sorted(flags - allowed)} exceed the {ISA[rid]} target floor")
+        require(required <= flags, f"{entry['file']}: missing baseline options {sorted(required - flags)}")
+        audited.update(flags)
+    return sorted(audited)
+
+
+def require(condition, text):
+    if not condition:
+        raise ValueError(text)

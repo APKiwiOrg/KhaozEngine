@@ -1,0 +1,31 @@
+<Project>
+  <Import Project="../build/StageNativeAssets.targets" />
+
+  <!-- A no-build VSTest run must record its copies for incremental clean. -->
+  <Target Name="StageNativeTestAssetsWithoutBuild" BeforeTargets="VSTest"
+          Condition="'$(VSTestNoBuild)' == 'true' and '$(KhaozNativeLibPath)' != ''"
+          DependsOnTargets="StageNativeAssets;_CleanRecordFileWrites" />
+
+  <Target Name="StageImageCodecAbiFixture" AfterTargets="StageNativeAssets"
+          Condition="'$(StageImageCodecAbiFixture)' == 'true'">
+    <PropertyGroup>
+      <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
+      <_ImageCodecAbiFixture>$(_KhaozNativePrefix)khaoz_native_stale_abi_fixture$(_KhaozNativeExtension)</_ImageCodecAbiFixture>
+    </PropertyGroup>
+    <Copy SourceFiles="$(KhaozNativeFixturePath)/$(_ImageCodecAbiFixture)"
+          DestinationFolder="$(TargetDir)ImageCodecTestAssets">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
+  <Target Name="StagePlatformFixture" AfterTargets="StageNativeAssets"
+          Condition="'$(StagePlatformFixture)' == 'true'">
+    <PropertyGroup>
+      <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
+      <_PlatformFixture>$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_platform_fixture$(_KhaozNativeExtension)</_PlatformFixture>
+    </PropertyGroup>
+    <Copy Condition="Exists('$(_PlatformFixture)')" SourceFiles="$(_PlatformFixture)"
+          DestinationFolder="$(TargetDir)PlatformTestAssets">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
+</Project>

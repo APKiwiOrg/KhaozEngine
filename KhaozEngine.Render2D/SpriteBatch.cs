@@ -287,10 +287,7 @@ namespace KhaozEngine.Render2D
         // headless-testable: getting the multiplication order backwards is the easy bug, so it has its own test.
         internal static Matrix4x4 ComposeModelViewProjection(Matrix4x4 model, Matrix4x4 viewProjection) => model * viewProjection;
 
-        // Apply the live backend's clip-space-Y convention to the view-projection before it is uploaded to the Vp
-        // UBO (the vertex shader multiplies it, so the correction rides on the matrix, not on any CPU-baked corner).
-        // Identity on Metal/D3D, flips clip-Y on inverted-Y backends (Vulkan). _vp is render-only. CPU world<->screen
-        // math uses Camera2D.GetView, so it is unaffected. See KhaozEngine.Gpu.GpuClip.
+        // Only the uploaded Vp matrix takes the clip-Y correction, so Camera2D.GetView's CPU math stays raw.
         Matrix4x4 Clip(Matrix4x4 viewProjection) => GpuClip.Correct(viewProjection, _gd.Capabilities);
 
         IGpuSampler Resolve(SamplerMode mode) => mode == SamplerMode.Point ? _pointSampler : _linearSampler;

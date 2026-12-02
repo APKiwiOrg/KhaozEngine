@@ -1,0 +1,213 @@
+#include "dispatch.hpp"
+#include "texture.hpp"
+
+#include <limits>
+
+namespace {
+
+using namespace khaoz::gpu;
+using namespace khaoz::vulkan;
+
+auto texture_for(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
+    return registry().get<texture>(owner, id, KHAOZ_GPU_KIND_TEXTURE);
+}
+
+const std::shared_ptr<buffer>& staging_for(const texture& value, khaoz_gpu_handle id) {
+    if (value.staging == nullptr)
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_STAGING, "The texture requires staging usage", id);
+    return value.staging;
+}
+
+void require_texture_unmapped(const texture& value, khaoz_gpu_handle id) {
+    if (value.staging != nullptr)
+        require_unmapped(*value.staging, id);
+}
+
+void require_color_transfer(const texture& value, khaoz_gpu_handle id) {
+    if ((value.aspects & abi_u32(VK_IMAGE_ASPECT_DEPTH_BIT)) != 0)
+        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
+               "The candidate supports transfers of color textures", id);
+}
+
+void require_distinct_plane(const texture& source, texture_plane a, const texture& target, texture_plane b,
+                            khaoz_gpu_handle id) {
+    if (&source == &target && a.mip == b.mip && a.layer == b.layer)
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_OVERLAP, "The copied texture regions overlap", id);
+}
+
+} // namespace
+
+khaoz_status KHAOZ_CALL khaoz_gpu_texture_create(khaoz_gpu_handle owner, const khaoz_gpu_texture_desc* desc,
+                                                 khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto& device, auto& lock) {
+        output(id) = 0;
+        const auto& request = descriptor(desc);
+        auto value = create_child_unlocked(device, lock, [&] { return std::make_shared<texture>(device, request); });
+        const bool staging = value->staging != nullptr;
+        *id = publish_child(device, lock, std::move(value), [&](const auto& child) {
+            if (!staging)
+                device.texture_setup().initialize(child);
+            return registry().add_memory(owner, KHAOZ_GPU_KIND_TEXTURE, child, 0, staging);
+        });
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_texture_update(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                 const khaoz_gpu_texture_region* region, const void* data,
+                                                 uint32_t length, khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto& device, auto&) {
+        const auto& request = descriptor(region);
+        auto target = texture_for(owner, id);
+        require_color_transfer(*target, id);
+        const texture_plane plane{request.mip_level, request.array_layer};
+        if (request.x > static_cast<uint32_t>(std::numeric_limits<int32_t>::max()) ||
+            request.y > static_cast<uint32_t>(std::numeric_limits<int32_t>::max())) {
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The texture upload offset is out of range",
+                   id);
+        }
+        const VkOffset2D offset{static_cast<int32_t>(request.x), static_cast<int32_t>(request.y)};
+        const VkExtent2D extent{request.width, request.height};
+        target->require_region(plane, offset, extent, id);
+        const uint64_t row_bytes = uint64_t{extent.width} * target->texel_bytes();
+        if (row_bytes > length / extent.height)
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_UPLOAD_DATA, "The texture upload span is too short",
+                   id);
+        require_data(data, length);
+        require_texture_unmapped(*target, id);
+
+        if (target->staging == nullptr) {
+            device.texture_setup().upload_texture(target, plane, offset, extent, data,
+                                                  static_cast<uint32_t>(row_bytes * extent.height));
+            return;
+        }
+
+        if (target->staging->last_use > device.poll()) {
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_TEXTURE_BUSY,
+                   "The texture still has queued GPU accesses", id);
+        }
+        const auto layout = target->layout(plane);
+        const auto width = static_cast<uint32_t>(row_bytes);
+        auto* destination = static_cast<uint8_t*>(target->staging->map(abi_u32(KHAOZ_GPU_MAP_WRITE)));
+        destination += layout.offset + request.y * layout.row_pitch + request.x * target->texel_bytes();
+        const auto* source = static_cast<const uint8_t*>(data);
+        for (uint32_t row = 0; row < extent.height; ++row)
+            std::memcpy(destination + uint64_t{row} * layout.row_pitch, source + uint64_t{row} * width, width);
+        target->staging->unmap();
+    });
+}
+
+// The ABI checks the fixed-width handles against their kinds and owner.
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                        khaoz_gpu_handle source_id, khaoz_gpu_handle target_id,
+                                                        const khaoz_gpu_texture_copy_desc* region,
+                                                        khaoz_gpu_refusal* refusal) {
+    // NOLINTEND(bugprone-easily-swappable-parameters)
+    return with_device(owner, refusal, [&](auto&, auto&) {
+        const auto work = require_recording(owner, commands);
+        const auto source = texture_for(owner, source_id);
+        const auto target = texture_for(owner, target_id);
+        require_texture_unmapped(*source, source_id);
+        require_texture_unmapped(*target, target_id);
+        require_color_transfer(*source, source_id);
+        require_color_transfer(*target, target_id);
+
+        if (region != nullptr) {
+            const auto& request = descriptor(region);
+            if (source->texel_bytes() != target->texel_bytes()) {
+                refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE,
+                       "Texture subresource copies require compatible texel sizes", target_id);
+            }
+            const texture_plane a{request.source_mip, request.source_layer};
+            const texture_plane b{request.target_mip, request.target_layer};
+            const VkExtent2D extent{request.width, request.height};
+            source->require_region(a, {}, extent, source_id);
+            target->require_region(b, {}, extent, target_id);
+            require_distinct_plane(*source, a, *target, b, source_id);
+            work->retain_texture(source);
+            work->retain_texture(target);
+            work->copy_texture(*source, a, *target, b, extent);
+            return;
+        }
+
+        if (source->desc.format != target->desc.format || source->desc.width != target->desc.width ||
+            source->desc.height != target->desc.height || source->desc.mip_levels != target->desc.mip_levels ||
+            source->layers != target->layers) {
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "Whole-texture copies require matching shapes",
+                   target_id);
+        }
+        require_distinct_plane(*source, {}, *target, {}, source_id);
+        work->retain_texture(source);
+        work->retain_texture(target);
+        for (uint32_t layer = 0; layer < source->layers; ++layer) {
+            for (uint32_t mip = 0; mip < source->desc.mip_levels; ++mip) {
+                const texture_plane plane{mip, layer};
+                work->copy_texture(*source, plane, *target, plane, source->extent(mip));
+            }
+        }
+    });
+}
+
+// The ABI fixes the handle and map mode widths, and validates both.
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                  khaoz_gpu_handle fence_id, uint32_t mode,
+                                                  khaoz_gpu_texture_mapping* mapping, khaoz_gpu_refusal* refusal) {
+    // NOLINTEND(bugprone-easily-swappable-parameters)
+    return with_owner(owner, refusal, [&] {
+        output(mapping) = {};
+        auto device = fence_id == 0 ? device_for(owner) : nullptr;
+        std::optional<deliver_validation_on_exit> delivery;
+        if (device != nullptr)
+            delivery.emplace(*device, true);
+        require_map_mode(mode);
+        require_readable_device(owner);
+        const auto resource = registry().inspect(owner, id, KHAOZ_GPU_KIND_TEXTURE);
+        if (fence_id != 0) {
+            registry().inspect(owner, fence_id, KHAOZ_GPU_KIND_FENCE);
+            if (mode != abi_u32(KHAOZ_GPU_MAP_READ))
+                refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
+                       "A fenced texture map is read-only", id);
+        }
+        if (!resource.has(handle_flag::staging))
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_STAGING, "The texture requires staging usage", id);
+        require_map_closed(resource.map_mode(), {id, mode});
+
+        if (device == nullptr)
+            device = device_for(owner);
+        std::unique_lock lock(device->mutex);
+        device->require_live();
+        auto target = texture_for(owner, id);
+        require_map_closed(target->staging->mapping_mode(), {id, mode});
+        const auto layout = target->layout({});
+
+        if (fence_id != 0) {
+            const auto completion = fence_for(owner, fence_id);
+            const auto through = device->poll();
+            if (completion->completion == 0 || completion->completion > through ||
+                target->staging->last_use > through) {
+                return;
+            }
+            translate_device_loss(*device, [&] { mapping->data = target->staging->map(mode); });
+            registry().set_map(id, mode);
+        } else {
+            auto staging = target->staging;
+            target.reset();
+            mapping->data = device->map_staging(lock, std::move(staging), {id, KHAOZ_GPU_KIND_TEXTURE, mode});
+        }
+        mapping->row_pitch = layout.row_pitch;
+        mapping->size_bytes = layout.size;
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_texture_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto&, auto&) {
+        const auto target = texture_for(owner, id);
+        const auto& staging = staging_for(*target, id);
+        if (!staging->has_mapping())
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_MAPPED, "The texture is not mapped", id);
+        registry().set_map(id, std::nullopt);
+        staging->unmap();
+    });
+}

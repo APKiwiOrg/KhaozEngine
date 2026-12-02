@@ -1,48 +1,17 @@
 namespace KhaozEngine.Gpu
 {
-    /// <summary>
-    /// The graphics driver's multi-threading capabilities, read off a live Direct3D11 device
-    /// (<c>ID3D11Device::CheckFeatureSupport</c> with <c>D3D11_FEATURE_THREADING</c>). Meaningful on Direct3D11
-    /// ONLY: every other backend leaves <see cref="GpuDeviceContext.ThreadingCaps"/> null, and so does a query
-    /// that failed. See <see cref="GpuThreadingDiagnostics"/> for the display strings.
-    /// </summary>
-    /// <param name="DriverCommandLists">
-    /// <c>D3D11_FEATURE_DATA_THREADING.DriverCommandLists</c>. True when the DRIVER builds deferred-context
-    /// command lists itself. False when it cannot, in which case the D3D11 runtime emulates them in software by
-    /// recording every call into a token stream and replaying it on the immediate context at submit time. That
-    /// emulation puts a fixed cost on every single recorded call, and it is the pathological case worth warning
-    /// about: it can cost an order of magnitude of frame rate versus the same machine on Vulkan.
-    /// </param>
-    /// <param name="DriverConcurrentCreates">
-    /// <c>D3D11_FEATURE_DATA_THREADING.DriverConcurrentCreates</c>. True when resources can be created on other
-    /// threads while drawing. False means coarse driver-side synchronization serializes those creates. Carried
-    /// because it comes back in the same query and it is the other half of the same driver's threading story,
-    /// not because the engine branches on it.
-    /// </param>
+    /// <summary>The command-list and concurrent-creation capabilities reported by the graphics backend.</summary>
     public readonly record struct GpuThreadingCaps(bool DriverCommandLists, bool DriverConcurrentCreates)
     {
-        /// <summary>
-        /// True when the driver does NOT build command lists, so the D3D11 runtime is emulating them in software.
-        /// The whole reason this probe exists.
-        /// </summary>
+        /// <summary>Whether Direct3D11 would emulate command lists in software.</summary>
         public bool CommandListsAreEmulated => !DriverCommandLists;
     }
 
-    /// <summary>
-    /// Pure, device-free formatting AND warn decisions for <see cref="GpuThreadingCaps"/>: the one-line INFO
-    /// description, which of the two warnings (an emulating driver, or a probe that faulted) belongs under it, and
-    /// both warning bodies. Split out from the probe so the wording and the decision are headless-testable on any
-    /// platform, since the native query behind them can only run on Windows, on Direct3D11, while both device
-    /// creation paths that consume them can be driven anywhere. A game debug overlay can use <see cref="Describe"/>
-    /// directly.
-    /// </summary>
+    /// <summary>Formats reported threading capabilities and Direct3D11 emulation warnings.</summary>
     public static class GpuThreadingDiagnostics
     {
-        /// <summary>What <see cref="Describe"/> reports when there are no caps to report: a non-Direct3D11 device,
-        /// a non-Windows host, or a query that failed. The three are deliberately one bucket, because none of them
-        /// tells a reader anything about the driver.</summary>
-        public const string UnknownDescription =
-            "unknown (not a Direct3D11 device, or the capability query did not run)";
+        /// <summary>The description used when the backend provides no threading capability value.</summary>
+        public const string UnknownDescription = "unknown (threading capabilities were not reported)";
 
         /// <summary>The INFO-line body for a threading-caps value, or <see cref="UnknownDescription"/> for null.
         /// Names the raw D3D11 field names so a log line can be matched against the Microsoft documentation, then

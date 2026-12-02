@@ -20,8 +20,7 @@ ECS, content, persistence, netcode logic, particles, gameplay glue) cannot be ma
 by hostile input the way a C/C++ stack can. Whole classes of attack (stack/heap overflow, use-after-free
 of game state, type confusion) do not apply to the managed surface.
 
-The residual native attack surface is small and bounded to three third-party libraries reached through
-thin seams:
+The engine reaches platform APIs and bundled native code through narrow seams:
 
 | Native lib | Reached via | What it parses / handles |
 |---|---|---|
@@ -30,10 +29,32 @@ thin seams:
 | `libshaderc_shared` (via `Silk.NET.Shaderc` + `.Native`) | `KhaozEngine.Gpu` shader path | GLSL to SPIR-V compile at load |
 | `libspirv-cross` (via `Silk.NET.SPIRV.Cross` + `.Native`) | `KhaozEngine.Gpu` shader path | SPIR-V to MSL / HLSL cross-compile at load |
 | Silk.NET.OpenAL | `KhaozEngine.Audio` | audio device output |
+| `khaoz_native`, engine-owned C++ with vendored Vulkan headers, volk and VMA | `KhaozEngine.Native` interop and the opt-in headless Vulkan candidate | In-process GPU resource management, compiled SPIR-V admission, submission and readback |
 
-These are the residual surface: a memory-safety bug in one of them is reachable from a game, so they
-are kept patched via self-contained publish (see Layered defenses). The mitigation for the native
-surface is "ship a patchable, pinned copy and update it", not "audit their internals here".
+A memory-safety bug in this code can affect the game process. Consumers republish to pick up fixes
+to bundled native code. The engine-owned C ABI checks descriptor sizes and versions, token kinds,
+ownership and lifetimes before dispatch.
+
+### Native build and runtime trust
+
+GitHub-hosted Product CI builds the native library from the committed `native/` subtree. Its build
+recipe pins the manylinux images by digest and defines the toolchains accepted by the stage validator.
+The build jobs verify SHA-256 for the exact CMake and Ninja release archives before extraction, then
+verify the executables' versions. Staging also checks the versions recorded by the build.
+The subtree ID includes the recipe, so changing it moves the cache key and invalidates earlier stages.
+The four-RID inventory binds each runtime and its symbols to source provenance, ABI, domains, recipe
+and SHA-256. Packing validates the inventory, binary architecture and expected runtime paths before
+publishing the package.
+
+Artifact reuse requires a matching verified stage. Pull request reuse requires a head from this
+repository, the selected attempt's verified checkout and producer-logged artifact IDs and SHA-256.
+The Linux GPU gate installs lavapipe and its validation layer from version-pinned packages and
+verifies each SHA-256 on download and cache hits.
+
+The candidate resolves the platform Vulkan loader inside the game process. The operator who launches
+the process owns `KHAOZ_NATIVE_VULKAN_LOADER` and any path it names. A loader selected through this
+override runs with the process's privileges. The qualified CI gate uses the pinned driver and
+validation layer under [the native package's test contract](../native/README.md#gpu-domain).
 
 ## Threat model: where untrusted bytes enter a game
 
@@ -395,7 +416,7 @@ The engine provides primitives and one hardened channel; a game still has to use
 
 **Engine-provided guarantees:**
 
-- A memory-safe managed core; native surface bounded to three patchable libs.
+- A memory-safe managed core and a versioned, validated native distribution.
 - The update channel's signing + apply-time guards, *once wired* (signed manifests, origin lock, path/
   symlink guards, size caps, downgrade rejection).
 - Input-bounding netcode primitives (`RemoteCommandQueue` dedup + high-water seq-reject + per-slot/slot

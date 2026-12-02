@@ -661,6 +661,12 @@ indices in independent argument tables. Buffer indices above 15 are reserved fro
 room for vertex streams, which count down from 30. [Shader loading](../docs/SHADERS.md#loading-a-program)
 covers validation and refusals.
 
+The shared native ABI accepts encoded MSL stages and reflected bindings through its typed program
+entries. It checks that each Metal argument namespace matches the resource kind and each index is
+unique within that namespace. The shared managed translation preserves the logical set, slot and
+resource kind alongside the supplied Metal namespace and index. See the
+[GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) for the typed reasons.
+
 **One library per STAGE is forced, not chosen.** SPIRV-Cross emits each stage as its own translation unit and
 names both entry points `main0`, so compiling the two texts together is a duplicate-symbol error. The
 entry-point name is READ rather than assumed for the same family of reason: the incumbent got it from a Veldrid
@@ -1061,6 +1067,12 @@ or `Dispatch`). Refusal precedes native commands, recorded operations, encoder o
 of pending clears. Graphics and compute bindings are separate, survive framebuffer changes and pass boundaries,
 and reset at `Begin`, so state from a prior recording cannot silently supply a forgotten pipeline
 ([#1690](https://github.com/APKiwiOrg/KhaozEngine/issues/1690)).
+
+Apple documents limits on threads within a threadgroup. Its compute dispatch documentation
+and feature tables specify no per-axis threadgroup count ceiling below `uint.MaxValue`, so
+the shared group-count check cannot refuse a Metal dispatch.
+[Metal compute dispatch](https://developer.apple.com/documentation/metal/mtlcomputecommandencoder/dispatchthreadgroups(_:threadsperthreadgroup:)), [Metal feature set tables](https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf).
+See the [shared dispatch refusal](../KhaozEngine.Gpu/README.md#refusals).
 
 **The order inside a draw is four steps and it is written once.** The pass opens (the deferred begin, which
 folds the pending clears into load actions and emits the viewport and the scissor if either is owed), then the

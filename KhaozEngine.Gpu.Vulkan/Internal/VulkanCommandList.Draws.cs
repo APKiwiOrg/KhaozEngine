@@ -25,6 +25,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// test constructed.</exception>
         internal VulkanDrawRecorder Draws => RequireDraws("Reading the draw recorder");
 
+        internal GpuDispatchLimits DispatchLimits { get; init; } = GpuDispatchLimits.FullUIntRange;
+
         /// <inheritdoc/>
         /// <remarks>The no-offset overload, which is the offset overload at zero. There is no distinction to
         /// preserve here: a vertex binding's offset is one number the driver receives either way.</remarks>
@@ -115,9 +117,13 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// </para>
         /// </remarks>
         public void Dispatch(uint groupCountX, uint groupCountY, uint groupCountZ)
-            => RequireDraws("Dispatching compute").Dispatch(CurrentBuffer,
-                RequirePipeline(compute: true, "Dispatching compute", nameof(Dispatch)), _computeBinds,
-                groupCountX, groupCountY, groupCountZ);
+        {
+            VulkanDrawRecorder draws = RequireDraws("Dispatching compute");
+            ulong commandBuffer = CurrentBuffer;
+            VulkanRenderingSchedule rendering = RequirePipeline(compute: true, "Dispatching compute", nameof(Dispatch));
+            DispatchLimits.Validate(groupCountX, groupCountY, groupCountZ);
+            draws.Dispatch(commandBuffer, rendering, _computeBinds, groupCountX, groupCountY, groupCountZ);
+        }
 
         // Validate before the recorder can transition resources, open or end a pass, or consume clears.
         VulkanRenderingSchedule RequirePipeline(bool compute, string what, string command)

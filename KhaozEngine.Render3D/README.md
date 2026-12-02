@@ -1644,6 +1644,14 @@ The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3
   Each byte overload requires a nonblank `identity`, with `ArgumentException` for empty or whitespace identities
   and `ArgumentNullException` for null. The strict overload can refuse invalid metadata earlier through
   `GltfDecodeRefusal` with `GltfDecodeStatus.Invalid`, before model reading.
+  The ordinary material-reading overloads (`LoadWithMaterial`, `LoadPartsWithMaterials` and their skinned and
+  flattened forms) load a texture whose image data is corrupt or unsupported as an absent map, and the part
+  renders without it. An unavailable or incompatible native image library is not image data. Those overloads
+  then throw `ImageDecodeException` with `ImageDecodeStatus.BackendUnavailable` and its `BackendFailure` record
+  (reason, runtime identifier, expected ABI and actual ABI), so a stale install never yields untextured
+  models. Loads joined to the same in-flight image decode receive the same exception, and the failure is not
+  remembered. The strict overload reports it as `GltfDecodeRefusal`, see
+  [strict decoder capacity](#strict-decoder-capacity).
   `GltfImportDataException` derives from `MalformedDataException` in Primitives. Catch the base to handle
   malformed data across engine families, or the concrete type to inspect `GltfImportRefusal`.
   Strict validation, missing triangles, missing skins and invalid skin joints carry `GltfImportRefusal` on
@@ -2109,8 +2117,8 @@ checks group counts and representative ownership. Complete digest authentication
 binding before application, including the configuration, refinement, arithmetic and state schema.
 
 `GltfLoader.LoadCoverageSource(glb, identity)` records the rigid importer's displayed, welded
-positions for every node occurrence. Rigid triangle-corner records are distinct from final refined
-host vertices and may outnumber them. Their snapshot is bounded by the supplied position count,
+positions for every node occurrence without decoding texture pixels. Rigid triangle-corner records
+are distinct from final refined host vertices and may outnumber them. Their snapshot is bounded by the supplied position count,
 while the 65536 output limits belong to fixed host refinement.
 `CoverageSupportSurface.Compile(source, inwardFaces,
 coverageLocal)` validates a single-valued convex support sheet with at most 1024 inward triangles
@@ -2589,7 +2597,17 @@ Frame uniforms remain dynamic. The legacy `DrawFoliage` and `DrawGroundCover` pa
 `GltfDecodeBudget.TryReserve(ownedBytes, temporaryBytes, out capacity)` preserves a refused peak's
 limit name, aggregate requested amount and allowance without charging the reservation.
 `GltfDecodeAdmission.Capacity` and `GltfDecodeRefusal.Capacity` retain byte, vertex, index and image
-refusals as `GltfDecodeCapacity`. Successful admission and decoding keep their existing limits.
+refusals as `GltfDecodeCapacity`. Keep the input bytes unchanged until
+`LoadPartsWithMaterialsStrict` returns. Admission reads the caller's memory, and the model loader
+borrows array-backed input or makes one copy for its stream when the input has no backing array.
+Strict admission returns `Invalid` for duplicate JSON property names before model or image decode.
+Admission evaluates each referenced logical image once. Decode retrieves its demand by image index
+from the same document. A referenced texture with `EXT_texture_webp`, `KHR_texture_basisu` or
+`MSFT_texture_dds` returns `Unsupported` at admission, including when it has a core fallback.
+An unavailable or incompatible native image library returns `GltfDecodeStatus.BackendUnavailable`.
+`GltfDecodeRefusal.BackendFailure` then carries the image codec's `NativeImageBackendFailure` with its
+reason, runtime identifier, expected ABI and actual ABI, and the image refusal is the inner exception.
+The loader never switches to the managed codec for that load.
 
 The clustered point-light receiver skips its shadow filter when banded NdotL is exactly zero. Both diffuse
 and specular are already zero there, with specular gated by `step(0.0001, ndl)`. `AddLight` ignores non-finite

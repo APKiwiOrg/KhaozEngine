@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Security.Cryptography;
+using KhaozEngine.Gpu.Internal;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
@@ -76,26 +77,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// been seen on this device, and a freshly created one otherwise.
         /// </summary>
         /// <param name="spirv">The module's SPIR-V, as the front end emitted it. Not retained.</param>
-        /// <exception cref="ShaderValidationArgumentException">SpirvLengthInvalid identifies an empty or unaligned blob.</exception>
+        /// <exception cref="ShaderValidationArgumentException">SpirvLengthInvalid identifies an incomplete header or a partial word.</exception>
         internal ulong GetOrCreate(ReadOnlySpan<byte> spirv)
         {
-            // THE WORD-LENGTH GUARD LIVES HERE RATHER THAN ON THE SEAM, so it runs under dotnet test with no
-            // loader. vkCreateShaderModule takes codeSize in BYTES and pCode as a uint*, so a length that is not a
-            // multiple of four makes the driver read past the end of the buffer, which is a crash inside the ICD
-            // with no useful stack rather than an error. Unreachable through the engine's own front end, since a
-            // SPIR-V module is a word stream by definition, and cheap enough to state anyway.
-            if (spirv.Length == 0 || spirv.Length % 4 != 0)
-            {
-                throw new ShaderValidationArgumentException(ShaderValidationRefusal.SpirvLengthInvalid,
-                    "A SPIR-V module is a stream of 32-bit words, so its byte length is non-zero and a multiple of "
-                    + "four. This one is " + spirv.Length.ToString(CultureInfo.InvariantCulture)
-                    + " bytes, which means it did not come from the engine's front end.",
-                    nameof(spirv))
-                {
-                    ByteLength = spirv.Length,
-                    WordBytes = 4,
-                };
-            }
+            SpirvValidation.RequireLength(spirv.Length);
 
             string key = Convert.ToHexStringLower(SHA256.HashData(spirv));
 

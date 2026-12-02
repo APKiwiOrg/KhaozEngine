@@ -39,13 +39,7 @@ namespace KhaozEngine.Render3D
             return TranslateModelErrors(identity, () => BuildSkinned(LoadModel(glb, identity), identity));
         }
 
-        /// <summary>Opt-in convenience: load a rigged glb/glTF AND auto-read its first textured material's
-        /// baseColor/normal/metallicRoughness textures, decoded to raw RGBA8 (no GPU). The
-        /// <see cref="SkinnedGltfMesh"/> is identical to <see cref="LoadSkinned(string)"/>. Only the extra
-        /// <see cref="GltfMaterialMaps"/> are new. Upload them with <see cref="Scene3D.LoadSurfaceMaps"/> and pass
-        /// the result to <see cref="Scene3D.LoadSkinnedMesh(SkinnedGltfMesh,Scene3D.SurfaceMaps)"/>. A material with
-        /// no (or missing/undecodable) textures yields an all-absent <see cref="GltfMaterialMaps"/>, never a
-        /// throw.</summary>
+        /// <summary>Loads a rigged glb/glTF with its first textured material's maps as RGBA8. Absent, corrupt or unsupported image data is an absent map, and an unavailable native image library throws <see cref="KhaozEngine.Render2D.ImageDecodeException"/>.</summary>
         public static (SkinnedGltfMesh Mesh, GltfMaterialMaps Maps) LoadSkinnedWithMaterial(string path) =>
             BuildSkinnedWithMaterial(LoadModel(path), path, fromFile: true);
 

@@ -1,0 +1,158 @@
+set(vendor "${PROJECT_SOURCE_DIR}/third_party")
+add_library(khaoz_native_gpu_deps STATIC "${vendor}/volk/volk.c")
+set_target_properties(khaoz_native_gpu_deps PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(khaoz_native_gpu_deps SYSTEM PUBLIC
+    "${vendor}/volk" "${vendor}/vulkan-headers/include" "${vendor}/vma/include")
+target_compile_definitions(khaoz_native_gpu_deps PUBLIC
+    VK_NO_PROTOTYPES VMA_STATIC_VULKAN_FUNCTIONS=0 VMA_DYNAMIC_VULKAN_FUNCTIONS=1)
+target_link_libraries(khaoz_native_gpu_deps PUBLIC ${CMAKE_DL_LIBS})
+target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
+target_sources(khaoz_native_objects PRIVATE
+    shader_api.cpp compute_api.cpp
+    vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
+    vulkan/adapter.cpp vulkan/device.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
+    vulkan/submission.cpp vulkan/validation.cpp
+    vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
+    vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp vulkan/vertex_pipeline_input.cpp
+    vulkan/graphics_pipeline.cpp vulkan/graphics_pipeline_state.cpp vulkan/graphics_pipeline_api.cpp
+    vulkan/attachment_support.cpp vulkan/framebuffer.cpp vulkan/rendering.cpp
+    vulkan/compute.cpp vulkan/draw_api.cpp vulkan/draw_recording.cpp vulkan/geometry_api.cpp vulkan/geometry_recording.cpp
+    vulkan/pipeline_descriptor_limits.cpp
+    vulkan/resource_descriptor_api.cpp vulkan/resource_layout.cpp vulkan/resource_set.cpp vulkan/descriptor_pools.cpp
+    vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp
+    vulkan/texture_mipmaps.cpp)
+
+if(BUILD_TESTING)
+    target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
+        ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp)
+    foreach(case ComputeProgramChecksSize ComputeProgramChecksVersion GraphicsProgramChecksSize GraphicsProgramChecksVersion
+        ShaderPayloadChecksSize ShaderPayloadChecksVersion ShaderBindingChecksSize ShaderBindingChecksVersion
+        ComputeProgramRejectsTheWrongStage ComputeProgramIdentifiesTheZeroWorkgroupAxis
+        ProgramRejectsTheWrongMetalNamespace ShaderPayloadRejectsAnOverlongEntryPoint
+        OnlyMslRequiresUniqueMetalArgumentIndices ComputeProgramRoutesTheTypedRequest GraphicsProgramRoutesBothTypedStages)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuShaderContract "--test-case=${case}")
+    endforeach()
+    foreach(case ComputePipelineChecksSize ComputePipelineChecksVersion DispatchChecksSize
+        DispatchChecksVersion ComputePipelineRoutesProgramAndLogicalLayouts ComputePipelineRejectsGraphicsProgram
+        ComputePipelineRejectsForeignLayout ComputeBindRejectsGraphicsPipeline ComputeBindRoutesSetSlotAndCallerOffset
+        ComputeBindsUseTheirCommandList ComputeBindsPreserveGraphicsBindings DispatchChecksEachAxisAndAllowsZero)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuComputeContract "--test-case=${case}")
+    endforeach()
+    target_link_libraries(khaoz_native_tests PRIVATE khaoz_native_gpu_deps Threads::Threads)
+    foreach(case DescriptorSetAndResourcesRetireWithRecording RevokedPipelineRetiresWithItsRecording
+        RetiringASetLeavesQueueOperationsAvailable
+        ZeroTimeoutDrainReturnsWhileDescriptorFreeIsParked DrainRetiresOnlyItsWaitedSubmissionCutoff
+        TimedDrainReturnsWhileALaterSubmitHoldsTheDevice)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuDescriptorRetirement "--test-case=${case}")
+    endforeach()
+
+    add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
+        ../../tests/test_gpu_mipmaps.cpp ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp ../../tests/test_gpu_vertex_reflection.cpp
+        ../../tests/test_gpu_descriptor_pools.cpp vulkan/descriptor_pools.cpp vulkan/resource_layout.cpp
+        vulkan/image_layout_tracker.cpp vulkan/shader_module_cache.cpp
+        vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp)
+    target_include_directories(khaoz_native_gpu_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_native_gpu_tests PRIVATE khaoz_native khaoz_native_doctest khaoz_native_warnings Threads::Threads khaoz_native_gpu_deps)
+    set_target_properties(khaoz_native_gpu_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+
+    set(portable_ctest "${PROJECT_BINARY_DIR}/gpu-ctest/CTestTestfile.cmake")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        file(WRITE "${portable_ctest}" "")
+    endif()
+
+    function(add_gpu_case name group case)
+        set(portable)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT group STREQUAL "Abi")
+            set(portable PORTABLE "${portable_ctest}")
+        endif()
+
+        khaoz_add_doctest("${name}" 1 TARGET khaoz_native_gpu_tests ${portable}
+            --case-sensitive=true "--test-suite=Gpu${group}" "--test-case=${case}")
+        if(group STREQUAL "Abi")
+            set_tests_properties("${name}" PROPERTIES ENVIRONMENT
+                "KHAOZ_NATIVE_VULKAN_LOADER=${PROJECT_BINARY_DIR}/uninstalled-gpu-loader.file")
+        else()
+            set_tests_properties("${name}" PROPERTIES LABELS gpu-driver)
+        endif()
+        if(group STREQUAL "Wait")
+            set_tests_properties("${name}" PROPERTIES ENVIRONMENT
+                "KHAOZ_NATIVE_VULKAN_LOADER=$<TARGET_FILE:khaoz_gpu_wait_fixture>")
+            if(portable)
+                file(APPEND "${portable_ctest}"
+                    "set_tests_properties(${name} PROPERTIES ENVIRONMENT \"KHAOZ_NATIVE_VULKAN_LOADER=./libkhaoz_gpu_wait_fixture.so\")\n")
+            endif()
+        endif()
+    endfunction()
+
+    function(add_gpu_suite group)
+        foreach(case IN LISTS ARGN)
+            add_gpu_case("gpu.${group}.${case}" "${group}" "${case}")
+        endforeach()
+    endfunction()
+
+    add_gpu_suite(Abi DeviceDescribeRejectsShortOutputWithoutWriting DeviceDescribeRejectsWrongOutputVersionWithoutWriting
+        DescriptorSize DescriptorVersion InvalidDevice LoaderUnavailable LayoutTrackerKeepsDepthStencilCoupled
+        VertexReflectionEvaluatesSignedAndBooleanDefaults
+        ShaderModuleCacheUsesBytesEntryAndPrecision DescriptorLayoutCacheUsesTypeAndStageVisibility
+        DescriptorPoolsBudgetTypesAndReuseReleasedSlots DescriptorPoolRetriesExhaustionAndFragmentationWithoutSpendingBudget
+        DescriptorPoolPreservesBudgetAfterNonRetryableFailure DescriptorPoolKeepsFailedFreeCapacitySpent)
+    add_gpu_case(gpu.Abi.RefusesCaseOnlyFilter Abi descriptorSize)
+    set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
+
+    add_gpu_suite(Device HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
+        FramebufferClearsFlushBeforeCopyAndEnd FullscreenDrawRespectsScissorAndMidpassClear
+        DrawSelectsDifferentDynamicUniformWindows DrawRefusesInvalidDynamicOffsets
+        OrdinarySetBindSuppliesZeroForEveryDynamicUniform IndexedGeometryReadsBothIndexWidths GeometryDepthTestKeepsNearDrawInEitherOrder
+        GeometryAdmissionChecksComponentAlignment VertexBufferBindRequiresComponentAlignment
+        VertexArrayLengthUsesTheDefaultSpecializationExpression VertexArrayReportsAnUnsupportedSpecializationOperation
+        VertexReflectionRejectsAnUnrepresentableLocation
+        NativeIndexBindChecksAlignmentAndEndOffset NativeIndexedDrawChecksTheBoundIndexWindow NativeIndexedDrawChecksDescriptorHeader
+        SelectorCanCreateAnotherDevice TextureSubresourceTransfer TextureCopyAllowsSizeCompatibleFormats SamplerCreation
+        MipBlitsLeaveBaseAndFilterEveryScale
+        MipAdmissionChecksLayerCountWithoutArrayViewFlag
+        ShaderProgramCreatesModulesAndRetainsDeviceOwnership GraphicsResourceSetWritesBufferImageAndSamplerDescriptors
+        GraphicsLayoutRefusesWritableKinds GraphicsLayoutRefusesComputeVisibility)
+    if(UNIX)
+        target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp)
+        target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
+        add_library(khaoz_gpu_partial_fixture SHARED ../../tests/gpu_partial_fixture.c)
+        set(gpu_exports "${PROJECT_SOURCE_DIR}/exports/gpu.txt")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${gpu_exports}")
+        file(STRINGS "${gpu_exports}" gpu_fixture_symbols)
+        list(REMOVE_ITEM gpu_fixture_symbols khaoz_gpu_graphics_pipeline_create khaoz_gpu_device_create)
+        # Abort if startup calls a GPU entry before verifying the whole manifest.
+        set(gpu_fixture_stubs "#include \"khaoz/khaoz_core.h\"\n#include <stdlib.h>\n")
+        foreach(symbol IN LISTS gpu_fixture_symbols)
+            string(APPEND gpu_fixture_stubs "KHAOZ_API void KHAOZ_CALL ${symbol}(void) { abort(); }\n")
+        endforeach()
+        file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/gpu_partial_stubs.c" CONTENT "${gpu_fixture_stubs}")
+        target_sources(khaoz_gpu_partial_fixture PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gpu_partial_stubs.c")
+        target_include_directories(khaoz_gpu_partial_fixture PRIVATE "${PROJECT_SOURCE_DIR}/include")
+        target_link_libraries(khaoz_gpu_partial_fixture PRIVATE khaoz_native_warnings)
+        set_target_properties(khaoz_gpu_partial_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+        add_library(khaoz_gpu_wait_fixture SHARED
+            ../../tests/gpu_wait_fixture.cpp ../../tests/gpu_portability_profile.cpp vulkan/loader.cpp)
+        target_include_directories(khaoz_gpu_wait_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
+        target_link_libraries(khaoz_gpu_wait_fixture PRIVATE khaoz_native_gpu_deps khaoz_native_warnings Threads::Threads)
+        set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+        add_gpu_suite(Wait GraphicsPipelinesSharePipelineLayoutBySetList GraphicsPipelineUsesCompiledStagesAndRenderingFormats
+            DepthStencilClearKeepsSeparateStoreActions AttachmentInitializationClearsAllMipsAndLayers
+            GraphicsPipelineRefusesMultisamplingOnCapableAdapter
+            GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
+            FiniteDrainFlushesQueuedTextureSetup InconclusiveWait LaterSubmissionCannotOverwriteAnEarlierDrawUniform
+            LaterGeometryWritesPreserveAnEarlierIndexedDraw ReplacedGeometryBuffersRetireWithTheirDraw
+            PipelineAdmissionChecksPortableVertexSlotsAndStrideRules
+            LossRetainsAcceptedUploadUntilIdleIsEstablished DestroyDrainsWorkHeldInFlight
+            PollAndReadDoNotWaitBehindAnActiveDrain PollAndReadDoNotWaitBehindSubmission ValidationSinkRunsOutsideSubmissionLock
+            ValidationSinksCanCreateBuffersOnEachOthersDevices ValidationSinksCannotDestroyAnotherDeliveringDevice
+            ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice OrdinaryTextureMapDeliversValidation
+            OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice
+            PreciseShaderProgramRequiresFloatControls DescriptorFreeFailureReachesDeviceDiagnostics
+            GeneratedMipChainIsSampledByTheNextSubmission MipGenerationBreaksRenderingAndOrdersAdjacentBlits
+            RevokedMipTextureRetiresWithItsRecording)
+
+    endif()
+endif()

@@ -249,6 +249,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 + "threads a group has, quite apart from having no kernel to run.")
             { Backend = GpuBackendKind.MetalNative, Command = nameof(Dispatch) };
 
+            GpuDispatchLimits.FullUIntRange.Validate(groupCountX, groupCountY, groupCountZ);
+
             using ObjCAutoreleasePool pool = ObjCAutoreleasePool.Enter();
             IntPtr encoder = _encoders.EnsureComputeEncoder();
 

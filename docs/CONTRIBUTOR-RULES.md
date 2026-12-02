@@ -233,7 +233,7 @@ classification is unclear. The detailed rationale lives in
 
 ## Writing tests
 
-Every test guards something distinct: a contract, a rule, an owner ruling or a past regression. These fifteen
+Every test guards something distinct: a contract, a rule, an owner ruling or a past regression. These seventeen
 rules bind this repository and every game repo. The reasons and worked lessons behind them are the owner's
 private standard and are not published here. Agents receive them when they work on tests. The headlines are
 listed so a rule can be cited by number.
@@ -253,6 +253,8 @@ listed so a rule can be cited by number.
 13. **No sleeps, retries or bigger budgets for flakes.**
 14. **Tooling tests live with their tooling.**
 15. **A refusal test breaks one rule.**
+16. **Cross each real boundary once.**
+17. **A test owns what it touches.**
 
 In this repository:
 
@@ -483,9 +485,21 @@ One related batch gets one version bump. Item commits can remain separate, follo
 commit. Commit subjects use `area(scope): summary`. A release commit uses the new version as scope.
 
 Packing is cumulative and occurs on every package-bearing finish. The local-feed wrapper and release
-call `scripts/pack-packages.sh`, which packs the solution and the outside-solution `tools/Coverage.Verify`
-dotnet tool. Build that tool explicitly
-before using the inventory's `--no-build` option. The package catalog guard includes its nested project.
+call `scripts/pack-packages.sh`, which packs the solution, `tools/Coverage.Verify` and
+`KhaozEngine.Native`. Build those two outside-solution projects before using `--no-build`.
+The distribution pack verifies `KHAOZ_NATIVE_STAGE` against the current committed `native/` tree
+before running any `dotnet pack` command. A complete stage covers all four shipping RIDs.
+
+The local-feed wrapper validates an explicit `KHAOZ_NATIVE_STAGE`. When unset, it looks in
+`${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/`, keyed by the Git
+tree ID of `native/`. On a cache miss it uses `gh` to download and validate artifacts from the
+newest successful Product CI run with the matching inventory, then caches the verified stage.
+A pull request artifact is eligible only if its head is reachable from the packing commit or a
+fetched ref from the canonical origin.
+`--dry-run` resolves and reports the stage and feed. If the stage is unavailable, dispatch
+`product-ci.yml` on the ref and wait for it to pass before retrying. Product CI retains the
+artifacts for seven days. The release workflow resolves the same stage before packing.
+
 `scripts/pack-local-feed.sh` refuses to overwrite a released version unless the tree is exactly that
 clean tagged commit. It also refuses to write the shared feed until HEAD is an ancestor of current
 `origin/main` and the tree is clean. A
@@ -525,8 +539,9 @@ every session in writing as well.
 
 The pre-tag gate is hosted. Dispatch `ci` and `cross-platform-gpu` on `main` at the release commit and
 wait for both. The `ci` dispatch runs the full restore, build, test, determinism pass, pack and SQL
-Server jobs without publishing. The `cross-platform-gpu` dispatch with default inputs runs the full
-suite on every backend. Tag that same commit. The tag run finds the successful `ci` dispatch through
+Server jobs without publishing. Before the `ci` dispatch, check that Product CI has a retained
+successful stage for the release commit's `native/` tree. The `cross-platform-gpu` dispatch with
+default inputs runs the full suite on every backend. Tag that same commit. The tag run finds the successful `ci` dispatch through
 `scripts/ci-prior-gate.sh`, skips the tests it already passed, then packs and publishes. The tag run's
 `prior-gate` job logs the reused run's URL, which the release report cites as the test evidence beside
 the tag run itself. A tag run that logs no reuse ran the full suite again, which is correct but means

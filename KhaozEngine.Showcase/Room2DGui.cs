@@ -670,6 +670,7 @@ namespace KhaozEngine.Showcase
     sealed class InputAudioPage : ToolkitPage
     {
         readonly GestureRecognizer _gestures = new();
+        readonly TrackpadReadout _trackpad = new();
         readonly GameClock _clock = new();
         readonly List<(Vector2 pos, float life)> _marks = new();
 
@@ -690,16 +691,14 @@ namespace KhaozEngine.Showcase
             _panel = new Panel(default) { BorderThickness = 1f };
             _statusCard = new Panel(default) { BorderThickness = 1f };
 
-            // SFX: synth a couple of placeholder sounds into a temp dir, then load + play through the real OpenAL
-            // path (same recipe as the old input room). Falls back to a silent backend headless, so this never
-            // crashes the room.
-            string sfxDir = Path.Combine(Path.GetTempPath(), "ke-showcase-input-sfx");
-            Directory.CreateDirectory(sfxDir);
-            WavSynth.WriteTone(Path.Combine(sfxDir, "blip.wav"), 880f, 0.12f, Waveform.Sine);
-            WavSynth.WriteNoise(Path.Combine(sfxDir, "thud.wav"), 0.20f);
-            _audio = new AudioSystem();
+            string soundDir = Path.Combine(Path.GetTempPath(), "ke-showcase-input-audio");
+            Directory.CreateDirectory(soundDir);
+            WavSynth.WriteTone(Path.Combine(soundDir, "blip.wav"), 880f, 0.12f, Waveform.Sine);
+            WavSynth.WriteNoise(Path.Combine(soundDir, "thud.wav"), 0.20f);
+            WavSynth.WriteTone(Path.Combine(soundDir, "music.wav"), 220f, 48f, amplitude: 0.2f, attack: 40f);
+            _audio = new AudioSystem(new[] { "music" }) { MusicEnabled = false };
             _audio.RegisterSfxes(new[] { "blip", "thud" });
-            _audio.LoadContent(sfxDir);
+            _audio.LoadContent(soundDir);
             _audio.SetListener(Vector3.Zero, new Vector3(0, 0, -1), new Vector3(0, 1, 0));
         }
 
@@ -728,7 +727,8 @@ namespace KhaozEngine.Showcase
             {
                 Pointer pointer = input.Pointer;
                 InputState state = input.State;
-                _gestures.Update(pointer, dt);   // gestures use REAL dt
+                _gestures.Update(pointer, dt);
+                _trackpad.Update(state.Gestures);
 
                 // Clock controls: Space pauses, 1/2/3 set slow/normal/fast.
                 if (state.WasPressed(Key.Space)) { if (_clock.IsPaused) _clock.Resume(); else _clock.Pause(); }
@@ -736,11 +736,10 @@ namespace KhaozEngine.Showcase
                 if (state.WasPressed(Key.D2)) _clock.TimeScale = 1f;
                 if (state.WasPressed(Key.D3)) _clock.TimeScale = 2f;
 
-                // SFX one-shots: Z = non-positional blip, X = positional thud 8 units to the listener's right.
+                if (state.WasPressed(Key.M)) _audio.MusicEnabled = !_audio.MusicEnabled;
                 if (state.WasPressed(Key.Z)) { _audio.PlaySfx("blip"); _lastSfx = "blip"; }
                 if (state.WasPressed(Key.X)) { _audio.PlaySfx3D("thud", new Vector3(8, 0, 0)); _lastSfx = "thud (3D)"; }
 
-                // Clipboard: C writes a known string and reads it back (self round-trip). V pastes the OS clipboard.
                 if (state.WasPressed(Key.C))
                 {
                     string payload = $"KhaozEngine clipboard {_clock.ElapsedScaledSeconds:0.0}s";
@@ -830,9 +829,8 @@ namespace KhaozEngine.Showcase
             batch.DrawString(font, Res(ShowcaseStrings.InputKeys), new Vector2(bounds.X, _playground.Bottom + 8f),
                 (Color)GuiTheme.Default.TextMuted);
 
-            // Status card: static labels from the catalog, raw diagnostic values (clipboard wraps inside the card).
             _statusCard.Draw(batch, white);
-            string gstate = _gestures.IsDragging ? "dragging" : "idle";
+            string gstate = _gestures.IsDragging ? "dragging" : _trackpad.Value;
             string clock = _clock.IsPaused ? "PAUSED" : $"x{_clock.TimeScale:0.0}";
             DrawRow(batch, ShowcaseStrings.InputGesture, gstate, _card.Y + 20f);
             DrawRow(batch, ShowcaseStrings.InputClock, clock, _card.Y + 68f);

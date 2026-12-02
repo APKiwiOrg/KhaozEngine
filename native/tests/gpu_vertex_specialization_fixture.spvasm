@@ -1,0 +1,88 @@
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %vert "vert" %inputs %position
+               OpEntryPoint Vertex %composite "composite" %other %position
+               OpEntryPoint Vertex %logical "logical" %logical_inputs %position
+               OpEntryPoint Fragment %frag "frag" %color
+               OpExecutionMode %frag OriginUpperLeft
+               OpDecorate %inputs Location 0
+               OpDecorate %other Location 0
+               OpDecorate %logical_inputs Location 0
+               OpDecorate %position BuiltIn Position
+               OpDecorate %color Location 0
+               OpDecorate %base SpecId 1
+       %void = OpTypeVoid
+        %fun = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+        %int = OpTypeInt 32 1
+       %bool = OpTypeBool
+      %float = OpTypeFloat 32
+      %vec4f = OpTypeVector %float 4
+      %vec2u = OpTypeVector %uint 2
+       %zero = OpConstant %uint 0
+        %one = OpConstant %uint 1
+       %base = OpSpecConstant %uint 1
+     %length = OpSpecConstantOp %uint IAdd %base %one
+       %pair = OpSpecConstantComposite %vec2u %length %one
+    %extract = OpSpecConstantOp %uint CompositeExtract %pair 0
+    %minus_6 = OpConstant %int -6
+     %zero_i = OpConstant %int 0
+      %one_i = OpConstant %int 1
+     %four_i = OpConstant %int 4
+    %shifted = OpSpecConstantOp %int ShiftRightArithmetic %minus_6 %one
+     %modded = OpSpecConstantOp %int SMod %shifted %four_i
+   %negative = OpSpecConstantOp %bool SLessThan %shifted %zero_i
+     %is_one = OpSpecConstantOp %bool IEqual %modded %one_i
+   %accepted = OpSpecConstantOp %bool LogicalAnd %negative %is_one
+ %logical_len = OpSpecConstantOp %uint Select %accepted %length %one
+      %array = OpTypeArray %vec4f %length
+  %alt_array = OpTypeArray %vec4f %extract
+ %logic_array = OpTypeArray %vec4f %logical_len
+    %p_array = OpTypePointer Input %array
+%p_alt_array = OpTypePointer Input %alt_array
+%p_logic_array = OpTypePointer Input %logic_array
+       %p_in = OpTypePointer Input %vec4f
+      %p_out = OpTypePointer Output %vec4f
+     %inputs = OpVariable %p_array Input
+      %other = OpVariable %p_alt_array Input
+%logical_inputs = OpVariable %p_logic_array Input
+   %position = OpVariable %p_out Output
+      %color = OpVariable %p_out Output
+     %zero_f = OpConstant %float 0
+      %one_f = OpConstant %float 1
+        %red = OpConstantComposite %vec4f %one_f %zero_f %zero_f %one_f
+       %vert = OpFunction %void None %fun
+      %entry = OpLabel
+      %first = OpAccessChain %p_in %inputs %zero
+     %second = OpAccessChain %p_in %inputs %one
+     %value0 = OpLoad %vec4f %first
+     %value1 = OpLoad %vec4f %second
+        %sum = OpFAdd %vec4f %value0 %value1
+               OpStore %position %sum
+               OpReturn
+               OpFunctionEnd
+  %composite = OpFunction %void None %fun
+  %alt_entry = OpLabel
+  %alt_first = OpAccessChain %p_in %other %zero
+%alt_second = OpAccessChain %p_in %other %one
+       %alt0 = OpLoad %vec4f %alt_first
+       %alt1 = OpLoad %vec4f %alt_second
+    %alt_sum = OpFAdd %vec4f %alt0 %alt1
+               OpStore %position %alt_sum
+               OpReturn
+               OpFunctionEnd
+    %logical = OpFunction %void None %fun
+%logical_entry = OpLabel
+%logical_first = OpAccessChain %p_in %logical_inputs %zero
+%logical_second = OpAccessChain %p_in %logical_inputs %one
+   %logical0 = OpLoad %vec4f %logical_first
+   %logical1 = OpLoad %vec4f %logical_second
+%logical_sum = OpFAdd %vec4f %logical0 %logical1
+               OpStore %position %logical_sum
+               OpReturn
+               OpFunctionEnd
+       %frag = OpFunction %void None %fun
+ %frag_entry = OpLabel
+               OpStore %color %red
+               OpReturn
+               OpFunctionEnd

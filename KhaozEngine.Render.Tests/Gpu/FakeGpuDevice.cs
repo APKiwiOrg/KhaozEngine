@@ -45,7 +45,14 @@ namespace KhaozEngine.Tests.Gpu
         public GpuBackendKind Backend { get; }
         public GpuCapabilities Capabilities { get; }
         public IGpuResourceFactory Factory => _factory;
-        public IGpuFramebuffer? SwapchainFramebuffer => null;
+        public IGpuFramebuffer? SwapchainFramebuffer
+        {
+            get
+            {
+                OnAcquireSwapchainFramebuffer?.Invoke();
+                return null;
+            }
+        }
         public IGpuSampler PointSampler { get; }
         public IGpuSampler LinearSampler { get; }
         public bool SyncToVerticalBlank { get; set; }
@@ -100,7 +107,9 @@ namespace KhaozEngine.Tests.Gpu
             => throw new NotSupportedException("FakeGpuDevice has no memory to map. Use a real device for readback.");
         public void Unmap(IGpuBuffer staging) { }
 
-        public void ResizeSwapchain(uint w, uint h) { }
+        internal Action<uint, uint>? OnResizeSwapchain { get; init; }
+        internal Action? OnAcquireSwapchainFramebuffer { get; init; }
+        public void ResizeSwapchain(uint w, uint h) => OnResizeSwapchain?.Invoke(w, h);
         public void Present() { }
         public void Dispose() { }
     }

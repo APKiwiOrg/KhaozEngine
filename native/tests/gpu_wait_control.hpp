@@ -1,0 +1,75 @@
+#pragma once
+
+#include "gpu_fixture_control.hpp"
+#include "gpu_test_device.hpp"
+
+#include <dlfcn.h>
+
+namespace khaoz::gpu::test {
+
+class wait_control {
+  public:
+    wait_control() : module_(dlopen(std::getenv("KHAOZ_NATIVE_VULKAN_LOADER"), RTLD_NOW | RTLD_LOCAL)) {
+        REQUIRE(module_ != nullptr);
+    }
+
+    ~wait_control() { dlclose(module_); }
+    wait_control(const wait_control&) = delete;
+    wait_control& operator=(const wait_control&) = delete;
+
+    void invoke(gpu_fixture_command command) const {
+        // POSIX defines dlsym conversion to the named function's declared type.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto control = reinterpret_cast<void (*)(gpu_fixture_command)>(dlsym(module_, "gpu_fixture_control"));
+        REQUIRE(control != nullptr);
+        control(command);
+    }
+
+    gpu_fixture_pipeline_info pipeline_info() const {
+        return observe<gpu_fixture_pipeline_info>("gpu_fixture_last_pipeline");
+    }
+
+    gpu_fixture_depth_rendering depth_rendering() const {
+        return observe<gpu_fixture_depth_rendering>("gpu_fixture_last_depth_rendering");
+    }
+
+    gpu_fixture_attachment_initialization attachment_initialization() const {
+        return observe<gpu_fixture_attachment_initialization>("gpu_fixture_last_attachment_initialization");
+    }
+
+    gpu_fixture_buffer_write buffer_write() const {
+        return observe<gpu_fixture_buffer_write>("gpu_fixture_last_buffer_write");
+    }
+
+    uint32_t transfer_source_state() const {
+        // POSIX defines the function pointer conversion for dlsym.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto read = reinterpret_cast<uint32_t (*)()>(dlsym(module_, "gpu_fixture_transfer_source_state"));
+        REQUIRE(read != nullptr);
+        return read();
+    }
+
+    gpu_fixture_mipmap_state mipmap_state() const {
+        return observe<gpu_fixture_mipmap_state>("gpu_fixture_mipmap_view_state");
+    }
+
+    gpu_fixture_geometry_lifetime geometry_lifetime() const {
+        return observe<gpu_fixture_geometry_lifetime>("gpu_fixture_geometry_lifetime_state");
+    }
+
+  private:
+    template <class T> T observe(const char* name) const {
+        const auto address = dlsym(module_, name);
+        // POSIX defines dlsym conversion to the named function's declared type.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto read = reinterpret_cast<void (*)(T*)>(address);
+        REQUIRE(read != nullptr);
+        T info{};
+        read(&info);
+        return info;
+    }
+
+    void* module_;
+};
+
+} // namespace khaoz::gpu::test

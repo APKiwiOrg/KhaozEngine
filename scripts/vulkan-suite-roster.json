@@ -721,6 +721,61 @@
         "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.Text17_ARowOnlyImportOverADraftHoldingTextIsRefusedBeforeStaging",
         "KhaozEngine.Tests.Catalog.SqlServerContentAuthoringTextConformanceTests.TextBundleImportExcludesRivalDraftIntents"
       ]
+    },
+    {
+      "assembly": "KhaozEngine.Audio.Tests",
+      "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
+      "methods": [
+        "KhaozEngine.Tests.Audio.AudioSystemLoopTests.NativeLoopAppliesBusGainAndUsesTheFirstSfxExtension",
+        "KhaozEngine.Tests.Audio.AudioSystemLoopTests.NativeQuiescedLoopKeepsItsIdentityUntilReleaseSucceeds",
+        "KhaozEngine.Tests.Audio.SfxLoopPoolTests.NativeSlotsRemainProtectedAndReuseChangesTheirIdentity",
+        "KhaozEngine.Tests.AudioDeviceFollowerTests.AudioProviderStaysFrozenAfterTheFirstSystem",
+        "KhaozEngine.Tests.AudioDeviceFollowerTests.NativeAbiMismatchKeepsItsDiagnostic",
+        "KhaozEngine.Tests.AudioDeviceFollowerTests.NativeDeviceAbsenceTakesTheSilentRoute",
+        "KhaozEngine.Tests.AudioDeviceFollowerTests.NativeOutputRecoversWithTheSamePlayback",
+        "KhaozEngine.Tests.AudioDeviceFollowerTests.NativePrimeChecksTheFirstMusicExtensionAndRejectsEmptyTracks",
+        "KhaozEngine.Tests.AudioDeviceFollowerTests.NativeSameBackendRecoveryReportsOnce",
+        "KhaozEngine.Tests.AudioSystemSfxPriorityTests.NativeOneShotsRotateAmongTheLowestPriority",
+        "KhaozEngine.Tests.AudioSystemThreadAffinityTests.NativeAudioUsesTheSameOwnerThread",
+        "KhaozEngine.Tests.NativePcmDecoderTests.BoundedReadsMatchManagedPcm",
+        "KhaozEngine.Tests.NativePcmDecoderTests.Mp3FramingPreservesPhysicalPcm",
+        "KhaozEngine.Tests.NativePcmDecoderTests.Mp3ReadsEachCompleteFrame",
+        "KhaozEngine.Tests.NativePcmDecoderTests.WavReadCanSplitAStereoFrame"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.BugReports.Client.Tests",
+      "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
+      "methods": [
+        "KhaozEngine.Tests.BugReports.Client.Screen.ReportThumbnailsTests.Both_report_paths_require_the_selected_native_library",
+        "KhaozEngine.Tests.BugReports.Client.Screen.ReportThumbnailsTests.Native_matches_managed_report_thumbnail_bytes",
+        "KhaozEngine.Tests.BugReports.Client.Screen.ReportThumbnailsTests.Native_preserves_Jpeg_refusal_families"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
+      "methods": [
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.BoundedDecodeMatchesManagedAtTheDeclaredAllowance",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.BoundedHeaderRejectionDoesNotEnterTheNativePixelPath",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.ComposedStartupIconAndWorkerDecodeShareTheFrozenProvider",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.DecodeDoesNotPublishAnUnadmittedRaster",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.NativeFlatHdrConvertsEveryScanlineWithOpaqueAlpha",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.NativeMatchesManagedRgbaAcrossAdmittedFormats",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.PngBudgetRefusalReportsRequiredPeak",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.ProbeAndDecodeDistinguishMalformedPixelsFromUnsupportedFormat",
+        "KhaozEngine.Tests.Render2D.ImageDecodeParityTests.StaleAbiRefusesNativeSelectionAndLeavesManagedUsable",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_clipboard_registration_belongs_to_the_latest_live_owner",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_disposal_is_owner_bound_and_last_window_shuts_down_the_session",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_fullscreen_reports_actual_mode_and_restores_geometry",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_loop_services_input_while_minimized_and_resizes_before_rendering_again",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Shipping_native_provider_refuses_presentation_on_the_offscreen_driver",
+        "KhaozEngine.Tests.Windowing.GamepadStateTests.Native_player_slot_reuse_is_isolated_from_the_disconnected_pad",
+        "KhaozEngine.Tests.Windowing.InputAccumulatorPointsTests.Native_capture_anchors_hit_testing_and_resets_motion_at_transitions",
+        "KhaozEngine.Tests.Windowing.InputAccumulatorPointsTests.Native_capture_refusal_preserves_live_uncaptured_input",
+        "KhaozEngine.Tests.Windowing.InputAccumulatorTests.Native_gestures_follow_focus_order_and_window_ownership",
+        "KhaozEngine.Tests.Windowing.InputAccumulatorTests.Native_provider_publishes_ordered_edges_and_recovers_batches"
+      ]
     }
   ],
   "control_only_hosts": [

@@ -74,6 +74,52 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(1, maps.OpenCount);
         }
 
+        [Fact]
+        public void AReadMapCanCloseWhileTheTransientReaderStillOwnsItsCopy()
+        {
+            var maps = new VulkanStagingMaps();
+            var resource = new object();
+
+            Assert.True(maps.TryBeginReadback(resource));
+            try
+            {
+                maps.Open(resource, GpuMapMode.Read);
+                Assert.Equal(GpuMapMode.Read, maps.Close(resource));
+                Assert.False(maps.TryBeginReadback(resource));
+                var error = Assert.Throws<GpuStagingMapStateException>(() => maps.Open(resource, GpuMapMode.Write));
+                Assert.Equal(GpuStagingMapRefusal.AlreadyMapped, error.Reason);
+                Assert.Equal(GpuBackendKind.VulkanNative, error.Backend);
+                Assert.Equal(GpuMapMode.Read, error.ExistingMode);
+                Assert.Equal(GpuMapMode.Write, error.RequestedMode);
+            }
+            finally
+            {
+                maps.EndReadback(resource);
+            }
+
+            maps.Open(resource, GpuMapMode.Write);
+            Assert.Equal(GpuMapMode.Write, maps.Close(resource));
+        }
+
+        [Fact]
+        public void AReadMapInvalidatesTheWholeNonCoherentBuffer()
+        {
+            using var fixture = new VulkanDeviceFixture(nonCoherentReadback: true);
+            using var staging = Assert.IsType<VulkanBuffer>(fixture.StagingBuffer());
+            var allocation = staging.Allocation;
+
+            _ = fixture.Device.Map(staging, GpuMapMode.Read);
+            try
+            {
+                Assert.Contains(new FakeVulkanMappedRange(allocation.Memory, allocation.Offset, allocation.Size),
+                    fixture.MemoryApi.Invalidates);
+            }
+            finally
+            {
+                fixture.Device.Unmap(staging);
+            }
+        }
+
         /// <summary>
         /// UNMAPPING SOMETHING THAT WAS NEVER MAPPED IS REFUSED, for the same reason: there is no
         /// <c>vkUnmapMemory</c> on this path at all, so the mistake would be entirely silent.

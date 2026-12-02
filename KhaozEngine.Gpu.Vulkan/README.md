@@ -816,6 +816,9 @@ after every `CopyBuffer` names the HOST stage and `HOST_READ`, because `ALL_COMM
 the queue and a completed timeline value alone does not make a device write visible to a CPU read. A
 `CopyTexture` or `CopyTextureSubresource` into a staging texture takes the same barrier once after its last region,
 so a staging texture read after its fence has the same HOST dependency.
+An ordinary read-only buffer map may open during a transient copy. On coherent memory both can read
+together. On non-coherent memory the map waits for that CPU copy before invalidating its range.
+An open explicit map still refuses `TryReadBuffer` with `AlreadyMapped`.
 
 **Disposal is one TERMINAL retire per resource.** The single held entry destroys a texture's views inline, then
 its image, then its memory, and never re-retires a child. A destroy that retired another destroy that then freed

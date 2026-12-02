@@ -73,9 +73,7 @@ namespace KhaozEngine.Gpu
         /// <see cref="IGpuDevice.WaitForIdle"/> becomes after device disposal.</summary>
         bool Signaled { get; }
 
-        /// <summary>Return this fence to the unsignaled state so it can be submitted again. A fence must be
-        /// unsignaled when it is submitted, so recycling one instead of creating a new one per submission goes
-        /// through here.</summary>
+        /// <summary>Detach the prior completion target for reuse after all reads that depend on it finish.</summary>
         void Reset();
     }
 
@@ -566,15 +564,7 @@ namespace KhaozEngine.Gpu
         /// <summary>Submit a finished command list for execution.</summary>
         void Submit(IGpuCommandList cl);
 
-        /// <summary>Submit a finished command list and signal <paramref name="fence"/> once the GPU has finished
-        /// executing it. The fence must be unsignaled (fresh from <see cref="IGpuResourceFactory.CreateFence"/>, or
-        /// <see cref="IGpuFence.Reset"/> since its last signal).
-        /// <para>THE ORDERING THIS BUYS, and it is the whole point: a fence handed to a submission made after some
-        /// earlier work signals only once the queue has drained through it, so polling it to
-        /// <see cref="IGpuFence.Signaled"/> is exactly the guarantee <see cref="WaitForIdle"/> gives at the moment
-        /// of the submit, without the block. Vulkan says so in as many words (<c>vkQueueWaitIdle</c> is specified as
-        /// equivalent to submitting a fence to the queue and waiting on it), and Metal executes a queue's command
-        /// buffers in commit order. Requires <see cref="GpuCapabilities.SupportsCompletionFences"/>.</para></summary>
+        /// <summary>Submit a finished list with a fresh or reset <paramref name="fence"/> that signals on GPU completion.</summary>
         void Submit(IGpuCommandList cl, IGpuFence fence);
 
         /// <summary>Block until the GPU is idle. After the device is disposed this is a safe no-op (a dead

@@ -168,13 +168,25 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             DrainBeforeRead(mode);
 
-            lock (_submitLock)
+            _maps.Open(target, mode);
+            try
             {
-                _maps.Open(target, mode);
-
-                if (VulkanStagingMaps.Reads(mode)) target.Allocation.Invalidate(0, target.SizeInBytes);
-
+                if (VulkanStagingMaps.Reads(mode) && target.Allocation.Chunk is { HostCoherent: false })
+                {
+                    // Non-coherent invalidation can touch atoms the active CPU copy is reading.
+                    _maps.WaitForReadback(target);
+                    lock (_submitLock)
+                    {
+                        RequireLiveForMap();
+                        target.Allocation.Invalidate(0, target.SizeInBytes);
+                    }
+                }
                 return VulkanStagingMaps.ForBuffer(target.MappedPointer, target.SizeInBytes);
+            }
+            catch
+            {
+                _maps.Close(target);
+                throw;
             }
         }
 

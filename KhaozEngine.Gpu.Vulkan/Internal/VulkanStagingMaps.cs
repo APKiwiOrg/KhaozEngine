@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
@@ -35,9 +36,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// </summary>
     internal sealed class VulkanStagingMaps
     {
-        readonly record struct Mapping(GpuMapMode Mode, bool Readback);
         readonly object _gate = new();
-        readonly Dictionary<object, Mapping> _open = new(ReferenceEqualityComparer.Instance);
+        readonly Dictionary<object, GpuMapMode> _open = new(ReferenceEqualityComparer.Instance);
+        readonly HashSet<object> _readbacks = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>The one subresource the seam can name.</summary>
         internal const uint Subresource = 0;
@@ -57,8 +58,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         internal void RequireUnmapped(object resource, GpuMapMode mode)
         {
             lock (_gate)
-                if (_open.TryGetValue(resource, out var existing) && !existing.Readback)
-                    throw AlreadyMapped(existing.Mode, mode);
+                CheckUnmapped(resource, mode);
+        }
+
+        void CheckUnmapped(object resource, GpuMapMode mode)
+        {
+            if (_open.TryGetValue(resource, out var existing)) throw AlreadyMapped(existing, mode);
         }
 
         internal void Open(object resource, GpuMapMode mode)
@@ -66,8 +71,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             ArgumentNullException.ThrowIfNull(resource);
             lock (_gate)
             {
-                if (_open.TryGetValue(resource, out var existing)) throw AlreadyMapped(existing.Mode, mode);
-                _open.Add(resource, new(mode, Readback: false));
+                CheckUnmapped(resource, mode);
+                if (mode != GpuMapMode.Read && _readbacks.Contains(resource)) throw AlreadyMapped(GpuMapMode.Read, mode);
+                _open.Add(resource, mode);
             }
         }
 
@@ -75,13 +81,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         {
             lock (_gate)
             {
-                if (_open.TryGetValue(resource, out var existing))
-                {
-                    if (existing.Readback) return false;
-                    throw AlreadyMapped(existing.Mode, GpuMapMode.Read);
-                }
-                _open.Add(resource, new(GpuMapMode.Read, Readback: true));
-                return true;
+                CheckUnmapped(resource, GpuMapMode.Read);
+                return _readbacks.Add(resource);
             }
         }
 
@@ -99,8 +100,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             ArgumentNullException.ThrowIfNull(resource);
             lock (_gate)
             {
-                if (_open.TryGetValue(resource, out var mapping) && !mapping.Readback)
-                    return mapping.Mode;
+                if (_open.TryGetValue(resource, out var mode)) return mode;
                 throw new GpuStagingMapStateException(GpuStagingMapRefusal.NotMapped,
                     "The native Vulkan staging resource has no explicit mapping.")
                 { Backend = GpuBackendKind.VulkanNative };
@@ -120,8 +120,13 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         internal void EndReadback(object resource)
         {
             lock (_gate)
-                if (_open.TryGetValue(resource, out var mapping) && mapping.Readback)
-                    _open.Remove(resource);
+                if (_readbacks.Remove(resource)) Monitor.PulseAll(_gate);
+        }
+
+        internal void WaitForReadback(object resource)
+        {
+            lock (_gate)
+                while (_readbacks.Contains(resource)) Monitor.Wait(_gate);
         }
 
         /// <summary>Drop the map bookkeeping during device teardown.</summary>
@@ -131,6 +136,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             {
                 int count = _open.Count;
                 _open.Clear();
+                _readbacks.Clear();
+                Monitor.PulseAll(_gate);
                 return count;
             }
         }

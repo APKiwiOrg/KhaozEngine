@@ -30,16 +30,22 @@ internal sealed partial class MetalCpuReadProtection
     internal void Map(object owner, MetalCpuResource resource, ulong offset, ulong length, bool writable)
         => Map(owner, resource, offset, length, writable ? GpuMapMode.Write : GpuMapMode.Read);
 
-    internal void Map(object owner, MetalCpuResource resource, ulong offset, ulong length, GpuMapMode mode)
+    internal void Map(object owner, MetalCpuResource resource, ulong offset, ulong length, GpuMapMode mode,
+        bool exclusive = false)
     {
         lock (Gate)
         {
             var lease = new MapLease(new(resource, offset, length), mode);
             if (lease.Writable)
+            {
+                if (exclusive)
+                    lock (_mapGate) CheckUnmapped(owner, mode);
                 RequireWritable(resource, offset, length, MetalFrameAccessFailure.WritableMapping);
+            }
             lock (_mapGate)
             {
-                if (_readbacks.Contains(owner)) throw AlreadyMapped(GpuMapMode.Read, mode);
+                if (exclusive) CheckUnmapped(owner, mode);
+                if (lease.Writable && _readbacks.Contains(owner)) throw AlreadyMapped(GpuMapMode.Read, mode);
                 AddMapping(owner, lease);
             }
         }
@@ -47,14 +53,14 @@ internal sealed partial class MetalCpuReadProtection
 
     internal void RequireUnmappedForRead(object owner)
     {
-        lock (_mapGate) CheckUnmappedForRead(owner);
+        lock (_mapGate) CheckUnmapped(owner, GpuMapMode.Read);
     }
 
     internal bool TryBeginReadback(object owner)
     {
         lock (_mapGate)
         {
-            CheckUnmappedForRead(owner);
+            CheckUnmapped(owner, GpuMapMode.Read);
             return _readbacks.Add(owner);
         }
     }
@@ -68,15 +74,14 @@ internal sealed partial class MetalCpuReadProtection
     {
         lock (_mapGate)
         {
-            CheckUnmappedForRead(owner);
-            if (_readbacks.Contains(owner)) throw AlreadyMapped(GpuMapMode.Read, GpuMapMode.Read);
+            CheckUnmapped(owner, GpuMapMode.Read);
             AddMapping(owner, new(new(resource, offset, length), GpuMapMode.Read));
         }
     }
 
-    void CheckUnmappedForRead(object owner)
+    void CheckUnmapped(object owner, GpuMapMode mode)
     {
-        if (_mappings.TryGetValue(owner, out var maps)) throw AlreadyMapped(maps[^1].Mode, GpuMapMode.Read);
+        if (_mappings.TryGetValue(owner, out var maps)) throw AlreadyMapped(maps[^1].Mode, mode);
     }
 
     void AddMapping(object owner, MapLease lease)

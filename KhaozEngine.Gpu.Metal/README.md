@@ -457,10 +457,13 @@ value. A write mapping flushes setup without draining, because the caller is the
 Shared buffer a blit wrote is visible to the CPU once that command buffer has completed, which is what the fence
 reports, and the copy is recorded in the submitted list rather than the setup batch. A staging buffer
 with an open map refuses the read with `AlreadyMapped`, `Backend`, `ExistingMode` and
-`RequestedMode` set to `Read`. A fenced read map checks the same state on its staging texture.
+`RequestedMode` set to `Read`. A read-only map can open while a transient copy is active.
+A write or read-write map refuses during that copy. An additional transient read may return busy.
 
 `IGpuFencedReadback.MapForRead(staging, fence)` returns the same pointer once the fence has signaled, with no
 flush, no drain and no storage-mode synchronisation, because a staging texture is Shared storage and never Managed.
+A staging resource has one explicit map at a time. An ordinary map and a fenced texture map check the same
+lease and refuse the second map with `AlreadyMapped` and both modes.
 
 **A device-level `UpdateTexture` records into a device-owned setup command buffer rather than issuing its own
 queue submit.** The incumbent created a staging texture, a command list and a whole `SubmitCommands` per call.

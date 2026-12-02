@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11;
 using KhaozEngine.Gpu.D3D11.Internal;
@@ -128,7 +129,7 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Fact]
-        public void ReadbackRefusesAWriteMapWhileTheImmediateContextIsHeld()
+        public async Task ReadbackRefusesAWriteMapWhileTheImmediateContextIsHeld()
         {
             using var rig = new Rig();
             using IGpuFence completion = rig.SubmittedFence();
@@ -147,10 +148,12 @@ namespace KhaozEngine.Tests.Gpu
             holder.Start();
             held.Wait();
 
+            var read = Task.Run(() => Record.Exception(
+                () => { _ = rig.Reads.TryReadBuffer(rig.Staging, completion, 0, destination); }));
             try
             {
-                var refusal = Assert.Throws<GpuStagingMapStateException>(
-                    () => rig.Reads.TryReadBuffer(rig.Staging, completion, 0, destination));
+                var refusal = Assert.IsType<GpuStagingMapStateException>(
+                    await read.WaitAsync(TimeSpan.FromSeconds(30)));
                 Assert.Equal(GpuStagingMapRefusal.AlreadyMapped, refusal.Reason);
                 Assert.Equal(GpuBackendKind.Direct3D11Native, refusal.Backend);
                 Assert.Equal(GpuMapMode.Write, refusal.ExistingMode);
@@ -161,6 +164,7 @@ namespace KhaozEngine.Tests.Gpu
             {
                 release.Set();
                 holder.Join();
+                await read;
                 rig.Access.Unmap(rig.Staging);
             }
 

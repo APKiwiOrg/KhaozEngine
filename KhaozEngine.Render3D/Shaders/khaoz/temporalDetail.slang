@@ -115,7 +115,12 @@ float4 detailChannel(float r, float4 fetched, float mean, float scalar)
     if (remainderDelta < 0.0) k = min(k, r / -remainderDelta);
     if (remainderDelta > 0.0) k = min(k, (65504.0 - r) / remainderDelta);
     float4 children = float4(r) + k * delta;
+#ifdef KHAOZ_TEMPORAL_METAL_FUSE_REMAINDER
+    // Metal's frozen Fine path uses the fused sign to decide whether to step retention down.
+    float remainderChild = mad(k, remainderDelta, r);
+#else
     float remainderChild = r + k * remainderDelta;
+#endif
     if (any(children < float4(0.0)) || any(children > float4(65504.0))
         || remainderChild < 0.0 || remainderChild > 65504.0)
     {
@@ -125,7 +130,12 @@ float4 detailChannel(float r, float4 fetched, float mean, float scalar)
     if (k == 0.0) return float4(r);
     children = clamp(children, float4(0.0), float4(65504.0));
     float4 stored = detailRound(children);
+#ifdef KHAOZ_TEMPORAL_METAL_FUSE_REMAINDER
+    // Metal's frozen Fine path fuses the residual before rounding the fourth child to half.
+    stored.w = detailHalf(clamp(mad(4.0, r, -((stored.x + stored.y) + stored.z)), 0.0, 65504.0));
+#else
     stored.w = detailHalf(clamp(4.0 * r - ((stored.x + stored.y) + stored.z), 0.0, 65504.0));
+#endif
     return stored;
 }
 

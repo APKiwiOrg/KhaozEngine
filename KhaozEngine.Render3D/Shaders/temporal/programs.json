@@ -226,7 +226,8 @@
           "fragmentTargetDefines": {
             "metal": {
               "KHAOZ_TEMPORAL_HALF": "1",
-              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1",
+              "KHAOZ_TEMPORAL_METAL_FUSE_REMAINDER": "1"
             }
           }
         }

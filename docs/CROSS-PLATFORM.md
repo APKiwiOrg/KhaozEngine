@@ -1358,9 +1358,10 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   shader grew, discarded pixels held stale memory in every colour attachment on Apple GPUs, with Metal shader
   validation clean, and the failures moved with unrelated code (issue #1411). `MslDiscardTermination` adds an
   entry-point return on the GLSL path, and `MslCrossCompilePin.DiscardHandling` keeps cached emissions apart.
-  Bundled foliage returns a neutral target result at each discard in its Slang fragment entry. `MslDiscardTerminationTests`
-  checks that each foliage discard exits the compiled Metal entry, that opaque foliage routes contain no discards,
-  and that the pulled point shadow shader exits its entry at every discard.
+  Bundled Slang fragments discard in the entry and immediately return zero for every target. Helpers report a
+  rejection to the entry. `MslDiscardTerminationTests` checks every Render3D fragment variant against an
+  independent roster, including routes with zero discards. It also checks that the pulled point shadow shader
+  exits its entry at every discard.
 - **Sampling textures in binding order is retired.** Native Metal authors resource indices through
   `MslIndexRemap`. The higher-binding-first conditional pixel-readback case in
   `MetalConditionalTextureOrderGpuTests` verifies both runtime branches. Samples can be conditional

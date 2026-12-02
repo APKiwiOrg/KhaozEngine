@@ -837,6 +837,7 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `GpuRecordingStateException`, `GpuRecordingStateRefusal.SubmissionWithoutSeal` | submission of a command list without a sealed recording | `Backend`, `Command` |
 | `GpuRecordingStateException`, `GpuRecordingStateRefusal.GraphicsPipelineNotBound` | Draw or DrawIndexed without a graphics pipeline in this recording | `Backend`, `Command` |
 | `GpuRecordingStateException`, `GpuRecordingStateRefusal.ComputePipelineNotBound` | Dispatch without a compute pipeline in this recording | `Backend`, `Command` |
+| `ArgumentOutOfRangeException` | An admitted `Dispatch` exceeds the inclusive backend limit for an axis. Zero is valid and the first failing axis is chosen in X, Y, Z order. | `ParamName` (`groupCountX`, `groupCountY` or `groupCountZ`), `ActualValue` (the rejected `uint` count) |
 | `GpuTimestampStateException`, `GpuTimestampRefusal.BatchNotEnded` | resolving or awaiting a batch that has not ended | `Command`, `Count` |
 | `GpuTimestampStateException`, `GpuTimestampRefusal.BatchNotRecording` | a timestamp write or tail arm before the batch begins | `Command` |
 | `GpuTimestampRangeException`, `GpuTimestampRefusal.FinalIndexRequired` | arming any index except the batch final index | `ParamName`, `ActualValue`, `FinalIndex`, `Count` |

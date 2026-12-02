@@ -1,0 +1,65 @@
+#pragma once
+
+#include "handles.hpp"
+
+#include <array>
+#include <span>
+
+namespace khaoz::gpu {
+
+enum class backend_kind : uint8_t { vulkan, metal };
+
+struct shader_program_request {
+    std::span<const khaoz_gpu_shader_payload> stages;
+    std::span<const khaoz_gpu_shader_binding_v2> bindings;
+    std::array<uint32_t, 3> workgroup;
+};
+
+struct compute_pipeline_request {
+    khaoz_gpu_handle program;
+    std::span<const khaoz_gpu_handle> layouts;
+};
+
+struct resource_set_binding {
+    khaoz_gpu_handle set;
+    uint32_t slot;
+    uint32_t dynamic_offset;
+};
+
+using dispatch_groups = std::array<uint32_t, 3>;
+
+class backend_device {
+  public:
+    virtual ~backend_device() = default;
+    virtual backend_kind backend() const noexcept = 0;
+    virtual void require_call(khaoz_gpu_handle owner) = 0;
+
+    // Publish the token under the backend lifetime gate and consume borrowed spans before returning.
+    virtual khaoz_gpu_handle create_shader_program(khaoz_gpu_handle owner, khaoz_gpu_kind,
+                                                   const shader_program_request&) {
+        require_call(owner);
+        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Typed shader creation is unavailable", owner);
+    }
+
+    // Compute hooks recheck child tokens under the backend lifetime gate before recording or publishing.
+    virtual khaoz_gpu_handle create_compute_pipeline(khaoz_gpu_handle owner, const compute_pipeline_request& request);
+    virtual void set_compute_pipeline(khaoz_gpu_handle owner, khaoz_gpu_handle commands, khaoz_gpu_handle pipeline);
+    virtual void set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                          const resource_set_binding& binding);
+    virtual dispatch_groups compute_dispatch_limits(khaoz_gpu_handle owner, khaoz_gpu_handle commands);
+    virtual void dispatch_compute(khaoz_gpu_handle owner, khaoz_gpu_handle commands, const dispatch_groups& groups);
+
+  protected:
+    virtual void require_compute_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands);
+    backend_device() = default;
+    backend_device(const backend_device&) = delete;
+    backend_device& operator=(const backend_device&) = delete;
+};
+
+inline auto backend_for(khaoz_gpu_handle owner) {
+    auto backend = registry().get<backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE);
+    backend->require_call(owner);
+    return backend;
+}
+
+} // namespace khaoz::gpu

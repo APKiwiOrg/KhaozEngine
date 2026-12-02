@@ -27724,6 +27724,10 @@ of pending clears. Graphics and compute bindings are separate, survive framebuff
 and reset at `Begin`, so state from a prior recording cannot silently supply a forgotten pipeline
 ([#1690](https://github.com/APKiwiOrg/KhaozEngine/issues/1690)).
 
+Once the backend admits `Dispatch`, each group count may be zero or any count up to the
+backend limit for that axis. The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals)
+lists the exception fields for the first axis over its limit.
+
 `SetPipeline(null)` and `SetComputePipeline(null)` throw `ArgumentNullException` with `ParamName` equal to `p`
 at the call on Metal, Vulkan and both Direct3D 11 drivers. Null is not an unbind operation. Refusal emits or records
 nothing and preserves the current binding
@@ -31734,6 +31738,8 @@ SPIR-V uses the logical binding slots and permits repeated Metal indices. For MS
 contract also reports `MetalBindingNamespaceMismatch` and `MetalBindingIndexDuplicate` with
 `MetalNamespace` and `MetalIndex`. The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals)
 lists the `ShaderValidationArgumentException` reasons and identifiers.
+The native Vulkan candidate's compute pipeline, compute bindings and dispatch reject valid work
+with `CandidateFeatureUnavailable`. Check `SupportsCompute` before requesting compute work.
 A validation sink call into its own device on the delivering thread, or a sink's request to destroy
 a device with busy validation delivery, throws `GpuRecordingStateException` with
 `ValidationSinkReentry`, `Backend` and `Command`. Operations called from a sink defer exit delivery

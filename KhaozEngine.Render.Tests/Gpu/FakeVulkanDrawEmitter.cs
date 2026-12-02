@@ -75,6 +75,8 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>How many <c>vkCmdDispatch</c> calls were made.</summary>
         internal int DispatchCount => _dispatches;
 
+        internal (uint X, uint Y, uint Z)? LastDispatch { get; private set; }
+
         /// <summary>How many dependent-dispatch read-after-write barriers were emitted (V-C2). The number the
         /// whole hazard set exists to keep at exactly one per real dependency.</summary>
         internal int DependencyBarrierCount => _dependencyBarriers;
@@ -131,6 +133,7 @@ namespace KhaozEngine.Tests.Gpu
             VulkanDrawBatch.Dispatch(ref sink, binds, groupCountX, groupCountY, groupCountZ);
 
             _dispatches++;
+            LastDispatch = (groupCountX, groupCountY, groupCountZ);
             _trace.Add("Dispatch(" + groupCountX.ToString(CultureInfo.InvariantCulture) + ","
                 + groupCountY.ToString(CultureInfo.InvariantCulture) + ","
                 + groupCountZ.ToString(CultureInfo.InvariantCulture) + ")");

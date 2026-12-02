@@ -157,6 +157,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly WaitAccumulator _acquireWaits = new();
         readonly VulkanPresentBoundary? _present;
         readonly int _framesInFlight;
+        readonly GpuDispatchLimits _dispatchLimits;
         readonly Device _device;
         readonly bool _softwareAdapter;
         readonly object _lifecycle = new();
@@ -196,7 +197,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             IVulkanResourceApi resourceApi, IVulkanSetupSink setupSink, IVulkanDescriptorApi descriptorApi,
             IVulkanShaderApi shaderApi, IVulkanPipelineApi pipelineApi,
             VulkanPipelineCacheFile? pipelineCache, SpirvBytesCache? spirvBytes,
-            uint maxDynamicUniformBuffers, int framesInFlight,
+            uint maxDynamicUniformBuffers, int framesInFlight, GpuDispatchLimits dispatchLimits,
             VulkanWindowedParts? windowed, Func<IVulkanTimestampApi>? createTimestampApi = null,
             VulkanTimestampSupport timestamps = default, SpirvCompileCache? compileCache = null,
             VulkanStagingMaps? stagingMaps = null)
@@ -212,6 +213,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _maps = stagingMaps ?? new();
             _commands = commands;
             _framesInFlight = framesInFlight;
+            _dispatchLimits = dispatchLimits;
             Capabilities = capabilities;
             TimestampSupport = timestamps;
 

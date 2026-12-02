@@ -464,6 +464,8 @@ namespace KhaozEngine.Gpu
         /// recorded operations, encoder or pass changes and consumption of pending clears.</summary>
         /// <exception cref="GpuRecordingStateException">No compute pipeline is bound, with
         /// <see cref="GpuRecordingStateRefusal.ComputePipelineNotBound"/>, Backend and Command = "Dispatch".</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Once admitted, the first group count above its backend
+        /// limit in X, Y, Z order. ParamName names that axis, ActualValue holds the rejected count and zero is valid.</exception>
         void Dispatch(uint groupCountX, uint groupCountY, uint groupCountZ);
 
         /// <summary>Encode the start of a timestamp batch in this open list, without submitting. The pool must

@@ -153,6 +153,29 @@ before dispatch. An unsupported backend refuses after handle admission, before t
 Both entries refuse reentry from a validation sink delivering for the same
 device. The Vulkan candidate reports one sample and refuses explicit resolve.
 
+`khaoz_gpu_timestamp_pool_create` uses a sized descriptor and attaches a fixed-capacity pool to
+its device. `khaoz_gpu_commands_timestamps` selects begin, indexed write, end or final-on-End arm
+in an open recording. The shared entry checks the pool and list owner and the batch's recording
+identity, sequence and final index before recording work. Backends retain the native pool through
+submission and record an armed tail after ordinary End finalization and before sealing. Failed or
+abandoned recordings leave their unresolved pools quarantined.
+
+`khaoz_gpu_timestamp_try_resolve` accepts a same-device submission fence and a caller-owned tick
+span. Initialize both record headers. A short span is refused before polling. Pending and Invalid
+write no ticks and report zero period. Ready copies the ended batch only, with a zero first tick
+and positive finite nanoseconds per tick encoded as IEEE binary64 bits. The backend keeps terminal
+data stable until the next begin. A busy registry can report Pending without waiting.
+
+`khaoz_gpu_device_create_v2` freezes the optional compiler metadata and runtime invocation request
+before opening the selected backend. Its nested legacy descriptor has its own required header.
+`khaoz_gpu_pipeline_read_diagnostics` reads graphics or compute pipeline evidence outside measured
+frames. The caller supplies byte, row, text and enumeration limits. A suitable backend produces a
+bounded UTF-8 JSON snapshot with the public `GpuPipelineConstructionIdentity` or
+`GpuPipelineCompilerReport` member names, numeric enum values and detached text. The result
+reports the availability reason, written bytes and required bytes when known. Failed calls and
+unavailable results leave the byte span unchanged. Both query families refuse in the Vulkan
+candidate and publish no corresponding capability.
+
 Texture setup batches initial layout transitions and uploads until the next submit, map or drain.
 Mip generation supports partial or full sampled 2D color chains with one layer and one sample.
 The adapter must support the requested sampled image with both transfer usages and the source,

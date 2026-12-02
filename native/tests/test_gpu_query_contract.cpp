@@ -1,0 +1,500 @@
+#include <doctest/doctest.h>
+
+#include "gpu/backend_device.hpp"
+#include "gpu/dispatch.hpp"
+#include "gpu/validation_delivery.hpp"
+
+#include <array>
+#include <bit>
+#include <memory>
+
+namespace {
+using namespace khaoz::gpu;
+
+template <class T> T record() {
+    T value{};
+    value.size = static_cast<uint32_t>(sizeof(T));
+    value.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    return value;
+}
+
+class query_pool final : public timestamp_pool {
+  public:
+    explicit query_pool(uint32_t count) : timestamp_pool(count) {}
+    timestamp_batch snapshot() const noexcept override { return batch; }
+    timestamp_batch batch{};
+};
+
+class query_backend : public backend_device {
+  public:
+    backend_kind backend() const noexcept override { return backend_kind::metal; }
+    void require_call(khaoz_gpu_handle) override {}
+    khaoz_gpu_handle create_timestamp_pool(timestamp_pool_request request) override {
+        pool = std::make_shared<query_pool>(request.capacity);
+        return registry().add<timestamp_pool>(request.owner, KHAOZ_GPU_KIND_TIMESTAMP_POOL, pool);
+    }
+    timestamp_recording_info inspect_timestamp_recording(timestamp_recording_target) override {
+        return {recording, false};
+    }
+    void record_timestamps(const timestamp_record_request& request) override { marker = request; }
+    timestamp_read try_resolve_timestamps(const timestamp_poll_request& request) override {
+        resolved_fence = request.fence;
+        return result;
+    }
+    diagnostic_read read_pipeline_diagnostics(const diagnostic_request& request) override {
+        read_kind = request.kind;
+        return diagnostics;
+    }
+
+    uint64_t recording{11};
+    std::shared_ptr<query_pool> pool;
+    timestamp_record_request marker{};
+    timestamp_read result{KHAOZ_GPU_TIMESTAMP_PENDING};
+    khaoz_gpu_handle resolved_fence{};
+    diagnostic_read diagnostics{KHAOZ_GPU_DIAGNOSTIC_AVAILABLE, KHAOZ_GPU_DIAGNOSTIC_NONE, {'{', '}'}};
+    khaoz_gpu_diagnostic_read_kind read_kind{KHAOZ_GPU_DIAGNOSTIC_CONSTRUCTION_IDENTITY};
+};
+
+struct query_fixture {
+    ~query_fixture() {
+        call(nullptr, [&] { registry().detach_device(owner); });
+    }
+
+    khaoz_status create() { return khaoz_gpu_timestamp_pool_create(owner, &pool_desc, &created, &refusal); }
+    khaoz_status timestamp() { return khaoz_gpu_commands_timestamps(owner, list, &command, &refusal); }
+    khaoz_status poll() {
+        return khaoz_gpu_timestamp_try_resolve(owner, pool, &resolve_desc, &resolve_result, &refusal);
+    }
+    khaoz_status read() {
+        return khaoz_gpu_pipeline_read_diagnostics(owner, pipeline, &read_desc, &read_result, &refusal);
+    }
+    void ended(uint32_t count) { registry().set_timestamp_batch_state(pool, count, true); }
+
+    std::shared_ptr<query_backend> backend{std::make_shared<query_backend>()};
+    khaoz_gpu_handle owner{registry().add_device(backend)};
+    khaoz_gpu_handle list{registry().add(owner, KHAOZ_GPU_KIND_COMMANDS, std::make_shared<int>())};
+    khaoz_gpu_handle fence{registry().add(owner, KHAOZ_GPU_KIND_FENCE, std::make_shared<int>())};
+    khaoz_gpu_handle pipeline{registry().add(owner, KHAOZ_GPU_KIND_COMPUTE_PIPELINE, std::make_shared<int>())};
+    khaoz_gpu_handle pool{backend->create_timestamp_pool({owner, 3})};
+    khaoz_gpu_handle created{};
+    khaoz_gpu_refusal refusal{};
+    std::array<uint64_t, 3> ticks{99, 99, 99};
+    std::array<uint8_t, 3> bytes{0xff, 0xff, 0xff};
+    khaoz_gpu_timestamp_pool_desc pool_desc{sizeof(pool_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 3};
+    khaoz_gpu_timestamp_command_desc command{sizeof(command), KHAOZ_GPU_DESCRIPTOR_VERSION, pool,
+                                             KHAOZ_GPU_TIMESTAMP_BEGIN, 2};
+    khaoz_gpu_timestamp_resolve_desc resolve_desc{sizeof(resolve_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, fence,
+                                                  ticks.data(), 3};
+    khaoz_gpu_timestamp_resolve_result resolve_result{record<khaoz_gpu_timestamp_resolve_result>()};
+    khaoz_gpu_diagnostic_read_desc read_desc{sizeof(read_desc),
+                                             KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                             KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA,
+                                             3,
+                                             bytes.data(),
+                                             1,
+                                             2,
+                                             2,
+                                             64,
+                                             64,
+                                             2};
+    khaoz_gpu_diagnostic_read_result read_result{record<khaoz_gpu_diagnostic_read_result>()};
+};
+} // namespace
+
+TEST_SUITE("GpuQueryContract") {
+    TEST_CASE("TimestampPoolIsCreatedUnderItsDevice") {
+        query_fixture live;
+        REQUIRE(live.create() == KHAOZ_OK);
+        const auto pool = registry().get<timestamp_pool>(live.owner, live.created, KHAOZ_GPU_KIND_TIMESTAMP_POOL);
+        CHECK(pool->capacity == live.pool_desc.capacity);
+    }
+
+    TEST_CASE("TimestampPoolRejectsZeroCapacity") {
+        query_fixture live;
+        live.pool_desc.capacity = 0;
+        CHECK(live.create() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_RANGE));
+    }
+
+    TEST_CASE("TimestampMarkersRouteToTheOwningRecording") {
+        query_fixture live;
+        REQUIRE(live.timestamp() == KHAOZ_OK);
+        CHECK(live.backend->marker.operation == KHAOZ_GPU_TIMESTAMP_BEGIN);
+        CHECK(live.backend->marker.target.commands == live.list);
+        CHECK(live.backend->marker.pool_token == live.pool);
+        const auto pool = live.backend->marker.pool;
+        REQUIRE(pool);
+        CHECK(pool->capacity == live.pool_desc.capacity);
+        CHECK(live.backend->marker.recording_id == live.backend->recording);
+
+        live.backend->pool->batch = {live.list, live.backend->recording, 2, 1, timestamp_phase::recording};
+        live.command.operation = KHAOZ_GPU_TIMESTAMP_WRITE;
+        live.command.value = 1;
+        REQUIRE(live.timestamp() == KHAOZ_OK);
+        CHECK(live.backend->marker.operation == KHAOZ_GPU_TIMESTAMP_WRITE);
+        CHECK(live.backend->marker.value == 1);
+
+        live.command.operation = KHAOZ_GPU_TIMESTAMP_ARM_FINAL;
+        REQUIRE(live.timestamp() == KHAOZ_OK);
+        CHECK(live.backend->marker.operation == KHAOZ_GPU_TIMESTAMP_ARM_FINAL);
+        CHECK(live.backend->marker.value == 1);
+
+        live.backend->pool->batch.next = 2;
+        live.command.operation = KHAOZ_GPU_TIMESTAMP_END;
+        live.command.value = 0;
+        REQUIRE(live.timestamp() == KHAOZ_OK);
+        CHECK(live.backend->marker.operation == KHAOZ_GPU_TIMESTAMP_END);
+    }
+
+    TEST_CASE("TimestampRefusalIdentifiesTheRecording") {
+        query_fixture live;
+        live.command.operation = KHAOZ_GPU_TIMESTAMP_WRITE;
+        live.command.value = 0;
+        live.backend->pool->batch = {live.list, live.backend->recording + 1, 2, 0, timestamp_phase::recording};
+        CHECK(live.timestamp() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_TIMESTAMP_WRONG_RECORDING));
+        CHECK(live.refusal.subject == live.pool);
+        CHECK(live.refusal.limit == live.backend->recording);
+    }
+
+    TEST_CASE("TimestampFinalIndexRefusalIdentifiesTheLastIndex") {
+        query_fixture live;
+        live.command.operation = KHAOZ_GPU_TIMESTAMP_ARM_FINAL;
+        live.command.value = 0;
+        live.backend->pool->batch = {live.list, live.backend->recording, 2, 1, timestamp_phase::recording};
+        CHECK(live.timestamp() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_TIMESTAMP_FINAL_INDEX));
+        CHECK(live.refusal.invalid_value == 0);
+        CHECK(live.refusal.binding == 1);
+        CHECK(live.refusal.required_usage == 2);
+    }
+
+    TEST_CASE("TimestampCommandRejectsForeignPool") {
+        query_fixture live;
+        query_fixture foreign;
+        live.command.pool = foreign.pool;
+        CHECK(live.timestamp() == KHAOZ_ERROR_WRONG_OWNER);
+        CHECK(live.refusal.subject == foreign.pool);
+        CHECK(live.refusal.expected_owner == live.owner);
+        CHECK(live.refusal.actual_owner == foreign.owner);
+    }
+
+    TEST_CASE("TimestampPollRejectsTooSmallOutput") {
+        query_fixture live;
+        live.ended(2);
+        live.resolve_desc.tick_capacity = 1;
+        live.resolve_result.period_bits = 7;
+        CHECK(live.poll() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_TIMESTAMP_OUTPUT));
+        CHECK(live.refusal.invalid_value == 1);
+        CHECK(live.refusal.limit == 2);
+        CHECK(live.resolve_result.period_bits == 7);
+    }
+
+    TEST_CASE("TimestampPollKeepsOutputUntilReady") {
+        query_fixture live;
+        constexpr std::array<uint64_t, 2> elapsed{0, 7};
+        live.ended(2);
+        REQUIRE(live.poll() == KHAOZ_OK);
+        CHECK(live.resolve_result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_PENDING));
+        CHECK(live.resolve_result.period_bits == 0);
+        CHECK(live.ticks == std::array<uint64_t, 3>{99, 99, 99});
+        live.backend->result = {KHAOZ_GPU_TIMESTAMP_READY, elapsed, std::bit_cast<uint64_t>(2.5)};
+        REQUIRE(live.poll() == KHAOZ_OK);
+        CHECK(live.backend->resolved_fence == live.fence);
+        CHECK(live.resolve_result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_READY));
+        CHECK(live.resolve_result.written_ticks == elapsed.size());
+        CHECK(live.resolve_result.period_bits == std::bit_cast<uint64_t>(2.5));
+        CHECK(live.ticks == std::array<uint64_t, 3>{0, 7, 99});
+    }
+
+    TEST_CASE("TimestampPollRejectsInvalidCalibrationWithoutPublishing") {
+        query_fixture live;
+        constexpr std::array<uint64_t, 2> elapsed{0, 7};
+        live.ended(2);
+        live.backend->result = {KHAOZ_GPU_TIMESTAMP_READY, elapsed, std::bit_cast<uint64_t>(-2.5)};
+        REQUIRE(live.poll() == KHAOZ_OK);
+        CHECK(live.resolve_result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_INVALID));
+        CHECK(live.resolve_result.written_ticks == 0);
+        CHECK(live.resolve_result.period_bits == 0);
+        CHECK(live.ticks == std::array<uint64_t, 3>{99, 99, 99});
+    }
+
+    TEST_CASE("DiagnosticReadRoutesBothKindsAndPreservesTheTail") {
+        query_fixture live;
+        for (auto kind : {KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA, KHAOZ_GPU_DIAGNOSTIC_CONSTRUCTION_IDENTITY}) {
+            live.read_desc.kind = abi_u32(kind);
+            REQUIRE(live.read() == KHAOZ_OK);
+            CHECK(live.backend->read_kind == kind);
+            CHECK(live.read_result.status == abi_u32(KHAOZ_GPU_DIAGNOSTIC_AVAILABLE));
+            CHECK(live.read_result.reason == abi_u32(KHAOZ_GPU_DIAGNOSTIC_NONE));
+            CHECK(live.read_result.written_bytes == 2);
+            CHECK(live.bytes == std::array<uint8_t, 3>{'{', '}', 0xff});
+        }
+    }
+
+    TEST_CASE("DiagnosticReadReportsInsufficientCapacityWithoutPublishing") {
+        query_fixture live;
+        live.read_desc.byte_capacity = 1;
+        REQUIRE(live.read() == KHAOZ_OK);
+        CHECK(live.read_result.status == abi_u32(KHAOZ_GPU_DIAGNOSTIC_INVALID));
+        CHECK(live.read_result.reason == abi_u32(KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED));
+        CHECK(live.read_result.required_bytes == 2);
+        CHECK(live.read_result.written_bytes == 0);
+        CHECK(live.bytes == std::array<uint8_t, 3>{0xff, 0xff, 0xff});
+    }
+
+    TEST_CASE("DiagnosticReadReportsUnavailableWithoutPublishing") {
+        query_fixture live;
+        live.backend->diagnostics = {KHAOZ_GPU_DIAGNOSTIC_UNSUPPORTED, KHAOZ_GPU_DIAGNOSTIC_NOT_REQUESTED};
+        REQUIRE(live.read() == KHAOZ_OK);
+        CHECK(live.read_result.status == abi_u32(KHAOZ_GPU_DIAGNOSTIC_UNSUPPORTED));
+        CHECK(live.read_result.reason == abi_u32(KHAOZ_GPU_DIAGNOSTIC_NOT_REQUESTED));
+        CHECK(live.read_result.written_bytes == 0);
+        CHECK(live.bytes == std::array<uint8_t, 3>{0xff, 0xff, 0xff});
+    }
+
+    TEST_CASE("DiagnosticCreationRefusesTheFrozenOptionalRequest") {
+        auto desc = record<khaoz_gpu_device_desc_v2>();
+        desc.legacy = record<khaoz_gpu_device_desc>();
+        desc.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
+        khaoz_gpu_handle device{123};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_device_create_v2(&desc, &device, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DIAGNOSTICS_UNAVAILABLE));
+        CHECK(refusal.invalid_value == desc.diagnostic_features);
+        CHECK(refusal.binding == abi_u32(KHAOZ_GPU_DIAGNOSTIC_BACKEND_UNAVAILABLE));
+        CHECK(device == 0);
+    }
+
+    TEST_CASE("DiagnosticCreationValidatesNestedHeader") {
+        auto desc = record<khaoz_gpu_device_desc_v2>();
+        desc.legacy = record<khaoz_gpu_device_desc>();
+        ++desc.legacy.version;
+        desc.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
+        khaoz_gpu_handle device{};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_device_create_v2(&desc, &device, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+    }
+
+    TEST_CASE("TimestampCreateChecksSize") {
+        query_fixture live;
+        live.created = 123;
+        --live.pool_desc.size;
+        live.pool_desc.capacity = 0;
+        CHECK(live.create() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+        CHECK(live.created == 123);
+    }
+
+    TEST_CASE("TimestampCreateChecksVersion") {
+        query_fixture live;
+        live.created = 123;
+        ++live.pool_desc.version;
+        CHECK(live.create() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+        CHECK(live.created == 123);
+    }
+
+    TEST_CASE("TimestampCommandChecksSize") {
+        query_fixture live;
+        --live.command.size;
+        live.command.operation = 99;
+        CHECK(live.timestamp() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+        CHECK(live.backend->marker.pool_token == 0);
+    }
+
+    TEST_CASE("TimestampCommandChecksVersion") {
+        query_fixture live;
+        ++live.command.version;
+        CHECK(live.timestamp() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+        CHECK(live.backend->marker.pool_token == 0);
+    }
+
+    TEST_CASE("TimestampPollChecksSize") {
+        query_fixture live;
+        live.ended(2);
+        live.resolve_result.period_bits = 123;
+        --live.resolve_desc.size;
+        live.resolve_desc.tick_capacity = 0;
+        CHECK(live.poll() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+        CHECK(live.resolve_result.period_bits == 123);
+    }
+
+    TEST_CASE("TimestampPollChecksVersion") {
+        query_fixture live;
+        live.ended(2);
+        live.resolve_result.period_bits = 123;
+        ++live.resolve_desc.version;
+        CHECK(live.poll() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+        CHECK(live.resolve_result.period_bits == 123);
+    }
+
+    TEST_CASE("TimestampPollOutputChecksSize") {
+        query_fixture live;
+        live.ended(2);
+        live.resolve_result.period_bits = 123;
+        --live.resolve_result.size;
+        live.resolve_result.status = 99;
+        CHECK(live.poll() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+        CHECK(live.resolve_result.period_bits == 123);
+    }
+
+    TEST_CASE("TimestampPollOutputChecksVersion") {
+        query_fixture live;
+        live.ended(2);
+        live.resolve_result.period_bits = 123;
+        ++live.resolve_result.version;
+        CHECK(live.poll() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+        CHECK(live.resolve_result.period_bits == 123);
+    }
+
+    TEST_CASE("DiagnosticReadChecksSize") {
+        query_fixture live;
+        live.read_result.required_bytes = 123;
+        --live.read_desc.size;
+        live.read_desc.kind = 99;
+        CHECK(live.read() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+        CHECK(live.read_result.required_bytes == 123);
+    }
+
+    TEST_CASE("DiagnosticReadChecksVersion") {
+        query_fixture live;
+        live.read_result.required_bytes = 123;
+        ++live.read_desc.version;
+        CHECK(live.read() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+        CHECK(live.read_result.required_bytes == 123);
+    }
+
+    TEST_CASE("DiagnosticReadOutputChecksSize") {
+        query_fixture live;
+        live.read_result.required_bytes = 123;
+        --live.read_result.size;
+        live.read_result.status = 99;
+        CHECK(live.read() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+        CHECK(live.read_result.required_bytes == 123);
+    }
+
+    TEST_CASE("DiagnosticReadOutputChecksVersion") {
+        query_fixture live;
+        live.read_result.required_bytes = 123;
+        ++live.read_result.version;
+        CHECK(live.read() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+        CHECK(live.read_result.required_bytes == 123);
+    }
+
+    TEST_CASE("DiagnosticCreationChecksSize") {
+        auto desc = record<khaoz_gpu_device_desc_v2>();
+        desc.legacy = record<khaoz_gpu_device_desc>();
+        --desc.size;
+        desc.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
+        khaoz_gpu_handle device{};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_device_create_v2(&desc, &device, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+    }
+
+    TEST_CASE("DiagnosticCreationChecksVersion") {
+        auto desc = record<khaoz_gpu_device_desc_v2>();
+        desc.legacy = record<khaoz_gpu_device_desc>();
+        ++desc.version;
+        desc.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
+        khaoz_gpu_handle device{};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_device_create_v2(&desc, &device, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+    }
+
+    TEST_CASE("TimestampCreateRejectsStaleToken") {
+        query_fixture live;
+        const auto previous = live.owner;
+        live.owner = 0;
+        CHECK(live.create() == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(live.refusal.subject == live.owner);
+        CHECK(live.refusal.expected_kind == abi_u32(KHAOZ_GPU_KIND_DEVICE));
+        live.owner = previous;
+    }
+
+    TEST_CASE("TimestampCreateRejectsWrongKind") {
+        query_fixture live;
+        const auto previous = live.owner;
+        live.owner = live.list;
+        CHECK(live.create() == KHAOZ_ERROR_WRONG_KIND);
+        CHECK(live.refusal.subject == live.owner);
+        CHECK(live.refusal.expected_kind == abi_u32(KHAOZ_GPU_KIND_DEVICE));
+        live.owner = previous;
+    }
+
+    TEST_CASE("TimestampCommandRejectsStaleToken") {
+        query_fixture live;
+        const auto previous = live.command.pool;
+        live.command.pool = 0;
+        CHECK(live.timestamp() == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(live.refusal.subject == live.command.pool);
+        CHECK(live.refusal.expected_kind == abi_u32(KHAOZ_GPU_KIND_TIMESTAMP_POOL));
+        live.command.pool = previous;
+    }
+
+    TEST_CASE("TimestampCommandRejectsWrongKind") {
+        query_fixture live;
+        const auto previous = live.command.pool;
+        live.command.pool = live.pipeline;
+        CHECK(live.timestamp() == KHAOZ_ERROR_WRONG_KIND);
+        CHECK(live.refusal.subject == live.command.pool);
+        CHECK(live.refusal.expected_kind == abi_u32(KHAOZ_GPU_KIND_TIMESTAMP_POOL));
+        live.command.pool = previous;
+    }
+
+    TEST_CASE("TimestampPollRejectsStaleToken") {
+        query_fixture live;
+        live.ended(2);
+        const auto previous = live.resolve_desc.fence;
+        live.resolve_desc.fence = 0;
+        CHECK(live.poll() == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(live.refusal.subject == live.resolve_desc.fence);
+        CHECK(live.refusal.expected_kind == abi_u32(KHAOZ_GPU_KIND_FENCE));
+        live.resolve_desc.fence = previous;
+    }
+
+    TEST_CASE("TimestampPollRejectsWrongKind") {
+        query_fixture live;
+        live.ended(2);
+        const auto previous = live.resolve_desc.fence;
+        live.resolve_desc.fence = live.list;
+        CHECK(live.poll() == KHAOZ_ERROR_WRONG_KIND);
+        CHECK(live.refusal.subject == live.resolve_desc.fence);
+        CHECK(live.refusal.expected_kind == abi_u32(KHAOZ_GPU_KIND_FENCE));
+        live.resolve_desc.fence = previous;
+    }
+
+    TEST_CASE("DiagnosticReadRejectsStaleToken") {
+        query_fixture live;
+        const auto previous = live.pipeline;
+        live.pipeline = 0;
+        CHECK(live.read() == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(live.refusal.subject == live.pipeline);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_STALE));
+        live.pipeline = previous;
+    }
+
+    TEST_CASE("DiagnosticReadRejectsWrongKind") {
+        query_fixture live;
+        const auto previous = live.pipeline;
+        live.pipeline = live.list;
+        CHECK(live.read() == KHAOZ_ERROR_WRONG_KIND);
+        CHECK(live.refusal.subject == live.pipeline);
+        CHECK(live.refusal.expected_kind == abi_u32(KHAOZ_GPU_KIND_GRAPHICS_PIPELINE));
+        live.pipeline = previous;
+    }
+}

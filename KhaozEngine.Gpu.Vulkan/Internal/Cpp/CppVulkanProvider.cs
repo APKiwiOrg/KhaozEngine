@@ -36,22 +36,26 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
     public IGpuHeadlessDiagnosticSettings ResolveHeadlessSettings(GpuPipelineDiagnosticRequest request)
     {
         if (request.CompilerMetadata || request.RuntimeInvocations)
-            throw CppGpuCall.Unsupported("pipeline diagnostics");
-        return VulkanHeadlessDiagnosticSettings.Resolve(request, Environment.GetEnvironmentVariable);
+            throw CppGpuDiagnosticRefusal.CaptureUnavailable(request, GpuDiagnosticAvailabilityReason.BackendUnavailable);
+        return new CppVulkanDiagnosticSettings(
+            VulkanHeadlessDiagnosticSettings.Resolve(request, Environment.GetEnvironmentVariable), request);
     }
 
     public GpuProviderDevice CreateHeadless(IGpuHeadlessDiagnosticSettings settings)
     {
-        if (settings is not VulkanHeadlessDiagnosticSettings frozen)
-            throw new GpuBackendCreationArgumentException(GpuBackendCreationRefusal.ForeignDiagnosticSettings,
+        var frozen = settings switch
+        {
+            CppVulkanDiagnosticSettings candidate => candidate,
+            VulkanHeadlessDiagnosticSettings shared => new CppVulkanDiagnosticSettings(shared, shared.Diagnostics),
+            _ => throw new GpuBackendCreationArgumentException(GpuBackendCreationRefusal.ForeignDiagnosticSettings,
                 "Settings are not owned by this backend.", nameof(settings))
             {
                 ActualType = settings?.GetType(),
                 ExpectedBackend = GpuBackendKind.VulkanNative,
-            };
-        if (frozen.Diagnostics.CompilerMetadata || frozen.Diagnostics.RuntimeInvocations)
-            throw CppGpuCall.Unsupported("pipeline diagnostics");
-        return Open(frozen.Device, frozen.AdapterKey, frozen.Validation, HeadlessPurpose.Diagnostics);
+            },
+        };
+        return Open(frozen.Startup.Device, frozen.Startup.AdapterKey, frozen.Startup.Validation,
+            HeadlessPurpose.Diagnostics, frozen.Diagnostics);
     }
 
     public GpuProviderDevice CreateHeadless()
@@ -62,7 +66,7 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
     }
 
     static GpuProviderDevice Open(VulkanDeviceRequest request, string? adapterKey, VulkanValidationMode mode,
-        HeadlessPurpose purpose)
+        HeadlessPurpose purpose, GpuPipelineDiagnosticRequest? diagnostics = null)
     {
         CppNativeExports.Require();
         var selection = new CppAdapterSelection(request, adapterKey);
@@ -85,7 +89,11 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
             }
             selection.Attach(ref desc, context);
             khaoz_gpu_refusal refusal;
-            int status = KhaozNative.khaoz_gpu_device_create(&desc, &handle, &refusal);
+            int status = diagnostics is null
+                ? KhaozNative.khaoz_gpu_device_create(&desc, &handle, &refusal)
+                : OpenFrozen(in desc, diagnostics, &handle, &refusal);
+            if (refusal.reason == (uint)KHAOZ_GPU_REASON_DIAGNOSTICS_UNAVAILABLE && diagnostics is not null)
+                throw CppGpuDiagnosticRefusal.CaptureUnavailable(diagnostics, (GpuDiagnosticAvailabilityReason)refusal.binding);
             if (status != 0) RefuseCreation(status, in refusal, selection, selecting: purpose != HeadlessPurpose.Diagnostics);
             validation?.ThrowIfLatched(nameof(CreateHeadless));
             return new(new CppGpuDevice(handle, validation), new GpuThreadingCaps(true, false), null);
@@ -101,6 +109,23 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
         {
             context.Free();
         }
+    }
+
+    static int OpenFrozen(in khaoz_gpu_device_desc legacy, GpuPipelineDiagnosticRequest diagnostics,
+        ulong* device, khaoz_gpu_refusal* refusal)
+    {
+        uint features = diagnostics.CompilerMetadata ? (uint)khaoz_gpu_diagnostic_feature.KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA : 0;
+        if (diagnostics.RuntimeInvocations)
+            features |= (uint)khaoz_gpu_diagnostic_feature.KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS;
+        var request = new khaoz_gpu_device_desc_v2
+        {
+            size = (uint)sizeof(khaoz_gpu_device_desc_v2),
+            version = KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION,
+            legacy = legacy,
+            backend = (uint)khaoz_gpu_backend.KHAOZ_GPU_BACKEND_VULKAN,
+            diagnostic_features = features,
+        };
+        return KhaozNative.khaoz_gpu_device_create_v2(&request, device, refusal);
     }
 
     static void RefuseCreation(int status, in khaoz_gpu_refusal refusal, CppAdapterSelection selection, bool selecting)

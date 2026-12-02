@@ -27656,6 +27656,13 @@ overload that forwards zero or one fence and throws `NotSupportedException` for 
 
 ### GPU timestamps without waiting
 
+The internal native Vulkan candidate reports `SupportsTimestamps` false and refuses timestamp
+pool creation and recording with `GpuTimestampRefusal.TimestampUnsupported`. Gate on the device
+capability before allocating pools or arming a final marker. Its pipeline diagnostic requests
+and reads expose `GpuDiagnosticAvailabilityReason.BackendUnavailable` through the typed
+Vulkan feature refusal.
+
+
 Gate timestamp collection on `GpuCapabilities.SupportsTimestamps`. It defaults to false. Native Vulkan
 reports the selected graphics queue's counter support. Direct3D 11 probes both native query kinds on
 the actual device without timing a workload. Metal probes the timestamp counter set, supported sampling

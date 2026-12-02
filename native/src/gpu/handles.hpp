@@ -92,6 +92,12 @@ class handles {
             slots_.set_map(id, std::nullopt);
     }
 
+    // The backend lifetime gate keeps the pool token attached while publishing the batch.
+    void set_timestamp_batch_state(khaoz_gpu_handle id, uint32_t count, bool ended) noexcept {
+        const auto phase = ended ? static_cast<uint16_t>(handle_flag::timestamp_batch_ended) : 0u;
+        slots_.properties(id).store((uint64_t{count} << 32u) | phase | abi_u32(KHAOZ_GPU_KIND_TIMESTAMP_POOL));
+    }
+
     // The device gate or an active driver call keeps the token attached during fault publication.
     void set_device_fault(khaoz_gpu_handle id, uint32_t value) noexcept {
         slots_.properties(id).store((uint64_t{value} << 32u) | abi_u32(KHAOZ_GPU_KIND_DEVICE));

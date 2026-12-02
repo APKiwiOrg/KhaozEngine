@@ -163,7 +163,25 @@ enum khaoz_gpu_reason {
     /* binding: zero-based axis, invalid_value: group count, limit: maximum, shader_stage: Compute. */
     KHAOZ_GPU_REASON_DISPATCH_GROUP_COUNT = 103,
     /* subject: destination texture. The record identifies both textures. */
-    KHAOZ_GPU_REASON_RESOLVE_SHAPE = 104
+    KHAOZ_GPU_REASON_RESOLVE_SHAPE = 104,
+    /* Timestamp state reasons identify the pool in subject. */
+    KHAOZ_GPU_REASON_TIMESTAMP_UNAVAILABLE = 105,
+    KHAOZ_GPU_REASON_TIMESTAMP_UNRESOLVED = 106,
+    KHAOZ_GPU_REASON_TIMESTAMP_NOT_RECORDING = 107,
+    /* limit: requested recording id. */
+    KHAOZ_GPU_REASON_TIMESTAMP_WRONG_RECORDING = 108,
+    /* invalid_value: supplied index, binding: final index, required_usage: count. */
+    KHAOZ_GPU_REASON_TIMESTAMP_FINAL_INDEX = 109,
+    KHAOZ_GPU_REASON_TIMESTAMP_SEQUENCE = 110,
+    KHAOZ_GPU_REASON_TIMESTAMP_INCOMPLETE = 111,
+    KHAOZ_GPU_REASON_TIMESTAMP_TAIL_ARMED = 112,
+    KHAOZ_GPU_REASON_TIMESTAMP_TAIL_PREFIX = 113,
+    KHAOZ_GPU_REASON_TIMESTAMP_MANUAL_ARMED = 114,
+    KHAOZ_GPU_REASON_TIMESTAMP_NOT_ENDED = 115,
+    /* invalid_value: supplied span length, limit: required tick count. */
+    KHAOZ_GPU_REASON_TIMESTAMP_OUTPUT = 116,
+    /* binding: diagnostic reason, invalid_value: frozen features or read kind. */
+    KHAOZ_GPU_REASON_DIAGNOSTICS_UNAVAILABLE = 117
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -199,7 +217,8 @@ enum khaoz_gpu_kind {
     KHAOZ_GPU_KIND_GRAPHICS_PIPELINE = 10,
     KHAOZ_GPU_KIND_FRAMEBUFFER = 11,
     KHAOZ_GPU_KIND_COMPUTE_PROGRAM = 12,
-    KHAOZ_GPU_KIND_COMPUTE_PIPELINE = 13
+    KHAOZ_GPU_KIND_COMPUTE_PIPELINE = 13,
+    KHAOZ_GPU_KIND_TIMESTAMP_POOL = 14
 };
 
 enum khaoz_gpu_buffer_usage {
@@ -955,6 +974,131 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_resource_layout_create(khaoz_gpu_han
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_resource_set_create(khaoz_gpu_handle device,
                                                                 const khaoz_gpu_resource_set_desc* desc,
                                                                 khaoz_gpu_handle* set, khaoz_gpu_refusal* refusal);
+
+enum khaoz_gpu_backend { KHAOZ_GPU_BACKEND_VULKAN = 0, KHAOZ_GPU_BACKEND_METAL = 1 };
+
+enum khaoz_gpu_diagnostic_feature {
+    KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA = 1,
+    KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS = 2
+};
+
+typedef struct khaoz_gpu_device_desc_v2 {
+    uint32_t size;
+    uint32_t version;
+    khaoz_gpu_device_desc legacy;
+    uint32_t backend;
+    uint32_t diagnostic_features;
+} khaoz_gpu_device_desc_v2;
+
+typedef struct khaoz_gpu_timestamp_pool_desc {
+    uint32_t size;
+    uint32_t version;
+    uint32_t capacity;
+} khaoz_gpu_timestamp_pool_desc;
+
+enum khaoz_gpu_timestamp_operation {
+    KHAOZ_GPU_TIMESTAMP_BEGIN = 0,
+    KHAOZ_GPU_TIMESTAMP_WRITE = 1,
+    KHAOZ_GPU_TIMESTAMP_END = 2,
+    KHAOZ_GPU_TIMESTAMP_ARM_FINAL = 3
+};
+
+typedef struct khaoz_gpu_timestamp_command_desc {
+    uint32_t size;
+    uint32_t version;
+    khaoz_gpu_handle pool;
+    uint32_t operation;
+    /* Count for begin, index for write and arm, zero for end. */
+    uint32_t value;
+} khaoz_gpu_timestamp_command_desc;
+
+typedef struct khaoz_gpu_timestamp_resolve_desc {
+    uint32_t size;
+    uint32_t version;
+    khaoz_gpu_handle fence;
+    uint64_t* ticks;
+    uint32_t tick_capacity;
+} khaoz_gpu_timestamp_resolve_desc;
+
+enum khaoz_gpu_timestamp_status {
+    KHAOZ_GPU_TIMESTAMP_PENDING = 0,
+    KHAOZ_GPU_TIMESTAMP_READY = 1,
+    KHAOZ_GPU_TIMESTAMP_INVALID = 2
+};
+
+typedef struct khaoz_gpu_timestamp_resolve_result {
+    uint32_t size;
+    uint32_t version;
+    uint32_t status;
+    uint32_t written_ticks;
+    /* IEEE binary64 nanoseconds per tick, zero unless Ready. */
+    uint64_t period_bits;
+} khaoz_gpu_timestamp_resolve_result;
+
+enum khaoz_gpu_diagnostic_read_kind {
+    KHAOZ_GPU_DIAGNOSTIC_CONSTRUCTION_IDENTITY = 0,
+    KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA = 1
+};
+
+enum khaoz_gpu_diagnostic_status {
+    KHAOZ_GPU_DIAGNOSTIC_AVAILABLE = 0,
+    KHAOZ_GPU_DIAGNOSTIC_UNSUPPORTED = 1,
+    KHAOZ_GPU_DIAGNOSTIC_INVALID = 2
+};
+
+enum khaoz_gpu_diagnostic_reason {
+    KHAOZ_GPU_DIAGNOSTIC_NONE = 0,
+    KHAOZ_GPU_DIAGNOSTIC_BACKEND_UNAVAILABLE = 1,
+    KHAOZ_GPU_DIAGNOSTIC_NOT_REQUESTED = 2,
+    KHAOZ_GPU_DIAGNOSTIC_DEVICE_UNSUPPORTED = 3,
+    KHAOZ_GPU_DIAGNOSTIC_CAPTURE_MISSING = 4,
+    KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED = 5,
+    KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED = 6
+};
+
+typedef struct khaoz_gpu_diagnostic_read_desc {
+    uint32_t size;
+    uint32_t version;
+    uint32_t kind;
+    uint32_t byte_capacity;
+    uint8_t* bytes;
+    uint32_t max_executables;
+    uint32_t max_statistics_per_executable;
+    uint32_t max_total_statistics;
+    uint32_t max_text_utf8_bytes;
+    uint32_t max_compiler_flags_utf8_bytes;
+    uint32_t max_enumeration_attempts;
+} khaoz_gpu_diagnostic_read_desc;
+
+typedef struct khaoz_gpu_diagnostic_read_result {
+    uint32_t size;
+    uint32_t version;
+    uint32_t status;
+    uint32_t reason;
+    uint32_t written_bytes;
+    uint32_t required_bytes;
+} khaoz_gpu_diagnostic_read_result;
+
+/* Validate both headers. Diagnostic requests are frozen before opening the selected backend. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_device_desc_v2* request,
+                                                             khaoz_gpu_handle* device, khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_pool_create(khaoz_gpu_handle device,
+                                                                  const khaoz_gpu_timestamp_pool_desc* request,
+                                                                  khaoz_gpu_handle* pool, khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_timestamps(khaoz_gpu_handle device, khaoz_gpu_handle commands,
+                                                                const khaoz_gpu_timestamp_command_desc* request,
+                                                                khaoz_gpu_refusal* refusal);
+/* Initialize both headers. Pending and Invalid leave ticks untouched. This call never waits. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_try_resolve(khaoz_gpu_handle device, khaoz_gpu_handle pool,
+                                                                  const khaoz_gpu_timestamp_resolve_desc* request,
+                                                                  khaoz_gpu_timestamp_resolve_result* result,
+                                                                  khaoz_gpu_refusal* refusal);
+/* Cold read into a bounded UTF-8 JSON span. Initialize both headers. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_handle device,
+                                                                      khaoz_gpu_handle pipeline,
+                                                                      const khaoz_gpu_diagnostic_read_desc* request,
+                                                                      khaoz_gpu_diagnostic_read_result* result,
+                                                                      khaoz_gpu_refusal* refusal);
 
 #ifdef __cplusplus
 }

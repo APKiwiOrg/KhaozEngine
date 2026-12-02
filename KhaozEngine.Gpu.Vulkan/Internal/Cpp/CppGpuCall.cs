@@ -91,6 +91,15 @@ internal static unsafe class CppGpuCall
         };
     }
 
+    internal static void CheckTimestamp(int status, in khaoz_gpu_refusal refusal, string operation, string parameter)
+    {
+        if (status == (int)KHAOZ_OK) return;
+        var failure = NativeGpuTimestampRefusal.Translate(in refusal, GpuBackendKind.VulkanNative,
+            operation, Message(operation), parameter);
+        if (failure is not null) throw failure;
+        Check(status, in refusal, operation, parameter);
+    }
+
     static VulkanResultException NativeFailure(in khaoz_gpu_refusal refusal, string message)
         => new(VulkanResultRefusal.NativeCallFailed, message)
         {
@@ -120,6 +129,7 @@ internal static unsafe class CppGpuCall
         khaoz_gpu_kind.KHAOZ_GPU_KIND_BUFFER => "buffer",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_COMMANDS => "command list",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_FENCE => "fence",
+        khaoz_gpu_kind.KHAOZ_GPU_KIND_TIMESTAMP_POOL => "timestamp pool",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_TEXTURE => "texture",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_SAMPLER => "sampler",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_SHADER_PROGRAM => "shader program",

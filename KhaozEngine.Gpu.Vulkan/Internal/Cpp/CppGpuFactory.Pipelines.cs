@@ -207,7 +207,7 @@ internal sealed unsafe partial class CppGpuFactory
     };
 }
 
-internal sealed class CppGpuPipeline(CppGpuDevice owner, ulong handle)
+internal sealed partial class CppGpuPipeline(CppGpuDevice owner, ulong handle)
     : CppGpuResource(owner, handle, "graphics pipeline"), IGpuPipeline
 {
     internal ulong HandleForBinding

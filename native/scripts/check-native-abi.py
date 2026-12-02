@@ -349,6 +349,60 @@ def check_gpu_call_layouts(include_root, target):
             "segment_stride": 20,
         }),
         "khaoz_gpu_refusal": (104, {"dynamic_offset": 80}),
+        "khaoz_gpu_device_desc_v2": (72, {
+            "size": 0,
+            "version": 4,
+            "legacy": 8,
+            "backend": 64,
+            "diagnostic_features": 68,
+        }),
+        "khaoz_gpu_timestamp_pool_desc": (12, {
+            "size": 0,
+            "version": 4,
+            "capacity": 8,
+        }),
+        "khaoz_gpu_timestamp_command_desc": (24, {
+            "size": 0,
+            "version": 4,
+            "pool": 8,
+            "operation": 16,
+            "value": 20,
+        }),
+        "khaoz_gpu_timestamp_resolve_desc": (32, {
+            "size": 0,
+            "version": 4,
+            "fence": 8,
+            "ticks": 16,
+            "tick_capacity": 24,
+        }),
+        "khaoz_gpu_timestamp_resolve_result": (24, {
+            "size": 0,
+            "version": 4,
+            "status": 8,
+            "written_ticks": 12,
+            "period_bits": 16,
+        }),
+        "khaoz_gpu_diagnostic_read_desc": (48, {
+            "size": 0,
+            "version": 4,
+            "kind": 8,
+            "byte_capacity": 12,
+            "bytes": 16,
+            "max_executables": 24,
+            "max_statistics_per_executable": 28,
+            "max_total_statistics": 32,
+            "max_text_utf8_bytes": 36,
+            "max_compiler_flags_utf8_bytes": 40,
+            "max_enumeration_attempts": 44,
+        }),
+        "khaoz_gpu_diagnostic_read_result": (24, {
+            "size": 0,
+            "version": 4,
+            "status": 8,
+            "reason": 12,
+            "written_bytes": 16,
+            "required_bytes": 20,
+        }),
         "khaoz_gpu_attachment_sample_counts": (16, {"color": 0, "sampled_color": 4, "depth": 8, "sampled_depth": 12}),
         "khaoz_gpu_device_info_v3": (864, {
             "size": 0, "version": 4, "legacy": 8, "max_fragment_storage_buffers": 316,
@@ -371,6 +425,21 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(_Generic(&khaoz_gpu_commands_resolve_texture, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, uint64_t, const khaoz_gpu_texture_resolve_desc*, khaoz_gpu_refusal*): '
         '1, default: 0), "gpu-resolve-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_device_create_v2, '
+        'khaoz_status(KHAOZ_CALL*)(const khaoz_gpu_device_desc_v2*, uint64_t*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-device_create_v2-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_timestamp_pool_create, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, const khaoz_gpu_timestamp_pool_desc*, uint64_t*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-timestamp_pool_create-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_commands_timestamps, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, uint64_t, const khaoz_gpu_timestamp_command_desc*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-commands_timestamps-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_timestamp_try_resolve, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, uint64_t, const khaoz_gpu_timestamp_resolve_desc*, khaoz_gpu_timestamp_resolve_result*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-timestamp_try_resolve-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_pipeline_read_diagnostics, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, uint64_t, const khaoz_gpu_diagnostic_read_desc*, khaoz_gpu_diagnostic_read_result*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-pipeline_read_diagnostics-signature");',
     ]
     for record, (size, offsets) in layouts.items():
         checks.append(f'_Static_assert(sizeof({record}) == {size}, "gpu-refusal-layout: {record} size");')

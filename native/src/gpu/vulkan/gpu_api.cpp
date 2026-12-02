@@ -1,3 +1,4 @@
+#include "device_open.hpp"
 #include "dispatch.hpp"
 
 #include <limits>
@@ -13,21 +14,25 @@ void khaoz::vulkan::device::require_call(khaoz_gpu_handle owner) {
     require_live();
 }
 
+khaoz_gpu_handle khaoz::vulkan::open_gpu_device(const khaoz_gpu_device_desc& request, uint32_t diagnostic_features) {
+    if (request.validation > abi_u32(KHAOZ_GPU_VALIDATION_PROBE)) {
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Unknown GPU validation mode");
+    }
+    auto device = std::make_shared<khaoz::vulkan::device>();
+    device->freeze_pipeline_diagnostics(diagnostic_features);
+    device->open(request);
+    device->deliver_validation();
+    std::lock_guard lock(device->mutex);
+    const auto token = registry().add_device(device);
+    device->bind_token(token);
+    return token;
+}
+
 khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* desc, khaoz_gpu_handle* id,
                                                 khaoz_gpu_refusal* refusal) {
     return call(refusal, [&] {
         output(id) = 0;
-        const auto request = descriptor(desc);
-        if (request.validation > abi_u32(KHAOZ_GPU_VALIDATION_PROBE)) {
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Unknown GPU validation mode");
-        }
-        auto device = std::make_shared<khaoz::vulkan::device>();
-        device->open(request);
-        device->deliver_validation();
-        std::lock_guard lock(device->mutex);
-        const auto token = registry().add_device(device);
-        device->bind_token(token);
-        *id = token;
+        *id = khaoz::vulkan::open_gpu_device(descriptor(desc), 0);
     });
 }
 

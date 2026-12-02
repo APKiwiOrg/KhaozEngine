@@ -33,6 +33,11 @@ internal static unsafe class NativeGpuApi
         nameof(khaoz_gpu_commands_set_scissor), nameof(khaoz_gpu_commands_set_full_scissor),
         nameof(khaoz_gpu_commands_draw), nameof(khaoz_gpu_commands_draw_indexed),
         nameof(khaoz_gpu_commands_set_vertex_buffer), nameof(khaoz_gpu_commands_set_index_buffer),
+        nameof(khaoz_gpu_device_create_v2),
+        nameof(khaoz_gpu_timestamp_pool_create),
+        nameof(khaoz_gpu_commands_timestamps),
+        nameof(khaoz_gpu_timestamp_try_resolve),
+        nameof(khaoz_gpu_pipeline_read_diagnostics),
     ];
 
     internal static void Require()

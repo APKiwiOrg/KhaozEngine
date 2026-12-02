@@ -23,6 +23,7 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
         var current = Describe();
         var info = current.legacy;
         Capabilities = CppGpuCapabilityRead.Read(in current);
+        SupportsPipelineDiagnostics = current.diagnostics_available != 0;
         SupportsExplicitResolve = CppGpuCapabilityRead.Has(in current,
             khaoz_gpu_device_feature.KHAOZ_GPU_FEATURE_EXPLICIT_RESOLVE);
         var factory = new CppGpuFactory(this);
@@ -33,6 +34,7 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
     }
 
     internal bool SupportsExplicitResolve { get; }
+    internal bool SupportsPipelineDiagnostics { get; }
 
     internal object Lifetime { get; } = new();
     internal ulong Handle

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "handles.hpp"
+#include "query_contract.hpp"
 
 #include <array>
 #include <span>
@@ -54,6 +55,14 @@ class backend_device {
     virtual void require_call(khaoz_gpu_handle owner) = 0;
     virtual void frame_boundary(khaoz_gpu_handle owner);
     virtual khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner);
+    virtual khaoz_gpu_handle create_timestamp_pool(timestamp_pool_request request);
+    virtual timestamp_recording_info inspect_timestamp_recording(timestamp_recording_target target);
+    // Revalidate the recording under the backend gate and retain the pool through submission.
+    virtual void record_timestamps(const timestamp_record_request& request);
+    // A poll retains its pool while borrowing stable elapsed ticks and may return Pending under contention.
+    virtual timestamp_read try_resolve_timestamps(const timestamp_poll_request& request);
+    virtual void freeze_pipeline_diagnostics(uint32_t flags);
+    virtual diagnostic_read read_pipeline_diagnostics(const diagnostic_request& request);
     virtual resolve_textures inspect_resolve(resolve_recording recording,
                                              const khaoz_gpu_texture_resolve_desc& request);
     // The backend rechecks the live recording and handles before emitting work.

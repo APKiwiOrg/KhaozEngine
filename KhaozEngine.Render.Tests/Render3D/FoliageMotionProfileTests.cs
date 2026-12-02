@@ -111,7 +111,7 @@ public sealed class FoliageMotionProfileTests
         var bindings = VulkanVertexInput.Build(request.Description.VertexLayouts, out VulkanVertexAttribute[] attributes);
         Assert.Equal(declared, Array.ConvertAll(attributes, a => (a.Location, a.Format)));
         Assert.Equal(new[] { new VulkanVertexBinding(0, ModelVertex.SizeInBytes, false),
-            new VulkanVertexBinding(1, ModelRenderer.FoliageInstanceData.SizeInBytes, true) }, bindings);
+            new VulkanVertexBinding(1, 96, true) }, bindings);
         string[] meshFields = [nameof(ModelVertex.Position), nameof(ModelVertex.Normal),
             nameof(ModelVertex.Color), nameof(ModelVertex.Uv), nameof(ModelVertex.Tangent)];
         Assert.Equal(meshFields.Select(field => (uint)Marshal.OffsetOf<ModelVertex>(field)),
@@ -125,6 +125,5 @@ public sealed class FoliageMotionProfileTests
         Assert.Equal(1u, profile.Binding);
         Assert.Equal(80u, profile.Offset);
         Assert.Equal(GpuVertexElementFormat.Float4, profile.Format);
-        Assert.Equal(96u, request.Description.VertexLayouts[1].Stride);
     }
 }

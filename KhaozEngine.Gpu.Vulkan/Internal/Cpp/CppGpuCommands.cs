@@ -55,7 +55,4 @@ internal sealed unsafe partial class CppGpuCommands(CppGpuDevice owner, ulong ha
             target.Handle, dstOffsetBytes, sizeInBytes, &refusal);
         Check(status, in refusal, nameof(CopyBuffer), refusal.subject == target.Handle ? nameof(dst) : nameof(src));
     }
-
-    public void ResolveTexture(IGpuTexture src, IGpuTexture dst) => throw Unsupported(nameof(ResolveTexture));
-    public void ResolveTexture(IGpuTexture src, IGpuTexture dst, bool preserveSource) => throw Unsupported(nameof(ResolveTexture));
 }

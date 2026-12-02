@@ -22,6 +22,8 @@
     <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
     <Compile Include="../native/managed/gpu/NativeGpuShaderRefusal.cs" Link="Internal/Cpp/NativeGpuShaderRefusal.cs" />
     <Compile Include="../native/managed/gpu/NativeGpuRecordingRefusal.cs" Link="Internal/Cpp/NativeGpuRecordingRefusal.cs" />
+    <Compile Include="../native/managed/gpu/NativeGpuResolveRefusal.cs" Link="Internal/Cpp/NativeGpuResolveRefusal.cs" />
+    <Compile Include="../native/managed/gpu/NativeGpuTimestampRefusal.cs" Link="Internal/Cpp/NativeGpuTimestampRefusal.cs" />
     <!-- The engine logger, for the one line the support probe writes when it answers no. Declared explicitly
          rather than ridden transitively through KhaozEngine.Gpu, the same way KhaozEngine.Gpu.D3D11 declares it:
          a backend that logs should say so in its own project file. -->

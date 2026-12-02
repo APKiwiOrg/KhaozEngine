@@ -25,15 +25,15 @@ internal sealed unsafe partial class CppGpuFactory
         GpuShaderBindingCheck.RequireMatches(shaders.Program, descriptions);
 
         var handles = Array.ConvertAll(layouts, layout => layout.Handle);
-        var vertexBindings = VulkanVertexInput.Build(d.VertexLayouts, out var vertexAttributes);
-        var bindings = Array.ConvertAll(vertexBindings, binding => new khaoz_gpu_vertex_binding
+        var spec = VulkanGraphicsPipelineSpec.For(d);
+        var bindings = Array.ConvertAll(spec.VertexBindings, binding => new khaoz_gpu_vertex_binding
         {
             size = (uint)sizeof(khaoz_gpu_vertex_binding),
             version = KHAOZ_GPU_DESCRIPTOR_VERSION,
             stride = binding.Stride,
             per_instance = binding.PerInstance ? 1u : 0u,
         });
-        var attributes = Array.ConvertAll(vertexAttributes, attribute => new khaoz_gpu_vertex_attribute
+        var attributes = Array.ConvertAll(spec.VertexAttributes, attribute => new khaoz_gpu_vertex_attribute
         {
             size = (uint)sizeof(khaoz_gpu_vertex_attribute),
             version = KHAOZ_GPU_DESCRIPTOR_VERSION,
@@ -42,16 +42,19 @@ internal sealed unsafe partial class CppGpuFactory
             format = (uint)attribute.Format,
         });
 
-        var colors = d.Outputs.Colour ?? [];
-        var blends = VulkanGraphicsPipelineSpec.ResolveBlends(d.BlendAttachments, colors.Length);
+        var colors = spec.ColourFormats;
+        var blends = spec.BlendAttachments;
         var attachments = new khaoz_gpu_pipeline_attachment[colors.Length];
         for (int i = 0; i < attachments.Length; i++)
             attachments[i] = DescribeAttachment(colors[i], blends[i]);
 
-        uint sampleCount = (uint)Math.Max(d.Outputs.SampleCount, 1);
+        uint sampleCount = spec.SampleCount;
         _ = VulkanFormats.ToSampleCount(sampleCount);
         if (sampleCount != 1)
             throw Unsupported("Multisampling");
+
+        var identity = VulkanPipelineIdentity.CandidateGraphics(shaders.DiagnosticIdentity, descriptions, spec);
+        var construction = CppGpuDiagnosticPipeline.CreateConstructionIdentity(identity);
 
         fixed (ulong* layoutList = handles)
         fixed (khaoz_gpu_vertex_binding* bindingList = bindings)
@@ -94,7 +97,7 @@ internal sealed unsafe partial class CppGpuFactory
             CheckPipelineDescriptor(in refusal, shaders.Program.Id);
             Check(status, in refusal, nameof(CreateGraphicsPipeline),
                 refusal.subject == desc.program ? "shaders" : refusal.subject != 0 ? "layout" : nameof(d));
-            return new CppGpuPipeline(device, handle);
+            return new CppGpuPipeline(device, handle, construction);
         }
     }
 
@@ -217,8 +220,8 @@ internal sealed unsafe partial class CppGpuFactory
     };
 }
 
-internal sealed class CppGpuPipeline(CppGpuDevice owner, ulong handle)
-    : CppGpuResource(owner, handle, "graphics pipeline"), IGpuPipeline
+internal sealed class CppGpuPipeline(CppGpuDevice owner, ulong handle, GpuPipelineConstructionIdentity construction)
+    : CppGpuDiagnosticPipeline(owner, handle, "graphics pipeline", construction), IGpuPipeline
 {
     internal ulong HandleForBinding
     {

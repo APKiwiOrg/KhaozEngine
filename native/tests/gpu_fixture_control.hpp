@@ -119,4 +119,6 @@ enum class gpu_fixture_command : uint8_t {
     observe_upload_target,
     enable_legacy_dispatch,
     disable_legacy_dispatch,
+    portability_bias_on,
+    portability_bias_off,
 };

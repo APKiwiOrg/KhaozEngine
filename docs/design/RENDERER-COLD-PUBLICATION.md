@@ -55,6 +55,9 @@ its own defaults and fallback contract.
 Available means a lowercase 64-digit SHA-256 of actual nonempty bytes, nonempty provenance and no
 reason. Unsupported/Invalid means null hash and an explicit cause. Malformed companions do not erase
 valid stage identities or exact typed statistics.
+A detached construction inventory preserves an Unsupported effective configuration digest.
+Strict production/replay correspondence requires the digest of the actual device configuration
+and identifies a missing configuration as a refusal.
 
 Stage source uses glsl.utf8/1, emitted Metal source msl.utf8/1 and native artifacts spirv.bytes/1 or
 dxbc.bytes/1. Metal MSL is source, never a native artifact. File checksums cannot replace artifacts.

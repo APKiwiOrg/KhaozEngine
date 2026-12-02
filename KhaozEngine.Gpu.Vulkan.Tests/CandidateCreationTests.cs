@@ -32,7 +32,7 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
-    public void FragmentStorageLimitMatchesTheControlOnThePinnedAdapter()
+    public void ImplementedCapabilitiesMatchTheControlOnThePinnedAdapter()
     {
         var controlProvider = new VulkanBackendProvider();
         var settings = controlProvider.ResolveHeadlessSettings(new(false, false));
@@ -42,8 +42,38 @@ public sealed partial class CandidateTests
         var candidateProvider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(
             KhaozEngineVulkan.CreateCandidate());
         using var device = candidateProvider.CreateHeadless(settings.WithAdapter(adapter)).Device;
-        Assert.Equal(control.Capabilities.ClipSpaceYInverted, device.Capabilities.ClipSpaceYInverted);
-        Assert.Equal(control.Capabilities.MaxFragmentStorageBuffers, device.Capabilities.MaxFragmentStorageBuffers);
+        var expected = control.Capabilities;
+        var actual = device.Capabilities;
+        Assert.Multiple(
+            () => Assert.Equal(expected.DeviceName, actual.DeviceName),
+            () => Assert.Equal(expected.ClipSpaceYInverted, actual.ClipSpaceYInverted),
+            () => Assert.Equal(expected.DepthRangeZeroToOne, actual.DepthRangeZeroToOne),
+            () => Assert.Equal(expected.SamplerAnisotropy, actual.SamplerAnisotropy),
+            () => Assert.Equal(PinnedVulkanSamplerSupport.Read(adapter,
+                Assert.IsType<VulkanHeadlessDiagnosticSettings>(settings).Validation), actual.SamplerLodBias),
+            () => Assert.Equal(expected.SupportsCompletionFences, actual.SupportsCompletionFences),
+            () => Assert.Equal(expected.SupportsCompute, actual.SupportsCompute),
+            () => Assert.Equal(expected.SupportsShaderFloatControls, actual.SupportsShaderFloatControls),
+            () => Assert.Equal(expected.MaxColorAttachments, actual.MaxColorAttachments),
+            () => Assert.Equal(expected.MaxRenderTexture2DDimension, actual.MaxRenderTexture2DDimension),
+            () => Assert.Equal(expected.MaxFragmentStorageBuffers, actual.MaxFragmentStorageBuffers),
+            () => Assert.Equal(expected.MaxStorageBufferRangeBytes, actual.MaxStorageBufferRangeBytes));
+        AssertValidated(device);
+    }
+
+    [NativeTheory]
+    [Trait("VulkanFixture", "Required")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PortabilitySamplerLodBiasFollowsTheAdvertisedFeature(bool supported)
+    {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(supported ? CandidateFixture.Command.PortabilityBiasOn : CandidateFixture.Command.PortabilityBiasOff);
+        using var device = Open();
+        Assert.Equal(supported, device.Capabilities.SamplerLodBias);
+        var description = new GpuSamplerDescription(GpuSamplerFilter.MinLinearMagLinearMipLinear, mipLodBias: 1);
+        using var sampler = device.Factory.CreateSampler(description);
+        Assert.Equal(supported ? description.MipLodBias : 0f, fixture.SamplerLodBias());
         AssertValidated(device);
     }
 

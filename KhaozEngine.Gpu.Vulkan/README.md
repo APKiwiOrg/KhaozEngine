@@ -2033,6 +2033,22 @@ and retains its destination through completion. Render3D's shared construction r
 drains before releasing resources because the managed Vulkan provider still needs that
 ordering. [Issue #1997](https://github.com/APKiwiOrg/KhaozEngine/issues/1997)
 
+The candidate reads its implemented capabilities and physical storage-buffer byte range
+from the native device. On Vulkan portability-subset adapters, sampler LOD bias is
+available when the device advertises and enables `samplerMipLodBias`. The candidate
+refuses both `ResolveTexture` overloads with `CandidateFeatureUnavailable` and
+provides the feature and device names. Its explicit resolve, shadow map, timestamp
+and pipeline diagnostics capabilities remain unavailable.
+
+The candidate's timestamp pool and command methods, including final-on-End, refuse with
+`GpuTimestampUnsupportedException`. The refusal identifies the backend and operation.
+Graphics and compute pipelines retain their immutable construction witnesses at creation. The
+configuration digest is unavailable because the native ABI exposes only part of the effective
+diagnostic configuration.
+Compiler reads on either pipeline kind refuse with `VulkanFeatureException` and identify
+`BackendUnavailable`, the device and the pipeline handle. Headless settings freeze the capture
+request before device creation. A refused capture request identifies the requested feature.
+
 The candidate generates mip levels for single-sample, non-array 2D color textures with sampled
 image usage. A partial or full chain can use `Sampled`, `GenerateMipmaps` or both. The adapter
 must support linear blits and the image's sampled and transfer usages. The candidate reports
@@ -2130,7 +2146,7 @@ or if the version check succeeds and the loader lacks `vkCreateInstance`,
 | `VulkanResultException`, `VulkanResultRefusal.CompletionWaitInconclusive` | Refuses a candidate drain when the wait was inconclusive. | `Call` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.NativeLibraryUnavailable` | Refuses candidate creation when the shared native asset cannot load, fails ABI negotiation or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CandidateHeadlessOnly` | Refuses candidate windowed creation. | `WindowKind` |
-| `VulkanFeatureException`, `VulkanFeatureRefusal.CandidateFeatureUnavailable` | Refuses an operation or feature outside the candidate's supported profiles. | `FeatureName` |
+| `VulkanFeatureException`, `VulkanFeatureRefusal.CandidateFeatureUnavailable` | Refuses an operation or feature outside the candidate's supported profiles. | `FeatureName`, plus `DeviceName` for resolve |
 | `VulkanValidationException`, `VulkanValidationRefusal.StrictErrorLatched` | Refuses continuing a strict Vulkan run after its first validation error. | `Site`, `Diagnostic`, `MessageId`, `MessageIdName` |
 | `VulkanValidationException`, `VulkanValidationRefusal.MessengerUnavailable` | Refuses validation-enabled CI instance creation without a debug-utils messenger. | `Site` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.LoaderUnavailable` | Refuses native instance creation when the Vulkan loader cannot be resolved. | `LoaderExceptionType`, `Probe` |

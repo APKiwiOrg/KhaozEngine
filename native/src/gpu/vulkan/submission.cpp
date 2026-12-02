@@ -21,7 +21,8 @@ void device::publish_fault(VkResult result) {
     if (is_lost())
         return;
     fault_.store(result);
-    gpu::registry().set_device_fault(token_, std::bit_cast<uint32_t>(static_cast<int32_t>(result)));
+    gpu::registry().set_device_fault(token_, std::bit_cast<uint32_t>(static_cast<int32_t>(result)),
+                                     result == VK_ERROR_DEVICE_LOST);
 }
 
 void device::queue_check(VkResult result, driver_call call) {

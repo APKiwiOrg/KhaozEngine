@@ -1,6 +1,7 @@
 khaoz_gpu_device_create
 khaoz_gpu_device_describe
 khaoz_gpu_device_describe_v2
+khaoz_gpu_device_describe_v3
 khaoz_gpu_device_frame_boundary
 khaoz_gpu_device_wait
 khaoz_gpu_device_destroy
@@ -22,6 +23,7 @@ khaoz_gpu_buffer_try_read
 khaoz_gpu_texture_create
 khaoz_gpu_texture_update
 khaoz_gpu_commands_copy_texture
+khaoz_gpu_commands_resolve_texture
 khaoz_gpu_commands_generate_mipmaps
 khaoz_gpu_texture_try_map
 khaoz_gpu_texture_unmap
@@ -49,3 +51,8 @@ khaoz_gpu_compute_pipeline_create
 khaoz_gpu_commands_set_compute_pipeline
 khaoz_gpu_commands_set_compute_resource_set
 khaoz_gpu_commands_dispatch
+khaoz_gpu_device_create_v2
+khaoz_gpu_timestamp_pool_create
+khaoz_gpu_commands_timestamps
+khaoz_gpu_timestamp_try_resolve
+khaoz_gpu_pipeline_read_diagnostics

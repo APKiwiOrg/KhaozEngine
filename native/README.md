@@ -153,7 +153,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (11), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (12), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -255,6 +255,53 @@ the sets reachable through the current pipeline layout. A conflicting draw or di
 one shader dependency barrier. Image layout transitions cover mip zero and every layer for a
 storage view and the complete view for sampling. Storage alone does not add sampled usage.
 
+`khaoz_gpu_device_describe_v3` fills a sized capability record. It retains the four
+single-sample attachment usage masks and reports the implemented sample counts for each
+format and attachment usage combination. The device-wide mask is the set callers can use
+across the engine's render targets. These masks describe admission. Texture creation still
+checks the requested extent and usage against the adapter. Timestamp valid bits, binary64
+period bits, diagnostics availability and storage texture formats are zero while unavailable.
+The Vulkan candidate advertises compute and completion fences in the feature mask.
+
+`khaoz_gpu_commands_resolve_texture` takes a sized record with same-device source and
+destination texture handles. It resolves color mip zero and layer zero from a multisampled
+render target to a single-sample texture of the same dimensions and format. A
+`preserve_source` value of one preserves every source sample. Zero permits discarding them.
+The shared entry checks the handle kinds, ownership, record header and texture shape
+before dispatch. An unsupported backend refuses after handle admission, before texture shape validation.
+Both entries refuse reentry from a validation sink delivering for the same
+device. The Vulkan candidate reports one sample and refuses explicit resolve.
+
+`khaoz_gpu_timestamp_pool_create` uses a sized descriptor and attaches a fixed-capacity pool to
+its device. `khaoz_gpu_commands_timestamps` selects begin, indexed write, end or final-on-End arm
+in an open recording. The shared entry checks the pool and list owner and the batch's recording
+identity, sequence and final index before recording work. Backends record an armed tail after
+ordinary End finalization and before sealing. An armed or submitted pool retires after GPU
+completion or terminal teardown. Failed or abandoned recordings leave unresolved pools quarantined.
+
+`khaoz_gpu_timestamp_try_resolve` accepts a caller-owned tick span and the same-device fence of
+the submission that ended the batch. Keep the fence live and unreset through resolution. Initialize
+both record headers. A short span is refused before polling. Pending and Invalid write no ticks
+and report zero period. Ready copies the ended batch only, with a zero first tick and positive finite
+nanoseconds per tick encoded as IEEE binary64 bits. Terminal data remains stable until the next
+begin. A busy registry can report Pending without waiting. A published device fault takes
+precedence over contention. Backends recheck loss after polling and before reading ticks.
+
+`khaoz_gpu_device_create_v2` freezes the optional compiler metadata and runtime invocation request
+and the uniform frame depth before opening the selected backend. Its sized
+`khaoz_gpu_device_diagnostic_desc` has a nested legacy descriptor with its own required header.
+`khaoz_gpu_pipeline_read_diagnostics` reads graphics or compute pipeline evidence outside measured
+frames. The shared entry admits up to 1 MiB of bytes, 1 to 64 executables, up to 256 statistics
+per executable, a total no greater than the product of those row limits, 1 to 256 UTF-8 bytes
+per text field, 1 to 16,384 UTF-8 bytes for compiler flags and 1 to 4 enumeration attempts.
+Backends enforce those limits before allocating or filling native arrays. Zero byte capacity
+permits a refusal or a known size query without materializing evidence. A suitable backend
+produces a bounded UTF-8 JSON snapshot with the public `GpuPipelineConstructionIdentity` or
+`GpuPipelineCompilerReport` member names, numeric enum values and detached text. The result
+reports the availability reason, written bytes and required bytes when known. Failed calls and
+unavailable results leave the byte span unchanged. Both query families refuse in the Vulkan
+candidate and publish no corresponding capability.
+
 Texture setup batches initial layout transitions and uploads until the next submit, map or drain.
 Mip generation supports partial or full sampled 2D color chains with one layer and one sample.
 The adapter must support the requested sampled image with both transfer usages and the source,
@@ -263,7 +310,8 @@ blits each level to the next while preserving level zero and retaining the image
 Each recording tracks layouts by image, aspect, mip and layer and restores resting layouts
 when it ends. Upload storage is reused after the
 completion timeline releases it. Samplers support point and linear filters and use
-anisotropy when it is available. LOD bias is disabled on portability-subset adapters.
+anisotropy when it is available. Portability-subset adapters expose sampler LOD bias when
+they advertise and enable `samplerMipLodBias`.
 Compiled graphics programs supply SPIR-V, entry names, precision flags and reflected
 bindings. The device caches modules by the effective words, entry name and precision.
 Precise shaders require the adapter's binary32 signed-zero, infinity and NaN preservation.

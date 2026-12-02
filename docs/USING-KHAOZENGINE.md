@@ -22642,6 +22642,13 @@ GPU, which is a synchronous round trip per recording rather than one frame of la
 
 ### Textures, staging and readback on the native Vulkan backend (17.32.0)
 
+For explicit MSAA resolve, use `IGpuCommandList.ResolveTexture` with a multisampled
+color render target and a single-sample texture of the same dimensions and format.
+Pass `preserveSource: true` when later draws need the individual source samples. Use the
+device's `SupportedMsaaSampleCounts` to choose the sample count. The internal native
+Vulkan candidate exposes one sample and refuses both resolve overloads with
+`VulkanFeatureRefusal.CandidateFeatureUnavailable`.
+
 Four things reach you, and only the last two can make `GpuBackendKind.VulkanNative` refuse something the other
 backends accept.
 
@@ -27668,6 +27675,15 @@ alive and unreset until its own consumers release it. Older device implementatio
 overload that forwards zero or one fence and throws `NotSupportedException` for several fences.
 
 ### GPU timestamps without waiting
+
+The internal native Vulkan candidate reports `SupportsTimestamps` false and refuses timestamp
+pool creation and recording with `GpuTimestampRefusal.TimestampUnsupported`. Gate on the device
+capability before allocating pools or arming a final marker. Candidate graphics and compute
+pipelines retain a detached construction identity even with compiler capture disabled. The
+configuration digest stays unavailable until the native ABI exposes the effective settings. Capture
+requests and compiler report reads for either pipeline kind expose
+`GpuDiagnosticAvailabilityReason.BackendUnavailable` through the typed Vulkan feature refusal.
+
 
 Gate timestamp collection on `GpuCapabilities.SupportsTimestamps`. It defaults to false. Native Vulkan
 reports the selected graphics queue's counter support. Direct3D 11 probes both native query kinds on

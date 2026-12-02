@@ -51,6 +51,8 @@ internal sealed class CandidateFixture : IDisposable
         LimitComputeDynamicUniforms = 52,
         EnableLegacyDispatch = 57,
         DisableLegacyDispatch = 58,
+        PortabilityBiasOn = 59,
+        PortabilityBiasOff = 60,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -117,6 +119,13 @@ internal sealed class CandidateFixture : IDisposable
                 $"The fixture could not complete submitted work (Vulkan result {result})."),
         };
     }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    delegate float ReadSamplerBias();
+
+    internal float SamplerLodBias()
+        => Marshal.GetDelegateForFunctionPointer<ReadSamplerBias>(
+            NativeLibrary.GetExport(_library, "gpu_fixture_sampler_lod_bias"))();
 
     internal void Invoke(Command command) => _control(command);
 

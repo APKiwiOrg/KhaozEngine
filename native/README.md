@@ -107,8 +107,7 @@ face or layer zero through a 2D view. The storage view selects mip zero over all
 
 Texture transfers select mip levels and actual array layers. Regional color copies accept
 formats with the same texel size. Depth transfers copy the depth aspect and transition both
-aspects of combined formats. D32S8 staging retains the five-byte software layout for map
-metadata, with the depth payload transferred as a depth plane. Staging maps expose mip zero
+aspects of combined formats. D32S8 uploads and staging rows use four bytes per depth texel. Staging maps expose mip zero
 and layer zero. An ordinary map reserves its staging resource before waiting,
 flushes setup, and drains for read modes.
 A write map waits only through the staging resource's last submitted use before exposing
@@ -240,8 +239,9 @@ framebuffer attachment. Deferred resource set binds emit one zero offset per dyn
 for an ordinary bind. A nonzero byte offset selects a window within the set's single dynamic
 uniform. Buffer transfers order the written range after earlier graphics reads, including
 vertex and index input. Recordings retain geometry buffers, pipelines, sets and attachments
-through submission completion. Eligible color textures support recorded mipmap generation. Depth
-transfers, multisampling, compute, timestamps and windowed presentation are unavailable.
+through submission completion. Eligible color textures support recorded mipmap generation.
+Depth uploads and copies use the depth aspect. Multisampled color attachments support
+explicit resolve. Compute, timestamps and windowed presentation remain unavailable.
 
 Submission and recording operations serialize per device. Every drain flushes pending setup,
 snapshots the submitted timeline and releases the device lock before waiting. The timeout

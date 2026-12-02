@@ -79,9 +79,7 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
                "The candidate does not support this texture usage or sample count");
     }
     const bool use_depth_format = depth || (staging_only && combined_depth_format(desc.format));
-    const auto format = use_depth_format
-                            ? pixel_format{find_depth_format(desc.format), depth_staging_bytes(desc.format)}
-                            : color_format(desc.format);
+    const auto format = use_depth_format ? pixel_format{find_depth_format(desc.format), 4} : color_format(desc.format);
     texel_bytes_ = format.bytes;
     if (depth)
         aspects = depth_aspects(format.format);

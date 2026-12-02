@@ -11,23 +11,42 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 public sealed partial class CandidateTests
 {
     [NativeTheory]
-    [InlineData(GpuPixelFormat.R32Float, 4, false)]
-    [InlineData(GpuPixelFormat.D32FloatS8UInt, 5, false)]
-    [InlineData(GpuPixelFormat.R32Float, 4, true)]
-    [InlineData(GpuPixelFormat.D32FloatS8UInt, 5, true)]
-    public void DepthUploadAndCopyReadBackTheDepthAspect(GpuPixelFormat format, int bytesPerTexel, bool managed)
+    [Trait("Issue", "2028")]
+    [InlineData(GpuPixelFormat.R32Float, false, false)]
+    [InlineData(GpuPixelFormat.D32FloatS8UInt, false, false)]
+    [InlineData(GpuPixelFormat.D32FloatS8UInt, false, true)]
+    [InlineData(GpuPixelFormat.R32Float, true, false)]
+    [InlineData(GpuPixelFormat.D32FloatS8UInt, true, false)]
+    [InlineData(GpuPixelFormat.D32FloatS8UInt, true, true)]
+    public void DepthTransfersUseTheMappedRowPitch(GpuPixelFormat format, bool managed, bool uploadFromStaging)
     {
         using var device = OpenTextureParityDevice(managed);
-        using var source = device.Factory.CreateTexture(new(2, 1, format, GpuTextureUsage.DepthStencil));
-        using var destination = device.Factory.CreateTexture(new(2, 1, format, GpuTextureUsage.DepthStencil));
-        using var staging = device.Factory.CreateTexture(new(2, 1, format, GpuTextureUsage.Staging));
-        float[] expected = [0.375f, 0.625f];
-        byte[] upload = new byte[2 * bytesPerTexel];
-        MemoryMarshal.AsBytes(expected.AsSpan()).CopyTo(upload);
-        device.UpdateTexture(source, upload, 0, 0, 2, 1);
+        using var source = device.Factory.CreateTexture(new(2, 2, format,
+            uploadFromStaging ? GpuTextureUsage.Staging : GpuTextureUsage.DepthStencil));
+        using var destination = device.Factory.CreateTexture(new(2, 2, format, GpuTextureUsage.DepthStencil));
+        using var staging = device.Factory.CreateTexture(new(2, 2, format, GpuTextureUsage.Staging));
+        float[] expected = [0.125f, 0.25f, 0.5f, 0.75f];
+        if (uploadFromStaging)
+        {
+            var write = device.Map(source, GpuMapMode.Write);
+            try
+            {
+                Marshal.Copy(expected, 0, write.Data, 2);
+                Marshal.Copy(expected, 2, write.Data + (int)write.RowPitch, 2);
+            }
+            finally
+            {
+                device.Unmap(source);
+            }
+        }
+        else
+        {
+            byte[] upload = MemoryMarshal.AsBytes(expected.AsSpan()).ToArray();
+            device.UpdateTexture(source, upload, 0, 0, 2, 2);
+        }
 
         using var commands = device.Factory.CreateCommandList();
-        using (GpuRecording.Open(device, commands, nameof(DepthUploadAndCopyReadBackTheDepthAspect)))
+        using (GpuRecording.Open(device, commands, nameof(DepthTransfersUseTheMappedRowPitch)))
         {
             commands.CopyTexture(source, destination);
             commands.CopyTexture(destination, staging);
@@ -36,10 +55,11 @@ public sealed partial class CandidateTests
         var map = device.Map(staging, GpuMapMode.Read);
         try
         {
-            Assert.Equal((uint)(2 * bytesPerTexel), map.RowPitch);
             var observed = new float[expected.Length];
-            Marshal.Copy(map.Data, observed, 0, observed.Length);
+            Marshal.Copy(map.Data, observed, 0, 2);
+            Marshal.Copy(map.Data + (int)map.RowPitch, observed, 2, 2);
             Assert.Equal(expected, observed);
+            Assert.Equal(8u, map.RowPitch);
         }
         finally
         {

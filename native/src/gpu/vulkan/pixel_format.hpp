@@ -50,10 +50,6 @@ inline bool combined_depth_format(uint32_t format) noexcept {
            format == gpu::abi_u32(KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT);
 }
 
-inline uint32_t depth_staging_bytes(uint32_t format) noexcept {
-    return format == gpu::abi_u32(KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT) ? 5u : 4u;
-}
-
 inline VkImageAspectFlags depth_aspects(VkFormat format) {
     const auto depth = gpu::abi_u32(VK_IMAGE_ASPECT_DEPTH_BIT);
     if (format == VK_FORMAT_D32_SFLOAT_S8_UINT || format == VK_FORMAT_D24_UNORM_S8_UINT)

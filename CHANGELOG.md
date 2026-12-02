@@ -8,6 +8,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-01
 
+- Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
+  depth transfers agree with the mapped row pitch. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
   The new `KhaozEngine.Native` package supplies ABI 6 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64. Public GPU refusals identify unavailable native assets, candidate feature and

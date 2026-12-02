@@ -90,16 +90,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// </summary>
     internal static class VulkanStagingLayout
     {
-        /// <summary>
-        /// Bytes per texel. <c>FormatSizeHelpers.GetSizeInBytes</c>, restricted to the nine formats the seam has.
-        /// <para>
-        /// <b><see cref="GpuPixelFormat.D32FloatS8UInt"/> IS FIVE BYTES, AND IT IS THE ONE VALUE A READER WILL
-        /// DOUBT.</b> The real <c>VK_FORMAT_D32_SFLOAT_S8_UINT</c> image is eight bytes per texel with the stencil
-        /// in a separate plane, and this number is not about that image. It is the incumbent's SOFTWARE layout for
-        /// the staging buffer that mirrors it, and reproducing it is the whole point of this type: the goldens read
-        /// back through the incumbent's stride, not through the driver's.
-        /// </para>
-        /// </summary>
+        /// <summary>Bytes per transferred texel, using the depth plane for combined depth and stencil formats.</summary>
         internal static uint BytesPerTexel(GpuPixelFormat format) => format switch
         {
             GpuPixelFormat.R8UNorm => 1,
@@ -108,7 +99,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             GpuPixelFormat.R8G8B8A8UNorm => 4,
             GpuPixelFormat.B8G8R8A8UNorm => 4,
             GpuPixelFormat.D24UNormS8UInt => 4,
-            GpuPixelFormat.D32FloatS8UInt => 5,
+            GpuPixelFormat.D32FloatS8UInt => 4,
             GpuPixelFormat.R16G16B16A16Float => 8,
             GpuPixelFormat.R32G32B32A32Float => 16,
             _ => throw new ArgumentOutOfRangeException(nameof(format), format,

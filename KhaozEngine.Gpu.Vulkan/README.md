@@ -775,18 +775,13 @@ orders `vkQueueSubmit` and a lower value is therefore an earlier submission. The
 Read)`'s drain and, just as importantly, the fact that a WRITE map does not drain: a device that waited on every
 map would be indistinguishable from a correct one on a suite that only checked the read path.
 
-**A staging texture is a `VkBuffer` and its subresource layout is computed in SOFTWARE, reproduced from the
-incumbent byte for byte.** This is the highest-risk parity surface in the backend. Every golden reads back
-through `IGpuDevice.Map(staging, ...)` and consumes `MappedData.RowPitch`, so a different arithmetic garbles all
-36 at once and does it silently. `VulkanStagingLayoutTableTests` carries a checked-in table of 63 rows across
-formats, sizes, mip levels and array layers, produced by a throwaway generator that transcribed the incumbent's
-nine functions independently of the code under test, with each formula's source line cited. Two numbers in it
-look wrong and are not: `D32FloatS8UInt` is FIVE bytes per texel in that layout, and the `arrayPitch` field is
-set equal to the `depthPitch` rather than to the distance between array layers.
+**A staging texture is a `VkBuffer` with a software subresource layout.** A map reports the same
+row pitch used by transfers. D32S8 staging and uploads use four bytes per depth texel.
+The per-subresource array pitch equals its depth pitch. The full mip chain determines the
+distance between array layers.
 
-Setup image uploads align staging offsets to the format's texel block size, with a minimum of four bytes,
-because Vulkan requires texel block alignment for buffer-to-image copies. Depth-stencil uploads use four-byte
-alignment instead of the software staging layout's texel size.
+Setup image uploads align staging offsets to at least four bytes. Color uploads also
+respect their texel block size.
 
 **`Map(staging, Read)` waits on the timeline's last submitted value before returning the pointer**, counted as a
 drain. Direct3D 11's `Map(READ)` blocks by definition, so this is where Vulkan has to be explicit about something
@@ -2038,8 +2033,7 @@ level. This requires a single-sample color image and adapter support for linear 
 transfer blits. Single-level images and staging textures report `MipChainRequired`.
 
 Depth upload and copy operate on the depth aspect. Barriers transition both aspects of combined
-depth and stencil formats. The staging layout and map metadata follow the managed Vulkan layout
-for those formats.
+depth and stencil formats. Both providers use the transferred depth texel size for staging rows and uploads.
 
 The candidate checks the compiled vertex entry point's input locations and numeric types
 during pipeline creation. SPIR-V vertex input array lengths use the default values of scalar

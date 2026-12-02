@@ -22636,6 +22636,7 @@ Both Vulkan providers index cube transfers by face, with six consecutive array l
 per cube. A cube attachment binds mip zero and face zero. Mipmap generation blits all
 layers of a supported single-sample color image. Depth uploads and copies address the
 depth plane, with a coupled layout transition for combined depth and stencil formats.
+D32S8 rows use four bytes per depth texel.
 
 Four things reach you, and only the last two can make `GpuBackendKind.VulkanNative` refuse something the other
 backends accept.

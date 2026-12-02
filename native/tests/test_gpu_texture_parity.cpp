@@ -51,19 +51,17 @@ void copy_face(const headless& gpu, face_readback readback) {
     ok(khaoz_gpu_commands_copy_texture(gpu.id, readback.commands, readback.source, readback.staging, &copy, nullptr));
 }
 
-void read_depth(const headless& gpu, khaoz_gpu_pixel_format format, uint32_t staging_pixel_bytes) {
-    khaoz_gpu_texture_desc desc{sizeof(desc),    KHAOZ_GPU_DESCRIPTOR_VERSION,    2, 1, 1, 1,
+void read_depth(const headless& gpu, khaoz_gpu_pixel_format format) {
+    khaoz_gpu_texture_desc desc{sizeof(desc),    KHAOZ_GPU_DESCRIPTOR_VERSION,    2, 2, 1, 1,
                                 abi_u32(format), KHAOZ_GPU_TEXTURE_DEPTH_STENCIL, 1, 0};
     const auto source = gpu.texture(desc);
     const auto destination = gpu.texture(desc);
     desc.usage = staging_usage;
     const auto staging = gpu.texture(desc);
 
-    const khaoz_gpu_texture_region region{sizeof(region), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0, 2, 1};
-    constexpr std::array expected{0.375f, 0.625f};
-    std::array<std::byte, 10> data{};
-    std::memcpy(data.data(), expected.data(), sizeof(expected));
-    ok(khaoz_gpu_texture_update(gpu.id, source, &region, data.data(), 2 * staging_pixel_bytes, nullptr));
+    const khaoz_gpu_texture_region region{sizeof(region), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0, 2, 2};
+    constexpr std::array expected{0.125f, 0.25f, 0.5f, 0.75f};
+    ok(khaoz_gpu_texture_update(gpu.id, source, &region, expected.data(), sizeof(expected), nullptr));
     const auto commands = gpu.recording();
     ok(khaoz_gpu_commands_copy_texture(gpu.id, commands, source, destination, nullptr, nullptr));
     ok(khaoz_gpu_commands_copy_texture(gpu.id, commands, destination, staging, nullptr, nullptr));
@@ -72,9 +70,11 @@ void read_depth(const headless& gpu, khaoz_gpu_pixel_format format, uint32_t sta
     khaoz_gpu_texture_mapping mapped{};
     ok(khaoz_gpu_texture_try_map(gpu.id, staging, 0, KHAOZ_GPU_MAP_READ, &mapped, nullptr));
     REQUIRE(mapped.data != nullptr);
-    CHECK(mapped.row_pitch == 2 * staging_pixel_bytes);
-    std::array<float, 2> observed{};
-    std::memcpy(observed.data(), mapped.data, sizeof(observed));
+    CHECK(mapped.row_pitch == 2 * sizeof(float));
+    std::array<float, 4> observed{};
+    const auto* data = static_cast<const std::byte*>(mapped.data);
+    std::memcpy(observed.data(), data, 2 * sizeof(float));
+    std::memcpy(observed.data() + 2, data + mapped.row_pitch, 2 * sizeof(float));
     CHECK(observed == expected);
     ok(khaoz_gpu_texture_unmap(gpu.id, staging, nullptr));
 }
@@ -83,8 +83,8 @@ void read_depth(const headless& gpu, khaoz_gpu_pixel_format format, uint32_t sta
 TEST_SUITE("GpuDevice") {
     TEST_CASE("DepthTransfersPreserveTheUploadedDepthPayload") {
         headless gpu(sync_request());
-        SUBCASE("D32") { read_depth(gpu, KHAOZ_GPU_FORMAT_R32_FLOAT, 4); }
-        SUBCASE("D32S8") { read_depth(gpu, KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT, 5); }
+        SUBCASE("D32") { read_depth(gpu, KHAOZ_GPU_FORMAT_R32_FLOAT); }
+        SUBCASE("D32S8") { read_depth(gpu, KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT); }
         gpu.verify_and_close();
     }
 

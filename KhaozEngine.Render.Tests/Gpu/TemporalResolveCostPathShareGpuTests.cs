@@ -35,7 +35,8 @@ public sealed class TemporalResolveCostPathShareGpuTests(ITestOutputHelper outpu
         var submitted = new TemporalSubmittedPrograms();
         using var exporting = new TemporalFixture(w, h, s => stage.Setup(s, AntiAliasing.Temporal, preset),
             null, submitted, recordProgramSets: true);
-        using var production = new TemporalFixture(w, h, s => stage.Setup(s, AntiAliasing.Temporal, preset));
+        using var production = new TemporalFixture(w, h, s => stage.Setup(s, AntiAliasing.Temporal, preset),
+            null, submitted, recordProgramSets: true);
         TemporalVisibilityPathShareReadback.UseExportingResolve(exporting, "footprint");
         using var historyColour = new TemporalVisibilityExportHistory(production.Device, production.Scene.TemporalHistory,
             exporting.Device, exporting.Scene.TemporalHistory);
@@ -52,7 +53,11 @@ public sealed class TemporalResolveCostPathShareGpuTests(ITestOutputHelper outpu
             exporting.Scene.TemporalResolveEntryForTests = production.Scene.TemporalResolveEntryForTests = active;
             if (frame == 9) production.Scene.RequestTemporalCounts();
             bool sample = frame is 9 or 90;
-            if (sample) exporting.RecordSteps();
+            if (sample)
+            {
+                exporting.RecordSteps();
+                production.RecordSteps();
+            }
             exporting.Frames(1, draw);
             production.Frames(1, draw);
             if (!sample) continue;
@@ -66,10 +71,21 @@ public sealed class TemporalResolveCostPathShareGpuTests(ITestOutputHelper outpu
             }
             ReportSceneAndSignals(exporting);
             TemporalVisibilityPathShareReadback.RequireExport(exporting, submitted, entry, preset, "footprint");
+            RequireCertifiedCompanion(production, submitted, active, preset);
             exporting.StopRecordingSteps();
+            production.StopRecordingSteps();
             TemporalVisibilityPathShareReadback.ReportAndAssert(exporting, production, frame, output,
                 colour => TemporalVisibilityFootprintExport.ReportAndDecode(colour, output));
         }
+    }
+
+    static void RequireCertifiedCompanion(TemporalFixture production, TemporalSubmittedPrograms submitted,
+        TemporalResolveEntry entry, TemporalUpscale preset)
+    {
+        string id = entry == TemporalResolveEntry.Fused ? "temporal.resolve"
+            : preset == TemporalUpscale.Native ? "temporal.accumulate-display" : "temporal.accumulate";
+        var history = production.Scene.TemporalHistory;
+        submitted.RequireDraw(production, id, "certified", history.ResolveFramebuffer(history.WriteIndex));
     }
 
     void ReportSceneAndSignals(TemporalFixture fx)

@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
@@ -9,6 +10,17 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
+    [NativeFact]
+    public void ComputeCapabilityMatchesTheManagedVulkanDevice()
+    {
+        using var candidate = Open();
+        using var control = new VulkanBackendProvider().CreateHeadless().Device;
+
+        Assert.True(control.Capabilities.SupportsCompute);
+        Assert.Equal(control.Capabilities.SupportsCompute, candidate.Capabilities.SupportsCompute);
+        AssertValidated(candidate);
+    }
+
     [NativeFact]
     public void ComputeDispatchRequiresRecordingAndABoundPipeline()
     {

@@ -25,7 +25,7 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
         string name = Marshal.PtrToStringUTF8((nint)(&info.adapter_name.e0)) ?? string.Empty;
         Capabilities = new GpuCapabilities(clipSpaceYInverted: true, depthRangeZeroToOne: true, deviceName: name,
             samplerAnisotropy: info.sampler_anisotropy != 0, samplerLodBias: info.sampler_lod_bias != 0,
-            supportsShadowMaps: false, supportsCompletionFences: true)
+            supportsShadowMaps: false, supportsCompute: true, supportsCompletionFences: true)
         {
             MaxFragmentStorageBuffers = (int)Math.Min(current.max_fragment_storage_buffers, int.MaxValue),
             SupportsShaderFloatControls = info.shader_float_controls != 0,

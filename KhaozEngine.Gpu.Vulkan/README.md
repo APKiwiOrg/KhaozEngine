@@ -1975,7 +1975,8 @@ Compiled compute requests reach the shared native shader contract for payload va
 Bindings use logical descriptor sets and slots. Distinct SPIR-V slots can share a reflected
 Metal index. Malformed requests report `ShaderValidationArgumentException` with the relevant
 [shader refusal identifiers](../KhaozEngine.Gpu/README.md#refusals).
-The candidate checks the compute entry's local size against the program and adapter limits.
+The headless candidate reports `SupportsCompute` and checks the compute entry's local size
+against the program and adapter limits.
 Compute pipelines use the same ordered layout cache as graphics. A compute bind ends any open
 rendering scope. Draws and dispatches order conflicting accesses to resources in their active
 sets. Storage images expose a mip-zero view covering all array layers, including for store-only

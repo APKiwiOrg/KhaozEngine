@@ -64,8 +64,9 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
         [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot) =>
         TryStageRows(owner.CopyRebaseLeafBounds(origin, ref _pendingBounds), generation, out snapshot);
 
-    internal PhysicsEvidenceSnapshot? ReadLive(long generation)
+    internal PhysicsProofInput ReadLive(in PhysicsSelection selection)
     {
+        long generation = selection.Generation;
         lock (_sync)
         {
             if (_liveGeneration != generation)
@@ -79,7 +80,7 @@ internal sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
                     _liveGeneration = generation;
                 }
             }
-            return _liveAvailable ? _liveSnapshot : null;
+            return new(_liveAvailable ? _liveSnapshot : null, selection);
         }
     }
 

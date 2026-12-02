@@ -6,17 +6,15 @@ namespace KhaozEngine.Physics.Geometry;
 
 internal static partial class PhysicsProofQueries
 {
-    internal static CapsuleFeatureResult QueryCapsuleFeature(in PhysicsEvidenceRead read,
-        in PhysicsSelection selection, in ProofPublication publication, StaticHandle target, CapsuleShape capsule,
+    internal static CapsuleFeatureResult QueryCapsuleFeature(scoped in PhysicsProofInput input,
+        IPhysicsQueryLease lease, StaticHandle target, CapsuleShape capsule,
         Pose pose, float maximumSeparationMetres, Span<CapsuleIncidentFace> faces, Span<int> candidates,
         out int authoredFeature, AuthoredSupportOutput authored = default)
     {
         authoredFeature = -1;
-        var snapshot = read.Match(selection);
-        if (snapshot is null || !publication.Matches(read))
+        if (!input.IsAvailable)
             return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unresolved);
-        var targetSelection = selection with { StaticTarget = target.Value };
-        var status = PhysicsCandidateIndex.Collect(snapshot, PhysicsAabb.AllFinite, targetSelection, candidates, out int count);
+        var status = input.ForStaticTarget(target).Collect(PhysicsAabb.AllFinite, candidates, out int count);
         if (status != PhysicsEvidenceStatus.Complete)
             return CapsuleFeatureResult.Refused(FeatureStatus(status));
         if (count == 0) return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unavailable);
@@ -29,14 +27,14 @@ internal static partial class PhysicsProofQueries
         var leaves = new CapsuleFeaturePolyhedron[count];
         for (int i = 0; i < count; i++)
         {
-            ref readonly var leaf = ref snapshot!.Leaves[candidates[i]];
+            ref readonly var leaf = ref input.Leaves[candidates[i]];
             if (leaf.ErrorMetres != 0 || !PhysicsLeafGeometry.TryMap(leaf, out var map))
                 return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unresolved);
             if (leaf.Represented is SnapshotMeshShape mesh && count == 1)
             {
                 var capture = PhysicsLeafGeometry.Mesh(leaf, mesh, map, out var installed);
                 return capture == CapsuleFeatureStatus.Complete
-                    ? CapsuleFeatureMeshQuery.Query(installed!, publication.Receiver, publication.Lease,
+                    ? CapsuleFeatureMeshQuery.Query(installed!, input.Receiver, lease,
                         target, capsule, pose, maximumSeparationMetres, faces, out authoredFeature, authored)
                     : CapsuleFeatureResult.Refused(capture);
             }
@@ -44,31 +42,30 @@ internal static partial class PhysicsProofQueries
             if (captured != CapsuleFeatureStatus.Complete) return CapsuleFeatureResult.Refused(captured);
             leaves[i] = polyhedron!;
         }
-        return CapsuleFeatureGeometryQuery.Query(leaves, publication.Receiver, publication.Lease, target,
+        return CapsuleFeatureGeometryQuery.Query(leaves, input.Receiver, lease, target,
             capsule, pose, maximumSeparationMetres, faces, out authoredFeature, authored);
     }
 
-    internal static SupportNeighborhoodResult QuerySupportNeighborhood(in PhysicsEvidenceRead read,
-        in PhysicsSelection selection, in ProofPublication publication, CapsuleShape probe, Pose pose, float bandMetres,
+    internal static SupportNeighborhoodResult QuerySupportNeighborhood(scoped in PhysicsProofInput input,
+        IPhysicsQueryLease lease, CapsuleShape probe, Pose pose, float bandMetres,
         Span<SupportElement> elements, Span<ulong> joins, Span<int> candidates,
         SupportNeighborhoodProof scratch, CapsuleFeatureCaptureScratch geometry, AuthoredSupportOutput authored = default)
     {
         if (joins.Length < (long)elements.Length * SupportNeighborhoodResult.JoinWordsFor(elements.Length))
             throw new ArgumentException("The join span does not hold a complete matrix.", nameof(joins));
         if (!UprightProbe(probe, pose, bandMetres)) return SupportNeighborhoodResult.Refused(CapsuleFeatureStatus.Unsupported);
-        var snapshot = read.Match(selection);
-        if (snapshot is null || !publication.Matches(read))
+        if (!input.IsAvailable)
             return SupportNeighborhoodResult.Refused(CapsuleFeatureStatus.Unresolved);
         scratch.Begin(probe, pose, bandMetres);
         if (!scratch.IsResolved) return SupportNeighborhoodResult.Refused(CapsuleFeatureStatus.Unsupported);
         PhysicsAabb bounds = SupportNeighborhoodProof.CandidateBounds(probe, pose, bandMetres);
-        var status = PhysicsCandidateIndex.Collect(snapshot, bounds, Statics(selection), candidates, out int count);
+        var status = input.ForStaticSupport().Collect(bounds, candidates, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return SupportNeighborhoodResult.Refused(FeatureStatus(status));
         geometry.Reset();
         int work = count;
         foreach (int candidate in candidates[..count])
         {
-            ref readonly var leaf = ref snapshot!.Leaves[candidate];
+            ref readonly var leaf = ref input.Leaves[candidate];
             scratch.Polygons.Clear();
             scratch.Curves.Clear();
             var captured = CaptureSupport(leaf, geometry, scratch.PolygonPool, scratch.Polygons, scratch.Curves,
@@ -77,11 +74,11 @@ internal static partial class PhysicsProofQueries
             var collected = scratch.CollectSource(new(leaf.LogicalBodyId));
             if (collected != CapsuleFeatureStatus.Complete) return SupportNeighborhoodResult.Refused(collected);
         }
-        return scratch.Publish(publication.Receiver, publication.Lease, elements, joins, authored);
+        return scratch.Publish(input.Receiver, lease, elements, joins, authored);
     }
 
-    internal static SupportFootprintResult QuerySupportFootprint(in PhysicsEvidenceRead read,
-        in PhysicsSelection selection, in ProofPublication publication, in SupportFootprintRequest request,
+    internal static SupportFootprintResult QuerySupportFootprint(scoped in PhysicsProofInput input,
+        IPhysicsQueryLease lease, in SupportFootprintRequest request,
         Span<SupportFootprintMember> members, Span<ulong> joins,
         Span<int> candidates, SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry,
         bool certificationJoins = false, AuthoredSupportOutput authored = default)
@@ -90,37 +87,35 @@ internal static partial class PhysicsProofQueries
         ArgumentNullException.ThrowIfNull(request.FootProposal.Probe);
         if (joins.Length < (long)members.Length * SupportFootprintResult.JoinWordsFor(members.Length))
             throw new ArgumentException("The join span does not hold a complete matrix.", nameof(joins));
-        var snapshot = read.Match(selection);
-        if (snapshot is null || !publication.Matches(read))
+        if (!input.IsAvailable)
             return SupportFootprintResult.Refused(CapsuleFeatureStatus.Unresolved);
         if (!scratch.Begin(request) || request.Radius > 2 || !FootprintProposalDomain(request.AxisProposal) ||
             !FootprintProposalDomain(request.FootProposal)) return scratch.Refused(CapsuleFeatureStatus.Unsupported);
         var bounds = new PhysicsAabb(scratch.Bounds.Minimum, scratch.Bounds.Maximum);
-        PhysicsSelection statics = Statics(selection);
-        var status = PhysicsCandidateIndex.Collect(snapshot, bounds, statics, candidates, out int count);
+        var status = input.ForStaticSupport().Collect(bounds, candidates, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return scratch.Refused(FeatureStatus(status));
         var retained = candidates[..count];
-        scratch.RepresentedWalk.Begin(snapshot!.Leaves, retained);
-        if (!ReconstructProposals(snapshot, retained, request, bounds, scratch, geometry))
+        scratch.RepresentedWalk.Begin(input.Leaves, retained);
+        if (!ReconstructProposals(input.Leaves, retained, request, bounds, scratch, geometry))
             return scratch.Refused(CapsuleFeatureStatus.Unresolved);
         if (!scratch.RepresentedWalk.ReusesGeometry) scratch.PolygonPool.Reset();
         int work = count;
-        var evaluated = CollectFootprint(snapshot!, retained, scratch, geometry, bounds, ref work);
+        var evaluated = CollectFootprint(input.Leaves, retained, scratch, geometry, bounds, ref work);
         if (evaluated == CapsuleFeatureStatus.Complete && count > 0 && scratch.BeginBelowBandPass())
-            evaluated = CollectFootprint(snapshot!, retained, scratch, geometry, bounds, ref work);
+            evaluated = CollectFootprint(input.Leaves, retained, scratch, geometry, bounds, ref work);
         return evaluated == CapsuleFeatureStatus.Complete
-            ? scratch.Publish(publication.Receiver, publication.Lease, members, joins, certificationJoins, authored)
+            ? scratch.Publish(input.Receiver, lease, members, joins, certificationJoins, authored)
             : scratch.Refused(evaluated);
     }
 
-    static CapsuleFeatureStatus CollectFootprint(PhysicsEvidenceSnapshot snapshot, ReadOnlySpan<int> candidates,
+    static CapsuleFeatureStatus CollectFootprint(ReadOnlySpan<AdmittedColliderLeaf> leaves, ReadOnlySpan<int> candidates,
         SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry, PhysicsAabb bounds, ref int work)
     {
         ReadOnlySpan<double> low = [bounds.Lower.X, bounds.Lower.Y, bounds.Lower.Z];
         ReadOnlySpan<double> high = [bounds.Upper.X, bounds.Upper.Y, bounds.Upper.Z];
         for (int i = 0; i < candidates.Length; i++)
         {
-            ref readonly var leaf = ref snapshot.Leaves[candidates[i]];
+            ref readonly var leaf = ref leaves[candidates[i]];
             if (scratch.WorkFailed) return CapsuleFeatureStatus.Unsupported;
             int firstPolygon = scratch.PolygonPool.RentedCount;
             int firstMember = scratch.MemberCount;
@@ -190,10 +185,6 @@ internal static partial class PhysicsProofQueries
 
     static bool FootprintProposalDomain(in SupportFootprintProposal proposal) =>
         UprightProbe(proposal.Probe, proposal.Start, 0) && proposal.Start.Orientation == Quaternion.Identity;
-
-    static PhysicsSelection Statics(in PhysicsSelection selection) => selection.Filter.Mobility == QueryMobility.All
-        ? selection with { Filter = selection.Filter with { Mobility = QueryMobility.Statics } }
-        : selection;
 
     static CapsuleFeatureStatus FeatureStatus(PhysicsEvidenceStatus status) => status switch
     {

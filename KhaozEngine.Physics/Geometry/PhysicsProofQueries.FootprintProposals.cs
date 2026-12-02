@@ -6,7 +6,7 @@ namespace KhaozEngine.Physics.Geometry;
 
 internal static partial class PhysicsProofQueries
 {
-    static bool ReconstructProposals(PhysicsEvidenceSnapshot snapshot, ReadOnlySpan<int> candidates,
+    static bool ReconstructProposals(ReadOnlySpan<AdmittedColliderLeaf> leaves, ReadOnlySpan<int> candidates,
         in SupportFootprintRequest request, PhysicsAabb bounds, SupportFootprintProof scratch,
         CapsuleFeatureCaptureScratch geometry)
     {
@@ -19,7 +19,7 @@ internal static partial class PhysicsProofQueries
         ReadOnlySpan<double> high = [bounds.Upper.X, bounds.Upper.Y, bounds.Upper.Z];
         for (int i = 0; i < candidates.Length; i++)
         {
-            ref readonly var leaf = ref snapshot.Leaves[candidates[i]];
+            ref readonly var leaf = ref leaves[candidates[i]];
             bool axisRelevant = axis.CanReach(leaf.Bounds);
             bool footRelevant = foot.CanReach(leaf.Bounds);
             if (!axisRelevant && !footRelevant) continue;

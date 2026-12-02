@@ -9,14 +9,14 @@ internal static class JoltStaticEvidence
 {
     private readonly record struct Feature(PhysicsEvidenceFace Face, PhysicsEvidencePoint[] Points);
 
-    internal static PhysicsEvidenceStatus Capture(PhysicsEvidenceSnapshot snapshot, ReadOnlySpan<int> candidates,
+    internal static PhysicsEvidenceStatus Capture(ReadOnlySpan<AdmittedColliderLeaf> leaves, ReadOnlySpan<int> candidates,
         in PhysicsAabb bounds, int limit, PhysicsEvidenceVisitor visitor)
     {
         var pending = new List<Feature>();
         int work = 0;
         foreach (int candidate in candidates)
         {
-            ref readonly var leaf = ref snapshot.Leaves[candidate];
+            ref readonly var leaf = ref leaves[candidate];
             var status = Collect(leaf, bounds, limit, pending, ref work);
             if (status != PhysicsEvidenceStatus.Complete) return status;
         }

@@ -119,7 +119,7 @@ public sealed class PhysicsCandidateIndexTests
         Assert.True(PhysicsEvidenceSnapshot.TryCreate(Generation, installed, Manifest(installed), out var snapshot));
         int[] candidates = new int[1];
         var selection = new PhysicsSelection(Generation);
-        var result = PhysicsProofQueries.SweepCapsuleCertified(new(snapshot, selection), selection,
+        var result = PhysicsProofQueries.SweepCapsuleCertified(new(snapshot, selection),
             new CapsuleQueryDimensions(0.25f, 0), Pose.At(new(0, 3, 0.25f)), new(0, -2, 0),
             candidates, new CapsuleSweepProofScratch());
         Assert.Equal(CapsuleSweepStatus.Hit, result.Status);
@@ -128,34 +128,24 @@ public sealed class PhysicsCandidateIndexTests
     }
 
     [Theory]
-    [InlineData(false, 1)]
-    [InlineData(true, 2)]
-    [InlineData(false, 2)]
-    public void ContactPublicationRequiresCurrentSamplesAndWholeDestination(bool stale, int capacity)
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ContactPayloadIsDeduplicatedAndRequiresTheWholeDestination(int capacity)
     {
-        var leaf = Box(1, 0, 0, Quaternion.Identity);
-        Assert.True(PhysicsEvidenceSnapshot.TryCreate(Generation, [leaf], [Key(leaf)], out var snapshot));
-        var samples = new PhysicsContactSample[]
-        {
-            new(Vector3.UnitY, 0.125f, 4),
-            new(Vector3.UnitX, -0.005f, 7),
-            new(Vector3.UnitY, 0.125f, 3)
-        };
-        PhysicsLeafContacts[] source = [new(stale ? Generation - 1 : Generation, Key(leaf), samples)];
+        var proof = new CapsuleContactProof();
+        Assert.True(proof.Add(1, false, 0, new(Vector3.UnitY, 0.125f, 4), 0.01f));
+        Assert.True(proof.Add(1, false, 0, new(Vector3.UnitX, -0.005f, 7), 0.01f));
+        Assert.True(proof.Add(1, false, 0, new(Vector3.UnitY, 0.125f, 3), 0.01f));
         var sentinel = new CapsuleContact(Vector3.Zero, 42, false, -1, -1, -1);
         var destination = new CapsuleContact[capacity];
         Array.Fill(destination, sentinel);
-        var selection = new PhysicsSelection(Generation);
-        var read = new PhysicsEvidenceRead(snapshot, selection);
-        var result = PhysicsProofQueries.QueryCapsuleContacts(read, selection,
-            new CapsuleQueryDimensions(0.25f, 0), Pose.At(Vector3.Zero), 0.01f, new(read, source, 0.0001f),
-            destination, new int[1], new CapsuleContactProof());
-        if (stale || capacity == 1)
+        var result = proof.Publish(destination, 0.0001f);
+        Assert.Equal(2, result.RequiredCapacity);
+        if (capacity == 1)
         {
             Assert.False(result.Complete);
             Assert.Equal(0, result.Written);
-            Assert.Equal(stale ? 0 : 2, result.RequiredCapacity);
-            Assert.All(destination, contact => Assert.Equal(sentinel, contact));
+            Assert.Equal(sentinel, destination[0]);
             return;
         }
         Assert.True(result.Complete);
@@ -193,7 +183,7 @@ public sealed class PhysicsCandidateIndexTests
         Assert.True(PhysicsEvidenceSnapshot.TryCreate(Generation, [leaf], [Key(leaf)], out var snapshot));
         var selection = new PhysicsSelection(Generation);
         var scratch = new CapsuleSweepProofScratch();
-        CapsuleSweepResult StationaryAt(float x) => PhysicsProofQueries.SweepCapsuleCertified(new(snapshot, selection), selection,
+        CapsuleSweepResult StationaryAt(float x) => PhysicsProofQueries.SweepCapsuleCertified(new(snapshot, selection),
             new CapsuleQueryDimensions(0.25f, 0), Pose.At(new(x, 0.125f, 0)), Vector3.Zero, new int[1], scratch);
         var before = StationaryAt(0);
         Assert.Equal(CapsuleSweepStatus.Hit, before.Status);
@@ -247,7 +237,7 @@ public sealed class PhysicsCandidateIndexTests
         };
         Assert.True(PhysicsEvidenceSnapshot.TryCreate(Generation, [leaf], [Key(leaf)], out var snapshot));
         var selection = new PhysicsSelection(Generation);
-        var result = PhysicsProofQueries.SweepCapsuleCertified(new(snapshot, selection), selection,
+        var result = PhysicsProofQueries.SweepCapsuleCertified(new(snapshot, selection),
             new CapsuleQueryDimensions(0.25f, 0), Pose.Identity, Vector3.Zero, new int[1], new CapsuleSweepProofScratch());
         Assert.Equal(expected, result.Status);
         if (result.IsComplete) Assert.Equal(0f, result.ImpactDistance);
@@ -280,7 +270,7 @@ public sealed class PhysicsCandidateIndexTests
             new(-2), new(2), 0, true) { ExactMap = map };
         bool admitted = PhysicsEvidenceSnapshot.TryCreate(Generation, [leaf], [Key(leaf)], out var snapshot);
         var selection = new PhysicsSelection(Generation);
-        var result = PhysicsProofQueries.SweepCapsuleCertified(new(snapshot, selection), selection,
+        var result = PhysicsProofQueries.SweepCapsuleCertified(new(snapshot, selection),
             new CapsuleQueryDimensions(0.25f, 0), Pose.At(new(0, 0, 1.125f)), Vector3.Zero, new int[1],
             new CapsuleSweepProofScratch());
         Assert.Equal(expected, result.Status);
@@ -314,7 +304,7 @@ public sealed class PhysicsCandidateIndexTests
         InstalledColliderLeaf leaf = new(1, 0, 3, Pose.At(center), new SphereShape(0.5f), default,
             center - new Vector3(2), center + new Vector3(2), 0, true) { ExactMap = map };
         bool admitted = PhysicsEvidenceSnapshot.TryCreate(generation, [leaf], [Key(leaf)], out var snapshot, world);
-        var publication = new ProofPublication(new(snapshot, selection), lease);
+        var input = new PhysicsProofInput(snapshot, selection);
         var expectedStatus = expectedAdmitted ? CapsuleFeatureStatus.Complete : CapsuleFeatureStatus.Unresolved;
 
         var probe = new CapsuleShape(0.25f, 0);
@@ -323,7 +313,7 @@ public sealed class PhysicsCandidateIndexTests
         var elementSentinel = new SupportElement { ElementId = 42 };
         SupportElement[] elements = [elementSentinel];
         ulong[] joins = [ulong.MaxValue];
-        var neighborhood = PhysicsProofQueries.QuerySupportNeighborhood(new(snapshot, selection), selection, publication, probe, pose,
+        var neighborhood = PhysicsProofQueries.QuerySupportNeighborhood(input, lease, probe, pose,
             0.001f, elements, joins, candidates, new SupportNeighborhoodProof(), new CapsuleFeatureCaptureScratch());
         Assert.Equal(expectedStatus, neighborhood.Status);
         Assert.Equal([elementSentinel], elements);
@@ -333,7 +323,7 @@ public sealed class PhysicsCandidateIndexTests
         var request = new SupportFootprintRequest(Vector2.Zero, probe.Radius, 0.49, 0.51, 0.8f, 0.0001f, proposal, proposal);
         var memberSentinel = new SupportFootprintMember { ElementId = 42 };
         SupportFootprintMember[] members = [memberSentinel];
-        var footprint = PhysicsProofQueries.QuerySupportFootprint(new(snapshot, selection), selection, publication, request,
+        var footprint = PhysicsProofQueries.QuerySupportFootprint(input, lease, request,
             members, joins, candidates, new SupportFootprintProof(), new CapsuleFeatureCaptureScratch());
         Assert.Equal(expectedStatus, footprint.Status);
         Assert.Equal([memberSentinel], members);
@@ -345,24 +335,11 @@ public sealed class PhysicsCandidateIndexTests
     [Theory]
     [InlineData(8192, true)]
     [InlineData(8193, false)]
-    public void ContactSampleWorkLimitCountsEvenSamplesAboveTheMargin(int perLeaf, bool expectedComplete)
+    public void ContactSampleWorkLimitCountsEveryCapturedSample(int perLeaf, bool withinBudget)
     {
-        InstalledColliderLeaf[] installed = [Box(1, 0, 0, Quaternion.Identity), Box(2, 0, 0, Quaternion.Identity)];
-        Assert.True(PhysicsEvidenceSnapshot.TryCreate(Generation, installed, Manifest(installed), out var snapshot));
-        var samples = new PhysicsContactSample[perLeaf];
-        Array.Fill(samples, new PhysicsContactSample(Vector3.UnitY, -1, 0));
-        PhysicsLeafContacts[] source = [new(Generation, Key(installed[0]), samples), new(Generation, Key(installed[1]), samples)];
-        var sentinel = new CapsuleContact { FeatureId = 42 };
-        CapsuleContact[] destination = [sentinel];
-        var selection = new PhysicsSelection(Generation);
-        var read = new PhysicsEvidenceRead(snapshot, selection);
-        var result = PhysicsProofQueries.QueryCapsuleContacts(read, selection,
-            new CapsuleQueryDimensions(0.25f, 0), Pose.Identity, 0.01f, new(read, source, 0.0001f),
-            destination, new int[installed.Length], new CapsuleContactProof());
-        Assert.Equal(expectedComplete, result.Complete);
-        Assert.Equal(0, result.Written);
-        Assert.Equal(0, result.RequiredCapacity);
-        Assert.Equal([sentinel], destination);
+        var budget = new CapsuleContactSampleBudget();
+        Assert.True(budget.TryConsume(perLeaf));
+        Assert.Equal(withinBudget, budget.TryConsume(perLeaf));
     }
 
     static Vector3[] TriangleVertices() => [new(-1, 0, -1), new(1, 0, -1), new(0, 0, 1)];

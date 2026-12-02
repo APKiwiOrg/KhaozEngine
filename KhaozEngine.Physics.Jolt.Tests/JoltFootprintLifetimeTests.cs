@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Native;
 using Xunit;
@@ -41,11 +42,15 @@ public sealed class JoltFootprintLifetimeTests
             new(-.5f, -.5f, -.5f), new(-.5f, -.5f, .5f), new(.5f, -.5f, -.5f), new(.5f, -.5f, .5f),
             new(-.5f, .5f, -.5f), new(-.5f, .5f, .5f), new(.5f, .5f, -.5f), new(.5f, .5f, .5f),
         ]), Pose.At(new(0, -0.5f, 0)));
-        Assert.Equal(CapsuleFeatureStatus.Complete, Query(world).Status);
-        using var lease = world.AcquireQueryReadLease();
-        var snapshot = world.ReadSelectedProof(null, lease).Read.Snapshot!;
-        return new WeakReference(Assert.Single(snapshot.Leaves.ToArray()).HullAddresses ??
-            throw new InvalidOperationException("The installed hull has no authored address map."));
+        WeakReference? address = null;
+        var prior = PhysicsCandidateIndex.ExchangeAudit((leaves, _, _, _) =>
+        {
+            var hull = Assert.Single(leaves.ToArray());
+            address ??= new WeakReference(Assert.IsType<AuthoredHullAddresses>(hull.HullAddresses));
+        });
+        try { Assert.Equal(CapsuleFeatureStatus.Complete, Query(world).Status); }
+        finally { PhysicsCandidateIndex.ExchangeAudit(prior); }
+        return Assert.IsType<WeakReference>(address);
     }
 
     private static SupportFootprintResult Query(JoltPhysicsWorld world)

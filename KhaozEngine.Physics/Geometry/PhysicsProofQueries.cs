@@ -5,28 +5,27 @@ namespace KhaozEngine.Physics.Geometry;
 
 internal static partial class PhysicsProofQueries
 {
-    internal static CapsuleSweepResult SweepCapsuleCertified(in PhysicsEvidenceRead read,
-        in PhysicsSelection selection, in CapsuleQueryDimensions capsule, Pose pose, Vector3 displacement,
+    internal static CapsuleSweepResult SweepCapsuleCertified(scoped in PhysicsProofInput input,
+        in CapsuleQueryDimensions capsule, Pose pose, Vector3 displacement,
         Span<int> candidates, CapsuleSweepProofScratch scratch)
     {
-        var snapshot = read.Match(selection);
-        if (snapshot is null || !float.IsFinite(capsule.Radius) || capsule.Radius <= 0 ||
+        if (!input.IsAvailable || !float.IsFinite(capsule.Radius) || capsule.Radius <= 0 ||
             !float.IsFinite(capsule.Length) || capsule.Length < 0 || pose.Orientation != Quaternion.Identity ||
             !CapsuleSweepAperture.TryCreate(pose.Position, capsule.Radius, capsule.Length * 0.5f, displacement,
                 out Vector3 min, out Vector3 max)) return default;
         var aperture = new PhysicsAabb(min, max);
         var result = new CapsuleSweepProofResult(CapsuleSweepProofResult.Length(displacement));
         if (!result.IsResolved ||
-            snapshot.Index.Collect(aperture, selection, candidates, out int count) != PhysicsEvidenceStatus.Complete)
+            input.Collect(aperture, candidates, out int count) != PhysicsEvidenceStatus.Complete)
             return default;
-        foreach (ref readonly var leaf in snapshot.Leaves)
-            if (selection.Allows(leaf) && !SupportsSweep(leaf, capsule, pose.Position, displacement))
+        foreach (ref readonly var leaf in input.Leaves)
+            if (input.Allows(leaf) && !SupportsSweep(leaf, capsule, pose.Position, displacement))
                 return default;
         var work = new CapsuleSweepWork();
         foreach (int index in candidates[..count])
         {
-            ref readonly AdmittedColliderLeaf leaf = ref snapshot.Leaves[index];
-            if (!result.Add(SweepLeaf(leaf, capsule, pose.Position, displacement, selection.Filter, ref work, scratch)))
+            ref readonly AdmittedColliderLeaf leaf = ref input.Leaves[index];
+            if (!result.Add(SweepLeaf(leaf, capsule, pose.Position, displacement, input.Filter, ref work, scratch)))
                 return default;
         }
         return result.Publish();
@@ -70,40 +69,6 @@ internal static partial class PhysicsProofQueries
         if (!PhysicsLeafGeometry.TryTopology(leaf, map, out var solid)) return default;
         var represented = new InstalledSweepLeaf(solid, leaf.Pose, map, leaf.Pose, Pose.Identity, leaf.SweepSample, leaf.SweepError, leaf.ErrorMetres);
         return CapsuleLeafSweepProof.SweepLeaf(represented, capsule, centre, delta, ref work, scratch);
-    }
-
-    internal static CapsuleContactResult QueryCapsuleContacts(in PhysicsEvidenceRead read,
-        in PhysicsSelection selection, in CapsuleQueryDimensions capsule, Pose pose, float maximumSeparationMetres,
-        in PhysicsContactBatch batch, Span<CapsuleContact> destination, Span<int> candidates, CapsuleContactProof scratch)
-    {
-        var snapshot = read.Match(selection);
-        var source = batch.Leaves;
-        float certifiedErrorMetres = batch.CertifiedErrorMetres;
-        if (snapshot is null || !batch.Matches(read) ||
-            !float.IsFinite(maximumSeparationMetres) || maximumSeparationMetres < 0 ||
-            !float.IsFinite(certifiedErrorMetres) || certifiedErrorMetres < 0 ||
-            certifiedErrorMetres > CapsuleContactProof.MaximumErrorMetres ||
-            !TryContactBounds(capsule, pose, maximumSeparationMetres, out var bounds) ||
-            snapshot.Index.Collect(bounds, selection, candidates, out int count) != PhysicsEvidenceStatus.Complete ||
-            source.Length != count) return CapsuleContactProof.Uncertified();
-
-        scratch.Reset();
-        float margin = maximumSeparationMetres + certifiedErrorMetres;
-        int remainingSamples = CapsuleContactProof.MaximumSourceSamples;
-        for (int i = 0; i < count; i++)
-        {
-            ref readonly var leaf = ref snapshot.Leaves[candidates[i]];
-            var samples = source[i];
-            var contacts = samples.Samples.Span;
-            if (samples.Generation != selection.Generation || samples.Leaf != leaf.Key ||
-                certifiedErrorMetres < leaf.ErrorMetres || contacts.Length > remainingSamples)
-                return CapsuleContactProof.Uncertified();
-            remainingSamples -= contacts.Length;
-            foreach (ref readonly var sample in contacts)
-                if (!scratch.Add(leaf.LogicalBodyId, leaf.Dynamic, leaf.LeafId, sample, margin))
-                    return CapsuleContactProof.Uncertified();
-        }
-        return scratch.Publish(destination, count == 0 ? 0 : certifiedErrorMetres);
     }
 
     internal static bool TryContactBounds(in CapsuleQueryDimensions capsule, Pose pose, float separation,

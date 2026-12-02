@@ -5,17 +5,6 @@ using System.Numerics;
 namespace KhaozEngine.Physics.Geometry;
 
 internal readonly record struct PhysicsContactSample(Vector3 Normal, float Depth, int FeatureId);
-internal readonly record struct PhysicsLeafContacts(long Generation, ColliderLeafKey Leaf, ReadOnlyMemory<PhysicsContactSample> Samples);
-
-internal readonly struct PhysicsContactBatch(PhysicsEvidenceRead read,
-    ReadOnlyMemory<PhysicsLeafContacts> leaves, float certifiedErrorMetres)
-{
-    internal ReadOnlySpan<PhysicsLeafContacts> Leaves => leaves.Span;
-    internal float CertifiedErrorMetres { get; } = certifiedErrorMetres;
-
-    internal bool Matches(in PhysicsEvidenceRead expectedRead) => read.HasSameBinding(expectedRead);
-}
-
 internal sealed class CapsuleContactProof
 {
     const int MaximumContacts = 16384;

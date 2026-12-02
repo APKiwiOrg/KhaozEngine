@@ -89,6 +89,8 @@ public sealed partial class JoltPhysicsWorld
         try
         {
             RequireLive();
+            if (view is not null && !ReferenceEquals(view.SourceWorld, this))
+                throw new ArgumentException("The view was not issued by this physics owner.", nameof(view));
             view?.ThrowIfDisposed();
             return interval;
         }

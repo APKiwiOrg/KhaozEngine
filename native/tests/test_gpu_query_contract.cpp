@@ -3,6 +3,7 @@
 #include "gpu/backend_device.hpp"
 #include "gpu/dispatch.hpp"
 #include "gpu/validation_delivery.hpp"
+#include "gpu_mutex_observation.hpp"
 
 #include <array>
 #include <bit>
@@ -17,22 +18,19 @@ namespace khaoz::gpu {
 class registry_test_access {
   public:
     static bool completes_with_gate_held(handles& owner, auto poll) {
-        using event = registry_mutex::event;
         auto& mutex = owner.mutex_;
         std::jthread poller;
         std::unique_lock gate(mutex);
         poller = std::jthread([&] {
-            mutex.event_.wait(event::inactive, std::memory_order_acquire);
+            mutex_test_access::wait_until_armed(mutex);
             poll();
-            mutex.signal(event::complete);
+            mutex_test_access::complete(mutex);
         });
-        mutex.event_.store(event::observing, std::memory_order_release);
-        mutex.event_.notify_all();
-        mutex.event_.wait(event::observing, std::memory_order_acquire);
-        const bool completed = mutex.event_.load(std::memory_order_relaxed) == event::complete;
+        mutex_test_access::arm(mutex);
+        const bool completed = mutex_test_access::outcome(mutex) == mutex_test_access::event::complete;
         gate.unlock();
         poller.join();
-        mutex.event_.store(event::inactive, std::memory_order_relaxed);
+        mutex_test_access::disarm(mutex);
         return completed;
     }
 };
@@ -262,6 +260,20 @@ TEST_SUITE("GpuQueryContract") {
         CHECK(live.poll() == KHAOZ_ERROR_FAULTED);
         CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
         CHECK(live.resolve_result.period_bits == 17);
+        CHECK(live.ticks == std::array<uint64_t, 3>{99, 99, 99});
+    }
+
+    TEST_CASE("TimestampPollKeepsDeviceLossAheadOfAnotherPublishedFault") {
+        query_fixture live;
+        live.ended(2);
+        const auto encode = [](VkResult result) { return std::bit_cast<uint32_t>(static_cast<int32_t>(result)); };
+        registry().set_device_fault(live.owner, {encode(VK_ERROR_INITIALIZATION_FAILED), false});
+        CHECK(live.poll() == KHAOZ_ERROR_FAULTED);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_STATE));
+        registry().set_device_fault(live.owner, {encode(VK_ERROR_DEVICE_LOST), true});
+        registry().set_device_fault(live.owner, {encode(VK_ERROR_OUT_OF_HOST_MEMORY), false});
+        CHECK(live.poll() == KHAOZ_ERROR_FAULTED);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
         CHECK(live.ticks == std::array<uint64_t, 3>{99, 99, 99});
     }
 

@@ -24,6 +24,8 @@
 
 namespace khaoz::vulkan {
 
+using device_state_lock = std::unique_lock<gpu::observed_mutex>;
+
 struct adapter {
     VkPhysicalDevice handle{};
     VkPhysicalDeviceProperties properties{};
@@ -54,7 +56,7 @@ class recording {
     recording& operator=(const recording&) = delete;
 
     void end();
-    void end(std::unique_lock<std::mutex>& lock);
+    void end(device_state_lock& lock);
     void begin_timestamps(const std::shared_ptr<vulkan_timestamp_pool>& pool,
                           const gpu::timestamp_record_request& marker);
     void arm_timestamp_tail(const std::shared_ptr<vulkan_timestamp_pool>& pool, khaoz_gpu_handle token);
@@ -135,7 +137,7 @@ struct fence {
 
 struct submission_admission {
     std::unique_lock<std::mutex>& queue;
-    std::unique_lock<std::mutex>& state;
+    device_state_lock& state;
 };
 
 class device final : public gpu::backend_device {
@@ -189,23 +191,23 @@ class device final : public gpu::backend_device {
         uint32_t mode;
     };
     void* map_staging(submission_admission admission, std::shared_ptr<buffer> target, staging_map_request request);
-    void close(std::unique_lock<std::mutex>& lock);
+    void close(device_state_lock& lock);
     void cancel_close() {
         validation_.cancel_teardown();
         closing_ = false;
     }
     void release() noexcept;
-    void release_child(std::unique_lock<std::mutex>& lock, std::shared_ptr<const void> child);
-    void release_completed(std::unique_lock<std::mutex>& lock, uint64_t cutoff,
-                           std::optional<khaoz_gpu_handle> disposed = {}, std::shared_ptr<const void> accepted = {});
+    void release_child(device_state_lock& lock, std::shared_ptr<const void> child);
+    void release_completed(device_state_lock& lock, uint64_t cutoff, std::optional<khaoz_gpu_handle> disposed = {},
+                           std::shared_ptr<const void> accepted = {});
     void deliver_validation(bool skip_if_busy = false) noexcept { validation_.deliver(token_, skip_if_busy); }
 
-    template <class F> auto while_unlocked(std::unique_lock<std::mutex>& lock, F operation) {
+    template <class F> auto while_unlocked(device_state_lock& lock, F operation) {
         const unlocked_operation active{*this, lock};
         return operation();
     }
 
-    std::mutex mutex;
+    gpu::observed_mutex mutex;
     std::mutex submission_gate;
     VolkDeviceTable api{};
     VkDevice handle{};
@@ -234,23 +236,26 @@ class device final : public gpu::backend_device {
 
     class unlocked_operation {
       public:
-        unlocked_operation(device& owner, std::unique_lock<std::mutex>& lock);
+        unlocked_operation(device& owner, device_state_lock& lock);
         ~unlocked_operation();
         unlocked_operation(const unlocked_operation&) = delete;
         unlocked_operation& operator=(const unlocked_operation&) = delete;
 
       private:
         active_operation active_;
-        std::unique_lock<std::mutex>& lock_;
+        device_state_lock& lock_;
     };
 
     void create_instance(uint32_t validation_mode);
     void select_adapter(const khaoz_gpu_device_desc& request);
     void create_device();
     void probe_attachment_formats();
-    uint64_t submit_recording(std::unique_lock<std::mutex>& lock, const std::shared_ptr<recording>& work);
-    void flush_texture_setup(std::unique_lock<std::mutex>& lock);
-    void submit_texture_setup(std::unique_lock<std::mutex>& lock);
+    uint64_t submit_recording(device_state_lock& lock, const std::shared_ptr<recording>& work);
+    void flush_texture_setup(device_state_lock& lock);
+    enum class gate_access : uint8_t { blocking, bounded };
+    void detach_texture_setup();
+    bool flush_detached_texture_setup(gate_access access);
+    uint64_t submit_to_queue(const std::shared_ptr<recording>& work, gate_access access);
     struct timeline_wait {
         uint64_t cutoff;
         uint64_t timeout_ns;
@@ -259,7 +264,7 @@ class device final : public gpu::backend_device {
     bool wait_and_release(timeline_wait request);
     void query_completion(uint64_t cutoff);
     void observe_completion(uint64_t through) noexcept;
-    void retire_recordings(uint64_t cutoff) noexcept;
+    bool retire_recordings(uint64_t cutoff, gate_access access = gate_access::blocking) noexcept;
     void publish_fault(VkResult result);
     VkResult fault() const;
     void report_driver_failure(const char* operation, VkResult result) noexcept;
@@ -274,16 +279,25 @@ class device final : public gpu::backend_device {
     std::atomic_uint64_t submitted_{};
     std::atomic_uint64_t completed_{};
     std::mutex retirement_mutex_;
-    uint64_t retired_{};
     uint32_t color_attachment_formats_{};
     uint32_t sampled_color_attachment_formats_{};
     uint32_t depth_attachment_formats_{};
     uint32_t sampled_depth_attachment_formats_{};
     uint32_t max_render_texture_dimension_{};
-    std::list<std::shared_ptr<recording>> pending_;
+    struct submitted_recording {
+        submitted_recording(const std::shared_ptr<recording>& value, uint64_t submission)
+            : work(value), sequence(submission) {}
+        std::shared_ptr<recording> work;
+        uint64_t sequence;
+        std::atomic_bool rejected{};
+    };
+    struct detached_setup {
+        std::shared_ptr<recording> work;
+        bool sealed{};
+    };
+    std::list<submitted_recording> pending_;
     std::shared_ptr<recording> texture_setup_;
-    std::shared_ptr<recording> pending_texture_setup_;
-    bool pending_texture_setup_sealed_{};
+    std::list<detached_setup> detached_texture_setup_;
     bool timestamp_host_work_{};
     std::array<std::shared_ptr<buffer>, 4> free_uploads_{};
     size_t free_upload_count_{};

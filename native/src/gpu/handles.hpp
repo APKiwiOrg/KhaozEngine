@@ -1,7 +1,7 @@
 #pragma once
 
 #include "handle_slots.hpp"
-#include "registry_mutex.hpp"
+#include "observed_mutex.hpp"
 
 #include <mutex>
 
@@ -139,7 +139,7 @@ class handles {
 
   private:
     friend class registry_test_access;
-    registry_mutex mutex_;
+    observed_mutex mutex_;
     handle_slots slots_;
 };
 

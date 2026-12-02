@@ -63,6 +63,8 @@ bool reject_next_adapters{};
 bool require_sync_validation{};
 bool require_validation_off{};
 bool hold_submit{};
+bool hold_buffer_destroy{};
+bool buffer_destroy_entered{};
 bool submit_entered{};
 bool report_during_submit{};
 bool release_only_waited_submissions{};
@@ -750,7 +752,12 @@ VKAPI_ATTR void VKAPI_CALL bind_index_buffer(VkCommandBuffer command, VkBuffer b
 
 VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, const VkAllocationCallbacks* allocator) {
     {
-        std::lock_guard lock(control);
+        std::unique_lock lock(control);
+        if (hold_buffer_destroy) {
+            buffer_destroy_entered = true;
+            changed.notify_all();
+            changed.wait(lock, [] { return !hold_buffer_destroy; });
+        }
         transfer_source.destroy(buffer);
         if (buffer == geometry_observer.vertex)
             geometry_observer.lifetime.vertex_live = false;
@@ -923,6 +930,17 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::release_submit:
         hold_submit = false;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::hold_buffer_destroy:
+        hold_buffer_destroy = true;
+        buffer_destroy_entered = false;
+        break;
+    case gpu_fixture_command::await_buffer_destroy:
+        changed.wait(lock, [] { return buffer_destroy_entered; });
+        break;
+    case gpu_fixture_command::release_buffer_destroy:
+        hold_buffer_destroy = false;
         changed.notify_all();
         break;
     case gpu_fixture_command::report_during_submit:

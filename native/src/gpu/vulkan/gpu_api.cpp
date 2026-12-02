@@ -67,15 +67,12 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle id, uint64_t time
             const auto device = khaoz::vulkan::try_device_for(id);
             if (device == nullptr)
                 return;
-            std::optional<deliver_validation_on_exit> delivery;
             std::unique_lock queue(device->submission_gate, std::try_to_lock);
             if (!queue)
                 return;
             std::unique_lock lock(device->mutex, std::try_to_lock);
-            if (lock) {
-                delivery.emplace(*device, true);
+            if (lock)
                 *completed = device->drain({queue, lock}, timeout_ns);
-            }
             return;
         }
         const auto device = device_for(id);

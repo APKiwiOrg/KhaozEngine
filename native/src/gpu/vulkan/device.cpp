@@ -295,21 +295,20 @@ device::active_operation::active_operation(device& owner) : owner_(owner) { ++ow
 
 device::active_operation::~active_operation() { owner_.release_timestamp_call(); }
 
-device::unlocked_operation::unlocked_operation(device& owner, std::unique_lock<std::mutex>& lock)
-    : active_(owner), lock_(lock) {
+device::unlocked_operation::unlocked_operation(device& owner, device_state_lock& lock) : active_(owner), lock_(lock) {
     lock_.unlock();
 }
 
 device::unlocked_operation::~unlocked_operation() { lock_.lock(); }
 
-void device::release_child(std::unique_lock<std::mutex>& lock, std::shared_ptr<const void> child) {
+void device::release_child(device_state_lock& lock, std::shared_ptr<const void> child) {
     while_unlocked(lock, [&] {
         child.reset();
         descriptors.retry_pending();
     });
 }
 
-void device::close(std::unique_lock<std::mutex>& lock) {
+void device::close(device_state_lock& lock) {
     require_open();
     validation_.reserve_teardown(token_);
     closing_ = true;
@@ -338,7 +337,7 @@ device::~device() { release(); }
 void device::release() noexcept {
     if (handle != VK_NULL_HANDLE) {
         texture_setup_.reset();
-        pending_texture_setup_.reset();
+        detached_texture_setup_.clear();
         pending_.clear();
         pipelines.clear();
         pipeline_layouts.clear();

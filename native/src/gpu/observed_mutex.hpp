@@ -6,7 +6,7 @@
 
 namespace khaoz::gpu {
 
-class registry_mutex {
+class observed_mutex {
   public:
     void lock() {
         signal(event::blocking);
@@ -17,7 +17,7 @@ class registry_mutex {
     void unlock() noexcept { mutex_.unlock(); }
 
   private:
-    friend class registry_test_access;
+    friend class mutex_test_access;
 
     enum class event : std::uint8_t { inactive, observing, blocking, complete };
     static_assert(std::atomic<event>::is_always_lock_free);

@@ -63,29 +63,37 @@ recording& device::texture_setup() {
     return *texture_setup_;
 }
 
-void device::flush_texture_setup(std::unique_lock<std::mutex>& lock) {
-    if (pending_texture_setup_ != nullptr)
-        submit_texture_setup(lock);
-    if (texture_setup_ == nullptr)
-        return;
-    pending_texture_setup_ = std::exchange(texture_setup_, nullptr);
-    submit_texture_setup(lock);
+void device::flush_texture_setup(device_state_lock& lock) {
+    detach_texture_setup();
+    if (!detached_texture_setup_.empty())
+        while_unlocked(lock, [&] { flush_detached_texture_setup(gate_access::blocking); });
 }
 
-void device::submit_texture_setup(std::unique_lock<std::mutex>& lock) {
-    if (!pending_texture_setup_sealed_) {
-        try {
-            while_unlocked(lock, [&] { pending_texture_setup_->end(); });
-        } catch (const gpu::refusal_error& error) {
-            publish_fault(static_cast<VkResult>(error.details.driver_result));
-            throw;
+void device::detach_texture_setup() {
+    if (texture_setup_ != nullptr)
+        detached_texture_setup_.emplace_back().work = std::move(texture_setup_);
+}
+
+bool device::flush_detached_texture_setup(gate_access access) {
+    while (!detached_texture_setup_.empty()) {
+        auto& setup = detached_texture_setup_.front();
+        if (!setup.sealed) {
+            try {
+                setup.work->end();
+            } catch (const gpu::refusal_error& error) {
+                publish_fault(static_cast<VkResult>(error.details.driver_result));
+                throw;
+            }
+            setup.sealed = true;
         }
-        pending_texture_setup_sealed_ = true;
+        const auto sequence = submit_to_queue(setup.work, access);
+        if (sequence == 0)
+            return false;
+        // Setup records device images with private upload buffers.
+        submitted_.store(sequence);
+        detached_texture_setup_.pop_front();
     }
-    submit_recording(lock, pending_texture_setup_);
-    pending_texture_setup_sealed_ = false;
-    auto accepted = std::move(pending_texture_setup_);
-    while_unlocked(lock, [&] { accepted.reset(); });
+    return true;
 }
 
 uint64_t device::submit(submission_admission admission, const std::shared_ptr<recording>& work) {
@@ -94,7 +102,16 @@ uint64_t device::submit(submission_admission admission, const std::shared_ptr<re
     return submit_recording(admission.state, work);
 }
 
-uint64_t device::submit_recording(std::unique_lock<std::mutex>& lock, const std::shared_ptr<recording>& work) {
+uint64_t device::submit_recording(device_state_lock& lock, const std::shared_ptr<recording>& work) {
+    const auto index = while_unlocked(lock, [&] { return submit_to_queue(work, gate_access::blocking); });
+    for (const auto& resource : work->buffers)
+        resource->last_use = index;
+    timestamp_host_work_ |= work->has_timestamps();
+    submitted_.store(index);
+    return index;
+}
+
+uint64_t device::submit_to_queue(const std::shared_ptr<recording>& work, gate_access access) {
     const auto submitted = submitted_.load();
     if (submitted == std::numeric_limits<uint64_t>::max()) {
         gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The GPU completion timeline is exhausted");
@@ -112,28 +129,30 @@ uint64_t device::submit_recording(std::unique_lock<std::mutex>& lock, const std:
     submission.signalSemaphoreInfoCount = 1;
     submission.pSignalSemaphoreInfos = &signal;
 
-    std::list queued{work};
-    const VkResult result = while_unlocked(lock, [&] {
-        poll();
-        require_unfaulted(fault());
-        return api.vkQueueSubmit2(queue_, 1, &submission, VK_NULL_HANDLE);
-    });
-    // An out-of-memory submit did not consume the command buffer.
-    const bool may_have_consumed = result != VK_ERROR_OUT_OF_HOST_MEMORY && result != VK_ERROR_OUT_OF_DEVICE_MEMORY;
-    if (may_have_consumed) {
-        std::lock_guard retirement(retirement_mutex_);
+    poll();
+    require_unfaulted(fault());
+    std::list<submitted_recording> queued;
+    auto& entry = queued.emplace_back(work, index);
+    {
+        std::unique_lock retirement(retirement_mutex_, std::defer_lock);
+        if (access == gate_access::bounded) {
+            if (!retirement.try_lock())
+                return 0;
+        } else {
+            retirement.lock();
+        }
         pending_.splice(pending_.end(), queued);
     }
+    const VkResult result = api.vkQueueSubmit2(queue_, 1, &submission, VK_NULL_HANDLE);
+    // An out-of-memory submit did not consume the command buffer.
+    const bool may_have_consumed = result != VK_ERROR_OUT_OF_HOST_MEMORY && result != VK_ERROR_OUT_OF_DEVICE_MEMORY;
     if (result != VK_SUCCESS) {
         if (may_have_consumed)
             publish_fault(result);
+        else
+            entry.rejected.store(true);
         queue_check(result, {"vkQueueSubmit2", "Could not submit GPU work"});
     }
-
-    for (const auto& resource : work->buffers)
-        resource->last_use = index;
-    timestamp_host_work_ |= work->has_timestamps();
-    submitted_.store(index);
     return index;
 }
 
@@ -158,32 +177,40 @@ bool device::drain(submission_admission admission, uint64_t timeout_ns) {
         return true;
     require_live();
 
-    flush_texture_setup(admission.state);
-    const timeline_wait request{submitted_.load(), timeout_ns};
+    const bool unbounded = timeout_ns == std::numeric_limits<uint64_t>::max();
+    detach_texture_setup();
     const active_operation active{*this};
-    if (physical.moltenvk && timestamp_host_work_ && timeout_ns == std::numeric_limits<uint64_t>::max()) {
+    admission.state.unlock();
+    if (!flush_detached_texture_setup(unbounded ? gate_access::blocking : gate_access::bounded))
+        return false;
+    const timeline_wait request{submitted_.load(), timeout_ns};
+    if (physical.moltenvk && timestamp_host_work_ && unbounded) {
         // MoltenVK publishes host query availability after signaling the timeline.
-        while_unlocked(admission.state, [&] {
-            queue_check(api.vkDeviceWaitIdle(handle),
-                        {"vkDeviceWaitIdle", "Could not complete host timestamp queries"});
-        });
+        queue_check(api.vkDeviceWaitIdle(handle), {"vkDeviceWaitIdle", "Could not complete host timestamp queries"});
         timestamp_host_work_ = false;
         observe_completion(request.cutoff);
     }
-    admission.state.unlock();
     admission.queue.unlock();
     return wait_and_release(request);
 }
 
 void* device::map_staging(submission_admission admission, std::shared_ptr<buffer> target, staging_map_request request) {
-    require_map_closed(target->mapping_mode(), {request.id, request.mode});
     constexpr auto forever = std::numeric_limits<uint64_t>::max();
-    flush_texture_setup(admission.state);
-    gpu::registry().inspect(token_, request.id, request.kind);
-    require_live();
-    const auto cutoff = request.mode == gpu::abi_u32(KHAOZ_GPU_MAP_WRITE) ? target->last_use : submitted_.load();
     const active_operation active{*this};
     auto lease = std::move(target);
+    try {
+        require_map_closed(lease->mapping_mode(), {request.id, request.mode});
+        flush_texture_setup(admission.state);
+        gpu::registry().inspect(token_, request.id, request.kind);
+        require_live();
+        require_map_closed(lease->mapping_mode(), {request.id, request.mode});
+    } catch (...) {
+        admission.state.unlock();
+        admission.queue.unlock();
+        lease.reset();
+        throw;
+    }
+    const auto cutoff = request.mode == gpu::abi_u32(KHAOZ_GPU_MAP_WRITE) ? lease->last_use : submitted_.load();
     lease->reserve_map(request.mode);
     gpu::registry().set_map(request.id, request.mode);
     admission.state.unlock();
@@ -218,7 +245,10 @@ bool device::wait_and_release(timeline_wait request) {
         queue_check(result, {"vkWaitSemaphores", "Could not wait for GPU completion"});
         observe_completion(request.cutoff);
     }
-    retire_recordings(request.cutoff);
+    const auto access =
+        request.timeout_ns == std::numeric_limits<uint64_t>::max() ? gate_access::blocking : gate_access::bounded;
+    if (!retire_recordings(request.cutoff, access))
+        return false;
     descriptors.retry_pending();
     return true;
 }
@@ -229,8 +259,8 @@ void device::observe_completion(uint64_t through) noexcept {
     }
 }
 
-void device::release_completed(std::unique_lock<std::mutex>& lock, uint64_t cutoff,
-                               std::optional<khaoz_gpu_handle> disposed, std::shared_ptr<const void> accepted) {
+void device::release_completed(device_state_lock& lock, uint64_t cutoff, std::optional<khaoz_gpu_handle> disposed,
+                               std::shared_ptr<const void> accepted) {
     const active_operation active{*this};
     auto child = disposed ? gpu::registry().remove(token_, *disposed) : std::shared_ptr<void>{};
     lock.unlock();
@@ -240,19 +270,30 @@ void device::release_completed(std::unique_lock<std::mutex>& lock, uint64_t cuto
     descriptors.retry_pending();
 }
 
-void device::retire_recordings(uint64_t cutoff) noexcept {
-    for (;;) {
-        std::shared_ptr<recording> retired;
-        {
-            std::lock_guard retirement(retirement_mutex_);
-            if (retired_ >= cutoff)
-                return;
-            retired = std::move(pending_.front());
-            pending_.pop_front();
-            ++retired_;
-        }
-        retired->recycle_uploads();
+bool device::retire_recordings(uint64_t cutoff, gate_access access) noexcept {
+    std::unique_lock retirement(retirement_mutex_, std::defer_lock);
+    const auto admit = [&] {
+        if (access == gate_access::bounded)
+            return retirement.try_lock();
+        retirement.lock();
+        return true;
+    };
+    if (!admit())
+        return false;
+    for (auto remaining = pending_.size(); remaining != 0 && !pending_.empty(); --remaining) {
+        const bool rejected = pending_.front().rejected.load();
+        if (!rejected && pending_.front().sequence > cutoff)
+            break;
+        auto work = std::move(pending_.front().work);
+        pending_.pop_front();
+        retirement.unlock();
+        if (!rejected)
+            work->recycle_uploads();
+        work.reset();
+        if (remaining > 1 && !admit())
+            return false;
     }
+    return true;
 }
 
 } // namespace khaoz::vulkan

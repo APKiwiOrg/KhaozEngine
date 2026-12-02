@@ -68,6 +68,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 _loss.Check(result, "vkDeviceWaitIdle");
                 VulkanResultCodes.Require(result, "vkDeviceWaitIdle");
             }
+            _instance?.Value.Messenger?.Pump.ThrowIfLatched(nameof(WaitForIdle));
         }
     }
 }

@@ -119,8 +119,8 @@ std::shared_ptr<buffer> device::acquire_upload(uint32_t length) {
 void device::recycle_upload(std::shared_ptr<buffer>& chunk) noexcept {
     if (chunk->size != chunk_bytes)
         return;
-    std::lock_guard retirement(retirement_mutex_);
-    if (free_upload_count_ < free_uploads_.size())
+    std::unique_lock retirement(retirement_mutex_, std::try_to_lock);
+    if (retirement && free_upload_count_ < free_uploads_.size())
         free_uploads_[free_upload_count_++] = std::move(chunk);
 }
 

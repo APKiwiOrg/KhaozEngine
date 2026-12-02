@@ -236,7 +236,7 @@ void recording::arm_timestamp_tail(const std::shared_ptr<vulkan_timestamp_pool>&
     timestamp_tail_token_ = token;
 }
 
-void recording::end(std::unique_lock<std::mutex>& lock) {
+void recording::end(device_state_lock& lock) {
     owner_.while_unlocked(lock, [&] {
         prepare_end();
         timestamp_tail_->write(commands, timestamp_tail_->snapshot().next);

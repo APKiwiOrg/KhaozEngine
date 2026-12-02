@@ -14,7 +14,7 @@ struct descriptor_allocation {
     VkDescriptorSet set{};
     descriptor_counts counts{};
     VkResult free_result{};
-    std::unique_ptr<descriptor_allocation> next;
+    descriptor_allocation* next{};
 };
 
 struct descriptor_free_diagnostics {
@@ -49,17 +49,16 @@ class descriptor_pools {
     VkResult allocate_from(pool& current, const resource_layout& layout, VkDescriptorSet& set);
     size_t take(size_t index, const resource_layout& layout);
     VkResult free_now(const descriptor_allocation& allocation) noexcept;
-    bool has_pending() const noexcept { return has_pending_.load(std::memory_order_acquire); }
-    std::unique_ptr<descriptor_allocation> free_pending_locked() noexcept;
-    void report_frees(std::unique_ptr<descriptor_allocation> batch) const noexcept;
+    bool has_pending() const noexcept { return pending_.load(std::memory_order_acquire) != nullptr; }
+    descriptor_allocation* free_pending_locked() noexcept;
+    void report_frees(descriptor_allocation* batch) const noexcept;
 
     const VolkDeviceTable& api_;
     const VkDevice& device_;
     descriptor_free_diagnostics diagnostics_;
     std::mutex mutex_;
-    std::mutex pending_mutex_;
-    std::unique_ptr<descriptor_allocation> pending_;
-    std::atomic_bool has_pending_{};
+    static_assert(std::atomic<descriptor_allocation*>::is_always_lock_free);
+    std::atomic<descriptor_allocation*> pending_{};
     std::vector<pool> pools_;
     descriptor_counts largest_request_{};
     size_t outstanding_sets_{};

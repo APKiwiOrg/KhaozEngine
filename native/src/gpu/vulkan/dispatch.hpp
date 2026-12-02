@@ -69,7 +69,7 @@ template <class F> khaoz_status with_submission(khaoz_gpu_handle owner, khaoz_gp
     });
 }
 
-template <class F> auto create_child_unlocked(device& owner, std::unique_lock<std::mutex>& lock, F create) {
+template <class F> auto create_child_unlocked(device& owner, device_state_lock& lock, F create) {
     decltype(create()) value;
     std::exception_ptr failure;
     try {
@@ -93,7 +93,7 @@ template <class F> auto create_child_unlocked(device& owner, std::unique_lock<st
 }
 
 template <class T, class F>
-khaoz_gpu_handle publish_child(device& owner, std::unique_lock<std::mutex>& lock, std::shared_ptr<T> child, F publish) {
+khaoz_gpu_handle publish_child(device& owner, device_state_lock& lock, std::shared_ptr<T> child, F publish) {
     try {
         return publish(child);
     } catch (...) {

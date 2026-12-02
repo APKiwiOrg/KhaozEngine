@@ -262,17 +262,22 @@ Submission and recording admission serialize per device. Queue access has a sepa
 that callers acquire before the device lock. Setup sealing, timeline queries and queue
 submission release the device lock before calling Vulkan. Timestamp encoding keeps exclusive
 access to its list while the driver call runs outside the device lock. Accepted submissions
-publish fence and timestamp completion together. Every drain flushes pending setup and
-snapshots the submitted timeline. Finite timeouts bound GPU waiting and lock admission.
+publish fence and timestamp completion together. A drain takes its setup batch at admission
+and flushes it through the queue gate without reacquiring the device lock. Finite drains
+use try-locks for admission, submit retention and retirement. When one of these gates is
+busy, they return Pending and retain sealed setup and accepted recordings for the next
+drain. The timeout bounds GPU waiting.
 On MoltenVK an unbounded drain covering timestamp work waits with `vkDeviceWaitIdle` to
 include host query publication. Successful drains collect recordings through their captured
 timeline value. Driver submission and destruction run as CPU work outside the wait budget.
-Fence polls and fenced buffer readback
+Finite drains leave validation delivery for a blocking call. Fence polls and fenced buffer readback
 return not-ready if the registry or device is busy. Buffer readback validates token generations,
 ownership, the staging window and device fault status before trying either lock. A busy buffer
 read leaves its destination untouched.
 The published handle slots keep that metadata readable without locks. Fence polls, fenced texture
-maps and buffer readback only observe completion. Submit, ordinary maps, explicit resource
+maps and buffer readback only observe completion. Ordinary maps recheck ownership after
+flushing setup, and a rejected staging lease is released outside the device lock.
+Submit, ordinary maps, explicit resource
 disposal and successful drains release completed recordings outside the device lock.
 `khaoz_gpu_device_frame_boundary` polls submitted work, recycles completed recordings' upload
 storage and frees their retired resources. Vulkan's boundary leaves incomplete submissions and

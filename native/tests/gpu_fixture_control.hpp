@@ -115,4 +115,7 @@ enum class gpu_fixture_command : uint8_t {
     lose_next_timestamp_read,
     zero_executable_statistics,
     malformed_executable_statistic,
+    hold_buffer_destroy,
+    await_buffer_destroy,
+    release_buffer_destroy,
 };

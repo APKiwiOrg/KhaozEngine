@@ -152,6 +152,7 @@ REQUIRED = {
             "ImplementedCapabilitiesMatchTheControlOnThePinnedAdapter",
             'PinnedAdapterResolvesCompletedFrameTimestamps(candidate: False)',
             'PinnedAdapterResolvesCompletedFrameTimestamps(candidate: True)',
+            "ControlTimestampHostWaitSurfacesLatchedStrictValidation",
             "PipelineDiagnosticReadReportsCaptureWasNotRequested",
             "FrozenCompilerCaptureMatchesTheControlOnThePinnedAdapter",
             'BudgetedDiagnosticAdmissionMatchesTheControl(scenario: "capture-off")',

@@ -37,7 +37,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Shader programs](docs/SHADERS.md#lit-ground)
 - Ordinary and prepared foliage load compiled Slang colour, motion and shadow programs. Untextured opaque
   foliage keeps the reduced material layout. Cascades follow the animated blades, and prepared point
-  shadows reuse their instance stream at rest. [Foliage shaders](docs/SHADERS.md#foliage-colour)
+  shadows reuse their instance stream at rest. Each foliage discard exits the fragment entry immediately,
+  which prevents stale attachment writes on Metal. [Foliage shaders](docs/SHADERS.md#foliage-colour)
 - Entity silhouettes and rigid and skinned target outlines load compiled Slang shaders on Vulkan, Metal
   and Direct3D 11. Silhouettes preserve motion and visibility buffers. Both visible masks compute the
   depth slope before discard. Rigid masks pass UV gradients calculated before the interior cut to the alpha

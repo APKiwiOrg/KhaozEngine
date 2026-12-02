@@ -5,17 +5,6 @@
 #include <future>
 #include <latch>
 
-namespace khaoz::vulkan {
-
-struct device_activity_fixture {
-    static bool has_active_work(device& owner) {
-        std::lock_guard lock(owner.activity_mutex_);
-        return owner.active_operations_ != 0;
-    }
-};
-
-} // namespace khaoz::vulkan
-
 namespace {
 
 using namespace khaoz::gpu;
@@ -37,16 +26,13 @@ class worker_release {
 };
 
 struct held_driver {
-    explicit held_driver(device& owner)
-        : owner_(owner), original_resolve(owner.api.vkCmdResolveImage), original_idle(owner.api.vkDeviceWaitIdle) {
+    explicit held_driver(device& owner) : owner_(owner), original_resolve(owner.api.vkCmdResolveImage) {
         current = this;
         owner.api.vkCmdResolveImage = resolve;
-        owner.api.vkDeviceWaitIdle = wait_idle;
     }
 
     ~held_driver() {
         owner_.api.vkCmdResolveImage = original_resolve;
-        owner_.api.vkDeviceWaitIdle = original_idle;
         current = nullptr;
     }
 
@@ -59,22 +45,11 @@ struct held_driver {
         current->original_resolve(commands, source, read, target, write, count, regions);
     }
 
-    static VKAPI_ATTR VkResult VKAPI_CALL wait_idle(VkDevice owner) {
-        current->idle_reached = true;
-        current->idle_ready.count_down();
-        current->resume_idle.wait();
-        return current->original_idle(owner);
-    }
-
     device& owner_;
     const PFN_vkCmdResolveImage original_resolve;
-    const PFN_vkDeviceWaitIdle original_idle;
     std::atomic_bool resolve_reached{};
-    std::atomic_bool idle_reached{};
     std::latch resolve_ready{1};
     worker_release resume_resolve;
-    worker_release resume_idle;
-    std::latch idle_ready{1};
     static inline held_driver* current{};
 };
 
@@ -91,7 +66,6 @@ struct release_workers {
 
     ~release_workers() {
         driver.resume_resolve.open();
-        driver.resume_idle.open();
         mip.resume.open();
     }
 };
@@ -139,6 +113,7 @@ TEST_SUITE("GpuWait") {
         const std::weak_ptr<texture> watched = registry().get<texture>(gpu.id, mip, KHAOZ_GPU_KIND_TEXTURE);
         held_driver driver(*backend);
         mip_waiter waiter;
+        std::latch close_started{1};
         bool released_at_teardown = false;
 
         std::future<khaoz_status> resolving;
@@ -190,24 +165,21 @@ TEST_SUITE("GpuWait") {
 
         REQUIRE(waiter.reached);
         detaching = std::async(std::launch::async, [&] {
-            const auto result = call(nullptr, [&] {
+            return call(nullptr, [&] {
                 std::unique_lock lock(backend->mutex);
+                close_started.count_down();
                 backend->close(lock);
                 auto children = registry().detach_device(gpu.id);
                 lock.unlock();
                 children.clear();
                 released_at_teardown = watched.expired();
             });
-            if (!driver.idle_reached)
-                driver.idle_ready.count_down();
-            return result;
         });
-        driver.idle_ready.wait();
+        close_started.wait();
         driver.resume_resolve.open();
-        const auto resolve_status = resolving.get();
-        if (device_activity_fixture::has_active_work(*backend))
+        if (use_lease)
             waiter.resume.open();
-        driver.resume_idle.open();
+        const auto resolve_status = resolving.get();
         const auto detach_status = detaching.get();
         waiter.resume.open();
         const auto mip_status = generating.get();

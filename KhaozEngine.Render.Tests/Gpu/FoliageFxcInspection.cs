@@ -81,7 +81,7 @@ internal sealed class FoliageFxcInspection
         void WriteSignature(string stage, Signature[] rows)
         {
             string values = string.Join(";", rows.Select(row =>
-                $"{row.Semantic},{row.Index},{row.Register},{row.Mask:X},{(int)row.ComponentType}"));
+                $"{row.Semantic},{row.Index},{row.Register},{row.Mask:X},{row.ComponentType}"));
             writer.WriteLine($"FOLIAGEFXCSIGNATURE|{name}|{stage}|{values}");
         }
     }
@@ -90,20 +90,21 @@ internal sealed class FoliageFxcInspection
         widths.Select((width, index) => (semantic, index, width)).ToArray();
 
     static void AssertEndpoint(string semantic, int[] widths, Signature[] reflected) =>
-        Assert.Equal(Expected(semantic, widths).Select(shape => (shape, RegisterComponentType.Float32)),
+        Assert.Equal(Expected(semantic, widths).Select(shape => (shape, (int)RegisterComponentType.Float32)),
             reflected.Select(row => (row.Shape, row.ComponentType)));
 
     // FXC enumerates packed rows in register order, which can place TEXCOORD8 in register 3.
     static IEnumerable<(string Semantic, int Index, int Width)> VaryingShapes(Signature[] rows) =>
         rows.OrderBy(row => row.Semantic == "SV_POSITION").ThenBy(row => row.Index).Select(row => row.Shape);
 
-    readonly record struct Signature(string Semantic, int Index, int Register, uint Mask, RegisterComponentType ComponentType)
+    // A Vortice enum field can load Direct3D interop during test discovery off Windows.
+    readonly record struct Signature(string Semantic, int Index, int Register, uint Mask, int ComponentType)
     {
         internal (string Semantic, int Index, int Width) Shape => (Semantic, Index, BitOperations.PopCount(Mask));
 
         [SupportedOSPlatform("windows")]
         internal static Signature From(ShaderParameterDescription row) =>
             new(row.SemanticName.ToUpperInvariant(), (int)row.SemanticIndex, (int)row.Register,
-                (uint)row.UsageMask, row.ComponentType);
+                (uint)row.UsageMask, (int)row.ComponentType);
     }
 }

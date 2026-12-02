@@ -10,6 +10,7 @@
 #include "loader.hpp"
 #include "memory.hpp"
 #include "shader_module_cache.hpp"
+#include "texture_map_lock.hpp"
 #include "texture_support.hpp"
 #include "validation.hpp"
 
@@ -185,6 +186,7 @@ class device final : public gpu::backend_device {
     void release_completed(std::unique_lock<std::mutex>& lock, uint64_t cutoff,
                            std::optional<khaoz_gpu_handle> disposed = {});
     void deliver_validation(bool skip_if_busy = false) noexcept { validation_.deliver(token_, skip_if_busy); }
+    std::unique_lock<std::mutex> lock_texture_map() { return texture_map_lock_.acquire(mutex); }
 
     template <class F> auto while_unlocked(std::unique_lock<std::mutex>& lock, F operation) {
         const unlocked_operation active{*this, lock};
@@ -206,6 +208,9 @@ class device final : public gpu::backend_device {
     VkPhysicalDeviceFeatures enabled_features{};
 
   private:
+    friend class texture_map_test_access;
+    texture_map_lock texture_map_lock_;
+
     class active_operation {
       public:
         explicit active_operation(device& owner);

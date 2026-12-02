@@ -199,7 +199,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_
 
         if (device == nullptr)
             device = device_for(owner);
-        std::unique_lock lock(device->mutex);
+        auto lock = device->lock_texture_map();
         device->require_live();
         auto target = texture_for(owner, id);
         require_map_closed(target->staging->mapping_mode(), {id, mode});

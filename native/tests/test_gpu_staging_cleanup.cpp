@@ -6,6 +6,23 @@
 #include <future>
 #include <latch>
 
+namespace khaoz::vulkan {
+
+class texture_map_test_access {
+    using event = texture_map_lock::event;
+
+  public:
+    static void observe(device& owner) { owner.texture_map_lock_.event_.store(event::observing); }
+    static void returned(device& owner) { owner.texture_map_lock_.signal(event::returned); }
+    static bool returned_without_acquiring(device& owner) {
+        auto& observed = owner.texture_map_lock_.event_;
+        observed.wait(event::observing);
+        return observed.load() == event::returned;
+    }
+};
+
+} // namespace khaoz::vulkan
+
 namespace {
 
 using namespace khaoz::gpu;
@@ -87,7 +104,22 @@ TEST_SUITE("GpuWait") {
             CHECK(refusal.existing_map_mode == KHAOZ_GPU_MAP_WRITE);
 
             khaoz_gpu_texture_mapping mapping{};
-            const auto mapped = khaoz_gpu_texture_try_map(gpu.id, id, 0, KHAOZ_GPU_MAP_READ, &mapping, &refusal);
+            const auto owner = device_for(gpu.id);
+            std::future<khaoz_status> map;
+            bool returned_without_waiting = false;
+            {
+                const std::unique_lock held(owner->mutex);
+                texture_map_test_access::observe(*owner);
+                map = std::async(std::launch::async, [&] {
+                    const auto result =
+                        khaoz_gpu_texture_try_map(gpu.id, id, 0, KHAOZ_GPU_MAP_READ, &mapping, &refusal);
+                    texture_map_test_access::returned(*owner);
+                    return result;
+                });
+                returned_without_waiting = texture_map_test_access::returned_without_acquiring(*owner);
+            }
+            const auto mapped = map.get();
+            CHECK(returned_without_waiting);
             CHECK(mapped == KHAOZ_ERROR_INVALID_ARGUMENT);
             CHECK(refusal.reason == KHAOZ_GPU_REASON_ALREADY_MAPPED);
             CHECK(refusal.existing_map_mode == KHAOZ_GPU_MAP_WRITE);

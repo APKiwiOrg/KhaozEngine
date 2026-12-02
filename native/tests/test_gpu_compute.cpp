@@ -1,3 +1,4 @@
+#include "gpu/abi_u32.hpp"
 #include "gpu_test_device.hpp"
 
 #include <array>
@@ -33,8 +34,9 @@ struct program_request {
 };
 
 khaoz_gpu_handle compute_layout(const headless& device, khaoz_gpu_resource_kind kind, bool dynamic = false) {
-    const khaoz_gpu_resource_layout_element element{sizeof(element), KHAOZ_GPU_DESCRIPTOR_VERSION, kind,
-                                                    KHAOZ_GPU_SHADER_COMPUTE, dynamic ? 1u : 0u};
+    const khaoz_gpu_resource_layout_element element{sizeof(element), KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                    khaoz::gpu::abi_u32(kind), KHAOZ_GPU_SHADER_COMPUTE,
+                                                    dynamic ? 1u : 0u};
     const khaoz_gpu_resource_layout_desc description{sizeof(description), KHAOZ_GPU_DESCRIPTOR_VERSION, &element, 1};
     khaoz_gpu_handle layout{};
     ok(khaoz_gpu_resource_layout_create(device.id, &description, &layout, nullptr));

@@ -36,6 +36,7 @@ class uniform_frames {
     }
 
   private:
+    // NOLINTNEXTLINE(performance-enum-size): a 32-bit status keeps the lock-free cursor free of padding bytes.
     enum class phase : uint32_t { unwritten, written, submitted };
     struct frame_cursor {
         uint32_t segment{};

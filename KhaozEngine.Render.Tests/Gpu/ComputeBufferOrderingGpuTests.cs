@@ -32,21 +32,6 @@ namespace KhaozEngine.Tests.Gpu
             public uint Pad0, Pad1, Pad2;
         }
 
-        // The total read in the VERTEX stage, so the draw is a storage reader of what the second pass wrote.
-        const string TotalVert = @"#version 450
-layout(std430, set = 0, binding = 0) readonly buffer TotalBuf { uint Total[]; };
-layout(location = 0) out vec4 vColour;
-void main() {
-    vec2 p = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-    vColour = Total[0] == 8390656u ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
-}";
-
-        const string Frag = @"#version 450
-layout(location = 0) in vec4 vColour;
-layout(location = 0) out vec4 oColour;
-void main() { oColour = vColour; }";
-
         static GpuShaderBundle OrderingPrograms()
             => GpuShaderBundle.FromAssembly(typeof(ComputeBufferOrderingGpuTests).Assembly);
 
@@ -58,10 +43,11 @@ void main() { oColour = vColour; }";
             Assert.True(device.Capabilities.SupportsCompute, $"{device.Backend} reports no compute support");
             IGpuResourceFactory f = device.Factory;
 
-            using IGpuComputeShader shader = f.CreateComputeShaderFromSpirv(ComputeShaders.Reduce);
+            var programs = OrderingPrograms();
+            using IGpuComputeShader shader = f.CreateComputeShader(programs.GetCompute("compute-order-reduce"));
             using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Compute),
-                new GpuResourceLayoutElement("SrcBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute),
+                new GpuResourceLayoutElement("SrcBuf", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Compute),
                 new GpuResourceLayoutElement("DstBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
             using IGpuComputePipeline reduce = f.CreateComputePipeline(new GpuComputePipelineDescription(shader, layout));
 
@@ -86,7 +72,7 @@ void main() { oColour = vColour; }";
             using IGpuResourceLayout readerLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("TotalBuf", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Vertex)));
             using IGpuResourceSet readerSet = f.CreateResourceSet(new GpuResourceSetDescription(readerLayout, total));
-            using IGpuShaderSet readerShaders = f.CreateShadersFromSpirv(TotalVert, Frag);
+            using IGpuShaderSet readerShaders = f.CreateShaders(programs.Get("compute-order-total"));
             using IGpuPipeline reader = f.CreateGraphicsPipeline(Pipeline(readerShaders, fb, readerLayout));
 
             // ONE list, ONE submission: pass 1, pass 2 reading pass 1's partials, and a draw reading pass 2's total.

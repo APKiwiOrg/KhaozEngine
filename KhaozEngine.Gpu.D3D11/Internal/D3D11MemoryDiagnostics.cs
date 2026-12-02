@@ -25,20 +25,10 @@ internal sealed class D3D11MemoryDiagnostics : IGpuResourceMemoryDiagnostics
             texels = checked(texels + (ulong)D3D11UploadBounds.MipDimension(d.Width, mip)
                 * D3D11UploadBounds.MipDimension(d.Height, mip));
         if (mips > 32) texels = checked(texels + mips - 32);
-        ulong bytes = checked(texels * D3D11UploadBounds.ArraySlices(d) * TexelBytes(d.Format) * d.SampleCount);
+        ulong bytes = checked(texels * D3D11UploadBounds.ArraySlices(d)
+            * D3D11UploadBounds.TexelBytes(d.Format) * d.SampleCount);
         return Track(0, bytes, (d.Usage & GpuTextureUsage.Staging) != 0 ? bytes : 0);
     }
-
-    // DXGI R32G8X24 is 64 bits. These are packed texel bytes, never native row pitch or allocation size.
-    static uint TexelBytes(GpuPixelFormat format) => format switch
-    {
-        GpuPixelFormat.R8UNorm => 1,
-        GpuPixelFormat.R16G16B16A16Float or GpuPixelFormat.D32FloatS8UInt => 8,
-        GpuPixelFormat.R32G32B32A32Float => 16,
-        GpuPixelFormat.R8G8B8A8UNorm or GpuPixelFormat.B8G8R8A8UNorm or GpuPixelFormat.R32Float
-            or GpuPixelFormat.D24UNormS8UInt or GpuPixelFormat.R16G16Float => 4,
-        _ => throw new ArgumentOutOfRangeException(nameof(format))
-    };
 
     IDisposable Track(ulong buffers, ulong textures, ulong staging)
     {

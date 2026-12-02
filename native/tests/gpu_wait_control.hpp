@@ -53,6 +53,12 @@ class wait_control {
         return observe<gpu_fixture_mipmap_state>("gpu_fixture_mipmap_view_state");
     }
 
+    gpu_fixture_setup_lifetime setup_texture_state() const {
+        return observe<gpu_fixture_setup_lifetime>("gpu_fixture_setup_texture_state");
+    }
+
+    uint32_t upload_target_state() const { return observe<uint32_t>("gpu_fixture_upload_target_state"); }
+
     gpu_fixture_geometry_lifetime geometry_lifetime() const {
         return observe<gpu_fixture_geometry_lifetime>("gpu_fixture_geometry_lifetime_state");
     }

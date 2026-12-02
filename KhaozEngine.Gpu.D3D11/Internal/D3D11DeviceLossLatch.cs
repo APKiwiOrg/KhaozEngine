@@ -130,10 +130,19 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// </summary>
         internal bool Check(int hresult, string site)
         {
+            bool lost = Capture(hresult, site, out Notification notification);
+            notification.Deliver();
+            return lost;
+        }
+
+        internal bool Capture(int hresult, string site, out Notification notification)
+        {
+            notification = default;
             if (IsLost) return true;
             if (!D3D11DeviceLossCodes.IsDeviceLoss(hresult)) return false;
 
-            return Latch(hresult, site);
+            Latch(hresult, site, out notification);
+            return true;
         }
 
         /// <summary>
@@ -157,21 +166,25 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         {
             if (IsLost) return true;
 
-            int reason = ReadReason();
-            if (reason == D3D11DeviceLossCodes.Ok) return false;
+            int reason = ReadReason(out Exception? readFault);
+            if (reason == D3D11DeviceLossCodes.Ok)
+            {
+                ReportReadFault(readFault);
+                return false;
+            }
 
-            return Latch(reason, site, reason);
+            Latch(reason, site, out Notification notification, reason);
+            notification.Deliver();
+            return true;
         }
 
-        // The once-only gate. CompareExchange rather than a lock, because the losing thread has nothing to wait
-        // for: the device is dead either way and the winner has already read the only answer worth having.
-        bool Latch(int observedHresult, string site, int? knownReason = null)
+        void Latch(int observedHresult, string site, out Notification notification, int? knownReason = null)
         {
-            if (Interlocked.CompareExchange(ref _state, Lost, NotLost) != NotLost) return true;
+            notification = default;
+            if (Interlocked.CompareExchange(ref _state, Lost, NotLost) != NotLost) return;
 
-            // IMMEDIATELY, and before anything else at all. Every line below this one is a call that could raise
-            // its own error and overwrite what the runtime is holding, which is the exact failure G3 is about.
-            int reason = knownReason ?? ReadReason();
+            Exception? readFault = null;
+            int reason = knownReason ?? ReadReason(out readFault);
 
             Volatile.Write(ref _observedHresult, observedHresult);
             Volatile.Write(ref _removedReason, reason);
@@ -188,30 +201,44 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             // between the two and find a latch that says lost with nothing readable in it.
             _liveness.MarkDead();
 
-            _log.Error($"The Direct3D 11 device was LOST, first noticed at {Site} "
-                + $"(the call returned {D3D11DeviceLossCodes.Token(observedHresult)}). GetDeviceRemovedReason "
-                + $"says: {D3D11DeviceLossCodes.Describe(reason)}. Every later release on this device is now a "
-                + "no-op, fences read as signaled, and drains do nothing. This reason is in the telemetry session "
-                + "header for this run.");
-            return true;
+            notification = new Notification(this, readFault);
         }
 
-        // Never allowed to throw: a reason read that faults during a device loss would replace the diagnostic
-        // with a second, less informative failure at exactly the moment the first one mattered. An unreadable
-        // reason is reported as S_OK by the interface contract, and the catch here is the belt to that brace,
-        // because the implementation is interop against a device that has just died.
-        int ReadReason()
+        void ReportLoss(Exception? readFault)
         {
+            ReportReadFault(readFault);
+            _log.Error($"The Direct3D 11 device was LOST, first noticed at {Site} "
+                + $"(the call returned {D3D11DeviceLossCodes.Token(ObservedHresult)}). GetDeviceRemovedReason "
+                + $"says: {D3D11DeviceLossCodes.Describe(RemovedReason)}. Every later release on this device is now a "
+                + "no-op, fences read as signaled, and drains do nothing. This reason is in the telemetry session "
+                + "header for this run.");
+        }
+
+        void ReportReadFault(Exception? readFault)
+        {
+            if (readFault is null) return;
+
+            _log.Warn("GetDeviceRemovedReason threw while reporting a Direct3D 11 device loss, so this "
+                + $"session cannot say why the device went. It threw {readFault.GetType().Name}: {readFault.Message}");
+        }
+
+        int ReadReason(out Exception? readFault)
+        {
+            readFault = null;
             try
             {
                 return _reason.GetDeviceRemovedReason();
             }
             catch (Exception ex)
             {
-                _log.Warn("GetDeviceRemovedReason threw while reporting a Direct3D 11 device loss, so this "
-                    + $"session cannot say why the device went. It threw {ex.GetType().Name}: {ex.Message}");
+                readFault = ex;
                 return D3D11DeviceLossCodes.Ok;
             }
+        }
+
+        internal readonly struct Notification(D3D11DeviceLossLatch? owner, Exception? readFault)
+        {
+            internal void Deliver() => owner?.ReportLoss(readFault);
         }
     }
 }

@@ -13,6 +13,7 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class MslDiscardTerminationTests
 {
     const string Helper = "void cut() { discard_fragment(); }\n";
+    const string Discard = @"\bdiscard_fragment\s*\(\s*\)\s*;";
 
     [Theory]
     [InlineData("fragment main0_out main0(main0_in in [[stage_in]])\n{\n    main0_out out = {};\n    if (a) { discard_fragment(); }\n    return out;\n}\n",
@@ -50,19 +51,26 @@ public sealed class MslDiscardTerminationTests
         Assert.Equal(total, Count(msl, "{ discard_fragment(); return"));
     }
 
-    public static IEnumerable<object[]> FoliageKeys => BundledFragmentDerivativeTests.FoliageKeys()
-        .Select(key => new object[] { key.Id, key.Variant });
+    public static IEnumerable<object[]> FragmentKeys => BundledRender3DFragmentKeys.All()
+        .Select(key => new object[] { key.Id, key.Variant, key.Discards });
 
-    [Theory, MemberData(nameof(FoliageKeys))]
+    [Fact]
+    public void RosterCoversEveryBundledRender3DFragment()
+    {
+        var bundle = (GpuShaderBundle)Render3DShaderBundle.Source;
+        Assert.Equal(BundledRender3DFragmentKeys.All().Select(key => (key.Id, key.Variant)).Order(),
+            bundle.Programs.Select(program => (program.Id, program.Variant)).Order());
+    }
+
+    [Theory, MemberData(nameof(FragmentKeys))]
     [Trait("Issue", "1411")]
-    public void BundledFoliageDiscardsReturnFromTheFragmentEntry(string id, string variant)
+    [Trait("Issue", "2024")]
+    public void BundledDiscardsReturnFromTheFragmentEntry(string id, string variant, bool discardsExpected)
     {
         var fragment = Render3DShaderBundle.Get(id, variant).Fragment;
         string msl = Regex.Replace(fragment.Msl, @"//[^\r\n]*|/\*[\s\S]*?\*/", " ");
-        const string discard = @"\bdiscard_fragment\s*\(\s*\)\s*;";
-        int discards = Regex.Matches(msl, discard).Count;
-        if (id is "foliage.opaque" or "foliage.opaque-motion" or "foliage.prepared-opaque"
-            or "foliage.prepared-opaque-motion" or "foliage.cascade" or "foliage.prepared-cascade")
+        int discards = Regex.Matches(msl, Discard).Count;
+        if (!discardsExpected)
         {
             Assert.Equal(0, discards);
             return;
@@ -79,7 +87,7 @@ public sealed class MslDiscardTerminationTests
             @"\A\[\[fragment\]\]\s+(?<type>\w+)\s+" + Regex.Escape(fragment.EntryPoint) + @"\s*\(");
         Assert.True(signature.Success);
         string entryBody = msl[body..end];
-        var sites = Regex.Matches(entryBody, discard);
+        var sites = Regex.Matches(entryBody, Discard);
         Assert.Equal(discards, sites.Count);
         var result = new MslNeutralDiscardReturn(msl, entryBody, signature.Groups["type"].Value);
         Assert.All(sites, site => Assert.True(result.IsNeutralExit(site.Index + site.Length),

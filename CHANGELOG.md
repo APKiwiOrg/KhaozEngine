@@ -40,6 +40,17 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   tile-edit and coverage tools run without it. [Using KhaozEngine](docs/USING-KHAOZENGINE.md)
 - The managed Vulkan diagnostic path enforces the 1.3 floor with a structured refusal.
   Instance-based global entry point resolution avoids a crash on Vulkan 1.0 loaders.
+- Completed staging readback on managed Vulkan, Direct3D 11 and Metal refuses an open write map with
+  `AlreadyMapped` and reports both map modes. A read-only map can share an active transient read on Metal
+  and coherent Vulkan memory. Vulkan waits for the copy before invalidating non-coherent memory. Ordinary
+  managed Vulkan buffer maps refuse disposed buffers and buffers owned by another device. The opt-in Vulkan
+  candidate can reset a fence while its previous submission is pending.
+  [Vulkan](KhaozEngine.Gpu.Vulkan/README.md)
+- A Direct3D 11 staging write map now maps plain `WRITE`. It requested `WRITE_DISCARD`, which Direct3D 11 accepts
+  only on dynamic resources, so every staging write map failed with `D3D11MapResultException`.
+  [Direct3D 11](KhaozEngine.Gpu.D3D11/README.md)
+- Direct3D 11 `UpdateTexture` writes staging texture rows at the mapped pitch so a later readback sees the upload.
+  [Direct3D 11](KhaozEngine.Gpu.D3D11/README.md)
 - Terrain splat, plain tile ground, relief and hex relief load compiled Slang shaders, including their motion,
   shadow visibility and ambient diffuse variants. Relief programs still load on demand.
   [Shader programs](docs/SHADERS.md#lit-ground)

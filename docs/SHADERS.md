@@ -387,7 +387,11 @@ on a compute entry, or any `computePreciseMath` field is invalid.
 - Fragment derivatives and implicit-LOD samples execute in uniform control flow before any discard or
   pixel-dependent return. Water measures the footprint and shades reflected sky discs before triangle
   depth and optics rejection, then carries the prepared reflection into surface lighting. The SPIR-V
-  guard checks every bundled foliage, ground, outline and water fragment against this rule.
+  guard checks every bundled ground fragment and every family that discards against this rule.
+- Each discard belongs in the fragment entry and immediately returns a zero-initialized target result.
+  A shared helper returns its rejection decision to the entry. Metal can otherwise continue after the
+  discard and leave stale attachment data. The emitted MSL guard checks every Render3D fragment variant
+  against an independent roster, including variants that must emit zero discards.
 - Write shifts and masks with unsigned literals (`1u`). A signed literal reaches the HLSL as a 64-bit `L`
   literal.
 - A vertex stage that reads its vertex index takes `SV_VertexID` and, on SPIR-V, reads the `VertexIndex`

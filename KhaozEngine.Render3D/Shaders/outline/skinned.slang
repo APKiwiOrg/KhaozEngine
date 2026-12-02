@@ -43,15 +43,28 @@ MaskVaryings vertexMain(SkinnedOutlineVertex input)
 [shader("fragment")]
 float fullMask([[vk::location(0)]] float2 uv : TEXCOORD0) : SV_Target0
 {
-    if (!survivesAlpha(Draw.Params.x, Albedo, Samp, uv)) discard;
+    if (!survivesAlpha(Draw.Params.x, Albedo, Samp, uv))
+    {
+        discard;
+        return 0.0;
+    }
     return 1.0;
 }
 
 [shader("fragment")]
 VisibleMaskTargets visibleMask(MaskVaryings input)
 {
+    VisibleMaskTargets rejected = {};
     float depthSlope = fwidth(input.position.z);
-    if (!survivesAlpha(Draw.Params.x, Albedo, Samp, input.uv)) discard;
-    if (!survivesOutlineDissolve(Draw.Params.y, Draw.Params.z, input.worldPosition)) discard;
+    if (!survivesAlpha(Draw.Params.x, Albedo, Samp, input.uv))
+    {
+        discard;
+        return rejected;
+    }
+    if (!survivesOutlineDissolve(Draw.Params.y, Draw.Params.z, input.worldPosition))
+    {
+        discard;
+        return rejected;
+    }
     return visibleMaskTargets(input.position.z, depthSlope);
 }

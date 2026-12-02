@@ -153,7 +153,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (8), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (9), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -203,6 +203,9 @@ opaque 64-bit tokens. They are valid only in the
 creating process.
 The refusal record supplies a reason and, for ownership and kind refusals, the offending
 handle and the expected and actual identifiers. Vulkan call failures carry the function name and result.
+Dynamic-offset alignment and range refusals carry the ring base, range offset, caller offset,
+range length and segment stride in `khaoz_gpu_dynamic_offset_refusal`. Alignment bytes ride
+in the refusal limit. The Vulkan draw path also keeps its original unringed fields.
 The core thread-local error buffer also carries a human-readable diagnostic.
 
 The candidate supports buffer and texture upload, copy, staging map and fenced readback.
@@ -229,6 +232,20 @@ before dispatch. Only MSL payloads require a resource-kind-compatible Metal name
 unique index within that namespace. The refusal reason identifies the failed check, with field
 meanings documented in `khaoz_gpu.h`. The program handle is written on success. Vulkan currently
 refuses the new typed entries after validation and continues using its existing SPIR-V graphics entry.
+
+The compute pipeline descriptor names a compute program and a borrowed layout span in
+logical set order. The ABI checks the descriptor header, the span and the ownership and kinds
+of each token before backend dispatch. Pipeline creation publishes a compute pipeline token on
+success. The compute bind calls address separate pipeline and set state, with a caller byte
+offset for a dynamic binding and a zero set token for clearing a slot. Dispatch has one sized
+record with three unsigned group counts. Once the backend admits dispatch, the shared entry
+checks X, Y and Z in order against their respective backend limits. Zero is valid. An
+over-limit refusal reports the axis, count and limit. The managed bridge throws
+`ArgumentOutOfRangeException` with `ParamName` equal to `groupCountX`, `groupCountY` or
+`groupCountZ` and `ActualValue` equal to the rejected `uint` count.
+
+The dormant Vulkan candidate returns the typed feature refusal before a dispatch limit is
+available. The compute capability stays disabled.
 
 Texture setup batches initial layout transitions and uploads until the next submit, map or drain.
 Mip generation supports partial or full sampled 2D color chains with one layer and one sample.

@@ -115,7 +115,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 pipelineCache: null,
                 spirvBytes: null,
                 maxDynamicUniformBuffers,
-                framesInFlight,
+                framesInFlight, GpuDispatchLimits.FullUIntRange,
                 windowed);
         }
     }

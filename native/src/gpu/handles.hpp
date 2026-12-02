@@ -47,22 +47,37 @@ class handles {
         const auto expected_kind = abi_u32(kind);
         const auto item = slots_.inspect(id);
         if (!item) {
-            throw refusal_error{KHAOZ_ERROR_STALE_HANDLE,
-                                {KHAOZ_GPU_REASON_STALE, 0, id, 0, 0, expected_kind, 0, 0, 0, 0, 0, 0, 0, 0, nullptr},
-                                "The GPU handle is invalid or has been released"};
+            throw refusal_error{
+                KHAOZ_ERROR_STALE_HANDLE,
+                {KHAOZ_GPU_REASON_STALE, 0, id, 0, 0, expected_kind, 0, 0, 0, 0, 0, 0, 0, 0, nullptr, {}},
+                "The GPU handle is invalid or has been released"};
         }
         const auto actual_kind = item->kind();
         if ((expected_kind != 0 && actual_kind != expected_kind) ||
             (owner != 0 && actual_kind == abi_u32(KHAOZ_GPU_KIND_DEVICE))) {
             throw refusal_error{
                 KHAOZ_ERROR_WRONG_KIND,
-                {KHAOZ_GPU_REASON_KIND, 0, id, 0, 0, expected_kind, actual_kind, 0, 0, 0, 0, 0, 0, 0, nullptr},
+                {KHAOZ_GPU_REASON_KIND, 0, id, 0, 0, expected_kind, actual_kind, 0, 0, 0, 0, 0, 0, 0, nullptr, {}},
                 "The GPU handle has the wrong kind"};
         }
         if (item->owner != owner) {
             throw refusal_error{KHAOZ_ERROR_WRONG_OWNER,
-                                {KHAOZ_GPU_REASON_OWNER, 0, id, owner, item->owner, expected_kind, actual_kind, 0, 0, 0,
-                                 0, 0, 0, 0, nullptr},
+                                {KHAOZ_GPU_REASON_OWNER,
+                                 0,
+                                 id,
+                                 owner,
+                                 item->owner,
+                                 expected_kind,
+                                 actual_kind,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 nullptr,
+                                 {}},
                                 "The resource belongs to another device"};
         }
         return *item;

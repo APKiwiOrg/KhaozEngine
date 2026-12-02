@@ -42,6 +42,7 @@ public sealed partial class CandidateTests
         var candidateProvider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(
             KhaozEngineVulkan.CreateCandidate());
         using var device = candidateProvider.CreateHeadless(settings.WithAdapter(adapter)).Device;
+        Assert.Equal(control.Capabilities.ClipSpaceYInverted, device.Capabilities.ClipSpaceYInverted);
         Assert.Equal(control.Capabilities.MaxFragmentStorageBuffers, device.Capabilities.MaxFragmentStorageBuffers);
         AssertValidated(device);
     }

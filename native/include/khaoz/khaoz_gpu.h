@@ -98,8 +98,9 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_SCISSOR_COORDINATE = 67,
     /* binding: set slot, invalid_value: requested dynamic offset. */
     KHAOZ_GPU_REASON_DRAW_DYNAMIC_ELEMENT = 68,
-    /* binding: set, shader_stage: binding, invalid_value: dynamic offset, limit: alignment. */
-    /* expected_owner: descriptor offset, actual_owner: descriptor size, subject: buffer size. */
+    /* dynamic_offset: offset window, limit: alignment, binding: set, shader_stage: binding. */
+    /* Legacy unringed draw fields retain invalid_value: caller offset, expected_owner: range offset, */
+    /* actual_owner: range bytes and subject: buffer bytes. */
     KHAOZ_GPU_REASON_DRAW_DYNAMIC_ALIGNMENT = 69,
     KHAOZ_GPU_REASON_DRAW_DYNAMIC_RANGE = 70,
     /* binding: missing set slot. */
@@ -157,7 +158,10 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_SHADER_BINDING_DUPLICATE = 99,
     /* Metal binding refusals also carry expected_kind: supplied namespace, invalid_value: argument index. */
     KHAOZ_GPU_REASON_METAL_BINDING_NAMESPACE = 100,
-    KHAOZ_GPU_REASON_METAL_BINDING_DUPLICATE = 101
+    KHAOZ_GPU_REASON_METAL_BINDING_DUPLICATE = 101,
+    KHAOZ_GPU_REASON_COMPUTE_PIPELINE_NOT_BOUND = 102,
+    /* binding: zero-based axis, invalid_value: group count, limit: maximum, shader_stage: Compute. */
+    KHAOZ_GPU_REASON_DISPATCH_GROUP_COUNT = 103
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -192,7 +196,8 @@ enum khaoz_gpu_kind {
     KHAOZ_GPU_KIND_RESOURCE_SET = 9,
     KHAOZ_GPU_KIND_GRAPHICS_PIPELINE = 10,
     KHAOZ_GPU_KIND_FRAMEBUFFER = 11,
-    KHAOZ_GPU_KIND_COMPUTE_PROGRAM = 12
+    KHAOZ_GPU_KIND_COMPUTE_PROGRAM = 12,
+    KHAOZ_GPU_KIND_COMPUTE_PIPELINE = 13
 };
 
 enum khaoz_gpu_buffer_usage {
@@ -207,6 +212,15 @@ enum khaoz_gpu_buffer_usage {
 };
 
 enum khaoz_gpu_map_mode { KHAOZ_GPU_MAP_READ = 0, KHAOZ_GPU_MAP_WRITE = 1, KHAOZ_GPU_MAP_READ_WRITE = 2 };
+
+typedef struct khaoz_gpu_dynamic_offset_refusal {
+    uint64_t ring_base;
+    uint32_t range_offset;
+    uint32_t caller_offset;
+    uint32_t range_bytes;
+    /* Ring segment stride, zero when absent, or buffer bytes for the legacy unringed draw. */
+    uint32_t segment_stride;
+} khaoz_gpu_dynamic_offset_refusal;
 
 typedef struct khaoz_gpu_refusal {
     uint32_t reason;
@@ -225,6 +239,7 @@ typedef struct khaoz_gpu_refusal {
     uint64_t limit;
     /* Static UTF-8 operation name when driver_result comes from a native call. Otherwise NULL. */
     const char* driver_call;
+    khaoz_gpu_dynamic_offset_refusal dynamic_offset;
 } khaoz_gpu_refusal;
 
 enum khaoz_gpu_validation_mode {
@@ -493,6 +508,22 @@ typedef struct khaoz_gpu_graphics_program_desc {
     uint32_t binding_count;
 } khaoz_gpu_graphics_program_desc;
 
+typedef struct khaoz_gpu_compute_pipeline_desc {
+    uint32_t size;
+    uint32_t version;
+    khaoz_gpu_handle program;
+    const khaoz_gpu_handle* layouts;
+    uint32_t layout_count;
+} khaoz_gpu_compute_pipeline_desc;
+
+typedef struct khaoz_gpu_dispatch_desc {
+    uint32_t size;
+    uint32_t version;
+    uint32_t group_count_x;
+    uint32_t group_count_y;
+    uint32_t group_count_z;
+} khaoz_gpu_dispatch_desc;
+
 typedef struct khaoz_gpu_resource_layout_element {
     uint32_t size;
     uint32_t version;
@@ -718,6 +749,24 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_program_create(khaoz_gpu_ha
                                                                     const khaoz_gpu_graphics_program_desc* desc,
                                                                     khaoz_gpu_handle* program,
                                                                     khaoz_gpu_refusal* refusal);
+/* The layout span is in logical set order and is borrowed for the duration of the call. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_compute_pipeline_create(khaoz_gpu_handle device,
+                                                                    const khaoz_gpu_compute_pipeline_desc* desc,
+                                                                    khaoz_gpu_handle* pipeline,
+                                                                    khaoz_gpu_refusal* refusal);
+/* Compute binds never change graphics binds. A zero set token clears a compute slot. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_compute_pipeline(khaoz_gpu_handle device,
+                                                                          khaoz_gpu_handle commands,
+                                                                          khaoz_gpu_handle pipeline,
+                                                                          khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_compute_resource_set(khaoz_gpu_handle device,
+                                                                              khaoz_gpu_handle commands,
+                                                                              khaoz_gpu_handle set, uint32_t slot,
+                                                                              uint32_t dynamic_offset,
+                                                                              khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_dispatch(khaoz_gpu_handle device, khaoz_gpu_handle commands,
+                                                              const khaoz_gpu_dispatch_desc* groups,
+                                                              khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create(khaoz_gpu_handle device,
                                                                      const khaoz_gpu_graphics_pipeline_desc* desc,
                                                                      khaoz_gpu_handle* pipeline,

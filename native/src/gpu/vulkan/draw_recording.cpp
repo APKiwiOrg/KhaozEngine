@@ -73,10 +73,11 @@ void require_dynamic_window(const device& owner, const bound_buffer& window, uni
         outside ? abi_u32(KHAOZ_GPU_REASON_DRAW_DYNAMIC_RANGE) : abi_u32(KHAOZ_GPU_REASON_DRAW_DYNAMIC_ALIGNMENT);
     details.binding = binding.set;
     details.shader_stage = binding.binding;
-    details.invalid_value = binding.offset;
-    details.expected_owner = window.offset;
-    details.actual_owner = window.size;
-    details.subject = window.target->size;
+    details.dynamic_offset = {0, window.offset, binding.offset, window.size, window.target->size};
+    details.invalid_value = details.dynamic_offset.caller_offset;
+    details.expected_owner = details.dynamic_offset.range_offset;
+    details.actual_owner = details.dynamic_offset.range_bytes;
+    details.subject = details.dynamic_offset.segment_stride;
     details.limit = alignment;
     throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The dynamic buffer offset is invalid"};
 }

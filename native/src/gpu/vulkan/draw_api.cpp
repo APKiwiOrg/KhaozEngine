@@ -1,5 +1,5 @@
 #include "dispatch.hpp"
-#include "resource_set.hpp"
+#include "resource_set_bind.hpp"
 
 using namespace khaoz::gpu;
 using namespace khaoz::vulkan;
@@ -25,22 +25,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_graphics_resource_set(khaoz_gpu_h
         std::shared_ptr<resource_set> set;
         if (set_id != 0)
             set = registry().get<resource_set>(owner, set_id, KHAOZ_GPU_KIND_RESOURCE_SET);
-        const auto dynamic_count = set == nullptr ? 0u : set->layout->dynamic_uniform_count();
-        if (dynamic_offset != 0 && dynamic_count > 1)
-            refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "A set supports one dynamic uniform");
-        if (set != nullptr && dynamic_offset != 0 && dynamic_count == 0) {
-            khaoz_gpu_refusal details{};
-            details.reason = abi_u32(KHAOZ_GPU_REASON_DRAW_DYNAMIC_ELEMENT);
-            details.binding = slot;
-            details.invalid_value = dynamic_offset;
-            throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The set declares no dynamic offset"};
-        }
-        if (slot >= graphics_draw_state::set_slots) {
-            khaoz_gpu_refusal details{};
-            details.reason = abi_u32(KHAOZ_GPU_REASON_DRAW_SET_SLOT);
-            details.invalid_value = slot;
-            throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The resource set slot is out of range"};
-        }
+        require_set_bind(set.get(), {set_id, slot, dynamic_offset});
         if (list->active != nullptr && !list->sealed)
             list->active->set_graphics_resource_set(slot, set, dynamic_offset);
     });

@@ -19,6 +19,8 @@ internal static unsafe class CppGpuCall
         string message = Message(operation);
         Exception? shaderFailure = NativeGpuShaderRefusal.Translate(in refusal, message, paramName);
         if (shaderFailure is not null) throw shaderFailure;
+        Exception? recordingFailure = NativeGpuRecordingRefusal.Translate(in refusal, GpuBackendKind.VulkanNative, operation, message);
+        if (recordingFailure is not null) throw recordingFailure;
         throw (khaoz_gpu_reason)refusal.reason switch
         {
             KHAOZ_GPU_REASON_OWNER => new GpuResourceOwnershipArgumentException(
@@ -122,6 +124,7 @@ internal static unsafe class CppGpuCall
         khaoz_gpu_kind.KHAOZ_GPU_KIND_SAMPLER => "sampler",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_SHADER_PROGRAM => "shader program",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_COMPUTE_PROGRAM => "compute program",
+        khaoz_gpu_kind.KHAOZ_GPU_KIND_COMPUTE_PIPELINE => "compute pipeline",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_RESOURCE_LAYOUT => "resource layout",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_RESOURCE_SET => "resource set",
         khaoz_gpu_kind.KHAOZ_GPU_KIND_GRAPHICS_PIPELINE => "graphics pipeline",

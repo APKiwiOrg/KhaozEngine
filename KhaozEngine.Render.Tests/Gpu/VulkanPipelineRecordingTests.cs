@@ -8,6 +8,40 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class VulkanPipelineRecordingTests
 {
     [Theory]
+    [InlineData(33u, 16u, 8u, "groupCountX", 33u)]
+    [InlineData(32u, 17u, 8u, "groupCountY", 17u)]
+    [InlineData(32u, 16u, 9u, "groupCountZ", 9u)]
+    public void DispatchRefusesOverLimitCountsWithoutEndingThePass(uint x, uint y, uint z, string axis, uint rejected)
+    {
+        var fixture = new VulkanResourceFixture { DispatchLimits = new GpuDispatchLimits(32, 16, 8) };
+        using var colour = fixture.Factory.CreateTexture(
+            VulkanResourceFixture.Texture(64, 64, GpuTextureUsage.RenderTarget));
+        using var target = fixture.Factory.CreateFramebuffer(null, colour);
+        using var graphics = VulkanPipelineFixtures.Graphics(fixture);
+        using var compute = VulkanPipelineFixtures.Compute(fixture);
+        using var list = fixture.CreateList();
+
+        list.Begin();
+        list.SetFramebuffer(target);
+        list.SetPipeline(graphics);
+        list.SetComputePipeline(compute);
+        list.Draw(3);
+        Assert.True(list.Rendering.IsRendering);
+        fixture.Trace.Clear();
+
+        var refusal = Assert.Throws<ArgumentOutOfRangeException>(() => list.Dispatch(x, y, z));
+        Assert.Equal(axis, refusal.ParamName);
+        Assert.Equal(rejected, refusal.ActualValue);
+        Assert.Empty(fixture.Trace);
+        Assert.True(list.Rendering.IsRendering);
+
+        list.Dispatch(32, 0, 8);
+        Assert.Equal((32u, 0u, 8u), fixture.DrawEmitter.LastDispatch);
+        Assert.False(list.Rendering.IsRendering);
+        list.End();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ANullPipelineBindIsRefusedBeforeSpendingAnything(bool compute)

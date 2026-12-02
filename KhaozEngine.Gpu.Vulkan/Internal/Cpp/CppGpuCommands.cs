@@ -58,10 +58,4 @@ internal sealed unsafe partial class CppGpuCommands(CppGpuDevice owner, ulong ha
 
     public void ResolveTexture(IGpuTexture src, IGpuTexture dst) => throw Unsupported(nameof(ResolveTexture));
     public void ResolveTexture(IGpuTexture src, IGpuTexture dst, bool preserveSource) => throw Unsupported(nameof(ResolveTexture));
-    public void SetComputePipeline(IGpuComputePipeline p) => throw Unsupported(nameof(SetComputePipeline));
-    public void SetComputeResourceSet(uint slot, IGpuResourceSet set) => throw Unsupported(nameof(SetComputeResourceSet));
-    public void SetComputeResourceSet(uint slot, IGpuResourceSet set, uint dynamicOffset)
-        => throw Unsupported(nameof(SetComputeResourceSet));
-
-    public void Dispatch(uint groupCountX, uint groupCountY, uint groupCountZ) => throw Unsupported(nameof(Dispatch));
 }

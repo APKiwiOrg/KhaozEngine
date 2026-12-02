@@ -15,9 +15,10 @@ class texture_map_test_access {
     static void observe(device& owner) { owner.texture_map_lock_.event_.store(event::observing); }
     static void returned(device& owner) { owner.texture_map_lock_.signal(event::returned); }
     static bool returned_without_acquiring(device& owner) {
-        auto& observed = owner.texture_map_lock_.event_;
-        observed.wait(event::observing);
-        return observed.load() == event::returned;
+        auto& lock = owner.texture_map_lock_;
+        std::unique_lock observation(lock.observation_);
+        lock.observed_.wait(observation, [&] { return lock.event_.load() != event::observing; });
+        return lock.event_.load() == event::returned;
     }
 };
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 
@@ -19,15 +20,23 @@ class texture_map_lock {
     enum class event : std::uint8_t { inactive, observing, acquiring, returned };
     static_assert(std::atomic<event>::is_always_lock_free);
 
-    void signal(event value) noexcept {
+    void signal(event value) {
         // An inactive observer costs one relaxed load and branch on the path that takes the device mutex.
-        auto expected = event::observing;
-        if (event_.load(std::memory_order_relaxed) == expected &&
-            event_.compare_exchange_strong(expected, value, std::memory_order_release, std::memory_order_relaxed))
-            event_.notify_one();
+        if (event_.load(std::memory_order_relaxed) != event::observing)
+            return;
+        {
+            const std::lock_guard observation(observation_);
+            auto expected = event::observing;
+            if (!event_.compare_exchange_strong(expected, value, std::memory_order_release, std::memory_order_relaxed))
+                return;
+        }
+        observed_.notify_one();
     }
 
+    // The observer waits on a condition variable: MSVC's atomic wait imports WaitOnAddress, outside the runtime floor.
     std::atomic<event> event_{event::inactive};
+    std::mutex observation_;
+    std::condition_variable observed_;
 };
 
 } // namespace khaoz::vulkan

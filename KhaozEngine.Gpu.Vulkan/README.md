@@ -2025,7 +2025,9 @@ and pipeline diagnostics capabilities remain unavailable.
 
 The candidate's timestamp pool and command methods, including final-on-End, refuse with
 `GpuTimestampUnsupportedException`. The refusal identifies the backend and operation.
-Graphics and compute pipelines retain their immutable construction witnesses at creation.
+Graphics and compute pipelines retain their immutable construction witnesses at creation. The
+configuration digest is unavailable because the native ABI exposes only part of the effective
+diagnostic configuration.
 Compiler reads on either pipeline kind refuse with `VulkanFeatureException` and identify
 `BackendUnavailable`, the device and the pipeline handle. Headless settings freeze the capture
 request before device creation. A refused capture request identifies the requested feature.

@@ -2,6 +2,7 @@ using System;
 using System.Text.Json;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
+using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
@@ -77,6 +78,30 @@ public sealed partial class CandidateTests
             Assert.Equal(("compute", "main"), (stage.Stage, stage.EntryPoint));
             Assert.Equal((1u, 1u, 1u), (witness.LocalSizeX, witness.LocalSizeY, witness.LocalSizeZ));
         }
+    }
+
+    [NativeTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void PipelineWitnessReportsUnavailableEffectiveConfiguration(bool compute, bool validationArmed)
+    {
+        var provider = new CppVulkanProvider();
+        var settings = Assert.IsType<CppVulkanDiagnosticSettings>(provider.ResolveHeadlessSettings(new(false, false)));
+        var validation = validationArmed ? VulkanValidationMode.On : VulkanValidationMode.Off;
+        var startup = settings.Startup with { Validation = validation };
+        using var device = Assert.IsType<CppGpuDevice>(provider.CreateHeadless(settings with { Startup = startup }).Device);
+        Assert.Equal(validationArmed, device.ValidationState.Armed);
+        Assert.False(device.SupportsPipelineDiagnostics);
+
+        using var pipeline = CreateDiagnosticPipeline(device.Factory, compute);
+        var construction = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline);
+        var configuration = construction.ConstructionIdentity.DiagnosticConfigurationSha256;
+
+        Assert.Equal(GpuDiagnosticStatus.Unsupported, configuration.Status);
+        Assert.Null(configuration.Sha256);
+        Assert.False(string.IsNullOrWhiteSpace(configuration.Reason));
     }
 
     static CppGpuResource CreateDiagnosticPipeline(IGpuResourceFactory factory, bool compute)

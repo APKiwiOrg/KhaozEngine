@@ -54,7 +54,7 @@ internal sealed unsafe partial class CppGpuFactory
             throw Unsupported("Multisampling");
 
         var identity = VulkanPipelineIdentity.CandidateGraphics(shaders.DiagnosticIdentity, descriptions, spec);
-        var construction = VulkanPipelineDiagnostics.Production.Construction(identity, 0);
+        var construction = CppGpuDiagnosticPipeline.CreateConstructionIdentity(identity);
 
         fixed (ulong* layoutList = handles)
         fixed (khaoz_gpu_vertex_binding* bindingList = bindings)

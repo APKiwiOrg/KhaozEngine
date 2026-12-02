@@ -47,7 +47,7 @@ internal sealed unsafe partial class CppGpuFactory
         var handles = Array.ConvertAll(layouts, layout => layout.Handle);
         var identity = VulkanPipelineIdentity.CandidateCompute(shader.DiagnosticIdentity, descriptions,
             (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
-        var construction = VulkanPipelineDiagnostics.Production.Construction(identity, 0);
+        var construction = CppGpuDiagnosticPipeline.CreateConstructionIdentity(identity);
         var (status, handle, refusal) = NativeGpuCompute.CreatePipeline(device.Handle, shader.Handle, handles);
         CheckPipelineLimits(in refusal, nameof(CreateComputePipeline));
         if (refusal.reason == (uint)KHAOZ_GPU_REASON_PIPELINE_BINDINGS)

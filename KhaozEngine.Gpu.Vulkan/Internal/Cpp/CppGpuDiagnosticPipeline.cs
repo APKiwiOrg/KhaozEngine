@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Text.Json;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_gpu_diagnostic_read_kind;
@@ -11,7 +12,13 @@ internal abstract class CppGpuDiagnosticPipeline(CppGpuDevice owner, ulong handl
     GpuPipelineConstructionIdentity construction)
     : CppGpuResource(owner, handle, kind), IGpuPipelineDiagnostics, IGpuPipelineConstructionDiagnostics
 {
+    static readonly GpuDiagnosticDigest UnavailableConfiguration = new(null, GpuDiagnosticIdentityEncoding.ConfigurationDomain,
+        GpuDiagnosticStatus.Unsupported, "The native Vulkan ABI does not expose the effective device diagnostic configuration.");
+
     public GpuPipelineConstructionIdentity ConstructionIdentity { get; } = construction;
+
+    internal static GpuPipelineConstructionIdentity CreateConstructionIdentity(VulkanPipelineIdentity identity)
+        => VulkanPipelineDiagnostics.CreateConstructionIdentity(identity, UnavailableConfiguration);
 
     public unsafe GpuPipelineCompilerReport ReadCompilerReport()
     {

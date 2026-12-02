@@ -119,7 +119,7 @@ namespace KhaozEngine.Tests.Gpu
             {
                 release.Set();
                 holder.Join();
-                await probe;
+                await probe.WaitAsync(TimeSpan.FromSeconds(30));
             }
 
             Assert.False(busy);

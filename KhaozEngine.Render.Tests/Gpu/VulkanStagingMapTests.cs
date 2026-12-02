@@ -21,6 +21,8 @@ namespace KhaozEngine.Tests.Gpu
     public sealed class VulkanStagingMapTests
     {
         static readonly TimeSpan Watchdog = TimeSpan.FromSeconds(30);
+        // Bounds a whole contended scenario, so a regression holding the map gate fails rather than hangs the host.
+        static readonly TimeSpan ScenarioWatchdog = TimeSpan.FromMinutes(2);
 
         /// <summary>
         /// A TEXTURE MAPPING ANSWERS WITH THE SOFTWARE LAYOUT'S OWN NUMBERS (V-C7): the base plus the subresource
@@ -121,11 +123,11 @@ namespace KhaozEngine.Tests.Gpu
 
         [Fact]
         public Task AReadMapInvalidatesTheWholeNonCoherentBufferAfterTheCopy()
-            => CheckNonCoherentMapDuringReadback(dispose: false);
+            => Task.Run(() => CheckNonCoherentMapDuringReadback(dispose: false)).WaitAsync(ScenarioWatchdog);
 
         [Fact]
         public Task DisposingTheDeviceCancelsAWaitingReadMapWithoutInvalidating()
-            => CheckNonCoherentMapDuringReadback(dispose: true);
+            => Task.Run(() => CheckNonCoherentMapDuringReadback(dispose: true)).WaitAsync(ScenarioWatchdog);
 
         static async Task CheckNonCoherentMapDuringReadback(bool dispose)
         {
@@ -147,7 +149,7 @@ namespace KhaozEngine.Tests.Gpu
 
                 if (dispose)
                 {
-                    device.Dispose();
+                    await Task.Run(() => device.Dispose()).WaitAsync(Watchdog);
                     var refusal = await Assert.ThrowsAsync<ObjectDisposedException>(async () =>
                     {
                         _ = await mapping.WaitAsync(Watchdog);
@@ -157,7 +159,7 @@ namespace KhaozEngine.Tests.Gpu
                     return;
                 }
 
-                maps.EndReadback(staging);
+                await Task.Run(() => maps.EndReadback(staging)).WaitAsync(Watchdog);
                 var mapped = await mapping.WaitAsync(Watchdog);
                 Assert.Equal(staging.MappedPointer, mapped.Data);
                 Assert.Contains(new FakeVulkanMappedRange(allocation.Memory, allocation.Offset, allocation.Size),
@@ -166,7 +168,7 @@ namespace KhaozEngine.Tests.Gpu
             }
             finally
             {
-                maps.EndReadback(staging);
+                await Task.Run(() => maps.EndReadback(staging)).WaitAsync(Watchdog);
                 waitEntered.Set();
                 await entered;
                 _ = await Record.ExceptionAsync(() => mapping.WaitAsync(Watchdog));

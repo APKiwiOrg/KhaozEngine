@@ -18,15 +18,17 @@ public sealed class StagingTextureAdmissionGpuTests
         using var context = GpuDeviceContext.CreateHeadless();
         var device = context.GpuDevice;
         var fenced = Assert.IsAssignableFrom<IGpuFencedReadback>(device);
+        using var source = device.Factory.CreateTexture(
+            GpuTextureDescription.Texture2D(1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
         using var staging = device.Factory.CreateTexture(
             GpuTextureDescription.Texture2D(1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Staging));
         using var commands = device.Factory.CreateCommandList();
         using var fence = device.Factory.CreateFence();
 
         byte[] pixel = [12, 23, 34, 45];
-        device.UpdateTexture(staging, pixel, 0, 0, 1, 1);
-        commands.Begin();
-        commands.End();
+        device.UpdateTexture(source, pixel, 0, 0, 1, 1);
+        using (GpuRecording.Open(device, commands, nameof(StagingTextureAdmissionGpuTests)))
+            commands.CopyTexture(source, staging);
         device.Submit(commands, fence);
         device.WaitForIdle();
 

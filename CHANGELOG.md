@@ -9,13 +9,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 2026-12-02
 
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 10 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 11 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image and platform areas. Public GPU refusals identify unavailable
   native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
   results and validation sink reentry. [Native package](native/README.md)
 - Compute dispatches above a backend's workgroup count limit now report the rejected axis and count
-  before changing the recording. The opt-in C++ Vulkan candidate reports typed compute binding and
-  recording refusals while compute remains disabled. [GPU command lists](KhaozEngine.Gpu/README.md#refusals)
+  before changing the recording. [GPU command lists](KhaozEngine.Gpu/README.md#refusals)
+- The opt-in C++ Vulkan candidate records compute work and reports `SupportsCompute`. It supports dynamic
+  uniform offsets and reports the same descriptor limit refusals as the managed Vulkan provider.
+  [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
 - Headless frame loops on the opt-in C++ Vulkan candidate retire completed work at `Present()`
   and report device loss found there through `Diagnostics.IsDeviceLost`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
 - Image decoding uses the native stb_image decoder by default on those four RIDs.

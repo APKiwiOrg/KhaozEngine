@@ -33,6 +33,7 @@ class backend_device {
     virtual ~backend_device() = default;
     virtual backend_kind backend() const noexcept = 0;
     virtual void require_call(khaoz_gpu_handle owner) = 0;
+    virtual void frame_boundary(khaoz_gpu_handle owner);
 
     // Publish the token under the backend lifetime gate and consume borrowed spans before returning.
     virtual khaoz_gpu_handle create_shader_program(khaoz_gpu_handle owner, khaoz_gpu_kind,

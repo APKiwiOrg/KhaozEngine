@@ -451,7 +451,9 @@ empty frames. On macOS, held keys repeat and AppKit delivers scroll momentum. Re
 motion on both capture transitions. A later cursor restore still updates the hit-test position,
 and movement uses SDL's reported deltas. If the driver refuses to enable relative mode, the pointer
 stays uncaptured until a new capture request. A focus loss releases keys, buttons and capture
-before refocus. Wheel records always populate the legacy scroll axes. The Cocoa hook records precise scroll,
+before refocus. Wheel records always populate the legacy scroll axes with the stock provider's signs, so
+positive values scroll toward the top and left edges once the OS scroll direction setting, such as macOS
+natural scrolling, has been applied. The Cocoa hook records precise scroll,
 phase, momentum and magnification. The Win32 hook preserves wheel message anchors, fractional deltas and
 Control-wheel gestures. Each hook follows its own window and leaves regular OS processing in place. The SDL
 wheel record supplies the gesture sample when there is no hook, including on X11 and Wayland. Inspect

@@ -254,14 +254,13 @@ internal partial class SupportFootprintProof
         SupportFootprintResult.Refused(status, status == CapsuleFeatureStatus.CapacityExceeded ? _count : 0);
 
     /// <summary>Publishes the members with either all joins or the joins read by certification.</summary>
-    internal SupportFootprintResult Publish(IPhysicsWorld receiver, IPhysicsQueryLease lease,
-        Span<SupportFootprintMember> members, Span<ulong> joins, bool certificationJoins,
-        AuthoredSupportOutput authored = default)
+    internal SupportFootprintResult Evaluate(int rowCapacity, int joinCapacity, bool certificationJoins,
+        AuthoredSupportOutput authored)
     {
         if (_curvedWork.Failed) return Refused(CapsuleFeatureStatus.Unsupported);
         using var phase = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.SupportJoins);
         int stride = SupportFootprintResult.JoinWordsFor(_count);
-        if (_count > SupportFootprintResult.MaximumElements || members.Length < _count || joins.Length < _count * stride || !authored.Fits(_count))
+        if (_count > SupportFootprintResult.MaximumElements || rowCapacity < _count || joinCapacity < _count * stride || !authored.Fits(_count))
             return Refused(CapsuleFeatureStatus.CapacityExceeded);
         for (int index = 0; index < 2; index++)
         {
@@ -319,16 +318,18 @@ internal partial class SupportFootprintProof
         if (_curvedWork.Failed) return Refused(CapsuleFeatureStatus.Unsupported);
         int witnesses = 0;
         for (int i = 0; i < _count; i++) witnesses += _members[i].Value.WitnessCount;
-        SupportFootprintResult result = SupportFootprintResult.Completed(receiver, lease, _count, witnesses,
-            _verdicts[0], _verdicts[1]);
+        return SupportFootprintResult.Unstamped(_count, witnesses, _verdicts[0], _verdicts[1]);
+    }
+
+    internal void CopyTo(Span<SupportFootprintMember> members, Span<ulong> joins, AuthoredSupportOutput authored)
+    {
         for (int i = 0; i < _count; i++)
         {
             var member = _members[i];
             members[i] = member.Value;
             authored.Write(i, member.Polygon?.AuthoredElementId ?? member.Value.ElementId);
         }
-        matrix.CopyTo(joins);
-        return result;
+        _matrix.AsSpan(0, _count * SupportFootprintResult.JoinWordsFor(_count)).CopyTo(joins);
     }
 
     bool BandUncertain(double low, double high) =>

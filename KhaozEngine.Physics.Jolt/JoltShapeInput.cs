@@ -12,8 +12,8 @@ internal sealed class JoltShapeInput
     private readonly List<khaoz_vec3> _vertices = [];
     private readonly List<uint> _indices = [];
 
-    private readonly List<JoltEvidencePublisher.SourceLeaf> _authored = [];
-    internal JoltEvidencePublisher.SourceLeaf[] Authored => _authored.ToArray();
+    private readonly List<JoltAuthoredSource> _authored = [];
+    internal JoltAuthoredSource[] Authored => _authored.ToArray();
 
     internal JoltShapeInput(PhysicsShape shape)
     {
@@ -71,7 +71,7 @@ internal sealed class JoltShapeInput
             TriangleMeshShape mesh => (AddMesh(mesh), Vector3.Zero),
             _ => throw new NotSupportedException("This physics shape has no native representation."),
         };
-        _authored.Add(JoltEvidencePublisher.CaptureSourceLeaf(shape));
+        _authored.Add(JoltAuthoredSource.Capture(shape));
         _leaves.Add(new khaoz_shape_leaf_desc
         {
             kind = (uint)kind,

@@ -142,6 +142,20 @@ public readonly struct SupportFootprintResult
         FootVerdict = foot;
     }
 
+    internal static SupportFootprintResult Unstamped(int members, int witnesses, SupportProposalVerdict axis, SupportProposalVerdict foot) =>
+        new(members, witnesses, axis, foot);
+
+    private SupportFootprintResult(int members, int witnesses, SupportProposalVerdict axis, SupportProposalVerdict foot)
+    {
+        this = default;
+        Status = CapsuleFeatureStatus.Complete;
+        Members = members;
+        Witnesses = witnesses;
+        JoinWordsPerRow = JoinWordsFor(members);
+        AxisVerdict = axis;
+        FootVerdict = foot;
+    }
+
     /// <summary>Lets CorruptedResultMetadataAndForeignSourcesAreRejected change captured metadata without recapturing it.</summary>
     internal SupportFootprintResult WithCapturedMetadataForTests(IPhysicsWorld? source, Vector3 origin, long generation) =>
         new(this, source, origin, generation);

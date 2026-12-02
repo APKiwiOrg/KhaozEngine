@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Native;
 using Xunit;
@@ -80,6 +81,35 @@ public sealed class JoltProofIntervalTests
         Assert.Equal(1, rebased.Members);
         Assert.Equal(deck, members[0].Static);
         Assert.InRange(0.5 - origin.Y, members[0].DiscHeightLower, members[0].DiscHeightUpper);
+    }
+
+    [NativeTheory]
+    [InlineData("matching selection")]
+    [InlineData("omitted exclusion")]
+    [InlineData("previous frame")]
+    public void CallerBuiltFeatureIsNotCurrentOnAView(string scenario)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var deck = world.AddStatic(Deck, Pose.Identity);
+        using var view = world.CreateQueryViewExcludingStatics(scenario == "omitted exclusion" ? [deck] : []);
+        var capability = (IPhysicsCapsuleFeatures)view;
+        var leases = (IPhysicsQueryLeaseSource)view;
+        long generation;
+        using (var original = leases.AcquireQueryReadLease())
+            generation = original.GeometryGeneration;
+        var leaf = new InstalledColliderLeaf(deck.Value, 0, 0, Pose.Identity, Deck, default, new(-1), new(1), 0, true);
+        Assert.True(PhysicsEvidenceSnapshot.TryCreate(generation, [leaf], [leaf.Key], out var snapshot, world));
+        var selection = new PhysicsSelection(generation, SourceWorld: world);
+        if (scenario == "previous frame") world.Rebase(new(8, 4, -8));
+
+        using var current = leases.AcquireQueryReadLease();
+        var result = PhysicsProofQueries.QueryCapsuleFeature(new(snapshot, selection), deck, Probe, OnDeck,
+            Band, 1, new int[1]).Result;
+        Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+        Assert.Equal(1, result.Written);
+        var refusal = Assert.Throws<PhysicsEvidenceCurrentnessException>(
+            () => capability.AssertFeatureCurrent(result, current));
+        Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongReceiver, refusal.Reason);
     }
 
     private static void AssertProof(IPhysicsWorld receiver, IPhysicsQueryLease lease, StaticHandle deck, string proof,

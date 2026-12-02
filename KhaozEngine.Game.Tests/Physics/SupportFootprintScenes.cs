@@ -98,6 +98,18 @@ internal sealed class SupportFootprintScene : IDisposable
 
 internal static class SupportFootprintScenes
 {
+    internal static SupportFootprintResult PublishTestFootprint(SupportFootprintCollector collector,
+        IPhysicsWorld receiver, IPhysicsQueryLease lease, Span<SupportFootprintMember> members, Span<ulong> joins,
+        bool certificationJoins)
+    {
+        var payload = collector.Evaluate(members.Length, joins.Length, certificationJoins, default);
+        if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
+        var result = SupportFootprintResult.Completed(receiver, lease, payload.Members, payload.Witnesses,
+            payload.AxisVerdict, payload.FootVerdict);
+        collector.CopyTo(members, joins, default);
+        return result;
+    }
+
     internal static SupportFootprintScene HiddenCrate(FootprintPartition partition, bool reverse = false, float slope = 60)
     {
         var scene = new SupportFootprintScene();

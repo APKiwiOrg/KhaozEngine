@@ -70,18 +70,20 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportNeighborhood
     {
         collector.Begin(probe, pose, bandMetres);
         if (!collector.IsResolved) return SupportNeighborhoodResult.Refused(CapsuleFeatureStatus.Unsupported);
-        // A dynamics-only filter selects no static, so its neighborhood is certified empty.
-        if (filter.Mobility == QueryMobility.Dynamics) return collector.Publish(receiver, lease, elements, joins, authored);
-
-        // Read the live registry and poses inside the authenticated read interval. Scratch is reused storage only: every
-        // shape and pose is read again for each query, so no cached geometry outlives a shape removal or reuse.
-        foreach (var (seam, installed) in collector.Candidates(_sim, _reverseHandles, exclusions, probe, pose,
-                     bandMetres))
+        if (filter.Mobility != QueryMobility.Dynamics)
         {
-            _sim.Statics.GetDescription(installed, out var description);
-            CapsuleFeatureStatus collected = collector.Collect(_sim, seam, description, _authoredStatics.GetValueOrDefault(seam.Value));
-            if (collected != CapsuleFeatureStatus.Complete) return SupportNeighborhoodResult.Refused(collected);
+            foreach (var (seam, installed) in collector.Candidates(_sim, _reverseHandles, exclusions, probe, pose,
+                         bandMetres))
+            {
+                _sim.Statics.GetDescription(installed, out var description);
+                CapsuleFeatureStatus collected = collector.Collect(_sim, seam, description, _authoredStatics.GetValueOrDefault(seam.Value));
+                if (collected != CapsuleFeatureStatus.Complete) return SupportNeighborhoodResult.Refused(collected);
+            }
         }
-        return collector.Publish(receiver, lease, elements, joins, authored);
+        var payload = collector.Evaluate(elements.Length, joins.Length, authored);
+        if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
+        var result = SupportNeighborhoodResult.Completed(receiver, lease, payload.Elements);
+        collector.CopyTo(elements, joins, authored);
+        return result;
     }
 }

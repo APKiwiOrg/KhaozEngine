@@ -9,18 +9,16 @@ internal readonly record struct PhysicsSelection
 
     internal PhysicsSelection(long Generation, QueryFilter Filter = default,
         ReadOnlyMemory<int> ExcludedStaticBodyIds = default, int MaximumWork = PhysicsCandidateIndex.MaximumWork,
-        IPhysicsWorld? SourceWorld = null, IPhysicsWorld? Receiver = null)
+        IPhysicsWorld? SourceWorld = null)
     {
         this.Generation = Generation;
         this.Filter = Filter;
         this.MaximumWork = MaximumWork;
         _excludedStaticBodyIds = ExcludedStaticBodyIds;
         this.SourceWorld = SourceWorld;
-        this.Receiver = Receiver;
     }
 
     internal IPhysicsWorld? SourceWorld { get; }
-    internal IPhysicsWorld? Receiver { get; }
     internal long Generation { get; }
     internal QueryFilter Filter { get; init; }
     internal int MaximumWork { get; }

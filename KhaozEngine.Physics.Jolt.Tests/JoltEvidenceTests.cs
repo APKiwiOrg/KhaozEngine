@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Physics.Jolt;
@@ -137,32 +138,46 @@ public sealed class JoltEvidenceTests
     [InlineData("missing")]
     [InlineData("inward")]
     [InlineData("stale")]
-    public void IncompleteNativeLeafCoverageCannotPublishAPrefix(string fault)
+    public unsafe void IncompleteNativeLeafCoverageCannotPublishAPrefix(string fault)
     {
-        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
-        world.AddStatic(new CompoundShape([new(Box, Pose.Identity), new(Box, Pose.At(new(4, 0, 0)))]),
-            Pose.Identity);
-        using var lease = world.AcquireQueryReadLease();
-        var publisher = new JoltEvidencePublisher(world);
-        var records = world.CopyLiveLeafBounds();
-        Assert.True(publisher.TryStageRows(records, lease.GeometryGeneration, out var complete));
+        bool inject = false;
+        khaoz_leaf_bounds[] currentRows = [];
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default, Intercept);
+        world.AddStatic(new CompoundShape([new(Box, Pose.Identity), new(Box, Pose.At(new(4, 0, 0)))]), Pose.Identity);
+        var remote = world.AddStatic(Box, Pose.At(new(8, 0, 0)));
         var displacement = new Vector3(4, 0, 0);
-        var capsule = new CapsuleQueryDimensions(Probe.Radius, Probe.Length);
         var start = Pose.At(new(-2, 0, 0));
-        var selection = new PhysicsSelection(lease.GeometryGeneration, SourceWorld: world, Receiver: world);
-        var candidates = new int[records.Length];
-        Assert.Equal(CapsuleSweepStatus.Hit,
-            PhysicsProofQueries.SweepCapsuleCertified(new(complete, selection), capsule, start, displacement, candidates, new()).Status);
+        Assert.Equal(CapsuleSweepStatus.Hit, world.SweepCapsuleCertified(Probe, start, displacement).Status);
 
-        switch (fault)
+        world.RemoveStatic(remote);
+        currentRows = world.CopyLiveLeafBounds();
+        Assert.Equal(2, currentRows.Length);
+        inject = true;
+        Assert.Equal(default, world.SweepCapsuleCertified(Probe, start, displacement));
+
+        int Intercept(bool shape, uint kind, void* payload, int status, ref khaoz_counts counts)
         {
-            case "missing": records = records[1..]; break;
-            case "inward": records[0].minimum.x = 0f; break;
-            case "stale": records[0].generation--; break;
+            if (!inject || shape || kind != (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS)
+                return status;
+            if (fault == "missing")
+            {
+                if (payload is null)
+                {
+                    counts.required--;
+                    return status;
+                }
+                ((khaoz_leaf_bounds*)payload)[0] = currentRows[0];
+                counts.required = counts.written = 1;
+                return 0;
+            }
+            if (payload is not null && status == 0)
+            {
+                ref var first = ref ((khaoz_leaf_bounds*)payload)[0];
+                if (fault == "inward") first.minimum.x = 0;
+                else if (fault == "stale") first.generation--;
+            }
+            return status;
         }
-        Assert.False(publisher.TryStageRows(records, lease.GeometryGeneration, out var refused));
-        Assert.Equal(default, PhysicsProofQueries.SweepCapsuleCertified(new(refused, selection),
-            capsule, start, displacement, candidates, new()));
     }
 
     [NativeTheory]
@@ -201,12 +216,8 @@ public sealed class JoltEvidenceTests
             Vector3 center = new(i - 1.5f, 0, i % 2);
             bodies[i] = (world.AddStatic(Box, Pose.At(center)), center);
         }
-        using var lease = world.AcquireQueryReadLease();
-        var publisher = new JoltEvidencePublisher(world);
-        var selection = new PhysicsSelection(lease.GeometryGeneration, ExcludedStaticBodyIds: new[] { excluded.Value },
-            SourceWorld: world, Receiver: world);
-        var input = publisher.ReadLive(selection);
-        Assert.True(input.IsAvailable);
+        using var view = (JoltQueryView)world.CreateQueryViewExcludingStatics([excluded]);
+        using var lease = view.AcquireQueryReadLease();
         var aperture = new PhysicsAabb(new(-0.75f, -0.25f, -0.5f), new(0.75f, 0.25f, 0.5f));
         var expected = new System.Collections.Generic.List<int>();
         foreach (var (handle, center) in bodies)
@@ -218,11 +229,9 @@ public sealed class JoltEvidenceTests
                 expected.Add(handle.Value);
         }
         Span<int> candidates = stackalloc int[bodies.Length + 1];
-        Assert.Equal(PhysicsEvidenceStatus.Complete, input.Collect(aperture, candidates, out int count));
-        var actual = new int[count];
-        for (int i = 0; i < count; i++)
-            actual[i] = input.Leaves[candidates[i]].LogicalBodyId;
-        Assert.Equal(expected, actual);
+        Assert.Equal(PhysicsEvidenceStatus.Complete, world.CollectLiveCandidatesForTests(lease, aperture,
+            QueryFilter.StaticsOnly, candidates, out int count, view));
+        Assert.Equal(expected, candidates[..count].ToArray());
     }
 
     [NativeFact]

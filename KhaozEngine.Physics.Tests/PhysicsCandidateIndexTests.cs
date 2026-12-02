@@ -288,7 +288,7 @@ public sealed class PhysicsCandidateIndexTests
         using var world = new BepuPhysicsWorld(Vector3.Zero);
         using var lease = world.AcquireQueryReadLease();
         long generation = lease.GeometryGeneration;
-        var selection = new PhysicsSelection(generation, SourceWorld: world, Receiver: world);
+        var selection = new PhysicsSelection(generation, SourceWorld: world);
         var y = new FeaturePoint(FeatureNumber.Exact(0), source switch
         {
             "enclosed" => FeatureNumber.Enclosed(GeometryInterval.Enclose(0.99, 1.01)),
@@ -313,7 +313,7 @@ public sealed class PhysicsCandidateIndexTests
         var elementSentinel = new SupportElement { ElementId = 42 };
         SupportElement[] elements = [elementSentinel];
         ulong[] joins = [ulong.MaxValue];
-        var neighborhood = PhysicsProofQueries.QuerySupportNeighborhood(input, lease, probe, pose,
+        var neighborhood = PhysicsProofQueries.QuerySupportNeighborhood(input, probe, pose,
             0.001f, elements, joins, candidates, new SupportNeighborhoodProof(), new CapsuleFeatureCaptureScratch());
         Assert.Equal(expectedStatus, neighborhood.Status);
         Assert.Equal([elementSentinel], elements);
@@ -323,7 +323,7 @@ public sealed class PhysicsCandidateIndexTests
         var request = new SupportFootprintRequest(Vector2.Zero, probe.Radius, 0.49, 0.51, 0.8f, 0.0001f, proposal, proposal);
         var memberSentinel = new SupportFootprintMember { ElementId = 42 };
         SupportFootprintMember[] members = [memberSentinel];
-        var footprint = PhysicsProofQueries.QuerySupportFootprint(input, lease, request,
+        var footprint = PhysicsProofQueries.QuerySupportFootprint(input, request,
             members, joins, candidates, new SupportFootprintProof(), new CapsuleFeatureCaptureScratch());
         Assert.Equal(expectedStatus, footprint.Status);
         Assert.Equal([memberSentinel], members);
@@ -335,11 +335,20 @@ public sealed class PhysicsCandidateIndexTests
     [Theory]
     [InlineData(8192, true)]
     [InlineData(8193, false)]
-    public void ContactSampleWorkLimitCountsEveryCapturedSample(int perLeaf, bool withinBudget)
+    public void ContactSampleWorkLimitCountsEvenSamplesAboveTheMargin(int perLeaf, bool withinBudget)
     {
-        var budget = new CapsuleContactSampleBudget();
-        Assert.True(budget.TryConsume(perLeaf));
-        Assert.Equal(withinBudget, budget.TryConsume(perLeaf));
+        var samples = Enumerable.Repeat(new PhysicsContactSample(Vector3.UnitY, -1, 0), perLeaf).ToList();
+        var proof = new CapsuleContactSampleAccumulator(0.01f, 2);
+        Assert.True(proof.TryAddLeaf(1, false, 0, samples, 0));
+        proof.TryAddLeaf(2, false, 0, samples, 0);
+
+        var sentinel = new CapsuleContact { FeatureId = 42 };
+        CapsuleContact[] destination = [sentinel];
+        var result = proof.Publish(destination, 0.0001f);
+        Assert.Equal(withinBudget, result.Complete);
+        Assert.Equal(0, result.Written);
+        Assert.Equal(0, result.RequiredCapacity);
+        Assert.Equal(sentinel, destination[0]);
     }
 
     static Vector3[] TriangleVertices() => [new(-1, 0, -1), new(1, 0, -1), new(0, 0, 1)];

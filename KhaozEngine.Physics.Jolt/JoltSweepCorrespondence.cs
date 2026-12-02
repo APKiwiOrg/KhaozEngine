@@ -21,7 +21,7 @@ internal static class JoltSweepCorrespondence
     internal static bool Sample(in InstalledSweepLeaf leaf, Vector3 centre, Vector3 delta, float fraction,
         out CapsuleSweepSourceSample sample)
     {
-        var basis = JoltEvidencePublisher.Basis(leaf.Pose.Orientation);
+        var basis = JoltRepresentedBasis.From(leaf.Pose.Orientation);
         Vector3 offset = -(leaf.Pose.Position - centre);
         Vector3 local = Transpose(basis, offset) + fraction * Transpose(basis, delta);
         sample = new(local, Transpose(basis, Vector3.UnitY));

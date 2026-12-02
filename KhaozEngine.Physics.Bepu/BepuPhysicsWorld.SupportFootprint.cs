@@ -118,7 +118,12 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportFootprint
                     _staticGeometryVersion, _authoredStatics.GetValueOrDefault(seam.Value));
                 if (captured != CapsuleFeatureStatus.Complete) return collector.Refused(captured);
             }
-        return collector.Publish(receiver, lease, members, joins, certificationJoins, authored);
+        var payload = collector.Evaluate(members.Length, joins.Length, certificationJoins, authored);
+        if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
+        var result = SupportFootprintResult.Completed(receiver, lease, payload.Members,
+            payload.Witnesses, payload.AxisVerdict, payload.FootVerdict);
+        collector.CopyTo(members, joins, authored);
+        return result;
     }
 
     static bool FootprintProposalDomain(in SupportFootprintProposal proposal) =>

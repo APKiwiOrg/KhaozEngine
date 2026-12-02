@@ -6,7 +6,6 @@ internal readonly ref struct PhysicsProofInput(PhysicsEvidenceSnapshot? snapshot
 {
     internal bool IsAvailable => snapshot is not null;
     internal ReadOnlySpan<AdmittedColliderLeaf> Leaves => snapshot is null ? default : snapshot.Leaves;
-    internal IPhysicsWorld Receiver => selection.Receiver!;
     internal QueryFilter Filter => selection.Filter;
 
     internal bool Allows(in AdmittedColliderLeaf leaf) => selection.Allows(leaf);

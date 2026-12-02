@@ -6,48 +6,47 @@ namespace KhaozEngine.Physics.Geometry;
 
 internal static partial class PhysicsProofQueries
 {
-    internal static CapsuleFeatureResult QueryCapsuleFeature(scoped in PhysicsProofInput input,
-        IPhysicsQueryLease lease, StaticHandle target, CapsuleShape capsule,
-        Pose pose, float maximumSeparationMetres, Span<CapsuleIncidentFace> faces, Span<int> candidates,
-        out int authoredFeature, AuthoredSupportOutput authored = default)
+    internal static CapsuleFeatureEvaluation QueryCapsuleFeature(scoped in PhysicsProofInput input,
+        StaticHandle target, CapsuleShape capsule,
+        Pose pose, float maximumSeparationMetres, int faceCapacity, Span<int> candidates,
+        AuthoredSupportOutput authored = default)
     {
-        authoredFeature = -1;
         if (!input.IsAvailable)
-            return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unresolved);
+            return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.Unresolved);
         var status = input.ForStaticTarget(target).Collect(PhysicsAabb.AllFinite, candidates, out int count);
         if (status != PhysicsEvidenceStatus.Complete)
-            return CapsuleFeatureResult.Refused(FeatureStatus(status));
-        if (count == 0) return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unavailable);
+            return CapsuleFeatureEvaluation.Refused(FeatureStatus(status));
+        if (count == 0) return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.Unavailable);
         if (!UprightProbe(capsule, pose, maximumSeparationMetres) ||
             !RepresentedGeometryTransforms.PosePoint(pose, Vector3.Zero).IsResolved)
-            return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unsupported);
+            return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.Unsupported);
         if (count > CapsuleFeatureTopology.MaximumLeaves)
-            return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.CapacityExceeded);
+            return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.CapacityExceeded);
 
         var leaves = new CapsuleFeaturePolyhedron[count];
         for (int i = 0; i < count; i++)
         {
             ref readonly var leaf = ref input.Leaves[candidates[i]];
             if (leaf.ErrorMetres != 0 || !PhysicsLeafGeometry.TryMap(leaf, out var map))
-                return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unresolved);
+                return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.Unresolved);
             if (leaf.Represented is SnapshotMeshShape mesh && count == 1)
             {
                 var capture = PhysicsLeafGeometry.Mesh(leaf, mesh, map, out var installed);
                 return capture == CapsuleFeatureStatus.Complete
-                    ? CapsuleFeatureMeshQuery.Query(installed!, input.Receiver, lease,
-                        target, capsule, pose, maximumSeparationMetres, faces, out authoredFeature, authored)
-                    : CapsuleFeatureResult.Refused(capture);
+                    ? CapsuleFeatureMeshQuery.Evaluate(installed!, target, capsule, pose, maximumSeparationMetres,
+                        faceCapacity, authored)
+                    : CapsuleFeatureEvaluation.Refused(capture);
             }
             var captured = PhysicsLeafGeometry.Polyhedron(leaf, map, null, out var polyhedron);
-            if (captured != CapsuleFeatureStatus.Complete) return CapsuleFeatureResult.Refused(captured);
+            if (captured != CapsuleFeatureStatus.Complete) return CapsuleFeatureEvaluation.Refused(captured);
             leaves[i] = polyhedron!;
         }
-        return CapsuleFeatureGeometryQuery.Query(leaves, input.Receiver, lease, target,
-            capsule, pose, maximumSeparationMetres, faces, out authoredFeature, authored);
+        return CapsuleFeatureGeometryQuery.Evaluate(leaves, target, capsule, pose, maximumSeparationMetres,
+            faceCapacity, authored);
     }
 
     internal static SupportNeighborhoodResult QuerySupportNeighborhood(scoped in PhysicsProofInput input,
-        IPhysicsQueryLease lease, CapsuleShape probe, Pose pose, float bandMetres,
+        CapsuleShape probe, Pose pose, float bandMetres,
         Span<SupportElement> elements, Span<ulong> joins, Span<int> candidates,
         SupportNeighborhoodProof scratch, CapsuleFeatureCaptureScratch geometry, AuthoredSupportOutput authored = default)
     {
@@ -74,11 +73,11 @@ internal static partial class PhysicsProofQueries
             var collected = scratch.CollectSource(new(leaf.LogicalBodyId));
             if (collected != CapsuleFeatureStatus.Complete) return SupportNeighborhoodResult.Refused(collected);
         }
-        return scratch.Publish(input.Receiver, lease, elements, joins, authored);
+        return scratch.Evaluate(elements.Length, joins.Length, authored);
     }
 
     internal static SupportFootprintResult QuerySupportFootprint(scoped in PhysicsProofInput input,
-        IPhysicsQueryLease lease, in SupportFootprintRequest request,
+        in SupportFootprintRequest request,
         Span<SupportFootprintMember> members, Span<ulong> joins,
         Span<int> candidates, SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry,
         bool certificationJoins = false, AuthoredSupportOutput authored = default)
@@ -104,7 +103,7 @@ internal static partial class PhysicsProofQueries
         if (evaluated == CapsuleFeatureStatus.Complete && count > 0 && scratch.BeginBelowBandPass())
             evaluated = CollectFootprint(input.Leaves, retained, scratch, geometry, bounds, ref work);
         return evaluated == CapsuleFeatureStatus.Complete
-            ? scratch.Publish(input.Receiver, lease, members, joins, certificationJoins, authored)
+            ? scratch.Evaluate(members.Length, joins.Length, certificationJoins, authored)
             : scratch.Refused(evaluated);
     }
 

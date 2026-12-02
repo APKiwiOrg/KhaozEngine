@@ -138,6 +138,32 @@ public readonly struct CapsuleFeatureResult
         NormalError = normalError;
     }
 
+    internal static CapsuleFeatureResult Unstamped(StaticHandle target, int leafId, int featureId, CapsuleFeatureKind kind, Vector3 axisPoint,
+        Vector3 geometryPoint, Vector3 separationNormal, double separationLower, double separationUpper,
+        float positionErrorMetres, float normalError, int written) =>
+        new(target, leafId, featureId, kind, axisPoint, geometryPoint, separationNormal, separationLower,
+            separationUpper, positionErrorMetres, normalError, written);
+
+    private CapsuleFeatureResult(StaticHandle target, int leafId, int featureId, CapsuleFeatureKind kind, Vector3 axisPoint,
+        Vector3 geometryPoint, Vector3 separationNormal, double separationLower, double separationUpper,
+        float positionErrorMetres, float normalError, int written)
+    {
+        this = default;
+        Status = CapsuleFeatureStatus.Complete;
+        Written = written;
+        Target = target;
+        LeafId = leafId;
+        FeatureId = featureId;
+        Kind = kind;
+        AxisPoint = axisPoint;
+        GeometryPoint = geometryPoint;
+        SeparationNormal = separationNormal;
+        SeparationLower = separationLower;
+        SeparationUpper = separationUpper;
+        PositionErrorMetres = positionErrorMetres;
+        NormalError = normalError;
+    }
+
     static bool Finite(Vector3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
     static bool ValidError(float value) => float.IsFinite(value) && value >= 0;
     static bool ValidKind(CapsuleFeatureKind value) => value is > CapsuleFeatureKind.None and <= CapsuleFeatureKind.Vertex;

@@ -13,7 +13,7 @@ internal static class JoltContactEvidence
     {
         var refused = CapsuleContactProof.Uncertified();
         if (!input.IsAvailable || !PhysicsProofQueries.TryContactBounds(capsule, pose, separation, out var bounds) ||
-            !InstalledPoseOperator.TryCreateRepresented(pose, JoltEvidencePublisher.Basis(pose.Orientation), out var probeMap))
+            !InstalledPoseOperator.TryCreateRepresented(pose, JoltRepresentedBasis.From(pose.Orientation), out var probeMap))
             return refused;
         Span<int> candidates = stackalloc int[Math.Min(input.Leaves.Length, PhysicsCandidateIndex.MaximumWork)];
         if (input.Collect(bounds, candidates, out int count) != PhysicsEvidenceStatus.Complete) return refused;
@@ -24,10 +24,9 @@ internal static class JoltContactEvidence
             .Add(FeatureNumber.Exact(CapsuleContactProof.MaximumErrorMetres));
         if (!lower.IsResolved || !upper.IsResolved || !reach.IsResolved) return refused;
 
-        var collected = new List<PhysicsContactSample>[count];
-        var budget = new CapsuleContactSampleBudget();
+        var collected = new CapsuleContactSampleAccumulator(separation, count);
         int work = PhysicsCandidateIndex.MaximumWork;
-        float error = 0, leafError = 0;
+        float error = 0;
         var geometry = new CapsuleFeatureCaptureScratch();
         for (int i = 0; i < count; i++)
         {
@@ -38,24 +37,10 @@ internal static class JoltContactEvidence
             geometry.Reset();
             if (!PhysicsLeafGeometry.TryMap(leaf, out var map) ||
                 !Collect(leaf, map, lower, upper, capsule.Radius, reach, geometry, samples, ref error) ||
-                !budget.TryConsume(samples.Count)) return refused;
-            collected[i] = samples;
-            leafError = MathF.Max(leafError, leaf.ErrorMetres);
+                !collected.TryAddLeaf(leaf.LogicalBodyId, leaf.Dynamic, leaf.LeafId, samples, leaf.ErrorMetres))
+                return refused;
         }
-        if (!float.IsFinite(error) || error < leafError || error > CapsuleContactProof.MaximumErrorMetres)
-            return refused;
-
-        // Every sample uses the same certified margin, including those captured before the maximum error is known.
-        float margin = separation + error;
-        var proof = new CapsuleContactProof();
-        for (int i = 0; i < count; i++)
-        {
-            ref readonly var leaf = ref input.Leaves[candidates[i]];
-            foreach (var sample in collected[i])
-                if (!proof.Add(leaf.LogicalBodyId, leaf.Dynamic, leaf.LeafId, sample, margin))
-                    return refused;
-        }
-        return proof.Publish(destination, error);
+        return collected.Publish(destination, error);
     }
 
     private static int LeafWork(PhysicsShape shape) => shape switch

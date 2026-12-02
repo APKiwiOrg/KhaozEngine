@@ -115,17 +115,16 @@ internal class SupportNeighborhoodProof
         return GeometrySign.Positive;
     }
 
-    /// <summary>Commits the ordered elements and their complete join matrix together.</summary>
-    internal SupportNeighborhoodResult Publish(IPhysicsWorld receiver, IPhysicsQueryLease lease,
-        Span<SupportElement> elements, Span<ulong> joins, AuthoredSupportOutput authored = default)
+    internal SupportNeighborhoodResult Evaluate(int rowCapacity, int joinCapacity,
+        AuthoredSupportOutput authored)
     {
         _members.Sort(static (a, b) => a.Element.Static.Value != b.Element.Static.Value
             ? a.Element.Static.Value.CompareTo(b.Element.Static.Value)
             : a.Element.ElementId.CompareTo(b.Element.ElementId));
         int count = _members.Count;
         int stride = SupportNeighborhoodResult.JoinWordsFor(count);
-        if (count > SupportNeighborhoodResult.MaximumElements || elements.Length < count ||
-            joins.Length < count * stride || !authored.Fits(count))
+        if (count > SupportNeighborhoodResult.MaximumElements || rowCapacity < count ||
+            joinCapacity < count * stride || !authored.Fits(count))
         {
             SupportQueryDiagnostics.Refusal(CapsuleFeatureStatus.CapacityExceeded);
             return SupportNeighborhoodResult.Refused(CapsuleFeatureStatus.CapacityExceeded, count);
@@ -155,16 +154,19 @@ internal class SupportNeighborhoodProof
                 matrix[second * stride + first / 64] |= 1UL << (first % 64);
             }
         }
-        // Construct first: lifecycle or structural failure must not expose a written prefix.
-        SupportNeighborhoodResult result = SupportNeighborhoodResult.Completed(receiver, lease, count);
+        return SupportNeighborhoodResult.Unstamped(count);
+    }
+
+    internal void CopyTo(Span<SupportElement> elements, Span<ulong> joins, AuthoredSupportOutput authored)
+    {
+        int count = _members.Count;
         for (int i = 0; i < count; i++)
         {
             var member = _members[i];
             elements[i] = member.Element;
             authored.Write(i, member.Polygon?.AuthoredElementId ?? member.Element.ElementId);
         }
-        matrix.CopyTo(joins);
-        return result;
+        _matrix.AsSpan(0, count * SupportNeighborhoodResult.JoinWordsFor(count)).CopyTo(joins);
     }
 
 }

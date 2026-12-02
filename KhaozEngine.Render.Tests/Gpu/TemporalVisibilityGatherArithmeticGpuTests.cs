@@ -1,6 +1,7 @@
 using System;
-using System.Text.RegularExpressions;
+using System.Linq;
 using System.Numerics;
+using System.Text.RegularExpressions;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 using Xunit.Abstractions;
@@ -13,21 +14,49 @@ namespace KhaozEngine.Tests.Gpu;
 /// shipped or changing the strict production equivalence and A/B assertions.</summary>
 public sealed class TemporalVisibilityGatherArithmeticGpuTests(ITestOutputHelper output)
 {
-    [Fact]
-    public void CurrentGatherControlChangesOnlyTheMetalCurrentRead()
+    [Theory]
+    [InlineData("currentGather", "")]
+    [InlineData("currentGatherHistoryLoads", "historyLoads")]
+    public void CurrentGatherControlsChangeOnlyTheMetalCurrentRead(string variant, string loadVariant)
     {
-        var production = TemporalVisibilityProbePrograms.Program("decision");
-        var currentGather = TemporalVisibilityProbePrograms.Program("decision", "currentGather");
-        Assert.Equal(production.Fragment.Spirv.ToArray(), currentGather.Fragment.Spirv.ToArray());
-        Assert.Equal(production.Fragment.Hlsl, currentGather.Fragment.Hlsl);
-        Assert.Equal(4, CountGathers(currentGather.Fragment.Msl) - CountGathers(production.Fragment.Msl));
+        var currentLoads = TemporalVisibilityProbePrograms.Program("decision", loadVariant);
+        var currentGather = TemporalVisibilityProbePrograms.Program("decision", variant);
+        Assert.Equal(currentLoads.Fragment.Spirv.ToArray(), currentGather.Fragment.Spirv.ToArray());
+        Assert.Equal(currentLoads.Fragment.Hlsl, currentGather.Fragment.Hlsl);
+        string metal = currentGather.Fragment.Msl;
+        Assert.Equal(4, CountCurrentGathers(metal));
+        Assert.Equal(0, CountCurrentGathers(currentLoads.Fragment.Msl));
+        Assert.Equal(4, CountGatherSites(metal) - CountGatherSites(currentLoads.Fragment.Msl));
     }
 
-    static int CountGathers(string source)
+    static string? GatherHelper(string source)
     {
-        Match function = Regex.Match(source, @"(?m)^float4\s+(?<helper>\w+)\([^\n]*\)\s*\{[^}]*\.gather\(");
-        Assert.True(function.Success, "The Metal decision needs the base-level gather used by both history reads.");
-        return Regex.Matches(source, @"\b" + Regex.Escape(function.Groups["helper"].Value) + @"\(").Count - 1;
+        Match function = Regex.Match(source, @"(?m)^float4\s+(?<helper>\w+)\(texture2d<[^>]+>\s+(?<texture>\w+),"
+            + @"[^\n]*\)\s*\{[^}]*\(\k<texture>\)\.gather\(");
+        return function.Success ? function.Groups["helper"].Value : null;
+    }
+
+    static int CountGatherSites(string source) => GatherHelper(source) is { } helper
+        ? Regex.Matches(source, @"\b" + Regex.Escape(helper) + @"\(").Count - 1 : 0;
+
+    static int CountCurrentGathers(string source)
+    {
+        if (GatherHelper(source) is not { } gather) return 0;
+        var currentReaders = Regex.Matches(source,
+                @"\b(?<reader>\w+)\(\s*\(&\w+\)->KeyShadowVisibility(?:_\d+)?\s*,")
+            .Select(call => call.Groups["reader"].Value).Distinct(StringComparer.Ordinal);
+
+        int sites = 0;
+        foreach (string reader in currentReaders)
+        {
+            Match definition = Regex.Match(source, @"(?m)^\w+\s+" + Regex.Escape(reader)
+                + @"\(texture2d<[^>]+>\s+(?<texture>\w+),[^\n]*\)\s*\{(?<body>[^}]*)\}");
+            if (!definition.Success) continue;
+            string texture = Regex.Escape(definition.Groups["texture"].Value);
+            sites += Regex.Matches(definition.Groups["body"].Value,
+                @"\b" + Regex.Escape(gather) + @"\(\s*" + texture + @"\s*,").Count;
+        }
+        return sites;
     }
 
     [GpuTheory]

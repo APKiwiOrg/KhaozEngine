@@ -58,8 +58,9 @@ public sealed class MslDiscardTerminationTests
     public void BundledFoliageDiscardsReturnFromTheFragmentEntry(string id, string variant)
     {
         var fragment = Render3DShaderBundle.Get(id, variant).Fragment;
+        string msl = Regex.Replace(fragment.Msl, @"//[^\r\n]*|/\*[\s\S]*?\*/", " ");
         const string discard = @"\bdiscard_fragment\s*\(\s*\)\s*;";
-        int discards = Regex.Matches(fragment.Msl, discard).Count;
+        int discards = Regex.Matches(msl, discard).Count;
         if (id is "foliage.opaque" or "foliage.opaque-motion" or "foliage.prepared-opaque"
             or "foliage.prepared-opaque-motion" or "foliage.cascade" or "foliage.prepared-cascade")
         {
@@ -68,23 +69,21 @@ public sealed class MslDiscardTerminationTests
         }
 
         Assert.True(discards > 0);
-        int entry = fragment.Msl.IndexOf("[[fragment]]", StringComparison.Ordinal);
+        int entry = msl.IndexOf("[[fragment]]", StringComparison.Ordinal);
         Assert.True(entry >= 0);
-        int body = fragment.Msl.IndexOf('{', entry);
+        int body = msl.IndexOf('{', entry);
         Assert.True(body >= 0);
-        int end = fragment.Msl.IndexOf("\n}", body, StringComparison.Ordinal);
+        int end = msl.IndexOf("\n}", body, StringComparison.Ordinal);
         Assert.True(end > body);
-        Assert.Contains(fragment.EntryPoint + "(", fragment.Msl[entry..body], StringComparison.Ordinal);
-        string entryBody = fragment.Msl[body..end];
-        Assert.Equal(discards, Regex.Matches(entryBody, discard).Count);
-
-        // Slang returns an existing local or materializes a zero result at the discard site.
-        const string zero = @"0\.0f";
-        const string field = @"(?:" + zero + @"|float[234]\(\s*" + zero + @"(?:\s*,\s*" + zero + @")*\s*\))";
-        const string materializeAndReturn = @"\w+\s+(?<result>\w+)\s*=\s*"
-            + @"\{\s*" + field + @"(?:\s*,\s*" + field + @")*\s*\};\s*return\s+\k<result>\s*;";
-        const string terminate = discard + @"\s*(?:return\s+[A-Za-z_]\w*\s*;|" + materializeAndReturn + ")";
-        Assert.Equal(discards, Regex.Matches(entryBody, terminate).Count);
+        var signature = Regex.Match(msl[entry..body],
+            @"\A\[\[fragment\]\]\s+(?<type>\w+)\s+" + Regex.Escape(fragment.EntryPoint) + @"\s*\(");
+        Assert.True(signature.Success);
+        string entryBody = msl[body..end];
+        var sites = Regex.Matches(entryBody, discard);
+        Assert.Equal(discards, sites.Count);
+        var result = new MslNeutralDiscardReturn(msl, entryBody, signature.Groups["type"].Value);
+        Assert.All(sites, site => Assert.True(result.IsNeutralExit(site.Index + site.Length),
+            $"Discard at MSL offset {body + site.Index} must return a zero target."));
     }
 
     static int Count(string text, string value)

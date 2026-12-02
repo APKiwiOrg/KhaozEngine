@@ -218,6 +218,17 @@ TEST_SUITE("GpuDevice") {
         };
         verify_plane(target, bytes);
         verify_plane(other, stale);
+
+        khaoz_gpu_texture_mapping open{};
+        ok(khaoz_gpu_texture_try_map(device.id, other, 0, abi_u32(KHAOZ_GPU_MAP_READ), &open, nullptr));
+        khaoz_gpu_texture_mapping fenced{};
+        khaoz_gpu_refusal refusal{};
+        ok(khaoz_gpu_texture_try_map(device.id, other, device.fence(), abi_u32(KHAOZ_GPU_MAP_READ), &fenced, &refusal));
+        CHECK(fenced.data == nullptr);
+        CHECK(khaoz_gpu_texture_try_map(device.id, other, fence, abi_u32(KHAOZ_GPU_MAP_READ), &fenced, &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_ALREADY_MAPPED));
+        ok(khaoz_gpu_texture_unmap(device.id, other, nullptr));
         device.verify_and_close();
     }
 

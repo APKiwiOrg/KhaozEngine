@@ -19,6 +19,9 @@ internal sealed unsafe partial class CppGpuDevice
         VulkanUploadBounds.RequireArrayLayer(arrayLayer, target.Layers);
         VulkanUploadBounds.RequireMipLevel(mipLevel, target.MipLevels);
         VulkanUploadBounds.RequireRegionFits(mipLevel, x, y, width, height, target.Width, target.Height);
+        // The payload refusal precedes the native handle checks, as it does on the control.
+        if ((ulong)data.Length < VulkanStagingLayout.RequiredUploadBytes(width, height, target.Format))
+            throw new ArgumentException("The texture upload payload is shorter than its region.", nameof(data));
         var region = new khaoz_gpu_texture_region
         {
             size = (uint)sizeof(khaoz_gpu_texture_region),
@@ -42,21 +45,22 @@ internal sealed unsafe partial class CppGpuDevice
     }
 
     public MappedData Map(IGpuTexture staging, GpuMapMode mode)
-        => MapTexture(staging, mode, 0, nameof(Map));
+        => MapTexture(CppGpuTexture.RequireMappable(staging, nameof(Map)), mode, 0, nameof(Map));
 
     public MappedData MapForRead(IGpuTexture staging, IGpuFence fence)
     {
+        ArgumentNullException.ThrowIfNull(fence);
+        var target = CppGpuTexture.RequireMappable(staging, nameof(MapForRead));
         var completion = CppGpuResource.Require<CppGpuFence>(fence, nameof(fence), nameof(MapForRead));
-        return MapTexture(staging, GpuMapMode.Read, completion.Handle, nameof(MapForRead));
+        return MapTexture(target, GpuMapMode.Read, completion.Handle, nameof(MapForRead));
     }
 
-    MappedData MapTexture(IGpuTexture staging, GpuMapMode mode, ulong fence, string operation)
+    MappedData MapTexture(CppGpuTexture target, GpuMapMode mode, ulong fence, string operation)
     {
-        var target = CppGpuResource.Require<CppGpuTexture>(staging, nameof(staging), operation);
         khaoz_gpu_texture_mapping mapped;
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_texture_try_map(Handle, target.Handle, fence, (uint)mode, &mapped, &refusal);
-        Check(status, in refusal, operation, fence != 0 && refusal.subject == fence ? "fence" : nameof(staging), "texture");
+        Check(status, in refusal, operation, fence != 0 && refusal.subject == fence ? "fence" : "staging", "texture");
         if (fence != 0 && mapped.data == null)
             throw new GpuStagingMapStateException(GpuStagingMapRefusal.CompletionNotSignaled,
                 "The staging texture or its fence has unfinished GPU work.")
@@ -66,7 +70,7 @@ internal sealed unsafe partial class CppGpuDevice
 
     public void Unmap(IGpuTexture staging)
     {
-        var target = CppGpuResource.Require<CppGpuTexture>(staging, nameof(staging), nameof(Unmap));
+        var target = CppGpuTexture.RequireMappable(staging, nameof(Unmap));
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_texture_unmap(Handle, target.Handle, &refusal), in refusal, nameof(Unmap), nameof(staging), "texture");
     }

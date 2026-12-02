@@ -100,7 +100,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 return;
             }
 
-            if (target.SampleCount != 1)
+            // An empty region and a short payload keep the setup upload's own results ahead of the sample refusal.
+            ulong required = VulkanStagingLayout.RequiredUploadBytes(width, height, target.Format);
+            if (target.SampleCount != 1 && required != 0 && (ulong)data.Length >= required)
                 throw VulkanTextureRefusals.MultisampledImage(nameof(texture), 1, target.SampleCount);
 
             _setup.Upload(

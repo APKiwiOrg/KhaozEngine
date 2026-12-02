@@ -136,6 +136,19 @@ TEST_SUITE("GpuDevice") {
               KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE));
         CHECK(refusal.subject == color);
+        const khaoz_gpu_texture_copy_desc missing{sizeof(missing), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 1, 0, 2, 2};
+        CHECK(khaoz_gpu_commands_copy_texture(device.id, commands, color, first_readback, &missing, &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_RANGE));
+        CHECK(refusal.subject == first_readback);
+        const khaoz_gpu_texture_region whole{sizeof(whole), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0, 2, 2};
+        constexpr std::array<uint8_t, 16> texels{};
+        CHECK(khaoz_gpu_texture_update(device.id, color, &whole, texels.data(), 8, &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_UPLOAD_DATA));
+        CHECK(khaoz_gpu_texture_update(device.id, color, &whole, texels.data(), sizeof(texels), &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE));
         khaoz_gpu_texture_resolve_desc resolve{sizeof(resolve), KHAOZ_GPU_DESCRIPTOR_VERSION, color, early, 1};
         ok(khaoz_gpu_commands_resolve_texture(device.id, commands, &resolve, nullptr));
         resolve.destination = final;

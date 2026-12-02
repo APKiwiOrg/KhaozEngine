@@ -57,7 +57,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             GpuCopyAlignment.RequireAlignedOffset(srcOffsetBytes, nameof(srcOffsetBytes), What, "source");
             GpuCopyAlignment.RequireAlignedOffset(dstOffsetBytes, nameof(dstOffsetBytes), What, "destination");
 
-            ulong buffer = CurrentBuffer;
+            ulong buffer = RecordingBuffer();
             EndRenderingBeforeIllegalCommand();
 
             sink.MemoryBarrier(buffer, toTransfer: true);
@@ -79,7 +79,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             VulkanTexture destination = VulkanTexture.Require(dst, "a native Vulkan texture copy");
             RequireMatchingShape(source, destination);
 
-            ulong buffer = PrepareTransfer(source, destination, VulkanTransferPlan.TrackedWhole(source),
+            ulong buffer = AdmitTransfer("Copying a texture");
+            VulkanTransferAdmission.RequireSingleSampleImage(source.IsStaging, source.SampleCount,
+                destination.IsStaging, destination.SampleCount);
+            PrepareTransfer(buffer, source, destination, VulkanTransferPlan.TrackedWhole(source),
                 VulkanTransferPlan.TrackedWhole(destination), "Copying a texture");
 
             for (uint layer = 0; layer < source.ActualArrayLayers; layer++)
@@ -126,7 +129,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             VulkanTexture source = VulkanTexture.Require(src, "a native Vulkan subresource copy");
             VulkanTexture destination = VulkanTexture.Require(dst, "a native Vulkan subresource copy");
 
-            ulong buffer = PrepareTransfer(source, destination,
+            ulong buffer = AdmitTransfer("Copying a texture subresource");
+            VulkanTransferAdmission.RequireSubresourceCopy(Side(source, srcMipLevel, srcArrayLayer),
+                Side(destination, dstMipLevel, dstArrayLayer));
+            PrepareTransfer(buffer, source, destination,
                 VulkanTransferPlan.Tracked(source, srcMipLevel, 1, srcArrayLayer, 1),
                 VulkanTransferPlan.Tracked(destination, dstMipLevel, 1, dstArrayLayer, 1),
                 "Copying a texture subresource");
@@ -152,7 +158,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             IVulkanTransferSink sink = RequireTransfers("Generating mipmaps");
             RequireMipChain(source);
 
-            ulong buffer = CurrentBuffer;
+            ulong buffer = RecordingBuffer();
             EndRenderingBeforeIllegalCommand();
 
             uint layers = source.ActualArrayLayers;
@@ -195,7 +201,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             IVulkanTransferSink sink = RequireTransfers("Resolving a multisampled texture");
             RequireResolvable(source, destination);
 
-            ulong buffer = CurrentBuffer;
+            ulong buffer = RecordingBuffer();
             EndRenderingBeforeIllegalCommand();
 
             _layouts?.TransitionTo(buffer, VulkanTransferPlan.Tracked(source, 0, 1, 0, 1),
@@ -210,9 +216,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <summary>The native resolve already preserves the source for either preservation setting.</summary>
         public void ResolveTexture(IGpuTexture src, IGpuTexture dst, bool preserveSource) => ResolveTexture(src, dst);
 
-        // THE FOUR THINGS EVERY TEXTURE COPY DOES BEFORE ITS FIRST REGION: end the pass, put each side into its
-        // transfer layout over exactly the range the copy touches, order a STAGING side, and answer the command
-        // buffer every region names.
+        // THE THREE THINGS EVERY TEXTURE COPY DOES BEFORE ITS FIRST REGION, once AdmitTransfer and the shared
+        // admission have refused everything they can: end the pass, put each side into its transfer layout over
+        // exactly the range the copy touches, and order a STAGING side.
         // A staging side is a VkBuffer with no image and no layout at all (V-C7), so no transition orders it. Its
         // memory is also reused: a staging texture disposed after one readback frees its range at the next frame
         // boundary, and the next readback's staging texture can be bound to the same range. Only the host's
@@ -224,16 +230,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // AFTER THE LAST REGION, a copy INTO staging takes the buffer copy's second barrier too, through
         // FinishTransfer. Its second scope names the HOST, and a fence signal covers device access only, so without
         // it a CPU read of the staging memory after the fence has no dependency on the copy's write.
-        ulong PrepareTransfer(VulkanTexture source, VulkanTexture destination, in VulkanTrackedImage sourceRange,
-            in VulkanTrackedImage destinationRange, string what)
+        void PrepareTransfer(ulong buffer, VulkanTexture source, VulkanTexture destination,
+            in VulkanTrackedImage sourceRange, in VulkanTrackedImage destinationRange, string what)
         {
             IVulkanTransferSink sink = RequireTransfers(what);
-            if (source.IsStaging != destination.IsStaging &&
-                (source.IsStaging ? destination.SampleCount : source.SampleCount) != 1)
-                throw VulkanTextureRefusals.MultisampledImage(source.IsStaging ? "dst" : "src",
-                    source.SampleCount, destination.SampleCount);
-
-            ulong buffer = CurrentBuffer;
             EndRenderingBeforeIllegalCommand();
 
             if (!source.IsStaging)
@@ -244,9 +244,25 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             if (source.IsStaging || destination.IsStaging)
                 sink.MemoryBarrier(buffer, toTransfer: true);
-
-            return buffer;
         }
+
+        // The seam and an open recording, which every later copy refusal follows and nothing recorded precedes.
+        ulong AdmitTransfer(string what)
+        {
+            RequireTransfers(what);
+            return RecordingBuffer();
+        }
+
+        // The recording check comes first: a list that never began has no buffer for the lookup to answer with.
+        ulong RecordingBuffer()
+        {
+            RequireRendering("This command");
+            return CurrentBuffer;
+        }
+
+        static VulkanTransferAdmission.Side Side(VulkanTexture texture, uint mipLevel, uint arrayLayer)
+            => new(texture.IsStaging, texture.MipLevels, texture.ActualArrayLayers, texture.SampleCount, mipLevel,
+                arrayLayer);
 
         // AFTER THE LAST REGION OF A COPY INTO A STAGING TEXTURE: the transfer-to-host barrier
         // (VulkanTransferBarrier.ToHost). The host is the only reader of a staging destination, and a timeline

@@ -8,8 +8,8 @@ internal sealed unsafe partial class CppGpuCommands
 {
     public void CopyTexture(IGpuTexture src, IGpuTexture dst)
     {
-        var source = Require<CppGpuTexture>(src, nameof(src), nameof(CopyTexture));
-        var target = Require<CppGpuTexture>(dst, nameof(dst), nameof(CopyTexture));
+        var source = CppGpuTexture.RequireOperand(src, nameof(CopyTexture));
+        var target = CppGpuTexture.RequireOperand(dst, nameof(CopyTexture));
         source.RequireSameShape(target);
         Copy(source, target, null, nameof(CopyTexture));
     }
@@ -21,10 +21,8 @@ internal sealed unsafe partial class CppGpuCommands
         IGpuTexture dst, uint dstMipLevel, uint dstArrayLayer, uint width, uint height)
     {
         const string operation = nameof(CopyTextureSubresource);
-        var source = Require<CppGpuTexture>(src, nameof(src), operation);
-        var target = Require<CppGpuTexture>(dst, nameof(dst), operation);
-        source.RequirePlane(srcMipLevel, srcArrayLayer, "source");
-        target.RequirePlane(dstMipLevel, dstArrayLayer, "destination");
+        var source = CppGpuTexture.RequireOperand(src, operation);
+        var target = CppGpuTexture.RequireOperand(dst, operation);
 
         var region = new khaoz_gpu_texture_copy_desc
         {
@@ -44,17 +42,7 @@ internal sealed unsafe partial class CppGpuCommands
     {
         const string operation = nameof(GenerateMipmaps);
         const string context = "a native Vulkan mip generation";
-        if (texture is null)
-            throw new GpuResourceOwnershipArgumentException(GpuResourceOwnershipRefusal.MissingResource,
-                "Mip generation requires a native Vulkan texture.", nameof(texture))
-            {
-                ExpectedBackend = GpuBackendKind.VulkanNative,
-                ExpectedType = typeof(CppGpuTexture),
-                ResourceKind = "texture",
-                Context = context,
-            };
-
-        var source = Require<CppGpuTexture>(texture, nameof(texture), context, "texture");
+        var source = CppGpuTexture.RequireOperand(texture, context);
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_commands_generate_mipmaps(Owner.Handle, Handle, source.Handle, &refusal);
         if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_MIP_CHAIN_REQUIRED)
@@ -76,6 +64,10 @@ internal sealed unsafe partial class CppGpuCommands
         string parameter = refusal.subject == targetHandle ? "dst" : "src";
         if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE)
             throw VulkanTextureRefusals.MultisampledImage(parameter, source.SampleCount, target.SampleCount);
+        // The native entry orders this refusal after the recording state, so its typed form is built afterwards.
+        if (region != null && refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_RANGE)
+            VulkanTransferAdmission.RequireSubresources(source.Side(region->source_mip, region->source_layer),
+                target.Side(region->target_mip, region->target_layer));
         Check(status, in refusal, operation, parameter, "texture");
     }
 }

@@ -34,6 +34,33 @@ void require_depth_copy_pair(const texture& source, const texture& target, khaoz
     }
 }
 
+struct copy_side {
+    const texture& value;
+    texture_plane plane;
+    khaoz_gpu_handle id;
+};
+
+// Staging planes come first, as the managed control's software layout refuses them before any image plane.
+void require_copy_planes(const copy_side& source, const copy_side& target) {
+    for (const bool staging : {true, false}) {
+        for (const auto* side : {&source, &target}) {
+            if ((side->value.staging != nullptr) == staging)
+                side->value.require_plane(side->plane, side->id);
+        }
+    }
+}
+
+void require_copy_samples(const copy_side& source, const copy_side& target) {
+    if ((source.value.staging == nullptr) != (target.value.staging == nullptr)) {
+        const auto& image = target.value.staging == nullptr ? target : source;
+        if (image.value.desc.sample_count != 1)
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE,
+                   "A buffer and image copy requires a single-sample image", image.id);
+    } else if (source.value.desc.sample_count != target.value.desc.sample_count)
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
+               "Texture copies require matching sample counts", target.id);
+}
+
 void require_distinct_plane(const texture& source, texture_plane a, const texture& target, texture_plane b,
                             khaoz_gpu_handle id) {
     if (&source == &target && a.mip == b.mip && a.layer == b.layer)
@@ -63,9 +90,6 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_update(khaoz_gpu_handle owner, khaoz_g
     return with_device(owner, refusal, [&](auto& device, auto& lock) {
         const auto& request = descriptor(region);
         auto target = texture_for(owner, id);
-        if (target->staging == nullptr && target->desc.sample_count != 1)
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE,
-                   "Texture uploads require a single-sample image", id);
         const texture_plane plane{request.mip_level, request.array_layer};
         if (request.x > static_cast<uint32_t>(std::numeric_limits<int32_t>::max()) ||
             request.y > static_cast<uint32_t>(std::numeric_limits<int32_t>::max())) {
@@ -79,6 +103,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_update(khaoz_gpu_handle owner, khaoz_g
         if (row_bytes > length / extent.height)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_UPLOAD_DATA, "The texture upload span is too short",
                    id);
+        if (target->staging == nullptr && target->desc.sample_count != 1)
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE,
+                   "Texture uploads require a single-sample image", id);
         require_data(data, length);
         require_texture_unmapped(*target, id);
 
@@ -119,27 +146,24 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle owner, 
         auto work = require_recording(owner, commands);
         auto source = texture_for(owner, source_id);
         auto target = texture_for(owner, target_id);
+        const auto* request = region == nullptr ? nullptr : &descriptor(region);
+        const auto a = request == nullptr ? texture_plane{} : texture_plane{request->source_mip, request->source_layer};
+        const auto b = request == nullptr ? texture_plane{} : texture_plane{request->target_mip, request->target_layer};
+        const copy_side from_side{*source, a, source_id};
+        const copy_side to_side{*target, b, target_id};
+        if (request != nullptr)
+            require_copy_planes(from_side, to_side);
+        require_copy_samples(from_side, to_side);
         require_texture_unmapped(*source, source_id);
         require_texture_unmapped(*target, target_id);
         require_depth_copy_pair(*source, *target, target_id);
-        if ((source->staging == nullptr) != (target->staging == nullptr)) {
-            const bool to_image = target->staging == nullptr;
-            if ((to_image ? target : source)->desc.sample_count != 1)
-                refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE,
-                       "A buffer and image copy requires a single-sample image", to_image ? target_id : source_id);
-        } else if (source->desc.sample_count != target->desc.sample_count)
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
-                   "Texture copies require matching sample counts", target_id);
 
-        if (region != nullptr) {
-            const auto& request = descriptor(region);
+        if (request != nullptr) {
             if (source->texel_bytes() != target->texel_bytes()) {
                 refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE,
                        "Texture subresource copies require compatible texel sizes", target_id);
             }
-            const texture_plane a{request.source_mip, request.source_layer};
-            const texture_plane b{request.target_mip, request.target_layer};
-            const VkExtent2D extent{request.width, request.height};
+            const VkExtent2D extent{request->width, request->height};
             source->require_region(a, {}, extent, source_id);
             target->require_region(b, {}, extent, target_id);
             require_distinct_plane(*source, a, *target, b, source_id);
@@ -200,16 +224,15 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_
         }
         if (!resource.has(handle_flag::staging))
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_STAGING, "The texture requires staging usage", id);
-        require_map_closed(resource.map_mode(), {id, mode});
+        // A fenced map reports unfinished work before an open map, as the managed control does.
+        if (fence_id == 0)
+            require_map_closed(resource.map_mode(), {id, mode});
 
         if (device == nullptr)
             device = device_for(owner);
         auto lock = device->lock_texture_map();
         device->require_live();
         auto target = texture_for(owner, id);
-        require_map_closed(target->staging->mapping_mode(), {id, mode});
-        const auto layout = target->layout({});
-
         if (fence_id != 0) {
             const auto completion = fence_for(owner, fence_id);
             const auto through = device->poll();
@@ -217,6 +240,12 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_
                 target->staging->last_use > through) {
                 return;
             }
+            require_map_closed(registry().inspect(owner, id, KHAOZ_GPU_KIND_TEXTURE).map_mode(), {id, mode});
+        }
+        require_map_closed(target->staging->mapping_mode(), {id, mode});
+        const auto layout = target->layout({});
+
+        if (fence_id != 0) {
             translate_device_loss(*device, [&] { mapping->data = target->staging->map(mode); });
             registry().set_map(id, mode);
         } else {

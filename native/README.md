@@ -108,7 +108,10 @@ Each cube contributes six consecutive image layers. Framebuffer attachments sele
 face or layer zero through a 2D view. The storage view selects mip zero over all layers.
 
 Buffer/image copies and image uploads refuse a multisampled image with
-`KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE` and its handle. Texture creation refuses
+`KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE` and its handle. A copy checks its recording, both
+handles, the named subresources and the sample counts, in that order, before a mapped staging side,
+the depth pairing and the region. Staging subresources are checked before image subresources.
+An upload checks its region and payload length before the sample count. Texture creation refuses
 unknown usage flags as an invalid argument carrying the flags, after the nonzero shape, staging mix
 and format checks and before cube geometry. Staging textures use a buffer
 regardless of their declared sample count. The candidate aligns each mip to four bytes and limits
@@ -120,7 +123,8 @@ aspects of combined formats. D32S8 uploads and staging rows use four bytes per d
 and layer zero. An ordinary map reserves its staging resource before waiting,
 flushes setup, and drains for read modes.
 A write map waits only through the staging resource's last submitted use before exposing
-host memory. A fenced texture map checks the fence and last submitted use without draining.
+host memory. A fenced texture map checks the fence and last submitted use without draining,
+and reports unfinished work before an open map.
 The typed compute and graphics program entries accept sized stage payloads and binding rows.
 A payload identifies its stage, SPIR-V or UTF-8 MSL kind, borrowed bytes, UTF-8 entry name
 of up to 255 bytes excluding the terminator, and a checked precision flag. SPIR-V encodes its requested float policy
@@ -163,7 +167,7 @@ destination texture handles. It resolves color mip zero and layer zero from a mu
 render target to a single-sample texture of the same dimensions and format. A
 `preserve_source` value of one requires preservation of the stored source samples. Zero permits discarding them.
 The shared entry checks the handle kinds, ownership, record header and texture shape
-before dispatch. An unsupported backend refuses after handle admission, before texture shape validation.
+before dispatch, and reports a shape mismatch before a closed recording. An unsupported backend refuses after handle admission, before texture shape validation.
 Both entries refuse reentry from a validation sink delivering for the same
 device. The Vulkan candidate ends rendering before recording the resolve and retains both textures
 through submission. Both settings keep source samples when the render pass stores the source attachment. The command list serializes

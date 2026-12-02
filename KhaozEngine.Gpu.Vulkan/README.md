@@ -2041,6 +2041,12 @@ A copy between a staging buffer and an image requires a single-sample image. Bot
 `MultisampledTransferImage` with the image parameter and both sample counts before recording.
 The staging texture can carry any device-supported sample count. An upload to a multisampled image
 reports the same reason with parameter `texture` and source sample count one.
+Texture copies refuse in one order on both providers. A missing or foreign texture comes first, then a
+whole copy's shape mismatch, a disposed list, a closed recording, a mip level or array layer either side
+lacks and the sample count. A staging side's subresource is named before an image side's. Every refusal
+records nothing and leaves a pending render pass open. An upload checks its subresource, region and
+payload length before the sample count. A resolve reports a shape mismatch before a closed recording,
+and a fenced map reports unfinished work before an open map.
 The extent caps mip levels at `1 + floor(log2(max(width, height)))`. For an otherwise
 valid description, exceeding that cap throws `ArgumentException` with parameter `d`
 before either provider allocates the image or staging buffer.

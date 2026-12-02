@@ -14,8 +14,8 @@ internal sealed unsafe partial class CppGpuCommands
         if (!Owner.SupportsExplicitResolve)
             throw Unsupported(operation, Owner.Capabilities.DeviceName);
 
-        var source = Require<CppGpuTexture>(src, nameof(src), operation, "texture");
-        var destination = Require<CppGpuTexture>(dst, nameof(dst), operation, "texture");
+        var source = CppGpuTexture.RequireOperand(src, operation);
+        var destination = CppGpuTexture.RequireOperand(dst, operation);
         var request = new khaoz_gpu_texture_resolve_desc
         {
             size = (uint)sizeof(khaoz_gpu_texture_resolve_desc),

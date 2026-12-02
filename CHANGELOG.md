@@ -13,7 +13,17 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Vulkan enables cube-array sampling when the adapter supports it. Unsupported adapters refuse the texture
   before creating its image or view. [#2029](https://github.com/APKiwiOrg/KhaozEngine/issues/2029)
 - Vulkan staging copies and uploads require single-sample images. Both providers identify the multisampled
-  image and its sample count before recording a transfer.
+  image and its sample count before recording a transfer. A closed recording, a missing subresource
+  and a short upload payload keep their earlier refusals ahead of it.
+- Both Vulkan providers refuse unknown texture usage flags with `ArgumentOutOfRangeException` naming `usage`.
+  The C++ candidate pads each staging mip to four bytes and reports `MappingSizeExceeded` when the
+  padded size passes the 32-bit mapping limit, where the control sizes the packed bytes.
+- Vulkan texture copies refuse a mip level or array layer the image side lacks with `SubresourceOutOfRange`,
+  as they did for a staging side, and every copy refusal now leaves the pending render pass open.
+  A texture copy, buffer copy, resolve or mip generation on a list that never began reports
+  `CommandOutsideRecording`.
+- The C++ Vulkan candidate reports the control's identifiers for a missing or foreign texture operand
+  and a missing copy subresource, and orders its transfer, resolve, upload and fenced map refusals as the control does.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.

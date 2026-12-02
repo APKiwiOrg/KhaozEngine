@@ -58,10 +58,11 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_resolve_texture(khaoz_gpu_handle owne
         registry().inspect(owner, request.destination, KHAOZ_GPU_KIND_TEXTURE);
         const resolve_recording recording{owner, commands};
         const auto textures = backend->inspect_resolve(recording, request);
+        // The shape refusal precedes the recording state, as it does on the managed control.
+        require_resolvable(textures, request.destination);
         if (!textures.recording)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_RECORDING, "The command list is not recording",
                    commands);
-        require_resolvable(textures, request.destination);
         backend->resolve(recording, request);
     });
 }

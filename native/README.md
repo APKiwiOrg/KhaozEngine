@@ -462,9 +462,10 @@ The world owns ball sockets, hinges, sliders, distance joints and welds. Ball so
 apply frequency and damping to their translation, and welds also apply both to their rotation.
 Distance joints apply tuning at their limits. Explicit slider tuning springs transverse motion,
 the add-time relative rotation and axial travel stops. Explicit unlimited-hinge tuning springs its
-pin and alignment while leaving twist free for swing or drive. A limited hinge returns
-`UnsupportedSpringTuning` for explicit positive frequency or damping because SixDOF supports
-spring alignment but has rigid angular stops. World-anchor bodies are invisible to queries.
+pin and alignment while leaving twist free for swing or drive. A range covering -pi to pi is
+equivalent to an unlimited hinge. An effective angular stop returns `UnsupportedSpringTuning`
+for explicit positive frequency or damping because SixDOF supports spring alignment and has
+rigid angular stops. World-anchor bodies are invisible to queries.
 Removing a body retires its attached constraints. Driven joints accept updated targets. Contacts use
 constant pair friction and apply each moving body's restitution on impact.
 

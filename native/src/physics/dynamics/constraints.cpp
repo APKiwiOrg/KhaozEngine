@@ -23,6 +23,10 @@ JPH::Vec3 axis(khaoz_vec3 value) { return to_vec(value).NormalizedOr(JPH::Vec3::
 
 bool has_spring_tuning(const khaoz_constraint_desc& desc) { return desc.stiffness > 0.0f || desc.damping_ratio > 0.0f; }
 
+bool has_effective_angular_stop(const khaoz_constraint_desc& desc) {
+    return desc.has_angular_limit != 0 && (desc.minimum > -JPH::JPH_PI || desc.maximum < JPH::JPH_PI);
+}
+
 bool valid_drive(const khaoz_constraint_desc& desc) {
     switch (desc.drive) {
     case KHAOZ_DRIVE_NONE:
@@ -261,7 +265,7 @@ khaoz_status prepare_constraint(JPH::BodyInterface& bodies, JPH::Body* a, JPH::B
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     if (desc.kind > KHAOZ_CONSTRAINT_WELD)
         return KHAOZ_ERROR_UNSUPPORTED;
-    if (desc.kind == KHAOZ_CONSTRAINT_HINGE && desc.has_angular_limit != 0 && has_spring_tuning(desc)) {
+    if (desc.kind == KHAOZ_CONSTRAINT_HINGE && has_effective_angular_stop(desc) && has_spring_tuning(desc)) {
         error.reason = KHAOZ_DYNAMICS_REFUSAL_UNSUPPORTED_SPRING_TUNING;
         return KHAOZ_ERROR_UNSUPPORTED;
     }

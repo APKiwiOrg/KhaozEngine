@@ -78,8 +78,13 @@ struct PlacedGeometry {
 using BodyInstall = khaoz_body_install;
 
 struct BodyInstallRefusal final : std::exception {
-    explicit BodyInstallRefusal(khaoz_status status, uint32_t reason = KHAOZ_SHAPE_REFUSAL_NONE) noexcept
-        : status(status), reason(reason) {}
+    struct Detail {
+        khaoz_status status;
+        uint32_t reason = static_cast<uint32_t>(KHAOZ_SHAPE_REFUSAL_NONE);
+    };
+
+    explicit BodyInstallRefusal(khaoz_status status) noexcept : BodyInstallRefusal(Detail{.status = status}) {}
+    explicit BodyInstallRefusal(Detail detail) noexcept : status(detail.status), reason(detail.reason) {}
 
     khaoz_status status;
     uint32_t reason;

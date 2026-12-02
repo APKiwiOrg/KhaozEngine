@@ -88,20 +88,20 @@ public sealed class RigidMotionTuningTests
         var stiff = LoadedJoint(slider, 20);
         Assert.True(soft.Transverse > stiff.Transverse);
         Assert.True(soft.Alignment > stiff.Alignment);
-        if (slider)
-        {
-            Assert.True(stiff.Travel >= 1);
-            Assert.True(soft.Travel > stiff.Travel);
-        }
     }
 
-    [NativeFact]
-    public void TunedUnlimitedHingeKeepsTwistFree()
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TunedUnlimitedHingeKeepsTwistFree(bool fullTurnRange)
     {
         using JoltPhysicsWorld world = CreateWithoutGravity();
         var twist = 2 * Vector3.UnitX;
         var body = world.AddDynamic(Box, Pose.Identity, new DynamicBodyDescription(1) { AngularVelocity = twist });
-        world.AddConstraint(AxialJoint(body, slider: false, Vector3.Zero).WithSpring(2, 0.5f));
+        var joint = AxialJoint(body, slider: false, Vector3.Zero);
+        if (fullTurnRange)
+            joint = joint.WithAngularLimit(-MathF.PI, MathF.PI);
+        world.AddConstraint(joint.WithSpring(2, 0.5f));
 
         StepForOneSecond(world);
 
@@ -159,10 +159,30 @@ public sealed class RigidMotionTuningTests
         Assert.Equal(PhysicsWorldFailureReason.UnsupportedSpringTuning, refusal.Reason);
     }
 
-    private static (float Transverse, float Alignment, float Travel) LoadedJoint(bool slider, float frequency)
+    [NativeFact]
+    public void TunedSliderSpringFrequencyChangesAxialStopDeflection()
     {
-        var gravity = new Vector3(slider ? 9.81f : 0, -9.81f, 0);
-        using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = gravity });
+        float soft = SliderTravel(2);
+        float stiff = SliderTravel(20);
+        Assert.True(stiff >= 1, $"Stiff slider travel {stiff} m did not reach the 1 m stop.");
+        Assert.True(soft > stiff, $"Soft slider travel {soft} m, stiff slider travel {stiff} m.");
+    }
+
+    private static float SliderTravel(float frequency)
+    {
+        using JoltPhysicsWorld world = JoltPhysicsWorld.Create(
+            JoltWorldOptions.Default with { Gravity = 9.81f * Vector3.UnitX });
+        var body = world.AddDynamic(Box, Pose.Identity, new DynamicBodyDescription(1) { SleepThreshold = 0 });
+        world.AddConstraint(AxialJoint(body, slider: true, Vector3.Zero).WithSpring(frequency, 0.5f));
+
+        StepForOneSecond(world);
+
+        return world.GetDynamicPose(body).Position.X;
+    }
+
+    private static (float Transverse, float Alignment) LoadedJoint(bool slider, float frequency)
+    {
+        using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
         var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.4f);
         var body = world.AddDynamic(Box, new Pose(Vector3.UnitX, rotation),
             new DynamicBodyDescription(1) { SleepThreshold = 0 });
@@ -176,7 +196,7 @@ public sealed class RigidMotionTuningTests
         var alignment = slider
             ? 1 - MathF.Abs(Quaternion.Dot(rotation, pose.Orientation))
             : Vector3.Cross(Vector3.UnitX, bodyAxis).Length();
-        return (MathF.Abs(anchor.Y), alignment, anchor.X);
+        return (MathF.Abs(anchor.Y), alignment);
     }
 
     private static ConstraintDescription AxialJoint(DynamicBodyHandle body, bool slider, Vector3 localAnchor)

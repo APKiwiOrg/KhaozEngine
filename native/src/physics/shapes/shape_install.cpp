@@ -247,7 +247,8 @@ PreparedShape prepare_box(khaoz_vec3 half_extents) {
     PreparedShape shape;
     khaoz_shape_refusal_reason refusal;
     if (const auto status = prepare_shape(desc, shape, &refusal); status != KHAOZ_OK)
-        throw BodyInstallRefusal{status, refusal};
+        throw BodyInstallRefusal{
+            BodyInstallRefusal::Detail{.status = status, .reason = static_cast<uint32_t>(refusal)}};
     return shape;
 }
 
@@ -337,7 +338,8 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape
     if (!valid_body_install(install))
         throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT};
     if (!shape.solver || !shape.geometry || (motion == JPH::EMotionType::Dynamic && shape.solver->MustBeStatic()))
-        throw BodyInstallRefusal{KHAOZ_ERROR_UNSUPPORTED, KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE};
+        throw BodyInstallRefusal{BodyInstallRefusal::Detail{
+            .status = KHAOZ_ERROR_UNSUPPORTED, .reason = static_cast<uint32_t>(KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE)}};
 
     const auto layer = motion == JPH::EMotionType::Static ? static_layer : moving_layer;
     JPH::BodyCreationSettings settings(shape.solver.GetPtr(), to_vec(install.pose.position),
@@ -357,8 +359,9 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape
         settings.mLinearVelocity = to_vec(initial->linear_velocity);
         settings.mAngularVelocity = to_vec(initial->angular_velocity);
         if (!supported_rigid_speed(settings.mLinearVelocity) || !supported_rigid_speed(settings.mAngularVelocity))
-            throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT,
-                                     KHAOZ_DYNAMICS_REFUSAL_VELOCITY_MAGNITUDE_OUT_OF_RANGE};
+            throw BodyInstallRefusal{BodyInstallRefusal::Detail{
+                .status = KHAOZ_ERROR_INVALID_ARGUMENT,
+                .reason = static_cast<uint32_t>(KHAOZ_DYNAMICS_REFUSAL_VELOCITY_MAGNITUDE_OUT_OF_RANGE)}};
     }
     if (motion == JPH::EMotionType::Kinematic) {
         // Jolt initializes mass and inertia even for kinematic meshes, which provide neither.
@@ -373,7 +376,9 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape
         if (!finite(from_vec(inertia.GetColumn3(0))) || !finite(from_vec(inertia.GetColumn3(1))) ||
             !finite(from_vec(inertia.GetColumn3(2))) || inertia.GetColumn3(0).GetX() <= 0 ||
             inertia.GetColumn3(1).GetY() <= 0 || inertia.GetColumn3(2).GetZ() <= 0)
-            throw BodyInstallRefusal{KHAOZ_ERROR_UNSUPPORTED, KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE};
+            throw BodyInstallRefusal{
+                BodyInstallRefusal::Detail{.status = KHAOZ_ERROR_UNSUPPORTED,
+                                           .reason = static_cast<uint32_t>(KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE)}};
     }
     UnassignedBody body(bodies.CreateBodyWithoutID(settings), {&bodies});
     if (!body)

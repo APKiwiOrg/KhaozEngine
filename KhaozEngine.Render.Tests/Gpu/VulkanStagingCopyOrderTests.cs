@@ -139,6 +139,28 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Contains(trace, t => t.StartsWith("CopyImage(", StringComparison.Ordinal));
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void RefusedMultisampledImageCopiesRecordNoCommands(bool toImage)
+        {
+            var fixture = new VulkanResourceFixture(maxMsaaSampleCount: 4);
+            using var image = fixture.Factory.CreateTexture(VulkanResourceFixture.Texture(2, 2,
+                GpuTextureUsage.RenderTarget, sampleCount: 4));
+            using var staging = fixture.Factory.CreateTexture(VulkanResourceFixture.Texture(2, 2,
+                GpuTextureUsage.Staging, sampleCount: 4));
+            var source = toImage ? staging : image;
+            var target = toImage ? image : staging;
+
+            using var list = fixture.CreateList();
+            list.Begin();
+            fixture.Trace.Clear();
+            Assert.Throws<GpuTextureTransferArgumentException>(() => list.CopyTexture(source, target));
+            Assert.Throws<GpuTextureTransferArgumentException>(() =>
+                list.CopyTextureSubresource(source, 0, 0, target, 0, 0, 2, 2));
+            Assert.Empty(fixture.Trace);
+        }
+
         const string ToTransfer = "MemoryBarrier(toTransfer)";
         const string ToHost = "HostReadBarrier";
 

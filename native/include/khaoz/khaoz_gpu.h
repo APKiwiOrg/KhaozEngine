@@ -183,7 +183,8 @@ enum khaoz_gpu_reason {
     /* binding: diagnostic reason, invalid_value: frozen features or read kind. */
     KHAOZ_GPU_REASON_DIAGNOSTICS_UNAVAILABLE = 117,
     /* invalid_value: requested pixel format, required_usage: requested texture usage. */
-    KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE = 118
+    KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE = 118,
+    KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE = 119
 };
 
 enum khaoz_gpu_loader_entry_point {

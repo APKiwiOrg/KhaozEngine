@@ -63,8 +63,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_update(khaoz_gpu_handle owner, khaoz_g
     return with_device(owner, refusal, [&](auto& device, auto& lock) {
         const auto& request = descriptor(region);
         auto target = texture_for(owner, id);
-        if (target->desc.sample_count != 1)
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
+        if (target->staging == nullptr && target->desc.sample_count != 1)
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE,
                    "Texture uploads require a single-sample image", id);
         const texture_plane plane{request.mip_level, request.array_layer};
         if (request.x > static_cast<uint32_t>(std::numeric_limits<int32_t>::max()) ||
@@ -122,7 +122,12 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle owner, 
         require_texture_unmapped(*source, source_id);
         require_texture_unmapped(*target, target_id);
         require_depth_copy_pair(*source, *target, target_id);
-        if (source->desc.sample_count != target->desc.sample_count)
+        if ((source->staging == nullptr) != (target->staging == nullptr)) {
+            const bool to_image = target->staging == nullptr;
+            if ((to_image ? target : source)->desc.sample_count != 1)
+                refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE,
+                       "A buffer and image copy requires a single-sample image", to_image ? target_id : source_id);
+        } else if (source->desc.sample_count != target->desc.sample_count)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
                    "Texture copies require matching sample counts", target_id);
 

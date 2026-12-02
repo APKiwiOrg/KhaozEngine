@@ -9,9 +9,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 2026-12-01
 
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
-  depth transfers agree with the mapped row pitch. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
+  depth transfers agree with the mapped row pitch and the 32-bit staging limit counts four bytes per texel. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
 - Vulkan enables cube-array sampling when the adapter supports it. Unsupported adapters refuse the texture
   before creating its image or view. [#2029](https://github.com/APKiwiOrg/KhaozEngine/issues/2029)
+- Vulkan staging copies and uploads require single-sample images. Both providers identify the multisampled
+  image and its sample count before recording a transfer.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.

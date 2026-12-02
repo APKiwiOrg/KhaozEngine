@@ -11,9 +11,11 @@ public sealed partial class CandidateTests
     // Image and Buffer mark the allocation reached by the pre-S4 control at a5bd9d17d.
     enum BaseAdmission { SampleCount, Shape, MixedStaging, ImageFormat, StagingFormat, StagingSize, Overflow, Image, Buffer }
 
-    sealed record AdmissionRow(string Name, GpuTextureDescription Description, BaseAdmission Prior, bool ExcessMips = false);
+    enum AdmissionChange { None, ExcessMips, CorrectedDepthStride, UnknownUsage, PaddedBuffer, BufferRequest }
 
-    static void VerifyTextureMatrix(IGpuDevice device, CandidateFixture fixture)
+    sealed record AdmissionRow(string Name, GpuTextureDescription Description, BaseAdmission Prior, AdmissionChange Change = AdmissionChange.None);
+
+    static void VerifyTextureMatrix(IGpuDevice device, CandidateFixture fixture, bool managed)
     {
         const GpuTextureUsage sampled = GpuTextureUsage.Sampled;
         const GpuTextureUsage cube = sampled | GpuTextureUsage.Cubemap;
@@ -33,14 +35,21 @@ public sealed partial class CandidateTests
             new("zero layers before mixed staging", new(1, 1, MipFormat, staging | sampled, arrayLayers: 0), BaseAdmission.Shape),
             new("mixed staging", new(1, 1, MipFormat, staging | sampled), BaseAdmission.MixedStaging),
             new("mixed staging before excess mips", new(1, 1, MipFormat, staging | sampled, 2), BaseAdmission.MixedStaging),
+            new("mixed staging before unknown usage", new(1, 1, MipFormat, staging | (GpuTextureUsage)128), BaseAdmission.MixedStaging),
             new("mixed staging before format", new(1, 1, unknown, staging | sampled), BaseAdmission.MixedStaging),
             new("format before nonsquare cube", new(2, 1, unknown, cube), BaseAdmission.ImageFormat),
             new("format before unknown usage", new(1, 1, unknown, (GpuTextureUsage)128), BaseAdmission.ImageFormat),
+            new("R109 corrected D32S8 depth stride (#2028)", new(1, 1, GpuPixelFormat.D32FloatS8UInt, staging, 2, 500_000_000),
+                BaseAdmission.StagingSize, AdmissionChange.CorrectedDepthStride),
+            new("candidate padded staging limit", new(1, 1, GpuPixelFormat.R8UNorm, staging, arrayLayers: 1u << 30),
+                BaseAdmission.Buffer, AdmissionChange.PaddedBuffer),
+            new("aligned staging fits just below the mapping limit", new(4, 1, GpuPixelFormat.R8UNorm, staging, arrayLayers: (1u << 30) - 1),
+                BaseAdmission.Buffer, AdmissionChange.BufferRequest),
             new("oversized staging mapping", new(1u << 30, 1, MipFormat, staging), BaseAdmission.StagingSize),
             new("staging size before excess mips", new(1, 1, MipFormat, staging, 2, 1u << 29), BaseAdmission.StagingSize),
             new("staging byte overflow", new(uint.MaxValue, uint.MaxValue, MipFormat, staging, 33), BaseAdmission.Overflow),
             new("oversized image", new(uint.MaxValue, 1, MipFormat, sampled), BaseAdmission.Image),
-            new("unknown usage", new(1, 1, MipFormat, (GpuTextureUsage)128), BaseAdmission.Image),
+            new("unknown usage", new(1, 1, MipFormat, (GpuTextureUsage)128), BaseAdmission.Image, AdmissionChange.UnknownUsage),
             new("color and depth", new(1, 1, MipFormat, GpuTextureUsage.RenderTarget | GpuTextureUsage.DepthStencil), BaseAdmission.Image),
             new("color format as depth", new(1, 1, MipFormat, GpuTextureUsage.DepthStencil), BaseAdmission.Image),
             new("depth format as color", new(1, 1, GpuPixelFormat.D32FloatS8UInt, sampled), BaseAdmission.Image),
@@ -53,18 +62,24 @@ public sealed partial class CandidateTests
             new("multisampled cube", new(2, 2, MipFormat, cube, sampleCount: 4), BaseAdmission.Image),
             new("multisampled storage", new(2, 2, MipFormat, GpuTextureUsage.Storage, sampleCount: 4), BaseAdmission.Image),
             new("multisampled mip generation", new(2, 2, MipFormat, GpuTextureUsage.GenerateMipmaps, sampleCount: 4), BaseAdmission.Image),
-            new("excess mips", new(1, 1, MipFormat, sampled, 2), BaseAdmission.Image, true),
+            new("excess mips", new(1, 1, MipFormat, sampled, 2), BaseAdmission.Image, AdmissionChange.ExcessMips),
             new("multisampled staging buffer", new(1, 1, MipFormat, staging, sampleCount: 4), BaseAdmission.Buffer),
-            new("staging excess mips", new(1, 1, MipFormat, staging, 2), BaseAdmission.Buffer, true),
+            new("staging excess mips", new(1, 1, MipFormat, staging, 2), BaseAdmission.Buffer, AdmissionChange.ExcessMips),
             new("profile denial", new(1, 1, MipFormat, denied), BaseAdmission.Image),
             new("format before profile denial", new(1, 1, unknown, denied), BaseAdmission.ImageFormat),
-            new("extent mip limit before profile denial", new(1, 1, MipFormat, denied, 2), BaseAdmission.Image, true),
+            new("extent mip limit before profile denial", new(1, 1, MipFormat, denied, 2), BaseAdmission.Image, AdmissionChange.ExcessMips),
         };
+
+        fixture.Invoke(CandidateFixture.Command.FailNextBufferCreation);
+        Assert.Equal(managed ? "vkCreateBuffer" : "vmaCreateBuffer", Assert.Throws<VulkanResultException>(() =>
+            device.Factory.CreateTexture(new(1, 1, MipFormat, staging))).Call);
 
         Assert.All(rows, row =>
         {
             var d = row.Description;
             fixture.Invoke(CandidateFixture.Command.FailNextImageCreation);
+            bool witnessBuffer = (d.Usage & staging) != 0 && (row.Prior != BaseAdmission.Buffer || row.Change != AdmissionChange.None);
+            if (witnessBuffer) fixture.Invoke(CandidateFixture.Command.FailNextBufferCreation);
             void Create() { using var texture = device.Factory.CreateTexture(d); }
 
             switch (row.Prior)
@@ -81,7 +96,21 @@ public sealed partial class CandidateTests
                     }, range.ParamName);
                     Assert.Equal(row.Prior == BaseAdmission.Shape ? (object)d.Width : d.Format, range.ActualValue);
                     break;
-                case BaseAdmission.StagingSize:
+                case BaseAdmission.Image when row.Change == AdmissionChange.UnknownUsage:
+                    var usage = Assert.Throws<ArgumentOutOfRangeException>(Create);
+                    Assert.Equal("usage", usage.ParamName);
+                    Assert.Equal(d.Usage, usage.ActualValue);
+                    break;
+                case BaseAdmission.Buffer when row.Change == AdmissionChange.BufferRequest:
+                case BaseAdmission.Buffer when row.Change == AdmissionChange.PaddedBuffer && managed:
+                {
+                    Assert.Equal(managed ? "vkCreateBuffer" : "vmaCreateBuffer", Assert.Throws<VulkanResultException>(Create).Call);
+                    using var subsequent = device.Factory.CreateTexture(new(1, 1, MipFormat, staging));
+                    witnessBuffer = false;
+                    break;
+                }
+                case BaseAdmission.StagingSize when row.Change != AdmissionChange.CorrectedDepthStride:
+                case BaseAdmission.Buffer when row.Change == AdmissionChange.PaddedBuffer:
                     var size = Assert.Throws<VulkanStagingLayoutException>(Create);
                     Assert.Equal(VulkanStagingLayoutRefusal.MappingSizeExceeded, size.Reason);
                     Assert.Equal("shape", size.ParamName);
@@ -91,7 +120,7 @@ public sealed partial class CandidateTests
                     Assert.Equal(d.MipLevels, size.MipLevels);
                     Assert.Equal(d.ArrayLayers, size.ArrayLayers);
                     Assert.Equal(d.Format, size.Format);
-                    Assert.Equal("total size", size.Quantity);
+                    Assert.Equal(row.Change == AdmissionChange.PaddedBuffer ? "padded staging size" : "total size", size.Quantity);
                     Assert.Equal(1UL << 32, size.ComputedBytes);
                     Assert.Equal((ulong)uint.MaxValue, size.MaximumBytes);
                     break;
@@ -102,7 +131,8 @@ public sealed partial class CandidateTests
                     Assert.Equal("usage", Assert.Throws<ArgumentException>(Create).ParamName);
                     break;
                 case BaseAdmission.SampleCount:
-                case BaseAdmission.Image or BaseAdmission.Buffer when row.ExcessMips:
+                case BaseAdmission.StagingSize when row.Change == AdmissionChange.CorrectedDepthStride:
+                case BaseAdmission.Image or BaseAdmission.Buffer when row.Change == AdmissionChange.ExcessMips:
                     Assert.Equal("d", Assert.Throws<ArgumentException>(Create).ParamName);
                     break;
                 case BaseAdmission.Buffer:
@@ -113,6 +143,9 @@ public sealed partial class CandidateTests
                     AssertTextureFeatureRefusal(Create, d.Format, d.Usage);
                     break;
             }
+            if (witnessBuffer)
+                Assert.Equal(managed ? "vkCreateBuffer" : "vmaCreateBuffer", Assert.Throws<VulkanResultException>(() =>
+                    device.Factory.CreateTexture(new(1, 1, MipFormat, staging))).Call);
             Assert.Throws<VulkanResultException>(() => device.Factory.CreateTexture(new(1, 1, MipFormat, sampled)));
         });
         AssertTextureParityValidated(device);

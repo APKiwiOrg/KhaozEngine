@@ -132,6 +132,10 @@ TEST_SUITE("GpuDevice") {
         const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 1, 1};
         ok(khaoz_gpu_commands_clear_color(device.id, commands, &clear, nullptr));
         ok(khaoz_gpu_commands_clear_depth(device.id, commands, 0.5f, nullptr));
+        CHECK(khaoz_gpu_commands_copy_texture(device.id, commands, color, first_readback, nullptr, &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE));
+        CHECK(refusal.subject == color);
         khaoz_gpu_texture_resolve_desc resolve{sizeof(resolve), KHAOZ_GPU_DESCRIPTOR_VERSION, color, early, 1};
         ok(khaoz_gpu_commands_resolve_texture(device.id, commands, &resolve, nullptr));
         resolve.destination = final;

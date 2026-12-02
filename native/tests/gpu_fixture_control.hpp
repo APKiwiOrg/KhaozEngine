@@ -119,4 +119,5 @@ enum class gpu_fixture_command : uint8_t {
     permit_sampled_storage_queries,
     advertise_four_samples,
     fail_next_image_creation,
+    fail_next_buffer_creation,
 };

@@ -56,6 +56,7 @@ internal sealed class CandidateFixture : IDisposable
         PermitSampledStorageQueries = 63,
         AdvertiseFourSamples = 64,
         FailNextImageCreation = 65,
+        FailNextBufferCreation = 66,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

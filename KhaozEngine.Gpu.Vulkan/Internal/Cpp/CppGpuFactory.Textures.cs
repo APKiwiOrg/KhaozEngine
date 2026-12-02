@@ -8,7 +8,9 @@ internal sealed unsafe partial class CppGpuFactory
 {
     public IGpuTexture CreateTexture(in GpuTextureDescription d)
     {
-        _ = VulkanTextureAdmission.For(d, device.Capabilities);
+        var admission = VulkanTextureAdmission.For(d, device.Capabilities);
+        if (admission.Plan.Staging)
+            CppGpuStagingLayout.RequireCapacity(d, admission.StagingBytes);
         var desc = new khaoz_gpu_texture_desc
         {
             size = (uint)sizeof(khaoz_gpu_texture_desc),

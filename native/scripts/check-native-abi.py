@@ -417,6 +417,7 @@ def check_gpu_call_layouts(include_root, target):
     checks = [
         '#include "khaoz/khaoz_gpu.h"',
         '_Static_assert(KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE == 118, "gpu-texture-format-usage-reason");',
+        '_Static_assert(KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE == 119, "gpu-multisampled-transfer-image-reason");',
         '_Static_assert(_Generic(&khaoz_gpu_device_frame_boundary, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-frame-boundary-signature");',

@@ -73,6 +73,9 @@ internal sealed unsafe partial class CppGpuCommands
         ulong targetHandle = target.Handle;
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_commands_copy_texture(Owner.Handle, Handle, source.Handle, targetHandle, region, &refusal);
-        Check(status, in refusal, operation, refusal.subject == targetHandle ? "dst" : "src", "texture");
+        string parameter = refusal.subject == targetHandle ? "dst" : "src";
+        if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE)
+            throw VulkanTextureRefusals.MultisampledImage(parameter, source.SampleCount, target.SampleCount);
+        Check(status, in refusal, operation, parameter, "texture");
     }
 }

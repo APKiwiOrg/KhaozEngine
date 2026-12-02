@@ -66,14 +66,20 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
     }
     const bool invalid_samples = !std::has_single_bit(desc.sample_count) || desc.sample_count > 32 ||
                                  (multisampled && !staging_only && (desc.mip_levels != 1 || cube || storage));
-    if (invalid_samples || (!staging_only && (desc.usage & ~supported) != 0) || (color && depth) ||
-        ((depth || multisampled) && (desc.usage & mip_usage) != 0)) {
+    if (!staging_only && (desc.usage & staging_usage) != 0)
         refuse_texture_format_usage(desc);
-    }
     const bool use_depth_format = depth || (staging_only && combined_depth_format(desc.format));
     const auto format =
         use_depth_format ? pixel_format{find_depth_format(desc.format), 4} : find_color_format(desc.format);
     if (format.format == VK_FORMAT_UNDEFINED)
+        refuse_texture_format_usage(desc);
+    if (!staging_only && (desc.usage & ~supported) != 0) {
+        khaoz_gpu_refusal details{};
+        details.reason = abi_u32(KHAOZ_GPU_REASON_INVALID_ARGUMENT);
+        details.invalid_value = desc.usage;
+        throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The texture usage contains unknown flags"};
+    }
+    if (invalid_samples || (color && depth) || ((depth || multisampled) && (desc.usage & mip_usage) != 0))
         refuse_texture_format_usage(desc);
     if (desc.mip_levels > static_cast<uint32_t>(std::bit_width(std::max(desc.width, desc.height))))
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The mip count exceeds the full chain");

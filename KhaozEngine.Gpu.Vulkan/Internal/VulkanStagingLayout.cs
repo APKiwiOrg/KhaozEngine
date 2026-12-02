@@ -369,7 +369,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
         // The 32-bit ceiling. See the class note: the arithmetic runs in 64 bits, so a size the seam cannot
         // describe is named here rather than wrapping silently.
-        static ulong Fits(ulong value, in VulkanStagingShape shape, string what)
+        internal static ulong Fits(ulong value, in VulkanStagingShape shape, string what)
         {
             if (value <= uint.MaxValue) return value;
 

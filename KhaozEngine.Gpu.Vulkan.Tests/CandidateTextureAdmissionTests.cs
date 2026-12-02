@@ -21,6 +21,8 @@ public sealed partial class CandidateTests
     [InlineData("texture-probe-mips-candidate")]
     [InlineData("texture-probe-mips-cube-control")]
     [InlineData("texture-probe-mips-cube-candidate")]
+    [InlineData("texture-probe-msaa-copy-control")]
+    [InlineData("texture-probe-msaa-copy-candidate")]
     [InlineData("texture-probe-matrix-control")]
     [InlineData("texture-probe-matrix-candidate")]
     public async Task TextureAdmissionRefusalsMatchControl(string scenario)
@@ -52,16 +54,21 @@ public sealed partial class CandidateTests
             fixture.Invoke(CandidateFixture.Command.DenyCubeArrays);
             fixture.Invoke(CandidateFixture.Command.AdvertiseFourSamples);
         }
-        else if (!mipExtent)
+        else if (!mipExtent && !scenario.StartsWith("texture-probe-msaa-copy-", StringComparison.Ordinal))
             fixture.Invoke(cube ? CandidateFixture.Command.DenyCubeArrays : CandidateFixture.Command.DenySampledStorageCombination);
         IGpuHeadlessDiagnosticProvider provider = managed ? new VulkanBackendProvider()
             : Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
         var settings = provider.ResolveHeadlessSettings(new(false, false));
         using var device = provider.CreateHeadless(settings).Device;
+        if (scenario.StartsWith("texture-probe-msaa-copy-", StringComparison.Ordinal))
+        {
+            VerifyMultisampledStagingCopies(device);
+            return 0;
+        }
         if (matrix)
         {
             fixture.Invoke(CandidateFixture.Command.PermitSampledStorageQueries);
-            VerifyTextureMatrix(device, fixture);
+            VerifyTextureMatrix(device, fixture, managed);
             return 0;
         }
         if (mipExtent)

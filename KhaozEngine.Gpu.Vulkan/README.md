@@ -2032,7 +2032,15 @@ A texture request that exceeds a format and usage profile reports
 before creating an image or view. A nonsquare cubemap reports the same typed refusal.
 Both factories check device sample support, nonzero dimensions and layer counts, staging usage,
 and format conversion before checking cube geometry, mip limits or cached adapter profiles.
-Staging requests also check the mapped byte count before the mip limit.
+Unknown usage bits throw `ArgumentOutOfRangeException` with parameter `usage` and the supplied flags.
+Staging requests check the packed byte count before the mip limit. D32S8 uses four bytes per depth texel.
+The candidate also aligns every staging mip to four bytes. If that padding takes the allocation above
+`uint.MaxValue`, it reports `MappingSizeExceeded` with the padded byte count. The control uses the packed size.
+
+A copy between a staging buffer and an image requires a single-sample image. Both providers report
+`MultisampledTransferImage` with the image parameter and both sample counts before recording.
+The staging texture can carry any device-supported sample count. An upload to a multisampled image
+reports the same reason with parameter `texture` and source sample count one.
 The extent caps mip levels at `1 + floor(log2(max(width, height)))`. For an otherwise
 valid description, exceeding that cap throws `ArgumentException` with parameter `d`
 before either provider allocates the image or staging buffer.

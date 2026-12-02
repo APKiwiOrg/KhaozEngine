@@ -228,6 +228,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             in VulkanTrackedImage destinationRange, string what)
         {
             IVulkanTransferSink sink = RequireTransfers(what);
+            if (source.IsStaging != destination.IsStaging &&
+                (source.IsStaging ? destination.SampleCount : source.SampleCount) != 1)
+                throw VulkanTextureRefusals.MultisampledImage(source.IsStaging ? "dst" : "src",
+                    source.SampleCount, destination.SampleCount);
 
             ulong buffer = CurrentBuffer;
             EndRenderingBeforeIllegalCommand();

@@ -135,6 +135,7 @@ bool allow_null_device_lookups{};
 bool advertise_next_four_samples{};
 bool advertise_four_samples{};
 bool fail_next_image_creation{};
+bool fail_next_buffer_creation{};
 khaoz::gpu::test::mipmap_observer mipmaps;
 khaoz::gpu::test::portability_profile portability;
 struct shader_modes {
@@ -531,6 +532,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
     {
         std::lock_guard lock(control);
         fail_next_image_creation = false;
+        fail_next_buffer_creation = false;
         if (std::exchange(fail_instance_creation, false))
             return VK_ERROR_INITIALIZATION_FAILED;
     }
@@ -826,6 +828,17 @@ VKAPI_ATTR VkResult VKAPI_CALL create_image(VkDevice device, const VkImageCreate
     return create(device, desc, allocation, result);
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL create_buffer(VkDevice device, const VkBufferCreateInfo* desc,
+                                             const VkAllocationCallbacks* allocation, VkBuffer* result) {
+    {
+        std::lock_guard lock(control);
+        if (std::exchange(fail_next_buffer_creation, false))
+            return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    }
+    const auto create = entry_point<PFN_vkCreateBuffer>(instance_proc(held_instance, "vkCreateBuffer"));
+    return create(device, desc, allocation, result);
+}
+
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const char* name) {
     if (device == VK_NULL_HANDLE && allow_null_device_lookups)
         return nullptr;
@@ -850,6 +863,8 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(destroy_buffer);
     if (symbol == "vkCreateImage")
         return entry_point<PFN_vkVoidFunction>(create_image);
+    if (symbol == "vkCreateBuffer")
+        return entry_point<PFN_vkVoidFunction>(create_buffer);
     if (symbol == "vkCreateImageView")
         return entry_point<PFN_vkVoidFunction>(create_image_view);
     if (symbol == "vkDestroyImageView")
@@ -1059,6 +1074,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::fail_next_image_creation:
         fail_next_image_creation = true;
         break;
+    case gpu_fixture_command::fail_next_buffer_creation:
+        fail_next_buffer_creation = true;
+        break;
     case gpu_fixture_command::deny_cube_arrays:
         deny_next_cube_arrays = true;
         break;
@@ -1211,6 +1229,8 @@ vkGetInstanceProcAddr(VkInstance instance, const char* name) {
         return entry_point<PFN_vkVoidFunction>(create_device);
     if (symbol == "vkCreateImage" && instance != VK_NULL_HANDLE)
         return entry_point<PFN_vkVoidFunction>(create_image);
+    if (symbol == "vkCreateBuffer" && instance != VK_NULL_HANDLE)
+        return entry_point<PFN_vkVoidFunction>(create_buffer);
     if (symbol == "vkEnumeratePhysicalDevices")
         return entry_point<PFN_vkVoidFunction>(enumerate_devices);
     if (symbol == "vkGetPhysicalDeviceProperties2")
@@ -1250,6 +1270,8 @@ vkGetDeviceProcAddr(VkDevice device, const char* name) {
         return nullptr;
     if (std::string_view{name} == "vkCreateImage")
         return entry_point<PFN_vkVoidFunction>(create_image);
+    if (std::string_view{name} == "vkCreateBuffer")
+        return entry_point<PFN_vkVoidFunction>(create_buffer);
     const auto query = entry_point<PFN_vkGetDeviceProcAddr>(instance_proc(held_instance, "vkGetDeviceProcAddr"));
     return query == nullptr ? nullptr : query(device, name);
 }

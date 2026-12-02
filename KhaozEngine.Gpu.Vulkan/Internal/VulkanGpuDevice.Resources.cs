@@ -100,6 +100,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 return;
             }
 
+            if (target.SampleCount != 1)
+                throw VulkanTextureRefusals.MultisampledImage(nameof(texture), 1, target.SampleCount);
+
             _setup.Upload(
                 new VulkanImageUpload(target.Image, target.Plan.DepthStencil, mipLevel, arrayLayer, x, y, width,
                     height, target.Format, target.Resting),

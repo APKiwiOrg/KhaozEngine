@@ -34,6 +34,8 @@ internal sealed unsafe partial class CppGpuDevice
         fixed (byte* source = data)
         {
             int status = khaoz_gpu_texture_update(Handle, target.Handle, &region, source, (uint)data.Length, &refusal);
+            if (refusal.reason == (uint)KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE)
+                throw VulkanTextureRefusals.MultisampledImage(nameof(texture), 1, target.SampleCount);
             Check(status, in refusal, nameof(UpdateTexture),
                 refusal.reason == (uint)KHAOZ_GPU_REASON_UPLOAD_DATA ? nameof(data) : nameof(texture), "texture");
         }

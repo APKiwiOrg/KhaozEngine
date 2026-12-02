@@ -171,6 +171,13 @@ TEST_SUITE("GpuDevice") {
         ok(khaoz_gpu_commands_copy_texture(gpu.id, commands, image, staging, nullptr, nullptr));
         submit(gpu, commands);
         check_pixel(gpu, staging, pixels);
+        desc.usage = 128;
+        khaoz_gpu_handle rejected{};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_texture_create(gpu.id, &desc, &rejected, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_INVALID_ARGUMENT));
+        CHECK(refusal.invalid_value == desc.usage);
+        CHECK(rejected == 0);
         gpu.verify_and_close();
     }
 }

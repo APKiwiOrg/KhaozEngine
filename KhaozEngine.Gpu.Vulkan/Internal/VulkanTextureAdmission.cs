@@ -45,18 +45,25 @@ internal readonly record struct VulkanTextureAdmission(VulkanTextureViewPlan Pla
                 "A Vulkan texture requires nonzero dimensions, levels and layers.");
     }
 
+    static void RequireKnownUsage(GpuTextureUsage usage, GpuTextureUsage supported)
+    {
+        if ((usage & ~supported) != 0)
+            throw new ArgumentOutOfRangeException(nameof(usage), usage, "The texture usage contains unknown flags.");
+    }
+
     static void RequireImageUsage(in GpuTextureDescription d, VulkanTextureViewPlan plan)
     {
         const GpuTextureUsage supported = GpuTextureUsage.Sampled | GpuTextureUsage.Cubemap |
             GpuTextureUsage.RenderTarget | GpuTextureUsage.DepthStencil | GpuTextureUsage.GenerateMipmaps |
             GpuTextureUsage.Storage;
+        RequireKnownUsage(d.Usage, supported);
         bool generate = (d.Usage & GpuTextureUsage.GenerateMipmaps) != 0;
         bool stencil = VulkanFormats.IsStencilFormat(d.Format);
         bool invalidFormat = plan.DepthStencil ? !stencil && d.Format != GpuPixelFormat.R32Float : stencil;
         bool invalidDepthUsage = plan.DepthStencil && ((d.Usage & GpuTextureUsage.RenderTarget) != 0 || generate);
         bool invalidCube = plan.Cubemap && (d.Width != d.Height || d.ArrayLayers > uint.MaxValue / 6);
         bool invalidSamples = d.SampleCount != 1 && (plan.Cubemap || plan.StorageView || generate || d.MipLevels != 1);
-        if ((d.Usage & ~supported) != 0 || invalidFormat || invalidDepthUsage || invalidCube || invalidSamples)
+        if (invalidFormat || invalidDepthUsage || invalidCube || invalidSamples)
             throw VulkanTextureRefusals.Unsupported(d.Format, d.Usage);
     }
 }

@@ -107,6 +107,11 @@ counts follow those same limits. A cube array requires the adapter's cube array 
 Each cube contributes six consecutive image layers. Framebuffer attachments select mip zero and
 face or layer zero through a 2D view. The storage view selects mip zero over all layers.
 
+Buffer/image copies and image uploads refuse a multisampled image with
+`KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE` and its handle. Staging textures use a buffer
+regardless of their declared sample count. The candidate aligns each mip to four bytes and limits
+the padded buffer to `UINT32_MAX` bytes.
+
 Texture transfers select mip levels and actual array layers. Regional color copies accept
 formats with the same texel size. Depth transfers copy the depth aspect and transition both
 aspects of combined formats. D32S8 uploads and staging rows use four bytes per depth texel. Staging maps expose mip zero

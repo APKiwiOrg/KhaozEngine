@@ -1,0 +1,19 @@
+{
+  "miniaudio": {
+    "all": [
+      "notices/audio-miniaudio.txt"
+    ]
+  },
+  "ogg": {
+    "all": [
+      "third_party/ogg/COPYING",
+      "notices/audio-ogg.txt"
+    ]
+  },
+  "vorbis": {
+    "all": [
+      "third_party/vorbis/COPYING",
+      "notices/audio-vorbis.txt"
+    ]
+  }
+}

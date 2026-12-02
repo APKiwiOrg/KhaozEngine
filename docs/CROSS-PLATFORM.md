@@ -1406,9 +1406,10 @@ signature against a working sibling. Bisect with many cheap Windows-only `cross-
 This release delivers the **verification mechanism**, not a finished cross-platform product. Open items:
 
 1. **Windowed-app native bundling (mostly resolved).** The headless golden tests use `CreateHeadless`
-   (no window), so they need no windowing natives. The engine windows through Silk.NET.Windowing (GLFW), which
+   (no window), so they need no windowing natives. The stock window provider uses Silk.NET.Windowing (GLFW), which
    bundles its natives per-RID across desktop, so a shipped windowed game needs no hand-bundled SDL2 (no
-   `brew install sdl2` on macOS). The shader toolchain's natives ride along per-RID the same way, as
+   `brew install sdl2` on macOS). The [SDL3 candidate](../KhaozEngine.Windowing/README.md#native-desktop-provider)
+   uses the platform domain in the native RID asset. The shader toolchain's natives ride along per-RID the same way, as
    `Silk.NET.Shaderc.Native` and `Silk.NET.SPIRV.Cross.Native`, and they cover eight RIDs including
    `linux-arm64`, which the outgoing `libveldrid-spirv` did not. No Veldrid package is left in the graph at
    all. The remaining work is run-verifying the windowed path on Windows/Linux hardware (the headless matrix

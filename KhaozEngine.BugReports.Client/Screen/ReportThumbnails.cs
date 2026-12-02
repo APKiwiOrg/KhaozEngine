@@ -5,10 +5,7 @@ using KhaozEngine.Render2D;
 
 namespace KhaozEngine.BugReports.Client;
 
-/// <summary>
-/// Decodes the report screen's thumbnails from the encoded media E1 captures. Every member is pure and keeps no
-/// shared state, so a caller may run them on the thread pool. Texture creation stays with the caller.
-/// </summary>
+/// <summary>Decodes report previews on the calling thread before the caller creates textures.</summary>
 internal static class ReportThumbnails
 {
     /// <summary>The longest edge of a screenshot thumbnail, in pixels.</summary>
@@ -17,14 +14,7 @@ internal static class ReportThumbnails
     const string Png = "image/png";
     const string Jpeg = "image/jpeg";
 
-    /// <summary>
-    /// Decodes <paramref name="image"/> and box downscales it so its longer edge is at most
-    /// <see cref="ScreenshotLongEdge"/>. A PNG decodes through <see cref="ImageRgba.Decode"/>. A JPEG decodes at one
-    /// eighth scale through <see cref="JpegThumbnailDecoder"/>. Decoder exceptions propagate, so the caller shows no
-    /// thumbnail: <see cref="System.IO.InvalidDataException"/> or <see cref="NotSupportedException"/> from the JPEG
-    /// decoder, and whatever the PNG decoder throws for a corrupt file.
-    /// </summary>
-    /// <exception cref="NotSupportedException">The media type is neither PNG nor JPEG.</exception>
+    /// <summary>Decodes a PNG or eighth-scale JPEG screenshot and box downscales it to fit the preview.</summary>
     public static ImageRgba FromScreenshot(ReportImage image)
     {
         ArgumentNullException.ThrowIfNull(image);
@@ -37,12 +27,7 @@ internal static class ReportThumbnails
         return Downscale(decoded, ScreenshotLongEdge);
     }
 
-    /// <summary>
-    /// Decodes a clip frame at one eighth scale through <see cref="JpegThumbnailDecoder"/>, so a 960 pixel frame
-    /// gives a 120 pixel thumbnail. Decoder exceptions propagate, so the caller leaves that frame out:
-    /// <see cref="System.IO.InvalidDataException"/> for a malformed or truncated frame and
-    /// <see cref="NotSupportedException"/> for an unsupported coding process.
-    /// </summary>
+    /// <summary>Decodes a JPEG clip frame at one eighth scale.</summary>
     public static ImageRgba FromClipFrame(ReportClipFrame frame)
     {
         ArgumentNullException.ThrowIfNull(frame);
@@ -74,7 +59,7 @@ internal static class ReportThumbnails
 
     static ImageRgba FromJpeg(ReadOnlySpan<byte> jpeg)
     {
-        JpegThumbnail thumbnail = JpegThumbnailDecoder.DecodeEighthScale(jpeg);
+        JpegThumbnail thumbnail = RuntimeImageCodec.DecodeJpegThumbnail(jpeg);
         return new ImageRgba(thumbnail.Rgba, thumbnail.Width, thumbnail.Height);
     }
 

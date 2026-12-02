@@ -1,3 +1,5 @@
+using System.Threading.Tasks;
+using KhaozEngine.Tests.Native;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -9,6 +11,9 @@ namespace KhaozEngine.Tests.Audio;
 
 public sealed class SfxLoopPoolTests
 {
+    [NativeFact]
+    public Task NativeSlotsRemainProtectedAndReuseChangesTheirIdentity() => NativeAudioProbe.Run("capacity");
+
     static SfxLoopPlayback Playback => new(0, 1f, 1f, false, Vector3.Zero, SfxAttenuation.Default);
 
     [Fact]

@@ -1309,10 +1309,12 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   import contiguous listing lines with the terminal newline retained. Run
   `FoliageOpaqueDxbcFixtureTests` on Windows with the dump disarmed to compare the exact listings.
   The [bundled fixtures](../KhaozEngine.Render.Tests/Fixtures/foliage-opaque-dxbc/bundled/) come from
-  [Windows FXC run 46733168373](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/46733168373).
+  [Windows FXC run 46733168373](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/46733168373)
+  on commit `a7d8a3fac`, captured by FXC 10.1 on `windows-2025-vs2026` image `20261123.321.1`.
   The [archive](../KhaozEngine.Render.Tests/Fixtures/foliage-opaque-dxbc/archive/) retains the four
   historical GLSL listings and source pins from
-  [Windows FXC run 42442873750](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/42442873750).
+  [Windows FXC run 42442873750, job 128615660172](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/42442873750/job/128615660172),
+  captured by FXC 10.1 on `windows-2025-vs2026` image `20261103.298.1`.
   Existing temporal DXBC fixtures keep their empty stale-source allowance.
 - **Emitted MSL ends the fragment at a discard.** GLSL's `discard` terminates the invocation, but SPIRV-Cross
   emits a bare `discard_fragment()`, and the rest of `main0` kept running on the discarded fragment. Once a

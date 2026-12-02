@@ -59,10 +59,20 @@ namespace KhaozEngine.Gpu.Metal.Internal
 
             GpuReadWindow.Require(buffer.SizeInBytes, offsetBytes, destination.Length);
 
+            var maps = _rings.CpuReads;
+            maps.RequireUnmappedForRead(buffer);
             if (!fence.Signaled) return false;
 
-            GpuReadWindow.CopyOut(contents, offsetBytes, destination);
-            return true;
+            if (!maps.TryBeginReadback(buffer)) return false;
+            try
+            {
+                GpuReadWindow.CopyOut(contents, offsetBytes, destination);
+                return true;
+            }
+            finally
+            {
+                maps.EndReadback(buffer);
+            }
         }
     }
 }

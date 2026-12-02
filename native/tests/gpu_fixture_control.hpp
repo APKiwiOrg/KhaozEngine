@@ -52,6 +52,13 @@ struct gpu_fixture_mipmap_state {
     bool adjacent_blits_ordered;
 };
 
+struct gpu_fixture_setup_lifetime {
+    bool clear_recorded;
+    bool upload_recorded;
+    bool submitted;
+    bool live;
+};
+
 enum class gpu_fixture_command : uint8_t {
     lose_next_submit,
     fail_next_idle,
@@ -108,4 +115,8 @@ enum class gpu_fixture_command : uint8_t {
     limit_compute_dynamic_uniforms,
     limit_compute_stage_images,
     limit_compute_layout_images,
+    observe_setup_texture,
+    observe_upload_target,
+    enable_legacy_dispatch,
+    disable_legacy_dispatch,
 };

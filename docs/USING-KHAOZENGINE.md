@@ -27537,23 +27537,27 @@ Messages for these families are developer prose. Branch on the reason and identi
 `IGpuCommandList.CopyBuffer` wrote into a `GpuBufferUsage.Staging` buffer, once the submission that carried the copy
 has completed. It is a separate path from `GpuReadback` and the synchronous `Map`. A read `Map` drains the device
 on Metal and Vulkan and waits on the resource on Direct3D 11, so every `GpuReadback` call stalls. `TryReadBuffer`
-never drains, flushes, submits or blocks on a lock, on any of the three native backends. Use it when a small GPU
-result can arrive a few frames late.
+never drains, flushes, submits or waits for a submit lock. Map bookkeeping can use a separate lock that holds no
+driver operation. Use it when a small GPU result can arrive a few frames late.
 
 - It answers `false`, with `destination` untouched, while the fence is unsignalled or the backend's native access
   is busy. A fence that was never submitted is unsignalled, so a read before `Submit` answers `false` too. Poll
   again on a later frame.
 - It answers `true` once the bytes are copied, and any native mapping is closed before it returns.
-- The fence comes from `IGpuResourceFactory.CreateFence` on the same device (so `SupportsCompletionFences` must be
-  true) and is handed to `IGpuDevice.Submit(cl, fence)` with the list that recorded the copy.
-- Keep the copy's source, the staging buffer and the fence alive until the read succeeds. Do not `Reset` or
-  resubmit the fence before then. A reset or reused fence is a caller error, not a new completion.
+- `IGpuDevice.Submit(cl, fence)` requires `SupportsCompletionFences` and a fresh or reset fence from the
+  same device. Submit the fence with the list that recorded the copy. It signals when the GPU completes
+  that submission and the earlier work on its queue.
+- A pending fence is unsignaled and still armed. `Reset` detaches its previous completion target.
+  Keep the copy's source, the staging buffer and the fence alive until the read succeeds, and wait until
+  then to reset or resubmit the fence.
 - It refuses, before any poll or native access, a disposed or lost device, a fence or buffer from another device or
   backend, a disposed fence or buffer, a buffer without `GpuBufferUsage.Staging`, an `offsetBytes` that is not a
   multiple of four, and a `destination` that runs past the end of the buffer.
-- Do not hold a synchronous `Map` of the same staging buffer while polling. Direct3D 11 refuses the read with the
-  double-map `GpuStagingMapStateException` with `GpuStagingMapRefusal.AlreadyMapped`, and Metal and Vulkan
-  do not detect it on this polling path.
+- An open map on the staging buffer makes `TryReadBuffer` throw `GpuStagingMapStateException` with
+  `AlreadyMapped`. It sets `Backend` and `ExistingMode`, and reports `Read` in `RequestedMode`. Unmap before reading.
+  Fenced texture mapping carries the same refusal when the staging texture already has an open map.
+- On managed Vulkan and Metal, an active `TryReadBuffer` copy allows an ordinary read-only map of that buffer.
+  On non-coherent Vulkan memory the map waits for the CPU copy before invalidating the mapped range.
 - On Direct3D 11 a `Submit` does not flush the immediate context. The next `Present` or drain hands the work to the
   driver, which in a presenting frame loop is the frame boundary. A headless loop that neither presents nor drains
   can read `false` indefinitely.
@@ -31719,7 +31723,7 @@ requested configurations. `VulkanFeatureRefusal.RequiredFeatureMissing`
 carries the feature and device. `VulkanResultRefusal.NativeCallFailed` carries the native function name, Vulkan result code and token.
 The candidate reports `CandidateDeviceFaulted` with `Call` for engine state failures and
 `CandidateDeviceLost` with `Call` and `ResultCode` for device loss. `CompletionWaitInconclusive`
-carries `Call` and `CompletionFenceArmed` also carries `FenceHandle`.
+carries `Call`. A candidate submit with an armed fence reports `CompletionFenceArmed` with `Call` and `FenceHandle`.
 `VulkanBackendCreationUnsupportedException` with `NativeLibraryUnavailable` carries
 `RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. A window request
 on the candidate carries `CandidateHeadlessOnly` and `WindowKind`. Unsupported candidate features

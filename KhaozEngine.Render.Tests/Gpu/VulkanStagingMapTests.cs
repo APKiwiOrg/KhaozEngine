@@ -1,5 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using Xunit;
@@ -18,6 +20,10 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     public sealed class VulkanStagingMapTests
     {
+        static readonly TimeSpan Watchdog = TimeSpan.FromSeconds(30);
+        // Bounds a whole contended scenario, so a regression holding the map gate fails rather than hangs the host.
+        static readonly TimeSpan ScenarioWatchdog = TimeSpan.FromMinutes(2);
+
         /// <summary>
         /// A TEXTURE MAPPING ANSWERS WITH THE SOFTWARE LAYOUT'S OWN NUMBERS (V-C7): the base plus the subresource
         /// offset, the row pitch every golden de-strides with, and the subresource's size. Not the buffer's whole
@@ -72,6 +78,130 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(GpuMapMode.Read, ex.ExistingMode);
             Assert.Equal(GpuMapMode.Write, ex.RequestedMode);
             Assert.Equal(1, maps.OpenCount);
+        }
+
+        [Fact]
+        public void AReadMapCanCloseWhileTheTransientReaderStillOwnsItsCopy()
+        {
+            var maps = new VulkanStagingMaps();
+            var resource = new object();
+
+            Assert.True(maps.TryBeginReadback(resource));
+            try
+            {
+                maps.Open(resource, GpuMapMode.Read);
+                Assert.Equal(GpuMapMode.Read, maps.Close(resource));
+                Assert.False(maps.TryBeginReadback(resource));
+                var error = Assert.Throws<GpuStagingMapStateException>(() => maps.Open(resource, GpuMapMode.Write));
+                Assert.Equal(GpuStagingMapRefusal.AlreadyMapped, error.Reason);
+                Assert.Equal(GpuBackendKind.VulkanNative, error.Backend);
+                Assert.Equal(GpuMapMode.Read, error.ExistingMode);
+                Assert.Equal(GpuMapMode.Write, error.RequestedMode);
+            }
+            finally
+            {
+                maps.EndReadback(resource);
+            }
+
+            maps.Open(resource, GpuMapMode.Write);
+            Assert.Equal(GpuMapMode.Write, maps.Close(resource));
+        }
+
+        [Fact]
+        public void AFailedMapCannotCancelAReplacementLease()
+        {
+            var maps = new VulkanStagingMaps();
+            var resource = new object();
+            ulong interrupted = maps.Open(resource, GpuMapMode.Read);
+            maps.Close(resource);
+            maps.Open(resource, GpuMapMode.Write);
+
+            maps.CancelOpen(resource, interrupted);
+
+            Assert.Equal(GpuMapMode.Write, maps.Close(resource));
+        }
+
+        [Fact]
+        public Task AReadMapInvalidatesTheWholeNonCoherentBufferAfterTheCopy()
+            => Task.Run(() => CheckNonCoherentMapDuringReadback(dispose: false)).WaitAsync(ScenarioWatchdog);
+
+        [Fact]
+        public Task DisposingTheDeviceCancelsAWaitingReadMapWithoutInvalidating()
+            => Task.Run(() => CheckNonCoherentMapDuringReadback(dispose: true)).WaitAsync(ScenarioWatchdog);
+
+        static async Task CheckNonCoherentMapDuringReadback(bool dispose)
+        {
+            using var waitEntered = new ManualResetEventSlim();
+            var maps = new VulkanStagingMaps(waitEntered);
+            using var fixture = new VulkanDeviceFixture(nonCoherentReadback: true, stagingMaps: maps);
+            using var staging = Assert.IsType<VulkanBuffer>(fixture.StagingBuffer());
+            IGpuDevice device = fixture.Device;
+            var allocation = staging.Allocation;
+
+            Assert.True(maps.TryBeginReadback(staging));
+            var entered = Task.Run(() => waitEntered.Wait());
+            var mapping = Task.Run(() => device.Map(staging, GpuMapMode.Read));
+            try
+            {
+                Assert.Same(entered, await Task.WhenAny(entered, mapping).WaitAsync(Watchdog));
+                Assert.Empty(fixture.MemoryApi.Invalidates);
+                Assert.False(mapping.IsCompleted);
+
+                if (dispose)
+                {
+                    await Task.Run(() => device.Dispose()).WaitAsync(Watchdog);
+                    var refusal = await Assert.ThrowsAsync<ObjectDisposedException>(async () =>
+                    {
+                        _ = await mapping.WaitAsync(Watchdog);
+                    });
+                    Assert.Equal(device.GetType().FullName, refusal.ObjectName);
+                    Assert.Empty(fixture.MemoryApi.Invalidates);
+                    return;
+                }
+
+                await Task.Run(() => maps.EndReadback(staging)).WaitAsync(Watchdog);
+                var mapped = await mapping.WaitAsync(Watchdog);
+                Assert.Equal(staging.MappedPointer, mapped.Data);
+                Assert.Contains(new FakeVulkanMappedRange(allocation.Memory, allocation.Offset, allocation.Size),
+                    fixture.MemoryApi.Invalidates);
+                device.Unmap(staging);
+            }
+            finally
+            {
+                await Task.Run(() => maps.EndReadback(staging)).WaitAsync(Watchdog);
+                waitEntered.Set();
+                await entered;
+                _ = await Record.ExceptionAsync(() => mapping.WaitAsync(Watchdog));
+            }
+        }
+
+        [Fact]
+        public void ADisposedStagingBufferIsRefused()
+        {
+            using var fixture = new VulkanDeviceFixture();
+            var staging = fixture.StagingBuffer();
+            staging.Dispose();
+
+            Assert.Throws<ObjectDisposedException>(() => fixture.Device.Map(staging, GpuMapMode.Read));
+        }
+
+        [Fact]
+        public void AStagingBufferFromADifferentVulkanDeviceIsRefused()
+        {
+            using var owner = new VulkanDeviceFixture();
+            using var other = new VulkanDeviceFixture();
+            using var staging = owner.StagingBuffer();
+
+            var refusal = Assert.Throws<GpuResourceOwnershipArgumentException>(
+                () => other.Device.Map(staging, GpuMapMode.Read));
+            Assert.Equal(GpuResourceOwnershipRefusal.DifferentDevice, refusal.Reason);
+            Assert.Equal(GpuBackendKind.VulkanNative, refusal.ExpectedBackend);
+            Assert.Equal("staging", refusal.ParamName);
+            Assert.Equal("buffer", refusal.ResourceKind);
+            Assert.Equal(nameof(IGpuDevice.Map), refusal.Context);
+
+            _ = owner.Device.Map(staging, GpuMapMode.Read);
+            owner.Device.Unmap(staging);
         }
 
         /// <summary>

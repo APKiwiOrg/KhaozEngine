@@ -11,6 +11,40 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class MetalCpuAccessTests
 {
+    [Fact]
+    public void AStagingReadMapCanCloseWhileTheTransientReaderStillOwnsItsCopy()
+    {
+        using var h = new MetalRingHarness();
+        MetalBuffer buffer = h.NewBuffer(64, GpuBufferUsage.Staging);
+        var maps = h.Rings.CpuReads;
+        var access = new MetalCpuAccess(maps, () => false, h.Timeline.WaitForIdle, () => { }, h.Liveness);
+        const int payload = 0x31ca835;
+        Marshal.WriteInt32(buffer.Contents, payload);
+
+        Assert.True(maps.TryBeginReadback(buffer));
+        try
+        {
+            MappedData read = access.Map(buffer, GpuMapMode.Read);
+            try { Assert.Equal(payload, Marshal.ReadInt32(read.Data)); }
+            finally { maps.Unmap(buffer); }
+            Assert.False(maps.TryBeginReadback(buffer));
+            var error = Assert.Throws<GpuStagingMapStateException>(() => access.Map(buffer, GpuMapMode.Write));
+            Assert.Equal(GpuStagingMapRefusal.AlreadyMapped, error.Reason);
+            Assert.Equal(GpuBackendKind.MetalNative, error.Backend);
+            Assert.Equal(GpuMapMode.Read, error.ExistingMode);
+            Assert.Equal(GpuMapMode.Write, error.RequestedMode);
+        }
+        finally
+        {
+            maps.EndReadback(buffer);
+        }
+
+        MappedData write = access.Map(buffer, GpuMapMode.Write);
+        try { Assert.Equal(payload, Marshal.ReadInt32(write.Data)); }
+        finally { maps.Unmap(buffer); }
+        h.DisposeWithoutRelease(buffer);
+    }
+
     // #1682. No setup batch or final value exists to cover this held prefix, even after abandonment.
     [Theory]
     [InlineData(0, false)]

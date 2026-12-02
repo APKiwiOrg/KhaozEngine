@@ -27,6 +27,17 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     /// </summary>
     internal static class D3D11UploadBounds
     {
+        // DXGI R32G8X24 occupies eight packed bytes per texel.
+        internal static uint TexelBytes(GpuPixelFormat format) => format switch
+        {
+            GpuPixelFormat.R8UNorm => 1,
+            GpuPixelFormat.R16G16B16A16Float or GpuPixelFormat.D32FloatS8UInt => 8,
+            GpuPixelFormat.R32G32B32A32Float => 16,
+            GpuPixelFormat.R8G8B8A8UNorm or GpuPixelFormat.B8G8R8A8UNorm or GpuPixelFormat.R32Float
+                or GpuPixelFormat.D24UNormS8UInt or GpuPixelFormat.R16G16Float => 4,
+            _ => throw new ArgumentOutOfRangeException(nameof(format))
+        };
+
         /// <summary>
         /// The REAL subresource slice count a description asks for: the layer count (at least one, which is how
         /// <see cref="D3D11Texture"/> reads a zero) times six on a cubemap, whose layers count cubes.

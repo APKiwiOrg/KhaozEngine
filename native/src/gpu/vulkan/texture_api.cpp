@@ -81,7 +81,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_update(khaoz_gpu_handle owner, khaoz_g
             return;
         }
 
-        if (target->staging->last_use > device.poll()) {
+        if (target->staging->submission_pending || target->staging->last_use > device.poll()) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_TEXTURE_BUSY,
                    "The texture still has queued GPU accesses", id);
         }
@@ -175,6 +175,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_
 
         if (device == nullptr)
             device = device_for(owner);
+        std::unique_lock queue(device->submission_gate, std::defer_lock);
+        if (fence_id == 0)
+            queue.lock();
         std::unique_lock lock(device->mutex);
         device->require_live();
         auto target = texture_for(owner, id);
@@ -185,7 +188,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_
             const auto completion = fence_for(owner, fence_id);
             const auto through = device->poll();
             if (completion->completion == 0 || completion->completion > through ||
-                target->staging->last_use > through) {
+                target->staging->submission_pending || target->staging->last_use > through) {
                 return;
             }
             translate_device_loss(*device, [&] { mapping->data = target->staging->map(mode); });
@@ -193,7 +196,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_
         } else {
             auto staging = target->staging;
             target.reset();
-            mapping->data = device->map_staging(lock, std::move(staging), {id, KHAOZ_GPU_KIND_TEXTURE, mode});
+            mapping->data = device->map_staging({queue, lock}, std::move(staging), {id, KHAOZ_GPU_KIND_TEXTURE, mode});
         }
         mapping->row_pitch = layout.row_pitch;
         mapping->size_bytes = layout.size;

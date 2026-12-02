@@ -2022,6 +2022,8 @@ The candidate supports timestamp pools on the selected graphics queue when its c
 64 valid bits and the device supplies a finite positive tick period. A pool has one unresolved
 batch. Use the submission's completion fence to poll it. A terminal result is repeatable until
 the next batch. Final-on-End writes after pending clears, rendering and layout restoration.
+An explicit idle drain on MoltenVK completes host query publication for outstanding timestamp
+work. Timestamp polling defers validation delivery to a blocking device call.
 Queues without usable counters refuse pool and recording operations with
 `GpuTimestampUnsupportedException`, which identifies the backend and operation.
 

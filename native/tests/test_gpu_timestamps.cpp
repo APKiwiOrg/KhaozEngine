@@ -1,4 +1,5 @@
 #include "gpu/abi_u32.hpp"
+#include "gpu/vulkan/timestamp_normalize.hpp"
 #include "gpu_test_device.hpp"
 
 #include <array>
@@ -7,6 +8,22 @@
 
 using namespace khaoz::gpu;
 using namespace khaoz::gpu::test;
+
+TEST_SUITE("GpuAbi") {
+    TEST_CASE("TimestampNormalizationAccountsForWidthWrapAndRejectsCumulativeOverflow") {
+        using khaoz::vulkan::normalize_timestamps;
+        using khaoz::vulkan::timestamp_sample;
+        constexpr std::array wrapped{timestamp_sample{254, 1}, timestamp_sample{1, 1}, timestamp_sample{5, 1}};
+        std::array<uint64_t, 4> output{91, 92, 93, 94};
+        REQUIRE(normalize_timestamps(wrapped, 8, output));
+        CHECK(output == std::array<uint64_t, 4>{0, 3, 7, 94});
+        constexpr std::array overflow{timestamp_sample{0, 1}, timestamp_sample{std::numeric_limits<uint64_t>::max(), 1},
+                                      timestamp_sample{0, 1}};
+        output = {91, 92, 93, 94};
+        CHECK_FALSE(normalize_timestamps(overflow, 64, output));
+        CHECK(output == std::array<uint64_t, 4>{91, 92, 93, 94});
+    }
+}
 
 TEST_SUITE("GpuDevice") {
     TEST_CASE("TimestampBatchesResolveAfterCompletionAndKeepTheirTerminalValue") {

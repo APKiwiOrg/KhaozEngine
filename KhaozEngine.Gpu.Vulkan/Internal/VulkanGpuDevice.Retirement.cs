@@ -59,5 +59,15 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             // Validation raised by work this call flushed is reported by the same call, after its wait.
             _instance?.Value.Messenger?.Pump.ThrowIfLatched("WaitForIdle");
         }
+
+        internal void WaitForHostTimestampAvailability()
+        {
+            lock (_submitLock)
+            {
+                var result = Instance.Api.DeviceWaitIdle(_device);
+                _loss.Check(result, "vkDeviceWaitIdle");
+                VulkanResultCodes.Require(result, "vkDeviceWaitIdle");
+            }
+        }
     }
 }

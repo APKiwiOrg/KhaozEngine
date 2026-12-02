@@ -48,6 +48,7 @@ if(BUILD_TESTING)
         TimestampMarkersRouteToTheOwningRecording TimestampRefusalIdentifiesTheRecording
         TimestampFinalIndexRefusalIdentifiesTheLastIndex TimestampCommandRejectsForeignPool
         TimestampPollRejectsTooSmallOutput TimestampPollKeepsOutputUntilReady
+        TimestampPollKeepsTheDeviceThroughPublicationAndChildRelease
         TimestampPollRejectsInvalidCalibrationWithoutPublishing DiagnosticReadRoutesBothKindsAndPreservesTheTail
         DiagnosticReadReportsInsufficientCapacityWithoutPublishing DiagnosticReadReportsUnavailableWithoutPublishing
         DiagnosticCreationRefusesFrozenRuntimeInvocations DiagnosticCreationValidatesNestedHeader
@@ -140,6 +141,7 @@ if(BUILD_TESTING)
 
     add_gpu_suite(Abi DeviceDescribeRejectsShortOutputWithoutWriting DeviceDescribeRejectsWrongOutputVersionWithoutWriting
         DescriptorSize DescriptorVersion InvalidDevice LoaderUnavailable LayoutTrackerKeepsDepthStencilCoupled
+        TimestampNormalizationAccountsForWidthWrapAndRejectsCumulativeOverflow
         VertexReflectionEvaluatesSignedAndBooleanDefaults
         ShaderModuleCacheUsesBytesEntryAndPrecision DescriptorLayoutCacheUsesTypeAndStageVisibility
         DescriptorPoolsBudgetTypesAndReuseReleasedSlots DescriptorPoolRetriesExhaustionAndFragmentationWithoutSpendingBudget
@@ -199,6 +201,9 @@ if(BUILD_TESTING)
             FinalValidationSinkRefusesSameDeviceFrameBoundary
             ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice OrdinaryTextureMapDeliversValidation
             OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice
+            EarlierCompletionRemainsReadableWhileTheDriverAdmitsAnIndependentSubmit
+            TimestampPollDefersPendingValidationDelivery TimestampTailFollowsFinalizationAndHostAvailabilityFollowsDeviceIdle
+            TimestampLossPublishesWhileAnotherFaultSourceIsParked
             PreciseShaderProgramRequiresFloatControls DescriptorFreeFailureReachesDeviceDiagnostics
             GeneratedMipChainIsSampledByTheNextSubmission MipGenerationBreaksRenderingAndOrdersAdjacentBlits
             RevokedMipTextureRetiresWithItsRecording)

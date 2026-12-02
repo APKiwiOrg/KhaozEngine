@@ -58,6 +58,17 @@ template <class F> khaoz_status with_device(khaoz_gpu_handle owner, khaoz_gpu_re
     });
 }
 
+template <class F> khaoz_status with_submission(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body) noexcept {
+    return with_owner(owner, refusal, [&] {
+        const auto device = device_for(owner);
+        const deliver_validation_on_exit delivery{*device};
+        std::unique_lock queue(device->submission_gate);
+        std::unique_lock state(device->mutex);
+        device->require_live();
+        translate_device_loss(*device, [&] { body(*device, submission_admission{queue, state}); });
+    });
+}
+
 template <class F> auto create_child_unlocked(device& owner, std::unique_lock<std::mutex>& lock, F create) {
     decltype(create()) value;
     std::exception_ptr failure;

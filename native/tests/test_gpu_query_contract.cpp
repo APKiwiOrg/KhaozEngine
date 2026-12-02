@@ -6,6 +6,8 @@
 
 #include <array>
 #include <bit>
+#include <functional>
+#include <future>
 #include <memory>
 #include <thread>
 #include <vulkan/vulkan.h>
@@ -70,8 +72,18 @@ class query_backend : public backend_device {
         resolved_fence = request.fence;
         if (lose_in_poll)
             registry().set_device_fault(request.owner,
-                                        std::bit_cast<uint32_t>(static_cast<int32_t>(VK_ERROR_DEVICE_LOST)), true);
+                                        {std::bit_cast<uint32_t>(static_cast<int32_t>(VK_ERROR_DEVICE_LOST)), true});
+        if (on_poll)
+            on_poll();
         return result;
+    }
+    bool acquire_timestamp_call() noexcept override {
+        ++timestamp_calls;
+        return true;
+    }
+    void release_timestamp_call() noexcept override {
+        --timestamp_calls;
+        timestamp_calls.notify_all();
     }
     diagnostic_read read_pipeline_diagnostics(const diagnostic_request& request) override {
         read_kind = request.kind;
@@ -79,6 +91,8 @@ class query_backend : public backend_device {
     }
 
     bool lose_in_poll{};
+    std::atomic_uint32_t timestamp_calls{};
+    std::function<void()> on_poll;
     uint64_t recording{11};
     std::shared_ptr<query_pool> pool;
     timestamp_record_request marker{};
@@ -115,13 +129,13 @@ struct query_fixture {
     std::array<uint8_t, 3> bytes{0xff, 0xff, 0xff};
     khaoz_gpu_timestamp_pool_desc pool_desc{sizeof(pool_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 3};
     khaoz_gpu_timestamp_command_desc command{sizeof(command), KHAOZ_GPU_DESCRIPTOR_VERSION, pool,
-                                             KHAOZ_GPU_TIMESTAMP_BEGIN, 2};
+                                             abi_u32(KHAOZ_GPU_TIMESTAMP_BEGIN), 2};
     khaoz_gpu_timestamp_resolve_desc resolve_desc{sizeof(resolve_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, fence,
                                                   ticks.data(), 3};
     khaoz_gpu_timestamp_resolve_result resolve_result{record<khaoz_gpu_timestamp_resolve_result>()};
     khaoz_gpu_diagnostic_read_desc read_desc{sizeof(read_desc),
                                              KHAOZ_GPU_DESCRIPTOR_VERSION,
-                                             KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA,
+                                             abi_u32(KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA),
                                              3,
                                              bytes.data(),
                                              1,
@@ -231,8 +245,8 @@ TEST_SUITE("GpuQueryContract") {
     TEST_CASE("TimestampPollRefusesPublishedDeviceLoss") {
         query_fixture live;
         live.ended(2);
-        registry().set_device_fault(live.owner, std::bit_cast<uint32_t>(static_cast<int32_t>(VK_ERROR_DEVICE_LOST)),
-                                    true);
+        registry().set_device_fault(live.owner,
+                                    {std::bit_cast<uint32_t>(static_cast<int32_t>(VK_ERROR_DEVICE_LOST)), true});
         CHECK(poll_before_registry_gate_release(live) == KHAOZ_ERROR_FAULTED);
         CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
         CHECK(live.ticks == std::array<uint64_t, 3>{99, 99, 99});
@@ -280,6 +294,66 @@ TEST_SUITE("GpuQueryContract") {
         CHECK(live.refusal.invalid_value == 1);
         CHECK(live.refusal.limit == 2);
         CHECK(live.resolve_result.period_bits == 7);
+    }
+
+    TEST_CASE("TimestampPollKeepsTheDeviceThroughPublicationAndChildRelease") {
+        query_fixture live;
+        struct release_observation {
+            const query_fixture& fixture;
+            std::atomic_bool device_released{};
+            bool released_with_device{};
+            bool published_before_release{};
+        } observed{live};
+        struct observed_pool final : timestamp_pool {
+            explicit observed_pool(release_observation& result) : timestamp_pool(2), outcome(result) {}
+            ~observed_pool() override {
+                outcome.released_with_device =
+                    outcome.fixture.backend->timestamp_calls.load() == 1 && !outcome.device_released.load();
+                outcome.published_before_release =
+                    outcome.fixture.resolve_result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_READY);
+            }
+            timestamp_batch snapshot() const noexcept override { return {}; }
+            release_observation& outcome;
+        };
+        live.pool = registry().add<timestamp_pool>(live.owner, KHAOZ_GPU_KIND_TIMESTAMP_POOL,
+                                                   std::make_shared<observed_pool>(observed));
+        live.ended(2);
+        constexpr std::array<uint64_t, 2> ticks{0, 9};
+        live.backend->result = {KHAOZ_GPU_TIMESTAMP_READY, ticks, std::bit_cast<uint64_t>(1.0)};
+        std::promise<void> entered;
+        std::promise<void> resume;
+        auto read_entered = entered.get_future();
+        auto read_resume = resume.get_future();
+        live.backend->on_poll = [&] {
+            entered.set_value();
+            read_resume.wait();
+        };
+        auto poll = std::async(std::launch::async, [&] { return live.poll(); });
+        read_entered.wait();
+        const auto while_parked = live.backend->timestamp_calls.load();
+        registry().remove(live.owner, live.pool).reset();
+        std::promise<void> closing;
+        auto closing_observed = closing.get_future();
+        auto teardown = std::async(std::launch::async, [&] {
+            auto active = live.backend->timestamp_calls.load();
+            if (active == 0)
+                observed.device_released = true;
+            closing.set_value();
+            while (active != 0) {
+                live.backend->timestamp_calls.wait(active);
+                active = live.backend->timestamp_calls.load();
+            }
+            observed.device_released = true;
+        });
+        closing_observed.wait();
+        resume.set_value();
+        CHECK(poll.get() == KHAOZ_OK);
+        teardown.get();
+        CHECK(observed.device_released.load());
+        CHECK(while_parked == 1);
+        CHECK(observed.released_with_device);
+        CHECK(observed.published_before_release);
+        CHECK(live.backend->timestamp_calls.load() == 0);
     }
 
     TEST_CASE("TimestampPollKeepsOutputUntilReady") {

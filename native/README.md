@@ -168,6 +168,8 @@ and report zero period. Ready copies the ended batch only, with a zero first tic
 nanoseconds per tick encoded as IEEE binary64 bits. Terminal data remains stable until the next
 begin. A busy registry can report Pending without waiting. A published device fault takes
 precedence over contention. Backends recheck loss after polling and before reading ticks.
+Resolving retains the device through publication and pool release. Validation queued by a
+poll is delivered at a later blocking boundary.
 
 `khaoz_gpu_device_create_v2` freezes the optional compiler metadata and runtime invocation request
 before opening the selected backend. Its nested legacy descriptor has its own required header.
@@ -251,12 +253,16 @@ vertex and index input. Recordings retain geometry buffers, pipelines, sets and 
 through submission completion. Eligible color textures support recorded mipmap generation. Depth
 transfers, multisampling, compute and windowed presentation are unavailable.
 
-Submission and recording admission serialize per device. Timestamp encoding keeps exclusive
-access to its list while the driver call runs outside the device lock. Every drain flushes pending setup,
-snapshots the submitted timeline and releases the device lock before waiting. The timeout
-bounds waiting for GPU completion and lock admission. Successful drains collect recordings
-through their captured timeline value. Driver submission and destruction run as CPU work
-outside the wait budget. Fence polls and fenced buffer readback
+Submission and recording admission serialize per device. Queue access has a separate gate
+that callers acquire before the device lock. Setup sealing, timeline queries and queue
+submission release the device lock before calling Vulkan. Timestamp encoding keeps exclusive
+access to its list while the driver call runs outside the device lock. Accepted submissions
+publish fence and timestamp completion together. Every drain flushes pending setup and
+snapshots the submitted timeline. Finite timeouts bound GPU waiting and lock admission.
+On MoltenVK an unbounded drain covering timestamp work waits with `vkDeviceWaitIdle` to
+include host query publication. Successful drains collect recordings through their captured
+timeline value. Driver submission and destruction run as CPU work outside the wait budget.
+Fence polls and fenced buffer readback
 return not-ready if the registry or device is busy. Buffer readback validates token generations,
 ownership, the staging window and device fault status before trying either lock. A busy buffer
 read leaves its destination untouched.

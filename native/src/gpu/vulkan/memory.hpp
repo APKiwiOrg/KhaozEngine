@@ -36,6 +36,7 @@ class buffer {
     const uint32_t usage;
     const bool staging;
     uint64_t last_use{};
+    bool submission_pending{};
 
   private:
     VmaAllocator allocator_;

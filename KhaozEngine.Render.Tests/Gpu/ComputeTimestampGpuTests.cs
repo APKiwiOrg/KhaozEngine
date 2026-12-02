@@ -92,7 +92,7 @@ void main() {
             ulong[] ticks = { 91, 92, 93, 94 };
             Assert.Equal(GpuTimestampStatus.Pending, ResolveChecked(pool, completion, ticks, out _));
             device.Submit(commands, completion);
-            device.WaitForIdle(); // One bounded correctness drain, outside recording and resolution.
+            WaitForHostTimestampAvailability(device);
             Assert.Equal(GpuTimestampStatus.Ready, ResolveChecked(pool, completion, ticks, out double period));
             Assert.Equal(0ul, ticks[0]);
             Assert.True(ticks[1] >= ticks[0]);
@@ -100,6 +100,14 @@ void main() {
             Assert.Equal(94ul, ticks[3]);
             Assert.True(double.IsFinite(period) && period > 0d);
             output.WriteLine("timestamp tail branch: Ready, ordered ticks, tail last");
+        }
+
+        static void WaitForHostTimestampAvailability(IGpuDevice device)
+        {
+            if (device is VulkanGpuDevice vulkan)
+                vulkan.WaitForHostTimestampAvailability();
+            else
+                device.WaitForIdle();
         }
 
         void VerifyPass(bool repeatResolve)
@@ -198,7 +206,7 @@ void main() {
                 Assert.Equal(GpuTimestampStatus.Pending, ResolveChecked(pool, completion, ticks, out period));
 
             device.Submit(commands, completion);
-            device.WaitForIdle(); // The test alone drains once. D3D11 Submit does not flush.
+            WaitForHostTimestampAvailability(device);
             Assert.Equal(GpuTimestampStatus.Ready, ResolveChecked(pool, completion, ticks, out period));
             output.WriteLine(FormattableString.Invariant($"timestamp branch: supported, periodNanoseconds={period:R}"));
             if (pool is D3D11TimestampPool d3d11)

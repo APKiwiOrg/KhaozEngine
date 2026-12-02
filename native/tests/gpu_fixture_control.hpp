@@ -107,4 +107,10 @@ enum class gpu_fixture_command : uint8_t {
     disable_timestamps,
     advertise_pipeline_executables,
     omit_pipeline_executable_feature,
+    require_idle_for_timestamp_queries,
+    observe_timestamp_tail,
+    hold_fault_counter,
+    await_fault_counter,
+    release_fault_counter,
+    lose_next_timestamp_read,
 };

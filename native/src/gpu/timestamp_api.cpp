@@ -10,6 +10,27 @@
 namespace khaoz::gpu {
 namespace {
 
+class timestamp_call {
+  public:
+    explicit timestamp_call(backend_device* backend) noexcept
+        : backend_(backend != nullptr && backend->acquire_timestamp_call() ? backend : nullptr) {}
+    ~timestamp_call() {
+        if (backend_ != nullptr)
+            backend_->release_timestamp_call();
+    }
+    timestamp_call(const timestamp_call&) = delete;
+    timestamp_call& operator=(const timestamp_call&) = delete;
+    explicit operator bool() const noexcept { return backend_ != nullptr; }
+
+  private:
+    backend_device* backend_;
+};
+
+void require_timestamp_call(const timestamp_call& admission, khaoz_gpu_handle owner) {
+    if (!admission)
+        refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The GPU device is closing", owner);
+}
+
 [[noreturn]] void unavailable(khaoz_gpu_handle token) {
     refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_TIMESTAMP_UNAVAILABLE, "GPU timestamps are unavailable", token);
 }
@@ -139,6 +160,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_pool_create(khaoz_gpu_handle owner,
     return call(refusal, [&] {
         validation_delivery::require_outside(owner);
         const auto backend = registry().get<backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE);
+        const timestamp_call admission{backend.get()};
+        require_timestamp_call(admission, owner);
         const auto request = descriptor(input);
         auto& token = output(id);
         token = 0;
@@ -157,9 +180,10 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_timestamps(khaoz_gpu_handle owner, kh
     return call(refusal, [&] {
         validation_delivery::require_outside(owner);
         const auto backend = registry().get<backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE);
+        const timestamp_call admission{backend.get()};
+        require_timestamp_call(admission, owner);
         registry().inspect(owner, commands, KHAOZ_GPU_KIND_COMMANDS);
         const auto request = descriptor(input);
-        const auto pool = registry().get<timestamp_pool>(owner, request.pool, KHAOZ_GPU_KIND_TIMESTAMP_POOL);
         if (request.operation > abi_u32(KHAOZ_GPU_TIMESTAMP_ARM_FINAL) ||
             (request.operation == abi_u32(KHAOZ_GPU_TIMESTAMP_END) && request.value != 0))
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Invalid timestamp command",
@@ -170,6 +194,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_timestamps(khaoz_gpu_handle owner, kh
         if (recording.id == 0)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_RECORDING, "The command list is not recording",
                    commands);
+        const auto pool = registry().get<timestamp_pool>(owner, request.pool, KHAOZ_GPU_KIND_TIMESTAMP_POOL);
         const timestamp_record_request marker{list,
                                               request.pool,
                                               pool,
@@ -205,8 +230,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_try_resolve(khaoz_gpu_handle owner, 
         khaoz_gpu_timestamp_resolve_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION,
                                                   KHAOZ_GPU_TIMESTAMP_PENDING, 0, 0};
         const auto backend = registry().try_get<backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE);
+        const timestamp_call admission{backend.get()};
         const auto pool =
-            backend != nullptr ? registry().try_get<timestamp_pool>(owner, id, KHAOZ_GPU_KIND_TIMESTAMP_POOL) : nullptr;
+            admission ? registry().try_get<timestamp_pool>(owner, id, KHAOZ_GPU_KIND_TIMESTAMP_POOL) : nullptr;
         const auto read = pool != nullptr ? backend->try_resolve_timestamps({owner, id, pool, request.fence, count})
                                           : timestamp_read{KHAOZ_GPU_TIMESTAMP_PENDING};
         require_timestamp_device(owner);

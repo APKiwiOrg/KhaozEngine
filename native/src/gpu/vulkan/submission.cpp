@@ -5,6 +5,26 @@
 #include <limits>
 
 namespace khaoz::vulkan {
+namespace {
+
+class buffer_submission {
+  public:
+    explicit buffer_submission(const recording& work) : work_(work) {
+        for (const auto& resource : work_.buffers)
+            resource->submission_pending = true;
+    }
+    ~buffer_submission() {
+        for (const auto& resource : work_.buffers)
+            resource->submission_pending = false;
+    }
+    buffer_submission(const buffer_submission&) = delete;
+    buffer_submission& operator=(const buffer_submission&) = delete;
+
+  private:
+    const recording& work_;
+};
+
+} // namespace
 
 void device::require_open() const {
     if (is_closing())
@@ -13,16 +33,20 @@ void device::require_open() const {
 
 void device::require_live() const {
     require_open();
-    require_unfaulted(fault_.load());
+    require_unfaulted(fault());
+}
+
+VkResult device::fault() const {
+    if (token_ == 0)
+        return VK_SUCCESS;
+    const auto state = gpu::registry().inspect(0, token_, KHAOZ_GPU_KIND_DEVICE);
+    return static_cast<VkResult>(std::bit_cast<int32_t>(state.payload()));
 }
 
 void device::publish_fault(VkResult result) {
-    std::lock_guard activity(activity_mutex_);
-    if (is_lost())
-        return;
-    fault_.store(result);
-    gpu::registry().set_device_fault(token_, std::bit_cast<uint32_t>(static_cast<int32_t>(result)),
-                                     result == VK_ERROR_DEVICE_LOST);
+    if (token_ != 0)
+        gpu::registry().set_device_fault(
+            token_, {std::bit_cast<uint32_t>(static_cast<int32_t>(result)), result == VK_ERROR_DEVICE_LOST});
 }
 
 void device::queue_check(VkResult result, driver_call call) {
@@ -34,41 +58,47 @@ void device::queue_check(VkResult result, driver_call call) {
 }
 
 recording& device::texture_setup() {
-    if (texture_setup_sealed_)
-        flush_texture_setup();
     if (texture_setup_ == nullptr)
         texture_setup_ = std::make_shared<recording>(*this);
     return *texture_setup_;
 }
 
-void device::flush_texture_setup() {
+void device::flush_texture_setup(std::unique_lock<std::mutex>& lock) {
+    if (pending_texture_setup_ != nullptr)
+        submit_texture_setup(lock);
     if (texture_setup_ == nullptr)
         return;
-    if (!texture_setup_sealed_) {
+    pending_texture_setup_ = std::exchange(texture_setup_, nullptr);
+    submit_texture_setup(lock);
+}
+
+void device::submit_texture_setup(std::unique_lock<std::mutex>& lock) {
+    if (!pending_texture_setup_sealed_) {
         try {
-            texture_setup_->end();
+            while_unlocked(lock, [&] { pending_texture_setup_->end(); });
         } catch (const gpu::refusal_error& error) {
             publish_fault(static_cast<VkResult>(error.details.driver_result));
             throw;
         }
-        texture_setup_sealed_ = true;
+        pending_texture_setup_sealed_ = true;
     }
-    submit_recording(texture_setup_);
-    texture_setup_.reset();
-    texture_setup_sealed_ = false;
+    submit_recording(lock, pending_texture_setup_);
+    pending_texture_setup_sealed_ = false;
+    auto accepted = std::move(pending_texture_setup_);
+    while_unlocked(lock, [&] { accepted.reset(); });
 }
 
-uint64_t device::submit(const std::shared_ptr<recording>& work) {
-    flush_texture_setup();
-    return submit_recording(work);
+uint64_t device::submit(submission_admission admission, const std::shared_ptr<recording>& work) {
+    const buffer_submission reservations{*work};
+    flush_texture_setup(admission.state);
+    return submit_recording(admission.state, work);
 }
 
-uint64_t device::submit_recording(const std::shared_ptr<recording>& work) {
+uint64_t device::submit_recording(std::unique_lock<std::mutex>& lock, const std::shared_ptr<recording>& work) {
     const auto submitted = submitted_.load();
     if (submitted == std::numeric_limits<uint64_t>::max()) {
         gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The GPU completion timeline is exhausted");
     }
-    poll();
     const uint64_t index = submitted + 1;
     auto signal = info<VkSemaphoreSubmitInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO);
     signal.semaphore = timeline_;
@@ -83,7 +113,11 @@ uint64_t device::submit_recording(const std::shared_ptr<recording>& work) {
     submission.pSignalSemaphoreInfos = &signal;
 
     std::list queued{work};
-    const VkResult result = api.vkQueueSubmit2(queue_, 1, &submission, VK_NULL_HANDLE);
+    const VkResult result = while_unlocked(lock, [&] {
+        poll();
+        require_unfaulted(fault());
+        return api.vkQueueSubmit2(queue_, 1, &submission, VK_NULL_HANDLE);
+    });
     // An out-of-memory submit did not consume the command buffer.
     const bool may_have_consumed = result != VK_ERROR_OUT_OF_HOST_MEMORY && result != VK_ERROR_OUT_OF_DEVICE_MEMORY;
     if (may_have_consumed) {
@@ -98,13 +132,14 @@ uint64_t device::submit_recording(const std::shared_ptr<recording>& work) {
 
     for (const auto& resource : work->buffers)
         resource->last_use = index;
+    timestamp_host_work_ |= work->has_timestamps();
     submitted_.store(index);
     return index;
 }
 
 uint64_t device::poll() {
     const auto cutoff = submitted_.load();
-    if (!is_closing() && fault_.load() == VK_SUCCESS && completed() < cutoff)
+    if (!is_closing() && fault() == VK_SUCCESS && completed() < cutoff)
         query_completion(cutoff);
     return completed();
 }
@@ -117,30 +152,42 @@ void device::query_completion(uint64_t cutoff) {
     observe_completion(std::min(through, cutoff));
 }
 
-bool device::drain(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns) {
+bool device::drain(submission_admission admission, uint64_t timeout_ns) {
     require_open();
     if (is_lost())
         return true;
     require_live();
 
-    flush_texture_setup();
+    flush_texture_setup(admission.state);
     const timeline_wait request{submitted_.load(), timeout_ns};
     const active_operation active{*this};
-    lock.unlock();
+    if (physical.moltenvk && timestamp_host_work_ && timeout_ns == std::numeric_limits<uint64_t>::max()) {
+        // MoltenVK publishes host query availability after signaling the timeline.
+        while_unlocked(admission.state, [&] {
+            queue_check(api.vkDeviceWaitIdle(handle),
+                        {"vkDeviceWaitIdle", "Could not complete host timestamp queries"});
+        });
+        timestamp_host_work_ = false;
+        observe_completion(request.cutoff);
+    }
+    admission.state.unlock();
+    admission.queue.unlock();
     return wait_and_release(request);
 }
 
-void* device::map_staging(std::unique_lock<std::mutex>& lock, std::shared_ptr<buffer> target,
-                          staging_map_request request) {
+void* device::map_staging(submission_admission admission, std::shared_ptr<buffer> target, staging_map_request request) {
     require_map_closed(target->mapping_mode(), {request.id, request.mode});
     constexpr auto forever = std::numeric_limits<uint64_t>::max();
-    flush_texture_setup();
+    flush_texture_setup(admission.state);
+    gpu::registry().inspect(token_, request.id, request.kind);
+    require_live();
     const auto cutoff = request.mode == gpu::abi_u32(KHAOZ_GPU_MAP_WRITE) ? target->last_use : submitted_.load();
     const active_operation active{*this};
     auto lease = std::move(target);
     lease->reserve_map(request.mode);
     gpu::registry().set_map(request.id, request.mode);
-    lock.unlock();
+    admission.state.unlock();
+    admission.queue.unlock();
 
     void* data{};
     try {
@@ -183,11 +230,12 @@ void device::observe_completion(uint64_t through) noexcept {
 }
 
 void device::release_completed(std::unique_lock<std::mutex>& lock, uint64_t cutoff,
-                               std::optional<khaoz_gpu_handle> disposed) {
+                               std::optional<khaoz_gpu_handle> disposed, std::shared_ptr<const void> accepted) {
     const active_operation active{*this};
     auto child = disposed ? gpu::registry().remove(token_, *disposed) : std::shared_ptr<void>{};
     lock.unlock();
     retire_recordings(cutoff);
+    accepted.reset();
     child.reset();
     descriptors.retry_pending();
 }

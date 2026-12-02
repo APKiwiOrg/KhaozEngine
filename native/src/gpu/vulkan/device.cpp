@@ -293,10 +293,7 @@ void device::report_driver_failure(const char* operation, VkResult result) noexc
 
 device::active_operation::active_operation(device& owner) : owner_(owner) { ++owner_.active_operations_; }
 
-device::active_operation::~active_operation() {
-    if (--owner_.active_operations_ == 0)
-        owner_.active_operations_.notify_all();
-}
+device::active_operation::~active_operation() { owner_.release_timestamp_call(); }
 
 device::unlocked_operation::unlocked_operation(device& owner, std::unique_lock<std::mutex>& lock)
     : active_(owner), lock_(lock) {
@@ -317,7 +314,10 @@ void device::close(std::unique_lock<std::mutex>& lock) {
     validation_.reserve_teardown(token_);
     closing_ = true;
     lock.unlock();
-    const VkResult result = api.vkDeviceWaitIdle(handle);
+    const VkResult result = [&] {
+        std::lock_guard queue(submission_gate);
+        return api.vkDeviceWaitIdle(handle);
+    }();
     lock.lock();
     if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST) {
         cancel_close();
@@ -338,6 +338,7 @@ device::~device() { release(); }
 void device::release() noexcept {
     if (handle != VK_NULL_HANDLE) {
         texture_setup_.reset();
+        pending_texture_setup_.reset();
         pending_.clear();
         pipelines.clear();
         pipeline_layouts.clear();

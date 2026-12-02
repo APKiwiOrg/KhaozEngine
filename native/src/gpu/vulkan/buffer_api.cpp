@@ -26,7 +26,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle owner, const kh
 
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_update(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t offset,
                                                 const void* data, uint32_t length, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto& lock) {
+    return with_submission(owner, refusal, [&](auto& device, submission_admission admission) {
         auto target = buffer_for(owner, id);
         require_data(data, length);
         require_range(target->size, {offset, length}, id);
@@ -38,15 +38,16 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_update(khaoz_gpu_handle owner, khaoz_gp
         try {
             work->upload(target, offset, data, length);
             work->end();
-            device.submit(work);
+            device.submit(admission, work);
         } catch (...) {
             target.reset();
-            device.release_child(lock, std::move(work));
+            admission.queue.unlock();
+            device.release_child(admission.state, std::move(work));
             throw;
         }
-        work.reset();
         target.reset();
-        device.release_completed(lock, device.completed());
+        admission.queue.unlock();
+        device.release_completed(admission.state, device.completed(), {}, std::move(work));
     });
 }
 
@@ -58,12 +59,13 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_map(khaoz_gpu_handle owner, khaoz_gpu_h
         output(data) = nullptr;
         const auto device = device_for(owner);
         const deliver_validation_on_exit delivery{*device, true};
+        std::unique_lock queue(device->submission_gate);
         std::unique_lock lock(device->mutex);
         device->require_live();
         auto target = buffer_for(owner, id);
         require_map_mode(mode);
         require_staging(*target, id);
-        *data = device->map_staging(lock, std::move(target), {id, KHAOZ_GPU_KIND_BUFFER, mode});
+        *data = device->map_staging({queue, lock}, std::move(target), {id, KHAOZ_GPU_KIND_BUFFER, mode});
     });
 }
 
@@ -118,7 +120,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_try_read(khaoz_gpu_handle owner, khaoz_
         if (device->is_closing())
             return;
         const auto through = device->poll();
-        if (completion->completion == 0 || completion->completion > through || target->last_use > through)
+        if (completion->completion == 0 || completion->completion > through || target->submission_pending ||
+            target->last_use > through)
             return;
         if (length != 0)
             translate_device_loss(*device, [&] { target->read(offset, data, length); });

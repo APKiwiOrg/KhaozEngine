@@ -48,7 +48,10 @@ public sealed partial class CandidateTests
         Assert.Equal(0d, period);
         Assert.Equal(new ulong[] { 37, 41, 43, 47 }, ticks);
         device.Submit(commands, fence);
-        device.WaitForIdle();
+        if (device is VulkanGpuDevice vulkan)
+            vulkan.WaitForHostTimestampAvailability();
+        else
+            device.WaitForIdle();
         Assert.Equal(GpuTimestampStatus.Ready, pool.TryResolve(fence, ticks, out period));
         Assert.Equal(0ul, ticks[0]);
         Assert.True(ticks[2] >= ticks[1]);
@@ -109,7 +112,25 @@ public sealed partial class CandidateTests
         Assert.Equal(GpuTimestampRefusal.TimestampUnsupported, refusal.Reason);
         Assert.Equal(GpuBackendKind.VulkanNative, refusal.Backend);
         Assert.Equal(nameof(IGpuCommandList.BeginTimestamps), refusal.Command);
+        AssertNativeTimestampSupportPrecedesOwnership(device, commands, pool);
         commands.End();
+    }
+
+    static unsafe void AssertNativeTimestampSupportPrecedesOwnership(IGpuDevice device, IGpuCommandList commands,
+        IGpuTimestampPool pool)
+    {
+        var request = new khaoz_gpu_timestamp_command_desc
+        {
+            size = (uint)sizeof(khaoz_gpu_timestamp_command_desc),
+            version = KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION,
+            pool = Assert.IsType<CppGpuTimestampPool>(pool).Handle,
+            operation = (uint)khaoz_gpu_timestamp_operation.KHAOZ_GPU_TIMESTAMP_BEGIN,
+            value = 1,
+        };
+        khaoz_gpu_refusal refusal;
+        Assert.NotEqual(0, KhaozNative.khaoz_gpu_commands_timestamps(Assert.IsType<CppGpuDevice>(device).Handle,
+            Assert.IsType<CppGpuCommands>(commands).Handle, &request, &refusal));
+        Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_TIMESTAMP_UNAVAILABLE, refusal.reason);
     }
 
     [NativeFact]

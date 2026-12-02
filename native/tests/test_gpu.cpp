@@ -1374,6 +1374,212 @@ TEST_SUITE("GpuWait") {
         ok(khaoz_gpu_texture_unmap(device.id, texture, nullptr));
     }
 
+    TEST_CASE("TimestampLossPublishesWhileAnotherFaultSourceIsParked") {
+        using khaoz::gpu::abi_u32;
+        const wait_control control;
+        headless device;
+        const khaoz_gpu_timestamp_pool_desc pool_desc{sizeof(pool_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 1};
+        khaoz_gpu_handle pool{};
+        ok(khaoz_gpu_timestamp_pool_create(device.id, &pool_desc, &pool, nullptr));
+        const auto commands = device.recording();
+        khaoz_gpu_timestamp_command_desc marker{sizeof(marker), KHAOZ_GPU_DESCRIPTOR_VERSION, pool,
+                                                abi_u32(KHAOZ_GPU_TIMESTAMP_BEGIN), 1};
+        ok(khaoz_gpu_commands_timestamps(device.id, commands, &marker, nullptr));
+        marker.operation = abi_u32(KHAOZ_GPU_TIMESTAMP_ARM_FINAL);
+        marker.value = 0;
+        ok(khaoz_gpu_commands_timestamps(device.id, commands, &marker, nullptr));
+        ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
+        const auto fence = device.fence();
+        ok(khaoz_gpu_submit(device.id, commands, &fence, 1, nullptr));
+        uint32_t drained{};
+        ok(khaoz_gpu_device_wait(device.id, forever, &drained, nullptr));
+
+        control.invoke(gpu_fixture_command::hold_fault_counter);
+        auto boundary =
+            std::async(std::launch::async, [&] { return khaoz_gpu_device_frame_boundary(device.id, nullptr); });
+        control.invoke(gpu_fixture_command::await_fault_counter);
+        control.invoke(gpu_fixture_command::lose_next_timestamp_read);
+        uint64_t tick = 47;
+        const khaoz_gpu_timestamp_resolve_desc read{sizeof(read), KHAOZ_GPU_DESCRIPTOR_VERSION, fence, &tick, 1};
+        khaoz_gpu_timestamp_resolve_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0};
+        khaoz_gpu_refusal refusal{};
+        const auto status = khaoz_gpu_timestamp_try_resolve(device.id, pool, &read, &result, &refusal);
+        control.invoke(gpu_fixture_command::release_fault_counter);
+        ok(boundary.get());
+        CHECK(status == KHAOZ_ERROR_FAULTED);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
+        CHECK(tick == 47);
+        CHECK(khaoz_gpu_timestamp_try_resolve(device.id, pool, &read, &result, &refusal) == KHAOZ_ERROR_FAULTED);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
+        device.verify_and_close();
+    }
+
+    TEST_CASE("TimestampTailFollowsFinalizationAndHostAvailabilityFollowsDeviceIdle") {
+        using khaoz::gpu::abi_u32;
+        const wait_control control;
+        control.invoke(gpu_fixture_command::require_idle_for_timestamp_queries);
+        auto request = headless_request();
+        request.validation = abi_u32(KHAOZ_GPU_VALIDATION_SYNC);
+        headless device(request);
+        const khaoz_gpu_texture_desc color{sizeof(color),
+                                           KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                           4,
+                                           4,
+                                           1,
+                                           1,
+                                           abi_u32(KHAOZ_GPU_FORMAT_RGBA8_UNORM),
+                                           abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET) |
+                                               abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED),
+                                           1,
+                                           0};
+        const auto texture = device.texture(color);
+        const khaoz_gpu_framebuffer_desc target{sizeof(target), KHAOZ_GPU_DESCRIPTOR_VERSION, &texture, 1, 0};
+        khaoz_gpu_handle framebuffer{};
+        ok(khaoz_gpu_framebuffer_create(device.id, &target, &framebuffer, nullptr));
+        const khaoz_gpu_timestamp_pool_desc pool_desc{sizeof(pool_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 2};
+        khaoz_gpu_handle pool{};
+        ok(khaoz_gpu_timestamp_pool_create(device.id, &pool_desc, &pool, nullptr));
+        const auto commands = device.recording();
+        const auto record = [&](khaoz_gpu_timestamp_operation operation, uint32_t value) {
+            const khaoz_gpu_timestamp_command_desc marker{sizeof(marker), KHAOZ_GPU_DESCRIPTOR_VERSION, pool,
+                                                          abi_u32(operation), value};
+            ok(khaoz_gpu_commands_timestamps(device.id, commands, &marker, nullptr));
+        };
+        record(KHAOZ_GPU_TIMESTAMP_BEGIN, 2);
+        record(KHAOZ_GPU_TIMESTAMP_WRITE, 0);
+        ok(khaoz_gpu_commands_set_framebuffer(device.id, commands, framebuffer, nullptr, nullptr));
+        const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 1, 0, 0, 1};
+        ok(khaoz_gpu_commands_clear_color(device.id, commands, &clear, nullptr));
+        record(KHAOZ_GPU_TIMESTAMP_ARM_FINAL, 1);
+        control.invoke(gpu_fixture_command::observe_timestamp_tail);
+        ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
+        CHECK(control.timestamp_tail_ordered());
+        const auto fence = device.fence();
+        std::array<uint64_t, 2> ticks{7, 9};
+        const khaoz_gpu_timestamp_resolve_desc read{sizeof(read), KHAOZ_GPU_DESCRIPTOR_VERSION, fence, ticks.data(), 2};
+        khaoz_gpu_timestamp_resolve_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0};
+
+        ok(khaoz_gpu_submit(device.id, commands, &fence, 1, nullptr));
+        uint32_t drained{};
+        ok(khaoz_gpu_device_wait(device.id, 0, &drained, nullptr));
+        ok(khaoz_gpu_timestamp_try_resolve(device.id, pool, &read, &result, nullptr));
+        CHECK(result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_PENDING));
+        CHECK(ticks == std::array<uint64_t, 2>{7, 9});
+        ok(khaoz_gpu_device_wait(device.id, forever, &drained, nullptr));
+        ok(khaoz_gpu_timestamp_try_resolve(device.id, pool, &read, &result, nullptr));
+        CHECK(result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_READY));
+        CHECK(ticks[0] == 0);
+        device.verify_and_close();
+    }
+
+    TEST_CASE("TimestampPollDefersPendingValidationDelivery") {
+        using khaoz::gpu::abi_u32;
+        enum class outcome : uint8_t { pending, sink_entered, poll_returned };
+        struct observation {
+            std::atomic<outcome> first{outcome::pending};
+            std::atomic_bool release{};
+            std::atomic_bool delivered{};
+            void publish(outcome value) {
+                auto expected = outcome::pending;
+                if (first.compare_exchange_strong(expected, value))
+                    first.notify_all();
+            }
+        } observed;
+        const wait_control control;
+        auto request = headless_request();
+        request.validation = abi_u32(KHAOZ_GPU_VALIDATION_SYNC);
+        request.validation_context = &observed;
+        request.validation_sink = [](void* context, uint32_t, int32_t, const char* name, const char*) {
+            if (name == nullptr || std::string_view{name} != "KE-fixture-message")
+                return;
+            auto& state = *static_cast<observation*>(context);
+            state.publish(outcome::sink_entered);
+            state.release.wait(false);
+            state.delivered = true;
+        };
+        headless device(request);
+        const khaoz_gpu_timestamp_pool_desc pool_desc{sizeof(pool_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 1};
+        khaoz_gpu_handle pool{};
+        ok(khaoz_gpu_timestamp_pool_create(device.id, &pool_desc, &pool, nullptr));
+        const auto commands = device.recording();
+        khaoz_gpu_timestamp_command_desc marker{sizeof(marker), KHAOZ_GPU_DESCRIPTOR_VERSION, pool,
+                                                abi_u32(KHAOZ_GPU_TIMESTAMP_BEGIN), 1};
+        ok(khaoz_gpu_commands_timestamps(device.id, commands, &marker, nullptr));
+        marker.operation = abi_u32(KHAOZ_GPU_TIMESTAMP_ARM_FINAL);
+        marker.value = 0;
+        ok(khaoz_gpu_commands_timestamps(device.id, commands, &marker, nullptr));
+        ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
+        uint64_t tick = 17;
+        const khaoz_gpu_timestamp_resolve_desc read{sizeof(read), KHAOZ_GPU_DESCRIPTOR_VERSION, device.fence(), &tick,
+                                                    1};
+        khaoz_gpu_timestamp_resolve_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0};
+
+        control.invoke(gpu_fixture_command::report_validation_error);
+        auto poll = std::async(std::launch::async, [&] {
+            const auto status = khaoz_gpu_timestamp_try_resolve(device.id, pool, &read, &result, nullptr);
+            observed.publish(outcome::poll_returned);
+            return status;
+        });
+        observed.first.wait(outcome::pending);
+        const auto first = observed.first.load();
+        const bool delivered_while_polling = observed.delivered.load();
+        observed.release = true;
+        observed.release.notify_all();
+        ok(poll.get());
+        CHECK(first == outcome::poll_returned);
+        CHECK_FALSE(delivered_while_polling);
+        CHECK(result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_PENDING));
+        CHECK(tick == 17);
+        if (first != outcome::poll_returned)
+            return;
+        observed.first.store(outcome::pending);
+        observed.release = false;
+        uint32_t drained{};
+        auto delivery = std::async(std::launch::async, [&] {
+            const auto status = khaoz_gpu_device_wait(device.id, forever, &drained, nullptr);
+            observed.publish(outcome::poll_returned);
+            return status;
+        });
+        observed.first.wait(outcome::pending);
+        const bool callback_parked = observed.first.load() == outcome::sink_entered;
+        const auto while_delivering = khaoz_gpu_timestamp_try_resolve(device.id, pool, &read, &result, nullptr);
+        observed.release = true;
+        observed.release.notify_all();
+        ok(delivery.get());
+        CHECK(callback_parked);
+        ok(while_delivering);
+        CHECK(result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_PENDING));
+        CHECK(tick == 17);
+        CHECK(observed.delivered.load());
+    }
+
+    TEST_CASE("EarlierCompletionRemainsReadableWhileTheDriverAdmitsAnIndependentSubmit") {
+        headless device;
+        const wait_control control;
+        const auto fence = device.fence();
+        const auto first = device.recording();
+        ok(khaoz_gpu_commands_end(device.id, first, nullptr));
+        ok(khaoz_gpu_submit(device.id, first, &fence, 1, nullptr));
+        uint32_t drained{};
+        ok(khaoz_gpu_device_wait(device.id, forever, &drained, nullptr));
+        REQUIRE(drained == 1);
+        const auto later = device.recording();
+        ok(khaoz_gpu_commands_end(device.id, later, nullptr));
+
+        control.invoke(gpu_fixture_command::hold_submit);
+        auto submission =
+            std::async(std::launch::async, [&] { return khaoz_gpu_submit(device.id, later, nullptr, 0, nullptr); });
+        control.invoke(gpu_fixture_command::await_submit);
+        uint32_t signaled{};
+        const auto status = khaoz_gpu_fence_signaled(device.id, fence, &signaled, nullptr);
+        control.invoke(gpu_fixture_command::release_submit);
+        ok(submission.get());
+
+        ok(status);
+        CHECK(signaled == 1);
+        device.verify_and_close();
+    }
+
     TEST_CASE("OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice") {
         using khaoz::gpu::abi_u32;
         headless device;

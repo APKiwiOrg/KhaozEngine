@@ -49,6 +49,14 @@ class wait_control {
         return read();
     }
 
+    bool timestamp_tail_ordered() const {
+        // POSIX defines the function pointer conversion for dlsym.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto read = reinterpret_cast<uint32_t (*)()>(dlsym(module_, "gpu_fixture_timestamp_tail_ordered"));
+        REQUIRE(read != nullptr);
+        return read() != 0;
+    }
+
     gpu_fixture_mipmap_state mipmap_state() const {
         return observe<gpu_fixture_mipmap_state>("gpu_fixture_mipmap_view_state");
     }

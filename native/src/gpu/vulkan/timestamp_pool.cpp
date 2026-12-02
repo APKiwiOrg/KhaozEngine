@@ -1,4 +1,5 @@
 #include "dispatch.hpp"
+#include "timestamp_normalize.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -60,44 +61,26 @@ class vulkan_timestamp_pool final : public gpu::timestamp_pool {
     gpu::timestamp_read read() {
         auto active = std::span{samples_}.first(batch_.count);
         const auto flags = gpu::abi_u32(VK_QUERY_RESULT_64_BIT) | gpu::abi_u32(VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
-        const auto result = owner_.api.vkGetQueryPoolResults(
-            owner_.handle, handle_, 0, batch_.count, active.size_bytes(), active.data(), sizeof(query_sample), flags);
+        const auto result =
+            owner_.api.vkGetQueryPoolResults(owner_.handle, handle_, 0, batch_.count, active.size_bytes(),
+                                             active.data(), sizeof(timestamp_sample), flags);
         if (result == VK_NOT_READY)
             return {KHAOZ_GPU_TIMESTAMP_PENDING};
         owner_.queue_check(result, {"vkGetQueryPoolResults", "Could not read the timestamp batch"});
         owner_.require_live();
         if (std::ranges::any_of(active, [](const auto& sample) { return sample.available == 0; }))
             return {KHAOZ_GPU_TIMESTAMP_PENDING};
-        result_ = normalize(active) ? KHAOZ_GPU_TIMESTAMP_READY : KHAOZ_GPU_TIMESTAMP_INVALID;
+        result_ = normalize_timestamps(active, owner_.physical.timestamp_valid_bits, ticks_)
+                      ? KHAOZ_GPU_TIMESTAMP_READY
+                      : KHAOZ_GPU_TIMESTAMP_INVALID;
         period_bits_ = std::bit_cast<uint64_t>(static_cast<double>(owner_.physical.properties.limits.timestampPeriod));
         batch_.phase = gpu::timestamp_phase::terminal;
         return cached();
     }
 
   private:
-    struct query_sample {
-        uint64_t value;
-        uint64_t available;
-    };
-
-    bool normalize(std::span<const query_sample> active) noexcept {
-        const auto bits = owner_.physical.timestamp_valid_bits;
-        constexpr auto widest = std::numeric_limits<uint64_t>::max();
-        const uint64_t mask = bits == 64 ? widest : (uint64_t{1} << bits) - 1;
-        uint64_t elapsed{};
-        ticks_.front() = 0;
-        for (size_t index = 1; index < active.size(); ++index) {
-            const auto delta = (active[index].value - active[index - 1].value) & mask;
-            if (delta > widest - elapsed)
-                return false;
-            elapsed += delta;
-            ticks_[index] = elapsed;
-        }
-        return true;
-    }
-
     device& owner_;
-    std::vector<query_sample> samples_;
+    std::vector<timestamp_sample> samples_;
     std::vector<uint64_t> ticks_;
     std::shared_ptr<timestamp_submission> submission_;
     VkQueryPool handle_{};
@@ -205,7 +188,6 @@ void device::record_timestamps(const gpu::timestamp_record_request& request) {
 }
 
 gpu::timestamp_read device::try_resolve_timestamps(const gpu::timestamp_poll_request& request) {
-    const deliver_validation_on_exit delivery{*this, true};
     std::unique_lock lock(mutex, std::try_to_lock);
     if (!lock)
         return {KHAOZ_GPU_TIMESTAMP_PENDING};
@@ -221,12 +203,24 @@ gpu::timestamp_read device::try_resolve_timestamps(const gpu::timestamp_poll_req
     const auto completion = fence->completion;
     if (completion == 0 || pool.completion() != completion)
         return {KHAOZ_GPU_TIMESTAMP_PENDING};
-    const active_operation active{*this};
     lock.unlock();
     if (poll() < completion)
         return {KHAOZ_GPU_TIMESTAMP_PENDING};
     require_live();
     return pool.read();
+}
+
+bool device::acquire_timestamp_call() noexcept {
+    ++active_operations_;
+    if (!is_closing())
+        return true;
+    release_timestamp_call();
+    return false;
+}
+
+void device::release_timestamp_call() noexcept {
+    if (--active_operations_ == 0)
+        active_operations_.notify_all();
 }
 
 void recording::begin_timestamps(const std::shared_ptr<vulkan_timestamp_pool>& pool,

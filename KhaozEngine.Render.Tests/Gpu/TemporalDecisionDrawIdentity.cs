@@ -32,6 +32,11 @@ internal sealed record TemporalDecisionDrawIdentity(GpuShaderProgram? Program, G
             _ => throw new NotSupportedException($"No temporal shader identity for {shaders.GetType().Name}."),
         };
         Assert.Equal((Program?.Id, Program?.Variant), (actual?.Id, actual?.Variant));
+        RequireStages(backend, submitted);
+    }
+
+    internal void RequireStages(GpuBackendKind backend, IGpuPipeline submitted)
+    {
         var diagnostics = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(submitted);
         string fragment = backend == GpuBackendKind.Direct3D11Native ? "pixel" : "fragment";
         Assert.Collection(diagnostics.ConstructionIdentity.Stages,

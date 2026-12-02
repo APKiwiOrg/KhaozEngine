@@ -405,7 +405,6 @@ const float ShadingFlickerGate = 0.25;
     vec3 clipped = clipScale > 1.0 ? boxCentre + fromCentre / clipScale : historyYcc;
 ";
         int clips = Count(program, finalClip);
-        if (clips == 0) return program;
         if (clips != 1)
             throw new InvalidOperationException($"the precision-floor D rewrite found {clips} final clips, one expected");
         string stillGate = ScoreConstants.Production.Split('\n').Single(line =>

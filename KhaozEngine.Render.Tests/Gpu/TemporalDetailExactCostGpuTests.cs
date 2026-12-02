@@ -49,8 +49,10 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
         var qualification = new TemporalStillHistoryComparison(output, device, $"{label} frozen vs translated");
         var precision = TemporalResolvePrecisionPolicy.For(device);
         Role[] roles = [Role.Classify, Role.Resolve, Role.DepthStore, Role.Update];
-        var translatedRoles = roles
-            .Select(role => TemporalFrozenOraclePrograms.Detail(role, precision)).Select(input => (input.Id, input.Variant)).ToArray();
+        var references = roles.Select(role => TemporalFrozenOraclePrograms.Detail(role, precision)).ToArray();
+        var translatedRoles = references.Select(input => (input.Id, input.Variant)).ToArray();
+        var rawRoles = references.Select(input => TemporalDecisionDrawIdentity.Legacy(device.Backend,
+            ShaderSources.FullscreenVert, input.Source(device.Backend))).ToArray();
         Action<Scene3D, int> shippedPath = Path(shipped.Stage, path), frozenPath = Path(frozen.Stage, path);
         Action<Scene3D, int> translatedPath = Path(translated.Stage, path);
         for (int frame = 0; frame < Frames; frame++)
@@ -64,6 +66,10 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
             byte[] expected = frozen.Draw(frozenPath, frame), prebuilt = translated.Draw(translatedPath, frame);
             CheckFrame(frozen.Frame, frame, shadowed);
             CheckFrame(translated.Frame, frame, shadowed);
+            var rawDraws = TemporalDetailStoreStructure.DetailSteps(frozen.Recorder).Select(step => step.Pipeline)
+                .OfType<IGpuPipeline>().ToArray();
+            Assert.Equal(rawRoles.Length, rawDraws.Length);
+            for (int i = 0; i < rawRoles.Length; i++) rawRoles[i].RequireStages(device.Backend, rawDraws[i]);
             fixture.Submitted.RequirePasses(TemporalDetailStoreStructure.DetailSteps(translated.Recorder), translatedRoles);
             qualification.Frame(frame, TemporalStillHistoryComparison.Side.Of(frozen.Frame),
                 TemporalStillHistoryComparison.Side.Of(translated.Frame), expected, prebuilt);

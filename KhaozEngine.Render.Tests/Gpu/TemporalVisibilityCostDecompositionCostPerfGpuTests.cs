@@ -68,6 +68,7 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
         internal readonly List<double> Wall = [], Submit = [];
         internal int LastFrame = -1;
         readonly Action<Scene3D, int> _draw;
+        readonly TemporalSubmittedPrograms? _frozenDraws;
 
         internal Mode(string label, TemporalUpscale preset, bool field, TemporalResolveEntry? entry,
             Func<IGpuDevice, TemporalProgramResolver>? programs, int iw = 0, int ih = 0)
@@ -75,8 +76,10 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
             Label = label;
             Entry = entry;
             var stage = new FrontStage(W, H, 4.5f);
+            if (programs == TemporalTestResolve.FrozenPrecise) _frozenDraws = new TemporalSubmittedPrograms();
             Fx = new TemporalFixture(W, H, s => stage.Setup(s,
-                entry is null ? AntiAliasing.Off : AntiAliasing.Temporal, preset));
+                entry is null ? AntiAliasing.Off : AntiAliasing.Temporal, preset), null,
+                _frozenDraws, recordProgramSets: _frozenDraws is not null);
             Action<Scene3D, int> draw = field ? TemporalResolveCostPerfGpuTests.FieldScene(stage)
                 : TemporalResolveCostPerfGpuTests.BoxesScene(stage);
             _draw = (s, n) => { LastFrame = n; draw(s, n); };
@@ -91,6 +94,23 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
         }
 
         internal void Frames(int count) => Fx.Frames(count, _draw);
+
+        internal void WarmBeforeTiming(int count, TemporalUpscale preset)
+        {
+            if (_frozenDraws is null)
+            {
+                Frames(count);
+                return;
+            }
+            Frames(count - 1);
+            Fx.RecordSteps();
+            Frames(1);
+            foreach (var (id, variant) in TemporalTestResolve.FrozenEntryKeys(Fx.Device, Entry!.Value,
+                preset != TemporalUpscale.Native, TemporalVisibilityFrozenDClosure.Lock.Precise))
+                _frozenDraws.RequireDraw(Fx, id, variant);
+            Fx.StopRecordingSteps();
+        }
+
         public void Dispose() => Fx.Dispose();
     }
 
@@ -120,7 +140,7 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
                     if (entry == TemporalResolveEntry.Fused && programs is null) continue;
                     var mode = new Mode(label + " " + entry.ToString().ToLowerInvariant(), preset, field, entry, programs);
                     modes.Add(mode);
-                    mode.Frames(Settle);
+                    mode.WarmBeforeTiming(Settle, preset);
                 }
             var off = new Mode("Off drift control", preset, field, null, null, iw, ih);
             modes.Insert(0, off);

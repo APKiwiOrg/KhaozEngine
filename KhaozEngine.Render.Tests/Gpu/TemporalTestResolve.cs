@@ -34,7 +34,8 @@ internal static class TemporalTestResolve
 
     internal static TemporalProgramResolver FrozenPrecise(IGpuDevice device) => Frozen(device, D.Lock.Precise);
 
-    static TemporalProgramResolver Frozen(IGpuDevice device, D.Lock release) => (role, _) =>
+    internal static TemporalProgramResolver Frozen(IGpuDevice device, D.Lock release, bool precisionFloor = false,
+        bool neverReleases = false) => (role, _) =>
     {
         D.Role? frozenRole = role switch
         {
@@ -46,7 +47,17 @@ internal static class TemporalTestResolve
             _ => null,
         };
         if (frozenRole is not { } selected) return null;
-        return new(TemporalFrozenOraclePrograms.Ordinary(selected, TemporalResolvePrecisionPolicy.For(device),
-            release).Program, selected is not (D.Role.Prepare or D.Role.DepthStore));
+        return new(TemporalFrozenOraclePrograms.OrdinaryProgram(selected, TemporalResolvePrecisionPolicy.For(device),
+            release, precisionFloor, neverReleases), selected is not (D.Role.Prepare or D.Role.DepthStore));
     };
+
+    internal static (string Id, string Variant)[] FrozenEntryKeys(IGpuDevice device, TemporalResolveEntry entry,
+        bool upscales, D.Lock release, bool precisionFloor = false, bool neverReleases = false)
+    {
+        var precision = TemporalResolvePrecisionPolicy.For(device);
+        (string, string) Key(D.Role role) =>
+            TemporalFrozenOraclePrograms.OrdinaryKey(role, precision, release, precisionFloor, neverReleases);
+        return entry == TemporalResolveEntry.Fused ? [Key(D.Role.Resolve), Key(D.Role.DepthStore)]
+            : [Key(D.Role.Prepare), Key(upscales ? D.Role.Accumulate : D.Role.AccumulateDisplay)];
+    }
 }

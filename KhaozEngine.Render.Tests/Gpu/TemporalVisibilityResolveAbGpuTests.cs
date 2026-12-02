@@ -8,6 +8,7 @@ using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using Xunit;
 using Xunit.Abstractions;
+using D = KhaozEngine.Tests.Gpu.TemporalVisibilityFrozenDClosure;
 
 namespace KhaozEngine.Tests.Gpu
 {
@@ -238,39 +239,23 @@ namespace KhaozEngine.Tests.Gpu
             Func<int, int, Vector2>? jitterOf = null, bool precisionFloor = false)
         {
             int dw = preset == TemporalUpscale.Native ? iw : iw * 3 / 2, dh = preset == TemporalUpscale.Native ? ih : ih * 3 / 2;
-            Func<string, string> rewriteD = precisionFloor
-                ? TemporalVisibilityFrozenD.ToDWithPrecisionFloor : TemporalVisibilityFrozenD.ToD;
-            Func<string, string> rewriteShippedD = precisionFloor
-                ? TemporalVisibilityFrozenD.ToShippedDWithPrecisionFloor : TemporalVisibilityFrozenD.ToShippedD;
-            int dRewrites = 0, mutantRewrites = 0;
-            bool prepareRewritten = false;
             using var production = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc);
             bool nvidia = TemporalDeviceClass.IsHardwareNvidiaD3D11(production.Device);
             var oracle = nvidia ? new TemporalNvidiaHistoryOracle(output) : null;
-            using var otherD = nvidia ? new TemporalResolveRig(iw, ih, dw, dh, SceneNdc,
-                fragmentSource: rewriteD) : null;
-            using var d = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, fragmentSource: source =>
-            {
-                string rewritten = rewriteD(source);
-                if (!ReferenceEquals(rewritten, source)) dRewrites++;
-                if (source == ShaderSources.TemporalPrepareFrag && rewritten != source) prepareRewritten = true;
-                return rewritten;
-            });
-            using var mutant = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, fragmentSource: source =>
-            {
-                string rewritten = TemporalVisibilityFrozenD.ToMutantD(source, callSite => callSite.Replace(
-                    "> VisibilityReleaseThreshold", "> 2.0", StringComparison.Ordinal));
-                if (precisionFloor) rewritten = TemporalVisibilityFrozenDLaterChanges.WithPrecisionFloor(rewritten);
-                if (!ReferenceEquals(rewritten, source)) mutantRewrites++;
-                return rewritten;
-            });
             var submitted = new TemporalSubmittedPrograms();
+            TemporalProgramResolver Ordered(IGpuDevice device) => TemporalTestResolve.Frozen(device, D.Lock.Ordered, precisionFloor);
+            using var otherD = nvidia ? new TemporalResolveRig(iw, ih, dw, dh, SceneNdc,
+                programs: Ordered, submittedPrograms: submitted) : null;
+            using var d = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, programs: Ordered, submittedPrograms: submitted);
+            using var mutant = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc,
+                programs: device => TemporalTestResolve.Frozen(device, D.Lock.Ordered, precisionFloor, neverReleases: true),
+                submittedPrograms: submitted);
             using var exported = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc,
                 programs: _ => TemporalDetailFixturePrograms.VisibilityPaths("reasons"), submittedPrograms: submitted);
             using var kept = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc,
                 programs: _ => TemporalDetailFixturePrograms.VisibilityPaths("decision"), submittedPrograms: submitted);
             using var shippedD = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc,
-                fragmentSource: rewriteShippedD);
+                programs: device => TemporalTestResolve.Frozen(device, D.Lock.Precise, precisionFloor), submittedPrograms: submitted);
             bool metal = production.Device.Backend == GpuBackendKind.MetalNative;
             TemporalResolveRig[] rigs = otherD is null ? [production, d, mutant, exported, kept, shippedD]
                 : [production, d, mutant, exported, kept, shippedD, otherD];
@@ -310,7 +295,10 @@ namespace KhaozEngine.Tests.Gpu
                         rig.BeginFrame();
                         if (frame > 0) rig.FillHistory(f.HistoryColour, f.HistoryState, (x, y) => f.PreviousDepth[y * iw + x]);
                         string? export = ReferenceEquals(rig, exported) ? "reasons" : ReferenceEquals(rig, kept) ? "decision" : null;
-                        List<RecordingGpuCommandList.Step>? steps = export is null ? null : [];
+                        List<RecordingGpuCommandList.Step>? steps = ReferenceEquals(rig, production) ? null : [];
+                        TemporalResolveEntry expected = ReferenceEquals(rig, otherD)
+                            ? entry == TemporalResolveEntry.Fused ? TemporalResolveEntry.Split : TemporalResolveEntry.Fused
+                            : entry;
                         rig.Resolve(uniforms, signals[r], submittedSteps: steps);
                         if (export is not null)
                         {
@@ -320,11 +308,14 @@ namespace KhaozEngine.Tests.Gpu
                                 ? [(pass, export), ("temporal.depth-store", "")]
                                 : [("temporal.prepare", ""), (pass, export)]);
                         }
+                        else if (steps is not null)
+                        {
+                            D.Lock release = ReferenceEquals(rig, shippedD) ? D.Lock.Precise : D.Lock.Ordered;
+                            submitted.RequirePasses(steps, TemporalTestResolve.FrozenEntryKeys(rig.Device, expected,
+                                dw != iw || dh != ih, release, precisionFloor, neverReleases: ReferenceEquals(rig, mutant)));
+                        }
                         Assert.True(uniforms.Equals(rig.Renderer.LastUniforms),
                             $"frame {frame}: the resolve did not receive the shared uniforms");
-                        TemporalResolveEntry expected = ReferenceEquals(rig, otherD)
-                            ? entry == TemporalResolveEntry.Fused ? TemporalResolveEntry.Split : TemporalResolveEntry.Fused
-                            : entry;
                         Assert.True(expected == rig.Renderer.LastEntry, $"frame {frame}: the wrong entry resolved");
                         Assert.True(rig.Renderer.LastVisibilityUniforms.PreviousJitter.Z == (frame > 0 ? 1f : 0f),
                             $"frame {frame}: the previous visibility validity differs");
@@ -404,8 +395,7 @@ namespace KhaozEngine.Tests.Gpu
                 output.WriteLine($"  {Frames} frames {(nvidia ? "exact in locks, R8 and depth, arithmetic channels reported above" : "byte-identical to D in colour, state, R8 and depth")}, "
                     + (metal ? "byte-identical to shipped D in colour, state, R8 and depth, " : "shipped D reported above, ")
                     + $"{zeroLocks} stored locks exactly zero, the never-releasing mutant differs in {mutantDiffers} of "
-                    + $"{values} state values, {dRewrites} D and {mutantRewrites} mutant programs rewritten"
-                    + (entry == TemporalResolveEntry.Split ? $", the first pass {(prepareRewritten ? "" : "not ")}as D" : ""));
+                    + $"{values} state values");
                 output.WriteLine($"  {storedApart} stored depths apart from the depth uploaded as last frame's, so the "
                     + "compared read is this frame's store");
                 output.WriteLine($"  production paths over frames 1 to {Frames - 1}: {paths}");
@@ -419,9 +409,6 @@ namespace KhaozEngine.Tests.Gpu
                     $"frame {Frames - 1}: the export keeping the decision counted other paths than the full export");
                 Assert.True(storedApart > 0, $"frame {Frames - 1}: every stored depth equals the uploaded one, so the read may not be this "
                     + "frame's store");
-                Assert.True(dRewrites >= 1 && mutantRewrites >= 1, $"frame {Frames - 1}: the rewrite reached no release program");
-                Assert.True(entry == TemporalResolveEntry.Fused || prepareRewritten,
-                    $"frame {Frames - 1}: the D rig compiled the split's first pass as production");
                 Assert.True(mutantDiffers > 0, $"frame {Frames - 1}: the never-releasing mutant wrote the production history, so the frames "
                     + "do not exercise the visibility release");
             }

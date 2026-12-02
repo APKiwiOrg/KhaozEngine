@@ -35,7 +35,13 @@ internal static class TemporalFrozenOraclePrograms
             }
             foreach (D.Lock release in Enum.GetValues<D.Lock>())
                 foreach (TemporalResolvePrecision precision in Enum.GetValues<TemporalResolvePrecision>())
+                {
                     yield return Ordinary(role, precision, release);
+                    yield return Ordinary(role, precision, release, precisionFloor: true);
+                    if (release != D.Lock.Ordered) continue;
+                    yield return Ordinary(role, precision, release, neverReleases: true);
+                    yield return Ordinary(role, precision, release, precisionFloor: true, neverReleases: true);
+                }
         }
         foreach (Fine.Role role in Enum.GetValues<Fine.Role>())
         {
@@ -45,12 +51,29 @@ internal static class TemporalFrozenOraclePrograms
         }
     }
 
-    internal static Input Ordinary(D.Role role, TemporalResolvePrecision precision, D.Lock release)
+    internal static Input Ordinary(D.Role role, TemporalResolvePrecision precision, D.Lock release,
+        bool precisionFloor = false, bool neverReleases = false)
     {
-        bool fixedSource = role is D.Role.Prepare or D.Role.DepthStore;
         bool half = precision == TemporalResolvePrecision.Half;
-        string variant = fixedSource ? "" : (release == D.Lock.Precise ? "d-" : "d-prime-") + (half ? "half" : "full");
-        return new Input("temporalFrozen." + DName(role), variant, D.Fragment(role, half, release));
+        var (id, variant) = OrdinaryKey(role, precision, release, precisionFloor, neverReleases);
+        return new Input(id, variant, D.Fragment(role, half, release, precisionFloor, neverReleases));
+    }
+
+    internal static GpuShaderProgram OrdinaryProgram(D.Role role, TemporalResolvePrecision precision, D.Lock release,
+        bool precisionFloor, bool neverReleases)
+    {
+        var (id, variant) = OrdinaryKey(role, precision, release, precisionFloor, neverReleases);
+        return Bundle.Value.Get(id, variant);
+    }
+
+    internal static (string Id, string Variant) OrdinaryKey(D.Role role, TemporalResolvePrecision precision, D.Lock release,
+        bool precisionFloor, bool neverReleases)
+    {
+        string id = "temporalFrozen." + DName(role);
+        if (role is D.Role.Prepare or D.Role.DepthStore) return (id, "");
+        string variant = (release == D.Lock.Precise ? "d" : "d-prime")
+            + (precisionFloor ? "-floor" : "") + (neverReleases ? "-never-release" : "");
+        return (id, variant + "-" + PrecisionName(precision));
     }
 
     internal static Input Detail(Fine.Role role, TemporalResolvePrecision precision)

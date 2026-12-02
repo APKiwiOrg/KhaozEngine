@@ -94,12 +94,24 @@ namespace KhaozEngine.Tests.Render3D
         {
             var (role, half) = FrozenRole(program);
             string source = Program(program);
-            Assert.Equal(TemporalVisibilityFrozenD.ToShippedDWithPrecisionFloor(source),
+            bool fixedPass = role is TemporalVisibilityFrozenDClosure.Role.Prepare or TemporalVisibilityFrozenDClosure.Role.DepthStore;
+            string ApplyFloor(string fragment) => fixedPass ? fragment : TemporalVisibilityFrozenDLaterChanges.WithPrecisionFloor(fragment);
+            Assert.Equal(ApplyFloor(TemporalVisibilityFrozenD.ToShippedD(source)),
                 TemporalVisibilityFrozenDClosure.Fragment(role, half, TemporalVisibilityFrozenDClosure.Lock.Precise,
                     precisionFloor: true));
-            Assert.Equal(TemporalVisibilityFrozenD.ToDWithPrecisionFloor(source),
+            Assert.Equal(ApplyFloor(TemporalVisibilityFrozenD.ToD(source)),
                 TemporalVisibilityFrozenDClosure.Fragment(role, half, TemporalVisibilityFrozenDClosure.Lock.Ordered,
                     precisionFloor: true));
+        }
+
+        [Fact]
+        public void PrecisionFloorRefusesAChangedAccumulationAnchor()
+        {
+            string source = TemporalVisibilityFrozenDClosure.Fragment(TemporalVisibilityFrozenDClosure.Role.Resolve,
+                half: false, TemporalVisibilityFrozenDClosure.Lock.Ordered);
+            string changed = source.Replace("excess.x *= 1.0 - hold;", "excess.x *= 0.0;", StringComparison.Ordinal);
+            Assert.NotEqual(source, changed);
+            Assert.Throws<InvalidOperationException>(() => TemporalVisibilityFrozenDLaterChanges.WithPrecisionFloor(changed));
         }
 
         [Fact]

@@ -12,7 +12,8 @@ internal static class TemporalVisibilityFrozenDClosure
     internal static string Decision => Read("decision.frag");
     internal static string FxcDecision => Read("decision-fxc.frag");
 
-    internal static string Fragment(Role role, bool half, Lock lockRelease, bool precisionFloor = false)
+    internal static string Fragment(Role role, bool half, Lock lockRelease, bool precisionFloor = false,
+        bool neverReleases = false)
     {
         if (role == Role.Prepare) return Read("prepare.frag");
         if (role == Role.DepthStore) return Read("depth-store.frag");
@@ -27,6 +28,9 @@ internal static class TemporalVisibilityFrozenDClosure
             body = ReplaceOnce(body, Read("lock-release-precise"), Read("lock-release-ordered"));
         if (precisionFloor)
             body = ReplaceOnce(body, Read("clip-original"), Read("clip-precision-floor"));
+        if (neverReleases)
+            body = ReplaceOnce(body, "abs(signedVisibilityChange) > VisibilityReleaseThreshold",
+                "abs(signedVisibilityChange) > 2.0");
 
         string precision = Read(half ? "precision-half" : "precision-full");
         string display = role == Role.AccumulateDisplay ? "#define TemporalAtDisplaySize\n" : "";

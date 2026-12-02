@@ -378,6 +378,8 @@ class ReceiptTests(unittest.TestCase):
         self.roster.update({key: shipped[key] for key in ("parity_families", "shared_shader_helpers") if key in shipped})
         shared = "KhaozEngine.Render3D.Rendering.ModelVisibilityShaders.TrySelect"
         foliage = "KhaozEngine.Render3D.Rendering.ModelRenderer.EnsureFoliagePipeline"
+        prepared = "KhaozEngine.Render3D.Rendering.ModelRenderer.EnsurePreparedFoliagePipeline"
+        opaque = "KhaozEngine.Render3D.Rendering.ModelRenderer.OpaqueFoliagePipeline"
         override = "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShadersFromSpirv"
         temporal = "KhaozEngine.Render3D.Rendering.TemporalSplitResolve.Bind"
         cases = [
@@ -385,6 +387,8 @@ class ReceiptTests(unittest.TestCase):
             ("ComputeStage", "CreateResourceLayout", "Compute", [], "compute"),
             ("WritableTexture", "CreateResourceLayout", "TextureReadWrite", [], "compute"),
             ("Foliage", "CreateShadersFromSpirv", "CreateShadersFromSpirv", [shared, foliage, temporal], "foliage"),
+            ("PreparedFoliage", "CreateShadersFromSpirv", "CreateShadersFromSpirv", [shared, prepared], "foliage"),
+            ("OpaqueFoliage", "CreateShadersFromSpirv", "CreateShadersFromSpirv", [shared, opaque], "foliage"),
             ("Temporal", "CreateShadersFromSpirv", "CreateShadersFromSpirv", [shared, override, temporal], "temporal"),
         ]
         for name, operation, feature, callers, _ in cases:
@@ -398,7 +402,7 @@ class ReceiptTests(unittest.TestCase):
         for name, _, _, _, family in cases:
             with self.subTest(test=name):
                 self.assertEqual(family, actual[f"Example.{name}"])
-        self.assertEqual(5, result["outcomes"]["Failed"])
+        self.assertEqual(len(cases), result["outcomes"]["Failed"])
 
     def test_unmatched_and_ambiguous_failures_are_retained(self):
         self.inventory.extend(("Example.Unmatched", "Example.Ambiguous"))

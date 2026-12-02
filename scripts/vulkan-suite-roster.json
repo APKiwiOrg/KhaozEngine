@@ -165,7 +165,7 @@
     {"family": "frame-boundary", "owner": "S2 cut 3", "reason": ["CandidateFeatureUnavailable"], "operation": ["Present"]},
     {"family": "queries-diagnostics", "owner": "S6", "reason": ["TimestampUnsupported"]},
     {"family": "queries-diagnostics", "owner": "S6", "reason": ["CandidateFeatureUnavailable"], "feature": ["PipelineExecutables", "DeviceCounters", "PipelineDiagnostics", "Timestamps", "pipeline diagnostics"]},
-    {"family": "foliage", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Rendering.ModelRenderer.EnsureFoliage", "KhaozEngine.Render3D.Rendering.Foliage"]},
+    {"family": "foliage", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Rendering.ModelRenderer.EnsureFoliage", "KhaozEngine.Render3D.Rendering.ModelRenderer.EnsurePreparedFoliagePipeline", "KhaozEngine.Render3D.Rendering.ModelRenderer.OpaqueFoliagePipeline", "KhaozEngine.Render3D.Rendering.Foliage"]},
     {"family": "temporal", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Rendering.Temporal"]},
     {"family": "coverage", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Coverage", "KhaozEngine.Render3D.Rendering.ModelRenderer.CreateCoverage"]},
     {"family": "legacy-shaders", "owner": "L12", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"]},

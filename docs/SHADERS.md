@@ -852,7 +852,15 @@ or pass `--update` to regenerate them after an authoring change.
 The standalone render test fixture uses the same module. Metal sets `KHAOZ_TEMPORAL_CURRENT_LOADS` for the
 checked decision and `KHAOZ_TEMPORAL_HALF` for narrow accumulation. Separate test variants substitute point loads
 for the previous visibility or stored-depth gathers. The frozen GLSL assets record the compiler inputs for
-original D, D-prime, and pre-fold Fine. The renderer still uses its existing GLSL programs.
+original D, D-prime, and pre-fold Fine. The renderer selects its temporal programs from the Render3D bundle.
+
+The Windows FXC step compiles both stages of each active temporal capture role with the stored HLSL entry
+points and native optimized SM 5.0 settings. To capture the fragment listings, dispatch `cross-platform-gpu.yml`
+with `legs=direct3d11-native` and `dumpDxbc=true`. The capture fact fails after printing the listings so the
+test runner retains them. On that commit, run `scripts/recapture-taa-dxbc.py <run-id>` to preview the fixture
+changes, then use `--write` after inspecting them. Each active listing has a `.hlsl.sha256` companion for
+the exact fragment HLSL passed to FXC. Historical GLSL-based listings keep their `.glsl.sha256` companions in
+`KhaozEngine.Render.Tests/Fixtures/taa-visibility-dxbc`.
 
 ### Precise vertex math
 

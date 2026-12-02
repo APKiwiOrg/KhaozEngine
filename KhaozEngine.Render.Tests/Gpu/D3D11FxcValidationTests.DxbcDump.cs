@@ -1,23 +1,15 @@
 using System;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11;
+using KhaozEngine.Gpu.D3D11.Internal;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// The recapture source of the visibility DXBC fixtures (<see cref="TemporalVisibilityDxbcRealProgramTests"/>).
-    /// Skipped unless <see cref="VisibilityDxbcDumpFactAttribute.EnvironmentVariable"/> is <c>1</c> on Windows. Then it
-    /// prints FXC's full disassembly of the decision helper and six paired programs as D and shipped, plus every
-    /// additional shipped release-bearing program. Each listing is one <c>DXBC|program|D or S|line number|text</c> line
-    /// per disassembly line, after a <c>DXBCSOURCE|program|D or S|sha256</c> line holding the hash of the GLSL it
-    /// compiled. Then it fails so the runner prints the output.
-    /// To recapture, dispatch <c>cross-platform-gpu.yml</c> on the branch with <c>legs=direct3d11-native</c> and
-    /// <c>dumpDxbc=true</c>, which arms the variable on the Windows FXC step. Then run
-    /// <c>scripts/recapture-taa-dxbc.py</c> with the run id to list the fixtures that would change, and again with
-    /// <c>--write</c> to rewrite them and their hashes.
-    /// </summary>
     public sealed partial class D3D11FxcValidationTests
     {
         [VisibilityDxbcDumpFact]
@@ -31,31 +23,40 @@ namespace KhaozEngine.Tests.Gpu
         [SupportedOSPlatform("windows")]
         void Dump()
         {
-            Print("DecisionHelper", "D", DHelperProgram);
-            Print("DecisionHelper", "S", TemporalVisibilityCompiledFormTests.DecisionHelperProgram);
-            foreach ((string name, string source) in VisibilityPrograms)
-            {
-                Print(name, "D", TemporalVisibilityFrozenD.ToD(source));
-                Print(name, "S", source);
-            }
-            foreach ((string name, string source) in TemporalLockReleaseDxbcPrograms.Additional)
-                Print(name, "S", source);
-            Assert.Fail("visibility DXBC dump printed, failing so the runner shows it");
+            foreach (var key in TemporalDxbcCapture.Roster())
+                Print(key.ProgramId, key.Variant);
+            Assert.Fail("Bundled temporal DXBC dump printed. This failure retains the capture in the job log.");
         }
 
         [SupportedOSPlatform("windows")]
-        void Print(string name, string side, string source)
+        void Print(string programId, string variant)
         {
-            _output?.WriteLine($"DXBCSOURCE|{name}|{side}|{TemporalVisibilityFrozenD.Sha256(source)}");
-            string disassembly = Disassemble(source, name + " " + side);
-            int n = 0;
-            foreach (string line in disassembly.Split('\n'))
-                _output?.WriteLine($"DXBC|{name}|{side}|{n++}|{line.TrimEnd('\r')}");
+            GpuShaderProgram program = programId.StartsWith("temporal.", StringComparison.Ordinal)
+                ? Render3DShaderBundle.Get(programId, variant)
+                : TemporalDetailFixturePrograms.Bundle.Get(programId, variant);
+            var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
+            string key = $"{program.Id}|{(program.Variant.Length == 0 ? "-" : program.Variant)}";
+            PrintSource(key, program.Vertex, "vertex", D3D11ShaderStage.Vertex, program.VertexPreciseMath);
+            PrintSource(key, program.Fragment, "fragment", D3D11ShaderStage.Fragment, program.VertexPreciseMath);
+
+            // Job logs may lose trailing spaces, which carry no meaning in the FXC listing.
+            string[] lines = Disassemble(compiled.FragmentDxbc).ReplaceLineEndings("\n").Split('\n')
+                .Select(line => line.TrimEnd()).ToArray();
+            for (int i = 0; i < lines.Length; i++)
+                _output?.WriteLine($"TAADXBC|{key}|fragment|{i}|{lines[i]}");
+            _output?.WriteLine($"TAADXBCEND|{key}|fragment|{lines.Length}|{TemporalDxbcCapture.Hash(string.Join('\n', lines))}");
+        }
+
+        void PrintSource(string key, GpuShaderStageCode code, string stageName, D3D11ShaderStage stage, bool vertexPrecise)
+        {
+            var options = new GpuShaderCompileOptions(vertexPrecise);
+            uint flags = D3D11ShaderCompileFlags.For(stage, D3D11ShaderDebug.Optimized, options);
+            string hash = TemporalDxbcCapture.Hash(code.Hlsl);
+            _output?.WriteLine($"TAAHLSL|{key}|{stageName}|{D3D11ShaderProfile.For(stage)}|{code.EntryPoint}|{flags:x8}|{hash}");
         }
     }
 
-    /// <summary>A <see cref="FactAttribute"/> skipped unless <see cref="EnvironmentVariable"/> is <c>1</c> on
-    /// Windows.</summary>
+    /// <summary>Arms the bundled temporal DXBC dump on Windows.</summary>
     public sealed class VisibilityDxbcDumpFactAttribute : FactAttribute
     {
         /// <summary>The variable that arms the dump.</summary>

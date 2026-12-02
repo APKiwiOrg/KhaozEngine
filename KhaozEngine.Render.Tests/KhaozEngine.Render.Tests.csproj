@@ -87,6 +87,7 @@
     <None Update="Fixtures/foliage-opaque-dxbc/*.glsl.sha256" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/taa-visibility-dxbc/*.dxbc.gz" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/taa-visibility-dxbc/*.glsl.sha256" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/taa-visibility-dxbc-active/roster.txt;Fixtures/taa-visibility-dxbc-active/*.dxbc.gz;Fixtures/taa-visibility-dxbc-active/*.hlsl.sha256" CopyToOutputDirectory="PreserveNewest" />
     <!-- Gpu/TemporalDetailExactCostGpuTests.cs compiles the fine history's programs as frozen at ee9b7037c, the
          exactness oracle for its cost changes, pinned by Render3D/TemporalDetailFrozenProgramsTests.cs. -->
     <None Update="Fixtures/taa-fine-frozen/*.glsl" CopyToOutputDirectory="PreserveNewest" />

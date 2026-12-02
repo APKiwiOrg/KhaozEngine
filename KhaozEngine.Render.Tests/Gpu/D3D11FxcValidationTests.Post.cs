@@ -50,6 +50,7 @@ public sealed partial class D3D11FxcValidationTests
         cases.Add("temporalVisibilityProbe.case", "", 2, 6);
         cases.Add("temporalVisibilityProbe.classifier", "", 2, 2);
         cases.Add("temporalVisibilityProbe.unruled", "", 2, 2);
+        cases.Add("temporalVisibilityProbe.decision", "", 2, 2);
         cases.Add("temporalVisibilityProbe.decisionSlow", "", 2, 2);
         cases.Add("temporalVisibilityProbe.mask", "", 2, 1);
         cases.Add("temporalVisibilityProbe.lock", "", 2, 1);

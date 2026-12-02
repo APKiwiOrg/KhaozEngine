@@ -191,25 +191,12 @@ public static partial class CharacterMovement
             pos += toHit;
             applied += toHit;
             Vector3 remaining = delta - dir * hit.Distance;
-            Vector3 n = hit.Normal;
-            if (n.LengthSquared() <= 1e-12f)
+            if (!HasSweepImpactNormal(hit))
             {
-                // Degenerate contact: the sweep started TANGENT to a one-sided mesh (a building wall/eave) so Bepu
-                // returns t=0 with a ZERO normal - no slide plane. 8.5.3's depenetrate-to-clearance cannot prevent
-                // this (`ComputePenetration` reports NO overlap for a one-sided face at a tangent), so the capsule
-                // CAN reach the touching state - e.g. a jump that arrives airborne pressing in lands flush on the
-                // wall, or jumps up into a downward-facing eave that overhangs the wall base. A bare stop froze the
-                // capsule mid-wall; a single recovered normal + slide frees the flat wall but NOT a two-face wedge
-                // (eave above + wall ahead), where the back-off re-sweep can even start inside adjacent geometry.
-                //
-                // INVARIANT: a one-sided mesh has no inner-face contacts, so it can never SUPPORT the capsule from
-                // below. The DOWNWARD (gravity) component must therefore ALWAYS proceed here - step 4 re-clamps it
-                // at the real support floor - which guarantees the capsule can fall out of ANY overhang/eave/corner
-                // wedge. The HORIZONTAL is still recovered + slid along the wall (so a strafe is not frozen and a
-                // walk straight in stays blocked); when no normal is recoverable the horizontal is blocked but
-                // gravity still wins.
+                // Start contact can return a normal without a reliable slide plane at a mesh corner.
+                // Gravity moves through the degenerate contact and the support floor clamps a real landing.
                 float gravityEscape = MathF.Min(0f, remaining.Y);
-                pos.Y += gravityEscape;                                   // gravity escape: never blocked by a one-sided mesh (step 4 clamps)
+                pos.Y += gravityEscape;
                 applied.Y += gravityEscape;
                 if (TryContactNormal(world, capsule, pos, dir, out Vector3 recovered))
                 {
@@ -231,7 +218,7 @@ public static partial class CharacterMovement
                 }
                 break;
             }
-            n = Vector3.Normalize(n);
+            Vector3 n = Vector3.Normalize(hit.Normal);
 
             // Walkable ground / slope / prop-top (normal up enough to STAND on, n.Y >= cos(maxSlope)): this is
             // FLOOR, not a wall - do NOT block horizontal travel. Advance the remainder and let step 4 (analytic
@@ -439,9 +426,8 @@ public static partial class CharacterMovement
         // within a footprint); a deeper tread (a shallower, unpaced stair) reads clear, which is correct.
         float reach = capsule.Radius;
         if (!world.SweepCapsule(capsule, Pose.At(pos), dir, reach, out SweepHit hit)) return false;   // clear ahead
-        bool steep = hit.Normal.LengthSquared() <= 1e-12f                                              // one-sided face, or
-                     || Vector3.Normalize(hit.Normal).Y < MathF.Cos(t.MaxSlopeRadians);                // a steep (non-walkable) face
-        if (!steep) return false;                                                                      // a walkable ramp is not a riser
+        bool steep = !HasSweepImpactNormal(hit) || Vector3.Normalize(hit.Normal).Y < MathF.Cos(t.MaxSlopeRadians);
+        if (!steep) return false;
         // Verify a MOUNTABLE tread on top of that face. The face plane sits at pos + dir*(hit.Distance + radius) (the
         // capsule's leading surface); sample just past it and drop a ray from the top of the step-climb band.
         float cosMaxSlope = MathF.Cos(t.MaxSlopeRadians);
@@ -529,22 +515,17 @@ public static partial class CharacterMovement
     // reach can now touch, so the ACCEPTED band is unchanged [pos.Y, pos.Y + StepHeight] - only Bepu's reliability improves.
     private const float StepDownSweepRangeSteps = 2f;
 
-    /// <summary>Recover the contact normal Bepu withholds when a capsule sweep starts TANGENT to a one-sided mesh
-    /// (it reports t=0 with a zero normal, leaving no slide plane). The capsule is pulled back along
-    /// <paramref name="dir"/> to a provably clear start and the sweep is re-run, so Bepu returns a real surface
-    /// normal at the face it re-contacts (at distance <c>RecoverBackRadii * radius</c>). Only the NEAREST hit's
-    /// NORMAL is read - the capsule is not advanced by this query - so the wider sweep range cannot tunnel; the
-    /// nearest hit is the touched face. Returns false when the move is parallel to the face (the back-off stays
-    /// tangent, no normal recoverable), in which case the caller leaves the substep be and the next tick re-tries.
-    /// Used only on the rare degenerate one-sided-mesh contact, so the convex-prop path (rocks, tree-trunk hulls;
-    /// depenetrated to clearance) never reaches here.</summary>
+    private static bool HasSweepImpactNormal(in SweepHit hit) =>
+        hit.Distance != 0f && hit.Normal.LengthSquared() > 1e-12f;
+
+    /// <summary>Recasts from a backed-off pose to recover an impact normal for a start contact.</summary>
     private static bool TryContactNormal(IPhysicsWorld world, CapsuleShape capsule, Vector3 pos, Vector3 dir,
         out Vector3 normal)
     {
         normal = default;
         Vector3 backed = pos - dir * (RecoverBackRadii * capsule.Radius);
         if (world.SweepCapsule(capsule, Pose.At(backed), dir, RecoverSweepRadii * capsule.Radius, out SweepHit hit)
-            && hit.Normal.LengthSquared() > 1e-12f)
+            && HasSweepImpactNormal(hit))
         {
             normal = Vector3.Normalize(hit.Normal);
             return true;
@@ -643,7 +624,7 @@ public static partial class CharacterMovement
         float cosMaxSlope = MathF.Cos(t.MaxSlopeRadians);
         float downRange = StepDownSweepRangeSteps * step + SkinWidth;
         if (world.SweepCapsule(capsule, Pose.At(fwd), -Vector3.UnitY, downRange, out SweepHit downHit) &&
-            downHit.Normal.Y >= cosMaxSlope)                                 // a walkable ledge the full-radius sweep found
+            HasSweepImpactNormal(downHit) && downHit.Normal.Y >= cosMaxSlope)
         {
             Vector3 landed = fwd; landed.Y -= MathF.Max(0f, downHit.Distance - SkinWidth);
             if (landed.Y > pos.Y + 1e-4f)                                    // and strictly higher than the start
@@ -719,7 +700,7 @@ public static partial class CharacterMovement
             float cosMaxSlope = MathF.Cos(t.MaxSlopeRadians);
             if (world.SweepCapsule(capsule, Pose.At(new Vector3(pos.X, probeStart, pos.Z)),
                     -Vector3.UnitY, maxProbe, out SweepHit floorHit) &&
-                floorHit.Normal.Y >= cosMaxSlope &&
+                HasSweepImpactNormal(floorHit) && floorHit.Normal.Y >= cosMaxSlope &&
                 UnderFootprint(floorHit.Point, pos, capsule.Radius))
             {
                 float propCentreY = probeStart - floorHit.Distance; // capsule centre resting on the prop surface

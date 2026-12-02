@@ -4,7 +4,6 @@ using System.IO;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -42,9 +41,9 @@ public class RealBuildingCollisionTests
     // Drive a jumping capsule from a grid of starts around the building, pressing toward its centre, and collect
     // any start that ends PINNED: airborne, elevated, with vertical velocity railing toward terminal (the capsule
     // wants to fall but the resolver won't let its position move).
-    static List<string> PinnedStarts(out int total)
+    static List<string> PinnedStarts(bool candidate, out int total)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         world.AddStatic(PorchBuilding(), Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
         CapsuleShape cap = CharacterMovement.CapsuleFor(Tuning);
@@ -74,13 +73,36 @@ public class RealBuildingCollisionTests
         return pinned;
     }
 
-    [Fact]
-    public void JumpingAroundAComplexBuilding_NeverPinsTheCapsuleMidAir()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void JumpingAroundAComplexBuilding_NeverPinsTheCapsuleMidAir(bool candidate)
     {
-        List<string> pinned = PinnedStarts(out int total);
+        List<string> pinned = PinnedStarts(candidate, out int total);
         Assert.True(pinned.Count == 0,
             $"capsule pinned mid-air at {pinned.Count}/{total} jump starts around the building (a one-sided mesh must " +
             $"never hold the capsule up against gravity): {string.Join("  ", pinned)}");
+    }
+
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void FallingCapsuleAtThePorchCornerDropsOnTheNextTick(bool candidate)
+    {
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        world.AddStatic(PorchBuilding(), Pose.Identity);
+        const float dt = 1f / 60f;
+        world.Step(dt);
+
+        var start = new MoveState
+        {
+            Position = new(-1.5318686f, 2.6000538f, -2.3229432f),
+            VerticalVelocity = -50,
+        };
+        var command = new MoveCommand(new(0, -1), run: true, cameraYaw: MathF.Atan2(-1, 7), jump: false);
+
+        MoveState result = CharacterMovement.Step(start, command, dt, Flat, Tuning, null, world);
+
+        Assert.True(result.Position.Y < start.Position.Y);
+        Assert.True(result.Position.Y >= Tuning.CapsuleHalfHeight);
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -131,10 +153,11 @@ public class RealBuildingCollisionTests
         return true;
     }
 
-    [Fact]
-    public void ScanningInsideAndAroundTheBlacksmithProxy_FindsNoWedges()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void ScanningInsideAndAroundTheBlacksmithProxy_FindsNoWedges(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         world.AddStatic(BlacksmithProxy(), Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
 
@@ -160,10 +183,11 @@ public class RealBuildingCollisionTests
             $"expected an elevated standable surface on the proxy (building top / furniture), max settled y={maxStandY:F2}");
     }
 
-    [Fact]
-    public void StandingOnTheSolidBlacksmithBody_HoldsTheCapsule_NoFallThrough()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void StandingOnTheSolidBlacksmithBody_HoldsTheCapsule_NoFallThrough(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         world.AddStatic(BlacksmithProxy(), Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
 

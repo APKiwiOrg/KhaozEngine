@@ -31,7 +31,7 @@ public static partial class CharacterMovement
         float maxProbe = MathF.Max(SkinWidth, probeStart - terrainGroundY + SkinWidth);
         if (!world.SweepCapsule(capsule, Pose.At(new Vector3(pos.X, probeStart, pos.Z)), -Vector3.UnitY, maxProbe,
                 out SweepHit hit) ||
-            hit.Normal.Y < MathF.Max(LipLandingFlatNormalY, cosMaxSlope) ||
+            !HasSweepImpactNormal(hit) || hit.Normal.Y < MathF.Max(LipLandingFlatNormalY, cosMaxSlope) ||
             !UnderFootprint(hit.Point, pos, capsule.Radius))
             return groundY;
         float centreY = probeStart - hit.Distance;

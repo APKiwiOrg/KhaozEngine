@@ -48,6 +48,28 @@ public class SweptCollisionTests
         Assert.True(state.Position.Z < 1.65f, $"tunneled through the thin wall, z={state.Position.Z}");
     }
 
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void ADescendingCapsuleSettlesOnThePropItTouches(bool candidate)
+    {
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
+        const float propTop = 1.5f;
+        var tuning = Tuning with { CapsuleHalfHeight = 0.75f, CapsuleRadius = 0.375f };
+        world.AddStatic(new BoxShape(new(2, propTop * 0.5f, 2)), Pose.At(new(0, propTop * 0.5f, 0)));
+        const float dt = 1f / 60f;
+        world.Step(dt);
+
+        float restHeight = propTop + tuning.CapsuleHalfHeight;
+        var touching = new MoveState { Position = new(0, restHeight, 0), VerticalVelocity = -6f };
+        var idle = new MoveCommand(Vector2.Zero, run: false, cameraYaw: 0, jump: false);
+
+        MoveState landed = CharacterMovement.Step(touching, idle, dt, Flat, tuning, null, world);
+
+        Assert.True(landed.Grounded);
+        Assert.InRange(landed.Position.Y, restHeight - 0.001f, restHeight + 0.001f);
+        Assert.Equal(0f, landed.VerticalVelocity);
+    }
+
     [Fact]
     public void Diagonal_SlidesAlongWall_NoPenetration()
     {

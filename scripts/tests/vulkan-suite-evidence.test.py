@@ -229,13 +229,15 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(2, self.receipt()["validation_errors"])
 
     def test_capability_skip_requires_the_declared_test_and_reason(self):
-        self.inventory.append("Example.Optional")
-        self.row("Example.Optional", "NotExecuted", "Four samples required")
-        self.roster["skips"] = [{"assembly": self.ASSEMBLY, "methods": ["Example.Optional"],
-                                 "reason": "Four samples required"}]
+        assembly = "KhaozEngine.Render.Tests"
+        method = "KhaozEngine.Tests.Gpu.FoliageNativeMutationGpuTests.ExactReadbackDetectsChangedFoliageVertexInputsOrShiver"
+        reason = "These mutations target the bundled HLSL compiled by Direct3D 11."
+        self.roster["skips"] = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())["skips"]
+        self.consumer_inventory.append((assembly, method))
+        self.row(method, "NotExecuted", reason, assembly=assembly)
         self.assertEqual([], self.receipt()["problems"])
-        self.inventory.append("Example.New")
-        self.row("Example.New", "NotExecuted", "Four samples required")
+        self.consumer_inventory.append((assembly, "Example.New"))
+        self.row("Example.New", "NotExecuted", reason, assembly=assembly)
         self.assertIn("UNRECOGNIZED_SKIP", self.receipt()["problems"])
 
     def test_skip_approval_requires_and_matches_the_exact_assembly(self):
@@ -382,6 +384,12 @@ class ReceiptTests(unittest.TestCase):
         opaque = "KhaozEngine.Render3D.Rendering.ModelRenderer.OpaqueFoliagePipeline"
         override = "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShadersFromSpirv"
         temporal = "KhaozEngine.Render3D.Rendering.TemporalSplitResolve.Bind"
+        compiled = "KhaozEngine.Render3D.Rendering.CompiledModelOutputShaders.Select"
+        colour = "KhaozEngine.Render3D.Rendering.ModelRenderer.BuildFoliageColourPipeline"
+        motion = "KhaozEngine.Render3D.Rendering.ModelMotionResources.get_FoliageShaders"
+        cascade = "KhaozEngine.Render3D.Rendering.FoliageShadowRenderer.StagePipelines"
+        point = "KhaozEngine.Render3D.Rendering.PointShadowRenderer.CreateFoliagePreparation"
+        model = "KhaozEngine.Render3D.Rendering.ModelRenderer.BuildPipelines"
         cases = [
             ("ComputeSource", "CreateComputeShaderFromSpirv", "CreateComputeShaderFromSpirv", [], "compute"),
             ("ComputeStage", "CreateResourceLayout", "Compute", [], "compute"),
@@ -390,11 +398,18 @@ class ReceiptTests(unittest.TestCase):
             ("PreparedFoliage", "CreateShadersFromSpirv", "CreateShadersFromSpirv", [shared, prepared], "foliage"),
             ("OpaqueFoliage", "CreateShadersFromSpirv", "CreateShadersFromSpirv", [shared, opaque], "foliage"),
             ("Temporal", "CreateShadersFromSpirv", "CreateShadersFromSpirv", [shared, override, temporal], "temporal"),
+            ("BundledFoliage", "CreateShaders", "CandidateFeatureUnavailable", [compiled, colour], "foliage"),
+            ("BundledFoliageMotion", "CreateShaders", "FloatControlsUnavailable", [motion, compiled, colour], "foliage"),
+            ("BundledFoliageCascade", "CreateShaders", "VertexInputSpecializationUnsupported", [cascade], "foliage"),
+            ("BundledFoliagePoint", "vkCreateShaderModule", "NativeCallFailed", [point], "foliage"),
+            ("BundledModel", "CreateShaders", "CandidateFeatureUnavailable", [compiled, model], "unattributed"),
         ]
-        for name, operation, feature, callers, _ in cases:
+        for name, operation, detail, callers, _ in cases:
             self.inventory.append(f"Example.{name}")
+            bundled = operation in ("CreateShaders", "vkCreateShaderModule")
             refusal = {"type": "KhaozEngine.Gpu.Vulkan.VulkanFeatureException", "call": operation,
-                       "reason": "CandidateFeatureUnavailable", "identifiers": {"FeatureName": feature},
+                       "reason": detail if bundled else "CandidateFeatureUnavailable",
+                       "identifiers": {} if bundled else {"FeatureName": detail},
                        "caller": callers[0] if callers else None, "callers": callers}
             self.row(f"Example.{name}", "Failed", boundary="KE_VULKAN_FAILURE " + json.dumps([refusal]))
         result = self.receipt()

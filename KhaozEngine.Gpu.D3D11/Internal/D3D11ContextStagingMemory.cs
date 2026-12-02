@@ -82,23 +82,14 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             UnmapWindows(texture);
         }
 
-        /// <summary>
-        /// The Direct3D map mode one seam mode asks for. Read-write is the general form and read is the readback
-        /// one, and <see cref="GpuMapMode.Write"/> maps <c>WRITE_DISCARD</c> rather than plain <c>WRITE</c>,
-        /// matching the incumbent: a plain write map on a DYNAMIC resource stalls until the GPU is finished with
-        /// it, and discard is the form every write-mapping caller in the engine actually wants.
-        /// <para>
-        /// WINDOWS-ONLY BY ATTRIBUTE even though nothing about the switch needs a device, because its RETURN type
-        /// is a Vortice value type: a device-free caller would resolve the interop assembly merely by calling it,
-        /// which is what the package's load-path guard asserts never happens. The attribute turns that into a
-        /// build error in a project that is not Windows-only rather than a load nobody notices.
-        /// </para>
-        /// </summary>
+        /// <summary>The staging map mode. WRITE_DISCARD needs a dynamic resource, so a write maps plain WRITE.</summary>
+        // Windows-only by attribute, since the Vortice return type would load the interop assembly from any caller,
+        // which the package's load-path guard forbids.
         [SupportedOSPlatform("windows")]
         internal static MapMode ToMapMode(GpuMapMode mode) => mode switch
         {
             GpuMapMode.Read => MapMode.Read,
-            GpuMapMode.Write => MapMode.WriteDiscard,
+            GpuMapMode.Write => MapMode.Write,
             GpuMapMode.ReadWrite => MapMode.ReadWrite,
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode,
                 "Unmapped GpuMapMode in a native Direct3D 11 staging map."),

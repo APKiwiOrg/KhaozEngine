@@ -51,19 +51,18 @@ public sealed partial class CandidateTests
             fixture.Invoke(CandidateFixture.Command.AllowNullDeviceLookups);
         bool matrix = scenario.StartsWith("texture-probe-matrix-", StringComparison.Ordinal);
         bool transfer = scenario.StartsWith("texture-probe-transfer-", StringComparison.Ordinal);
-        if (transfer)
-            fixture.Invoke(CandidateFixture.Command.AdvertiseFourSamples);
-        else if (matrix)
+        if (matrix)
         {
             fixture.Invoke(CandidateFixture.Command.DenySampledStorageCombination);
             fixture.Invoke(CandidateFixture.Command.DenyCubeArrays);
             fixture.Invoke(CandidateFixture.Command.AdvertiseFourSamples);
         }
-        else if (!mipExtent && !scenario.StartsWith("texture-probe-msaa-copy-", StringComparison.Ordinal))
+        else if (!transfer && !mipExtent && !scenario.StartsWith("texture-probe-msaa-copy-", StringComparison.Ordinal))
             fixture.Invoke(cube ? CandidateFixture.Command.DenyCubeArrays : CandidateFixture.Command.DenySampledStorageCombination);
         IGpuHeadlessDiagnosticProvider provider = managed ? new VulkanBackendProvider()
             : Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
         var settings = provider.ResolveHeadlessSettings(new(false, false));
+        if (transfer) fixture.Invoke(CandidateFixture.Command.AdvertiseFourSamples);
         using var device = provider.CreateHeadless(settings).Device;
         if (transfer)
         {

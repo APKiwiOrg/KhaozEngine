@@ -7,29 +7,40 @@ namespace khaoz::gpu::test {
 
 class recorded_command_witness {
   public:
-    void arm() {
-        count_ = 0;
+    // A withholding witness keeps a refused transfer away from the driver, so a failing row stays defined.
+    void arm(bool withhold) {
+        commands_ = 0;
+        transfers_ = 0;
+        withhold_ = withhold;
         armed_ = true;
     }
 
+    // Copies, blits and resolves in the high half, every recorded command in the low half.
     uint32_t disarm() {
         armed_ = false;
-        return std::exchange(count_, 0);
+        return std::exchange(transfers_, 0) << 16u | std::exchange(commands_, 0);
     }
 
     void count() {
         if (armed_)
-            ++count_;
+            ++commands_;
     }
 
-    // An armed witness keeps a refused transfer away from the driver, so a failing row stays defined.
-    bool forwards() {
+    bool forwards_barrier() {
         count();
-        return !armed_;
+        return !(armed_ && withhold_);
+    }
+
+    bool forwards_transfer() {
+        if (armed_)
+            ++transfers_;
+        return forwards_barrier();
     }
 
   private:
-    uint32_t count_{};
+    uint32_t commands_{};
+    uint32_t transfers_{};
+    bool withhold_{};
     bool armed_{};
 };
 

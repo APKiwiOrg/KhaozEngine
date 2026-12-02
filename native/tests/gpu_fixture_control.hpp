@@ -121,4 +121,5 @@ enum class gpu_fixture_command : uint8_t {
     fail_next_image_creation,
     fail_next_buffer_creation,
     witness_recorded_commands,
+    observe_recorded_commands,
 };

@@ -636,7 +636,7 @@ VKAPI_ATTR void VKAPI_CALL blit_image(VkCommandBuffer command, VkImage source, V
                                       VkFilter filter) {
     {
         std::lock_guard lock(control);
-        if (!recorded_commands.forwards())
+        if (!recorded_commands.forwards_transfer())
             return;
         if (source == target)
             mipmaps.blit(command, source, std::span(regions, count));
@@ -703,7 +703,7 @@ VKAPI_ATTR void VKAPI_CALL clear_color_image(VkCommandBuffer command, VkImage im
 VKAPI_ATTR void VKAPI_CALL pipeline_barrier(VkCommandBuffer command, const VkDependencyInfo* dependency) {
     {
         std::lock_guard lock(control);
-        if (!recorded_commands.forwards())
+        if (!recorded_commands.forwards_barrier())
             return;
         if (dependency->imageMemoryBarrierCount != 0)
             mipmaps.observe(command, std::span(dependency->pImageMemoryBarriers, dependency->imageMemoryBarrierCount));
@@ -749,7 +749,7 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source,
                                        const VkBufferCopy* regions) {
     {
         std::lock_guard lock(control);
-        if (!recorded_commands.forwards())
+        if (!recorded_commands.forwards_transfer())
             return;
         if (count != 0)
             transfer_source.observe(source);
@@ -787,7 +787,10 @@ constexpr std::array witnessed_names{
 template <witnessed Command, bool Device, class... Args> VKAPI_ATTR void VKAPI_CALL witnessed_command(Args... args) {
     {
         std::lock_guard lock(control);
-        if (!recorded_commands.forwards() && Command > witnessed::end_rendering)
+        if (Command <= witnessed::end_rendering)
+            recorded_commands.count();
+        else if (!(Command == witnessed::barrier ? recorded_commands.forwards_barrier()
+                                                 : recorded_commands.forwards_transfer()))
             return;
     }
     const auto* name = witnessed_names.at(static_cast<size_t>(Command));
@@ -1154,7 +1157,10 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         fail_next_buffer_creation = true;
         break;
     case gpu_fixture_command::witness_recorded_commands:
-        recorded_commands.arm();
+        recorded_commands.arm(true);
+        break;
+    case gpu_fixture_command::observe_recorded_commands:
+        recorded_commands.arm(false);
         break;
     case gpu_fixture_command::deny_cube_arrays:
         deny_next_cube_arrays = true;

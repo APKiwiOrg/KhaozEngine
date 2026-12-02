@@ -45,7 +45,6 @@ internal delegate void CandidateAdmissionAudit(ReadOnlySpan<AdmittedColliderLeaf
 /// <summary>Spatial selection of installed outward bounds with admission before any caller output.</summary>
 internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot)
 {
-    [ThreadStatic] private static int? t_leafVisits;
     [ThreadStatic] private static CandidateAdmissionAudit? t_audit;
     private PhysicsLeafBoundsTree? _tree;
 
@@ -61,15 +60,6 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot)
         t_audit = next;
         return previous;
     }
-
-    internal static int? ExchangeLeafVisits(int? next)
-    {
-        int? previous = t_leafVisits;
-        t_leafVisits = next;
-        return previous;
-    }
-
-    internal static int LeafVisits => t_leafVisits.GetValueOrDefault();
 
     internal void Reserve(int count) => (_tree ??= new()).Reserve(count);
 
@@ -97,11 +87,7 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot)
         if (t_audit is { } audit)
         {
             Span<int> linear = stackalloc int[Math.Min(snapshot.Leaves.Length, leaves.Length)];
-            int? visits = ExchangeLeafVisits(null);
-            PhysicsEvidenceStatus expected;
-            int linearRequired;
-            try { expected = CollectLinear(queryBounds, selection, linear, out linearRequired); }
-            finally { ExchangeLeafVisits(visits); }
+            var expected = CollectLinear(queryBounds, selection, linear, out int linearRequired);
             audit(snapshot.Leaves, indexed,
                 new(status, required, leaves[..(status == PhysicsEvidenceStatus.Complete ? required : 0)]),
                 new(expected, linearRequired, linear[..(expected == PhysicsEvidenceStatus.Complete ? linearRequired : 0)]));
@@ -128,15 +114,13 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot)
         if (indexed)
         {
             if (!_tree!.Admits(installed, selection)) return PhysicsEvidenceStatus.Unresolved;
-            count = _tree.Select(installed, queryBounds, selection, selected, out int visits);
-            if (t_leafVisits.HasValue) t_leafVisits += visits;
+            count = _tree.Select(installed, queryBounds, selection, selected);
         }
         else
         {
             count = 0;
             for (int i = 0; i < installed.Length; i++)
             {
-                if (t_leafVisits.HasValue) t_leafVisits++;
                 ref readonly var leaf = ref installed[i];
                 if (!selection.Allows(leaf)) continue;
                 if (!IsAdmissible(leaf)) return PhysicsEvidenceStatus.Unresolved;

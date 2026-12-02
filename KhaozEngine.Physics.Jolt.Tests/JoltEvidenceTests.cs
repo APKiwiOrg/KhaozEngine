@@ -152,7 +152,7 @@ public sealed class JoltEvidenceTests
         var selection = new PhysicsSelection(lease.GeometryGeneration, SourceWorld: world, Receiver: world);
         var candidates = new int[records.Length];
         Assert.Equal(CapsuleSweepStatus.Hit,
-            PhysicsProofQueries.SweepCapsuleCertified(new(complete, world), selection, capsule, start, displacement, candidates, new()).Status);
+            PhysicsProofQueries.SweepCapsuleCertified(new(complete, selection), selection, capsule, start, displacement, candidates, new()).Status);
 
         switch (fault)
         {
@@ -161,7 +161,7 @@ public sealed class JoltEvidenceTests
             case "stale": records[0].generation--; break;
         }
         Assert.False(publisher.TryStageRows(records, lease.GeometryGeneration, out var refused));
-        Assert.Equal(default, PhysicsProofQueries.SweepCapsuleCertified(new(refused, world), selection,
+        Assert.Equal(default, PhysicsProofQueries.SweepCapsuleCertified(new(refused, selection), selection,
             capsule, start, displacement, candidates, new()));
     }
 
@@ -187,10 +187,112 @@ public sealed class JoltEvidenceTests
         AssertProof(selected.Read, selected.Selection, other.Publication, deck, validRead: true, validPublication: false);
         if (!siblingView)
         {
-            var foreignLeasePublication = new ProofPublication(world, view, foreignLease);
+            var foreignLeasePublication = new ProofPublication(selected.Read, foreignLease);
             AssertProof(selected.Read, selected.Selection, foreignLeasePublication, deck, validRead: true,
                 validPublication: false);
         }
+    }
+
+    [NativeFact]
+    public void SharedPublicationRejectsARelabelledSiblingLease()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        StaticHandle deck = world.AddStatic(Box, Pose.Identity);
+        using var view = (JoltQueryView)world.CreateQueryViewExcludingStatics([]);
+        using var sibling = (JoltQueryView)world.CreateQueryViewExcludingStatics([]);
+        PhysicsEvidenceRead expectedRead;
+        PhysicsSelection expectedSelection;
+        using (var ownerLease = world.AcquireQueryReadLease())
+        {
+            var ownerRead = world.ReadSelectedProof(view, ownerLease);
+            (expectedRead, expectedSelection) = (ownerRead.Read, ownerRead.Selection);
+            AssertProof(expectedRead, expectedSelection, ownerRead.Publication, deck, true, true);
+        }
+
+        using var siblingLease = sibling.AcquireQueryReadLease();
+        var siblingRead = world.ReadSelectedProof(sibling, siblingLease);
+        Assert.Equal(expectedSelection.Generation, siblingLease.GeometryGeneration);
+        AssertProof(siblingRead.Read, siblingRead.Selection, siblingRead.Publication, deck, true, true);
+        AssertProof(expectedRead, expectedSelection, new ProofPublication(expectedRead, siblingLease), deck,
+            validRead: true, validPublication: false);
+    }
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedContactsRejectSubstitutedSamplesWithMatchingLeafKeys(bool siblingView)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        using var foreign = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        world.AddStatic(Box, Pose.Identity);
+        foreign.AddStatic(Box, Pose.Identity);
+        using var view = (JoltQueryView)world.CreateQueryViewExcludingStatics([]);
+        using var sibling = (JoltQueryView)world.CreateQueryViewExcludingStatics([]);
+        using var lease = world.AcquireQueryReadLease();
+        using var foreignLease = foreign.AcquireQueryReadLease();
+        var selected = world.ReadSelectedProof(view, lease);
+        var other = siblingView ? world.ReadSelectedProof(sibling, lease) : foreign.ReadSelectedProof(null, foreignLease);
+        if (siblingView) Assert.Same(selected.Read.Snapshot, other.Read.Snapshot);
+        var ownLeaf = Assert.Single(selected.Read.Snapshot!.Leaves.ToArray());
+        var otherLeaf = Assert.Single(other.Read.Snapshot!.Leaves.ToArray());
+        Assert.Equal(ownLeaf.Key, otherLeaf.Key);
+        Assert.Equal(selected.Selection.Generation, other.Selection.Generation);
+
+        var capsule = new CapsuleQueryDimensions(Probe.Radius, Probe.Length);
+        var pose = Pose.At(Vector3.UnitY);
+        var sentinel = new CapsuleContact { FeatureId = 42 };
+        CapsuleContact[] destination = [sentinel];
+        int[] candidates = [-1];
+
+        Assert.True(JoltContactEvidence.TryCapture(selected.Read, selected.Selection, capsule, pose, 0.001f,
+            candidates, out var ownBatch));
+        Assert.True(JoltContactEvidence.TryCapture(other.Read, other.Selection, capsule, pose, 0.001f,
+            candidates, out var otherBatch));
+        var ownSamples = Assert.Single(ownBatch.Leaves.ToArray());
+        var otherSamples = Assert.Single(otherBatch.Leaves.ToArray());
+        Assert.Equal(ownSamples.Leaf, otherSamples.Leaf);
+        Assert.Equal(ownSamples.Generation, otherSamples.Generation);
+        Assert.Equal(ownSamples.Samples.ToArray(), otherSamples.Samples.ToArray());
+        Assert.Equal(ownBatch.CertifiedErrorMetres, otherBatch.CertifiedErrorMetres);
+
+        var own = PhysicsProofQueries.QueryCapsuleContacts(selected.Read, selected.Selection, capsule, pose, 0.001f,
+            ownBatch, destination, candidates, new());
+        Assert.True(own.Complete);
+        Assert.Equal(1, own.Written);
+
+        destination[0] = sentinel;
+        candidates[0] = -1;
+        var substituted = PhysicsProofQueries.QueryCapsuleContacts(selected.Read, selected.Selection, capsule, pose,
+            0.001f, otherBatch, destination, candidates, new());
+        Assert.False(substituted.Complete);
+        Assert.Equal(0, substituted.Written);
+        Assert.Equal(sentinel, destination[0]);
+        Assert.Equal(-1, candidates[0]);
+    }
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SweepDomainChecksOnlySelectedLeaves(bool moving)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        world.AddStatic(Box, Pose.Identity);
+        var far = Pose.At(new(CapsuleGeneralSweepPolicy.MaximumStoredCoordinate + 1, 0, 0));
+        StaticHandle excluded = default;
+        if (moving)
+            world.AddDynamic(Box, far, DynamicBodyDescription.WithMass(1));
+        else
+            excluded = world.AddStatic(Box, far);
+
+        var start = Pose.At(new(0, 2, 0));
+        var displacement = new Vector3(0, -2, 0);
+        Assert.Equal(CapsuleSweepStatus.Unresolved, world.SweepCapsuleCertified(Probe, start, displacement).Status);
+
+        using var view = world.CreateQueryViewExcludingStatics(moving ? [] : [excluded]);
+        var result = ((IPhysicsCapsuleSweep)view).SweepCapsuleCertified(Probe, start, displacement,
+            moving ? QueryFilter.StaticsOnly : default);
+        Assert.Equal(CapsuleSweepStatus.Hit, result.Status);
+        Assert.InRange(1, result.ClearThroughDistance, result.ImpactDistance!.Value);
     }
 
     private static void AssertProof(in PhysicsEvidenceRead read, in PhysicsSelection selection,
@@ -210,7 +312,7 @@ public sealed class JoltEvidenceTests
             PhysicsLeafContacts[] source = [new(selection.Generation, read.Snapshot!.Leaves[0].Key,
                 new PhysicsContactSample[] { new(Vector3.UnitY, 0, 0) })];
             var contact = PhysicsProofQueries.QueryCapsuleContacts(read, selection, capsule, atDeck, 0.001f,
-                source, 0, contacts, candidates, new());
+                new(read, source, 0), contacts, candidates, new());
             Assert.Equal(validRead, contact.Complete);
             Assert.Equal(validRead ? 1 : 0, contact.Written);
             if (!validRead) Assert.Equal(contactSentinel, contacts[0]);

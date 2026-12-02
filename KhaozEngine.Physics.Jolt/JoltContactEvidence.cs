@@ -11,20 +11,28 @@ internal static class JoltContactEvidence
     internal static CapsuleContactResult Query(in PhysicsEvidenceRead read, in PhysicsSelection selection,
         in CapsuleQueryDimensions capsule, Pose pose, float separation, Span<CapsuleContact> destination)
     {
-        var refused = CapsuleContactProof.Uncertified();
+        Span<int> candidates = stackalloc int[Math.Min(read.Snapshot?.Leaves.Length ?? 0, PhysicsCandidateIndex.MaximumWork)];
+        if (!TryCapture(read, selection, capsule, pose, separation, candidates, out var batch))
+            return CapsuleContactProof.Uncertified();
+        return PhysicsProofQueries.QueryCapsuleContacts(read, selection, capsule, pose, separation,
+            batch, destination, candidates, new());
+    }
+
+    internal static bool TryCapture(in PhysicsEvidenceRead read, in PhysicsSelection selection,
+        in CapsuleQueryDimensions capsule, Pose pose, float separation, Span<int> candidates, out PhysicsContactBatch batch)
+    {
+        batch = default;
         var snapshot = read.Match(selection);
         if (snapshot is null || !PhysicsProofQueries.TryContactBounds(capsule, pose, separation, out var bounds) ||
-            !InstalledPoseOperator.TryCreateRepresented(pose, JoltEvidencePublisher.Basis(pose.Orientation), out var probeMap))
-            return refused;
-        Span<int> candidates = stackalloc int[Math.Min(snapshot.Leaves.Length, PhysicsCandidateIndex.MaximumWork)];
-        if (snapshot.Index.Collect(bounds, selection, candidates, out int count) != PhysicsEvidenceStatus.Complete)
-            return refused;
+            !InstalledPoseOperator.TryCreateRepresented(pose, JoltEvidencePublisher.Basis(pose.Orientation), out var probeMap) ||
+            snapshot.Index.Collect(bounds, selection, candidates, out int count) != PhysicsEvidenceStatus.Complete)
+            return false;
 
         var lower = probeMap.Point(new(0, -capsule.Length * 0.5f, 0), exactZeroProducts: true);
         var upper = probeMap.Point(new(0, capsule.Length * 0.5f, 0), exactZeroProducts: true);
         var reach = FeatureNumber.Exact(capsule.Radius).Add(FeatureNumber.Exact(separation))
             .Add(FeatureNumber.Exact(CapsuleContactProof.MaximumErrorMetres));
-        if (!lower.IsResolved || !upper.IsResolved || !reach.IsResolved) return refused;
+        if (!lower.IsResolved || !upper.IsResolved || !reach.IsResolved) return false;
 
         var source = new PhysicsLeafContacts[count];
         int remaining = CapsuleContactProof.MaximumSourceSamples;
@@ -36,16 +44,16 @@ internal static class JoltContactEvidence
             ref readonly var leaf = ref snapshot.Leaves[candidates[i]];
             var samples = new List<PhysicsContactSample>();
             work -= LeafWork(leaf.Represented);
-            if (work < 0) return refused;
+            if (work < 0) return false;
             geometry.Reset();
             if (!PhysicsLeafGeometry.TryMap(leaf, out var map) ||
                 !Collect(leaf, map, lower, upper, capsule.Radius, reach, geometry, samples, ref error) ||
-                samples.Count > remaining) return refused;
+                samples.Count > remaining) return false;
             remaining -= samples.Count;
             source[i] = new(selection.Generation, leaf.Key, samples.ToArray());
         }
-        return PhysicsProofQueries.QueryCapsuleContacts(read, selection, capsule, pose, separation,
-            source, error, destination, candidates, new());
+        batch = new(read, source, error);
+        return true;
     }
 
     private static int LeafWork(PhysicsShape shape) => shape switch

@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Physics.Geometry;
 
 namespace KhaozEngine.Physics.Jolt;
 
@@ -116,9 +117,12 @@ public sealed partial class JoltPhysicsWorld : IPhysicsTransientQueryLeaseSource
 
     private sealed class QueryLease(JoltPhysicsWorld owner, JoltWorldGate.Interval interval, bool reusable = false,
         JoltQueryView? view = null)
-        : Lease(owner, interval, reusable), IPhysicsQueryLease, IPhysicsBorrowedQueryLeaseState
+        : Lease(owner, interval, reusable), IProofQueryLease, IPhysicsBorrowedQueryLeaseState
     {
-        internal JoltQueryView? SelectedView => view;
+        public bool AuthorizesProofReceiver(IPhysicsWorld receiver) => view is not null
+            ? ReferenceEquals(receiver, view)
+            : ReferenceEquals(receiver, Owner) ||
+                (receiver is JoltQueryView selected && ReferenceEquals(selected.SourceWorld, Owner));
 
         public long GeometryGeneration { get; private set; } = owner._geometryGeneration;
 

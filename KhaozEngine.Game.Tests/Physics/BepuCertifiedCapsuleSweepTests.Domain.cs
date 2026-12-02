@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -29,11 +28,15 @@ public partial class BepuCertifiedCapsuleSweepTests
     [Trait("Category", "PhysicsParity")]
     [Theory]
     [MemberData(nameof(SweepBackends))]
-    public void SelectionCannotHideAnOutOfDomainTreeBound(bool jolt)
+    public void StoredCoordinateLimitFollowsTheBackendSelectionBoundary(bool jolt)
     {
         using var world = CreateSweepWorld(jolt);
         StaticHandle far = world.AddStatic(new SphereShape(0.5f), Pose.At(new(2_000_000, 0, 0)));
+        Refused(Read(world));
+
         using var view = world.CreateQueryViewExcludingStatics([far]);
-        Refused(Read(view));
+        var selected = Read(view);
+        if (jolt) Clear(selected, 4);
+        else Refused(selected);
     }
 }

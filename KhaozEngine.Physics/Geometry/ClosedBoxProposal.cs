@@ -13,14 +13,4 @@ internal static class ClosedBoxProposal
             [start.X, y.Value, start.Z], proposal.Probe.Radius, proposal.Probe.Length * 0.5f)
             : GeometrySign.Unresolved;
     }
-
-    internal static bool ApproachesTop(in SupportFootprintProposal proposal, Vector3 position,
-        Vector3 halfExtents, float distance)
-    {
-        var y = FeatureNumber.Exact(proposal.Start.Position.Y).Subtract(FeatureNumber.Exact(distance));
-        var halfLength = FeatureNumber.Exact(proposal.Probe.Length * 0.5);
-        var top = FeatureNumber.Exact(position.Y).Add(FeatureNumber.Exact(halfExtents.Y));
-        return y.Subtract(halfLength).Compare(top) == GeometrySign.Positive &&
-            Classify(proposal, position, halfExtents, distance) == GeometrySign.Zero;
-    }
 }

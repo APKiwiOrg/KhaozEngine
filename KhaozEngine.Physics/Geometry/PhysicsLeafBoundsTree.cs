@@ -81,24 +81,22 @@ internal sealed class PhysicsLeafBoundsTree
     }
 
     internal int Select(ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsAabb bounds, in PhysicsSelection selection,
-        Span<int> candidates, out int visits)
+        Span<int> candidates)
     {
         int count = 0;
-        visits = 0;
         if (_staticRoot >= 0 && selection.Filter.Mobility != QueryMobility.Dynamics)
-            Visit(_staticRoot, leaves, bounds, selection, candidates, ref count, ref visits);
+            Visit(_staticRoot, leaves, bounds, selection, candidates, ref count);
         if (_dynamicRoot >= 0 && selection.Filter.Mobility != QueryMobility.Statics && selection.StaticTarget is null)
-            Visit(_dynamicRoot, leaves, bounds, selection, candidates, ref count, ref visits);
+            Visit(_dynamicRoot, leaves, bounds, selection, candidates, ref count);
         return count;
     }
 
     private void Visit(int index, ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsAabb bounds,
-        in PhysicsSelection selection, Span<int> candidates, ref int count, ref int visits)
+        in PhysicsSelection selection, Span<int> candidates, ref int count)
     {
         ref readonly var node = ref _nodes[index];
         if (node.Leaf >= 0)
         {
-            visits++;
             if (node.Bounds.Intersects(bounds) && selection.Allows(leaves[node.Leaf]))
             {
                 if (count < candidates.Length) candidates[count] = node.Leaf;
@@ -107,8 +105,8 @@ internal sealed class PhysicsLeafBoundsTree
             return;
         }
         if (!node.Bounds.Intersects(bounds)) return;
-        Visit(index + 1, leaves, bounds, selection, candidates, ref count, ref visits);
-        Visit(node.Right, leaves, bounds, selection, candidates, ref count, ref visits);
+        Visit(index + 1, leaves, bounds, selection, candidates, ref count);
+        Visit(node.Right, leaves, bounds, selection, candidates, ref count);
     }
 
     private bool Matches(ReadOnlySpan<AdmittedColliderLeaf> leaves)

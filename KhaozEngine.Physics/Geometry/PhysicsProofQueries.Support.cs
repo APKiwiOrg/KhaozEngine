@@ -13,7 +13,7 @@ internal static partial class PhysicsProofQueries
     {
         authoredFeature = -1;
         var snapshot = read.Match(selection);
-        if (snapshot is null || !publication.Matches(selection))
+        if (snapshot is null || !publication.Matches(read))
             return CapsuleFeatureResult.Refused(CapsuleFeatureStatus.Unresolved);
         var targetSelection = selection with { StaticTarget = target.Value };
         var status = PhysicsCandidateIndex.Collect(snapshot, PhysicsAabb.AllFinite, targetSelection, candidates, out int count);
@@ -57,7 +57,7 @@ internal static partial class PhysicsProofQueries
             throw new ArgumentException("The join span does not hold a complete matrix.", nameof(joins));
         if (!UprightProbe(probe, pose, bandMetres)) return SupportNeighborhoodResult.Refused(CapsuleFeatureStatus.Unsupported);
         var snapshot = read.Match(selection);
-        if (snapshot is null || !publication.Matches(selection))
+        if (snapshot is null || !publication.Matches(read))
             return SupportNeighborhoodResult.Refused(CapsuleFeatureStatus.Unresolved);
         scratch.Begin(probe, pose, bandMetres);
         if (!scratch.IsResolved) return SupportNeighborhoodResult.Refused(CapsuleFeatureStatus.Unsupported);
@@ -91,7 +91,7 @@ internal static partial class PhysicsProofQueries
         if (joins.Length < (long)members.Length * SupportFootprintResult.JoinWordsFor(members.Length))
             throw new ArgumentException("The join span does not hold a complete matrix.", nameof(joins));
         var snapshot = read.Match(selection);
-        if (snapshot is null || !publication.Matches(selection))
+        if (snapshot is null || !publication.Matches(read))
             return SupportFootprintResult.Refused(CapsuleFeatureStatus.Unresolved);
         if (!scratch.Begin(request) || request.Radius > 2 || !FootprintProposalDomain(request.AxisProposal) ||
             !FootprintProposalDomain(request.FootProposal)) return scratch.Refused(CapsuleFeatureStatus.Unsupported);

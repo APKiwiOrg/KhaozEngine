@@ -97,8 +97,15 @@ public sealed class JoltDependentQueryAllocationTests
             row.HasDiscMaximum && row.UpwardLower >= request.CosMaxSlope);
         Assert.InRange(-origin.Y, member.DiscHeightLower, member.DiscHeightUpper);
 
+        var referenceMembers = new SupportFootprintMember[members.Length];
+        var referenceJoins = new ulong[joins.Length];
         using var reference = SupportReferenceEvaluation.Begin();
-        Assert.Equal(hit, world.QuerySupportFootprint(lease, request, members, joins, QueryFilter.StaticsOnly));
+        var referenceHit = world.QuerySupportFootprint(lease, request, referenceMembers, referenceJoins,
+            QueryFilter.StaticsOnly);
+        Assert.Equal(hit, referenceHit);
+        Assert.Equal(members[..hit.Members], referenceMembers[..referenceHit.Members]);
+        Assert.Equal(joins[..(hit.Members * hit.JoinWordsPerRow)],
+            referenceJoins[..(referenceHit.Members * referenceHit.JoinWordsPerRow)]);
         return member.Static;
     }
 

@@ -74,11 +74,13 @@ internal static partial class PhysicsProofQueries
 
     internal static CapsuleContactResult QueryCapsuleContacts(in PhysicsEvidenceRead read,
         in PhysicsSelection selection, in CapsuleQueryDimensions capsule, Pose pose, float maximumSeparationMetres,
-        ReadOnlySpan<PhysicsLeafContacts> source, float certifiedErrorMetres, Span<CapsuleContact> destination,
-        Span<int> candidates, CapsuleContactProof scratch)
+        in PhysicsContactBatch batch, Span<CapsuleContact> destination, Span<int> candidates, CapsuleContactProof scratch)
     {
         var snapshot = read.Match(selection);
-        if (snapshot is null || !float.IsFinite(maximumSeparationMetres) || maximumSeparationMetres < 0 ||
+        var source = batch.Leaves;
+        float certifiedErrorMetres = batch.CertifiedErrorMetres;
+        if (snapshot is null || !batch.Matches(read) ||
+            !float.IsFinite(maximumSeparationMetres) || maximumSeparationMetres < 0 ||
             !float.IsFinite(certifiedErrorMetres) || certifiedErrorMetres < 0 ||
             certifiedErrorMetres > CapsuleContactProof.MaximumErrorMetres ||
             !TryContactBounds(capsule, pose, maximumSeparationMetres, out var bounds) ||

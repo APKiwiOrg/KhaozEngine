@@ -216,9 +216,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <summary>The native resolve already preserves the source for either preservation setting.</summary>
         public void ResolveTexture(IGpuTexture src, IGpuTexture dst, bool preserveSource) => ResolveTexture(src, dst);
 
-        // THE THREE THINGS EVERY TEXTURE COPY DOES BEFORE ITS FIRST REGION, once AdmitTransfer and the shared
-        // admission have refused everything they can: end the pass, put each side into its transfer layout over
-        // exactly the range the copy touches, and order a STAGING side.
+        // Ends the pass, transitions each image side over its copied range and orders a staging side.
         // A staging side is a VkBuffer with no image and no layout at all (V-C7), so no transition orders it. Its
         // memory is also reused: a staging texture disposed after one readback frees its range at the next frame
         // boundary, and the next readback's staging texture can be bound to the same range. Only the host's

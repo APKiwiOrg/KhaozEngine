@@ -140,8 +140,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Contains(trace, t => t.StartsWith("CopyImage(", StringComparison.Ordinal));
         }
 
-        /// <summary>A refused copy records nothing and leaves the pending pass for the next legal command, and a
-        /// staging subresource the texture lacks is refused ahead of the sample count.</summary>
+        /// <summary>A refused copy records nothing and leaves the pending pass for the next legal command.</summary>
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
@@ -183,8 +182,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(1, fixture.RenderApi.EndCount);
         }
 
-        /// <summary>The recording state is refused ahead of the sample count and of a missing subresource, on a
-        /// list that never began as on a sealed one.</summary>
+        /// <summary>The recording state is refused ahead of the sample count and of a missing subresource.</summary>
         [Theory]
         [InlineData(false)]
         [InlineData(true)]

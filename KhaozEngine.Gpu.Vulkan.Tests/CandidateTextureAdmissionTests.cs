@@ -19,6 +19,8 @@ public sealed partial class CandidateTests
     [InlineData("texture-probe-usage-candidate")]
     [InlineData("texture-probe-mips-control")]
     [InlineData("texture-probe-mips-candidate")]
+    [InlineData("texture-probe-mips-cube-control")]
+    [InlineData("texture-probe-mips-cube-candidate")]
     public async Task TextureAdmissionRefusalsMatchControl(string scenario)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
@@ -49,7 +51,10 @@ public sealed partial class CandidateTests
         using var device = provider.CreateHeadless(settings).Device;
         if (mipExtent)
         {
-            VerifyMipExtentAdmission(device, fixture);
+            if (scenario.StartsWith("texture-probe-mips-cube-", StringComparison.Ordinal))
+                VerifyCubeShapeAdmission(device, fixture);
+            else
+                VerifyMipExtentAdmission(device, fixture);
             return 0;
         }
         using var sampled = device.Factory.CreateTexture(new(1, 1, MipFormat, GpuTextureUsage.Sampled));
@@ -84,6 +89,18 @@ public sealed partial class CandidateTests
             device.Factory.CreateTexture(new(1, 1, MipFormat, usage, mipLevels: 2)));
         Assert.Equal("d", refusal.ParamName);
         Assert.Throws<VulkanResultException>(() => device.Factory.CreateTexture(new(1, 1, MipFormat, usage)));
+        AssertTextureParityValidated(device);
+    }
+
+    static void VerifyCubeShapeAdmission(IGpuDevice device, CandidateFixture fixture)
+    {
+        const GpuTextureUsage usage = GpuTextureUsage.Sampled | GpuTextureUsage.Cubemap;
+        var square = new GpuTextureDescription(2, 2, MipFormat, usage, mipLevels: 2);
+        using var control = device.Factory.CreateTexture(square);
+        fixture.Invoke(CandidateFixture.Command.FailNextImageCreation);
+        AssertTextureFeatureRefusal(() =>
+            device.Factory.CreateTexture(new(2, 1, MipFormat, usage, mipLevels: 3)), MipFormat, usage);
+        Assert.Throws<VulkanResultException>(() => device.Factory.CreateTexture(square));
         AssertTextureParityValidated(device);
     }
 }

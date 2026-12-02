@@ -22635,8 +22635,12 @@ stored source samples for either overload.
 Both Vulkan providers enable cube arrays when the adapter supports `imageCubeArray`.
 Texture admission checks the adapter's format and usage profiles before resource creation.
 `VulkanFeatureException` with `TextureFormatUsageUnsupported` carries the requested format
-and usage. Cube transfers use face indices,
-with six consecutive array layers per cube. A cube attachment binds mip zero and face zero. Mipmap generation blits all
+and usage, including when the cube faces are nonsquare. The extent caps mip levels at
+`1 + floor(log2(max(width, height)))`. For an otherwise valid description, exceeding that
+cap throws `ArgumentException` with parameter `d` before allocating the image or staging buffer.
+
+Cube transfers use face indices, with six consecutive array layers per cube. A cube attachment
+binds mip zero and face zero. Mipmap generation blits all
 layers of a supported single-sample color image. Depth uploads and copies address the
 depth plane, with a coupled layout transition for combined depth and stencil formats.
 D32S8 rows use four bytes per depth texel.

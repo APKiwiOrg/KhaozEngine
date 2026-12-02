@@ -67,8 +67,7 @@ internal sealed class VulkanImageAdmission
     internal void Require(in VulkanImageSpec spec, in ImageCreateInfo image)
     {
         bool multisampled = spec.SampleCount != 1;
-        bool invalidShape = (spec.Cubemap && spec.Width != spec.Height) ||
-            (multisampled && (spec.Cubemap || spec.MipLevels != 1 || (spec.DeclaredUsage & Storage) != 0));
+        bool invalidShape = multisampled && (spec.Cubemap || spec.MipLevels != 1 || (spec.DeclaredUsage & Storage) != 0);
         if (invalidShape || (spec.DeclaredUsage & ~Supported) != 0 ||
             !_images.TryGetValue((image.Format, image.Usage, image.Flags), out var entry) ||
             entry.Status == Result.ErrorFormatNotSupported)

@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Numerics;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
@@ -67,6 +68,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             // THROWS on a usage that combines Staging with anything else, before anything native is made.
             Plan = VulkanViewPolicy.ForTexture(description.Usage);
+            RequireExtent(description, Plan.Cubemap);
 
             StagingShape = new VulkanStagingShape(
                 description.Width, description.Height, description.MipLevels, description.ArrayLayers,
@@ -352,6 +354,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 StorageView = owner.Api.CreateImageView(new VulkanImageViewSpec(
                     Image, Format, Plan.DepthStencil, Cubemap: false, 0, 1, 0, ActualArrayLayers, IsArray));
             }
+        }
+
+        static void RequireExtent(in GpuTextureDescription d, bool cubemap)
+        {
+            if (cubemap && d.Width != d.Height)
+                throw VulkanTextureRefusals.Unsupported(d.Format, d.Usage);
+            if (d.MipLevels > BitOperations.Log2(Math.Max(d.Width, d.Height)) + 1)
+                throw new ArgumentException("The mip level count exceeds the texture's full mip chain.", nameof(d));
         }
 
         static void RequireShape(in GpuTextureDescription description)

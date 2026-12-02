@@ -2029,7 +2029,10 @@ indices address the actual layers, including six faces per cube. Framebuffers bi
 mip zero and face zero. Storage textures use a separate mip-zero view over all layers. Both providers record the adapter's format and usage limits during device creation.
 A texture request that exceeds a format and usage profile reports
 `VulkanFeatureException` with `TextureFormatUsageUnsupported`, `Format` and `Usage`
-before creating an image or view.
+before creating an image or view. A nonsquare cubemap reports the same typed refusal.
+The extent caps mip levels at `1 + floor(log2(max(width, height)))`. For an otherwise
+valid description, exceeding that cap throws `ArgumentException` with parameter `d`
+before either provider allocates the image or staging buffer.
 
 `GenerateMipmaps` preserves mip zero and records a linear blit over every layer for each remaining
 level. This requires a single-sample color image and adapter support for linear filtering and

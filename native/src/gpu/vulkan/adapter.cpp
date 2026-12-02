@@ -88,6 +88,7 @@ adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate) {
         return result;
     }
     result.queue_family = static_cast<uint32_t>(graphics - queues.begin());
+    result.timestamp_valid_bits = graphics->timestampValidBits;
 
     std::vector<VkExtensionProperties> extensions;
     check(enumerate(extensions,

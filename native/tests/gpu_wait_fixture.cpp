@@ -90,6 +90,8 @@ bool next_attachment_profile{};
 bool attachment_profile{};
 bool limit_next_fragment_storage{};
 bool limit_fragment_storage{};
+bool disable_next_timestamps{};
+bool disable_timestamps{};
 VkFormatFeatureFlags next_denied_mipmap_feature{};
 VkFormatFeatureFlags denied_mipmap_feature{};
 bool deny_next_mip_transfer_chain{};
@@ -299,6 +301,8 @@ VKAPI_ATTR void VKAPI_CALL core_properties(VkPhysicalDevice device, VkPhysicalDe
     }
     if (limit_fragment_storage)
         result->limits.maxPerStageDescriptorStorageBuffers = 2;
+    if (disable_timestamps)
+        result->limits.timestampPeriod = 0.0F;
     if (limit_pipeline_descriptors) {
         result->limits.maxPerStageDescriptorSamplers = 1;
         result->limits.maxPerStageResources = 2;
@@ -468,6 +472,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
     disable_bgra8_blending = std::exchange(disable_next_bgra8_blending, false);
     attachment_profile = std::exchange(next_attachment_profile, false);
     limit_fragment_storage = std::exchange(limit_next_fragment_storage, false);
+    disable_timestamps = std::exchange(disable_next_timestamps, false);
     denied_mipmap_feature = std::exchange(next_denied_mipmap_feature, VkFormatFeatureFlags{0});
     deny_mip_transfer_chain = std::exchange(deny_next_mip_transfer_chain, false);
     portability.begin_instance();
@@ -922,6 +927,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::limit_fragment_storage:
         limit_next_fragment_storage = true;
+        break;
+    case gpu_fixture_command::disable_timestamps:
+        disable_next_timestamps = true;
         break;
     case gpu_fixture_command::attachment_profile:
         next_attachment_profile = true;

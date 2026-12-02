@@ -53,6 +53,9 @@ struct timestamp_record_request {
     uint32_t value;
 };
 
+void validate_timestamp_marker(const timestamp_record_request& marker, const timestamp_batch& batch,
+                               bool list_tail_armed);
+
 struct timestamp_poll_request {
     khaoz_gpu_handle owner;
     khaoz_gpu_handle pool_token;

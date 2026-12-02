@@ -159,6 +159,7 @@ in an open recording. The shared entry checks the pool and list owner and the ba
 identity, sequence and final index before recording work. Backends record an armed tail after
 ordinary End finalization and before sealing. An armed or submitted pool retires after GPU
 completion or terminal teardown. Failed or abandoned recordings leave unresolved pools quarantined.
+Use each timestamp pool from one thread.
 
 `khaoz_gpu_timestamp_try_resolve` accepts a caller-owned tick span and the same-device fence of
 the submission that ended the batch. Keep the fence live and unreset through resolution. Initialize
@@ -238,9 +239,10 @@ for an ordinary bind. A nonzero byte offset selects a window within the set's si
 uniform. Buffer transfers order the written range after earlier graphics reads, including
 vertex and index input. Recordings retain geometry buffers, pipelines, sets and attachments
 through submission completion. Eligible color textures support recorded mipmap generation. Depth
-transfers, multisampling, compute, timestamps and windowed presentation are unavailable.
+transfers, multisampling, compute and windowed presentation are unavailable.
 
-Submission and recording operations serialize per device. Every drain flushes pending setup,
+Submission and recording admission serialize per device. Timestamp encoding keeps exclusive
+access to its list while the driver call runs outside the device lock. Every drain flushes pending setup,
 snapshots the submitted timeline and releases the device lock before waiting. The timeout
 bounds waiting for GPU completion and lock admission. Successful drains collect recordings
 through their captured timeline value. Driver submission and destruction run as CPU work
@@ -280,7 +282,10 @@ The internal Vulkan candidate uses the existing managed provider slot. The packa
 registration selects the managed Vulkan provider. The candidate requires the shared native
 package at the engine version and reports the RID and both ABI values when its runtime is
 unavailable. The headless candidate reports `DriverCommandLists=true`,
-`DriverConcurrentCreates=false`, completion fences available and timestamps unavailable.
+`DriverConcurrentCreates=false` and completion fences. It reports timestamps when the selected
+graphics queue has 1 to 64 valid counter bits and the physical device supplies a finite positive
+tick period. A Vulkan recording retains its pools through completion. Resolving uses preallocated
+query storage, a nonblocking fence poll and a query read without the Vulkan wait flag.
 
 Product CI tests the driver-free GPU ABI on every RID. A hosted Linux x64 job uses the staged
 shipping binary, native test binaries from the qualified Linux build and managed candidate

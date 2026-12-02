@@ -49,12 +49,13 @@ internal sealed unsafe partial class CppGpuCommands : IGpuCommandListTimestampEn
         khaoz_gpu_refusal refusal;
         var candidatePool = pool as CppGpuTimestampPool;
         bool foreign = candidatePool is not null && !candidatePool.BelongsTo(Owner);
-        if (foreign || !Owner.Capabilities.SupportsTimestamps)
+        bool supported = Owner.Capabilities.SupportsTimestamps;
+        if (!supported || foreign)
         {
             Check(khaoz_gpu_commands_require_recording(owner, commands, &refusal), in refusal, operation);
-            if (foreign)
-                throw candidatePool!.ForeignOwner(owner, operation);
-            throw NativeGpuTimestampRefusal.Unsupported(GpuBackendKind.VulkanNative, operation, "Vulkan timestamps are unavailable.");
+            if (!supported)
+                throw NativeGpuTimestampRefusal.Unsupported(GpuBackendKind.VulkanNative, operation, "Vulkan timestamps are unavailable.");
+            throw candidatePool!.ForeignOwner(owner, operation);
         }
 
         var native = Require<CppGpuTimestampPool>(pool, nameof(pool), operation, "timestamp pool");

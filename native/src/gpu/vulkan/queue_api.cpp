@@ -1,6 +1,7 @@
 #include "dispatch.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <span>
 
 using namespace khaoz::gpu;
@@ -30,7 +31,10 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_begin(khaoz_gpu_handle owner, khaoz_g
                 refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RECORDING,
                        "The command list is already recording", id);
             }
+            if (list->recording_id == std::numeric_limits<uint64_t>::max())
+                refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The recording sequence is exhausted", id);
             previous = std::exchange(list->active, std::make_shared<recording>(device));
+            ++list->recording_id;
             list->sealed = false;
         }
         if (previous != nullptr)
@@ -46,13 +50,17 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_end(khaoz_gpu_handle owner, khaoz_gpu
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_ALREADY_SEALED, "The command list is already sealed",
                    id);
         }
-        if (list->active == nullptr) {
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_RECORDING, "The command list is not recording",
-                   id);
-        }
+        require_recording(*list, id);
         try {
-            list->active->end();
+            if (list->active->timestamp_tail_armed()) {
+                list->encoding_timestamps = true;
+                list->active->end(lock);
+                list->encoding_timestamps = false;
+            } else {
+                list->active->end();
+            }
         } catch (...) {
+            list->encoding_timestamps = false;
             auto rejected = std::move(list->active);
             list.reset();
             device.release_child(lock, std::move(rejected));
@@ -132,6 +140,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_submit(khaoz_gpu_handle owner, khaoz_gpu_handl
         }
 
         const uint64_t value = device.submit(list->active);
+        list->active->submit_timestamps(value);
         for (const auto& completion : completions)
             completion->completion = value;
         list->active.reset();

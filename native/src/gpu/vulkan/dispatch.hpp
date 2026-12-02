@@ -103,12 +103,18 @@ inline auto commands_for(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
     return gpu::registry().get<command_list>(owner, id, KHAOZ_GPU_KIND_COMMANDS);
 }
 
-inline auto require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
-    const auto list = commands_for(owner, id);
-    if (list->active == nullptr || list->sealed) {
+inline void require_recording(const command_list& list, khaoz_gpu_handle id) {
+    if (list.active == nullptr || list.sealed) {
         gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_RECORDING, "The command list is not recording",
                     id);
     }
+    if (list.encoding_timestamps)
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RECORDING, "The command list is busy", id);
+}
+
+inline auto require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
+    const auto list = commands_for(owner, id);
+    require_recording(*list, id);
     return list->active;
 }
 

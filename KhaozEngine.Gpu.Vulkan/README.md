@@ -2015,11 +2015,16 @@ The candidate reads its implemented capabilities and physical storage-buffer byt
 from the native device. On Vulkan portability-subset adapters, sampler LOD bias is
 available when the device advertises and enables `samplerMipLodBias`. The candidate
 refuses both `ResolveTexture` overloads with `CandidateFeatureUnavailable` and
-provides the feature and device names. Its explicit resolve, shadow map, compute, timestamp
+provides the feature and device names. Its explicit resolve, shadow map, compute
 and pipeline diagnostics capabilities remain unavailable.
 
-The candidate's timestamp pool and command methods, including final-on-End, refuse with
-`GpuTimestampUnsupportedException`. The refusal identifies the backend and operation.
+The candidate supports timestamp pools on the selected graphics queue when its counter has 1 to
+64 valid bits and the device supplies a finite positive tick period. A pool has one unresolved
+batch. Use the submission's completion fence to poll it. A terminal result is repeatable until
+the next batch. Final-on-End writes after pending clears, rendering and layout restoration.
+Queues without usable counters refuse pool and recording operations with
+`GpuTimestampUnsupportedException`, which identifies the backend and operation.
+
 Diagnostic capture and compiler reads refuse with `VulkanFeatureException`. The refusal includes
 a `DiagnosticReason`, the capture request when applicable and the pipeline handle on a compiler read.
 The pipeline retains its immutable construction witness at creation, independently of compiler

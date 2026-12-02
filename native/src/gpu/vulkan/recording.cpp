@@ -63,8 +63,16 @@ recording::~recording() { owner_.api.vkDestroyCommandPool(owner_.handle, pool_, 
 void recording::retain(std::shared_ptr<const void> resource) { retained_resources_.insert(std::move(resource)); }
 
 void recording::end() {
+    prepare_end();
+    seal();
+}
+
+void recording::prepare_end() {
     finish_rendering();
     layouts_.restore(commands);
+}
+
+void recording::seal() {
     check(owner_.api.vkEndCommandBuffer(commands), {"vkEndCommandBuffer", "Could not seal a transfer recording"});
 }
 

@@ -14,7 +14,6 @@
 
 #include <array>
 #include <atomic>
-#include <condition_variable>
 #include <cstddef>
 #include <list>
 #include <memory>
@@ -29,6 +28,7 @@ struct adapter {
     VkPhysicalDevice handle{};
     VkPhysicalDeviceProperties properties{};
     uint32_t queue_family{};
+    uint32_t timestamp_valid_bits{};
     bool llvmpipe{};
     bool moltenvk{};
     bool portability_subset{};
@@ -41,7 +41,9 @@ struct adapter {
 
 class device;
 class texture;
+class vulkan_timestamp_pool;
 struct texture_plane;
+struct timestamp_submission;
 
 class recording {
   public:
@@ -51,6 +53,13 @@ class recording {
     recording& operator=(const recording&) = delete;
 
     void end();
+    void end(std::unique_lock<std::mutex>& lock);
+    void begin_timestamps(const std::shared_ptr<vulkan_timestamp_pool>& pool,
+                          const gpu::timestamp_record_request& marker);
+    void arm_timestamp_tail(const std::shared_ptr<vulkan_timestamp_pool>& pool, khaoz_gpu_handle token);
+    void prepare_timestamp_write() { finish_rendering(); }
+    bool timestamp_tail_armed() const noexcept { return timestamp_tail_ != nullptr; }
+    void submit_timestamps(uint64_t completion) noexcept;
     void set_framebuffer(const std::shared_ptr<const framebuffer>& target, attachment_stores stores);
     void clear_color(const khaoz_gpu_color_clear_desc& clear);
     void clear_depth(float depth);
@@ -91,6 +100,8 @@ class recording {
     void require_geometry(const geometry_draw& draw, const khaoz_gpu_draw_indexed_desc* indexed) const;
     void flush_geometry();
     void finish_rendering();
+    void prepare_end();
+    void seal();
     void flush_graphics_sets(uint32_t count);
 
     device& owner_;
@@ -100,13 +111,18 @@ class recording {
     geometry_bindings geometry_;
     std::vector<std::shared_ptr<buffer>> upload_chunks_;
     std::unordered_set<std::shared_ptr<const void>> retained_resources_;
+    std::shared_ptr<timestamp_submission> timestamp_submission_;
+    std::shared_ptr<vulkan_timestamp_pool> timestamp_tail_;
+    khaoz_gpu_handle timestamp_tail_token_{};
     uint32_t upload_offset_{};
     VkCommandPool pool_{};
 };
 
 struct command_list {
     std::shared_ptr<recording> active;
+    uint64_t recording_id{};
     bool sealed{};
+    bool encoding_timestamps{};
 };
 
 struct fence {
@@ -130,6 +146,11 @@ class device final : public gpu::backend_device {
     void bind_token(khaoz_gpu_handle token) noexcept { token_ = token; }
     khaoz_gpu_device_info describe() const;
     khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner) override;
+    bool timestamps_supported() const noexcept;
+    khaoz_gpu_handle create_timestamp_pool(gpu::timestamp_pool_request request) override;
+    gpu::timestamp_recording_info inspect_timestamp_recording(gpu::timestamp_recording_target target) override;
+    void record_timestamps(const gpu::timestamp_record_request& request) override;
+    gpu::timestamp_read try_resolve_timestamps(const gpu::timestamp_poll_request& request) override;
     void require_resolve_recording(gpu::resolve_recording recording) override;
     void require_live() const;
     void require_open() const;
@@ -247,8 +268,7 @@ class device final : public gpu::backend_device {
     std::array<std::shared_ptr<buffer>, 4> free_uploads_{};
     size_t free_upload_count_{};
     std::mutex activity_mutex_;
-    std::condition_variable operations_drained_;
-    size_t active_operations_{};
+    std::atomic_size_t active_operations_{};
     std::atomic_bool closing_{};
     khaoz_gpu_handle token_{};
     std::atomic<VkResult> fault_{VK_SUCCESS};

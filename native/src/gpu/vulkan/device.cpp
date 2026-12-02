@@ -284,15 +284,11 @@ void device::report_driver_failure(const char* operation, VkResult result) noexc
     validation_.report(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT, diagnostic);
 }
 
-device::active_operation::active_operation(device& owner) : owner_(owner) {
-    std::lock_guard lock(owner_.activity_mutex_);
-    ++owner_.active_operations_;
-}
+device::active_operation::active_operation(device& owner) : owner_(owner) { ++owner_.active_operations_; }
 
 device::active_operation::~active_operation() {
-    std::lock_guard lock(owner_.activity_mutex_);
     if (--owner_.active_operations_ == 0)
-        owner_.operations_drained_.notify_all();
+        owner_.active_operations_.notify_all();
 }
 
 device::unlocked_operation::unlocked_operation(device& owner, std::unique_lock<std::mutex>& lock)
@@ -323,13 +319,9 @@ void device::close(std::unique_lock<std::mutex>& lock) {
 
     if (result == VK_ERROR_DEVICE_LOST)
         publish_fault(result);
-    for (;;) {
-        std::unique_lock activity(activity_mutex_);
-        if (active_operations_ == 0)
-            return;
+    for (auto count = active_operations_.load(); count != 0; count = active_operations_.load()) {
         lock.unlock();
-        operations_drained_.wait(activity, [&] { return active_operations_ == 0; });
-        activity.unlock();
+        active_operations_.wait(count);
         lock.lock();
     }
 }

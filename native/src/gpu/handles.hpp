@@ -99,6 +99,11 @@ class handles {
         slots_.properties(id).store((uint64_t{count} << 32u) | phase | abi_u32(KHAOZ_GPU_KIND_TIMESTAMP_POOL));
     }
 
+    void end_timestamp_batch_if_live(khaoz_gpu_handle id, uint32_t count) noexcept {
+        if (slots_.inspect(id))
+            set_timestamp_batch_state(id, count, true);
+    }
+
     // The device gate or an active driver call keeps the token attached during fault publication.
     void set_device_fault(khaoz_gpu_handle id, uint32_t value, bool lost) noexcept {
         const auto loss = lost ? static_cast<uint16_t>(handle_flag::device_lost) : 0u;

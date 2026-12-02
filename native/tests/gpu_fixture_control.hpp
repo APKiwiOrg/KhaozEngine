@@ -104,4 +104,5 @@ enum class gpu_fixture_command : uint8_t {
     lose_next_counter_read,
     portability_bias_on,
     portability_bias_off,
+    disable_timestamps,
 };

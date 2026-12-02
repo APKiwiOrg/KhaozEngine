@@ -33,7 +33,10 @@ struct batch_refusal {
     throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, diagnostic};
 }
 
-void validate_marker(const timestamp_record_request& marker, const timestamp_batch& batch, bool list_tail_armed) {
+} // namespace
+
+void validate_timestamp_marker(const timestamp_record_request& marker, const timestamp_batch& batch,
+                               bool list_tail_armed) {
     const auto pool = marker.pool_token;
     const auto value = marker.value;
     if (marker.operation == KHAOZ_GPU_TIMESTAMP_BEGIN) {
@@ -77,6 +80,8 @@ void validate_marker(const timestamp_record_request& marker, const timestamp_bat
     if (value != batch.next)
         refuse_batch(KHAOZ_GPU_REASON_TIMESTAMP_SEQUENCE, pool, "Timestamp indices must be written in order", location);
 }
+
+namespace {
 
 void require_timestamp_device(khaoz_gpu_handle owner) {
     const auto state = registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
@@ -171,7 +176,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_timestamps(khaoz_gpu_handle owner, kh
                                               recording.id,
                                               static_cast<khaoz_gpu_timestamp_operation>(request.operation),
                                               request.value};
-        validate_marker(marker, pool->snapshot(), recording.tail_armed);
+        validate_timestamp_marker(marker, pool->snapshot(), recording.tail_armed);
         backend->record_timestamps(marker);
     });
 }

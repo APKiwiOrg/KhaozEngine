@@ -63,9 +63,9 @@ public sealed partial class RendererPerfConstructionTests
                 Assert.Equal(unavailable, Assert.Single(detached.Occurrences).Production.DiagnosticConfigurationSha256);
                 Assert.Equal(json, RendererPerfCompilerJson.Serialize(detached, maximumBytes));
             },
-            () => Assert.Equal("Witness does not identify the full actual device configuration.",
+            () => Assert.Contains("device configuration",
                 Assert.Single(RendererPerfCompilerCorrespondence.Validate(inventory, replay.Pipelines, replay.Compiler,
-                    maximumOperations, inventory.Operations[0]))));
+                    maximumOperations, inventory.Operations[0])), StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

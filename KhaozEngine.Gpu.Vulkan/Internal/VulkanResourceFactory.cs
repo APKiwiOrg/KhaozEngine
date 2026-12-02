@@ -1,6 +1,7 @@
 using System;
 using KhaozEngine.Gpu.Internal;
 using System.Globalization;
+using System.Numerics;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
@@ -172,6 +173,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     + "used under, and the shared bits are the supported set.",
                     nameof(d));
             }
+
+            if (d.Width != 0 && d.Height != 0 && d.MipLevels > BitOperations.Log2(Math.Max(d.Width, d.Height)) + 1)
+                throw new ArgumentException("The mip level count exceeds the texture's full mip chain.", nameof(d));
 
             return new VulkanTexture(_owner, _setup, d);
         }

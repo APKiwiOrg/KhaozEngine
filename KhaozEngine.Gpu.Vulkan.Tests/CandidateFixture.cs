@@ -54,6 +54,8 @@ internal sealed class CandidateFixture : IDisposable
         DenyCubeArrays = 52,
         AllowNullDeviceLookups = 62,
         PermitSampledStorageQueries = 63,
+        AdvertiseFourSamples = 64,
+        FailNextImageCreation = 65,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

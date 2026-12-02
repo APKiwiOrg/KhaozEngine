@@ -83,7 +83,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// device creation with <see cref="VulkanFeatureException.FeatureName"/>.
     /// </para>
     /// <para>
-    /// THREE ARE REQUIRED AND FOUR ARE OPTIONAL, and the difference is what a missing bit costs. The three
+    /// THREE ARE REQUIRED AND FIVE ARE OPTIONAL, and the difference is what a missing bit costs. The three
     /// required ones are the backend's architecture (there is no <c>VkRenderPass</c> to fall back to, no
     /// <c>vkCmdPipelineBarrier</c> path beside the barrier-2 one, and no per-submit fence beside the timeline), so
     /// a device without one cannot run this backend at all and says so by name. The optional features each

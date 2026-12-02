@@ -117,4 +117,6 @@ enum class gpu_fixture_command : uint8_t {
     release_staging_map,
     allow_null_device_lookups,
     permit_sampled_storage_queries,
+    advertise_four_samples,
+    fail_next_image_creation,
 };

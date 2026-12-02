@@ -74,14 +74,17 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
+    [Trait("VulkanFixture", "Required")]
     public void MipCreationRefusesMultisampling()
     {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(CandidateFixture.Command.AdvertiseFourSamples);
         using var device = Open();
-        uint samples = (uint)device.Capabilities.HighestSupportedMsaaSampleCountAtMost(4);
-        Assert.True(samples > 1);
+        using var control = device.Factory.CreateTexture(new(2, 2, MipFormat, MipUsage));
+        fixture.Invoke(CandidateFixture.Command.FailNextImageCreation);
         AssertTextureFeatureRefusal(() => device.Factory.CreateTexture(
-            new(2, 2, MipFormat, MipUsage, 2, sampleCount: samples)), MipFormat, MipUsage);
-        using var control = device.Factory.CreateTexture(new(2, 2, MipFormat, MipUsage, 2));
+            new(2, 2, MipFormat, MipUsage, sampleCount: 4)), MipFormat, MipUsage);
+        Assert.Throws<VulkanResultException>(() => device.Factory.CreateTexture(new(2, 2, MipFormat, MipUsage)));
         AssertValidated(device);
     }
 

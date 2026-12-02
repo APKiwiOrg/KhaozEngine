@@ -132,6 +132,9 @@ bool deny_sampled_storage_combination{};
 bool deny_next_cube_arrays{};
 bool deny_cube_arrays{};
 bool allow_null_device_lookups{};
+bool advertise_next_four_samples{};
+bool advertise_four_samples{};
+bool fail_next_image_creation{};
 khaoz::gpu::test::mipmap_observer mipmaps;
 khaoz::gpu::test::portability_profile portability;
 struct shader_modes {
@@ -339,6 +342,12 @@ VKAPI_ATTR void VKAPI_CALL core_properties(VkPhysicalDevice device, VkPhysicalDe
         entry_point<PFN_vkGetPhysicalDeviceProperties>(instance_proc(held_instance, "vkGetPhysicalDeviceProperties"));
     query(device, result);
     portability.apply(*result);
+    if (advertise_four_samples) {
+        constexpr auto four = khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
+        result->limits.framebufferColorSampleCounts |= four;
+        result->limits.framebufferDepthSampleCounts |= four;
+        result->limits.framebufferStencilSampleCounts |= four;
+    }
     if (attachment_profile) {
         result->limits.framebufferColorSampleCounts |= khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
         result->limits.maxFramebufferWidth = 2;
@@ -396,12 +405,22 @@ VKAPI_ATTR VkResult VKAPI_CALL image_format_properties(VkPhysicalDevice device, 
         ((format == VK_FORMAT_B8G8R8A8_UNORM && (usage & color) != 0) ||
          (format == VK_FORMAT_D32_SFLOAT && (usage & depth) != 0)))
         return VK_ERROR_FORMAT_NOT_SUPPORTED;
+    if (advertise_four_samples &&
+        (((format == VK_FORMAT_R8G8B8A8_UNORM || format == VK_FORMAT_R32_SFLOAT) && (usage & color) != 0) ||
+         (format == VK_FORMAT_D32_SFLOAT_S8_UINT && (usage & depth) != 0))) {
+        constexpr auto samples =
+            khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_1_BIT) | khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
+        *result = {{2, 2, 1}, 2, 1, samples, 4096};
+        return VK_SUCCESS;
+    }
     const auto status = query(device, format, type, tiling, usage, flags, result);
     const auto transfer_chain = sampled | transfer_destination | khaoz::gpu::abi_u32(VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     if (status == VK_SUCCESS && deny_mip_transfer_chain && format == VK_FORMAT_R8G8B8A8_UNORM &&
         usage == transfer_chain)
         result->maxMipLevels = 1;
     if (status == VK_SUCCESS && attachment_profile && (usage & color) != 0)
+        result->sampleCounts |= khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
+    if (status == VK_SUCCESS && advertise_four_samples)
         result->sampleCounts |= khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
     return status;
 }
@@ -511,6 +530,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
                                                VkInstance* result) {
     {
         std::lock_guard lock(control);
+        fail_next_image_creation = false;
         if (std::exchange(fail_instance_creation, false))
             return VK_ERROR_INITIALIZATION_FAILED;
     }
@@ -524,6 +544,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
     deny_mip_transfer_chain = std::exchange(deny_next_mip_transfer_chain, false);
     deny_sampled_storage_combination = std::exchange(deny_next_sampled_storage_combination, false);
     deny_cube_arrays = std::exchange(deny_next_cube_arrays, false);
+    advertise_four_samples = std::exchange(advertise_next_four_samples, false);
     portability.begin_instance();
     if (std::exchange(require_validation_off, false) && desc->enabledLayerCount != 0)
         return VK_ERROR_INITIALIZATION_FAILED;
@@ -794,6 +815,17 @@ VKAPI_ATTR VkResult VKAPI_CALL create_sampler(VkDevice device, const VkSamplerCr
     return find<PFN_vkCreateSampler>(device, "vkCreateSampler")(device, &forwarded, allocator, result);
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL create_image(VkDevice device, const VkImageCreateInfo* desc,
+                                            const VkAllocationCallbacks* allocation, VkImage* result) {
+    {
+        std::lock_guard lock(control);
+        if (std::exchange(fail_next_image_creation, false))
+            return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    }
+    const auto create = entry_point<PFN_vkCreateImage>(instance_proc(held_instance, "vkCreateImage"));
+    return create(device, desc, allocation, result);
+}
+
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const char* name) {
     if (device == VK_NULL_HANDLE && allow_null_device_lookups)
         return nullptr;
@@ -816,6 +848,8 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(map_memory);
     if (symbol == "vkDestroyBuffer")
         return entry_point<PFN_vkVoidFunction>(destroy_buffer);
+    if (symbol == "vkCreateImage")
+        return entry_point<PFN_vkVoidFunction>(create_image);
     if (symbol == "vkCreateImageView")
         return entry_point<PFN_vkVoidFunction>(create_image_view);
     if (symbol == "vkDestroyImageView")
@@ -1019,6 +1053,12 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::permit_sampled_storage_queries:
         deny_sampled_storage_combination = false;
         break;
+    case gpu_fixture_command::advertise_four_samples:
+        advertise_next_four_samples = true;
+        break;
+    case gpu_fixture_command::fail_next_image_creation:
+        fail_next_image_creation = true;
+        break;
     case gpu_fixture_command::deny_cube_arrays:
         deny_next_cube_arrays = true;
         break;
@@ -1169,6 +1209,8 @@ vkGetInstanceProcAddr(VkInstance instance, const char* name) {
         return entry_point<PFN_vkVoidFunction>(device_extensions);
     if (symbol == "vkCreateDevice" && instance != VK_NULL_HANDLE)
         return entry_point<PFN_vkVoidFunction>(create_device);
+    if (symbol == "vkCreateImage" && instance != VK_NULL_HANDLE)
+        return entry_point<PFN_vkVoidFunction>(create_image);
     if (symbol == "vkEnumeratePhysicalDevices")
         return entry_point<PFN_vkVoidFunction>(enumerate_devices);
     if (symbol == "vkGetPhysicalDeviceProperties2")
@@ -1206,6 +1248,8 @@ vkGetDeviceProcAddr(VkDevice device, const char* name) {
     require_fixture_device(device);
     if (instance_proc == nullptr)
         return nullptr;
+    if (std::string_view{name} == "vkCreateImage")
+        return entry_point<PFN_vkVoidFunction>(create_image);
     const auto query = entry_point<PFN_vkGetDeviceProcAddr>(instance_proc(held_instance, "vkGetDeviceProcAddr"));
     return query == nullptr ? nullptr : query(device, name);
 }

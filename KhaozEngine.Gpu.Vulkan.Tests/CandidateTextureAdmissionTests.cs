@@ -17,6 +17,8 @@ public sealed partial class CandidateTests
     [InlineData("texture-probe-cube-candidate")]
     [InlineData("texture-probe-usage-control")]
     [InlineData("texture-probe-usage-candidate")]
+    [InlineData("texture-probe-mips-control")]
+    [InlineData("texture-probe-mips-candidate")]
     public async Task TextureAdmissionRefusalsMatchControl(string scenario)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
@@ -35,14 +37,21 @@ public sealed partial class CandidateTests
         PointSilkAt(FixturePath("KHAOZ_NATIVE_VULKAN_LOADER"));
         using var fixture = new CandidateFixture();
         bool cube = scenario.StartsWith("texture-probe-cube-", StringComparison.Ordinal);
+        bool mipExtent = scenario.StartsWith("texture-probe-mips-", StringComparison.Ordinal);
         bool managed = scenario.EndsWith("-control", StringComparison.Ordinal);
         if (managed)
             fixture.Invoke(CandidateFixture.Command.AllowNullDeviceLookups);
-        fixture.Invoke(cube ? CandidateFixture.Command.DenyCubeArrays : CandidateFixture.Command.DenySampledStorageCombination);
+        if (!mipExtent)
+            fixture.Invoke(cube ? CandidateFixture.Command.DenyCubeArrays : CandidateFixture.Command.DenySampledStorageCombination);
         IGpuHeadlessDiagnosticProvider provider = managed ? new VulkanBackendProvider()
             : Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
         var settings = provider.ResolveHeadlessSettings(new(false, false));
         using var device = provider.CreateHeadless(settings).Device;
+        if (mipExtent)
+        {
+            VerifyMipExtentAdmission(device, fixture);
+            return 0;
+        }
         using var sampled = device.Factory.CreateTexture(new(1, 1, MipFormat, GpuTextureUsage.Sampled));
         if (cube)
         {
@@ -63,5 +72,18 @@ public sealed partial class CandidateTests
         Assert.Equal(usage, refusal.Usage);
         AssertTextureParityValidated(device);
         return 0;
+    }
+
+    static void VerifyMipExtentAdmission(IGpuDevice device, CandidateFixture fixture)
+    {
+        const GpuTextureUsage usage = GpuTextureUsage.Sampled;
+        using var control = device.Factory.CreateTexture(new(1, 1, MipFormat, usage));
+        using var rectangular = device.Factory.CreateTexture(new(1, 8, MipFormat, usage, mipLevels: 4));
+        fixture.Invoke(CandidateFixture.Command.FailNextImageCreation);
+        var refusal = Assert.Throws<ArgumentException>(() =>
+            device.Factory.CreateTexture(new(1, 1, MipFormat, usage, mipLevels: 2)));
+        Assert.Equal("d", refusal.ParamName);
+        Assert.Throws<VulkanResultException>(() => device.Factory.CreateTexture(new(1, 1, MipFormat, usage)));
+        AssertTextureParityValidated(device);
     }
 }

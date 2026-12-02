@@ -233,6 +233,26 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(0, fixture.Device.Counters.DrainCount);
         }
 
+        /// <summary>A disposed device is refused ahead of a texture's staging usage and an upload's payload.</summary>
+        [Fact]
+        public void ADisposedDevice_IsRefusedBeforeTextureUsageAndPayload()
+        {
+            var fixture = new VulkanDeviceFixture();
+            IGpuTexture image = fixture.OpenSetupWork();
+            IGpuFence fence = fixture.Device.Factory.CreateFence();
+            image.Dispose();
+            fence.Dispose();
+            fixture.Dispose();
+
+            Assert.All(new Action[]
+            {
+                () => fixture.Device.Map(image, GpuMapMode.Read),
+                () => fixture.Device.MapForRead(image, fence),
+                () => fixture.Device.Unmap(image),
+                () => fixture.Device.UpdateTexture(image, [], 0, 0, image.Width, image.Height),
+            }, call => Assert.Throws<ObjectDisposedException>(call));
+        }
+
         [Fact]
         public void UnmappingAfterDeviceLoss_ClosesBothWriteMapsWithoutFlushing()
         {

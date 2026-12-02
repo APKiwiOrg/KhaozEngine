@@ -9,6 +9,7 @@ using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using KhaozEngine.Tests.Movement.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;
@@ -411,6 +412,31 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
             ContactNavigationReuseFixture.Released();
             return SupportQueryDiagnostics.Snapshot();
         }
+    }
+
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void SourcePublishesFootprintsWhenTheSelectedWorldHasNoReuseSession(bool candidate)
+    {
+        using var fixture = new ContactNavigationReuseFixture(physicsWins: true, candidate: candidate);
+        IPhysicsWorldQueryView selected = Assert.IsAssignableFrom<IPhysicsWorldQueryView>(fixture.Context.MovementQueries);
+        Assert.Equal(!candidate, selected is IPhysicsSupportFootprintReuseSource);
+        var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
+        try
+        {
+            using var proof = fixture.Proof();
+            using var source = proof.BeginSource(ContactNavigationReuseFixture.Source());
+            Assert.True(proof.TryEdge(fixture.From, fixture.To));
+            SupportQueryCounts counts = SupportQueryDiagnostics.Snapshot();
+            Assert.True(counts.Volumes > 0);
+            if (candidate)
+            {
+                Assert.Equal(0, counts.FootprintReuseHits);
+                Assert.Equal(0, counts.FootprintReuseStores);
+            }
+            else Assert.True(counts.FootprintReuseStores > 0);
+        }
+        finally { SupportQueryDiagnostics.Exchange(prior); }
     }
 
     [Fact]

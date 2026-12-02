@@ -147,9 +147,10 @@ public class GroundTraversalProbeTests
     internal static bool Probe(GroundMoveContext context, MoveTuning tuning, Vector3 from, Vector3 to)
         => GroundTraversalProbe.TryEdge(context, tuning, from, to, _ => true, 1f / 30f, 64);
 
-    internal static BepuPhysicsWorld FlatWorld()
+    internal static BepuPhysicsWorld FlatWorld() => FlatWorld(new BepuPhysicsWorld());
+
+    internal static T FlatWorld<T>(T world) where T : IPhysicsWorld
     {
-        var world = new BepuPhysicsWorld();
         world.AddStatic(new BoxShape(new Vector3(8f, 0.1f, 8f)), Pose.At(new Vector3(0f, -0.1f, 0f)));
         return world;
     }

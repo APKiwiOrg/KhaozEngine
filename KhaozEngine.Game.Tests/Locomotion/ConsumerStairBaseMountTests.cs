@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
@@ -82,9 +82,9 @@ public class ConsumerStairBaseMountTests
     // the PREVIOUS position elevated on a step below the top landing; keying on the previous tick is essential because
     // a collapse lands the capsule back at the flat (a curr-elevated gate would hide the very drop we measure), and it
     // excludes the legitimate fall-and-land after the capsule walks off the top platform.
-    static Result Drive(float startZ, bool run)
+    static Result Drive(float startZ, bool run, bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         AddStairs(world);
         world.Step(Dt);
 
@@ -122,9 +122,9 @@ public class ConsumerStairBaseMountTests
     // Walk DOWN off the base step: seat the capsule on tread 1 (centre resting on the first tread top) and command
     // movement OFF the front edge (+Z, away from the stairs). Captures the per-tick capsule-centre Y so a descent can
     // be checked for a prompt drop to the flat AND for the absence of a re-seat back onto the tread.
-    static List<(float Z, float Y)> DriveDescent(float startZ)
+    static List<(float Z, float Y)> DriveDescent(float startZ, bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         AddStairs(world);
         world.Step(Dt);
 
@@ -152,12 +152,12 @@ public class ConsumerStairBaseMountTests
     // MOUNT's leading arc catch the tread). A ring widened to >= 1.0 R would reach a full radius back and re-grab the
     // tread being STEPPED OFF, stalling the descent; this pins that it does not. Start well inside tread 1 so a couple of
     // on-tread ticks precede the walk-off.
-    [Theory]
-    [InlineData(-0.30f)]
-    [InlineData(-0.25f)]
-    [InlineData(-0.20f)]
-    [InlineData(-0.15f)]
-    public void WalksDownOffBaseStep_DropsToFlat_NotReseated(float startZ)
+    public static IEnumerable<object[]> DescentStarts() =>
+        PhysicsBackendWorlds.WithBackends([[-0.30f], [-0.25f], [-0.20f], [-0.15f]]);
+
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(DescentStarts))]
+    public void WalksDownOffBaseStep_DropsToFlat_NotReseated(float startZ, bool candidate)
     {
         var t = Consumer;
         float halfH = t.CapsuleHalfHeight;
@@ -170,7 +170,7 @@ public class ConsumerStairBaseMountTests
         // tread 1 and MUST be dropping/dropped. A fan ring widened to >= 1.0 R reaches a full radius back and keeps the
         // capsule re-seated up there past this line - which is exactly the descent-stall this guards.
         float clearedEdge = radius;          // centre Z at/after which tread-1 support is no longer legitimate
-        List<(float Z, float Y)> path = DriveDescent(startZ);
+        List<(float Z, float Y)> path = DriveDescent(startZ, candidate);
         string dump = string.Join(" ", path.ConvertAll(p => $"(z{p.Z:F2},y{p.Y:F2})"));
 
         // Started on the tread: the capsule sat at the tread top before walking off (else the scenario is void).
@@ -203,11 +203,13 @@ public class ConsumerStairBaseMountTests
     // The base mount is CLEAN at every arrival phase and speed: no collapse-bob, bounded penetration, no backslide,
     // and it climbs to the top. Pre-fix the collapse-bob and penetration asserts are RED across most phases; the fix
     // makes all four green.
-    [Theory]
-    [MemberData(nameof(Phases))]
-    public void BaseMount_ClimbsCleanly(bool run, float startZ)
+    public static IEnumerable<object[]> PhasesWithBackends() => PhysicsBackendWorlds.WithBackends(Phases());
+
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhasesWithBackends))]
+    public void BaseMount_ClimbsCleanly(bool run, float startZ, bool candidate)
     {
-        Result r = Drive(startZ, run);
+        Result r = Drive(startZ, run, candidate);
         string tag = $"{(run ? "run" : "walk")} startZ={startZ:F2}";
         float topY = Steps * Riser + MoveTuning.Default.CapsuleHalfHeight;
 

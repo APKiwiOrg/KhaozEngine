@@ -4,14 +4,14 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
 
 // E1 (signal-driven stair glide): CharacterMovement.Step exports a signed step-climb rate (MoveState.ClimbRate) that is
 // the SINGLE source of truth for "am I climbing" the presentation smoother reads - no more estimating climb state from
-// position deltas. These pin the sign of the signal on the real Bepu box staircase (positive through a CONTINUOUS
+// position deltas. These pin the sign of the signal on the installed box staircase (positive through a CONTINUOUS
 // ascent, exactly 0 on flat / jump / fall / a lone single-riser seat) and the wire quantization round-trip
 // (MovementState.ClimbRateQ). An ISOLATED single step-down is NOT a continuous run, so it does NOT export a ClimbRate:
 // the continuous glide renders a one-tick single raw (it would pop), so an isolated step exports the DISCRETE-STEP
@@ -42,15 +42,17 @@ public class ClimbSignalTests
     const float Dt = 1f / 30f;
 
     // ---- Ascent: ClimbRate is positive through a continuous run, never negative ----
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ContinuousAscent_StampsPositiveClimbRate_NeverNegative(bool run)
+    public static IEnumerable<object[]> AscentPaces() =>
+        PhysicsBackendWorlds.WithBackends([[false], [true]]);
+
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(AscentPaces))]
+    public void ContinuousAscent_StampsPositiveClimbRate_NeverNegative(bool run, bool candidate)
     {
         MoveTuning t = Tuning();
         int risers = 33;
         float halfH = t.CapsuleHalfHeight;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         AddStairs(world, Riser, Tread, risers);
         world.Step(Dt);
 
@@ -82,8 +84,9 @@ public class ClimbSignalTests
         // The stamped rate is exactly the paced cap where it fires (the honest grade-limited vertical rate).
     }
 
-    [Fact]
-    public void AscentClimbRate_ConvergesToAchievedRiseRate_BelowTheCap_NeverExceedsIt()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void AscentClimbRate_ConvergesToAchievedRiseRate_BelowTheCap_NeverExceedsIt(bool candidate)
     {
         // The ascent climb rate is an EWMA of the ACTUALLY-APPLIED per-tick rise, so it converges to the sim's TRUE
         // emergent climb rate - which on a co-paced run is BELOW the MaxStepClimbSpeed cap (a run wants 4.5 m/s on the
@@ -91,7 +94,7 @@ public class ClimbSignalTests
         // cap (the co-pace bounds each tick's applied rise) and (b) TRACK the achieved rise rate, not overstate it to
         // the cap - overstating it is exactly the half-riser render hover this feature removed.
         MoveTuning t = Tuning();
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         AddStairs(world, Riser, Tread, 33);
         world.Step(Dt);
         var state = new MoveState { Position = new Vector3(0f, t.CapsuleHalfHeight, 1.0f), Grounded = true };
@@ -127,8 +130,9 @@ public class ClimbSignalTests
     }
 
     // ---- Descent: an ISOLATED step-down stamps the DISCRETE-STEP impulse (StepDeltaY < 0), NOT a continuous ClimbRate ----
-    [Fact]
-    public void IsolatedStepDown_StampsNegativeStepDelta_AndZeroClimbRate()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void IsolatedStepDown_StampsNegativeStepDelta_AndZeroClimbRate(bool candidate)
     {
         // Stepping off a lone raised platform is an ISOLATED step-down (flat ground beyond, no continuous grade), so it is
         // NOT a continuous run: it exports the DISCRETE-STEP impulse StepDeltaY (the seated drop, negative) and leaves
@@ -137,7 +141,7 @@ public class ClimbSignalTests
         // continuous signal pinned by StairGlideRealisticStreamTests' down cases.
         MoveTuning t = Tuning();
         float halfH = t.CapsuleHalfHeight;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         // A platform whose top is a 0.35 m step above ground (within StepHeight 0.4), front edge at Z=0, extending -Z.
         const float top = 0.35f;
         world.AddStatic(new BoxShape(new Vector3(20f, top * 0.5f, 6f)), Pose.At(new Vector3(0f, top * 0.5f, -6f)));
@@ -233,14 +237,15 @@ public class ClimbSignalTests
         return new TriangleMeshShape(v.ToArray(), idx.ToArray());
     }
 
-    [Fact]
-    public void SingleRiserSeat_StampsZeroClimbRate()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void SingleRiserSeat_StampsZeroClimbRate(bool candidate)
     {
         // A lone riser onto a deep tread is a one-off mount, NOT a continuous run (no mountable riser ahead once
         // seated), so it must NOT stamp an ascent signal - the smoother should render it raw, not glide it.
         var t = MoveTuning.Default;   // the shipped tuning the single-riser mount pins use (radius 0.4, walk 6)
         float halfH = t.CapsuleHalfHeight;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         world.AddStatic(OneSidedStep(0.30f), Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
         float Ground(float x, float z) => 0f;
@@ -279,14 +284,15 @@ public class ClimbSignalTests
         Assert.Equal(0f, state.ClimbRateEwma, 6);       // and it is still 0 on the landing tick
     }
 
-    [Fact]
-    public void JumpArcOverAStair_KeepsEwmaZero_ThroughTheBallisticRise()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void JumpArcOverAStair_KeepsEwmaZero_ThroughTheBallisticRise(bool candidate)
     {
         // A jump is a ballistic RISE (vVel > 0) - the co-pace/EWMA block is gated on vVel <= 0, so it is skipped every
         // ballistic tick. The EWMA (and ClimbRate) stay 0 through the whole jump arc even directly over the staircase,
         // so a jump is never read as a climb.
         MoveTuning t = Tuning();
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         AddStairs(world, Riser, Tread, 33);
         world.Step(Dt);
         float Ground(float x, float z) => 0f;
@@ -307,18 +313,20 @@ public class ClimbSignalTests
     }
 
     // ---- Determinism: two identical runs produce identical ClimbRate streams ----
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ClimbRateStream_IsDeterministic_AcrossIdenticalRuns(bool run)
+    public static IEnumerable<object[]> DeterministicPaces() =>
+        PhysicsBackendWorlds.WithBackends([[false], [true]]);
+
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(DeterministicPaces))]
+    public void ClimbRateStream_IsDeterministic_AcrossIdenticalRuns(bool run, bool candidate)
     {
         // Both the local prediction and the authoritative server run this exact code; the EWMA update is deterministic
         // float math over the fixed dt, so two identical runs must produce bit-identical ClimbRate (and EWMA) streams -
         // the guarantee that prediction and every remote agree by construction.
-        static (float[] cr, float[] ewma) Run(bool run)
+        static (float[] cr, float[] ewma) Run(bool run, bool candidate)
         {
             MoveTuning t = Tuning();
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
             AddStairs(world, Riser, Tread, 33);
             world.Step(Dt);
             float Ground(float x, float z) => 0f;
@@ -333,8 +341,8 @@ public class ClimbSignalTests
             }
             return (cr, ew);
         }
-        var (crA, ewA) = Run(run);
-        var (crB, ewB) = Run(run);
+        var (crA, ewA) = Run(run, candidate);
+        var (crB, ewB) = Run(run, candidate);
         for (int i = 0; i < crA.Length; i++)
         {
             Assert.Equal(BitConverter.SingleToInt32Bits(crA[i]), BitConverter.SingleToInt32Bits(crB[i]));

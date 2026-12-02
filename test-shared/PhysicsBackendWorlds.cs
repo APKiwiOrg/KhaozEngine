@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
@@ -22,6 +23,16 @@ internal static class PhysicsBackendWorlds
         yield return new object[] { false };
         if (CandidateEnabled)
             yield return new object[] { true };
+    }
+
+    internal static IEnumerable<object[]> WithBackends(IEnumerable<object[]> cases, bool includeTerrainOnly = false)
+    {
+        foreach (object[] row in cases)
+        {
+            if (includeTerrainOnly) yield return row.Append(null!).ToArray();
+            foreach (object[] backend in Backends())
+                yield return row.Concat(backend).ToArray();
+        }
     }
 
     internal static IPhysicsWorld Create(bool candidate, Vector3? gravity = null)

@@ -32,7 +32,7 @@ public partial class ContactControllerTests
         Func<float, float, Vector3>? normal = null) : IDisposable
     {
         internal FootSupportScene? Scene => scene;
-        internal IPhysicsWorld? World => scene?.World;
+        internal IPhysicsWorld? World => scene?.Physics;
         internal IPhysicsQueryLease? Lease => scene is null ? null : scene.Lease;
         internal Func<float, float, float> Height => height;
         internal Func<float, float, Vector3>? Normal => normal;
@@ -40,13 +40,13 @@ public partial class ContactControllerTests
         internal MoveState Step(in MoveState state, Vector2 moveDir, float fraction, bool jump, in MoveTuning tuning,
             float dt = Dt, bool run = false, float? faceYaw = null,
             Func<float, float, float, MovementMedium>? medium = null, Func<float, float, Vector2>? clampXz = null) =>
-            ContactController.Step(state, moveDir, fraction, run, jump, dt, height, tuning, normal, scene?.World,
+            ContactController.Step(state, moveDir, fraction, run, jump, dt, height, tuning, normal, scene?.Physics,
                 clampXz, medium, faceYaw);
 
         // The ground core's own answer for a grounded body, under the scene's lease once the controller is done.
         internal GroundStepResult Core(Vector3 feet, Vector2 displacement, in MoveTuning tuning, float gate) =>
             GroundCore.Step(feet, displacement, Dt, tuning, Settings,
-                DryQueries.For(height, normal, scene?.World, scene is null ? null : scene.Lease, tuning), gate);
+                DryQueries.For(height, normal, scene?.Physics, scene is null ? null : scene.Lease, tuning), gate);
 
         public void Dispose() => scene?.Dispose();
     }

@@ -4,6 +4,7 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.NetWorld;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Locomotion.Contacts.FootSupportScenes;
 
@@ -45,11 +46,14 @@ public partial class ContactControllerTests
             foreach (int direction in new[] { 1, -1 }) yield return [row[0], row[1], row[2], direction];
     }
 
-    [Theory]
-    [MemberData(nameof(DoorstepSignalRows))]
-    public void DoorstepReportsItsHeightAsAStep(SceneVariant variant, int hz, bool run, int direction)
+    public static IEnumerable<object[]> DoorstepBackendRows() => PhysicsBackendWorlds.WithBackends(DoorstepSignalRows());
+    public static IEnumerable<object[]> SignalBackendRows() => PhysicsBackendWorlds.WithBackends(SignalRows());
+
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(DoorstepBackendRows))]
+    public void DoorstepReportsItsHeightAsAStep(SceneVariant variant, int hz, bool run, int direction, bool candidate)
     {
-        using var g = new Ground(Doorstep(variant, 0.18f), Abyss);
+        using var g = new Ground(Doorstep(variant, 0.18f, candidate), Abyss);
         float dt = 1f / hz;
         MoveState s = Standing(new Vector3(direction > 0 ? -0.5f : 0.5f, direction > 0 ? 0 : 0.18f, 0));
         double sum = 0;
@@ -155,12 +159,12 @@ public partial class ContactControllerTests
         }
     }
 
-    [Theory]
-    [MemberData(nameof(SignalRows))]
-    public void AirAndSlidesReportNoSignals(SceneVariant variant, int hz, bool run)
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(SignalBackendRows))]
+    public void AirAndSlidesReportNoSignals(SceneVariant variant, int hz, bool run, bool candidate)
     {
         float dt = 1f / hz;
-        using (var stairs = new Ground(Staircase(variant, 4, 0.18f, 0.3f), Abyss))
+        using (var stairs = new Ground(Staircase(variant, 4, 0.18f, 0.3f, candidate), Abyss))
         {
             MoveState s = stairs.Step(Standing(new Vector3(-0.5f, 0, 0)), Vector2.Zero, 0, true, Tuning, dt);
             AssertNoSignals(s);
@@ -176,7 +180,7 @@ public partial class ContactControllerTests
             Assert.True(airborne && landed, Show(s));
             AssertNear(4 * 0.18f, Feet(s).Y, Skin, Show(s));
         }
-        using (var doorstep = new Ground(Doorstep(variant, 0.18f), Abyss))
+        using (var doorstep = new Ground(Doorstep(variant, 0.18f, candidate), Abyss))
         {
             MoveState s = WithSignals(Falling(new Vector3(0.5f, 1.18f, 0)));
             for (int tick = 0; tick < hz && !s.Grounded; tick++)
@@ -275,11 +279,11 @@ public partial class ContactControllerTests
         AssertNoSignals(s);
     }
 
-    [Theory]
-    [MemberData(nameof(SignalRows))]
-    public void StairAscentExportsAContinuousClimbRate(SceneVariant variant, int hz, bool run)
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(SignalBackendRows))]
+    public void StairAscentExportsAContinuousClimbRate(SceneVariant variant, int hz, bool run, bool candidate)
     {
-        using var g = new Ground(Staircase(variant, 16, 0.18f, 0.28f), Abyss);
+        using var g = new Ground(Staircase(variant, 16, 0.18f, 0.28f, candidate), Abyss);
         float dt = 1f / hz;
         MoveState s = Standing(new Vector3(-0.5f, 0, 0));
         bool started = false, finished = false;
@@ -318,11 +322,11 @@ public partial class ContactControllerTests
         AssertNear(rise / (ticks * (double)dt), sum / ticks, 0.25, Show(s));
     }
 
-    [Theory]
-    [MemberData(nameof(SignalRows))]
-    public void StairDescentExportsANegativeClimbRate(SceneVariant variant, int hz, bool run)
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(SignalBackendRows))]
+    public void StairDescentExportsANegativeClimbRate(SceneVariant variant, int hz, bool run, bool candidate)
     {
-        using var g = new Ground(Staircase(variant, 8, 0.18f, 0.28f), Abyss);
+        using var g = new Ground(Staircase(variant, 8, 0.18f, 0.28f, candidate), Abyss);
         float dt = 1f / hz;
         MoveState s = Standing(new Vector3(2.5f, 8 * 0.18f, 0));
         bool started = false, finished = false;

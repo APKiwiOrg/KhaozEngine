@@ -65,9 +65,8 @@ internal sealed partial class CppGpuPipeline : IGpuPipelineDiagnostics, IGpuPipe
             return new(construction, status, ((GpuDiagnosticAvailabilityReason)result.reason).ToString(), []);
         if (status != GpuDiagnosticStatus.Available)
             return new(construction, GpuDiagnosticStatus.Invalid, "Unknown native diagnostic status.", []);
-        var report = JsonSerializer.Deserialize<GpuPipelineCompilerReport>(payload)
+        return JsonSerializer.Deserialize<GpuPipelineCompilerReport>(payload)
             ?? throw new JsonException("The pipeline diagnostic payload was empty.");
-        return report with { Identity = construction };
     }
 }
 

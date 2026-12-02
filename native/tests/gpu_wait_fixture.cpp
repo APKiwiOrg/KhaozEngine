@@ -722,6 +722,12 @@ void require_fixture_device(VkDevice device) {
     std::abort();
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL create_sampler(VkDevice device, const VkSamplerCreateInfo* desc,
+                                              const VkAllocationCallbacks* allocator, VkSampler* result) {
+    const auto forwarded = portability.observe_sampler(*desc);
+    return find<PFN_vkCreateSampler>(device, "vkCreateSampler")(device, &forwarded, allocator, result);
+}
+
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const char* name) {
     require_fixture_device(device);
     const std::string_view symbol{name};
@@ -756,6 +762,8 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(wait);
     if (symbol == "vkGetSemaphoreCounterValue")
         return entry_point<PFN_vkVoidFunction>(counter);
+    if (symbol == "vkCreateSampler")
+        return entry_point<PFN_vkVoidFunction>(create_sampler);
     if (symbol == "vkCreateShaderModule")
         return entry_point<PFN_vkVoidFunction>(create_shader);
     if (symbol == "vkCreateGraphicsPipelines")
@@ -928,6 +936,12 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         if (command == gpu_fixture_command::observe_next_index_write)
             write_observer.read = buffer_read::index;
         break;
+    case gpu_fixture_command::portability_bias_on:
+        portability.request_bias(true);
+        break;
+    case gpu_fixture_command::portability_bias_off:
+        portability.request_bias(false);
+        break;
     case gpu_fixture_command::vertex_layout_profile:
         portability.request();
         break;
@@ -944,6 +958,10 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
 extern "C" __attribute__((visibility("default"))) void gpu_fixture_mipmap_view_state(gpu_fixture_mipmap_state* out) {
     std::lock_guard lock(control);
     *out = {mipmaps.live(), mipmaps.ordered(), mipmaps.pass_broken(), mipmaps.adjacent_blits_ordered()};
+}
+
+extern "C" __attribute__((visibility("default"))) float gpu_fixture_sampler_lod_bias() {
+    return portability.sampler_bias();
 }
 
 extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_transfer_source_state() {

@@ -12,7 +12,7 @@ internal static unsafe class CppGpuCapabilityRead
         var info = current.legacy;
         string name = VulkanCapabilityRead.ReportedDeviceName(Marshal.PtrToStringUTF8((nint)(&info.adapter_name.e0)));
         return GpuCapabilities.FromSupportedMsaaSampleCounts(
-            clipSpaceYInverted: true,
+            clipSpaceYInverted: VulkanCapabilityRead.ClipSpaceYInverted,
             depthRangeZeroToOne: VulkanCapabilityRead.DepthRangeZeroToOne,
             supportedMsaaSampleCounts: (GpuSampleCounts)current.sample_count_mask,
             deviceName: name,

@@ -2,6 +2,7 @@
 #include "gpu/vulkan/portability_subset.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -10,14 +11,24 @@ namespace khaoz::gpu::test {
 
 void portability_profile::request() { requested_ = true; }
 
+void portability_profile::request_bias(bool supported) {
+    request();
+    next_bias_ = supported;
+}
+
 void portability_profile::begin_instance() {
     active_ = std::exchange(requested_, false);
-    injected_.clear();
+    bias_ = std::exchange(next_bias_, std::nullopt);
+    adapters_.clear();
+    forward_bias_.store(true);
+    sampler_bias_.store(std::numeric_limits<float>::quiet_NaN());
 }
 
 void portability_profile::apply(VkPhysicalDeviceProperties& properties) const {
     if (active_)
         properties.limits.maxVertexInputBindings = 32;
+    if (bias_.value_or(false))
+        properties.limits.maxSamplerLodBias = std::max(properties.limits.maxSamplerLodBias, 1.0f);
 }
 
 void portability_profile::apply(VkPhysicalDeviceProperties2& properties) const {
@@ -34,8 +45,13 @@ void portability_profile::apply(VkPhysicalDeviceProperties2& properties) const {
     }
 }
 
-void portability_profile::apply(VkPhysicalDevice device, VkPhysicalDeviceFeatures2& features) const {
-    if (std::ranges::find(injected_, device) == injected_.end())
+VkBool32 portability_profile::advertised_bias(const adapter_profile& adapter) const noexcept {
+    return bias_.value_or(adapter.injected || adapter.driver_bias != VK_FALSE) ? VK_TRUE : VK_FALSE;
+}
+
+void portability_profile::apply(VkPhysicalDevice device, VkPhysicalDeviceFeatures2& features) {
+    const auto adapter = std::ranges::find(adapters_, device, &adapter_profile::device);
+    if (adapter == adapters_.end())
         return;
     for (auto* extension = static_cast<VkBaseOutStructure*>(features.pNext); extension != nullptr;
          extension = extension->pNext) {
@@ -43,7 +59,9 @@ void portability_profile::apply(VkPhysicalDevice device, VkPhysicalDeviceFeature
             continue;
         // The Vulkan pNext tag identifies the concrete feature structure.
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        reinterpret_cast<vulkan::portability_subset_features*>(extension)->samplerMipLodBias = VK_TRUE;
+        auto& feature = *reinterpret_cast<vulkan::portability_subset_features*>(extension);
+        adapter->driver_bias = feature.samplerMipLodBias;
+        feature.samplerMipLodBias = advertised_bias(*adapter);
     }
 }
 
@@ -66,9 +84,9 @@ VkResult portability_profile::extensions(PFN_vkEnumerateDeviceExtensionPropertie
     const bool inject = std::ranges::none_of(available, [](const auto& entry) {
         return std::string_view{entry.extensionName} == vulkan::portability_subset_extension;
     });
+    if (std::ranges::find(adapters_, device, &adapter_profile::device) == adapters_.end())
+        adapters_.push_back({device, inject});
     if (inject) {
-        if (std::ranges::find(injected_, device) == injected_.end())
-            injected_.push_back(device);
         VkExtensionProperties extension{};
         std::ranges::copy(vulkan::portability_subset_extension, extension.extensionName);
         extension.specVersion = 1;
@@ -86,14 +104,33 @@ VkResult portability_profile::extensions(PFN_vkEnumerateDeviceExtensionPropertie
 
 VkResult portability_profile::create_device(PFN_vkCreateDevice create, VkPhysicalDevice physical,
                                             const VkDeviceCreateInfo* desc, const VkAllocationCallbacks* allocator,
-                                            VkDevice* result) const {
-    if (std::ranges::find(injected_, physical) == injected_.end())
+                                            VkDevice* result) {
+    const auto adapter = std::ranges::find(adapters_, physical, &adapter_profile::device);
+    if (adapter == adapters_.end())
         return create(physical, desc, allocator, result);
 
     auto adjusted = *desc;
     const auto* head = static_cast<const VkBaseInStructure*>(adjusted.pNext);
-    if (head != nullptr && head->sType == vulkan::portability_subset_features_type)
-        adjusted.pNext = head->pNext;
+    if (head == nullptr || head->sType != vulkan::portability_subset_features_type)
+        return VK_ERROR_FEATURE_NOT_PRESENT;
+    const auto* feature = static_cast<const vulkan::portability_subset_features*>(adjusted.pNext);
+    if (feature->samplerMipLodBias != advertised_bias(*adapter))
+        return VK_ERROR_FEATURE_NOT_PRESENT;
+
+    if (!adapter->injected) {
+        auto native_features = *feature;
+        native_features.samplerMipLodBias = feature->samplerMipLodBias & adapter->driver_bias;
+        forward_bias_.store(native_features.samplerMipLodBias != VK_FALSE);
+        adjusted.pNext = &native_features;
+        return create(physical, &adjusted, allocator, result);
+    }
+    if (feature->constantAlphaColorBlendFactors || feature->events || feature->imageViewFormatReinterpretation ||
+        feature->imageViewFormatSwizzle || feature->imageView2DOn3DImage || feature->multisampleArrayImage ||
+        feature->mutableComparisonSamplers || feature->pointPolygons || feature->separateStencilMaskRef ||
+        feature->shaderSampleRateInterpolationFunctions || feature->tessellationIsolines ||
+        feature->tessellationPointMode || feature->triangleFans || feature->vertexAttributeAccessBeyondStride)
+        return VK_ERROR_FEATURE_NOT_PRESENT;
+    adjusted.pNext = head->pNext;
     std::vector<const char*> extensions;
     for (const auto* name : std::span{desc->ppEnabledExtensionNames, desc->enabledExtensionCount}) {
         if (std::string_view{name} != vulkan::portability_subset_extension)
@@ -102,6 +139,14 @@ VkResult portability_profile::create_device(PFN_vkCreateDevice create, VkPhysica
     adjusted.ppEnabledExtensionNames = extensions.data();
     adjusted.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
     return create(physical, &adjusted, allocator, result);
+}
+
+VkSamplerCreateInfo portability_profile::observe_sampler(const VkSamplerCreateInfo& desc) noexcept {
+    sampler_bias_.store(desc.mipLodBias);
+    auto forwarded = desc;
+    if (!forward_bias_.load())
+        forwarded.mipLodBias = 0;
+    return forwarded;
 }
 
 } // namespace khaoz::gpu::test

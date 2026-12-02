@@ -46,9 +46,11 @@ public sealed partial class CandidateTests
         var actual = device.Capabilities;
         Assert.Multiple(
             () => Assert.Equal(expected.DeviceName, actual.DeviceName),
+            () => Assert.Equal(expected.ClipSpaceYInverted, actual.ClipSpaceYInverted),
             () => Assert.Equal(expected.DepthRangeZeroToOne, actual.DepthRangeZeroToOne),
             () => Assert.Equal(expected.SamplerAnisotropy, actual.SamplerAnisotropy),
-            () => Assert.Equal(expected.SamplerLodBias, actual.SamplerLodBias),
+            () => Assert.Equal(PinnedVulkanSamplerSupport.Read(adapter,
+                Assert.IsType<VulkanHeadlessDiagnosticSettings>(settings).Validation), actual.SamplerLodBias),
             () => Assert.Equal(expected.SupportsCompletionFences, actual.SupportsCompletionFences),
             () => Assert.Equal(expected.SupportsShaderFloatControls, actual.SupportsShaderFloatControls),
             () => Assert.Equal(expected.MaxColorAttachments, actual.MaxColorAttachments),
@@ -58,14 +60,19 @@ public sealed partial class CandidateTests
         AssertValidated(device);
     }
 
-    [NativeFact]
+    [NativeTheory]
     [Trait("VulkanFixture", "Required")]
-    public void PortabilitySamplerLodBiasFollowsTheAdvertisedFeature()
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PortabilitySamplerLodBiasFollowsTheAdvertisedFeature(bool supported)
     {
         using var fixture = new CandidateFixture();
-        fixture.Invoke(CandidateFixture.Command.VertexLayoutProfile);
+        fixture.Invoke(supported ? CandidateFixture.Command.PortabilityBiasOn : CandidateFixture.Command.PortabilityBiasOff);
         using var device = Open();
-        Assert.True(device.Capabilities.SamplerLodBias);
+        Assert.Equal(supported, device.Capabilities.SamplerLodBias);
+        var description = new GpuSamplerDescription(GpuSamplerFilter.MinLinearMagLinearMipLinear, mipLodBias: 1);
+        using var sampler = device.Factory.CreateSampler(description);
+        Assert.Equal(supported ? description.MipLodBias : 0f, fixture.SamplerLodBias());
         AssertValidated(device);
     }
 

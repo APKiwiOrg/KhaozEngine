@@ -67,15 +67,10 @@ namespace KhaozEngine.Tests.Gpu
                 }
                 if (vulkan is null) continue;
 
-                var retirements = scene.TemporalEntryRetirementsForTests;
-                int pending = retirements.PendingCount;
-                MemoryReading before = ReadMemory(vulkan);
-                retirements.FlushAll();
-                vulkan.WaitForIdle();
-                Assert.Equal(0, retirements.PendingCount);
+                Assert.Equal(0, scene.TemporalEntryPendingRetirementsForTests);
                 Assert.Equal(0, vulkan.Retired.Count);
                 MemoryReading settled = ReadMemory(vulkan);
-                output.WriteLine($"cycle {c + 1}, pending scene objects {pending}, before {before}, settled {settled}");
+                output.WriteLine($"cycle {c + 1}, settled {settled}");
                 readings.Add(settled);
             }
             scene.TemporalResolveEntryForTests = null;
@@ -98,24 +93,44 @@ namespace KhaozEngine.Tests.Gpu
             Scene3D scene = fixture.Scene;
             var history = scene.TemporalHistory;
             var visibility = scene.TemporalResolveRendererForTests!.VisibilityHistory;
-            VulkanTexture[] replaced = Enumerable.Range(0, 2).SelectMany(index => new[]
-            {
-                history.Color(index), history.Confidence(index), history.PreviousDepth(index), visibility.Texture(index),
-            }).Cast<VulkanTexture>().ToArray();
+            var post = scene.TemporalPostTargetsForTests!;
+            (string Name, IGpuTexture? Texture)[] targets =
+            [
+                ("history color 0", history.Color(0)), ("history color 1", history.Color(1)),
+                ("confidence 0", history.Confidence(0)), ("confidence 1", history.Confidence(1)),
+                ("previous depth 0", history.PreviousDepth(0)), ("previous depth 1", history.PreviousDepth(1)),
+                ("visibility 0", visibility.Texture(0)), ("visibility 1", visibility.Texture(1)),
+                ("post ping A", post.PingA), ("post ping B", post.PingB), ("opaque color", post.OpaqueColor),
+                ("bloom A", post.BloomA), ("bloom B", post.BloomB),
+            ];
+            var replaced = targets.Where(target => target.Texture is not null)
+                .Select(target => (target.Name, Texture: (VulkanTexture)target.Texture!)).ToArray();
             fixture.Frames(1, Draw(stage));
 
-            var retirements = scene.TemporalEntryRetirementsForTests;
             Assert.False(history.TargetsAllocated);
-            Assert.True(retirements.PendingCount >= replaced.Length);
+            Assert.True(scene.TemporalEntryPendingRetirementsForTests >= replaced.Length);
             MemoryReading held = ReadMemory(device);
-            retirements.FlushAll();
-            device.WaitForIdle();
-            MemoryReading released = ReadMemory(device);
-            Assert.All(replaced, target => Assert.True(target.IsDisposed));
-            Assert.True(released.TextureBytes < held.TextureBytes);
-            output.WriteLine($"off transition retired color, confidence, depth and visibility pairs. Held {held}, released {released}");
+            string backing = string.Join(", ", replaced.Select(target =>
+                $"{target.Name} {target.Texture.Format} {target.Texture.Width}x{target.Texture.Height} "
+                + $"backing 0x{target.Texture.Allocation.Chunk!.Memory:x} {target.Texture.Allocation.Chunk!.Size} bytes"
+                + (target.Texture.Allocation.Chunk!.IsDedicated ? " dedicated" : " pooled")));
 
-            fixture.Frames(FramesPerStep - 1, Draw(stage));
+            // The second boundary seals the batch. The frame's idle wait completes its fence before the third polls it.
+            fixture.Frames(1, Draw(stage));
+            MemoryReading originalSample = ReadMemory(device);
+            int pendingAtOriginalSample = scene.TemporalEntryPendingRetirementsForTests;
+            string stillOwned = string.Join(", ", replaced.Where(target => !target.Texture.IsDisposed)
+                .Select(target => target.Name));
+            fixture.Frames(1, Draw(stage));
+
+            MemoryReading released = ReadMemory(device);
+            Assert.All(replaced, target => Assert.True(target.Texture.IsDisposed));
+            Assert.All(replaced.Select(target => target.Texture.Allocation.Chunk!).Where(chunk => chunk.IsDedicated),
+                chunk => Assert.True(chunk.IsDestroyed));
+            Assert.True(released.TextureBytes < held.TextureBytes);
+            output.WriteLine($"off transition replaced {backing}");
+            output.WriteLine($"held {held}, original sample {originalSample} with {pendingAtOriginalSample} "
+                + $"pending scene objects ({stillOwned}), released {released}");
         }
 
         static MemoryReading ReadMemory(VulkanGpuDevice device)

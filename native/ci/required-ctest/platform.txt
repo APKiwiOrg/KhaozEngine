@@ -1,0 +1,11 @@
+platform.OffscreenWindow
+platform.UnavailableVideoDriver
+platform.WindowAbiLifecycle
+platform.WindowAbiOffscreenHandles
+platform.WindowAbiOrderedRetainedBatch
+platform.WindowAbiFocusRepeatCapture
+platform.WindowAbiOverflowResynchronizes
+platform.WindowAbiControllerReconnect
+platform.WindowAbiClipboardCapacity
+platform.WindowAbiClipboardReadFailure
+platform.FullscreenSettlementEvidence

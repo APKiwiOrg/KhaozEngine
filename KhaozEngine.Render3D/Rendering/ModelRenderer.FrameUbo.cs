@@ -43,10 +43,7 @@ namespace KhaozEngine.Render3D.Rendering
             _renderOrigin = new Vector4(renderOrigin, s.Atmosphere.Enabled ? 1f : 0f);
             _indirectUniforms = new IndirectUniforms(s);
 
-            // Clip-space-Y correction is derived from the live backend (GpuClip), not baked for Metal: it is the
-            // identity on Metal/D3D (byte-identical render) and flips clip-Y on inverted-Y backends (Vulkan).
-            // Applied only to the GPU-uploaded matrix; IsoCamera3D.ScreenToGround picking keeps the raw
-            // Camera.ViewProjection, so render and picking stay consistent (an earlier unconditional flip broke both).
+            // Only the uploaded matrix takes the clip-Y correction, so ScreenToGround picking keeps the raw matrix.
             Matrix4x4 correctedViewProjection = GpuClip.Correct(viewProj, _gd.Capabilities);
             _frame = new FrameUbo
             {

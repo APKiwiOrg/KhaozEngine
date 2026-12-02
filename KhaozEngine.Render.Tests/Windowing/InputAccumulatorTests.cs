@@ -10,7 +10,7 @@ namespace KhaozEngine.Tests.Windowing
     /// Headless coverage of the raw-event to snapshot state machine that used to live inside AppWindow.
     /// Nothing here needs a window, which is the point of the seam.
     /// </summary>
-    public class InputAccumulatorTests
+    public partial class InputAccumulatorTests
     {
         const int Width = 1920;
         const int Height = 1080;

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using Silk.NET.Windowing;   // WindowExtensions.Run(this IView), the blocking loop entry point below
 
 namespace KhaozEngine.Windowing
@@ -52,59 +53,60 @@ namespace KhaozEngine.Windowing
         /// </summary>
         public void Run(Action<Frame> onFrame, Action<Frame>? onPrepare)
         {
-            Show(); // ensure visible even if the host never called Show() (GameApp calls it after SetIcon). Idempotent.
-            // Launch monitor, applied here rather than at construction so it lands AFTER the game's boot restore
-            // (GameApp calls OnLoad, where a game re-applies its saved placement, immediately before this). Idempotent,
-            // and a no-op unless an InitialMonitor or KE_WINDOW_MONITOR asked for one. See AppWindow.Launch.cs.
-            ApplyLaunchPlacement();
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-
-            // Composed ONCE, not per frame: the record-phase callback plus the rumble tick that has to follow it
-            // (a Pulse issued during the frame must reach the motors on that frame). Building this inside the
-            // per-frame lambda would allocate a closure every frame.
-            Action<Frame> record = f => { onFrame(f); _rumble?.Tick(f.Dt); };
-
-            _window.Render += dt =>
+            if (UsesNativeWindow)
             {
-                float fdt = (float)Math.Min(dt, 0.1);
-                // Capture first, so the snapshot reports what GLFW was told this frame. See AppWindow.PointerCapture.cs.
+                RunNative(onFrame, onPrepare);
+                return;
+            }
+
+            Show();
+            ApplyLaunchPlacement();
+            var clock = Stopwatch.StartNew();
+            Action<Frame> record = FrameRecorder(onFrame);
+            void Render(double dt)
+            {
                 ApplyPointerCapture();
-                // The one composition seam: the built snapshot, then the optional filter, then the frame latches it.
-                // Null filter is the raw snapshot with no allocation. See AppWindow.InputFilter.cs.
-                InputState input = ApplyInputFilter(_inputFilter, BuildInput());
-                int w = _window.FramebufferSize.X, h = _window.FramebufferSize.Y;
+                var drawable = SilkWindow.FramebufferSize;
+                var size = SilkWindow.Size;
+                var scale = WindowContentScale();
+                RunFrame(dt, BuildInput(), drawable.X, drawable.Y, size.X, size.Y, scale, scale,
+                    clock, onPrepare, record);
+            }
 
-                // Background-throttle decision for this frame (pure). A minimized window skips render + present. An
-                // unfocused-but-visible one still renders at a lowered cap. A focused window renders at the base cap.
-                FramePlan plan = _backgroundThrottle.Plan(new WindowActivity(_accumulator.IsFocused, _minimized), _effectiveBaseCapHz);
-                bool render = plan.RenderAndPresent;
+            SilkWindow.Render += Render;
+            try { SilkWindow.Run(); }
+            finally { SilkWindow.Render -= Render; }
+        }
 
-                _frame.Dt = fdt; _frame.Input = input;
-                // Exact OS content scale, re-read each frame so a monitor move or OS scale change lands here.
-                _frame.SetMetrics(w, h, _window.Size.X, _window.Size.Y, WindowContentScale());
-                _frame.Commands = _cl;
-                _frame.RenderSuppressed = !render;
+        Action<Frame> FrameRecorder(Action<Frame> onFrame) =>
+            frame => { onFrame(frame); _rumble?.Tick(frame.Dt); };
 
-                // The frame's whole shape: prepare -> open + optional host clear -> record -> capture taps -> end +
-                // submit -> taps' after-submit -> present. Both callbacks always run, so update advances even on a
-                // render-suppressed frame. The taps get the unclamped delta (see AppWindow.CaptureTaps.cs).
-                FramePhases.Run(_frame, render, _device, _cl, ClearColor, onPrepare, record, _captureTaps,
-                    dt * 1000.0, RendererInitializesSwapchain);
+        void RunFrame(double dt, InputState input, int width, int height, int windowWidth, int windowHeight,
+            float contentScaleX, float contentScaleY, Stopwatch clock, Action<Frame>? onPrepare, Action<Frame> record)
+        {
+            var throttle = _backgroundThrottle;
+            bool noDrawable = UsesNativeWindow && (_minimized || width <= 0 || height <= 0);
+            if (noDrawable) throttle = throttle with { PauseRenderWhenMinimized = true };
+            FramePlan plan = throttle.Plan(new WindowActivity(_accumulator.IsFocused, _minimized || noDrawable),
+                _effectiveBaseCapHz);
 
-                // Pace the loop to the plan's cap. Silk's own loop runs the callback as fast as the GPU allows (a
-                // Metal present does not throttle the CPU), so idle here to hold the target cadence - the base
-                // cap when focused, a low cap when unfocused, an idle rate when minimized. Rebuild the limiter only when
-                // the target Hz changes (a focus / minimize transition), so steady-state pacing keeps a stable anchor.
-                if (plan.CapHz != _paceHz) { _paceHz = plan.CapHz; _paceLimiter = new FrameLimiter(plan.CapHz); }
-                if (_paceLimiter.Enabled)
-                {
-                    double wait = _paceLimiter.WaitBeforeNext(clock.Elapsed.TotalSeconds);
-                    if (wait > 0) PreciseIdle(clock, wait);
-                }
+            _frame.Dt = (float)Math.Min(dt, 0.1);
+            _frame.Input = ApplyInputFilter(_inputFilter, input);
+            _frame.SetMetrics(width, height, windowWidth, windowHeight, contentScaleX, contentScaleY);
+            _frame.Commands = _cl;
+            _frame.RenderSuppressed = !plan.RenderAndPresent;
 
-                if (_maxFrames > 0 && ++_frameCount >= _maxFrames) _window.Close();
-            };
-            _window.Run();
+            FramePhases.Run(_frame, plan.RenderAndPresent, _device, _cl, ClearColor, onPrepare, record, _captureTaps,
+                dt * 1000.0, RendererInitializesSwapchain);
+
+            if (plan.CapHz != _paceHz) { _paceHz = plan.CapHz; _paceLimiter = new FrameLimiter(plan.CapHz); }
+            if (_paceLimiter.Enabled)
+            {
+                double wait = _paceLimiter.WaitBeforeNext(clock.Elapsed.TotalSeconds);
+                if (wait > 0) PreciseIdle(clock, wait);
+            }
+
+            if (_maxFrames > 0 && ++_frameCount >= _maxFrames) Close();
         }
 
         /// <summary>Idle for <paramref name="seconds"/> using the monotonic <paramref name="clock"/>: sleep the bulk

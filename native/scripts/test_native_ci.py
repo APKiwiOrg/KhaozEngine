@@ -19,6 +19,7 @@ from zipfile import ZipFile
 
 SCRIPTS = Path(__file__).resolve().parent
 WORKFLOW = SCRIPTS.parents[1] / ".github/workflows/product-ci.yml"
+SANITIZER_IMAGE = SCRIPTS.parent / "ci/sanitizer.Dockerfile"
 CHECK_RESULTS = runpy.run_path(str(SCRIPTS / "check-required-tests.py"))["check_results"]
 LOADER_NAMES = [
     "KhaozEngine.Tests.Native.NativeLoaderTests." + name for name in (
@@ -54,6 +55,135 @@ def results(suite, names, skipped=None):
 
 
 class NativeCiTests(unittest.TestCase):
+    def test_headless_linux_refuses_each_optional_library_family(self):
+        check = ["sh", str(SCRIPTS.parent / "smoke/check-headless-linux.sh")]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            libraries = root / "system libraries"
+            libraries.mkdir()
+            self.assertEqual(subprocess.run([*check, str(libraries)]).returncode, 0)
+            for name in ("libX11.so.6", "libXext.so.6", "libXfixes.so.3", "libXi.so.6", "libXrandr.so.2",
+                         "libxcb.so.1", "libwayland-client.so.0", "libxkbcommon.so.0",
+                         "libasound.so.2", "libpulse.so.0", "libpipewire-0.3.so.0", "libvulkan.so.1"):
+                with self.subTest(name=name):
+                    library = libraries / name
+                    library.touch()
+                    result = subprocess.run([*check, str(libraries)], capture_output=True)
+                    self.assertEqual(result.returncode, 1)
+                    library.unlink()
+
+    def test_headless_linux_checks_alternate_loader_paths(self):
+        check = ["sh", str(SCRIPTS.parent / "smoke/check-headless-linux.sh")]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            libraries = root / "system libraries"
+            alternate = root / "alternate libraries"
+            libraries.mkdir()
+            alternate.mkdir()
+            cache_tool = root / "ldconfig"
+            cache_tool.write_text('#!/bin/sh\ncat "$HEADLESS_FIXTURE_CACHE"\n')
+            cache_tool.chmod(0o700)
+            cache = root / "cache.txt"
+            for location in ("LD_LIBRARY_PATH", "symlink", "cache"):
+                with self.subTest(location=location):
+                    environment = os.environ.copy()
+                    environment.pop("LD_LIBRARY_PATH", None)
+                    link = libraries / "nested"
+                    if location == "symlink":
+                        link.symlink_to(alternate, target_is_directory=True)
+                    elif location == "LD_LIBRARY_PATH":
+                        environment[location] = str(alternate)
+                    args = [*check, str(libraries)]
+                    library = alternate / "libvulkan.so.1"
+                    if location == "cache":
+                        environment["PATH"] = f"{root}{os.pathsep}{environment['PATH']}"
+                        environment["HEADLESS_FIXTURE_CACHE"] = str(cache)
+                        args.insert(-1, "--loader-cache")
+                        cache.write_text("")
+                    self.assertEqual(subprocess.run(args, env=environment).returncode, 0)
+                    library.touch()
+                    if location == "cache":
+                        cache.write_text(f"libvulkan.so.1 (libc6) => {alternate}/renamed.so\n")
+                    self.assertEqual(subprocess.run(args, env=environment, capture_output=True).returncode, 1)
+                    library.unlink()
+                    if location == "symlink":
+                        link.unlink()
+
+    def test_headless_linux_prunes_only_unsearchable_directories(self):
+        check = ["sh", str(SCRIPTS.parent / "smoke/check-headless-linux.sh")]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            libraries = root / "system libraries"
+            private = root / "private"
+            libraries.mkdir()
+            private.mkdir()
+            (libraries / "linked private").symlink_to(private, target_is_directory=True)
+            (private / "libvulkan.so.1").touch()
+            credentials = {}
+            if os.geteuid() == 0:
+                root.chmod(0o755)
+                credentials = {"user": 65534, "group": 65534, "extra_groups": []}
+            try:
+                for mode, expected in ((0o000, 0), (0o111, 1)):
+                    with self.subTest(mode=oct(mode)):
+                        private.chmod(mode)
+                        result = subprocess.run([*check, str(libraries)], capture_output=True, text=True,
+                                                **credentials)
+                        self.assertEqual(result.returncode, expected, result.stderr)
+            finally:
+                private.chmod(0o700)
+
+    def test_headless_smoke_resolves_loader_paths_from_probe_directory(self):
+        step = WORKFLOW.read_text(encoding="utf-8").split(
+            "- name: 'Test: native package JIT on headless Linux SDK'\n", 1)[1].split("\n      - name: ", 1)[0]
+        self.assertRegex(step, r'native/smoke/run\.sh "\$RID" jit /out --headless-linux /\S')
+        run = ["sh", str(SCRIPTS.parent / "smoke/run.sh")]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            source = root / "source"
+            libraries = root / "system libraries"
+            bin_dir = root / "bin"
+            for directory in (source, libraries, bin_dir):
+                directory.mkdir()
+            for name, script in {
+                "dotnet": (
+                    '[ "$1" != publish ] || exit 0\n'
+                    'pwd > "$HEADLESS_PROBE_CWD"\n'
+                    'printf "PASS %s %s\\n" "$2" "$3"\n'
+                ),
+                "ldconfig": "exit 0\n",
+                "mkdir": (
+                    '"$HEADLESS_REAL_MKDIR" "$@" || exit\n'
+                    'if [ "$1" != -p ] && [ "${HEADLESS_POISON_CWD:-}" = 1 ]; then touch "$1/libvulkan.so.1"; fi\n'
+                ),
+            }.items():
+                tool = bin_dir / name
+                tool.write_text("#!/bin/sh\n" + script)
+                tool.chmod(0o700)
+            for loader_path in ("../runtime", "."):
+                for forbidden in (False, True):
+                    with self.subTest(loader_path=loader_path, forbidden=forbidden):
+                        out = Path(tempfile.mkdtemp(dir=root))
+                        runtime = out / "runtime"
+                        runtime.mkdir()
+                        marker = out / "probe-cwd"
+                        environment = {
+                            **os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                            "KHAOZ_NATIVE_FEED": str(root),
+                            "KHAOZ_NATIVE_VERSION": "1.0.0", "NUGET_PACKAGES": str(out / "cache"),
+                            "HEADLESS_PROBE_CWD": str(marker), "HEADLESS_REAL_MKDIR": shutil.which("mkdir"),
+                            "HEADLESS_POISON_CWD": str(int(forbidden and loader_path == ".")),
+                        }
+                        if forbidden and loader_path == "../runtime":
+                            (runtime / "libvulkan.so.1").touch()
+                        result = subprocess.run([*run, "linux-x64", "jit", str(out), "--headless-linux", str(libraries), loader_path],
+                                                cwd=source, env=environment, capture_output=True, text=True)
+                        self.assertEqual(result.returncode, int(forbidden), result.stderr or result.stdout)
+                        if forbidden:
+                            self.assertFalse(marker.exists())
+                        else:
+                            self.assertEqual(Path(marker.read_text().strip()), out / "working")
+
     def test_same_count_cannot_replace_a_required_case(self):
         for suite, names in (("loader", LOADER_NAMES), ("ctest", CTEST_NAMES)):
             self.assertEqual(CHECK_RESULTS(results(suite, names), suite), len(names))
@@ -214,11 +344,34 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, names, skipped=names[1]), suite)
 
+    def test_registered_project_leaves_vulkan_fixture_cases_to_the_candidate_gate(self):
+        run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
+
+        def vstest(args, **_):
+            clauses = set(args[args.index("--filter") + 1].split("&"))
+            report = results("managed", ["shipping library case"])
+            if "VulkanFixture!=Required" not in clauses:
+                report.find("Counters").set("total", "2")
+                ET.SubElement(report, "UnitTestResult", testName="Vulkan fixture case", outcome="Failed")
+            directory = Path(args[args.index("--results-directory") + 1])
+            directory.mkdir()
+            ET.ElementTree(report).write(directory / "native.trx")
+
+        with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=vstest):
+            root = Path(temp)
+            run_managed(["KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"], root, root)
+
     def test_added_area_drives_lint_prerequisites_and_sanitizer_configuration(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         lint = workflow.split("\n  native-lint:\n", 1)[1].split("\n  ci-passed:\n", 1)[0]
         self.assertIn("DOMAINS: ${{ needs.scope.outputs.native-domains }}", lint)
-        install = next(line.strip() for line in lint.splitlines() if "install-linux-build-packages.sh" in line)
+        build = next((step for step in lint.split("\n      - ") if "uses: docker/build-push-action@" in step), "")
+        self.assertIn("DOMAINS=${{ env.DOMAINS }}", build)
+        image = SANITIZER_IMAGE.read_text(encoding="utf-8")
+        self.assertIn("ARG DOMAINS", image.splitlines())
+        install = next(line.strip().removeprefix("&& ").removesuffix("\\").strip()
+                       for line in image.splitlines() if 'install-linux-build-packages.sh "$DOMAINS" ubuntu' in line)
+        install = install.replace("/tmp/khaoz-native/scripts/", "native/scripts/", 1)
         configure = next(line.strip() for line in lint.splitlines() if line.strip().startswith("cmake --preset "))
 
         with tempfile.TemporaryDirectory() as temp:
@@ -250,6 +403,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
 
 class NativeHandoffTests(unittest.TestCase):
     def test_package_rejects_an_extra_managed_payload(self):
+        from native_notices import NOTICE_FILE, TITLE
         check = runpy.run_path(str(SCRIPTS / "check-native-package.py"))["check"]
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -261,6 +415,8 @@ class NativeHandoffTests(unittest.TestCase):
                         "<readme>README.md</readme></metadata></package>")
                     for name in ("README.md", "lib/net10.0/KhaozEngine.Native.dll", "lib/net10.0/KhaozEngine.Native.xml"):
                         archive.writestr(name, b"fixture")
+                    archive.writestr(NOTICE_FILE, TITLE)
+                    archive.writestr("buildTransitive/KhaozEngine.Native.targets", b"fixture")
                     for rid, library in libraries.items():
                         archive.writestr(f"runtimes/{rid}/native/{library}", b"runtime")
                     if extra:
@@ -269,6 +425,7 @@ class NativeHandoffTests(unittest.TestCase):
             entries = {rid: {"library": {"size": 7, "sha256": hashlib.sha256(b"runtime").hexdigest()}}
                        for rid in libraries}
             (root / "inventory.json").write_text(json.dumps(entries))
+            (root / NOTICE_FILE).write_text(TITLE)
             write_package()
             check(package, root, "1.2.3")
             for extra in ("ref/net10.0/Unlisted.dll", "/LiB/net10.0/Unlisted.dll", "%6cib/net10.0/Unlisted.dll",

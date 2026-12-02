@@ -1,42 +1,130 @@
-"""Exercise trust and executable version checks for the shipping build tools."""
+"""Exercise downloads, archive trust and version checks for the shipping build tools."""
 
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
+from io import BytesIO, StringIO
 from pathlib import Path
 import runpy
+import sys
+import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import urlopen
+from urllib.response import addinfourl
 from zipfile import ZipFile
 
-INSTALL = runpy.run_path(str(Path(__file__).with_name("install-build-tools.py")))["install"]
+
+ASSET_URL = "https://github.com/example/tools/releases/download/v1/tool.zip"
+REDIRECT_URL = "https://release-assets.githubusercontent.com/example/tool.zip"
 
 
-def make_tool(directory, archive_name, programs):
-    archive = directory / (archive_name + ".zip")
-    with ZipFile(archive, "w") as package:
-        for name, version in programs.items():
-            package.writestr(name, f"#!/bin/sh\nprintf '%s\\n' '{version}'\n")
+def unexpected_sleep(seconds):
+    raise AssertionError(f"Unexpected download retry after {seconds} seconds")
+
+
+def open_fixture(url, *, timeout):
+    if urlsplit(url).scheme != "file":
+        raise AssertionError(f"Unexpected network request for {url}")
+    return urlopen(url, timeout=timeout)
+
+
+def unexpected_download(url, *, timeout):
+    raise AssertionError(f"Unexpected download for {url}")
+
+
+def installer(opener=open_fixture, sleep=unexpected_sleep):
+    with patch("urllib.request.urlopen", opener), patch("time.sleep", sleep):
+        return runpy.run_path(str(Path(__file__).with_name("install-build-tools.py")))
+
+
+def make_tool(directory, filename, programs):
+    archive = directory / filename
+    scripts = {name: f"#!/bin/sh\nprintf '%s\\n' '{version}'\n".encode() for name, version in programs.items()}
+    if archive.suffix == ".zip":
+        with ZipFile(archive, "w") as package:
+            for name, script in scripts.items():
+                package.writestr(name, script)
+    else:
+        with tarfile.open(archive, "w:gz") as package:
+            for name, script in scripts.items():
+                entry = tarfile.TarInfo(name)
+                entry.size = len(script)
+                package.addfile(entry, BytesIO(script))
     return {"url": archive.as_uri(), "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(), "bin": "."}
 
 
 def recipe(directory, ninja_version="1.13.2"):
     return {"shipping": {"linux-x64": {
         "build_tools": {
-            "cmake": make_tool(directory, "cmake", {
+            "cmake": make_tool(directory, "cmake.tar.gz", {
                 "cmake": "cmake version 4.4.5",
                 "ctest": "ctest version 4.4.5",
             }),
-            "ninja": make_tool(directory, "ninja", {"ninja": ninja_version}),
+            "ninja": make_tool(directory, "ninja.zip", {"ninja": ninja_version}),
         },
         "toolchain": {"cmake_version": "4.4.5", "generator_version": "1.13.2"},
     }}}
 
 
 class NativeBuildToolsTests(unittest.TestCase):
+    def test_transient_download_failures_back_off_before_success(self):
+        delays = []
+        waits_at_attempt = []
+
+        def open_asset(url, *, timeout):
+            waits_at_attempt.append(len(delays))
+            if len(waits_at_attempt) < 4:
+                raise HTTPError(REDIRECT_URL, 618, "jwt:expired", None, None)
+            return addinfourl(BytesIO(b"release bytes"), {}, REDIRECT_URL)
+
+        download = installer(opener=open_asset, sleep=delays.append)["download"]
+        with tempfile.TemporaryDirectory() as scratch, redirect_stderr(StringIO()):
+            archive = Path(scratch) / "tool.zip"
+            download(ASSET_URL, archive)
+            self.assertEqual(archive.read_bytes(), b"release bytes")
+        self.assertEqual(waits_at_attempt, [0, 1, 2, 3])
+        self.assertEqual(len(delays), 3)
+        self.assertTrue(0 < delays[0] < delays[1] < delays[2])
+
+    def test_download_exhaustion_keeps_the_final_http_error(self):
+        delays = []
+        failures = iter([502, 503, 504, 618])
+
+        def unavailable(url, *, timeout):
+            raise HTTPError(REDIRECT_URL, next(failures), "unavailable", None, None)
+
+        download = installer(opener=unavailable, sleep=delays.append)["download"]
+        with tempfile.TemporaryDirectory() as scratch, redirect_stderr(StringIO()):
+            archive = Path(scratch) / "tool.zip"
+            with self.assertRaises(HTTPError) as failure:
+                download(ASSET_URL, archive)
+            self.assertEqual(failure.exception.code, 618)
+            self.assertFalse(archive.exists())
+        self.assertEqual(len(delays), 3)
+
+    def test_body_read_failure_names_the_redirected_host(self):
+        class FailingBody(BytesIO):
+            def read(self, *args):
+                raise TimeoutError()
+
+        def redirected(url, *, timeout):
+            return addinfourl(FailingBody(), {}, REDIRECT_URL)
+
+        download = installer(opener=redirected, sleep=lambda seconds: None)["download"]
+        with tempfile.TemporaryDirectory() as scratch, redirect_stderr(StringIO()) as log:
+            with self.assertRaises(TimeoutError):
+                download(ASSET_URL, Path(scratch) / "tool.zip")
+        self.assertIn(urlsplit(REDIRECT_URL).hostname, log.getvalue())
+        self.assertNotIn(urlsplit(ASSET_URL).hostname, log.getvalue())
+
     def test_returns_paths_to_the_verified_tools(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
             output = root / "tools"
-            tools = INSTALL(recipe(root), "linux-x64", output)
+            tools = installer()["install"](recipe(root), "linux-x64", output)
             self.assertEqual(tools, {"cmake": output / "cmake/cmake", "ctest": output / "cmake/ctest",
                                      "ninja": output / "ninja/ninja"})
 
@@ -47,14 +135,52 @@ class NativeBuildToolsTests(unittest.TestCase):
             settings["shipping"]["linux-x64"]["build_tools"]["cmake"]["sha256"] = "0" * 64
             output = root / "tools"
             with self.assertRaises(ValueError):
-                INSTALL(settings, "linux-x64", output)
+                installer()["install"](settings, "linux-x64", output)
             self.assertEqual(list(output.iterdir()), [])
 
     def test_verified_archive_with_wrong_executable_version_refuses(self):
+        for cache_hit in (False, True):
+            with self.subTest(cache_hit=cache_hit), tempfile.TemporaryDirectory() as scratch:
+                root = Path(scratch)
+                settings = recipe(root, ninja_version="1.12.1")
+                cache = root if cache_hit else None
+                opener = unexpected_download if cache_hit else open_fixture
+                with self.assertRaises(ValueError):
+                    installer(opener=opener)["install"](settings, "linux-x64", root / "tools", archive_cache=cache)
+
+    def test_cached_install_reports_tool_paths_without_downloading(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
-            with self.assertRaises(ValueError):
-                INSTALL(recipe(root, ninja_version="1.12.1"), "linux-x64", root / "tools")
+            settings = recipe(root)
+            cache = root / "archive-cache"
+            installer()["install"](settings, "linux-x64", root / "first-tools", archive_cache=cache)
+            output = root / "second-tools"
+            github_path = root / "github-path"
+            original_path = root / "existing-bin"
+            github_path.write_text(f"{original_path}\n", encoding="utf-8")
+            args = ["install-build-tools.py", "linux-x64", str(output), "--archive-cache", str(cache),
+                    "--github-path", str(github_path)]
+            with patch("native_build_recipe.read_recipe", return_value=settings):
+                main = installer(opener=unexpected_download)["main"]
+            stdout = StringIO()
+            with patch.object(sys, "argv", args), redirect_stdout(stdout):
+                main()
+            tools = dict(line.split("=", 1) for line in stdout.getvalue().splitlines())
+            self.assertEqual(tools, {"cmake": str(output / "cmake/cmake"), "ctest": str(output / "cmake/ctest"),
+                                     "ninja": str(output / "ninja/ninja")})
+            self.assertEqual(github_path.read_text(encoding="utf-8").splitlines(),
+                             [str(original_path), str(output / "cmake"), str(output / "ninja")])
+
+    def test_mismatched_cached_archive_is_replaced(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            settings = recipe(root)
+            cache = root / "archive-cache"
+            cache.mkdir()
+            make_tool(cache, "ninja.zip", {"ninja": "1.12.1"})
+            tools = installer()["install"](settings, "linux-x64", root / "tools", archive_cache=cache)
+            self.assertTrue(tools["ninja"].is_file())
+            self.assertEqual((cache / "ninja.zip").read_bytes(), (root / "ninja.zip").read_bytes())
 
 
 if __name__ == "__main__":

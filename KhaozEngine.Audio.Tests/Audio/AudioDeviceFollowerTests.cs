@@ -1,9 +1,13 @@
+using System.Threading.Tasks;
+using KhaozEngine.Tests.Native;
+using KhaozEngine.Tests.Audio;
 using System;
 using System.Collections.Generic;
 using KhaozEngine.Audio;
 using KhaozEngine.Diagnostics;
 using Silk.NET.OpenAL;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests;
 
@@ -12,8 +16,33 @@ namespace KhaozEngine.Tests;
 /// hand-advanced clock. Before this the OpenAL device was opened once and never looked at again, so switching
 /// speakers to headphones left the game on the speakers and a lost device stayed silent until restart.
 /// </summary>
-public sealed class AudioDeviceFollowerTests
+public sealed class AudioDeviceFollowerTests(ITestOutputHelper output)
 {
+    [NativeFact]
+    public async Task NativeOutputRecoversWithTheSamePlayback() => output.WriteLine(await NativeAudioProbe.Run("restart"));
+
+    [NativeFact]
+    public Task NativeSameBackendRecoveryReportsOnce() => NativeAudioProbe.Run("same-backend");
+
+    [NativeFact]
+    public Task NativePrimeChecksTheFirstMusicExtensionAndRejectsEmptyTracks() => NativeAudioProbe.Run("prime");
+
+    [NativeTheory]
+    [InlineData("native")]
+    [InlineData(null)]
+    public async Task NativeDeviceAbsenceTakesTheSilentRoute(string? provider) =>
+        output.WriteLine(await NativeAudioProbe.Run("missing", provider));
+
+    [NativeTheory]
+    [InlineData("native")]
+    [InlineData(null)]
+    public Task NativeAbiMismatchKeepsItsDiagnostic(string? provider) => NativeAudioProbe.Run("abi", provider);
+
+    [NativeTheory]
+    [InlineData(null)]
+    [InlineData("openal")]
+    public Task AudioProviderStaysFrozenAfterTheFirstSystem(string? provider) => NativeAudioProbe.Run("frozen", provider);
+
     [Fact]
     public void NothingIsCheckedUntilAnIntervalHasPassed()
     {

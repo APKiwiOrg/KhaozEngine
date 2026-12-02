@@ -1,0 +1,1 @@
+libogg (BSD-3-Clause) derives its framing CRC from Ross Williams' public-domain code.

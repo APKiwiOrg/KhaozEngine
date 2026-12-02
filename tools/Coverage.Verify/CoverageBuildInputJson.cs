@@ -27,11 +27,12 @@ public static class CoverageBuildInputJson
         byte[] hostBytes = Asset(root, "host", folder, "$", sourcePaths);
         byte[] mapBytes = Asset(root, "map", folder, "$", sourcePaths);
         var map = HostCoverageMapJson.Read(mapBytes, "map");
-        var parts = GltfLoader.LoadSkinnedPartsWithMaterials(hostBytes, "host", map);
-        GltfSkinnedMeshPart.ValidateCoverageParts(parts[0].Mesh.Coverage!, parts.Select(p => p.Mesh).ToArray());
-        var topology = CoverageRefinement.Build(parts[0].Mesh.Coverage!.Source, map);
+        var parts = GltfLoader.LoadSkinnedCoverageGeometry(hostBytes, "host", map);
+        var coverage = parts[0].Coverage!;
+        GltfSkinnedMeshPart.ValidateCoverageParts(coverage, parts);
+        var topology = CoverageRefinement.Build(coverage.Source, map);
         var binds = Matrices(Get(root, "inverseBind", "$"), "$.inverseBind", 1024);
-        if (binds.Length != parts[0].Mesh.InverseBind.Length || !binds.AsSpan().SequenceEqual(parts[0].Mesh.InverseBind))
+        if (binds.Length != parts[0].InverseBind.Length || !binds.AsSpan().SequenceEqual(parts[0].InverseBind))
             throw Error(CoverageBuildInputRefusal.AssetBinding, "$.inverseBind");
         byte[] configurationBytes = Asset(root, "configuration", folder, "$", sourcePaths);
         string configurationPath = Resolve(Get(root, "configuration", "$"), folder, "$.configuration");

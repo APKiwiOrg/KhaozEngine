@@ -1,0 +1,9 @@
+{
+  "vma": {"all": ["third_party/vma/LICENSE.txt"]},
+  "volk": {"all": ["third_party/volk/LICENSE.md"]},
+  "vulkan-headers": {"all": [
+    "third_party/vulkan-headers/LICENSE.md",
+    "third_party/vulkan-headers/LICENSES/Apache-2.0.txt",
+    "third_party/vulkan-headers/LICENSES/MIT.txt"
+  ]}
+}

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.Versioning;
 using KhaozEngine.Gpu.D3D11.Internal;
+using Vortice.Direct3D;
 using Vortice.D3DCompiler;
 using Vortice.Direct3D11.Shader;
 using Xunit;
@@ -55,7 +56,7 @@ internal sealed class FoliageFxcInspection
         var userVaryings = Expected("TEXCOORD", varyings);
         var withPosition = userVaryings.Append(("SV_POSITION", 0, 4));
 
-        Assert.Equal(Expected("TEXCOORD", VertexWidths), _vertexInputs.Select(row => row.Shape));
+        AssertEndpoint("TEXCOORD", VertexWidths, _vertexInputs);
         Assert.Equal(withPosition, VaryingShapes(_vertexOutputs));
         var expectedPixel = key.IsCaster && _pixelInputs.Length == varyings.Length ? userVaryings : withPosition;
         Assert.Equal(expectedPixel, VaryingShapes(_pixelInputs));
@@ -65,7 +66,7 @@ internal sealed class FoliageFxcInspection
         if (key.HasMotion) targets = [.. targets, 4];
         if (key.Variant.StartsWith("visibility", StringComparison.Ordinal)) targets = [.. targets, 1];
         if (key.Variant.Contains("ambient", StringComparison.Ordinal)) targets = [.. targets, 4];
-        Assert.Equal(Expected("SV_TARGET", targets), _pixelOutputs.Select(row => row.Shape));
+        AssertEndpoint("SV_TARGET", targets, _pixelOutputs);
         Assert.Equal(Enumerable.Range(0, targets.Length), _pixelOutputs.Select(row => row.Register));
     }
 
@@ -80,7 +81,7 @@ internal sealed class FoliageFxcInspection
         void WriteSignature(string stage, Signature[] rows)
         {
             string values = string.Join(";", rows.Select(row =>
-                $"{row.Semantic},{row.Index},{row.Register},{row.Mask:X},{row.ComponentType}"));
+                $"{row.Semantic},{row.Index},{row.Register},{row.Mask:X},{(int)row.ComponentType}"));
             writer.WriteLine($"FOLIAGEFXCSIGNATURE|{name}|{stage}|{values}");
         }
     }
@@ -88,17 +89,21 @@ internal sealed class FoliageFxcInspection
     static (string Semantic, int Index, int Width)[] Expected(string semantic, int[] widths) =>
         widths.Select((width, index) => (semantic, index, width)).ToArray();
 
+    internal static void AssertEndpoint(string semantic, int[] widths, Signature[] reflected) =>
+        Assert.Equal(Expected(semantic, widths).Select(shape => (shape, RegisterComponentType.Float32)),
+            reflected.Select(row => (row.Shape, row.ComponentType)));
+
     // FXC enumerates packed rows in register order, which can place TEXCOORD8 in register 3.
     static IEnumerable<(string Semantic, int Index, int Width)> VaryingShapes(Signature[] rows) =>
         rows.OrderBy(row => row.Semantic == "SV_POSITION").ThenBy(row => row.Index).Select(row => row.Shape);
 
-    readonly record struct Signature(string Semantic, int Index, int Register, uint Mask, int ComponentType)
+    internal readonly record struct Signature(string Semantic, int Index, int Register, uint Mask, RegisterComponentType ComponentType)
     {
         internal (string Semantic, int Index, int Width) Shape => (Semantic, Index, BitOperations.PopCount(Mask));
 
         [SupportedOSPlatform("windows")]
         internal static Signature From(ShaderParameterDescription row) =>
             new(row.SemanticName.ToUpperInvariant(), (int)row.SemanticIndex, (int)row.Register,
-                (uint)row.UsageMask, (int)row.ComponentType);
+                (uint)row.UsageMask, row.ComponentType);
     }
 }

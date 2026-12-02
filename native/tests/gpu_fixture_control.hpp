@@ -120,4 +120,5 @@ enum class gpu_fixture_command : uint8_t {
     advertise_four_samples,
     fail_next_image_creation,
     fail_next_buffer_creation,
+    witness_recorded_commands,
 };

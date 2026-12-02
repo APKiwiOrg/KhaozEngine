@@ -3,12 +3,15 @@
 #include "gpu_fixture_control.hpp"
 #include "gpu_mipmap_observer.hpp"
 #include "gpu_portability_profile.hpp"
+#include "gpu_recorded_command_witness.hpp"
 #include "gpu_transfer_source_observer.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
@@ -83,6 +86,7 @@ struct geometry_lifetime_observer {
 };
 geometry_lifetime_observer geometry_observer;
 khaoz::gpu::test::transfer_source_observer transfer_source;
+khaoz::gpu::test::recorded_command_witness recorded_commands;
 bool lose_submit{};
 std::atomic_bool lose_counter{};
 bool fail_idle{};
@@ -597,6 +601,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_graphics(VkDevice device, VkPipelineCache 
 VKAPI_ATTR void VKAPI_CALL begin_rendering(VkCommandBuffer command, const VkRenderingInfo* rendering) {
     {
         std::lock_guard lock(control);
+        recorded_commands.count();
         mipmaps.begin_rendering(command);
         last_depth_rendering = {};
         if (const auto* depth = rendering->pDepthAttachment; depth != nullptr) {
@@ -620,6 +625,7 @@ VKAPI_ATTR void VKAPI_CALL begin_rendering(VkCommandBuffer command, const VkRend
 VKAPI_ATTR void VKAPI_CALL end_rendering(VkCommandBuffer command) {
     {
         std::lock_guard lock(control);
+        recorded_commands.count();
         mipmaps.end_rendering(command);
     }
     find<PFN_vkCmdEndRendering>(held_device, "vkCmdEndRendering")(command);
@@ -628,9 +634,12 @@ VKAPI_ATTR void VKAPI_CALL end_rendering(VkCommandBuffer command) {
 VKAPI_ATTR void VKAPI_CALL blit_image(VkCommandBuffer command, VkImage source, VkImageLayout read, VkImage target,
                                       VkImageLayout write, uint32_t count, const VkImageBlit* regions,
                                       VkFilter filter) {
-    if (source == target) {
+    {
         std::lock_guard lock(control);
-        mipmaps.blit(command, source, std::span(regions, count));
+        if (!recorded_commands.forwards())
+            return;
+        if (source == target)
+            mipmaps.blit(command, source, std::span(regions, count));
     }
     find<PFN_vkCmdBlitImage>(held_device, "vkCmdBlitImage")(command, source, read, target, write, count, regions,
                                                             filter);
@@ -694,6 +703,8 @@ VKAPI_ATTR void VKAPI_CALL clear_color_image(VkCommandBuffer command, VkImage im
 VKAPI_ATTR void VKAPI_CALL pipeline_barrier(VkCommandBuffer command, const VkDependencyInfo* dependency) {
     {
         std::lock_guard lock(control);
+        if (!recorded_commands.forwards())
+            return;
         if (dependency->imageMemoryBarrierCount != 0)
             mipmaps.observe(command, std::span(dependency->pImageMemoryBarriers, dependency->imageMemoryBarrierCount));
         if (write_observer.armed && dependency->bufferMemoryBarrierCount != 0) {
@@ -738,6 +749,8 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source,
                                        const VkBufferCopy* regions) {
     {
         std::lock_guard lock(control);
+        if (!recorded_commands.forwards())
+            return;
         if (count != 0)
             transfer_source.observe(source);
         if (write_observer.armed && count != 0) {
@@ -751,6 +764,67 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source,
         }
     }
     find<PFN_vkCmdCopyBuffer>(held_device, "vkCmdCopyBuffer")(command, source, target, count, regions);
+}
+
+enum class witnessed : uint8_t {
+    begin_rendering,
+    end_rendering,
+    barrier,
+    copy_buffer,
+    copy_image,
+    resolve_image,
+    copy_buffer_to_image,
+    copy_image_to_buffer,
+    blit_image,
+};
+
+constexpr std::array witnessed_names{
+    "vkCmdBeginRendering", "vkCmdEndRendering",      "vkCmdPipelineBarrier2",  "vkCmdCopyBuffer", "vkCmdCopyImage",
+    "vkCmdResolveImage",   "vkCmdCopyBufferToImage", "vkCmdCopyImageToBuffer", "vkCmdBlitImage",
+};
+
+// One forwarding hook per witnessed command and lookup path. Rendering scopes always reach the driver.
+template <witnessed Command, bool Device, class... Args> VKAPI_ATTR void VKAPI_CALL witnessed_command(Args... args) {
+    {
+        std::lock_guard lock(control);
+        if (!recorded_commands.forwards() && Command > witnessed::end_rendering)
+            return;
+    }
+    const auto* name = witnessed_names.at(static_cast<size_t>(Command));
+    const auto address = Device ? device_proc(held_device, name) : instance_proc(held_instance, name);
+    entry_point<void(VKAPI_PTR*)(Args...)>(address)(args...);
+}
+
+template <witnessed Command, bool Device, class... Args>
+PFN_vkVoidFunction witness(void(VKAPI_PTR* /*signature*/)(Args...)) {
+    return entry_point<PFN_vkVoidFunction>(&witnessed_command<Command, Device, Args...>);
+}
+
+template <bool Device> PFN_vkVoidFunction witness_transfer(std::string_view symbol) {
+    if (symbol == "vkCmdCopyImage")
+        return witness<witnessed::copy_image, Device>(PFN_vkCmdCopyImage{});
+    if (symbol == "vkCmdResolveImage")
+        return witness<witnessed::resolve_image, Device>(PFN_vkCmdResolveImage{});
+    if (symbol == "vkCmdCopyBufferToImage")
+        return witness<witnessed::copy_buffer_to_image, Device>(PFN_vkCmdCopyBufferToImage{});
+    if (symbol == "vkCmdCopyImageToBuffer")
+        return witness<witnessed::copy_image_to_buffer, Device>(PFN_vkCmdCopyImageToBuffer{});
+    return nullptr;
+}
+
+// The managed control asks the exported device lookup directly, which installs no other command observer.
+PFN_vkVoidFunction witness_direct_command(std::string_view symbol) {
+    if (symbol == "vkCmdBeginRendering")
+        return witness<witnessed::begin_rendering, false>(PFN_vkCmdBeginRendering{});
+    if (symbol == "vkCmdEndRendering")
+        return witness<witnessed::end_rendering, false>(PFN_vkCmdEndRendering{});
+    if (symbol == "vkCmdPipelineBarrier2")
+        return witness<witnessed::barrier, false>(PFN_vkCmdPipelineBarrier2{});
+    if (symbol == "vkCmdCopyBuffer")
+        return witness<witnessed::copy_buffer, false>(PFN_vkCmdCopyBuffer{});
+    if (symbol == "vkCmdBlitImage")
+        return witness<witnessed::blit_image, false>(PFN_vkCmdBlitImage{});
+    return witness_transfer<false>(symbol);
 }
 
 // Vulkan fixes the adjacent first-binding and binding-count types.
@@ -851,6 +925,8 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(pipeline_barrier);
     if (symbol == "vkCmdCopyBuffer")
         return entry_point<PFN_vkVoidFunction>(copy_buffer);
+    if (const auto transfer = witness_transfer<true>(symbol); transfer != nullptr)
+        return transfer;
     if (symbol == "vkCmdBindVertexBuffers")
         return entry_point<PFN_vkVoidFunction>(bind_vertex_buffers);
     if (symbol == "vkCmdBindIndexBuffer")
@@ -1077,6 +1153,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::fail_next_buffer_creation:
         fail_next_buffer_creation = true;
         break;
+    case gpu_fixture_command::witness_recorded_commands:
+        recorded_commands.arm();
+        break;
     case gpu_fixture_command::deny_cube_arrays:
         deny_next_cube_arrays = true;
         break;
@@ -1131,6 +1210,11 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_mipmap_view_s
 
 extern "C" __attribute__((visibility("default"))) float gpu_fixture_sampler_lod_bias() {
     return portability.sampler_bias();
+}
+
+extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_recorded_commands() {
+    std::lock_guard lock(control);
+    return recorded_commands.disarm();
 }
 
 extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_transfer_source_state() {
@@ -1272,6 +1356,8 @@ vkGetDeviceProcAddr(VkDevice device, const char* name) {
         return entry_point<PFN_vkVoidFunction>(create_image);
     if (std::string_view{name} == "vkCreateBuffer")
         return entry_point<PFN_vkVoidFunction>(create_buffer);
+    if (const auto command = witness_direct_command(name); command != nullptr)
+        return command;
     const auto query = entry_point<PFN_vkGetDeviceProcAddr>(instance_proc(held_instance, "vkGetDeviceProcAddr"));
     return query == nullptr ? nullptr : query(device, name);
 }

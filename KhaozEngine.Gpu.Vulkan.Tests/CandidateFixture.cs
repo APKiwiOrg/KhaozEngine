@@ -57,6 +57,7 @@ internal sealed class CandidateFixture : IDisposable
         AdvertiseFourSamples = 64,
         FailNextImageCreation = 65,
         FailNextBufferCreation = 66,
+        WitnessRecordedCommands = 67,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -99,6 +100,14 @@ internal sealed class CandidateFixture : IDisposable
     delegate int CompleteWork();
 
     internal enum TransferSource : uint { Unobserved, Live, Released }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    delegate uint ReadRecordedCommands();
+
+    /// <summary>Ends the armed witness and returns how many recording commands it saw.</summary>
+    internal uint RecordedCommands()
+        => Marshal.GetDelegateForFunctionPointer<ReadRecordedCommands>(
+            NativeLibrary.GetExport(_library, "gpu_fixture_recorded_commands"))();
 
     internal uint TransferSourceState()
         => Marshal.GetDelegateForFunctionPointer<ReadTransferSourceState>(

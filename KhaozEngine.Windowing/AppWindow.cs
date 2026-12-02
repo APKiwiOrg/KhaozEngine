@@ -8,24 +8,19 @@ using Silk.NET.Core;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Windowing;
-using Silk.NET.Windowing.Glfw;
 using KhaozEngine.Gpu;
 using SilkKey = Silk.NET.Input.Key;
 using SilkMouseButton = Silk.NET.Input.MouseButton;
 
 namespace KhaozEngine.Windowing
 {
-    /// <summary>
-    /// Owns the Silk.NET window + input + frame loop (GLFW natives bundled per-RID, so no <c>brew install sdl2</c>), the engine GPU
-    /// device (<see cref="IGpuDevice"/>, backend GPU types hidden behind the KhaozEngine.Gpu seam), and presentation. The
-    /// swapchain comes from the native window handle via <see cref="GpuDeviceContext.CreateForWindow(in GpuWindowHandle, uint, uint, bool)"/>, on the backend
-    /// <see cref="GpuBackendSelector"/> picked, which <see cref="BackendSelection"/> reports with its provenance. Each frame pumps
-    /// Silk input into an engine-native <see cref="InputState"/>, clears the swapchain, runs the callback, and presents.
-    /// </summary>
+    /// <summary>Owns a desktop window, its input snapshots, and the GPU device and presentation loop.</summary>
     public sealed partial class AppWindow : IDisposable, IDisplaySettings
     {
-        readonly IWindow _window;
-        readonly IInputContext _input;
+        readonly IWindow? _window;
+        IWindow SilkWindow => _window!;
+        readonly IInputContext? _input;
+        IInputContext SilkInput => _input!;
         readonly GpuDeviceContext _gpu;
         readonly IGpuDevice _device;
         readonly IGpuCommandList _cl;
@@ -57,8 +52,8 @@ namespace KhaozEngine.Windowing
         /// <summary>Physical framebuffer (drawable) size in pixels - the actual resolution the swapchain renders at
         /// (e.g. 2x the logical size on a HiDPI/Retina display). This is the 3D scene's real render resolution;
         /// if it is below the monitor's native pixels, the OS is upscaling the window.</summary>
-        public int FramebufferWidth => _window.FramebufferSize.X;
-        public int FramebufferHeight => _window.FramebufferSize.Y;
+        public int FramebufferWidth => UsesNativeWindow ? ReadNativeMetrics().drawable_width : SilkWindow.FramebufferSize.X;
+        public int FramebufferHeight => UsesNativeWindow ? ReadNativeMetrics().drawable_height : SilkWindow.FramebufferSize.Y;
         /// <summary>Logical window size in points: the framebuffer divided by the window's OS content scale, the same
         /// size <see cref="Frame.LogicalWidth"/> reports. Falls back to the window-coordinate size when the scale is
         /// unavailable. Window placement uses <see cref="WindowWidth"/> / <see cref="WindowHeight"/> instead. Each read
@@ -80,7 +75,8 @@ namespace KhaozEngine.Windowing
         {
             get
             {
-                _rumble ??= new Rumble.RumbleDriver(new SilkRumbleOutput(_input));
+                _rumble ??= UsesNativeWindow ? Windowing.Rumble.NoopRumble.Instance
+                    : new Rumble.RumbleDriver(new SilkRumbleOutput(SilkInput));
                 return _rumble;
             }
         }
@@ -163,14 +159,7 @@ namespace KhaozEngine.Windowing
             }
         }
 
-        /// <summary>
-        /// How the window occupies the display (<see cref="Windowing.WindowMode.Windowed"/> /
-        /// <see cref="Windowing.WindowMode.BorderlessFullscreen"/> /
-        /// <see cref="Windowing.WindowMode.ExclusiveFullscreen"/>). Settable at runtime: the setter drives the Silk
-        /// window's state / border / geometry (policy computed by <see cref="WindowModePlanner"/>) and the swapchain
-        /// follows the new framebuffer size via the existing <c>FramebufferResize</c> hook. The HiDPI framebuffer
-        /// semantics are unchanged (the swapchain is always sized to the physical drawable, not the logical size).
-        /// </summary>
+        /// <summary>Gets or sets the active display mode, including OS fullscreen transitions under the SDL provider.</summary>
         public WindowMode WindowMode
         {
             get => _windowMode;
@@ -179,9 +168,9 @@ namespace KhaozEngine.Windowing
 
         /// <summary>Current window width in GLFW window coordinates (points on Cocoa and Wayland, pixels on Win32 and
         /// X11), the unit placement and <see cref="Resize"/> use.</summary>
-        public int WindowWidth => _window.Size.X;
+        public int WindowWidth => UsesNativeWindow ? ReadNativeMetrics().bounds.width : SilkWindow.Size.X;
         /// <summary>Current window height in GLFW window coordinates (see <see cref="WindowWidth"/>).</summary>
-        public int WindowHeight => _window.Size.Y;
+        public int WindowHeight => UsesNativeWindow ? ReadNativeMetrics().bounds.height : SilkWindow.Size.Y;
 
         /// <summary>
         /// Set the windowed size in window coordinates (see <see cref="WindowWidth"/>). In
@@ -193,23 +182,29 @@ namespace KhaozEngine.Windowing
         public void Resize(int width, int height)
         {
             if (width <= 0 || height <= 0) return;
+            if (UsesNativeWindow) RefreshNativeFullscreen();
             _windowedSize = new Vector2D<int>(width, height);
+            if (UsesNativeWindow && _windowMode == WindowMode.ExclusiveFullscreen)
+                _nativeRestoreSizeOnExit = true;
             if (_windowMode == WindowMode.Windowed)
-                _window.Size = _windowedSize; // FramebufferResize -> ResizeSwapchain keeps the swapchain in step.
+                SetWindowSize(_windowedSize.X, _windowedSize.Y, rememberIfInterrupted: true);
         }
 
         /// <summary>Current window top-left X in virtual-desktop (screen) coordinates.</summary>
-        public int WindowX => _window.Position.X;
+        public int WindowX => UsesNativeWindow ? ReadNativeMetrics().bounds.x : SilkWindow.Position.X;
         /// <summary>Current window top-left Y in virtual-desktop (screen) coordinates.</summary>
-        public int WindowY => _window.Position.Y;
+        public int WindowY => UsesNativeWindow ? ReadNativeMetrics().bounds.y : SilkWindow.Position.Y;
 
         /// <summary>Move the window top-left to (<paramref name="x"/>, <paramref name="y"/>) in virtual-desktop
         /// coordinates. Applied immediately when windowed; in a fullscreen mode it is remembered as the windowed
         /// position to restore when returning to windowed (symmetric with <see cref="Resize"/>).</summary>
         public void MoveTo(int x, int y)
         {
+            if (UsesNativeWindow) RefreshNativeFullscreen();
             _windowedPos = new Vector2D<int>(x, y);
-            if (_windowMode == WindowMode.Windowed) _window.Position = _windowedPos.Value;
+            if (UsesNativeWindow && _windowMode == WindowMode.ExclusiveFullscreen)
+                _nativeRestorePositionOnExit = true;
+            if (_windowMode == WindowMode.Windowed) SetWindowPosition(x, y, rememberIfInterrupted: true);
         }
 
         /// <summary>The connected monitors (index, name, bounds in window coordinates); empty on headless / no display.</summary>
@@ -229,7 +224,7 @@ namespace KhaozEngine.Windowing
             var (x, y) = WindowPlacement.CenterOn(m, WindowWidth, WindowHeight);
             if (_windowMode == WindowMode.BorderlessFullscreen)
             {
-                // Cover the chosen monitor directly from its bounds (no _window.Monitor pinning needed).
+                // Cover the chosen monitor directly from its bounds (no SilkWindow.Monitor pinning needed).
                 RealizePlan(WindowModePlanner.Compute(WindowMode.BorderlessFullscreen,
                     m.X, m.Y, m.Width, m.Height, _windowedSize.X, _windowedSize.Y));
                 _windowedPos = new Vector2D<int>(x, y); // remembered for a later return to windowed
@@ -251,6 +246,7 @@ namespace KhaozEngine.Windowing
         /// <see cref="WindowPlacement"/>.</summary>
         IReadOnlyList<MonitorInfo> EnumerateMonitors()
         {
+            if (UsesNativeWindow) return EnumerateNativeMonitors();
             var list = new List<MonitorInfo>();
             try
             {
@@ -285,7 +281,7 @@ namespace KhaozEngine.Windowing
         /// </summary>
         public void ApplyDisplay(in DisplaySettings settings)
         {
-            if (settings.WindowMode != _windowMode) ApplyWindowMode(settings.WindowMode);
+            if (settings.WindowMode != _windowMode || _nativeOutstandingFullscreen.HasValue) ApplyWindowMode(settings.WindowMode);
             if (settings.Width > 0 && settings.Height > 0) Resize(settings.Width, settings.Height);
             if (settings.HasPosition)
             {
@@ -302,16 +298,25 @@ namespace KhaozEngine.Windowing
         /// exclusive fullscreen the monitor is pinned first so the OS gives this window a display.</summary>
         void ApplyWindowMode(WindowMode mode)
         {
-            var (mx, my, mw, mh) = CurrentMonitorBounds();
-            WindowModePlan plan = WindowModePlanner.Compute(mode, mx, my, mw, mh,
-                _windowedSize.X, _windowedSize.Y,
-                _windowedPos.HasValue, _windowedPos?.X ?? 0, _windowedPos?.Y ?? 0);
-
+            if (UsesNativeWindow)
+            {
+                ApplyNativeMode(mode);
+                return;
+            }
+            WindowModePlan plan = ComputeWindowModePlan(mode);
             if (mode == WindowMode.ExclusiveFullscreen)
-                _window.Monitor ??= Monitor.GetMainMonitor(_window);
+                SilkWindow.Monitor ??= Monitor.GetMainMonitor(_window);
 
             RealizePlan(plan);
             _windowMode = mode;
+        }
+
+        WindowModePlan ComputeWindowModePlan(WindowMode mode)
+        {
+            var (mx, my, mw, mh) = CurrentMonitorBounds();
+            return WindowModePlanner.Compute(mode, mx, my, mw, mh,
+                _windowedSize.X, _windowedSize.Y,
+                _windowedPos.HasValue, _windowedPos?.X ?? 0, _windowedPos?.Y ?? 0);
         }
 
         /// <summary>Write a <see cref="WindowModePlan"/> onto the Silk window: border, then state (enter/leave
@@ -319,19 +324,29 @@ namespace KhaozEngine.Windowing
         /// <see cref="MoveToMonitor"/> (which computes a borderless plan for a specific monitor's bounds).</summary>
         void RealizePlan(WindowModePlan plan)
         {
-            _window.WindowBorder = plan.Border == WindowBorderTarget.Hidden ? WindowBorder.Hidden : WindowBorder.Resizable;
-            _window.WindowState = plan.State == WindowStateTarget.Fullscreen ? WindowState.Fullscreen : WindowState.Normal;
-            if (plan.SetSize) _window.Size = new Vector2D<int>(plan.Width, plan.Height);
-            if (plan.SetPosition) _window.Position = new Vector2D<int>(plan.X, plan.Y);
+            if (UsesNativeWindow)
+            {
+                RealizeNativePlan(plan);
+                return;
+            }
+            SilkWindow.WindowBorder = plan.Border == WindowBorderTarget.Hidden ? WindowBorder.Hidden : WindowBorder.Resizable;
+            SilkWindow.WindowState = plan.State == WindowStateTarget.Fullscreen ? WindowState.Fullscreen : WindowState.Normal;
+            if (plan.SetSize) SetWindowSize(plan.Width, plan.Height);
+            if (plan.SetPosition) SetWindowPosition(plan.X, plan.Y);
         }
 
         /// <summary>The bounds of the window's current monitor (or the primary monitor when the window has none, i.e.
         /// windowed), in window coordinates; (0,0,0,0) when it cannot be determined (headless / no display).</summary>
         (int X, int Y, int W, int H) CurrentMonitorBounds()
         {
+            if (UsesNativeWindow)
+            {
+                var bounds = ReadNativeDisplay(ReadNativeMetrics().display_id).bounds;
+                return (bounds.x, bounds.y, bounds.width, bounds.height);
+            }
             try
             {
-                IMonitor? m = _window.Monitor ?? Monitor.GetMainMonitor(_window);
+                IMonitor? m = SilkWindow.Monitor ?? Monitor.GetMainMonitor(_window);
                 if (m == null) return (0, 0, 0, 0);
                 var b = m.Bounds;
                 return (b.Origin.X, b.Origin.Y, b.Size.X, b.Size.Y);
@@ -355,9 +370,10 @@ namespace KhaozEngine.Windowing
         /// <see cref="Windowing.FrameCap.Resolve"/>, which takes this as a plain int so it stays headless-testable.</summary>
         int DisplayRefreshHz()
         {
+            if (UsesNativeWindow) return (int)MathF.Round(ReadNativeDisplay(ReadNativeMetrics().display_id).refresh_hz);
             try
             {
-                IMonitor? m = _window.Monitor ?? Monitor.GetMainMonitor(_window);
+                IMonitor? m = SilkWindow.Monitor ?? Monitor.GetMainMonitor(_window);
                 int? hz = m?.VideoMode.RefreshRate;
                 return hz is > 0 ? hz.Value : 0;
             }
@@ -383,88 +399,6 @@ namespace KhaozEngine.Windowing
         public AppWindow(string title, int width, int height, PresentMode presentMode, int frameCapHz = 0)
             : this(title, width, height, presentMode, frameCapHz > 0 ? FrameCap.Hz(frameCapHz) : FrameCap.Uncapped) { }
 
-        /// <summary>
-        /// Create a window selecting how it presents (<paramref name="presentMode"/>) and the frame-cap intent
-        /// (<paramref name="frameCap"/>): <see cref="Windowing.FrameCap.Auto"/> (backend-aware default),
-        /// <see cref="Windowing.FrameCap.Uncapped"/>, or a fixed <see cref="Windowing.FrameCap.Hz"/>, changeable
-        /// later via <see cref="FrameCap"/>. A false <paramref name="focusOnLaunch"/> creates the window without
-        /// keyboard focus and without raising it over the foreground app (<c>KE_WINDOW_FOCUS</c> outranks it).
-        /// <para><paramref name="backendPreference"/> is the player's stored graphics-backend choice, handed in as
-        /// data (this package reads no settings file). It outranks the OS probe, is outranked by
-        /// <c>KE_GRAPHICS_BACKEND</c>, and a preference whose device cannot be created falls back to the platform
-        /// default, which <see cref="BackendSelection"/> reports as <see cref="GpuBackendSource.FallbackAfterFailure"/>.</para>
-        /// </summary>
-        public AppWindow(string title, int width, int height, PresentMode presentMode, FrameCap frameCap,
-            GpuBackendKind? backendPreference = null, bool focusOnLaunch = true)
-        {
-            // WinExe support, belt-and-suspenders for a bare AppWindow host (one with no GameApp facade): a
-            // Windows-subsystem exe has no console, so surface diagnostics like the Metal-vsync warning below
-            // (written to Console.Error) would be lost. Attach the parent console before anything writes. The
-            // one-shot guard means that when GameApp already made this call (with the opt-out applied), this is a
-            // no-op; a game that opted out is honoured. No-op off Windows / for a console exe / with no parent
-            // console; never throws.
-            KhaozEngine.Platform.WindowsConsole.EnsureParentConsoleAttached();
-
-            _requestedCap = frameCap;
-            _presentMode = presentMode;
-            _windowedSize = new Vector2D<int>(width, height);
-            // KE_MAX_FRAMES: render N frames then close (lets a windowed smoke test run a few frames + exit cleanly).
-            _maxFrames = int.TryParse(Environment.GetEnvironmentVariable("KE_MAX_FRAMES"), out int mf) && mf > 0 ? mf : 0;
-
-            GlfwWindowing.RegisterPlatform();
-            var opts = WindowOptions.Default with
-            {
-                Size = new Vector2D<int>(width, height),
-                Title = title,
-                // We drive the GPU ourselves through KhaozEngine.Gpu; Silk must not create a GL/Vulkan context.
-                API = GraphicsAPI.None,
-                // Born HIDDEN. On Windows the taskbar button is created when the window is first shown and is
-                // keyed to whatever icon the window has at that instant; if we show it before SetIcon runs, the
-                // button is stuck with GLFW's generic default (WM_SETICON later refreshes the title bar but not
-                // an already-created taskbar button). So the host applies the runtime icon while hidden, then
-                // calls Show() - GameApp does this automatically. Run() also shows, so a bare AppWindow host that
-                // never calls Show() still gets a visible window.
-                IsVisible = false,
-            };
-            _window = Window.Create(opts);
-            InitializeWithLaunchHints(focusOnLaunch); // AppWindow.Launch.cs: the GLFW focus hints, then Initialize().
-
-            GpuWindowHandle handle = BuildHandle(_window);
-            // The one engine-owned registration, since 18.0.0. KhaozEngine.Gpu builds no device of its own any
-            // more, so a windowed game with no backend registered would throw at the very next line. This is
-            // what makes a repin need no startup line in the game. The preference is handed in rather than left
-            // out: the next line asks for whatever it and KE_GRAPHICS_BACKEND resolve to, so registering blind
-            // to it would leave the kind that WAS asked for missing. Nothing already registered is touched.
-            GpuBackends.RegisterResolvedIfUnregistered(backendPreference);
-            _gpu = GpuDeviceContext.CreateForWindow(handle, (uint)width, (uint)height,
-                syncToVerticalBlank: presentMode == PresentMode.Vsync, preferredBackend: backendPreference);
-            _device = _gpu.GpuDevice;
-            _cl = _device.Factory.CreateCommandList();
-
-            // Resolve the frame cap now that the backend + device + window exist (Auto is backend-aware, and needs the
-            // live display refresh). Also arms the one-time Metal-vsync warning for an explicit uncapped + vsync choice.
-            ApplyFrameCap();
-
-            // Resize the swapchain to the drawable (framebuffer) size, not the logical window size.
-            _window.FramebufferResize += s => _device.ResizeSwapchain((uint)s.X, (uint)s.Y);
-
-            _input = _window.CreateInput();
-            WireInput();
-
-            // Wire the GLFW text clipboard into Platform.Clipboard. Platform is BCL-only and can't reference
-            // Silk, so AppWindow (which owns the GLFW window) registers the provider; this is what makes text
-            // get/set work on Windows and Linux, and is the primary text path on macOS too. Capture the native
-            // GLFW handle by value (no `this` capture); Dispose clears the provider before GLFW is torn down.
-            nint glfwWindow = _window.Native?.Glfw ?? 0;
-            if (glfwWindow != 0)
-            {
-                Clipboard.RegisterTextProvider(
-                    () => GlfwClipboard.ReadText(glfwWindow),
-                    text => GlfwClipboard.WriteText(glfwWindow, text));
-            }
-            WireNativeGestures();
-        }
-
         static GpuWindowHandle BuildHandle(IWindow window)
         {
             var native = window.Native ?? throw new NotSupportedException("Silk window exposed no native handle.");
@@ -489,8 +423,17 @@ namespace KhaozEngine.Windowing
             throw new NotSupportedException("Unsupported windowing platform for the Silk to GPU bridge.");
         }
 
-        public bool Exists => !_window.IsClosing;
-        public void Close() => _window.Close();
+        public bool Exists => UsesNativeWindow ? !_nativeClosed : !SilkWindow.IsClosing;
+
+        public void Close()
+        {
+            if (UsesNativeWindow)
+            {
+                RequireNativeOwner();
+                _nativeClosed = true;
+            }
+            else SilkWindow.Close();
+        }
 
         /// <summary>
         /// Reveal the window (it is born hidden - see the ctor). Call once the runtime icon has been applied so
@@ -503,8 +446,9 @@ namespace KhaozEngine.Windowing
         public void Show()
         {
             if (_shown) return;
+            if (UsesNativeWindow) ShowNativeWindow();
+            else SilkWindow.IsVisible = true;
             _shown = true;
-            _window.IsVisible = true;
         }
 
         /// <summary>
@@ -522,7 +466,12 @@ namespace KhaozEngine.Windowing
         public unsafe void RequestForeground()
         {
             if (!Exists) return;
-            nint glfwWindow = _window.Native?.Glfw ?? 0;
+            if (UsesNativeWindow)
+            {
+                RequestNativeForeground();
+                return;
+            }
+            nint glfwWindow = SilkWindow.Native?.Glfw ?? 0;
             if (glfwWindow == 0) return;
 
             try
@@ -576,23 +525,14 @@ namespace KhaozEngine.Windowing
         public static bool ProcessHasConsole
             => KhaozEngine.Platform.WindowsConsole.HasConsole;
 
-        /// <summary>
-        /// Set the runtime window/taskbar icon from one or more already-decoded RGBA8 images (supply 16/32/48...
-        /// and GLFW picks per DPI; a single image is fine). Safe to call any time after construction - the native
-        /// handle exists from the ctor on. Passing nothing (or an empty list) is a no-op.
-        /// <para><b>Platform:</b> Windows and Linux/X11 apply it to the title bar + taskbar at runtime.
-        /// On macOS GLFW ignores window icons, so this is a deliberate no-op (never throws).
-        /// Use <see cref="SetMacDockIcon"/> for the Cocoa Dock icon. The Windows
-        /// .exe icon shown when the app is not running is a per-consumer <c>&lt;ApplicationIcon&gt;</c>, independent
-        /// of this API.</para>
-        /// </summary>
+        /// <summary>Sets runtime window and taskbar icons from decoded RGBA8 images on Windows and X11.</summary>
         public void SetIcon(params WindowIcon[] icons)
         {
-            // macOS: glfwSetWindowIcon is unsupported on Cocoa. Skip entirely so it can never raise a GLFW error.
-            if (OperatingSystem.IsMacOS()) return;
+            if (OperatingSystem.IsMacOS() || icons is null || icons.Length == 0) return;
+            if (UsesNativeWindow) { SetNativeIcon(icons); return; }
             var raw = ToRawImages(icons);
             if (raw.Length == 0) return;
-            _window.SetWindowIcon(raw); // WM_SETICON: title bar + Alt-Tab. Does NOT touch the taskbar button.
+            SilkWindow.SetWindowIcon(raw); // WM_SETICON: title bar + Alt-Tab. Does NOT touch the taskbar button.
 
             // Windows taskbar button: it reads the window CLASS icon (GCLP_HICON), which glfwSetWindowIcon leaves as
             // GLFW's generic default (a .NET <ApplicationIcon> is not named "GLFW_ICON", so GLFW never picks it up).
@@ -600,7 +540,7 @@ namespace KhaozEngine.Windowing
             // the window is still hidden (born hidden, revealed by Show()), so the taskbar button - created on first
             // show - is born with the right icon. No-op off Windows / with no native HWND; never throws.
             if (OperatingSystem.IsWindows())
-                KhaozEngine.Platform.WindowsWindowIcon.TrySyncTaskbarIconFromWindow(_window.Native?.Win32?.Hwnd ?? 0);
+                KhaozEngine.Platform.WindowsWindowIcon.TrySyncTaskbarIconFromWindow(SilkWindow.Native?.Win32?.Hwnd ?? 0);
         }
 
         /// <summary>
@@ -633,17 +573,17 @@ namespace KhaozEngine.Windowing
             // reports a live cursor while unfocused, so without this consumers would see hover/clicks as if focused.
             // Losing focus also releases everything currently held (see InputAccumulator.OnFocusChanged), because the
             // OS can swallow the matching key-up while the window is in the background.
-            _window.FocusChanged += _accumulator.OnFocusChanged;
+            SilkWindow.FocusChanged += _accumulator.OnFocusChanged;
             // Track OS minimize (iconify) so the frame loop can skip render + present while minimized (the window has
             // no drawable then) and idle. StateChanged also reports Maximized/Fullscreen/Normal. Only Minimized matters
             // here. Per the input hard rule, AppWindow is the only class touching the Silk window statics.
-            _window.StateChanged += state => _minimized = state == WindowState.Minimized;
-            foreach (IKeyboard kb in _input.Keyboards)
+            SilkWindow.StateChanged += state => _minimized = state == WindowState.Minimized;
+            foreach (IKeyboard kb in SilkInput.Keyboards)
             {
                 kb.KeyDown += (_, key, _) => { if (MapKey(key, out Key k)) _accumulator.OnKeyDown(k); };
                 kb.KeyUp += (_, key, _) => { if (MapKey(key, out Key k)) _accumulator.OnKeyUp(k); };
             }
-            foreach (IMouse m in _input.Mice)
+            foreach (IMouse m in SilkInput.Mice)
             {
                 m.MouseDown += (_, btn) => { if (MapMouse(btn, out MouseButton b)) _accumulator.OnMouseDown(b); };
                 m.MouseUp += (_, btn) => { if (MapMouse(btn, out MouseButton b)) _accumulator.OnMouseUp(b); };
@@ -658,7 +598,7 @@ namespace KhaozEngine.Windowing
         /// This window does the platform reads, the accumulator owns the state machine.</summary>
         InputState BuildInput()
         {
-            var mice = _input.Mice;
+            var mice = SilkInput.Mice;
             bool hasMouse = mice.Count > 0;
             // Silk/GLFW report the cursor in LOGICAL points, while the render viewport (Frame.Width/Height ->
             // DesignViewport / SpriteBatch.Begin) is in FRAMEBUFFER pixels. On a HiDPI display (Retina Mac at 2x,
@@ -667,8 +607,8 @@ namespace KhaozEngine.Windowing
             Vector2 pos = hasMouse ? ToFramebuffer(mice[0].Position) : Vector2.Zero;
 
             return _accumulator.Snapshot(
-                pos, hasMouse, _window.FramebufferSize.X, _window.FramebufferSize.Y,
-                _gamepads.Read(_input.Gamepads), _pointerCaptured, FramebufferScale());
+                pos, hasMouse, SilkWindow.FramebufferSize.X, SilkWindow.FramebufferSize.Y,
+                _gamepads.Read(SilkInput.Gamepads), _pointerCaptured, FramebufferScale());
         }
 
         /// <summary>Scale a logical-point cursor position into framebuffer pixels (DPI factor per axis; 1x = identity).</summary>
@@ -743,12 +683,11 @@ namespace KhaozEngine.Windowing
 
         public void Dispose()
         {
+            if (UsesNativeWindow && !BeginNativeDisposal()) return;
             ExceptionDispatchInfo? error = null;
-            try { _nativeGestures?.Dispose(); }
+            try { if (UsesNativeWindow) DetachNativeGestures(); else _nativeGestures?.Dispose(); }
             catch (Exception failure) { error ??= ExceptionDispatchInfo.Capture(failure); }
-            // Unregister the GLFW clipboard provider before GLFW is torn down so a later Clipboard call can
-            // never dereference this window's freed GLFW handle.
-            try { Clipboard.ClearTextProvider(); } catch { }
+            System.Threading.Interlocked.Exchange(ref _clipboardRegistration, null)?.Dispose();
             try { _rumble?.StopAll(); } catch { } // leave no motor buzzing after teardown
             try { _input?.Dispose(); } catch { }
             try { _frame.DisposeSubmission(); }
@@ -757,6 +696,8 @@ namespace KhaozEngine.Windowing
             try { _cl?.Dispose(); } catch { }
             try { _gpu?.Dispose(); } catch { }
             try { _window?.Dispose(); } catch { }
+            try { if (UsesNativeWindow) DestroyNativeWindow(); }
+            catch (Exception failure) { error ??= ExceptionDispatchInfo.Capture(failure); }
             error?.Throw();
         }
     }

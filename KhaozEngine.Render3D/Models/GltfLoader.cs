@@ -86,15 +86,7 @@ namespace KhaozEngine.Render3D
         public static IReadOnlyList<GltfNamedNode> LoadNamedNodes(string path)
             => GltfNamedNodeReader.Read(LoadModel(path));
 
-        /// <summary>Opt-in convenience: load a rigid glb/glTF AND auto-read its first textured material's baseColor,
-        /// normal, and metallicRoughness textures, decoded to raw RGBA8 (no GPU - the returned
-        /// <see cref="GltfMaterialMaps"/> holds CPU pixels). The <see cref="GltfMesh"/> is byte-identical to
-        /// <see cref="Load"/>; only the extra maps are new. Upload them with <see cref="Scene3D.LoadSurfaceMaps"/>
-        /// (or the <see cref="Scene3D.LoadMesh(GltfMesh,GltfMaterialMaps)"/> overload). A material with no textures -
-        /// or one whose images are missing/external-unresolved/undecodable - yields an all-absent
-        /// <see cref="GltfMaterialMaps"/> (<see cref="GltfMaterialMaps.IsEmpty"/>), never a throw, so this degrades
-        /// to the untextured render. Embedded GLB images and external image files (resolved by SharpGLTF relative to
-        /// the glb on load) are both read.</summary>
+        /// <summary>Loads a rigid glb/glTF with its first textured material's maps as RGBA8. Absent, corrupt or unsupported image data is an absent map, and an unavailable native image library throws <see cref="KhaozEngine.Render2D.ImageDecodeException"/>.</summary>
         public static (GltfMesh Mesh, GltfMaterialMaps Maps) LoadWithMaterial(string path)
             => LoadWithMaterial(path, null);
 

@@ -23,7 +23,8 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
         var current = Describe();
         var info = current.legacy;
         string name = Marshal.PtrToStringUTF8((nint)(&info.adapter_name.e0)) ?? string.Empty;
-        Capabilities = new GpuCapabilities(clipSpaceYInverted: true, depthRangeZeroToOne: true, deviceName: name,
+        Capabilities = new GpuCapabilities(clipSpaceYInverted: VulkanCapabilityRead.ClipSpaceYInverted,
+            depthRangeZeroToOne: true, deviceName: name,
             samplerAnisotropy: info.sampler_anisotropy != 0, samplerLodBias: info.sampler_lod_bias != 0,
             supportsShadowMaps: false, supportsCompletionFences: true)
         {

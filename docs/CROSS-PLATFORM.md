@@ -1406,9 +1406,10 @@ signature against a working sibling. Bisect with many cheap Windows-only `cross-
 This release delivers the **verification mechanism**, not a finished cross-platform product. Open items:
 
 1. **Windowed-app native bundling (mostly resolved).** The headless golden tests use `CreateHeadless`
-   (no window), so they need no windowing natives. The engine windows through Silk.NET.Windowing (GLFW), which
+   (no window), so they need no windowing natives. The stock window provider uses Silk.NET.Windowing (GLFW), which
    bundles its natives per-RID across desktop, so a shipped windowed game needs no hand-bundled SDL2 (no
-   `brew install sdl2` on macOS). The shader toolchain's natives ride along per-RID the same way, as
+   `brew install sdl2` on macOS). The [SDL3 candidate](../KhaozEngine.Windowing/README.md#native-desktop-provider)
+   uses the platform domain in the native RID asset. The shader toolchain's natives ride along per-RID the same way, as
    `Silk.NET.Shaderc.Native` and `Silk.NET.SPIRV.Cross.Native`, and they cover eight RIDs including
    `linux-arm64`, which the outgoing `libveldrid-spirv` did not. No Veldrid package is left in the graph at
    all. The remaining work is run-verifying the windowed path on Windows/Linux hardware (the headless matrix
@@ -1417,9 +1418,8 @@ This release delivers the **verification mechanism**, not a finished cross-platf
    was never verified, and `OpenGL` is a RETIRED `GpuBackendKind` member since `18.0.0`: the token still parses,
    so a script that sets `KE_GRAPHICS_BACKEND=gl` keeps working, and it runs the platform's own default and
    warns. No `.opengl` golden family exists and none ever will.
-   (Clip-space-Y is not a baked Metal assumption: `GpuClip` derives the clip-Y sign
-   from `GpuCapabilities`, identity on Metal / D3D11 and flipped on Vulkan. The Vulkan path is verified in
-   CI against lavapipe (goldens committed) but not yet on real Vulkan hardware.)
+   (Clip-space Y is not a baked Metal assumption. `GpuClip` derives the clip-Y sign from `GpuCapabilities`,
+   and every current backend reports upright clip Y, Vulkan through a negative-height viewport.)
 3. **Deferred port-hardening.** Two items are scoped but not yet built: GPU device-lost / device-removed
    handling (recreate the device + resources on a lost swapchain) and a central `Platform` OS-info seam
    (one place that answers OS / RID / capability questions).

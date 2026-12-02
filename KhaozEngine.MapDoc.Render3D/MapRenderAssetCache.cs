@@ -74,7 +74,7 @@ public sealed class MapRenderAssetCache : IDisposable
                         cancellation.ThrowIfCancellationRequested();
                         var loaded = MapRenderAssets.LoadSelected(closure, [id], proofs, budget, allowance.Remaining);
                         if (loaded.Capacity is { } refused) throw allowance.Refuse(refused);
-                        if (loaded.Assets is not { } assets) throw new MapRenderAssetRefusal(loaded.Status, loaded.Detail ?? "Mesh decode refused.");
+                        if (loaded.Assets is not { } assets) throw new MapRenderAssetRefusal(loaded.Status, loaded.Detail ?? "Mesh decode refused.") { BackendFailure = loaded.BackendFailure };
                         try { piece = MapPreparedInputLease.AssetOnly(assets, proofs.Digest, budget); }
                         catch { assets.Dispose(); throw; }
                         Track(piece, budget.OwnedBytes - before, cpu, encoded); _pieces.Add(pieceKey, piece); added.Add(pieceKey);
@@ -114,7 +114,7 @@ public sealed class MapRenderAssetCache : IDisposable
             catch (Exception error) when (error is MapSceneCapacityException or MapRenderAssetRefusal or MapDocumentException or GltfDecodeRefusal or OverflowException)
             {
                 foreach (string pieceKey in added) { _pieces[pieceKey].Dispose(); _pieces.Remove(pieceKey); }
-                return new(MapRenderAssets.Status(error), null, error.Message) { Capacity = MapRenderDecodeCapacity.From(error) };
+                return new(MapRenderAssets.Status(error), null, error.Message) { Capacity = MapRenderDecodeCapacity.From(error), BackendFailure = MapRenderAssets.BackendFailure(error) };
             }
             finally { cpu?.Dispose(); }
         }

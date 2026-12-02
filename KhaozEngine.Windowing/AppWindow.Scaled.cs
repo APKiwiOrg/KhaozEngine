@@ -21,6 +21,13 @@ public sealed partial class AppWindow
         PresentMode presentMode = PresentMode.Vsync, int frameCapHz = 0,
         GpuBackendKind? backendPreference = null)
     {
+        if (UseNativeProvider)
+        {
+            return new AppWindow(title, designWidth, designHeight, presentMode,
+                frameCapHz > 0 ? FrameCap.Hz(frameCapHz) : FrameCap.Uncapped,
+                backendPreference, focusOnLaunch, (screenFraction, maxScale), null);
+        }
+
         GlfwWindowing.RegisterPlatform();
         return CreateScaled(PrimaryScreenMetrics,
             static (title, width, height, present, cap, backend, focus)
@@ -38,15 +45,19 @@ public sealed partial class AppWindow
         PresentMode presentMode = PresentMode.Vsync, int frameCapHz = 0,
         GpuBackendKind? backendPreference = null, bool focusOnLaunch = true)
     {
-        // maxScale counts logical points. FitToScreen works in window coordinates, so convert the cap.
-        var metrics = screen();
-        float coordinatesPerPoint = DisplayScale.IsUsable(metrics.CoordinatesPerPoint)
-            ? metrics.CoordinatesPerPoint
-            : 1f;
-        var (w, h) = FitToScreen(designWidth, designHeight, metrics.Width, metrics.Height, screenFraction,
-            maxScale * coordinatesPerPoint);
+        var (w, h) = FitScaledSize(screen(), designWidth, designHeight, screenFraction, maxScale);
         return create(title, w, h, presentMode,
             frameCapHz > 0 ? FrameCap.Hz(frameCapHz) : FrameCap.Uncapped,
             backendPreference, focusOnLaunch);
+    }
+
+    static (int Width, int Height) FitScaledSize(ScreenMetrics metrics, int designWidth, int designHeight,
+        float screenFraction, float maxScale)
+    {
+        float coordinatesPerPoint = DisplayScale.IsUsable(metrics.CoordinatesPerPoint)
+            ? metrics.CoordinatesPerPoint
+            : 1f;
+        return FitToScreen(designWidth, designHeight, metrics.Width, metrics.Height, screenFraction,
+            maxScale * coordinatesPerPoint);
     }
 }

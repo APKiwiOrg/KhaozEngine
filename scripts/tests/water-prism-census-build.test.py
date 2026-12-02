@@ -73,7 +73,8 @@ with tempfile.TemporaryDirectory(prefix='khaozengine-census-build-') as temporar
     tool = root / 'tools/Coverage.Verify'
     tool.mkdir(parents=True)
     (tool / 'Coverage.Verify.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk" />')
-    for name in ('KhaozEngine.Native.csproj', 'README.md'):
+    for name in ('KhaozEngine.Native.csproj', 'README.md', 'buildTransitive/KhaozEngine.Native.targets'):
+        (root / 'native' / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / 'native' / name, root / 'native' / name)
     run(root, 'git', 'init', '-q', '--initial-branch=main')
     run(root, 'git', 'add', '.')

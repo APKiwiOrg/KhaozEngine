@@ -71,13 +71,13 @@ public sealed class PngDecodeDataException : MalformedDataException
     /// <summary>The height stored in IHDR. Null when this identifier does not apply.</summary>
     public uint? Height { get; init; }
 
-    /// <summary>The decoded raster byte count calculated from IHDR. Null when this identifier does not apply.</summary>
+    /// <summary>The decoded raster byte count calculated from IHDR, saturating at long.MaxValue. Null when this identifier does not apply.</summary>
     public long? RasterBytes { get; init; }
 
-    /// <summary>The maximum palette-expanded byte count, or raster byte count for other color types. Null when this identifier does not apply.</summary>
+    /// <summary>The largest of the raster, palette expansion and requested packed output byte counts, saturating at long.MaxValue. Null when this identifier does not apply.</summary>
     public long? ExpandedBytes { get; init; }
 
-    /// <summary>The filtered byte count calculated from IHDR, including row filter bytes. Null when this identifier does not apply.</summary>
+    /// <summary>The filtered byte count calculated from IHDR, including row filter bytes, saturating at long.MaxValue. Null when this identifier does not apply.</summary>
     public long? FilteredBytes { get; init; }
 
     /// <summary>Whether the decompressed stream has an extra byte after the expected-size buffer. Null when this identifier does not apply.</summary>

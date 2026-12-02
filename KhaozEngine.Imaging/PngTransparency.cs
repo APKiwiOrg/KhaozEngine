@@ -8,7 +8,7 @@ internal readonly record struct PngTransparency(
     public int OutputChannels => SourceChannels + 1;
 
     public static PngTransparency Parse(
-        int colorType, int bitDepth, int width, int height, ReadOnlySpan<byte> data)
+        int colorType, int bitDepth, int width, int height, ReadOnlySpan<byte> data, int maxBytes)
     {
         // Invariant: ParseHeader admits only these four color types here. PngPalette handles indexed color.
         int sourceChannels = colorType switch
@@ -29,12 +29,12 @@ internal readonly record struct PngTransparency(
             { BitDepth = bitDepth, SampleIndex = invalidSample, SampleValue = Read16(data, invalidSample * 2) };
 
         long expandedLength = (long)width * height * (sourceChannels + 1) * Math.Max(1, bitDepth / 8);
-        if (expandedLength > PngReader.MaxDecodedBytes)
+        if (expandedLength > maxBytes)
             throw new PngDecodeDataException(PngDecodeRefusal.TransparencyAllocationCapExceeded,
-                $"PNG transparency-expanded payload exceeds the {PngReader.MaxDecodedBytes}-byte allocation cap")
+                $"PNG transparency-expanded payload exceeds the {maxBytes}-byte allocation cap")
             {
                 RequiredBytes = expandedLength,
-                MaximumBytes = PngReader.MaxDecodedBytes,
+                MaximumBytes = maxBytes,
                 Width = (uint)width,
                 Height = (uint)height,
                 OutputChannels = sourceChannels + 1,

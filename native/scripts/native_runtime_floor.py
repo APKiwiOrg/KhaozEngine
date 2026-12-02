@@ -3,6 +3,7 @@
 import os
 import re
 import subprocess
+import sys
 
 from native_binary_identity import check_binary_identity
 from native_macho_floor import macos
@@ -10,7 +11,17 @@ from native_stage import NATIVE
 
 
 def tool(*command):
-    return subprocess.check_output(command, text=True, errors="replace", env={**os.environ, "LC_ALL": "C"})
+    result = subprocess.run(command, capture_output=True, text=True, errors="replace",
+                            env={**os.environ, "LC_ALL": "C"})
+    try:
+        result.check_returncode()
+    except subprocess.CalledProcessError as error:
+        if diagnostic := error.stderr.strip():
+            raise ValueError(f"{error}\n{diagnostic}") from error
+        raise
+    if result.stderr:
+        sys.stderr.write(result.stderr)
+    return result.stdout
 
 
 def linux(rid, library):

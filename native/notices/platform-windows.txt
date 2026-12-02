@@ -1,0 +1,9 @@
+Vulkan WSI header: vulkan_win32.h.
+
+SDL's DirectInput joystick driver credits Glenn Maynard and Andrei de A. Formiga. The functional dfDIJoystick2 ABI layout table credits Wine.
+
+The foreground window technique credits https://stackoverflow.com/questions/916259.
+
+SDL's generic condition variable implementation credits Christopher Tate and Owen Smith's BeOS work.
+
+SDL's Win32 entry point is based on SDL_windows_main.c, placed in the public domain by Sam Lantinga.

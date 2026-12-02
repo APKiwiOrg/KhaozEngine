@@ -6,13 +6,30 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 ## 24.12.0
 
-2026-12-01
+2026-12-02
 
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 6 binaries for Linux x64 and arm64, macOS arm64
-  and Windows x64. Public GPU refusals identify unavailable native assets, candidate feature and
-  draw-state limits, driver results and validation sink reentry.
-  [Native package](native/README.md)
+  The new `KhaozEngine.Native` package supplies ABI 9 binaries for Linux x64 and arm64, macOS arm64
+  and Windows x64, with GPU, audio, image and platform areas. Public GPU refusals identify unavailable
+  native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
+  results and validation sink reentry. [Native package](native/README.md)
+- Compute dispatches above a backend's workgroup count limit now report the rejected axis and count
+  before changing the recording. The opt-in C++ Vulkan candidate reports typed compute binding and
+  recording refusals while compute remains disabled. [GPU command lists](KhaozEngine.Gpu/README.md#refusals)
+- Image decoding uses the native stb_image decoder by default on those four RIDs.
+  `KE_RUNTIME_IMAGE_CODEC=managed` selects StbImageSharp instead. A stale native library surfaces as a
+  typed compatibility failure through image, glTF and map loads. [Render2D](KhaozEngine.Render2D/README.md)
+- Bounded image decoding budgets each PNG and JPEG layout's working set on both decoders. A budget sized to
+  the old header estimate can now refuse a valid Adam7, 16-bit or progressive image before decoding it.
+  [Imaging](KhaozEngine.Imaging/README.md)
+- A stock `AudioSystem` plays through the native mixer and output follower on the four RIDs, keeping music
+  position and loops when the default output changes. `KE_AUDIO_PROVIDER=openal` selects OpenAL instead.
+  [Audio](KhaozEngine.Audio/README.md)
+- `KE_WINDOW_PROVIDER=native` opts into the SDL3 window and input provider, with trackpad gestures,
+  clipboard text, window icons and fullscreen tracking. GLFW stays the default. [Windowing](KhaozEngine.Windowing/README.md)
+- A game that repins needs the matching `KhaozEngine.Native` nupkg with its four RID payloads in its
+  vendored feed. Source launches stage the host library with `-p:KhaozNativeLibPath`, and the snapshot,
+  tile-edit and coverage tools run without it. [Using KhaozEngine](docs/USING-KHAOZENGINE.md)
 - The managed Vulkan diagnostic path enforces the 1.3 floor with a structured refusal.
   Instance-based global entry point resolution avoids a crash on Vulkan 1.0 loaders.
 - Terrain splat, plain tile ground, relief and hex relief load compiled Slang shaders, including their motion,

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 
 namespace KhaozEngine.Render3D
@@ -43,8 +44,7 @@ namespace KhaozEngine.Render3D
         /// <summary>The cache every glTF load shares.</summary>
         internal static MaterialImageCache Shared { get; } = new(MaterialImageSource.TryCreate);
 
-        /// <summary>The live source for <paramref name="identity"/>, the source a decode already in flight produces,
-        /// or a new one decoded from <paramref name="encoded"/>. Null when the image does not decode.</summary>
+        /// <summary>The live, in-flight or newly decoded source for the identity, null when the image does not decode, or the decode's exception.</summary>
         internal MaterialImageSource? Resolve(string identity, ReadOnlySpan<byte> encoded)
         {
             InFlight? joined, owned = null;
@@ -62,24 +62,30 @@ namespace KhaozEngine.Render3D
             }
 
             MaterialImageSource? created = null;
+            ExceptionDispatchInfo? failure = null;
             try
             {
                 created = _decode(identity, encoded);
-                return created;
             }
-            finally
+            catch (Exception ex)
             {
-                lock (_gate)
-                {
-                    _inFlight.Remove(identity);
-                    if (created is not null)
-                    {
-                        _live[identity] = new WeakReference<MaterialImageSource>(created);
-                        if (_live.Count >= _sweepAt) Sweep();
-                    }
-                }
-                owned!.Complete(created);
+                failure = ExceptionDispatchInfo.Capture(ex);
             }
+
+            lock (_gate)
+            {
+                _inFlight.Remove(identity);
+                if (created is not null)
+                {
+                    _live[identity] = new WeakReference<MaterialImageSource>(created);
+                    if (_live.Count >= _sweepAt) Sweep();
+                }
+            }
+            owned!.Complete(created, failure);
+
+            // A caller's exception filter runs before any finally here, so the entry is published before the throw.
+            failure?.Throw();
+            return created;
         }
 
         bool TryLive(string identity, out MaterialImageSource? source)
@@ -97,18 +103,20 @@ namespace KhaozEngine.Render3D
             _sweepAt = Math.Max(64, _live.Count * 2);
         }
 
-        /// <summary>One decode in flight: the source it produced, or null when it failed, once it completes.</summary>
+        /// <summary>One decode in flight and its outcome once it completes: a source, null, or the decode's exception.</summary>
         sealed class InFlight
         {
             readonly object _gate = new();
             MaterialImageSource? _source;
+            ExceptionDispatchInfo? _failure;
             bool _done;
 
-            internal void Complete(MaterialImageSource? source)
+            internal void Complete(MaterialImageSource? source, ExceptionDispatchInfo? failure)
             {
                 lock (_gate)
                 {
                     _source = source;
+                    _failure = failure;
                     _done = true;
                     Monitor.PulseAll(_gate);
                 }
@@ -116,11 +124,17 @@ namespace KhaozEngine.Render3D
 
             internal MaterialImageSource? Wait()
             {
+                MaterialImageSource? source;
+                ExceptionDispatchInfo? failure;
                 lock (_gate)
                 {
                     while (!_done) Monitor.Wait(_gate);
-                    return _source;
+                    source = _source;
+                    failure = _failure;
                 }
+
+                failure?.Throw();
+                return source;
             }
         }
     }

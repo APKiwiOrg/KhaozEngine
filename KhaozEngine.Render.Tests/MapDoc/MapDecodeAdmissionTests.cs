@@ -131,7 +131,8 @@ public sealed class MapDecodeAdmissionTests
         Assert.Equal(ImageDecodeStatus.CapacityExceeded,
             Assert.Throws<ImageDecodeRefusal>(() => ImageRgba.DecodeBounded(bytes, 1, 1)).Status);
         Assert.Equal(before, ImageDecodeAdmission.PixelDecodeEntries);
-        Assert.Equal(new byte[] { 220, 20, 20, 255 }, ImageRgba.DecodeBounded(bytes, 4096, 1).Pixels);
+        long allowance = ImageDecodeAdmission.ReadHeader(bytes).PeakBytes;
+        Assert.Equal(new byte[] { 220, 20, 20, 255 }, ImageRgba.DecodeBounded(bytes, allowance, 1).Pixels);
         Assert.Throws<ImageDecodeRefusal>(() => ImageDecodeAdmission.Probe(new byte[] { 1, 2 }));
         Assert.Equal(GltfDecodeStatus.Unsupported, Assert.Throws<GltfDecodeRefusal>(() =>
             GltfLoader.LoadPartsWithMaterialsStrict(NativeRenderAssetFixtures.Glb("external"), "external", new(new()))).Status);

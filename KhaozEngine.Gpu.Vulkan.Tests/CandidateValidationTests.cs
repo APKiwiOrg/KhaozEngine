@@ -10,6 +10,31 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public void FrozenDiagnosticsKeepSyncValidationAfterTheEnvironmentChanges()
+    {
+        using var fixture = new CandidateFixture();
+        var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
+        string? previous = Environment.GetEnvironmentVariable(VulkanValidation.EnvVarName);
+        try
+        {
+            Environment.SetEnvironmentVariable(VulkanValidation.EnvVarName, "sync");
+            var settings = provider.ResolveHeadlessSettings(new(true, false));
+            Environment.SetEnvironmentVariable(VulkanValidation.EnvVarName, "off");
+            fixture.Invoke(CandidateFixture.Command.RequireSyncValidation);
+            using var device = provider.CreateHeadless(settings).Device;
+            var configuration = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(device).DiagnosticConfiguration;
+            Assert.True(configuration.ValidationEnabled);
+            Assert.True(configuration.Requested.CompilerMetadata);
+            AssertValidated(device);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(VulkanValidation.EnvVarName, previous);
+        }
+    }
+
     [NativeTheory]
     [Trait("VulkanFixture", "Required")]
     [InlineData("off")]

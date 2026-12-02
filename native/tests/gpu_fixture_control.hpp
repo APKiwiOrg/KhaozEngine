@@ -105,4 +105,6 @@ enum class gpu_fixture_command : uint8_t {
     portability_bias_on,
     portability_bias_off,
     disable_timestamps,
+    advertise_pipeline_executables,
+    omit_pipeline_executable_feature,
 };

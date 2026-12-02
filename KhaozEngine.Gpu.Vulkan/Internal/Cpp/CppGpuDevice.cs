@@ -16,7 +16,8 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
     readonly bool _softwareAdapter;
     readonly CppValidationDelivery? _validation;
 
-    internal CppGpuDevice(ulong handle, CppValidationDelivery? validation)
+    internal CppGpuDevice(ulong handle, CppValidationDelivery? validation, GpuPipelineDiagnosticRequest diagnostics,
+        VulkanValidationMode validationMode)
     {
         _handle = handle;
         _validation = validation;
@@ -24,6 +25,8 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
         var info = current.legacy;
         Capabilities = CppGpuCapabilityRead.Read(in current);
         SupportsPipelineDiagnostics = current.diagnostics_available != 0;
+        DiagnosticConfiguration = ReadDiagnosticConfiguration(diagnostics, validationMode, info.validation_armed != 0);
+        PipelineEvidence = VulkanPipelineDiagnostics.Production.WithConfiguration(DiagnosticConfiguration);
         SupportsExplicitResolve = CppGpuCapabilityRead.Has(in current,
             khaoz_gpu_device_feature.KHAOZ_GPU_FEATURE_EXPLICIT_RESOLVE);
         var factory = new CppGpuFactory(this);

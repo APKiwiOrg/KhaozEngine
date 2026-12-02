@@ -198,15 +198,22 @@ void device::create_device() {
     desc.pEnabledFeatures = &enabled_features;
     desc.queueCreateInfoCount = 1;
     desc.pQueueCreateInfos = &queue;
-    const char* extension = portability_subset_extension;
+    std::array<const char*, 2> extensions{};
     portability_subset_features portability;
     if (physical.portability_subset) {
         portability.samplerMipLodBias = physical.portability_sampler_lod_bias ? VK_TRUE : VK_FALSE;
         portability.pNext = &features12;
         desc.pNext = &portability;
-        desc.enabledExtensionCount = 1;
-        desc.ppEnabledExtensionNames = &extension;
+        extensions.at(desc.enabledExtensionCount++) = portability_subset_extension;
     }
+    auto executable = info<VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR>(
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR);
+    if (pipeline_capture_flags() != 0) {
+        executable.pipelineExecutableInfo = VK_TRUE;
+        features13.pNext = &executable;
+        extensions.at(desc.enabledExtensionCount++) = VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME;
+    }
+    desc.ppEnabledExtensionNames = extensions.data();
     create_handle(handle, [&](auto* out) { return instance_api_.vkCreateDevice(physical.handle, &desc, nullptr, out); },
                   {"vkCreateDevice", "Could not create the GPU device"});
     {

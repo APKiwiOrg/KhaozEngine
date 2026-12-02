@@ -1,4 +1,5 @@
 #include "dispatch.hpp"
+#include "pipeline_diagnostic_json.hpp"
 
 #include <set>
 #include <utility>
@@ -52,14 +53,13 @@ void check_bindings(const shader_program& program, const pipeline_set_layouts& s
     }
 }
 
-} // namespace
-
-khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create(khaoz_gpu_handle owner,
-                                                           const khaoz_gpu_graphics_pipeline_desc* desc,
-                                                           khaoz_gpu_handle* pipeline, khaoz_gpu_refusal* refusal) {
+khaoz_status create_pipeline(khaoz_gpu_handle owner, const khaoz_gpu_graphics_pipeline_desc* desc,
+                             const khaoz_gpu_pipeline_witness_desc* witness, khaoz_gpu_handle* pipeline,
+                             khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device, auto& lock) {
         output(pipeline) = 0;
         const auto& request = descriptor(desc);
+        auto construction = witness == nullptr ? pipeline_witness{} : read_pipeline_witness(descriptor(witness));
         const auto program = registry().get<shader_program>(owner, request.program, KHAOZ_GPU_KIND_SHADER_PROGRAM);
         require_data(request.layouts, request.layout_count);
         const auto& limits = device.physical.properties.limits;
@@ -75,8 +75,24 @@ khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create(khaoz_gpu_handle owne
             require_pipeline_descriptor_limits(limits, layouts, request.color_count);
             return create_graphics_pipeline(device, *program, std::move(layouts), request);
         });
+        value->witness = std::move(construction);
         *pipeline = publish_child(device, lock, std::move(value), [&](const auto& child) {
             return registry().add(owner, KHAOZ_GPU_KIND_GRAPHICS_PIPELINE, child);
         });
     });
+}
+
+} // namespace
+
+khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create(khaoz_gpu_handle owner,
+                                                           const khaoz_gpu_graphics_pipeline_desc* desc,
+                                                           khaoz_gpu_handle* pipeline, khaoz_gpu_refusal* refusal) {
+    return create_pipeline(owner, desc, nullptr, pipeline, refusal);
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create_v2(khaoz_gpu_handle owner,
+                                                              const khaoz_gpu_graphics_pipeline_desc* desc,
+                                                              const khaoz_gpu_pipeline_witness_desc* witness,
+                                                              khaoz_gpu_handle* pipeline, khaoz_gpu_refusal* refusal) {
+    return create_pipeline(owner, desc, witness, pipeline, refusal);
 }

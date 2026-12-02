@@ -195,6 +195,17 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_diagnostic_read_result.reason),
                  nameof(khaoz_gpu_diagnostic_read_result.written_bytes),
                  nameof(khaoz_gpu_diagnostic_read_result.required_bytes)]);
+            CheckGpuLayout<khaoz_gpu_device_diagnostic_info>(native, ref member,
+                [nameof(khaoz_gpu_device_diagnostic_info.size),
+                 nameof(khaoz_gpu_device_diagnostic_info.version),
+                 nameof(khaoz_gpu_device_diagnostic_info.driver_version),
+                 nameof(khaoz_gpu_device_diagnostic_info.capture_flags),
+                 nameof(khaoz_gpu_device_diagnostic_info.adapter_id)]);
+            CheckGpuLayout<khaoz_gpu_pipeline_witness_desc>(native, ref member,
+                [nameof(khaoz_gpu_pipeline_witness_desc.size),
+                 nameof(khaoz_gpu_pipeline_witness_desc.version),
+                 nameof(khaoz_gpu_pipeline_witness_desc.json),
+                 nameof(khaoz_gpu_pipeline_witness_desc.json_bytes)]);
             CheckGpuLayout<khaoz_gpu_texture_resolve_desc>(native, ref member,
                 [nameof(khaoz_gpu_texture_resolve_desc.size), nameof(khaoz_gpu_texture_resolve_desc.version),
                  nameof(khaoz_gpu_texture_resolve_desc.source), nameof(khaoz_gpu_texture_resolve_desc.destination),

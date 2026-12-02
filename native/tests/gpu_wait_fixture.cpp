@@ -2,6 +2,7 @@
 #include "gpu/vulkan/loader.hpp"
 #include "gpu_fixture_control.hpp"
 #include "gpu_mipmap_observer.hpp"
+#include "gpu_pipeline_executable_profile.hpp"
 #include "gpu_portability_profile.hpp"
 #include "gpu_transfer_source_observer.hpp"
 
@@ -98,6 +99,7 @@ bool deny_next_mip_transfer_chain{};
 bool deny_mip_transfer_chain{};
 khaoz::gpu::test::mipmap_observer mipmaps;
 khaoz::gpu::test::portability_profile portability;
+khaoz::gpu::test::pipeline_executable_profile executables;
 struct shader_modes {
     uint32_t observed;
     uint32_t precise;
@@ -260,6 +262,7 @@ VKAPI_ATTR void VKAPI_CALL features(VkPhysicalDevice device, VkPhysicalDeviceFea
         entry_point<PFN_vkGetPhysicalDeviceFeatures2>(instance_proc(held_instance, "vkGetPhysicalDeviceFeatures2"));
     query(device, features);
     portability.apply(device, *features);
+    executables.features(*features);
     if (!reject_adapters)
         return;
     for (auto* extension = static_cast<VkBaseOutStructure*>(features->pNext); extension != nullptr;
@@ -433,7 +436,11 @@ VKAPI_ATTR VkResult VKAPI_CALL device_extensions(VkPhysicalDevice device, const 
                                                  VkExtensionProperties* entries) {
     const auto query = entry_point<PFN_vkEnumerateDeviceExtensionProperties>(
         instance_proc(held_instance, "vkEnumerateDeviceExtensionProperties"));
-    return portability.extensions(query, device, layer, count, entries);
+    if (layer != nullptr)
+        return portability.extensions(query, device, layer, count, entries);
+    return executables.extensions(count, entries, [&](uint32_t* length, VkExtensionProperties* data) {
+        return portability.extensions(query, device, nullptr, length, data);
+    });
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL create_device(VkPhysicalDevice physical, const VkDeviceCreateInfo* desc,
@@ -444,7 +451,9 @@ VKAPI_ATTR VkResult VKAPI_CALL create_device(VkPhysicalDevice physical, const Vk
             return VK_ERROR_INITIALIZATION_FAILED;
     }
     const auto create = entry_point<PFN_vkCreateDevice>(instance_proc(held_instance, "vkCreateDevice"));
-    return portability.create_device(create, physical, desc, allocator, result);
+    return executables.create_device(*desc, [&](const auto* adjusted) {
+        return portability.create_device(create, physical, adjusted, allocator, result);
+    });
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL fail_version(uint32_t*) { return VK_ERROR_INITIALIZATION_FAILED; }
@@ -476,6 +485,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
     denied_mipmap_feature = std::exchange(next_denied_mipmap_feature, VkFormatFeatureFlags{0});
     deny_mip_transfer_chain = std::exchange(deny_next_mip_transfer_chain, false);
     portability.begin_instance();
+    executables.begin_instance();
     if (std::exchange(require_validation_off, false) && desc->enabledLayerCount != 0)
         return VK_ERROR_INITIALIZATION_FAILED;
     if (std::exchange(require_sync_validation, false)) {
@@ -500,8 +510,9 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
 VKAPI_ATTR VkResult VKAPI_CALL create_graphics(VkDevice device, VkPipelineCache cache, uint32_t count,
                                                const VkGraphicsPipelineCreateInfo* infos,
                                                const VkAllocationCallbacks* allocator, VkPipeline* result) {
-    const auto status = find<PFN_vkCreateGraphicsPipelines>(device, "vkCreateGraphicsPipelines")(
-        device, cache, count, infos, allocator, result);
+    const auto status =
+        executables.create_graphics(find<PFN_vkCreateGraphicsPipelines>(device, "vkCreateGraphicsPipelines"), device,
+                                    cache, {infos, count}, allocator, result);
     if (status != VK_SUCCESS || count == 0)
         return status;
     std::lock_guard lock(control);
@@ -733,6 +744,16 @@ VKAPI_ATTR VkResult VKAPI_CALL create_sampler(VkDevice device, const VkSamplerCr
     return find<PFN_vkCreateSampler>(device, "vkCreateSampler")(device, &forwarded, allocator, result);
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL executable_properties(VkDevice, const VkPipelineInfoKHR* info, uint32_t* count,
+                                                     VkPipelineExecutablePropertiesKHR* output) {
+    return executables.properties(info->pipeline, count, output);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL executable_statistics(VkDevice, const VkPipelineExecutableInfoKHR* info, uint32_t* count,
+                                                     VkPipelineExecutableStatisticKHR* output) {
+    return executables.statistics(*info, count, output);
+}
+
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const char* name) {
     require_fixture_device(device);
     const std::string_view symbol{name};
@@ -773,6 +794,10 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(create_shader);
     if (symbol == "vkCreateGraphicsPipelines")
         return entry_point<PFN_vkVoidFunction>(create_graphics);
+    if (executables.enabled() && symbol == "vkGetPipelineExecutablePropertiesKHR")
+        return entry_point<PFN_vkVoidFunction>(executable_properties);
+    if (executables.enabled() && symbol == "vkGetPipelineExecutableStatisticsKHR")
+        return entry_point<PFN_vkVoidFunction>(executable_statistics);
     if (symbol == "vkAllocateDescriptorSets")
         return entry_point<PFN_vkVoidFunction>(allocate_descriptors);
     if (symbol == "vkFreeDescriptorSets")
@@ -930,6 +955,10 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::disable_timestamps:
         disable_next_timestamps = true;
+        break;
+    case gpu_fixture_command::advertise_pipeline_executables:
+    case gpu_fixture_command::omit_pipeline_executable_feature:
+        executables.request(command == gpu_fixture_command::advertise_pipeline_executables);
         break;
     case gpu_fixture_command::attachment_profile:
         next_attachment_profile = true;

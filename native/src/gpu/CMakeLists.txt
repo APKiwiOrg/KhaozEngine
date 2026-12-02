@@ -21,7 +21,8 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/pipeline_descriptor_limits.cpp
     vulkan/resource_descriptor_api.cpp vulkan/resource_layout.cpp vulkan/resource_set.cpp vulkan/descriptor_pools.cpp
     vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp
-    vulkan/texture_mipmaps.cpp vulkan/timestamp_pool.cpp)
+    vulkan/texture_mipmaps.cpp vulkan/timestamp_pool.cpp
+    vulkan/pipeline_diagnostics.cpp vulkan/pipeline_diagnostic_json.cpp)
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
@@ -49,7 +50,7 @@ if(BUILD_TESTING)
         TimestampPollRejectsTooSmallOutput TimestampPollKeepsOutputUntilReady
         TimestampPollRejectsInvalidCalibrationWithoutPublishing DiagnosticReadRoutesBothKindsAndPreservesTheTail
         DiagnosticReadReportsInsufficientCapacityWithoutPublishing DiagnosticReadReportsUnavailableWithoutPublishing
-        DiagnosticCreationRefusesTheFrozenOptionalRequest DiagnosticCreationValidatesNestedHeader
+        DiagnosticCreationRefusesFrozenRuntimeInvocations DiagnosticCreationValidatesNestedHeader
         TimestampCreateChecksSize TimestampCreateChecksVersion
         TimestampCommandChecksSize TimestampCommandChecksVersion
         TimestampPollChecksSize TimestampPollChecksVersion
@@ -147,7 +148,7 @@ if(BUILD_TESTING)
     set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
     add_gpu_suite(Device HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
-        TimestampBatchesResolveAfterCompletionAndKeepTheirTerminalValue
+        TimestampBatchesResolveAfterCompletionAndKeepTheirTerminalValue PipelineMetadataReportsCaptureWasNotRequested
         ResolveRequiresAnActiveRecordingBeforeCheckingAvailability
         ResolveReportsUnsupportedForBothStoreActions FramebufferClearsFlushBeforeCopyAndEnd FullscreenDrawRespectsScissorAndMidpassClear
         DrawSelectsDifferentDynamicUniformWindows DrawRefusesInvalidDynamicOffsets
@@ -180,7 +181,8 @@ if(BUILD_TESTING)
         target_link_libraries(khaoz_gpu_partial_fixture PRIVATE khaoz_native_warnings)
         set_target_properties(khaoz_gpu_partial_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_library(khaoz_gpu_wait_fixture SHARED
-            ../../tests/gpu_wait_fixture.cpp ../../tests/gpu_portability_profile.cpp vulkan/loader.cpp)
+            ../../tests/gpu_wait_fixture.cpp ../../tests/gpu_portability_profile.cpp
+            ../../tests/gpu_pipeline_executable_profile.cpp vulkan/loader.cpp)
         target_include_directories(khaoz_gpu_wait_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
         target_link_libraries(khaoz_gpu_wait_fixture PRIVATE khaoz_native_gpu_deps khaoz_native_warnings Threads::Threads)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")

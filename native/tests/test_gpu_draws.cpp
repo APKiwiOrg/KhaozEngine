@@ -197,6 +197,30 @@ struct fullscreen_fixture {
 } // namespace
 
 TEST_SUITE("GpuDevice") {
+    TEST_CASE("PipelineMetadataReportsCaptureWasNotRequested") {
+        fullscreen_fixture scene;
+        using namespace khaoz::gpu;
+        uint8_t canary = 0x71;
+        const khaoz_gpu_diagnostic_read_desc request{sizeof(request),
+                                                     KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                     abi_u32(KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA),
+                                                     1,
+                                                     &canary,
+                                                     1,
+                                                     1,
+                                                     1,
+                                                     64,
+                                                     256,
+                                                     4};
+        khaoz_gpu_diagnostic_read_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0};
+        ok(khaoz_gpu_pipeline_read_diagnostics(scene.device.id, scene.pipeline, &request, &result, nullptr));
+        CHECK(result.status == abi_u32(KHAOZ_GPU_DIAGNOSTIC_UNSUPPORTED));
+        CHECK(result.reason == abi_u32(KHAOZ_GPU_DIAGNOSTIC_NOT_REQUESTED));
+        CHECK(result.written_bytes == 0);
+        CHECK(canary == 0x71);
+        scene.device.verify_and_close();
+    }
+
     TEST_CASE("FullscreenDrawRespectsScissorAndMidpassClear") {
         fullscreen_fixture fixture;
         const auto commands = fixture.begin();

@@ -35,7 +35,7 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
 
     public IGpuHeadlessDiagnosticSettings ResolveHeadlessSettings(GpuPipelineDiagnosticRequest request)
     {
-        if (request.CompilerMetadata || request.RuntimeInvocations)
+        if (request.RuntimeInvocations)
             throw CppGpuDiagnosticRefusal.CaptureUnavailable(request, GpuDiagnosticAvailabilityReason.BackendUnavailable);
         return new CppVulkanDiagnosticSettings(
             VulkanHeadlessDiagnosticSettings.Resolve(request, Environment.GetEnvironmentVariable), request);
@@ -96,7 +96,8 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
                 throw CppGpuDiagnosticRefusal.CaptureUnavailable(diagnostics, (GpuDiagnosticAvailabilityReason)refusal.binding);
             if (status != 0) RefuseCreation(status, in refusal, selection, selecting: purpose != HeadlessPurpose.Diagnostics);
             validation?.ThrowIfLatched(nameof(CreateHeadless));
-            return new(new CppGpuDevice(handle, validation), new GpuThreadingCaps(true, false), null);
+            return new(new CppGpuDevice(handle, validation, diagnostics ?? new(false, false), mode),
+                new GpuThreadingCaps(true, false), null);
         }
         catch
         {

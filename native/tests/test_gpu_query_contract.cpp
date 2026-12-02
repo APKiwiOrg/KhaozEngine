@@ -413,10 +413,10 @@ TEST_SUITE("GpuQueryContract") {
         CHECK(device == 0);
     }
 
-    TEST_CASE("DiagnosticCreationRefusesTheFrozenOptionalRequest") {
+    TEST_CASE("DiagnosticCreationRefusesFrozenRuntimeInvocations") {
         auto desc = record<khaoz_gpu_device_desc_v2>();
         desc.legacy = record<khaoz_gpu_device_desc>();
-        desc.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
+        desc.diagnostic_features = abi_u32(KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS);
         khaoz_gpu_handle device{123};
         khaoz_gpu_refusal refusal{};
         CHECK(khaoz_gpu_device_create_v2(&desc, &device, &refusal) == KHAOZ_ERROR_UNSUPPORTED);

@@ -14,6 +14,7 @@ khaoz_gpu_device_info_v3 device::describe_capabilities(khaoz_gpu_handle) {
     result.max_fragment_storage_buffers = physical.properties.limits.maxPerStageDescriptorStorageBuffers;
     result.max_storage_buffer_range_bytes = physical.properties.limits.maxStorageBufferRange;
     result.features = gpu::abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES);
+    result.diagnostics_available = physical.pipeline_statistics ? 1u : 0u;
     if (timestamps_supported()) {
         result.features |= gpu::abi_u32(KHAOZ_GPU_FEATURE_TIMESTAMPS);
         result.timestamp_valid_bits = physical.timestamp_valid_bits;

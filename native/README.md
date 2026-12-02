@@ -180,8 +180,18 @@ permits a refusal or a known size query without materializing evidence. A suitab
 produces a bounded UTF-8 JSON snapshot with the public `GpuPipelineConstructionIdentity` or
 `GpuPipelineCompilerReport` member names, numeric enum values and detached text. The result
 reports the availability reason, written bytes and required bytes when known. Failed calls and
-unavailable results leave the byte span unchanged. Both query families refuse in the Vulkan
-candidate and publish no corresponding capability.
+unavailable results leave the byte span unchanged. The Vulkan candidate reports support in
+`diagnostics_available` when the selected adapter advertises the executable extension and
+feature. `khaoz_gpu_device_describe_diagnostics` reports the adapter UUID, driver version and
+actual capture flags. Compiler capture must be requested before opening the device.
+
+`khaoz_gpu_graphics_pipeline_create_v2` copies the construction identity into the compiled
+pipeline. The identity is a compact UTF-8 JSON object of at most 32 KiB with an unescaped
+`CompilerFlags` string. Construction reads can report the required size without copying it.
+Compiler reads include the same identity and retain the vendor statistic types and text.
+The reader reports `NotRequested`, `DeviceUnsupported`, `CaptureMissing`, `QueryFailed`
+or `LimitExceeded` when it cannot publish evidence. Capture pipelines use Vulkan's
+`VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR` flag. Vulkan has no runtime invocation capture.
 
 Texture setup batches initial layout transitions and uploads until the next submit, map or drain.
 Mip generation supports partial or full sampled 2D color chains with one layer and one sample.

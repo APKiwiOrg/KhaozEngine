@@ -38,6 +38,8 @@ internal static unsafe class NativeGpuApi
         nameof(khaoz_gpu_commands_timestamps),
         nameof(khaoz_gpu_timestamp_try_resolve),
         nameof(khaoz_gpu_pipeline_read_diagnostics),
+        nameof(khaoz_gpu_device_describe_diagnostics),
+        nameof(khaoz_gpu_graphics_pipeline_create_v2),
     ];
 
     internal static void Require()

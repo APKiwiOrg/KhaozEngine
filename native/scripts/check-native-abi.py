@@ -403,6 +403,12 @@ def check_gpu_call_layouts(include_root, target):
             "written_bytes": 16,
             "required_bytes": 20,
         }),
+        "khaoz_gpu_device_diagnostic_info": (32, {
+            "size": 0, "version": 4, "driver_version": 8, "capture_flags": 12, "adapter_id": 16,
+        }),
+        "khaoz_gpu_pipeline_witness_desc": (24, {
+            "size": 0, "version": 4, "json": 8, "json_bytes": 16,
+        }),
         "khaoz_gpu_attachment_sample_counts": (16, {"color": 0, "sampled_color": 4, "depth": 8, "sampled_depth": 12}),
         "khaoz_gpu_device_info_v3": (864, {
             "size": 0, "version": 4, "legacy": 8, "max_fragment_storage_buffers": 316,
@@ -443,6 +449,13 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(_Generic(&khaoz_gpu_pipeline_read_diagnostics, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, uint64_t, const khaoz_gpu_diagnostic_read_desc*, khaoz_gpu_diagnostic_read_result*, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-pipeline_read_diagnostics-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_device_describe_diagnostics, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_device_diagnostic_info*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-device_describe_diagnostics-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_graphics_pipeline_create_v2, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, const khaoz_gpu_graphics_pipeline_desc*, '
+        'const khaoz_gpu_pipeline_witness_desc*, uint64_t*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-graphics_pipeline_create_v2-signature");',
     ]
     for record, (size, offsets) in layouts.items():
         checks.append(f'_Static_assert(sizeof({record}) == {size}, "gpu-refusal-layout: {record} size");')

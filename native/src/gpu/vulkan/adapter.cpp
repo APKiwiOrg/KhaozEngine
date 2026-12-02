@@ -99,6 +99,16 @@ adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate) {
     result.portability_subset = std::ranges::any_of(extensions, [](const auto& extension) {
         return std::strcmp(extension.extensionName, portability_subset_extension) == 0;
     });
+    if (std::ranges::any_of(extensions, [](const auto& extension) {
+            return std::strcmp(extension.extensionName, VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME) == 0;
+        })) {
+        auto executable = info<VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR>(
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR);
+        auto features = info<VkPhysicalDeviceFeatures2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
+        features.pNext = &executable;
+        api.vkGetPhysicalDeviceFeatures2(candidate, &features);
+        result.pipeline_statistics = executable.pipelineExecutableInfo != VK_FALSE;
+    }
     if (result.portability_subset) {
         portability_subset_properties portability;
         extended.pNext = &portability;

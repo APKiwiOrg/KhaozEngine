@@ -51,6 +51,8 @@ internal sealed class CandidateFixture : IDisposable
         PortabilityBiasOn = 49,
         PortabilityBiasOff = 50,
         DisableTimestamps = 51,
+        AdvertisePipelineExecutables = 52,
+        OmitPipelineExecutableFeature = 53,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

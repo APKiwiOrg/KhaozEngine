@@ -2015,8 +2015,8 @@ The candidate reads its implemented capabilities and physical storage-buffer byt
 from the native device. On Vulkan portability-subset adapters, sampler LOD bias is
 available when the device advertises and enables `samplerMipLodBias`. The candidate
 refuses both `ResolveTexture` overloads with `CandidateFeatureUnavailable` and
-provides the feature and device names. Its explicit resolve, shadow map, compute
-and pipeline diagnostics capabilities remain unavailable.
+provides the feature and device names. Its explicit resolve, shadow map and compute
+capabilities remain unavailable.
 
 The candidate supports timestamp pools on the selected graphics queue when its counter has 1 to
 64 valid bits and the device supplies a finite positive tick period. A pool has one unresolved
@@ -2025,10 +2025,13 @@ the next batch. Final-on-End writes after pending clears, rendering and layout r
 Queues without usable counters refuse pool and recording operations with
 `GpuTimestampUnsupportedException`, which identifies the backend and operation.
 
-Diagnostic capture and compiler reads refuse with `VulkanFeatureException`. The refusal includes
-a `DiagnosticReason`, the capture request when applicable and the pipeline handle on a compiler read.
-The pipeline retains its immutable construction witness at creation, independently of compiler
-capture. Headless settings freeze the capture request before device creation.
+Headless diagnostic settings freeze the adapter, validation and compiler capture request.
+Compiler capture uses `VK_KHR_pipeline_executable_properties` when the selected device
+also supports `pipelineExecutableInfo`. Read the bounded compiler report outside measured
+frames. Capture-off and unsupported devices return explicit availability reasons. The
+pipeline retains its immutable construction identity at creation, and an available native
+report carries that capture identity. Vulkan refuses runtime invocation capture with a
+`VulkanFeatureException` that carries the request and diagnostic reason.
 
 The candidate generates mip levels for single-sample, non-array 2D color textures with sampled
 image usage. A partial or full chain can use `Sampled`, `GenerateMipmaps` or both. The adapter

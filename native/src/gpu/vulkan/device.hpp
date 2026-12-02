@@ -35,6 +35,7 @@ struct adapter {
     bool portability_sampler_lod_bias{};
     uint32_t vertex_stride_alignment{1};
     bool shader_float_controls{};
+    bool pipeline_statistics{};
     std::array<uint8_t, 16> persistent_id{};
     const char* rejection{};
 };
@@ -147,6 +148,10 @@ class device final : public gpu::backend_device {
     khaoz_gpu_device_info describe() const;
     khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner) override;
     bool timestamps_supported() const noexcept;
+    void freeze_pipeline_diagnostics(uint32_t flags) override;
+    gpu::diagnostic_read read_pipeline_diagnostics(const gpu::diagnostic_request& request) override;
+    bool pipeline_statistics_requested() const noexcept { return compiler_metadata_; }
+    VkPipelineCreateFlags pipeline_capture_flags() const noexcept;
     khaoz_gpu_handle create_timestamp_pool(gpu::timestamp_pool_request request) override;
     gpu::timestamp_recording_info inspect_timestamp_recording(gpu::timestamp_recording_target target) override;
     void record_timestamps(const gpu::timestamp_record_request& request) override;
@@ -272,6 +277,7 @@ class device final : public gpu::backend_device {
     std::atomic_bool closing_{};
     khaoz_gpu_handle token_{};
     std::atomic<VkResult> fault_{VK_SUCCESS};
+    bool compiler_metadata_{};
 };
 
 } // namespace khaoz::vulkan

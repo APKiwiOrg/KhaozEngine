@@ -369,6 +369,7 @@ typedef struct khaoz_gpu_device_info_v3 {
     uint32_t timestamp_valid_bits;
     /* IEEE binary64 nanoseconds per tick. Both timestamp fields are zero when unavailable. */
     uint64_t timestamp_period_bits;
+    /* Nonzero when the selected device can capture pipeline executable statistics. */
     uint32_t diagnostics_available;
     uint32_t storage_texture_formats;
     /* Indexed by khaoz_gpu_pixel_format, with zero masks for unsupported formats. */
@@ -1095,9 +1096,31 @@ typedef struct khaoz_gpu_diagnostic_read_result {
     uint32_t required_bytes;
 } khaoz_gpu_diagnostic_read_result;
 
+typedef struct khaoz_gpu_device_diagnostic_info {
+    uint32_t size;
+    uint32_t version;
+    uint32_t driver_version;
+    uint32_t capture_flags;
+    uint8_t adapter_id[16];
+} khaoz_gpu_device_diagnostic_info;
+
+typedef struct khaoz_gpu_pipeline_witness_desc {
+    uint32_t size;
+    uint32_t version;
+    const uint8_t* json;
+    uint32_t json_bytes;
+} khaoz_gpu_pipeline_witness_desc;
+
 /* Validate both headers. Diagnostic requests are frozen before opening the selected backend. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_device_desc_v2* request,
                                                              khaoz_gpu_handle* device, khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_diagnostics(khaoz_gpu_handle device,
+                                                                       khaoz_gpu_device_diagnostic_info* info,
+                                                                       khaoz_gpu_refusal* refusal);
+/* Copies a compact UTF-8 construction identity with an unescaped CompilerFlags member, at most 32 KiB. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create_v2(
+    khaoz_gpu_handle device, const khaoz_gpu_graphics_pipeline_desc* desc,
+    const khaoz_gpu_pipeline_witness_desc* witness, khaoz_gpu_handle* pipeline, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_pool_create(khaoz_gpu_handle device,
                                                                   const khaoz_gpu_timestamp_pool_desc* request,
                                                                   khaoz_gpu_handle* pool, khaoz_gpu_refusal* refusal);

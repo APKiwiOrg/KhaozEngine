@@ -21,7 +21,7 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/pipeline_descriptor_limits.cpp
     vulkan/resource_descriptor_api.cpp vulkan/resource_layout.cpp vulkan/resource_set.cpp vulkan/descriptor_pools.cpp
     vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp
-    vulkan/texture_mipmaps.cpp)
+    vulkan/texture_mipmaps.cpp vulkan/texture_resolve.cpp)
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
@@ -88,7 +88,8 @@ if(BUILD_TESTING)
             --case-sensitive=true --test-suite=GpuDescriptorRetirement "--test-case=${case}")
     endforeach()
 
-    add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
+    add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp
+        ../../tests/test_gpu_multisampling.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
         ../../tests/test_gpu_mipmaps.cpp ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp ../../tests/test_gpu_vertex_reflection.cpp
         ../../tests/test_gpu_descriptor_pools.cpp vulkan/descriptor_pools.cpp vulkan/resource_layout.cpp
         vulkan/image_layout_tracker.cpp vulkan/shader_module_cache.cpp
@@ -142,7 +143,8 @@ if(BUILD_TESTING)
     set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
     add_gpu_suite(Device HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
-        ResolveReportsUnsupportedForBothStoreActions FramebufferClearsFlushBeforeCopyAndEnd FullscreenDrawRespectsScissorAndMidpassClear
+        ResolveRejectsSingleSampleSourceForBothStoreActions MultisampleColorAndDepthResolvePreservesTheSource
+        FramebufferClearsFlushBeforeCopyAndEnd FullscreenDrawRespectsScissorAndMidpassClear
         DrawSelectsDifferentDynamicUniformWindows DrawRefusesInvalidDynamicOffsets
         OrdinarySetBindSuppliesZeroForEveryDynamicUniform IndexedGeometryReadsBothIndexWidths GeometryDepthTestKeepsNearDrawInEitherOrder
         GeometryAdmissionChecksComponentAlignment VertexBufferBindRequiresComponentAlignment
@@ -179,7 +181,7 @@ if(BUILD_TESTING)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_gpu_suite(Wait GraphicsPipelinesSharePipelineLayoutBySetList GraphicsPipelineUsesCompiledStagesAndRenderingFormats
             DepthStencilClearKeepsSeparateStoreActions AttachmentInitializationClearsAllMipsAndLayers
-            GraphicsPipelineRefusesMultisamplingOnCapableAdapter
+            GraphicsPipelineUsesSupportedMultisampling
             GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
             FiniteDrainFlushesQueuedTextureSetup InconclusiveWait LaterSubmissionCannotOverwriteAnEarlierDrawUniform
             LaterGeometryWritesPreserveAnEarlierIndexedDraw ReplacedGeometryBuffersRetireWithTheirDraw

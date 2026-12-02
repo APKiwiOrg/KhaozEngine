@@ -50,8 +50,6 @@ internal sealed unsafe partial class CppGpuFactory
 
         uint sampleCount = (uint)Math.Max(d.Outputs.SampleCount, 1);
         _ = VulkanFormats.ToSampleCount(sampleCount);
-        if (sampleCount != 1)
-            throw Unsupported("Multisampling");
 
         fixed (ulong* layoutList = handles)
         fixed (khaoz_gpu_vertex_binding* bindingList = bindings)

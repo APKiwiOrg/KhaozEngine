@@ -99,8 +99,8 @@ in the refusal limit. The Vulkan draw path also keeps its original unringed fiel
 The core thread-local error buffer also carries a human-readable diagnostic.
 
 The candidate supports buffer and texture upload, copy, staging map and fenced readback.
-Textures can be single-sample 2D images, arrays, single cubemaps or CPU-mappable staging
-resources. Supported formats are RGBA8, BGRA8 and R8 UNorm, R32, RG16, RGBA16 and RGBA32
+Textures can be 2D images, arrays, single cubemaps or CPU-mappable staging resources.
+Color and depth attachments can use the sample counts admitted for their format and usage. Supported formats are RGBA8, BGRA8 and R8 UNorm, R32, RG16, RGBA16 and RGBA32
 float, subject to the adapter's format and shape limits. Texture transfers select mip levels
 and array layers. Regional copies accept color formats with the same texel size. Staging maps
 expose mip 0 and layer 0. An ordinary map reserves its staging resource before waiting,
@@ -151,7 +151,9 @@ render target to a single-sample texture of the same dimensions and format. A
 The shared entry checks the handle kinds, ownership, record header and texture shape
 before dispatch. An unsupported backend refuses after handle admission, before texture shape validation.
 Both entries refuse reentry from a validation sink delivering for the same
-device. The Vulkan candidate reports one sample and refuses explicit resolve.
+device. The Vulkan candidate ends rendering before recording the resolve and retains both textures
+through submission. Both preservation settings keep the source samples. The command list serializes
+recording while the resolve driver calls run outside the shared device lock.
 
 `khaoz_gpu_timestamp_pool_create` uses a sized descriptor and attaches a fixed-capacity pool to
 its device. `khaoz_gpu_commands_timestamps` selects begin, indexed write, end or final-on-End arm
@@ -201,10 +203,11 @@ Graphics pipelines compile from the program's shader modules and entry points. E
 set layout list shares one pipeline layout. Dynamic rendering takes the color and depth formats
 from the pipeline description, and the driver cache lives in memory for the device's lifetime.
 The pipeline and its layout stay alive through any recording that retains them.
-Color and depth attachments and graphics pipelines are single-sampled. The C device description
-reports separate format masks for attachment-only and sampled attachment use. Pipeline admission
-uses the same attachment usage flags as texture creation and capability reporting, including
-the transfer destination needed for the initial clear. Attachment creation queues a clear to
+Color and depth attachments and graphics pipelines share the framebuffer's sample count. The device
+description reports separate masks for attachment-only and sampled attachment use. The common sample
+mask intersects the engine's render target formats and color, depth and stencil framebuffer limits.
+Pipeline admission uses the same attachment usage flags as texture creation, including the transfer
+destination needed for the initial clear. Attachment creation queues a clear to
 transparent black or zero depth and stencil in the device's setup recording.
 The clear covers every mip and layer and returns the image to its resting layout. Framebuffers
 retain their textures and use mip zero and layer zero. Rendering opens on the first draw and flushes

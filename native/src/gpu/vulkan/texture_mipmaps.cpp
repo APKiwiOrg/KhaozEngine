@@ -47,7 +47,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_generate_mipmaps(khaoz_gpu_handle own
     // NOLINTEND(bugprone-easily-swappable-parameters)
     using namespace khaoz;
     using namespace khaoz::vulkan;
-    return with_device(owner, refusal, [&](auto&, auto&) {
+    return with_device(owner, refusal, [&](auto& device, auto& lock) {
         const auto target = gpu::registry().get<texture>(owner, target_id, KHAOZ_GPU_KIND_TEXTURE);
         if (target->desc.mip_levels <= 1 || target->handle == VK_NULL_HANDLE) {
             khaoz_gpu_refusal details{};
@@ -59,6 +59,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_generate_mipmaps(khaoz_gpu_handle own
             throw gpu::refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details,
                                      "Mip generation requires an image with more than one mip level"};
         }
+        const command_list_lock serial(device, lock, {owner, commands});
         const auto work = require_recording(owner, commands);
         if (!target->can_generate_mipmaps()) {
             gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,

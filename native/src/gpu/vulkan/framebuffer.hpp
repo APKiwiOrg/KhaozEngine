@@ -13,6 +13,7 @@ struct framebuffer {
     std::vector<std::shared_ptr<const texture>> colors;
     std::shared_ptr<const texture> depth;
     VkExtent2D extent{};
+    uint32_t sample_count{};
 };
 
 struct attachment_stores {

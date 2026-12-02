@@ -36,6 +36,15 @@ void require_outputs(const graphics_pipeline_outputs& pipeline, const framebuffe
         require_output({i, pipeline.colors[i], target.colors[i]->desc.format});
     require_output(
         {absent, pipeline.depth.value_or(absent), target.depth != nullptr ? target.depth->desc.format : absent});
+    if (pipeline.sample_count != target.sample_count) {
+        khaoz_gpu_refusal details{};
+        details.reason = abi_u32(KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER);
+        details.binding = absent;
+        details.required_usage = absent;
+        details.invalid_value = absent;
+        throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details,
+                            "The graphics pipeline and framebuffer sample counts differ"};
+    }
 }
 
 bool is_attachment(const framebuffer& target, const texture& image) {

@@ -22628,9 +22628,8 @@ GPU, which is a synchronous round trip per recording rather than one frame of la
 For explicit MSAA resolve, use `IGpuCommandList.ResolveTexture` with a multisampled
 color render target and a single-sample texture of the same dimensions and format.
 Pass `preserveSource: true` when later draws need the individual source samples. Use the
-device's `SupportedMsaaSampleCounts` to choose the sample count. The internal native
-Vulkan candidate exposes one sample and refuses both resolve overloads with
-`VulkanFeatureRefusal.CandidateFeatureUnavailable`.
+device's `SupportedMsaaSampleCounts` to choose the sample count. Both Vulkan providers resolve
+mip zero and layer zero outside rendering and preserve the source for either overload.
 
 Four things reach you, and only the last two can make `GpuBackendKind.VulkanNative` refuse something the other
 backends accept.

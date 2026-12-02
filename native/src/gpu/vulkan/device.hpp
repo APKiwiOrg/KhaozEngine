@@ -72,6 +72,7 @@ class recording {
     void upload_texture(const std::shared_ptr<texture>& target, texture_plane plane, VkOffset2D offset,
                         VkExtent2D extent, const void* data, uint32_t length);
     void retain_texture(const std::shared_ptr<texture>& resource);
+    void resolve_texture(const std::shared_ptr<texture>& source, const std::shared_ptr<texture>& target);
     void generate_mipmaps(const std::shared_ptr<texture>& target);
     void copy_texture(const texture& source, texture_plane source_plane, const texture& target,
                       texture_plane target_plane, VkExtent2D extent);
@@ -105,6 +106,7 @@ class recording {
 };
 
 struct command_list {
+    const std::shared_ptr<std::mutex> gate{std::make_shared<std::mutex>()};
     std::shared_ptr<recording> active;
     bool sealed{};
 };
@@ -120,6 +122,9 @@ class device final : public gpu::backend_device {
     gpu::backend_kind backend() const noexcept override { return gpu::backend_kind::vulkan; }
     void require_call(khaoz_gpu_handle owner) override;
     void frame_boundary(khaoz_gpu_handle owner) override;
+    gpu::resolve_textures inspect_resolve(gpu::resolve_recording target,
+                                          const khaoz_gpu_texture_resolve_desc& request) override;
+    void resolve(gpu::resolve_recording target, const khaoz_gpu_texture_resolve_desc& request) override;
     void require_compute_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands) override;
     void set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                   const gpu::resource_set_binding& binding) override;
@@ -235,6 +240,8 @@ class device final : public gpu::backend_device {
     std::atomic_uint64_t completed_{};
     std::mutex retirement_mutex_;
     uint64_t retired_{};
+    std::array<khaoz_gpu_attachment_sample_counts, 32> attachment_samples_{};
+    uint32_t sample_count_mask_{};
     uint32_t color_attachment_formats_{};
     uint32_t sampled_color_attachment_formats_{};
     uint32_t depth_attachment_formats_{};

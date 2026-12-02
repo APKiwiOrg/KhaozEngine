@@ -93,34 +93,6 @@ TEST_SUITE("GpuAbi") {
 }
 
 TEST_SUITE("GpuDevice") {
-    TEST_CASE("ResolveReportsUnsupportedForBothStoreActions") {
-        headless device;
-        const khaoz_gpu_texture_desc texture{sizeof(texture),
-                                             KHAOZ_GPU_DESCRIPTOR_VERSION,
-                                             4,
-                                             4,
-                                             1,
-                                             1,
-                                             KHAOZ_GPU_FORMAT_RGBA8_UNORM,
-                                             KHAOZ_GPU_TEXTURE_RENDER_TARGET,
-                                             1,
-                                             0};
-        const auto source = device.texture(texture);
-        const auto destination = device.texture(texture);
-        const auto commands = device.recording();
-        for (const auto preserve : {0u, 1u}) {
-            const khaoz_gpu_texture_resolve_desc request{sizeof(request), KHAOZ_GPU_DESCRIPTOR_VERSION, source,
-                                                         destination, preserve};
-            khaoz_gpu_refusal refusal{};
-            CHECK(khaoz_gpu_commands_resolve_texture(device.id, commands, &request, &refusal) ==
-                  KHAOZ_ERROR_UNSUPPORTED);
-            CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
-            CHECK(refusal.subject == commands);
-        }
-        ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
-        device.verify_and_close();
-    }
-
     TEST_CASE("FramebufferClearsFlushBeforeCopyAndEnd") {
         using khaoz::gpu::abi_u32;
         auto request = headless_request();
@@ -846,20 +818,19 @@ TEST_SUITE("GpuWait") {
         device.verify_and_close();
     }
 
-    TEST_CASE("GraphicsPipelineRefusesMultisamplingOnCapableAdapter") {
+    TEST_CASE("GraphicsPipelineUsesSupportedMultisampling") {
         using khaoz::gpu::abi_u32;
         const wait_control control;
         control.invoke(gpu_fixture_command::attachment_profile);
-        headless device;
+        auto request = headless_request();
+        request.validation = KHAOZ_GPU_VALIDATION_SYNC;
+        headless device(request);
         auto desc = pipeline_fixture_desc(pipeline_fixture_program(device));
         khaoz_gpu_handle pipeline{};
         khaoz_gpu_refusal refusal{};
         desc.sample_count = 4;
-        CHECK(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
-        CHECK(pipeline == 0);
-        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_PIPELINE_FEATURE));
-        CHECK(refusal.binding == abi_u32(KHAOZ_GPU_PIPELINE_FIELD_SAMPLE_COUNT));
-        CHECK(refusal.invalid_value == 4);
+        ok(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, &refusal));
+        CHECK(pipeline != 0);
 
         desc.sample_count = 3;
         CHECK(khaoz_gpu_graphics_pipeline_create(device.id, &desc, &pipeline, &refusal) ==

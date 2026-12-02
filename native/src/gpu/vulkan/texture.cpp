@@ -59,7 +59,10 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
     const bool color = (desc.usage & target_usage) != 0;
     const bool depth = (desc.usage & depth_usage) != 0;
     const bool attachment = color || depth;
-    if (desc.sample_count != 1 || (desc.usage != staging_usage && (desc.usage & ~supported) != 0) || (color && depth) ||
+    const bool multisampled = desc.sample_count != 1;
+    const bool invalid_samples = !std::has_single_bit(desc.sample_count) || desc.sample_count > 32 ||
+                                 (multisampled && (desc.mip_levels != 1 || cube || desc.usage == staging_usage));
+    if (invalid_samples || (desc.usage != staging_usage && (desc.usage & ~supported) != 0) || (color && depth) ||
         (attachment && cube) || (attachment && !owner.supports_attachment_format(desc))) {
         refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
                "The candidate does not support this texture usage or sample count");
@@ -110,7 +113,7 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
         .extent = {desc.width, desc.height, 1},
         .mipLevels = desc.mip_levels,
         .arrayLayers = layers,
-        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .samples = static_cast<VkSampleCountFlagBits>(desc.sample_count),
         .tiling = VK_IMAGE_TILING_OPTIMAL,
         .usage = texture_image_usage(desc.usage),
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,

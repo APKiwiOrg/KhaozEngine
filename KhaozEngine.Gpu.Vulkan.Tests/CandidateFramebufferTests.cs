@@ -11,14 +11,17 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 public sealed partial class CandidateTests
 {
     [NativeFact]
-    public void SingleSampleAttachmentProfileRejectsMultisampling()
+    [Trait("VulkanFixture", "Required")]
+    public void AttachmentSampleMaskFallsBackToTheCommonCount()
     {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(CandidateFixture.Command.AttachmentProfile);
         using var device = Open();
         const GpuPixelFormat format = GpuPixelFormat.R8G8B8A8UNorm;
         Assert.Contains(GpuTextureUsage.RenderTarget, device.Capabilities.GetAttachmentUsages(format)!);
-        Assert.False(device.Capabilities.SupportsMsaaSampleCount(2));
+        Assert.Equal(GpuSampleCounts.One, device.Capabilities.SupportedMsaaSampleCounts);
         var failure = Assert.Throws<ArgumentException>(() =>
-            device.Factory.CreateTexture(new(2, 2, format, GpuTextureUsage.RenderTarget, sampleCount: 2)));
+            device.Factory.CreateTexture(new(2, 2, format, GpuTextureUsage.RenderTarget, sampleCount: 4)));
         Assert.Equal("d", failure.ParamName);
 
         using var texture = device.Factory.CreateTexture(new(2, 2, format, GpuTextureUsage.RenderTarget));

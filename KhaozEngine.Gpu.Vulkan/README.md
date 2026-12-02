@@ -2004,8 +2004,10 @@ Candidate graphics pipeline creation checks the compiled program's bindings agai
 declared resource layouts before calling native code. The Vulkan pipeline uses dynamic-rendering
 formats from its output description and shares a pipeline layout with the same ordered set layouts.
 
-The candidate reports single-sample color and depth attachment usage combinations under
-`GpuCapabilities.AttachmentUsages`. Its graphics pipelines also require one sample. Texture
+The candidate reports color and depth attachment usage combinations under
+`GpuCapabilities.AttachmentUsages`. Its sparse MSAA mask intersects the render target format
+and usage queries with the adapter's framebuffer sample limits. Pipelines and framebuffer
+attachments use the requested sample count. Texture
 creation queues a transparent black color clear or a zero depth and stencil clear over the
 entire attachment. Framebuffers use mip zero and layer zero of their attachments. Deferred
 clears fold into dynamic-rendering load operations and an open pass clears its attachments
@@ -2013,10 +2015,11 @@ in command order. Color attachments can be copied to staging for readback.
 
 The candidate reads its implemented capabilities and physical storage-buffer byte range
 from the native device. On Vulkan portability-subset adapters, sampler LOD bias is
-available when the device advertises and enables `samplerMipLodBias`. The candidate
-refuses both `ResolveTexture` overloads with `CandidateFeatureUnavailable` and
-provides the feature and device names. Its explicit resolve, shadow map, compute, timestamp
-and pipeline diagnostics capabilities remain unavailable.
+available when the device advertises and enables `samplerMipLodBias`. Both
+`ResolveTexture` overloads end rendering and resolve color mip zero and layer zero,
+keeping the multisampled source for later draws. The destination must be a single-sample
+image with matching dimensions and format. The shadow map capability requires sampled
+`R32Float` color attachment support.
 
 The candidate's timestamp pool and command methods, including final-on-End, refuse with
 `GpuTimestampUnsupportedException`. The refusal identifies the backend and operation.

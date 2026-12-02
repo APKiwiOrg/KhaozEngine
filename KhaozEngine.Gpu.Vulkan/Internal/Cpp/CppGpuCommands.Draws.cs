@@ -31,19 +31,6 @@ internal sealed unsafe partial class CppGpuCommands
         ulong resource = set is null ? 0 : Require<CppGpuResourceSet>(set, nameof(set), "a native Vulkan bind", "resource set").Handle;
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_commands_set_graphics_resource_set(owner, commands, resource, slot, dynamicOffset, &refusal);
-        switch ((khaoz_gpu_reason)refusal.reason)
-        {
-            case KHAOZ_GPU_REASON_DRAW_SET_SLOT:
-                throw new ArgumentOutOfRangeException(nameof(slot), refusal.invalid_value, Message(nameof(SetGraphicsResourceSet)));
-            case KHAOZ_GPU_REASON_DRAW_DYNAMIC_ELEMENT:
-                throw new GpuDynamicBindingException(GpuDynamicBindingRefusal.DynamicElementMissing,
-                    Message(nameof(SetGraphicsResourceSet)), nameof(dynamicOffset))
-                {
-                    Backend = GpuBackendKind.VulkanNative,
-                    Set = refusal.binding,
-                    DynamicOffset = refusal.invalid_value,
-                };
-        }
         Check(status, in refusal, nameof(SetGraphicsResourceSet), nameof(set));
     }
 
@@ -117,36 +104,6 @@ internal sealed unsafe partial class CppGpuCommands
             case KHAOZ_GPU_REASON_DRAW_ATTACHMENT_SAMPLED:
                 throw new GpuBoundFramebufferException(GpuBoundFramebufferRefusal.AttachmentSampled, Message(command))
                 { Command = command, Slot = refusal.binding, Binding = refusal.shader_stage };
-            case KHAOZ_GPU_REASON_DRAW_SET_MISSING:
-            case KHAOZ_GPU_REASON_DRAW_SET_INCOMPATIBLE:
-                throw new GpuRecordingStateException(refusal.reason == (uint)KHAOZ_GPU_REASON_DRAW_SET_MISSING
-                    ? GpuRecordingStateRefusal.ResourceSetNotBound : GpuRecordingStateRefusal.ResourceSetIncompatible,
-                    Message(command))
-                { Backend = GpuBackendKind.VulkanNative, Command = command, Slot = refusal.binding };
-            case KHAOZ_GPU_REASON_DRAW_DYNAMIC_ALIGNMENT:
-                ulong composed = refusal.expected_owner + refusal.invalid_value;
-                throw new GpuDynamicBindingRangeException(GpuDynamicBindingRefusal.OffsetMisaligned,
-                    "dynamicUniform", composed, Message(command))
-                {
-                    Set = refusal.binding,
-                    Binding = refusal.shader_stage,
-                    ComposedOffset = composed,
-                    AlignmentBytes = refusal.limit,
-                    RingBase = 0,
-                    RangeOffset = refusal.expected_owner,
-                    DynamicOffset = refusal.invalid_value,
-                    RangeBytes = refusal.actual_owner,
-                    SegmentStride = refusal.subject,
-                };
-            case KHAOZ_GPU_REASON_DRAW_DYNAMIC_RANGE:
-                throw new GpuDynamicBindingRangeException(GpuDynamicBindingRefusal.WindowOutsideSegment,
-                    "range", refusal.actual_owner, Message(command))
-                {
-                    RangeOffset = refusal.expected_owner,
-                    DynamicOffset = refusal.invalid_value,
-                    RangeBytes = refusal.actual_owner,
-                    SegmentStride = refusal.subject,
-                };
         }
     }
 

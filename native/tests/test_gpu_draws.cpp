@@ -268,6 +268,11 @@ TEST_SUITE("GpuDevice") {
             CHECK(refusal.expected_owner == 0u);
             CHECK(refusal.actual_owner == sizeof(red_uniform));
             CHECK(refusal.subject == second_window + sizeof(red_uniform));
+            CHECK(refusal.dynamic_offset.ring_base == 0u);
+            CHECK(refusal.dynamic_offset.range_offset == 0u);
+            CHECK(refusal.dynamic_offset.caller_offset == offset);
+            CHECK(refusal.dynamic_offset.range_bytes == sizeof(red_uniform));
+            CHECK(refusal.dynamic_offset.segment_stride == second_window + sizeof(red_uniform));
             if (reason == KHAOZ_GPU_REASON_DRAW_DYNAMIC_ALIGNMENT)
                 CHECK(refusal.limit == second_window);
         }

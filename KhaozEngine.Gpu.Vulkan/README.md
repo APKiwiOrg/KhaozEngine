@@ -1433,6 +1433,11 @@ of pending clears. Graphics and compute bindings are separate, survive framebuff
 and reset at `Begin`, so state from a prior recording cannot silently supply a forgotten pipeline
 ([#1690](https://github.com/APKiwiOrg/KhaozEngine/issues/1690)).
 
+The managed provider checks dispatch group counts against the selected physical device's
+`maxComputeWorkGroupCount` before ending an open render pass. The dormant candidate returns
+`CandidateFeatureUnavailable` before the group-count check.
+See the [shared dispatch refusal](../KhaozEngine.Gpu/README.md#refusals).
+
 `SetPipeline(null)` and `SetComputePipeline(null)` throw `ArgumentNullException` with `ParamName` equal to `p`
 at the call, before any native command, pass change or bound-state change. Null is not an unbind operation,
 and a refused bind preserves the current pipeline
@@ -1973,7 +1978,10 @@ Bindings use logical descriptor sets and slots. Distinct SPIR-V slots can share 
 Metal index. Malformed requests report `ShaderValidationArgumentException` with the relevant
 [shader refusal identifiers](../KhaozEngine.Gpu/README.md#refusals).
 The candidate reports `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` for a well-formed
-request, with its program ID, variant and factory type. Compute capability remains disabled.
+request, with its program ID, variant and factory type. The shared native pipeline, set bind
+and dispatch entries report `CandidateFeatureUnavailable` with the refusing operation as
+`FeatureName` for valid work. Their admission checks preserve the relevant binding, slot and
+recording refusals. Compute capability remains disabled.
 
 A candidate write map waits for the staging resource's last submitted use before exposing
 host memory. The wait targets that submission and runs outside the device lock.

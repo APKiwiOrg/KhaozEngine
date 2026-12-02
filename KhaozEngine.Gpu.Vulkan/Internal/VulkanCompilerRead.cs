@@ -26,14 +26,9 @@ internal sealed class VulkanCompilerRead(IVulkanPipelineExecutableApi? api, IVul
     {
         try
         {
-            ValidateRequest();
+            if (VulkanCompilerReadAdmission.RequestRefusal(request) is { } invalidRequest) Refuse(invalidRequest);
             Check("read-start");
-            if (GpuDiagnosticIdentityEncoding.Utf8.GetByteCount(identity.CompilerFlags) > request.MaximumCompilerFlagsUtf8Bytes)
-                Refuse("CompilerFlags exceeds the admitted UTF-8 limit.");
-            foreach (var digest in new[] { identity.PipelineSha256, identity.SourceSha256, identity.ShaderArtifactSha256,
-                identity.LayoutSha256, identity.DiagnosticConfigurationSha256, identity.CodeGenerationSha256 })
-                if (digest.Status != GpuDiagnosticStatus.Available || !GpuDiagnosticIdentityEncoding.ValidHash(digest.Sha256))
-                    Refuse("Construction correspondence identity is missing or invalid.");
+            if (VulkanCompilerReadAdmission.WitnessRefusal(identity, request) is { } invalidWitness) Refuse(invalidWitness);
             if (invalid is not null) Refuse(invalid);
             if (absence is not null)
             {
@@ -95,22 +90,10 @@ internal sealed class VulkanCompilerRead(IVulkanPipelineExecutableApi? api, IVul
         catch (Exception error)
         {
             _refusedIndex ??= _currentIndex;
-            if (error is GpuDiagnosticFailureException transport) _failures.AddRange(transport.Failures);
-            else _failures.Add(new("vulkan.compiler-read", error));
-            _refusal ??= error is OperationCanceledException ? "Compiler read was cancelled."
-                : "Compiler read failed. Actual exception retained in Failures.";
+            GpuDiagnosticFailureException.Append(_failures, "vulkan.compiler-read", error);
+            _refusal ??= VulkanCompilerReadAdmission.FailureReason(error);
             return Result(GpuDiagnosticStatus.Invalid, _refusal, complete: false);
         }
-    }
-
-    void ValidateRequest()
-    {
-        if (request.MaximumExecutables is < 1 or > 64 || request.MaximumStatisticsPerExecutable is < 0 or > 256
-            || request.MaximumTotalStatistics < 0 || request.MaximumTotalStatistics > Math.Min(16384,
-                checked(request.MaximumExecutables * request.MaximumStatisticsPerExecutable))
-            || request.MaximumTextUtf8Bytes is < 1 or > 256 || request.MaximumCompilerFlagsUtf8Bytes is < 1 or > 16384
-            || request.MaximumEnumerationAttempts != 4)
-            Refuse("Invalid Vulkan compiler-read request.");
     }
 
     delegate Silk.NET.Vulkan.Result Query<T>(ref uint count, Span<T> values);
@@ -190,7 +173,7 @@ internal sealed class VulkanCompilerRead(IVulkanPipelineExecutableApi? api, IVul
         return result;
     }
 
-    void Check(string operation) { cancellation.ThrowIfCancellationRequested(); checkOperation(operation); cancellation.ThrowIfCancellationRequested(); }
+    void Check(string operation) => VulkanCompilerReadAdmission.Check(operation, checkOperation, cancellation);
     void Refuse(string reason, uint? index = null, uint? count = null)
     {
         _refusal = reason; _refusedIndex = index ?? _currentIndex; _refusedCount = count;

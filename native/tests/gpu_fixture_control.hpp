@@ -113,4 +113,6 @@ enum class gpu_fixture_command : uint8_t {
     await_fault_counter,
     release_fault_counter,
     lose_next_timestamp_read,
+    zero_executable_statistics,
+    malformed_executable_statistic,
 };

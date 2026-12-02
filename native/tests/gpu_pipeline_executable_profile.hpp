@@ -13,6 +13,8 @@ namespace khaoz::gpu::test {
 
 class pipeline_executable_profile {
   public:
+    enum class statistics_mode : uint8_t { ordinary, empty, malformed };
+
     void request(bool feature) noexcept {
         next_enabled_ = true;
         next_feature_ = feature;
@@ -22,6 +24,11 @@ class pipeline_executable_profile {
         feature_ = std::exchange(next_feature_, false);
         captured_ = VK_NULL_HANDLE;
         capture_enabled_ = false;
+        mode_ = std::exchange(next_mode_, statistics_mode::ordinary);
+    }
+    void request_statistics(statistics_mode mode) noexcept {
+        request(true);
+        next_mode_ = mode;
     }
     void features(VkPhysicalDeviceFeatures2& result) const noexcept;
 
@@ -116,6 +123,8 @@ class pipeline_executable_profile {
     bool enabled_{};
     bool feature_{};
     bool capture_enabled_{};
+    statistics_mode next_mode_{};
+    statistics_mode mode_{};
 };
 
 } // namespace khaoz::gpu::test

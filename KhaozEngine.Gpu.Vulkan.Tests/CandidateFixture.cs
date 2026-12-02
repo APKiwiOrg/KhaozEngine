@@ -53,6 +53,8 @@ internal sealed class CandidateFixture : IDisposable
         DisableTimestamps = 51,
         AdvertisePipelineExecutables = 52,
         OmitPipelineExecutableFeature = 53,
+        ZeroExecutableStatistics = 60,
+        MalformedExecutableStatistic = 61,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

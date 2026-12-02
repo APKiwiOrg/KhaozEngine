@@ -1025,6 +1025,12 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::omit_pipeline_executable_feature:
         executables.request(command == gpu_fixture_command::advertise_pipeline_executables);
         break;
+    case gpu_fixture_command::zero_executable_statistics:
+        executables.request_statistics(khaoz::gpu::test::pipeline_executable_profile::statistics_mode::empty);
+        break;
+    case gpu_fixture_command::malformed_executable_statistic:
+        executables.request_statistics(khaoz::gpu::test::pipeline_executable_profile::statistics_mode::malformed);
+        break;
     case gpu_fixture_command::require_idle_for_timestamp_queries:
         timestamps.require_idle();
         break;

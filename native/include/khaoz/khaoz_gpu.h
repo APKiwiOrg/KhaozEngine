@@ -1117,7 +1117,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_dev
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_diagnostics(khaoz_gpu_handle device,
                                                                        khaoz_gpu_device_diagnostic_info* info,
                                                                        khaoz_gpu_refusal* refusal);
-/* Copies a compact UTF-8 construction identity with an unescaped CompilerFlags member, at most 32 KiB. */
+/* Requires and copies a compact UTF-8 JSON witness, at most 32 KiB, with an unescaped CompilerFlags string. */
+/* The witness is opaque beyond those checks. The caller supplies its schema and construction correspondence. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create_v2(
     khaoz_gpu_handle device, const khaoz_gpu_graphics_pipeline_desc* desc,
     const khaoz_gpu_pipeline_witness_desc* witness, khaoz_gpu_handle* pipeline, khaoz_gpu_refusal* refusal);
@@ -1135,6 +1136,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_try_resolve(khaoz_gpu_hand
                                                                   khaoz_gpu_refusal* refusal);
 /* Cold read into a bounded UTF-8 JSON span. Initialize both headers. */
 /* Zero byte capacity permits refusal or a size probe without materializing evidence. */
+/* Available denotes a published snapshot. A complete compiler report with no statistics can itself be Unsupported. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_handle device,
                                                                       khaoz_gpu_handle pipeline,
                                                                       const khaoz_gpu_diagnostic_read_desc* request,

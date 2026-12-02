@@ -178,19 +178,24 @@ frames. The shared entry admits up to 1 MiB of bytes, 1 to 64 executables, up to
 per executable, a total no greater than the product of those row limits, 1 to 256 UTF-8 bytes
 per text field, 1 to 16,384 UTF-8 bytes for compiler flags and 1 to 4 enumeration attempts.
 Backends enforce those limits before allocating or filling native arrays. Zero byte capacity
-permits a refusal or a known size query without materializing evidence. A suitable backend
-produces a bounded UTF-8 JSON snapshot with the public `GpuPipelineConstructionIdentity` or
-`GpuPipelineCompilerReport` member names, numeric enum values and detached text. The result
+permits a refusal or a known size query without materializing evidence. Compiler reports use
+the public `GpuPipelineCompilerReport` member names, numeric enum values and detached text.
+The ABI's Available status means a snapshot was published. A complete enumeration with zero
+statistics publishes an Unsupported compiler report that retains its executable rows. The result
 reports the availability reason, written bytes and required bytes when known. Failed calls and
 unavailable results leave the byte span unchanged. The Vulkan candidate reports support in
 `diagnostics_available` when the selected adapter advertises the executable extension and
 feature. `khaoz_gpu_device_describe_diagnostics` reports the adapter UUID, driver version and
 actual capture flags. Compiler capture must be requested before opening the device.
 
-`khaoz_gpu_graphics_pipeline_create_v2` copies the construction identity into the compiled
-pipeline. The identity is a compact UTF-8 JSON object of at most 32 KiB with an unescaped
-`CompilerFlags` string. Construction reads can report the required size without copying it.
-Compiler reads include the same identity and retain the vendor statistic types and text.
+`khaoz_gpu_graphics_pipeline_create_v2` requires and copies a witness into the compiled
+pipeline. The witness is an opaque compact UTF-8 JSON object of at most 32 KiB with an
+unescaped `CompilerFlags` string. The transport accepts unescaped member names and
+object, array, string, unsigned 32-bit integer and null values. The caller owns the schema
+and correspondence to the compiled pipeline. The managed Vulkan candidate supplies a
+`GpuPipelineConstructionIdentity`.
+The legacy creation entry accepts no witness. Construction reads can report the required size
+without copying it. Compiler reads include the same witness and retain vendor statistic types and text.
 The reader reports `NotRequested`, `DeviceUnsupported`, `CaptureMissing`, `QueryFailed`
 or `LimitExceeded` when it cannot publish evidence. Capture pipelines use Vulkan's
 `VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR` flag. Vulkan has no runtime invocation capture.

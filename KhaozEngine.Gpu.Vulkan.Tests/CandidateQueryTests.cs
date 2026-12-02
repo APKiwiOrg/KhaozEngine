@@ -268,6 +268,13 @@ public sealed partial class CandidateTests
             Assert.Equal(GpuDiagnosticStatus.Unsupported, report.Status);
             Assert.Equal(nameof(GpuDiagnosticAvailabilityReason.DeviceUnsupported), report.Reason);
             Assert.Empty(report.Executables);
+            var bounded = pipeline.ReadCompilerReport(VulkanPipelineDiagnostics.MaximumRequest, _ => { }, default);
+            Assert.True(bounded.Complete);
+            Assert.False(bounded.Counts.EnumerationRequired);
+            Assert.True(bounded.Counts.CountsComplete);
+            Assert.Null(bounded.Counts.ExecutableCount);
+            Assert.Null(bounded.Counts.TotalStatistics);
+            Assert.Empty(bounded.Failures);
         }
         AssertValidated(device);
     }

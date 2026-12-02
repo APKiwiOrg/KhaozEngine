@@ -1,6 +1,9 @@
 #include "gpu_pipeline_executable_profile.hpp"
 #include "gpu/abi_u32.hpp"
 
+#include <cstring>
+#include <limits>
+
 namespace khaoz::gpu::test {
 namespace {
 
@@ -65,6 +68,10 @@ VkResult pipeline_executable_profile::statistics(const VkPipelineExecutableInfoK
                                                  VkPipelineExecutableStatisticKHR* output) const {
     if (info.pipeline != captured_ || captured_ == VK_NULL_HANDLE || info.executableIndex >= 2)
         return VK_ERROR_UNKNOWN;
+    if (mode_ == statistics_mode::empty) {
+        *count = 0;
+        return VK_SUCCESS;
+    }
     if (output == nullptr) {
         *count = 1;
         return VK_SUCCESS;
@@ -75,6 +82,11 @@ VkResult pipeline_executable_profile::statistics(const VkPipelineExecutableInfoK
     write_text(output->description, "driver\nvalue");
     output->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
     output->value.u64 = 9007199254740993u;
+    if (mode_ == statistics_mode::malformed) {
+        constexpr auto invalid = std::numeric_limits<uint32_t>::max();
+        static_assert(sizeof(invalid) == sizeof(output->format));
+        std::memcpy(&output->format, &invalid, sizeof(invalid));
+    }
     *count = 1;
     return VK_SUCCESS;
 }

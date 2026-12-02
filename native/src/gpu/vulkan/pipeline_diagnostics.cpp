@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace khaoz::vulkan {
 namespace {
@@ -93,19 +94,23 @@ void unavailable_metric(diagnostic_json& json, absent_metric metric) {
 }
 
 void statistic_value(diagnostic_json& json, const VkPipelineExecutableStatisticKHR& statistic) {
-    switch (statistic.format) {
-    case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_BOOL32_KHR:
+    uint32_t format{};
+    static_assert(sizeof(format) == sizeof(statistic.format));
+    // A driver-written tag may be outside the C++ enum's representable range.
+    std::memcpy(&format, &statistic.format, sizeof(format));
+    switch (format) {
+    case abi_u32(VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_BOOL32_KHR):
         json.append(statistic.value.b32 == VK_FALSE ? R"({"Type":0,"Boolean":false})" : R"({"Type":0,"Boolean":true})");
         return;
-    case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_INT64_KHR:
+    case abi_u32(VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_INT64_KHR):
         json.append(R"({"Type":1,"Int64":)");
         json.number(statistic.value.i64);
         break;
-    case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR:
+    case abi_u32(VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR):
         json.append(R"({"Type":2,"UInt64":)");
         json.number(statistic.value.u64);
         break;
-    case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR:
+    case abi_u32(VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR):
         if (!std::isfinite(statistic.value.f64))
             throw diagnostic_read_failure{KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED};
         json.append(R"({"Type":3,"Float64":)");
@@ -179,7 +184,7 @@ diagnostic_read compiler_report(device& owner, const graphics_pipeline& pipeline
     diagnostic_json json{request.byte_capacity};
     json.append(R"({"Identity":)");
     json.append(pipeline.witness.json);
-    json.append(R"(,"Status":0,"Executables":[)");
+    json.append(R"(,"Executables":[)");
     uint32_t retained{};
     for (uint32_t index = 0; index < properties.size(); ++index) {
         const auto statistics = enumerate_bounded(
@@ -199,9 +204,14 @@ diagnostic_read compiler_report(device& owner, const graphics_pipeline& pipeline
             json.append(",");
         write_executable(json, properties[index], statistics, request);
     }
-    if (retained == 0)
-        return {KHAOZ_GPU_DIAGNOSTIC_UNSUPPORTED, KHAOZ_GPU_DIAGNOSTIC_DEVICE_UNSUPPORTED};
-    json.append("]}");
+    json.append(R"(],"Status":)");
+    if (retained == 0) {
+        json.number(abi_u32(KHAOZ_GPU_DIAGNOSTIC_UNSUPPORTED));
+        json.append(R"(,"Reason":"The driver returned no executable statistics.")");
+    } else {
+        json.number(abi_u32(KHAOZ_GPU_DIAGNOSTIC_AVAILABLE));
+    }
+    json.append("}");
     auto bytes = json.take();
     const auto size = static_cast<uint32_t>(bytes.size());
     return {KHAOZ_GPU_DIAGNOSTIC_AVAILABLE, KHAOZ_GPU_DIAGNOSTIC_NONE, std::move(bytes), size};

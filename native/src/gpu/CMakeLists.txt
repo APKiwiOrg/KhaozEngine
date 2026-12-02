@@ -151,6 +151,7 @@ if(BUILD_TESTING)
 
     add_gpu_suite(Device HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
         TimestampBatchesResolveAfterCompletionAndKeepTheirTerminalValue PipelineMetadataReportsCaptureWasNotRequested
+        GraphicsPipelineV2RequiresAWitnessAndLegacyCreationStillWorks
         ResolveRequiresAnActiveRecordingBeforeCheckingAvailability
         ResolveReportsUnsupportedForBothStoreActions FramebufferClearsFlushBeforeCopyAndEnd FullscreenDrawRespectsScissorAndMidpassClear
         DrawSelectsDifferentDynamicUniformWindows DrawRefusesInvalidDynamicOffsets

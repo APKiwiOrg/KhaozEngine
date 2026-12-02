@@ -69,7 +69,8 @@ public sealed partial class D3D11FxcValidationTests
                 "shimmer-resolve" or "shimmer-accumulate" or "shimmer-accumulate-display" => 2,
                 _ => 1,
             };
-            cases.Add(TemporalDetailFixturePrograms.Prefix + pass, (string)key[1], pass is "children" or "shimmer-debug" ? 1 : 2, targets);
+            cases.Add(TemporalDetailFixturePrograms.Prefix + pass, (string)key[1],
+                pass is "children" or "shimmer-debug" or "debug" or "probe" ? 1 : 2, targets);
         }
         return cases;
     }

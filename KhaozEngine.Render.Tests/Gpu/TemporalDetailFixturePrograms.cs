@@ -24,6 +24,8 @@ internal static class TemporalDetailFixturePrograms
             TemporalProgramRole.DetailClassify => "classify",
             TemporalProgramRole.DetailClassifyStore => "classify-store",
             TemporalProgramRole.DetailResolve => "resolve",
+            TemporalProgramRole.DetailDebug => "debug",
+            TemporalProgramRole.DetailProbe => "probe",
             _ => null,
         };
         return pass is null ? null : new(Get(pass, variant), usesVisibility);

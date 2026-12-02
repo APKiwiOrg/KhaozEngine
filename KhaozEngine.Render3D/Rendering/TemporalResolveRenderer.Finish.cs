@@ -24,7 +24,7 @@ namespace KhaozEngine.Render3D.Rendering
             if (_boundHistory?.DetailStore is { } detail)
             {
                 (_detailDebugView ??= new TemporalDebugViewPass(_gd, ResolveLayout, FullyLitResolveLayout,
-                    targetOutput, _fragmentSourceForTests, _detailLayout, retired: _boundRetirement)).Draw(cl, view, set, target,
+                    targetOutput, _fragmentSourceForTests, _detailLayout, _programs.ResolveOverride, _boundRetirement)).Draw(cl, view, set, target,
                         detailSet: detail.ReadSet(_boundHistory.WriteIndex));
                 return;
             }
@@ -60,7 +60,7 @@ namespace KhaozEngine.Render3D.Rendering
             if (_boundHistory?.DetailStore is { } detail)
             {
                 (_detailCountProbe ??= new TemporalCountProbe(_gd, ResolveLayout, FullyLitResolveLayout,
-                    _fragmentSourceForTests, _detailLayout, retired: _boundRetirement)).Record(cl, set,
+                    _fragmentSourceForTests, _detailLayout, _programs.ResolveOverride, _boundRetirement)).Record(cl, set,
                         detailSet: detail.ReadSet(_boundHistory.WriteIndex));
                 return;
             }

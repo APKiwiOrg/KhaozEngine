@@ -127,7 +127,7 @@ public sealed class BundledFragmentDerivativeTests
         yield return ["resolve", "nearest"];
         yield return ["resolve", "markers"];
         yield return ["update", "copy-up"];
-        foreach (string pass in new[] { "classify", "classify-store", "resolve", "transport", "motion-fine" })
+        foreach (string pass in new[] { "classify", "classify-store", "resolve", "transport", "motion-fine", "debug", "probe" })
             foreach (string gate in new[] { "narrower", "wider", "original", "marks-only" })
                 yield return [pass, gate];
     }

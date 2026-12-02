@@ -802,6 +802,144 @@
           }
         }
       ]
+    },
+    {
+      "id": "temporalDetailFixture.debug",
+      "source": "detail.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "narrower",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_FINE_DEBUG": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "wider",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "31",
+            "KHAOZ_TEMPORAL_FINE_DEBUG": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "original",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3",
+            "KHAOZ_TEMPORAL_FINE_DEBUG": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "marks-only",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3",
+            "KHAOZ_TEMPORAL_FINE_DEBUG": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.probe",
+      "source": "detail.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "narrower",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_FINE_PROBE": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "wider",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "31",
+            "KHAOZ_TEMPORAL_FINE_PROBE": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "original",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3",
+            "KHAOZ_TEMPORAL_FINE_PROBE": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "marks-only",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3",
+            "KHAOZ_TEMPORAL_FINE_PROBE": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
     }
   ]
 }

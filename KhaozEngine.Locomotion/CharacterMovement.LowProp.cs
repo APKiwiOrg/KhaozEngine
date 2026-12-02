@@ -15,8 +15,6 @@ namespace KhaozEngine.Locomotion;
 // body stands above OnPropSkin, the ordinary prop sweep follows the surface as before.
 public static partial class CharacterMovement
 {
-    // The highest low prop top this rule seats a terrain-height body on in one tick, measured from its start height.
-    // The evidence it covers: a 0.3 m capsule sank through flat lips of 0.025 to 0.1 m above the terrain.
     private static bool CanTraverseAtDynamicFloor(IPhysicsWorld world, CapsuleShape capsule, Vector3 pos,
         Vector3 horizontal, float cosMaxSlope)
     {
@@ -39,6 +37,8 @@ public static partial class CharacterMovement
         return !world.SweepCapsule(capsule, clearPose, horizontal / travel, travel, out _);
     }
 
+    // The highest low prop top this rule seats a terrain-height body on in one tick, measured from its start height.
+    // The evidence it covers: a 0.3 m capsule sank through flat lips of 0.025 to 0.1 m above the terrain.
     private const float LowPropRise = 0.1f;
 
     /// <summary>The support floor raised onto a low near-flat prop top under the footprint, for a grounded body the

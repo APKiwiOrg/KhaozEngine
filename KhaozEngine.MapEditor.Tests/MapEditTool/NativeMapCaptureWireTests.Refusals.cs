@@ -15,8 +15,10 @@ namespace KhaozEngine.Tests.MapEditTool;
 
 public sealed partial class NativeMapCaptureWireTests
 {
-    [Fact]
-    public async Task RenderToolReturnsTheWrappedGpuRefusal()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RenderToolReturnsTheWrappedGpuRefusal(bool eligibleDeviceMissing)
     {
         string dir = Temp();
         try
@@ -25,8 +27,13 @@ public sealed partial class NativeMapCaptureWireTests
             await using var harness = await McpWire.StartAsync(fixture.Policy);
             Assert.False((await harness.Client.CallAsync("map_open",
                 new Dictionary<string, object?> { ["path"] = fixture.World })).IsError == true);
-            var failure = new VulkanFeatureException(VulkanFeatureRefusal.CandidateFeatureUnavailable, "Fixture refusal.")
-            { FeatureName = "CreateTexture", AttachmentIndex = 2 };
+            string[] names = ["first adapter", "second adapter"];
+            string?[] rejections = ["missing queue", null];
+            Exception failure = eligibleDeviceMissing
+                ? new VulkanBackendCreationStateException(VulkanBackendCreationRefusal.EligibleDeviceMissing, "Fixture refusal.")
+                { CandidateCount = names.Length, CandidateNames = names, CandidateRejections = rejections }
+                : new VulkanFeatureException(VulkanFeatureRefusal.CandidateFeatureUnavailable, "Fixture refusal.")
+                { FeatureName = "CreateTexture", AttachmentIndex = 2 };
             harness.Services.GetRequiredService<RenderService>().NativeCapture = _ =>
             {
                 MapRenderCapture.CaptureFailureForTests(failure);
@@ -38,16 +45,26 @@ public sealed partial class NativeMapCaptureWireTests
             JsonElement data = Assert.IsType<JsonElement>(result.StructuredContent);
             GpuRefusalEvidence entry = Assert.Single(data.GetProperty("gpuRefusals")
                 .Deserialize<GpuRefusalEvidence[]>(GpuRefusalEvidence.Json)!);
-            Assert.Equal(nameof(VulkanFeatureRefusal.CandidateFeatureUnavailable), entry.Reason);
-            Assert.Equal("CreateTexture", entry.Call);
-            Assert.Equal("2", entry.Identifiers!["AttachmentIndex"]);
+            if (eligibleDeviceMissing)
+            {
+                Assert.Equal(nameof(VulkanBackendCreationRefusal.EligibleDeviceMissing), entry.Reason);
+                Assert.Equal(names, entry.Identifiers!["CandidateNames"].Deserialize<string[]>());
+                Assert.Equal(rejections, entry.Identifiers!["CandidateRejections"].Deserialize<string?[]>());
+            }
+            else
+            {
+                Assert.Equal(nameof(VulkanFeatureRefusal.CandidateFeatureUnavailable), entry.Reason);
+                Assert.Equal("CreateTexture", entry.Call);
+                Assert.Equal("2", entry.Identifiers!["AttachmentIndex"].GetString());
+            }
             Assert.Equal(new[] { typeof(MapRenderException).FullName! }, entry.Wrappers);
             var received = Assert.Throws<WireRenderRefused>(() => RequireRenderSuccess(result));
             GpuRefusalEvidence reported = Assert.Single(JsonSerializer.Deserialize<GpuRefusalEvidence[]>(
                 VulkanSuiteRefusals.Describe(received)!, GpuRefusalEvidence.Json)!);
             Assert.Equal(entry.Reason, reported.Reason);
             Assert.Equal(entry.Call, reported.Call);
-            Assert.Equal(entry.Identifiers!["AttachmentIndex"], reported.Identifiers!["AttachmentIndex"]);
+            Assert.All(entry.Identifiers!, identifier =>
+                Assert.True(JsonElement.DeepEquals(identifier.Value, reported.Identifiers![identifier.Key])));
             Assert.Equal(new[] { typeof(WireRenderRefused).FullName!, typeof(MapRenderException).FullName! }, reported.Wrappers);
         }
         finally { Directory.Delete(dir, true); }

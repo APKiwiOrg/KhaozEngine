@@ -572,9 +572,10 @@ validation finding is reported against its issue only for the named test and VUI
 count limit. An unrecognized skip, a missing host proof, a validation tier mismatch or an incomplete
 census fails the receipt and the shard check. The failed test boundary preserves typed refusals
 through exception wrappers and MapEditor render results. Each candidate failure records its first
-typed refusal and wrapper chain. Ordered roster rules match the operation, reason, feature and
-caller to a parity family and owner. The receipt counts both and lists failures with no match as
-unattributed. Attribution leaves test and validation outcomes intact.
+typed refusal and wrapper chain. The roster uses the first producer after skipping declared
+shared shader helpers in the captured caller chain. Ordered rules match the operation, reason,
+feature and producer to a parity family and owner. The receipt counts both and lists failures
+with no match as unattributed. Attribution leaves test and validation outcomes intact.
 
 Comparison discovery and execution omit `VulkanFixture=Required` cases. Their separate fixture
 jobs retain those tests. Only the full candidate dispatch runs the additional fixture-free native contracts. Their discovery

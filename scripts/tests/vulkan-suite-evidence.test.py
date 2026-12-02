@@ -373,6 +373,33 @@ class ReceiptTests(unittest.TestCase):
         self.assertIsNone(actual["Example.Assertion"]["first_refusal"])
         self.assertEqual(4, len({row["execution"] for row in actual.values()}))
 
+    def test_shipped_roster_uses_compute_operations_and_the_shader_producer(self):
+        shipped = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())
+        self.roster.update({key: shipped[key] for key in ("parity_families", "shared_shader_helpers") if key in shipped})
+        shared = "KhaozEngine.Render3D.Rendering.ModelVisibilityShaders.TrySelect"
+        foliage = "KhaozEngine.Render3D.Rendering.ModelRenderer.EnsureFoliagePipeline"
+        override = "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShadersFromSpirv"
+        temporal = "KhaozEngine.Render3D.Rendering.TemporalSplitResolve.Bind"
+        cases = [
+            ("ComputeSource", "CreateComputeShaderFromSpirv", "CreateComputeShaderFromSpirv", [], "compute"),
+            ("ComputeStage", "CreateResourceLayout", "Compute", [], "compute"),
+            ("WritableTexture", "CreateResourceLayout", "TextureReadWrite", [], "compute"),
+            ("Foliage", "CreateShadersFromSpirv", "CreateShadersFromSpirv", [shared, foliage, temporal], "foliage"),
+            ("Temporal", "CreateShadersFromSpirv", "CreateShadersFromSpirv", [shared, override, temporal], "temporal"),
+        ]
+        for name, operation, feature, callers, _ in cases:
+            self.inventory.append(f"Example.{name}")
+            refusal = {"type": "KhaozEngine.Gpu.Vulkan.VulkanFeatureException", "call": operation,
+                       "reason": "CandidateFeatureUnavailable", "identifiers": {"FeatureName": feature},
+                       "caller": callers[0] if callers else None, "callers": callers}
+            self.row(f"Example.{name}", "Failed", boundary="KE_VULKAN_FAILURE " + json.dumps([refusal]))
+        result = self.receipt()
+        actual = {row["test"]: row["family"] for row in result["failure_attribution"]}
+        for name, _, _, _, family in cases:
+            with self.subTest(test=name):
+                self.assertEqual(family, actual[f"Example.{name}"])
+        self.assertEqual(5, result["outcomes"]["Failed"])
+
     def test_unmatched_and_ambiguous_failures_are_retained(self):
         self.inventory.extend(("Example.Unmatched", "Example.Ambiguous"))
         self.row("Example.Unmatched", "Failed")

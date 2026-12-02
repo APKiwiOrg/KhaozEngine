@@ -153,16 +153,20 @@
       "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.HeadlessCreationUsesTheCandidate"
     ]
   ],
+  "shared_shader_helpers": [
+    "KhaozEngine.Render3D.Rendering.ModelVisibilityShaders.TrySelect",
+    "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShadersFromSpirv"
+  ],
   "parity_families": [
-    {"family": "compute", "owner": "S3", "reason": ["CandidateFeatureUnavailable", "CompiledProgramsUnavailable", "PreciseMathUnavailable"], "operation": ["CreateComputeShader", "CreateComputePipeline", "SetComputePipeline", "SetComputeResourceSet", "Dispatch"]},
-    {"family": "compute", "owner": "S3", "reason": ["CandidateFeatureUnavailable"], "feature": ["StructuredBufferReadWrite", "StorageImage"]},
+    {"family": "compute", "owner": "S3", "reason": ["CandidateFeatureUnavailable", "CompiledProgramsUnavailable", "PreciseMathUnavailable"], "operation": ["CreateComputeShader", "CreateComputeShaderFromSpirv", "CreateComputePipeline", "SetComputePipeline", "SetComputeResourceSet", "Dispatch"]},
+    {"family": "compute", "owner": "S3", "reason": ["CandidateFeatureUnavailable"], "feature": ["StructuredBufferReadWrite", "StorageImage", "Compute", "TextureReadWrite"]},
     {"family": "textures-msaa", "owner": "S4", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateTexture", "CreateFramebuffer", "ResolveTexture", "ResolveTexturePreserving"]},
     {"family": "shadow-capability", "owner": "S4", "reason": ["CandidateFeatureUnavailable"], "feature": ["ShadowMaps", "SupportsShadowMaps"]},
     {"family": "frame-boundary", "owner": "S2 cut 3", "reason": ["CandidateFeatureUnavailable"], "operation": ["Present"]},
     {"family": "queries-diagnostics", "owner": "S6", "reason": ["TimestampUnsupported"]},
     {"family": "queries-diagnostics", "owner": "S6", "reason": ["CandidateFeatureUnavailable"], "feature": ["PipelineExecutables", "DeviceCounters", "PipelineDiagnostics", "Timestamps", "pipeline diagnostics"]},
     {"family": "foliage", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Rendering.ModelRenderer.EnsureFoliage", "KhaozEngine.Render3D.Rendering.Foliage"]},
-    {"family": "temporal", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Rendering.Temporal", "KhaozEngine.Render3D.Rendering.ModelVisibilityShaders"]},
+    {"family": "temporal", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Rendering.Temporal"]},
     {"family": "coverage", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Coverage", "KhaozEngine.Render3D.Rendering.ModelRenderer.CreateCoverage"]},
     {"family": "legacy-shaders", "owner": "L12", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"]},
     {"family": "metal", "owner": "Task 6", "reason": ["CandidateFeatureUnavailable"], "feature": ["Metal", "MetalNative"]}

@@ -144,7 +144,7 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     if errors:
         problems.append("VALIDATION_ERRORS")
     rules = roster.get("parity_families", []) if provider == "candidate" else []
-    refusals, unattributed, failures = classify(rows, rules)
+    refusals, unattributed, failures = classify(rows, rules, roster.get("shared_shader_helpers", []))
     return {"provider": provider, "devices": devices, "control_only_hosts": consumer_hosts, "discovered": sum(inventory.values()),
             "executed": totals["Passed"] + totals["Failed"], "outcomes": dict(totals), "census": census,
             "required_capabilities": {"completion_fences": True, "sample_mask": 5 if provider == "control" else 1},

@@ -15,7 +15,7 @@ internal interface IGpuRefusalEvidenceSource
 }
 
 internal sealed record GpuRefusalEvidence(string Type, string[] Wrappers, string? Call = null, string? Family = null,
-    string? Reason = null, Dictionary<string, string?>? Identifiers = null, string? Caller = null)
+    string? Reason = null, Dictionary<string, JsonElement>? Identifiers = null, string[]? Callers = null)
 {
     internal static JsonSerializerOptions Json { get; } = new(JsonSerializerDefaults.Web)
     {
@@ -61,18 +61,27 @@ internal sealed record GpuRefusalEvidence(string Type, string[] Wrappers, string
         int operationIndex = Array.FindLastIndex(frames, method =>
             method?.DeclaringType?.FullName?.StartsWith("KhaozEngine.Gpu.", StringComparison.Ordinal) == true);
         MethodBase? operation = operationIndex < 0 ? null : frames[operationIndex];
-        MethodBase? caller = operationIndex >= 0 && operationIndex + 1 < frames.Length ? frames[operationIndex + 1] : null;
+        string[]? callers = operationIndex < 0 ? null : frames.Skip(operationIndex + 1)
+            .Take(8)
+            .Where(method => method?.DeclaringType is not null)
+            .Select(method => $"{method!.DeclaringType!.FullName}.{method.Name}")
+            .ToArray();
         var identifiers = type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(property => property.Name != "Reason")
-            .ToDictionary(property => property.Name, property => Scalar(property.GetValue(error)));
-        if (error is ArgumentException argument) identifiers["ParamName"] = argument.ParamName;
-        if (error is ArgumentOutOfRangeException range) identifiers["ActualValue"] = Scalar(range.ActualValue);
-        if (error is ObjectDisposedException disposed) identifiers["ObjectName"] = disposed.ObjectName;
-        string? call = identifiers.GetValueOrDefault("Command") ?? identifiers.GetValueOrDefault("Call") ?? operation?.Name
-            ?? identifiers.GetValueOrDefault("FeatureName");
+            .ToDictionary(property => property.Name, property => Identifier(property.GetValue(error)));
+        if (error is ArgumentException argument) identifiers["ParamName"] = Identifier(argument.ParamName);
+        if (error is ArgumentOutOfRangeException range) identifiers["ActualValue"] = Identifier(range.ActualValue);
+        if (error is ObjectDisposedException disposed) identifiers["ObjectName"] = Identifier(disposed.ObjectName);
+        string? Text(string key) => identifiers.TryGetValue(key, out JsonElement element)
+            && element.ValueKind == JsonValueKind.String ? element.GetString() : null;
+        string? call = Text("Command") ?? Text("Call") ?? operation?.Name ?? Text("FeatureName");
         return new(name, wrappers, call, OperationFamily(call, operation?.DeclaringType?.Name),
-            reason!.ToString(), identifiers, caller?.DeclaringType is { } owner ? $"{owner.FullName}.{caller.Name}" : null);
+            reason!.ToString(), identifiers, callers);
     }
+
+    static JsonElement Identifier(object? value) => value is IReadOnlyList<string?> list
+        ? JsonSerializer.SerializeToElement(list, Json)
+        : JsonSerializer.SerializeToElement(Scalar(value), Json);
 
     static string? Scalar(object? value) => value switch
     {

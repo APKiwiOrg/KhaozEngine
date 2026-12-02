@@ -84,7 +84,7 @@ public sealed class VulkanComparisonFixtureRollbackTests
             VulkanSuiteRefusals.Describe(wrapper)!, GpuRefusalEvidence.Json)!);
         Assert.Equal(nameof(VulkanFeatureRefusal.CandidateFeatureUnavailable), evidence.Reason);
         Assert.Equal("Present", evidence.Call);
-        Assert.Equal("Present", evidence.Identifiers!["FeatureName"]);
+        Assert.Equal("Present", evidence.Identifiers!["FeatureName"].GetString());
         Assert.Equal(new[] { typeof(InvalidOperationException).FullName! }, evidence.Wrappers);
     }
 

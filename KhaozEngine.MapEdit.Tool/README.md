@@ -540,7 +540,9 @@ headless GPU device fails with `MapRenderException`, catchable as `InvalidOperat
 selected `Backend`, `Operation` and original `InnerException`. `Reason` is a known document or render rule when available,
 with its typed context in `Finding`, or `RenderFailed` for another capture failure. Render tool errors preserve
 their diagnostic text. An error with a typed GPU refusal also carries a `structuredContent.gpuRefusals`
-array with the exception type, wrapper types, operation, reason and identifiers. A zero view direction
+array with the exception type, wrapper types, operation, reason and identifiers. Candidate
+names and rejections stay ordered JSON arrays. A missing candidate rejection stays null in
+its array position. A zero view direction
 uses `MapRenderArgumentException`, `RenderLookDirectionZero` and the submitted `Eye` and `Target`, before GPU work.
 
 Both renders take a `textured` bool (default `true`), mirroring the editor's `MapEditorOptions.TexturedProps`

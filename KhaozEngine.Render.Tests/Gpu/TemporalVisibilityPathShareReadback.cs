@@ -19,9 +19,26 @@ internal static class TemporalVisibilityPathShareReadback
             ? (480, 270) : (2560, 1440);
     }
 
-    // Install before the first resolve. The scene owns and disposes the renderer.
-    internal static void UseExportingResolve(TemporalFixture fx, string variant = "reasons") =>
+    internal static void UseExportingResolve(TemporalFixture fx, string variant) =>
         TemporalTestResolve.Install(fx, TemporalDetailFixturePrograms.VisibilityPaths(variant));
+
+    internal static void RequireExport(TemporalFixture fx, TemporalSubmittedPrograms submitted, TemporalResolveEntry entry,
+        TemporalUpscale preset, string variant)
+    {
+        string prefix = TemporalDetailFixturePrograms.Prefix + "paths-";
+        var history = fx.Scene.TemporalHistory;
+        IGpuFramebuffer resolve = history.ResolveFramebuffer(history.WriteIndex);
+        if (entry == TemporalResolveEntry.Fused)
+        {
+            submitted.RequireDraw(fx, prefix + "resolve", variant, resolve);
+            submitted.RequireDraw(fx, "temporal.depth-store", "", history.PreviousDepthFramebuffer(history.WriteIndex));
+        }
+        else
+        {
+            submitted.RequireDraw(fx, "temporal.prepare", "");
+            submitted.RequireDraw(fx, prefix + (preset == TemporalUpscale.Native ? "accumulate-display" : "accumulate"), variant, resolve);
+        }
+    }
 
     internal static string Share(long part, long whole) => whole == 0 ? "n/a"
         : (100.0 * part / whole).ToString("0.00", CultureInfo.InvariantCulture) + "%";

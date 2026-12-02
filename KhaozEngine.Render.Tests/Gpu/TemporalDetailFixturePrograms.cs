@@ -58,8 +58,8 @@ internal static class TemporalDetailFixturePrograms
         _ => null,
     };
 
-    internal static TemporalProgramResolver VisibilityPaths(string variant) => (role, usesVisibility) =>
-        usesVisibility && AccumulationPass(role) is { } pass ? new(Get("paths-" + pass, variant), UsesVisibility: true) : null;
+    internal static TemporalProgramResolver VisibilityPaths(string variant) => (role, _) =>
+        AccumulationPass(role) is { } pass ? new(Get("paths-" + pass, variant), UsesVisibility: true) : null;
 
     internal static TemporalProgramChoice? NoCheck(TemporalProgramRole role, bool usesVisibility) =>
         usesVisibility && AccumulationPass(role) is not null ? TemporalProgramChoice.Get(role, usesVisibility: false) : null;

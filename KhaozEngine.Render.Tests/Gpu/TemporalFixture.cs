@@ -31,10 +31,10 @@ public sealed class TemporalFixture : IDisposable
 
     // An injected device is borrowed. The caller keeps it alive until this fixture finishes disposing.
     internal TemporalFixture(int displayWidth, int displayHeight, Action<Scene3D>? setup, IGpuDevice? device,
-        TemporalSubmittedPrograms? submittedPrograms = null)
+        TemporalSubmittedPrograms? submittedPrograms = null, bool recordProgramSets = false)
     {
         Device = device ?? (_ownedGpu = GpuDeviceContext.CreateHeadless()).GpuDevice;
-        if (submittedPrograms is not null) Device = submittedPrograms.Record(Device, recordSets: false);
+        if (submittedPrograms is not null) Device = submittedPrograms.Record(Device, recordSets: recordProgramSets);
         IGpuResourceFactory f = Device.Factory;
         _targetTexture = CreateTarget(f, displayWidth, displayHeight);
         Target = f.CreateFramebuffer(null, _targetTexture);
@@ -66,6 +66,8 @@ public sealed class TemporalFixture : IDisposable
     internal RecordingGpuCommandList? Recorder { get; private set; }
 
     internal RecordingGpuCommandList RecordSteps() => Recorder ??= new RecordingGpuCommandList(_commands) { Steps = [] };
+
+    internal void StopRecordingSteps() => Recorder = null;
 
     /// <summary>Wall time of the last frame's Submit and drain, in milliseconds: the GPU work plus its submission.</summary>
     public double LastSubmitMilliseconds { get; private set; }

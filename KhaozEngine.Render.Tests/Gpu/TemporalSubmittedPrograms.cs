@@ -57,12 +57,15 @@ internal sealed class TemporalSubmittedPrograms
         Assert.Equal(expected, actual);
     }
 
-    internal GpuResourceSetDescription RequireDraw(TemporalFixture fixture, string id, string variant)
+    internal GpuResourceSetDescription RequireDraw(TemporalFixture fixture, string id, string variant,
+        IGpuFramebuffer? target = null)
     {
         var step = Assert.Single(fixture.Recorder!.Steps!, step => step.Pipeline is { } handle
-            && _pipelines.TryGetValue(handle, out var entry) && entry.Program.Id == id);
-        var (program, pipeline) = _pipelines[step.Pipeline!];
-        Assert.Equal(variant, program.Variant);
+            && (target is not null ? ReferenceEquals(step.Framebuffer, target)
+                : _pipelines.TryGetValue(handle, out var entry) && entry.Program.Id == id));
+        Assert.True(_pipelines.TryGetValue(step.Pipeline!, out var compiled), $"The draw must submit {id}/{variant}.");
+        var (program, pipeline) = compiled;
+        Assert.Equal((id, variant), (program.Id, program.Variant));
         Assert.NotNull(step.Set0);
         var bound = _sets[step.Set0];
         Assert.Same(pipeline.ResourceLayouts[0], bound.Layout);

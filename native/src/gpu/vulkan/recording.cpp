@@ -136,9 +136,8 @@ uint32_t recording::stage(std::span<const std::byte> data, uint32_t alignment) {
 void recording::upload(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data, uint32_t length) {
     // MoltenVK can return inline-update allocations after the timeline signals.
     const auto start = stage({static_cast<const std::byte*>(data), length}, 4);
-    if (target->uniform_stride != 0)
-        owner_.uniforms.before_write();
-    const auto base = target->frame_base(owner_.uniforms.current());
+    const auto frame = target->uniform_stride == 0 ? 0u : owner_.uniforms.before_write();
+    const auto base = target->frame_base(frame);
     copy_region(upload_chunks_.back(), target, {start, base + offset, length});
 }
 

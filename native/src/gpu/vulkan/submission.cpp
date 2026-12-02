@@ -64,7 +64,7 @@ uint64_t device::submit(const std::shared_ptr<recording>& work) {
 
 uint64_t device::submit_list(const std::shared_ptr<recording>& work) {
     const auto completion = submit(work);
-    uniforms.submitted(completion);
+    uniforms.submitted();
     return completion;
 }
 

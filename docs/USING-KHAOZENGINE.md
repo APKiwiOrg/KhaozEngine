@@ -31724,7 +31724,8 @@ carries `Call` and `CompletionFenceArmed` also carries `FenceHandle`.
 `RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. A window request
 on the candidate carries `CandidateHeadlessOnly` and `WindowKind`. Unsupported candidate features
 carry `VulkanFeatureRefusal.CandidateFeatureUnavailable` and `FeatureName`.
-On a headless Vulkan candidate, `Present()` polls completed work and releases retired resources.
+On a headless Vulkan candidate, `Present()` opens the next uniform segment, polls completed work
+and releases retired resources.
 It leaves pending work and queued setup alone. After disposal it throws `ObjectDisposedException`.
 Headless `ResizeSwapchain()` has no effect.
 Create native Vulkan candidate compute shaders from a compiled `GpuComputeProgram`. Invalid

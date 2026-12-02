@@ -327,8 +327,9 @@ read leaves its destination untouched.
 The published handle slots keep that metadata readable without locks. Fence polls, fenced texture
 maps and buffer readback only observe completion. Submit, ordinary maps, explicit resource
 disposal and successful drains release completed recordings outside the device lock.
-`khaoz_gpu_device_frame_boundary` polls submitted work, recycles completed recordings' upload
-storage and frees their retired resources. Vulkan's boundary leaves incomplete submissions and
+`khaoz_gpu_device_frame_boundary` polls submitted work, advances the uniform segment and releases
+completed recordings' storage and retired resources. The next uniform write uses the segment opened
+by the boundary. Vulkan's boundary leaves incomplete submissions and
 queued setup alone, without taking the submission lock or waiting on the GPU. It queries the live
 timeline even when caught up so an idle device can observe device loss. A lost device retains work
 for teardown.

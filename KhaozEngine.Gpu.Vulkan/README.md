@@ -1972,8 +1972,9 @@ refused legacy attempts at candidate factory ingress, so the textured scene's bu
 covers both Vulkan providers. See [the native package](../native/README.md#gpu-domain)
 for supported texture formats, validation and runtime requirements.
 
-Headless `Present()` recycles completed frame storage and releases retired resources once their
-submissions complete. It leaves queued setup work alone and returns while GPU work is pending.
+Headless `Present()` advances the uniform segment and releases retired resources once their
+submissions complete. The next recorded uniform write uses the segment opened by `Present()`.
+The candidate leaves queued setup work alone and returns while GPU work is pending.
 Even when idle, `Present()` checks for device loss and reports it through `Diagnostics.IsDeviceLost`.
 `Present()` throws `ObjectDisposedException` after disposal. Headless `ResizeSwapchain()`
 has no effect, including during teardown.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 
 namespace khaoz::vulkan {
@@ -9,21 +10,43 @@ class uniform_frames {
     explicit uniform_frames(uint32_t count) noexcept : count_(count) {}
 
     uint32_t count() const noexcept { return count_; }
-    uint32_t current() const noexcept { return segment_; }
-    void submitted(uint64_t value) noexcept { last_list_ = value; }
-    void before_write() noexcept {
-        if (written_ && last_write_ != last_list_)
-            segment_ = (segment_ + 1) % count_;
-        written_ = true;
-        last_write_ = last_list_;
+    uint32_t current() const noexcept { return cursor_.load().segment; }
+
+    void submitted() noexcept {
+        auto cursor = cursor_.load();
+        while (cursor.status == phase::written &&
+               !cursor_.compare_exchange_weak(cursor, {cursor.segment, phase::submitted})) {
+        }
+    }
+
+    uint32_t before_write() noexcept {
+        auto cursor = cursor_.load();
+        while (cursor.status != phase::written) {
+            const auto segment = cursor.status == phase::submitted ? next_segment(cursor.segment) : cursor.segment;
+            if (cursor_.compare_exchange_weak(cursor, {segment, phase::written}))
+                return segment;
+        }
+        return cursor.segment;
+    }
+
+    void begin_frame() noexcept {
+        auto cursor = cursor_.load();
+        while (!cursor_.compare_exchange_weak(cursor, {next_segment(cursor.segment), phase::unwritten})) {
+        }
     }
 
   private:
+    enum class phase : uint32_t { unwritten, written, submitted };
+    struct frame_cursor {
+        uint32_t segment{};
+        phase status{phase::unwritten};
+    };
+    static_assert(std::atomic<frame_cursor>::is_always_lock_free);
+
+    uint32_t next_segment(uint32_t segment) const noexcept { return (segment + 1) % count_; }
+
     const uint32_t count_;
-    uint32_t segment_{};
-    uint64_t last_list_{};
-    uint64_t last_write_{};
-    bool written_{};
+    std::atomic<frame_cursor> cursor_{};
 };
 
 } // namespace khaoz::vulkan

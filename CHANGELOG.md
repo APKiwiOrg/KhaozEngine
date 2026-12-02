@@ -23,7 +23,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   A texture copy, buffer copy, resolve or mip generation on a list that never began reports
   `CommandOutsideRecording`.
 - The C++ Vulkan candidate reports the control's identifiers for a missing or foreign texture operand
-  and a missing copy subresource, and orders its transfer, resolve, upload and fenced map refusals as the control does.
+  and a missing copy subresource, and orders its transfer, resolve, upload and map refusals as the control does.
+  A fenced map of an already mapped texture still reports the open map first, without the device lock.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.

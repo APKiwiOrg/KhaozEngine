@@ -224,15 +224,16 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_
         }
         if (!resource.has(handle_flag::staging))
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_STAGING, "The texture requires staging usage", id);
-        // A fenced map reports unfinished work before an open map, as the managed control does.
-        if (fence_id == 0)
-            require_map_closed(resource.map_mode(), {id, mode});
+        require_map_closed(resource.map_mode(), {id, mode});
 
         if (device == nullptr)
             device = device_for(owner);
         auto lock = device->lock_texture_map();
         device->require_live();
         auto target = texture_for(owner, id);
+        require_map_closed(target->staging->mapping_mode(), {id, mode});
+        const auto layout = target->layout({});
+
         if (fence_id != 0) {
             const auto completion = fence_for(owner, fence_id);
             const auto through = device->poll();
@@ -240,12 +241,6 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_
                 target->staging->last_use > through) {
                 return;
             }
-            require_map_closed(registry().inspect(owner, id, KHAOZ_GPU_KIND_TEXTURE).map_mode(), {id, mode});
-        }
-        require_map_closed(target->staging->mapping_mode(), {id, mode});
-        const auto layout = target->layout({});
-
-        if (fence_id != 0) {
             translate_device_loss(*device, [&] { mapping->data = target->staging->map(mode); });
             registry().set_map(id, mode);
         } else {

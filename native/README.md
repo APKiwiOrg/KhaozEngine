@@ -123,8 +123,7 @@ aspects of combined formats. D32S8 uploads and staging rows use four bytes per d
 and layer zero. An ordinary map reserves its staging resource before waiting,
 flushes setup, and drains for read modes.
 A write map waits only through the staging resource's last submitted use before exposing
-host memory. A fenced texture map checks the fence and last submitted use without draining,
-and reports unfinished work before an open map.
+host memory. A fenced texture map checks the fence and last submitted use without draining.
 The typed compute and graphics program entries accept sized stage payloads and binding rows.
 A payload identifies its stage, SPIR-V or UTF-8 MSL kind, borrowed bytes, UTF-8 entry name
 of up to 255 bytes excluding the terminator, and a checked precision flag. SPIR-V encodes its requested float policy

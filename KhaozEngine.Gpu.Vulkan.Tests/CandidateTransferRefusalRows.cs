@@ -236,7 +236,10 @@ public sealed partial class CandidateTests
             return () => { readback.MapForRead(b, fence); device.Unmap(b); };
         }, Accepts);
         Same("fenced map before completion", s => { var a = s.Texture(staging); var f = s.Fence(); return () => readback.MapForRead(a, f); }, MapState(GpuStagingMapRefusal.CompletionNotSignaled));
-        Same("fenced map of a mapped texture before completion", s => { var a = s.Mapped(GpuMapMode.Read); var f = s.Fence(); return () => readback.MapForRead(a, f); }, MapState(GpuStagingMapRefusal.CompletionNotSignaled));
+        // The candidate refuses an open map from registry state, which a fenced map may not take the device lock to outrank.
+        rows.Add(new("fenced map of a mapped texture before completion", s => { var a = s.Mapped(GpuMapMode.Read); var f = s.Fence(); return () => readback.MapForRead(a, f); },
+            MapState(GpuStagingMapRefusal.CompletionNotSignaled),
+            Candidate: MapState(GpuStagingMapRefusal.AlreadyMapped, GpuMapMode.Read, GpuMapMode.Read), Difference: TransferWhy.LockFreeMapState));
         Same("fenced map null fence", s => { var a = s.Texture(staging); return () => readback.MapForRead(a, null!); }, Null("fence"));
         Same("fenced map null texture and fence", _ => () => readback.MapForRead(null!, null!), Null("fence"));
         Same("fenced map null texture", s => { var f = s.Fence(); return () => readback.MapForRead(null!, f); }, Null("texture"));

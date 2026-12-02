@@ -23,6 +23,7 @@ public sealed partial class CandidateTests
         CorrectedDepthStride,
         CandidateOnlyCheck,
         OperandDisposal,
+        LockFreeMapState,
     }
 
     enum ListState { Open, Unbegun, Sealed, Disposed }
@@ -256,7 +257,7 @@ public sealed partial class CandidateTests
             var control = row.Control ?? row.Base;
             Assert.True(row.Candidate is null ? row.Difference == TransferWhy.None : row.Difference switch
             {
-                TransferWhy.OperandDisposal => true,
+                TransferWhy.OperandDisposal or TransferWhy.LockFreeMapState => true,
                 TransferWhy.CandidateOnlyCheck => control.Outcome == TransferOutcome.Accepts,
                 _ => false,
             }, row.Name);

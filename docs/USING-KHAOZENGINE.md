@@ -22650,8 +22650,9 @@ Texture copies refuse in one order on both providers. A missing or foreign textu
 whole copy's shape mismatch, a disposed list, a closed recording, a mip level or array layer either side
 lacks and the sample count. A staging side's subresource is named before an image side's. Every refusal
 records nothing and leaves a pending render pass open. An upload checks its subresource, region and
-payload length before the sample count. A resolve reports a shape mismatch before a closed recording,
-and a fenced map reports unfinished work before an open map.
+payload length before the sample count. A resolve reports a shape mismatch before a closed recording.
+A fenced map of a texture that is already mapped differs: the control reports unfinished work first,
+and the candidate reports the open map without taking the device lock.
 The extent caps mip levels at
 `1 + floor(log2(max(width, height)))`. For an otherwise valid description, exceeding that
 cap throws `ArgumentException` with parameter `d` before allocating the image or staging buffer.

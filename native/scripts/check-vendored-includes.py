@@ -21,7 +21,7 @@ from pathlib import Path
 
 from compile_commands import compile_arguments, read_compile_commands
 from native_compile_sources import is_sdl_generated_source
-from native_isa import INDIRECT_OPTION_PREFIXES, audit_clang_pch, cmake_target_directory
+from native_isa import CMAKE_PCH_HEADERS, INDIRECT_OPTION_PREFIXES, audit_clang_pch, cmake_target_directory
 
 
 LINEMARKER = re.compile(rb'^#\s+\d+\s+"((?:\\.|[^"\\])*)"((?:\s+\d+)*)\s*$')
@@ -231,7 +231,6 @@ def vendor_pch_generation(entry):
 
 
 def first_party_entries(entries, build, vendor):
-    pch_source = "cmake_pch.hxx.cxx"
     commands = []
     vendor_targets = set()
     first_party_targets = set()
@@ -239,22 +238,23 @@ def first_party_entries(entries, build, vendor):
         directory = (build / entry["directory"]).resolve()
         source = (directory / entry["file"]).resolve()
         target = cmake_target_directory(entry)
-        vendor_source = source.is_relative_to(vendor) or (
-            source.name != pch_source and is_sdl_generated_source(build, directory, source, entry)
+        pch_source = source.name in CMAKE_PCH_HEADERS
+        vendor_source = not pch_source and (
+            source.is_relative_to(vendor) or is_sdl_generated_source(build, directory, source, entry)
         )
-        commands.append((entry, directory, source, target, vendor_source))
+        commands.append((entry, directory, source, target, vendor_source, pch_source))
         if target is None:
             continue
         if vendor_source:
             vendor_targets.add(target)
-        elif source.name != pch_source or source != (target / pch_source).resolve():
+        elif not pch_source or source != (target / source.name).resolve():
             first_party_targets.add(target)
 
     vendor_only = vendor_targets - first_party_targets
-    for entry, directory, source, target, vendor_source in commands:
+    for entry, directory, source, target, vendor_source, pch_source in commands:
         if vendor_source:
             continue
-        if target in vendor_only and source.name == pch_source and vendor_pch_generation(entry):
+        if target in vendor_only and pch_source and vendor_pch_generation(entry):
             continue
         yield entry, directory, source
 

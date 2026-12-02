@@ -402,6 +402,7 @@ Calls restore the caller's FP controls before returning. The ABI exposes only en
 and opaque tokens.
 The build flag audit keeps Jolt settings out of shared sources and allows the JPEG thumbnail
 decoder's source-local rounding option.
+The dynamics CTest executable isolates its allocation counter's process-wide operator replacements.
 
 World creation accepts a scratch arena from 1 byte through 256 MiB. A size outside that range
 returns `KHAOZ_ERROR_INVALID_ARGUMENT`. Failure to allocate the initial arena returns

@@ -21,11 +21,11 @@ TARGET_SELECTORS = {
 INDIRECT_OPTION_PREFIXES = (
     "-X", "--config", "-Wa,", "-Wp,", "-Wl,", "-specs", "--specs", "-wrapper", "-fplugin",
 )
-CLANG_PCH_FILES = {
-    "-emit-pch": "cmake_pch.hxx.pch",
-    "-include": "cmake_pch.hxx",
-    "-include-pch": "cmake_pch.hxx.pch",
+CMAKE_PCH_HEADERS = {
+    "cmake_pch.h.c": "cmake_pch.h",
+    "cmake_pch.hxx.cxx": "cmake_pch.hxx",
 }
+CLANG_PCH_OPTIONS = {"-emit-pch", "-include", "-include-pch"}
 
 
 def cmake_target_directory(entry):
@@ -41,21 +41,24 @@ def cmake_target_directory(entry):
 
 def audit_clang_pch(entry, arguments):
     option = next(arguments, "")
-    filename = CLANG_PCH_FILES.get(option)
-    require(filename is not None, f"{entry['file']}: unexpected Clang forwarding option {option!r}")
+    require(option in CLANG_PCH_OPTIONS, f"{entry['file']}: unexpected Clang forwarding option {option!r}")
     target = cmake_target_directory(entry)
     require(target is not None, f"{entry['file']}: expected a CMake output for Clang precompiled header options")
     directory = Path(entry["directory"]).resolve()
-    output = (directory / entry["output"]).resolve()
-    expected = target / filename
+    source = (directory / entry["file"]).resolve()
+    header = CMAKE_PCH_HEADERS.get(source.name)
     if option == "-emit-pch":
-        require(output == expected and (directory / entry["file"]).resolve() == target / "cmake_pch.hxx.cxx",
+        output = (directory / entry["output"]).resolve()
+        require(header is not None and source == target / source.name and output == target / (header + ".pch"),
                 f"{entry['file']}: unexpected Clang precompiled header generation")
     else:
         marker = next(arguments, "")
-        operand = next(arguments, "")
-        require(marker == "-Xclang" and (directory / operand).resolve() == expected,
-                f"{entry['file']}: {option} must forward the target's generated {filename}")
+        operand = (directory / next(arguments, "")).resolve()
+        headers = (header,) if header is not None else CMAKE_PCH_HEADERS.values()
+        suffix = ".pch" if option == "-include-pch" else ""
+        expected = {target / (name + suffix) for name in headers}
+        require(marker == "-Xclang" and operand in expected,
+                f"{entry['file']}: {option} must forward the target's generated precompiled header")
     return option
 
 

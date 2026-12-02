@@ -88,12 +88,23 @@ class VendoredPrecompiledHeaders(unittest.TestCase):
     def test_sdl_generated_pch_requires_valid_forwarded_options(self):
         sdl = self.build / "src" / "platform" / "sdl"
         target = sdl / "CMakeFiles" / "SDL3-static.dir"
-        self.entries.extend((
-            self.compile(sdl / "generated.c", target / "generated.o"),
-            self.pch(target, extra=("-Xclang", "-target-feature", "-Xclang", "test")),
-        ))
-        result = self.run_guard("--list-first-party")
-        self.assertEqual(result.returncode, 1, result.stderr)
+        self.entries.append(self.compile(sdl / "generated.c", target / "generated.o"))
+        for header, extension in (("cmake_pch.hxx", ".cxx"), ("cmake_pch.h", ".c")):
+            pch_options = ("-Xclang", "-emit-pch", "-Xclang", "-include", "-Xclang", str(target / header))
+            for extra, expected in (
+                ((), 0),
+                (("-Xclang", "-target-feature", "-Xclang", "test"), 1),
+            ):
+                for args in ((), ("--list-first-party",)):
+                    with self.subTest(header=header, extra=extra, args=args):
+                        self.entries.append(self.compile(
+                            target / (header + extension), target / (header + ".pch"), (*pch_options, *extra)
+                        ))
+                        result = self.run_guard(*args)
+                        self.entries.pop()
+                        self.assertEqual(result.returncode, expected, result.stderr)
+                        if args and expected == 0:
+                            self.assertEqual(result.stdout, str(self.core) + "\0")
 
     def test_vendor_target_pch_with_wrong_output_is_refused(self):
         self.entries.append(self.pch(self.vendor_target, output=self.vendor_target / "other.pch"))

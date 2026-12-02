@@ -18,10 +18,10 @@ internal static class VulkanTransferAdmission
     internal static void RequireSubresources(in Side source, in Side destination)
     {
         // Staging sides first: the software layout always refused them, and an image side used to reach the driver.
-        if (source.Staging) RequireSubresource(source);
-        if (destination.Staging) RequireSubresource(destination);
-        if (!source.Staging) RequireSubresource(source);
-        if (!destination.Staging) RequireSubresource(destination);
+        if (source.Staging) RequireSubresource(source, "source");
+        if (destination.Staging) RequireSubresource(destination, "destination");
+        if (!source.Staging) RequireSubresource(source, "source");
+        if (!destination.Staging) RequireSubresource(destination, "destination");
     }
 
     internal static void RequireSingleSampleImage(bool sourceStaging, uint sourceSamples, bool destinationStaging,
@@ -31,7 +31,8 @@ internal static class VulkanTransferAdmission
             throw VulkanTextureRefusals.MultisampledImage(sourceStaging ? "dst" : "src", sourceSamples, destinationSamples);
     }
 
-    internal static void RequireSubresource(uint mipLevels, uint arrayLayers, uint mipLevel, uint arrayLayer)
+    internal static void RequireSubresource(uint mipLevels, uint arrayLayers, uint mipLevel, uint arrayLayer,
+        string? side = null)
     {
         if (mipLevel < mipLevels && arrayLayer < arrayLayers) return;
 
@@ -45,6 +46,7 @@ internal static class VulkanTransferAdmission
             + (mip ? " mip levels." : " array layers.")
             + " A copy that names it reads or writes whatever follows the texture's storage.")
         {
+            Side = side,
             MipLevel = mipLevel,
             ArrayLayer = arrayLayer,
             MipLevels = mipLevels,
@@ -52,6 +54,6 @@ internal static class VulkanTransferAdmission
         };
     }
 
-    static void RequireSubresource(in Side side)
-        => RequireSubresource(side.MipLevels, side.ArrayLayers, side.MipLevel, side.ArrayLayer);
+    static void RequireSubresource(in Side side, string name)
+        => RequireSubresource(side.MipLevels, side.ArrayLayers, side.MipLevel, side.ArrayLayer, name);
 }

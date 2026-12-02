@@ -170,9 +170,10 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(GpuTextureTransferRefusal.MultisampledTransferImage,
                 Assert.Throws<GpuTextureTransferArgumentException>(() =>
                     list.CopyTextureSubresource(source, 0, 0, target, 0, 0, 2, 2)).Reason);
-            Assert.Equal(GpuTextureTransferRefusal.SubresourceOutOfRange,
-                Assert.Throws<GpuTextureTransferRangeException>(() =>
-                    list.CopyTextureSubresource(source, toImage ? 1u : 0u, 0, target, toImage ? 0u : 1u, 0, 2, 2)).Reason);
+            var missing = Assert.Throws<GpuTextureTransferRangeException>(() =>
+                list.CopyTextureSubresource(source, toImage ? 1u : 0u, 0, target, toImage ? 0u : 1u, 0, 2, 2));
+            Assert.Equal(GpuTextureTransferRefusal.SubresourceOutOfRange, missing.Reason);
+            Assert.Equal(toImage ? "source" : "destination", missing.Side);
             Assert.Empty(fixture.Trace);
             Assert.Empty(fixture.RenderApi.Begins);
             Assert.Equal(0, fixture.RenderApi.EndCount);

@@ -38,12 +38,8 @@ internal sealed unsafe partial class CppGpuFactory
         const GpuShaderStages graphics = GpuShaderStages.Vertex | GpuShaderStages.Geometry |
             GpuShaderStages.TessellationControl | GpuShaderStages.TessellationEvaluation | GpuShaderStages.Fragment;
         VulkanDescriptorPolicy.TypeFor(element, index);
-        if (element.Kind is GpuResourceKind.StructuredBufferReadWrite or GpuResourceKind.TextureReadWrite)
-            throw Unsupported(element.Kind.ToString());
         if ((element.Stages & ~(graphics | GpuShaderStages.Compute)) != 0)
             throw new ArgumentOutOfRangeException(nameof(element), element.Stages, "The shader stage mask is invalid.");
-        if ((element.Stages & GpuShaderStages.Compute) != 0)
-            throw Unsupported(nameof(GpuShaderStages.Compute));
 
         return new khaoz_gpu_resource_layout_element
         {
@@ -103,6 +99,7 @@ internal sealed unsafe partial class CppGpuFactory
         {
             case GpuResourceKind.UniformBuffer:
             case GpuResourceKind.StructuredBufferReadOnly:
+            case GpuResourceKind.StructuredBufferReadWrite:
                 if (resource is GpuBufferRange range)
                 {
                     var buffer = RequireBinding<CppGpuBuffer>(range.Buffer, element, index);
@@ -118,6 +115,7 @@ internal sealed unsafe partial class CppGpuFactory
                 }
                 break;
             case GpuResourceKind.TextureReadOnly:
+            case GpuResourceKind.TextureReadWrite:
                 binding.resource = RequireBinding<CppGpuTexture>(resource, element, index).Handle;
                 break;
             case GpuResourceKind.Sampler:
@@ -158,7 +156,7 @@ internal sealed unsafe partial class CppGpuFactory
                 ? GpuResourceSetRefusal.StagingTextureCannotBind : GpuResourceSetRefusal.TextureUsageMissing, message, "resource")
             {
                 ElementName = element.Name, Binding = index, ResourceKind = element.Kind,
-                ActualUsage = usage, RequiredUsage = GpuTextureUsage.Sampled | GpuTextureUsage.GenerateMipmaps,
+                ActualUsage = usage, RequiredUsage = (GpuTextureUsage)refusal.required_usage,
             };
         }
 

@@ -26,7 +26,7 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
         Capabilities = new GpuCapabilities(clipSpaceYInverted: VulkanCapabilityRead.ClipSpaceYInverted,
             depthRangeZeroToOne: true, deviceName: name,
             samplerAnisotropy: info.sampler_anisotropy != 0, samplerLodBias: info.sampler_lod_bias != 0,
-            supportsShadowMaps: false, supportsCompletionFences: true)
+            supportsShadowMaps: false, supportsCompute: true, supportsCompletionFences: true)
         {
             MaxFragmentStorageBuffers = (int)Math.Min(current.max_fragment_storage_buffers, int.MaxValue),
             SupportsShaderFloatControls = info.shader_float_controls != 0,

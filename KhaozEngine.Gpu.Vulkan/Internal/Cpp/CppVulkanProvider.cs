@@ -21,7 +21,7 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
         {
             using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.SupportProbe);
             using var device = Open(VulkanPhysicalDeviceSelection.FromEnvironment(), null,
-                VulkanValidationMode.Off, HeadlessPurpose.SupportProbe).Device;
+                VulkanValidationMode.Off, VulkanFramesInFlight.Default, HeadlessPurpose.SupportProbe).Device;
             return true;
         }
         catch (Exception)
@@ -52,18 +52,19 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
             };
         if (frozen.Diagnostics.CompilerMetadata || frozen.Diagnostics.RuntimeInvocations)
             throw CppGpuCall.Unsupported("pipeline diagnostics");
-        return Open(frozen.Device, frozen.AdapterKey, frozen.Validation, HeadlessPurpose.Diagnostics);
+        return Open(frozen.Device, frozen.AdapterKey, frozen.Validation, frozen.FramesInFlight, HeadlessPurpose.Diagnostics);
     }
 
     public GpuProviderDevice CreateHeadless()
     {
         var mode = VulkanValidation.FromEnvironment(out string? unrecognized);
         if (unrecognized is not null) LogSink.Warn(VulkanValidation.UnrecognizedWarning(unrecognized));
-        return Open(VulkanPhysicalDeviceSelection.FromEnvironment(), null, mode, HeadlessPurpose.Selection);
+        return Open(VulkanPhysicalDeviceSelection.FromEnvironment(), null, mode,
+            VulkanFramesInFlight.FromEnvironment(out _), HeadlessPurpose.Selection);
     }
 
     static GpuProviderDevice Open(VulkanDeviceRequest request, string? adapterKey, VulkanValidationMode mode,
-        HeadlessPurpose purpose)
+        int framesInFlight, HeadlessPurpose purpose)
     {
         CppNativeExports.Require();
         var selection = new CppAdapterSelection(request, adapterKey);
@@ -72,22 +73,26 @@ internal sealed unsafe class CppVulkanProvider : IGpuBackendProvider, IGpuHeadle
         CppValidationDelivery? validation = null;
         try
         {
-            var desc = new khaoz_gpu_device_desc
+            var desc = new khaoz_gpu_device_desc_v2
             {
-                size = (uint)sizeof(khaoz_gpu_device_desc),
-                version = KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION,
-                validation = purpose == HeadlessPurpose.SupportProbe
-                    ? (uint)khaoz_gpu_validation_mode.KHAOZ_GPU_VALIDATION_PROBE : (uint)mode,
+                legacy = new khaoz_gpu_device_desc
+                {
+                    size = (uint)sizeof(khaoz_gpu_device_desc_v2),
+                    version = KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION,
+                    validation = purpose == HeadlessPurpose.SupportProbe
+                        ? (uint)khaoz_gpu_validation_mode.KHAOZ_GPU_VALIDATION_PROBE : (uint)mode,
+                },
+                frames_in_flight = checked((uint)framesInFlight),
             };
             if (VulkanValidation.WantsMessenger(mode))
             {
                 validation = new CppValidationDelivery(mode);
-                validation.Attach(ref desc);
+                validation.Attach(ref desc.legacy);
             }
-            selection.Attach(ref desc, context);
+            selection.Attach(ref desc.legacy, context);
             using var audit = validation?.AuditScope() ?? VulkanTestAudit.WithPump(null);
             khaoz_gpu_refusal refusal;
-            int status = KhaozNative.khaoz_gpu_device_create(&desc, &handle, &refusal);
+            int status = KhaozNative.khaoz_gpu_device_create(&desc.legacy, &handle, &refusal);
             if (status != 0) RefuseCreation(status, in refusal, selection, selecting: purpose != HeadlessPurpose.Diagnostics);
             validation?.ThrowIfLatched(nameof(CreateHeadless));
             return new(new CppGpuDevice(handle, validation), new GpuThreadingCaps(true, false), null);

@@ -105,6 +105,9 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_device_desc.validation), nameof(khaoz_gpu_device_desc.adapter_name),
                  nameof(khaoz_gpu_device_desc.select_adapter), nameof(khaoz_gpu_device_desc.selection_context),
                  nameof(khaoz_gpu_device_desc.validation_sink), nameof(khaoz_gpu_device_desc.validation_context)]);
+            CheckGpuLayout<khaoz_gpu_device_desc_v2>(native, ref member,
+                [nameof(khaoz_gpu_device_desc_v2.legacy), nameof(khaoz_gpu_device_desc_v2.frames_in_flight),
+                 nameof(khaoz_gpu_device_desc_v2.reserved)]);
             CheckGpuLayout<khaoz_gpu_adapter>(native, ref member,
                 [nameof(khaoz_gpu_adapter.name), nameof(khaoz_gpu_adapter.rejection),
                  nameof(khaoz_gpu_adapter.persistent_id), nameof(khaoz_gpu_adapter.adapter_class),
@@ -326,6 +329,8 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_dispatch_desc.group_count_x),
                  nameof(khaoz_gpu_dispatch_desc.group_count_y),
                  nameof(khaoz_gpu_dispatch_desc.group_count_z)]);
+            Assert.Equal((uint)khaoz_gpu_pipeline_limit.KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES, native(member++));
+            Assert.Equal((uint)khaoz_gpu_pipeline_limit.KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES, native(member++));
             Assert.Equal((uint)sizeof(ulong), native(member++));
             Assert.Equal(0u, native(member));
         }

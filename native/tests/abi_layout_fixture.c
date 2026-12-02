@@ -38,6 +38,10 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_gpu_abi_layout(uint32_t member) {
         offsetof(khaoz_gpu_device_desc, selection_context),
         offsetof(khaoz_gpu_device_desc, validation_sink),
         offsetof(khaoz_gpu_device_desc, validation_context),
+        sizeof(khaoz_gpu_device_desc_v2),
+        offsetof(khaoz_gpu_device_desc_v2, legacy),
+        offsetof(khaoz_gpu_device_desc_v2, frames_in_flight),
+        offsetof(khaoz_gpu_device_desc_v2, reserved),
         sizeof(khaoz_gpu_adapter),
         offsetof(khaoz_gpu_adapter, name),
         offsetof(khaoz_gpu_adapter, rejection),
@@ -314,6 +318,8 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_gpu_abi_layout(uint32_t member) {
         offsetof(khaoz_gpu_dispatch_desc, group_count_x),
         offsetof(khaoz_gpu_dispatch_desc, group_count_y),
         offsetof(khaoz_gpu_dispatch_desc, group_count_z),
+        KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES,
+        KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES,
         sizeof(khaoz_gpu_handle),
     };
     return member < sizeof(layout) / sizeof(layout[0]) ? layout[member] : 0;

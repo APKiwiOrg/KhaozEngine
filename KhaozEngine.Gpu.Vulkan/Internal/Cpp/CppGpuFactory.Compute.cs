@@ -4,6 +4,7 @@ using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
 using static KhaozEngine.Native.Interop.khaoz_gpu_shader_payload_kind;
 using static KhaozEngine.Native.Interop.khaoz_gpu_shader_stage;
+using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
@@ -44,6 +45,15 @@ internal sealed unsafe partial class CppGpuFactory
 
         var handles = Array.ConvertAll(layouts, layout => layout.Handle);
         var (status, handle, refusal) = NativeGpuCompute.CreatePipeline(device.Handle, shader.Handle, handles);
+        CheckPipelineLimits(in refusal, nameof(CreateComputePipeline));
+        if (refusal.reason == (uint)KHAOZ_GPU_REASON_PIPELINE_BINDINGS)
+            throw new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch, Message(nameof(CreateComputePipeline)))
+            {
+                Label = shader.Program.Id,
+                Stage = GpuShaderStages.Compute,
+                Set = (int)refusal.invalid_value,
+                Binding = (int)refusal.binding,
+            };
         Check(status, in refusal, nameof(CreateComputePipeline), "shader", "compute program");
         return new CppGpuComputePipeline(device, handle);
     }

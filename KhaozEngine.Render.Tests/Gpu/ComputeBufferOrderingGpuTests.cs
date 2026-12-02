@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
@@ -32,46 +31,8 @@ namespace KhaozEngine.Tests.Gpu
             public uint Pad0, Pad1, Pad2;
         }
 
-        // The total read in the VERTEX stage, so the draw is a storage reader of what the second pass wrote.
-        const string TotalVert = @"#version 450
-layout(std430, set = 0, binding = 0) readonly buffer TotalBuf { uint Total[]; };
-layout(location = 0) out vec4 vColour;
-void main() {
-    vec2 p = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-    vColour = Total[0] == 8390656u ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
-}";
-
-        const string Frag = @"#version 450
-layout(location = 0) in vec4 vColour;
-layout(location = 0) out vec4 oColour;
-void main() { oColour = vColour; }";
-
-        // Set 0 alone: the tint, so this pipeline cannot reach the buffer at set 1.
-        const string TintVert = @"#version 450
-layout(set = 0, binding = 0) uniform Tint { vec4 TintColour; };
-layout(location = 0) out vec4 vColour;
-void main() {
-    vec2 p = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-    vColour = TintColour;
-}";
-
-        // Set 0 and set 1: the colour comes from the buffer the dispatch writes, the alpha from the tint.
-        const string ValueVert = @"#version 450
-layout(set = 0, binding = 0) uniform Tint { vec4 TintColour; };
-layout(std430, set = 1, binding = 0) readonly buffer ValueBuf { vec4 Values[]; };
-layout(location = 0) out vec4 vColour;
-void main() {
-    vec2 p = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-    vColour = vec4(Values[0].rgb, TintColour.a);
-}";
-
-        const string WriteValue = @"#version 450
-layout(local_size_x = 1) in;
-layout(std430, set = 0, binding = 0) buffer ValueBuf { vec4 Values[]; };
-void main() { Values[0] = vec4(0.0, 0.0, 1.0, 1.0); }";
+        static GpuShaderBundle OrderingPrograms()
+            => GpuShaderBundle.FromAssembly(typeof(ComputeBufferOrderingGpuTests).Assembly);
 
         [GpuFact]
         public void ReductionAndDrawShareOneSubmission()
@@ -81,10 +42,11 @@ void main() { Values[0] = vec4(0.0, 0.0, 1.0, 1.0); }";
             Assert.True(device.Capabilities.SupportsCompute, $"{device.Backend} reports no compute support");
             IGpuResourceFactory f = device.Factory;
 
-            using IGpuComputeShader shader = f.CreateComputeShaderFromSpirv(ComputeShaders.Reduce);
+            var programs = OrderingPrograms();
+            using IGpuComputeShader shader = f.CreateComputeShader(programs.GetCompute("compute-order-reduce"));
             using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Compute),
-                new GpuResourceLayoutElement("SrcBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute),
+                new GpuResourceLayoutElement("SrcBuf", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Compute),
                 new GpuResourceLayoutElement("DstBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
             using IGpuComputePipeline reduce = f.CreateComputePipeline(new GpuComputePipelineDescription(shader, layout));
 
@@ -109,8 +71,9 @@ void main() { Values[0] = vec4(0.0, 0.0, 1.0, 1.0); }";
             using IGpuResourceLayout readerLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("TotalBuf", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Vertex)));
             using IGpuResourceSet readerSet = f.CreateResourceSet(new GpuResourceSetDescription(readerLayout, total));
-            using IGpuShaderSet readerShaders = f.CreateShadersFromSpirv(TotalVert, Frag);
+            using IGpuShaderSet readerShaders = f.CreateShaders(programs.Get("compute-order-total"));
             using IGpuPipeline reader = f.CreateGraphicsPipeline(Pipeline(readerShaders, fb, readerLayout));
+            using IGpuBuffer vertices = FullscreenTriangle(device);
 
             // ONE list, ONE submission: pass 1, pass 2 reading pass 1's partials, and a draw reading pass 2's total.
             using (IGpuCommandList cl = f.CreateCommandList())
@@ -125,6 +88,7 @@ void main() { Values[0] = vec4(0.0, 0.0, 1.0, 1.0); }";
                 cl.SetFramebuffer(fb);
                 cl.ClearColorTarget(0, Color.Black);
                 cl.SetPipeline(reader);
+                cl.SetVertexBuffer(0, vertices);
                 cl.SetGraphicsResourceSet(0, readerSet);
                 cl.Draw(3);
                 cl.End();
@@ -157,7 +121,8 @@ void main() { Values[0] = vec4(0.0, 0.0, 1.0, 1.0); }";
             using IGpuBuffer tint = f.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.UniformBuffer));
             device.UpdateBuffer(tint, 0, new Vector4(1f, 0f, 0f, 1f));
 
-            using IGpuComputeShader writerShader = f.CreateComputeShaderFromSpirv(WriteValue);
+            var programs = OrderingPrograms();
+            using IGpuComputeShader writerShader = f.CreateComputeShader(programs.GetCompute("compute-order-writer"));
             using IGpuResourceLayout writerLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("ValueBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
             using IGpuResourceSet writerSet = f.CreateResourceSet(new GpuResourceSetDescription(writerLayout, valueBuffer));
@@ -171,10 +136,11 @@ void main() { Values[0] = vec4(0.0, 0.0, 1.0, 1.0); }";
                 new GpuResourceLayoutElement("ValueBuf", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Vertex)));
             using IGpuResourceSet tintSet = f.CreateResourceSet(new GpuResourceSetDescription(tintLayout, tint));
             using IGpuResourceSet valueSet = f.CreateResourceSet(new GpuResourceSetDescription(valueLayout, valueBuffer));
-            using IGpuShaderSet tintShaders = f.CreateShadersFromSpirv(TintVert, Frag);
-            using IGpuShaderSet valueShaders = f.CreateShadersFromSpirv(ValueVert, Frag);
+            using IGpuShaderSet tintShaders = f.CreateShaders(programs.Get("compute-order-tint"));
+            using IGpuShaderSet valueShaders = f.CreateShaders(programs.Get("compute-order-reader"));
             using IGpuPipeline dropping = f.CreateGraphicsPipeline(Pipeline(tintShaders, fb, tintLayout));
             using IGpuPipeline restoring = f.CreateGraphicsPipeline(Pipeline(valueShaders, fb, tintLayout, valueLayout));
+            using IGpuBuffer vertices = FullscreenTriangle(device);
 
             using (IGpuCommandList cl = f.CreateCommandList())
             {
@@ -190,6 +156,7 @@ void main() { Values[0] = vec4(0.0, 0.0, 1.0, 1.0); }";
                 cl.Dispatch(1, 1, 1);
 
                 cl.SetPipeline(dropping);
+                cl.SetVertexBuffer(0, vertices);
                 cl.SetGraphicsResourceSet(0, tintSet);
                 cl.Draw(3);
 
@@ -226,14 +193,16 @@ void main() { Values[0] = vec4(0.0, 0.0, 1.0, 1.0); }";
                 new GpuResourceLayoutElement("ValueBuf", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Vertex)));
             using IGpuResourceSet tintSet = f.CreateResourceSet(new GpuResourceSetDescription(tintLayout, tint));
             using IGpuResourceSet readerSet = f.CreateResourceSet(new GpuResourceSetDescription(readerLayout, values));
-            using IGpuShaderSet readerShaders = f.CreateShadersFromSpirv(ValueVert, Frag);
+            var programs = OrderingPrograms();
+            using IGpuShaderSet readerShaders = f.CreateShaders(programs.Get("compute-order-reader"));
             using IGpuTexture before = Target(f);
             using IGpuTexture after = Target(f);
             using IGpuFramebuffer beforeFb = f.CreateFramebuffer(null, before);
             using IGpuFramebuffer afterFb = f.CreateFramebuffer(null, after);
             using IGpuPipeline reader = f.CreateGraphicsPipeline(Pipeline(readerShaders, beforeFb, tintLayout, readerLayout));
+            using IGpuBuffer vertices = FullscreenTriangle(device);
 
-            using IGpuComputeShader writerShader = f.CreateComputeShaderFromSpirv(WriteValue);
+            using IGpuComputeShader writerShader = f.CreateComputeShader(programs.GetCompute("compute-order-writer"));
             using IGpuResourceLayout writerLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("ValueBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
             using IGpuResourceSet writerSet = f.CreateResourceSet(new GpuResourceSetDescription(writerLayout, values));
@@ -245,6 +214,7 @@ void main() { Values[0] = vec4(0.0, 0.0, 1.0, 1.0); }";
                 cl.SetFramebuffer(beforeFb);
                 cl.ClearColorTarget(0, Color.Black);
                 cl.SetPipeline(reader);
+                cl.SetVertexBuffer(0, vertices);
                 cl.SetGraphicsResourceSet(0, tintSet);
                 cl.SetGraphicsResourceSet(1, readerSet);
                 cl.Draw(3);
@@ -275,6 +245,22 @@ void main() { Values[0] = vec4(0.0, 0.0, 1.0, 1.0); }";
             return b;
         }
 
+        static IGpuBuffer FullscreenTriangle(IGpuDevice device)
+        {
+            Vector2[] positions = [new(-1, -1), new(3, -1), new(-1, 3)];
+            var vertices = device.Factory.CreateBuffer(new(3 * 2 * sizeof(float), GpuBufferUsage.VertexBuffer));
+            try
+            {
+                device.UpdateBuffer(vertices, 0, positions);
+                return vertices;
+            }
+            catch
+            {
+                vertices.Dispose();
+                throw;
+            }
+        }
+
         static IGpuTexture Target(IGpuResourceFactory f) => f.CreateTexture(GpuTextureDescription.Texture2D(
             Size, Size, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
 
@@ -295,7 +281,7 @@ void main() { Values[0] = vec4(0.0, 0.0, 1.0, 1.0); }";
                 Topology = GpuPrimitiveTopology.TriangleList,
                 ResourceLayouts = layouts,
                 ShaderSet = shaders,
-                VertexLayouts = new List<GpuVertexLayoutDescription>(),
+                VertexLayouts = [new GpuVertexLayoutDescription(new GpuVertexElement("Position", GpuVertexElementFormat.Float2))],
                 Outputs = fb.Outputs,
             };
     }

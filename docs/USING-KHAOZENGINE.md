@@ -31724,21 +31724,24 @@ carries `Call` and `CompletionFenceArmed` also carries `FenceHandle`.
 `RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. A window request
 on the candidate carries `CandidateHeadlessOnly` and `WindowKind`. Unsupported candidate features
 carry `VulkanFeatureRefusal.CandidateFeatureUnavailable` and `FeatureName`.
-On a headless Vulkan candidate, `Present()` polls completed work and releases retired resources.
+On a headless Vulkan candidate, `Present()` opens the next uniform segment, polls completed work
+and releases retired resources.
 It leaves pending work and queued setup alone. After disposal it throws `ObjectDisposedException`.
 Headless `ResizeSwapchain()` has no effect.
-For a well-formed compiled compute request, the candidate reports
-`GpuCompiledShaderRefusal.CompiledProgramsUnavailable` with the program ID, variant and
-factory type. Invalid SPIR-V byte lengths carry `SpirvLengthInvalid`, `ByteLength` and `WordBytes`.
+Create native Vulkan candidate compute shaders from a compiled `GpuComputeProgram`. Invalid
+SPIR-V byte lengths carry `SpirvLengthInvalid`, `ByteLength` and `WordBytes`.
 `WorkgroupDimensionInvalid` carries `Stage`, the zero-based `WorkgroupAxis` and `RejectedValue`
-for a zero dimension or the dimension that makes the product exceed `UInt32.MaxValue`.
+for a zero dimension, a size that disagrees with the entry's local size, or a dimension that
+exceeds the product or adapter limits.
 Shared binding refusals preserve `Set`, `Binding`, `ResourceKind` and visibility in `Stage`.
 SPIR-V uses the logical binding slots and permits repeated Metal indices. For MSL, the shared
 contract also reports `MetalBindingNamespaceMismatch` and `MetalBindingIndexDuplicate` with
 `MetalNamespace` and `MetalIndex`. The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals)
 lists the `ShaderValidationArgumentException` reasons and identifiers.
-The native Vulkan candidate's compute pipeline, compute bindings and dispatch reject valid work
-with `CandidateFeatureUnavailable`. Check `SupportsCompute` before requesting compute work.
+Check `SupportsCompute` before requesting compute work. Bind the compute pipeline and sets
+before dispatch. Compute and graphics keep separate bind records. Both Vulkan providers check
+group counts against the device's per-axis limits. For readback, record a copy to staging after
+dispatch and read the completed copy through its fence.
 A validation sink call into its own device on the delivering thread, or a sink's request to destroy
 a device with busy validation delivery, throws `GpuRecordingStateException` with
 `ValidationSinkReentry`, `Backend` and `Command`. Operations called from a sink defer exit delivery

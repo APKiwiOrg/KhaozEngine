@@ -1,5 +1,8 @@
 #include "dispatch.hpp"
 
+#include <algorithm>
+#include <limits>
+
 using namespace khaoz::gpu;
 using namespace khaoz::vulkan;
 
@@ -11,12 +14,25 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle owner, const kh
         if (request.size_bytes == 0 || (request.usage & ~uint32_t{255}) != 0) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Invalid buffer size or usage");
         }
-        if ((request.usage & abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE)) != 0) {
-            refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Writable storage buffers require compute");
+        khaoz::vulkan::buffer_allocation allocation{request.size_bytes, request.usage, false};
+        if ((request.usage & abi_u32(KHAOZ_GPU_BUFFER_UNIFORM)) != 0) {
+            constexpr auto other_bindings = abi_u32(KHAOZ_GPU_BUFFER_VERTEX) | abi_u32(KHAOZ_GPU_BUFFER_INDEX) |
+                                            abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_READ) |
+                                            abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE) |
+                                            abi_u32(KHAOZ_GPU_BUFFER_INDIRECT);
+            if ((request.usage & other_bindings) != 0)
+                refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
+                       "Ring-backed uniforms cannot use another buffer binding");
+            const auto alignment =
+                std::max(VkDeviceSize{256}, device.physical.properties.limits.minUniformBufferOffsetAlignment);
+            const auto stride = (request.size_bytes + alignment - 1) & ~(alignment - 1);
+            allocation.uniform_frames = device.uniforms.count();
+            if (stride > std::numeric_limits<uint32_t>::max() / allocation.uniform_frames)
+                refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE,
+                       "The uniform frame allocation is too large");
+            allocation.uniform_stride = static_cast<uint32_t>(stride);
         }
-
-        auto value = std::make_shared<khaoz::vulkan::buffer>(
-            device.allocator, khaoz::vulkan::buffer_allocation{request.size_bytes, request.usage, false});
+        auto value = std::make_shared<khaoz::vulkan::buffer>(device.allocator, allocation);
         const bool staging = value->staging;
         *id = publish_child(device, lock, std::move(value), [&](const auto& child) {
             return registry().add_memory(owner, KHAOZ_GPU_KIND_BUFFER, child, request.size_bytes, staging);
@@ -36,7 +52,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_update(khaoz_gpu_handle owner, khaoz_gp
 
         auto work = std::make_shared<khaoz::vulkan::recording>(device);
         try {
-            work->upload(target, offset, data, length);
+            work->upload_all_uniform_frames(target, offset, data, length);
             work->end();
             device.submit(work);
         } catch (...) {

@@ -5,6 +5,9 @@ import khaoz.temporalSurface;
 import khaoz.temporalPrecision;
 import khaoz.temporalLockRelease;
 import khaoz.temporalVisibility;
+#ifdef KHAOZ_TEMPORAL_FINE
+import khaoz.temporalDetail;
+#endif
 
 #ifndef KHAOZ_TEMPORAL_CHECKED
 #define KHAOZ_TEMPORAL_CHECKED 0
@@ -65,11 +68,15 @@ bool temporalShadingFlickerVeto(float2 record, float motionPixels, float reactiv
 
 bool temporalShimmerVisibilityChanged(TemporalHistoryInputs inputs, float2 uv, int2 centre, float2 previousUv)
 {
+#ifdef KHAOZ_TEMPORAL_NO_SHIMMER_GATE
+    return false;
+#else
     if (!(inputs.previousJitter.z > 0.5)) return false;
     float current = inputs.currentVisibility.Load(int3(centre, 0)).r;
     float2 historyUv = previousUv + (float2(centre) + 0.5 - inputs.surface.resolve.Jitter.xy) / inputs.surface.resolve.Sizes.xy - uv + inputs.previousJitter.xy / inputs.surface.resolve.Sizes.xy;
     float previous = inputs.previousVisibility.SampleLevel(inputs.clampSampler, historyUv, 0.0).r;
     return !(abs(current - previous) <= VisibilityShimmerGate);
+#endif
 }
 
 #endif
@@ -87,7 +94,53 @@ public struct TemporalPixel
     public float drift;
     public float swing;
     public float shimmer;
+#ifdef KHAOZ_TEMPORAL_MOTION_PROOF
+    public float4 motionProof;
+#endif
+#ifdef KHAOZ_TEMPORAL_PATH_PROOF
+    public uint visibilityPath;
+    public float visibilityChange;
+#ifdef KHAOZ_TEMPORAL_FOOTPRINT_PROOF
+    public uint visibilityFootprint;
+#endif
+#endif
 };
+
+#ifdef KHAOZ_TEMPORAL_PATH_PROOF
+uint temporalVisibilityPathBits(TemporalVisibilityRelease release)
+{
+    uint path = 2u;
+    switch (release.path)
+    {
+    case TemporalVisibilityPath.Fast: path = 1u; break;
+    case TemporalVisibilityPath.SlowBinade: path |= 16u; break;
+#ifdef KHAOZ_TEMPORAL_PATH_REASONS
+    case TemporalVisibilityPath.SlowEdge: path |= 32u; break;
+    case TemporalVisibilityPath.SlowDeviation: path |= 64u; break;
+    case TemporalVisibilityPath.SlowBorder: path |= 128u; break;
+#endif
+    default: break;
+    }
+    if (release.status == TemporalVisibilityStatus.RangeSkipped) path |= 4u;
+    if (release.status == TemporalVisibilityStatus.Computed) path |= 8u;
+    return path;
+}
+
+public float4 temporalVisibilityExport(TemporalPixel p, float uvX)
+{
+    uint bits = asuint(p.visibilityChange);
+    // Keep the full resolve live because the export uses the production bindings and writes its real state.
+    float keep = any(abs(p.color) > float3(3.0e38)) || abs(p.alpha) > 3.0e38 ? 0.5 : 0.0;
+    float4 exported = float4(float(p.visibilityPath) + keep, float(bits & 2047u), float((bits >> 11u) & 2047u),
+        float(bits >> 22u) + uvX * 1.0e-30);
+#ifdef KHAOZ_TEMPORAL_FOOTPRINT_PROOF
+    if ((p.visibilityFootprint & 1u) != 0u) exported.x = -exported.x - 1.0;
+    if ((p.visibilityFootprint & 2u) != 0u) exported.y = -exported.y - 1.0;
+    if ((p.visibilityFootprint & 4u) != 0u) exported.z = -exported.z - 1.0;
+#endif
+    return exported;
+}
+#endif
 
 float lanczos2(float x)
 {
@@ -121,7 +174,15 @@ public bool temporalRidge(float l0, float l1, float l2, float l3, float l4, floa
         || isRidge(centreLuma, l2, l6, ridgeThreshold);
 }
 
+#ifdef KHAOZ_TEMPORAL_FINE
+float4 sampleFineHistoryCatmullRom(Texture2D<float4> color, SamplerState sampler, float2 uv, float2 size)
+#define TEMPORAL_HISTORY_COLOR color
+#define TEMPORAL_HISTORY_SAMPLER sampler
+#else
 float4 sampleHistoryCatmullRom(TemporalHistoryInputs inputs, float2 uv, float2 size)
+#define TEMPORAL_HISTORY_COLOR inputs.historyColor
+#define TEMPORAL_HISTORY_SAMPLER inputs.clampSampler
+#endif
 {
     float2 texel = floor(mad(uv, size, float2(-0.5)));
     float2 f = mad(uv, size, -0.5 - texel);
@@ -135,25 +196,34 @@ float4 sampleHistoryCatmullRom(TemporalHistoryInputs inputs, float2 uv, float2 s
     float2 tc0 = (texel - 0.5) / size;
     float2 tc3 = (texel + 2.5) / size;
     float2 tc12 = ((texel + 0.5) + (f * w2Factor) / w12) / size;
-    float4 top = inputs.historyColor.SampleLevel(inputs.clampSampler, float2(tc12.x, tc0.y), 0.0);
-    float4 left = inputs.historyColor.SampleLevel(inputs.clampSampler, float2(tc0.x, tc12.y), 0.0);
-    float4 middle = inputs.historyColor.SampleLevel(inputs.clampSampler, tc12, 0.0);
-    float4 right = inputs.historyColor.SampleLevel(inputs.clampSampler, float2(tc3.x, tc12.y), 0.0);
-    float4 bottom = inputs.historyColor.SampleLevel(inputs.clampSampler, float2(tc12.x, tc3.y), 0.0);
+    float4 top = TEMPORAL_HISTORY_COLOR.SampleLevel(TEMPORAL_HISTORY_SAMPLER, float2(tc12.x, tc0.y), 0.0);
+    float4 left = TEMPORAL_HISTORY_COLOR.SampleLevel(TEMPORAL_HISTORY_SAMPLER, float2(tc0.x, tc12.y), 0.0);
+    float4 middle = TEMPORAL_HISTORY_COLOR.SampleLevel(TEMPORAL_HISTORY_SAMPLER, tc12, 0.0);
+    float4 right = TEMPORAL_HISTORY_COLOR.SampleLevel(TEMPORAL_HISTORY_SAMPLER, float2(tc3.x, tc12.y), 0.0);
+    float4 bottom = TEMPORAL_HISTORY_COLOR.SampleLevel(TEMPORAL_HISTORY_SAMPLER, float2(tc12.x, tc3.y), 0.0);
     float4 sum = top * (w12.x * w0.y) + left * (w0.x * w12.y) + middle * (w12.x * w12.y) + right * (w3.x * w12.y)
         + bottom * (w12.x * w3.y);
     float weight = mad(w12.x, w3.y, mad(w3.x, w12.y,
         mad(w12.x, w12.y, mad(w12.x, w0.y, w0.x * w12.y))));
     int2 base = int2(texel);
     int2 lastTexel = int2(size) - int2(1);
-    float4 t00 = inputs.historyColor.Load(int3(clamp(base, int2(0), lastTexel), 0));
-    float4 t10 = inputs.historyColor.Load(int3(clamp(base + int2(1, 0), int2(0), lastTexel), 0));
-    float4 t01 = inputs.historyColor.Load(int3(clamp(base + int2(0, 1), int2(0), lastTexel), 0));
-    float4 t11 = inputs.historyColor.Load(int3(clamp(base + int2(1, 1), int2(0), lastTexel), 0));
+    float4 t00 = TEMPORAL_HISTORY_COLOR.Load(int3(clamp(base, int2(0), lastTexel), 0));
+    float4 t10 = TEMPORAL_HISTORY_COLOR.Load(int3(clamp(base + int2(1, 0), int2(0), lastTexel), 0));
+    float4 t01 = TEMPORAL_HISTORY_COLOR.Load(int3(clamp(base + int2(0, 1), int2(0), lastTexel), 0));
+    float4 t11 = TEMPORAL_HISTORY_COLOR.Load(int3(clamp(base + int2(1, 1), int2(0), lastTexel), 0));
     float4 texelMin = min(min(t00, t10), min(t01, t11));
     float4 texelMax = max(max(t00, t10), max(t01, t11));
     return clamp(sum / weight, texelMin, texelMax);
 }
+#undef TEMPORAL_HISTORY_COLOR
+#undef TEMPORAL_HISTORY_SAMPLER
+
+#ifdef KHAOZ_TEMPORAL_FINE
+float4 sampleHistoryCatmullRom(TemporalHistoryInputs inputs, float2 uv, float2 size)
+{
+    return sampleFineHistoryCatmullRom(inputs.historyColor, inputs.clampSampler, uv, size);
+}
+#endif
 
 struct DepthFootprint { float farthest; float nearest; int2 nearestTexel; float visibleShare; };
 
@@ -343,9 +413,98 @@ float2 temporalHistoryRingShift(TemporalHistoryInputs inputs, float2 previousUv,
     return float2((0.25 * ring - aroundLuma) * sign(side), min(shift.x, shift.y));
 }
 
-public TemporalPixel temporalAccumulatePixel(TemporalHistoryInputs inputs, float2 uv, int2 centreTexel, int2 maxTexel, TemporalNeighbourhood n,
-    TemporalKernels kernels, bool ridge, TemporalSurface surface)
+#ifdef KHAOZ_TEMPORAL_FINE
+public float4 detailMeanAt(Texture2D<float4> color, SamplerState sampler, float2 uv, float2 size,
+    inout TemporalFinePixel pixel)
+{
+    pixel.a = sampleFineHistoryCatmullRom(color, sampler, uv + float2(-0.25, -0.25) / size, size * 2.0);
+    pixel.b = sampleFineHistoryCatmullRom(color, sampler, uv + float2(0.25, -0.25) / size, size * 2.0);
+    pixel.c = sampleFineHistoryCatmullRom(color, sampler, uv + float2(-0.25, 0.25) / size, size * 2.0);
+    pixel.d = sampleFineHistoryCatmullRom(color, sampler, uv + float2(0.25, 0.25) / size, size * 2.0);
+    return ((pixel.a + pixel.b) + (pixel.c + pixel.d)) * 0.25;
+}
+
+bool detailFiniteHistory(float2 state, float2 record)
+{
+    return all(state > float2(-HalfMax)) && all(state < float2(HalfMax))
+        && all(record > float2(-HalfMax)) && all(record < float2(HalfMax));
+}
+
+bool detailFiniteColour(float4 fetched)
+{
+    return all(fetched > float4(-HalfMax)) && all(fetched < float4(HalfMax));
+}
+
+struct TemporalFineLock { float value; bool carried; bool visibility; };
+
+TemporalFineLock detailEvaluateLock(TemporalHistoryInputs inputs, float2 historyState, float2 historyRecord,
+    float lumaChange, float motionPixels, float reactive, bool useHistory, bool heldFromFarther,
+    bool ridge, bool ownReprojected, float edgeMotion, float2 uv, int2 centreTexel, int2 maxTexel,
+    float2 previousUv, float expectedDepth, TemporalSurface surface)
+{
+    float2 internalSize = inputs.surface.resolve.Sizes.xy;
+    float2 jitter = inputs.surface.resolve.Jitter.xy;
+    float lockLoss = temporalStillLockLoss(inputs, historyRecord, lumaChange, motionPixels, reactive);
+#if KHAOZ_TEMPORAL_CHECKED
+    if (lockLoss != LockDecay && temporalShimmerVisibilityChanged(inputs, uv, centreTexel, previousUv)) lockLoss = LockDecay;
+#endif
+    float lockValue = useHistory && !heldFromFarther ? max(historyState.y - lockLoss, 0.0) : 0.0;
+    if (ridge) lockValue = 1.0;
+    float releaseEdgeMotion = ownReprojected && useHistory ? 0.0 : edgeMotion;
+
+    [branch] if (asuint(lockValue) != 0u
+        || (asuint(motionPixels) & 0x7f800000u) == 0x7f800000u
+        || (asuint(reactive) & 0x7f800000u) == 0x7f800000u
+        || (asuint(releaseEdgeMotion) & 0x7f800000u) == 0x7f800000u)
     {
+        lockValue = temporalReleaseLock(lockValue, motionPixels, reactive, releaseEdgeMotion, inputs.surface.resolve.Sizes.x);
+    }
+
+    bool carriedLock = !ridge && lockValue > 0.0;
+
+    bool visibilityReleased = false;
+#if KHAOZ_TEMPORAL_CHECKED
+    if (asuint(lockValue) != 0u && useHistory && !surface.background && inputs.previousJitter.z > 0.5)
+    {
+        TemporalVisibilitySite site = { uv, centreTexel, maxTexel, previousUv, expectedDepth };
+        TemporalVisibilityParameters visibility = { internalSize, jitter, inputs.previousJitter.xy,
+            inputs.surface.resolve.CurrentDepth };
+        visibilityReleased = temporalVisibilityReleaseChecked(site, visibility, surface.visibilityMask,
+            inputs.surface.motion, inputs.surface.sceneDepth, inputs.currentVisibility, inputs.previousVisibility,
+            inputs.surface.previousDepth, inputs.clampSampler).released;
+        if (visibilityReleased) lockValue = 0.0;
+    }
+#endif
+    return { lockValue, carriedLock, visibilityReleased };
+}
+
+bool detailCandidateLocked(TemporalHistoryInputs inputs, float4 fetched, float2 state, float2 record,
+    float4 current, float motionPixels, float reactive, bool historyAccepted, bool heldFromFarther,
+    bool ridge, bool ownReprojected, float edgeMotion, float2 uv, int2 centreTexel, int2 maxTexel,
+    float2 previousUv, float expectedDepth, TemporalSurface surface)
+{
+    bool useHistory = historyAccepted && detailFiniteColour(fetched) && detailFiniteHistory(state, record);
+    float4 history = useHistory ? max(fetched, float4(0.0)) : float4(0.0);
+    float2 historyState = useHistory ? clamp(state, float2(0.0),
+        float2(MaxStillAccumulation / MaxAccumulation, 1.0)) : float2(0.0);
+    float2 historyRecord = useHistory ? record : float2(0.0);
+    float lumaChange = current.x - rgbToYCoCg(toWeighted(history.rgb)).x;
+    return detailEvaluateLock(inputs, historyState, historyRecord, lumaChange, motionPixels, reactive, useHistory,
+        heldFromFarther, ridge, ownReprojected, edgeMotion, uv, centreTexel, maxTexel, previousUv,
+        expectedDepth, surface).value > 0.0;
+}
+#endif
+
+public TemporalPixel temporalAccumulatePixel(TemporalHistoryInputs inputs, float2 uv, int2 centreTexel, int2 maxTexel, TemporalNeighbourhood n,
+    TemporalKernels kernels, bool ridge, TemporalSurface surface
+#ifdef KHAOZ_TEMPORAL_FINE
+    , TemporalFineHistory fine, int2 displayPixel, out TemporalFinePixel detail
+#endif
+    )
+{
+#ifdef KHAOZ_TEMPORAL_FINE
+    detail = {};
+#endif
     float2 internalSize = inputs.surface.resolve.Sizes.xy;
     float2 displaySize = inputs.surface.resolve.Sizes.zw;
     float2 jitter = inputs.surface.resolve.Jitter.xy;
@@ -448,12 +607,50 @@ public TemporalPixel temporalAccumulatePixel(TemporalHistoryInputs inputs, float
     }
 
     bool useHistory = historyValid && onScreen && !disoccluded;
+#ifdef KHAOZ_TEMPORAL_FINE_VALIDITY
+    useHistory = useHistory && detailFiniteHistory(fetchedState, fetchedRecord);
+    [branch] if (useHistory)
+    {
+        float4 sampled = detailStill(motionPixels) ? sampleHistoryCatmullRom(inputs, previousUv, displaySize)
+            : detailMeanAt(fine.color, inputs.clampSampler, previousUv, displaySize, detail);
+        useHistory = detailFiniteColour(sampled);
+    }
+    detail.classification = float4(previousUv, motionPixels, useHistory ? 0.0 : 1.0);
+    return {};
+#else
     float4 history = float4(0.0);
     float2 historyState = float2(0.0);
     float2 historyRecord = float2(0.0);
     if (useHistory)
     {
+#ifdef KHAOZ_TEMPORAL_FINE
+#if defined(KHAOZ_TEMPORAL_FINE_CLASSIFY) || defined(KHAOZ_TEMPORAL_FINE_CLASSIFY_EXPORT)
+        float4 fetched = detailStill(motionPixels) ? sampleHistoryCatmullRom(inputs, previousUv, displaySize)
+            : detailMeanAt(fine.color, inputs.clampSampler, previousUv, displaySize, detail);
+#else
+        bool useDetail = detailGate(fine, displayPixel, displaySize, motionPixels);
+        if (useDetail)
+        {
+            detail.mean = detailMeanAt(fine.color, inputs.clampSampler, previousUv, displaySize, detail);
+            if (detailCheckCandidateLock(motionPixels))
+                useDetail = !detailCandidateLocked(inputs, detail.mean, fetchedState, fetchedRecord, current, motionPixels,
+                    reactive, useHistory, heldFromFarther, ridge, ownReprojected, edgeMotion, uv, centreTexel,
+                    maxTexel, previousUv, expectedDepth, surface);
+        }
+        float4 fetched;
+        if (useDetail)
+        {
+            fetched = detail.mean;
+            detail.transport = float4(previousUv, 0.0, 1.0);
+        } else
+        {
+            detail.mean = float4(0.0);
+            fetched = sampleHistoryCatmullRom(inputs, previousUv, displaySize);
+        }
+#endif
+#else
         float4 fetched = sampleHistoryCatmullRom(inputs, previousUv, displaySize);
+#endif
         bool finite = all((fetched > float4(-HalfMax))) && all((fetched < float4(HalfMax)))
             && all((fetchedState > float2(-HalfMax))) && all((fetchedState < float2(HalfMax)))
             && all((fetchedRecord > float2(-HalfMax))) && all((fetchedRecord < float2(HalfMax)));
@@ -474,6 +671,14 @@ public TemporalPixel temporalAccumulatePixel(TemporalHistoryInputs inputs, float
     float motionCap = lerp(MaxAccumulation, MovingAccumulation,
         clamp(motionPixels / MotionAccumulationPixels, 0.0, 1.0));
 
+#ifdef KHAOZ_TEMPORAL_FINE
+    TemporalFineLock lock = detailEvaluateLock(inputs, historyState, historyRecord, lumaChange, motionPixels,
+        reactive, useHistory, heldFromFarther, ridge, ownReprojected, edgeMotion, uv, centreTexel, maxTexel,
+        previousUv, expectedDepth, surface);
+    float lockValue = lock.value;
+    bool carriedLock = lock.carried;
+    bool visibilityReleased = lock.visibility;
+#else
     float lockLoss = temporalStillLockLoss(inputs, historyRecord, lumaChange, motionPixels, reactive);
 #if KHAOZ_TEMPORAL_CHECKED
     if (lockLoss != LockDecay && temporalShimmerVisibilityChanged(inputs, uv, centreTexel, previousUv)) lockLoss = LockDecay;
@@ -493,17 +698,38 @@ public TemporalPixel temporalAccumulatePixel(TemporalHistoryInputs inputs, float
     bool carriedLock = !ridge && lockValue > 0.0;
 
     bool visibilityReleased = false;
+#ifdef KHAOZ_TEMPORAL_PATH_PROOF
+    uint visibilityPath = 256u | (asuint(lockValue) == 0u ? 512u : 0u);
+    float visibilityChange = 0.0;
+#ifdef KHAOZ_TEMPORAL_FOOTPRINT_PROOF
+    uint visibilityFootprint = 0u;
+#endif
+#endif
 #if KHAOZ_TEMPORAL_CHECKED
     if (asuint(lockValue) != 0u && useHistory && !surface.background && inputs.previousJitter.z > 0.5)
     {
         TemporalVisibilitySite site = { uv, centreTexel, maxTexel, previousUv, expectedDepth };
         TemporalVisibilityParameters visibility = { internalSize, jitter, inputs.previousJitter.xy,
             inputs.surface.resolve.CurrentDepth };
+#ifdef KHAOZ_TEMPORAL_PATH_PROOF
+        TemporalVisibilityRelease observed = temporalVisibilityReleaseChecked(site, visibility, surface.visibilityMask,
+            inputs.surface.motion, inputs.surface.sceneDepth, inputs.currentVisibility, inputs.previousVisibility,
+            inputs.surface.previousDepth, inputs.clampSampler);
+        visibilityReleased = observed.released;
+        visibilityPath |= temporalVisibilityPathBits(observed);
+        visibilityChange = observed.signedChange;
+#ifdef KHAOZ_TEMPORAL_FOOTPRINT_PROOF
+        visibilityFootprint = temporalVisibilityFootprint(site, visibility, observed.path, inputs.surface.motion,
+            inputs.surface.sceneDepth, inputs.currentVisibility, inputs.previousVisibility, inputs.surface.previousDepth);
+#endif
+#else
         visibilityReleased = temporalVisibilityReleaseChecked(site, visibility, surface.visibilityMask,
             inputs.surface.motion, inputs.surface.sceneDepth, inputs.currentVisibility, inputs.previousVisibility,
             inputs.surface.previousDepth, inputs.clampSampler).released;
+#endif
         if (visibilityReleased) lockValue = 0.0;
     }
+#endif
 #endif
     float hold = clamp(lockValue * LockHoldGain, 0.0, 1.0);
 
@@ -638,5 +864,28 @@ public TemporalPixel temporalAccumulatePixel(TemporalHistoryInputs inputs, float
     result.drift = shimmerRecord.x;
     result.swing = shimmerRecord.y;
     result.shimmer = shimmer;
+#ifdef KHAOZ_TEMPORAL_PATH_PROOF
+    result.visibilityPath = visibilityPath;
+    result.visibilityChange = visibilityChange;
+#ifdef KHAOZ_TEMPORAL_FOOTPRINT_PROOF
+    result.visibilityFootprint = visibilityFootprint;
+#endif
+#endif
+#ifdef KHAOZ_TEMPORAL_MOTION_PROOF
+    result.motionProof = float4(motionPixels, currentWeight, released ? 1.0 : 0.0, shadingFlickerVeto ? 1.0 : 0.0);
+#endif
+#if defined(KHAOZ_TEMPORAL_FINE_CLASSIFY) || defined(KHAOZ_TEMPORAL_FINE_CLASSIFY_EXPORT)
+    uint distrust = (!useHistory ? 1u : 0u) | ((band || followed || carriedBand) ? 2u : 0u)
+        | (result.clip > 0.5 ? 4u : 0u) | (visibilityReleased ? 8u : 0u) | (reactive > 0.0 ? 16u : 0u);
+    detail.classification = float4(previousUv, motionPixels, float(distrust | (result.stability > 0.0 ? 32u : 0u)));
+#elif defined(KHAOZ_TEMPORAL_FINE)
+    if (detail.transport.w > 0.5)
+    {
+        float4 stored = detailRound(float4(result.color, result.alpha));
+        float3 currentColour = fromWeighted(max(yCoCgToRgb(current.xyz), float3(0.0)));
+        detail.transport.z = detailRetention(stored.rgb, currentColour, detail.mean.rgb, currentWeight, useHistory);
+    }
+#endif
     return result;
+#endif
 }

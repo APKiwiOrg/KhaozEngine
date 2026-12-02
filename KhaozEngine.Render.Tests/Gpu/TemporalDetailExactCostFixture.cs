@@ -26,7 +26,7 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
         readonly Color _ambient;
 
         internal View(IGpuDevice device, Func<string, string>? rewrite,
-            TemporalDetailStores stores = TemporalDetailStores.Folded)
+            TemporalDetailStores stores = TemporalDetailStores.Folded, TemporalProgramResolver? programs = null)
         {
             Frame = new TemporalFixture(Width, Height, s => Stage.Setup(s, AntiAliasing.Temporal), device);
             Stores = stores;
@@ -36,6 +36,7 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
             _light = Frame.Scene.Post.LightDirection;
             _ambient = Frame.Scene.Post.AmbientColor;
             if (rewrite is not null) TemporalTestResolve.Install(Frame, rewrite, stores);
+            if (programs is not null) TemporalTestResolve.Install(Frame, programs, stores);
         }
 
         /// <summary>The key shadow the Fine cost capture uses, or the stage's own fully lit setup.</summary>
@@ -57,7 +58,7 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
 
     public TemporalDetailExactCostFixture()
     {
-        _shipped = new(() => new View(Device, null));
+        _shipped = new(() => new View(Submitted.Record(Device, recordSets: false), null));
         _frozen = new(() =>
         {
             Rewrite = new TemporalDetailFrozenRewrite(TemporalResolvePrecisionPolicy.For(Device), Device.Backend);
@@ -66,10 +67,8 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
         _translated = new(() =>
         {
             var precision = TemporalResolvePrecisionPolicy.For(Device);
-            TranslatedRewrite = new TemporalDetailFrozenRewrite(precision, Device.Backend);
-            var device = TranslatedDraws.UseOn(Device, Enum.GetValues<TemporalDetailFrozenPrograms.Role>()
-                .Select(role => TemporalFrozenOraclePrograms.Detail(role, precision)));
-            return new View(device, TranslatedRewrite.Rewrite, TemporalDetailStores.SeparateForTests);
+            return new View(Submitted.Record(Device, recordSets: false), null, TemporalDetailStores.SeparateForTests,
+                TemporalDetailFrozenPrograms.Resolve(precision));
         });
     }
 
@@ -77,18 +76,16 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
     internal View Shipped => _shipped.Value;
     internal View Frozen => _frozen.Value;
     internal View Translated => _translated.Value;
-    internal TemporalFrozenOracleDraws TranslatedDraws { get; } = new();
+    internal TemporalSubmittedPrograms Submitted { get; } = new();
 
     /// <summary>The frozen view's rewrite, null until that view exists.</summary>
     internal TemporalDetailFrozenRewrite? Rewrite { get; private set; }
-    internal TemporalDetailFrozenRewrite? TranslatedRewrite { get; private set; }
 
     /// <summary>Start a row on both views at one frame index and jitter phase, with no history.</summary>
     internal void Reset(TemporalUpscale preset, bool shadowed, bool qualify = false)
     {
         View[] views = qualify ? [Shipped, Frozen, Translated] : [Shipped, Frozen];
         Rewrite!.BeginRow();
-        if (qualify) TranslatedRewrite!.BeginRow();
         long latest = views.Max(view => view.Frame.Scene.CurrentFrameView.FrameIndex);
         int phases = TemporalJitter.PhaseCount(TemporalSettings.DisplayOverInternal(preset));
         long first = latest + 2;

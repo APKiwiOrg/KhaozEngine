@@ -71,6 +71,85 @@
           }
         }
       ]
+    },
+    {
+      "id": "temporalVisibilityProbe.case",
+      "source": "case.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain"
+    },
+    {
+      "id": "temporalVisibilityProbe.classifier",
+      "source": "decision.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_CASE_CLASSIFIER": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalVisibilityProbe.unruled",
+      "source": "decision.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_IGNORE_BINADE": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalVisibilityProbe.decisionSlow",
+      "source": "decision.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_DECISION_SLOW": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalVisibilityProbe.mask",
+      "source": "mask.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain"
+    },
+    {
+      "id": "temporalVisibilityProbe.lock",
+      "source": "lock.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain"
+    },
+    {
+      "id": "temporalVisibilityProbe.release",
+      "source": "release.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_DECISION_SLOW": "1"
+          }
+        }
+      ]
     }
   ]
 }

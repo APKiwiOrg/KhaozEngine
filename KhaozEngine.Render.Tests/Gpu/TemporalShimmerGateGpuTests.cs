@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
@@ -29,13 +30,10 @@ namespace KhaozEngine.Tests.Gpu
         const byte Lit = 255, Stepped = 191, Shadowed = 0;
         const int Tinted = ShimmerViewTint.Tinted, Untinted = ShimmerViewTint.Untinted;
 
-        // The production call site of the gate, and the text a control without the gate puts in its place.
-        const string GateCall = "temporalShimmerVisibilityChanged(uv, centreTexel, previousUv)";
-
         [GpuFact]
         public void A_one_texel_shadow_step_the_visibility_release_misses_clears_the_shimmer_tint()
         {
-            (int[] stepped, int[] control) = RunToTheStep(null, Stepped, out _);
+            (int[] stepped, int[] control) = RunToTheStep(false, Stepped, out _);
             output.WriteLine($"stepped column blue excess [{string.Join(", ", stepped)}]");
             output.WriteLine($"control column blue excess [{string.Join(", ", control)}]");
             Assert.True(control.Min() >= Tinted, $"the unstepped line must keep its shimmer tint, min {control.Min()}");
@@ -45,18 +43,10 @@ namespace KhaozEngine.Tests.Gpu
             // The same runs with the gate's call removed. The stepped line keeps its tint, so the visibility release
             // did not catch the step and the gate alone cleared it. A full shadow on the column still clears it, so the
             // release runs on these pixels and declined the smaller step by its threshold.
-            bool viewRewritten = false;
-            string WithoutGate(string source)
-            {
-                if (!source.Contains(GateCall, StringComparison.Ordinal)) return source;
-                viewRewritten |= source.Contains("uniform DebugView", StringComparison.Ordinal);
-                return source.Replace(GateCall, "false", StringComparison.Ordinal);
-            }
-            (int[] ungated, _) = RunToTheStep(WithoutGate, Stepped, out _);
-            (int[] released, _) = RunToTheStep(WithoutGate, Shadowed, out _);
+            (int[] ungated, _) = RunToTheStep(true, Stepped, out _);
+            (int[] released, _) = RunToTheStep(true, Shadowed, out _);
             output.WriteLine($"stepped column without the gate [{string.Join(", ", ungated)}]");
             output.WriteLine($"shadowed column without the gate [{string.Join(", ", released)}]");
-            Assert.True(viewRewritten, "the control must remove the gate from the debug view's program");
             Assert.True(ungated.Min() >= Tinted,
                 $"without the gate the stepped line must keep its tint, min {ungated.Min()}");
             Assert.True(released.Max() <= Untinted,
@@ -67,18 +57,10 @@ namespace KhaozEngine.Tests.Gpu
         public void A_one_texel_shadow_step_the_visibility_release_misses_keeps_the_lock_decay()
         {
             float factor = TemporalSettings.DisplayOverInternal(TemporalUpscale.Quality);
-            RunToTheStep(null, Stepped, out LockStep gated, TemporalUpscale.Quality);
-            bool resolveRewritten = false;
-            string WithoutGate(string source)
-            {
-                if (!source.Contains(GateCall, StringComparison.Ordinal)) return source;
-                resolveRewritten |= !source.Contains("uniform DebugView", StringComparison.Ordinal);
-                return source.Replace(GateCall, "false", StringComparison.Ordinal);
-            }
-            RunToTheStep(WithoutGate, Stepped, out LockStep ungated, TemporalUpscale.Quality);
+            RunToTheStep(false, Stepped, out LockStep gated, TemporalUpscale.Quality);
+            RunToTheStep(true, Stepped, out LockStep ungated, TemporalUpscale.Quality);
             output.WriteLine($"gated {gated}, stepped loss {gated.SteppedLoss}, control loss {gated.ControlLoss}");
             output.WriteLine($"ungated {ungated}, stepped loss {ungated.SteppedLoss}, control loss {ungated.ControlLoss}");
-            Assert.True(resolveRewritten, "the control must remove the visibility gate from the resolve program");
             Assert.True(gated.SteppedBefore > TemporalResolveTuning.LockDecay, $"{gated}");
             Assert.True(gated.ControlBefore > TemporalResolveTuning.LockDecay, $"{gated}");
             Assert.Equal(TemporalResolveTuning.LockDecay, gated.SteppedLoss, 1e-3);
@@ -93,25 +75,19 @@ namespace KhaozEngine.Tests.Gpu
         {
             // A stale bright history over a textured ramp releases. Its prior record shows flicker, but a centre
             // visibility step beyond the gate must keep that release available, even below the 3x3 release threshold.
-            float stepped = ResolveColourRelease(null);
-            bool resolveRewritten = false;
-            string WithoutGate(string source)
-            {
-                if (!source.Contains(GateCall, StringComparison.Ordinal)) return source;
-                resolveRewritten |= !source.Contains("uniform DebugView", StringComparison.Ordinal);
-                return source.Replace(GateCall, "false", StringComparison.Ordinal);
-            }
-            float ungated = ResolveColourRelease(WithoutGate);
+            float stepped = ResolveColourRelease(false);
+            float ungated = ResolveColourRelease(true);
             output.WriteLine($"shadow step confidence {stepped}, without the visibility gate {ungated}");
-            Assert.True(resolveRewritten, "the control must remove the visibility gate from the resolve program");
             Assert.Equal(1f / Max, stepped, 1e-3);
             Assert.True(ungated > stepped + 1f / Max,
                 $"without visibility evidence the flickering record must veto the colour release, confidence {ungated}");
         }
 
-        static float ResolveColourRelease(Func<string, string>? rewrite)
+        static float ResolveColourRelease(bool withoutGate)
         {
-            using var rig = new TemporalResolveRig(W, H, W, H, SceneNdc, fragmentSource: rewrite);
+            var submitted = withoutGate ? new TemporalSubmittedPrograms() : null;
+            using var rig = new TemporalResolveRig(W, H, W, H, SceneNdc,
+                programs: withoutGate ? _ => TemporalDetailFixturePrograms.NoShimmerGate : null, submittedPrograms: submitted);
             using IGpuTexture visibility = rig.Device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
                 W, H, GpuPixelFormat.R8UNorm, GpuTextureUsage.Sampled));
             byte[] lit = Enumerable.Repeat(Lit, W * H).ToArray();
@@ -132,7 +108,9 @@ namespace KhaozEngine.Tests.Gpu
             rig.FillHistory(Grey(W, H, (_, _) => Q(0.9f)),
                 StateWithRecord(W, H, (_, _) => new Vector4(Q(3f / Max), 0f, 0f, 0.5f)), SceneLinear);
             uniforms = TemporalResolveMath.BuildUniforms(Still, Still, Vector2.Zero, W, H, W, H, historyValid: true);
-            rig.Resolve(uniforms, visibility);
+            List<RecordingGpuCommandList.Step>? steps = withoutGate ? [] : null;
+            rig.Resolve(uniforms, visibility, submittedSteps: steps);
+            if (submitted is not null) RequireUngatedDraws(submitted, steps!, rig, TemporalUpscale.Native, debug: false);
             return rig.ReadState()[(H / 2 * W + column) * 4];
         }
 
@@ -185,7 +163,7 @@ namespace KhaozEngine.Tests.Gpu
         // Converge the two lines to the step frame, step the visibility of one line's column to stepTo there, and draw
         // the Shimmer view over the step frame's resolve. Returns the blue excess of each line's column at every
         // interior row.
-        static (int[] Stepped, int[] Control) RunToTheStep(Func<string, string>? rewrite, byte stepTo,
+        static (int[] Stepped, int[] Control) RunToTheStep(bool withoutGate, byte stepTo,
             out LockStep locks, TemporalUpscale preset = TemporalUpscale.Native)
         {
             float factor = TemporalSettings.DisplayOverInternal(preset);
@@ -198,8 +176,9 @@ namespace KhaozEngine.Tests.Gpu
             float steppedBefore = 0f, controlBefore = 0f;
             Matrix4x4 projection = Perspective((float)W / H);
             TemporalViewInput still = View(Eye, projection);
+            var submitted = withoutGate ? new TemporalSubmittedPrograms() : null;
             using var rig = new TemporalResolveRig(iw, ih, W, H, NdcDepth(projection, SceneMetres),
-                fragmentSource: rewrite);
+                programs: withoutGate ? _ => TemporalDetailFixturePrograms.NoShimmerGate : null, submittedPrograms: submitted);
             IGpuDevice gd = rig.Device;
             using IGpuTexture visibility = gd.Factory.CreateTexture(GpuTextureDescription.Texture2D(
                 (uint)iw, (uint)ih, GpuPixelFormat.R8UNorm, GpuTextureUsage.Sampled));
@@ -222,10 +201,12 @@ namespace KhaozEngine.Tests.Gpu
                 }
                 rig.BeginFrame();
                 rig.Fill(input, input, motion);
+                List<RecordingGpuCommandList.Step>? steps = withoutGate && n == StepFrame ? [] : null;
                 rig.Resolve(TemporalResolveMath.BuildUniforms(still, still, jitter, iw, ih, W, H, n > 0), visibility,
                     n == StepFrame
                         ? cl => rig.Renderer.DrawDebugView(cl, SceneDebugView.Shimmer, viewTarget, viewTarget.Outputs)
-                        : null);
+                        : null, submittedSteps: steps);
+                if (steps is not null) RequireUngatedDraws(submitted!, steps, rig, preset, debug: true);
                 if (n == StepFrame - 1)
                 {
                     float[] state = rig.ReadState();
@@ -239,6 +220,17 @@ namespace KhaozEngine.Tests.Gpu
             float[] steppedState = rig.ReadState();
             locks = new LockStep(steppedBefore, steppedState[steppedPixel], controlBefore, steppedState[controlPixel]);
             return (BlueExcess(rgba, steppedDisplay), BlueExcess(rgba, controlDisplay));
+        }
+
+        static void RequireUngatedDraws(TemporalSubmittedPrograms submitted, List<RecordingGpuCommandList.Step> steps,
+            TemporalResolveRig rig, TemporalUpscale preset, bool debug)
+        {
+            string prefix = TemporalDetailFixturePrograms.Prefix + "shimmer-";
+            List<(string Id, string Variant)> expected = rig.Renderer.LastEntry == TemporalResolveEntry.Split
+                ? [("temporal.prepare", ""), (prefix + (preset == TemporalUpscale.Native ? "accumulate-display" : "accumulate"), "")]
+                : [(prefix + "resolve", ""), ("temporal.depth-store", "")];
+            if (debug) expected.Add((prefix + "debug", ""));
+            submitted.RequirePasses(steps, expected);
         }
 
         static int[] BlueExcess(byte[] rgba, int column)

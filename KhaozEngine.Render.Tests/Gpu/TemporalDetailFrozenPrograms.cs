@@ -60,6 +60,21 @@ internal static class TemporalDetailFrozenPrograms
     internal static string Sha256(string text) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
 
+    internal static TemporalProgramResolver Resolve(TemporalResolvePrecision precision) => (role, usesVisibility) =>
+    {
+        Role? frozen = role switch
+        {
+            TemporalProgramRole.DetailClassify => Role.Classify,
+            TemporalProgramRole.DetailResolve => Role.Resolve,
+            TemporalProgramRole.DetailUpdate => Role.Update,
+            TemporalProgramRole.DepthStore => Role.DepthStore,
+            _ => null,
+        };
+        return frozen is { } selected
+            ? new TemporalProgramChoice(TemporalFrozenOraclePrograms.Detail(selected, precision).Program, usesVisibility)
+            : null;
+    };
+
     // Production prefixes both composed fine programs with the version and the precision block alone.
     static string Composed(TemporalResolvePrecision precision, string body) => "#version 450\n"
         + Read(precision == TemporalResolvePrecision.Half ? "precision-half" : "precision-full") + Read(body);

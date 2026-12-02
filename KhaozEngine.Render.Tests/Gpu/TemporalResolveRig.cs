@@ -38,8 +38,8 @@ namespace KhaozEngine.Tests.Gpu
             _height = internalHeight;
             _gd = device ?? (_gpu = GpuDeviceContext.CreateHeadless()).GpuDevice;
             if (submittedPrograms is not null) _gd = submittedPrograms.Record(_gd, recordSets: false);
-            _renderer = new TemporalResolveRenderer(_gd, fragmentSource ?? DetailRewrite(detail),
-                programResolverForTests: programs?.Invoke(_gd));
+            _renderer = new TemporalResolveRenderer(_gd, fragmentSource,
+                programResolverForTests: programs?.Invoke(_gd) ?? DetailPrograms(detail));
             _history.EnsureTargets(_gd, displayWidth, displayHeight, internalWidth, internalHeight, detail: detail);
             _scene = Input(GpuPixelFormat.R16G16B16A16Float);
             _opaque = Input(GpuPixelFormat.R16G16B16A16Float);
@@ -71,7 +71,7 @@ namespace KhaozEngine.Tests.Gpu
 
         /// <summary>Start another synthetic capture on this device. Inputs and history are cold at its first uniform.</summary>
         internal void ResetCapture(int width, int height, int displayWidth, int displayHeight, float ndc,
-            TemporalHistoryDetail detail, Func<string, string>? fragmentSource, bool changePrograms)
+            TemporalHistoryDetail detail, TemporalProgramResolver programs, bool changePrograms)
         {
             if (_outlineTargets is not null) throw new InvalidOperationException("An outlined rig cannot change inputs.");
             _gd.WaitForIdle();
@@ -81,7 +81,7 @@ namespace KhaozEngine.Tests.Gpu
                 _renderer.Dispose();
                 // The history owns the fine pass compiled against the preceding renderer and gate.
                 _history.ReleaseTargets();
-                _renderer = new TemporalResolveRenderer(_gd, fragmentSource ?? DetailRewrite(detail));
+                _renderer = new TemporalResolveRenderer(_gd, programResolverForTests: programs);
             }
             if (_width != width || _height != height)
             {
@@ -99,11 +99,11 @@ namespace KhaozEngine.Tests.Gpu
             FillDepth(depths);
         }
 
-        static Func<string, string>? DetailRewrite(TemporalHistoryDetail detail)
+        static TemporalProgramResolver? DetailPrograms(TemporalHistoryDetail detail)
         {
             TemporalDetailGate gate = TemporalDetailGateVariants.Selected;
             return detail == TemporalHistoryDetail.Fine && gate != TemporalDetailGate.Production
-                ? source => TemporalDetailGateVariants.Rewrite(source, gate) : null;
+                ? TemporalDetailFixturePrograms.ForGate(gate) : null;
         }
 
         internal IGpuDevice Device => _gd;

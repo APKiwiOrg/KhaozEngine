@@ -42,15 +42,6 @@ namespace KhaozEngine.Render3D.Rendering
         /// <summary>The compiled programs from the most recent entry draws, in recording order.</summary>
         internal (GpuShaderProgram? First, GpuShaderProgram? Second) LastEntryProgramsForTests { get; private set; }
 
-        /// <summary>The legacy Fine fixture sources for the last resolve.</summary>
-        internal string[] LastDetailEntryFragmentsForTests()
-        {
-            if (_boundHistory?.DetailStore is null) throw new System.InvalidOperationException("The resolve did not bind Fine history.");
-            TemporalResolvePrecision precision = TemporalResolvePrecisionPolicy.For(_gd);
-            return DetailEntryFragments(_boundHistory, precision, ShaderSources.TemporalDetailResolveFragment(precision,
-                _boundHistory.CaptureDetailPathForTests));
-        }
-
         // BindInputs builds the chosen entry point's own objects after aligning visibility. A renderer used outside a scene, which
         // never selects, retires nothing, so the fused entry point there releases the split's targets by draining.
         void BindEntry(in TemporalResolveInputs inputs, TemporalHistory history, GpuRetireQueue? retired)

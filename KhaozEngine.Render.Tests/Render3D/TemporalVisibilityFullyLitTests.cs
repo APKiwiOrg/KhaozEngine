@@ -188,11 +188,19 @@ public sealed class TemporalVisibilityFullyLitTests
             }
             else
             {
-                var checkedDraws = commands.Steps!.Select(Request).OfType<FakeGraphicsPipelineRequest>()
-                    .Where(d => !d.FragmentGlsl.Contains("out vec4 oClassification;", StringComparison.Ordinal)
-                    && d.FragmentGlsl.Contains("bool visibilityReleased = ", StringComparison.Ordinal)).ToArray();
-                Assert.Equal(3, checkedDraws.Length);
-                Assert.All(checkedDraws, d => Assert.DoesNotContain("bool visibilityReleased = false;", d.FragmentGlsl));
+                foreach (string id in new[] { "temporal.detail-resolve", "temporal.detail-probe", "temporal.detail-debug" })
+                {
+                    var draw = Assert.Single(commands.Steps!, step => Request(step)?.Program?.Id == id);
+                    var request = Request(draw)!.Value;
+                    Assert.Equal("", request.Program!.Variant);
+                    var set = Assert.IsType<FakeResourceSet>(draw.Set0);
+                    Assert.Same(request.Description.ResourceLayouts[0], set.Layout);
+                    Assert.Same(rig.Scene.ResolvedVisibilityTarget ?? renderer.VisibilityHistory.FullyLit(),
+                        set.Bound("KeyShadowVisibility"));
+                    Assert.Same(renderer.VisibilityHistory.Texture(rig.Scene.TemporalHistory.ReadIndex),
+                        set.Bound("PreviousKeyShadowVisibility"));
+                    Assert.IsAssignableFrom<IGpuBuffer>(set.Bound("VisibilityHistory"));
+                }
             }
             if (frame == 0) { shaders = rig.Factory.ShaderRequests.Count; sets = rig.Factory.ResourceSets.Count; }
             if (frame > 0)

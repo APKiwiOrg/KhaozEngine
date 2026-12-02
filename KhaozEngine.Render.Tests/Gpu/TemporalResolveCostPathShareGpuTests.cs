@@ -34,7 +34,7 @@ public sealed class TemporalResolveCostPathShareGpuTests(ITestOutputHelper outpu
         var stage = new FrontStage(w, h, 4.5f);
         using var exporting = new TemporalFixture(w, h, s => stage.Setup(s, AntiAliasing.Temporal, preset));
         using var production = new TemporalFixture(w, h, s => stage.Setup(s, AntiAliasing.Temporal, preset));
-        TemporalVisibilityPathShareReadback.UseExportingResolve(exporting, TemporalVisibilityFootprintExport.Rewrite);
+        TemporalVisibilityPathShareReadback.UseExportingResolve(exporting, "footprint");
         using var historyColour = new TemporalVisibilityExportHistory(production.Device, production.Scene.TemporalHistory,
             exporting.Device, exporting.Scene.TemporalHistory);
         Action<Scene3D, int> draw = field ? TemporalResolveCostPerfGpuTests.FieldScene(stage)

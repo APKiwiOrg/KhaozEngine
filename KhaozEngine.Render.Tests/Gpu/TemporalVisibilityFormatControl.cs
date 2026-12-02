@@ -49,7 +49,7 @@ internal sealed class TemporalVisibilityFormatControl : IDisposable
         elements.Add(new("PreviousKeyShadowVisibility", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment));
         elements.Add(new("VisibilityHistory", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment));
         _layout = Own(f.CreateResourceLayout(new(elements.ToArray())));
-        IGpuShaderSet shader = Own(f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, ShaderSources.TemporalResolveFrag));
+        IGpuShaderSet shader = Own(f.CreateShaders(Render3DShaderBundle.Get("temporal.resolve", "checked")));
         _pipeline = Own(TemporalResolveRenderer.Fullscreen(f, shader, _layout, _target.Outputs));
     }
 

@@ -97,9 +97,9 @@ public sealed class TemporalFixture : IDisposable
         Scene.EffectTimeSeconds = n / 60f;
         draw(Scene, n);
         Scene.PrepareFrame();
-        if (TemporalDetailGateVariants.Selected != TemporalDetailGate.Production
-            && Scene.TemporalResolveRendererForTests is null)
-            Scene.InstallTemporalResolveForTests(source => TemporalDetailGateVariants.Rewrite(source, TemporalDetailGateVariants.Selected));
+        if (Scene.TemporalResolveRendererForTests is null
+            && (Scene.TemporalHistory.CaptureDetailPathForTests || TemporalDetailGateVariants.Selected != TemporalDetailGate.Production))
+            Scene.InstallTemporalResolveForTests(TemporalDetailFixturePrograms.ForGate(TemporalDetailGate.Production));
         submission?.Begin();
         IGpuCommandList commands = (IGpuCommandList?)Recorder ?? _commands;
         Recorder?.Clear();

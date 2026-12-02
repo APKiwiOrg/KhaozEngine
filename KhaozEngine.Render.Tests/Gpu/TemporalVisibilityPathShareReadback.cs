@@ -20,8 +20,8 @@ internal static class TemporalVisibilityPathShareReadback
     }
 
     // Install before the first resolve. The scene owns and disposes the renderer.
-    internal static void UseExportingResolve(TemporalFixture fx, Func<string, string>? rewrite = null)
-        => TemporalTestResolve.Install(fx, rewrite ?? TemporalVisibilityProductionPaths.Rewrite);
+    internal static void UseExportingResolve(TemporalFixture fx, string variant = "reasons") =>
+        TemporalTestResolve.Install(fx, TemporalDetailFixturePrograms.VisibilityPaths(variant));
 
     internal static string Share(long part, long whole) => whole == 0 ? "n/a"
         : (100.0 * part / whole).ToString("0.00", CultureInfo.InvariantCulture) + "%";

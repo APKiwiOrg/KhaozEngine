@@ -56,6 +56,6 @@ public sealed class TemporalVisibilityCostProgramsTests
     {
         Assert.Equal(["V0 shipped", "V1 check removed", "V3 D", "V6 no check, identity barriers"],
             Array.ConvertAll(TemporalVisibilityCostDecompositionCostPerfGpuTests.Variants, v => v.Label));
-        Assert.Null(TemporalVisibilityCostDecompositionCostPerfGpuTests.Variants[0].Rewrite);
+        Assert.Null(TemporalVisibilityCostDecompositionCostPerfGpuTests.Variants[0].Programs);
     }
 }

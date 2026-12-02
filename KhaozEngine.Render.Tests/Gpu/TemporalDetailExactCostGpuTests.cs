@@ -50,7 +50,7 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
         var precision = TemporalResolvePrecisionPolicy.For(device);
         Role[] roles = [Role.Classify, Role.Resolve, Role.DepthStore, Role.Update];
         var translatedRoles = roles
-            .Select(role => TemporalFrozenOraclePrograms.Detail(role, precision)).ToArray();
+            .Select(role => TemporalFrozenOraclePrograms.Detail(role, precision)).Select(input => (input.Id, input.Variant)).ToArray();
         Action<Scene3D, int> shippedPath = Path(shipped.Stage, path), frozenPath = Path(frozen.Stage, path);
         Action<Scene3D, int> translatedPath = Path(translated.Stage, path);
         for (int frame = 0; frame < Frames; frame++)
@@ -64,8 +64,7 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
             byte[] expected = frozen.Draw(frozenPath, frame), prebuilt = translated.Draw(translatedPath, frame);
             CheckFrame(frozen.Frame, frame, shadowed);
             CheckFrame(translated.Frame, frame, shadowed);
-            fixture.TranslatedDraws.RequireSubmitted(translated.Recorder.Steps!, device.Backend, output,
-                report: frame == 0, translatedRoles);
+            fixture.Submitted.RequirePasses(TemporalDetailStoreStructure.DetailSteps(translated.Recorder), translatedRoles);
             qualification.Frame(frame, TemporalStillHistoryComparison.Side.Of(frozen.Frame),
                 TemporalStillHistoryComparison.Side.Of(translated.Frame), expected, prebuilt);
             CompareStores(device, frame, frozen.Frame, translated.Frame);
@@ -74,17 +73,17 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
 
             byte[] actual = shipped.Draw(shippedPath, frame);
             CheckFrame(shipped.Frame, frame, shadowed);
+            fixture.Submitted.RequirePasses(TemporalDetailStoreStructure.DetailSteps(shipped.Recorder),
+                TemporalDetailStoreStructure.ShippedPrograms(preset == TemporalUpscale.Native));
             comparison.Frame(frame, TemporalStillHistoryComparison.Side.Of(frozen.Frame),
                 TemporalStillHistoryComparison.Side.Of(shipped.Frame), expected, actual);
             CompareStores(device, frame, frozen.Frame, shipped.Frame);
-            CheckStructure(preset, frame, frozen, shipped, device);
+            CheckStructure(preset, frame, frozen, shipped);
         }
         qualification.AssertComplete();
         comparison.AssertComplete();
         Assert.Empty(fixture.Rewrite!.FinePassedThrough);
         Assert.Equal(Enum.GetValues<TemporalDetailFrozenPrograms.Role>(), fixture.Rewrite.Replaced);
-        Assert.Empty(fixture.TranslatedRewrite!.FinePassedThrough);
-        Assert.Equal(Enum.GetValues<TemporalDetailFrozenPrograms.Role>(), fixture.TranslatedRewrite.Replaced);
         if (shadowed)
             Assert.Contains(TemporalVisibilityHistoryGpuTests.Read(device, shipped.Frame.Scene.ResolvedVisibilityTarget!),
                 value => value < byte.MaxValue);
@@ -126,7 +125,7 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
 
     // The frozen programs run today's separate depth draw and visibility copy, the shipped ones the folded stores.
     static void CheckStructure(TemporalUpscale preset, int frame, TemporalDetailExactCostFixture.View frozen,
-        TemporalDetailExactCostFixture.View shipped, IGpuDevice device)
+        TemporalDetailExactCostFixture.View shipped)
     {
         TemporalHistory history = shipped.Frame.Scene.TemporalHistory;
         bool matching = history.InternalWidth == history.DisplayWidth && history.InternalHeight == history.DisplayHeight;
@@ -136,8 +135,6 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
             Scene3D scene = view.Frame.Scene;
             Assert.Equal(TemporalDetailStoreStructure.Expected(view.Stores, matching),
                 TemporalDetailStoreStructure.Recorded(view.Recorder, scene));
-            Assert.Equal(TemporalDetailStoreStructure.ExpectedFragments(view.Stores, matching, device),
-                scene.TemporalResolveRendererForTests!.LastDetailEntryFragmentsForTests());
         }
         Assert.True(frozen.Frame.Scene.LastFrameStats.DrawCalls - shipped.Frame.Scene.LastFrameStats.DrawCalls
             == (matching ? 1 : 0), $"frame {frame}: the folded depth store draws once fewer only at matching grids");

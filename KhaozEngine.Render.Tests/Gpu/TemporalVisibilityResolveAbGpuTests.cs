@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
@@ -263,10 +264,11 @@ namespace KhaozEngine.Tests.Gpu
                 if (!ReferenceEquals(rewritten, source)) mutantRewrites++;
                 return rewritten;
             });
+            var submitted = new TemporalSubmittedPrograms();
             using var exported = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc,
-                fragmentSource: TemporalVisibilityProductionPaths.Rewrite);
+                programs: _ => TemporalDetailFixturePrograms.VisibilityPaths("reasons"), submittedPrograms: submitted);
             using var kept = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc,
-                fragmentSource: TemporalVisibilityProductionPaths.RewriteKeepingTheDecision);
+                programs: _ => TemporalDetailFixturePrograms.VisibilityPaths("decision"), submittedPrograms: submitted);
             using var shippedD = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc,
                 fragmentSource: rewriteShippedD);
             bool metal = production.Device.Backend == GpuBackendKind.MetalNative;
@@ -307,7 +309,17 @@ namespace KhaozEngine.Tests.Gpu
                         rig.FillDepth(f.Ndc);
                         rig.BeginFrame();
                         if (frame > 0) rig.FillHistory(f.HistoryColour, f.HistoryState, (x, y) => f.PreviousDepth[y * iw + x]);
-                        rig.Resolve(uniforms, signals[r]);
+                        string? export = ReferenceEquals(rig, exported) ? "reasons" : ReferenceEquals(rig, kept) ? "decision" : null;
+                        List<RecordingGpuCommandList.Step>? steps = export is null ? null : [];
+                        rig.Resolve(uniforms, signals[r], submittedSteps: steps);
+                        if (export is not null)
+                        {
+                            string pass = TemporalDetailFixturePrograms.Prefix + (entry == TemporalResolveEntry.Fused
+                                ? "paths-resolve" : preset == TemporalUpscale.Native ? "paths-accumulate-display" : "paths-accumulate");
+                            submitted.RequirePasses(steps!, entry == TemporalResolveEntry.Fused
+                                ? [(pass, export), ("temporal.depth-store", "")]
+                                : [("temporal.prepare", ""), (pass, export)]);
+                        }
                         Assert.True(uniforms.Equals(rig.Renderer.LastUniforms),
                             $"frame {frame}: the resolve did not receive the shared uniforms");
                         TemporalResolveEntry expected = ReferenceEquals(rig, otherD)

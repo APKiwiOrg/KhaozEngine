@@ -27,13 +27,12 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
 {
     const int W = 2560, H = 1440, Rounds = 15, Warm = 2, Block = 12, Settle = 10;
 
-    // V0 runs the scene's own renderer. The others install a rewrite before the first resolve.
-    internal static readonly (string Label, Func<string, string>? Rewrite)[] Variants =
+    internal static readonly (string Label, Func<IGpuDevice, TemporalProgramResolver>? Programs)[] Variants =
     [
-        ("V0 shipped", null), ("V1 check removed", TemporalVisibilityCostPrograms.WithoutCheck),
-        ("V3 D", TemporalVisibilityFrozenD.ToD),
-        ("V6 no check, identity barriers", source =>
-            TemporalVisibilityCostPrograms.WithoutBarriers(TemporalVisibilityCostPrograms.WithoutCheck(source))),
+        ("V0 shipped", null),
+        ("V1 check removed", _ => TemporalDetailFixturePrograms.NoCheck),
+        ("V3 D", TemporalTestResolve.FrozenPrecise),
+        ("V6 no check, identity barriers", _ => TemporalDetailFixturePrograms.NoBarriers),
     ];
 
     [Trait("Category", "Diagnostic")]
@@ -71,7 +70,7 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
         readonly Action<Scene3D, int> _draw;
 
         internal Mode(string label, TemporalUpscale preset, bool field, TemporalResolveEntry? entry,
-            Func<string, string>? rewrite, int iw = 0, int ih = 0)
+            Func<IGpuDevice, TemporalProgramResolver>? programs, int iw = 0, int ih = 0)
         {
             Label = label;
             Entry = entry;
@@ -82,7 +81,7 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
                 : TemporalResolveCostPerfGpuTests.BoxesScene(stage);
             _draw = (s, n) => { LastFrame = n; draw(s, n); };
             Fx.Scene.TemporalResolveEntryForTests = entry;
-            if (rewrite is not null) TemporalTestResolve.Install(Fx, rewrite);
+            if (programs is not null) TemporalTestResolve.Install(Fx, programs(Fx.Device));
             if (entry is null)
             {
                 Fx.Scene.Post.RenderScale = RenderScale.FixedInternal;
@@ -116,10 +115,10 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
             Assert.True(counts.CountsFrameIndex >= 0, "the resolve's counts were never sampled");
             int iw = counts.InternalWidth, ih = counts.InternalHeight;
             foreach (TemporalResolveEntry entry in new[] { TemporalResolveEntry.Fused, TemporalResolveEntry.Split })
-                foreach ((string label, Func<string, string>? rewrite) in Variants)
+                foreach ((string label, Func<IGpuDevice, TemporalProgramResolver>? programs) in Variants)
                 {
-                    if (entry == TemporalResolveEntry.Fused && rewrite is null) continue;
-                    var mode = new Mode(label + " " + entry.ToString().ToLowerInvariant(), preset, field, entry, rewrite);
+                    if (entry == TemporalResolveEntry.Fused && programs is null) continue;
+                    var mode = new Mode(label + " " + entry.ToString().ToLowerInvariant(), preset, field, entry, programs);
                     modes.Add(mode);
                     mode.Frames(Settle);
                 }

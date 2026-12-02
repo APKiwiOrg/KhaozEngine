@@ -18,10 +18,11 @@ internal static class TemporalTestResolve
         fx.Scene.InstallTemporalResolveForTests(rewrite, detailStores);
     }
 
-    internal static void Install(TemporalFixture fx, TemporalProgramResolver resolver)
+    internal static void Install(TemporalFixture fx, TemporalProgramResolver resolver,
+        TemporalDetailStores detailStores = TemporalDetailStores.Folded)
     {
         Assert.Null(fx.Scene.TemporalResolveRendererForTests);
-        fx.Scene.InstallTemporalResolveForTests(resolver);
+        fx.Scene.InstallTemporalResolveForTests(resolver, detailStores);
     }
 
     internal static TemporalProgramChoice? ForceChecked(TemporalProgramRole role, bool usesVisibility) =>
@@ -29,7 +30,11 @@ internal static class TemporalTestResolve
             or TemporalProgramRole.AccumulateDisplay or TemporalProgramRole.Debug or TemporalProgramRole.Probe
             ? TemporalProgramChoice.Get(role, usesVisibility: true) : null;
 
-    internal static TemporalProgramResolver FrozenOrdered(IGpuDevice device) => (role, _) =>
+    internal static TemporalProgramResolver FrozenOrdered(IGpuDevice device) => Frozen(device, D.Lock.Ordered);
+
+    internal static TemporalProgramResolver FrozenPrecise(IGpuDevice device) => Frozen(device, D.Lock.Precise);
+
+    static TemporalProgramResolver Frozen(IGpuDevice device, D.Lock release) => (role, _) =>
     {
         D.Role? frozenRole = role switch
         {
@@ -42,6 +47,6 @@ internal static class TemporalTestResolve
         };
         if (frozenRole is not { } selected) return null;
         return new(TemporalFrozenOraclePrograms.Ordinary(selected, TemporalResolvePrecisionPolicy.For(device),
-            D.Lock.Ordered).Program, selected is not (D.Role.Prepare or D.Role.DepthStore));
+            release).Program, selected is not (D.Role.Prepare or D.Role.DepthStore));
     };
 }

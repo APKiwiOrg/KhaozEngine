@@ -50,9 +50,8 @@ namespace KhaozEngine.Render3D.Rendering
                     [resolveLayout], [fullyLitLayout], outputs));
             else
             {
-                string source = ShaderSources.TemporalDetailProbeFragment(TemporalResolvePrecisionPolicy.For(gd));
-                _detailShaders = construction.Own(f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
-                    TemporalVisibilityGatherPolicy.ForBackend(rewrite?.Invoke(source) ?? source, gd.Backend)));
+                _detailShaders = construction.Own(new TemporalPrograms(gd, rewrite, programResolver).CreateDetail(
+                    TemporalProgramRole.DetailProbe, ShaderSources.TemporalDetailProbeFragment));
                 _detailPipeline = construction.Own(TemporalResolveRenderer.Fullscreen(f, _detailShaders,
                     [resolveLayout, detailLayout], outputs));
             }

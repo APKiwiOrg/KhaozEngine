@@ -32,6 +32,11 @@ public enum TemporalVisibilityPath
     Fast,
     Slow,
     SlowBinade,
+#ifdef KHAOZ_TEMPORAL_PATH_REASONS
+    SlowEdge,
+    SlowDeviation,
+    SlowBorder,
+#endif
 };
 
 public enum TemporalVisibilityStatus
@@ -219,6 +224,55 @@ TemporalVisibilityRelease slowVisibility(TemporalVisibilitySite site, TemporalVi
     return finishVisibility(path, current, history);
 }
 
+#ifdef KHAOZ_TEMPORAL_FOOTPRINT_PROOF
+public uint temporalVisibilityFootprint(TemporalVisibilitySite site, TemporalVisibilityParameters parameters,
+    TemporalVisibilityPath path, Texture2D<float4> motion, Texture2D<float4> sceneDepth,
+    Texture2D<float4> currentVisibility, Texture2D<float4> previousVisibility, Texture2D<float4> previousDepth)
+{
+    float currentLow = 1.0;
+    float currentHigh = 0.0;
+    float historyLow = 1.0;
+    float historyHigh = 0.0;
+    float2 previousJitterUv = parameters.previousJitter / parameters.size;
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++)
+        {
+            int2 texel = clamp(site.centre + int2(x, y), int2(0), site.last);
+            float value = currentVisibility.Load(int3(texel, 0)).r;
+            currentLow = min(currentLow, value);
+            currentHigh = max(currentHigh, value);
+            if (path != TemporalVisibilityPath.Fast)
+            {
+                float2 historyUv = site.previousUv + (float2(texel) + 0.5 - parameters.jitter) / parameters.size
+                    - site.uv + previousJitterUv;
+                int2 origin = int2(floor(historyUv * parameters.size - 0.5));
+                for (int j = 0; j < 2; j++)
+                    for (int i = 0; i < 2; i++)
+                    {
+                        float sample = previousVisibility.Load(int3(clamp(origin + int2(i, j), int2(0), site.last), 0)).r;
+                        historyLow = min(historyLow, sample);
+                        historyHigh = max(historyHigh, sample);
+                    }
+            }
+        }
+    if (path == TemporalVisibilityPath.Fast)
+    {
+        int2 origin = historyAxisPair(site, parameters, 0, previousJitterUv).origin - 1;
+        for (int y = 0; y < 4; y++)
+            for (int x = 0; x < 4; x++)
+            {
+                float sample = previousVisibility.Load(int3(origin + int2(x, y), 0)).r;
+                historyLow = min(historyLow, sample);
+                historyHigh = max(historyHigh, sample);
+            }
+    }
+    if (currentLow != currentHigh || historyLow != historyHigh) return 0u;
+    bool released = slowVisibility(site, parameters, previousJitterUv, TemporalVisibilityPath.Slow, motion, sceneDepth,
+        currentVisibility, previousVisibility, previousDepth).released;
+    return 1u | (currentLow != historyLow ? 2u : 0u) | (released ? 4u : 0u);
+}
+#endif
+
 #include "temporalVisibility.generated.slang"
 
 [ForceInline]
@@ -227,6 +281,10 @@ public TemporalVisibilityRelease temporalVisibilityReleaseChecked(TemporalVisibi
     Texture2D<float4> currentVisibility, Texture2D<float4> previousVisibility, Texture2D<float4> previousDepth,
     SamplerState sampler)
 {
+#ifdef KHAOZ_TEMPORAL_DECISION_SLOW
+    return slowVisibility(site, parameters, parameters.previousJitter / parameters.size, TemporalVisibilityPath.Slow,
+        motion, sceneDepth, currentVisibility, previousVisibility, previousDepth);
+#else
     // The diagonal taps carry all three columns and rows because the history position chain is componentwise.
     // Share the normalized jitter in Metal's history position chain so rounding preserves threshold releases.
     float2 previousJitterUv = parameters.previousJitter / parameters.size;
@@ -241,9 +299,21 @@ public TemporalVisibilityRelease temporalVisibilityReleaseChecked(TemporalVisibi
         || temporalVisibilitySlowForBinade(first.texel.y, parameters.jitter.y)
         || temporalVisibilitySlowForBinade(middle.texel.y, parameters.jitter.y)
         || temporalVisibilitySlowForBinade(last.texel.y, parameters.jitter.y);
+#ifdef KHAOZ_TEMPORAL_IGNORE_BINADE
+    binade = false;
+#endif
     if (!blockFits || binade)
     {
         TemporalVisibilityPath path = blockFits ? TemporalVisibilityPath.SlowBinade : TemporalVisibilityPath.Slow;
+#ifdef KHAOZ_TEMPORAL_PATH_REASONS
+        if (!blockFits)
+        {
+            bool edge = any(site.centre == int2(0)) || any(site.centre == site.last);
+            bool consecutive = all(first.origin == middle.origin - 1) && all(last.origin == middle.origin + 1);
+            path = edge ? TemporalVisibilityPath.SlowEdge
+                : (consecutive ? TemporalVisibilityPath.SlowBorder : TemporalVisibilityPath.SlowDeviation);
+        }
+#endif
         return slowVisibility(site, parameters, previousJitterUv, path, motion, sceneDepth, currentVisibility, previousVisibility,
             previousDepth);
     }
@@ -282,4 +352,5 @@ public TemporalVisibilityRelease temporalVisibilityReleaseChecked(TemporalVisibi
     HeldBlock held = heldHistory(stored, site.expectedDepth, previousTolerance);
     HistoryAccumulation history = sumHistory(previous, held, currentMask, first.fraction, middle.fraction, last.fraction);
     return finishVisibility(fast, current, history);
+#endif
 }

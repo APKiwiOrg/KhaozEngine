@@ -96,6 +96,11 @@ HistoryTargets fragmentMain(FullscreenVaryings input)
 {
     TemporalPixel p = temporalSplitPixel(historyInputs(), int2(input.position.xy));
     // Retain TEXCOORD0 in the native pixel signature for FXC's positional linkage.
+#ifdef KHAOZ_TEMPORAL_PATH_PROOF
+    return { temporalVisibilityExport(p, input.uv.x),
+        float4(p.confidence, temporalStoreLock(p.stability, p.moved), p.drift, p.swing) };
+#else
     return { float4(p.color, p.alpha + input.uv.x * 1.0e-30),
         float4(p.confidence, temporalStoreLock(p.stability, p.moved), p.drift, p.swing) };
+#endif
 }

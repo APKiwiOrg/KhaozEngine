@@ -18,7 +18,8 @@ internal sealed class TemporalSubmittedPrograms
         programCreated: (program, shaders) =>
         {
             if (program.Id.StartsWith("temporal.", StringComparison.Ordinal)
-                || program.Id.StartsWith("temporalFrozen.", StringComparison.Ordinal))
+                || program.Id.StartsWith("temporalFrozen.", StringComparison.Ordinal)
+                || program.Id.StartsWith("temporalDetailFixture.", StringComparison.Ordinal))
                 _shaders.Add(shaders, program);
         },
         pipelineCreated: (description, pipeline) =>
@@ -44,6 +45,15 @@ internal sealed class TemporalSubmittedPrograms
                 or "temporalFrozen.resolve" or "temporalFrozen.depth-store" or "temporalFrozen.prepare"
                 or "temporalFrozen.accumulate" or "temporalFrozen.accumulate-display")
             .Select(program => (program.Id, program.Variant));
+        Assert.Equal(expected, actual);
+    }
+
+    internal void RequirePasses(IEnumerable<RecordingGpuCommandList.Step> steps,
+        IEnumerable<(string Id, string Variant)> expected)
+    {
+        var actual = steps.Where(step => step.Pipeline is not null).Select(step =>
+            _pipelines.TryGetValue(step.Pipeline!, out var compiled)
+                ? (compiled.Program.Id, compiled.Program.Variant) : (string.Empty, string.Empty));
         Assert.Equal(expected, actual);
     }
 

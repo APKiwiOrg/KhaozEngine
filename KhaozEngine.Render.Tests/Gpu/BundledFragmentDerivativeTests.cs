@@ -44,6 +44,13 @@ public sealed class BundledFragmentDerivativeTests
         }
         yield return ["temporal.prepare", ""];
         yield return ["temporal.depth-store", ""];
+        yield return ["temporal.depth-visibility-store", ""];
+        yield return ["temporal.detail-classify", ""];
+        yield return ["temporal.detail-classify-store", ""];
+        yield return ["temporal.detail-resolve", ""];
+        yield return ["temporal.detail-update", ""];
+        yield return ["temporal.detail-debug", ""];
+        yield return ["temporal.detail-probe", ""];
         yield return ["temporal.sharpen", ""];
         yield return ["water.bounded", ""];
         yield return ["water.caustic-field", ""];
@@ -80,8 +87,58 @@ public sealed class BundledFragmentDerivativeTests
     [InlineData("decision", "historyLoads")]
     [InlineData("gather", "")]
     [InlineData("math", "")]
+    [InlineData("case", "")]
+    [InlineData("classifier", "")]
+    [InlineData("unruled", "")]
+    [InlineData("decisionSlow", "")]
+    [InlineData("mask", "")]
+    [InlineData("lock", "")]
+    [InlineData("release", "")]
     public void TemporalFixtureDerivativesRequireUniformExecution(string role, string variant)
     {
         SpirvFragmentDerivativeOrder.RequireBeforeDiscardOrReturn(TemporalVisibilityProbePrograms.Program(role, variant));
+    }
+
+    public static IEnumerable<object[]> FineFixtureKeys()
+    {
+        yield return ["transport", ""];
+        yield return ["classify-export", ""];
+        yield return ["children", ""];
+        yield return ["result", ""];
+        yield return ["motion-display", "checked"];
+        yield return ["motion-display", "certified"];
+        yield return ["motion-fine", ""];
+        foreach (string role in new[] { "paths-resolve", "paths-accumulate", "paths-accumulate-display" })
+        {
+            yield return [role, "reasons"];
+            yield return [role, "decision"];
+            yield return [role, "footprint"];
+        }
+        foreach (string role in new[] { "no-barriers-resolve", "no-barriers-accumulate", "no-barriers-accumulate-display" })
+            yield return [role, ""];
+        foreach (string role in new[] { "shimmer-resolve", "shimmer-accumulate", "shimmer-accumulate-display", "shimmer-debug" })
+            yield return [role, ""];
+        yield return ["resolve", "nearest"];
+        yield return ["resolve", "markers"];
+        yield return ["update", "copy-up"];
+        foreach (string pass in new[] { "classify", "classify-store", "resolve", "transport", "motion-fine" })
+            foreach (string gate in new[] { "narrower", "wider", "original", "marks-only" })
+                yield return [pass, gate];
+    }
+
+    [Fact]
+    public void FineFixtureRosterCoversAllCompiledVariants()
+    {
+        var actual = TemporalDetailFixturePrograms.Bundle.Programs
+            .Where(program => program.Id.StartsWith(TemporalDetailFixturePrograms.Prefix, StringComparison.Ordinal))
+            .Select(program => (program.Id, program.Variant));
+        Assert.Equal(FineFixtureKeys().Select(row => (TemporalDetailFixturePrograms.Prefix + (string)row[0], (string)row[1])).Order(),
+            actual.Order());
+    }
+
+    [Theory, MemberData(nameof(FineFixtureKeys))]
+    public void FineFixtureDerivativesRequireUniformExecution(string pass, string variant)
+    {
+        SpirvFragmentDerivativeOrder.RequireBeforeDiscardOrReturn(TemporalDetailFixturePrograms.Get(pass, variant));
     }
 }

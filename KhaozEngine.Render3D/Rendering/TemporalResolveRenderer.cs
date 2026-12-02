@@ -102,10 +102,6 @@ namespace KhaozEngine.Render3D.Rendering
             _storePipeline = pipeline;
         }
 
-        // Apply fixture rewrites before selecting this backend's current visibility reads.
-        string FragmentSource(string source) => TemporalVisibilityGatherPolicy.ForBackend(
-            _fragmentSourceForTests?.Invoke(source) ?? source, _gd.Backend);
-
         /// <summary>The resolve's resource layout, for a pass that binds the resolve's own set to re-evaluate
         /// it.</summary>
         internal IGpuResourceLayout ResolveLayout => _resolveLayout;
@@ -177,7 +173,7 @@ namespace KhaozEngine.Render3D.Rendering
                 inputs.SceneDepth, inputs.Motion, _clampSampler, _storeBuffer));
             try
             {
-                BindDetail(history);
+                BindDetail(history, retired);
                 _detailStoreFailure = TryBindDetailStores(inputs, history, effective.KeyShadowVisibility!, retired);
             }
             catch { FreeSets(retired); throw; }

@@ -14,6 +14,14 @@ internal enum TemporalProgramRole
     Debug,
     Probe,
     Sharpen,
+    DepthVisibilityStore,
+    DetailClassify,
+    DetailClassifyStore,
+    DetailResolve,
+    DetailTransport,
+    DetailUpdate,
+    DetailDebug,
+    DetailProbe,
 }
 
 internal delegate TemporalProgramChoice? TemporalProgramResolver(TemporalProgramRole role, bool usesVisibility);
@@ -32,6 +40,14 @@ internal readonly record struct TemporalProgramChoice(GpuShaderProgram Program, 
             TemporalProgramRole.Debug => ("temporal.debug", true),
             TemporalProgramRole.Probe => ("temporal.probe", true),
             TemporalProgramRole.Sharpen => ("temporal.sharpen", false),
+            TemporalProgramRole.DepthVisibilityStore => ("temporal.depth-visibility-store", false),
+            TemporalProgramRole.DetailClassify => ("temporal.detail-classify", false),
+            TemporalProgramRole.DetailClassifyStore => ("temporal.detail-classify-store", false),
+            TemporalProgramRole.DetailResolve => ("temporal.detail-resolve", false),
+            TemporalProgramRole.DetailTransport => ("temporalDetailFixture.transport", false),
+            TemporalProgramRole.DetailUpdate => ("temporal.detail-update", false),
+            TemporalProgramRole.DetailDebug => ("temporal.detail-debug", false),
+            TemporalProgramRole.DetailProbe => ("temporal.detail-probe", false),
             _ => throw new ArgumentOutOfRangeException(nameof(role)),
         };
         return new(Render3DShaderBundle.Get(id, paired ? usesVisibility ? "checked" : "certified" : ""), usesVisibility);
@@ -62,6 +78,16 @@ internal readonly record struct TemporalPrograms(
         }
         program = Select(role, false).Program;
         return Device.Factory.CreateShaders(program);
+    }
+
+    internal IGpuShaderSet CreateDetail(TemporalProgramRole role, Func<TemporalResolvePrecision, string> legacy)
+    {
+        if (LegacyRewrite is { } rewrite)
+            return Device.Factory.CreateShadersFromSpirv(ShaderSources.FullscreenVert, TemporalVisibilityGatherPolicy.ForBackend(
+                rewrite(legacy(TemporalResolvePrecisionPolicy.For(Device))), Device.Backend));
+
+        bool usesVisibility = role is not (TemporalProgramRole.DetailUpdate or TemporalProgramRole.DepthVisibilityStore);
+        return Device.Factory.CreateShaders(Select(role, usesVisibility).Program);
     }
 
     TemporalProgramChoice Select(TemporalProgramRole role, bool usesVisibility) =>

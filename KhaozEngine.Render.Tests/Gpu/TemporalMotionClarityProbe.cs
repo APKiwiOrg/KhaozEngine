@@ -18,7 +18,9 @@ internal sealed class TemporalMotionClarityProbe : IDisposable
     readonly IGpuTexture _decisions, _flags;
     readonly IGpuFramebuffer _target;
     readonly IGpuCommandList _commands;
-    readonly TemporalVisibilityPipelinePair _programs;
+    readonly TemporalVisibilityPipelinePair? _programs;
+    readonly IGpuShaderSet? _fineShaders;
+    readonly IGpuPipeline? _finePipeline;
 
     internal TemporalMotionClarityProbe(TemporalFixture fx, TemporalDetailGate gate = TemporalDetailGate.Production)
     {
@@ -33,43 +35,22 @@ internal sealed class TemporalMotionClarityProbe : IDisposable
         _commands = factory.CreateCommandList();
         TemporalResolveRenderer renderer = fx.Scene.TemporalResolveRendererForTests!;
         _fine = fx.Scene.TemporalHistory.DetailStore is not null;
-        if (_fine) _detailLayout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
-            T("DetailColor"), T("DetailClassification")));
-        var precision = TemporalResolvePrecisionPolicy.For(_device);
-        string source = _fine ? ShaderSources.TemporalDetailResolveFragment(precision)
-            : ShaderSources.TemporalResolveFragment(precision);
-        _programs = TemporalVisibilityPipelinePair.CreateLegacy(_device, source,
-            text => Instrument(TemporalDetailGateVariants.Rewrite(text, gate), _fine),
-            _fine ? [renderer.ResolveLayout, _detailLayout!] : [renderer.ResolveLayout],
-            _fine ? [renderer.FullyLitResolveLayout, _detailLayout!] : [renderer.FullyLitResolveLayout],
-            _target.Outputs);
-    }
-
-    static string Instrument(string source, bool fine)
-    {
-        source = Replace(source,
-            "float alpha; float drift; float swing; float shimmer;",
-            "float alpha; float drift; float swing; float shimmer; "
-            + "float proofMotion; float proofWeight; float proofReleased; float proofVeto;");
-        source = Replace(source, "    return result;\n}",
-            "    result.proofMotion = motionPixels;\n    result.proofWeight = currentWeight;\n"
-            + "    result.proofReleased = released ? 1.0 : 0.0;\n"
-            + "    result.proofVeto = shadingFlickerVeto ? 1.0 : 0.0;\n    return result;\n}");
-        source = Replace(source,
-            fine ? "oColor = r;" : "oColor = vec4(p.color, p.alpha + vUv.x * 1.0e-30);",
-            "oColor = vec4(p.proofMotion, p.proofWeight, p.proofReleased, p.proofVeto"
-                + (fine ? " + 2.0 * detailTransport.w" : "") + " + vUv.x * 1.0e-30);");
-        if (fine)
+        if (_fine)
         {
-            for (int child = 0; child < 4; child++)
-                source = Replace(source, $"layout(location={child + 2}) out vec4 oChild{child};", "");
-            source = Replace(source, "    vec4 r = vec4(p.color, p.alpha + vUv.x * 1.0e-30);\n"
-                + "    detailChildren(r, detailMean, detailA, detailB, detailC, detailD, detailTransport.z,\n"
-                + "        oChild0, oChild1, oChild2, oChild3);", "");
+            _detailLayout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
+                T("DetailColor"), T("DetailClassification")));
+            _fineShaders = factory.CreateShaders(TemporalDetailFixturePrograms.Get("motion-fine",
+                TemporalDetailFixturePrograms.GateVariant(gate)));
+            _finePipeline = TemporalResolveRenderer.Fullscreen(factory, _fineShaders,
+                [renderer.ResolveLayout, _detailLayout], _target.Outputs);
         }
-        return Replace(source,
-            "oState = vec4(p.confidence, temporalStoreLock(p.stability, p.moved), p.drift, p.swing);",
-            "oState = vec4(p.shimmer, p.clip, p.disocclusion, p.reactive);");
+        else
+        {
+            _programs = new TemporalVisibilityPipelinePair(factory,
+                new(TemporalDetailFixturePrograms.Get("motion-display", "checked"), true),
+                new(TemporalDetailFixturePrograms.Get("motion-display", "certified"), false),
+                [renderer.ResolveLayout], [renderer.FullyLitResolveLayout], _target.Outputs);
+        }
     }
 
     internal Diagnostics Read(TemporalFixture fx)
@@ -82,7 +63,7 @@ internal sealed class TemporalMotionClarityProbe : IDisposable
             renderer.PrepareUniforms(_commands, uniforms,
                 new TemporalDepthStoreUniforms { CurrentDepth = uniforms.CurrentDepth });
             _commands.SetFramebuffer(_target);
-            _commands.SetPipeline(_programs.Select(renderer.LastVisibilityDecisionSkipped).Pipeline);
+            _commands.SetPipeline(_finePipeline ?? _programs!.Select(renderer.LastVisibilityDecisionSkipped).Pipeline);
             _commands.SetGraphicsResourceSet(0, renderer.CurrentSet!);
             if (_fine) _commands.SetGraphicsResourceSet(1, fx.Scene.TemporalHistory.DetailStore!.ReadSet(
                 fx.Scene.TemporalHistory.WriteIndex));
@@ -120,17 +101,11 @@ internal sealed class TemporalMotionClarityProbe : IDisposable
             sum[8], sum[9], sum[10], sum[11], sum[12], fineShare);
     }
 
-    static string Replace(string source, string before, string after)
-    {
-        int at = source.IndexOf(before, StringComparison.Ordinal);
-        if (at < 0 || source.IndexOf(before, at + before.Length, StringComparison.Ordinal) >= 0)
-            throw new InvalidOperationException("The motion measurement rewrite requires exactly one anchor.");
-        return source.Replace(before, after, StringComparison.Ordinal);
-    }
-
     public void Dispose()
     {
-        _programs.Dispose();
+        _programs?.Dispose();
+        _finePipeline?.Dispose();
+        _fineShaders?.Dispose();
         _detailLayout?.Dispose();
         _commands.Dispose();
         _target.Dispose();

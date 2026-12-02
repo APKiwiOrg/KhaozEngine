@@ -3,7 +3,11 @@ module "khaoz.temporalLockRelease";
 // The runtime width is positive, so this opaque sign bit preserves every rounded step.
 float ordered(float value, uint widthSign)
 {
+#ifdef KHAOZ_TEMPORAL_NO_BARRIERS
+    return value;
+#else
     return asfloat(asuint(value) | widthSign);
+#endif
 }
 
 public float temporalReleaseLock(float value, float motionPixels, float reactive, float edgeMotion, float internalWidth)

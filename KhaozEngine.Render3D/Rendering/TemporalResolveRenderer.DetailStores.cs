@@ -79,25 +79,17 @@ internal sealed partial class TemporalResolveRenderer
     {
         if (_visibilityStorePipeline is not null) return;
         IGpuResourceFactory f = _gd.Factory;
-        var layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
-            T("SceneDepth"), T("MotionTex"), S("Samp"), U("DepthStore"), T("KeyShadowVisibility")));
-        IGpuShaderSet? shaders = null;
-        try
-        {
-            shaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
-                FragmentSource(ShaderSources.TemporalDepthVisibilityStoreFrag));
-            var pipeline = Fullscreen(f, shaders, layout,
-                new GpuOutputDescription(null, TemporalFormats.PreviousDepth, ShadowVisibilityTargets.Format));
-            _visibilityStoreLayout = layout;
-            _visibilityStoreShaders = shaders;
-            _visibilityStorePipeline = pipeline;
-        }
-        catch
-        {
-            shaders?.Dispose();
-            layout.Dispose();
-            throw;
-        }
+        using var construction = new ResourceConstruction();
+        var layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
+            T("SceneDepth"), T("MotionTex"), S("Samp"), U("DepthStore"), T("KeyShadowVisibility"))));
+        var shaders = construction.Own(_programs.CreateDetail(TemporalProgramRole.DepthVisibilityStore,
+            static _ => ShaderSources.TemporalDepthVisibilityStoreFrag));
+        var pipeline = construction.Own(Fullscreen(f, shaders, layout,
+            new GpuOutputDescription(null, TemporalFormats.PreviousDepth, ShadowVisibilityTargets.Format)));
+        construction.Commit();
+        _visibilityStoreLayout = layout;
+        _visibilityStoreShaders = shaders;
+        _visibilityStorePipeline = pipeline;
     }
 
     void RunFoldedDetail(IGpuCommandList cl, IGpuResourceSet set, TemporalHistory history, TemporalDetailStore detail)
@@ -115,16 +107,6 @@ internal sealed partial class TemporalResolveRenderer
             cl.SetGraphicsResourceSet(0, _visibilityStoreSet!);
             cl.Draw(3);
         }
-    }
-
-    string[] DetailEntryFragments(TemporalHistory history, TemporalResolvePrecision precision, string detailResolve)
-    {
-        string resolve = TemporalVisibilityGatherPolicy.ForBackend(detailResolve, _gd.Backend);
-        if (ValidityWritesStores(history))
-            return [TemporalVisibilityGatherPolicy.ForBackend(ShaderSources.TemporalDetailClassifyStoreFragment(precision),
-                _gd.Backend), resolve];
-        return [TemporalVisibilityGatherPolicy.ForBackend(ShaderSources.TemporalDetailClassifyFragment(precision), _gd.Backend),
-            resolve, FoldsDetailStores(history) ? ShaderSources.TemporalDepthVisibilityStoreFrag : ShaderSources.TemporalDepthStoreFrag];
     }
 
     void FreeDetailStores(GpuRetireQueue? retired)

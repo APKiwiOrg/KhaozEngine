@@ -56,6 +56,14 @@
       <FixturePath>khaoz/%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>
   </ItemGroup>
+  <ItemGroup>
+    <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/temporalAccumulate.slang;../KhaozEngine.Render3D/Shaders/khaoz/temporalDetail.slang;../KhaozEngine.Render3D/Shaders/khaoz/temporalParameters.slang;../KhaozEngine.Render3D/Shaders/khaoz/temporalResolve.slang;../KhaozEngine.Render3D/Shaders/khaoz/temporalSurface.slang">
+      <FixturePath>khaoz/%(Filename)%(Extension)</FixturePath>
+    </RenderShaderFixture>
+    <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/temporal/detail.slang;../KhaozEngine.Render3D/Shaders/temporal/detailUpdate.slang;../KhaozEngine.Render3D/Shaders/temporal/resolve.slang;../KhaozEngine.Render3D/Shaders/temporal/accumulate.slang;../KhaozEngine.Render3D/Shaders/temporal/debug.slang">
+      <FixturePath>temporalDetailFixture/%(Filename)%(Extension)</FixturePath>
+    </RenderShaderFixture>
+  </ItemGroup>
   <Import Project="Gpu/PointShadowOracle.targets" />
   <Import Project="Gpu/RenderShaderFixtures.targets" />
   <ItemGroup>

@@ -260,16 +260,17 @@ void main() {
         _inputs = Enumerable.Range(0, 4).Select(_ => Own(f.CreateTexture(GpuTextureDescription.Texture2D((uint)Size,
             (uint)Size, GpuPixelFormat.R32Float, GpuTextureUsage.Sampled)))).ToArray();
         _precise = MakePass("P", PreciseSource, _preciseLayout);
-        _barrier = MakePass("B", BarrierSource, _barrierLayout);
+        _barrier = MakePass("B", null, _barrierLayout);
     }
 
-    Pass MakePass(string name, string source, IGpuResourceLayout layout)
+    Pass MakePass(string name, string? source, IGpuResourceLayout layout)
     {
         IGpuResourceFactory f = Device.Factory;
         IGpuTexture target = Own(f.CreateTexture(GpuTextureDescription.Texture2D((uint)Size, (uint)Size,
             GpuPixelFormat.R32Float, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled)));
         IGpuFramebuffer framebuffer = Own(f.CreateFramebuffer(null, [target]));
-        IGpuShaderSet shaders = Own(f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, source));
+        IGpuShaderSet shaders = Own(source is null ? f.CreateShaders(TemporalVisibilityProbePrograms.Program("lock"))
+            : f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, source));
         IGpuPipeline pipeline = Own(f.CreateGraphicsPipeline(new GpuPipelineDescription
         {
             BlendAttachments = [GpuBlendAttachment.OverrideBlend],

@@ -474,7 +474,8 @@ void main() {
         elements.Add(new("Probe", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment));
         foreach (string name in CaseTargets) elements.Add(new(name, GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment));
         _layout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(elements.ToArray())));
-        _case = MakePass("case", CaseSource, _caseLayout, CaseTargets.Length);
+        _case = compiledDecision is null ? MakePass("case", CaseSource, _caseLayout, CaseTargets.Length)
+            : MakePass("Slang case", "", _caseLayout, CaseTargets.Length, compiled: TemporalVisibilityProbePrograms.Program("case"));
         _caseTargets = _case.Targets;
         _d = compiledDecision is null ? MakePass("legacy D", DSource, _layout, 2)
             : MakePass("frozen D", TemporalVisibilityFrozenDClosure.Decision, _layout, 2,
@@ -488,9 +489,11 @@ void main() {
             productionSourceForTests?.Invoke(ProductionSource)
                 ?? TemporalVisibilityGatherPolicy.ForBackend(ProductionSource, Device.Backend), _layout, 2)
             : MakePass("Slang decision", "", _layout, 2, compiled: compiledDecision);
-        _classifier = MakePass("classifier", ClassifierSource, _layout, 2);
-        _unruled = MakePass("without the binade rule",
-            TemporalVisibilityGatherPolicy.ForBackend(UnruledSource, Device.Backend), _layout, 2);
+        _classifier = compiledDecision is null ? MakePass("classifier", ClassifierSource, _layout, 2)
+            : MakePass("Slang classifier", "", _layout, 2, compiled: TemporalVisibilityProbePrograms.Program("classifier"));
+        _unruled = compiledDecision is null ? MakePass("without the binade rule",
+            TemporalVisibilityGatherPolicy.ForBackend(UnruledSource, Device.Backend), _layout, 2)
+            : MakePass("Slang unruled", "", _layout, 2, compiled: TemporalVisibilityProbePrograms.Program("unruled"));
     }
 
     Pass MakePass(string name, string source, IGpuResourceLayout layout, int targets,
@@ -584,7 +587,7 @@ void main() {
         resources.AddRange(_caseTargets);
         using IGpuResourceSet set = Device.Factory.CreateResourceSet(new GpuResourceSetDescription(_layout,
             resources.ToArray()));
-        Draw(_case, caseSet);
+        Draw(_case, caseSet, FixtureIdentity("case"));
         Draw(_d, set, expectedDecisionVariant is null ? null : TemporalDecisionDrawIdentity.Legacy(Device.Backend,
             TemporalVisibilityFrozenDClosure.FullscreenVertex, TemporalVisibilityFrozenDClosure.Decision));
         float[] dFlags = TemporalTextureIo.Read(Device, _d.Targets[0]);
@@ -610,14 +613,17 @@ void main() {
         Draw(_production, set, expectedDecisionVariant is not null
             ? TemporalDecisionDrawIdentity.Bundled(Device.Backend, TemporalVisibilityProbePrograms.Program("decision", expectedDecisionVariant))
             : null);
-        Draw(_classifier, set);
-        if (binade) Draw(_unruled, set);
+        Draw(_classifier, set, FixtureIdentity("classifier"));
+        if (binade) Draw(_unruled, set, FixtureIdentity("unruled"));
         return new Outputs(TemporalTextureIo.Read(Device, _caseTargets[CentreTarget]),
             dFlags, dChange,
             TemporalTextureIo.Read(Device, _production.Targets[0]), TemporalTextureIo.Read(Device, _production.Targets[1]),
             TemporalTextureIo.Read(Device, _classifier.Targets[0]), TemporalTextureIo.Read(Device, _classifier.Targets[1]),
             binade ? TemporalTextureIo.Read(Device, _unruled.Targets[0]) : [],
             binade ? TemporalTextureIo.Read(Device, _unruled.Targets[1]) : []);
+
+        TemporalDecisionDrawIdentity? FixtureIdentity(string stage) => expectedDecisionVariant is null ? null
+            : TemporalDecisionDrawIdentity.Bundled(Device.Backend, TemporalVisibilityProbePrograms.Program(stage));
     }
 
     void Draw(Pass pass, IGpuResourceSet set, TemporalDecisionDrawIdentity? expected = null)

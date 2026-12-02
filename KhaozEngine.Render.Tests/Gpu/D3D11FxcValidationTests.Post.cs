@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11;
 using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Render3D.Internal;
@@ -25,7 +26,7 @@ public sealed partial class D3D11FxcValidationTests
         VerifyFullscreenSignature(programId, "", pixelInputCount, targetCount);
     }
 
-    public static TheoryData<string, string, int, int> OrdinaryTemporalSignatures()
+    public static TheoryData<string, string, int, int> TemporalSignatures()
     {
         var cases = new TheoryData<string, string, int, int>();
         foreach (string variant in new[] { "checked", "certified" })
@@ -38,11 +39,42 @@ public sealed partial class D3D11FxcValidationTests
         }
         cases.Add("temporal.prepare", "", 2, 5);
         cases.Add("temporal.depth-store", "", 2, 1);
+        cases.Add("temporal.depth-visibility-store", "", 2, 2);
+        cases.Add("temporal.detail-classify", "", 2, 1);
+        cases.Add("temporal.detail-classify-store", "", 2, 3);
+        cases.Add("temporal.detail-resolve", "", 2, 6);
+        cases.Add("temporal.detail-update", "", 2, 1);
+        cases.Add("temporal.detail-debug", "", 1, 1);
+        cases.Add("temporal.detail-probe", "", 1, 1);
         cases.Add("temporal.sharpen", "", 1, 1);
+        cases.Add("temporalVisibilityProbe.case", "", 2, 6);
+        cases.Add("temporalVisibilityProbe.classifier", "", 2, 2);
+        cases.Add("temporalVisibilityProbe.unruled", "", 2, 2);
+        cases.Add("temporalVisibilityProbe.decisionSlow", "", 2, 2);
+        cases.Add("temporalVisibilityProbe.mask", "", 2, 1);
+        cases.Add("temporalVisibilityProbe.lock", "", 2, 1);
+        cases.Add("temporalVisibilityProbe.release", "", 2, 1);
+        foreach (var key in BundledFragmentDerivativeTests.FineFixtureKeys())
+        {
+            string pass = (string)key[0];
+            int targets = pass switch
+            {
+                "transport" => 7,
+                "resolve" => 6,
+                "classify-store" => 3,
+                "children" => 4,
+                "result" or "motion-display" or "motion-fine" => 2,
+                "paths-resolve" or "paths-accumulate" or "paths-accumulate-display" => 2,
+                "no-barriers-resolve" or "no-barriers-accumulate" or "no-barriers-accumulate-display" => 2,
+                "shimmer-resolve" or "shimmer-accumulate" or "shimmer-accumulate-display" => 2,
+                _ => 1,
+            };
+            cases.Add(TemporalDetailFixturePrograms.Prefix + pass, (string)key[1], pass is "children" or "shimmer-debug" ? 1 : 2, targets);
+        }
         return cases;
     }
 
-    [Theory, MemberData(nameof(OrdinaryTemporalSignatures))]
+    [Theory, MemberData(nameof(TemporalSignatures))]
     public void Temporal_program_links_FXC_varyings_and_targets(string programId, string variant,
         int pixelInputCount, int targetCount)
     {
@@ -55,7 +87,9 @@ public sealed partial class D3D11FxcValidationTests
     [SupportedOSPlatform("windows")]
     static void VerifyFullscreenSignature(string programId, string variant, int pixelInputCount, int targetCount)
     {
-        var program = Render3DShaderBundle.Get(programId, variant);
+        GpuShaderProgram program = programId.StartsWith(TemporalDetailFixturePrograms.Prefix, System.StringComparison.Ordinal)
+            || programId.StartsWith("temporalVisibilityProbe.", System.StringComparison.Ordinal)
+            ? TemporalDetailFixturePrograms.Bundle.Get(programId, variant) : Render3DShaderBundle.Get(programId, variant);
         var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
         using var vertex = Compiler.Reflect<ID3D11ShaderReflection>(compiled.VertexDxbc);
         using var pixel = Compiler.Reflect<ID3D11ShaderReflection>(compiled.FragmentDxbc);

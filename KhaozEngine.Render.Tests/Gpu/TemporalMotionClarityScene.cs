@@ -71,8 +71,7 @@ public sealed class TemporalMotionClarityScene : IDisposable
         if (_fixture is null)
         {
             _fixture = new TemporalFixture(W * factor, H * factor);
-            if (_gate != TemporalDetailGate.Production)
-                TemporalTestResolve.Install(_fixture, source => TemporalDetailGateVariants.Rewrite(source, _gate));
+            TemporalTestResolve.Install(_fixture, TemporalDetailFixturePrograms.ForGate(_gate));
         }
         TemporalFixture fx = _fixture;
         fx.Scene.TemporalHistory.CaptureDetailPathForTests = observe is not null;

@@ -31728,6 +31728,9 @@ carries `Call`. A candidate submit with an armed fence reports `CompletionFenceA
 `RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. A window request
 on the candidate carries `CandidateHeadlessOnly` and `WindowKind`. Unsupported candidate features
 carry `VulkanFeatureRefusal.CandidateFeatureUnavailable` and `FeatureName`.
+On a headless Vulkan candidate, `Present()` polls completed work and releases retired resources.
+It leaves pending work and queued setup alone. After disposal it throws `ObjectDisposedException`.
+Headless `ResizeSwapchain()` has no effect.
 For a well-formed compiled compute request, the candidate reports
 `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` with the program ID, variant and
 factory type. Invalid SPIR-V byte lengths carry `SpirvLengthInvalid`, `ByteLength` and `WordBytes`.

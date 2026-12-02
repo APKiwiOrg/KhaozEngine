@@ -89,19 +89,21 @@ public sealed class SymbolGeometryValidationTests
     /// <summary>Outlines must enclose an area without repeated vertices, crossings or touching edges.</summary>
     [Theory]
     [MemberData(nameof(InvalidOutlines))]
-    public void SymbolGeometry_DegenerateOrNonSimpleOutlineIsRejected(Vector2[] outline) =>
-        Assert.Throws<ArgumentException>(() => new WorldMapSymbolGeometry(outline));
+    public void SymbolGeometry_DegenerateOrNonSimpleOutlineIsRejected(string outline) =>
+        Assert.Throws<ArgumentException>(() => new WorldMapSymbolGeometry(MalformedOutlines[outline]));
 
-    /// <summary>Malformed outline fixtures cover each independent topology failure.</summary>
-    public static IEnumerable<object[]> InvalidOutlines()
+    static readonly Dictionary<string, Vector2[]> MalformedOutlines = new()
     {
-        yield return [Array.Empty<Vector2>()];
-        yield return [new Vector2[] { new(-1f), new(1f) }];
-        yield return [new Vector2[] { new(-1f, 0f), new(0f, 0f), new(1f, 0f) }];
-        yield return [new Vector2[] { new(-1f), new(1f, -1f), new(1f), new(-1f), new(-1f, 1f) }];
-        yield return [new Vector2[] { new(-1f), new(1f, -1f), new(1f), new(-1f, 1f), new(-1f) }];
-        yield return [new Vector2[] { new(-1f), new(1f), new(-1f, 1f), new(1f, -0.5f) }];
-        yield return [new Vector2[] { new(-1f), new(1f, -1f), new(0f, -1f), new(1f), new(-1f, 1f) }];
-        yield return [new Vector2[] { new(-1f), new(1f, -1f), new(1f), new(0f, -1f), new(-1f, 1f) }];
-    }
+        ["empty"] = Array.Empty<Vector2>(),
+        ["two vertices"] = [new(-1f), new(1f) ],
+        ["zero area"] = [new(-1f, 0f), new(0f, 0f), new(1f, 0f) ],
+        ["repeated interior vertex"] = [new(-1f), new(1f, -1f), new(1f), new(-1f), new(-1f, 1f) ],
+        ["repeated first vertex"] = [new(-1f), new(1f, -1f), new(1f), new(-1f, 1f), new(-1f) ],
+        ["crossing edges"] = [new(-1f), new(1f), new(-1f, 1f), new(1f, -0.5f) ],
+        ["collinear overlapping edges"] = [new(-1f), new(1f, -1f), new(0f, -1f), new(1f), new(-1f, 1f) ],
+        ["vertex on edge"] = [new(-1f), new(1f, -1f), new(1f), new(0f, -1f), new(-1f, 1f) ],
+    };
+
+    public static IEnumerable<object[]> InvalidOutlines() =>
+        MalformedOutlines.Keys.Select(name => new object[] { name });
 }

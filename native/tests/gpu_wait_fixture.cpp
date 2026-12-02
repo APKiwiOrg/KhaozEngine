@@ -7,6 +7,7 @@
 #include "gpu_setup_lifetime_observer.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <condition_variable>
 #include <cstdio>
@@ -30,6 +31,7 @@ VkInstance held_instance{};
 std::vector<VkSemaphore> gates;
 size_t released{};
 VkSemaphoreSubmitInfo first_completion{};
+VkSemaphoreSubmitInfo last_completion{};
 std::mutex control;
 std::condition_variable changed;
 enum class buffer_read : uint8_t { uniform, vertex, index };
@@ -54,6 +56,7 @@ khaoz::gpu::test::buffer_lifetime_observer upload_target;
 khaoz::gpu::test::setup_lifetime_observer setup_texture;
 bool legacy_dispatch{};
 bool lose_submit{};
+std::atomic_bool lose_counter{};
 bool fail_idle{};
 bool hold_wait{};
 bool wait_entered{};
@@ -180,8 +183,11 @@ VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSub
     const auto result = find<PFN_vkQueueSubmit2>(held_device, "vkQueueSubmit2")(queue, 1, &work, fence);
     if (result == VK_SUCCESS) {
         setup_texture.submit({work.pCommandBufferInfos, work.commandBufferInfoCount});
-        if (gates.size() == 1 && work.signalSemaphoreInfoCount != 0)
-            first_completion = work.pSignalSemaphoreInfos[0];
+        if (work.signalSemaphoreInfoCount != 0) {
+            last_completion = work.pSignalSemaphoreInfos[0];
+            if (gates.size() == 1)
+                first_completion = last_completion;
+        }
     }
     if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
         find<PFN_vkDestroySemaphore>(held_device, "vkDestroySemaphore")(held_device, gates.back(), nullptr);
@@ -231,6 +237,12 @@ VKAPI_ATTR VkResult VKAPI_CALL wait(VkDevice device, const VkSemaphoreWaitInfo* 
     return find<PFN_vkWaitSemaphores>(device, "vkWaitSemaphores")(device, info, timeout);
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL counter(VkDevice device, VkSemaphore semaphore, uint64_t* value) {
+    if (lose_counter.exchange(false))
+        return VK_ERROR_DEVICE_LOST;
+    return find<PFN_vkGetSemaphoreCounterValue>(device, "vkGetSemaphoreCounterValue")(device, semaphore, value);
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL idle(VkDevice device) {
     {
         std::unique_lock lock(control);
@@ -252,6 +264,8 @@ VKAPI_ATTR void VKAPI_CALL destroy(VkDevice device, const VkAllocationCallbacks*
     held_device = VK_NULL_HANDLE;
     released = 0;
     first_completion = {};
+    last_completion = {};
+    lose_counter = false;
     release_only_waited_submissions = false;
     observe_shader_modes = false;
 }
@@ -822,6 +836,8 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(blit_image);
     if (symbol == "vkWaitSemaphores")
         return entry_point<PFN_vkVoidFunction>(wait);
+    if (symbol == "vkGetSemaphoreCounterValue")
+        return entry_point<PFN_vkVoidFunction>(counter);
     if (symbol == "vkCreateShaderModule")
         return entry_point<PFN_vkVoidFunction>(create_shader);
     if (symbol == "vkCreateGraphicsPipelines")
@@ -844,6 +860,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     switch (command) {
     case gpu_fixture_command::lose_next_submit:
         lose_submit = true;
+        break;
+    case gpu_fixture_command::lose_next_counter_read:
+        lose_counter = true;
         break;
     case gpu_fixture_command::fail_next_idle:
         fail_idle = true;
@@ -1056,6 +1075,27 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_upload_target
 extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_transfer_source_state() {
     std::lock_guard lock(control);
     return transfer_source.code();
+}
+
+extern "C" __attribute__((visibility("default"))) int32_t gpu_fixture_complete_submitted_work() {
+    VkDevice device{};
+    VkSemaphoreSubmitInfo completion{};
+    {
+        std::lock_guard lock(control);
+        device = held_device;
+        completion = last_completion;
+        if (completion.semaphore == VK_NULL_HANDLE)
+            return VK_NOT_READY;
+        const auto result = release(device, gates.size());
+        if (result != VK_SUCCESS)
+            return result;
+    }
+    VkSemaphoreWaitInfo wait_info{};
+    wait_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+    wait_info.semaphoreCount = 1;
+    wait_info.pSemaphores = &completion.semaphore;
+    wait_info.pValues = &completion.value;
+    return find<PFN_vkWaitSemaphores>(device, "vkWaitSemaphores")(device, &wait_info, UINT64_MAX);
 }
 
 extern "C" __attribute__((visibility("default"))) void

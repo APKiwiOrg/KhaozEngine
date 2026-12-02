@@ -1,23 +1,10 @@
 #include "validation.hpp"
+#include "gpu/validation_delivery.hpp"
 
 #include <string>
 
 namespace khaoz::vulkan {
 namespace {
-
-struct delivery_scope;
-thread_local const delivery_scope* delivering_on_thread{};
-
-struct delivery_scope {
-    khaoz_gpu_handle owner;
-    const delivery_scope* previous = delivering_on_thread;
-
-    explicit delivery_scope(khaoz_gpu_handle id) noexcept : owner(id) { delivering_on_thread = this; }
-    ~delivery_scope() { delivering_on_thread = previous; }
-
-    delivery_scope(const delivery_scope&) = delete;
-    delivery_scope& operator=(const delivery_scope&) = delete;
-};
 
 VKAPI_ATTR VkBool32 VKAPI_CALL callback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                                         VkDebugUtilsMessageTypeFlagsEXT,
@@ -27,17 +14,6 @@ VKAPI_ATTR VkBool32 VKAPI_CALL callback(VkDebugUtilsMessageSeverityFlagBitsEXT s
 }
 
 } // namespace
-
-void require_outside_validation(khaoz_gpu_handle owner) {
-    if (owner == 0)
-        return;
-    for (auto* scope = delivering_on_thread; scope != nullptr; scope = scope->previous) {
-        if (scope->owner == owner) {
-            gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_VALIDATION_REENTRY,
-                        "A validation sink reentered its GPU device", owner);
-        }
-    }
-}
 
 struct validation::message {
     uint32_t error;
@@ -80,12 +56,12 @@ void validation::report(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
 }
 
 void validation::deliver(khaoz_gpu_handle owner, bool skip_if_busy) noexcept {
-    if (delivering_on_thread == nullptr)
+    if (!gpu::validation_delivery::active())
         drain(owner, false, skip_if_busy);
 }
 
 void validation::reserve_teardown(khaoz_gpu_handle owner) {
-    if (delivering_on_thread == nullptr || sink == nullptr)
+    if (!gpu::validation_delivery::active() || sink == nullptr)
         return;
 
     std::unique_lock lock(delivery_mutex_, std::try_to_lock);
@@ -97,7 +73,7 @@ void validation::reserve_teardown(khaoz_gpu_handle owner) {
 }
 
 void validation::cancel_teardown() noexcept {
-    if (delivering_on_thread == nullptr || sink == nullptr)
+    if (!gpu::validation_delivery::active() || sink == nullptr)
         return;
 
     std::lock_guard lock(delivery_mutex_);
@@ -141,7 +117,7 @@ void validation::drain(khaoz_gpu_handle owner, bool finishing, bool skip_if_busy
     }
     while (ordered != nullptr) {
         auto* next = ordered->next;
-        const delivery_scope callback_scope{owner};
+        const gpu::validation_delivery callback_scope{owner};
         sink(context, ordered->error, ordered->id, ordered->name.c_str(), ordered->diagnostic.c_str());
         delete ordered;
         ordered = next;

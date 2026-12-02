@@ -93,10 +93,11 @@ void left_button_down(SDL_WindowID window, std::array<float, 2> position) {
     REQUIRE(SDL_PushEvent(&event));
 }
 
-void wheel(SDL_WindowID window) {
+void wheel(SDL_WindowID window, SDL_MouseWheelDirection direction = SDL_MOUSEWHEEL_NORMAL) {
     SDL_Event event{};
     event.wheel.type = SDL_EVENT_MOUSE_WHEEL;
     event.wheel.windowID = window;
+    event.wheel.direction = direction;
     event.wheel.x = 0.25f;
     event.wheel.y = -0.75f;
     event.wheel.mouse_x = 14;
@@ -298,7 +299,8 @@ TEST_CASE("WindowAbiFocusRepeatCapture") {
     SDL_SetModState(SDL_KMOD_LCTRL);
     wheel(id);
     SDL_SetModState(SDL_KMOD_NONE);
-    wheel(id);
+    // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2021
+    wheel(id, SDL_MOUSEWHEEL_FLIPPED);
     motion(id, {32, 33, 2, 3});
     left_button_down(id, {40, 45});
     khaoz_platform_result result{};
@@ -323,12 +325,14 @@ TEST_CASE("WindowAbiFocusRepeatCapture") {
     CHECK(batch.events[3].kind == KHAOZ_PLATFORM_EVENT_TEXT);
     CHECK(batch.events[4].kind == KHAOZ_PLATFORM_EVENT_WHEEL);
     CHECK(batch.events[4].modifiers == KHAOZ_PLATFORM_MOD_CONTROL);
-    CHECK(batch.events[4].dx == 0.25f);
+    CHECK(batch.events[4].dx == -0.25f);
     CHECK(batch.events[4].dy == -0.75f);
     CHECK(batch.events[4].x == 14);
     CHECK(batch.events[4].y == 19);
     CHECK(batch.events[5].kind == KHAOZ_PLATFORM_EVENT_WHEEL);
     CHECK(batch.events[5].modifiers == 0);
+    CHECK(batch.events[5].dx == -0.25f);
+    CHECK(batch.events[5].dy == -0.75f);
     CHECK(batch.events[6].kind == KHAOZ_PLATFORM_EVENT_MOUSE_MOVE);
     CHECK(batch.events[6].x == 32);
     CHECK(batch.events[6].y == 33);

@@ -108,6 +108,7 @@ enum class gpu_fixture_command : uint8_t {
     omit_instance_extensions,
     fail_next_instance_creation,
     omit_instance_layers,
+    lose_next_counter_read,
     observe_setup_texture,
     observe_upload_target,
     enable_legacy_dispatch,

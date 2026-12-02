@@ -1978,6 +1978,12 @@ refused legacy attempts at candidate factory ingress, so the textured scene's bu
 covers both Vulkan providers. See [the native package](../native/README.md#gpu-domain)
 for supported texture formats, validation and runtime requirements.
 
+Headless `Present()` recycles completed frame storage and releases retired resources once their
+submissions complete. It leaves queued setup work alone and returns while GPU work is pending.
+Even when idle, `Present()` checks for device loss and reports it through `Diagnostics.IsDeviceLost`.
+`Present()` throws `ObjectDisposedException` after disposal. Headless `ResizeSwapchain()`
+has no effect, including during teardown.
+
 Compiled compute requests reach the shared native shader contract for payload validation.
 Bindings use logical descriptor sets and slots. Distinct SPIR-V slots can share a reflected
 Metal index. Malformed requests report `ShaderValidationArgumentException` with the relevant
@@ -1987,6 +1993,11 @@ request, with its program ID, variant and factory type. The shared native pipeli
 and dispatch entries report `CandidateFeatureUnavailable` with the refusing operation as
 `FeatureName` for valid work. Their admission checks preserve the relevant binding, slot and
 recording refusals. Compute capability remains disabled.
+
+Engine test hosts opt into provider selection before discovery with `KE_VULKAN_TEST_PROVIDER=control`
+or `candidate`. Each value runs in its own process, including the textured golden. The published
+TestKit and application registration use the managed provider by default. See [cross-platform testing](../docs/CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml)
+for the hosted selector, stage checks and receipts.
 
 A candidate write map waits for the staging resource's last submitted use before exposing
 host memory. The wait targets that submission and runs outside the device lock.

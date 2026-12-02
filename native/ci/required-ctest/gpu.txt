@@ -3,6 +3,9 @@ gpu.Abi.DeviceDescribeRejectsShortOutputWithoutWriting
 gpu.Abi.DeviceDescribeRejectsWrongOutputVersionWithoutWriting
 gpu.Abi.DescriptorVersion
 gpu.Abi.InvalidDevice
+gpu.Abi.FrameBoundaryRoutesToTheOwningBackend
+gpu.Abi.FrameBoundaryRejectsAStaleDevice
+gpu.Abi.FrameBoundaryRejectsAResourceHandle
 gpu.Abi.LoaderUnavailable
 gpu.Abi.LayoutTrackerKeepsDepthStencilCoupled
 gpu.Abi.VertexReflectionEvaluatesSignedAndBooleanDefaults
@@ -96,6 +99,7 @@ gpu.Wait.PollAndReadDoNotWaitBehindSubmission
 gpu.Wait.ValidationSinkRunsOutsideSubmissionLock
 gpu.Wait.ValidationSinksCanCreateBuffersOnEachOthersDevices
 gpu.Wait.ValidationSinksCannotDestroyAnotherDeliveringDevice
+gpu.Wait.FinalValidationSinkRefusesSameDeviceFrameBoundary
 gpu.Wait.ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice
 gpu.Wait.OrdinaryTextureMapDeliversValidation
 gpu.Wait.OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice

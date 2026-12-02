@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json.Nodes;
 using KhaozEngine.MapDoc;
 using Xunit;
@@ -104,31 +105,34 @@ public sealed partial class NativeDocumentTests
         Assert.Throws<MapDocumentException>(() => { MapDocumentFile.SaveText(doc); });
     }
 
-    public static IEnumerable<object[]> InvalidNativeMutations()
+    static readonly Dictionary<string, Action<MapDocument>> InvalidMutations = new()
     {
-        yield return new object[] { (Action<MapDocument>)(doc => doc.NativeAssets = null!) };
-        yield return new object[] { (Action<MapDocument>)(doc => doc.NativeAssets.Add(null!)) };
-        yield return new object[] { (Action<MapDocument>)(doc => doc.NativeAssets.Add(new MapAssetRef(null!, "inn.json", "abc", 1))) };
-        yield return new object[] { (Action<MapDocument>)(doc => doc.NativeAssets.Add(new MapAssetRef("inn", null!, "abc", 1))) };
-        yield return new object[] { (Action<MapDocument>)(doc => doc.NativeAssets.Add(new MapAssetRef("inn", "inn.json", null!, 1))) };
-        yield return new object[] { (Action<MapDocument>)(doc => doc.NativeAssets.Add(new MapAssetRef("", "inn.json", "abc", 1))) };
-        yield return new object[] { (Action<MapDocument>)(doc => doc.NativeAssets.Add(new MapAssetRef("inn", "", "abc", 1))) };
-        yield return new object[] { (Action<MapDocument>)(doc => doc.NativeAssets.Add(new MapAssetRef("inn", "inn.json", "", 1))) };
-        yield return new object[] { (Action<MapDocument>)(doc => doc.NativeAssets.Add(new MapAssetRef("inn", "inn.json", "abc", 0))) };
-        yield return new object[] { (Action<MapDocument>)(doc => doc.NativeAssets.Add(new MapAssetRef("inn", "inn.json", "abc", -1))) };
-        yield return new object[] { (Action<MapDocument>)(doc => doc.ResolverIdentity = new MapResolverIdentityDoc(0, 1)) };
-        yield return new object[] { (Action<MapDocument>)(doc => doc.ResolverIdentity = new MapResolverIdentityDoc(-1, 1)) };
-        yield return new object[] { (Action<MapDocument>)(doc => doc.ResolverIdentity = new MapResolverIdentityDoc(1, 0)) };
-        yield return new object[] { (Action<MapDocument>)(doc => doc.ResolverIdentity = new MapResolverIdentityDoc(1, -1)) };
-        yield return new object[] { (Action<MapDocument>)(doc => doc.NumericIdHighWaterMark = -1) };
-    }
+        ["null assets"] = doc => doc.NativeAssets = null!,
+        ["null asset"] = doc => doc.NativeAssets.Add(null!),
+        ["null id"] = doc => doc.NativeAssets.Add(new MapAssetRef(null!, "inn.json", "abc", 1)),
+        ["null path"] = doc => doc.NativeAssets.Add(new MapAssetRef("inn", null!, "abc", 1)),
+        ["null hash"] = doc => doc.NativeAssets.Add(new MapAssetRef("inn", "inn.json", null!, 1)),
+        ["empty id"] = doc => doc.NativeAssets.Add(new MapAssetRef("", "inn.json", "abc", 1)),
+        ["empty path"] = doc => doc.NativeAssets.Add(new MapAssetRef("inn", "", "abc", 1)),
+        ["empty hash"] = doc => doc.NativeAssets.Add(new MapAssetRef("inn", "inn.json", "", 1)),
+        ["zero asset version"] = doc => doc.NativeAssets.Add(new MapAssetRef("inn", "inn.json", "abc", 0)),
+        ["negative asset version"] = doc => doc.NativeAssets.Add(new MapAssetRef("inn", "inn.json", "abc", -1)),
+        ["zero resolver payload"] = doc => doc.ResolverIdentity = new MapResolverIdentityDoc(0, 1),
+        ["negative resolver payload"] = doc => doc.ResolverIdentity = new MapResolverIdentityDoc(-1, 1),
+        ["zero resolver version"] = doc => doc.ResolverIdentity = new MapResolverIdentityDoc(1, 0),
+        ["negative resolver version"] = doc => doc.ResolverIdentity = new MapResolverIdentityDoc(1, -1),
+        ["negative numeric high-water mark"] = doc => doc.NumericIdHighWaterMark = -1,
+    };
+
+    public static IEnumerable<object[]> InvalidNativeMutations() =>
+        InvalidMutations.Keys.Select(name => new object[] { name });
 
     [Theory]
     [MemberData(nameof(InvalidNativeMutations))]
-    public void Save_RejectsInvalidNativeMetadata(Action<MapDocument> mutate)
+    public void Save_RejectsInvalidNativeMetadata(string mutation)
     {
         var doc = MapDocumentFile.LoadText(NativeFixtures.AnalyticV3Json());
-        mutate(doc);
+        InvalidMutations[mutation](doc);
         Assert.NotEmpty(MapDocumentValidator.Validate(doc, MapDocRegistry.CreateDefault()));
         Assert.Throws<MapDocumentException>(() => { MapDocumentFile.SaveText(doc); });
     }

@@ -27,7 +27,7 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuFramebuffer fb = f.CreateFramebuffer(null, target);
             using var core = new Render2DCore(gd, fb.Outputs, ownsDevice: false);
             SpriteBatch batch = core.Batch;
-            Texture2D tex = core.CreateTexture(Pixel, 1, 1);
+            using Texture2D tex = core.CreateTexture(Pixel, 1, 1);
             var uv = new Vector4(0f, 0f, 1f, 1f);
             var col = new Color(1f, 1f, 1f, 1f);
 

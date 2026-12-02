@@ -29,7 +29,7 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuFramebuffer fb = f.CreateFramebuffer(null, target);
             using var core = new Render2DCore(gd, fb.Outputs, ownsDevice: false);
             SpriteBatch batch = core.Batch;
-            Texture2D tex = core.CreateTexture(Pixel, 1, 1);
+            using Texture2D tex = core.CreateTexture(Pixel, 1, 1);
             uint slot = (uint)batch.ViewProjSlotBytes;
             Assert.True(slot % 256 == 0, "the dynamic-offset slot stride must be 256-byte aligned for Metal/D3D11/Vulkan");
 

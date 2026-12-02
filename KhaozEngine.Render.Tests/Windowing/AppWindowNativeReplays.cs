@@ -149,13 +149,13 @@ public partial class InputAccumulatorTests
                     var heldPad = Assert.Single(input.Gamepads);
                     Assert.True(heldPad.IsDown(GamepadButton.A));
                     Assert.Equal(new Vector2(0, -1), heldPad.LeftStick);
-                    Assert.Equal(10f, input.HorizontalScrollDelta);
+                    Assert.Equal(-10f, input.HorizontalScrollDelta);
                     Assert.Equal(-30f, input.ScrollDelta);
                     Assert.Equal(40, input.Gestures.Samples.Count);
                     Assert.All(input.Gestures.Samples, sample =>
                     {
                         Assert.Equal(new Vector2(14, 19), sample.PositionPixels);
-                        Assert.Equal(new Vector2(0.25f, -0.75f), sample.ScrollDelta);
+                        Assert.Equal(new Vector2(-0.25f, -0.75f), sample.ScrollDelta);
                         Assert.True(sample.CommandDown);
                     });
                     var consumed = input.WithoutScroll();

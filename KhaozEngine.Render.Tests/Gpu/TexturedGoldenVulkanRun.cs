@@ -30,6 +30,7 @@ internal sealed class TexturedGoldenVulkanRun : IDisposable
 
     internal static TexturedGoldenVulkanRun? Begin(ITestOutputHelper output)
     {
+        if (VulkanTestProvider.ExplicitMode is not null) return null;
         string? mode = Environment.GetEnvironmentVariable(ProviderVariable);
         if (mode is null) return null;
         IGpuBackendProvider provider = mode switch

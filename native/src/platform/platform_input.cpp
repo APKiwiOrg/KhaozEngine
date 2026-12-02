@@ -251,9 +251,10 @@ void Window::route(const SDL_Event& event, uint32_t event_modifiers) {
             break;
         auto wheel = pointer_event(KHAOZ_PLATFORM_EVENT_WHEEL, event_modifiers);
         wheel.code = gestures.installed() ? KHAOZ_PLATFORM_WHEEL_NATIVE_GESTURE : KHAOZ_PLATFORM_WHEEL_FALLBACK_GESTURE;
-        const float direction = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
-        wheel.dx = direction * event.wheel.x;
-        wheel.dy = direction * event.wheel.y;
+        // SDL deltas already follow the OS scroll direction, and FLIPPED only reports that they oppose the device.
+        // GLFW and both gesture hooks count leftward scroll as positive, where SDL counts rightward.
+        wheel.dx = -event.wheel.x;
+        wheel.dy = event.wheel.y;
         if (!captured_) {
             wheel.x = event.wheel.mouse_x;
             wheel.y = event.wheel.mouse_y;

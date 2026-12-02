@@ -365,6 +365,8 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void Register_IsIdempotent()
         {
+            using var scope = new BackendProviderScope(GpuBackendKind.VulkanNative, provider: null);
+            KhaozEngineVulkan.Register();
             IGpuBackendProvider first = GpuBackendProviders.Require(GpuBackendKind.VulkanNative);
 
             KhaozEngineVulkan.Register();

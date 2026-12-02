@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 
@@ -23,13 +24,18 @@ class observed_mutex {
     static_assert(std::atomic<event>::is_always_lock_free);
 
     void signal(event value) noexcept {
-        auto expected = event::observing;
-        if (event_.load(std::memory_order_relaxed) == expected &&
-            event_.compare_exchange_strong(expected, value, std::memory_order_release, std::memory_order_relaxed))
-            event_.notify_all();
+        if (event_.load(std::memory_order_relaxed) != event::observing)
+            return;
+        std::lock_guard lock(observation_mutex_);
+        if (event_.load(std::memory_order_relaxed) == event::observing) {
+            event_.store(value, std::memory_order_relaxed);
+            observation_changed_.notify_all();
+        }
     }
 
     std::atomic<event> event_{event::inactive};
+    std::mutex observation_mutex_;
+    std::condition_variable observation_changed_;
     std::mutex mutex_;
 };
 

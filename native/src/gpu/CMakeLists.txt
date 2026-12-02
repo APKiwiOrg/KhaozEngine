@@ -167,7 +167,8 @@ if(BUILD_TESTING)
         ShaderProgramCreatesModulesAndRetainsDeviceOwnership GraphicsResourceSetWritesBufferImageAndSamplerDescriptors
         GraphicsLayoutRefusesWritableKinds GraphicsLayoutRefusesComputeVisibility)
     if(UNIX)
-        target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp ../../tests/test_gpu_wait_admission.cpp)
+        target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp ../../tests/test_gpu_wait_admission.cpp
+            ../../tests/test_gpu_submission_rejection.cpp)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
         add_library(khaoz_gpu_partial_fixture SHARED ../../tests/gpu_partial_fixture.c)
         set(gpu_exports "${PROJECT_SOURCE_DIR}/exports/gpu.txt")
@@ -204,6 +205,9 @@ if(BUILD_TESTING)
             FinalValidationSinkRefusesSameDeviceFrameBoundary
             ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice OrdinaryTextureMapDeliversValidation
             OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice
+            RejectedUploadRetriesReleaseEachRecording
+            FiniteRetirementLeavesALaterRejectionToItsSubmitter
+            TeardownWaitsForRejectedUploadCleanup
             FencedTextureMapWinsWhileOrdinaryMapFlushesSetup RevokedTextureMapReleasesItsStagingLeaseOutsideTheDeviceGate
             EarlierCompletionRemainsReadableWhileTheDriverAdmitsAnIndependentSubmit
             TimestampPollDefersPendingValidationDelivery TimestampTailFollowsFinalizationAndHostAvailabilityFollowsDeviceIdle

@@ -48,6 +48,8 @@ struct resolve_textures {
 
 using dispatch_groups = std::array<uint32_t, 3>;
 
+enum class timestamp_call_access : uint8_t { blocking, bounded };
+
 class backend_device {
   public:
     virtual ~backend_device() = default;
@@ -89,8 +91,8 @@ class backend_device {
     virtual void require_compute_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands);
 
   public:
-    virtual bool acquire_timestamp_call() noexcept { return true; }
-    virtual void release_timestamp_call() noexcept {}
+    virtual bool acquire_timestamp_call(timestamp_call_access) noexcept { return true; }
+    virtual void release_timestamp_call(timestamp_call_access) noexcept {}
 
   protected:
     backend_device() = default;

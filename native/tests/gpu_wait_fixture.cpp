@@ -6,6 +6,7 @@
 #include "gpu_portability_profile.hpp"
 #include "gpu_timestamp_wait_profile.hpp"
 #include "gpu_transfer_source_observer.hpp"
+#include "gpu_upload_lifetime.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -52,6 +53,9 @@ struct geometry_lifetime_observer {
 };
 geometry_lifetime_observer geometry_observer;
 khaoz::gpu::test::transfer_source_observer transfer_source;
+khaoz::gpu::test::upload_lifetime upload;
+bool update_returned{};
+bool idle_returned{};
 bool lose_submit{};
 std::atomic_bool lose_counter{};
 bool fail_idle{};
@@ -156,6 +160,8 @@ VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSub
         changed.notify_all();
         changed.wait(lock, [] { return !hold_submit; });
     }
+    if (upload.result != VK_SUCCESS)
+        return std::exchange(upload.result, VK_SUCCESS);
     if (std::exchange(report_during_submit, false))
         report_validation_error();
     if (count != 1 || submits->waitSemaphoreInfoCount != 0)
@@ -239,6 +245,8 @@ VKAPI_ATTR VkResult VKAPI_CALL idle(VkDevice device) {
     if (status == VK_SUCCESS) {
         std::lock_guard lock(control);
         timestamps.idle();
+        idle_returned = true;
+        changed.notify_all();
     }
     return status;
 }
@@ -710,6 +718,7 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source,
         std::lock_guard lock(control);
         if (count != 0)
             transfer_source.observe(source);
+        upload.copied({.staging = source, .target = target});
         if (write_observer.armed && count != 0) {
             const auto& write = regions[0];
             const bool ordered = command == write_observer.command &&
@@ -753,11 +762,12 @@ VKAPI_ATTR void VKAPI_CALL bind_index_buffer(VkCommandBuffer command, VkBuffer b
 VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, const VkAllocationCallbacks* allocator) {
     {
         std::unique_lock lock(control);
-        if (hold_buffer_destroy) {
+        if (hold_buffer_destroy && !buffer_destroy_entered) {
             buffer_destroy_entered = true;
             changed.notify_all();
             changed.wait(lock, [] { return !hold_buffer_destroy; });
         }
+        upload.destroy_buffer(buffer);
         transfer_source.destroy(buffer);
         if (buffer == geometry_observer.vertex)
             geometry_observer.lifetime.vertex_live = false;
@@ -765,6 +775,25 @@ VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, cons
             geometry_observer.lifetime.index_live = false;
     }
     find<PFN_vkDestroyBuffer>(device, "vkDestroyBuffer")(device, buffer, allocator);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_command_pool(VkDevice device, const VkCommandPoolCreateInfo* desc,
+                                                   const VkAllocationCallbacks* allocator, VkCommandPool* pool) {
+    const auto result = find<PFN_vkCreateCommandPool>(device, "vkCreateCommandPool")(device, desc, allocator, pool);
+    if (result == VK_SUCCESS) {
+        std::lock_guard lock(control);
+        upload.allocated(*pool);
+    }
+    return result;
+}
+
+VKAPI_ATTR void VKAPI_CALL destroy_command_pool(VkDevice device, VkCommandPool pool,
+                                                const VkAllocationCallbacks* allocator) {
+    {
+        std::lock_guard lock(control);
+        upload.destroy_pool(pool);
+    }
+    find<PFN_vkDestroyCommandPool>(device, "vkDestroyCommandPool")(device, pool, allocator);
 }
 
 void require_fixture_device(VkDevice device) {
@@ -840,6 +869,10 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(bind_vertex_buffers);
     if (symbol == "vkCmdBindIndexBuffer")
         return entry_point<PFN_vkVoidFunction>(bind_index_buffer);
+    if (symbol == "vkCreateCommandPool")
+        return entry_point<PFN_vkVoidFunction>(create_command_pool);
+    if (symbol == "vkDestroyCommandPool")
+        return entry_point<PFN_vkVoidFunction>(destroy_command_pool);
     if (symbol == "vkDestroyBuffer")
         return entry_point<PFN_vkVoidFunction>(destroy_buffer);
     if (symbol == "vkCreateImageView")
@@ -895,7 +928,11 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::fail_next_idle:
         fail_idle = true;
         break;
+    case gpu_fixture_command::await_idle_return:
+        changed.wait(lock, [] { return idle_returned; });
+        break;
     case gpu_fixture_command::hold_blocking_wait:
+        idle_returned = false;
         hold_wait = true;
         wait_entered = false;
         break;
@@ -932,7 +969,24 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         hold_submit = false;
         changed.notify_all();
         break;
+    case gpu_fixture_command::observe_upload:
+        upload.arm(VK_SUCCESS);
+        break;
+    case gpu_fixture_command::reject_host_oom:
+        upload.arm(VK_ERROR_OUT_OF_HOST_MEMORY);
+        break;
+    case gpu_fixture_command::reject_device_oom:
+        upload.arm(VK_ERROR_OUT_OF_DEVICE_MEMORY);
+        break;
+    case gpu_fixture_command::update_returned:
+        update_returned = true;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::await_cleanup_or_return:
+        changed.wait(lock, [] { return update_returned || buffer_destroy_entered; });
+        break;
     case gpu_fixture_command::hold_buffer_destroy:
+        update_returned = false;
         hold_buffer_destroy = true;
         buffer_destroy_entered = false;
         break;
@@ -1235,4 +1289,9 @@ vkGetDeviceProcAddr(VkDevice device, const char* name) {
         return nullptr;
     const auto query = entry_point<PFN_vkGetDeviceProcAddr>(instance_proc(held_instance, "vkGetDeviceProcAddr"));
     return query == nullptr ? nullptr : query(device, name);
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_upload_state_read(gpu_fixture_upload_state* out) {
+    std::lock_guard lock(control);
+    *out = upload.state;
 }

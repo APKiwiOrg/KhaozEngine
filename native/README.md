@@ -271,9 +271,28 @@ submission release the device lock before calling Vulkan. Timestamp encoding kee
 access to its list while the driver call runs outside the device lock. Accepted submissions
 publish fence and timestamp completion together. A drain takes its setup batch at admission
 and flushes it through the queue gate without reacquiring the device lock. Finite drains
-use try-locks for admission, submit retention and retirement. When one of these gates is
+use try-locks for admission, reservation and retirement. When one of these gates is
 busy, they return Pending and retain sealed setup and accepted recordings for the next
 drain. The timeout bounds GPU waiting.
+
+The queue gate serializes submitters. Before calling the driver, the submitter reserves an
+empty retirement slot for the next timeline value under the retirement gate. The caller
+owns the recording throughout the call. On acceptance the submitter fills the slot before
+publishing the value. Host or device allocation failure rejects the reservation and leaves
+the slot empty for retry. The caller releases an immediate upload outside the queue and
+state gates under a device activity lease. A sealed setup or public command list keeps its
+own retry reference. An ambiguous driver failure retains the recording for teardown.
+Polling or waiting marks accepted values completed only through the published cutoff.
+At retirement admission, the completed cutoff identifies a fixed prefix of accepted values.
+Any release point may remove members of this prefix under the retirement gate. A retry can
+reuse only an unpublished value beyond the cutoff. Retirement releases recordings outside
+the gates under the activity lease. Teardown releases the remainder after quiescing callers
+and establishing idle or device loss. Timestamp polls and drains use shared lifetime
+leases. Only teardown takes exclusive ownership, after closing admission. These leases
+let a bounded call leave without waiting to notify a condition variable. Teardown waits
+on a condition variable for the remaining counted operations. Native wait observation
+uses condition variables to preserve the Windows runtime import floor.
+
 On MoltenVK an unbounded drain covering timestamp work waits with `vkDeviceWaitIdle` to
 include host query publication. Successful drains collect recordings through their captured
 timeline value. Driver submission and destruction run as CPU work outside the wait budget.

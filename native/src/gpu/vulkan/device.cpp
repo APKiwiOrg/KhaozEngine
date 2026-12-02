@@ -293,7 +293,14 @@ void device::report_driver_failure(const char* operation, VkResult result) noexc
 
 device::active_operation::active_operation(device& owner) : owner_(owner) { ++owner_.active_operations_; }
 
-device::active_operation::~active_operation() { owner_.release_timestamp_call(); }
+device::active_operation::~active_operation() { owner_.release_activity(); }
+
+void device::release_activity() noexcept {
+    if (--active_operations_ == 0 && is_closing()) {
+        std::lock_guard lock(activity_mutex_);
+        activity_finished_.notify_one();
+    }
+}
 
 device::unlocked_operation::unlocked_operation(device& owner, device_state_lock& lock) : active_(owner), lock_(lock) {
     lock_.unlock();
@@ -325,9 +332,17 @@ void device::close(device_state_lock& lock) {
 
     if (result == VK_ERROR_DEVICE_LOST)
         publish_fault(result);
-    for (auto count = active_operations_.load(); count != 0; count = active_operations_.load()) {
+    lock.unlock();
+    {
+        const std::unique_lock readers(query_and_drain_lifetime_);
+    }
+    lock.lock();
+    while (active_operations_.load() != 0) {
         lock.unlock();
-        active_operations_.wait(count);
+        {
+            std::unique_lock activity(activity_mutex_);
+            activity_finished_.wait(activity, [&] { return active_operations_.load() == 0; });
+        }
         lock.lock();
     }
 }

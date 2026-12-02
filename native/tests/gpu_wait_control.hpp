@@ -49,6 +49,18 @@ class wait_control {
         return read();
     }
 
+    void complete_submitted_work() const {
+        // POSIX defines dlsym conversion to the named function's declared type.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto complete = reinterpret_cast<int32_t (*)()>(dlsym(module_, "gpu_fixture_complete_submitted_work"));
+        REQUIRE(complete != nullptr);
+        REQUIRE(complete() == 0);
+    }
+
+    gpu_fixture_upload_state upload_state() const {
+        return observe<gpu_fixture_upload_state>("gpu_fixture_upload_state_read");
+    }
+
     bool timestamp_tail_ordered() const {
         // POSIX defines the function pointer conversion for dlsym.
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)

@@ -75,11 +75,11 @@ class query_backend : public backend_device {
             on_poll();
         return result;
     }
-    bool acquire_timestamp_call() noexcept override {
+    bool acquire_timestamp_call(timestamp_call_access) noexcept override {
         ++timestamp_calls;
         return true;
     }
-    void release_timestamp_call() noexcept override {
+    void release_timestamp_call(timestamp_call_access) noexcept override {
         --timestamp_calls;
         timestamp_calls.notify_all();
     }

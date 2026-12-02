@@ -210,17 +210,26 @@ gpu::timestamp_read device::try_resolve_timestamps(const gpu::timestamp_poll_req
     return pool.read();
 }
 
-bool device::acquire_timestamp_call() noexcept {
-    ++active_operations_;
+bool device::acquire_timestamp_call(gpu::timestamp_call_access access) noexcept {
+    if (is_closing())
+        return false;
+    if (access == gpu::timestamp_call_access::bounded) {
+        if (!query_and_drain_lifetime_.try_lock_shared())
+            return false;
+    } else {
+        ++active_operations_;
+    }
     if (!is_closing())
         return true;
-    release_timestamp_call();
+    release_timestamp_call(access);
     return false;
 }
 
-void device::release_timestamp_call() noexcept {
-    if (--active_operations_ == 0)
-        active_operations_.notify_all();
+void device::release_timestamp_call(gpu::timestamp_call_access access) noexcept {
+    if (access == gpu::timestamp_call_access::bounded)
+        query_and_drain_lifetime_.unlock_shared();
+    else
+        release_activity();
 }
 
 void recording::begin_timestamps(const std::shared_ptr<vulkan_timestamp_pool>& pool,

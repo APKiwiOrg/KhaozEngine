@@ -111,6 +111,21 @@ uint64_t device::submit_recording(device_state_lock& lock, const std::shared_ptr
     return index;
 }
 
+device::retirement_slot* device::reserve_retirement(uint64_t sequence, gate_access access) {
+    std::unique_lock retirement(retirement_mutex_, std::defer_lock);
+    if (access == gate_access::bounded) {
+        if (!retirement.try_lock())
+            return nullptr;
+    } else {
+        retirement.lock();
+    }
+
+    // A rejected attempt leaves its unpublished slot empty for the next attempt at this value.
+    if (pending_.empty() || pending_.back().sequence != sequence)
+        pending_.emplace_back(sequence);
+    return &pending_.back();
+}
+
 uint64_t device::submit_to_queue(const std::shared_ptr<recording>& work, gate_access access) {
     const auto submitted = submitted_.load();
     if (submitted == std::numeric_limits<uint64_t>::max()) {
@@ -131,28 +146,17 @@ uint64_t device::submit_to_queue(const std::shared_ptr<recording>& work, gate_ac
 
     poll();
     require_unfaulted(fault());
-    std::list<submitted_recording> queued;
-    auto& entry = queued.emplace_back(work, index);
-    {
-        std::unique_lock retirement(retirement_mutex_, std::defer_lock);
-        if (access == gate_access::bounded) {
-            if (!retirement.try_lock())
-                return 0;
-        } else {
-            retirement.lock();
-        }
-        pending_.splice(pending_.end(), queued);
-    }
+    auto* slot = reserve_retirement(index, access);
+    if (slot == nullptr)
+        return 0;
     const VkResult result = api.vkQueueSubmit2(queue_, 1, &submission, VK_NULL_HANDLE);
-    // An out-of-memory submit did not consume the command buffer.
-    const bool may_have_consumed = result != VK_ERROR_OUT_OF_HOST_MEMORY && result != VK_ERROR_OUT_OF_DEVICE_MEMORY;
-    if (result != VK_SUCCESS) {
-        if (may_have_consumed)
+    if (result != VK_ERROR_OUT_OF_HOST_MEMORY && result != VK_ERROR_OUT_OF_DEVICE_MEMORY) {
+        // Retirement cannot reach this slot until the submitter publishes its timeline value.
+        slot->work = work;
+        if (result != VK_SUCCESS)
             publish_fault(result);
-        else
-            entry.rejected.store(true);
-        queue_check(result, {"vkQueueSubmit2", "Could not submit GPU work"});
     }
+    queue_check(result, {"vkQueueSubmit2", "Could not submit GPU work"});
     return index;
 }
 
@@ -167,7 +171,7 @@ void device::query_completion(uint64_t cutoff) {
     uint64_t through{};
     queue_check(api.vkGetSemaphoreCounterValue(handle, timeline_, &through),
                 {"vkGetSemaphoreCounterValue", "Could not poll GPU completion"});
-    // The driver can signal a submission before its recording enters the retirement queue.
+    // The driver can signal a submission before the submitter publishes its timeline value.
     observe_completion(std::min(through, cutoff));
 }
 
@@ -178,8 +182,13 @@ bool device::drain(submission_admission admission, uint64_t timeout_ns) {
     require_live();
 
     const bool unbounded = timeout_ns == std::numeric_limits<uint64_t>::max();
+    std::shared_lock lifetime(query_and_drain_lifetime_, std::defer_lock);
+    if (unbounded) {
+        lifetime.lock();
+    } else if (!lifetime.try_lock()) {
+        return false;
+    }
     detach_texture_setup();
-    const active_operation active{*this};
     admission.state.unlock();
     if (!flush_detached_texture_setup(unbounded ? gate_access::blocking : gate_access::bounded))
         return false;
@@ -280,17 +289,16 @@ bool device::retire_recordings(uint64_t cutoff, gate_access access) noexcept {
     };
     if (!admit())
         return false;
-    for (auto remaining = pending_.size(); remaining != 0 && !pending_.empty(); --remaining) {
-        const bool rejected = pending_.front().rejected.load();
-        if (!rejected && pending_.front().sequence > cutoff)
-            break;
+    while (!pending_.empty() && pending_.front().sequence <= cutoff) {
+        const bool last = pending_.front().sequence == cutoff;
         auto work = std::move(pending_.front().work);
         pending_.pop_front();
         retirement.unlock();
-        if (!rejected)
-            work->recycle_uploads();
+        work->recycle_uploads();
         work.reset();
-        if (remaining > 1 && !admit())
+        if (last)
+            return true;
+        if (!admit())
             return false;
     }
     return true;

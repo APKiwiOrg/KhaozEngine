@@ -52,6 +52,13 @@ struct gpu_fixture_mipmap_state {
     bool adjacent_blits_ordered;
 };
 
+struct gpu_fixture_upload_state {
+    bool pool_live;
+    bool staging_live;
+    bool target_live;
+    bool released_by_submitter;
+};
+
 enum class gpu_fixture_command : uint8_t {
     lose_next_submit,
     fail_next_idle,
@@ -118,4 +125,10 @@ enum class gpu_fixture_command : uint8_t {
     hold_buffer_destroy,
     await_buffer_destroy,
     release_buffer_destroy,
+    observe_upload,
+    reject_host_oom,
+    reject_device_oom,
+    update_returned,
+    await_cleanup_or_return,
+    await_idle_return,
 };

@@ -1988,6 +1988,10 @@ and dispatch entries report `CandidateFeatureUnavailable` with the refusing oper
 `FeatureName` for valid work. Their admission checks preserve the relevant binding, slot and
 recording refusals. Compute capability remains disabled.
 
+If Vulkan rejects an immediate buffer update for host or device memory exhaustion,
+the candidate releases the upload's command pool, staging storage and buffer reference
+before returning the error. The caller can retry without an intervening drain.
+
 A candidate write map waits for the staging resource's last submitted use before exposing
 host memory. The wait targets that submission and runs outside the device lock.
 The managed Vulkan write map has no GPU wait, so callers using it must avoid overlapping

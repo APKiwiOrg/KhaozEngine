@@ -1,5 +1,6 @@
 #include "backend_device.hpp"
 #include "dispatch.hpp"
+#include "validation_delivery.hpp"
 
 namespace khaoz::gpu {
 
@@ -15,6 +16,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v3(khaoz_gpu_handle owner, kha
                                                      khaoz_gpu_refusal* refusal) {
     using namespace khaoz::gpu;
     return call(refusal, [&] {
+        validation_delivery::require_outside(owner);
         const auto backend = registry().get<backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE);
         static_cast<void>(descriptor(input));
         *input = backend->describe_capabilities(owner);

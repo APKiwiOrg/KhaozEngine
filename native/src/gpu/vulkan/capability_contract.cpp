@@ -3,8 +3,7 @@
 
 namespace khaoz::vulkan {
 
-khaoz_gpu_device_info_v3 device::describe_capabilities(khaoz_gpu_handle owner) {
-    require_outside_validation(owner);
+khaoz_gpu_device_info_v3 device::describe_capabilities(khaoz_gpu_handle) {
     std::lock_guard lock(mutex);
 
     khaoz_gpu_device_info_v3 result{};
@@ -26,7 +25,6 @@ khaoz_gpu_device_info_v3 device::describe_capabilities(khaoz_gpu_handle owner) {
 
 gpu::resolve_textures device::inspect_resolve(gpu::resolve_recording recording,
                                               const khaoz_gpu_texture_resolve_desc& request) {
-    require_outside_validation(recording.owner);
     std::lock_guard lock(mutex);
     require_live();
     const auto list = commands_for(recording.owner, recording.commands);

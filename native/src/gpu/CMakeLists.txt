@@ -32,11 +32,11 @@ if(BUILD_TESTING)
             --case-sensitive=true --test-suite=GpuFrameBoundary "--test-case=${case}")
     endforeach()
     foreach(case CapabilityDescriptionRoutesToTheOwner CapabilityDescriptionReportsDefaultBackendRefusal
-        CapabilityDescriptionRejectsStaleDevice
+        CapabilityDescriptionRejectsValidationReentry CapabilityDescriptionRejectsStaleDevice
         CapabilityDescriptionRejectsWrongKind CapabilityDescriptionRejectsWrongSize CapabilityDescriptionRejectsWrongVersion
         ResolveRoutesBothStoreActions ResolveReportsDefaultBackendRefusal ResolveRejectsWrongSize ResolveRejectsWrongVersion
         ResolveRejectsStaleTexture ResolveRejectsWrongKind ResolveRejectsForeignTexture ResolveRejectsNonBooleanPreservation
-        ResolveRejectsAnInactiveRecording ResolveRejectsShapeMismatch)
+        ResolveRejectsValidationReentry ResolveRejectsAnInactiveRecording ResolveRejectsShapeMismatch)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuCapabilityContract "--test-case=${case}")
     endforeach()

@@ -149,7 +149,8 @@ destination texture handles. It resolves color mip zero and layer zero from a mu
 render target to a single-sample texture of the same dimensions and format. A
 `preserve_source` value of one preserves every source sample. Zero permits discarding them.
 The shared entry checks the handle kinds, ownership, record header and texture shape
-before dispatch. The Vulkan candidate reports one sample and refuses explicit resolve.
+before dispatch. Both entries refuse reentry from a validation sink delivering for the same
+device. The Vulkan candidate reports one sample and refuses explicit resolve.
 
 Texture setup batches initial layout transitions and uploads until the next submit, map or drain.
 Mip generation supports partial or full sampled 2D color chains with one layer and one sample.

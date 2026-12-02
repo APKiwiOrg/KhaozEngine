@@ -8,6 +8,7 @@ gpu.Abi.FrameBoundaryRejectsAStaleDevice
 gpu.Abi.FrameBoundaryRejectsAResourceHandle
 gpu.Abi.CapabilityDescriptionRoutesToTheOwner
 gpu.Abi.CapabilityDescriptionReportsDefaultBackendRefusal
+gpu.Abi.CapabilityDescriptionRejectsValidationReentry
 gpu.Abi.CapabilityDescriptionRejectsStaleDevice
 gpu.Abi.CapabilityDescriptionRejectsWrongKind
 gpu.Abi.CapabilityDescriptionRejectsWrongSize
@@ -20,6 +21,7 @@ gpu.Abi.ResolveRejectsStaleTexture
 gpu.Abi.ResolveRejectsWrongKind
 gpu.Abi.ResolveRejectsForeignTexture
 gpu.Abi.ResolveRejectsNonBooleanPreservation
+gpu.Abi.ResolveRejectsValidationReentry
 gpu.Abi.ResolveRejectsAnInactiveRecording
 gpu.Abi.ResolveRejectsShapeMismatch
 gpu.Abi.LoaderUnavailable

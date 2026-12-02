@@ -2,6 +2,7 @@
 
 #include "gpu/backend_device.hpp"
 #include "gpu/dispatch.hpp"
+#include "gpu/validation_delivery.hpp"
 
 #include <memory>
 
@@ -82,6 +83,15 @@ TEST_SUITE("GpuCapabilityContract") {
         auto info = record<khaoz_gpu_device_info_v3>();
         CHECK(khaoz_gpu_device_describe_v3(live.owner, &info, &live.refusal) == KHAOZ_ERROR_UNSUPPORTED);
         CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
+        CHECK(live.refusal.subject == live.owner);
+    }
+
+    TEST_CASE("CapabilityDescriptionRejectsValidationReentry") {
+        fixture live;
+        auto info = record<khaoz_gpu_device_info_v3>();
+        const validation_delivery callback{live.owner};
+        CHECK(khaoz_gpu_device_describe_v3(live.owner, &info, &live.refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_VALIDATION_REENTRY));
         CHECK(live.refusal.subject == live.owner);
     }
 
@@ -194,6 +204,14 @@ TEST_SUITE("GpuCapabilityContract") {
         CHECK(live.resolve() == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_INVALID_ARGUMENT));
         CHECK(live.refusal.invalid_value == live.request.preserve_source);
+    }
+
+    TEST_CASE("ResolveRejectsValidationReentry") {
+        fixture live;
+        const validation_delivery callback{live.owner};
+        CHECK(live.resolve() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_VALIDATION_REENTRY));
+        CHECK(live.refusal.subject == live.owner);
     }
 
     TEST_CASE("ResolveRejectsAnInactiveRecording") {

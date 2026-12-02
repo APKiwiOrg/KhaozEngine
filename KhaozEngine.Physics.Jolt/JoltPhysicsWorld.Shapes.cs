@@ -8,6 +8,7 @@ public sealed partial class JoltPhysicsWorld
 {
     private const uint DefaultQueryLayer = 1;
     private readonly Dictionary<int, khaoz_installed_shape> _statics = [];
+    internal Dictionary<int, khaoz_installed_shape> InstalledStatics => _statics;
     private int _nextBodyId = 1;
 
     public StaticHandle AddStatic(PhysicsShape shape, Pose pose, PhysicsMaterial? material = null)
@@ -55,6 +56,7 @@ public sealed partial class JoltPhysicsWorld
             body = new khaoz_reference { token = installed.body },
         });
         _statics.Remove(handle.Value);
+        _proofEvidence.Retire(installed.shape);
         _geometryGeneration = generation;
         _staticGeneration = revision;
     }
@@ -74,17 +76,30 @@ public sealed partial class JoltPhysicsWorld
             RefreshFaultState();
             PhysicsBatch.Check(status, error);
         }
+        _proofEvidence.RegisterSource(result.shape, inputs.Authored);
         return result;
     }
 
     internal khaoz_geometry_leaf[] CopyShapeLeaves(ulong shape)
         => CopyShapeGeometry<khaoz_geometry_leaf>(shape, khaoz_geometry_kind.KHAOZ_GEOMETRY_LEAF);
 
+    internal khaoz_geometry_manifest[] CopyShapeManifest(ulong shape)
+        => CopyShapeGeometry<khaoz_geometry_manifest>(shape, khaoz_geometry_kind.KHAOZ_GEOMETRY_MANIFEST);
+
+    internal khaoz_geometry_face[] CopyShapeFaces(ulong shape)
+        => CopyShapeGeometry<khaoz_geometry_face>(shape, khaoz_geometry_kind.KHAOZ_GEOMETRY_FACE);
+
+    internal khaoz_geometry_vertex[] CopyShapeVertices(ulong shape)
+        => CopyShapeGeometry<khaoz_geometry_vertex>(shape, khaoz_geometry_kind.KHAOZ_GEOMETRY_VERTEX);
+
+    internal khaoz_geometry_triangle[] CopyShapeTriangles(ulong shape)
+        => CopyShapeGeometry<khaoz_geometry_triangle>(shape, khaoz_geometry_kind.KHAOZ_GEOMETRY_TRIANGLE);
+
     private T[] CopyShapeGeometry<T>(ulong shape, khaoz_geometry_kind kind) where T : unmanaged
     {
         using var read = EnterQuery();
         T[] records = [];
-        CopyNativeRecords(shape, (uint)kind, shapeGeometry: true, ref records);
+        CopyEvidence(shape, (uint)kind, shapeGeometry: true, ref records);
         return records;
     }
 
@@ -95,6 +110,13 @@ public sealed partial class JoltPhysicsWorld
         CopyTick((ulong)_geometryGeneration,
             (khaoz_record_kind)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS, ref records);
         return records;
+    }
+
+    internal ReadOnlySpan<khaoz_leaf_bounds> CopyLiveLeafBounds(ref khaoz_leaf_bounds[] records)
+    {
+        using var read = EnterQuery();
+        return CopyTick((ulong)_geometryGeneration,
+            (khaoz_record_kind)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS, ref records).Span;
     }
 
     private khaoz_operation_result Apply<T>(khaoz_operation_tag tag, T payload) where T : unmanaged

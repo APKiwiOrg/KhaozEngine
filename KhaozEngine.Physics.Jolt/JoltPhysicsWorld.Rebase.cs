@@ -32,6 +32,8 @@ public sealed partial class JoltPhysicsWorld
 
         long generation = checked(_geometryGeneration + 1);
         long staticGeneration = checked(_staticGeneration + 1);
+        if (!_proofEvidence.TryStageRebase(newOrigin, generation, out var proof))
+            throw new PhysicsEvidencePublicationException(pendingTick: null, generation);
         _pendingReadback.Reserve(_evidence.Bodies.Length, _evidence.Contacts.Length);
         var bodies = _pendingReadback.Bodies.AsMemory(0, _evidence.Bodies.Length);
         var contacts = _pendingReadback.Contacts.AsMemory(0, _evidence.Contacts.Length);
@@ -47,6 +49,7 @@ public sealed partial class JoltPhysicsWorld
             PhysicsBatch.Check(status);
         }
 
+        _proofEvidence.Published(generation, proof);
         (_completedReadback, _pendingReadback) = (_pendingReadback, _completedReadback);
         _evidence = new TickEvidence(_evidence.Tick, bodies, contacts);
         _geometryGeneration = generation;

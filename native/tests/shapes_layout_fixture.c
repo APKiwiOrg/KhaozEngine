@@ -37,6 +37,8 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_shapes_layout(uint32_t record, uint32_t
          OFFSET(query_result, fields), OFFSET(query_result, mobility), OFFSET(query_result, leaf_id),
          OFFSET(query_result, feature_id), OFFSET(query_result, distance), OFFSET(query_result, normal),
          OFFSET(query_result, witness)},
+        {4, SIZE(geometry_manifest), OFFSET(geometry_manifest, leaf_id), OFFSET(geometry_manifest, kind),
+         OFFSET(geometry_manifest, feature_count), OFFSET(geometry_manifest, vertex_entries)},
     };
     if (record >= sizeof(layouts) / sizeof(layouts[0]) || member >= sizeof(layouts[0]) / sizeof(layouts[0][0]))
         return UINT32_MAX;

@@ -21,6 +21,9 @@ public sealed partial class JoltPhysicsWorld : IPhysicsWorld, IDisposable, IPhys
     IPhysicsConcurrentReadSource, IPhysicsStaticMutationSource
 {
     private readonly NativeWorldHandle _native;
+    private readonly EvidenceReadInterceptor? _evidenceReadInterceptor;
+    private readonly JoltEvidencePublisher _proofEvidence;
+    private readonly JoltFootprintWorkspacePool _footprintWorkspaces = new();
 
     private readonly JoltWorldGate _gate = new();
     private bool _disposed;
@@ -46,11 +49,18 @@ public sealed partial class JoltPhysicsWorld : IPhysicsWorld, IDisposable, IPhys
         }
     }
 
-    private JoltPhysicsWorld(NativeWorldHandle native) => _native = native;
+    private JoltPhysicsWorld(NativeWorldHandle native, EvidenceReadInterceptor? evidenceReadInterceptor)
+    {
+        _native = native;
+        _evidenceReadInterceptor = evidenceReadInterceptor;
+        _proofEvidence = new(this);
+    }
 
     internal ulong NativeTokenForTests => _native.Token;
 
-    public static unsafe JoltPhysicsWorld Create(JoltWorldOptions options)
+    public static JoltPhysicsWorld Create(JoltWorldOptions options) => Create(options, null);
+
+    internal static unsafe JoltPhysicsWorld Create(JoltWorldOptions options, EvidenceReadInterceptor? evidenceReadInterceptor)
     {
         NativeWorldHandle native = JoltWorldGate.CreateNative(new khaoz_world_desc
         {
@@ -65,7 +75,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsWorld, IDisposable, IPhys
         });
         try
         {
-            return new JoltPhysicsWorld(native);
+            return new JoltPhysicsWorld(native, evidenceReadInterceptor);
         }
         catch
         {
@@ -137,8 +147,11 @@ public sealed partial class JoltPhysicsWorld : IPhysicsWorld, IDisposable, IPhys
         {
             var bodies = CopyTick(pending, khaoz_record_kind.KHAOZ_RECORD_BODY, ref _pendingReadback.Bodies);
             var contacts = CopyTick(pending, khaoz_record_kind.KHAOZ_RECORD_CONTACT, ref _pendingReadback.Contacts);
+            if (!_proofEvidence.TryStage(pending, generation, out var staged))
+                throw new PhysicsEvidencePublicationException(pending, generation);
             _completedReadback.Reserve(bodies.Length, contacts.Length);
             PhysicsBatch.Check(_native.Publish(pending, true, &completed));
+            _proofEvidence.Published(generation, staged);
             (_completedReadback, _pendingReadback) = (_pendingReadback, _completedReadback);
             _evidence = new TickEvidence(completed, bodies, contacts);
             _geometryGeneration = generation;
@@ -171,6 +184,8 @@ public sealed partial class JoltPhysicsWorld : IPhysicsWorld, IDisposable, IPhys
             return;
         _disposed = true;
         _native.Dispose();
+        _proofEvidence.Clear();
+        _footprintWorkspaces.Dispose();
         _statics.Clear();
         _dynamics.Clear();
         _constraints.Clear();

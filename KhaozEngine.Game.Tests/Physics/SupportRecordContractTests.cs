@@ -1,8 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using KhaozEngine.Physics;
-using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -17,19 +18,30 @@ public sealed class SupportRecordContractTests
         Assert.Equal(24, Unsafe.SizeOf<CapsuleIncidentFace>());
     }
 
+    public static IEnumerable<object[]> RecordCases()
+    {
+        foreach (object[] backend in PhysicsBackendWorlds.Backends())
+        {
+            yield return [backend[0], false];
+            yield return [backend[0], true];
+        }
+    }
+
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PublishedRecordsEqualValuesRebuiltFromTheirPublicMembers(bool curvedLedge)
+    [Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(RecordCases))]
+    public void PublishedRecordsEqualValuesRebuiltFromTheirPublicMembers(bool candidate, bool curvedLedge)
     {
         const float ledgeX = 4;
         const float top = 0.5f;
         const float band = 0.0001f;
-        using var scene = new FootSupportScene(SceneVariant.Box)
-            .Flat("step", -0.5f, 0.5f, -0.5f, 0.5f, top)
-            .Add("ledge", new SphereShape(top), Pose.At(new(ledgeX, 0, 0)));
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        StaticHandle step = world.AddStatic(new BoxShape(new(0.5f, top * 0.5f, 0.5f)),
+            Pose.At(new(0, top * 0.5f, 0)));
+        StaticHandle ledge = world.AddStatic(new SphereShape(top), Pose.At(new(ledgeX, 0, 0)));
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         float x = curvedLedge ? ledgeX : 0;
-        StaticHandle target = scene[curvedLedge ? "ledge" : "step"];
+        StaticHandle target = curvedLedge ? ledge : step;
         SupportElementKind kind = curvedLedge ? SupportElementKind.Tangent : SupportElementKind.Polygon;
         var probe = new CapsuleShape(0.25f, 0.25f);
         Pose pose = Pose.At(new(x, top + probe.Radius + probe.Length * 0.5f + band * 0.25f, 0));
@@ -37,7 +49,7 @@ public sealed class SupportRecordContractTests
         const int capacity = 16;
         var elements = new SupportElement[capacity];
         var joins = new ulong[capacity];
-        SupportNeighborhoodResult neighborhood = scene.World.QuerySupportNeighborhood(scene.Lease, probe, pose, band,
+        SupportNeighborhoodResult neighborhood = ((IPhysicsSupportNeighborhood)world).QuerySupportNeighborhood(lease, probe, pose, band,
             elements, joins, QueryFilter.StaticsOnly);
         Assert.Equal(CapsuleFeatureStatus.Complete, neighborhood.Status);
         SupportElement[] publishedElements = elements[..neighborhood.Elements];
@@ -53,7 +65,7 @@ public sealed class SupportRecordContractTests
 
         var members = new SupportFootprintMember[capacity];
         SupportFootprintRequest request = SupportFootprintTests.Request(x: x, lower: top - 0.25, upper: top + 0.25);
-        SupportFootprintResult footprint = scene.World.QuerySupportFootprint(scene.Lease, request, members, joins);
+        SupportFootprintResult footprint = ((IPhysicsSupportFootprint)world).QuerySupportFootprint(lease, request, members, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, footprint.Status);
         SupportFootprintMember[] publishedMembers = members[..footprint.Members];
         Assert.Contains(publishedMembers, member => member.Static == target && member.Kind == kind);
@@ -70,11 +82,23 @@ public sealed class SupportRecordContractTests
         if (curvedLedge) return;
 
         var faces = new CapsuleIncidentFace[capacity];
-        CapsuleFeatureResult feature = scene.World.QueryCapsuleFeature(scene.Lease, target, probe, pose, band,
+        CapsuleFeatureResult feature = ((IPhysicsCapsuleFeatures)world).QueryCapsuleFeature(lease, target, probe, pose, band,
             faces, QueryFilter.StaticsOnly);
         Assert.Equal(CapsuleFeatureStatus.Complete, feature.Status);
         ReadOnlySpan<CapsuleIncidentFace> publishedFaces = faces.AsSpan(0, feature.Written);
         Assert.False(publishedFaces.IsEmpty);
+        var authored = Assert.IsAssignableFrom<IAuthoredSupportQueries>(world);
+        var addressedFaces = new CapsuleIncidentFace[capacity];
+        var addresses = new int[capacity];
+        Array.Fill(addresses, int.MaxValue);
+        var addressed = authored.QueryCapsuleFeature(lease, target, probe, pose, band, addressedFaces,
+            QueryFilter.StaticsOnly, out int selectedAddress, addresses);
+        Assert.Equal(feature, addressed);
+        Assert.Equal(feature.FeatureId, selectedAddress);
+        Assert.Equal(faces, addressedFaces);
+        Assert.Equal(faces.Take(feature.Written).Select(face => face.FaceId), addresses.Take(feature.Written));
+        Assert.Equal(int.MaxValue, addresses[feature.Written]);
+
         foreach (CapsuleIncidentFace face in publishedFaces)
         {
             var rebuilt = new CapsuleIncidentFace(face.FaceId, face.Normal, face.NormalError, face.Incidence);

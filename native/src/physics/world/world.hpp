@@ -99,6 +99,8 @@ class World {
     khaoz_status install_shape(const khaoz_shape_desc& desc, const BodyInstall& install, khaoz_installed_shape& result,
                                khaoz_operation_error& error, const khaoz_rigid_motion* motion = nullptr);
     khaoz_status read_dynamic(khaoz_token token, khaoz_body_record& record) const;
+    khaoz_status preview_rebase(khaoz_vec3 new_origin, khaoz_leaf_bounds* dst, uint32_t cap,
+                                khaoz_counts& counts) const;
     khaoz_status rebase(khaoz_vec3 new_origin, const RebaseReadback* readback = nullptr);
     khaoz_status shape_geometry(khaoz_token shape, GeometryRecordKind kind, void* dst, uint32_t cap,
                                 khaoz_counts& counts) const;
@@ -125,7 +127,8 @@ class World {
     bool capture_bodies();
     bool capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation,
                         std::vector<PlacedGeometry>* placements = nullptr) const;
-    khaoz_status stage_rebased_bodies(JPH::Vec3Arg delta, JPH::BodyIDVector& ids) const;
+    khaoz_status stage_rebased_bodies(JPH::Vec3Arg delta, JPH::BodyIDVector* ids,
+                                      std::vector<khaoz_leaf_bounds>* leaves) const;
     const BodyEntry* find_body(uint64_t logical_id) const noexcept;
     khaoz_token install_body(const PreparedShape& shape, const BodyInstall& install, const khaoz_rigid_motion* motion);
 

@@ -9,8 +9,10 @@ internal static class CapsuleFeatureMeshQuery
 {
     internal static CapsuleFeatureResult Query(CapsuleFeatureMesh mesh, IPhysicsWorld receiver,
         IPhysicsQueryLease lease, StaticHandle target, CapsuleShape capsule, Pose pose,
-        float maximumSeparationMetres, Span<CapsuleIncidentFace> destination)
+        float maximumSeparationMetres, Span<CapsuleIncidentFace> destination, out int authoredFeature,
+        AuthoredSupportOutput authored)
     {
+        authoredFeature = -1;
         FeaturePoint center = FeaturePoint.Exact(pose.Position);
         FeatureNumber half = FeatureNumber.Exact(capsule.Length).Multiply(FeatureNumber.Exact(0.5));
         var lower = new FeaturePoint(center.X, center.Y.Subtract(half), center.Z);
@@ -65,6 +67,7 @@ internal static class CapsuleFeatureMeshQuery
         return CapsuleFeatureGeometryQuery.Publish(mesh.LeafId, selected.FeatureId < mesh.Faces.Length
             ? mesh.FaceId(selected.FeatureId) : selected.FeatureId, selected.Kind, selected.Axis,
             selected.Geometry, selected.SquaredDistance, selected.IncidentFaces, mesh.Normals,
-            CapsuleFeatureMesh.MaximumTriangles, receiver, lease, target, radius, destination, mesh.AuthoredFaces.Span);
+            CapsuleFeatureMesh.MaximumTriangles, receiver, lease, target, radius, destination, out authoredFeature, authored,
+            mesh.AuthoredFaces.Span, selectedAddress: mesh.AuthoredFeatureId(selected.FeatureId));
     }
 }

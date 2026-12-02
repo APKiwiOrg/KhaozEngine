@@ -11,6 +11,26 @@ namespace KhaozEngine.Tests.Physics;
 [Collection("AllocSensitive")]
 public sealed class CertifiedMeshSweepCoverageTests
 {
+    [Trait("Category", "PhysicsParity")]
+    [Theory]
+    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    public void SelectedMeshRetainsTheExactFirstTriangleEvent(bool jolt)
+    {
+        var mesh = CertifiedMeshSweepTests.Quad();
+        var start = new Vector3(-0.5f, 2, -0.25f);
+        var delta = new Vector3(0, -4, 0);
+        using var oracle = new BepuPhysicsWorld(Vector3.Zero);
+        StaticHandle reference = oracle.AddStatic(mesh, Pose.Identity);
+        var expected = CertifiedSweepExactOracle.TriangleEntry(oracle, reference, 0, start, 0.25f, 0.5f, delta);
+        Assert.InRange(1.25, expected.Lower, expected.Upper);
+
+        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        StaticHandle far = world.AddStatic(mesh, Pose.At(new(100, 0, 0)));
+        world.AddStatic(mesh, Pose.Identity);
+        using var view = world.CreateQueryViewExcludingStatics([far]);
+        HitContains(BepuCertifiedCapsuleSweepTests.Read(view, Pose.At(start), delta), 1.25, 1.25);
+    }
+
     [Fact]
     public void MeshScaledRotatedBoundsCoverEveryRequiredTriangle()
     {

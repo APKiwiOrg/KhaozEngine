@@ -7,5 +7,6 @@
     <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
     <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
     <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />
   </ItemGroup>
 </Project>

@@ -1,4 +1,5 @@
 khaoz_physics_install_dynamic
 khaoz_physics_read_dynamic
+khaoz_physics_preview_rebase
 khaoz_physics_rebase
 khaoz_physics_rebase_readback

@@ -364,6 +364,8 @@ khaoz_status World::shape_geometry(khaoz_token shape, GeometryRecordKind kind, v
         return copy_records(std::span(geometry.vertices), dst, cap, counts);
     case GeometryRecordKind::triangle:
         return copy_records(std::span(geometry.triangles), dst, cap, counts);
+    case GeometryRecordKind::manifest:
+        return copy_records(std::span(geometry.manifest), dst, cap, counts);
     default:
         return KHAOZ_ERROR_UNSUPPORTED;
     }

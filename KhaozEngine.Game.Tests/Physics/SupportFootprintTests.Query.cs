@@ -125,10 +125,11 @@ public partial class SupportFootprintTests
         }
     }
 
-    [Fact]
-    public void FootprintAuthenticatesBeforeCallingForeignLease()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void FootprintAuthenticatesBeforeCallingForeignLease(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var foreign = new ForeignFootprintLease();
         foreach (IPhysicsWorld receiver in new IPhysicsWorld[] { world, view })

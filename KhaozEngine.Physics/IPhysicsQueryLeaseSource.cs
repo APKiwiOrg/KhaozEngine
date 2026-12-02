@@ -13,6 +13,12 @@ public interface IPhysicsQueryLeaseSource
     IPhysicsQueryLease AcquireQueryReadLease();
 }
 
+internal interface IPhysicsTransientQueryLeaseSource
+{
+    // Used by the direct controller, which consumes its lease and evidence inside one synchronous tick.
+    PhysicsBorrowedQueryLease AcquireTransientQueryLease();
+}
+
 /// <summary>A live read interval. Dispose on the acquiring thread after publishing pure query results,
 /// before any resulting physics mutation. Captured metadata is not a replacement for AssertCurrent.</summary>
 public interface IPhysicsQueryLease : IDisposable

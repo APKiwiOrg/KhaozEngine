@@ -40,6 +40,7 @@ struct PartitionedHull {
     std::vector<JPH::Vec3> points;
     uint32_t first_face = 0;
     uint32_t face_count = 0;
+    uint32_t vertex_entries = 0;
 };
 
 struct RepresentedGeometry {
@@ -49,6 +50,7 @@ struct RepresentedGeometry {
     std::vector<khaoz_geometry_face> faces;
     std::vector<khaoz_geometry_vertex> vertices;
     std::vector<khaoz_geometry_triangle> triangles;
+    std::vector<khaoz_geometry_manifest> manifest;
 };
 
 enum class GeometryRecordKind : uint8_t {
@@ -56,7 +58,8 @@ enum class GeometryRecordKind : uint8_t {
     leaf = KHAOZ_GEOMETRY_LEAF,
     face = KHAOZ_GEOMETRY_FACE,
     vertex = KHAOZ_GEOMETRY_VERTEX,
-    triangle = KHAOZ_GEOMETRY_TRIANGLE
+    triangle = KHAOZ_GEOMETRY_TRIANGLE,
+    manifest = KHAOZ_GEOMETRY_MANIFEST
 };
 
 struct PreparedShape {

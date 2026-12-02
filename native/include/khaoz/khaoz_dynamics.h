@@ -96,6 +96,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_install_dynamic(khaoz_token worl
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_read_dynamic(khaoz_token world, khaoz_token body,
                                                              khaoz_body_record* output);
 /* Moves the scene into the target frame. The last completed tick retains its ID. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_preview_rebase(khaoz_token world, khaoz_vec3 new_origin,
+                                                               khaoz_leaf_bounds* dst, uint32_t cap,
+                                                               khaoz_counts* counts);
+
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_rebase(khaoz_token world, khaoz_vec3 new_origin);
 
 /* Copies the retained rows as part of rebase. An insufficient capacity leaves the world and buffers untouched. */

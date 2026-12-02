@@ -11,6 +11,7 @@ internal sealed partial class JoltQueryView(JoltPhysicsWorld owner, ulong[] excl
 
     public IPhysicsWorld SourceWorld => owner;
     internal ReadOnlySpan<ulong> ExcludedIds => excludedIds;
+    internal ReadOnlyMemory<int> ProofExclusions { get; } = Array.ConvertAll(excludedIds, static id => checked((int)id));
 
     public Vector3 Origin
     {
@@ -21,20 +22,7 @@ internal sealed partial class JoltQueryView(JoltPhysicsWorld owner, ulong[] excl
         }
     }
 
-    public IPhysicsQueryLease AcquireQueryReadLease()
-    {
-        IPhysicsQueryLease lease = owner.AcquireQueryReadLease();
-        try
-        {
-            ThrowIfDisposed();
-            return lease;
-        }
-        catch
-        {
-            lease.Dispose();
-            throw;
-        }
-    }
+    public IPhysicsQueryLease AcquireQueryReadLease() => owner.AcquireQueryReadLease(this);
 
     public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out RayHit hit, QueryFilter filter = default)
         => owner.RaycastCore(origin, direction, maxDistance, out hit, filter, this);

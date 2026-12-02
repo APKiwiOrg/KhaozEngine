@@ -8,13 +8,21 @@ namespace KhaozEngine.Physics.Geometry;
 
 internal enum SupportCurvedShape : byte { Sphere, Capsule, Cylinder }
 
-/// <summary>A curved leaf measured from its installed world centre and normalized local Y axis.</summary>
+/// <summary>A curved leaf as the rigid solid the neighborhood measures: the leaf's installed world centre, the unit
+/// direction of its installed local Y axis, its radius and its half length. A sphere is round about its centre, a
+/// capsule is round about its core segment, and a cylinder has a side and two caps. Published errors enclose this
+/// rigid solid, with the centre and Y column of the leaf's float world pose, not the float path Bepu evaluates for
+/// each colliding pair, which can differ from it by about 1e-7 m. <see cref="SourceColumn"/> is the represented
+/// binary32 Y column Bepu builds from that pose, and <see cref="Axis"/> encloses its exact normalization, so the
+/// tangent kernel and every footprint stratum read one column. The rows of I - Axis Axis^T
+/// project an offset across the axis with each offset component used once, so interval dependency does not widen
+/// the radial direction along the axis.</summary>
 internal readonly record struct SupportCurvedLeaf(int LeafId, SupportCurvedShape Shape, GeometryVector Centre,
     GeometryVector Axis, double Radius, double HalfLength, GeometryVector AcrossX, GeometryVector AcrossY,
     GeometryVector AcrossZ, Vector3 SourceColumn, ReadOnlyMemory<int> AuthoredParts = default)
 {
-    internal int ElementId(int part) => LeafId * SupportPolygons.FaceStride +
-        (AuthoredParts.IsEmpty ? part : AuthoredParts.Span[part]);
+    internal int ElementId(int part) =>
+        SupportPolygons.ElementId(LeafId, AuthoredParts.IsEmpty ? part : AuthoredParts.Span[part]);
 
     internal int Parts => Shape == SupportCurvedShape.Cylinder ? 3 : 1;
 
@@ -36,7 +44,6 @@ internal static class SupportCurvedGeometry
             return CapsuleFeatureStatus.Unresolved;
         GeometryVector axis = GeometryVectorOperations.Normalize(FeaturePoint.Exact(column).Bounds);
         if (!axis.IsResolved) return CapsuleFeatureStatus.Unsupported;
-        // I - axis * axis^T uses each offset component once, avoiding extra interval width in the radial projection.
         GeometryInterval one = GeometryInterval.Exact(1);
         GeometryInterval xy = Negate(axis.X.Multiply(axis.Y)), xz = Negate(axis.X.Multiply(axis.Z));
         GeometryInterval yz = Negate(axis.Y.Multiply(axis.Z));
@@ -44,7 +51,6 @@ internal static class SupportCurvedGeometry
         var acrossY = new GeometryVector(xy, one.Subtract(axis.Y.Square()), yz);
         var acrossZ = new GeometryVector(xz, yz, one.Subtract(axis.Z.Square()));
         if (!acrossX.IsResolved || !acrossY.IsResolved || !acrossZ.IsResolved) return CapsuleFeatureStatus.Unsupported;
-        // Proofs enclose the installed world solid. Pair-relative Bepu evaluation can differ by about 1e-7 m.
         leaves.Add(new(leafId, shape, FeaturePoint.Exact(position).Bounds, axis, radius, half, acrossX, acrossY,
             acrossZ, column, authoredParts));
         return CapsuleFeatureStatus.Complete;
@@ -71,7 +77,14 @@ internal static class SupportCurvedGeometry
         !value.IsResolved ? default : GeometryInterval.Enclose(-value.Upper, -value.Lower);
 }
 
-/// <summary>Bounds the closest tangent support over an upright probe axis.</summary>
+/// <summary>Measures tangent elements against one upright probe axis. Each axis point has a closed form closest
+/// point on a sphere, a capsule, a cylinder side or a cylinder cap, and the minimum over the axis is bounded by
+/// bisecting the axis's height range: a span whose distance lower bound exceeds a distance some axis point certainly
+/// reaches cannot hold the minimum and is dropped. The minimum lies in a kept span, so the kept spans' lower bounds
+/// bound it from below and their closest points, normals and heights enclose its witness, normal and side. Where the
+/// arithmetic widens, near tangency or on a flat stretch of axis, the kept spans widen the published errors instead
+/// of refusing. A kept span whose normal is unbounded means the element has no certifiable normal there, and it is
+/// not a member.</summary>
 internal sealed class SupportTangentKernel
 {
     const int MaximumSpans = 16;
@@ -88,12 +101,13 @@ internal sealed class SupportTangentKernel
     double _low, _high, _certainLow, _certainHigh, _band;
     List<Span> _spans = [], _next = [];
 
-    /// <summary>Sets the upright axis and separation band for the reused kernel.</summary>
+    /// <summary>Aims the reused kernel at the upright axis from <paramref name="start"/> to <paramref name="end"/>.
+    /// Its height range is enclosed by the outer bounds of both ends, and every height between their inner bounds is
+    /// certainly on it.</summary>
     internal void Reset(FeaturePoint start, FeaturePoint end, GeometryInterval radius, double band)
     {
         _x = start.X.Bounds;
         _z = start.Z.Bounds;
-        // The outer endpoints enclose the axis. Every height between the inner endpoints is certainly on it.
         _low = start.Y.Bounds.Lower;
         _high = end.Y.Bounds.Upper;
         _certainLow = start.Y.Bounds.Upper;
@@ -102,11 +116,28 @@ internal sealed class SupportTangentKernel
         _band = band;
     }
 
-    /// <summary>Classifies tangent membership and publishes the element on a positive result.</summary>
+    /// <summary>Positive with the published element when it is a member, Negative when it is not, and Unresolved
+    /// when the bounded arithmetic failed.</summary>
     internal GeometrySign Measure(StaticHandle owner, in SupportCurvedLeaf leaf, int part, out SupportElement element) =>
         Measure(owner, leaf, part, false, out element);
 
-    /// <summary>Returns the tangent membership verdict without publishing an element.</summary>
+    /// <summary>The verdict <see cref="Measure(StaticHandle, in SupportCurvedLeaf, int, out SupportElement)"/>
+    /// returns, without its element. Bisection stops as soon as the kept spans certify that verdict, and otherwise
+    /// runs to full resolution. Under <see cref="SupportReferenceEvaluation"/> the full kernel runs unchanged.
+    /// <para>The certificate rests on one property. Inside <see cref="Domain"/>, every operation of
+    /// <see cref="Evaluate"/> is inclusion isotone in its height operand and refuses only a divisor interval that holds
+    /// zero, so a narrower height span's distance, height, normal and witness are resolved wherever its ancestor's are,
+    /// and lie inside them. Every later span descends from a kept span. Distances are always resolved there, so no later
+    /// span or axis point refuses and the separation stays resolved. Pruning keeps every span while the root's bound is
+    /// the reached bound, and otherwise keeps the span holding the axis point whose bound it is, so the kept set never
+    /// empties. The only exits left to the full run are Negative and Positive, and a refused publication on the way to
+    /// Positive.</para>
+    /// <para>Negative: every kept height lies certainly below the band's lower edge, so every later height does too, the
+    /// front check fails, and every remaining exit of the full run is Negative.</para>
+    /// <para>Positive: the reached bound is within the band, and every later lowest distance lies at or below it, so no
+    /// band check fires. Every kept height is at or above the band's lower edge, so every final span is in front. Every kept
+    /// normal and witness is resolved inside the domain, so the final hulls are resolved inside it too and publish
+    /// resolved.</para></summary>
     internal GeometrySign MeasureSign(StaticHandle owner, in SupportCurvedLeaf leaf, int part) =>
         Measure(owner, leaf, part, !SupportReferenceEvaluation.Active && Bounded(leaf), out _);
 
@@ -162,7 +193,6 @@ internal sealed class SupportTangentKernel
             if (!sample.Normal.IsResolved || !sample.Witness.IsResolved) return GeometrySign.Negative;
             // An unresolved height never excludes a member.
             front |= !sample.Height.IsResolved || sample.Height.Upper >= -_band;
-            // Hulls retain the extra uncertainty from near tangency or flat stretches of axis.
             normal = i == 0 ? sample.Normal : Hull(normal, sample.Normal);
             witness = i == 0 ? sample.Witness : Hull(witness, sample.Witness);
         }
@@ -176,13 +206,11 @@ internal sealed class SupportTangentKernel
         return GeometrySign.Positive;
     }
 
-    // Within Domain, subdivision preserves resolved bounds inside each kept span's intervals.
-    // The front, normal and witness checks therefore remain true for every descendant.
+    // The verdict the full run reaches from the kept spans and the reached bound, when they certify it.
     bool Certified(double upper, out GeometrySign verdict)
     {
         bool negative = true;
         GeometryInterval reached = GeometryInterval.Exact(upper).Subtract(_radius);
-        // A reached bound that passes the upper-band check keeps every later minimum within that check.
         bool positive = reached.IsResolved && reached.Lower <= _band;
         foreach (Span span in _spans)
         {
@@ -221,7 +249,6 @@ internal sealed class SupportTangentKernel
 
     void Prune(double upper)
     {
-        // A span outside the reached bound cannot minimize distance. At least one span contains a reaching point.
         int kept = 0;
         for (int i = 0; i < _spans.Count; i++)
             if (_spans[i].Sample.Distance.Lower <= upper) _spans[kept++] = _spans[i];
@@ -242,7 +269,8 @@ internal sealed class SupportTangentKernel
         return true;
     }
 
-    /// <summary>Encloses closest points, normals and distances over the given probe height interval.</summary>
+    /// <summary>The element's closest point to every axis point at a height in <paramref name="height"/>: the
+    /// distance, the axis point's signed height above the tangent plane there, the closest point and its normal.</summary>
     Sample Evaluate(in SupportCurvedLeaf leaf, int part, GeometryInterval height)
     {
         SupportQueryDiagnostics.Record(SupportQueryCounter.TangentSamples);

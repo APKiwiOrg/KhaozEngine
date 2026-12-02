@@ -11537,7 +11537,7 @@ same opt-in-backend pattern the `WorldStore.*` durable backends use.
 
 **Seam (`KhaozEngine.Physics`)** - what every caller sees:
 - Optional `IPhysicsQueryLeaseSource.AcquireQueryReadLease() -> IPhysicsQueryLease` establishes a
-  stable synchronous read interval. Bepu owners and restricted views support it. The lease captures
+  stable synchronous read interval. Bepu and Jolt owners and restricted views support it. The lease captures
   `SourceWorld`, `Origin` and process-local `GeometryGeneration`. `AssertCurrent()` rejects expired or
   wrong-thread use. Perform queries and publish pure state under the lease, then dispose it on its
   acquiring thread before changing physics. Same-thread writes and nested leases are refused, other
@@ -11934,7 +11934,7 @@ so a caller can decide support from certified faces. Query it under a read lease
 consume the result before that lease is disposed.
 
 ```csharp
-// world is a BepuPhysicsWorld or one of its restricted views.
+// world is a physics owner or one of its restricted views.
 if (world is IPhysicsCapsuleFeatures features && world is IPhysicsQueryLeaseSource leases)
 {
     using IPhysicsQueryLease lease = leases.AcquireQueryReadLease();
@@ -11975,7 +11975,7 @@ if (world is IPhysicsCapsuleFeatures features && world is IPhysicsQueryLeaseSour
 ### Complete support footprints
 
 `IPhysicsSupportFootprint` is the contact controller's optional capability. Test for it separately
-from features and neighborhoods. Bepu owners and selected views provide it. A caller supplies the
+from features and neighborhoods. Bepu and Jolt owners and selected views provide it. A caller supplies the
 closed disc, inclusive band, cosine slope gate, represented `0.0001f` contact band and two original
 upright downward proposal paths in one `SupportFootprintRequest`. No prior sweep hit is trusted.
 The backend authenticates the exact receiver and lease before executing both proposals on a full

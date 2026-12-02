@@ -7,7 +7,8 @@ namespace KhaozEngine.Physics.Jolt;
 
 public sealed partial class JoltPhysicsWorld
 {
-    private readonly Dictionary<int, ulong> _dynamics = [];
+    private readonly Dictionary<int, (khaoz_installed_shape Shape, uint Mobility)> _dynamics = [];
+    internal Dictionary<int, (khaoz_installed_shape Shape, uint Mobility)> InstalledDynamics => _dynamics;
 
     public unsafe DynamicBodyHandle AddDynamic(PhysicsShape shape, Pose pose, DynamicBodyDescription body,
         PhysicsMaterial? material = null)
@@ -43,7 +44,7 @@ public sealed partial class JoltPhysicsWorld
         };
 
         khaoz_installed_shape installed = InstallShape(shape, install, &motion);
-        _dynamics.Add(id, installed.body);
+        _dynamics.Add(id, (installed, install.mobility));
         _nextBodyId = next;
         _geometryGeneration = generation;
         return new DynamicBodyHandle(id);
@@ -53,15 +54,16 @@ public sealed partial class JoltPhysicsWorld
     {
         using var write = _gate.EnterWrite();
         RequireLive();
-        if (!_dynamics.TryGetValue(handle.Value, out ulong token))
+        if (!_dynamics.TryGetValue(handle.Value, out var installed))
             return;
 
         ApplyDynamics(khaoz_dynamics_operation_tag.KHAOZ_OP_REMOVE_DYNAMIC, new khaoz_remove_static
         {
-            body = new khaoz_reference { token = token },
+            body = new khaoz_reference { token = installed.Shape.body },
             logical_id = (ulong)handle.Value,
         });
         _dynamics.Remove(handle.Value);
+        _proofEvidence.Retire(installed.Shape.shape);
         foreach (var entry in _constraints)
         {
             if (entry.Value.A == handle || entry.Value.B == handle)
@@ -98,8 +100,8 @@ public sealed partial class JoltPhysicsWorld
     public bool IsAwake(DynamicBodyHandle handle) => ReadDynamic(handle).sleeping == 0;
 
     private ulong RequireDynamic(DynamicBodyHandle handle)
-        => _dynamics.TryGetValue(handle.Value, out ulong token)
-            ? token
+        => _dynamics.TryGetValue(handle.Value, out var installed)
+            ? installed.Shape.body
             : throw new ArgumentException("The dynamic body handle must be live.", nameof(handle));
 
     private unsafe khaoz_body_record ReadDynamic(DynamicBodyHandle handle)

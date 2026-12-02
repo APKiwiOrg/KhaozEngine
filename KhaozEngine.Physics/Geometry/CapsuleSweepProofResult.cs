@@ -11,6 +11,8 @@ internal struct CapsuleSweepProofResult(double length)
     bool _hit;
     float _lower = float.PositiveInfinity, _upper = float.PositiveInfinity, _error;
 
+    internal bool IsResolved => float.IsFinite((float)length);
+
     internal bool Add(in CapsuleSweepResult leaf)
     {
         if (!leaf.IsComplete || leaf.CertifiedErrorMetres > CapsuleGeneralSweepPolicy.MaximumErrorMetres) return false;

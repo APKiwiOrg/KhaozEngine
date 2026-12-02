@@ -159,8 +159,8 @@ Ordinary column probes, support admission and movement do not request this capab
   deterministic under a fixed dt.
 - **`IPhysicsWorldQueryView` / `CreateQueryViewExcludingStatics`** - a non-owning, read-only view over the
   same simulation. `SourceWorld` is the exact logical `IPhysicsWorld` that received the factory call. The
-  default factory throws `NotSupportedException`, including for an empty selection, and the Bepu backend
-  supports it. A view snapshots source-local `StaticHandle` values, applies exclusions before nearest or
+  default factory throws `NotSupportedException`, including for an empty selection. Bepu and
+  [Jolt](../native/README.md#physics-domain) support it. A view snapshots source-local `StaticHandle` values, applies exclusions before nearest or
   deepest selection, keeps the existing mobility gates independent, forwards dynamic observations, and does
   not filter simulation contacts. `CanRebase` is false while `Origin` follows the source live. Mutations and
   nested factories throw. `Dispose` is idempotent and disposes only the view. After disposal, operations and
@@ -181,8 +181,9 @@ Ordinary column probes, support admission and movement do not request this capab
 - **`IPhysicsStaticGeometrySource.StaticGeometryGeneration`** - optional installer provenance marker.
   Bepu and its restricted views expose the existing static-support version. Static installation and
   live removal each advance it exactly once, before mutation. Removing a missing static preserves it.
-  Failed installation may conservatively advance it. Steps, dynamics, constraints and pure rebases preserve it.
-  This marker does not replace the read lease's current `GeometryGeneration`.
+  Failed installation may conservatively advance it. Steps, dynamics, constraints and pure rebases preserve
+  the Bepu marker. Jolt advances its marker on static installation, live removal and rebases. This marker
+  does not replace the read lease's current `GeometryGeneration`.
 - **`IPhysicsStaticMutationSource` / `IPhysicsStaticMutationLease`** - optional exclusive writer intervals
   over a complete physics owner. `AcquireStaticMutationLease()` captures the exact owner and origin without
   advancing either geometry generation. Other readers and writers wait until disposal. The acquiring thread
@@ -215,7 +216,7 @@ Ordinary column probes, support admission and movement do not request this capab
   contact queries. Radius and cylindrical length retain their exact represented values. This avoids
   constructing a persistent capsule shape for an enclosure whose dimensions vary with endpoint rounding.
   Geometry, filters, completeness, validation, selected-view restrictions and lifetime rules match the
-  shape-input capabilities. Bepu owners and restricted views implement both routes through the same core.
+  shape-input capabilities. Both backends provide both routes on their owners and selected views.
 - **`IPhysicsCapsuleFeatures`** - optional finite-feature certification for one static. Under a read lease
   from the same receiver, `QueryCapsuleFeature(lease, target, capsule, pose, maximumSeparationMetres, faces)`
   names the closest feature of `target` to a capsule at `pose` within the capsule radius plus the

@@ -485,6 +485,20 @@ thread, admits concurrent readers and keeps the owner alive until it releases. A
 the exact source world, copies the requested logical static exclusions and rejects mutations. Removing
 an excluded static leaves a later replacement visible to the view.
 
+Certified capsule sweeps, complete contacts, feature incidence, neighborhoods, footprints and static evidence
+read represented leaves. The independent native manifest gives each leaf's feature and vertex-entry counts.
+Before publication, the adapter verifies complete identity and placement against the installed source and checks
+conservative outward bounds. The owner and exact selected view authenticate the read, including when another
+world or view has the same generation. A lease acquired through a Jolt view authenticates that view for
+proof queries. An owner-issued lease can authenticate its views. Candidate pruning uses the engine's bounds index with a closed aperture.
+A prepared step or rebase stages the matching evidence before publishing the new generation. Footprint reads
+materialize support forms for selected placements on demand, so a warmed rebase can republish validated
+bounds without rebuilding every static's support geometry.
+
+Certified sweeps keep the 1 mm cap. Footprint proposals include exact identity-box endpoint contact. Authored
+addresses are available to internal grading queries through a parallel output, with a separate selected
+capsule-feature address. Public records and locomotion continue to use represented feature identities.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first and otherwise uses

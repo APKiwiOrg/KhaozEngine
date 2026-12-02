@@ -47,6 +47,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsWorld
     // Statics.Remove only removes the body entry, not the shape, so without this the shape
     // pool grows unbounded across streaming load/unload cycles.
     private readonly Dictionary<int, (BepuStaticHandle Handle, TypedIndex Shape)> _handles = new();
+    private readonly Dictionary<int, BepuAuthoredFeatures> _authoredStatics = new();
     // Reverse of _handles: Bepu static handle value -> seam int id. Lets ResolveSeamHandle resolve a ray/sweep
     // hit in O(1) instead of scanning every entry in _handles (every static hit from Raycast/SweepCapsule calls
     // it). Kept in lockstep with _handles by the two AddStaticEntry/RemoveStaticEntry helpers below. Nothing
@@ -128,12 +129,20 @@ public sealed partial class BepuPhysicsWorld : IPhysicsWorld
     {
         using QueryOperation scope = EnterStaticMutation();
         CapsuleSweepEvidence.Mutation evidence = BeginSweepMutation();
-        var shapeIndex = ShapeFactory.Add(_sim, _pool, shape);
+        BepuAuthoredFeatures? authored = shape switch
+        {
+            ConvexHullShape or CompoundShape => new(),
+            TriangleMeshShape mesh when mesh.Indices.Length % 3 == 0 &&
+                mesh.Indices.Length / 3 <= CapsuleFeatureMesh.MaximumTriangles => BepuAuthoredFeatures.SourceOrderedMesh,
+            _ => null,
+        };
+        var shapeIndex = ShapeFactory.Add(_sim, _pool, shape, authored);
         var desc = new StaticDescription(pose.Position, pose.Orientation, shapeIndex);
         var bepuHandle = _sim.Statics.Add(desc);
 
         int id = _nextId++;
         AddStaticEntry(id, bepuHandle, shapeIndex);
+        if (authored is { IsEmpty: false }) _authoredStatics.Add(id, authored);
         CompleteSweepMutation(evidence, changedStatic: id);
         return new SeamHandle(id);
     }
@@ -168,6 +177,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsWorld
     private void RemoveStaticEntry(int id, BepuStaticHandle handle)
     {
         _handles.Remove(id);
+        _authoredStatics.Remove(id);
         _reverseHandles.Remove(handle.Value);
         _sweepStaticBounds.Remove(id);
         _unprovedSweepStatics.Remove(id);
@@ -483,6 +493,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsWorld
         try
         {
             ClearSweepGeometry();
+            _authoredStatics.Clear();
             _sim.Dispose();
             _pool.Clear();
         }

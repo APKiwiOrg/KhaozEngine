@@ -1,0 +1,122 @@
+using System;
+using System.Numerics;
+using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
+using KhaozEngine.Tests.Native;
+using Xunit;
+
+namespace KhaozEngine.Tests.Physics.Jolt;
+
+[CollectionDefinition("AllocSensitive", DisableParallelization = true)]
+public sealed class AllocSensitiveCollection;
+
+[Collection("AllocSensitive")]
+public sealed class JoltDependentQueryAllocationTests
+{
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WarmPublicationAndDependentQueriesDoNotAllocate(bool movingBody)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { WorkerMode = JoltWorkerMode.Pool });
+        var floor = world.AddStatic(new BoxShape(new(1, 0.5f, 1)), Pose.At(new(0, -0.5f, 0)));
+        if (movingBody)
+            world.AddDynamic(new BoxShape(new(0.25f)), Pose.At(new(3, 2, 0)),
+                new DynamicBodyDescription(1) { LinearVelocity = -Vector3.UnitY });
+
+        var probe = new CapsuleShape(0.25f, 0.01f);
+        var proposal = new SupportFootprintProposal(probe, Pose.At(new(0, 0.9f, 0)), 2);
+        var request = new SupportFootprintRequest(Vector2.Zero, 0.25f, -1, 1, 0.8f, 0.0001f, proposal, proposal);
+        var members = new SupportFootprintMember[SupportFootprintResult.MaximumElements];
+        var joins = new ulong[members.Length * SupportFootprintResult.JoinWordsFor(members.Length)];
+        var leases = (IPhysicsTransientQueryLeaseSource)world;
+        RayHit ray = default;
+        SweepHit sweep = default;
+        SupportFootprintResult footprint = default;
+        bool hitRay = false, hitSweep = false;
+
+        ReadTick();
+        AssertComplete();
+        using var capture = new SupportCaptureCounter();
+        AllocationMeasurement.NoPerCallAllocation(nameof(WarmPublicationAndDependentQueriesDoNotAllocate), ReadTick);
+        AssertComplete();
+        Assert.Equal(2ul, world.CompletedTick);
+        Assert.Equal(0, capture.Count);
+
+        void ReadTick()
+        {
+            world.Step(1f / 60);
+            using var borrowed = leases.AcquireTransientQueryLease();
+            hitRay = world.Raycast(Vector3.UnitY, -Vector3.UnitY, 2, out ray, QueryFilter.StaticsOnly);
+            hitSweep = world.SweepCapsule(probe, Pose.At(Vector3.UnitY), -Vector3.UnitY, 2, out sweep, QueryFilter.StaticsOnly);
+            footprint = new PhysicsFootprintRead(null, borrowed).QueryFootprint(world, request, members, joins);
+        }
+
+        void AssertComplete()
+        {
+            Assert.True(hitRay);
+            Assert.Equal(floor, ray.Body);
+            Assert.True(hitSweep);
+            Assert.Equal(floor, sweep.Body);
+            Assert.Equal(CapsuleFeatureStatus.Complete, footprint.Status);
+            Assert.True(footprint.Witnesses > 0);
+        }
+    }
+
+    [NativeFact]
+    public void InstalledFootprintFormsFollowRemovalAndRebase()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var floor = new BoxShape(new(1, 0.5f, 1));
+        var removed = world.AddStatic(floor, Pose.At(new(0, -0.5f, 0)));
+        world.Step(1f / 60);
+        using (var initial = world.AcquireQueryReadLease())
+            Assert.Equal(removed, QueryAt(world, initial, Vector3.Zero, Vector3.Zero));
+
+        world.RemoveStatic(removed);
+        var installed = world.AddStatic(floor, Pose.At(new(1, -0.5f, 0)));
+        world.Step(1f / 60);
+        var origin = new Vector3(8, 4, -8);
+        world.Rebase(origin);
+        using var lease = world.AcquireQueryReadLease();
+        Assert.Equal(installed, QueryAt(world, lease, Vector3.UnitX, origin));
+    }
+
+    private static StaticHandle QueryAt(JoltPhysicsWorld world, IPhysicsQueryLease lease, Vector3 centre, Vector3 origin)
+    {
+        var probe = new CapsuleShape(0.25f, 0.01f);
+        var proposal = new SupportFootprintProposal(probe, Pose.At(centre + new Vector3(0, 0.9f, 0) - origin), 2);
+        var request = new SupportFootprintRequest(new Vector2(centre.X - origin.X, centre.Z - origin.Z), 0.25f,
+            -1 - origin.Y, 1 - origin.Y, 0.8f, 0.0001f, proposal, proposal);
+        var members = new SupportFootprintMember[SupportFootprintResult.MaximumElements];
+        var joins = new ulong[members.Length * SupportFootprintResult.JoinWordsFor(members.Length)];
+        var hit = world.QuerySupportFootprint(lease, request, members, joins, QueryFilter.StaticsOnly);
+        Assert.Equal(CapsuleFeatureStatus.Complete, hit.Status);
+        Assert.True(hit.Witnesses > 0);
+        var member = Assert.Single(members[..hit.Members], row =>
+            row.HasDiscMaximum && row.UpwardLower >= request.CosMaxSlope);
+        Assert.InRange(-origin.Y, member.DiscHeightLower, member.DiscHeightUpper);
+
+        using var reference = SupportReferenceEvaluation.Begin();
+        Assert.Equal(hit, world.QuerySupportFootprint(lease, request, members, joins, QueryFilter.StaticsOnly));
+        return member.Static;
+    }
+
+    private sealed class SupportCaptureCounter : IDisposable
+    {
+        private readonly Action<ContactAllocationPhase, bool>? _prior;
+
+        internal int Count;
+
+        internal SupportCaptureCounter() => _prior = ContactAllocationDiagnostics.Exchange(Observe);
+
+        private void Observe(ContactAllocationPhase phase, bool begin)
+        {
+            if (begin && phase == ContactAllocationPhase.RepresentedSupportCapture)
+                Count++;
+        }
+
+        public void Dispose() => ContactAllocationDiagnostics.SetObserver(_prior);
+    }
+
+}

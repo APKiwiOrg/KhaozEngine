@@ -117,7 +117,7 @@ internal class SupportNeighborhoodProof
 
     /// <summary>Commits the ordered elements and their complete join matrix together.</summary>
     internal SupportNeighborhoodResult Publish(IPhysicsWorld receiver, IPhysicsQueryLease lease,
-        Span<SupportElement> elements, Span<ulong> joins)
+        Span<SupportElement> elements, Span<ulong> joins, AuthoredSupportOutput authored = default)
     {
         _members.Sort(static (a, b) => a.Element.Static.Value != b.Element.Static.Value
             ? a.Element.Static.Value.CompareTo(b.Element.Static.Value)
@@ -125,7 +125,7 @@ internal class SupportNeighborhoodProof
         int count = _members.Count;
         int stride = SupportNeighborhoodResult.JoinWordsFor(count);
         if (count > SupportNeighborhoodResult.MaximumElements || elements.Length < count ||
-            joins.Length < count * stride)
+            joins.Length < count * stride || !authored.Fits(count))
         {
             SupportQueryDiagnostics.Refusal(CapsuleFeatureStatus.CapacityExceeded);
             return SupportNeighborhoodResult.Refused(CapsuleFeatureStatus.CapacityExceeded, count);
@@ -157,7 +157,12 @@ internal class SupportNeighborhoodProof
         }
         // Construct first: lifecycle or structural failure must not expose a written prefix.
         SupportNeighborhoodResult result = SupportNeighborhoodResult.Completed(receiver, lease, count);
-        for (int i = 0; i < count; i++) elements[i] = _members[i].Element;
+        for (int i = 0; i < count; i++)
+        {
+            var member = _members[i];
+            elements[i] = member.Element;
+            authored.Write(i, member.Polygon?.AuthoredElementId ?? member.Element.ElementId);
+        }
         matrix.CopyTo(joins);
         return result;
     }

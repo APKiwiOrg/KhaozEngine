@@ -15,10 +15,14 @@ internal static class SupportReferenceEvaluation
     internal static bool Active => t_active;
 
     /// <summary>Activates the reference evaluator on this thread until the returned scope is disposed.</summary>
-    internal static Scope Begin()
+    internal static Scope Begin() => Set(true);
+
+    internal static Scope Suspend() => Set(false);
+
+    static Scope Set(bool active)
     {
         bool prior = t_active;
-        t_active = true;
+        t_active = active;
         return new(prior);
     }
 

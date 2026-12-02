@@ -32,7 +32,7 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
-    public void FragmentStorageLimitMatchesTheControlOnThePinnedAdapter()
+    public void ImplementedCapabilitiesMatchTheControlOnThePinnedAdapter()
     {
         var controlProvider = new VulkanBackendProvider();
         var settings = controlProvider.ResolveHeadlessSettings(new(false, false));
@@ -42,7 +42,30 @@ public sealed partial class CandidateTests
         var candidateProvider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(
             KhaozEngineVulkan.CreateCandidate());
         using var device = candidateProvider.CreateHeadless(settings.WithAdapter(adapter)).Device;
-        Assert.Equal(control.Capabilities.MaxFragmentStorageBuffers, device.Capabilities.MaxFragmentStorageBuffers);
+        var expected = control.Capabilities;
+        var actual = device.Capabilities;
+        Assert.Multiple(
+            () => Assert.Equal(expected.DeviceName, actual.DeviceName),
+            () => Assert.Equal(expected.DepthRangeZeroToOne, actual.DepthRangeZeroToOne),
+            () => Assert.Equal(expected.SamplerAnisotropy, actual.SamplerAnisotropy),
+            () => Assert.Equal(expected.SamplerLodBias, actual.SamplerLodBias),
+            () => Assert.Equal(expected.SupportsCompletionFences, actual.SupportsCompletionFences),
+            () => Assert.Equal(expected.SupportsShaderFloatControls, actual.SupportsShaderFloatControls),
+            () => Assert.Equal(expected.MaxColorAttachments, actual.MaxColorAttachments),
+            () => Assert.Equal(expected.MaxRenderTexture2DDimension, actual.MaxRenderTexture2DDimension),
+            () => Assert.Equal(expected.MaxFragmentStorageBuffers, actual.MaxFragmentStorageBuffers),
+            () => Assert.Equal(expected.MaxStorageBufferRangeBytes, actual.MaxStorageBufferRangeBytes));
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public void PortabilitySamplerLodBiasFollowsTheAdvertisedFeature()
+    {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(CandidateFixture.Command.VertexLayoutProfile);
+        using var device = Open();
+        Assert.True(device.Capabilities.SamplerLodBias);
         AssertValidated(device);
     }
 

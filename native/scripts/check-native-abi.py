@@ -349,12 +349,28 @@ def check_gpu_call_layouts(include_root, target):
             "segment_stride": 20,
         }),
         "khaoz_gpu_refusal": (104, {"dynamic_offset": 80}),
+        "khaoz_gpu_attachment_sample_counts": (16, {"color": 0, "sampled_color": 4, "depth": 8, "sampled_depth": 12}),
+        "khaoz_gpu_device_info_v3": (864, {
+            "size": 0, "version": 4, "legacy": 8, "max_fragment_storage_buffers": 316,
+            "max_storage_buffer_range_bytes": 320, "features": 324, "sample_count_mask": 328,
+            "timestamp_valid_bits": 332, "timestamp_period_bits": 336, "diagnostics_available": 344,
+            "storage_texture_formats": 348, "attachment_samples": 352,
+        }),
+        "khaoz_gpu_texture_resolve_desc": (32, {
+            "size": 0, "version": 4, "source": 8, "destination": 16, "preserve_source": 24,
+        }),
     }
     checks = [
         '#include "khaoz/khaoz_gpu.h"',
         '_Static_assert(_Generic(&khaoz_gpu_device_frame_boundary, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-frame-boundary-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_device_describe_v3, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_device_info_v3*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-describe-v3-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_commands_resolve_texture, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, uint64_t, const khaoz_gpu_texture_resolve_desc*, khaoz_gpu_refusal*): '
+        '1, default: 0), "gpu-resolve-signature");',
     ]
     for record, (size, offsets) in layouts.items():
         checks.append(f'_Static_assert(sizeof({record}) == {size}, "gpu-refusal-layout: {record} size");')

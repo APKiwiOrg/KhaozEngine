@@ -248,6 +248,7 @@ VKAPI_ATTR void VKAPI_CALL features(VkPhysicalDevice device, VkPhysicalDeviceFea
     const auto query =
         entry_point<PFN_vkGetPhysicalDeviceFeatures2>(instance_proc(held_instance, "vkGetPhysicalDeviceFeatures2"));
     query(device, features);
+    portability.apply(device, *features);
     if (!reject_adapters)
         return;
     for (auto* extension = static_cast<VkBaseOutStructure*>(features->pNext); extension != nullptr;

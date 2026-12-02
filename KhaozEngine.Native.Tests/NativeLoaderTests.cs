@@ -138,6 +138,20 @@ public sealed class NativeLoaderTests
             CheckGpuLayout<khaoz_gpu_device_info_v2>(native, ref member,
                 [nameof(khaoz_gpu_device_info_v2.size), nameof(khaoz_gpu_device_info_v2.version),
                  nameof(khaoz_gpu_device_info_v2.legacy), nameof(khaoz_gpu_device_info_v2.max_fragment_storage_buffers)]);
+            CheckGpuLayout<khaoz_gpu_attachment_sample_counts>(native, ref member,
+                [nameof(khaoz_gpu_attachment_sample_counts.color), nameof(khaoz_gpu_attachment_sample_counts.sampled_color),
+                 nameof(khaoz_gpu_attachment_sample_counts.depth), nameof(khaoz_gpu_attachment_sample_counts.sampled_depth)]);
+            CheckGpuLayout<khaoz_gpu_device_info_v3>(native, ref member,
+                [nameof(khaoz_gpu_device_info_v3.size), nameof(khaoz_gpu_device_info_v3.version),
+                 nameof(khaoz_gpu_device_info_v3.legacy), nameof(khaoz_gpu_device_info_v3.max_fragment_storage_buffers),
+                 nameof(khaoz_gpu_device_info_v3.max_storage_buffer_range_bytes), nameof(khaoz_gpu_device_info_v3.features),
+                 nameof(khaoz_gpu_device_info_v3.sample_count_mask), nameof(khaoz_gpu_device_info_v3.timestamp_valid_bits),
+                 nameof(khaoz_gpu_device_info_v3.timestamp_period_bits), nameof(khaoz_gpu_device_info_v3.diagnostics_available),
+                 nameof(khaoz_gpu_device_info_v3.storage_texture_formats), nameof(khaoz_gpu_device_info_v3.attachment_samples)]);
+            CheckGpuLayout<khaoz_gpu_texture_resolve_desc>(native, ref member,
+                [nameof(khaoz_gpu_texture_resolve_desc.size), nameof(khaoz_gpu_texture_resolve_desc.version),
+                 nameof(khaoz_gpu_texture_resolve_desc.source), nameof(khaoz_gpu_texture_resolve_desc.destination),
+                 nameof(khaoz_gpu_texture_resolve_desc.preserve_source)]);
             CheckGpuLayout<khaoz_gpu_texture_desc>(native, ref member,
                 [nameof(khaoz_gpu_texture_desc.size), nameof(khaoz_gpu_texture_desc.version),
                  nameof(khaoz_gpu_texture_desc.width), nameof(khaoz_gpu_texture_desc.height),

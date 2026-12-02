@@ -188,7 +188,7 @@ void device::create_device() {
     VkPhysicalDeviceFeatures available{};
     instance_api_.vkGetPhysicalDeviceFeatures(physical.handle, &available);
     sampler_anisotropy = available.samplerAnisotropy != 0;
-    sampler_lod_bias = !physical.portability_subset;
+    sampler_lod_bias = !physical.portability_subset || physical.portability_sampler_lod_bias;
     enabled_features.samplerAnisotropy = available.samplerAnisotropy;
     enabled_features.depthClamp = available.depthClamp;
     enabled_features.fillModeNonSolid = available.fillModeNonSolid;
@@ -199,7 +199,11 @@ void device::create_device() {
     desc.queueCreateInfoCount = 1;
     desc.pQueueCreateInfos = &queue;
     const char* extension = portability_subset_extension;
+    portability_subset_features portability;
     if (physical.portability_subset) {
+        portability.samplerMipLodBias = physical.portability_sampler_lod_bias ? VK_TRUE : VK_FALSE;
+        portability.pNext = &features12;
+        desc.pNext = &portability;
         desc.enabledExtensionCount = 1;
         desc.ppEnabledExtensionNames = &extension;
     }

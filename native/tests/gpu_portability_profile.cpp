@@ -34,6 +34,19 @@ void portability_profile::apply(VkPhysicalDeviceProperties2& properties) const {
     }
 }
 
+void portability_profile::apply(VkPhysicalDevice device, VkPhysicalDeviceFeatures2& features) const {
+    if (std::ranges::find(injected_, device) == injected_.end())
+        return;
+    for (auto* extension = static_cast<VkBaseOutStructure*>(features.pNext); extension != nullptr;
+         extension = extension->pNext) {
+        if (extension->sType != vulkan::portability_subset_features_type)
+            continue;
+        // The Vulkan pNext tag identifies the concrete feature structure.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        reinterpret_cast<vulkan::portability_subset_features*>(extension)->samplerMipLodBias = VK_TRUE;
+    }
+}
+
 VkResult portability_profile::extensions(PFN_vkEnumerateDeviceExtensionProperties query, VkPhysicalDevice device,
                                          const char* layer, uint32_t* count, VkExtensionProperties* entries) {
     if (!active_ || layer != nullptr)
@@ -78,6 +91,9 @@ VkResult portability_profile::create_device(PFN_vkCreateDevice create, VkPhysica
         return create(physical, desc, allocator, result);
 
     auto adjusted = *desc;
+    const auto* head = static_cast<const VkBaseInStructure*>(adjusted.pNext);
+    if (head != nullptr && head->sType == vulkan::portability_subset_features_type)
+        adjusted.pNext = head->pNext;
     std::vector<const char*> extensions;
     for (const auto* name : std::span{desc->ppEnabledExtensionNames, desc->enabledExtensionCount}) {
         if (std::string_view{name} != vulkan::portability_subset_extension)

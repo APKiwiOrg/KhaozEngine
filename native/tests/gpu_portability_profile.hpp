@@ -12,6 +12,7 @@ class portability_profile {
     void begin_instance();
     void apply(VkPhysicalDeviceProperties& properties) const;
     void apply(VkPhysicalDeviceProperties2& properties) const;
+    void apply(VkPhysicalDevice device, VkPhysicalDeviceFeatures2& features) const;
     VkResult extensions(PFN_vkEnumerateDeviceExtensionProperties query, VkPhysicalDevice device, const char* layer,
                         uint32_t* count, VkExtensionProperties* entries);
     VkResult create_device(PFN_vkCreateDevice create, VkPhysicalDevice physical, const VkDeviceCreateInfo* desc,

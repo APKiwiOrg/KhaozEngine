@@ -161,7 +161,9 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_METAL_BINDING_DUPLICATE = 101,
     KHAOZ_GPU_REASON_COMPUTE_PIPELINE_NOT_BOUND = 102,
     /* binding: zero-based axis, invalid_value: group count, limit: maximum, shader_stage: Compute. */
-    KHAOZ_GPU_REASON_DISPATCH_GROUP_COUNT = 103
+    KHAOZ_GPU_REASON_DISPATCH_GROUP_COUNT = 103,
+    /* subject: destination texture. The record identifies both textures. */
+    KHAOZ_GPU_REASON_RESOLVE_SHAPE = 104
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -316,6 +318,40 @@ typedef struct khaoz_gpu_device_info_v2 {
     uint32_t max_fragment_storage_buffers;
 } khaoz_gpu_device_info_v2;
 
+enum khaoz_gpu_device_feature {
+    KHAOZ_GPU_FEATURE_COMPLETION_FENCES = 1,
+    KHAOZ_GPU_FEATURE_SHADOW_MAPS = 2,
+    KHAOZ_GPU_FEATURE_COMPUTE = 4,
+    KHAOZ_GPU_FEATURE_EXPLICIT_RESOLVE = 8,
+    KHAOZ_GPU_FEATURE_TIMESTAMPS = 16
+};
+
+typedef struct khaoz_gpu_attachment_sample_counts {
+    /* A sample count is present when its numerical value is set as a bit. */
+    uint32_t color;
+    uint32_t sampled_color;
+    uint32_t depth;
+    uint32_t sampled_depth;
+} khaoz_gpu_attachment_sample_counts;
+
+typedef struct khaoz_gpu_device_info_v3 {
+    uint32_t size;
+    uint32_t version;
+    khaoz_gpu_device_info legacy;
+    uint32_t max_fragment_storage_buffers;
+    uint32_t max_storage_buffer_range_bytes;
+    uint32_t features;
+    /* Bit values are sample counts supported across the engine's render targets. */
+    uint32_t sample_count_mask;
+    uint32_t timestamp_valid_bits;
+    /* IEEE binary64 nanoseconds per tick. Both timestamp fields are zero when unavailable. */
+    uint64_t timestamp_period_bits;
+    uint32_t diagnostics_available;
+    uint32_t storage_texture_formats;
+    /* Indexed by khaoz_gpu_pixel_format, with zero masks for unsupported formats. */
+    khaoz_gpu_attachment_sample_counts attachment_samples[32];
+} khaoz_gpu_device_info_v3;
+
 typedef struct khaoz_gpu_buffer_desc {
     uint32_t size;
     uint32_t version;
@@ -392,6 +428,15 @@ typedef struct khaoz_gpu_texture_copy_desc {
     uint32_t width;
     uint32_t height;
 } khaoz_gpu_texture_copy_desc;
+
+typedef struct khaoz_gpu_texture_resolve_desc {
+    uint32_t size;
+    uint32_t version;
+    khaoz_gpu_handle source;
+    khaoz_gpu_handle destination;
+    /* One preserves all source samples. Zero allows discarding them. */
+    uint32_t preserve_source;
+} khaoz_gpu_texture_resolve_desc;
 
 typedef struct khaoz_gpu_texture_mapping {
     void* data;
@@ -820,6 +865,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe(khaoz_gpu_handle dev
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle device, khaoz_gpu_device_info_v2* info,
                                                                khaoz_gpu_refusal* refusal);
 /* Collect completed work and recycle frame storage without submitting setup work. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v3(khaoz_gpu_handle device, khaoz_gpu_device_info_v3* info,
+                                                               khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary(khaoz_gpu_handle device, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle device, uint64_t timeout_ns,
                                                         uint32_t* completed, khaoz_gpu_refusal* refusal);
@@ -869,6 +916,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_texture_update(khaoz_gpu_handle devi
                                                            const khaoz_gpu_texture_region* region, const void* data,
                                                            uint32_t length, khaoz_gpu_refusal* refusal);
 /* A null copy region copies the entire texture. */
+/* Resolve color mip zero and layer zero on both textures during active recording. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_resolve_texture(khaoz_gpu_handle device, khaoz_gpu_handle commands,
+                                                                     const khaoz_gpu_texture_resolve_desc* request,
+                                                                     khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle device, khaoz_gpu_handle commands,
                                                                   khaoz_gpu_handle source, khaoz_gpu_handle target,
                                                                   const khaoz_gpu_texture_copy_desc* region,

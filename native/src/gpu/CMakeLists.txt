@@ -8,14 +8,14 @@ target_compile_definitions(khaoz_native_gpu_deps PUBLIC
 target_link_libraries(khaoz_native_gpu_deps PUBLIC ${CMAKE_DL_LIBS})
 target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
 target_sources(khaoz_native_objects PRIVATE
-    shader_api.cpp compute_api.cpp frame_boundary_api.cpp
+    shader_api.cpp compute_api.cpp frame_boundary_api.cpp capability_api.cpp resolve_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
     vulkan/adapter.cpp vulkan/device.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
     vulkan/submission.cpp vulkan/frame_boundary.cpp vulkan/validation.cpp
     vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
     vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp vulkan/vertex_pipeline_input.cpp
     vulkan/graphics_pipeline.cpp vulkan/graphics_pipeline_state.cpp vulkan/graphics_pipeline_api.cpp
-    vulkan/attachment_support.cpp vulkan/framebuffer.cpp vulkan/rendering.cpp
+    vulkan/attachment_support.cpp vulkan/capability_contract.cpp vulkan/framebuffer.cpp vulkan/rendering.cpp
     vulkan/compute.cpp vulkan/draw_api.cpp vulkan/draw_recording.cpp vulkan/geometry_api.cpp vulkan/geometry_recording.cpp
     vulkan/pipeline_descriptor_limits.cpp
     vulkan/resource_descriptor_api.cpp vulkan/resource_layout.cpp vulkan/resource_set.cpp vulkan/descriptor_pools.cpp
@@ -25,11 +25,20 @@ target_sources(khaoz_native_objects PRIVATE
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp
-        ../../tests/test_gpu_frame_boundary.cpp)
+        ../../tests/test_gpu_frame_boundary.cpp ../../tests/test_gpu_capability_contract.cpp)
     foreach(case FrameBoundaryRoutesToTheOwningBackend FrameBoundaryRejectsAStaleDevice
         FrameBoundaryRejectsAResourceHandle)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuFrameBoundary "--test-case=${case}")
+    endforeach()
+    foreach(case CapabilityDescriptionRoutesToTheOwner CapabilityDescriptionReportsDefaultBackendRefusal
+        CapabilityDescriptionRejectsStaleDevice
+        CapabilityDescriptionRejectsWrongKind CapabilityDescriptionRejectsWrongSize CapabilityDescriptionRejectsWrongVersion
+        ResolveRoutesBothStoreActions ResolveReportsDefaultBackendRefusal ResolveRejectsWrongSize ResolveRejectsWrongVersion
+        ResolveRejectsStaleTexture ResolveRejectsWrongKind ResolveRejectsForeignTexture ResolveRejectsNonBooleanPreservation
+        ResolveRejectsAnInactiveRecording ResolveRejectsShapeMismatch)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuCapabilityContract "--test-case=${case}")
     endforeach()
     foreach(case ComputeProgramChecksSize ComputeProgramChecksVersion GraphicsProgramChecksSize GraphicsProgramChecksVersion
         ShaderPayloadChecksSize ShaderPayloadChecksVersion ShaderBindingChecksSize ShaderBindingChecksVersion

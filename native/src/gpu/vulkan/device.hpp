@@ -32,6 +32,7 @@ struct adapter {
     bool llvmpipe{};
     bool moltenvk{};
     bool portability_subset{};
+    bool portability_sampler_lod_bias{};
     uint32_t vertex_stride_alignment{1};
     bool shader_float_controls{};
     std::array<uint8_t, 16> persistent_id{};
@@ -128,6 +129,9 @@ class device final : public gpu::backend_device {
     void open(const khaoz_gpu_device_desc& desc);
     void bind_token(khaoz_gpu_handle token) noexcept { token_ = token; }
     khaoz_gpu_device_info describe() const;
+    khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner) override;
+    gpu::resolve_textures inspect_resolve(gpu::resolve_recording recording,
+                                          const khaoz_gpu_texture_resolve_desc& request) override;
     void require_live() const;
     void require_open() const;
     bool is_closing() const { return closing_.load(); }

@@ -103,6 +103,12 @@ adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate) {
         extended.pNext = &portability;
         api.vkGetPhysicalDeviceProperties2(candidate, &extended);
         result.vertex_stride_alignment = std::max(portability.min_vertex_input_binding_stride_alignment, 1u);
+
+        portability_subset_features portability_features;
+        auto features = info<VkPhysicalDeviceFeatures2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
+        features.pNext = &portability_features;
+        api.vkGetPhysicalDeviceFeatures2(candidate, &features);
+        result.portability_sampler_lod_bias = portability_features.samplerMipLodBias != VK_FALSE;
     }
     return result;
 }

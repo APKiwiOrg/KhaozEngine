@@ -26,6 +26,25 @@ struct resource_set_binding {
     uint32_t dynamic_offset;
 };
 
+struct resolve_recording {
+    khaoz_gpu_handle owner;
+    khaoz_gpu_handle commands;
+};
+
+struct resolve_texture {
+    uint32_t width;
+    uint32_t height;
+    uint32_t format;
+    uint32_t usage;
+    uint32_t samples;
+};
+
+struct resolve_textures {
+    resolve_texture source;
+    resolve_texture destination;
+    bool recording;
+};
+
 using dispatch_groups = std::array<uint32_t, 3>;
 
 class backend_device {
@@ -34,6 +53,11 @@ class backend_device {
     virtual backend_kind backend() const noexcept = 0;
     virtual void require_call(khaoz_gpu_handle owner) = 0;
     virtual void frame_boundary(khaoz_gpu_handle owner);
+    virtual khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner);
+    virtual resolve_textures inspect_resolve(resolve_recording recording,
+                                             const khaoz_gpu_texture_resolve_desc& request);
+    // The backend rechecks the live recording and handles before emitting work.
+    virtual void resolve(resolve_recording recording, const khaoz_gpu_texture_resolve_desc& request);
 
     // Publish the token under the backend lifetime gate and consume borrowed spans before returning.
     virtual khaoz_gpu_handle create_shader_program(khaoz_gpu_handle owner, khaoz_gpu_kind,

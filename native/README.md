@@ -137,6 +137,20 @@ over-limit refusal reports the axis, count and limit. The managed bridge throws
 The dormant Vulkan candidate returns the typed feature refusal before a dispatch limit is
 available. The compute capability stays disabled.
 
+`khaoz_gpu_device_describe_v3` fills a sized capability record. It retains the four
+single-sample attachment usage masks and reports the implemented sample counts for each
+format and attachment usage combination. The device-wide mask is the set callers can use
+across the engine's render targets. These masks describe admission. Texture creation still
+checks the requested extent and usage against the adapter. Timestamp valid bits, binary64
+period bits, diagnostics availability and storage texture formats are zero while unavailable.
+
+`khaoz_gpu_commands_resolve_texture` takes a sized record with same-device source and
+destination texture handles. It resolves color mip zero and layer zero from a multisampled
+render target to a single-sample texture of the same dimensions and format. A
+`preserve_source` value of one preserves every source sample. Zero permits discarding them.
+The shared entry checks the handle kinds, ownership, record header and texture shape
+before dispatch. The Vulkan candidate reports one sample and refuses explicit resolve.
+
 Texture setup batches initial layout transitions and uploads until the next submit, map or drain.
 Mip generation supports partial or full sampled 2D color chains with one layer and one sample.
 The adapter must support the requested sampled image with both transfer usages and the source,

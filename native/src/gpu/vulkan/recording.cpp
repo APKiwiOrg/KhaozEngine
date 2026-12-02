@@ -56,9 +56,7 @@ void recording::end() {
 
 void recording::copy(const std::shared_ptr<buffer>& source, uint32_t source_offset,
                      const std::shared_ptr<buffer>& target, uint32_t target_offset, uint32_t length) {
-    const auto frame = owner_.uniforms.current();
-    copy_region(source, target,
-                {source->frame_base(frame) + source_offset, target->frame_base(frame) + target_offset, length});
+    copy_region(source, target, {source_offset, target_offset, length});
 }
 
 void recording::copy_region(const std::shared_ptr<buffer>& source, const std::shared_ptr<buffer>& target,
@@ -140,7 +138,8 @@ void recording::upload(const std::shared_ptr<buffer>& target, uint32_t offset, c
     const auto start = stage({static_cast<const std::byte*>(data), length}, 4);
     if (target->uniform_stride != 0)
         owner_.uniforms.before_write();
-    copy(upload_chunks_.back(), start, target, offset, length);
+    const auto base = target->frame_base(owner_.uniforms.current());
+    copy_region(upload_chunks_.back(), target, {start, base + offset, length});
 }
 
 void recording::upload_all_uniform_frames(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data,

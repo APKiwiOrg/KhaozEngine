@@ -218,3 +218,84 @@ TEST_SUITE("GpuDevice") {
         device.verify_and_close();
     }
 }
+
+#ifndef _WIN32
+#include "gpu_wait_control.hpp"
+
+#include <future>
+
+TEST_SUITE("GpuWait") {
+    TEST_CASE("ComputeRecordingLeavesDeviceAvailable") {
+        const wait_control control;
+        auto device = sync_device();
+        const auto commands = device.recording();
+        const auto pipeline = make_pipeline(device);
+        const khaoz_gpu_dispatch_desc dispatch{sizeof(dispatch), KHAOZ_GPU_DESCRIPTOR_VERSION, 1, 1, 1};
+        bool bind = false;
+        SUBCASE("pipeline bind") { bind = true; }
+        SUBCASE("dispatch") { ok(khaoz_gpu_commands_set_compute_pipeline(device.id, commands, pipeline, nullptr)); }
+
+        control.invoke(gpu_fixture_command::hold_compute_recording);
+        auto recorded = std::async(std::launch::async, [&] {
+            return bind ? khaoz_gpu_commands_set_compute_pipeline(device.id, commands, pipeline, nullptr)
+                        : khaoz_gpu_commands_dispatch(device.id, commands, &dispatch, nullptr);
+        });
+        control.invoke(gpu_fixture_command::await_compute_recording);
+        uint32_t completed{};
+        const auto status = khaoz_gpu_device_wait(device.id, 0, &completed, nullptr);
+        control.invoke(gpu_fixture_command::release_compute_recording);
+        ok(recorded.get());
+        CHECK(status == KHAOZ_OK);
+        CHECK(completed == 1);
+        device.verify_and_close();
+    }
+
+    TEST_CASE("ComputePipelineChecksCombinedStorageImageLimits") {
+        const wait_control control;
+        uint32_t stage{};
+        auto limit = KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES;
+        SUBCASE("per stage") {
+            control.invoke(gpu_fixture_command::limit_compute_stage_images);
+            stage = KHAOZ_GPU_SHADER_COMPUTE;
+            limit = KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES;
+        }
+        SUBCASE("whole layout") { control.invoke(gpu_fixture_command::limit_compute_layout_images); }
+        auto device = sync_device();
+        const auto layout = compute_layout(device, KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE);
+        const std::array layouts{layout, layout};
+        const khaoz_gpu_shader_binding_v2 first{sizeof(first),
+                                                KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                0,
+                                                0,
+                                                KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE,
+                                                KHAOZ_GPU_SHADER_COMPUTE,
+                                                0,
+                                                KHAOZ_GPU_METAL_NAMESPACE_TEXTURE};
+        auto second = first;
+        second.set = 1;
+        const std::array bindings{first, second};
+        program_request request;
+        request.description.bindings = bindings.data();
+        request.description.binding_count = 1;
+        khaoz_gpu_handle program{};
+        ok(khaoz_gpu_compute_program_create(device.id, &request.description, &program, nullptr));
+        khaoz_gpu_compute_pipeline_desc make{sizeof(make), KHAOZ_GPU_DESCRIPTOR_VERSION, program, layouts.data(), 1};
+        khaoz_gpu_handle pipeline{};
+        ok(khaoz_gpu_compute_pipeline_create(device.id, &make, &pipeline, nullptr));
+
+        request.description.binding_count = 2;
+        ok(khaoz_gpu_compute_program_create(device.id, &request.description, &make.program, nullptr));
+        make.layout_count = 2;
+        khaoz_gpu_refusal refusal{};
+        khaoz_gpu_handle rejected = 123;
+        CHECK(khaoz_gpu_compute_pipeline_create(device.id, &make, &rejected, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(rejected == 123);
+        CHECK(refusal.reason == KHAOZ_GPU_REASON_PIPELINE_DESCRIPTOR_LIMIT);
+        CHECK(refusal.binding == limit);
+        CHECK(refusal.shader_stage == stage);
+        CHECK(refusal.invalid_value == 2);
+        CHECK(refusal.limit == 1);
+        device.verify_and_close();
+    }
+}
+#endif

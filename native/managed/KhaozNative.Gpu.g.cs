@@ -131,6 +131,8 @@ internal enum khaoz_gpu_pipeline_limit
     KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_UNIFORM_BUFFERS = 7,
     KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_BUFFERS = 8,
     KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLED_IMAGES = 9,
+    KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES = 10,
+    KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES = 11,
 }
 
 internal enum khaoz_gpu_kind
@@ -302,6 +304,17 @@ internal unsafe partial struct khaoz_gpu_device_desc
     public delegate* unmanaged[Cdecl]<void*, uint, int, sbyte*, sbyte*, void> validation_sink;
 
     public void* validation_context;
+}
+
+internal partial struct khaoz_gpu_device_desc_v2
+{
+    public khaoz_gpu_device_desc legacy;
+
+    [NativeTypeName("uint32_t")]
+    public uint frames_in_flight;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal partial struct khaoz_gpu_device_info

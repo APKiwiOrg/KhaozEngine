@@ -268,11 +268,11 @@ khaoz_gpu_device_info device::describe() const {
     return description;
 }
 
-device::device()
-    : descriptors(api, handle, {this, [](void* context, VkResult result) noexcept {
-                                    static_cast<device*>(context)->report_driver_failure("vkFreeDescriptorSets",
-                                                                                         result);
-                                }}) {}
+device::device(uint32_t frames_in_flight)
+    : uniforms(frames_in_flight), descriptors(api, handle, {this, [](void* context, VkResult result) noexcept {
+                                                                static_cast<device*>(context)->report_driver_failure(
+                                                                    "vkFreeDescriptorSets", result);
+                                                            }}) {}
 
 void device::report_driver_failure(const char* operation, VkResult result) noexcept {
     char message[128]{};

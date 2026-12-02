@@ -257,17 +257,24 @@ khaoz_gpu_handle device::create_compute_pipeline(khaoz_gpu_handle owner, const g
 void device::set_compute_pipeline(khaoz_gpu_handle owner, khaoz_gpu_handle commands, khaoz_gpu_handle pipeline) {
     require_outside_validation(owner);
     const deliver_validation_on_exit delivery{*this};
-    std::lock_guard lock(mutex);
+    std::unique_lock lock(mutex);
     require_live();
-    const auto work = require_recording(owner, commands);
-    work->set_compute_pipeline(registry().get<compute_pipeline>(owner, pipeline, KHAOZ_GPU_KIND_COMPUTE_PIPELINE));
+    const command_list_lock serial(*this, lock, {owner, commands});
+    auto work = require_recording(owner, commands);
+    auto target = registry().get<compute_pipeline>(owner, pipeline, KHAOZ_GPU_KIND_COMPUTE_PIPELINE);
+    while_unlocked(lock, [&] {
+        const auto active = std::move(work);
+        const auto bound = std::move(target);
+        active->set_compute_pipeline(bound);
+    });
 }
 
 void device::set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                       const gpu::resource_set_binding& binding) {
     require_outside_validation(owner);
-    std::lock_guard lock(mutex);
+    std::unique_lock lock(mutex);
     require_live();
+    const command_list_lock serial(*this, lock, {owner, commands});
     const auto list = commands_for(owner, commands);
     const auto set =
         binding.set == 0 ? nullptr : registry().get<resource_set>(owner, binding.set, KHAOZ_GPU_KIND_RESOURCE_SET);
@@ -279,8 +286,9 @@ void device::set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle c
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The registry checks device and command-list kinds.
 gpu::dispatch_groups device::compute_dispatch_limits(khaoz_gpu_handle owner, khaoz_gpu_handle commands) {
     require_outside_validation(owner);
-    std::lock_guard lock(mutex);
+    std::unique_lock lock(mutex);
     require_live();
+    const command_list_lock serial(*this, lock, {owner, commands});
     require_recording(owner, commands)->require_compute_pipeline(commands);
     const auto& limits = physical.properties.limits.maxComputeWorkGroupCount;
     return {limits[0], limits[1], limits[2]};
@@ -290,11 +298,16 @@ gpu::dispatch_groups device::compute_dispatch_limits(khaoz_gpu_handle owner, kha
 void device::dispatch_compute(khaoz_gpu_handle owner, khaoz_gpu_handle commands, const gpu::dispatch_groups& groups) {
     require_outside_validation(owner);
     const deliver_validation_on_exit delivery{*this};
-    std::lock_guard lock(mutex);
+    std::unique_lock lock(mutex);
     require_live();
-    const auto work = require_recording(owner, commands);
+    const command_list_lock serial(*this, lock, {owner, commands});
+    auto work = require_recording(owner, commands);
     work->require_compute_pipeline(commands);
-    work->dispatch_compute(groups);
+    const auto frame = uniforms.current();
+    while_unlocked(lock, [&] {
+        const auto active = std::move(work);
+        active->dispatch_compute(groups, frame);
+    });
 }
 
 } // namespace khaoz::vulkan

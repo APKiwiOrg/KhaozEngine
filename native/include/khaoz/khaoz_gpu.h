@@ -181,7 +181,9 @@ enum khaoz_gpu_pipeline_limit {
     KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLERS = 6,
     KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_UNIFORM_BUFFERS = 7,
     KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_BUFFERS = 8,
-    KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLED_IMAGES = 9
+    KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLED_IMAGES = 9,
+    KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES = 10,
+    KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES = 11
 };
 
 enum khaoz_gpu_kind {
@@ -290,6 +292,13 @@ typedef struct khaoz_gpu_device_desc {
     khaoz_gpu_validation_sink validation_sink;
     void* validation_context;
 } khaoz_gpu_device_desc;
+
+/* Pass legacy with size set to sizeof(khaoz_gpu_device_desc_v2) to freeze frame depth. */
+typedef struct khaoz_gpu_device_desc_v2 {
+    khaoz_gpu_device_desc legacy;
+    uint32_t frames_in_flight;
+    uint32_t reserved;
+} khaoz_gpu_device_desc_v2;
 
 typedef struct khaoz_gpu_device_info {
     char adapter_name[256];

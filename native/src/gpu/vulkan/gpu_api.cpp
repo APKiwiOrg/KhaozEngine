@@ -1,11 +1,37 @@
 #include "dispatch.hpp"
 
+#include <cstring>
 #include <limits>
 
 using namespace khaoz::gpu;
 using khaoz::vulkan::deliver_validation_on_exit;
 using khaoz::vulkan::device_for;
 using khaoz::vulkan::with_owner;
+
+namespace {
+
+struct device_creation {
+    const khaoz_gpu_device_desc& desc;
+    uint32_t frames_in_flight;
+};
+
+device_creation creation_request(const khaoz_gpu_device_desc* input) {
+    uint32_t size{};
+    if (input != nullptr)
+        std::memcpy(&size, input, sizeof(size));
+    if (size != sizeof(khaoz_gpu_device_desc_v2))
+        return {descriptor(input), 3};
+
+    if (input->version != KHAOZ_GPU_DESCRIPTOR_VERSION)
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_DESCRIPTOR, "Invalid GPU device descriptor version");
+    khaoz_gpu_device_desc_v2 extended{};
+    std::memcpy(&extended, input, sizeof(extended));
+    if (extended.frames_in_flight < 2 || extended.frames_in_flight > 16 || extended.reserved != 0)
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Invalid GPU device frame settings");
+    return {*input, extended.frames_in_flight};
+}
+
+} // namespace
 
 void khaoz::vulkan::device::require_call(khaoz_gpu_handle owner) {
     require_outside_validation(owner);
@@ -17,11 +43,11 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* des
                                                 khaoz_gpu_refusal* refusal) {
     return call(refusal, [&] {
         output(id) = 0;
-        const auto request = descriptor(desc);
+        const auto [request, frames_in_flight] = creation_request(desc);
         if (request.validation > abi_u32(KHAOZ_GPU_VALIDATION_PROBE)) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Unknown GPU validation mode");
         }
-        auto device = std::make_shared<khaoz::vulkan::device>();
+        auto device = std::make_shared<khaoz::vulkan::device>(frames_in_flight);
         device->open(request);
         device->deliver_validation();
         std::lock_guard lock(device->mutex);

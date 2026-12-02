@@ -71,6 +71,30 @@ TEST_SUITE("GpuAbi") {
         CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
     }
 
+    TEST_CASE("DeviceFrameSettingsValidateTheExtendedDescriptor") {
+        khaoz_gpu_device_desc_v2 desc{};
+        desc.legacy.size = sizeof(desc);
+        desc.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        desc.frames_in_flight = 2;
+        auto reason = KHAOZ_GPU_REASON_INVALID_ARGUMENT;
+        SUBCASE("unknown size") {
+            --desc.legacy.size;
+            reason = KHAOZ_GPU_REASON_DESCRIPTOR;
+        }
+        SUBCASE("unknown version") {
+            ++desc.legacy.version;
+            reason = KHAOZ_GPU_REASON_DESCRIPTOR;
+        }
+        SUBCASE("invalid frame depth") { desc.frames_in_flight = 1; }
+        SUBCASE("nonzero reserved field") { desc.reserved = 1; }
+
+        khaoz_gpu_handle device = 123;
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_device_create(&desc.legacy, &device, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == khaoz::gpu::abi_u32(reason));
+        CHECK(device == 0);
+    }
+
     TEST_CASE("InvalidDevice") {
         khaoz_gpu_device_info info{};
         khaoz_gpu_refusal refusal{};

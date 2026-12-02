@@ -2,6 +2,7 @@ gpu.Abi.DescriptorSize
 gpu.Abi.DeviceDescribeRejectsShortOutputWithoutWriting
 gpu.Abi.DeviceDescribeRejectsWrongOutputVersionWithoutWriting
 gpu.Abi.DescriptorVersion
+gpu.Abi.DeviceFrameSettingsValidateTheExtendedDescriptor
 gpu.Abi.InvalidDevice
 gpu.Abi.LoaderUnavailable
 gpu.Abi.LayoutTrackerKeepsDepthStencilCoupled
@@ -113,4 +114,6 @@ gpu.Wait.PreciseShaderProgramRequiresFloatControls
 gpu.Wait.DescriptorFreeFailureReachesDeviceDiagnostics
 gpu.Wait.GeneratedMipChainIsSampledByTheNextSubmission
 gpu.Wait.RevokedMipTextureRetiresWithItsRecording
+gpu.Wait.ComputeRecordingLeavesDeviceAvailable
+gpu.Wait.ComputePipelineChecksCombinedStorageImageLimits
 gpu.Wait.MipGenerationBreaksRenderingAndOrdersAdjacentBlits

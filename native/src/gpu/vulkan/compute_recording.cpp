@@ -54,12 +54,11 @@ void recording::set_compute_resource_set(uint32_t slot, const std::shared_ptr<co
     binding = {set, offset, true};
 }
 
-void recording::dispatch_compute(const gpu::dispatch_groups& groups) {
+void recording::dispatch_compute(const gpu::dispatch_groups& groups, uint32_t frame) {
     const auto& layout = *compute_pipeline_->layout;
     const auto count = static_cast<uint32_t>(layout.sets.size());
     const auto active = std::span(compute_sets_).first(count);
     const auto alignment = owner_.physical.properties.limits.minUniformBufferOffsetAlignment;
-    const auto frame = owner_.uniforms.current();
     size_t total_offsets{};
     for (uint32_t slot = 0; slot < count; ++slot) {
         const auto& bound = active[slot];

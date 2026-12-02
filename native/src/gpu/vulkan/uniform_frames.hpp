@@ -6,7 +6,7 @@ namespace khaoz::vulkan {
 
 class uniform_frames {
   public:
-    uniform_frames();
+    explicit uniform_frames(uint32_t count) noexcept : count_(count) {}
 
     uint32_t count() const noexcept { return count_; }
     uint32_t current() const noexcept { return segment_; }

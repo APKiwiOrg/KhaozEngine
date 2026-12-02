@@ -68,6 +68,7 @@ REQUIRED = {
             "CompiledComputeReportsInvalidWorkgroupAxis(x: 65536, y: 65535, z: 2, axis: 2, value: 2)",
             "CompiledComputeReportsDuplicateLogicalBinding",
             "ComputeCapabilityMatchesTheManagedVulkanDevice",
+            "ComputeUniformRotationUsesFrozenFrameDepth",
             "ComputeDispatchRequiresRecordingAndABoundPipeline",
             "ComputePipelineBindPreservesReleasedPipelineIdentifiers",
             "ComputeBindReportsTheSlotAndCallerOffset",
@@ -166,6 +167,7 @@ REQUIRED = {
     },
     "managed-gpu-wait": {
         GPU_CLASS + case for case in (
+            "ComputePipelineReportsTheDynamicUniformLimit",
             "InconclusiveWaitPreservesWorkForTheNextDrain",
             "GraphicsPipelineReportsStageResourceLimit",
             "GraphicsPipelineReportsColorAttachmentBlendFormat",

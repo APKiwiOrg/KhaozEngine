@@ -341,6 +341,7 @@ def validate_public_header(include_root, path, contents):
 
 def check_gpu_refusal_layout(include_root, target):
     layouts = {
+        "khaoz_gpu_device_desc_v2": (64, {"legacy": 0, "frames_in_flight": 56, "reserved": 60}),
         "khaoz_gpu_dynamic_offset_refusal": (24, {
             "ring_base": 0,
             "range_offset": 8,

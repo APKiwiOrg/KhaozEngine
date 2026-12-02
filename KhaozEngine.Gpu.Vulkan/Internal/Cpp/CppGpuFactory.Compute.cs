@@ -45,6 +45,7 @@ internal sealed unsafe partial class CppGpuFactory
 
         var handles = Array.ConvertAll(layouts, layout => layout.Handle);
         var (status, handle, refusal) = NativeGpuCompute.CreatePipeline(device.Handle, shader.Handle, handles);
+        CheckPipelineLimits(in refusal, nameof(CreateComputePipeline));
         if (refusal.reason == (uint)KHAOZ_GPU_REASON_PIPELINE_BINDINGS)
             throw new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch, Message(nameof(CreateComputePipeline)))
             {

@@ -16,7 +16,7 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp vulkan/vertex_pipeline_input.cpp
     vulkan/graphics_pipeline.cpp vulkan/graphics_pipeline_state.cpp vulkan/graphics_pipeline_api.cpp
     vulkan/attachment_support.cpp vulkan/framebuffer.cpp vulkan/rendering.cpp
-    vulkan/compute.cpp vulkan/compute_recording.cpp vulkan/shader_access_tracker.cpp vulkan/uniform_frames.cpp
+    vulkan/compute.cpp vulkan/compute_recording.cpp vulkan/shader_access_tracker.cpp
     vulkan/draw_api.cpp vulkan/draw_recording.cpp vulkan/geometry_api.cpp vulkan/geometry_recording.cpp
     vulkan/pipeline_descriptor_limits.cpp
     vulkan/resource_descriptor_api.cpp vulkan/resource_layout.cpp vulkan/resource_set.cpp vulkan/descriptor_pools.cpp
@@ -96,7 +96,8 @@ if(BUILD_TESTING)
     endfunction()
 
     add_gpu_suite(Abi DeviceDescribeRejectsShortOutputWithoutWriting DeviceDescribeRejectsWrongOutputVersionWithoutWriting
-        DescriptorSize DescriptorVersion InvalidDevice LoaderUnavailable LayoutTrackerKeepsDepthStencilCoupled
+        DescriptorSize DescriptorVersion DeviceFrameSettingsValidateTheExtendedDescriptor
+        InvalidDevice LoaderUnavailable LayoutTrackerKeepsDepthStencilCoupled
         VertexReflectionEvaluatesSignedAndBooleanDefaults
         ShaderModuleCacheUsesBytesEntryAndPrecision DescriptorLayoutCacheUsesTypeAndStageVisibility
         DescriptorPoolsBudgetTypesAndReuseReleasedSlots DescriptorPoolRetriesExhaustionAndFragmentationWithoutSpendingBudget
@@ -159,7 +160,8 @@ if(BUILD_TESTING)
             OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice
             PreciseShaderProgramRequiresFloatControls DescriptorFreeFailureReachesDeviceDiagnostics
             GeneratedMipChainIsSampledByTheNextSubmission MipGenerationBreaksRenderingAndOrdersAdjacentBlits
-            RevokedMipTextureRetiresWithItsRecording)
+            RevokedMipTextureRetiresWithItsRecording ComputeRecordingLeavesDeviceAvailable
+            ComputePipelineChecksCombinedStorageImageLimits)
 
     endif()
 endif()

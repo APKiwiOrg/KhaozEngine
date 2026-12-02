@@ -223,6 +223,9 @@ of up to 255 bytes excluding the terminator, and a checked precision flag. SPIR-
 before crossing the ABI. The backend consumes or copies these spans before it returns.
 Compute also carries three positive workgroup dimensions whose product fits in `uint32_t`.
 
+The sized `khaoz_gpu_device_desc_v2` input freezes the uniform frame depth when the device opens.
+The original device descriptor uses three segments.
+
 A binding row carries the logical set and slot, resource kind, visibility and reflected Metal
 namespace and index. Sampled textures and storage textures use separate resource kinds.
 Layout elements carry dynamic-offset eligibility and resource-set bindings carry buffer byte
@@ -266,8 +269,8 @@ bindings. The device caches modules by the effective words, entry name and preci
 Precise shaders require the adapter's binary32 signed-zero, infinity and NaN preservation.
 Creation releases the device mutex for module lookup and driver work. Teardown waits for
 active creation before releasing the module cache.
-Resource layouts cache native descriptor set layouts by descriptor type and shader
-stage visibility in binding order. Resource sets allocate from shared pools with separate
+Resource layouts cache native descriptor set layouts by descriptor type, shader stage visibility,
+writability and caller-offset policy in binding order. Resource sets allocate from shared pools with separate
 budgets for each descriptor type and set slot. A set owns strong references to its layout
 and resources. Its final reference returns the allocation to the pool, so a recording can
 keep the full set alive through submission retirement. Resource sets support frame-backed
@@ -306,12 +309,14 @@ framebuffer attachment. Sets bind independently at each bind point. Each uniform
 the current frame segment base to its resource window. The authored dynamic element also adds
 the caller's offset. Device-level uniform uploads update every segment. A recorded uniform
 write advances the segment after a prior writing submission, with queued transfers ordering
-updates against earlier reads. Shader writes are visible to a later staging copy. Recordings
-retain geometry buffers, pipelines, sets and attachments through submission completion.
+updates against earlier reads. Recorded uploads target the current segment. Public buffer
+copies use the supplied offsets in the underlying allocation. Shader writes are visible to a later
+staging copy. Recordings retain geometry buffers, pipelines, sets and attachments through submission completion.
 Eligible color textures support recorded mipmap generation. Depth transfers, multisampling,
 timestamps and presentation are unavailable.
 
-Submission and recording operations serialize per device. Every drain flushes pending setup,
+Compute recording holds a per-list lock and releases the device mutex before entering Vulkan.
+The same list lock orders other commands that touch the recording. Every drain flushes pending setup,
 snapshots the submitted timeline and releases the device lock before waiting. The timeout
 bounds waiting for GPU completion and lock admission. Successful drains collect recordings
 through their captured timeline value. Driver submission and destruction run as CPU work

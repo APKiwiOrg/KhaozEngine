@@ -105,6 +105,8 @@ void require_stage_limits(const descriptor_totals& counts, const VkPhysicalDevic
                    limits.maxPerStageDescriptorStorageBuffers, stage});
     require_limit({KHAOZ_GPU_PIPELINE_LIMIT_STAGE_SAMPLED_IMAGES, counts.sampled,
                    limits.maxPerStageDescriptorSampledImages, stage});
+    require_limit({KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES, counts.storage_images,
+                   limits.maxPerStageDescriptorStorageImages, stage});
     if (shader_stage == KHAOZ_GPU_SHADER_VERTEX || shader_stage == KHAOZ_GPU_SHADER_FRAGMENT ||
         shader_stage == KHAOZ_GPU_SHADER_COMPUTE) {
         const auto outputs = shader_stage == KHAOZ_GPU_SHADER_FRAGMENT ? color_outputs : 0u;
@@ -141,6 +143,8 @@ void require_pipeline_descriptor_limits(const VkPhysicalDeviceLimits& limits, co
         {KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_BUFFERS, total.storage, limits.maxDescriptorSetStorageBuffers});
     require_limit(
         {KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLED_IMAGES, total.sampled, limits.maxDescriptorSetSampledImages});
+    require_limit(
+        {KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES, total.storage_images, limits.maxDescriptorSetStorageImages});
     for (size_t i = 0; i < shader_stages.size(); ++i)
         require_stage_limits(per_stage[i], limits, shader_stages[i].stage, color_outputs);
 }

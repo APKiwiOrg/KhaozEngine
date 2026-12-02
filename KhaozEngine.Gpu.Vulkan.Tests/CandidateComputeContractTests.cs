@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
@@ -10,6 +11,91 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public void ComputePipelineReportsTheDynamicUniformLimit()
+    {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(CandidateFixture.Command.LimitComputeDynamicUniforms);
+        using var device = Open();
+        var factory = device.Factory;
+        var first = new GpuShaderBinding("First", 0, 0, GpuResourceKind.UniformBuffer, 0, 0);
+        var second = new GpuShaderBinding("Second", 1, 0, GpuResourceKind.UniformBuffer, 1, 1);
+        using var layout = factory.CreateResourceLayout(new(new GpuResourceLayoutElement("Uniform",
+            GpuResourceKind.UniformBuffer, GpuShaderStages.Compute)));
+        using var accepted = factory.CreateComputeShader(EmptyComputeProgram("accepted", first));
+        using var control = factory.CreateComputePipeline(new(accepted, layout));
+        using var rejected = factory.CreateComputeShader(EmptyComputeProgram("rejected", first, second));
+        var failure = Assert.Throws<VulkanDescriptorLimitException>(() => factory.CreateComputePipeline(new(rejected, layout, layout)));
+        Assert.Equal(VulkanDescriptorLimitRefusal.DynamicUniformLimitExceeded, failure.Reason);
+        Assert.Equal("maxDescriptorSetUniformBuffersDynamic", failure.LimitName);
+        Assert.Equal(2, failure.RequestedCount);
+        Assert.Equal(1u, failure.Limit);
+        Assert.Equal(2, failure.SetLayoutCount);
+        AssertValidated(device);
+    }
+
+    static GpuComputeProgram EmptyComputeProgram(string label, params GpuShaderBinding[] bindings)
+    {
+        uint[] emptyCompute =
+        [
+            0x07230203, 0x00010000, 0, 5, 0, 0x00020011, 1, 0x0003000e, 0, 1,
+            0x0005000f, 5, 1, 0x6e69616d, 0, 0x00060010, 1, 17, 1, 1, 1, 0x00020013, 2,
+            0x00030021, 3, 2, 0x00050036, 2, 1, 0, 3, 0x000200f8, 4, 0x000100fd, 0x00010038,
+        ];
+        var stage = new GpuShaderStageCode("main", System.Runtime.InteropServices.MemoryMarshal.AsBytes(emptyCompute.AsSpan()).ToArray(), "", "");
+        return new GpuComputeProgram(label, "", stage, bindings, 1, 1, 1);
+    }
+
+    [NativeFact]
+    public void ComputeUniformRotationUsesFrozenFrameDepth()
+    {
+        var provider = new CppVulkanProvider();
+        string? previous = Environment.GetEnvironmentVariable(VulkanFramesInFlight.EnvVarName);
+        try
+        {
+            Environment.SetEnvironmentVariable(VulkanFramesInFlight.EnvVarName, "2");
+            var settings = provider.ResolveHeadlessSettings(new GpuPipelineDiagnosticRequest(false, false));
+            Environment.SetEnvironmentVariable(VulkanFramesInFlight.EnvVarName, "3");
+            using var device = provider.CreateHeadless(settings).Device;
+            var factory = device.Factory;
+            using var buffer = factory.CreateBuffer(new(256, GpuBufferUsage.UniformBuffer));
+            using var layout = factory.CreateResourceLayout(new(new GpuResourceLayoutElement("Uniform",
+                GpuResourceKind.UniformBuffer, GpuShaderStages.Compute, dynamic: true)));
+            using var set = factory.CreateResourceSet(new(layout, new GpuBufferRange(buffer, 0, 16)));
+            using var shader = factory.CreateComputeShader(EmptyComputeProgram("uniform",
+                new GpuShaderBinding("Uniform", 0, 0, GpuResourceKind.UniformBuffer, 0, 0)));
+            using var pipeline = factory.CreateComputePipeline(new(shader, layout));
+            using var commands = factory.CreateCommandList();
+
+            for (uint frame = 0; frame < 2; frame++)
+            {
+                commands.Begin();
+                commands.UpdateBuffer(buffer, 0, frame);
+                commands.End();
+                device.Submit(commands);
+            }
+
+            commands.Begin();
+            commands.UpdateBuffer(buffer, 0, 2u);
+            commands.SetComputePipeline(pipeline);
+            commands.SetComputeResourceSet(0, set, 1);
+            var alignment = Assert.Throws<GpuDynamicBindingRangeException>(() => commands.Dispatch(1, 1, 1));
+            Assert.Equal(GpuDynamicBindingRefusal.OffsetMisaligned, alignment.Reason);
+            Assert.Equal(0ul, alignment.RingBase);
+            commands.SetComputeResourceSet(0, set);
+            commands.Dispatch(1, 1, 1);
+            commands.End();
+            device.Submit(commands);
+            device.WaitForIdle();
+            AssertValidated(device);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(VulkanFramesInFlight.EnvVarName, previous);
+        }
+    }
+
     [NativeFact]
     public void ComputeCapabilityMatchesTheManagedVulkanDevice()
     {

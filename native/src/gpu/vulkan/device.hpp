@@ -63,7 +63,7 @@ class recording {
     void set_compute_pipeline(const std::shared_ptr<const compute_pipeline>& pipeline);
     void set_compute_resource_set(uint32_t slot, const std::shared_ptr<const resource_set>& set, uint32_t offset);
     void require_compute_pipeline(khaoz_gpu_handle subject) const;
-    void dispatch_compute(const gpu::dispatch_groups& groups);
+    void dispatch_compute(const gpu::dispatch_groups& groups, uint32_t frame);
     void set_vertex_buffer(uint32_t slot, const std::shared_ptr<buffer>& resource, uint32_t offset);
     void set_index_buffer(const std::shared_ptr<buffer>& resource, VkIndexType format, uint32_t offset);
     void draw(const khaoz_gpu_draw_desc& draw);
@@ -119,6 +119,7 @@ class recording {
 
 struct command_list {
     std::shared_ptr<recording> active;
+    const std::shared_ptr<std::mutex> gate = std::make_shared<std::mutex>();
     bool sealed{};
 };
 
@@ -128,7 +129,7 @@ struct fence {
 
 class device final : public gpu::backend_device {
   public:
-    device();
+    explicit device(uint32_t frames_in_flight = 3);
     ~device() override;
     gpu::backend_kind backend() const noexcept override { return gpu::backend_kind::vulkan; }
     void require_call(khaoz_gpu_handle owner) override;

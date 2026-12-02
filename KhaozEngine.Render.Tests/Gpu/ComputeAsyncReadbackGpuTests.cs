@@ -25,8 +25,8 @@ namespace KhaozEngine.Tests.Gpu
 
         public ComputeAsyncReadbackGpuTests(ITestOutputHelper output) => _output = output;
 
-        static GpuComputeProgram ReadbackProgram() => GpuShaderBundle.FromAssembly(typeof(ComputeAsyncReadbackGpuTests).Assembly)
-            .GetCompute("readback-words");
+        static GpuComputeProgram ReadbackProgram(string variant = "") => GpuShaderBundle.FromAssembly(typeof(ComputeAsyncReadbackGpuTests).Assembly)
+            .GetCompute("readback-words", variant);
 
         [GpuFact]
         public void RecordedCopyReadsTheRequestedSliceAfterCompletion()
@@ -91,6 +91,9 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuResourceSet set = f.CreateResourceSet(new GpuResourceSetDescription(layout, words));
             using IGpuComputePipeline pipeline = f.CreateComputePipeline(
                 new GpuComputePipelineDescription(shader, layout));
+            using IGpuComputeShader laterShader = f.CreateComputeShader(ReadbackProgram("later"));
+            using IGpuComputePipeline laterPipeline = f.CreateComputePipeline(
+                new GpuComputePipelineDescription(laterShader, layout));
             using IGpuFence completion = f.CreateFence();
             using IGpuFence laterCompletion = f.CreateFence();
             using var ring = new GpuBufferReadbackRing(device, 3, Bytes);
@@ -112,13 +115,14 @@ namespace KhaozEngine.Tests.Gpu
             device.Submit(cl, completion);
 
             later.Begin();
-            later.SetComputePipeline(pipeline);
+            later.SetComputePipeline(laterPipeline);
             later.SetComputeResourceSet(0, set);
             later.Dispatch(1, 1, 1);
             Assert.True(ring.TryRecord(later, words, SliceOffset, SliceBytes, 0x10000002bul, laterCompletion));
             later.End();
-            device.Submit(later, laterCompletion);
             device.WaitForIdle();
+            Assert.True(completion.Signaled);
+            Assert.False(laterCompletion.Signaled);
 
             Assert.True(ring.TryRead(destination, out frameId, out count));
             Assert.Equal(0x10000002aul, frameId);
@@ -126,10 +130,19 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(new uint[] { 7u, 11u, 13u, 17u },
                 MemoryMarshal.Cast<byte, uint>(destination).ToArray());
 
+            var earlier = destination.AsSpan().ToArray();
+            Assert.False(ring.TryRead(destination, out frameId, out count));
+            Assert.Equal(0ul, frameId);
+            Assert.Equal(0u, count);
+            Assert.Equal(earlier, destination);
+
+            device.Submit(later, laterCompletion);
+            device.WaitForIdle();
+
             Assert.True(ring.TryRead(destination, out frameId, out count));
             Assert.Equal(0x10000002bul, frameId);
             Assert.Equal(SliceBytes, count);
-            Assert.Equal(new uint[] { 11u, 13u, 17u },
+            Assert.Equal(new uint[] { 111u, 113u, 117u },
                 MemoryMarshal.Cast<byte, uint>(destination.AsSpan(0, (int)count)).ToArray());
             Assert.Equal(3, ring.Capacity);
             Assert.Equal(0, ring.PendingCount);

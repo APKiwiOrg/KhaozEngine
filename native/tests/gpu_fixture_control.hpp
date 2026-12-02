@@ -101,4 +101,10 @@ enum class gpu_fixture_command : uint8_t {
     omit_instance_extensions,
     fail_next_instance_creation,
     omit_instance_layers,
+    hold_compute_recording,
+    await_compute_recording,
+    release_compute_recording,
+    limit_compute_dynamic_uniforms,
+    limit_compute_stage_images,
+    limit_compute_layout_images,
 };

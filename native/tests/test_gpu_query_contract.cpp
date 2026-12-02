@@ -6,6 +6,8 @@
 
 #include <array>
 #include <bit>
+#include <chrono>
+#include <future>
 #include <memory>
 #include <thread>
 #include <vulkan/vulkan.h>
@@ -114,6 +116,22 @@ struct query_fixture {
                                              2};
     khaoz_gpu_diagnostic_read_result read_result{record<khaoz_gpu_diagnostic_read_result>()};
 };
+khaoz_status poll_before_registry_gate_release(query_fixture& live) {
+    std::promise<khaoz_status> status;
+    auto completion = status.get_future();
+    std::jthread poller;
+    auto gate = registry_test_access::hold(registry());
+    poller = std::jthread([&] { status.set_value(live.poll()); });
+
+    // The watchdog lets a blocked worker unwind after the gate is released.
+    const auto completed_while_held = completion.wait_for(std::chrono::seconds{30});
+    gate.unlock();
+    poller.join();
+    REQUIRE_MESSAGE(completed_while_held == std::future_status::ready,
+                    "The timestamp poll did not finish while the registry gate was held");
+    return completion.get();
+}
+
 } // namespace
 
 TEST_SUITE("GpuQueryContract") {
@@ -197,16 +215,10 @@ TEST_SUITE("GpuQueryContract") {
     TEST_CASE("TimestampPollDoesNotWaitForTheRegistryGate") {
         query_fixture live;
         live.ended(2);
-        {
-            const auto gate = registry_test_access::hold(registry());
-            khaoz_status status{};
-            std::jthread poller([&] { status = live.poll(); });
-            poller.join();
-            CHECK(status == KHAOZ_OK);
-            CHECK(live.resolve_result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_PENDING));
-            CHECK(live.resolve_result.period_bits == 0);
-            CHECK(live.ticks == std::array<uint64_t, 3>{99, 99, 99});
-        }
+        CHECK(poll_before_registry_gate_release(live) == KHAOZ_OK);
+        CHECK(live.resolve_result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_PENDING));
+        CHECK(live.resolve_result.period_bits == 0);
+        CHECK(live.ticks == std::array<uint64_t, 3>{99, 99, 99});
     }
 
     TEST_CASE("TimestampPollRefusesPublishedDeviceLoss") {
@@ -214,11 +226,7 @@ TEST_SUITE("GpuQueryContract") {
         live.ended(2);
         registry().set_device_fault(live.owner, std::bit_cast<uint32_t>(static_cast<int32_t>(VK_ERROR_DEVICE_LOST)),
                                     true);
-        const auto gate = registry_test_access::hold(registry());
-        khaoz_status status{};
-        std::jthread poller([&] { status = live.poll(); });
-        poller.join();
-        CHECK(status == KHAOZ_ERROR_FAULTED);
+        CHECK(poll_before_registry_gate_release(live) == KHAOZ_ERROR_FAULTED);
         CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
         CHECK(live.ticks == std::array<uint64_t, 3>{99, 99, 99});
     }

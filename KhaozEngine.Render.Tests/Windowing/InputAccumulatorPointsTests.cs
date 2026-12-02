@@ -4,7 +4,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Windowing;
 
-public sealed class InputAccumulatorPointsTests
+public sealed partial class InputAccumulatorPointsTests
 {
     [Theory]
     [InlineData(1, 1)]

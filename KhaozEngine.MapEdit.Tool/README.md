@@ -552,6 +552,10 @@ it into the throwaway `ViewportWorld` the render call builds (`ViewportWorld.Tex
 render call gets the same textured-vs-flat choice the GUI viewport does without a live editor session
 open. Additive parameter, no new verb.
 
+For source runs without a staged native image library, set `KE_RUNTIME_IMAGE_CODEC=managed` in the MCP
+server's environment before requesting captures that load visual assets. Flattened props can also decode a
+base-colour texture to average its colour.
+
 Authored placements and scatter draw through the world's streamed ring, so each render streams where it looks
 (`RenderStreamPlan`). `render_view` streams around its eye with the editor's default ring, so it shows what the
 live editor shows from that eye: placements and scatter within about 240 m. `render_topdown` streams around the

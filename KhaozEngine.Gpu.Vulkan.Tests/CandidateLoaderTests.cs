@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Tests.Native;
 using Silk.NET.Core.Loader;
 using Xunit;
@@ -15,7 +16,7 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
-    const uint ExpectedAbi = 6;
+    const uint ExpectedAbi = CppNativeExports.ExpectedAbi;
 
     [NativeTheory]
     [InlineData("missing")]
@@ -150,7 +151,7 @@ public sealed partial class CandidateTests
         Assert.Equal(args[0] switch
         {
             "missing" => (uint?)null,
-            "stale" => ExpectedAbi - 1,
+            "stale" => NativeTestAbi.Stale,
             "missing-pipeline-export" => ExpectedAbi,
             _ => throw new ArgumentOutOfRangeException(nameof(args)),
         }, error.ActualAbi);

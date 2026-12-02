@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json.Nodes;
 using KhaozEngine.Attachments;
+using KhaozEngine.Imaging;
 using KhaozEngine.Tests.Attachments;
 using System.Linq;
 using System.Numerics;
@@ -59,15 +60,16 @@ internal sealed class CoverageBuildFiles : IDisposable
     internal readonly JsonObject Configuration;
     internal string TablePath => Path.Combine(Folder, "table.bin");
     internal string EvidencePath => Path.Combine(Folder, "evidence.json");
-    internal CoverageBuildFiles(string task = "task6", string? scratchDirectory = null, int jointCount = 2)
+    internal CoverageBuildFiles(string task = "task6", string? scratchDirectory = null, int jointCount = 2,
+        bool texturedHost = false, bool texturedSupport = false)
     {
         Folder = Path.Combine(scratchDirectory ?? Path.Combine(OperatingSystem.IsWindows() ? Path.GetTempPath() : "/tmp", "khaozengine-equipment-fit-" + task), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Folder);
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         ManifestPath = Path.Combine(Folder, "manifest.json");
         var panel = new ExactPanelFixture(seams: false);
-        byte[] host = Mesh(panel.Data.Source.Positions.ToArray(), panel.Data.Source.Triangles.SelectMany(t => new uint[] { (uint)t.A, (uint)t.B, (uint)t.C }).ToArray(), panel.Data.Source.SkinVertices.ToArray(), jointCount);
-        byte[] solid = Mesh(panel.Data.RigidPositions, panel.Data.RigidIndices, null);
+        byte[] host = Mesh(panel.Data.Source.Positions.ToArray(), panel.Data.Source.Triangles.SelectMany(t => new uint[] { (uint)t.A, (uint)t.B, (uint)t.C }).ToArray(), panel.Data.Source.SkinVertices.ToArray(), jointCount, texturedHost);
+        byte[] solid = Mesh(panel.Data.RigidPositions, panel.Data.RigidIndices, null, textured: texturedSupport);
         string hostHash = CoverageBuildInputJson.Hash(host), solidHash = CoverageBuildInputJson.Hash(solid);
         var map = new HostCoverageMap(hostHash, panel.Data.Map.Topology, panel.Data.Map.Regions, panel.Data.Map.Refinement, panel.Data.Map.Authoring);
         byte[] attachment = AttachmentSetJson.Write(new([new RigidAttachmentPartDefinition(1, new("support", solidHash), "joint-0", Matrix4x4.Identity)]));
@@ -121,7 +123,8 @@ internal sealed class CoverageBuildFiles : IDisposable
         { ["id"] = 23, ["equipmentInstanceId"] = 17, ["equipmentWorld"] = Matrix(equipment), ["coverageWorld"] = Matrix(equipment), ["transitionWeight"] = 1 }),
     };
     internal static JsonArray Matrix(Matrix4x4 m) => new(new float[] { m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44 }.Select(v => (JsonNode)JsonValue.Create(v)!).ToArray());
-    internal static byte[] Mesh(Vector3[] positions, uint[] indices, SkinnedVertex[]? skin, int jointCount = 2)
+    internal static byte[] Mesh(Vector3[] positions, uint[] indices, SkinnedVertex[]? skin, int jointCount = 2,
+        bool textured = false)
     {
         var fixture = new SkinnedAttachmentGlbFixture(jointCount: jointCount);
         var prim = fixture.Primitives[0]!.AsObject();
@@ -143,6 +146,15 @@ internal sealed class CoverageBuildFiles : IDisposable
         for (int i = 0; i < indices.Length; i++) BinaryPrimitives.WriteUInt32LittleEndian(indexBytes.AsSpan(i * 4), indices[i]);
         prim["indices"] = fixture.Accessors.Count;
         fixture.Accessors.Add(new JsonObject { ["bufferView"] = fixture.AddView(indexBytes), ["componentType"] = 5125, ["count"] = indices.Length, ["type"] = "SCALAR" });
+        if (textured)
+        {
+            Attribute("TEXCOORD_0", "VEC2", positions.Select(p => new[] { p.X, p.Y }).ToArray());
+            int imageView = fixture.AddView(PngWriter.Encode([255, 0, 0, 255], 1, 1));
+            fixture.Root["images"] = new JsonArray(new JsonObject { ["bufferView"] = imageView, ["mimeType"] = "image/png" });
+            fixture.Root["textures"] = JsonNode.Parse("""[{"source":0}]""");
+            fixture.Root["materials"] = JsonNode.Parse("""[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}]""");
+            prim["material"] = 0;
+        }
         return fixture.Build();
         void Attribute(string name, string type, float[][] values)
         {

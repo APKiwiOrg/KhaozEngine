@@ -36,6 +36,7 @@ def main():
         symbols = [describe_asset(args.stage, path.relative_to(args.stage).as_posix())
                    for path in sorted((args.stage / "symbols" / args.rid).rglob("*")) if path.is_file()]
         entry = {"library": library, "symbols": symbols, "abi": abi_version(snapshot), "source": source, "domains": domains,
+                 "notice_inputs": receipt["notice_inputs"],
                  "runtime": {**json.loads(args.floor), "isa": ISA[args.rid]},
                  "toolchain": {**toolchain, **audited, "image": args.image}}
         write_inventory(args.stage, {args.rid: entry})

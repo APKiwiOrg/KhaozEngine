@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Numerics;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -365,26 +366,31 @@ public sealed class CoverageTableBuilderTests
         Assert.True(CoverageSampleVerifier.Verify(overlapping, result.Table).Complete);
     }
 
-    [Fact]
-    public async Task Executable_build_and_verify_commands_publish_accepted_synthetic_evidence()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Executable_build_and_verify_publish_evidence_without_native_images(bool texturedHost, bool texturedSupport)
     {
-        using var files = new CoverageBuildFiles();
-        Assert.Equal(0, await Execute("build"));
+        using var files = new CoverageBuildFiles(texturedHost: texturedHost, texturedSupport: texturedSupport);
+        await Execute("build");
         byte[] bytes = File.ReadAllBytes(files.TablePath);
         File.Delete(files.EvidencePath);
-        Assert.Equal(0, await Execute("verify-samples"));
+        await Execute("verify-samples");
         Assert.Equal(bytes, File.ReadAllBytes(files.TablePath));
-        async Task<int> Execute(string command)
+        using var evidence = JsonDocument.Parse(File.ReadAllBytes(files.EvidencePath));
+        Assert.True(evidence.RootElement.GetProperty("complete").GetBoolean());
+        Assert.Equal("declared-samples-only", evidence.RootElement.GetProperty("scope").GetString());
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(bytes)), evidence.RootElement.GetProperty("tableSha256").GetString());
+        async Task Execute(string command)
         {
-            var start = new ProcessStartInfo("dotnet") { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };
-            foreach (string argument in new[] { typeof(Program).Assembly.Location, command, "--manifest", files.ManifestPath, "--table", files.TablePath, "--evidence", files.EvidencePath }) start.ArgumentList.Add(argument);
-            start.Environment["KE_GPU_TESTS"] = "0";
+            var start = CoverageToolProcess.CreateSourceWithoutNativeImages(
+                [command, "--manifest", files.ManifestPath, "--table", files.TablePath, "--evidence", files.EvidencePath], files.Folder);
             using var process = Process.Start(start)!;
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
             await process.WaitForExitAsync();
-            await Task.WhenAll(stdout, stderr);
-            return process.ExitCode;
+            Assert.True(process.ExitCode == 0, $"{command} exited {process.ExitCode}. {await stdout}{await stderr}");
         }
     }
 

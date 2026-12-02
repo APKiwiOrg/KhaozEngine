@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Security.Cryptography;
 using SharpGLTF.Schema2;
+using GltfMaterial = SharpGLTF.Schema2.Material;
 
 namespace KhaozEngine.Render3D;
 
@@ -11,7 +12,17 @@ public static partial class GltfLoader
 {
     /// <summary>Decode exact host bytes and validate their explicit coverage topology before GPU allocation.</summary>
     public static IReadOnlyList<GltfSkinnedMeshPart> LoadSkinnedPartsWithMaterials(ReadOnlyMemory<byte> glb,
-        string identity, HostCoverageMap hostCoverageMap)
+        string identity, HostCoverageMap hostCoverageMap) =>
+        LoadSkinnedCoverageParts(glb, identity, hostCoverageMap,
+            static (mesh, material) => new GltfSkinnedMeshPart(mesh, ReadMaterialMaps(material, assetDirectory: null)));
+
+    /// <summary>Authenticate host geometry and material slice topology without decoding textures.</summary>
+    internal static SkinnedGltfMesh[] LoadSkinnedCoverageGeometry(ReadOnlyMemory<byte> glb,
+        string identity, HostCoverageMap hostCoverageMap) =>
+        LoadSkinnedCoverageParts(glb, identity, hostCoverageMap, static (mesh, _) => mesh);
+
+    static T[] LoadSkinnedCoverageParts<T>(ReadOnlyMemory<byte> glb,
+        string identity, HostCoverageMap hostCoverageMap, Func<SkinnedGltfMesh, GltfMaterial?, T> createPart)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(identity);
         ArgumentNullException.ThrowIfNull(hostCoverageMap);
@@ -27,19 +38,19 @@ public static partial class GltfLoader
             var decoded = DecodeSkinned(root, identity, splitByMaterial: true, collector);
             var source = collector.Build(identity, hash, decoded.Select(pair => pair.Mesh).ToArray());
             HostCoveragePart.Validate(hostCoverageMap, source);
-            var parts = new List<GltfSkinnedMeshPart>();
+            var parts = new T[decoded.Count];
             for (int slice = 0; slice < decoded.Count; slice++)
             {
                 var (mesh, material) = decoded[slice];
                 var covered = new SkinnedGltfMesh(mesh.Vertices, mesh.Indices32, mesh.InverseBind, mesh.RestPose, mesh.Skeleton)
                 { Coverage = HostCoveragePart.CreateSlice(hostCoverageMap, source, slice, mesh) };
-                parts.Add(new GltfSkinnedMeshPart(covered, ReadMaterialMaps(material, assetDirectory: null)));
+                parts[slice] = createPart(covered, material);
             }
             return parts;
         });
     }
 
-    /// <summary>Decode every displayed rigid node occurrence through the ordinary material importer.</summary>
+    /// <summary>Read welded geometry for every displayed rigid node occurrence without decoding textures.</summary>
     public static CoverageSourceTopology LoadCoverageSource(ReadOnlyMemory<byte> glb, string identity)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(identity);
@@ -47,7 +58,7 @@ public static partial class GltfLoader
         return TranslateCoverageErrors(identity, () =>
         {
             var collector = new CoverageImportCollector();
-            BuildParts(LoadModel(owned, identity), identity, coverage: collector);
+            BuildParts(LoadModel(owned, identity), identity, coverage: collector, readMaps: static _ => default);
             return collector.Build(identity, Convert.ToHexStringLower(SHA256.HashData(owned)));
         });
     }

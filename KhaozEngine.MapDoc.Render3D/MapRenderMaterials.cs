@@ -73,7 +73,7 @@ public static class MapRenderMaterials
             var set = new MaterialSet(result, budget, owned); owned = 0;
             return set;
         }
-        catch (ImageDecodeRefusal ex) { throw new MapRenderAssetRefusal(ImageStatus(ex.Status), ex.Message); }
+        catch (ImageDecodeRefusal ex) { throw new MapRenderAssetRefusal(ImageStatus(ex.Status), ex.Message, ex) { BackendFailure = ex.BackendFailure }; }
         catch (MapDocumentException ex) { throw new MapRenderAssetRefusal(MapRenderAssetStatus.Missing, ex.Message); }
         catch (OverflowException) { throw Capacity(); }
         finally { if (owned != 0) budget.ReleaseOwned(owned); }
@@ -90,16 +90,21 @@ public static class MapRenderMaterials
             MapRenderDecodeCapacity.Reserve(budget, 0, resource.ByteLength);
             try
             {
-                var info = ImageDecodeAdmission.Probe(closure.BorrowVerifiedResourceBytes(id).Span);
+                ReadOnlySpan<byte> encoded = closure.BorrowVerifiedResourceBytes(id).Span;
+                var imageHeader = ImageDecodeAdmission.ReadHeader(encoded);
+                var info = imageHeader.Info;
                 long pixels = checked((long)info.Width * info.Height);
                 if (DemandDiagnostics.Check(budget.DemandIdentity, "MapRenderMaterials.MaxImagePixels.1", "MaxImagePixels", 0, pixels, budget.Limits.MaxImagePixels, pixels > budget.Limits.MaxImagePixels, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) throw MapRenderDecodeCapacity.Refuse(nameof(GltfDecodeLimits.MaxImagePixels), pixels, budget.Limits.MaxImagePixels);
                 if (DemandDiagnostics.Check(budget.DemandIdentity, "MapRenderMaterials.MaxImageBufferPixels.1", "MaxImageBufferPixels", 0, pixels, Array.MaxLength / 4, pixels > Array.MaxLength / 4, CapacityDemandLifetime.Transient)) throw MapRenderDecodeCapacity.Refuse("MaxImageBufferPixels", pixels, Array.MaxLength / 4);
-                long charge = checked(pixels * 4 + 24), temporary = checked(pixels * 8 + resource.ByteLength * 2L + 256);
+                ImageDecodeDemand evaluated = ImageDecodeAdmission.Evaluate(imageHeader, encoded, budget.Limits.MaxPeakBytes);
+                long raster = checked(pixels * 4);
+                long charge = checked(raster + 24), temporary = checked(evaluated.PeakBytes - raster);
                 MapRenderDecodeCapacity.Reserve(budget, charge, temporary);
                 bool success = false;
                 try
                 {
-                    var image = ImageRgba.DecodeBounded(resource.Bytes.Span, budget.Limits.MaxPeakBytes, budget.Limits.MaxImagePixels, budget.Limits);
+                    var image = ImageRgba.DecodeBounded(resource.Bytes.Span, budget.Limits.MaxPeakBytes, budget.Limits.MaxImagePixels,
+                        budget.Limits, evaluated);
                     owned = checked(owned + charge); success = true;
                     return new(image.Pixels, image.Width, image.Height);
                 }
@@ -129,6 +134,11 @@ public static class MapRenderMaterials
         finally { budget.ReleaseTemporary(resource.ByteLength + metadata); }
     }
     static MapRenderAssetStatus ImageStatus(ImageDecodeStatus status) => status switch
-    { ImageDecodeStatus.CapacityExceeded => MapRenderAssetStatus.CapacityExceeded, ImageDecodeStatus.Unsupported => MapRenderAssetStatus.Unsupported, _ => MapRenderAssetStatus.Invalid };
+    {
+        ImageDecodeStatus.CapacityExceeded => MapRenderAssetStatus.CapacityExceeded,
+        ImageDecodeStatus.Unsupported => MapRenderAssetStatus.Unsupported,
+        ImageDecodeStatus.BackendUnavailable => MapRenderAssetStatus.BackendUnavailable,
+        _ => MapRenderAssetStatus.Invalid
+    };
     static MapRenderAssetRefusal Capacity() => new(MapRenderAssetStatus.CapacityExceeded, "Required material exceeds the remaining decode allowance.");
 }

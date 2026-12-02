@@ -1967,6 +1967,13 @@ refused legacy attempts at candidate factory ingress, so the textured scene's bu
 covers both Vulkan providers. See [the native package](../native/README.md#gpu-domain)
 for supported texture formats, validation and runtime requirements.
 
+Compiled compute requests reach the shared native shader contract for payload validation.
+Bindings use logical descriptor sets and slots. Distinct SPIR-V slots can share a reflected
+Metal index. Malformed requests report `ShaderValidationArgumentException` with the relevant
+[shader refusal identifiers](../KhaozEngine.Gpu/README.md#refusals).
+The candidate reports `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` for a well-formed
+request, with its program ID, variant and factory type. Compute capability remains disabled.
+
 Engine test hosts opt into provider selection before discovery with `KE_VULKAN_TEST_PROVIDER=control`
 or `candidate`. Each value runs in its own process, including the textured golden. The published
 TestKit and application registration use the managed provider by default. See [cross-platform testing](../docs/CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml)

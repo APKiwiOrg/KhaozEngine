@@ -222,6 +222,7 @@ TEST_SUITE("GpuDevice") {
 #ifndef _WIN32
 #include "gpu_wait_control.hpp"
 
+#include <atomic>
 #include <future>
 
 TEST_SUITE("GpuWait") {
@@ -235,12 +236,21 @@ TEST_SUITE("GpuWait") {
         SUBCASE("pipeline bind") { bind = true; }
         SUBCASE("dispatch") { ok(khaoz_gpu_commands_set_compute_pipeline(device.id, commands, pipeline, nullptr)); }
 
+        std::atomic_bool worker_completed{false};
         control.invoke(gpu_fixture_command::hold_compute_recording);
         auto recorded = std::async(std::launch::async, [&] {
-            return bind ? khaoz_gpu_commands_set_compute_pipeline(device.id, commands, pipeline, nullptr)
-                        : khaoz_gpu_commands_dispatch(device.id, commands, &dispatch, nullptr);
+            const auto status = bind ? khaoz_gpu_commands_set_compute_pipeline(device.id, commands, pipeline, nullptr)
+                                     : khaoz_gpu_commands_dispatch(device.id, commands, &dispatch, nullptr);
+            worker_completed.store(true);
+            control.invoke(gpu_fixture_command::release_compute_recording);
+            return status;
         });
         control.invoke(gpu_fixture_command::await_compute_recording);
+        if (worker_completed.load()) {
+            const auto status = recorded.get();
+            CAPTURE(status);
+            FAIL("Compute recording completed before entering the Vulkan driver");
+        }
         uint32_t completed{};
         const auto status = khaoz_gpu_device_wait(device.id, 0, &completed, nullptr);
         control.invoke(gpu_fixture_command::release_compute_recording);

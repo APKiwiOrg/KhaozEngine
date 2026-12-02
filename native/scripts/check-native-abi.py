@@ -357,6 +357,11 @@ def check_gpu_refusal_layout(include_root, target):
         for member, offset in offsets.items():
             checks.append(f'_Static_assert(__builtin_offsetof({record}, {member}) == {offset}, '
                           f'"gpu-refusal-layout: {record}.{member} offset");')
+    for identifier, value in {
+        "KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES": 10,
+        "KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES": 11,
+    }.items():
+        checks.append(f'_Static_assert({identifier} == {value}, "gpu-refusal-identifier: {identifier}");')
     clang = os.environ.get("CLANG") or "clang"
     subprocess.run(
         [clang, "-x", "c", "-std=c11", "-pedantic-errors", "-ffreestanding", f"--target={target}",

@@ -313,6 +313,8 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_gpu_abi_layout(uint32_t member) {
         offsetof(khaoz_gpu_dispatch_desc, group_count_x),
         offsetof(khaoz_gpu_dispatch_desc, group_count_y),
         offsetof(khaoz_gpu_dispatch_desc, group_count_z),
+        KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES,
+        KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES,
     };
     return member < sizeof(layout) / sizeof(layout[0]) ? layout[member] : 0;
 }

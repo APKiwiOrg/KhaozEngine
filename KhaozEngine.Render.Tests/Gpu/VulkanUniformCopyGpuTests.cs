@@ -29,7 +29,7 @@ public sealed class VulkanUniformCopyGpuTests
         using var constant = factory.CreateBuffer(new(16, GpuBufferUsage.UniformBuffer));
         using var output = factory.CreateBuffer(new(sizeof(uint), GpuBufferUsage.StructuredBufferReadWrite, sizeof(uint)));
         using var transfer = factory.CreateBuffer(new(sizeof(uint), GpuBufferUsage.Staging));
-        using var readback = factory.CreateBuffer(new(sizeof(uint), GpuBufferUsage.Staging));
+        using var readback = factory.CreateBuffer(new(2 * sizeof(uint), GpuBufferUsage.Staging));
         using var set = factory.CreateResourceSet(new(layout, constant, initial, output));
         using var commands = factory.CreateCommandList();
         using var completion = factory.CreateFence();
@@ -53,6 +53,7 @@ public sealed class VulkanUniformCopyGpuTests
             commands.SetComputeResourceSet(0, set);
             commands.Dispatch(1, 1, 1);
             commands.CopyBuffer(output, 0, readback, 0, sizeof(uint));
+            commands.CopyBuffer(initial, 0, readback, sizeof(uint), sizeof(uint));
         }
         commands.End();
         device.Submit(commands, completion);
@@ -61,5 +62,10 @@ public sealed class VulkanUniformCopyGpuTests
         Span<byte> bytes = stackalloc byte[sizeof(uint)];
         Assert.True(device.TryReadBuffer(readback, completion, 0, bytes));
         Assert.Equal(fromUniform ? 11u : 23u, MemoryMarshal.Read<uint>(bytes));
+        if (!fromUniform)
+        {
+            Assert.True(device.TryReadBuffer(readback, completion, sizeof(uint), bytes));
+            Assert.Equal(31u, MemoryMarshal.Read<uint>(bytes));
+        }
     }
 }

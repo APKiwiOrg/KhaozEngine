@@ -40,6 +40,20 @@ internal sealed class CompiledModelOutputShaders(IGpuResourceFactory factory, IG
             shaders.EnsureCompilationReady();
     }
 
+    internal Action<List<IDisposable>> CaptureRollback()
+    {
+        var retained = new HashSet<(string Id, string Variant)>(_sets.Keys);
+        return detached =>
+        {
+            foreach (var (key, (shaders, _)) in _sets)
+            {
+                if (retained.Contains(key)) continue;
+                _sets.Remove(key);
+                detached.Add(shaders);
+            }
+        };
+    }
+
     internal void ReleaseAmbientVariants(GpuRetireQueue retired)
     {
         List<(string Id, string Variant)>? removed = null;

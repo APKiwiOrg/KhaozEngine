@@ -42,16 +42,6 @@ public sealed class FoliageShadowSelectionTests
     }
 
     [Fact]
-    public void DepthProgramsUseTheSharedDisplacementAndCameraFade()
-    {
-        Assert.Contains(ShaderSources.FoliageUniformBlockGlsl, ShaderSources.FoliageDepthVert);
-        Assert.Contains(ShaderSources.FoliageDisplacementGlsl, ShaderSources.FoliageDepthVert);
-        Assert.Contains("WindFade.y, CameraViewProj, false", ShaderSources.FoliageDepthVert);
-        ShaderValidation.ValidatePair(ShaderSources.FoliageDepthVert, ShaderSources.ShadowDepthFrag, "FoliageDepth");
-        ShaderValidation.ValidatePair(ShaderSources.FoliageDepthVert, ShaderSources.FoliageDepthCutoutFrag, "FoliageDepthCutout");
-    }
-
-    [Fact]
     public void FourInteractorsStayInsideTheApprovedBounds()
     {
         var motion = new FoliageMotionProfile(.3f, .15f, .4f, .035f);

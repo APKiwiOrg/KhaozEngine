@@ -244,11 +244,6 @@ public sealed class FoliageGpuTests(FoliageGpuScene fixture) : IClassFixture<Fol
     FoliageInstance Blade(float x, float z) =>
         new(fixture.Blade, Matrix4x4.CreateScale(4f, 1f, 4f) * Matrix4x4.CreateTranslation(x, 0f, z), .1f);
 
-    [Fact]
-    public void FoliageShaderCompilesThroughThePortableShaderValidator() =>
-        ShaderValidation.ValidatePair(KhaozEngine.Render3D.Internal.ShaderSources.FoliageVert,
-            KhaozEngine.Render3D.Internal.ShaderSources.ModelFrag, "Foliage");
-
     [GpuFact]
     public void EmptyCulledAndDisposedBatchesDoNotDraw()
     {

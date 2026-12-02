@@ -21,34 +21,25 @@ internal sealed partial class ModelRenderer
                 new("PointShadowMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new("PointShadowTransientMap", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment)))));
 
-    IGpuPipeline OpaqueFoliagePipeline()
-    {
-        if (_foliageOpaquePipeline is not null) return _foliageOpaquePipeline;
-        var factory = _gd.Factory;
-        IGpuResourceLayout layout = FoliageOpaqueLayout();
-        ModelMotionResources? motion = MotionMath.IsTemporal(_foliageOutputs) ? _motion : null;
-        string vertex = motion is null ? ShaderSources.FoliageVert : ShaderSources.FoliageMotionVert;
-        string fragment = motion is null ? ShaderSources.FoliageOpaqueFrag : ShaderSources.FoliageOpaqueMotionFrag;
-        IGpuShaderSet shaders = _visibilityShaders.TrySelect(factory, _foliageOutputs, vertex, fragment,
-            preserve: false, out IGpuShaderSet visibility) ? visibility
-            : motion is null ? _foliageOpaqueShaders ??= factory.CreateShadersFromSpirv(vertex, fragment)
-            : _foliageOpaqueMotionShaders ??= factory.CreateShadersFromSpirv(vertex, fragment);
-        return _foliageOpaquePipeline = OpaqueMotionPipeline(factory, _foliageOutputs, shaders,
-            motion is null ? [layout, _foliageLayout!] : [layout, _foliageLayout!, motion.FrameLayout],
-            new(FoliageVertexLayouts.Create()));
-    }
+    IGpuPipeline OpaqueFoliagePipeline(ModelOutputRollback? rollback = null) =>
+        _foliageOpaquePipeline ??= PromoteFoliagePipeline(rollback, candidate =>
+            BuildFoliageColourPipeline(FoliageOpaqueLayout(), "foliage.opaque", "foliage.opaque-motion",
+                () => _foliageOpaqueShaders ??= _gd.Factory.CreateShaders(_modelPrograms.Get("foliage.opaque")),
+                () => _foliageOpaqueMotionShaders ??= _gd.Factory.CreateShaders(_modelPrograms.Get("foliage.opaque-motion")),
+                candidate));
+
     IGpuResourceSet OpaqueFoliageSet()
     {
-        // The ordinary default changes transactionally when light buffers or shadow atlases are replaced.
-        // Keep this subset on the same generation, retiring its previous bindings before the next draw.
+        // Light buffers and shadow atlases can replace the ordinary default before the next foliage draw.
         if (!ReferenceEquals(_foliageOpaqueDefault, _defaultSet))
         {
-            if (_foliageOpaqueSet is not null) _retired.Retire(_foliageOpaqueSet);
+            var old = _foliageOpaqueSet;
             _foliageOpaqueSet = _gd.Factory.CreateResourceSet(new GpuResourceSetDescription(_foliageOpaqueLayout!,
                 AppendWaterVolumeResources(_atmosphere.AppendResources(_ubo, _pointLightBuffer,
                     _pointLightClusterBuffer, _shadowMap.ShadowTexture, _shadowMap.ShadowSampler,
                     _pointShadowTexture, _pointShadowTransientTexture))));
             _foliageOpaqueDefault = _defaultSet;
+            _retired.Retire(old);
         }
         return _foliageOpaqueSet!;
     }

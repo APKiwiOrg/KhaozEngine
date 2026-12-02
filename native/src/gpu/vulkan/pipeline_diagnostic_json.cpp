@@ -165,7 +165,8 @@ pipeline_witness read_pipeline_witness(const khaoz_gpu_pipeline_witness_desc& wi
 }
 
 void diagnostic_json::append(std::string_view value) {
-    if (value.size() > capacity_ - bytes_.size())
+    const auto remaining = capacity_ - bytes_.size();
+    if (suffix_ > remaining || value.size() > remaining - suffix_)
         throw diagnostic_read_failure{KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED};
     bytes_.insert(bytes_.end(), value.begin(), value.end());
 }

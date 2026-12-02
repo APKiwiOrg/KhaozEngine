@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 
 namespace khaoz::gpu {
 namespace {
@@ -116,13 +117,18 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_device_desc_v
     });
 }
 
-// The registry validates both fixed-width handles by kind and owner.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_handle owner, khaoz_gpu_handle pipeline,
-                                                            const khaoz_gpu_diagnostic_read_desc* input,
-                                                            khaoz_gpu_diagnostic_read_result* output_record,
-                                                            khaoz_gpu_refusal* refusal) {
+namespace {
+
+struct pipeline_target {
+    khaoz_gpu_handle owner;
+    khaoz_gpu_handle pipeline;
+};
+
+khaoz_status read_diagnostics(pipeline_target target, const khaoz_gpu_diagnostic_read_desc* input,
+                              khaoz_gpu_diagnostic_read_result* output_record,
+                              std::optional<khaoz_gpu_compiler_read_counts*> counts, khaoz_gpu_refusal* refusal) {
     return call(refusal, [&] {
+        const auto [owner, pipeline] = target;
         validation_delivery::require_outside(owner);
         const auto backend = registry().get<backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE);
         const auto resource = registry().inspect(owner, pipeline, static_cast<khaoz_gpu_kind>(0));
@@ -131,7 +137,10 @@ khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_handle own
             registry().inspect(owner, pipeline, KHAOZ_GPU_KIND_GRAPHICS_PIPELINE);
         const auto request = descriptor(input);
         static_cast<void>(descriptor(output_record));
-        if (request.kind > abi_u32(KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA))
+        if (counts)
+            static_cast<void>(descriptor(*counts));
+        const auto metadata = abi_u32(KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA);
+        if (request.kind > metadata || (counts && request.kind != metadata))
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Unknown pipeline diagnostic kind",
                    pipeline);
         require_diagnostic_budgets(request, pipeline);
@@ -139,7 +148,34 @@ khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_handle own
         const auto read = backend->read_pipeline_diagnostics(
             {owner, pipeline, static_cast<khaoz_gpu_diagnostic_read_kind>(request.kind), request.byte_capacity,
              request.max_executables, request.max_statistics_per_executable, request.max_total_statistics,
-             request.max_text_utf8_bytes, request.max_compiler_flags_utf8_bytes, request.max_enumeration_attempts});
+             request.max_text_utf8_bytes, request.max_compiler_flags_utf8_bytes, request.max_enumeration_attempts,
+             counts.has_value()});
         *output_record = publish_diagnostics(read, {request.bytes, request.byte_capacity});
+        if (counts) {
+            auto observed = read.counts;
+            observed.size = sizeof(observed);
+            observed.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+            **counts = observed;
+        }
     });
 }
+
+} // namespace
+
+// The registry validates both fixed-width handles by kind and owner.
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_handle owner, khaoz_gpu_handle pipeline,
+                                                            const khaoz_gpu_diagnostic_read_desc* input,
+                                                            khaoz_gpu_diagnostic_read_result* output_record,
+                                                            khaoz_gpu_refusal* refusal) {
+    return read_diagnostics({owner, pipeline}, input, output_record, std::nullopt, refusal);
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_budgeted_diagnostics(khaoz_gpu_handle owner, khaoz_gpu_handle pipeline,
+                                                                     const khaoz_gpu_diagnostic_read_desc* input,
+                                                                     khaoz_gpu_diagnostic_read_result* output_record,
+                                                                     khaoz_gpu_compiler_read_counts* counts,
+                                                                     khaoz_gpu_refusal* refusal) {
+    return read_diagnostics({owner, pipeline}, input, output_record, std::optional{counts}, refusal);
+}
+// NOLINTEND(bugprone-easily-swappable-parameters)

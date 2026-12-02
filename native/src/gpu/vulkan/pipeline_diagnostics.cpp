@@ -1,3 +1,4 @@
+#include "compiler_read_progress.hpp"
 #include "dispatch.hpp"
 #include "pipeline_diagnostic_json.hpp"
 
@@ -17,19 +18,26 @@ struct enumeration_limit {
 
 template <class T, class Query>
 std::vector<T> enumerate_bounded(device& owner, enumeration_limit limit, const T& prototype, Query query,
-                                 const char* operation) {
-    const auto require = [&](VkResult result, uint32_t count) {
+                                 const char* operation, enumeration_observation& observation) {
+    const auto require = [&](VkResult result, uint32_t count, bool fits) {
+        observation.observe(result, count, fits);
         if (result == VK_ERROR_DEVICE_LOST)
             owner.queue_check(result, {operation, "Compiler diagnostics encountered device loss"});
         if (result != VK_SUCCESS && result != VK_INCOMPLETE)
             throw diagnostic_read_failure{KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED};
-        if (count > limit.rows)
+        if (count > limit.rows) {
+            observation.refused = count;
             throw diagnostic_read_failure{KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED};
+        }
+        if (!fits) {
+            observation.refused = count;
+            throw diagnostic_read_failure{KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED};
+        }
     };
     for (uint32_t index = 0; index < limit.attempts; ++index) {
         uint32_t count{};
         const auto counted = query(&count, nullptr);
-        require(counted, count);
+        require(counted, count, true);
         if (count == 0) {
             if (counted == VK_SUCCESS)
                 return {};
@@ -37,9 +45,7 @@ std::vector<T> enumerate_bounded(device& owner, enumeration_limit limit, const T
         }
         std::vector<T> result(count, prototype);
         const auto filled = query(&count, result.data());
-        require(filled, count);
-        if (count > result.size())
-            throw diagnostic_read_failure{KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED};
+        require(filled, count, count <= result.size());
         if (filled == VK_SUCCESS) {
             result.resize(count);
             return result;
@@ -134,19 +140,13 @@ void write_statistic(diagnostic_json& json, const VkPipelineExecutableStatisticK
     json.append("}}");
 }
 
-void write_executable(diagnostic_json& json, const VkPipelineExecutablePropertiesKHR& properties,
-                      std::span<const VkPipelineExecutableStatisticKHR> statistics, const diagnostic_request& request) {
+void write_executable_header(diagnostic_json& json, const VkPipelineExecutablePropertiesKHR& properties,
+                             const diagnostic_request& request) {
     json.append(R"({"Name":)");
     json.quote(driver_text(properties.name, request.max_text_utf8_bytes));
     json.append(R"(,"Stage":)");
     json.quote(stages(properties.stages));
-    json.append(R"(,"EntryPoint":"main","Statistics":[)");
-    for (size_t index = 0; index < statistics.size(); ++index) {
-        if (index != 0)
-            json.append(",");
-        write_statistic(json, statistics[index], request);
-    }
-    json.append(R"(],"PhysicalRegisters":)");
+    json.append(R"(,"EntryPoint":"main","PhysicalRegisters":)");
     unavailable_metric(json, {"registers", "No documented physical-register mapping is supplied."});
     json.append(R"(,"SpillBytes":)");
     unavailable_metric(json, {"bytes", "No documented spill-byte mapping is supplied."});
@@ -156,7 +156,7 @@ void write_executable(diagnostic_json& json, const VkPipelineExecutablePropertie
     unavailable_metric(json, {"threads", "Executable subgroup size is not an execution-width limit."});
     json.append(R"(,"MaximumThreadsPerGroup":)");
     unavailable_metric(json, {"threads", "Executable statistics do not supply a threadgroup-size limit."});
-    json.append("}");
+    json.append(R"(,"Statistics":[)");
 }
 
 diagnostic_read compiler_report(device& owner, const graphics_pipeline& pipeline, const diagnostic_request& request) {
@@ -172,40 +172,85 @@ diagnostic_read compiler_report(device& owner, const graphics_pipeline& pipeline
     if (request.byte_capacity == 0 || pipeline.witness.json.size() > request.byte_capacity)
         return {KHAOZ_GPU_DIAGNOSTIC_INVALID, KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED};
 
-    const auto properties = enumerate_bounded(
-        owner, {request.max_enumeration_attempts, request.max_executables},
-        info<VkPipelineExecutablePropertiesKHR>(VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_PROPERTIES_KHR),
-        [&](auto* count, VkPipelineExecutablePropertiesKHR* target) {
-            auto params = info<VkPipelineInfoKHR>(VK_STRUCTURE_TYPE_PIPELINE_INFO_KHR);
-            params.pipeline = pipeline.handle;
-            return owner.api.vkGetPipelineExecutablePropertiesKHR(owner.handle, &params, count, target);
-        },
-        "vkGetPipelineExecutablePropertiesKHR");
     diagnostic_json json{request.byte_capacity};
+    // Keep space to close a budgeted snapshot after a row or statistic is refused.
+    const size_t report_suffix = request.include_partial ? 96u : 0u;
+    json.reserve_suffix(report_suffix);
     json.append(R"({"Identity":)");
     json.append(pipeline.witness.json);
     json.append(R"(,"Executables":[)");
+    compiler_read_progress progress;
+    std::optional<khaoz_gpu_diagnostic_reason> failure;
     uint32_t retained{};
-    for (uint32_t index = 0; index < properties.size(); ++index) {
-        const auto statistics = enumerate_bounded(
-            owner,
-            {request.max_enumeration_attempts,
-             std::min(request.max_statistics_per_executable, request.max_total_statistics - retained)},
-            info<VkPipelineExecutableStatisticKHR>(VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_STATISTIC_KHR),
-            [&](auto* count, VkPipelineExecutableStatisticKHR* target) {
-                auto params = info<VkPipelineExecutableInfoKHR>(VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INFO_KHR);
+    bool executable_open{};
+    try {
+        const auto properties = enumerate_bounded(
+            owner, {request.max_enumeration_attempts, request.max_executables},
+            info<VkPipelineExecutablePropertiesKHR>(VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_PROPERTIES_KHR),
+            [&](auto* count, VkPipelineExecutablePropertiesKHR* target) {
+                auto params = info<VkPipelineInfoKHR>(VK_STRUCTURE_TYPE_PIPELINE_INFO_KHR);
                 params.pipeline = pipeline.handle;
-                params.executableIndex = index;
-                return owner.api.vkGetPipelineExecutableStatisticsKHR(owner.handle, &params, count, target);
+                return owner.api.vkGetPipelineExecutablePropertiesKHR(owner.handle, &params, count, target);
             },
-            "vkGetPipelineExecutableStatisticsKHR");
-        retained += static_cast<uint32_t>(statistics.size());
-        if (index != 0)
-            json.append(",");
-        write_executable(json, properties[index], statistics, request);
+            "vkGetPipelineExecutablePropertiesKHR", progress.executables);
+        for (uint32_t index = 0; index < properties.size(); ++index) {
+            progress.executable = index;
+            progress.prefix_statistics = retained;
+            progress.statistics = {};
+            json.reserve_suffix(report_suffix + 2);
+            const auto header_checkpoint = json.size();
+            try {
+                if (index != 0)
+                    json.append(",");
+                write_executable_header(json, properties[index], request);
+            } catch (const diagnostic_read_failure&) {
+                json.rewind(header_checkpoint);
+                throw;
+            }
+            executable_open = true;
+            const auto statistics = enumerate_bounded(
+                owner,
+                {request.max_enumeration_attempts,
+                 std::min(request.max_statistics_per_executable, request.max_total_statistics - retained)},
+                info<VkPipelineExecutableStatisticKHR>(VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_STATISTIC_KHR),
+                [&](auto* count, VkPipelineExecutableStatisticKHR* target) {
+                    auto params = info<VkPipelineExecutableInfoKHR>(VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INFO_KHR);
+                    params.pipeline = pipeline.handle;
+                    params.executableIndex = index;
+                    return owner.api.vkGetPipelineExecutableStatisticsKHR(owner.handle, &params, count, target);
+                },
+                "vkGetPipelineExecutableStatisticsKHR", progress.statistics);
+            for (size_t statistic = 0; statistic < statistics.size(); ++statistic) {
+                const auto checkpoint = json.size();
+                try {
+                    if (statistic != 0)
+                        json.append(",");
+                    write_statistic(json, statistics[statistic], request);
+                } catch (const diagnostic_read_failure&) {
+                    json.rewind(checkpoint);
+                    throw;
+                }
+                ++retained;
+            }
+            json.reserve_suffix(report_suffix);
+            json.append("]}");
+            executable_open = false;
+        }
+    } catch (const diagnostic_read_failure& error) {
+        if (!request.include_partial)
+            return {KHAOZ_GPU_DIAGNOSTIC_INVALID, error.reason};
+        failure = error.reason;
     }
+
+    json.reserve_suffix(0);
+    if (executable_open)
+        json.append("]}");
     json.append(R"(],"Status":)");
-    if (retained == 0) {
+    if (failure) {
+        json.number(abi_u32(KHAOZ_GPU_DIAGNOSTIC_INVALID));
+        json.append(*failure == KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED ? R"(,"Reason":"LimitExceeded")"
+                                                                    : R"(,"Reason":"QueryFailed")");
+    } else if (retained == 0) {
         json.number(abi_u32(KHAOZ_GPU_DIAGNOSTIC_UNSUPPORTED));
         json.append(R"(,"Reason":"The driver returned no executable statistics.")");
     } else {
@@ -214,7 +259,8 @@ diagnostic_read compiler_report(device& owner, const graphics_pipeline& pipeline
     json.append("}");
     auto bytes = json.take();
     const auto size = static_cast<uint32_t>(bytes.size());
-    return {KHAOZ_GPU_DIAGNOSTIC_AVAILABLE, KHAOZ_GPU_DIAGNOSTIC_NONE, std::move(bytes), size};
+    return {KHAOZ_GPU_DIAGNOSTIC_AVAILABLE, KHAOZ_GPU_DIAGNOSTIC_NONE, std::move(bytes), size,
+            progress.counts(failure.has_value())};
 }
 
 } // namespace

@@ -188,10 +188,17 @@ unavailable results leave the byte span unchanged. The Vulkan candidate reports 
 feature. `khaoz_gpu_device_describe_diagnostics` reports the adapter UUID, driver version and
 actual capture flags. Compiler capture must be requested before opening the device.
 
+`khaoz_gpu_pipeline_read_budgeted_diagnostics` uses the same report format with a separate
+counts record. The count flags identify observed totals, whether the executable total is
+definitive, and any refused index or count. Its Available result may carry an incomplete
+Invalid report with admitted executable and statistic rows. The original read leaves the
+byte span untouched when enumeration fails.
+
 `khaoz_gpu_graphics_pipeline_create_v2` requires and copies a witness into the compiled
 pipeline. The witness is an opaque compact UTF-8 JSON object of at most 32 KiB with an
 unescaped `CompilerFlags` string. The transport accepts unescaped member names and
-object, array, string, unsigned 32-bit integer and null values. The caller owns the schema
+object, array, string, unsigned 32-bit integer and null values. It admits up to eight value
+levels and a `CompilerFlags` string of at most 16,384 UTF-8 bytes. The caller owns the schema
 and correspondence to the compiled pipeline. The managed Vulkan candidate supplies a
 `GpuPipelineConstructionIdentity`.
 The legacy creation entry accepts no witness. Construction reads can report the required size

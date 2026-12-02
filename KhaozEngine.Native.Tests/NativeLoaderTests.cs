@@ -195,6 +195,12 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_diagnostic_read_result.reason),
                  nameof(khaoz_gpu_diagnostic_read_result.written_bytes),
                  nameof(khaoz_gpu_diagnostic_read_result.required_bytes)]);
+            CheckGpuLayout<khaoz_gpu_compiler_read_counts>(native, ref member,
+                [nameof(khaoz_gpu_compiler_read_counts.size), nameof(khaoz_gpu_compiler_read_counts.version),
+                 nameof(khaoz_gpu_compiler_read_counts.flags), nameof(khaoz_gpu_compiler_read_counts.executable_count),
+                 nameof(khaoz_gpu_compiler_read_counts.total_statistics),
+                 nameof(khaoz_gpu_compiler_read_counts.refused_executable_index),
+                 nameof(khaoz_gpu_compiler_read_counts.refused_count)]);
             CheckGpuLayout<khaoz_gpu_device_diagnostic_info>(native, ref member,
                 [nameof(khaoz_gpu_device_diagnostic_info.size),
                  nameof(khaoz_gpu_device_diagnostic_info.version),

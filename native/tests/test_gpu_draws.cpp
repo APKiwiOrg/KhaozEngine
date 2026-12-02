@@ -366,6 +366,42 @@ TEST_SUITE("GpuDevice") {
 #include "gpu_wait_control.hpp"
 
 TEST_SUITE("GpuWait") {
+    TEST_CASE("MalformedNativeCompilerStatisticLeavesOutputUntouched") {
+        const wait_control control;
+        control.invoke(gpu_fixture_command::malformed_executable_statistic);
+        headless device(sync_request(), abi_u32(KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA));
+        const auto layout = uniform_layout(device.id, uniform_mode::static_uniform);
+        const auto graphics = fullscreen_pipeline(device.id, &layout, false);
+        constexpr std::string_view document{R"({"CompilerFlags":"","CallerTag":7})"};
+        std::array<uint8_t, document.size()> input{};
+        std::ranges::copy(document, input.begin());
+        const khaoz_gpu_pipeline_witness_desc witness{sizeof(witness), KHAOZ_GPU_DESCRIPTOR_VERSION, input.data(),
+                                                      static_cast<uint32_t>(input.size())};
+        khaoz_gpu_handle pipeline{};
+        ok(khaoz_gpu_graphics_pipeline_create_v2(device.id, &graphics, &witness, &pipeline, nullptr));
+
+        std::array<uint8_t, 4096> output{};
+        output.fill(0x71);
+        const khaoz_gpu_diagnostic_read_desc read{sizeof(read),
+                                                  KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                  abi_u32(KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA),
+                                                  static_cast<uint32_t>(output.size()),
+                                                  output.data(),
+                                                  2,
+                                                  1,
+                                                  2,
+                                                  256,
+                                                  16384,
+                                                  4};
+        khaoz_gpu_diagnostic_read_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0};
+        ok(khaoz_gpu_pipeline_read_diagnostics(device.id, pipeline, &read, &result, nullptr));
+        CHECK(result.status == abi_u32(KHAOZ_GPU_DIAGNOSTIC_INVALID));
+        CHECK(result.reason == abi_u32(KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED));
+        CHECK(result.written_bytes == 0);
+        CHECK(std::ranges::all_of(output, [](auto byte) { return byte == 0x71; }));
+        device.verify_and_close();
+    }
+
     TEST_CASE("LaterSubmissionCannotOverwriteAnEarlierDrawUniform") {
         const wait_control control;
         control.invoke(gpu_fixture_command::require_sync_validation);

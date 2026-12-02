@@ -65,7 +65,7 @@ struct headless {
     khaoz_gpu_handle id{};
     std::atomic_uint32_t validation_errors{};
 
-    explicit headless(khaoz_gpu_device_desc desc = headless_request()) {
+    explicit headless(khaoz_gpu_device_desc desc = headless_request(), uint32_t diagnostic_features = 0) {
         if (desc.validation_sink == nullptr) {
             desc.validation_sink = [](void* context, uint32_t error, int32_t, const char*, const char*) {
                 if (error != 0)
@@ -73,7 +73,14 @@ struct headless {
             };
             desc.validation_context = &validation_errors;
         }
-        ok(khaoz_gpu_device_create(&desc, &id, nullptr));
+        if (diagnostic_features == 0) {
+            ok(khaoz_gpu_device_create(&desc, &id, nullptr));
+        } else {
+            const khaoz_gpu_device_desc_v2 request{sizeof(request), KHAOZ_GPU_DESCRIPTOR_VERSION, desc,
+                                                   static_cast<uint32_t>(KHAOZ_GPU_BACKEND_VULKAN),
+                                                   diagnostic_features};
+            ok(khaoz_gpu_device_create_v2(&request, &id, nullptr));
+        }
     }
 
     ~headless() {

@@ -25,6 +25,9 @@ class diagnostic_json {
     explicit diagnostic_json(uint32_t capacity) : capacity_(capacity) { bytes_.reserve(capacity); }
     void append(std::string_view value);
     void quote(std::string_view value);
+    size_t size() const noexcept { return bytes_.size(); }
+    void rewind(size_t checkpoint) { bytes_.resize(checkpoint); }
+    void reserve_suffix(size_t length) noexcept { suffix_ = length; }
     template <class T> void number(T value) {
         std::array<char, 64> chars{};
         const auto result = std::to_chars(chars.data(), chars.data() + chars.size(), value);
@@ -36,6 +39,7 @@ class diagnostic_json {
 
   private:
     size_t capacity_;
+    size_t suffix_{};
     std::vector<uint8_t> bytes_;
 };
 

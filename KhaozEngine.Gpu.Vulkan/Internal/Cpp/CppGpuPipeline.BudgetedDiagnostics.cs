@@ -2,6 +2,9 @@ using System;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
+using KhaozEngine.Native.Interop;
+using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_gpu_compiler_count_flag;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
@@ -9,7 +12,7 @@ internal sealed partial class CppGpuPipeline
 {
     static readonly GpuPipelineCompilerReadCounts UnstartedCounts = new(true, null, null, 0, 0, null, null, false, null, null);
 
-    public GpuPipelineCompilerReadResult ReadCompilerReport(GpuPipelineCompilerReadRequest limits,
+    public unsafe GpuPipelineCompilerReadResult ReadCompilerReport(GpuPipelineCompilerReadRequest limits,
         Action<string> checkOperation, CancellationToken cancellation)
     {
         string? refusal = null;
@@ -23,18 +26,17 @@ internal sealed partial class CppGpuPipeline
             RefuseIf(HandleOrZero == 0 ? "The pipeline was disposed." : null);
             var configuration = Owner.DiagnosticConfiguration;
             RefuseIf(configuration.Requested.CompilerMetadata ? null : "Compiler capture was not requested.");
-            if (!configuration.PipelineStatisticsSupported)
+            if (configuration.PipelineStatisticsSupported)
+                VulkanCompilerReadAdmission.Check("vkGetPipelineExecutablePropertiesKHR/count-before", checkOperation, cancellation);
+            var observed = new khaoz_gpu_compiler_read_counts
             {
-                counts = counts with { EnumerationRequired = false, CountsComplete = true };
-                report = report with { Status = GpuDiagnosticStatus.Unsupported, Reason = nameof(GpuDiagnosticAvailabilityReason.DeviceUnsupported) };
-                return new(limits, report, true, counts, null, []);
-            }
-
-            VulkanCompilerReadAdmission.Check("vkGetPipelineExecutablePropertiesKHR/count-before", checkOperation, cancellation);
-            report = ReadNativeCompilerReport(limits);
-            if (report.Status != GpuDiagnosticStatus.Invalid)
-                counts = CompletedCounts(report);
-            VulkanCompilerReadAdmission.Check("native-read-after", checkOperation, cancellation);
+                size = (uint)sizeof(khaoz_gpu_compiler_read_counts),
+                version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+            };
+            report = ReadNativeCompilerReport(limits, &observed, out var nativeReason);
+            counts = ObservedCounts(report, observed, nativeReason);
+            if (configuration.PipelineStatisticsSupported)
+                VulkanCompilerReadAdmission.Check("native-read-after", checkOperation, cancellation);
             RefuseIf(report.Status == GpuDiagnosticStatus.Invalid ? report.Reason ?? "Invalid native compiler report." : null);
             return new(limits, report, true, counts, null, []);
         }
@@ -56,10 +58,22 @@ internal sealed partial class CppGpuPipeline
         }
     }
 
-    static GpuPipelineCompilerReadCounts CompletedCounts(GpuPipelineCompilerReport report)
+    static GpuPipelineCompilerReadCounts ObservedCounts(GpuPipelineCompilerReport report,
+        khaoz_gpu_compiler_read_counts observed, GpuDiagnosticAvailabilityReason reason)
     {
+        if (report.Status == GpuDiagnosticStatus.Unsupported && reason == GpuDiagnosticAvailabilityReason.DeviceUnsupported)
+            return UnstartedCounts with { EnumerationRequired = false, CountsComplete = true };
+
         int executables = report.Executables.Length;
         int statistics = report.Executables.Sum(row => row.Statistics.Length);
-        return new(true, (uint)executables, (ulong)statistics, executables, statistics, 0u, 0ul, true, null, null);
+        uint? executableCount = Has(KHAOZ_GPU_COMPILER_EXECUTABLE_COUNT) ? observed.executable_count : null;
+        ulong? totalStatistics = Has(KHAOZ_GPU_COMPILER_TOTAL_STATISTICS) ? observed.total_statistics : null;
+        uint? omittedExecutables = Has(KHAOZ_GPU_COMPILER_EXECUTABLE_COUNT_COMPLETE) ? executableCount - (uint)executables : null;
+        return new(true, executableCount, totalStatistics, executables, statistics, omittedExecutables,
+            totalStatistics - (ulong)statistics, totalStatistics.HasValue,
+            Has(KHAOZ_GPU_COMPILER_REFUSED_EXECUTABLE_INDEX) ? observed.refused_executable_index : null,
+            Has(KHAOZ_GPU_COMPILER_REFUSED_COUNT) ? observed.refused_count : null);
+
+        bool Has(khaoz_gpu_compiler_count_flag flag) => (observed.flags & (uint)flag) != 0;
     }
 }

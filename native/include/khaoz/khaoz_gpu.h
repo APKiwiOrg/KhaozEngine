@@ -1096,6 +1096,24 @@ typedef struct khaoz_gpu_diagnostic_read_result {
     uint32_t required_bytes;
 } khaoz_gpu_diagnostic_read_result;
 
+enum khaoz_gpu_compiler_count_flag {
+    KHAOZ_GPU_COMPILER_EXECUTABLE_COUNT = 1,
+    KHAOZ_GPU_COMPILER_EXECUTABLE_COUNT_COMPLETE = 2,
+    KHAOZ_GPU_COMPILER_TOTAL_STATISTICS = 4,
+    KHAOZ_GPU_COMPILER_REFUSED_EXECUTABLE_INDEX = 8,
+    KHAOZ_GPU_COMPILER_REFUSED_COUNT = 16
+};
+
+typedef struct khaoz_gpu_compiler_read_counts {
+    uint32_t size;
+    uint32_t version;
+    uint32_t flags;
+    uint32_t executable_count;
+    uint64_t total_statistics;
+    uint32_t refused_executable_index;
+    uint32_t refused_count;
+} khaoz_gpu_compiler_read_counts;
+
 typedef struct khaoz_gpu_device_diagnostic_info {
     uint32_t size;
     uint32_t version;
@@ -1117,8 +1135,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_dev
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_diagnostics(khaoz_gpu_handle device,
                                                                        khaoz_gpu_device_diagnostic_info* info,
                                                                        khaoz_gpu_refusal* refusal);
-/* Requires and copies a compact UTF-8 JSON witness, at most 32 KiB, with an unescaped CompilerFlags string. */
-/* The witness is opaque beyond those checks. The caller supplies its schema and construction correspondence. */
+/* Requires and copies the compact UTF-8 JSON witness described in native/README.md. */
+/* The caller supplies the schema and construction correspondence. The parser admits up to eight value levels. */
+/* The document limit is 32 KiB, and the unescaped CompilerFlags string is limited to 16,384 UTF-8 bytes. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create_v2(
     khaoz_gpu_handle device, const khaoz_gpu_graphics_pipeline_desc* desc,
     const khaoz_gpu_pipeline_witness_desc* witness, khaoz_gpu_handle* pipeline, khaoz_gpu_refusal* refusal);
@@ -1142,6 +1161,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_
                                                                       const khaoz_gpu_diagnostic_read_desc* request,
                                                                       khaoz_gpu_diagnostic_read_result* result,
                                                                       khaoz_gpu_refusal* refusal);
+/* Budgeted compiler read. Initialize all three headers and select PIPELINE_METADATA. */
+/* Available may publish an incomplete report with its retained rows and observed counts. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_budgeted_diagnostics(
+    khaoz_gpu_handle device, khaoz_gpu_handle pipeline, const khaoz_gpu_diagnostic_read_desc* request,
+    khaoz_gpu_diagnostic_read_result* result, khaoz_gpu_compiler_read_counts* counts, khaoz_gpu_refusal* refusal);
 
 #ifdef __cplusplus
 }

@@ -10,16 +10,20 @@ namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 internal sealed partial class CppGpuPipeline : IGpuPipelineDiagnostics, IGpuPipelineConstructionDiagnostics,
     IGpuBudgetedPipelineDiagnostics
 {
-    public GpuPipelineCompilerReport ReadCompilerReport()
-        => ReadNativeCompilerReport(VulkanPipelineDiagnostics.MaximumRequest);
+    public unsafe GpuPipelineCompilerReport ReadCompilerReport()
+        => ReadNativeCompilerReport(VulkanPipelineDiagnostics.MaximumRequest, null, out _);
 
-    unsafe GpuPipelineCompilerReport ReadNativeCompilerReport(GpuPipelineCompilerReadRequest limits)
+    unsafe GpuPipelineCompilerReport ReadNativeCompilerReport(GpuPipelineCompilerReadRequest limits,
+        khaoz_gpu_compiler_read_counts* observed, out GpuDiagnosticAvailabilityReason reason)
     {
         const string operation = nameof(ReadCompilerReport);
         const int maximumBytes = (int)KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES;
         ulong pipeline = HandleOrZero;
         if (pipeline == 0)
+        {
+            reason = GpuDiagnosticAvailabilityReason.CaptureMissing;
             return new(ConstructionIdentity, GpuDiagnosticStatus.Invalid, "The pipeline was disposed.", []);
+        }
         int capacity = Owner.DiagnosticConfiguration.CompilerMetadataEnabled ? maximumBytes : 0;
         byte[]? rented = capacity == 0 ? null : ArrayPool<byte>.Shared.Rent(capacity);
         try
@@ -46,13 +50,19 @@ internal sealed partial class CppGpuPipeline : IGpuPipelineDiagnostics, IGpuPipe
                     version = KHAOZ_GPU_DESCRIPTOR_VERSION,
                 };
                 khaoz_gpu_refusal refusal;
-                int status = khaoz_gpu_pipeline_read_diagnostics(Owner.Handle, pipeline, &request, &result, &refusal);
+                int status = observed == null
+                    ? khaoz_gpu_pipeline_read_diagnostics(Owner.Handle, pipeline, &request, &result, &refusal)
+                    : khaoz_gpu_pipeline_read_budgeted_diagnostics(Owner.Handle, pipeline, &request, &result, observed, &refusal);
                 if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET)
-                    return new(ConstructionIdentity, GpuDiagnosticStatus.Invalid, nameof(GpuDiagnosticAvailabilityReason.LimitExceeded), []);
+                {
+                    reason = GpuDiagnosticAvailabilityReason.LimitExceeded;
+                    return new(ConstructionIdentity, GpuDiagnosticStatus.Invalid, reason.ToString(), []);
+                }
                 if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DIAGNOSTICS_UNAVAILABLE)
                     throw CppGpuDiagnosticRefusal.Unavailable(operation, (GpuDiagnosticAvailabilityReason)refusal.binding,
                         Owner.Capabilities.DeviceName, pipeline);
                 CppGpuCall.Check(status, in refusal, operation);
+                reason = (GpuDiagnosticAvailabilityReason)result.reason;
                 return MaterializeCompilerReport(ConstructionIdentity, in result,
                     new ReadOnlySpan<byte>(bytes, (int)result.written_bytes));
             }

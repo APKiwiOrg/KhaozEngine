@@ -81,6 +81,7 @@ struct diagnostic_request {
     uint32_t max_text_utf8_bytes;
     uint32_t max_compiler_flags_utf8_bytes;
     uint32_t max_enumeration_attempts;
+    bool include_partial{};
 };
 
 struct diagnostic_read {
@@ -88,6 +89,7 @@ struct diagnostic_read {
     khaoz_gpu_diagnostic_reason reason;
     std::vector<uint8_t> bytes{};
     uint32_t required_bytes{};
+    khaoz_gpu_compiler_read_counts counts{};
 };
 
 } // namespace khaoz::gpu

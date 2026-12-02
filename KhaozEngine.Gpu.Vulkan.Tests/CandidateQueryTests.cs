@@ -261,7 +261,9 @@ public sealed partial class CandidateTests
             Assert.Equal(GpuDiagnosticStatus.Invalid, bounded.Report.Status);
             Assert.Equal(nameof(GpuDiagnosticAvailabilityReason.LimitExceeded), bounded.Report.Reason);
             Assert.Empty(bounded.Report.Executables);
-            Assert.Same(witness, bounded.Report.Identity);
+            var boundedIdentity = Assert.IsType<GpuPipelineConstructionIdentity>(bounded.Report.Identity);
+            Assert.Equal(witness.PipelineSha256, boundedIdentity.PipelineSha256);
+            Assert.Equal(witness.DiagnosticConfigurationSha256, boundedIdentity.DiagnosticConfigurationSha256);
         }
         else
         {

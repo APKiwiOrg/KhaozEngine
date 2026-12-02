@@ -2033,8 +2033,10 @@ also supports `pipelineExecutableInfo`. Read the bounded compiler report outside
 frames. Budgeted reads require four enumeration attempts in the request and preserve the
 actual failure on cancellation or a failed check. A capture-off pipeline reports Unsupported
 on the simple read and an incomplete Invalid result on the budgeted read. A complete native
-enumeration with zero statistics retains its executable rows. The
-pipeline retains its immutable construction identity at creation, and an available native
+enumeration with zero statistics retains its executable rows. The budgeted read retains
+observed counts and admitted rows when native evidence is refused. It checks the live device
+and pipeline before reporting missing hardware support. The pipeline retains its immutable
+construction identity at creation, and an available native
 report carries that capture identity. Vulkan refuses runtime invocation capture with a
 `VulkanFeatureException` that carries the request and diagnostic reason.
 

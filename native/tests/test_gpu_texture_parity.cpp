@@ -178,6 +178,18 @@ TEST_SUITE("GpuDevice") {
         CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_INVALID_ARGUMENT));
         CHECK(refusal.invalid_value == desc.usage);
         CHECK(rejected == 0);
+
+        desc.width = 2;
+        desc.usage = cube_usage;
+        refusal = {};
+        CHECK(khaoz_gpu_texture_create(gpu.id, &desc, &rejected, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE));
+        desc.usage = cube_usage | 128u;
+        refusal = {};
+        CHECK(khaoz_gpu_texture_create(gpu.id, &desc, &rejected, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_INVALID_ARGUMENT));
+        CHECK(refusal.invalid_value == desc.usage);
+        CHECK(rejected == 0);
         gpu.verify_and_close();
     }
 }

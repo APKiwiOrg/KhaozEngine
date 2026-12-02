@@ -19,17 +19,19 @@ using namespace khaoz::gpu;
     throw refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, "The adapter does not support this texture format and usage"};
 }
 
+bool cube_geometry(const khaoz_gpu_texture_desc& request) {
+    return request.width == request.height && request.array_layers <= std::numeric_limits<uint32_t>::max() / 6;
+}
+
+// A cube with unusable geometry keeps its declared layers until the constructor refuses it in order.
 uint32_t layer_count(const khaoz_gpu_texture_desc& request) {
     if (request.width == 0 || request.height == 0 || request.array_layers == 0 || request.mip_levels == 0 ||
         request.is_array > 1) {
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The texture shape exceeds the supported limits");
     }
 
-    if ((request.usage & abi_u32(KHAOZ_GPU_TEXTURE_CUBEMAP)) == 0)
-        return request.array_layers;
-    if (request.width != request.height || request.array_layers > std::numeric_limits<uint32_t>::max() / 6)
-        refuse_texture_format_usage(request);
-    return request.array_layers * 6;
+    const bool cube = (request.usage & abi_u32(KHAOZ_GPU_TEXTURE_CUBEMAP)) != 0;
+    return cube && cube_geometry(request) ? request.array_layers * 6 : request.array_layers;
 }
 
 uint32_t checked_size(uint64_t bytes) {
@@ -79,6 +81,8 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
         details.invalid_value = desc.usage;
         throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The texture usage contains unknown flags"};
     }
+    if (cube && !cube_geometry(desc))
+        refuse_texture_format_usage(desc);
     if (invalid_samples || (color && depth) || ((depth || multisampled) && (desc.usage & mip_usage) != 0))
         refuse_texture_format_usage(desc);
     if (desc.mip_levels > static_cast<uint32_t>(std::bit_width(std::max(desc.width, desc.height))))

@@ -84,6 +84,7 @@ class backend_device {
     virtual void dispatch_compute(khaoz_gpu_handle owner, khaoz_gpu_handle commands, const dispatch_groups& groups);
 
   protected:
+    virtual void require_resolve_recording(resolve_recording recording);
     virtual void require_compute_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands);
     backend_device() = default;
     backend_device(const backend_device&) = delete;

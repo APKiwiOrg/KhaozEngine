@@ -93,6 +93,36 @@ TEST_SUITE("GpuAbi") {
 }
 
 TEST_SUITE("GpuDevice") {
+    TEST_CASE("ResolveRequiresAnActiveRecordingBeforeCheckingAvailability") {
+        headless device;
+        const khaoz_gpu_texture_desc texture{sizeof(texture),
+                                             KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                             4,
+                                             4,
+                                             1,
+                                             1,
+                                             KHAOZ_GPU_FORMAT_RGBA8_UNORM,
+                                             KHAOZ_GPU_TEXTURE_RENDER_TARGET,
+                                             1,
+                                             0};
+        const khaoz_gpu_texture_resolve_desc request{sizeof(request), KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                     device.texture(texture), device.texture(texture), 0};
+        khaoz_gpu_handle commands{};
+        ok(khaoz_gpu_commands_create(device.id, &commands, nullptr));
+        const auto require_inactive = [&] {
+            khaoz_gpu_refusal refusal{};
+            CHECK(khaoz_gpu_commands_resolve_texture(device.id, commands, &request, &refusal) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_NOT_RECORDING));
+            CHECK(refusal.subject == commands);
+        };
+        require_inactive();
+        ok(khaoz_gpu_commands_begin(device.id, commands, nullptr));
+        ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
+        require_inactive();
+        device.verify_and_close();
+    }
+
     TEST_CASE("ResolveReportsUnsupportedForBothStoreActions") {
         headless device;
         const khaoz_gpu_texture_desc texture{sizeof(texture),

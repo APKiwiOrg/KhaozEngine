@@ -103,14 +103,17 @@ uint64_t device::submit_recording(const std::shared_ptr<recording>& work) {
 
 uint64_t device::poll() {
     const auto cutoff = submitted_.load();
-    if (!is_closing() && fault_.load() == VK_SUCCESS && completed() < cutoff) {
-        uint64_t through{};
-        queue_check(api.vkGetSemaphoreCounterValue(handle, timeline_, &through),
-                    {"vkGetSemaphoreCounterValue", "Could not poll GPU completion"});
-        // The driver can signal a submission before its recording enters the retirement queue.
-        observe_completion(std::min(through, cutoff));
-    }
+    if (!is_closing() && fault_.load() == VK_SUCCESS && completed() < cutoff)
+        query_completion(cutoff);
     return completed();
+}
+
+void device::query_completion(uint64_t cutoff) {
+    uint64_t through{};
+    queue_check(api.vkGetSemaphoreCounterValue(handle, timeline_, &through),
+                {"vkGetSemaphoreCounterValue", "Could not poll GPU completion"});
+    // The driver can signal a submission before its recording enters the retirement queue.
+    observe_completion(std::min(through, cutoff));
 }
 
 bool device::drain(std::unique_lock<std::mutex>& lock, uint64_t timeout_ns) {

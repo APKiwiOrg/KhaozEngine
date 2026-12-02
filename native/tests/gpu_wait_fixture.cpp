@@ -6,6 +6,7 @@
 #include "gpu_transfer_source_observer.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <condition_variable>
 #include <cstdio>
@@ -50,6 +51,7 @@ struct geometry_lifetime_observer {
 geometry_lifetime_observer geometry_observer;
 khaoz::gpu::test::transfer_source_observer transfer_source;
 bool lose_submit{};
+std::atomic_bool lose_counter{};
 bool fail_idle{};
 bool hold_wait{};
 bool wait_entered{};
@@ -197,6 +199,12 @@ VKAPI_ATTR VkResult VKAPI_CALL wait(VkDevice device, const VkSemaphoreWaitInfo* 
     return find<PFN_vkWaitSemaphores>(device, "vkWaitSemaphores")(device, info, timeout);
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL counter(VkDevice device, VkSemaphore semaphore, uint64_t* value) {
+    if (lose_counter.exchange(false))
+        return VK_ERROR_DEVICE_LOST;
+    return find<PFN_vkGetSemaphoreCounterValue>(device, "vkGetSemaphoreCounterValue")(device, semaphore, value);
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL idle(VkDevice device) {
     {
         std::unique_lock lock(control);
@@ -218,6 +226,7 @@ VKAPI_ATTR void VKAPI_CALL destroy(VkDevice device, const VkAllocationCallbacks*
     held_device = VK_NULL_HANDLE;
     released = 0;
     last_completion = {};
+    lose_counter = false;
     release_only_waited_submissions = false;
     observe_shader_modes = false;
 }
@@ -744,6 +753,8 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(blit_image);
     if (symbol == "vkWaitSemaphores")
         return entry_point<PFN_vkVoidFunction>(wait);
+    if (symbol == "vkGetSemaphoreCounterValue")
+        return entry_point<PFN_vkVoidFunction>(counter);
     if (symbol == "vkCreateShaderModule")
         return entry_point<PFN_vkVoidFunction>(create_shader);
     if (symbol == "vkCreateGraphicsPipelines")
@@ -766,6 +777,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     switch (command) {
     case gpu_fixture_command::lose_next_submit:
         lose_submit = true;
+        break;
+    case gpu_fixture_command::lose_next_counter_read:
+        lose_counter = true;
         break;
     case gpu_fixture_command::fail_next_idle:
         fail_idle = true;

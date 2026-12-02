@@ -1974,6 +1974,7 @@ for supported texture formats, validation and runtime requirements.
 
 Headless `Present()` recycles completed frame storage and releases retired resources once their
 submissions complete. It leaves queued setup work alone and returns while GPU work is pending.
+Even when idle, `Present()` checks for device loss and reports it through `Diagnostics.IsDeviceLost`.
 `Present()` throws `ObjectDisposedException` after disposal. Headless `ResizeSwapchain()`
 has no effect, including during teardown.
 

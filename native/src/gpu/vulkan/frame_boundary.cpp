@@ -2,8 +2,7 @@
 
 namespace khaoz::vulkan {
 
-void device::frame_boundary(khaoz_gpu_handle owner) {
-    require_outside_validation(owner);
+void device::frame_boundary(khaoz_gpu_handle) {
     const deliver_validation_on_exit delivery{*this, true};
     const active_operation active{*this};
     require_open();
@@ -12,9 +11,9 @@ void device::frame_boundary(khaoz_gpu_handle owner) {
 
     try {
         require_live();
-        const auto cutoff = poll();
+        query_completion(submitted_.load());
         if (!is_lost()) {
-            retire_recordings(cutoff);
+            retire_recordings(completed());
             descriptors.retry_pending();
         }
     } catch (const gpu::refusal_error& error) {

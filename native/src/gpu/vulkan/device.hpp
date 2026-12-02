@@ -216,6 +216,7 @@ class device final : public gpu::backend_device {
     };
 
     bool wait_and_release(timeline_wait request);
+    void query_completion(uint64_t cutoff);
     void observe_completion(uint64_t through) noexcept;
     void retire_recordings(uint64_t cutoff) noexcept;
     void publish_fault(VkResult result);

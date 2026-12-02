@@ -416,6 +416,9 @@ def check_gpu_call_layouts(include_root, target):
     }
     checks = [
         '#include "khaoz/khaoz_gpu.h"',
+        '_Static_assert(KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE == 118, "gpu-backend-unavailable-reason");',
+        '_Static_assert(KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET == 119, "gpu-diagnostic-budget-reason");',
+        '_Static_assert(KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES == 1048576u, "gpu-diagnostic-byte-limit");',
         '_Static_assert(_Generic(&khaoz_gpu_device_frame_boundary, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-frame-boundary-signature");',

@@ -22,6 +22,7 @@ internal sealed unsafe partial class CppGpuFactory
         if (program.VertexPreciseMath)
             vertex = SpirvPreciseMath.Declare(vertex.ToArray());
 
+        var identity = VulkanShaderIdentity.CandidateProgram(program, vertex);
         ReadOnlySpan<byte> entry = VulkanPipelineApi.SpirvEntryPoint;
         var bindings = new khaoz_gpu_shader_binding[program.Bindings.Count];
         for (int i = 0; i < bindings.Length; i++)
@@ -55,7 +56,7 @@ internal sealed unsafe partial class CppGpuFactory
             khaoz_gpu_refusal refusal;
             Check(khaoz_gpu_shader_program_create(device.Handle, &desc, &handle, &refusal),
                 in refusal, nameof(CreateShaders), nameof(program));
-            return new CppGpuShaderSet(device, handle, program);
+            return new CppGpuShaderSet(device, handle, program, identity);
         }
     }
 
@@ -72,10 +73,11 @@ internal sealed unsafe partial class CppGpuFactory
         };
 }
 
-internal sealed class CppGpuShaderSet(CppGpuDevice owner, ulong handle, GpuShaderProgram program)
+internal sealed class CppGpuShaderSet(CppGpuDevice owner, ulong handle, GpuShaderProgram program, VulkanShaderIdentity identity)
     : CppGpuResource(owner, handle, "shader program"), IGpuShaderSet
 {
     internal GpuShaderProgram Program { get; } = program;
+    internal VulkanShaderIdentity DiagnosticIdentity { get; } = identity;
 
     internal static CppGpuShaderSet RequirePipelineShaders(IGpuShaderSet? shaders, string context)
         => shaders as CppGpuShaderSet

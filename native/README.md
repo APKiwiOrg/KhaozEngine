@@ -156,21 +156,27 @@ device. The Vulkan candidate reports one sample and refuses explicit resolve.
 `khaoz_gpu_timestamp_pool_create` uses a sized descriptor and attaches a fixed-capacity pool to
 its device. `khaoz_gpu_commands_timestamps` selects begin, indexed write, end or final-on-End arm
 in an open recording. The shared entry checks the pool and list owner and the batch's recording
-identity, sequence and final index before recording work. Backends retain the native pool through
-submission and record an armed tail after ordinary End finalization and before sealing. Failed or
-abandoned recordings leave their unresolved pools quarantined.
+identity, sequence and final index before recording work. Backends record an armed tail after
+ordinary End finalization and before sealing. An armed or submitted pool retires after GPU
+completion or terminal teardown. Failed or abandoned recordings leave unresolved pools quarantined.
 
-`khaoz_gpu_timestamp_try_resolve` accepts a same-device submission fence and a caller-owned tick
-span. Initialize both record headers. A short span is refused before polling. Pending and Invalid
-write no ticks and report zero period. Ready copies the ended batch only, with a zero first tick
-and positive finite nanoseconds per tick encoded as IEEE binary64 bits. The backend keeps terminal
-data stable until the next begin. A busy registry can report Pending without waiting.
+`khaoz_gpu_timestamp_try_resolve` accepts a caller-owned tick span and the same-device fence of
+the submission that ended the batch. Keep the fence live and unreset through resolution. Initialize
+both record headers. A short span is refused before polling. Pending and Invalid write no ticks
+and report zero period. Ready copies the ended batch only, with a zero first tick and positive finite
+nanoseconds per tick encoded as IEEE binary64 bits. Terminal data remains stable until the next
+begin. A busy registry can report Pending without waiting. A published device fault takes
+precedence over contention. Backends recheck loss after polling and before reading ticks.
 
 `khaoz_gpu_device_create_v2` freezes the optional compiler metadata and runtime invocation request
 before opening the selected backend. Its nested legacy descriptor has its own required header.
 `khaoz_gpu_pipeline_read_diagnostics` reads graphics or compute pipeline evidence outside measured
-frames. The caller supplies byte, row, text and enumeration limits. A suitable backend produces a
-bounded UTF-8 JSON snapshot with the public `GpuPipelineConstructionIdentity` or
+frames. The shared entry admits up to 1 MiB of bytes, 1 to 64 executables, up to 256 statistics
+per executable, a total no greater than the product of those row limits, 1 to 256 UTF-8 bytes
+per text field, 1 to 16,384 UTF-8 bytes for compiler flags and 1 to 4 enumeration attempts.
+Backends enforce those limits before allocating or filling native arrays. Zero byte capacity
+permits a refusal or a known size query without materializing evidence. A suitable backend
+produces a bounded UTF-8 JSON snapshot with the public `GpuPipelineConstructionIdentity` or
 `GpuPipelineCompilerReport` member names, numeric enum values and detached text. The result
 reports the availability reason, written bytes and required bytes when known. Failed calls and
 unavailable results leave the byte span unchanged. Both query families refuse in the Vulkan

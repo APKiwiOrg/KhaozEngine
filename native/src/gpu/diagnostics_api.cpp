@@ -17,6 +17,47 @@ namespace {
     throw refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, "Pipeline diagnostic capture is unavailable"};
 }
 
+[[noreturn]] void refuse_backend(uint32_t backend) {
+    khaoz_gpu_refusal details{};
+    details.reason = KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE;
+    details.invalid_value = backend;
+    throw refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, "The selected GPU backend is unavailable"};
+}
+
+struct budget_range {
+    khaoz_gpu_diagnostic_budget_field field;
+    uint32_t supplied;
+    uint32_t minimum;
+    uint32_t maximum;
+};
+
+void require_budget(khaoz_gpu_handle pipeline, const budget_range& budget) {
+    if (budget.supplied >= budget.minimum && budget.supplied <= budget.maximum)
+        return;
+    khaoz_gpu_refusal details{};
+    details.reason = KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET;
+    details.subject = pipeline;
+    details.binding = abi_u32(budget.field);
+    details.invalid_value = budget.supplied;
+    details.limit = budget.maximum;
+    throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "Invalid pipeline diagnostic budget"};
+}
+
+void require_diagnostic_budgets(const khaoz_gpu_diagnostic_read_desc& request, khaoz_gpu_handle pipeline) {
+    require_budget(pipeline,
+                   {KHAOZ_GPU_DIAGNOSTIC_BUDGET_BYTES, request.byte_capacity, 0, KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES});
+    require_budget(pipeline, {KHAOZ_GPU_DIAGNOSTIC_BUDGET_EXECUTABLES, request.max_executables, 1, 64});
+    require_budget(pipeline, {KHAOZ_GPU_DIAGNOSTIC_BUDGET_STATISTICS_PER_EXECUTABLE,
+                              request.max_statistics_per_executable, 0, 256});
+    require_budget(pipeline, {KHAOZ_GPU_DIAGNOSTIC_BUDGET_TOTAL_STATISTICS, request.max_total_statistics, 0,
+                              request.max_executables * request.max_statistics_per_executable});
+    require_budget(pipeline, {KHAOZ_GPU_DIAGNOSTIC_BUDGET_TEXT_BYTES, request.max_text_utf8_bytes, 1, 256});
+    require_budget(pipeline,
+                   {KHAOZ_GPU_DIAGNOSTIC_BUDGET_COMPILER_FLAGS_BYTES, request.max_compiler_flags_utf8_bytes, 1, 16384});
+    require_budget(pipeline,
+                   {KHAOZ_GPU_DIAGNOSTIC_BUDGET_ENUMERATION_ATTEMPTS, request.max_enumeration_attempts, 1, 4});
+}
+
 khaoz_gpu_diagnostic_read_result publish_diagnostics(const diagnostic_read& read, std::span<uint8_t> output) {
     khaoz_gpu_diagnostic_read_result result{
         sizeof(result),     KHAOZ_GPU_DESCRIPTOR_VERSION, abi_u32(read.status), abi_u32(read.reason), 0,
@@ -65,11 +106,12 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_device_desc_v
         token = 0;
         constexpr auto features =
             abi_u32(KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA) | abi_u32(KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS);
-        if (request.backend > abi_u32(KHAOZ_GPU_BACKEND_METAL) || (request.diagnostic_features & ~features) != 0)
+        if (request.legacy.validation > abi_u32(KHAOZ_GPU_VALIDATION_PROBE) ||
+            request.backend > abi_u32(KHAOZ_GPU_BACKEND_METAL) || (request.diagnostic_features & ~features) != 0)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
                    "Invalid diagnostic device options");
         if (request.backend != abi_u32(KHAOZ_GPU_BACKEND_VULKAN))
-            refuse_diagnostic_request(request.diagnostic_features);
+            refuse_backend(request.backend);
         token = khaoz::vulkan::open_gpu_device(request.legacy, request.diagnostic_features);
     });
 }
@@ -92,6 +134,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_handle own
         if (request.kind > abi_u32(KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA))
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Unknown pipeline diagnostic kind",
                    pipeline);
+        require_diagnostic_budgets(request, pipeline);
         require_data(request.bytes, request.byte_capacity);
         const auto read = backend->read_pipeline_diagnostics(
             {owner, pipeline, static_cast<khaoz_gpu_diagnostic_read_kind>(request.kind), request.byte_capacity,

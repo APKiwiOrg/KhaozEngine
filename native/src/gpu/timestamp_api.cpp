@@ -78,6 +78,15 @@ void validate_marker(const timestamp_record_request& marker, const timestamp_bat
         refuse_batch(KHAOZ_GPU_REASON_TIMESTAMP_SEQUENCE, pool, "Timestamp indices must be written in order", location);
 }
 
+void require_timestamp_device(khaoz_gpu_handle owner) {
+    const auto state = registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
+    if (state.has(handle_flag::device_lost))
+        refuse_driver(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST, "The GPU device is lost",
+                      std::bit_cast<int32_t>(state.payload()));
+    if (state.payload() != 0)
+        refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "A previous GPU operation failed", owner);
+}
+
 void publish_ticks(const timestamp_read& read, std::span<uint64_t> output, uint32_t count,
                    khaoz_gpu_timestamp_resolve_result& result) {
     if (read.status == KHAOZ_GPU_TIMESTAMP_PENDING)
@@ -175,7 +184,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_try_resolve(khaoz_gpu_handle owner, 
                                                         khaoz_gpu_refusal* refusal) {
     return call(refusal, [&] {
         validation_delivery::require_outside(owner);
-        registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
+        require_timestamp_device(owner);
         const auto state = registry().inspect(owner, id, KHAOZ_GPU_KIND_TIMESTAMP_POOL);
         const auto request = descriptor(input);
         static_cast<void>(descriptor(output_record));
@@ -191,13 +200,12 @@ khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_try_resolve(khaoz_gpu_handle owner, 
         khaoz_gpu_timestamp_resolve_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION,
                                                   KHAOZ_GPU_TIMESTAMP_PENDING, 0, 0};
         const auto backend = registry().try_get<backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE);
-        if (backend != nullptr) {
-            const auto pool = registry().try_get<timestamp_pool>(owner, id, KHAOZ_GPU_KIND_TIMESTAMP_POOL);
-            if (pool != nullptr) {
-                const auto read = backend->try_resolve_timestamps({owner, id, pool, request.fence, count});
-                publish_ticks(read, {request.ticks, request.tick_capacity}, count, result);
-            }
-        }
+        const auto pool =
+            backend != nullptr ? registry().try_get<timestamp_pool>(owner, id, KHAOZ_GPU_KIND_TIMESTAMP_POOL) : nullptr;
+        const auto read = pool != nullptr ? backend->try_resolve_timestamps({owner, id, pool, request.fence, count})
+                                          : timestamp_read{KHAOZ_GPU_TIMESTAMP_PENDING};
+        require_timestamp_device(owner);
+        publish_ticks(read, {request.ticks, request.tick_capacity}, count, result);
         *output_record = result;
     });
 }

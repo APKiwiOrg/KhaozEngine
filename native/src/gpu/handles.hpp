@@ -99,8 +99,9 @@ class handles {
     }
 
     // The device gate or an active driver call keeps the token attached during fault publication.
-    void set_device_fault(khaoz_gpu_handle id, uint32_t value) noexcept {
-        slots_.properties(id).store((uint64_t{value} << 32u) | abi_u32(KHAOZ_GPU_KIND_DEVICE));
+    void set_device_fault(khaoz_gpu_handle id, uint32_t value, bool lost) noexcept {
+        const auto loss = lost ? static_cast<uint16_t>(handle_flag::device_lost) : 0u;
+        slots_.properties(id).store((uint64_t{value} << 32u) | loss | abi_u32(KHAOZ_GPU_KIND_DEVICE));
     }
 
     std::shared_ptr<void> remove(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
@@ -117,6 +118,7 @@ class handles {
     }
 
   private:
+    friend class registry_test_access;
     std::mutex mutex_;
     handle_slots slots_;
 };

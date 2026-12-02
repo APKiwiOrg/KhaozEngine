@@ -9,15 +9,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 internal sealed partial class CppGpuPipeline : IGpuPipelineDiagnostics, IGpuPipelineConstructionDiagnostics
 {
-    public GpuPipelineConstructionIdentity ConstructionIdentity
-        => Read<GpuPipelineConstructionIdentity>(KHAOZ_GPU_DIAGNOSTIC_CONSTRUCTION_IDENTITY, nameof(ConstructionIdentity));
-
-    public GpuPipelineCompilerReport ReadCompilerReport()
-        => Read<GpuPipelineCompilerReport>(KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA, nameof(ReadCompilerReport));
-
-    unsafe T Read<T>(khaoz_gpu_diagnostic_read_kind kind, string operation) where T : class
+    public unsafe GpuPipelineCompilerReport ReadCompilerReport()
     {
-        const int maximumBytes = 1024 * 1024;
+        const string operation = nameof(ReadCompilerReport);
+        const int maximumBytes = (int)KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES;
         var limits = VulkanPipelineDiagnostics.MaximumRequest;
         int capacity = Owner.SupportsPipelineDiagnostics ? maximumBytes : 0;
         byte[]? rented = capacity == 0 ? null : ArrayPool<byte>.Shared.Rent(capacity);
@@ -29,7 +24,7 @@ internal sealed partial class CppGpuPipeline : IGpuPipelineDiagnostics, IGpuPipe
                 {
                     size = (uint)sizeof(khaoz_gpu_diagnostic_read_desc),
                     version = KHAOZ_GPU_DESCRIPTOR_VERSION,
-                    kind = (uint)kind,
+                    kind = (uint)KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA,
                     byte_capacity = (uint)capacity,
                     bytes = bytes,
                     max_executables = (uint)limits.MaximumExecutables,
@@ -51,11 +46,8 @@ internal sealed partial class CppGpuPipeline : IGpuPipelineDiagnostics, IGpuPipe
                     throw CppGpuDiagnosticRefusal.Unavailable(operation, (GpuDiagnosticAvailabilityReason)refusal.binding,
                         Owner.Capabilities.DeviceName, pipeline);
                 CppGpuCall.Check(status, in refusal, operation);
-                if (result.status != (uint)khaoz_gpu_diagnostic_status.KHAOZ_GPU_DIAGNOSTIC_AVAILABLE)
-                    throw CppGpuDiagnosticRefusal.Unavailable(operation, (GpuDiagnosticAvailabilityReason)result.reason,
-                        Owner.Capabilities.DeviceName, pipeline);
-                return JsonSerializer.Deserialize<T>(new ReadOnlySpan<byte>(bytes, (int)result.written_bytes))
-                    ?? throw new JsonException("The pipeline diagnostic payload was empty.");
+                return MaterializeCompilerReport(ConstructionIdentity, in result,
+                    new ReadOnlySpan<byte>(bytes, (int)result.written_bytes));
             }
         }
         finally
@@ -63,6 +55,19 @@ internal sealed partial class CppGpuPipeline : IGpuPipelineDiagnostics, IGpuPipe
             if (rented is not null)
                 ArrayPool<byte>.Shared.Return(rented);
         }
+    }
+
+    internal static GpuPipelineCompilerReport MaterializeCompilerReport(GpuPipelineConstructionIdentity construction,
+        in khaoz_gpu_diagnostic_read_result result, ReadOnlySpan<byte> payload)
+    {
+        var status = (GpuDiagnosticStatus)result.status;
+        if (status is GpuDiagnosticStatus.Unsupported or GpuDiagnosticStatus.Invalid)
+            return new(construction, status, ((GpuDiagnosticAvailabilityReason)result.reason).ToString(), []);
+        if (status != GpuDiagnosticStatus.Available)
+            return new(construction, GpuDiagnosticStatus.Invalid, "Unknown native diagnostic status.", []);
+        var report = JsonSerializer.Deserialize<GpuPipelineCompilerReport>(payload)
+            ?? throw new JsonException("The pipeline diagnostic payload was empty.");
+        return report with { Identity = construction };
     }
 }
 

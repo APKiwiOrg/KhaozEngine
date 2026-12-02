@@ -47,9 +47,13 @@ internal sealed unsafe partial class CppGpuCommands : IGpuCommandListTimestampEn
         ulong owner = Owner.Handle;
         ulong commands = Handle;
         khaoz_gpu_refusal refusal;
-        if (!Owner.Capabilities.SupportsTimestamps)
+        var candidatePool = pool as CppGpuTimestampPool;
+        bool foreign = candidatePool is not null && !candidatePool.BelongsTo(Owner);
+        if (foreign || !Owner.Capabilities.SupportsTimestamps)
         {
             Check(khaoz_gpu_commands_require_recording(owner, commands, &refusal), in refusal, operation);
+            if (foreign)
+                throw candidatePool!.ForeignOwner(owner, operation);
             throw NativeGpuTimestampRefusal.Unsupported(GpuBackendKind.VulkanNative, operation, "Vulkan timestamps are unavailable.");
         }
 
@@ -63,8 +67,9 @@ internal sealed unsafe partial class CppGpuCommands : IGpuCommandListTimestampEn
             value = value,
         };
         int status = khaoz_gpu_commands_timestamps(owner, commands, &request, &refusal);
-        CheckTimestamp(status, in refusal, operation, refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_OWNER
-            ? nameof(pool) : parameter);
+        if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_OWNER)
+            throw native.ForeignOwner(refusal.expected_owner, operation, refusal.actual_owner, refusal.subject);
+        CheckTimestamp(status, in refusal, operation, parameter);
     }
 }
 
@@ -72,6 +77,22 @@ internal sealed unsafe class CppGpuTimestampPool(CppGpuDevice owner, ulong handl
     : CppGpuResource(owner, handle, "timestamp pool"), IGpuTimestampPool
 {
     public uint Capacity { get; } = capacity;
+
+    internal bool BelongsTo(CppGpuDevice expected) => ReferenceEquals(Owner, expected);
+
+    internal GpuResourceOwnershipArgumentException ForeignOwner(ulong expectedOwner, string operation,
+        ulong? actualOwner = null, ulong? resourceHandle = null)
+        => new(GpuResourceOwnershipRefusal.DifferentDevice, "The timestamp pool belongs to another Vulkan device.", "pool")
+        {
+            ExpectedBackend = GpuBackendKind.VulkanNative,
+            ResourceKind = "timestamp pool",
+            ResourceHandle = resourceHandle ?? Handle,
+            ExpectedOwner = expectedOwner,
+            ActualOwner = actualOwner ?? Owner.Handle,
+            ActualType = GetType(),
+            ExpectedType = typeof(CppGpuTimestampPool),
+            Context = operation,
+        };
 
     public GpuTimestampStatus TryResolve(IGpuFence completion, Span<ulong> ticks, out double tickPeriodNanoseconds)
     {

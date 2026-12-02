@@ -13,6 +13,8 @@ internal static class NativeGpuTimestampRefusal
         string message, string? parameter) => (khaoz_gpu_reason)refusal.reason switch
     {
         KHAOZ_GPU_REASON_TIMESTAMP_UNAVAILABLE => Unsupported(backend, command, message),
+        KHAOZ_GPU_REASON_DEVICE_LOST => new GpuTimestampStateException(
+            GpuTimestampRefusal.TimestampDeviceUnavailable, message) { Backend = backend },
         KHAOZ_GPU_REASON_TIMESTAMP_UNRESOLVED => new GpuTimestampStateException(GpuTimestampRefusal.UnresolvedBatch, message)
             { Count = refusal.required_usage, Backend = backend },
         KHAOZ_GPU_REASON_TIMESTAMP_NOT_RECORDING => new GpuTimestampStateException(GpuTimestampRefusal.BatchNotRecording, message)

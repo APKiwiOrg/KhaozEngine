@@ -60,7 +60,12 @@ if(BUILD_TESTING)
         TimestampCreateRejectsStaleToken TimestampCreateRejectsWrongKind
         TimestampCommandRejectsStaleToken TimestampCommandRejectsWrongKind
         TimestampPollRejectsStaleToken TimestampPollRejectsWrongKind
-        DiagnosticReadRejectsStaleToken DiagnosticReadRejectsWrongKind)
+        DiagnosticReadRejectsStaleToken DiagnosticReadRejectsWrongKind
+        TimestampPollDoesNotWaitForTheRegistryGate TimestampPollRefusesPublishedDeviceLoss
+        TimestampPollRefusesLossDiscoveredByTheBackend TimestampPollPrioritizesValidationReentry
+        DiagnosticReadPrioritizesValidationReentry DiagnosticReadRejectsUnboundedEnumeration
+        DiagnosticReadRejectsInconsistentStatisticLimits DiagnosticReadAllowsAZeroByteRefusalProbe
+        DiagnosticCreationValidatesModeBeforeBackendDispatch DiagnosticCreationIdentifiesAnUnavailableBackend)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuQueryContract "--test-case=${case}")
     endforeach()

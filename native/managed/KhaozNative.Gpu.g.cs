@@ -123,6 +123,8 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_TIMESTAMP_NOT_ENDED = 115,
     KHAOZ_GPU_REASON_TIMESTAMP_OUTPUT = 116,
     KHAOZ_GPU_REASON_DIAGNOSTICS_UNAVAILABLE = 117,
+    KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE = 118,
+    KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET = 119,
 }
 
 internal enum khaoz_gpu_loader_entry_point
@@ -1455,6 +1457,17 @@ internal enum khaoz_gpu_diagnostic_reason
     KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED = 6,
 }
 
+internal enum khaoz_gpu_diagnostic_budget_field
+{
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_BYTES = 0,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_EXECUTABLES = 1,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_STATISTICS_PER_EXECUTABLE = 2,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_TOTAL_STATISTICS = 3,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_TEXT_BYTES = 4,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_COMPILER_FLAGS_BYTES = 5,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_ENUMERATION_ATTEMPTS = 6,
+}
+
 internal unsafe partial struct khaoz_gpu_diagnostic_read_desc
 {
     [NativeTypeName("uint32_t")]
@@ -1751,4 +1764,7 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_GPU_SHADER_ENTRY_POINT_MAX_BYTES 255u")]
     public const uint KHAOZ_GPU_SHADER_ENTRY_POINT_MAX_BYTES = 255U;
+
+    [NativeTypeName("#define KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES 1048576u")]
+    public const uint KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES = 1048576U;
 }

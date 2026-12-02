@@ -2025,10 +2025,10 @@ and pipeline diagnostics capabilities remain unavailable.
 
 The candidate's timestamp pool and command methods, including final-on-End, refuse with
 `GpuTimestampUnsupportedException`. The refusal identifies the backend and operation.
-Diagnostic capture and compiler reads refuse with `VulkanFeatureException`. The refusal includes
-a `DiagnosticReason`, the capture request when applicable and the pipeline handle on a compiler read.
-The pipeline retains its immutable construction witness at creation, independently of compiler
-capture. Headless settings freeze the capture request before device creation.
+Graphics and compute pipelines retain their immutable construction witnesses at creation.
+Compiler reads on either pipeline kind refuse with `VulkanFeatureException` and identify
+`BackendUnavailable`, the device and the pipeline handle. Headless settings freeze the capture
+request before device creation. A refused capture request identifies the requested feature.
 
 The candidate generates mip levels for single-sample, non-array 2D color textures with sampled
 image usage. A partial or full chain can use `Sampled`, `GenerateMipmaps` or both. The adapter

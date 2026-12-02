@@ -7,8 +7,12 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_diagnostic_read_kind;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed partial class CppGpuPipeline : IGpuPipelineDiagnostics, IGpuPipelineConstructionDiagnostics
+internal abstract class CppGpuDiagnosticPipeline(CppGpuDevice owner, ulong handle, string kind,
+    GpuPipelineConstructionIdentity construction)
+    : CppGpuResource(owner, handle, kind), IGpuPipelineDiagnostics, IGpuPipelineConstructionDiagnostics
 {
+    public GpuPipelineConstructionIdentity ConstructionIdentity { get; } = construction;
+
     public unsafe GpuPipelineCompilerReport ReadCompilerReport()
     {
         const string operation = nameof(ReadCompilerReport);

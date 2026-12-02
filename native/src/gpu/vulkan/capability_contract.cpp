@@ -1,5 +1,4 @@
 #include "dispatch.hpp"
-#include "texture.hpp"
 
 namespace khaoz::vulkan {
 
@@ -21,19 +20,6 @@ khaoz_gpu_device_info_v3 device::describe_capabilities(khaoz_gpu_handle) {
             samples(result.legacy.depth_attachment_formats), samples(result.legacy.sampled_depth_attachment_formats)};
     }
     return result;
-}
-
-gpu::resolve_textures device::inspect_resolve(gpu::resolve_recording recording,
-                                              const khaoz_gpu_texture_resolve_desc& request) {
-    std::lock_guard lock(mutex);
-    require_live();
-    const auto list = commands_for(recording.owner, recording.commands);
-    const auto inspect = [&](khaoz_gpu_handle token) {
-        const auto value = gpu::registry().get<texture>(recording.owner, token, KHAOZ_GPU_KIND_TEXTURE);
-        const auto& desc = value->desc;
-        return gpu::resolve_texture{desc.width, desc.height, desc.format, desc.usage, desc.sample_count};
-    };
-    return {inspect(request.source), inspect(request.destination), list->active != nullptr && !list->sealed};
 }
 
 } // namespace khaoz::vulkan

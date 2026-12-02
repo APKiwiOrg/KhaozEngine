@@ -130,8 +130,6 @@ class device final : public gpu::backend_device {
     void bind_token(khaoz_gpu_handle token) noexcept { token_ = token; }
     khaoz_gpu_device_info describe() const;
     khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner) override;
-    gpu::resolve_textures inspect_resolve(gpu::resolve_recording recording,
-                                          const khaoz_gpu_texture_resolve_desc& request) override;
     void require_live() const;
     void require_open() const;
     bool is_closing() const { return closing_.load(); }

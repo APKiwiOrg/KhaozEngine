@@ -149,7 +149,8 @@ destination texture handles. It resolves color mip zero and layer zero from a mu
 render target to a single-sample texture of the same dimensions and format. A
 `preserve_source` value of one preserves every source sample. Zero permits discarding them.
 The shared entry checks the handle kinds, ownership, record header and texture shape
-before dispatch. Both entries refuse reentry from a validation sink delivering for the same
+before dispatch. An unsupported backend refuses after handle admission, before texture shape validation.
+Both entries refuse reentry from a validation sink delivering for the same
 device. The Vulkan candidate reports one sample and refuses explicit resolve.
 
 Texture setup batches initial layout transitions and uploads until the next submit, map or drain.
@@ -160,7 +161,8 @@ blits each level to the next while preserving level zero and retaining the image
 Each recording tracks layouts by image, aspect, mip and layer and restores resting layouts
 when it ends. Upload storage is reused after the
 completion timeline releases it. Samplers support point and linear filters and use
-anisotropy when it is available. LOD bias is disabled on portability-subset adapters.
+anisotropy when it is available. Portability-subset adapters expose sampler LOD bias when
+they advertise and enable `samplerMipLodBias`.
 Compiled graphics programs supply SPIR-V, entry names, precision flags and reflected
 bindings. The device caches modules by the effective words, entry name and precision.
 Precise shaders require the adapter's binary32 signed-zero, infinity and NaN preservation.

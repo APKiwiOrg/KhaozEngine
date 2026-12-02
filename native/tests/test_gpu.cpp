@@ -93,6 +93,34 @@ TEST_SUITE("GpuAbi") {
 }
 
 TEST_SUITE("GpuDevice") {
+    TEST_CASE("ResolveReportsUnsupportedForBothStoreActions") {
+        headless device;
+        const khaoz_gpu_texture_desc texture{sizeof(texture),
+                                             KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                             4,
+                                             4,
+                                             1,
+                                             1,
+                                             KHAOZ_GPU_FORMAT_RGBA8_UNORM,
+                                             KHAOZ_GPU_TEXTURE_RENDER_TARGET,
+                                             1,
+                                             0};
+        const auto source = device.texture(texture);
+        const auto destination = device.texture(texture);
+        const auto commands = device.recording();
+        for (const auto preserve : {0u, 1u}) {
+            const khaoz_gpu_texture_resolve_desc request{sizeof(request), KHAOZ_GPU_DESCRIPTOR_VERSION, source,
+                                                         destination, preserve};
+            khaoz_gpu_refusal refusal{};
+            CHECK(khaoz_gpu_commands_resolve_texture(device.id, commands, &request, &refusal) ==
+                  KHAOZ_ERROR_UNSUPPORTED);
+            CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
+            CHECK(refusal.subject == commands);
+        }
+        ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
+        device.verify_and_close();
+    }
+
     TEST_CASE("FramebufferClearsFlushBeforeCopyAndEnd") {
         using khaoz::gpu::abi_u32;
         auto request = headless_request();

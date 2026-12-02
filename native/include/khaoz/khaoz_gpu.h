@@ -864,9 +864,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe(khaoz_gpu_handle dev
 /* Initialize size and version before calling. Failure leaves the record untouched. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle device, khaoz_gpu_device_info_v2* info,
                                                                khaoz_gpu_refusal* refusal);
-/* Collect completed work and recycle frame storage without submitting setup work. */
+/* Initialize size and version before calling. Failure leaves the record untouched. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v3(khaoz_gpu_handle device, khaoz_gpu_device_info_v3* info,
                                                                khaoz_gpu_refusal* refusal);
+/* Collect completed work and recycle frame storage without submitting setup work. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary(khaoz_gpu_handle device, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle device, uint64_t timeout_ns,
                                                         uint32_t* completed, khaoz_gpu_refusal* refusal);
@@ -915,11 +916,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_texture_create(khaoz_gpu_handle devi
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_texture_update(khaoz_gpu_handle device, khaoz_gpu_handle texture,
                                                            const khaoz_gpu_texture_region* region, const void* data,
                                                            uint32_t length, khaoz_gpu_refusal* refusal);
-/* A null copy region copies the entire texture. */
 /* Resolve color mip zero and layer zero on both textures during active recording. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_resolve_texture(khaoz_gpu_handle device, khaoz_gpu_handle commands,
                                                                      const khaoz_gpu_texture_resolve_desc* request,
                                                                      khaoz_gpu_refusal* refusal);
+/* A null copy region copies the entire texture. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle device, khaoz_gpu_handle commands,
                                                                   khaoz_gpu_handle source, khaoz_gpu_handle target,
                                                                   const khaoz_gpu_texture_copy_desc* region,

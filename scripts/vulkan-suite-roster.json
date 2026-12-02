@@ -154,7 +154,9 @@
     ]
   ],
   "shared_shader_helpers": [
+    "KhaozEngine.Render3D.Rendering.CompiledModelOutputShaders.Select",
     "KhaozEngine.Render3D.Rendering.ModelVisibilityShaders.TrySelect",
+    "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShaders",
     "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShadersFromSpirv"
   ],
   "parity_families": [
@@ -166,6 +168,20 @@
     {"family": "queries-diagnostics", "owner": "S6", "reason": ["TimestampUnsupported"]},
     {"family": "queries-diagnostics", "owner": "S6", "reason": ["CandidateFeatureUnavailable"], "feature": ["PipelineExecutables", "DeviceCounters", "PipelineDiagnostics", "Timestamps", "pipeline diagnostics"]},
     {"family": "foliage", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Rendering.ModelRenderer.EnsureFoliage", "KhaozEngine.Render3D.Rendering.ModelRenderer.EnsurePreparedFoliagePipeline", "KhaozEngine.Render3D.Rendering.ModelRenderer.OpaqueFoliagePipeline", "KhaozEngine.Render3D.Rendering.Foliage"]},
+    {
+      "family": "foliage",
+      "owner": "S7",
+      "operation": ["CreateShaders", "vkCreateShaderModule"],
+      "caller_prefix": [
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.BuildFoliageColourPipeline",
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.<EnsureFoliagePipeline>",
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.<EnsurePreparedFoliagePipeline>",
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.<OpaqueFoliagePipeline>",
+        "KhaozEngine.Render3D.Rendering.ModelMotionResources.get_FoliageShaders",
+        "KhaozEngine.Render3D.Rendering.FoliageShadowRenderer.StagePipelines",
+        "KhaozEngine.Render3D.Rendering.PointShadowRenderer.CreateFoliagePreparation"
+      ]
+    },
     {"family": "temporal", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Rendering.Temporal"]},
     {"family": "coverage", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Coverage", "KhaozEngine.Render3D.Rendering.ModelRenderer.CreateCoverage"]},
     {"family": "legacy-shaders", "owner": "L12", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"]},
@@ -604,6 +620,13 @@
       "reason": "The hosted Windows foliage dump is opt-in.",
       "methods": [
         "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpFoliageOpaqueDisassembly"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "These mutations target the bundled HLSL compiled by Direct3D 11.",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.FoliageNativeMutationGpuTests.ExactReadbackDetectsChangedFoliageVertexInputsOrShiver"
       ]
     },
     {

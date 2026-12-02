@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
@@ -7,8 +9,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>Emitted MSL ends the fragment at a discard, KhaozEngine #1411. Without it, stale memory reached every
-/// colour attachment of discarded pixels on Apple GPUs. InteriorCutGpuTests is the device-backed regression.</summary>
+/// <summary>Emitted MSL ends the fragment at a discard to prevent stale colour attachments on Apple GPUs.</summary>
 public sealed class MslDiscardTerminationTests
 {
     const string Helper = "void cut() { discard_fragment(); }\n";
@@ -33,27 +34,56 @@ public sealed class MslDiscardTerminationTests
     }
 
     [Fact]
-    public void EveryShippedDiscardEndsTheFragmentEntryPoint()
+    public void PulledPointShadowDiscardsEndTheFragmentEntryPoint()
     {
-        int discarding = 0;
-        var offenders = new List<string>();
-        foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+        const string name = "pulled point shadow";
+        var options = new GpuShaderCompileOptions(PreciseMath: true);
+        string msl = SpirvCrossCompile.VertexFragmentToMsl(
+            SpirvFrontEnd.ToSpirv(ShaderSources.CoveragePointVert, GpuShaderStages.Vertex, name, options),
+            SpirvFrontEnd.ToSpirv(ShaderSources.PointShadowRigidFrag, GpuShaderStages.Fragment, name),
+            name, options).FragmentSource;
+        int entry = msl.IndexOf(" main0(", StringComparison.Ordinal);
+        int total = Count(msl, "discard_fragment();");
+        Assert.True(entry >= 0);
+        Assert.True(total > 0);
+        Assert.Equal(0, Count(msl[..entry], "discard_fragment();"));
+        Assert.Equal(total, Count(msl, "{ discard_fragment(); return"));
+    }
+
+    public static IEnumerable<object[]> FoliageKeys => BundledFragmentDerivativeTests.FoliageKeys()
+        .Select(key => new object[] { key.Id, key.Variant });
+
+    [Theory, MemberData(nameof(FoliageKeys))]
+    [Trait("Issue", "1411")]
+    public void BundledFoliageDiscardsReturnFromTheFragmentEntry(string id, string variant)
+    {
+        var fragment = Render3DShaderBundle.Get(id, variant).Fragment;
+        string msl = Regex.Replace(fragment.Msl, @"//[^\r\n]*|/\*[\s\S]*?\*/", " ");
+        const string discard = @"\bdiscard_fragment\s*\(\s*\)\s*;";
+        int discards = Regex.Matches(msl, discard).Count;
+        if (id is "foliage.opaque" or "foliage.opaque-motion" or "foliage.prepared-opaque"
+            or "foliage.prepared-opaque-motion" or "foliage.cascade" or "foliage.prepared-cascade")
         {
-            string msl = SpirvCrossCompile.VertexFragmentToMsl(
-                SpirvFrontEnd.ToSpirv(program.VertexGlsl, GpuShaderStages.Vertex, program.Name),
-                SpirvFrontEnd.ToSpirv(TemporalVisibilityGatherPolicy.ForBackend(program.FragmentGlsl,
-                    GpuBackendKind.MetalNative), GpuShaderStages.Fragment, program.Name),
-                program.Name).FragmentSource;
-            int entry = msl.IndexOf(" main0(", StringComparison.Ordinal);
-            int total = Count(msl, "discard_fragment();");
-            if (total == 0) continue;
-            discarding++;
-            if (entry < 0 || Count(msl[..entry], "discard_fragment();") != 0
-                || total != Count(msl, "{ discard_fragment(); return"))
-                offenders.Add(program.Name);
+            Assert.Equal(0, discards);
+            return;
         }
-        Assert.True(discarding > 0, "No shipped program discards, so this guard cannot fail.");
-        Assert.Empty(offenders);
+
+        Assert.True(discards > 0);
+        int entry = msl.IndexOf("[[fragment]]", StringComparison.Ordinal);
+        Assert.True(entry >= 0);
+        int body = msl.IndexOf('{', entry);
+        Assert.True(body >= 0);
+        int end = msl.IndexOf("\n}", body, StringComparison.Ordinal);
+        Assert.True(end > body);
+        var signature = Regex.Match(msl[entry..body],
+            @"\A\[\[fragment\]\]\s+(?<type>\w+)\s+" + Regex.Escape(fragment.EntryPoint) + @"\s*\(");
+        Assert.True(signature.Success);
+        string entryBody = msl[body..end];
+        var sites = Regex.Matches(entryBody, discard);
+        Assert.Equal(discards, sites.Count);
+        var result = new MslNeutralDiscardReturn(msl, entryBody, signature.Groups["type"].Value);
+        Assert.All(sites, site => Assert.True(result.IsNeutralExit(site.Index + site.Length),
+            $"Discard at MSL offset {body + site.Index} must return a zero target."));
     }
 
     static int Count(string text, string value)

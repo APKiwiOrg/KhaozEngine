@@ -2474,6 +2474,10 @@ meshes keep the generic fragment. The opaque resource set follows ordinary defau
 when light buffers or shadow atlases change. Foliage is lit and supports material alpha
 masks. It adds no collision or world state.
 
+Ordinary and prepared foliage load their colour, motion and shadow programs from the embedded Slang
+bundle. The renderer first prepares the pipelines when a draw or shadow pass needs them.
+[Foliage shader layouts](../docs/SHADERS.md#foliage-colour)
+
 `FoliageInstance(Mesh, Transform, ThinningRank, Motion = default, CastsShadows = false)` stores motion
 and casting per instance. Both `default(FoliageMotionProfile)` and `FoliageMotionProfile.Blade` resolve
 to the legacy coefficients, including when a profile is omitted:

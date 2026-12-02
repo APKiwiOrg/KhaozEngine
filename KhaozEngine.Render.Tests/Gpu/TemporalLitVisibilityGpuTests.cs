@@ -5,6 +5,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.MapDoc;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -42,6 +43,42 @@ public sealed class TemporalLitVisibilityGpuTests(LitVisibilityGpuScene stage, I
         var image = stage.Capture(s => { s.Receiver(family); s.Caster(); });
         Nontrivial(image.Visibility);
         Assert.Equal(motion, stage.Scene.MotionResourcesForTests is not null);
+    }
+
+    [GpuTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void PreparedFoliageExportsTheSampledShadow(bool motion, bool opaque)
+    {
+        Identity();
+        stage.Configure(motion);
+        var scene = stage.Scene;
+        var mesh = scene.LoadMesh(MeshPrimitives.Plane(12f, 12f),
+            new Scene3D.SurfaceMaps(default, alphaCutoff: opaque ? 0f : .5f));
+        var anchor = new RenderAnchor(9, 0, -5);
+        var localRoot = new Vector3(-anchor.X, -anchor.Y, -anchor.Z);
+        try
+        {
+            var source = new SceneFoliageSource(anchor, new[] { Matrix4x4.CreateTranslation(localRoot) },
+                new[] { .1f }, new[] { 0 }, new[] { new SceneFoliageModelBinding("receiver", new[] { mesh }, default, false) },
+                SceneFoliageTransformSpace.AnchorLocal);
+            var handle = NativeResourceUploadGpuTests.Publish(scene, stage.Device, new(null, null, source, default));
+            try
+            {
+                void Receiver() => Assert.Equal(1, scene.DrawPreparedFoliage(handle, localRoot, new(), anchor, shadows: false));
+
+                var lit = stage.Capture(_ => Receiver()).Visibility;
+                Assert.NotEmpty(lit);
+                Assert.All(lit, value => Assert.Equal(byte.MaxValue, value));
+
+                var shadowed = stage.Capture(s => { Receiver(); s.Caster(); }).Visibility;
+                Nontrivial(shadowed);
+            }
+            finally { scene.ReleaseResource(handle); }
+        }
+        finally { scene.UnloadMesh(mesh); }
     }
 
     [GpuTheory]

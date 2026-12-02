@@ -31,7 +31,6 @@ void main() {
     {
         string header = ModelFrag[..ModelFrag.IndexOf("void main() {", StringComparison.Ordinal)]
             .Replace(InteriorCutGlsl, "", StringComparison.Ordinal);
-        // The material tail is removed line and all, so the header keeps the exact text its DXBC fixtures hash.
         header = header.Replace(RigidMaterialTailGlsl, "", StringComparison.Ordinal);
         header = Regex.Replace(header, @"layout\(set=0, binding=(3|4|5|6|14)\)[^;]+;[^\r\n]*", "");
         return Regex.Replace(header, @"(?<=set=0, binding=)(7|8|9|10|11|12|13|15|16|17)(?=\))", match =>
@@ -40,9 +39,4 @@ void main() {
             return (binding >= 15 ? binding - 5 : binding - 4).ToString(CultureInfo.InvariantCulture);
         });
     }
-
-    // The RG16F motion target drops zw. Read every intervening interpolant only into its discarded alpha,
-    // keeping FXC's signature contiguous without changing a stored component or the shared vertex interface.
-    public static readonly string FoliageOpaqueMotionFrag = MotionFragment(FoliageOpaqueFrag, 11,
-        sinkRead: "    oMotion.w += (vUv.x + vTint.x + vEmissive.x + vSpecParams.x + vTangent.x + vDynamic + vDissolve.x + vDissolveComplement) * 1e-30;\n");
 }

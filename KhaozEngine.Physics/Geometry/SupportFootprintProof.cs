@@ -253,12 +253,24 @@ internal partial class SupportFootprintProof
     internal SupportFootprintResult Refused(CapsuleFeatureStatus status) =>
         SupportFootprintResult.Refused(status, status == CapsuleFeatureStatus.CapacityExceeded ? _count : 0);
 
-    /// <summary>Publishes the members with either all joins or the joins read by certification.</summary>
+    internal SupportFootprintResult Commit(IPhysicsWorld receiver, IPhysicsQueryLease lease,
+        Span<SupportFootprintMember> members, Span<ulong> joins, bool certificationJoins,
+        AuthoredSupportOutput authored = default)
+    {
+        using var phase = _curvedWork.Failed ? default : ContactAllocationDiagnostics.Begin(ContactAllocationPhase.SupportJoins);
+        var payload = Evaluate(members.Length, joins.Length, certificationJoins, authored);
+        if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
+        var result = SupportFootprintResult.Completed(receiver, lease, payload.Members, payload.Witnesses,
+            payload.AxisVerdict, payload.FootVerdict);
+        CopyTo(members, joins, authored);
+        return result;
+    }
+
+    /// <summary>Checks capacity and support evidence and computes the requested joins.</summary>
     internal SupportFootprintResult Evaluate(int rowCapacity, int joinCapacity, bool certificationJoins,
         AuthoredSupportOutput authored)
     {
         if (_curvedWork.Failed) return Refused(CapsuleFeatureStatus.Unsupported);
-        using var phase = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.SupportJoins);
         int stride = SupportFootprintResult.JoinWordsFor(_count);
         if (_count > SupportFootprintResult.MaximumElements || rowCapacity < _count || joinCapacity < _count * stride || !authored.Fits(_count))
             return Refused(CapsuleFeatureStatus.CapacityExceeded);

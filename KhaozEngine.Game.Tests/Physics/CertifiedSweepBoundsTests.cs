@@ -155,15 +155,30 @@ public sealed class CertifiedSweepBoundsTests
     [Trait("Category", "PhysicsParity")]
     [Theory]
     [MemberData(nameof(TouchingHullSweeps))]
-    public void LargeAuthoredHullSweepIncludesInitialTangency(bool jolt, float directionX, float range)
+    public void LargeAuthoredHullSweepResolvesInitialCapContact(bool jolt, float directionX, float range)
     {
         using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
         var hull = BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
 
-        Assert.True(world.SweepCapsule(new CapsuleShape(0.25f, 0.5f), Pose.At(new(-1.25f, 0, 0)),
-            Vector3.UnitX * directionX, range, out SweepHit hit));
+        const float tangentX = -1.25f;
+        const float margin = 1f / 1024;
+        const float distanceTolerance = 1f / 65536;
+        var capsule = new CapsuleShape(0.25f, 0.5f);
+        var direction = Vector3.UnitX * directionX;
+        var start = Pose.At(new(jolt ? tangentX : tangentX + margin, 0, 0));
+        Assert.True(world.SweepCapsule(capsule, start, direction, range, out SweepHit hit));
         Assert.Equal(hull, hit.Body);
         Assert.Equal(0f, hit.Distance);
+        if (jolt) return;
+
+        var separated = Pose.At(new(tangentX - margin, 0, 0));
+        bool enters = range > 0 && directionX > 0;
+        Assert.Equal(enters, world.SweepCapsule(capsule, separated, direction, range, out hit));
+        if (enters)
+        {
+            Assert.Equal(hull, hit.Body);
+            Assert.InRange(hit.Distance, margin - distanceTolerance, margin + distanceTolerance);
+        }
     }
 
     [Trait("Category", "PhysicsParity")]

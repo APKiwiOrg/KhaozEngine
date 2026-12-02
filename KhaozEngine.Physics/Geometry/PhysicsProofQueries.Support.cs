@@ -76,35 +76,32 @@ internal static partial class PhysicsProofQueries
         return scratch.Evaluate(elements.Length, joins.Length, authored);
     }
 
-    internal static SupportFootprintResult QuerySupportFootprint(scoped in PhysicsProofInput input,
+    internal static CapsuleFeatureStatus CollectSupportFootprint(scoped in PhysicsProofInput input,
         in SupportFootprintRequest request,
         Span<SupportFootprintMember> members, Span<ulong> joins,
-        Span<int> candidates, SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry,
-        bool certificationJoins = false, AuthoredSupportOutput authored = default)
+        Span<int> candidates, SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry)
     {
         ArgumentNullException.ThrowIfNull(request.AxisProposal.Probe);
         ArgumentNullException.ThrowIfNull(request.FootProposal.Probe);
         if (joins.Length < (long)members.Length * SupportFootprintResult.JoinWordsFor(members.Length))
             throw new ArgumentException("The join span does not hold a complete matrix.", nameof(joins));
         if (!input.IsAvailable)
-            return SupportFootprintResult.Refused(CapsuleFeatureStatus.Unresolved);
+            return CapsuleFeatureStatus.Unresolved;
         if (!scratch.Begin(request) || request.Radius > 2 || !FootprintProposalDomain(request.AxisProposal) ||
-            !FootprintProposalDomain(request.FootProposal)) return scratch.Refused(CapsuleFeatureStatus.Unsupported);
+            !FootprintProposalDomain(request.FootProposal)) return CapsuleFeatureStatus.Unsupported;
         var bounds = new PhysicsAabb(scratch.Bounds.Minimum, scratch.Bounds.Maximum);
         var status = input.ForStaticSupport().Collect(bounds, candidates, out int count);
-        if (status != PhysicsEvidenceStatus.Complete) return scratch.Refused(FeatureStatus(status));
+        if (status != PhysicsEvidenceStatus.Complete) return FeatureStatus(status);
         var retained = candidates[..count];
         scratch.RepresentedWalk.Begin(input.Leaves, retained);
         if (!ReconstructProposals(input.Leaves, retained, request, bounds, scratch, geometry))
-            return scratch.Refused(CapsuleFeatureStatus.Unresolved);
+            return CapsuleFeatureStatus.Unresolved;
         if (!scratch.RepresentedWalk.ReusesGeometry) scratch.PolygonPool.Reset();
         int work = count;
         var evaluated = CollectFootprint(input.Leaves, retained, scratch, geometry, bounds, ref work);
         if (evaluated == CapsuleFeatureStatus.Complete && count > 0 && scratch.BeginBelowBandPass())
             evaluated = CollectFootprint(input.Leaves, retained, scratch, geometry, bounds, ref work);
-        return evaluated == CapsuleFeatureStatus.Complete
-            ? scratch.Evaluate(members.Length, joins.Length, certificationJoins, authored)
-            : scratch.Refused(evaluated);
+        return evaluated;
     }
 
     static CapsuleFeatureStatus CollectFootprint(ReadOnlySpan<AdmittedColliderLeaf> leaves, ReadOnlySpan<int> candidates,

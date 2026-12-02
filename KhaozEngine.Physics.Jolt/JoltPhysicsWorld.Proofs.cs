@@ -151,13 +151,11 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         var workspace = _footprintWorkspaces.Rent();
         try
         {
-            var payload = PhysicsProofQueries.QuerySupportFootprint(input, request, members, joins, candidates,
-                workspace.Proof, workspace.Geometry, certificationJoins, authored);
-            if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
-            var result = SupportFootprintResult.Completed(Receiver(view), lease, payload.Members, payload.Witnesses,
-                payload.AxisVerdict, payload.FootVerdict);
-            workspace.Proof.CopyTo(members, joins, authored);
-            return result;
+            var status = PhysicsProofQueries.CollectSupportFootprint(input, request, members, joins, candidates,
+                workspace.Proof, workspace.Geometry);
+            return status == CapsuleFeatureStatus.Complete
+                ? workspace.Proof.Commit(Receiver(view), lease, members, joins, certificationJoins, authored)
+                : workspace.Proof.Refused(status);
         }
         finally { _footprintWorkspaces.Return(workspace); }
     }

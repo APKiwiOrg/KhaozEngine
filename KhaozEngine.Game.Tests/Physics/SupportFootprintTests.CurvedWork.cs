@@ -29,6 +29,9 @@ public partial class SupportFootprintTests
         using var lease = scene.World.AcquireQueryReadLease();
         var collector = new SupportFootprintCollector(32);
         Assert.True(collector.Begin(request));
+        var floor = JoinFace(1, [new(-1, 0, -1), new(-1, 0, 1), new(1, 0, 1), new(1, 0, -1)]);
+        Assert.Equal(GeometrySign.Positive, SupportFootprintPolygon.Measure(floor, request, out var floorMember));
+        collector.SeedMembersForTests([(floor, floorMember)]);
         var simulation = scene.World.SimulationForTests;
         var candidates = collector.Candidates(simulation,
             scene.World.ReverseStaticHandlesForTests, null);
@@ -41,7 +44,7 @@ public partial class SupportFootprintTests
         var memberSentinels = (SupportFootprintMember[])members.Clone();
         var joins = Enumerable.Repeat(73UL, 1300).ToArray();
         var joinSentinels = (ulong[])joins.Clone();
-        var refused = SupportFootprintScenes.PublishTestFootprint(collector, scene.World, lease, members, joins, false);
+        var refused = collector.Commit(scene.World, lease, members, joins, false);
         Assert.Equal(CapsuleFeatureStatus.Unsupported, refused.Status);
         Assert.Equal(0, refused.Members);
         Assert.Equal(0, refused.Witnesses);
@@ -267,7 +270,7 @@ public partial class SupportFootprintTests
         var members = MemberSentinels(260);
         var before = (SupportFootprintMember[])members.Clone();
         var joins = Enumerable.Repeat(73UL, 1300).ToArray();
-        var result = SupportFootprintScenes.PublishTestFootprint(collector, scene.World, lease, members, joins, false);
+        var result = collector.Commit(scene.World, lease, members, joins, false);
         Assert.Equal(CapsuleFeatureStatus.Unsupported, result.Status);
         Assert.Equal(0, result.Members);
         Assert.Equal(0, result.Witnesses);

@@ -323,9 +323,9 @@ public sealed class PhysicsCandidateIndexTests
         var request = new SupportFootprintRequest(Vector2.Zero, probe.Radius, 0.49, 0.51, 0.8f, 0.0001f, proposal, proposal);
         var memberSentinel = new SupportFootprintMember { ElementId = 42 };
         SupportFootprintMember[] members = [memberSentinel];
-        var footprint = PhysicsProofQueries.QuerySupportFootprint(input, request,
+        var footprintStatus = PhysicsProofQueries.CollectSupportFootprint(input, request,
             members, joins, candidates, new SupportFootprintProof(), new CapsuleFeatureCaptureScratch());
-        Assert.Equal(expectedStatus, footprint.Status);
+        Assert.Equal(expectedStatus, footprintStatus);
         Assert.Equal([memberSentinel], members);
         Assert.Equal([ulong.MaxValue], joins);
         Assert.Equal([Sentinel], candidates);

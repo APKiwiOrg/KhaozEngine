@@ -173,4 +173,40 @@ public enum ShaderValidationRefusal
 
     /// <summary>Refuses a vertex shader input whose numeric class differs from the vertex attribute format.</summary>
     VertexInputTypeMismatch,
+
+    /// <summary>Refuses a stage in the wrong position in a shader program.</summary>
+    ProgramStageMismatch,
+
+    /// <summary>Refuses an unknown shader payload kind.</summary>
+    ShaderPayloadKindUnknown,
+
+    /// <summary>Refuses stages with different payload kinds in one graphics program.</summary>
+    ShaderPayloadKindsMismatch,
+
+    /// <summary>Refuses an empty or invalid UTF-8 Metal shader source.</summary>
+    MslSourceInvalid,
+
+    /// <summary>Refuses a missing, overlong or invalid UTF-8 entry name.</summary>
+    ShaderEntryPointInvalid,
+
+    /// <summary>Refuses a precision flag outside the binary range.</summary>
+    ShaderPrecisionFlagInvalid,
+
+    /// <summary>Refuses a shader binding with an unknown resource kind.</summary>
+    ShaderBindingKindInvalid,
+
+    /// <summary>Refuses a shader binding with empty or incompatible stage visibility.</summary>
+    ShaderBindingVisibilityInvalid,
+
+    /// <summary>Refuses a repeated logical set and slot in one program.</summary>
+    ShaderBindingSlotDuplicate,
+
+    /// <summary>Refuses a Metal argument namespace that differs from the one required by the resource kind.</summary>
+    MetalBindingNamespaceMismatch,
+
+    /// <summary>Refuses a repeated Metal argument index within one namespace.</summary>
+    MetalBindingIndexDuplicate,
+
+    /// <summary>Refuses a zero workgroup dimension or one whose cumulative product exceeds UInt32.MaxValue.</summary>
+    WorkgroupDimensionInvalid,
 }

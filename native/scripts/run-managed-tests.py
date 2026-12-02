@@ -35,7 +35,7 @@ def run_managed_tests(projects, library, fixtures):
         for index, project in enumerate(projects):
             results = Path(directory) / str(index)
             subprocess.run(
-                ["dotnet", "test", project, "-c", "Release", "--filter", "Category=Native",
+                ["dotnet", "test", project, "-c", "Release", "--filter", "Category=Native&VulkanFixture!=Required",
                  f"-p:KhaozNativeLibPath={library.resolve()}", f"-p:KhaozNativeFixturePath={fixtures.resolve()}",
                  "--logger", "trx;LogFileName=native.trx", "--results-directory", str(results)],
                 check=True, cwd=ROOT, env=environment,

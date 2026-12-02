@@ -58,11 +58,11 @@ namespace KhaozEngine.Windowing
         }
 
         /// <summary>
-        /// The primary monitor's size in window coordinates, or (0, 0) if it cannot be determined. Requires the
-        /// Silk GLFW platform to be registered (the constructors / <c>Scaled</c> do this).
+        /// The primary monitor's size in window coordinates, or (0, 0) before the selected provider is available.
         /// </summary>
         public static (int Width, int Height) PrimaryScreenSize()
         {
+            if (NativeProviderRequested) return NativePrimaryScreenSize();
             try
             {
                 IMonitor? monitor = Monitor.GetMainMonitor(null);

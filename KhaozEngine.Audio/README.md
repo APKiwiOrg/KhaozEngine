@@ -70,6 +70,50 @@ Game-agnostic audio: streaming music, one-shot SFX, protected loops and 3D posit
   ownership does not prove audible output or uninterrupted sound through disconnects, which depends on the
   output and device extensions. Keep calling `Update` every frame, including in a game with no music.
 
+The internal native PCM decoder streams a resolved WAV, MP3 or Ogg Vorbis file through
+`KhaozEngine.Native`. Reads preserve the source sample rate and channel order. The native
+library uses miniaudio for 16-bit PCM WAV and MP3 and Xiph vorbisfile for Vorbis.
+It opens each file non-inheritable, so a child process started while the file is open never keeps it
+open after the decoder closes.
+MP3 decoding starts at a valid header at byte zero or after leading ID3v2 tags and walks forward
+by physical frame size. Starting at any other offset or resuming after a break requires four
+complete, consistent frames. Within a free-format run, only the padding slot varies the frame size.
+At an anchored start, three headers can establish the spacing even if the third frame is short.
+After a break, four complete frames at the known spacing confirm that the size still applies.
+When inferring a size, the decoder selects the longest chain of compatible free-format headers
+in its bounded lookahead window. A tie goes to the larger spacing. Ancillary bytes that resemble
+headers can extend a chain beyond the physical run in that window. For example, a three-frame
+suffix can appear to meet the four-frame resync threshold. For the first frame, version-1 VBRI counts override Xing or Info counts.
+The decoder skips that frame when either the resulting frame count or byte count is nonzero.
+Bytes after the final frame are trailer data. A partial MPEG frame is malformed. Resync refills
+in bounded chunks, and a source I/O fault surfaces after any complete buffered frames.
+The WAV reader checks RIFF chunk boundaries throughout the file and reports truncated PCM during reads.
+
+## Native desktop provider
+
+A stock `AudioSystem` uses the [native mixer and output follower](../native/README.md#native-audio-output)
+on `osx-arm64`, `win-x64`, `linux-x64` and `linux-arm64`. Other RIDs default to OpenAL.
+If an output device misbehaves with native audio, set `KE_AUDIO_PROVIDER=openal` to switch back to
+OpenAL. Set `KE_AUDIO_PROVIDER=native` to choose native output explicitly. Set either override before
+constructing the first `AudioSystem`. The process keeps that selection for stock systems.
+Native output opens no OpenAL context. Explicit
+`OpenAlMusicBackend` calls and caller-supplied backends use their own resources.
+
+The native provider uses one context for music and SFX. It looks for music in OGG, MP3, WAV order
+and for SFX in WAV, OGG, MP3 order. The first existing file is selected. Music starts only after
+a bounded decode produces PCM. A missing device at startup selects the silent backends. A native
+runtime refusal throws `NativeAudioException` with a `Reason`, `RuntimeIdentifier`,
+`ExpectedAbi` and, when available, `ActualAbi`. The silent route reports
+`NativeAudioFailureReason.DeviceUnavailable` through the startup diagnostic.
+
+After a successful open, the follower can replace a lost or changed default output while
+keeping admitted loops, gains, pause state and queued PCM. The audio system keeps accepting
+controls while the output is absent. A successful reopen is reported on the next `Update`, including
+switches between devices on the same backend. The ALSA fallback follows device loss only.
+ALSA's `default` PCM is a configuration alias with no default-change notification. Changes
+take effect after device loss or in a fresh process. Frames already handed to the OS can be
+lost during unplug.
+
 ## Refusals
 
 A call from the wrong thread throws `AudioThreadAffinityException`, which derives from `InvalidOperationException`.
@@ -105,7 +149,7 @@ listener-relative loop. A positional loop captures the bus attenuation profile a
 returns false for flat loops. Request volume is finite and clamps to 0..1. Pitch is finite and clamps to a
 minimum of 0.01. Blank keys and non-finite request values or positions throw argument errors.
 
-`LoopCapacity` reports four for stock OpenAL and null backends. Once all slots are active, reserved,
+`LoopCapacity` reports four for the built-in backends. Once all slots are active, reserved,
 quarantined or retired, a new request returns `Capacity` without changing existing loops or one-shots.
 There is no borrowing, expansion, fallback, queued restart or hidden reacquisition. Other start outcomes
 are `NotLoaded`, `Unsupported`, `BackendFailure` and `Disposed`. Only `Started` carries a handle. The

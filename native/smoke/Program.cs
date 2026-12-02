@@ -9,12 +9,13 @@ namespace KhaozEngine.NativeSmoke;
 
 internal static class Program
 {
-    private const uint ExpectedAbi = 6;
+    private const uint ExpectedAbi = KhaozNative.KHAOZ_NATIVE_ABI_VERSION;
+    private const string NoticeFile = "THIRD-PARTY-NOTICES.txt";
 
     private static int Main(string[] args)
     {
         if (args.Length != 2)
-            throw new ArgumentException("Pass the expected process RID and smoke mode (jit, aot or unsupported).");
+            throw new ArgumentException("Pass the expected process RID and smoke mode (jit, portable, aot or unsupported).");
 
         string rid = args[0];
         string mode = args[1];
@@ -23,10 +24,10 @@ internal static class Program
         bool passed = probe.RuntimeIdentifier == rid && probe.ExpectedAbi == ExpectedAbi && mode switch
         {
             "unsupported" => RefusesUnsupportedRid(probe),
-            "jit" or "aot" => (mode == "jit") == RuntimeFeature.IsDynamicCodeSupported
+            "jit" or "portable" or "aot" => (mode != "aot") == RuntimeFeature.IsDynamicCodeSupported
                 && probe.Status == NativeProbeStatus.Ready && probe.ActualAbi == ExpectedAbi
-                && KhaozNative.khaoz_native_abi_version() == ExpectedAbi
-                && TryConfirmPackagedModule(rid, NativeLibraryGate.Require(), out checkedAsset),
+                && CoreQueriesSucceed()
+                && TryConfirmPackagedModule(rid, NativeLibraryGate.Require(), mode == "portable", out checkedAsset),
             _ => false,
         };
         Console.WriteLine($"Probe {probe.Status}, RID {probe.RuntimeIdentifier}, ABI {probe.ActualAbi}, module {checkedAsset}");
@@ -34,6 +35,10 @@ internal static class Program
             Console.WriteLine($"PASS {rid} {mode}");
         return passed ? 0 : 1;
     }
+
+    private static unsafe bool CoreQueriesSucceed() =>
+        KhaozNative.khaoz_native_abi_version() == ExpectedAbi
+        && KhaozNative.khaoz_last_error_message(null, 0) == 0;
 
     private static bool RefusesUnsupportedRid(NativeProbeResult probe)
     {
@@ -52,7 +57,7 @@ internal static class Program
         }
     }
 
-    private static bool TryConfirmPackagedModule(string rid, nint expected, out string? asset)
+    private static bool TryConfirmPackagedModule(string rid, nint expected, bool portable, out string? asset)
     {
         string name = rid switch
         {
@@ -65,8 +70,13 @@ internal static class Program
         string version = RequiredVariable("KHAOZ_NATIVE_VERSION");
         string packageAsset = Path.Combine(cache, "khaozengine.native", version, "runtimes", rid, "native", name);
         string flat = Path.Combine(AppContext.BaseDirectory, name);
-        asset = File.Exists(flat) ? flat : Path.Combine(AppContext.BaseDirectory, "runtimes", rid, "native", name);
-        if (!File.Exists(asset) || !HaveSameDigest(asset, packageAsset) || !NativeLibrary.TryLoad(asset, out nint actual))
+        asset = !portable && File.Exists(flat)
+            ? flat
+            : Path.Combine(AppContext.BaseDirectory, "runtimes", rid, "native", name);
+        string notice = Path.Combine(Path.GetDirectoryName(asset)!, NoticeFile);
+        string packageNotice = Path.Combine(cache, "khaozengine.native", version, NoticeFile);
+        if (!File.Exists(notice) || !HaveSameDigest(notice, packageNotice) || !File.Exists(asset)
+            || !HaveSameDigest(asset, packageAsset) || !NativeLibrary.TryLoad(asset, out nint actual))
             return false;
 
         try

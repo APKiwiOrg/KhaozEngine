@@ -11,6 +11,7 @@ namespace KhaozEngine.MapDoc.Render3D;
 public sealed record MapPreparedInputResult(MapRenderAssetStatus Status, MapPreparedInputLease? Input, string? Detail)
 {
     public MapSceneCapacity? Capacity { get; init; }
+    public KhaozEngine.Render2D.NativeImageBackendFailure? BackendFailure { get; init; }
 }
 
 /// <summary>A retained selected mesh/material input. Only the final lease releases its decoded charge.</summary>
@@ -54,7 +55,7 @@ public sealed class MapPreparedInputLease : IDisposable
     {
         ArgumentNullException.ThrowIfNull(materialIds);
         var loaded = MapRenderAssets.LoadSelected(closure, assetIds, proofs, budget);
-        if (loaded.Assets is not { } assets) return new(loaded.Status, null, loaded.Detail) { Capacity = loaded.Capacity };
+        if (loaded.Assets is not { } assets) return new(loaded.Status, null, loaded.Detail) { Capacity = loaded.Capacity, BackendFailure = loaded.BackendFailure };
         MapRenderMaterials.MaterialSet? materials = null;
         bool success = false;
         try
@@ -66,7 +67,7 @@ public sealed class MapPreparedInputLease : IDisposable
             materials = null;
             return new(MapRenderAssetStatus.Complete, result, null);
         }
-        catch (MapRenderAssetRefusal ex) { return new(ex.Status, null, ex.Message) { Capacity = ex.Capacity }; }
+        catch (MapRenderAssetRefusal ex) { return new(ex.Status, null, ex.Message) { Capacity = ex.Capacity, BackendFailure = ex.BackendFailure }; }
         finally { if (!success) { materials?.Dispose(); assets.Dispose(); } }
     }
 

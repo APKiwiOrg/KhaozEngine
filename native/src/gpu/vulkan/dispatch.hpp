@@ -10,10 +10,18 @@
 
 namespace khaoz::vulkan {
 
-inline auto device_for(khaoz_gpu_handle id) { return gpu::registry().get<device>(0, id, KHAOZ_GPU_KIND_DEVICE); }
+inline auto vulkan_device(std::shared_ptr<gpu::backend_device> value) {
+    if (value != nullptr && value->backend() != gpu::backend_kind::vulkan)
+        gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "This entry point requires a Vulkan device");
+    return std::static_pointer_cast<device>(std::move(value));
+}
+
+inline auto device_for(khaoz_gpu_handle id) {
+    return vulkan_device(gpu::registry().get<gpu::backend_device>(0, id, KHAOZ_GPU_KIND_DEVICE));
+}
 
 inline auto try_device_for(khaoz_gpu_handle id) {
-    return gpu::registry().try_get<device>(0, id, KHAOZ_GPU_KIND_DEVICE);
+    return vulkan_device(gpu::registry().try_get<gpu::backend_device>(0, id, KHAOZ_GPU_KIND_DEVICE));
 }
 
 template <class F> khaoz_status with_owner(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body) noexcept {

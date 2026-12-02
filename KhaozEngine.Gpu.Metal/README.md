@@ -666,6 +666,12 @@ indices in independent argument tables. Buffer indices above 15 are reserved fro
 room for vertex streams, which count down from 30. [Shader loading](../docs/SHADERS.md#loading-a-program)
 covers validation and refusals.
 
+The shared native ABI accepts encoded MSL stages and reflected bindings through its typed program
+entries. It checks that each Metal argument namespace matches the resource kind and each index is
+unique within that namespace. The shared managed translation preserves the logical set, slot and
+resource kind alongside the supplied Metal namespace and index. See the
+[GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) for the typed reasons.
+
 **One library per STAGE is forced, not chosen.** SPIRV-Cross emits each stage as its own translation unit and
 names both entry points `main0`, so compiling the two texts together is a duplicate-symbol error. The
 entry-point name is READ rather than assumed for the same family of reason: the incumbent got it from a Veldrid

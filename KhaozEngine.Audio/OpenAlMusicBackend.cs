@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using KhaozEngine.Audio.Decoding;
 using KhaozEngine.Diagnostics;
 using Silk.NET.OpenAL;
@@ -16,7 +15,6 @@ public sealed unsafe class OpenAlMusicBackend : IMusicBackend
 {
     const int NumBuffers = 4;
     const int ChunkSamples = 16384; // per buffer fill (interleaved)
-    static readonly string[] Extensions = { ".ogg", ".mp3", ".wav" };
 
     readonly ILogger _logger;
     readonly AlErrorLog _errors;
@@ -70,10 +68,10 @@ public sealed unsafe class OpenAlMusicBackend : IMusicBackend
 
     public bool TryLoadTrack(string contentDirectory, string trackName)
     {
-        foreach (var ext in Extensions)
+        if (MusicAssetPath.Find(contentDirectory, trackName) is { } path)
         {
-            string path = Path.Combine(contentDirectory, trackName + ext);
-            if (File.Exists(path)) { _tracks.Add(path); return true; }
+            _tracks.Add(path);
+            return true;
         }
         _logger.Warn($"OpenAL: no WAV/OGG/MP3 file found for track '{trackName}' in '{contentDirectory}'.");
         return false;

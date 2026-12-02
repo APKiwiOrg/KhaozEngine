@@ -7,6 +7,12 @@ using khaoz::vulkan::deliver_validation_on_exit;
 using khaoz::vulkan::device_for;
 using khaoz::vulkan::with_owner;
 
+void khaoz::vulkan::device::require_call(khaoz_gpu_handle owner) {
+    require_outside_validation(owner);
+    std::lock_guard lock(mutex);
+    require_live();
+}
+
 khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* desc, khaoz_gpu_handle* id,
                                                 khaoz_gpu_refusal* refusal) {
     return call(refusal, [&] {
@@ -19,7 +25,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* des
         device->open(request);
         device->deliver_validation();
         std::lock_guard lock(device->mutex);
-        const auto token = registry().add(0, KHAOZ_GPU_KIND_DEVICE, device);
+        const auto token = registry().add_device(device);
         device->bind_token(token);
         *id = token;
     });

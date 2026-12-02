@@ -27,7 +27,7 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp
         ../../tests/test_gpu_frame_boundary.cpp ../../tests/test_gpu_capability_contract.cpp
-        ../../tests/test_gpu_query_contract.cpp)
+        ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_resolve_lifetime.cpp)
     foreach(case FrameBoundaryRoutesToTheOwningBackend FrameBoundaryRejectsAStaleDevice
         FrameBoundaryRejectsAResourceHandle)
         khaoz_add_doctest("gpu.Abi.${case}" 1
@@ -103,6 +103,15 @@ if(BUILD_TESTING)
         file(WRITE "${portable_ctest}" "")
     endif()
 
+    set_target_properties(khaoz_native_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+    set(resolve_lifetime_portable)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set(resolve_lifetime_portable PORTABLE "${portable_ctest}")
+    endif()
+    khaoz_add_doctest(gpu.Wait.TeardownReleasesMipTextureWhileResolveGateWaiterIsParked 1 ${resolve_lifetime_portable}
+        --case-sensitive=true --test-suite=GpuWait --test-case=TeardownReleasesMipTextureWhileResolveGateWaiterIsParked)
+    set_tests_properties(gpu.Wait.TeardownReleasesMipTextureWhileResolveGateWaiterIsParked PROPERTIES LABELS gpu-driver)
+
     function(add_gpu_case name group case)
         set(portable)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT group STREQUAL "Abi")
@@ -144,6 +153,7 @@ if(BUILD_TESTING)
 
     add_gpu_suite(Device HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
         ResolveRejectsSingleSampleSourceForBothStoreActions MultisampleColorAndDepthResolvePreservesTheSource
+        MultisampledTextureArraysAreRefusedAtAdmission PreservingResolveSurvivesAPartialDraw
         FramebufferClearsFlushBeforeCopyAndEnd FullscreenDrawRespectsScissorAndMidpassClear
         DrawSelectsDifferentDynamicUniformWindows DrawRefusesInvalidDynamicOffsets
         OrdinarySetBindSuppliesZeroForEveryDynamicUniform IndexedGeometryReadsBothIndexWidths GeometryDepthTestKeepsNearDrawInEitherOrder
@@ -182,7 +192,7 @@ if(BUILD_TESTING)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_gpu_suite(Wait GraphicsPipelinesSharePipelineLayoutBySetList GraphicsPipelineUsesCompiledStagesAndRenderingFormats
             DepthStencilClearKeepsSeparateStoreActions AttachmentInitializationClearsAllMipsAndLayers
-            GraphicsPipelineUsesSupportedMultisampling
+            GraphicsPipelineUsesSupportedMultisampling ShadowMapsRequireTheWorkingDepthAttachment
             GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
             FiniteDrainFlushesQueuedTextureSetup InconclusiveWait LaterSubmissionCannotOverwriteAnEarlierDrawUniform
             LaterGeometryWritesPreserveAnEarlierIndexedDraw ReplacedGeometryBuffersRetireWithTheirDraw

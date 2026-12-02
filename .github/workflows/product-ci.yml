@@ -409,7 +409,7 @@ jobs:
         shell: bash
         run: |
           tar -C "$BUILD_DIR" -cf "$RUNNER_TEMP/gpu-native.tar" \
-            khaoz_native_gpu_tests libkhaoz_gpu_wait_fixture.so gpu-ctest/CTestTestfile.cmake \
+            khaoz_native_gpu_tests khaoz_native_tests libkhaoz_gpu_wait_fixture.so gpu-ctest/CTestTestfile.cmake \
             libkhaoz_gpu_partial_fixture.so libkhaoz_native_stale_abi_fixture.so
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: matrix.rid == 'linux-x64'

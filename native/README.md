@@ -153,12 +153,12 @@ period bits, diagnostics availability and storage texture formats are zero while
 `khaoz_gpu_commands_resolve_texture` takes a sized record with same-device source and
 destination texture handles. It resolves color mip zero and layer zero from a multisampled
 render target to a single-sample texture of the same dimensions and format. A
-`preserve_source` value of one preserves every source sample. Zero permits discarding them.
+`preserve_source` value of one requires preservation of the stored source samples. Zero permits discarding them.
 The shared entry checks the handle kinds, ownership, record header and texture shape
 before dispatch. An unsupported backend refuses after handle admission, before texture shape validation.
 Both entries refuse reentry from a validation sink delivering for the same
 device. The Vulkan candidate ends rendering before recording the resolve and retains both textures
-through submission. Both preservation settings keep the source samples. The command list serializes
+through submission. Both settings keep source samples when the render pass stores the source attachment. The command list serializes
 recording while the resolve driver calls run outside the shared device lock.
 
 `khaoz_gpu_timestamp_pool_create` uses a sized descriptor and attaches a fixed-capacity pool to

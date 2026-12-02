@@ -2017,9 +2017,10 @@ The candidate reads its implemented capabilities and physical storage-buffer byt
 from the native device. On Vulkan portability-subset adapters, sampler LOD bias is
 available when the device advertises and enables `samplerMipLodBias`. Both
 `ResolveTexture` overloads end rendering and resolve color mip zero and layer zero,
-keeping the multisampled source for later draws. The destination must be a single-sample
-image with matching dimensions and format. The shadow map capability requires sampled
-`R32Float` color attachment support.
+keeping the multisampled source for later draws when the pass stores that attachment.
+The destination must be a single-sample image with matching dimensions and format.
+The shadow map capability requires a sampled `R32Float` color attachment and a
+`D32FloatS8UInt` depth attachment.
 
 The candidate's timestamp pool and command methods, including final-on-End, refuse with
 `GpuTimestampUnsupportedException`. The refusal identifies the backend and operation.

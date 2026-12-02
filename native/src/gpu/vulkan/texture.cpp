@@ -66,6 +66,10 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
     const bool sampled = sampled_texture(desc.usage);
     const bool sampled_cube_array = sampled && cube && desc.array_layers > 1;
     const bool multisampled = desc.sample_count != 1;
+    if (multisampled && (desc.array_layers > 1 || desc.is_array != 0)) {
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE,
+               "Multisampled textures require a single non-array layer");
+    }
     const bool invalid_samples = !std::has_single_bit(desc.sample_count) || desc.sample_count > 32 ||
                                  (multisampled && (desc.mip_levels != 1 || cube || staging_only || storage));
     if (invalid_samples || (!staging_only && (desc.usage & ~supported) != 0) || (color && depth) ||

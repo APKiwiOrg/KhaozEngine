@@ -11,7 +11,44 @@
 
 using namespace khaoz::gpu::test;
 
+#if !defined(_WIN32)
+#include "gpu_wait_control.hpp"
+#endif
+
 TEST_SUITE("GpuDevice") {
+    TEST_CASE("MultisampledTextureArraysAreRefusedAtAdmission") {
+        using khaoz::gpu::abi_u32;
+        auto request = headless_request();
+        request.validation = KHAOZ_GPU_VALIDATION_SYNC;
+        headless gpu(request);
+        khaoz_gpu_device_info_v3 caps{};
+        caps.size = sizeof(caps);
+        caps.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        ok(khaoz_gpu_device_describe_v3(gpu.id, &caps, nullptr));
+        const auto multisampling = caps.sample_count_mask & ~1u;
+        REQUIRE(multisampling != 0);
+        const auto samples = multisampling & (0u - multisampling);
+        khaoz_gpu_texture_desc desc{sizeof(desc),
+                                    KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                    4,
+                                    4,
+                                    1,
+                                    1,
+                                    KHAOZ_GPU_FORMAT_RGBA8_UNORM,
+                                    KHAOZ_GPU_TEXTURE_RENDER_TARGET,
+                                    samples,
+                                    0};
+        CHECK(gpu.texture(desc) != 0);
+        SUBCASE("Implicit array") { desc.array_layers = 2; }
+        SUBCASE("Explicit one-layer array") { desc.is_array = 1; }
+        khaoz_gpu_handle rejected{};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_texture_create(gpu.id, &desc, &rejected, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_RANGE));
+        CHECK(rejected == 0);
+        gpu.verify_and_close();
+    }
+
     TEST_CASE("ResolveRejectsSingleSampleSourceForBothStoreActions") {
         auto settings = headless_request();
         settings.validation = KHAOZ_GPU_VALIDATION_SYNC;
@@ -120,3 +157,26 @@ TEST_SUITE("GpuDevice") {
         device.verify_and_close();
     }
 }
+
+#if !defined(_WIN32)
+TEST_SUITE("GpuWait") {
+    TEST_CASE("ShadowMapsRequireTheWorkingDepthAttachment") {
+        using khaoz::gpu::abi_u32;
+        const wait_control control;
+        control.invoke(gpu_fixture_command::attachment_profile);
+        auto request = headless_request();
+        request.validation = KHAOZ_GPU_VALIDATION_SYNC;
+        headless gpu(request);
+        khaoz_gpu_device_info_v3 caps{};
+        caps.size = sizeof(caps);
+        caps.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        ok(khaoz_gpu_device_describe_v3(gpu.id, &caps, nullptr));
+        const auto& shadow_color = caps.attachment_samples[abi_u32(KHAOZ_GPU_FORMAT_R32_FLOAT)];
+        const auto& shadow_depth = caps.attachment_samples[abi_u32(KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT)];
+        REQUIRE((shadow_color.sampled_color & 1u) != 0);
+        REQUIRE((shadow_depth.depth & 1u) == 0);
+        CHECK((caps.features & abi_u32(KHAOZ_GPU_FEATURE_SHADOW_MAPS)) == 0);
+        gpu.verify_and_close();
+    }
+}
+#endif

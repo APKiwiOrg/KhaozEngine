@@ -22627,9 +22627,10 @@ GPU, which is a synchronous round trip per recording rather than one frame of la
 
 For explicit MSAA resolve, use `IGpuCommandList.ResolveTexture` with a multisampled
 color render target and a single-sample texture of the same dimensions and format.
-Pass `preserveSource: true` when later draws need the individual source samples. Use the
-device's `SupportedMsaaSampleCounts` to choose the sample count. Both Vulkan providers resolve
-mip zero and layer zero outside rendering and preserve the source for either overload.
+Pass `preserveSource: true` and store the source attachment when later draws need the
+individual source samples. Use the device's `SupportedMsaaSampleCounts` to choose the sample
+count. Both Vulkan providers resolve mip zero and layer zero outside rendering and preserve
+stored source samples for either overload.
 
 Both Vulkan providers index cube transfers by face, with six consecutive array layers
 per cube. A cube attachment binds mip zero and face zero. Mipmap generation blits all

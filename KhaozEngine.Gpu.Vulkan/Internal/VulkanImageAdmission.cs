@@ -10,9 +10,6 @@ internal sealed class VulkanImageAdmission
     const GpuTextureUsage Storage = GpuTextureUsage.Storage;
     const GpuTextureUsage Color = GpuTextureUsage.RenderTarget;
     const GpuTextureUsage Depth = GpuTextureUsage.DepthStencil;
-    const GpuTextureUsage Supported = Sampled | Storage | Color | Depth |
-        GpuTextureUsage.Cubemap | GpuTextureUsage.GenerateMipmaps;
-
     static readonly GpuTextureUsage[] Profiles =
         [GpuTextureUsage.None, Sampled, Storage, Sampled | Storage,
          Color, Color | Sampled, Color | Storage, Color | Sampled | Storage];
@@ -66,10 +63,7 @@ internal sealed class VulkanImageAdmission
 
     internal void Require(in VulkanImageSpec spec, in ImageCreateInfo image)
     {
-        bool multisampled = spec.SampleCount != 1;
-        bool invalidShape = multisampled && (spec.Cubemap || spec.MipLevels != 1 || (spec.DeclaredUsage & Storage) != 0);
-        if (invalidShape || (spec.DeclaredUsage & ~Supported) != 0 ||
-            !_images.TryGetValue((image.Format, image.Usage, image.Flags), out var entry) ||
+        if (!_images.TryGetValue((image.Format, image.Usage, image.Flags), out var entry) ||
             entry.Status == Result.ErrorFormatNotSupported)
             throw VulkanTextureRefusals.Unsupported(spec.Format, spec.DeclaredUsage);
         VulkanResultCodes.Require(entry.Status, "vkGetPhysicalDeviceImageFormatProperties");
@@ -79,7 +73,7 @@ internal sealed class VulkanImageAdmission
             image.MipLevels > limits.MaxMipLevels || image.ArrayLayers > limits.MaxArrayLayers ||
             (limits.SampleCounts & image.Samples) == 0 ||
             ((spec.DeclaredUsage & GpuTextureUsage.GenerateMipmaps) != 0 &&
-             (spec.DepthStencil || spec.SampleCount != 1 || !_linearBlits.Contains(image.Format))))
+             !_linearBlits.Contains(image.Format)))
             throw VulkanTextureRefusals.Unsupported(spec.Format, spec.DeclaredUsage);
     }
 }

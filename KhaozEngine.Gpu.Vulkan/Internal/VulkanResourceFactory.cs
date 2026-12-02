@@ -1,6 +1,5 @@
 using System;
 using KhaozEngine.Gpu.Internal;
-using System.Globalization;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
@@ -154,26 +153,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// </exception>
         public IGpuTexture CreateTexture(in GpuTextureDescription d)
         {
-            if (!_capabilities.SupportsMsaaSampleCount((int)d.SampleCount))
-            {
-                throw new ArgumentException(
-                    "A texture was created with a sample count of "
-                    + d.SampleCount.ToString(CultureInfo.InvariantCulture)
-                    + " on a native Vulkan device that supports "
-                    + GpuSampleCountSet.Describe(_capabilities.SupportedMsaaSampleCounts)
-                    + " samples (MaxMsaaSampleCount is "
-                    + _capabilities.MaxMsaaSampleCount.ToString(CultureInfo.InvariantCulture)
-                    + ")"
-                    + ". It is refused rather than rounded down, because the engine clamps upstream in "
-                    + "AntiAliasing.ResolveFor and a silent downgrade presents as a golden mismatch that reads "
-                    + "like a rendering bug. That ceiling is what this driver reported, not an engine pin: "
-                    + "vkGetPhysicalDeviceImageFormatProperties is asked for each of the engine's three MRT "
-                    + "targets (R8G8B8A8_UNorm, R32_Float and D32_Float_S8_UInt) with the usage that target is "
-                    + "used under, and the shared bits are the supported set.",
-                    nameof(d));
-            }
-
-            return new VulkanTexture(_owner, _setup, d);
+            var admission = VulkanTextureAdmission.For(d, _capabilities);
+            return new VulkanTexture(_owner, _setup, d, admission);
         }
 
         /// <inheritdoc/>

@@ -109,9 +109,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         public ulong CreateImage(in VulkanImageSpec spec)
         {
-            if (spec.Cubemap && spec.ArrayLayers > 1 && !_imageCubeArray)
-                throw VulkanTextureRefusals.Unsupported(spec.Format, spec.DeclaredUsage);
-
             // THE CUBEMAP EXPANSION, reproduced from the incumbent's _actualImageArrayLayers: a cubemap's logical
             // layer count is multiplied by six, because a cube face IS an array layer to Vulkan.
             uint layers = spec.Cubemap ? checked(spec.ArrayLayers * 6) : spec.ArrayLayers;
@@ -134,6 +131,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 // host-written linear image, and every image here is transitioned out of this layout by the setup
                 // buffer before anything reads it (V-F8).
                 initialLayout: ImageLayout.Undefined);
+
+            if (spec.Cubemap && spec.ArrayLayers > 1 && !_imageCubeArray)
+                throw VulkanTextureRefusals.Unsupported(spec.Format, spec.DeclaredUsage);
 
             _imageAdmission.Require(spec, createInfo);
             Result created = _vk.CreateImage(_device, in createInfo, null, out Image image);

@@ -2030,6 +2030,9 @@ mip zero and face zero. Storage textures use a separate mip-zero view over all l
 A texture request that exceeds a format and usage profile reports
 `VulkanFeatureException` with `TextureFormatUsageUnsupported`, `Format` and `Usage`
 before creating an image or view. A nonsquare cubemap reports the same typed refusal.
+Both factories check device sample support, nonzero dimensions and layer counts, staging usage,
+and format conversion before checking cube geometry, mip limits or cached adapter profiles.
+Staging requests also check the mapped byte count before the mip limit.
 The extent caps mip levels at `1 + floor(log2(max(width, height)))`. For an otherwise
 valid description, exceeding that cap throws `ArgumentException` with parameter `d`
 before either provider allocates the image or staging buffer.

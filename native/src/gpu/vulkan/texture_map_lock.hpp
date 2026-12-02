@@ -20,6 +20,7 @@ class texture_map_lock {
     static_assert(std::atomic<event>::is_always_lock_free);
 
     void signal(event value) noexcept {
+        // An inactive observer costs one relaxed load and branch on the path that takes the device mutex.
         auto expected = event::observing;
         if (event_.load(std::memory_order_relaxed) == expected &&
             event_.compare_exchange_strong(expected, value, std::memory_order_release, std::memory_order_relaxed))

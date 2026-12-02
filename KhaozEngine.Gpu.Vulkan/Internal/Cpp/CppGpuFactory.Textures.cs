@@ -1,5 +1,3 @@
-using System;
-using System.Linq;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -10,32 +8,7 @@ internal sealed unsafe partial class CppGpuFactory
 {
     public IGpuTexture CreateTexture(in GpuTextureDescription d)
     {
-        const GpuTextureUsage supported = GpuTextureUsage.Sampled | GpuTextureUsage.Cubemap |
-            GpuTextureUsage.RenderTarget | GpuTextureUsage.DepthStencil | GpuTextureUsage.GenerateMipmaps |
-            GpuTextureUsage.Storage;
-        bool color = (d.Usage & GpuTextureUsage.RenderTarget) != 0;
-        bool depth = (d.Usage & GpuTextureUsage.DepthStencil) != 0;
-        bool staging = d.Usage == GpuTextureUsage.Staging;
-        bool generates = (d.Usage & GpuTextureUsage.GenerateMipmaps) != 0;
-        if (!device.Capabilities.SupportsMsaaSampleCount((int)d.SampleCount))
-            throw new ArgumentException("The texture sample count is unsupported by this Vulkan device.", nameof(d));
-        _ = VulkanViewPolicy.ForTexture(d.Usage);
-        if ((!staging && (d.Usage & ~supported) != 0) || (color && depth)
-            || (!staging && !depth && d.Format is GpuPixelFormat.D24UNormS8UInt or GpuPixelFormat.D32FloatS8UInt))
-            throw VulkanTextureRefusals.Unsupported(d.Format, d.Usage);
-        if (d.Width == 0 || d.Height == 0 || d.MipLevels == 0 || d.ArrayLayers == 0)
-            throw new ArgumentOutOfRangeException(nameof(d), "A texture requires nonempty dimensions, levels and layers.");
-        if (staging)
-            _ = VulkanStagingLayout.BytesPerTexel(d.Format);
-        else
-            _ = VulkanFormats.ToVkFormat(d.Format, depth);
-        const GpuTextureUsage attachmentProfile = GpuTextureUsage.RenderTarget |
-            GpuTextureUsage.DepthStencil | GpuTextureUsage.Sampled;
-        var attachmentUsage = (d.Usage & attachmentProfile) |
-            (generates ? GpuTextureUsage.Sampled : GpuTextureUsage.None);
-        if ((color || depth) && device.Capabilities.GetAttachmentUsages(d.Format)?.Contains(attachmentUsage) == false)
-            throw VulkanTextureRefusals.Unsupported(d.Format, d.Usage);
-
+        _ = VulkanTextureAdmission.For(d, device.Capabilities);
         var desc = new khaoz_gpu_texture_desc
         {
             size = (uint)sizeof(khaoz_gpu_texture_desc),

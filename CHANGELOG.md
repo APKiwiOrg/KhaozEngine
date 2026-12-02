@@ -12,8 +12,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   depth transfers agree with the mapped row pitch. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
 - Vulkan enables cube-array sampling when the adapter supports it. Unsupported adapters refuse the texture
   before creating its image or view. [#2029](https://github.com/APKiwiOrg/KhaozEngine/issues/2029)
-- Managed Vulkan rejects mip counts beyond a texture's full chain with `ArgumentException` naming `d`
-  before allocating an image or staging buffer.
+- Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
+  An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
   The new `KhaozEngine.Native` package supplies ABI 6 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64. Public GPU refusals identify unavailable native assets, candidate feature and

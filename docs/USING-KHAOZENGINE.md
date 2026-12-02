@@ -22635,7 +22635,10 @@ stored source samples for either overload.
 Both Vulkan providers enable cube arrays when the adapter supports `imageCubeArray`.
 Texture admission checks the adapter's format and usage profiles before resource creation.
 `VulkanFeatureException` with `TextureFormatUsageUnsupported` carries the requested format
-and usage, including when the cube faces are nonsquare. The extent caps mip levels at
+and usage, including when the cube faces are nonsquare. Both factories check device sample support, nonzero dimensions and layer counts, staging usage,
+and format conversion before checking cube geometry, mip limits or cached adapter profiles.
+Staging requests also check the mapped byte count before the mip limit.
+The extent caps mip levels at
 `1 + floor(log2(max(width, height)))`. For an otherwise valid description, exceeding that
 cap throws `ArgumentException` with parameter `d` before allocating the image or staging buffer.
 

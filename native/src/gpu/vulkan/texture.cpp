@@ -20,13 +20,15 @@ using namespace khaoz::gpu;
 }
 
 uint32_t layer_count(const khaoz_gpu_texture_desc& request) {
+    if (request.width == 0 || request.height == 0 || request.array_layers == 0 || request.mip_levels == 0 ||
+        request.is_array > 1) {
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The texture shape exceeds the supported limits");
+    }
+
     if ((request.usage & abi_u32(KHAOZ_GPU_TEXTURE_CUBEMAP)) == 0)
         return request.array_layers;
-    if (request.width != request.height)
+    if (request.width != request.height || request.array_layers > std::numeric_limits<uint32_t>::max() / 6)
         refuse_texture_format_usage(request);
-    if (request.array_layers > std::numeric_limits<uint32_t>::max() / 6)
-        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE,
-               "The cubemap face count exceeds the supported range");
     return request.array_layers * 6;
 }
 
@@ -41,14 +43,6 @@ uint32_t checked_size(uint64_t bytes) {
 
 texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
     : desc(request), layers(layer_count(request)), owner_(owner) {
-    const auto& limits = owner.physical.properties.limits;
-    if (desc.width == 0 || desc.height == 0 || layers == 0 || desc.mip_levels == 0 || desc.is_array > 1 ||
-        desc.width > limits.maxImageDimension2D || desc.height > limits.maxImageDimension2D ||
-        desc.mip_levels > static_cast<uint32_t>(std::bit_width(std::max(desc.width, desc.height))) ||
-        layers > limits.maxImageArrayLayers) {
-        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The texture shape exceeds the supported limits");
-    }
-
     constexpr auto staging_usage = abi_u32(KHAOZ_GPU_TEXTURE_STAGING);
     constexpr auto sampled_usage = abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED);
     constexpr auto cube_usage = abi_u32(KHAOZ_GPU_TEXTURE_CUBEMAP);
@@ -65,23 +59,26 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
     const bool storage = (desc.usage & storage_usage) != 0;
     const bool sampled = sampled_texture(desc.usage);
     const bool sampled_cube_array = sampled && cube && desc.array_layers > 1;
-    if (cube && desc.array_layers > 1 && owner.enabled_features.imageCubeArray == VK_FALSE)
-        refuse_texture_format_usage(desc);
     const bool multisampled = desc.sample_count != 1;
     if (multisampled && (desc.array_layers > 1 || desc.is_array != 0)) {
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE,
                "Multisampled textures require a single non-array layer");
     }
     const bool invalid_samples = !std::has_single_bit(desc.sample_count) || desc.sample_count > 32 ||
-                                 (multisampled && (desc.mip_levels != 1 || cube || staging_only || storage));
+                                 (multisampled && !staging_only && (desc.mip_levels != 1 || cube || storage));
     if (invalid_samples || (!staging_only && (desc.usage & ~supported) != 0) || (color && depth) ||
-        (attachment && !owner.supports_attachment_format(desc))) {
+        ((depth || multisampled) && (desc.usage & mip_usage) != 0)) {
         refuse_texture_format_usage(desc);
     }
     const bool use_depth_format = depth || (staging_only && combined_depth_format(desc.format));
     const auto format =
         use_depth_format ? pixel_format{find_depth_format(desc.format), 4} : find_color_format(desc.format);
     if (format.format == VK_FORMAT_UNDEFINED)
+        refuse_texture_format_usage(desc);
+    if (desc.mip_levels > static_cast<uint32_t>(std::bit_width(std::max(desc.width, desc.height))))
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The mip count exceeds the full chain");
+    if ((cube && desc.array_layers > 1 && owner.enabled_features.imageCubeArray == VK_FALSE) ||
+        (attachment && !owner.supports_attachment_format(desc)))
         refuse_texture_format_usage(desc);
     texel_bytes_ = format.bytes;
     if (depth)

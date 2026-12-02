@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using System.Numerics;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
@@ -44,16 +43,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
         bool _disposed;
 
-        /// <param name="owner">The device's resource seam, allocator, timeline and retire list.</param>
-        /// <param name="setup">The device's setup command buffer, which every non-staging texture appends its
-        /// first-ever transition and its creation-time clear to. Null only for a staging texture, which records
-        /// nothing at all.</param>
-        /// <param name="description">The seam's description.</param>
         internal VulkanTexture(VulkanResourceOwner owner, VulkanSetupCommands? setup,
-            in GpuTextureDescription description)
+            in GpuTextureDescription description, in VulkanTextureAdmission admission)
         {
             ArgumentNullException.ThrowIfNull(owner);
-            RequireShape(description);
 
             _owner = owner;
 
@@ -66,9 +59,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             Format = description.Format;
             Usage = description.Usage;
 
-            // THROWS on a usage that combines Staging with anything else, before anything native is made.
-            Plan = VulkanViewPolicy.ForTexture(description.Usage);
-            RequireExtent(description, Plan.Cubemap);
+            Plan = admission.Plan;
 
             StagingShape = new VulkanStagingShape(
                 description.Width, description.Height, description.MipLevels, description.ArrayLayers,
@@ -76,7 +67,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             if (Plan.Staging)
             {
-                _allocation = CreateStagingBuffer(owner);
+                _allocation = CreateStagingBuffer(owner, admission.StagingBytes);
                 return;
             }
 
@@ -222,12 +213,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 + "x" + Height.ToString(CultureInfo.InvariantCulture)
                 + " " + Format + " " + Usage + " texture";
 
-        // The staging shape: one VkBuffer sized by the incumbent's own arithmetic, out of the readback ladder, in
-        // a LINEAR chunk. No image, no view, no layout and nothing appended to the setup buffer.
-        VulkanMemoryAllocation CreateStagingBuffer(VulkanResourceOwner owner)
+        VulkanMemoryAllocation CreateStagingBuffer(VulkanResourceOwner owner, ulong bytes)
         {
             StagingBuffer = owner.Api.CreateBuffer(
-                VulkanStagingLayout.TotalBytes(StagingShape),
+                bytes,
                 VulkanBufferBinding.TransferSrc | VulkanBufferBinding.TransferDst);
 
             // OUTSIDE THE TRY, for the reason the image path's is: a catch that cannot see the allocation cannot
@@ -250,8 +239,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     requirements.PrefersDedicated,
                     requirements.RequiresDedicated,
                     new VulkanDedicatedTarget(Buffer: StagingBuffer, Image: 0)),
-                    new VulkanMemoryPayload(TextureBytes: VulkanStagingLayout.TotalBytes(StagingShape),
-                        StagingCapacityBytes: VulkanStagingLayout.TotalBytes(StagingShape)));
+                    new VulkanMemoryPayload(TextureBytes: bytes,
+                        StagingCapacityBytes: bytes));
 
                 owner.Api.BindBufferMemory(StagingBuffer, allocation.Memory, allocation.Offset);
                 return allocation;
@@ -354,28 +343,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 StorageView = owner.Api.CreateImageView(new VulkanImageViewSpec(
                     Image, Format, Plan.DepthStencil, Cubemap: false, 0, 1, 0, ActualArrayLayers, IsArray));
             }
-        }
-
-        static void RequireExtent(in GpuTextureDescription d, bool cubemap)
-        {
-            if (cubemap && d.Width != d.Height)
-                throw VulkanTextureRefusals.Unsupported(d.Format, d.Usage);
-            if (d.MipLevels > BitOperations.Log2(Math.Max(d.Width, d.Height)) + 1)
-                throw new ArgumentException("The mip level count exceeds the texture's full mip chain.", nameof(d));
-        }
-
-        static void RequireShape(in GpuTextureDescription description)
-        {
-            if (description.Width != 0 && description.Height != 0 && description.MipLevels != 0
-                && description.ArrayLayers != 0)
-            {
-                return;
-            }
-
-            throw new ArgumentOutOfRangeException(nameof(description), description.Width,
-                "A native Vulkan texture needs a non-zero width, height, mip level count and array layer count. "
-                + "vkCreateImage rejects a zero in any of them, and a staging texture with one would be a "
-                + "zero-byte buffer.");
         }
     }
 }

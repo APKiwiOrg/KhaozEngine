@@ -157,9 +157,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         internal static ulong MipOffset(in VulkanStagingShape shape, uint mipLevel)
         {
             ulong offset = 0;
-            for (uint level = 0; level < mipLevel; level++) offset = checked(offset + LevelSize(shape, level));
+            uint shrinkingLevels = (uint)System.Numerics.BitOperations.Log2(Math.Max(shape.Width, shape.Height));
+            uint levels = Math.Min(mipLevel, shrinkingLevels);
+            for (uint level = 0; level < levels; level++) offset = checked(offset + LevelSize(shape, level));
+            if (levels == mipLevel) return offset;
 
-            return offset;
+            return checked(offset + (ulong)(mipLevel - levels) * BytesPerTexel(shape.Format));
         }
 
         /// <summary>

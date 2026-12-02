@@ -151,7 +151,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly VulkanShaderModuleCache _modules;
         readonly VulkanPipelines _pipelines;
         readonly VulkanResourceFactory _factory;
-        readonly VulkanStagingMaps _maps = new();
+        readonly VulkanStagingMaps _maps;
         readonly VulkanSampler _pointSampler;
         readonly VulkanSampler _linearSampler;
         readonly WaitAccumulator _acquireWaits = new();
@@ -167,7 +167,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // exact, since the window it depends on is inside this lock.
         readonly object _submitLock = new();
 
-        bool _disposed;
+        volatile bool _disposed;
         bool _syncToVerticalBlank;
 
         /// <summary>
@@ -198,7 +198,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             VulkanPipelineCacheFile? pipelineCache, SpirvBytesCache? spirvBytes,
             uint maxDynamicUniformBuffers, int framesInFlight,
             VulkanWindowedParts? windowed, Func<IVulkanTimestampApi>? createTimestampApi = null,
-            VulkanTimestampSupport timestamps = default, SpirvCompileCache? compileCache = null)
+            VulkanTimestampSupport timestamps = default, SpirvCompileCache? compileCache = null,
+            VulkanStagingMaps? stagingMaps = null)
         {
             _instance = instance;
             _device = device;
@@ -208,6 +209,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _liveness = liveness;
             _loss = loss;
             _timeline = timeline;
+            _maps = stagingMaps ?? new();
             _commands = commands;
             _framesInFlight = framesInFlight;
             Capabilities = capabilities;

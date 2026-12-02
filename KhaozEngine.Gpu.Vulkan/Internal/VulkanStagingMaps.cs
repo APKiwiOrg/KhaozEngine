@@ -34,11 +34,15 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     ///
     /// <para>A bookkeeping gate orders explicit maps and fenced reads on the same staging resource.</para>
     /// </summary>
-    internal sealed class VulkanStagingMaps
+    internal sealed class VulkanStagingMaps(ManualResetEventSlim? readbackWaitEntered = null)
     {
+        readonly record struct MapLease(GpuMapMode Mode, ulong Id);
+
         readonly object _gate = new();
-        readonly Dictionary<object, GpuMapMode> _open = new(ReferenceEqualityComparer.Instance);
+        readonly Dictionary<object, MapLease> _open = new(ReferenceEqualityComparer.Instance);
         readonly HashSet<object> _readbacks = new(ReferenceEqualityComparer.Instance);
+        ulong _nextLease;
+        bool _closed;
 
         /// <summary>The one subresource the seam can name.</summary>
         internal const uint Subresource = 0;
@@ -63,17 +67,20 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
         void CheckUnmapped(object resource, GpuMapMode mode)
         {
-            if (_open.TryGetValue(resource, out var existing)) throw AlreadyMapped(existing, mode);
+            if (_closed) throw new ObjectDisposedException(typeof(VulkanGpuDevice).FullName);
+            if (_open.TryGetValue(resource, out var existing)) throw AlreadyMapped(existing.Mode, mode);
         }
 
-        internal void Open(object resource, GpuMapMode mode)
+        internal ulong Open(object resource, GpuMapMode mode)
         {
             ArgumentNullException.ThrowIfNull(resource);
             lock (_gate)
             {
                 CheckUnmapped(resource, mode);
                 if (mode != GpuMapMode.Read && _readbacks.Contains(resource)) throw AlreadyMapped(GpuMapMode.Read, mode);
-                _open.Add(resource, mode);
+                ulong lease = ++_nextLease;
+                _open.Add(resource, new(mode, lease));
+                return lease;
             }
         }
 
@@ -100,7 +107,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             ArgumentNullException.ThrowIfNull(resource);
             lock (_gate)
             {
-                if (_open.TryGetValue(resource, out var mode)) return mode;
+                if (_open.TryGetValue(resource, out var lease)) return lease.Mode;
                 throw new GpuStagingMapStateException(GpuStagingMapRefusal.NotMapped,
                     "The native Vulkan staging resource has no explicit mapping.")
                 { Backend = GpuBackendKind.VulkanNative };
@@ -123,10 +130,24 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 if (_readbacks.Remove(resource)) Monitor.PulseAll(_gate);
         }
 
-        internal void WaitForReadback(object resource)
+        internal void CancelOpen(object resource, ulong lease)
         {
             lock (_gate)
-                while (_readbacks.Contains(resource)) Monitor.Wait(_gate);
+                if (_open.TryGetValue(resource, out var current) && current.Id == lease)
+                    _open.Remove(resource);
+        }
+
+        internal bool WaitForReadback(object resource)
+        {
+            lock (_gate)
+            {
+                while (!_closed && _readbacks.Contains(resource))
+                {
+                    readbackWaitEntered?.Set();
+                    Monitor.Wait(_gate);
+                }
+                return !_closed;
+            }
         }
 
         /// <summary>Drop the map bookkeeping during device teardown.</summary>
@@ -135,6 +156,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             lock (_gate)
             {
                 int count = _open.Count;
+                _closed = true;
                 _open.Clear();
                 _readbacks.Clear();
                 Monitor.PulseAll(_gate);

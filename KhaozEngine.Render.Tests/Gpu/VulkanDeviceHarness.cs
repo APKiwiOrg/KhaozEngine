@@ -37,8 +37,10 @@ namespace KhaozEngine.Tests.Gpu
         /// <param name="windowed">Optional fake surface and swapchain seams for device-level capture checks.</param>
         /// <param name="liveness">Optional token shared with the injected loss latch.</param>
         /// <param name="loss">Optional latch for driving the real device-loss map refusal.</param>
+        /// <param name="stagingMaps">Optional staging map registry for observing readback waits.</param>
         internal VulkanDeviceFixture(int framesInFlight = 3, bool nonCoherentReadback = false,
-            VulkanWindowedParts? windowed = null, DeviceLiveness? liveness = null, VulkanDeviceLossLatch? loss = null)
+            VulkanWindowedParts? windowed = null, DeviceLiveness? liveness = null, VulkanDeviceLossLatch? loss = null,
+            VulkanStagingMaps? stagingMaps = null)
         {
             FramesInFlight = framesInFlight;
 
@@ -63,7 +65,8 @@ namespace KhaozEngine.Tests.Gpu
 
             Device = VulkanGpuDevice.CreateOverSeams(
                 Liveness, Timeline, MemoryApi, facts, CommandApi, ResourceApi, SetupSink, DescriptorApi,
-                ShaderApi, PipelineApi, Capabilities, framesInFlight, windowed: windowed, loss: loss);
+                ShaderApi, PipelineApi, Capabilities, framesInFlight, windowed: windowed, loss: loss,
+                stagingMaps: stagingMaps);
         }
 
         /// <summary>The device under test: a real one, wired exactly as the shipped constructor wires it.</summary>

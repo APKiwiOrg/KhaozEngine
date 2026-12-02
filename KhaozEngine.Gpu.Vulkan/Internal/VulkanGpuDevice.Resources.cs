@@ -164,28 +164,24 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             ObjectDisposedException.ThrowIf(_disposed, this);
             RequireLiveForMap();
 
-            VulkanBuffer target = RequireMappable(staging);
+            VulkanBuffer target = RequireOwnedStagingBuffer(staging, nameof(Map));
 
             DrainBeforeRead(mode);
 
-            _maps.Open(target, mode);
+            ulong lease = _maps.Open(target, mode);
             try
             {
-                if (VulkanStagingMaps.Reads(mode) && target.Allocation.Chunk is { HostCoherent: false })
-                {
-                    // Non-coherent invalidation can touch atoms the active CPU copy is reading.
-                    _maps.WaitForReadback(target);
-                    lock (_submitLock)
-                    {
-                        RequireLiveForMap();
-                        target.Allocation.Invalidate(0, target.SizeInBytes);
-                    }
-                }
+                bool invalidate = VulkanStagingMaps.Reads(mode) && target.Allocation.Chunk is { HostCoherent: false };
+                // Non-coherent invalidation can touch atoms the active CPU copy is reading.
+                if (invalidate) ObjectDisposedException.ThrowIf(!_maps.WaitForReadback(target), this);
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                RequireLiveForMap();
+                if (invalidate) target.Allocation.Invalidate(0, target.SizeInBytes);
                 return VulkanStagingMaps.ForBuffer(target.MappedPointer, target.SizeInBytes);
             }
             catch
             {
-                _maps.Close(target);
+                _maps.CancelOpen(target, lease);
                 throw;
             }
         }
@@ -332,6 +328,25 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 ResourceKind = "texture",
                 RequiredTextureUsage = GpuTextureUsage.Staging,
             };
+        }
+
+        VulkanBuffer RequireOwnedStagingBuffer(IGpuBuffer staging, string operation)
+        {
+            VulkanBuffer target = RequireMappable(staging);
+            ObjectDisposedException.ThrowIf(target.IsDisposed, staging);
+
+            if (!ReferenceEquals(target.Owner, _resources))
+            {
+                throw new GpuResourceOwnershipArgumentException(GpuResourceOwnershipRefusal.DifferentDevice,
+                    "The staging buffer belongs to a different Vulkan device.", nameof(staging))
+                {
+                    ExpectedBackend = GpuBackendKind.VulkanNative,
+                    ResourceKind = "buffer",
+                    Context = operation,
+                };
+            }
+
+            return target;
         }
 
         static VulkanBuffer RequireMappable(IGpuBuffer staging)

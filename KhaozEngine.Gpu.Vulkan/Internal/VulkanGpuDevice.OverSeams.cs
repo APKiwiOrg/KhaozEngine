@@ -74,6 +74,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// to degrade to Vulkan's required minimum exactly as a device whose limit was never read does.</param>
         /// <param name="windowed">Optional surface and swapchain seams for device-level presentation checks.</param>
         /// <param name="loss">Optional injected loss latch, built on the same liveness token.</param>
+        /// <param name="stagingMaps">Optional staging map registry for observing readback waits.</param>
         internal static VulkanGpuDevice CreateOverSeams(
             DeviceLiveness liveness,
             VulkanTimeline timeline,
@@ -89,7 +90,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             int framesInFlight = 3,
             uint maxDynamicUniformBuffers = 0,
             VulkanWindowedParts? windowed = null,
-            VulkanDeviceLossLatch? loss = null)
+            VulkanDeviceLossLatch? loss = null,
+            VulkanStagingMaps? stagingMaps = null)
         {
             ArgumentNullException.ThrowIfNull(liveness);
             ArgumentNullException.ThrowIfNull(timeline);
@@ -116,7 +118,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 spirvBytes: null,
                 maxDynamicUniformBuffers,
                 framesInFlight,
-                windowed);
+                windowed, stagingMaps: stagingMaps);
         }
     }
 }

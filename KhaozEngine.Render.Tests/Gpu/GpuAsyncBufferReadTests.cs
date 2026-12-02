@@ -75,7 +75,7 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Fact]
-        public void PendingAndBusyReadsNeitherTouchMemoryNorDrain()
+        public async Task PendingAndBusyReadsNeitherTouchMemoryNorDrain()
         {
             using var rig = new Rig();
             IGpuFence completion = rig.SubmittedFence();
@@ -109,15 +109,17 @@ namespace KhaozEngine.Tests.Gpu
             holder.Start();
             held.Wait();
 
+            var probe = Task.Run(() => rig.Reads.TryReadBuffer(rig.Staging, completion, 0, destination));
             bool busy;
             try
             {
-                busy = rig.Reads.TryReadBuffer(rig.Staging, completion, 0, destination);
+                busy = await probe.WaitAsync(TimeSpan.FromSeconds(30));
             }
             finally
             {
                 release.Set();
                 holder.Join();
+                await probe;
             }
 
             Assert.False(busy);

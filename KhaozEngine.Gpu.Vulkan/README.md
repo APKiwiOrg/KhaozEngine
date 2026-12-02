@@ -818,6 +818,8 @@ the queue and a completed timeline value alone does not make a device write visi
 so a staging texture read after its fence has the same HOST dependency.
 An ordinary read-only buffer map may open during a transient copy. On coherent memory both can read
 together. On non-coherent memory the map waits for that CPU copy before invalidating its range.
+If device teardown cancels the wait, the map throws `ObjectDisposedException` before invalidating or
+handing back a pointer.
 An open explicit map still refuses `TryReadBuffer` with `AlreadyMapped`.
 
 **Disposal is one TERMINAL retire per resource.** The single held entry destroys a texture's views inline, then
@@ -2145,8 +2147,9 @@ Resource ownership, layout declarations, resource sets and framebuffer checks us
 diagnostic members. Swapchain copies use `GpuSwapchainCopyArgumentException` and
 `GpuSwapchainCopyStateException` from that same catalog.
 
-Completed buffer reads report `DifferentDevice` with `ParamName = "staging"` for a buffer owned by
-another device. A copyable swapchain request with a valid destination reports
+Managed Vulkan buffer maps and completed buffer reads report `DifferentDevice` with
+`ParamName = "staging"` for a buffer owned by another device. A disposed staging buffer throws
+`ObjectDisposedException`. A copyable swapchain request with a valid destination reports
 `ForeignBackend` with `ParamName = "commands"` for a foreign command list. Pipeline-layout
 null entries report `MissingResource` with the slot's `ResourceIndex`. Command-list uploads report
 `ForeignBackend` for foreign buffers. A seam-built list missing its staging uploader keeps its plain

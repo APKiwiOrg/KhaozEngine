@@ -1,0 +1,60 @@
+name: Package retention
+
+on:
+  schedule:
+    - cron: '43 11 * * *'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Report eligible versions without deleting them
+        type: boolean
+        default: true
+      keep-count:
+        description: Minimum newest versions to keep per package
+        type: number
+        default: 10
+      keep-days:
+        description: Keep versions created within this many days
+        type: number
+        default: 14
+      max-deletes:
+        description: Maximum version deletions in one run
+        type: number
+        default: 4000
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: package-retention
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Prune package versions
+    runs-on: ubuntu-26.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 'Test: package retention'
+        run: python3 -B scripts/tests/package-retention.test.py
+      - name: Apply retention policy
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs['dry-run'] }}
+          KEEP_COUNT: ${{ inputs['keep-count'] }}
+          KEEP_DAYS: ${{ inputs['keep-days'] }}
+          MAX_DELETES: ${{ inputs['max-deletes'] }}
+        run: |
+          args=(--apply)
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ "$DRY_RUN" != false ]]; then
+              args=(--dry-run)
+            fi
+            args+=(--keep-count "$KEEP_COUNT" --keep-days "$KEEP_DAYS" --max-deletes "$MAX_DELETES")
+          fi
+          python3 -B scripts/package-retention.py "${args[@]}"

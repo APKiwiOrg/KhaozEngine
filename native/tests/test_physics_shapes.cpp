@@ -134,8 +134,33 @@ TEST_SUITE("physics_shapes") {
         REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
         REQUIRE(hit.fields != 0);
         CHECK(hit.feature_id == 7);
+        CHECK(hit.normal.y == doctest::Approx(1));
+        sweep.flags = KHAOZ_QUERY_CULL_BACK_FACES;
+        REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+        REQUIRE(hit.fields != 0);
+        CHECK(hit.feature_id == 7);
+        CHECK(hit.normal.y == doctest::Approx(1));
         sweep.pose.position.y = -1;
         sweep.direction.y = 1;
+        REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+        CHECK(hit.fields == 0);
+
+        sweep.flags = 0;
+        REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+        REQUIRE(hit.fields != 0);
+        CHECK(hit.logical_id == mesh.logical_id);
+        CHECK(hit.feature_id == 7);
+        CHECK(hit.normal.y == doctest::Approx(-1));
+        CHECK(hit.distance == doctest::Approx(0.75f));
+
+        sweep.pose.position.y = -0.1875f;
+        sweep.max_distance = 0;
+        REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+        REQUIRE(hit.fields != 0);
+        CHECK(hit.feature_id == 7);
+        CHECK(hit.normal.y == doctest::Approx(-1));
+        CHECK(hit.distance == 0);
+        sweep.flags = KHAOZ_QUERY_CULL_BACK_FACES;
         REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
         CHECK(hit.fields == 0);
 

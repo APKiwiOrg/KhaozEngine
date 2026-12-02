@@ -447,7 +447,9 @@ error. Other witnesses bound roundoff from the operations used to measure distan
 and ordered box adds validate publishable leaf bounds before assigning a body ID. Shape tokens and
 live and retained leaf bounds describe the installed representation. Rays, capsule sweeps and static
 penetration queries address a stable world generation. They filter by mobility, layer and excluded
-static IDs before comparing distance or penetration depth. Equal results prefer stable logical body,
+static IDs before comparing distance or penetration depth. Ordinary capsule sweeps accept either
+side of a mesh by default and report the contact normal toward the capsule. Explicit back-face
+culling tests the authored front normal against the sweep direction. Equal results prefer stable logical body,
 authored leaf and feature IDs, followed by witness and normal ordering.
 
 Positive-mass rigid bodies use convex collision shapes. Nonpositive mass selects a kinematic

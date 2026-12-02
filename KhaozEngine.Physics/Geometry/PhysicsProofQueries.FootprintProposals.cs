@@ -11,6 +11,7 @@ internal static partial class PhysicsProofQueries
         CapsuleFeatureCaptureScratch geometry)
     {
         using var walk = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedProposalWalk);
+        SupportQueryDiagnostics.Record(SupportQueryCounter.Proposals, 2);
         var axis = new DownwardProposal(request.AxisProposal);
         var foot = new DownwardProposal(request.FootProposal);
         var sweepWork = new CapsuleSweepWork();

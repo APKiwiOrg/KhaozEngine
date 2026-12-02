@@ -90,6 +90,7 @@ internal static partial class PhysicsProofQueries
         if (!scratch.Begin(request) || request.Radius > 2 || !FootprintProposalDomain(request.AxisProposal) ||
             !FootprintProposalDomain(request.FootProposal)) return CapsuleFeatureStatus.Unsupported;
         var bounds = new PhysicsAabb(scratch.Bounds.Minimum, scratch.Bounds.Maximum);
+        SupportQueryDiagnostics.Record(SupportQueryCounter.Volumes);
         var status = input.ForStaticSupport().Collect(bounds, candidates, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return FeatureStatus(status);
         var retained = candidates[..count];

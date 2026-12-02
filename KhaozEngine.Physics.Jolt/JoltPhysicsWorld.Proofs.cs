@@ -153,9 +153,11 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         {
             var status = PhysicsProofQueries.CollectSupportFootprint(input, request, members, joins, candidates,
                 workspace.Proof, workspace.Geometry);
-            return status == CapsuleFeatureStatus.Complete
+            var result = status == CapsuleFeatureStatus.Complete
                 ? workspace.Proof.Commit(Receiver(view), lease, members, joins, certificationJoins, authored)
                 : workspace.Proof.Refused(status);
+            SupportQueryDiagnostics.Refusal(result.Status);
+            return result;
         }
         finally { _footprintWorkspaces.Return(workspace); }
     }

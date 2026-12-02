@@ -312,14 +312,19 @@ bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, co
             JPH::RMat44::sRotationTranslation(to_quat(request.pose.orientation).Normalized(), origin);
         const auto sweep = penetration ? JPH::Vec3::sZero() : direction * request.max_distance;
         selection.swept_bounds(shape->GetWorldSpaceBounds(transform, JPH::Vec3::sOne()), sweep);
+        const bool cull_back_faces = (request.flags & KHAOZ_QUERY_CULL_BACK_FACES) != 0;
         if (penetration || request.max_distance == 0) {
+            JPH::CollideShapeSettings settings;
+            if (!penetration && !cull_back_faces)
+                settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
             OverlapCollector collector(nearest, lookup, origin, penetration);
-            solver.CollideShape(shape, JPH::Vec3::sOne(), transform, JPH::CollideShapeSettings(), origin, collector, {},
-                                {}, selection);
+            solver.CollideShape(shape, JPH::Vec3::sOne(), transform, settings, origin, collector, {}, {}, selection);
         } else {
             JPH::ShapeCastSettings settings;
             // Outbound casts still hit convex targets they already overlap.
             settings.mBackFaceModeConvex = JPH::EBackFaceMode::CollideWithBackFaces;
+            if (!cull_back_faces)
+                settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
             settings.mReturnDeepestPoint = true;
             settings.mActiveEdgeMovementDirection = direction;
             const auto cast = JPH::RShapeCast::sFromWorldTransform(shape, JPH::Vec3::sOne(), transform,

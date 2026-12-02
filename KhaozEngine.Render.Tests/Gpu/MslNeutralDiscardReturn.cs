@@ -35,7 +35,8 @@ internal sealed class MslNeutralDiscardReturn(string msl, string entryBody, stri
             prefix = prefix[..initializer.Index];
         }
 
-        const string member = @"(?<memberType>" + FloatType + @")\s+(?<member>" + Identifier + @")\s*\[\[color\(\d+\)\]\]\s*;";
+        const string target = @"(?:color\(\d+\)|depth\(any\))";
+        const string member = @"(?<memberType>" + FloatType + @")\s+(?<member>" + Identifier + @")\s*\[\[" + target + @"\]\]\s*;";
         var structure = Regex.Match(msl, @"(?m)^struct\s+" + type + @"\s*\{\s*(?:" + member + @"\s*)+\};");
         if (!structure.Success) return false;
         var members = structure.Groups["member"].Captures;

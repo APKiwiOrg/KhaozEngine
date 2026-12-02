@@ -139,8 +139,18 @@ float crackBorderDistCheap(float2 qp, float t, out float2 outCell)
     return (f2 - f1) * 0.5;
 }
 
-float4 shadeDecal(DecalVaryings input)
+struct DecalTargets
 {
+    float4 color : SV_Target0;
+#if KHAOZ_AMBIENT_BLOB
+    float4 ambient : SV_Target1;
+#endif
+};
+
+[shader("fragment")]
+DecalTargets fragmentMain(DecalVaryings input)
+{
+    DecalTargets rejected = {};
     uint width, height;
     DepthTex.GetDimensions(width, height);
     // Top-left pixel centres match the raw inverse view-projection on every backend.
@@ -154,7 +164,11 @@ float4 shadeDecal(DecalVaryings input)
     {
         float3 hit, ro, rd;
         float t;
-        if (!planeHit(ndcXY, input.Center.y, hit, t, ro, rd)) discard;
+        if (!planeHit(ndcXY, input.Center.y, hit, t, ro, rd))
+        {
+            discard;
+            return rejected;
+        }
         world = hit;
         onPlane = true;
     }
@@ -172,7 +186,11 @@ float4 shadeDecal(DecalVaryings input)
         if (Frame.TimeQ.w > 0.5)
         {
             float4 normal = NormalTex.Load(texel);
-            if (normal.a < 0.03) discard;
+            if (normal.a < 0.03)
+            {
+                discard;
+                return rejected;
+            }
             isGround = isGround && normal.y * 2.0 - 1.0 >= GroundNormalMinY;
         }
 
@@ -184,15 +202,24 @@ float4 shadeDecal(DecalVaryings input)
         {
             float3 hit, ro, rd;
             float t;
-            if (!planeHit(ndcXY, input.Center.y, hit, t, ro, rd)) discard;
+            if (!planeHit(ndcXY, input.Center.y, hit, t, ro, rd))
+            {
+                discard;
+                return rejected;
+            }
             float tGeom = (g.y - ro.y) / rd.y;
-            if (t > tGeom) discard;
+            if (t > tGeom)
+            {
+                discard;
+                return rejected;
+            }
             world = hit;
             onPlane = true;
         }
         else
         {
             discard;
+            return rejected;
         }
     }
 
@@ -378,28 +405,18 @@ float4 shadeDecal(DecalVaryings input)
     rgb = clamp(rgb + input.Params.z, 0.0, Frame.TimeQ.z);
 
     if (onPlane) a *= 1.0 - input.Extra.z;
-    if (a <= 0.001) discard;
+    if (a <= 0.001)
+    {
+        discard;
+        return rejected;
+    }
 
     a = clamp(a, 0.0, 1.0);
     float3 transmission;
     rgb = shadeAtmosphereFog(Atmosphere, AtmoSkyView, AtmoSkySampler, rgb, world,
         input.Misc.z > 0.5, Frame.RenderOrigin.w > 0.5, transmission);
-    return float4(rgb, a);
-}
-
-struct DecalTargets
-{
-    float4 color : SV_Target0;
-#if KHAOZ_AMBIENT_BLOB
-    float4 ambient : SV_Target1;
-#endif
-};
-
-[shader("fragment")]
-DecalTargets fragmentMain(DecalVaryings input)
-{
     DecalTargets output;
-    output.color = shadeDecal(input);
+    output.color = float4(rgb, a);
 #if KHAOZ_AMBIENT_BLOB
     output.ambient = float4(0.0, 0.0, 0.0, output.color.a);
 #endif

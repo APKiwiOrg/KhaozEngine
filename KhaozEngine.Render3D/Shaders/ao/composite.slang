@@ -19,7 +19,11 @@ float4 fragmentMain(float4 position : SV_Position) : SV_Target0
 {
     int2 pixel = int2(position.xy);
     float4 diffuse = diffuseAt(Diffuse, pixel);
-    if (diffuse.a < 0.5 || all(diffuse.rgb == 0.0)) discard;
+    if (diffuse.a < 0.5 || all(diffuse.rgb == 0.0))
+    {
+        discard;
+        return float4(0.0);
+    }
 
     int2 fullSize = textureSize(DeviceDepth);
     float3 p = viewPosition(AoFrame.InverseProjection, pixel, depthAt(DeviceDepth, pixel), fullSize);

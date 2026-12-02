@@ -47,31 +47,8 @@ layout(location = 0) in vec4 vColour;
 layout(location = 0) out vec4 oColour;
 void main() { oColour = vColour; }";
 
-        // Set 0 alone: the tint, so this pipeline cannot reach the buffer at set 1.
-        const string TintVert = @"#version 450
-layout(set = 0, binding = 0) uniform Tint { vec4 TintColour; };
-layout(location = 0) out vec4 vColour;
-void main() {
-    vec2 p = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-    vColour = TintColour;
-}";
-
-        // Set 0 and set 1: the colour comes from the buffer the dispatch writes, the alpha from the tint.
-        const string ValueVert = @"#version 450
-layout(set = 0, binding = 0) uniform Tint { vec4 TintColour; };
-layout(std430, set = 1, binding = 0) readonly buffer ValueBuf { vec4 Values[]; };
-layout(location = 0) out vec4 vColour;
-void main() {
-    vec2 p = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-    vColour = vec4(Values[0].rgb, TintColour.a);
-}";
-
-        const string WriteValue = @"#version 450
-layout(local_size_x = 1) in;
-layout(std430, set = 0, binding = 0) buffer ValueBuf { vec4 Values[]; };
-void main() { Values[0] = vec4(0.0, 0.0, 1.0, 1.0); }";
+        static GpuShaderBundle OrderingPrograms()
+            => GpuShaderBundle.FromAssembly(typeof(ComputeBufferOrderingGpuTests).Assembly);
 
         [GpuFact]
         public void ReductionAndDrawShareOneSubmission()
@@ -157,7 +134,8 @@ void main() { Values[0] = vec4(0.0, 0.0, 1.0, 1.0); }";
             using IGpuBuffer tint = f.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.UniformBuffer));
             device.UpdateBuffer(tint, 0, new Vector4(1f, 0f, 0f, 1f));
 
-            using IGpuComputeShader writerShader = f.CreateComputeShaderFromSpirv(WriteValue);
+            var programs = OrderingPrograms();
+            using IGpuComputeShader writerShader = f.CreateComputeShader(programs.GetCompute("compute-order-writer"));
             using IGpuResourceLayout writerLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("ValueBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
             using IGpuResourceSet writerSet = f.CreateResourceSet(new GpuResourceSetDescription(writerLayout, valueBuffer));
@@ -171,8 +149,8 @@ void main() { Values[0] = vec4(0.0, 0.0, 1.0, 1.0); }";
                 new GpuResourceLayoutElement("ValueBuf", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Vertex)));
             using IGpuResourceSet tintSet = f.CreateResourceSet(new GpuResourceSetDescription(tintLayout, tint));
             using IGpuResourceSet valueSet = f.CreateResourceSet(new GpuResourceSetDescription(valueLayout, valueBuffer));
-            using IGpuShaderSet tintShaders = f.CreateShadersFromSpirv(TintVert, Frag);
-            using IGpuShaderSet valueShaders = f.CreateShadersFromSpirv(ValueVert, Frag);
+            using IGpuShaderSet tintShaders = f.CreateShaders(programs.Get("compute-order-tint"));
+            using IGpuShaderSet valueShaders = f.CreateShaders(programs.Get("compute-order-reader"));
             using IGpuPipeline dropping = f.CreateGraphicsPipeline(Pipeline(tintShaders, fb, tintLayout));
             using IGpuPipeline restoring = f.CreateGraphicsPipeline(Pipeline(valueShaders, fb, tintLayout, valueLayout));
 
@@ -226,14 +204,15 @@ void main() { Values[0] = vec4(0.0, 0.0, 1.0, 1.0); }";
                 new GpuResourceLayoutElement("ValueBuf", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Vertex)));
             using IGpuResourceSet tintSet = f.CreateResourceSet(new GpuResourceSetDescription(tintLayout, tint));
             using IGpuResourceSet readerSet = f.CreateResourceSet(new GpuResourceSetDescription(readerLayout, values));
-            using IGpuShaderSet readerShaders = f.CreateShadersFromSpirv(ValueVert, Frag);
+            var programs = OrderingPrograms();
+            using IGpuShaderSet readerShaders = f.CreateShaders(programs.Get("compute-order-reader"));
             using IGpuTexture before = Target(f);
             using IGpuTexture after = Target(f);
             using IGpuFramebuffer beforeFb = f.CreateFramebuffer(null, before);
             using IGpuFramebuffer afterFb = f.CreateFramebuffer(null, after);
             using IGpuPipeline reader = f.CreateGraphicsPipeline(Pipeline(readerShaders, beforeFb, tintLayout, readerLayout));
 
-            using IGpuComputeShader writerShader = f.CreateComputeShaderFromSpirv(WriteValue);
+            using IGpuComputeShader writerShader = f.CreateComputeShader(programs.GetCompute("compute-order-writer"));
             using IGpuResourceLayout writerLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("ValueBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
             using IGpuResourceSet writerSet = f.CreateResourceSet(new GpuResourceSetDescription(writerLayout, values));

@@ -22653,8 +22653,13 @@ records nothing and leaves a pending render pass open. An upload checks its subr
 payload length before the sample count. A resolve reports a shape mismatch before a closed recording.
 A fenced map of a texture that is already mapped differs: the control reports unfinished work first,
 and the candidate reports the open map without taking the device lock.
-A lost or released device is refused before a map checks staging usage and before an upload checks its
-payload length. The equal-sample rule applies to a copy between two images. Two staging textures copy as
+Both providers check device disposal first. After device loss, the candidate can report a staging usage
+refusal first for a released sampled texture or a sampled texture with a foreign or released fence.
+A short upload to a released texture can also outrank the candidate's loss refusal. The managed provider
+checks loss before staging usage and fence ownership on map. It closes open maps after loss and can reject
+a short upload before checking loss during setup. [#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044)
+
+The equal-sample rule applies to a copy between two images. Two staging textures copy as
 one texel stream whatever sample counts they declare. A subresource refusal names the copy side in `Side`.
 The extent caps mip levels at
 `1 + floor(log2(max(width, height)))`. For an otherwise valid description, exceeding that

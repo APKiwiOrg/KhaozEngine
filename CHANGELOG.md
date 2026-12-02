@@ -24,9 +24,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   A texture copy, buffer copy, resolve or mip generation on a list that never began reports
   `CommandOutsideRecording`.
 - The C++ Vulkan candidate reports the control's identifiers for a missing or foreign texture operand
-  and a missing copy subresource, and orders its transfer, resolve, upload and map refusals as the control does.
+  and a missing copy subresource.
   A fenced map of an already mapped texture still reports the open map first, without the device lock.
-  A lost or released device is still refused ahead of a texture's staging usage and an upload's payload length.
+  Both providers check device disposal first. On loss, the candidate can report staging usage first for a
+  released sampled texture or a sampled texture with a foreign or released fence, and can reject a short
+  upload to a released texture before reporting loss. The managed provider checks loss before staging usage
+  and fence ownership on map, closes open maps after loss, and can reject a short upload before checking
+  loss during setup. [#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044)
   Two staging textures copy as one texel stream whatever sample counts they declare.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.

@@ -89,7 +89,7 @@ internal sealed class FoliageFxcInspection
     static (string Semantic, int Index, int Width)[] Expected(string semantic, int[] widths) =>
         widths.Select((width, index) => (semantic, index, width)).ToArray();
 
-    internal static void AssertEndpoint(string semantic, int[] widths, Signature[] reflected) =>
+    static void AssertEndpoint(string semantic, int[] widths, Signature[] reflected) =>
         Assert.Equal(Expected(semantic, widths).Select(shape => (shape, RegisterComponentType.Float32)),
             reflected.Select(row => (row.Shape, row.ComponentType)));
 
@@ -97,7 +97,7 @@ internal sealed class FoliageFxcInspection
     static IEnumerable<(string Semantic, int Index, int Width)> VaryingShapes(Signature[] rows) =>
         rows.OrderBy(row => row.Semantic == "SV_POSITION").ThenBy(row => row.Index).Select(row => row.Shape);
 
-    internal readonly record struct Signature(string Semantic, int Index, int Register, uint Mask, RegisterComponentType ComponentType)
+    readonly record struct Signature(string Semantic, int Index, int Register, uint Mask, RegisterComponentType ComponentType)
     {
         internal (string Semantic, int Index, int Width) Shape => (Semantic, Index, BitOperations.PopCount(Mask));
 

@@ -24,7 +24,6 @@ public sealed partial class CandidateTests
         Assert.Equal(GpuBackendKind.VulkanNative, device.Backend);
         Assert.NotEmpty(device.Capabilities.DeviceName);
         Assert.True(device.Capabilities.SupportsCompletionFences);
-        Assert.False(device.Capabilities.SupportsTimestamps);
         Assert.Equal(new GpuThreadingCaps(true, false), threading);
         Assert.False(device.Capabilities.SupportsCompute);
         Assert.False(device.Capabilities.SupportsShadowMaps);

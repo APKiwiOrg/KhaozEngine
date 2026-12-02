@@ -14,6 +14,7 @@ namespace KhaozEngine.Tests.Gpu
     // resource wrapper skips its underlying destroy once the device is dead (device destruction already
     // freed all child objects). The spy sits ABOVE the latch, so it records that the drain was attempted
     // while the latch keeps it from reaching the dead device.
+    [Collection("NativeDeviceLifecycle")]
     public sealed class DeviceDisposedLatchTests
     {
         static readonly byte[] Pixel = new byte[] { 255, 255, 255, 255 };   // 1x1 RGBA8

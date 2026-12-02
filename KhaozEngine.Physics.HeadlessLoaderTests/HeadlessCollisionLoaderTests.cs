@@ -94,19 +94,21 @@ public class HeadlessCollisionLoaderTests : IDisposable
         Assert.IsType<ConvexHullShape>(shapes["boulder_01"]);
     }
 
-    public static IEnumerable<object[]> AllShapeKinds() => new[]
-    {
-        new object[] { "hull",     (PhysicsShape)UnitCubeHull() },
-        new object[] { "cylinder", new CylinderShape(0.4f, 3f) },
-        new object[] { "mesh",     new TriangleMeshShape(
-            new[] { new Vector3(-1f, -1f, 0f), new Vector3(1f, -1f, 0f), new Vector3(1f, 1f, 0f), new Vector3(-1f, 1f, 0f) },
-            new[] { 0, 1, 2, 0, 2, 3 }) },
-    };
-
     [Theory]
-    [MemberData(nameof(AllShapeKinds))]
-    public void HeadlessLoadedShape_ProducesByteIdenticalQueries_ToInMemoryShape(string kind, PhysicsShape original)
+    [InlineData("hull")]
+    [InlineData("cylinder")]
+    [InlineData("mesh")]
+    public void HeadlessLoadedShape_ProducesByteIdenticalQueries_ToInMemoryShape(string kind)
     {
+        PhysicsShape original = kind switch
+        {
+            "hull" => UnitCubeHull(),
+            "cylinder" => new CylinderShape(0.4f, 3f),
+            "mesh" => new TriangleMeshShape(
+                [new(-1f, -1f, 0f), new(1f, -1f, 0f), new(1f, 1f, 0f), new(-1f, 1f, 0f)],
+                [0, 1, 2, 0, 2, 3]),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
         // The determinism contract: a shape the client holds in memory and the same shape a server loads
         // headless from a .coll must drive identical query results, so client prediction reconciles exactly.
         string p = Path.Combine(_dir, kind + ".coll");

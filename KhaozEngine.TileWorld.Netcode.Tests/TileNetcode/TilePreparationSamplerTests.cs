@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using KhaozEngine.TileWorld.Netcode;
 using Xunit;
 
@@ -74,27 +75,31 @@ public class TilePreparationSamplerTests
 
     [Theory]
     [MemberData(nameof(InvalidSchedules))]
-    public void Invalid_schedules_are_rejected_even_when_sample_time_is_non_finite(TileCombatPreparation preparation)
+    public void Invalid_schedules_are_rejected_even_when_sample_time_is_non_finite(string scenario)
     {
+        TileCombatPreparation preparation = InvalidPreparations[scenario];
         Assert.Throws<ArgumentException>(() => TileCombatPreparationSampler.Sample(preparation, 100));
         Assert.Throws<ArgumentException>(() => TileCombatPreparationSampler.Sample(preparation, double.NaN));
     }
 
-    public static IEnumerable<object[]> InvalidSchedules()
+    static readonly Dictionary<string, TileCombatPreparation> InvalidPreparations = new()
     {
-        yield return new object[] { default(TileCombatPreparation) };
-        yield return new object[] { Schedule with { AttackerNetId = 0 } };
-        yield return new object[] { Schedule with { TargetNetId = 0 } };
-        yield return new object[] { Schedule with { AttackId = 0 } };
-        yield return new object[] { Schedule with { Revision = 0 } };
-        yield return new object[] { Schedule with { PrepareTick = -1 } };
-        yield return new object[] { Schedule with { ImpactTick = 100 } };
-        yield return new object[] { Schedule with { ImpactTick = 99 } };
-        yield return new object[] { Schedule with { StrikeTicks = 0 } };
-        yield return new object[] { Schedule with { StrikeTicks = 4 } };
-        yield return new object[] { Schedule with { CadenceTicks = 2 } };
-        yield return new object[] { Schedule with { PrepareTick = long.MinValue, ImpactTick = long.MaxValue } };
-    }
+        ["default"] = default(TileCombatPreparation),
+        ["no attacker"] = Schedule with { AttackerNetId = 0 },
+        ["no target"] = Schedule with { TargetNetId = 0 },
+        ["no attack"] = Schedule with { AttackId = 0 },
+        ["no revision"] = Schedule with { Revision = 0 },
+        ["negative prepare tick"] = Schedule with { PrepareTick = -1 },
+        ["impact at prepare end"] = Schedule with { ImpactTick = 100 },
+        ["early impact"] = Schedule with { ImpactTick = 99 },
+        ["zero strike ticks"] = Schedule with { StrikeTicks = 0 },
+        ["strike exceeds lead"] = Schedule with { StrikeTicks = 4 },
+        ["cadence too short"] = Schedule with { CadenceTicks = 2 },
+        ["tick range overflow"] = Schedule with { PrepareTick = long.MinValue, ImpactTick = long.MaxValue },
+    };
+
+    public static IEnumerable<object[]> InvalidSchedules() =>
+        InvalidPreparations.Keys.Select(name => new object[] { name });
 
     [Fact]
     public void Integer_boundaries_are_preserved_when_double_time_cannot_represent_adjacent_ticks()

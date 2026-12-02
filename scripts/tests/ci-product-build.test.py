@@ -405,11 +405,13 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
     selector, golden = workflow.split('\n  gpu-golden:\n', 1)
     gate, matrix_steps = golden.split('    steps:\n', 1)
     matrix_steps = matrix_steps.split('\n  gpu-full-suite:', 1)[0]
-    assert re.findall(r'^    if: (.+)$', gate, re.M) == ["needs.legs.outputs.selected == 'true'"]
+    assert re.findall(r'^    if: (.+)$', gate, re.M) == [
+        "always() && needs.legs.result == 'success' && needs.legs.outputs.selected == 'true'"]
     assert "selected: ${{ steps.scope.outputs.selected || 'true' }}" in selector
     assert 'matrix.skip' not in matrix_steps and 'Report the GPU skip' not in matrix_steps
 
-    pick = textwrap.dedent(selector.split('      - id: pick\n', 1)[1].split('        run: |\n', 1)[1])
+    legs_job = selector.split('\n  vulkan-stage:\n', 1)[0]
+    pick = textwrap.dedent(legs_job.split('      - id: pick\n', 1)[1].split('        run: |\n', 1)[1])
     output = scratch / 'gpu-leg-output'
     subprocess.run(
         ['bash', '-c', pick],
@@ -421,7 +423,7 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
     rows = json.loads(values['matrix'])['include']
     assert sorted(row['backend'] for row in rows) == ['direct3d11-native', 'metal-native', 'vulkan-native']
     assert all(row['shard'] == '' and row['primary'] == '1' for row in rows)
-    assert values['sharded'] == '[]' and values['vulkan_native'] == 'true'
+    assert values['sharded'] == '[]' and values['sync'] == '[]' and values['candidate'] == 'false'
 
 
 def check_native_call_sites(matcher, rules, manifest, scratch):

@@ -202,6 +202,26 @@ Vulkan one-device-at-a-time serialization is now per-assembly only, so Render.Te
 MapEditor.Tests device work can overlap on the full path. The first full dispatch over the split
 (run 29636574022) passed all three legs, so the overlap is tolerated so far, tracked as lead #218.
 
+Manual Vulkan runs can also select `control`, `candidate` or `both` with `vulkanImplementation`.
+The provider tag partitions the strict shards, sync subset and artifacts. Candidate rows stage
+a native library from a verified same-repository Product CI stage whose recipe and native
+inputs match the checkout. The resolver checks the completed run attempt and the producing
+jobs' logged artifact IDs and archive digests for every dispatch stage. The shard summary also
+requires a passing receipt, which reconciles discovery, execution and GPU host proofs. The receipt
+joins each suite validation pump to its native instance, messenger and devices, checking the
+layer, sync feature, messenger mode, error and validation subscription and teardown. Deliberate
+support probes, pre-device creation refusals and validation fixtures have distinct audit purposes.
+The discovery inventory preserves full xUnit names and case IDs before the adapter clips names for
+display. Serializable theory arguments expose each expected row before execution. Skip approvals
+match the exact assembly, method and reason. Consumer-shaped WorldMap GUI tests
+run on stock registration in both arms and appear as control-only outcomes. The receipt reports
+known stock validation findings with the filed issue, test and exact VUID. The cap and callback
+counts keep other validation errors failing the check. The candidate receipt records the first
+typed refusal, its wrapper chain and the parity family and owner from the roster. Failed tests
+without a matching refusal remain visible. Comparison inventories exclude tests
+requiring a separate Vulkan fixture. Full candidate dispatches produce a separate census for the fixture-free native
+contracts. The short Product CI textured gate and change-based selection continue independently.
+
 ## Decision 7: a tag run reuses the hosted pre-tag gate
 
 Added 2026-10-17. The release ritual dispatches `ci` on `main` at the release commit as the hosted

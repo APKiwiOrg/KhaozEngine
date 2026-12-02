@@ -543,10 +543,48 @@ for the same pull request. A rerun uses its own group, and each main push has a 
 The Sunday 18:00 UTC schedule still runs all backends in full, including both Vulkan validation
 tiers. The matrix reports its own result independently of Product CI.
 
+For Vulkan comparison, set `vulkanImplementation` to `control`, `candidate` or `both`.
+The default is `control`. Pushes, pull requests and the schedule use the managed control.
+Set `legs=vulkan-native` for a control-only dispatch with comparison evidence. An all-leg
+control dispatch keeps the stock setup. Dispatch comparisons pin the same lavapipe packages and adapter in both implementations.
+They run in separate processes against the `vulkan-native` goldens and each gets the strict
+shards and the sync subset. Candidate comparisons require a verified Product CI native stage
+for the committed native inputs. Golden bakes use the control.
+
+The `vulkan-suite-*` artifacts separate the setup probe from the suite. Executed GPU results name
+their test process and must match that process's provider, device and native library proof. The
+audit redirects Vulkan library resolution and preserves Shaderc's normal resolution. It records
+each instance's validation layer and synchronization feature, the device's driver version and
+the active validation messenger's mode and subscription masks. The receipt matches each suite
+pump to its messenger, instance and devices through teardown. The messenger must subscribe to
+error severity and validation message type. Deliberate support probes, pre-device creation
+refusals and validation fixtures are reported separately. A logical device created under a pre-device refusal
+fails the receipt, so that purpose cannot hide a suite device. Callback totals come from the pumps. Console lines remain available
+for diagnosis.
+
+Discovery records each assembly, test method, full xUnit name and VSTest case ID before execution.
+The receipt matches those fields against the TRX and requires distinct execution IDs. Theories
+use serializable discovery arguments, including stable case names for fixtures built during execution.
+The WorldMap GUI consumer tests use stock registration in both arms and the receipt lists them as
+control-only. The comparison roster names required GPU facts and exact assembly, method and
+reason triples for permitted skips, including the candidate's 4x MSAA skips. A filed control
+validation finding is reported against its issue only for the named test and VUID within the recorded
+count limit. An unrecognized skip, a missing host proof, a validation tier mismatch or an incomplete
+census fails the receipt and the shard check. The failed test boundary preserves typed refusals
+through exception wrappers and MapEditor render results. Each candidate failure records its first
+typed refusal and wrapper chain. The roster uses the first producer after skipping declared
+shared shader helpers in the captured caller chain. Ordered rules match the operation, reason,
+feature and producer to a parity family and owner. The receipt counts both and lists failures
+with no match as unattributed. Attribution leaves test and validation outcomes intact.
+
+Comparison discovery and execution omit `VulkanFixture=Required` cases. Their separate fixture
+jobs retain those tests. Only the full candidate dispatch runs the additional fixture-free native contracts. Their discovery
+and results have a separate receipt. A `renderTestFilter` dispatch omits those contracts.
+
 For diagnosis, a dispatch may set `renderTestFilter` to a vstest filter. That targets only
 `KhaozEngine.Render.Tests` on the selected native legs while retaining their compiler and validation steps.
 Filtered dispatches retain detailed output from passing tests on every leg in the
-`filtered-render-measurements-<backend>` artifact, so per-device figures remain available on Windows too.
+`filtered-render-measurements-<backend>` artifact, with the provider suffix on Vulkan comparisons, so per-device figures remain available on Windows too.
 Leave it empty for release verification and the standard full-suite policy. The filter is passed through
 a quoted environment value, never interpolated into shell source.
 

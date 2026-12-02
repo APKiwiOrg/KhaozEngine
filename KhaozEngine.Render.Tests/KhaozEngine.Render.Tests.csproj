@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <DefineConstants>$(DefineConstants);KE_VULKAN_SUITE_SERIALIZED_REPORTING</DefineConstants>
     <IsPackable>false</IsPackable>
     <OutputType>Exe</OutputType>
     <GenerateProgramFile>false</GenerateProgramFile>
@@ -19,6 +20,7 @@
     <KhaozShaderManifest>$(RenderShaderFixtureDirectory)programs.json</KhaozShaderManifest>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../KhaozEngine.TestSupport.Gpu/VulkanSuiteTestHost.cs" Link="VulkanSuiteTestHost.cs" />
     <RenderShaderFixture Include="Gpu/Shaders/**/*.slang;Gpu/Shaders/**/programs.json">
       <FixturePath>%(RecursiveDir)%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>

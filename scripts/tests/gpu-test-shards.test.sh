@@ -377,3 +377,5 @@ check "the root and transitive references build in Release" 0 "$_rc"
 
 echo "gpu-test-shards.test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
+
+python3 -B "$here/vulkan-suite-evidence.test.py"

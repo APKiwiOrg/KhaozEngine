@@ -3,6 +3,7 @@ using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -238,6 +239,11 @@ public sealed class ManyPointLightsScene : IDisposable
     SkinnedMeshHandle _skinned;
     Matrix4x4[]? _skinnedRestPose;
 
+    readonly Action<IGpuDevice>? _beforeMaterial;
+
+    public ManyPointLightsScene() { }
+    internal ManyPointLightsScene(Action<IGpuDevice> beforeMaterial) => _beforeMaterial = beforeMaterial;
+
     public enum Surface
     {
         Model,
@@ -302,28 +308,38 @@ public sealed class ManyPointLightsScene : IDisposable
     {
         if (_gpu is not null) return _gpu.GpuDevice;
 
-        _gpu = GpuDeviceContext.CreateHeadless();
-        IGpuDevice device = _gpu.GpuDevice;
+        GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
+        using var construction = new ResourceConstruction(gpu.GpuDevice.WaitForIdle);
+        construction.Own(gpu);
+        IGpuDevice device = gpu.GpuDevice;
         IGpuResourceFactory factory = device.Factory;
-        _target = factory.CreateTexture(GpuTextureDescription.Texture2D(
+        IGpuTexture target = construction.Own(factory.CreateTexture(GpuTextureDescription.Texture2D(
             Width, Height, GpuPixelFormat.R8G8B8A8UNorm,
-            GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
-        _framebuffer = factory.CreateFramebuffer(null, _target);
-        _commands = factory.CreateCommandList();
-        _scene = new Scene3D(device, _framebuffer.Outputs, null);
-        _model = _scene.LoadMesh(MeshPrimitives.Plane(8f, 8f));
-        var tileMaterial = _scene.LoadTileGroundMaterial(4, 4, [GreyLayer()], baseSpecStrength: 0f);
-        _tileGround = _scene.LoadMesh(TileGroundPlane(), tileMaterial);
-        var splatMaterial = _scene.LoadSplatMaterial(4, 4, SplatLayers(), baseSpecStrength: 0f);
+            GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled)));
+        IGpuFramebuffer framebuffer = construction.Own(factory.CreateFramebuffer(null, target));
+        IGpuCommandList commands = construction.Own(factory.CreateCommandList());
+        Scene3D scene = construction.Own(new Scene3D(device, framebuffer.Outputs, null));
+        _model = scene.LoadMesh(MeshPrimitives.Plane(8f, 8f));
+        _beforeMaterial?.Invoke(device);
+        var tileMaterial = scene.LoadTileGroundMaterial(4, 4, [GreyLayer()], baseSpecStrength: 0f);
+        _tileGround = scene.LoadMesh(TileGroundPlane(), tileMaterial);
+        var splatMaterial = scene.LoadSplatMaterial(4, 4, SplatLayers(), baseSpecStrength: 0f);
         GltfMesh splatPlane = MeshPrimitives.Plane(8f, 8f);
         foreach (ref ModelVertex vertex in splatPlane.Vertices.AsSpan()) vertex.Color = Vector4.UnitX;
-        _splatTerrain = _scene.LoadMesh(splatPlane, splatMaterial);
-        _foliageMesh = _scene.LoadMesh(MeshPrimitives.Tile(8f, 0.05f));
-        _foliage = _scene.CreateFoliageBatch([new FoliageInstance(_foliageMesh, Matrix4x4.Identity, 0.1f)]);
+        _splatTerrain = scene.LoadMesh(splatPlane, splatMaterial);
+        _foliageMesh = scene.LoadMesh(MeshPrimitives.Tile(8f, 0.05f));
+        FoliageBatch foliage = construction.Own(scene.CreateFoliageBatch([new FoliageInstance(_foliageMesh, Matrix4x4.Identity, 0.1f)]));
         SkinnedGltfMesh skinnedPlane = SkinnedPlane();
-        _skinned = _scene.LoadSkinnedMesh(skinnedPlane);
+        _skinned = scene.LoadSkinnedMesh(skinnedPlane);
         _skinnedRestPose = skinnedPlane.RestPose;
-        Setup(_scene);
+        Setup(scene);
+        construction.Commit();
+        _framebuffer = framebuffer;
+        _target = target;
+        _commands = commands;
+        _scene = scene;
+        _foliage = foliage;
+        _gpu = gpu;
         return device;
     }
 

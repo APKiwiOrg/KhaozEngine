@@ -1983,6 +1983,11 @@ and dispatch entries report `CandidateFeatureUnavailable` with the refusing oper
 `FeatureName` for valid work. Their admission checks preserve the relevant binding, slot and
 recording refusals. Compute capability remains disabled.
 
+Engine test hosts opt into provider selection before discovery with `KE_VULKAN_TEST_PROVIDER=control`
+or `candidate`. Each value runs in its own process, including the textured golden. The published
+TestKit and application registration use the managed provider by default. See [cross-platform testing](../docs/CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml)
+for the hosted selector, stage checks and receipts.
+
 A candidate write map waits for the staging resource's last submitted use before exposing
 host memory. The wait targets that submission and runs outside the device lock.
 The managed Vulkan write map has no GPU wait, so callers using it must avoid overlapping

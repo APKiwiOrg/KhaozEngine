@@ -106,6 +106,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                              | DebugUtilsMessageTypeFlagsEXT.PerformanceBitExt,
                 pfnUserCallback: new PfnDebugUtilsMessengerCallbackEXT(&OnMessage));
 
+            using var audit = VulkanTestAudit.WithPump(pump);
             Result created = debugUtils.CreateDebugUtilsMessenger(instance, in info, null,
                 out DebugUtilsMessengerEXT messenger);
             if (created != Result.Success)
@@ -118,6 +119,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 return null;
             }
 
+            pump.ObserveForTests(managed: true);
             return new VulkanDebugMessenger(vk, debugUtils, instance, messenger, pump);
         }
 
@@ -168,6 +170,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             Volatile.Write(ref _active, null);
             _debugUtils.DestroyDebugUtilsMessenger(_instance, _messenger, null);
             _debugUtils.Dispose();
+            Pump.CloseForTests();
             GC.KeepAlive(_vk);
         }
 

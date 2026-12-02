@@ -49,8 +49,8 @@ internal sealed unsafe class NativeAudioProbe : IDisposable
             var failure = Assert.Throws<NativeAudioException>(() => new AudioSystem());
             Assert.Equal(NativeAudioFailureReason.AbiMismatch, failure.Reason);
             Assert.Equal(RuntimeInformation.RuntimeIdentifier, failure.RuntimeIdentifier);
-            Assert.Equal(7u, failure.ExpectedAbi);
-            Assert.Equal(5u, failure.ActualAbi);
+            Assert.Equal(NativeTestAbi.Current, failure.ExpectedAbi);
+            Assert.Equal(NativeTestAbi.Stale, failure.ActualAbi);
             return 0;
         }
         if (args[0] == "frozen")
@@ -235,8 +235,8 @@ internal sealed unsafe class NativeAudioProbe : IDisposable
         var refusal = Assert.Single(logger.Warnings.OfType<NativeAudioException>());
         Assert.Equal(NativeAudioFailureReason.DeviceUnavailable, refusal.Reason);
         Assert.Equal(RuntimeInformation.RuntimeIdentifier, refusal.RuntimeIdentifier);
-        Assert.Equal(7u, refusal.ExpectedAbi);
-        Assert.Equal(7u, refusal.ActualAbi);
+        Assert.Equal(NativeTestAbi.Current, refusal.ExpectedAbi);
+        Assert.Equal(NativeTestAbi.Current, refusal.ActualAbi);
         Console.WriteLine($"{refusal.RuntimeIdentifier} modeled unavailable output selected silent audio.");
     }
 

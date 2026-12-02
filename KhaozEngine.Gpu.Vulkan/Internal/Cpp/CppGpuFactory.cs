@@ -60,14 +60,6 @@ internal sealed unsafe partial class CppGpuFactory(CppGpuDevice device) : IGpuRe
         throw Unsupported(nameof(CreateComputeShaderFromSpirv));
     }
 
-    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
-    {
-        ArgumentNullException.ThrowIfNull(program);
-        GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, program);
-        throw new GpuCompiledShaderUnsupportedException(GpuCompiledShaderRefusal.CompiledProgramsUnavailable,
-            program.Id, program.Variant, GetType());
-    }
-
     public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
         => throw Unsupported(nameof(CreateComputePipeline));
 }

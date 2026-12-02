@@ -87,7 +87,7 @@ internal static class ReportThumbnailProcess
         var failure = Assert.IsType<NativeImageBackendFailure>(screenshot.BackendFailure);
         Assert.Equal(NativeImageBackendStatus.AbiMismatch, failure.Status);
         Assert.Equal(RuntimeInformation.RuntimeIdentifier, failure.RuntimeIdentifier);
-        Assert.Equal(5u, failure.ActualAbi);
+        Assert.Equal(NativeTestAbi.Stale, failure.ActualAbi);
         Assert.NotEqual(failure.ExpectedAbi, failure.ActualAbi);
 
         Environment.SetEnvironmentVariable(ImageCodecTestProcess.CodecVariable, "managed");

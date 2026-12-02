@@ -404,7 +404,7 @@ def source_check(root, exports):
         compare(f"{area} generated imports", expected, generated_exports(managed))
 
     if "gpu" in exports:
-        preflight = root / "KhaozEngine.Gpu.Vulkan/Internal/Cpp/CppNativeExports.cs"
+        preflight = interop / "NativeGpuApi.cs"
         compare("candidate GPU preflight", exports["gpu"], candidate_gpu_exports(preflight))
 
     area_bindings = {interop / f"KhaozNative.{area.capitalize()}.g.cs" for area in exports}

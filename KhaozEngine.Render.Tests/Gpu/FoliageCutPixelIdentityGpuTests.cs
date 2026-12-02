@@ -34,9 +34,8 @@ public sealed class FoliageCutPixelIdentityGpuTests
     public void OpaqueMaterialCutPreservesAttachmentsAndHistory(int materialKind, string? model)
     {
         using var context = GpuDeviceContext.CreateHeadless();
-        bool restored = false;
-        var baselineRoutes = new HashSet<(string Id, string Variant)>();
-        var liveRoutes = new HashSet<(string Id, string Variant)>();
+        var baselineRoutes = new FoliageDrawRoutes();
+        var liveRoutes = new FoliageDrawRoutes();
         GpuResourceLayoutDescription? genericLayout = null;
         IGpuBindableResource[]? defaults = null;
         var foliageLayouts = new HashSet<IGpuResourceLayout>(ReferenceEqualityComparer.Instance);
@@ -56,28 +55,18 @@ public sealed class FoliageCutPixelIdentityGpuTests
         }, layoutCreated: (requested, created) =>
         {
             if (IsFoliageLayout(requested)) foliageLayouts.Add(created);
-        }, programRewrite: program =>
+        }, pipelineCreated: baselineRoutes.RecordPipeline, programRewrite: program =>
         {
-            RecordColourRoute(baselineRoutes, program);
             if (program.Id is not ("foliage.opaque" or "foliage.opaque-motion")) return program;
-            restored = true;
-            return Render3DShaderBundle.Get(program.Id == "foliage.opaque" ? "foliage.lit" : "foliage.lit-motion",
-                program.Variant);
-        });
-        using var live = new ShaderOverrideGpuDevice(context.GpuDevice, static source => source, programRewrite: program =>
-        {
-            RecordColourRoute(liveRoutes, program);
-            return program;
-        });
-        byte[][] expected = Render(baseline, materialKind: materialKind, model: model);
-        byte[][] actual = Render(live, materialKind: materialKind, model: model);
+            string fullId = program.Id == "foliage.opaque" ? "foliage.lit" : "foliage.lit-motion";
+            return Render3DShaderBundle.Get(fullId, program.Variant);
+        }, shaderCreated: baselineRoutes.RecordShader);
+        using var live = new ShaderOverrideGpuDevice(context.GpuDevice, static source => source,
+            pipelineCreated: liveRoutes.RecordPipeline, shaderCreated: liveRoutes.RecordShader);
+        byte[][] expected = Render(baseline, materialKind: materialKind, model: model, routes: baselineRoutes);
+        byte[][] actual = Render(live, materialKind: materialKind, model: model, routes: liveRoutes);
         byte[][] control = Render(context.GpuDevice, changeColor: true, materialKind: materialKind, model: model);
-        Assert.Equal(materialKind == 0, restored);
-        Assert.NotEmpty(liveRoutes);
-        Assert.Equal(baselineRoutes.Order(), liveRoutes.Order());
-        Assert.All(liveRoutes, route => Assert.Contains(route.Id,
-            new[] { "foliage.lit", "foliage.lit-motion", "foliage.opaque", "foliage.opaque-motion" }));
-        Assert.Equal(materialKind == 0, liveRoutes.Any(route => route.Id is "foliage.opaque" or "foliage.opaque-motion"));
+        liveRoutes.AssertRestoredBy(baselineRoutes, eligible: materialKind == 0);
         Assert.Equal(4 * 11, expected.Length);
         GBufferByteIdentity.AssertAll(expected, actual, imagesPerFrame: 11);
         Assert.False(actual[11].SequenceEqual(control[11]), "Foliage must contribute HDR pixels.");
@@ -86,15 +75,8 @@ public sealed class FoliageCutPixelIdentityGpuTests
     static bool IsFoliageLayout(GpuResourceLayoutDescription layout) =>
         layout.Elements.Length == 13 && layout.Elements[3].Name == "ShadowMap";
 
-    static void RecordColourRoute(HashSet<(string Id, string Variant)> routes, GpuShaderProgram program)
-    {
-        if (program.Id.StartsWith("foliage.", StringComparison.Ordinal)
-            && !BundledFragmentDerivativeTests.FoliageCasterIds.Contains(program.Id))
-            routes.Add((program.Id, program.Variant));
-    }
-
     internal static byte[][] Render(IGpuDevice device, bool changeColor = false, int materialKind = 0, string? model = null,
-        bool requireCoverage = true)
+        bool requireCoverage = true, FoliageDrawRoutes? routes = null)
     {
         using var display = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
@@ -145,6 +127,7 @@ public sealed class FoliageCutPixelIdentityGpuTests
         }
         using FoliageBatch batch = scene.CreateFoliageBatch(instances.ToArray());
         using var commands = device.Factory.CreateCommandList();
+        var recording = routes is null ? null : new RecordingGpuCommandList(commands) { CaptureBindings = true };
         var frames = new List<byte[]>();
         for (int frame = 0; frame < 4; frame++)
         {
@@ -168,9 +151,11 @@ public sealed class FoliageCutPixelIdentityGpuTests
             scene.DrawFoliage(batch, Vector3.Zero, settings,
                 [new FoliageInteractor(new Vector3(-.8f + .1f * frame, 0, 0), 1.5f, .8f, Agitation: 1f)]);
             scene.PrepareFrame(Width, Height);
+            recording?.Clear();
             using (GpuRecording.Open(device, commands, nameof(FoliageCutPixelIdentityGpuTests)))
-                scene.RenderInternal(commands, Width, Height, target);
+                scene.RenderInternal(recording ?? commands, Width, Height, target);
             device.Submit(commands);
+            routes?.RecordSubmittedFrame(recording!, scene.LastFoliageStats.SubmittedPatches);
             device.WaitForIdle();
             TemporalHistory history = scene.TemporalHistory;
             frames.AddRange(new[]

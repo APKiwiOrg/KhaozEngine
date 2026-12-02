@@ -124,9 +124,18 @@ FoliageTargets fragmentMain(FoliageVaryings input)
     float3 normal = normalize(input.normal);
     LitMaterialSample material = sampleLitMaterial(input.uv, materialGradScale(U), Albedo, Samp, NormalMap,
         NormalSamp, RoughnessMap, RoughnessSamp, EmissiveMap, EmissiveSamp);
-    if (input.specParams.z > 0.0 && material.albedo.a < input.specParams.z) discard;
-    if (input.specParams.w > 0.5 && interiorCut(InteriorCut, U.InteriorCutWindow, U.InteriorCutHeights, input.worldPos))
+    // Explicit returns keep Metal from writing stale attachments after discard.
+    FoliageTargets rejected = {};
+    if (input.specParams.z > 0.0 && material.albedo.a < input.specParams.z)
+    {
         discard;
+        return rejected;
+    }
+    if (input.specParams.w > 0.5 && interiorCut(InteriorCut, U.InteriorCutWindow, U.InteriorCutHeights, input.worldPos))
+    {
+        discard;
+        return rejected;
+    }
 
     LitSurface surface = lightModelSurface(U, material, input.worldPos, input.position.xy, normal, input.tangent,
         input.colour.rgb, input.tint.rgb, input.specParams, PointLights, PointLightClusters, WaterVolumes,
@@ -136,7 +145,11 @@ FoliageTargets fragmentMain(FoliageVaryings input)
     {
         float threshold = saturate(input.dissolve.x);
         float mask = dissolveMask(input.worldPos + U.RenderOrigin.xyz);
-        if (!survivesDissolve(mask, threshold, input.dissolveComplement)) discard;
+        if (!survivesDissolve(mask, threshold, input.dissolveComplement))
+        {
+            discard;
+            return rejected;
+        }
         lit += input.emissive.rgb * dissolveEdge(mask, threshold, input.dissolve.y);
     }
     else

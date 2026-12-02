@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
@@ -7,8 +9,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>Emitted MSL ends the fragment at a discard, KhaozEngine #1411. Without it, stale memory reached every
-/// colour attachment of discarded pixels on Apple GPUs. InteriorCutGpuTests is the device-backed regression.</summary>
+/// <summary>Emitted MSL ends the fragment at a discard to prevent stale colour attachments on Apple GPUs.</summary>
 public sealed class MslDiscardTerminationTests
 {
     const string Helper = "void cut() { discard_fragment(); }\n";
@@ -49,14 +50,24 @@ public sealed class MslDiscardTerminationTests
         Assert.Equal(total, Count(msl, "{ discard_fragment(); return"));
     }
 
-    [Theory]
-    [InlineData("foliage.cascade-cutout")]
-    [InlineData("foliage.prepared-cascade-cutout")]
-    [InlineData("foliage.prepared-point")]
-    public void BundledCasterDiscardsReturnFromTheFragmentEntry(string id)
+    public static IEnumerable<object[]> FoliageKeys => BundledFragmentDerivativeTests.FoliageKeys()
+        .Select(key => new object[] { key.Id, key.Variant });
+
+    [Theory, MemberData(nameof(FoliageKeys))]
+    [Trait("Issue", "1411")]
+    public void BundledFoliageDiscardsReturnFromTheFragmentEntry(string id, string variant)
     {
-        var fragment = Render3DShaderBundle.Get(id).Fragment;
-        const string discard = "discard_fragment();";
+        var fragment = Render3DShaderBundle.Get(id, variant).Fragment;
+        const string discard = @"\bdiscard_fragment\s*\(\s*\)\s*;";
+        int discards = Regex.Matches(fragment.Msl, discard).Count;
+        if (id is "foliage.opaque" or "foliage.opaque-motion" or "foliage.prepared-opaque"
+            or "foliage.prepared-opaque-motion" or "foliage.cascade" or "foliage.prepared-cascade")
+        {
+            Assert.Equal(0, discards);
+            return;
+        }
+
+        Assert.True(discards > 0);
         int entry = fragment.Msl.IndexOf("[[fragment]]", StringComparison.Ordinal);
         Assert.True(entry >= 0);
         int body = fragment.Msl.IndexOf('{', entry);
@@ -65,13 +76,14 @@ public sealed class MslDiscardTerminationTests
         Assert.True(end > body);
         Assert.Contains(fragment.EntryPoint + "(", fragment.Msl[entry..body], StringComparison.Ordinal);
         string entryBody = fragment.Msl[body..end];
-        int discards = Count(fragment.Msl, discard);
-        Assert.True(discards > 0);
-        Assert.Equal(discards, Count(entryBody, discard));
+        Assert.Equal(discards, Regex.Matches(entryBody, discard).Count);
 
-        // Slang materializes the neutral fragment result as a local before the return.
-        const string terminate = @"discard_fragment\(\);\s*\w+\s+(?<result>\w+)\s*=\s*"
-            + @"\{\s*float4\(0\.0f,\s*0\.0f,\s*0\.0f,\s*0\.0f\)\s*\};\s*return\s+\k<result>\s*;";
+        // Slang returns an existing local or materializes a zero result at the discard site.
+        const string zero = @"0\.0f";
+        const string field = @"(?:" + zero + @"|float[234]\(\s*" + zero + @"(?:\s*,\s*" + zero + @")*\s*\))";
+        const string materializeAndReturn = @"\w+\s+(?<result>\w+)\s*=\s*"
+            + @"\{\s*" + field + @"(?:\s*,\s*" + field + @")*\s*\};\s*return\s+\k<result>\s*;";
+        const string terminate = discard + @"\s*(?:return\s+[A-Za-z_]\w*\s*;|" + materializeAndReturn + ")";
         Assert.Equal(discards, Regex.Matches(entryBody, terminate).Count);
     }
 

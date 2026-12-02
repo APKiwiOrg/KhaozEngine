@@ -1318,9 +1318,11 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
 - **Emitted MSL ends the fragment at a discard.** GLSL's `discard` terminates the invocation, but SPIRV-Cross
   emits a bare `discard_fragment()`, and the rest of `main0` kept running on the discarded fragment. Once a
   shader grew, discarded pixels held stale memory in every colour attachment on Apple GPUs, with Metal shader
-  validation clean, and the failures moved with unrelated code (issue #1411). `MslDiscardTermination` returns
-  at each discard in the entry point, `MslCrossCompilePin.DiscardHandling` keeps cached emissions apart, and
-  `MslDiscardTerminationTests` pins that no shipped program discards from a helper function, which cannot return.
+  validation clean, and the failures moved with unrelated code (issue #1411). `MslDiscardTermination` adds an
+  entry-point return on the GLSL path, and `MslCrossCompilePin.DiscardHandling` keeps cached emissions apart.
+  Bundled foliage returns a neutral target result at each discard in its Slang fragment entry. `MslDiscardTerminationTests`
+  checks that each foliage discard exits the compiled Metal entry, that opaque foliage routes contain no discards,
+  and that the pulled point shadow shader exits its entry at every discard.
 - **Sampling textures in binding order is retired.** Native Metal authors resource indices through
   `MslIndexRemap`. The higher-binding-first conditional pixel-readback case in
   `MetalConditionalTextureOrderGpuTests` verifies both runtime branches. Samples can be conditional

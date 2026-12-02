@@ -32,17 +32,23 @@ public sealed class BundledFragmentDerivativeTests
         "foliage.prepared-point",
     ];
 
-    public static IEnumerable<object[]> FragmentKeys()
+    internal static IEnumerable<(string Id, string Variant)> FoliageKeys()
     {
         foreach (string material in new[] { "lit", "opaque", "prepared-lit", "prepared-opaque" })
         {
             foreach (string variant in new[] { "", "visibility3", "ambient3", "visibility3-ambient4" })
-                yield return [$"foliage.{material}", variant];
+                yield return ($"foliage.{material}", variant);
             foreach (string variant in new[] { "", "visibility4", "ambient4", "visibility4-ambient5" })
-                yield return [$"foliage.{material}-motion", variant];
+                yield return ($"foliage.{material}-motion", variant);
         }
         foreach (string id in FoliageCasterIds)
-            yield return [id, ""];
+            yield return (id, "");
+    }
+
+    public static IEnumerable<object[]> FragmentKeys()
+    {
+        foreach (var (id, variant) in FoliageKeys())
+            yield return [id, variant];
         foreach (var key in GroundKeys())
             yield return key;
         yield return ["outline.silhouette", ""];

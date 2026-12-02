@@ -441,6 +441,7 @@ because it requires no pipeline binding.
 | `khaoz.dissolve` | Shares the world-space mask, complement test and edge weight between model and shadow programs. |
 | `khaoz.edge` | `EdgeParams` defines the shared uniform layout. `linearizeDepth` converts perspective depth to view depth, and `edgeWeight` uses the caller's centre samples and neighbouring normal and depth taps to return the outline weight with the configured fade. Each entry binds its own textures and blends the result. |
 | `khaoz.effectQuad` | Shares the instanced frame block and polynomial noise between particle and distortion entries. The hash avoids backend-dependent sine rounding. |
+| `khaoz.foliage` | Defines `FoliageFrame` and `FoliageVertex`, shares placement and deformation between ordinary and prepared colour and cascade entries, and supplies current and previous clip positions to the colour motion variants. |
 | `khaoz.foliagecaster` | Projects the shared deformed foliage pose into a cascade and applies its cutout threshold. |
 | `khaoz.fullscreen` | `fullscreenTriangle` generates UV at `TEXCOORD0` before `SV_Position`. `instancedQuadUv` generates the six quad corners in draw order. Both use the backend-specific vertex index. |
 | `khaoz.interiorcut` | Loads the cut interval at the render-relative cell with an integer texture load. |

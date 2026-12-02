@@ -10,9 +10,8 @@ namespace KhaozEngine.Tests.Gpu;
 
 internal readonly record struct FoliageFxcKey(string Id, string Variant)
 {
-    internal static IEnumerable<FoliageFxcKey> All => BundledFragmentDerivativeTests.FragmentKeys()
-        .Select(row => new FoliageFxcKey((string)row[0], (string)row[1]))
-        .Where(key => key.Id.StartsWith("foliage.", StringComparison.Ordinal));
+    internal static IEnumerable<FoliageFxcKey> All => BundledFragmentDerivativeTests.FoliageKeys()
+        .Select(key => new FoliageFxcKey(key.Id, key.Variant));
 
     internal static IEnumerable<FoliageFxcKey> Opaque => All.Where(key => key.IsOpaque);
     internal bool IsOpaque => Id is "foliage.opaque" or "foliage.opaque-motion"

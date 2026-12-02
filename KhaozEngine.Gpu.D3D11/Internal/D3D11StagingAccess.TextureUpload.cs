@@ -11,7 +11,20 @@ internal sealed partial class D3D11StagingAccess
         int subresource = (int)(mipLevel + arrayLayer * destination.MipLevels);
         if (texture.IsMappable)
         {
-            WriteMappedTexture(destination, subresource, data, x, y, width, height);
+            D3D11DeviceLossLatch.Notification notification = default;
+            try
+            {
+                lock (_submitLock)
+                {
+                    Maps.RequireUnmapped(destination, GpuMapMode.Write);
+                    WriteMappedTexture(texture.MapTarget, destination.Format, subresource, data, x, y, width,
+                        height, out notification);
+                }
+            }
+            finally
+            {
+                notification.Deliver();
+            }
             return;
         }
 
@@ -19,17 +32,16 @@ internal sealed partial class D3D11StagingAccess
             _memory.UpdateTextureSubresource(texture.MapTarget, subresource, data, x, y, width, height);
     }
 
-    unsafe void WriteMappedTexture(IGpuTexture destination, int subresource, byte[] data, uint x, uint y,
-        uint width, uint height)
+    void WriteMappedTexture(object target, GpuPixelFormat format, int subresource, byte[] data, uint x, uint y,
+        uint width, uint height, out D3D11DeviceLossLatch.Notification notification)
     {
-        Maps.RequireUnmapped(destination, GpuMapMode.Write);
-        uint texelBytes = D3D11UploadBounds.TexelBytes(destination.Format);
+        uint texelBytes = D3D11UploadBounds.TexelBytes(format);
         int rowBytes = checked((int)((ulong)width * texelBytes));
         if ((ulong)data.Length < (ulong)rowBytes * height)
             throw new ArgumentException("The Direct3D 11 staging upload requires tightly packed rows for the whole region.",
                 nameof(data));
 
-        var (mapped, rowPitch) = MapTexture(destination, GpuMapMode.Write, subresource);
+        var (mapped, rowPitch) = MapTexture(target, subresource, GpuMapMode.Write, out notification);
         try
         {
             if (mapped == IntPtr.Zero)
@@ -44,15 +56,12 @@ internal sealed partial class D3D11StagingAccess
                 throw new ArgumentOutOfRangeException(nameof(width), width,
                     "The mapped Direct3D 11 row cannot hold the upload region.");
 
-            for (int row = 0; row < height; row++)
-            {
-                nint offset = checked((nint)(((ulong)y + (uint)row) * rowPitch + xBytes));
-                data.AsSpan(row * rowBytes, rowBytes).CopyTo(new Span<byte>((void*)(mapped + offset), rowBytes));
-            }
+            _memory.WriteTextureRows(new D3D11MappedTextureRows(mapped, rowPitch, xBytes, y, rowBytes, height),
+                data);
         }
         finally
         {
-            UnmapTexture(destination, subresource);
+            _memory.UnmapTexture(target, subresource);
         }
     }
 }

@@ -4,64 +4,14 @@ using KhaozEngine.Gpu.Internal;
 
 namespace KhaozEngine.Gpu.D3D11.Internal
 {
-    /// <summary>
-    /// THE STAGING MAP PATH: the seam's four <c>IGpuDevice.Map</c> and <c>Unmap</c> members turned into
-    /// <c>ID3D11DeviceContext.Map</c> and <c>Unmap</c>, under the submit lock for the duration of that call and
-    /// nothing longer (decision W4). This is the readback half of the backend, and it is what
-    /// <c>GpuReadback.ToRgba</c> and <c>GpuReadback.ReadBuffer</c> stand on.
-    /// <para>
-    /// EVERYTHING THAT CAN BE WRONG WITHOUT A GPU IS DEVICE-FREE, which is the split every type in this package
-    /// takes, and after the seam extraction that includes THIS TYPE. The registry and the arithmetic are
-    /// <see cref="D3D11StagingMaps"/>: the double-map refusal, the unmap-without-map refusal, the row pitch, and
-    /// what a failed HRESULT means. What is left here is the ORDER of those steps and the lock around each native
-    /// call, and the native calls themselves sit behind <see cref="ID3D11StagingMemory"/>. So this type is
-    /// constructible off Windows with a fake seam, and the lock clause below is an assertion rather than prose.
-    /// </para>
-    ///
-    /// <para><b>THE LOCK IS TAKEN FOR THE MAP CALL AND NOTHING LONGER, and that is the whole of the staging clause
-    /// of the threading contract.</b> It is NOT held across the caller's read: a readback that held it from
-    /// <c>Map</c> to <c>Unmap</c> would block every submit for as long as a consumer walked the pixels, which is
-    /// the frame-long hold this design exists to delete. So two calls take the lock twice, and between them the
-    /// mapped pointer is the caller's alone. Both halves are pinned by a fake recording
-    /// <c>Monitor.IsEntered</c> per call, the same shape <c>FakeD3D11Ring</c> and <c>FakeD3D11FenceTimeline</c>
-    /// use for their own seams.</para>
-    ///
-    /// <para><b>THE MAP ITSELF CAN BLOCK WHILE HOLDING IT, and that is the one place the "nothing waits under the
-    /// submit lock" rule is knowingly paid rather than enforced.</b> <c>Map(READ)</c> on the immediate context is
-    /// defined to wait until the GPU is done with the resource, which is exactly what makes a readback correct
-    /// without an explicit drain (section 10.4 names this as one of the three reasons the incumbent's empty
-    /// <c>WaitForIdle</c> never caused a known bug). The wait is bounded by the work already submitted against
-    /// THAT resource rather than by a frame, and the alternative (mapping with <c>DO_NOT_WAIT</c> and spinning
-    /// outside the lock) trades a bounded wait for a spin that can starve. The two members that refuse a caller
-    /// holding this lock (<c>WaitForIdle</c> and the ring's <c>BeginFrame</c>) are unbounded in a way this is not.
-    /// The package README's threading section says so in the contract rather than leaving it to this file.</para>
-    ///
-    /// <para><b>THE DEVICE-LOSS CHECK SITE OF DECISION G3 IS DEFINED HERE and the device wires it.</b>
-    /// <see cref="D3D11DeviceLossLatch"/> names the staging map as one of its sites, and this is the
-    /// shape: the latch arrives OPTIONAL through the constructor, the site string is the constant
-    /// <see cref="D3D11StagingMaps.MapSite"/>, and the HRESULT the seam's map answers goes straight to
-    /// <see cref="D3D11StagingMaps.RequireMapped"/>, which asks the latch before it builds anything. It is the
-    /// HRESULT form rather than #489's fault form because Vortice's <c>Map</c> returns a result rather than
-    /// throwing, which is exactly the shape G3 named for this site. A null latch, which is every device-free
-    /// test, skips the attribution and still throws.</para>
-    ///
-    /// <para><b>WHAT THE DEVICE CONSTRUCTS</b> is
-    /// <c>new D3D11StagingAccess(new D3D11ContextStagingMemory(context), submitLock, latch)</c>. The immediate
-    /// context is named by the Windows implementation rather than by this type, so the Vortice reference stops one
-    /// class earlier and nothing else about the call site changes.</para>
-    /// </summary>
+    /// <summary>Staging maps and CPU transfers through the immediate context.</summary>
     internal sealed partial class D3D11StagingAccess
     {
         readonly ID3D11StagingMemory _memory;
         readonly object _submitLock;
         readonly D3D11DeviceLossLatch? _loss;
 
-        /// <param name="memory">Native calls through the device's immediate context.</param>
-        /// <param name="submitLock">The device's single submit lock (decision W4). Not created here, for the same
-        /// reason the ring allocator and the fence subsystem do not create theirs: there is exactly one of it and
-        /// it belongs to the device.</param>
-        /// <param name="loss">The device's device-loss latch, or null on a path that has none. See the type
-        /// remarks for the check-site shape.</param>
+        /// <summary>Create staging access using the device's immediate-context lock.</summary>
         internal D3D11StagingAccess(ID3D11StagingMemory memory, object submitLock,
             D3D11DeviceLossLatch? loss = null)
         {
@@ -83,22 +33,28 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             ID3D11MappableResource buffer = RequireBuffer(staging);
             RequireMappable(buffer.IsMappable, "buffer");
 
-            lock (_submitLock)
+            D3D11DeviceLossLatch.Notification notification = default;
+            try
             {
-                Maps.Open(staging, mode);
-                try
+                lock (_submitLock)
                 {
-                    int hresult = _memory.MapBuffer(buffer.MapTarget, mode, out IntPtr data);
-                    D3D11StagingMaps.RequireMapped(hresult, _loss);
-                    return D3D11StagingMaps.ForBuffer(data, staging.SizeInBytes);
+                    Maps.Open(staging, mode);
+                    try
+                    {
+                        int hresult = _memory.MapBuffer(buffer.MapTarget, mode, out IntPtr data);
+                        D3D11StagingMaps.RequireMappedWithNotification(hresult, _loss, out notification);
+                        return D3D11StagingMaps.ForBuffer(data, staging.SizeInBytes);
+                    }
+                    catch
+                    {
+                        Maps.Close(staging);
+                        throw;
+                    }
                 }
-                catch
-                {
-                    // ROLL THE REGISTRY BACK. A map that failed left nothing mapped, so leaving the record would
-                    // make the caller's next attempt look like a double map and refuse it for the wrong reason.
-                    Maps.Close(staging);
-                    throw;
-                }
+            }
+            finally
+            {
+                notification.Deliver();
             }
         }
 
@@ -211,60 +167,56 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             return buffer;
         }
 
-        /// <summary>
-        /// Map a staging TEXTURE at subresource 0. The row pitch is whatever the runtime chose, which is commonly
-        /// larger than the packed row width, and <see cref="MappedData.SizeInBytes"/> follows it rather than the
-        /// texture's own byte count. See <see cref="D3D11StagingMaps.ForTexture"/> for why that distinction is the
-        /// reason the seam carries a row pitch at all.
-        /// </summary>
+        /// <summary>Map the base subresource of a staging texture.</summary>
         internal MappedData Map(IGpuTexture staging, GpuMapMode mode)
-        {
-            var (data, rowPitchBytes) = MapTexture(staging, mode, D3D11StagingMaps.Subresource);
-            try
-            {
-                return D3D11StagingMaps.ForTexture(data, rowPitchBytes, staging.Height);
-            }
-            catch
-            {
-                Unmap(staging);
-                throw;
-            }
-        }
-
-        (IntPtr Data, uint RowPitch) MapTexture(IGpuTexture staging, GpuMapMode mode, int subresource)
         {
             ID3D11MappableResource texture = RequireTexture(staging);
             RequireMappable(texture.IsMappable, "texture");
 
-            lock (_submitLock)
+            D3D11DeviceLossLatch.Notification notification = default;
+            try
             {
-                Maps.Open(staging, mode);
-                try
+                lock (_submitLock)
                 {
-                    int hresult = _memory.MapTexture(texture.MapTarget, subresource, mode, out IntPtr data,
-                        out uint rowPitchBytes);
-                    D3D11StagingMaps.RequireMapped(hresult, _loss);
-                    return (data, rowPitchBytes);
+                    object target = texture.MapTarget;
+                    Maps.Open(staging, mode);
+                    bool mapped = false;
+                    try
+                    {
+                        var (data, rowPitch) = MapTexture(target, D3D11StagingMaps.Subresource, mode, out notification);
+                        mapped = true;
+                        return D3D11StagingMaps.ForTexture(data, rowPitch, staging.Height);
+                    }
+                    catch
+                    {
+                        Maps.Close(staging);
+                        if (mapped) _memory.UnmapTexture(target, D3D11StagingMaps.Subresource);
+                        throw;
+                    }
                 }
-                catch
-                {
-                    Maps.Close(staging);
-                    throw;
-                }
+            }
+            finally
+            {
+                notification.Deliver();
             }
         }
 
-        /// <summary>Release a staging texture's mapping.</summary>
-        internal void Unmap(IGpuTexture staging) => UnmapTexture(staging, D3D11StagingMaps.Subresource);
+        (IntPtr Data, uint RowPitch) MapTexture(object target, int subresource, GpuMapMode mode,
+            out D3D11DeviceLossLatch.Notification notification)
+        {
+            int hresult = _memory.MapTexture(target, subresource, mode, out IntPtr data, out uint pitch);
+            D3D11StagingMaps.RequireMappedWithNotification(hresult, _loss, out notification);
+            return (data, pitch);
+        }
 
-        void UnmapTexture(IGpuTexture staging, int subresource)
+        /// <summary>Release the caller's mapping of a staging texture.</summary>
+        internal void Unmap(IGpuTexture staging)
         {
             ID3D11MappableResource texture = RequireTexture(staging);
-
             lock (_submitLock)
             {
                 Maps.Close(staging);
-                _memory.UnmapTexture(texture.MapTarget, subresource);
+                _memory.UnmapTexture(texture.MapTarget, D3D11StagingMaps.Subresource);
             }
         }
 

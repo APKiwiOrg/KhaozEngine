@@ -143,36 +143,28 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// maps first saw a removal is the only ordering information a post-mortem gets.</summary>
         internal const string RingMapSite = "a uniform-ring Map";
 
-        /// <summary>
-        /// DECISION G3'S MAP CHECK SITE, AND WHY IT IS IN THE DEVICE-FREE HALF. <c>ID3D11DeviceContext::Map</c>
-        /// hands failure back as an HRESULT rather than as a throw, so a caller that ignored it would read through
-        /// whatever pointer the failed call left behind, which is null, and the readback would come out as an
-        /// empty image with nothing logged. This is the one place that result is interpreted.
-        /// <para>
-        /// BOTH MAPS ON THIS BACKEND LAND HERE, which is what <paramref name="site"/> is for. The staging map is
-        /// the one G3 names, and the constant-buffer ring's <c>MAP_WRITE_NO_OVERWRITE</c> is the second
-        /// (https://github.com/APKiwiOrg/KhaozEngine/issues/500): it discarded its result for one release, so a
-        /// failed ring map handed back a null pointer that every later uniform write memcpy'd through. The site
-        /// is carried rather than assumed because which map first saw a removal is the only ordering information
-        /// a post-mortem gets out of a sticky HRESULT.
-        /// </para>
-        /// <para>
-        /// THE LATCH IS ASKED FIRST AND BEFORE ANYTHING ELSE AT ALL, which is the immediacy clause of G3 rather
-        /// than an ordering preference: <c>DXGI_ERROR_DEVICE_REMOVED</c> is sticky, so the reason is only
-        /// meaningful at the first site that notices, and building an exception message ahead of the check would
-        /// put a call between the fault and <c>GetDeviceRemovedReason</c>.
-        /// </para>
-        /// <para>
-        /// A NULL LATCH SKIPS THE CHECK AND STILL THROWS, which is every device-free test and any path built
-        /// without a device behind it. It is the honest degradation: a failed map is still a failed map, and the
-        /// only thing missing is the attribution.
-        /// </para>
-        /// </summary>
+        /// <summary>Interpret a native Map result and deliver any first-loss notification.</summary>
         internal static void RequireMapped(int hresult, D3D11DeviceLossLatch? loss, string site = MapSite)
         {
+            D3D11DeviceLossLatch.Notification notification = default;
+            try
+            {
+                RequireMappedWithNotification(hresult, loss, out notification, site);
+            }
+            finally
+            {
+                notification.Deliver();
+            }
+        }
+
+        /// <summary>Interpret a native Map result and leave loss notification to the caller.</summary>
+        internal static void RequireMappedWithNotification(int hresult, D3D11DeviceLossLatch? loss,
+            out D3D11DeviceLossLatch.Notification notification, string site = MapSite)
+        {
+            notification = default;
             if (!D3D11DeviceLossCodes.IsFailure(hresult)) return;
 
-            bool lost = loss?.Check(hresult, site) ?? false;
+            bool lost = loss is not null && loss.Capture(hresult, site, out notification);
 
             throw new D3D11MapResultException(D3D11MapResultRefusal.MapFailed,
                 $"Mapping a resource on the native Direct3D 11 backend failed at {site} with "

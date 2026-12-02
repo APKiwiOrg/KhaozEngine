@@ -1495,9 +1495,11 @@ recording touches device state by construction and one thread records. That arm 
 extending it.
 
 Device-level `UpdateTexture` uses `UpdateSubresource` under the submit lock for non-staging textures.
-Staging uploads map the requested subresource and copy using its native row pitch. Each Map and Unmap takes the
-context lock, and the CPU row copy runs after the lock is released. An open map refuses the upload with
-`AlreadyMapped` and both map modes.
+A staging upload holds the same lock from map through the row copy and unmap, so replay and public map
+operations cannot reach the context during the upload. The upload uses the requested subresource's native
+row pitch and keeps its mapping private. An open public map refuses the upload with `AlreadyMapped` and
+both map modes. A failed upload map or ordinary staging map captures device loss under the context lock
+and delivers its notification after releasing the lock.
 
 ## Design
 

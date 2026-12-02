@@ -6,31 +6,7 @@ using Vortice.Mathematics;
 
 namespace KhaozEngine.Gpu.D3D11.Internal
 {
-    /// <summary>
-    /// Native mapping and texture uploads through the immediate context.
-    /// <para>
-    /// THE <c>MappedSubresource</c> NEVER BECOMES A FIELD. It is a Vortice VALUE TYPE, and a field of one would
-    /// make the CLR resolve the interop assembly merely to compute this type's layout, which puts Vortice on the
-    /// load path of every macOS and Linux test run. It is a local inside a guarded body, and what leaves is an
-    /// <see cref="IntPtr"/>, a <see cref="uint"/> and an <c>HRESULT</c> as a plain <see cref="int"/>. That is the
-    /// package's standing rule and this is one of the places it would be easiest to break.
-    /// </para>
-    /// <para>
-    /// THE CONTEXT IS BORROWED AND SO IS EVERY RESOURCE. The device owns its immediate context,
-    /// <see cref="D3D11Buffer"/> and <see cref="D3D11Texture"/> own their handles, so this type releases nothing
-    /// and its whole state is one reference.
-    /// </para>
-    /// <para>
-    /// THE SUBMIT LOCK IS THE CALLER'S. <see cref="D3D11StagingAccess"/> takes it around each of these calls and
-    /// nothing longer (decision W4), so nothing here has to think about it. That placement is what the lock tests
-    /// drive through the seam rather than through this type.
-    /// </para>
-    /// <para>
-    /// A FAILED MAP ANSWERS ITS HRESULT AND NOTHING ELSE. The pointer and the pitch are read only after the
-    /// result is known good, because a failed map fills neither in, and what a failure MEANS (including decision
-    /// G3's latch) is <see cref="D3D11StagingMaps.RequireMapped"/> on the device-free side.
-    /// </para>
-    /// </summary>
+    /// <summary>Native mapping and texture uploads through a borrowed immediate context.</summary>
     internal sealed class D3D11ContextStagingMemory : ID3D11StagingMemory
     {
         readonly ID3D11DeviceContext _context;
@@ -108,15 +84,10 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         int MapWindows(object resource, int subresource, GpuMapMode mode, bool doNotWait,
             out IntPtr data, out uint rowPitchBytes)
         {
-            // A local, never a field: a SharpGen value-type FIELD would resolve the interop assembly the moment
-            // this type is loaded, and the load-path guard asserts process-wide that nothing pulls it in off
-            // Windows.
+            // Keep Vortice structs local to the Windows body so device-free hosts can load this assembly.
             var result = _context.Map(RequireResource(resource), subresource, ToMapMode(mode),
                 doNotWait ? MapFlags.DoNotWait : MapFlags.None, out MappedSubresource mapped);
 
-            // THE POINTER AND THE PITCH ARE READ ONLY ONCE THE RESULT IS KNOWN GOOD, because a failed map fills
-            // neither in. The result itself goes back untouched: interpreting it (and asking the device-loss
-            // latch, decision G3) is D3D11StagingMaps.RequireMapped, which is device-free and therefore testable.
             if (D3D11DeviceLossCodes.IsFailure(result.Code))
             {
                 data = IntPtr.Zero;

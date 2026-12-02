@@ -63,8 +63,14 @@ bool valid_constraint(const khaoz_constraint_desc& desc) {
     return !limited || (std::isfinite(desc.minimum) && std::isfinite(desc.maximum) && desc.minimum <= desc.maximum);
 }
 
+template <class Settings>
+JPH::TwoBodyConstraint* create_joint(const Settings& settings, JPH::Body& a, JPH::Body& b, ConstraintEntry& entry) {
+    entry.settings = new Settings(settings);
+    return settings.Create(a, b);
+}
+
 JPH::TwoBodyConstraint* build_spring_joint(JPH::Body& a, JPH::Body& b, JPH::Vec3Arg point_a, JPH::Vec3Arg point_b,
-                                           const khaoz_constraint_desc& desc, const ConstraintEntry& entry,
+                                           const khaoz_constraint_desc& desc, ConstraintEntry& entry,
                                            const JPH::SpringSettings& spring) {
     const bool hinge = desc.kind == KHAOZ_CONSTRAINT_HINGE;
     const bool slider = desc.kind == KHAOZ_CONSTRAINT_SLIDER;
@@ -102,7 +108,7 @@ JPH::TwoBodyConstraint* build_spring_joint(JPH::Body& a, JPH::Body& b, JPH::Vec3
             settings.mMotorSettings[axis].mSpringSettings = spring;
     }
 
-    auto* joint = static_cast<JPH::SixDOFConstraint*>(settings.Create(a, b));
+    auto* joint = static_cast<JPH::SixDOFConstraint*>(create_joint(settings, a, b, entry));
     for (auto axis : alignment_axes)
         joint->SetMotorState(axis, JPH::EMotorState::Position);
     if (entry.drive != KHAOZ_DRIVE_NONE) {
@@ -114,6 +120,9 @@ JPH::TwoBodyConstraint* build_spring_joint(JPH::Body& a, JPH::Body& b, JPH::Vec3
             motor.SetTorqueLimit(entry.max_force);
         joint->SetMotorState(drive_axis, JPH::EMotorState::Velocity);
     }
+    auto& retained = static_cast<JPH::SixDOFConstraintSettings&>(*entry.settings);
+    for (int axis = 0; axis < Axis::Num; ++axis)
+        retained.mMotorSettings[axis] = joint->GetMotorSettings(static_cast<Axis>(axis));
     return joint;
 }
 
@@ -150,7 +159,7 @@ JPH::TwoBodyConstraint* build_joint(JPH::Body& a, JPH::Body& b, const khaoz_cons
                                               entry.damping};
         }
         settings.mMotorSettings.SetTorqueLimit(entry.max_force);
-        return settings.Create(a, b);
+        return create_joint(settings, a, b, entry);
     }
     case KHAOZ_CONSTRAINT_SLIDER: {
         entry.reference = std::clamp(0.0f, desc.minimum, desc.maximum);
@@ -170,7 +179,7 @@ JPH::TwoBodyConstraint* build_joint(JPH::Body& a, JPH::Body& b, const khaoz_cons
         settings.mLimitsMax = desc.maximum - entry.reference;
         settings.mLimitsSpringSettings = spring;
         settings.mMotorSettings.SetForceLimit(entry.max_force);
-        return settings.Create(a, b);
+        return create_joint(settings, a, b, entry);
     }
     case KHAOZ_CONSTRAINT_DISTANCE: {
         JPH::DistanceConstraintSettings settings;
@@ -180,7 +189,7 @@ JPH::TwoBodyConstraint* build_joint(JPH::Body& a, JPH::Body& b, const khaoz_cons
         settings.mMinDistance = std::max(0.0f, desc.minimum);
         settings.mMaxDistance = std::max(settings.mMinDistance, desc.maximum);
         settings.mLimitsSpringSettings = spring;
-        return settings.Create(a, b);
+        return create_joint(settings, a, b, entry);
     }
     case KHAOZ_CONSTRAINT_WELD:
         return build_spring_joint(a, b, point_a,
@@ -287,6 +296,7 @@ khaoz_status prepare_constraint(JPH::BodyInterface& bodies, JPH::Body* a, JPH::B
     entry.logical_id = desc.logical_id;
     entry.body_a = desc.a.body;
     entry.body_b = desc.b.body;
+    entry.kind = desc.kind;
     entry.drive = desc.drive;
     entry.target = desc.target;
     entry.max_speed = desc.max_speed > 0 ? desc.max_speed : 2.0f;

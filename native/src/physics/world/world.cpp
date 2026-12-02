@@ -40,8 +40,8 @@ bool finite(khaoz_vec3 value) noexcept {
 
 World::World(uint32_t identity, const khaoz_world_desc& desc, StepArenaMemory arena)
     : runtime_(runtime()), scratch_(desc.scratch_capacity, std::move(arena)), bodies_(identity), constraints_(identity),
-      identity_(identity), body_capacity_(desc.body_capacity), contact_capacity_(desc.contact_capacity),
-      worker_mode_(desc.worker_mode) {
+      identity_(identity), body_capacity_(desc.body_capacity), descriptor_(desc), body_order_(desc.body_capacity),
+      contact_capacity_(desc.contact_capacity), worker_mode_(desc.worker_mode) {
     physics_.Init(desc.body_capacity, 0, desc.pair_capacity, desc.contact_capacity, layers_, layers_, layers_);
     auto settings = physics_.GetPhysicsSettings();
     settings.mNumVelocitySteps = 8;
@@ -63,7 +63,8 @@ khaoz_status World::create(const khaoz_world_desc& desc, khaoz_token& token) {
     return KHAOZ_OK;
 }
 
-khaoz_status World::construct(const khaoz_world_desc& desc, std::shared_ptr<World>& world) {
+khaoz_status World::construct(const khaoz_world_desc& desc, std::shared_ptr<World>& world,
+                              uint32_t unavailable_identity) {
     if (desc.abi_version != KHAOZ_NATIVE_ABI_VERSION)
         return KHAOZ_ERROR_UNSUPPORTED;
     const FpScope fp;
@@ -81,6 +82,8 @@ khaoz_status World::construct(const khaoz_world_desc& desc, std::shared_ptr<Worl
     auto& owners = registry();
     {
         const std::lock_guard lock(owners.mutex);
+        if (owners.next_identity == unavailable_identity)
+            ++owners.next_identity;
         if (owners.next_identity > Token::max_identity)
             return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
         identity = owners.next_identity++;

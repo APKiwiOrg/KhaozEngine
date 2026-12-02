@@ -1,5 +1,6 @@
 core core
 audio audio
+checkpoint physics
 dynamics physics
 gpu gpu
 image image

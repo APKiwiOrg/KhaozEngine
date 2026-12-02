@@ -1,6 +1,8 @@
 #pragma once
 
 #include "handle_table.hpp"
+#include "khaoz/khaoz_checkpoint.h"
+#include "physics/checkpoint/checkpoint_body_order.hpp"
 #include "physics/dynamics/constraint_entry.hpp"
 #include "physics/shapes/shape_store.hpp"
 #include "step_scratch.hpp"
@@ -12,11 +14,14 @@
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
 namespace khaoz::physics {
 
+class CheckpointReader;
+class CheckpointWriter;
 class WorldRuntime;
 WorldRuntime& runtime();
 
@@ -44,9 +49,22 @@ class WorldLayers final : public JPH::BroadPhaseLayerInterface,
     }
 };
 
+struct SolveContact {
+    uint32_t step;
+    uint32_t island;
+    uint32_t order;
+    uint32_t shape_a;
+    uint32_t shape_b;
+    uint64_t body_a;
+    uint64_t body_b;
+    uint64_t island_candidate;
+};
+
 class ContactCollector final : public JPH::ContactListener {
   public:
     void begin(size_t limit);
+    void begin_solve_order(size_t limit);
+    bool copy_solve_order(std::vector<SolveContact>& records) const;
     bool copy_to(std::vector<khaoz_contact_record>& records) const;
 
   private:
@@ -55,10 +73,15 @@ class ContactCollector final : public JPH::ContactListener {
     void OnContactPersisted(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& manifold,
                             JPH::ContactSettings& settings) override;
     void record(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& manifold) noexcept;
+    void OnContactSolveOrder(uint32_t step, uint32_t island, uint32_t order, const JPH::Body& a, const JPH::Body& b,
+                             const JPH::SubShapeID& shape_a, const JPH::SubShapeID& shape_b) noexcept override;
+
     std::unique_ptr<khaoz_contact_record[]> storage_;
     size_t capacity_ = 0;
     size_t limit_ = 0;
     std::atomic<uint64_t> next_ = 0;
+    std::vector<SolveContact> solve_order_;
+    std::atomic<size_t> next_solve_contact_ = 0;
 };
 
 struct BodyEntry {
@@ -67,6 +90,8 @@ struct BodyEntry {
     PreparedShape shape;
     uint32_t layer_mask = 0;
     float sleep_threshold = -1;
+    float mass = 0;
+    uint64_t insertion_order = 0;
 
     PlacedGeometry place(const JPH::Body& body, khaoz_token token) const;
 };
@@ -79,6 +104,12 @@ enum class RecordKind : uint8_t {
     contact = KHAOZ_RECORD_CONTACT,
     leaf_bounds = KHAOZ_RECORD_LEAF_BOUNDS,
     live_leaf_bounds = KHAOZ_RECORD_LIVE_LEAF_BOUNDS,
+};
+
+enum class CheckpointShapeRecord : uint8_t {
+    leaf = KHAOZ_CHECKPOINT_SHAPE_LEAF,
+    vertex = KHAOZ_CHECKPOINT_SHAPE_VERTEX,
+    index = KHAOZ_CHECKPOINT_SHAPE_INDEX,
 };
 
 struct RebaseReadback {
@@ -107,6 +138,16 @@ class World {
     khaoz_status query(const khaoz_selection& selection, std::span<const khaoz_query> requests, khaoz_query_result* dst,
                        uint32_t cap, khaoz_counts& counts) const;
 
+    khaoz_status read_checkpoint(uint8_t* dst, uint32_t cap, khaoz_counts& counts,
+                                 khaoz_checkpoint_failure_reason& failure) const;
+    khaoz_status rebind_checkpoint(khaoz_token source, khaoz_token& rebound,
+                                   khaoz_checkpoint_failure_reason& failure) const;
+    khaoz_status read_trace_settings(uint8_t* dst, uint32_t cap, khaoz_counts& counts) const;
+    static khaoz_status restore_checkpoint(std::span<const uint8_t> bytes, khaoz_token& token,
+                                           khaoz_checkpoint_failure_reason& failure);
+    khaoz_status checkpoint_shape(khaoz_token shape, CheckpointShapeRecord kind, void* dst, uint32_t cap,
+                                  khaoz_counts& counts) const;
+
     static khaoz_status create(const khaoz_world_desc& desc, khaoz_token& token);
     static khaoz_status destroy(khaoz_token token);
     static khaoz_status acquire(khaoz_token token, std::shared_ptr<World>& world);
@@ -114,8 +155,18 @@ class World {
     bool destroyed = false;
 
   private:
-    static khaoz_status construct(const khaoz_world_desc& desc, std::shared_ptr<World>& world);
+    static khaoz_status construct(const khaoz_world_desc& desc, std::shared_ptr<World>& world,
+                                  uint32_t unavailable_identity = 0);
     static void register_world(std::shared_ptr<World> world, khaoz_token& token);
+    void save_topology(CheckpointWriter& out) const;
+    void restore_topology(CheckpointReader& in);
+    void save_bodies(CheckpointWriter& out) const;
+    void restore_bodies(CheckpointReader& in);
+    void save_constraints(CheckpointWriter& out) const;
+    void restore_constraints(CheckpointReader& in);
+    void save_tick(CheckpointWriter& out) const;
+    void restore_tick(CheckpointReader& in);
+    khaoz_token checkpoint_token(khaoz_token source) const noexcept;
     khaoz_status update(float dt, uint32_t collision_steps);
     khaoz_status apply_single_velocity(const khaoz_batch_view& batch, khaoz_operation_error& error);
     khaoz_status apply_single_target(const khaoz_batch_view& batch, khaoz_operation_error& error);
@@ -125,6 +176,7 @@ class World {
     void remove_constraint(const ConstraintEntry& entry);
     void remove_body_constraints(khaoz_token body);
     bool capture_bodies();
+    bool capture_solve_order();
     bool capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation,
                         std::vector<PlacedGeometry>* placements = nullptr) const;
     khaoz_status stage_rebased_bodies(JPH::Vec3Arg delta, JPH::BodyIDVector* ids,
@@ -136,6 +188,10 @@ class World {
         uint64_t id = 0;
         std::vector<khaoz_body_record> bodies;
         std::vector<khaoz_contact_record> contacts;
+        std::vector<std::string> solve_order;
+        size_t solve_order_count = 0;
+
+        auto solved_contacts() const noexcept { return std::span(solve_order).first(solve_order_count); }
         std::vector<khaoz_leaf_bounds> leaves;
         std::vector<PlacedGeometry> leaf_placements;
     };
@@ -155,9 +211,22 @@ class World {
     uint64_t generation_ = 0;
     JPH::BodyIDVector body_ids_;
     uint32_t body_capacity_;
+    khaoz_world_desc descriptor_;
+    CheckpointBodyOrder body_order_;
+    uint64_t next_body_order_ = 0;
+    uint32_t checkpoint_source_ = 0;
+    std::unordered_map<khaoz_token, khaoz_token> checkpoint_bindings_;
     uint32_t contact_capacity_;
     uint32_t worker_mode_;
     bool faulted_ = false;
+    struct SolveIsland {
+        std::pair<uint32_t, uint64_t> key;
+        size_t first;
+        size_t count;
+    };
+
+    std::vector<SolveContact> solve_rows_;
+    std::vector<SolveIsland> solve_islands_;
     Tick completed_;
     Tick pending_;
     uint64_t writer_ = 0;

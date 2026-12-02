@@ -358,13 +358,15 @@ struct BatchPreflight {
 };
 
 khaoz_status execute_add(JPH::BodyInterface& bodies, HandleTable<BodyEntry, HandleKind::body>& installed,
-                         LogicalBodies& logical_ids, AddBox& add, khaoz_operation_result& output) {
+                         LogicalBodies& logical_ids, AddBox& add, khaoz_operation_result& output,
+                         CheckpointBodyOrder& order, uint64_t insertion_order) {
     if (!bodies.AssignBodyID(add.body.get()))
         return KHAOZ_ERROR_INTERNAL;
     const auto id = add.body.release()->GetID();
     const auto logical_id = add.logical_key.key();
     bodies.AddBody(id, JPH::EActivation::DontActivate);
-    const auto token = installed.insert({id, logical_id, std::move(add.shape), default_layer});
+    order.added(id);
+    const auto token = installed.insert({id, logical_id, std::move(add.shape), default_layer, -1, 0, insertion_order});
     if (token != add.logical_key.mapped() || !logical_ids.insert(std::move(add.logical_key)).inserted)
         return KHAOZ_ERROR_INTERNAL;
     output = {token, logical_id};
@@ -373,7 +375,7 @@ khaoz_status execute_add(JPH::BodyInterface& bodies, HandleTable<BodyEntry, Hand
 
 khaoz_status execute_remove(JPH::BodyInterface& bodies, HandleTable<BodyEntry, HandleKind::body>& installed,
                             LogicalBodies& logical_ids, std::vector<PartitionedBody>& partitioned,
-                            const RemoveBody& remove) {
+                            const RemoveBody& remove, CheckpointBodyOrder& order) {
     const BodyEntry* body = nullptr;
     if (installed.find(remove.token, body) != KHAOZ_OK)
         return KHAOZ_ERROR_INTERNAL;
@@ -381,6 +383,7 @@ khaoz_status execute_remove(JPH::BodyInterface& bodies, HandleTable<BodyEntry, H
         std::erase_if(partitioned, [&](const auto& entry) { return entry.logical_id == remove.logical_id; });
     bodies.RemoveBody(body->id);
     bodies.DestroyBody(body->id);
+    order.removed(body->id);
     installed.erase(remove.token);
     logical_ids.erase(remove.logical_id);
     return KHAOZ_OK;
@@ -520,12 +523,14 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
             khaoz_status status = KHAOZ_OK;
             if (auto* add = std::get_if<AddBox>(&entry)) {
                 error = {add->logical_key.key(), 0, index, 0};
-                status = execute_add(preflight.bodies, bodies_, logical_ids_, *add, outputs[index]);
+                status = execute_add(preflight.bodies, bodies_, logical_ids_, *add, outputs[index], body_order_,
+                                     next_body_order_++);
             } else if (const auto* remove = std::get_if<RemoveBody>(&entry)) {
                 error = {remove->logical_id, remove->token, index, 0};
                 if (batch.operations[index].tag == KHAOZ_OP_REMOVE_DYNAMIC)
                     remove_body_constraints(remove->token);
-                status = execute_remove(preflight.bodies, bodies_, logical_ids_, partitioned_bodies_, *remove);
+                status =
+                    execute_remove(preflight.bodies, bodies_, logical_ids_, partitioned_bodies_, *remove, body_order_);
             } else if (const auto* velocity = std::get_if<ChangeVelocity>(&entry)) {
                 const auto& command = velocity->value;
                 error = {velocity->logical_id, command.body, index, 0};

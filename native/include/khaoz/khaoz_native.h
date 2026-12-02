@@ -2,6 +2,7 @@
 #define KHAOZ_NATIVE_H
 
 #include "khaoz_audio.h"
+#include "khaoz_checkpoint.h"
 #include "khaoz_core.h"
 #include "khaoz_dynamics.h"
 #include "khaoz_gpu.h"

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <KhaozEngineFlattenHostNatives>false</KhaozEngineFlattenHostNatives>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
+    <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt.Tests" />
+    <None Update="recipes/ordered-world.bin" CopyToOutputDirectory="PreserveNewest" TargetPath="ordered-world.bin" />
+  </ItemGroup>
+  <Import Project="../../build/StageNativeAssets.targets" />
+</Project>

@@ -29,6 +29,7 @@
   "compile-physics-aot-probe": {"role": "compile", "roots": ["KhaozEngine.Physics.AotProbe/KhaozEngine.Physics.AotProbe.csproj"]},
   "compile-physics-jolt-tests": {"role": "compile", "roots": ["KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj"]},
   "compile-physics-rebase-perf": {"role": "compile", "roots": ["tools/Physics.Rebase.Perf.Tests/Physics.Rebase.Perf.Tests.csproj"]},
+  "compile-physics-trace": {"role": "compile", "roots": ["tools/PhysicsTrace/PhysicsTrace.csproj"]},
   "compile-prop-surface-tool": {"role": "compile", "roots": ["KhaozEngine.PropSurface.Tool/KhaozEngine.PropSurface.Tool.csproj"]},
   "compile-renderer-perf": {"role": "compile", "roots": ["tools/Renderer.Perf.Tests/Renderer.Perf.Tests.csproj"]},
   "compile-renderer-perf-tooling": {"role": "compile", "roots": ["tools/Renderer.Perf.Tooling.Tests/Renderer.Perf.Tooling.Tests.csproj"]},

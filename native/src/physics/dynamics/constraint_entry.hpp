@@ -10,10 +10,12 @@ namespace khaoz::physics {
 struct ConstraintEntry {
     UnassignedBody anchor;
     JPH::Ref<JPH::TwoBodyConstraint> joint;
+    JPH::Ref<JPH::TwoBodyConstraintSettings> settings;
     khaoz_token token = 0;
     khaoz_token body_a = 0;
     khaoz_token body_b = 0;
     uint64_t logical_id = 0;
+    uint32_t kind = 0;
     uint32_t drive = 0;
     float target = 0;
     float reference = 0;

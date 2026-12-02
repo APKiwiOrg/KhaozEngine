@@ -99,6 +99,30 @@ public sealed partial class JoltPhysicsWorld
 
     public bool IsAwake(DynamicBodyHandle handle) => ReadDynamic(handle).sleeping == 0;
 
+    internal void SetBodyMaterial(DynamicBodyHandle handle, PhysicsMaterial material)
+    {
+        using var write = _gate.EnterWrite();
+        RequireLive();
+        SetBodyMaterial(RequireDynamic(handle), material);
+    }
+
+    internal void SetBodyMaterial(StaticHandle handle, PhysicsMaterial material)
+    {
+        using var write = _gate.EnterWrite();
+        RequireLive();
+        if (!_statics.TryGetValue(handle.Value, out khaoz_installed_shape installed))
+            throw new ArgumentException("The static body handle must be live.", nameof(handle));
+        SetBodyMaterial(installed.body, material);
+    }
+
+    private void SetBodyMaterial(ulong token, PhysicsMaterial material)
+        => ApplyDynamics(khaoz_dynamics_operation_tag.KHAOZ_OP_SET_BODY_MATERIAL, new khaoz_set_body_material
+        {
+            body = new khaoz_reference { token = token },
+            friction = material.Friction,
+            restitution = material.Restitution,
+        });
+
     private ulong RequireDynamic(DynamicBodyHandle handle)
         => _dynamics.TryGetValue(handle.Value, out var installed)
             ? installed.Shape.body

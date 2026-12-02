@@ -48,6 +48,7 @@ else()
 endif()
 target_compile_options(khaoz_native_physics_objects PRIVATE ${physics_precise_options})
 
+add_subdirectory(checkpoint)
 add_subdirectory(world)
 add_subdirectory(shapes)
 add_subdirectory(dynamics)

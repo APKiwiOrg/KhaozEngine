@@ -83,6 +83,9 @@ public:
 	void						SetLimitsSpringSettings(const SpringSettings &inLimitsSpringSettings) { mLimitsSpringSettings = inLimitsSpringSettings; }
 
 	///@name Get Lagrange multiplier from last physics update (the linear impulse applied to satisfy the constraint)
+	/// Retained normal used when the current anchors coincide.
+	Vec3							GetWorldSpaceNormal() const								{ return mWorldSpaceNormal; }
+
 	inline float				GetTotalLambdaPosition() const								{ return mAxisConstraint.GetTotalLambda(); }
 
 private:

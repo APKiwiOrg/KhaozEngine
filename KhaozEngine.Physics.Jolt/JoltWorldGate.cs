@@ -17,9 +17,18 @@ internal sealed class JoltWorldGate
         nameof(khaoz_physics_install_shape), nameof(khaoz_physics_shape_geometry), nameof(khaoz_physics_query),
         nameof(khaoz_physics_install_dynamic), nameof(khaoz_physics_read_dynamic), nameof(khaoz_physics_rebase),
         nameof(khaoz_physics_rebase_readback), nameof(khaoz_physics_preview_rebase),
+        nameof(khaoz_physics_checkpoint_read), nameof(khaoz_physics_checkpoint_restore),
+        nameof(khaoz_physics_checkpoint_failure), nameof(khaoz_physics_checkpoint_rebind),
+        nameof(khaoz_physics_checkpoint_shape), nameof(khaoz_physics_trace_settings),
     ];
 
     internal static NativeWorldHandle CreateNative(khaoz_world_desc descriptor)
+    {
+        RequireNative();
+        return NativeWorldHandle.Create(descriptor);
+    }
+
+    internal static void RequireNative()
     {
         try
         {
@@ -29,7 +38,6 @@ internal sealed class JoltWorldGate
                     throw new NativeLibraryUnavailableException(
                         NativeLibraryGate.Probe() with { Status = NativeProbeStatus.MissingExport });
 
-            return NativeWorldHandle.Create(descriptor);
         }
         catch (NativeLibraryUnavailableException error)
         {

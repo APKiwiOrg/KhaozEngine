@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <span>
 #include <vector>
 
 namespace khaoz::physics {
@@ -114,6 +115,49 @@ template <class T, HandleKind Kind> class HandleTable {
         for (const auto& slot : slots_)
             if (slot.live)
                 action(slot.value);
+    }
+
+    struct SlotLayout {
+        uint32_t next_free;
+        uint16_t generation;
+        uint8_t live;
+    };
+
+    std::vector<SlotLayout> checkpoint_layout() const {
+        std::vector<SlotLayout> layout;
+        layout.reserve(slots_.size());
+        for (const auto& slot : slots_)
+            layout.push_back({slot.next_free, slot.generation, uint8_t(slot.live)});
+        return layout;
+    }
+
+    uint32_t first_free_slot() const { return free_; }
+
+    bool restore_layout(std::span<const SlotLayout> layout, uint32_t free) {
+        std::vector<bool> visited(layout.size(), false);
+        for (auto index = free; index != Token::slot_count; index = layout[index].next_free) {
+            if (index >= layout.size() || visited[index] || layout[index].live)
+                return false;
+            visited[index] = true;
+        }
+        for (size_t index = 0; index < layout.size(); ++index) {
+            const auto& row = layout[index];
+            const bool available = !row.live && row.generation != UINT16_MAX;
+            if (row.live > 1 || row.generation == 0 || (available && !visited[index]) || (row.live && visited[index]))
+                return false;
+            slots_.push_back({{}, row.next_free, row.generation, row.live != 0});
+        }
+        free_ = free;
+        return true;
+    }
+
+    T* restore_slot(khaoz_token token) {
+        const T* existing;
+        return find(token, existing) == KHAOZ_OK ? &slots_[Token::slot(token)].value : nullptr;
+    }
+
+    size_t live_slots() const {
+        return size_t(std::count_if(slots_.begin(), slots_.end(), [](const Slot& slot) { return slot.live; }));
     }
 
     void erase(khaoz_token token) noexcept {

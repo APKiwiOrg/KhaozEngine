@@ -413,7 +413,7 @@ peak fields on the shared result record are reserved for visual decode.
 
 ## Physics domain
 
-The optional `physics` domain supplies the `world`, `shapes` and `dynamics` ABI areas. It links a static CPU build of Jolt
+The optional `physics` domain supplies the `world`, `shapes`, `dynamics` and `checkpoint` ABI areas. It links a static CPU build of Jolt
 with float simulation, the baseline instruction set for the RID and cross-platform determinism
 enabled. Physics entry points and workers use round-to-nearest and preserve subnormals.
 Calls restore the caller's FP controls before returning. The ABI exposes only engine records
@@ -481,7 +481,7 @@ the translated body and contact rows in its reusable pending buffers as part of 
 A warmed rebase allocates no managed memory.
 
 `KhaozEngine.Physics.Jolt` is the source-only managed adapter. Its explicit factory checks the
-runtime ABI and the world, shapes and dynamics exports before constructing a world. A refusal carries its reason,
+runtime ABI and the world, shapes, dynamics and checkpoint exports before constructing a world. A refusal carries its reason,
 the RID and the ABI values. Bepu remains the default. A Jolt read lease belongs to its acquiring
 thread, admits concurrent readers and keeps the owner alive until it releases. A selected query view retains
 the exact source world, copies the requested logical static exclusions and rejects mutations. Removing
@@ -502,6 +502,18 @@ bounds without rebuilding every static's support geometry.
 Certified sweeps keep the 1 mm cap. Footprint proposals include exact identity-box endpoint contact. Authored
 addresses are available to internal grading queries through a parallel output, with a separate selected
 capsule-feature address. Public records and locomotion continue to use represented feature identities.
+
+The checkpoint area captures a world between steps for restore by the exact same native build and
+schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
+the completed tick and Jolt solver state. Restore allocates an independent world and rebinds captured
+tokens. A bounded read by restored shape token returns the archived authored leaves, vertices and indices.
+The adapter rebuilds its authored-address inventories and admits the restored evidence under the new
+world's write interval before returning it. An excluded view still filters out its excluded shapes.
+
+[PhysicsTrace](../tools/PhysicsTrace/) runs the portable little-endian ordered world recipe. It hashes
+named scalar fields for body state, queries, contacts and retained solver values without hashing ABI
+padding. A comparison reports the first different field and tick. The command stream is portable
+between RIDs. Checkpoint bytes are local to the native build that wrote them.
 
 ## Managed loader
 

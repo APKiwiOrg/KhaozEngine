@@ -166,6 +166,7 @@ public:
 
 	/// Sort contact constraints deterministically
 	void						SortContacts(uint32 *ioConstraintOffsetBegin, uint32 *inConstraintOffsetEnd) const;
+	void						ReportSolveOrder(uint32 inStep, uint32 inIsland, const uint32 *inBegin, const uint32 *inEnd) const noexcept;
 
 	/// Get the affected bodies for a given constraint
 	inline void					GetAffectedBodies(uint32 inConstraintOffset, const Body *&outBody1, const Body *&outBody2) const

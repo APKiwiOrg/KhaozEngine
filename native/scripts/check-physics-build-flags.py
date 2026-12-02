@@ -10,6 +10,7 @@ from compile_commands import compiler_options, read_compile_commands
 
 PHYSICS_TARGETS = {"Jolt.dir", "khaoz_native_physics_objects.dir"}
 PHYSICS_TEST_TARGETS = {
+    "khaoz_native_physics_checkpoint_tests.dir",
     "khaoz_native_physics_dynamics_tests.dir",
     "khaoz_native_physics_world_tests.dir",
     "khaoz_native_physics_shape_tests.dir",

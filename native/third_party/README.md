@@ -49,9 +49,12 @@ The [Jolt rebase patch](patches/jolt-rebase.patch) adds a bulk body translation 
 Jolt's position setter resets its sleep timer. The patch instead shifts the sleep samples with each
 body and preserves the timer and activation state. Jolt caches contact points and body-pair offsets
 in body-local space. The engine shifts its retained world-space contact witnesses separately.
-The upstream file manifest stays pinned to the archive. The [patched file hashes](patches/jolt-rebase.files.sha256)
-describe the checked-in copies. The offline check reverses the patch and verifies the upstream hashes,
-and refresh applies it after checking the archive files.
+The [Jolt solver trace patch](patches/jolt-solver-trace.patch) observes sorted contact constraints at the
+velocity solver and exposes the retained normal of a distance constraint to the engine trace.
+The solver trace patch follows the rebase patch. The upstream file manifest stays pinned to the archive.
+Each patch has a [rebase](patches/jolt-rebase.files.sha256) or [solver trace](patches/jolt-solver-trace.files.sha256)
+post-patch inventory. Offline verification reverses the patches in order from last to first, verifying each
+intermediate state and the upstream hashes. Refresh applies the patches after checking the archive files.
 
 ## Redistribution notices
 

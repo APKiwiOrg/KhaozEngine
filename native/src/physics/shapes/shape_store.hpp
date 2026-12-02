@@ -43,7 +43,20 @@ struct PartitionedHull {
     uint32_t vertex_entries = 0;
 };
 
+struct AuthoredShape {
+    std::vector<khaoz_shape_leaf_desc> leaves;
+    std::vector<khaoz_vec3> vertices;
+    std::vector<uint32_t> indices;
+
+    khaoz_shape_desc description() const noexcept {
+        return {leaves.data(),           vertices.data(),           indices.data(),
+                uint32_t(leaves.size()), uint32_t(vertices.size()), uint32_t(indices.size())};
+    }
+};
+
 struct RepresentedGeometry {
+    AuthoredShape source;
+
     std::vector<RepresentedLeaf> leaves;
     std::vector<khaoz_geometry_leaf> records;
     std::map<uint32_t, PartitionedHull> partitions;

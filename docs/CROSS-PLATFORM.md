@@ -1418,9 +1418,8 @@ This release delivers the **verification mechanism**, not a finished cross-platf
    was never verified, and `OpenGL` is a RETIRED `GpuBackendKind` member since `18.0.0`: the token still parses,
    so a script that sets `KE_GRAPHICS_BACKEND=gl` keeps working, and it runs the platform's own default and
    warns. No `.opengl` golden family exists and none ever will.
-   (Clip-space-Y is not a baked Metal assumption: `GpuClip` derives the clip-Y sign
-   from `GpuCapabilities`, identity on Metal / D3D11 and flipped on Vulkan. The Vulkan path is verified in
-   CI against lavapipe (goldens committed) but not yet on real Vulkan hardware.)
+   (Clip-space Y is not a baked Metal assumption. `GpuClip` derives the clip-Y sign from `GpuCapabilities`,
+   and every current backend reports upright clip Y, Vulkan through a negative-height viewport.)
 3. **Deferred port-hardening.** Two items are scoped but not yet built: GPU device-lost / device-removed
    handling (recreate the device + resources on a lost swapchain) and a central `Platform` OS-info seam
    (one place that answers OS / RID / capability questions).

@@ -8,11 +8,11 @@ an engine feature over a game-only opt-in (Grimhollow ruling B1, 2026-10-13).
 
 Animated foliage has one motion model, built for grass blades. Evidence is at `origin/main` ec20a2b61.
 
-1. **One lean per instance.** `FoliageVert` computes one bend vector per mesh instance from its root against the
-   wind and up to four interactors, caps the combined horizontal bend at `0.65 * height`, weights it by the squared
-   normalised height above the mesh's lowest point and lowers the tip to keep the arc length
-   (`KhaozEngine.Render3D/Internal/ShaderSources.Foliage.cs`, displacement block after `rootWeight`). On a blade that
-   reads as grass parting. On a 1.3 m shrub the whole crown shears up to 0.85 m and sags, which reads as rubber.
+1. **One lean per instance.** The original foliage vertex shader computed one bend vector per mesh instance
+   from its root against the wind and up to four interactors. It capped the combined horizontal bend at
+   `0.65 * height`, weighted it by the squared normalised height above the mesh's lowest point and lowered the
+   tip to keep the arc length. That parted grass blades convincingly. A 1.3 m shrub's crown could shear up to
+   0.85 m and sag.
 2. **No shadows.** `GroundCoverGpuCache.CanRetain` requires `!options.CastsShadows`
    (`KhaozEngine.Terrain.Render3D/GroundCoverGpuCache.cs`), and `TileWorldView`'s `_animatedFoliageOptions` never
    sets casting (`KhaozEngine.TileWorld.Render3D/TileWorldView.AnimatedFoliage.cs`). The CPU fallback can cast but
@@ -83,8 +83,9 @@ The public seams, from lowest to highest:
 
 ### 3. One displacement function
 
-Displacement is factored into a single GLSL function shared by `FoliageVert`, the temporal motion variant and the
-new foliage depth shader (ruling S4). Colour, motion vectors and shadows can then never disagree.
+Displacement uses the same equations for colour, motion vectors and cascade shadows (ruling S4).
+Ordinary colour and motion share the typed `khaoz.foliage` module. Prepared colour and cascade shadows
+share the GLSL displacement function.
 
 - **Wind.** Today's wind bend, multiplied by `WindScale`.
 - **Lean.** Today's per-interactor push, multiplied by `BendScale`. The combined wind and lean bend is capped at

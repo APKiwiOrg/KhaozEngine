@@ -1337,20 +1337,30 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   dissolve keeps its complement interpolant live before any cutout or interior-cut inputs.
   `D3D11FxcValidationTests` checks the compiled shadow programs' input signatures in HLSL and DXBC.
   [Slang varying rules](SHADERS.md#direct3d-11-varyings) describe the required declaration order.
-- **Opaque foliage FXC fixtures stay tied to current source.** The four `FoliageOpaque` fragment variants
-  retain hosted Windows disassembly and GLSL pins under `Fixtures/foliage-opaque-dxbc`. Dispatch
-  `cross-platform-gpu` on the source branch with `legs=direct3d11-native`, `tier=push`, `bake=false` and
-  `renderTestFilter=FullyQualifiedName~DumpFoliageOpaqueDisassembly` to arm its Windows-only dump.
-  The deliberate dump failure prints numbered `FOLIAGEDXBC` lines and `FOLIAGEDXBCSOURCE` hashes.
-  Import contiguous lines with carriage returns removed and the terminal newline retained, then validate
-  on the final commit with the dump disarmed. Windows compares every frozen listing with current FXC
-  output exactly. Existing temporal DXBC fixtures keep their empty stale-source allowance.
+- **The opaque foliage FXC capture uses the shipped bundle.** Dispatch `cross-platform-gpu` on the
+  source branch with `legs=direct3d11-native`, `tier=push`, `bake=false`, `dumpDxbc=false` and
+  `renderTestFilter=FullyQualifiedName~DumpFoliageOpaqueDisassembly`. The dump deliberately fails
+  after writing the `foliage-dxbc-direct3d11-native` artifact. It includes the actual FXC linkage and
+  pixel costs of all 37 foliage keys, plus full numbered pixel listings for the 16 opaque keys.
+  Require the complete marker, match the entry names and HLSL hashes to the embedded bundle, and
+  import contiguous listing lines with the terminal newline retained. Run
+  `FoliageOpaqueDxbcFixtureTests` on Windows with the dump disarmed to compare the exact listings.
+  The [bundled fixtures](../KhaozEngine.Render.Tests/Fixtures/foliage-opaque-dxbc/bundled/) come from
+  [Windows FXC run 46733168373](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/46733168373)
+  on commit `a7d8a3fac`, captured by FXC 10.1 on `windows-2025-vs2026` image `20261123.321.1`.
+  The [archive](../KhaozEngine.Render.Tests/Fixtures/foliage-opaque-dxbc/archive/) retains the four
+  historical GLSL listings and source pins from
+  [Windows FXC run 42442873750, job 128615660172](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/42442873750/job/128615660172),
+  captured by FXC 10.1 on `windows-2025-vs2026` image `20261103.298.1`.
+  Existing temporal DXBC fixtures keep their empty stale-source allowance.
 - **Emitted MSL ends the fragment at a discard.** GLSL's `discard` terminates the invocation, but SPIRV-Cross
   emits a bare `discard_fragment()`, and the rest of `main0` kept running on the discarded fragment. Once a
   shader grew, discarded pixels held stale memory in every colour attachment on Apple GPUs, with Metal shader
-  validation clean, and the failures moved with unrelated code (issue #1411). `MslDiscardTermination` returns
-  at each discard in the entry point, `MslCrossCompilePin.DiscardHandling` keeps cached emissions apart, and
-  `MslDiscardTerminationTests` pins that no shipped program discards from a helper function, which cannot return.
+  validation clean, and the failures moved with unrelated code (issue #1411). `MslDiscardTermination` adds an
+  entry-point return on the GLSL path, and `MslCrossCompilePin.DiscardHandling` keeps cached emissions apart.
+  Bundled foliage returns a neutral target result at each discard in its Slang fragment entry. `MslDiscardTerminationTests`
+  checks that each foliage discard exits the compiled Metal entry, that opaque foliage routes contain no discards,
+  and that the pulled point shadow shader exits its entry at every discard.
 - **Sampling textures in binding order is retired.** Native Metal authors resource indices through
   `MslIndexRemap`. The higher-binding-first conditional pixel-readback case in
   `MetalConditionalTextureOrderGpuTests` verifies both runtime branches. Samples can be conditional

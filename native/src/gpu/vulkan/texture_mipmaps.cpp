@@ -47,7 +47,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_generate_mipmaps(khaoz_gpu_handle own
     // NOLINTEND(bugprone-easily-swappable-parameters)
     using namespace khaoz;
     using namespace khaoz::vulkan;
-    return with_device(owner, refusal, [&](auto&, auto&) {
+    return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto target = gpu::registry().get<texture>(owner, target_id, KHAOZ_GPU_KIND_TEXTURE);
         if (target->desc.mip_levels <= 1 || target->handle == VK_NULL_HANDLE) {
             khaoz_gpu_refusal details{};

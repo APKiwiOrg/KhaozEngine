@@ -103,7 +103,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle owner, 
                                                         const khaoz_gpu_texture_copy_desc* region,
                                                         khaoz_gpu_refusal* refusal) {
     // NOLINTEND(bugprone-easily-swappable-parameters)
-    return with_device(owner, refusal, [&](auto&, auto&) {
+    return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, commands);
         const auto source = texture_for(owner, source_id);
         const auto target = texture_for(owner, target_id);

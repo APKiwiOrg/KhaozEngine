@@ -31,16 +31,11 @@ public sealed partial class CandidateTests
     [NativeTheory]
     [InlineData(GpuResourceKind.StructuredBufferReadWrite)]
     [InlineData(GpuResourceKind.TextureReadWrite)]
-    public void GraphicsLayoutRefusesWritableDescriptors(GpuResourceKind kind)
+    public void GraphicsLayoutAdmitsWritableDescriptors(GpuResourceKind kind)
     {
         using var device = Open();
-        var error = Assert.Throws<VulkanFeatureException>(() => device.Factory.CreateResourceLayout(new(
-            new GpuResourceLayoutElement("Writable", kind, GpuShaderStages.Fragment))));
-        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, error.Reason);
-        Assert.Equal(kind.ToString(), error.FeatureName);
-
-        using var control = device.Factory.CreateResourceLayout(new(
-            new GpuResourceLayoutElement("ReadOnly", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment)));
+        using var layout = device.Factory.CreateResourceLayout(new(
+            new GpuResourceLayoutElement("Writable", kind, GpuShaderStages.Fragment)));
         AssertValidated(device);
     }
 
@@ -144,16 +139,11 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
-    public void GraphicsLayoutRefusesComputeVisibility()
+    public void ResourceLayoutAdmitsComputeVisibility()
     {
         using var device = Open();
-        var error = Assert.Throws<VulkanFeatureException>(() => device.Factory.CreateResourceLayout(new(
-            new GpuResourceLayoutElement("Image", GpuResourceKind.TextureReadOnly, GpuShaderStages.Compute))));
-        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, error.Reason);
-        Assert.Equal(nameof(GpuShaderStages.Compute), error.FeatureName);
-
-        using var control = device.Factory.CreateResourceLayout(new(
-            new GpuResourceLayoutElement("Image", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment)));
+        using var layout = device.Factory.CreateResourceLayout(new(
+            new GpuResourceLayoutElement("Image", GpuResourceKind.TextureReadOnly, GpuShaderStages.Compute)));
         AssertValidated(device);
     }
 

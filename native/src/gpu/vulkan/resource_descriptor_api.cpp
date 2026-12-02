@@ -17,13 +17,14 @@ using namespace khaoz::vulkan;
     throw refusal_error{status, details, message};
 }
 
-VkShaderStageFlags graphics_stages(uint32_t stages) {
+VkShaderStageFlags shader_stages(uint32_t stages) {
     constexpr std::array mapping{
         std::pair{KHAOZ_GPU_SHADER_VERTEX, VK_SHADER_STAGE_VERTEX_BIT},
         std::pair{KHAOZ_GPU_SHADER_GEOMETRY, VK_SHADER_STAGE_GEOMETRY_BIT},
         std::pair{KHAOZ_GPU_SHADER_TESSELLATION_CONTROL, VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT},
         std::pair{KHAOZ_GPU_SHADER_TESSELLATION_EVALUATION, VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT},
         std::pair{KHAOZ_GPU_SHADER_FRAGMENT, VK_SHADER_STAGE_FRAGMENT_BIT},
+        std::pair{KHAOZ_GPU_SHADER_COMPUTE, VK_SHADER_STAGE_COMPUTE_BIT},
     };
     VkShaderStageFlags result{};
     for (const auto& [source, target] : mapping) {
@@ -44,25 +45,23 @@ layout_binding read_element(const khaoz_gpu_resource_layout_element& unvalidated
         refuse_binding(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_LAYOUT_DYNAMIC,
                        "Per-draw offsets require a uniform buffer", details);
     }
-    if (element.kind == abi_u32(KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE) ||
-        element.kind == abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE)) {
-        refuse_binding(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Writable descriptors require compute",
+    if ((element.stages & ~uint32_t{63}) != 0) {
+        details.invalid_value = element.stages;
+        refuse_binding(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "The layout has unknown shader stages",
                        details);
     }
-    if ((element.stages & ~uint32_t{31}) != 0) {
-        details.invalid_value = element.stages;
-        refuse_binding(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
-                       "The layout requires non-graphics shader stages", details);
-    }
-    const auto stages = graphics_stages(element.stages);
+    const auto stages = shader_stages(element.stages);
     switch (element.kind) {
     case abi_u32(KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER):
-        return {element.dynamic_offset ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-                stages};
+        return {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, stages, false, element.dynamic_offset != 0};
     case abi_u32(KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_ONLY):
         return {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stages};
+    case abi_u32(KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE):
+        return {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stages, true};
     case abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY):
         return {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, stages};
+    case abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE):
+        return {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, stages, true};
     case abi_u32(KHAOZ_GPU_RESOURCE_SAMPLER):
         return {VK_DESCRIPTOR_TYPE_SAMPLER, stages};
     default:
@@ -84,17 +83,18 @@ bound_buffer resolve_buffer(device& owner, khaoz_gpu_handle owner_id, VkDescript
     }
 
     const bool uniform = type != VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    const auto required = uniform ? abi_u32(KHAOZ_GPU_BUFFER_UNIFORM) : abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_READ);
+    constexpr auto storage = abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_READ) | abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE);
+    const auto required = uniform ? abi_u32(KHAOZ_GPU_BUFFER_UNIFORM) : storage;
     if ((target->usage & required) == 0) {
         details.invalid_value = target->usage;
-        details.required_usage = required;
+        details.required_usage = uniform ? required : abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_READ);
         refuse_binding(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_SET_BUFFER_USAGE,
                        "The buffer lacks the binding usage", details);
     }
 
     const auto& limits = owner.physical.properties.limits;
     const auto alignment = uniform ? limits.minUniformBufferOffsetAlignment : limits.minStorageBufferOffsetAlignment;
-    if (binding.offset % alignment != 0) {
+    if (type != VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC && binding.offset % alignment != 0) {
         details.limit = alignment;
         refuse_binding(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_SET_BUFFER_ALIGNMENT,
                        "The buffer offset is not aligned for the binding", details);
@@ -111,7 +111,8 @@ bound_buffer resolve_buffer(device& owner, khaoz_gpu_handle owner_id, VkDescript
 
 descriptor_resource resolve_resource(device& owner, khaoz_gpu_handle owner_id, VkDescriptorType type,
                                      const khaoz_gpu_resource_binding& binding) {
-    if (type != VK_DESCRIPTOR_TYPE_SAMPLER && type != VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE)
+    const bool storage = type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    if (type != VK_DESCRIPTOR_TYPE_SAMPLER && type != VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE && !storage)
         return resolve_buffer(owner, owner_id, type, binding);
 
     if (binding.offset != 0 || binding.range_bytes != 0)
@@ -121,12 +122,15 @@ descriptor_resource resolve_resource(device& owner, khaoz_gpu_handle owner_id, V
         return registry().get<sampler>(owner_id, binding.resource, KHAOZ_GPU_KIND_SAMPLER);
 
     auto image = registry().get<texture>(owner_id, binding.resource, KHAOZ_GPU_KIND_TEXTURE);
-    if (image->sampled_view == VK_NULL_HANDLE) {
+    if ((storage ? image->storage_view : image->sampled_view) == VK_NULL_HANDLE) {
         khaoz_gpu_refusal details{};
         details.subject = binding.resource;
         details.invalid_value = image->desc.usage;
+        details.required_usage = storage
+                                     ? abi_u32(KHAOZ_GPU_TEXTURE_STORAGE)
+                                     : abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED) | abi_u32(KHAOZ_GPU_TEXTURE_GENERATE_MIPMAPS);
         refuse_binding(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_SET_TEXTURE_USAGE,
-                       "The texture lacks a sampled view", details);
+                       "The texture lacks the required view", details);
     }
     return image;
 }

@@ -48,8 +48,9 @@ internal sealed class CandidateFixture : IDisposable
         OmitInstanceExtensions = 45,
         FailNextInstanceCreation = 46,
         OmitInstanceLayers = 47,
-        EnableLegacyDispatch = 51,
-        DisableLegacyDispatch = 52,
+        LimitComputeDynamicUniforms = 52,
+        EnableLegacyDispatch = 57,
+        DisableLegacyDispatch = 58,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

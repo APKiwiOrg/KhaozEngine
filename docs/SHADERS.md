@@ -24,6 +24,7 @@ holds the cross-backend rules for GLSL shaders.
 | `KhaozEngine.Render3D` | `Shaders/decal/programs.json` | `decal.ground` (default and `ambient-blob`) | `GroundDecalRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.line`, `effects.billboard`, `effects.particle`, `effects.distortion` | Line, fill, depth-line, billboard, particle and distortion renderers |
 | `KhaozEngine.Render3D` | `Shaders/effects/programs.json` | `effects.beam`, `effects.textured-billboard`, `effects.trail`, `effects.overlay-mesh` and their `-motion` programs | `BeamRenderer`, `TexturedBillboardRenderer`, `TrailRenderer`, `OverlayMeshRenderer` |
+| `KhaozEngine.Render3D` | `Shaders/foliage/programs.json` | [Foliage colour](#foliage-colour), [shadow casters](#shadow-casters) | `ModelRenderer`, `ModelMotionResources`, `FoliageShadowRenderer`, `PointShadowRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/ground/programs.json` | [Lit ground](#lit-ground) | `ModelRenderer` |
 | `KhaozEngine.Render3D` | `Shaders/model/programs.json` | [Lit model and motion programs](#lit-models) | `ModelRenderer`, `ModelMotionResources` |
 | `KhaozEngine.Render3D` | `Shaders/outline/programs.json` | [Silhouettes and target outlines](#silhouettes-and-target-outlines) | `SilhouetteRenderer`, `TargetOutlineRenderer` |
@@ -35,7 +36,8 @@ Each owner reads its assembly's bundle once, through a static `Lazy<GpuShaderBun
 for each pass. `sprite` and `sprite.masked` share the sprite vertex stage through `khaoz.sprite`, so both programs
 carry byte-identical vertex payloads. `Render3DShaderBundle` loads the single Render3D bundle for the post chain,
 transitions, motion-vectors view, ocean FFT, atmosphere LUTs, backgrounds, opaque ambient occlusion, decals,
-effects, lit ground and models, silhouettes and target outlines, shadow casters, water surfaces and caustics.
+effects, lit ground and models, foliage colour, silhouettes and target outlines, shadow casters,
+water surfaces and caustics.
 The post programs import `khaoz.fullscreen` for their fullscreen triangle. The blit samples the chain output
 with the orientation and transparency settings.
 Both tonemap variants use the operator in `khaoz.tonemap` and preserve source alpha. The `grade` variant
@@ -62,7 +64,7 @@ The three atmosphere LUT programs evaluate the shared transport in `khaoz.atmosp
 pixel centres. `sky.transmittance` integrates without input textures. `sky.multi-scattering` samples
 transmittance, and `sky.sky-view` samples both static LUTs. The static pair depends on physical atmosphere
 settings. The sky-view LUT draws every enabled frame because it depends on the observer altitude and light directions.
-The GLSL atmosphere helpers serve remaining GLSL receivers such as foliage and pulled coverage.
+The GLSL atmosphere helpers still serve pulled coverage.
 
 `sky.background` and `sky.starfield` draw fullscreen triangles at the cleared far plane. A read-only
 `Equal` depth test confines both passes to background pixels and preserves the depth buffer for later draws.
@@ -139,6 +141,31 @@ attachment records the same key-shadow sample used for lighting. The ambient dif
 albedo times indirect diffuse times fog transmission, with coverage alpha one, so AO subtracts only
 the indirect contribution.
 
+### Foliage colour
+
+`foliage.lit` and `foliage.lit-motion` use the full model receiver layout at set 0. Eligible untextured
+opaque meshes use `foliage.opaque` and `foliage.opaque-motion`. Their reduced set 0 binds the frame,
+point lights and clusters, key shadow texture and sampler, base and transient point shadow textures,
+atmosphere uniform and sky view pair, water volumes and caustic pair in that order. The first draw
+after a receiver replacement builds the subset from the new default generation before retiring the old set.
+
+Both routes use the same foliage placement and analytic displacement. Set 1 binds the 288-byte foliage
+uniform block in a 512-byte dynamic slot. The vertex stage reads the model mesh and the 96-byte foliage
+instance stream. Motion adds the frame uniform at set 2 and evaluates displacement with both frames'
+inputs. The `foliage.prepared-lit` and `foliage.prepared-opaque` pairs append `SceneAnchor` at set 2
+or at set 3 when motion uses set 2. They keep transforms, focus and interactors anchor-local, use
+the absolute anchor for wind and shiver phase, and use the relative anchor for lighting and projection.
+The previous view-projection is already rebased to the current frame origin, so both projections use
+the same relative anchor. All eight programs use the [model framebuffer output variants](#model-framebuffer-outputs).
+Preparation and drawing create the required pipelines on first use. Changes to active
+opaque outputs rebuild the required pipelines before publishing the replacement.
+
+The Windows FXC validation compiles all 32 colour keys and five caster keys from the embedded
+bundle with their named entries. It checks both sides of the vertex and pixel register linkage,
+including lane masks, output widths and floating-point endpoint types. The 16 opaque keys also check the material
+sampling cut against their full variants with the same outputs. The [capture procedure](CROSS-PLATFORM.md#authoring-shaders-that-pass-on-all-three-backends)
+records the optimized pixel listings and both stage payload pins for those keys.
+
 ### Lit ground
 
 `ground.splat` and `ground.tile` load at model renderer construction. Their `-motion` programs load
@@ -198,8 +225,23 @@ The dissolve programs share the model noise function. They scale the world-ancho
 vertex with the cascade or face slot's scale. The inverted programs keep the other half of the noise mask
 during an HLOD transition. Rigid dissolve binds the interior-cut texture and sampler at set 1. Cascade cutout
 binds albedo at set 1 and interior cut at set 2. Skinned casters use the model palette at set 1 for cascades
-and set 2 for point shadows, with point casters reading their per-draw transform from set 1. Foliage and pulled
-coverage keep their GLSL programs and existing set numbers.
+and set 2 for point shadows, with point casters reading their per-draw transform from set 1.
+
+`foliage.cascade` and `foliage.cascade-cutout` use the same displacement as foliage colour, with
+the camera projection for wind fade and the light projection for rasterization. The two dynamic
+uniform blocks are at sets 0 and 1. The cutout programs sample material albedo at set 2 with implicit
+LOD before branching on the varying alpha cutoff. `foliage.prepared-cascade` and
+`foliage.prepared-cascade-cutout` also bind the scene anchor at set 3. The opaque prepared
+pipeline leaves set 2 empty so both prepared routes keep the same anchor slot. Cutout and prepared
+point rejection return from the fragment entry after discarding so Metal skips the depth write.
+
+`foliage.prepared-point` draws the anchored instances at their rest transforms. It shares the
+point caster's distance and clearance rules, with the dynamic face uniform at set 0 and the scene
+anchor at set 1. Ordinary foliage point shadows use `shadow.point`. All five foliage caster ids
+use the empty variant. Pass preparation queues the required pipelines before the cascade upload or
+point atlas clear and joins native compilation at the first foliage draw. If culling leaves no
+foliage draws, a successful pass finishes preparation at its end so later passes reuse the
+pipelines. Pulled coverage uses GLSL.
 
 ### Ocean FFT
 
@@ -345,7 +387,7 @@ on a compute entry, or any `computePreciseMath` field is invalid.
 - Fragment derivatives and implicit-LOD samples execute in uniform control flow before any discard or
   pixel-dependent return. Water measures the footprint and shades reflected sky discs before triangle
   depth and optics rejection, then carries the prepared reflection into surface lighting. The SPIR-V
-  guard checks every bundled ground, outline and water fragment against this rule.
+  guard checks every bundled foliage, ground, outline and water fragment against this rule.
 - Write shifts and masks with unsigned literals (`1u`). A signed literal reaches the HLSL as a 64-bit `L`
   literal.
 - A vertex stage that reads its vertex index takes `SV_VertexID` and, on SPIR-V, reads the `VertexIndex`
@@ -372,8 +414,8 @@ variant uses the decimal attachment slots, which gives each output a matching sh
 owners can load ordinary defaults at construction and defer motion sets until needed. It loads other keys
 from `Render3DShaderBundle.Source` and caches them by program ID and variant. Rebuilds follow the
 [construction and retirement rule](RENDER-PIPELINE.md#render-resource-creation-failures). Both tile relief
-modes use this compiled selector. Each manifest lists the variants its programs use. Foliage and pulled
-coverage still use `ModelVisibilityShaders`.
+modes and the ordinary and prepared foliage colour paths use this compiled selector. Each manifest lists the variants
+its programs use. Pulled coverage still uses `ModelVisibilityShaders`.
 
 Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
 define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the
@@ -399,6 +441,8 @@ because it requires no pipeline binding.
 | `khaoz.dissolve` | Shares the world-space mask, complement test and edge weight between model and shadow programs. |
 | `khaoz.edge` | `EdgeParams` defines the shared uniform layout. `linearizeDepth` converts perspective depth to view depth, and `edgeWeight` uses the caller's centre samples and neighbouring normal and depth taps to return the outline weight with the configured fade. Each entry binds its own textures and blends the result. |
 | `khaoz.effectQuad` | Shares the instanced frame block and polynomial noise between particle and distortion entries. The hash avoids backend-dependent sine rounding. |
+| `khaoz.foliage` | Defines `FoliageFrame` and `FoliageVertex`, shares placement and deformation between ordinary and prepared colour and cascade entries, and supplies current and previous clip positions to the colour motion variants. |
+| `khaoz.foliagecaster` | Projects the shared deformed foliage pose into a cascade and applies its cutout threshold. |
 | `khaoz.fullscreen` | `fullscreenTriangle` generates UV at `TEXCOORD0` before `SV_Position`. `instancedQuadUv` generates the six quad corners in draw order. Both use the backend-specific vertex index. |
 | `khaoz.interiorcut` | Loads the cut interval at the render-relative cell with an integer texture load. |
 | `khaoz.lighting` | Decodes point lights and clusters, evaluates direct lighting and selects indirect diffuse. |
@@ -406,6 +450,8 @@ because it requires no pipeline binding.
 | `khaoz.material` | Samples model maps and combines direct light, indirect diffuse and shadow visibility. |
 | `khaoz.motion` | Defines the motion frame block, previous-clip and bone transforms, and UV motion encoding. |
 | `khaoz.oceanFft` | Defines the shared ocean uniforms, workgroup scratch and in-place butterfly transform. |
+| `khaoz.pointcaster` | Defines the prepared point face uniform, the exclusion-box test and distance normalization. |
+| `khaoz.sceneanchor` | Defines the two-vector prepared anchor block and composes its relative translation into view-projection matrices. |
 | `khaoz.shadowcaster` | Shares caster vertex inputs, skinning and dissolve tests. |
 | `khaoz.shadowvisibility` | Shares cascade projection and PCF between lit models and the water column. Evaluates shadow visibility and shadowed atmosphere fog. |
 | `khaoz.tonemap` | `tonemapColour` maps RGB with the caller's exposure, operator and chroma preservation. The entry keeps source alpha and applies any grade after the operator. |

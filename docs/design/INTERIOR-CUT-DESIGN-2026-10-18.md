@@ -478,8 +478,8 @@ position and precision follows camera-relative rendering.
 
 - **Colour and temporal passes.** The rigid model layout binds `InteriorCut` at set 0 binding 14 after the
   atmosphere block at 11 through 13, preserving the other binding numbers. The ordinary and motion entries
-  share `Shaders/model/rigid.slang`. Its cut uses an integer texel load. The legacy foliage layout also
-  carries the texture.
+  share `Shaders/model/rigid.slang`. Its cut uses an integer texel load. Full foliage also carries the texture
+  at binding 14 with the cut gate disabled.
 - **Every backend.** Since 18.0.0 the Metal argument index is authored from the reflected layout in ascending
   `(set, binding)` (`MslBindingOrderGuardTests`), so binding 14 needs no first-sample ordering. Direct3D 11 flattens
   registers in layout order (`D3D11RegisterNumberingTests`, named in `VulkanDescriptorLimitTests`), which adds

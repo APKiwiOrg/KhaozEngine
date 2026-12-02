@@ -341,6 +341,7 @@ def validate_public_header(include_root, path, contents):
 
 def check_gpu_call_layouts(include_root, target):
     layouts = {
+        "khaoz_gpu_device_desc_v2": (64, {"legacy": 0, "frames_in_flight": 56, "reserved": 60}),
         "khaoz_gpu_dynamic_offset_refusal": (24, {
             "ring_base": 0,
             "range_offset": 8,
@@ -361,6 +362,11 @@ def check_gpu_call_layouts(include_root, target):
         for member, offset in offsets.items():
             checks.append(f'_Static_assert(__builtin_offsetof({record}, {member}) == {offset}, '
                           f'"gpu-refusal-layout: {record}.{member} offset");')
+    for identifier, value in {
+        "KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES": 10,
+        "KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES": 11,
+    }.items():
+        checks.append(f'_Static_assert({identifier} == {value}, "gpu-refusal-identifier: {identifier}");')
     clang = os.environ.get("CLANG") or "clang"
     subprocess.run(
         [clang, "-x", "c", "-std=c11", "-pedantic-errors", "-ffreestanding", f"--target={target}",

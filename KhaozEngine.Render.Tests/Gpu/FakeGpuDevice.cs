@@ -580,6 +580,7 @@ namespace KhaozEngine.Tests.Gpu
         readonly FakeGpuResourceFactory? _factory;
         internal NullGpuCommandList(FakeGpuResourceFactory? factory = null) => _factory = factory;
         internal Action<IGpuPipeline>? PipelineBinding { get; set; }
+        internal Action<IGpuBuffer>? BufferUpload { get; set; }
         internal Action<IGpuComputePipeline>? ComputePipelineBinding { get; set; }
         public void Begin() { }
         public void End() => _factory?.EndRecording();
@@ -598,7 +599,7 @@ namespace KhaozEngine.Tests.Gpu
         public void Draw(uint vertexCount) { }
         public void DrawIndexed(uint indexCount, uint instanceCount, uint indexStart, int vertexOffset, uint instanceStart) { }
         public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, in T data) where T : unmanaged { }
-        public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, ReadOnlySpan<T> data) where T : unmanaged { }
+        public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, ReadOnlySpan<T> data) where T : unmanaged => BufferUpload?.Invoke(b);
         public void CopyBuffer(IGpuBuffer src, uint srcOffsetBytes, IGpuBuffer dst, uint dstOffsetBytes, uint sizeInBytes) { }
         public void CopyTexture(IGpuTexture src, IGpuTexture dst) { }
         public void CopyTextureSubresource(IGpuTexture src, uint srcMipLevel, uint srcArrayLayer, IGpuTexture dst, uint width, uint height) { }

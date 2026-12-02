@@ -86,12 +86,9 @@ namespace KhaozEngine.Tests.Gpu
             int programs = 0, vertexBufferEntries = 0, highest = -1;
             string highestProgram = "none";
 
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (var (name, table) in ShippedTables())
             {
-                MetalMslProgram built = MetalShaderBuild.Pair(
-                    program.VertexGlsl, program.FragmentGlsl, null, program.Name);
-
-                IReadOnlyList<int> indices = MetalVertexPlan.VertexStageBufferIndices(built.Table);
+                IReadOnlyList<int> indices = MetalVertexPlan.VertexStageBufferIndices(table);
                 vertexBufferEntries += indices.Count;
                 programs++;
 
@@ -100,18 +97,18 @@ namespace KhaozEngine.Tests.Gpu
                     // THE LITERAL PROPERTY 8.3 STATES: no index the emission chose reaches 30 downward, so even a
                     // one-stream pipeline built on this program has its stream to itself.
                     Assert.True(index < MetalVertexStreamIndex.ForSlot(0),
-                        $"{program.Name}: the emitted vertex function binds a resource at [[buffer({index})]], "
+                        $"{name}: the emitted vertex function binds a resource at [[buffer({index})]], "
                         + "which is inside the range M-B2 pins vertex streams to.");
 
                     if (index <= highest) continue;
                     highest = index;
-                    highestProgram = program.Name;
+                    highestProgram = name;
                 }
 
                 // And the shipped scheme end to end: two streams is the most any renderer declares (the model
                 // pass's vertex plus instance buffers), so this is the real pipeline shape rather than the
                 // one-stream floor above.
-                MetalVertexPlan.RequireNoCollision(2, built.Table, program.Name);
+                MetalVertexPlan.RequireNoCollision(2, table, name);
             }
 
             int headroom = MetalVertexStreamIndex.LowestIndexFor(0) - 1 - highest;
@@ -123,6 +120,19 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(programs > 30 && vertexBufferEntries > 0,
                 "the shipped-program walk found almost nothing, so the assertion above means nothing:\n" + report);
 
+        }
+
+        static IEnumerable<(string Name, MetalShaderIndexTable Table)> ShippedTables()
+        {
+            foreach (var program in ShippedShaderPrograms.GraphicsPrograms())
+                yield return (program.Name, MetalShaderBuild.Pair(
+                    program.VertexGlsl, program.FragmentGlsl, null, program.Name).Table);
+            foreach (string assembly in ShippedShaderBundles.Names)
+            {
+                var bundle = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assembly));
+                foreach (var program in bundle.Programs)
+                    yield return ($"{assembly}/{program.Id}/{program.Variant}", MetalBundledProgram.Msl(program).Table);
+            }
         }
 
         /// <summary>

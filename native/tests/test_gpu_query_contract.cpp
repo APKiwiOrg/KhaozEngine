@@ -19,17 +19,25 @@ class registry_test_access {
         auto& mutex = owner.mutex_;
         std::jthread poller;
         std::unique_lock gate(mutex);
+        std::unique_lock observation(mutex.observation_gate_);
         poller = std::jthread([&] {
-            mutex.event_.wait(event::inactive, std::memory_order_acquire);
+            {
+                std::unique_lock start(mutex.observation_gate_);
+                mutex.observation_changed_.wait(
+                    start, [&] { return mutex.event_.load(std::memory_order_relaxed) != event::inactive; });
+            }
             poll();
             mutex.signal(event::complete);
         });
-        mutex.event_.store(event::observing, std::memory_order_release);
-        mutex.event_.notify_all();
-        mutex.event_.wait(event::observing, std::memory_order_acquire);
+        mutex.event_.store(event::observing, std::memory_order_relaxed);
+        mutex.observation_changed_.notify_all();
+        mutex.observation_changed_.wait(
+            observation, [&] { return mutex.event_.load(std::memory_order_relaxed) != event::observing; });
         const bool completed = mutex.event_.load(std::memory_order_relaxed) == event::complete;
+        observation.unlock();
         gate.unlock();
         poller.join();
+        observation.lock();
         mutex.event_.store(event::inactive, std::memory_order_relaxed);
         return completed;
     }

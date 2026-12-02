@@ -43,6 +43,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A Direct3D 11 staging write map now maps plain `WRITE`. It requested `WRITE_DISCARD`, which Direct3D 11 accepts
   only on dynamic resources, so every staging write map failed with `D3D11MapResultException`.
   [Direct3D 11](KhaozEngine.Gpu.D3D11/README.md)
+- Direct3D 11 `UpdateTexture` writes staging texture rows at the mapped pitch so a later readback sees the upload.
+  [Direct3D 11](KhaozEngine.Gpu.D3D11/README.md)
 - Terrain splat, plain tile ground, relief and hex relief load compiled Slang shaders, including their motion,
   shadow visibility and ambient diffuse variants. Relief programs still load on demand.
   [Shader programs](docs/SHADERS.md#lit-ground)

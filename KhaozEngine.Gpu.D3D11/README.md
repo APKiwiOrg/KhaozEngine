@@ -1467,10 +1467,9 @@ its boundary W5.
   exact defect the design deletes. The ring allocator's `UpdateBuffer` is deliberately NOT a third one: it has
   no boundary of its own to be moved outside the lock, so rather than waiting for a busy segment it defers the
   write to a patch the next frame boundary applies, which is what makes a caller holding the lock legal there
-  instead of refused. The exception is the staging map above: `Map(READ)` on the immediate context is DEFINED
-  to wait until the GPU is done with that resource, which is exactly what makes a readback correct without an
-  explicit drain, and the wait is bounded by the work already submitted against that one resource rather than
-  by a frame. The alternative, mapping with `DO_NOT_WAIT` and spinning outside the lock, trades a bounded wait
+  instead of refused. The exception is the staging map above. A blocking map on the immediate context waits
+  for the GPU's submitted use of that resource. This orders ordinary readback and staging uploads without an
+  explicit drain. Mapping with `DO_NOT_WAIT` and spinning outside the lock trades that resource wait
   for a spin that can starve. `TryReadBuffer` is the non-blocking read and the one place that waits on neither:
   it checks for an open map before trying the immediate-context lock. An open map refuses with
   `AlreadyMapped`, `Backend` and both map modes. It then tries the lock with `Monitor.TryEnter`,
@@ -1495,9 +1494,10 @@ nobody can triage. Shipping it properly is https://github.com/APKiwiOrg/KhaozEng
 recording touches device state by construction and one thread records. That arm narrows the contract rather than
 extending it.
 
-**No open ends left in this contract.** Device-level `UpdateTexture` takes the same short lock as
-`UpdateBuffer`, scoped to the write and never to a frame, and the staging clause is `D3D11StagingAccess`'s. Both
-are stated in the contract above rather than promised.
+Device-level `UpdateTexture` uses `UpdateSubresource` under the submit lock for non-staging textures.
+Staging uploads map the requested subresource and copy using its native row pitch. Each Map and Unmap takes the
+context lock, and the CPU row copy runs after the lock is released. An open map refuses the upload with
+`AlreadyMapped` and both map modes.
 
 ## Design
 

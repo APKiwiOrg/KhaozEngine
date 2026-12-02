@@ -50,14 +50,13 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     /// context is named by the Windows implementation rather than by this type, so the Vortice reference stops one
     /// class earlier and nothing else about the call site changes.</para>
     /// </summary>
-    internal sealed class D3D11StagingAccess
+    internal sealed partial class D3D11StagingAccess
     {
         readonly ID3D11StagingMemory _memory;
         readonly object _submitLock;
         readonly D3D11DeviceLossLatch? _loss;
 
-        /// <param name="memory">The five native calls. <see cref="D3D11ContextStagingMemory"/> over the device's
-        /// one immediate context in production, a recording fake in the lock tests.</param>
+        /// <param name="memory">Native calls through the device's immediate context.</param>
         /// <param name="submitLock">The device's single submit lock (decision W4). Not created here, for the same
         /// reason the ring allocator and the fence subsystem do not create theirs: there is exactly one of it and
         /// it belongs to the device.</param>
@@ -220,6 +219,20 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// </summary>
         internal MappedData Map(IGpuTexture staging, GpuMapMode mode)
         {
+            var (data, rowPitchBytes) = MapTexture(staging, mode, D3D11StagingMaps.Subresource);
+            try
+            {
+                return D3D11StagingMaps.ForTexture(data, rowPitchBytes, staging.Height);
+            }
+            catch
+            {
+                Unmap(staging);
+                throw;
+            }
+        }
+
+        (IntPtr Data, uint RowPitch) MapTexture(IGpuTexture staging, GpuMapMode mode, int subresource)
+        {
             ID3D11MappableResource texture = RequireTexture(staging);
             RequireMappable(texture.IsMappable, "texture");
 
@@ -228,10 +241,10 @@ namespace KhaozEngine.Gpu.D3D11.Internal
                 Maps.Open(staging, mode);
                 try
                 {
-                    int hresult = _memory.MapTexture(texture.MapTarget, mode, out IntPtr data,
+                    int hresult = _memory.MapTexture(texture.MapTarget, subresource, mode, out IntPtr data,
                         out uint rowPitchBytes);
                     D3D11StagingMaps.RequireMapped(hresult, _loss);
-                    return D3D11StagingMaps.ForTexture(data, rowPitchBytes, staging.Height);
+                    return (data, rowPitchBytes);
                 }
                 catch
                 {
@@ -242,14 +255,16 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         }
 
         /// <summary>Release a staging texture's mapping.</summary>
-        internal void Unmap(IGpuTexture staging)
+        internal void Unmap(IGpuTexture staging) => UnmapTexture(staging, D3D11StagingMaps.Subresource);
+
+        void UnmapTexture(IGpuTexture staging, int subresource)
         {
             ID3D11MappableResource texture = RequireTexture(staging);
 
             lock (_submitLock)
             {
                 Maps.Close(staging);
-                _memory.UnmapTexture(texture.MapTarget);
+                _memory.UnmapTexture(texture.MapTarget, subresource);
             }
         }
 

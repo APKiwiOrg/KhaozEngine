@@ -129,12 +129,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// </summary>
         internal static MappedData ForBuffer(IntPtr data, uint sizeInBytes) => new(data, sizeInBytes, sizeInBytes);
 
-        /// <summary>
-        /// <c>D3D11CalcSubresource</c> for the mip 0, layer 0 subresource every staging map on this seam names.
-        /// The seam's <c>Map(IGpuTexture, GpuMapMode)</c> carries no mip and no layer, exactly as
-        /// <c>ResolveTexture</c> carries none, so subresource zero is the whole of what can be asked for and the
-        /// constant is named rather than written as a literal at the call.
-        /// </summary>
+        /// <summary>Base mip and layer for the public staging map.</summary>
         internal const int Subresource = 0;
 
         /// <summary>The site name the device-loss latch records for this path. A constant rather than a literal at

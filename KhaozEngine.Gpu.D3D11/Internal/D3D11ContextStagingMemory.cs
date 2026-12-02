@@ -2,13 +2,12 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using Vortice.Direct3D11;
+using Vortice.Mathematics;
 
 namespace KhaozEngine.Gpu.D3D11.Internal
 {
     /// <summary>
-    /// THE SHIPPED <see cref="ID3D11StagingMemory"/>: <c>ID3D11DeviceContext.Map</c> and <c>Unmap</c> at
-    /// subresource 0, and nothing else. Five native calls, which is the entire point of the interface it
-    /// implements, and the same shape <see cref="D3D11BufferRingMemory"/> takes for the ring's two.
+    /// Native mapping and texture uploads through the immediate context.
     /// <para>
     /// THE <c>MappedSubresource</c> NEVER BECOMES A FIELD. It is a Vortice VALUE TYPE, and a field of one would
     /// make the CLR resolve the interop assembly merely to compute this type's layout, which puts Vortice on the
@@ -47,7 +46,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         {
             if (!KhaozEngineD3D11.IsPlatformSupported) throw D3D11PlatformGuard.NotOnThisPlatform("staging map");
 
-            return MapWindows(buffer, mode, doNotWait: false, out data, out _);
+            return MapWindows(buffer, D3D11StagingMaps.Subresource, mode, doNotWait: false, out data, out _);
         }
 
         /// <inheritdoc/>
@@ -55,7 +54,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         {
             if (!KhaozEngineD3D11.IsPlatformSupported) throw D3D11PlatformGuard.NotOnThisPlatform("staging map");
 
-            UnmapWindows(buffer);
+            UnmapWindows(buffer, D3D11StagingMaps.Subresource);
         }
 
         /// <inheritdoc/>
@@ -63,23 +62,32 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         {
             if (!KhaozEngineD3D11.IsPlatformSupported) throw D3D11PlatformGuard.NotOnThisPlatform("staging map");
 
-            return MapWindows(buffer, GpuMapMode.Read, doNotWait: true, out data, out _);
+            return MapWindows(buffer, D3D11StagingMaps.Subresource, GpuMapMode.Read, doNotWait: true, out data, out _);
         }
 
         /// <inheritdoc/>
-        public int MapTexture(object texture, GpuMapMode mode, out IntPtr data, out uint rowPitchBytes)
+        public int MapTexture(object texture, int subresource, GpuMapMode mode, out IntPtr data, out uint rowPitchBytes)
         {
             if (!KhaozEngineD3D11.IsPlatformSupported) throw D3D11PlatformGuard.NotOnThisPlatform("staging map");
 
-            return MapWindows(texture, mode, doNotWait: false, out data, out rowPitchBytes);
+            return MapWindows(texture, subresource, mode, doNotWait: false, out data, out rowPitchBytes);
         }
 
         /// <inheritdoc/>
-        public void UnmapTexture(object texture)
+        public void UnmapTexture(object texture, int subresource)
         {
             if (!KhaozEngineD3D11.IsPlatformSupported) throw D3D11PlatformGuard.NotOnThisPlatform("staging map");
 
-            UnmapWindows(texture);
+            UnmapWindows(texture, subresource);
+        }
+
+        /// <inheritdoc/>
+        public void UpdateTextureSubresource(object texture, int subresource, byte[] data, uint x, uint y,
+            uint width, uint height)
+        {
+            if (!KhaozEngineD3D11.IsPlatformSupported) throw D3D11PlatformGuard.NotOnThisPlatform("texture upload");
+
+            UpdateTextureWindows(texture, subresource, data, x, y, width, height);
         }
 
         /// <summary>The staging map mode. WRITE_DISCARD needs a dynamic resource, so a write maps plain WRITE.</summary>
@@ -95,15 +103,15 @@ namespace KhaozEngine.Gpu.D3D11.Internal
                 "Unmapped GpuMapMode in a native Direct3D 11 staging map."),
         };
 
-        // THE ONE NATIVE MAP, and the whole of what this type carries that a device-free test cannot reach.
         [MethodImpl(MethodImplOptions.NoInlining)]
         [SupportedOSPlatform("windows")]
-        int MapWindows(object resource, GpuMapMode mode, bool doNotWait, out IntPtr data, out uint rowPitchBytes)
+        int MapWindows(object resource, int subresource, GpuMapMode mode, bool doNotWait,
+            out IntPtr data, out uint rowPitchBytes)
         {
             // A local, never a field: a SharpGen value-type FIELD would resolve the interop assembly the moment
             // this type is loaded, and the load-path guard asserts process-wide that nothing pulls it in off
             // Windows.
-            var result = _context.Map(RequireResource(resource), D3D11StagingMaps.Subresource, ToMapMode(mode),
+            var result = _context.Map(RequireResource(resource), subresource, ToMapMode(mode),
                 doNotWait ? MapFlags.DoNotWait : MapFlags.None, out MappedSubresource mapped);
 
             // THE POINTER AND THE PITCH ARE READ ONLY ONCE THE RESULT IS KNOWN GOOD, because a failed map fills
@@ -123,8 +131,17 @@ namespace KhaozEngine.Gpu.D3D11.Internal
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         [SupportedOSPlatform("windows")]
-        void UnmapWindows(object resource)
-            => _context.Unmap(RequireResource(resource), D3D11StagingMaps.Subresource);
+        void UnmapWindows(object resource, int subresource)
+            => _context.Unmap(RequireResource(resource), subresource);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        [SupportedOSPlatform("windows")]
+        void UpdateTextureWindows(object texture, int subresource, byte[] data, uint x, uint y, uint width, uint height)
+        {
+            int rowPitch = data.Length / (int)height;
+            var region = new Box((int)x, (int)y, 0, (int)(x + width), (int)(y + height), 1);
+            _context.UpdateSubresource<byte>(data, RequireResource(texture), subresource, rowPitch, data.Length, region);
+        }
 
         // The one cast, at the Windows boundary. A resource this backend created answers ID3D11MappableResource
         // with its own native handle, so anything failing here is a wiring mistake inside the package rather than

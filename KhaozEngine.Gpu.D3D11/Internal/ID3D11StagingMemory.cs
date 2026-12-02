@@ -4,12 +4,12 @@ using KhaozEngine.Gpu.Internal;
 namespace KhaozEngine.Gpu.D3D11.Internal
 {
     /// <summary>
-    /// THE FIVE NATIVE CALLS A STAGING MAP IS MADE OF, behind an interface for the same reason
+    /// Native CPU resource transfers, behind an interface for the same reason
     /// <see cref="ID3D11RingMemory"/> and <see cref="ID3D11FenceTimeline"/> are: everything that can be WRONG
     /// about a staging map (which subresource it names, whether the pair is balanced, what the row pitch means,
     /// what a failed HRESULT does, and WHEN THE SUBMIT LOCK IS HELD) is engine logic, and it is tested by a plain
     /// <c>[Fact]</c> on macOS and Linux with a fake behind this interface. What is left on the far side is
-    /// <c>ID3D11DeviceContext.Map</c> and <c>Unmap</c>.
+    /// <c>ID3D11DeviceContext.Map</c>, <c>Unmap</c> and <c>UpdateSubresource</c>.
     /// <para>
     /// THE LOCK CONTRACT IS THE REASON THIS SEAM EXISTS AT ALL, rather than a tidiness argument. Decision W4 says
     /// staging <c>Map</c> and <c>Unmap</c> take the submit lock for the duration of that one call and nothing
@@ -66,19 +66,14 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// <param name="data">The mapped pointer, or <see cref="IntPtr.Zero"/> when the map did not succeed.</param>
         int TryMapBufferRead(object buffer, out IntPtr data);
 
-        /// <summary>
-        /// Map a staging TEXTURE at subresource 0, answering the <c>HRESULT</c>, the pointer, and the row pitch
-        /// the runtime CHOSE. The pitch is commonly larger than the packed row width, which is the whole reason
-        /// <see cref="MappedData.RowPitch"/> is on the seam, so it is reported rather than derived.
-        /// </summary>
-        /// <param name="texture">The native texture, object-typed for the reason the type remarks give.</param>
-        /// <param name="mode">The seam mode.</param>
-        /// <param name="data">The mapped pointer, or <see cref="IntPtr.Zero"/> when the map failed.</param>
-        /// <param name="rowPitchBytes">The runtime's chosen pitch, or zero when the map failed.</param>
-        int MapTexture(object texture, GpuMapMode mode, out IntPtr data, out uint rowPitchBytes);
+        /// <summary>Map the requested texture subresource and report the HRESULT, pointer and native row pitch.</summary>
+        int MapTexture(object texture, int subresource, GpuMapMode mode, out IntPtr data, out uint rowPitchBytes);
 
-        /// <summary>Release a staging texture's mapping.</summary>
-        void UnmapTexture(object texture);
+        /// <summary>Release the texture subresource's mapping.</summary>
+        void UnmapTexture(object texture, int subresource);
+
+        /// <summary>Upload packed rows to a non-staging texture subresource.</summary>
+        void UpdateTextureSubresource(object texture, int subresource, byte[] data, uint x, uint y, uint width, uint height);
     }
 
     /// <summary>
@@ -93,7 +88,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     /// A cast straight to <see cref="D3D11Buffer"/> is a cast to a Windows-only type, so a device-free test could
     /// never reach past it, and the "was this created staging?" check would have to travel with it. Asking the
     /// resource instead means a foreign backend's buffer is refused by name here, on every platform, and the
-    /// Windows residue stays the five native calls and nothing else.
+    /// Windows-specific context calls stay behind the native memory adapter.
     /// </para>
     /// </summary>
     internal interface ID3D11MappableResource

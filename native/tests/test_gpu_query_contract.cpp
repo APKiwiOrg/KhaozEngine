@@ -6,8 +6,6 @@
 
 #include <array>
 #include <bit>
-#include <chrono>
-#include <future>
 #include <memory>
 #include <thread>
 #include <vulkan/vulkan.h>
@@ -16,7 +14,25 @@ namespace khaoz::gpu {
 
 class registry_test_access {
   public:
-    static auto hold(handles& owner) { return std::unique_lock{owner.mutex_}; }
+    static bool completes_with_gate_held(handles& owner, auto poll) {
+        using event = registry_mutex::event;
+        auto& mutex = owner.mutex_;
+        std::jthread poller;
+        std::unique_lock gate(mutex);
+        poller = std::jthread([&] {
+            mutex.event_.wait(event::inactive, std::memory_order_acquire);
+            poll();
+            mutex.signal(event::complete);
+        });
+        mutex.event_.store(event::observing, std::memory_order_release);
+        mutex.event_.notify_all();
+        mutex.event_.wait(event::observing, std::memory_order_acquire);
+        const bool completed = mutex.event_.load(std::memory_order_relaxed) == event::complete;
+        gate.unlock();
+        poller.join();
+        mutex.event_.store(event::inactive, std::memory_order_relaxed);
+        return completed;
+    }
 };
 
 } // namespace khaoz::gpu
@@ -117,19 +133,10 @@ struct query_fixture {
     khaoz_gpu_diagnostic_read_result read_result{record<khaoz_gpu_diagnostic_read_result>()};
 };
 khaoz_status poll_before_registry_gate_release(query_fixture& live) {
-    std::promise<khaoz_status> status;
-    auto completion = status.get_future();
-    std::jthread poller;
-    auto gate = registry_test_access::hold(registry());
-    poller = std::jthread([&] { status.set_value(live.poll()); });
-
-    // The watchdog lets a blocked worker unwind after the gate is released.
-    const auto completed_while_held = completion.wait_for(std::chrono::seconds{30});
-    gate.unlock();
-    poller.join();
-    REQUIRE_MESSAGE(completed_while_held == std::future_status::ready,
-                    "The timestamp poll did not finish while the registry gate was held");
-    return completion.get();
+    khaoz_status status{};
+    const bool completed = registry_test_access::completes_with_gate_held(registry(), [&] { status = live.poll(); });
+    REQUIRE_MESSAGE(completed, "The timestamp poll attempted a blocking registry acquisition");
+    return status;
 }
 
 } // namespace

@@ -101,6 +101,8 @@ REQUIRED = {
             "DepthTransfersUseTheMappedRowPitch(format: R32Float, managed: True, uploadFromStaging: False)",
             "DepthTransfersUseTheMappedRowPitch(format: D32FloatS8UInt, managed: True, uploadFromStaging: False)",
             "DepthTransfersUseTheMappedRowPitch(format: D32FloatS8UInt, managed: True, uploadFromStaging: True)",
+            "CubeArrayShaderSamplesTheSecondCube(managed: False)",
+            "CubeArrayShaderSamplesTheSecondCube(managed: True)",
             "CubeAttachmentWritesTheFirstFaceOnly(managed: False)",
             "CubeAttachmentWritesTheFirstFaceOnly(managed: True)",
             "StorageAndSampledUsageCanShareATexture(managed: False)",

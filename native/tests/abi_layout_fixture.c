@@ -386,6 +386,7 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_gpu_abi_layout(uint32_t member) {
         offsetof(khaoz_gpu_dispatch_desc, group_count_y),
         offsetof(khaoz_gpu_dispatch_desc, group_count_z),
         sizeof(khaoz_gpu_handle),
+        KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE,
     };
     return member < sizeof(layout) / sizeof(layout[0]) ? layout[member] : 0;
 }

@@ -19,6 +19,14 @@ pixel_format color_format(uint32_t format) {
     return mapped;
 }
 
+[[noreturn]] void refuse_texture_format_usage(const khaoz_gpu_texture_desc& request) {
+    khaoz_gpu_refusal details{};
+    details.reason = abi_u32(KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE);
+    details.invalid_value = request.format;
+    details.required_usage = request.usage;
+    throw refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, "The adapter does not support this texture format and usage"};
+}
+
 uint32_t layer_count(const khaoz_gpu_texture_desc& request) {
     if ((request.usage & abi_u32(KHAOZ_GPU_TEXTURE_CUBEMAP)) == 0)
         return request.array_layers;
@@ -65,6 +73,8 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
     const bool storage = (desc.usage & storage_usage) != 0;
     const bool sampled = sampled_texture(desc.usage);
     const bool sampled_cube_array = sampled && cube && desc.array_layers > 1;
+    if (cube && desc.array_layers > 1 && owner.enabled_features.imageCubeArray == VK_FALSE)
+        refuse_texture_format_usage(desc);
     const bool multisampled = desc.sample_count != 1;
     if (multisampled && (desc.array_layers > 1 || desc.is_array != 0)) {
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE,
@@ -73,8 +83,7 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
     const bool invalid_samples = !std::has_single_bit(desc.sample_count) || desc.sample_count > 32 ||
                                  (multisampled && (desc.mip_levels != 1 || cube || staging_only || storage));
     if (invalid_samples || (!staging_only && (desc.usage & ~supported) != 0) || (color && depth) ||
-        (attachment && !owner.supports_attachment_format(desc)) ||
-        (sampled_cube_array && owner.enabled_features.imageCubeArray == VK_FALSE)) {
+        (attachment && !owner.supports_attachment_format(desc))) {
         refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
                "The candidate does not support this texture usage or sample count");
     }

@@ -55,8 +55,10 @@ internal sealed unsafe partial class CppGpuFactory
         };
         ulong handle;
         khaoz_gpu_refusal refusal;
-        Check(khaoz_gpu_texture_create(device.Handle, &desc, &handle, &refusal), in refusal,
-            nameof(CreateTexture), nameof(d), "texture");
+        int status = khaoz_gpu_texture_create(device.Handle, &desc, &handle, &refusal);
+        if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE)
+            throw VulkanTextureRefusals.Unsupported((GpuPixelFormat)refusal.invalid_value, (GpuTextureUsage)refusal.required_usage);
+        Check(status, in refusal, nameof(CreateTexture), nameof(d), "texture");
         return new CppGpuTexture(device, handle, d);
     }
 

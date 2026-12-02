@@ -270,7 +270,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         {
             Image = owner.Api.CreateImage(new VulkanImageSpec(
                 Width, Height, MipLevels, ArrayLayers, Format, Plan.DepthStencil, Plan.Usage, SampleCount,
-                Plan.Cubemap));
+                Plan.Cubemap, Usage));
 
             // OUTSIDE THE TRY, so the catch below can free it. See that catch for what a leak here would cost.
             VulkanMemoryAllocation allocation = default;

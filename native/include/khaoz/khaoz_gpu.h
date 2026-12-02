@@ -181,7 +181,9 @@ enum khaoz_gpu_reason {
     /* invalid_value: supplied span length, limit: required tick count. */
     KHAOZ_GPU_REASON_TIMESTAMP_OUTPUT = 116,
     /* binding: diagnostic reason, invalid_value: frozen features or read kind. */
-    KHAOZ_GPU_REASON_DIAGNOSTICS_UNAVAILABLE = 117
+    KHAOZ_GPU_REASON_DIAGNOSTICS_UNAVAILABLE = 117,
+    /* invalid_value: requested pixel format, required_usage: requested texture usage. */
+    KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE = 118
 };
 
 enum khaoz_gpu_loader_entry_point {

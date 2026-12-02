@@ -22632,8 +22632,9 @@ individual source samples. Use the device's `SupportedMsaaSampleCounts` to choos
 count. Both Vulkan providers resolve mip zero and layer zero outside rendering and preserve
 stored source samples for either overload.
 
-Both Vulkan providers index cube transfers by face, with six consecutive array layers
-per cube. A cube attachment binds mip zero and face zero. Mipmap generation blits all
+Both Vulkan providers enable cube arrays when the adapter supports `imageCubeArray`.
+A refusal identifies the requested format and usage. Cube transfers use face indices,
+with six consecutive array layers per cube. A cube attachment binds mip zero and face zero. Mipmap generation blits all
 layers of a supported single-sample color image. Depth uploads and copies address the
 depth plane, with a coupled layout transition for combined depth and stencil formats.
 D32S8 rows use four bytes per depth texel.

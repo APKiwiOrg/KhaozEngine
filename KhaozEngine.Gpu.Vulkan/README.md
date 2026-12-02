@@ -2023,8 +2023,9 @@ Diagnostic capture and pipeline reads refuse with `VulkanFeatureException`. The 
 a `DiagnosticReason`, the capture request when applicable and the pipeline handle on a read.
 Headless settings freeze the capture request before device creation.
 
-The candidate samples 2D arrays, cubemaps and cube arrays. Copy and upload indices address
-the actual layers, including six faces per cube. Framebuffers bind cube faces through a 2D view of
+Both Vulkan providers enable `imageCubeArray` on adapters that support it. Unsupported
+adapters refuse cube-array images with `TextureFormatUsageUnsupported`. Upload and copy
+indices address the actual layers, including six faces per cube. Framebuffers bind cube faces through a 2D view of
 mip zero and face zero. Storage textures use a separate mip-zero view over all layers. The adapter
 must admit the requested format and combined image usages.
 

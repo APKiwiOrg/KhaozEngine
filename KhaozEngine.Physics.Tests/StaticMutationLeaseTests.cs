@@ -14,10 +14,10 @@ public sealed partial class StaticMutationLeaseTests
     [Fact]
     public void AcquisitionAlonePreservesBothGenerationsAndCapturesTheCompleteOwner()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Vector3 origin = new(128, 32, -64);
         world.Rebase(origin);
-        long geometry = ReadGeneration(world), statics = world.StaticGeometryGeneration;
+        long geometry = ReadGeneration(world), statics = ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration;
 
         using (IPhysicsStaticMutationLease lease = Acquire(world))
         {
@@ -28,7 +28,7 @@ public sealed partial class StaticMutationLeaseTests
         }
 
         Assert.Equal(geometry, ReadGeneration(world));
-        Assert.Equal(statics, world.StaticGeometryGeneration);
+        Assert.Equal(statics, ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration);
     }
 
     [Theory]
@@ -36,22 +36,22 @@ public sealed partial class StaticMutationLeaseTests
     [InlineData(true)]
     public void StaticEditsKeepTheirExactRevisionHooksInsideAndOutsideTheLease(bool leased)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        long geometry = ReadGeneration(world), statics = world.StaticGeometryGeneration;
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        long geometry = ReadGeneration(world), statics = ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration;
         using (IPhysicsStaticMutationLease? lease = leased ? Acquire(world) : null)
         {
             StaticHandle handle = world.AddStatic(Box, Pose.At(new(2, 0, 0)));
-            Assert.Equal(statics + 1, world.StaticGeometryGeneration);
+            Assert.Equal(statics + 1, ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration);
             Assert.True(world.Raycast(Vector3.Zero, Vector3.UnitX, 4, out RayHit hit));
             Assert.Equal(handle, hit.Body);
             lease?.AssertCurrent();
             if (lease is not null) Assert.Equal(statics + 1, lease.StaticGeometryGeneration);
 
             world.RemoveStatic(handle);
-            Assert.Equal(statics + 2, world.StaticGeometryGeneration);
+            Assert.Equal(statics + 2, ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration);
             Assert.False(world.Raycast(Vector3.Zero, Vector3.UnitX, 4, out _));
             world.RemoveStatic(handle);
-            Assert.Equal(statics + 2, world.StaticGeometryGeneration);
+            Assert.Equal(statics + 2, ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration);
             lease?.AssertCurrent();
             if (lease is not null) Assert.Equal(statics + 2, lease.StaticGeometryGeneration);
         }
@@ -82,13 +82,13 @@ public sealed partial class StaticMutationLeaseTests
     [Fact]
     public void NestedMutationAndExplicitReadLeasesAreRefusedWithoutShorteningTheWriter()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
         using IPhysicsStaticMutationLease lease = Acquire(world);
         long statics = lease.StaticGeometryGeneration;
 
         Assert.Throws<InvalidOperationException>(() => Acquire(world));
-        Assert.Throws<InvalidOperationException>(world.AcquireQueryReadLease);
+        Assert.Throws<InvalidOperationException>(((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease);
         Assert.Throws<InvalidOperationException>(
             ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease);
         LeaseTestThread.AssertWaits(() => world.AddStatic(Box, Pose.Identity));
@@ -100,12 +100,12 @@ public sealed partial class StaticMutationLeaseTests
     [Fact]
     public void ReadLeaseHoldsOutAWriterUntilRelease()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        long statics = world.StaticGeometryGeneration;
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        long statics = ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration;
         using var attempting = new ManualResetEventSlim();
         using var published = new ManualResetEventSlim();
         LeaseTestThread? pending = null;
-        using (IPhysicsQueryLease read = world.AcquireQueryReadLease())
+        using (IPhysicsQueryLease read = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
         {
             // The worker has no other wait. Interrupting admission proves it reached the gate,
             // rather than assuming an unscheduled worker is blocked because a signal is absent.
@@ -123,19 +123,19 @@ public sealed partial class StaticMutationLeaseTests
             });
             LeaseTestThread.Await(attempting);
             Assert.False(published.IsSet);
-            Assert.Equal(statics, world.StaticGeometryGeneration);
+            Assert.Equal(statics, ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration);
             read.AssertCurrent();
         }
 
         pending.Join();
         LeaseTestThread.Await(published);
-        Assert.Equal(statics + 1, world.StaticGeometryGeneration);
+        Assert.Equal(statics + 1, ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration);
     }
 
     [Fact]
     public void ACompletedStaticEditHoldsReadersOutUntilMetadataPublication()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle? published = null;
         using var attempting = new ManualResetEventSlim();
         using var completed = new ManualResetEventSlim();
@@ -161,7 +161,7 @@ public sealed partial class StaticMutationLeaseTests
 
         void ReadPublished()
         {
-            using IPhysicsQueryLease read = world.AcquireQueryReadLease();
+            using IPhysicsQueryLease read = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
             Assert.NotNull(published);
             Assert.True(world.Raycast(Vector3.Zero, Vector3.UnitX, 4, out RayHit hit));
             Assert.Equal(published.Value, hit.Body);
@@ -172,7 +172,7 @@ public sealed partial class StaticMutationLeaseTests
     [Fact]
     public void WrongThreadCannotInspectOrReleaseTheWriter()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using IPhysicsStaticMutationLease lease = Acquire(world);
         LeaseTestThread.Start(() =>
         {
@@ -189,7 +189,7 @@ public sealed partial class StaticMutationLeaseTests
     [Fact]
     public void ExpiredLeaseCannotCertifyOrReleaseAReplacementLease()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         IPhysicsStaticMutationLease expired = Acquire(world);
         expired.Dispose();
         using (IPhysicsStaticMutationLease current = Acquire(world))
@@ -207,7 +207,7 @@ public sealed partial class StaticMutationLeaseTests
     [Fact]
     public void AComposingFailureReleasesTheWriterWithoutRollingBackItsEdits()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var failure = new InvalidOperationException("Metadata publication failed.");
         Action compose = () =>
         {
@@ -219,7 +219,7 @@ public sealed partial class StaticMutationLeaseTests
 
         LeaseTestThread.Start(() =>
         {
-            using IPhysicsQueryLease read = world.AcquireQueryReadLease();
+            using IPhysicsQueryLease read = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
             Assert.True(world.Raycast(Vector3.Zero, Vector3.UnitX, 4, out _));
             read.AssertCurrent();
         }).Join();
@@ -231,7 +231,7 @@ public sealed partial class StaticMutationLeaseTests
     [InlineData(true)]
     public void InvalidatedWriterRefusesUseButDisposalStillReleasesTheGate(bool disposeOwner)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         IPhysicsStaticMutationLease lease = Acquire(world);
         if (disposeOwner) world.Dispose();
         else world.Rebase(new(8, 16, -32));
@@ -247,7 +247,7 @@ public sealed partial class StaticMutationLeaseTests
     [Fact]
     public void FailedAcquisitionOnADisposedOwnerDoesNotLeakTheWriter()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.Dispose();
         Assert.Throws<ObjectDisposedException>(() => Acquire(world));
         LeaseTestThread.Start(world.Dispose).Join();
@@ -256,7 +256,7 @@ public sealed partial class StaticMutationLeaseTests
     [Fact]
     public void BorrowedViewsRetainReadCapabilitiesWithoutExposingMutation()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
         Assert.False(view is IPhysicsStaticMutationSource);
         using IPhysicsQueryLease read = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
@@ -265,12 +265,12 @@ public sealed partial class StaticMutationLeaseTests
         read.AssertCurrent();
     }
 
-    static IPhysicsStaticMutationLease Acquire(BepuPhysicsWorld world) =>
+    static IPhysicsStaticMutationLease Acquire(IPhysicsWorld world) =>
         Assert.IsAssignableFrom<IPhysicsStaticMutationSource>(world).AcquireStaticMutationLease();
 
-    static long ReadGeneration(BepuPhysicsWorld world)
+    static long ReadGeneration(IPhysicsWorld world)
     {
-        using IPhysicsQueryLease read = world.AcquireQueryReadLease();
+        using IPhysicsQueryLease read = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         return read.GeometryGeneration;
     }
 

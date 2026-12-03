@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Geometry;
 using Xunit;
 
@@ -302,8 +301,8 @@ public sealed class PhysicsCandidateIndexTests
     [Trait("Issue", "2053")]
     public void CurvedSourceAdmissionPrecedesBothSupportQueries(string source, float centerX, bool expectedAdmitted)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        using var lease = world.AcquireQueryReadLease();
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         long generation = lease.GeometryGeneration;
         var selection = new PhysicsSelection(generation, SourceWorld: world);
         var y = new FeaturePoint(FeatureNumber.Exact(0), source switch

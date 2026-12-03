@@ -11,5 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
+    <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
+    <Compile Include="../test-shared/PhysicsBackendWorlds.cs" Link="Physics/PhysicsBackendWorlds.cs" />
   </ItemGroup>
 </Project>

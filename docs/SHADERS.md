@@ -779,20 +779,22 @@ validated workgroup dimensions. Factories implement or forward the creation meth
 Inherited factory defaults throw `GpuCompiledShaderUnsupportedException`, derived from
 `NotSupportedException`, with `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`.
 
-- Vulkan hands each stage's SPIR-V to `vkCreateShaderModule` through the device's shared module cache, so two
-  programs with the same stage bytes share one module. The entry point is `main` because slangc names every
-  SPIR-V entry point `main` unless `-fvk-use-entrypoint-name` is passed, and the build step never passes it.
-  `CreateComputeShader(GpuComputeProgram)` loads the validated module byte for byte with default math and
-  reports the program's X, Y and Z workgroup sizes. The device retains the module until teardown. Compute
-  pipeline creation checks the program's bindings against the declared layouts before obtaining the native
-  pipeline layout.
+- Vulkan hands each stage's effective SPIR-V to `vkCreateShaderModule` through the device's shared module cache,
+  so two programs with the same effective stage bytes share one module. The entry point is `main` because
+  slangc names every SPIR-V entry point `main` unless `-fvk-use-entrypoint-name` is passed, and the build step
+  never passes it.
+  Default compute loads the validated module byte for byte. Managed Vulkan declares float controls before
+  creating a precise compute module. The shader reports the program's X, Y and Z workgroup sizes and the
+  device retains the module until teardown. Compute pipeline creation checks the program's bindings against
+  the declared layouts before obtaining the native pipeline layout.
 - Metal compiles each stage's bundled MSL at runtime with `newLibraryWithSource`, under the same pinned options
   as the GLSL path (language 3.2, fast math by default, preserve invariance off). It resolves each function
   by its bundled Slang entry point name. macOS caches compiled libraries across processes, so the bundle
-  contains source. `CreateComputeShader(GpuComputeProgram)` compiles one compute stage with default math and
-  retains the three baked workgroup dimensions for dispatch. Each graphics binding occupies both graphics
-  stages, and each compute binding occupies the compute stage alone. Buffer, texture and sampler indices
-  are independent. Metal refuses a bundled buffer index outside 0 through 15 with
+  contains source. `CreateComputeShader(GpuComputeProgram)` compiles one compute stage and retains the three
+  baked workgroup dimensions for dispatch. Default compute enables fast math. Precise compute disables it.
+  Each graphics binding occupies both graphics stages, and each compute binding occupies the compute stage
+  alone. Buffer, texture and sampler indices are independent. Metal refuses a bundled buffer index outside
+  0 through 15 with
   `MetalBundleBufferIndexOutOfRange` and two bindings sharing a slot in one argument table with
   `MetalResourceUseDuplicate`. Both refusals carry the program id as `Label`, plus `Set`, `Binding` and
   `ArgumentIndex`. Compute table refusals also carry `Stage`. The physical index collision refusal carries `Space`.
@@ -800,10 +802,13 @@ Inherited factory defaults throw `GpuCompiledShaderUnsupportedException`, derive
   from its Slang entry point name. Each stage's DXBC goes through the disk cache under its own key, which
   covers the stage's HLSL, entry point, profile and effective flags, so two programs with the same stage share
   one entry. The vertex input signature gets the same contiguous `TEXCOORD` check as a GLSL pair.
-  `CreateComputeShader(GpuComputeProgram)` uses the default compute math flags and exposes the three baked
-  workgroup dimensions. Shader creation queues the compile, and pipeline creation validates the layouts and
-  registers without joining it. Sharing a queued compute result also requires the same workgroup dimensions,
-  program id and variant, because the result carries the dimensions and FXC failures name the program.
+  `CreateComputeShader(GpuComputeProgram)` exposes the three baked workgroup dimensions. Default compute uses
+  the ordinary FXC flags. Precise compute adds IEEE strictness. Shader creation queues the compile, and
+  pipeline creation validates the layouts and registers without joining it. Sharing a queued compute result
+  also requires the same workgroup dimensions, program id and variant, because the result carries the
+  dimensions and FXC failures name the program.
+
+See [precise compute math](#precise-compute-math) for how each backend applies the bundle's precision flag.
 
 ### The binding rule
 
@@ -946,8 +951,8 @@ A manifest program with `"vertexPreciseMath": true` gets the same precise policy
   are what the driver compiles, and keeps the bundled bytes as the stage source.
 - A Vulkan device without float controls refuses the program with `GpuShaderPolicyUnsupportedException` and
   reason `FloatControlsUnavailable`.
-- Metal compiles the precise vertex stage with fast math off, as it does a precise GLSL vertex stage. Every
-  other stage keeps fast math on.
+- Metal compiles the precise vertex stage with fast math off, as it does a precise GLSL vertex stage.
+  Its fragment stage keeps fast math on.
 - Direct3D 11 compiles the precise vertex stage with the FXC `IeeeStrictness` flag, as it does a precise GLSL
   vertex stage. The flag is part of that stage's cache key.
 

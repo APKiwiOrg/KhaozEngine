@@ -31,6 +31,19 @@ public sealed class MetalSuiteSelectionTests
         Assert.Equal(MetalTestProvider.Variable, refusal.ParamName);
     }
 
+    [Theory]
+    [InlineData("8", 8)]
+    [InlineData("10", 10)]
+    [InlineData("11", 11)]
+    public void NativeIdentityPreservesTheAppleGpuFamily(string value, int expected)
+    {
+        var identity = CppMetalIdentity.ReadObservation(default, "MetalDeviceClass", "MTLDebugDevice");
+        identity = CppMetalIdentity.ReadObservation(identity, "MetalDeviceAppleFamily", value);
+
+        Assert.Equal("MTLDebugDevice", identity.DeviceClass);
+        Assert.Equal(expected, identity.AppleFamily);
+    }
+
     [GpuFact]
     public void SelectedMetalDeviceReportsImplementedCapabilities()
     {

@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
@@ -27,6 +28,15 @@ internal static unsafe class CppMetalIdentity
         }
     }
 
+    internal static MetalDeviceIdentity ReadObservation(MetalDeviceIdentity identity, string? kind, string? value)
+    {
+        if (kind == "MetalDeviceClass" && value is not null)
+            return identity with { DeviceClass = value };
+        if (kind == "MetalDeviceAppleFamily" && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int family))
+            return identity with { AppleFamily = family };
+        return identity;
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static void Receive(void* context, uint isError, int code, sbyte* name, sbyte* text)
     {
@@ -35,10 +45,7 @@ internal static unsafe class CppMetalIdentity
             if (isError != 0) return;
             string? kind = Marshal.PtrToStringUTF8((nint)name);
             string? value = Marshal.PtrToStringUTF8((nint)text);
-            if (kind == "MetalDeviceClass" && value is not null)
-                _identity = _identity with { DeviceClass = value };
-            else if (kind == "MetalDeviceAppleFamily" && value is { Length: 1 } && value[0] is >= '0' and <= '9')
-                _identity = _identity with { AppleFamily = value[0] - '0' };
+            _identity = ReadObservation(_identity, kind, value);
         }
         catch (Exception)
         {

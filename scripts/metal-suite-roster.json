@@ -326,6 +326,7 @@
   ],
   "device_free_cases": {
     "KhaozEngine.Render.Tests": [
+      "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.NativeIdentityPreservesTheAppleGpuFamily",
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.RegistrationSelectsOnlyAnExplicitCandidate",
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.ProviderSelectionComesFromOneExplicitValue",
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.TestProcessCannotSelectBothProviders",

@@ -7,6 +7,8 @@
 #include <objc/runtime.h>
 
 #include <algorithm>
+#include <charconv>
+#include <limits>
 #include <string_view>
 #include <utility>
 
@@ -70,15 +72,18 @@ class device final : public gpu::backend_device {
         const gpu::validation_delivery delivery{owner};
         const auto* name = object_getClassName(reinterpret_cast<id>(device_.get()));
         request.validation_sink(request.validation_context, 0, 0, "MetalDeviceClass", name);
-        char family[] = {'0', '\0'};
-        for (unsigned value = 9; value > 0; --value) {
-            const auto feature = static_cast<MTL::GPUFamily>(MTL::GPUFamilyApple1 + value - 1);
-            if (device_->supportsFamily(feature)) {
-                family[0] = static_cast<char>('0' + value);
+        constexpr auto first = static_cast<unsigned>(MTL::GPUFamilyApple1);
+        constexpr auto last = static_cast<unsigned>(MTL::GPUFamilyApple11);
+        unsigned family = 0;
+        for (unsigned feature = last; feature >= first; --feature) {
+            if (device_->supportsFamily(static_cast<MTL::GPUFamily>(feature))) {
+                family = feature - first + 1;
                 break;
             }
         }
-        request.validation_sink(request.validation_context, 0, 0, "MetalDeviceAppleFamily", family);
+        char text[std::numeric_limits<unsigned>::digits10 + 2]{};
+        static_cast<void>(std::to_chars(text, text + sizeof(text) - 1, family));
+        request.validation_sink(request.validation_context, 0, 0, "MetalDeviceAppleFamily", text);
     }
 
   private:

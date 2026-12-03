@@ -208,7 +208,8 @@ system default GPU. Its frame depth freezes at creation. Requests for native dia
 per-device validation receive typed refusals. Apple API validation is a process launch setting.
 When a caller supplies a validation sink, the Metal creator delivers the actual device's
 Objective-C class and highest Apple GPU family as informational observations during successful
-creation. The diagnostic names are `MetalDeviceClass` and `MetalDeviceAppleFamily`. The strings
+creation. The family number is decimal. The diagnostic names are `MetalDeviceClass` and
+`MetalDeviceAppleFamily`. The strings
 are borrowed for each callback, and callback delivery happens outside the device registry lock.
 `khaoz_gpu_device_describe_v3` reports the adapter name with rendering, transfer, synchronization,
 compute and diagnostic capabilities clear. Destroying the device revokes its token and releases

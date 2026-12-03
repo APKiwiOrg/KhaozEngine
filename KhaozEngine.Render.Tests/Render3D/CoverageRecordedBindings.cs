@@ -28,7 +28,7 @@ internal sealed class CoverageRecordedBindings(CoverageMultiActorFixture fixture
         int marker = fixture.Root.Host.Table.Representatives.ToArray().Select((r, i) => (r, i)).First(p => p.r >= 0).i;
         foreach (var dispatch in fixture.Commands.ComputeBindings)
         {
-            if (fixture.Root.Device.ComputeSource(dispatch.Pipeline) != CoverageCarryShaders.Kernels[1].Source) continue;
+            if (fixture.Root.Device.ComputeProgram(dispatch.Pipeline).Id != "coverage.carry-transport") continue;
             var resources = Set(dispatch.Sets[0].Set).Resources;
             var table = MemoryMarshal.Cast<byte, uint>(fixture.Root.Device.InitialBytes((IGpuBuffer)resources[4]));
             uint value = table[groupCount + marker];
@@ -40,7 +40,7 @@ internal sealed class CoverageRecordedBindings(CoverageMultiActorFixture fixture
         var outputs = new Dictionary<MotionKey, Output>();
         foreach (var dispatch in fixture.Commands.ComputeBindings)
         {
-            if (fixture.Root.Device.ComputeSource(dispatch.Pipeline) != CoverageCarryShaders.Kernels[4].Source) continue;
+            if (fixture.Root.Device.ComputeProgram(dispatch.Pipeline).Id != "coverage.carry-publish") continue;
             var resources = Set(dispatch.Sets[0].Set).Resources;
             var frames = (IGpuBuffer)resources[1];
             uint[] words = MemoryMarshal.Cast<byte, uint>(Read(frames, 0, frames.SizeInBytes, dispatch.DrawOrdinal)).ToArray();

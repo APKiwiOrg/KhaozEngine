@@ -1,5 +1,10 @@
 {
   "programs": [
+    { "id": "coverage.carry-basis", "source": "carry-basis.slang", "compute": "computeMain", "computePreciseMath": true },
+    { "id": "coverage.carry-gather", "source": "carry-gather.slang", "compute": "computeMain", "computePreciseMath": true },
+    { "id": "coverage.carry-publish", "source": "carry-publish.slang", "compute": "computeMain", "computePreciseMath": true },
+    { "id": "coverage.carry-skin", "source": "carry-skin.slang", "compute": "computeMain", "computePreciseMath": true },
+    { "id": "coverage.carry-transport", "source": "carry-transport.slang", "compute": "computeMain", "computePreciseMath": true },
     { "id": "coverage.cascade", "source": "cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "vertexPreciseMath": true,
       "variants": [{ "name": "", "defines": { "KHAOZ_PRESCALED_DISSOLVE": "1" } }] },
     { "id": "coverage.cascade-dissolve", "source": "cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "vertexPreciseMath": true,

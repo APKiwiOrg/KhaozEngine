@@ -151,6 +151,8 @@ internal sealed class GpuPerfTimestampTestDevice : IGpuDevice, IGpuResourceFacto
     public IGpuComputeShader CreateComputeShaderFromSpirv(string c) => (ProgramFactory ?? _inner.Factory).CreateComputeShaderFromSpirv(c);
     public IGpuComputeShader CreateComputeShaderFromSpirv(string c, GpuShaderCompileOptions options)
         => (ProgramFactory ?? _inner.Factory).CreateComputeShaderFromSpirv(c, options);
+    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
+        => (ProgramFactory ?? _inner.Factory).CreateComputeShader(program);
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => _inner.Factory.CreateGraphicsPipeline(d);
     public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d) => (ProgramFactory ?? _inner.Factory).CreateComputePipeline(d);
     public bool TryReadBuffer(IGpuBuffer staging, IGpuFence completion, uint offsetBytes, Span<byte> destination)

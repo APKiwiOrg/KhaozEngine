@@ -311,17 +311,13 @@ raw coordinates, directions and later intermediates without assuming normalized 
 palette returns `UnsupportedTransform` before dispatch and uses ordinary current skin. This can refuse
 a finite reference result. It neither clamps the pose nor fabricates a GPU raw record.
 
-Carry and pulling graphics variants request the public `GpuShaderCompileOptions(PreciseMath: true)`
-and author GLSL `precise` operations. The option preserves operation order and disables the applicable
-backend fast-math/contraction optimizations. Default shader compilation and cache identity are unchanged.
-Metal's pinned precise add, subtract and multiply helpers use `[[clang::always_inline]]` instead of
-`[[clang::optnone]]` to avoid unoptimized per-operation calls. Fast math remains disabled, and the
-signed-zero corrections and helper bodies stay fixed. Unknown helper forms still refuse compilation.
-Unsupported precise requests refuse through the existing typed shader/capability families. Graphics
-owners publish readiness only after successful construction and CPU compilation, and release partial resources on failure.
-A sticky graphics refusal also suppresses coverage rebuilds when ordinary temporal, HDR or MSAA outputs change. This is not
-a promise of identical transcendental or denormal behavior on all devices. See the
-[GPU precision contract](USING-KHAOZENGINE.md#precise-compute-and-vertex-arithmetic).
+The [compiled carry programs](SHADERS.md#coverage-carry) set `computePreciseMath`. Pulled graphics
+set `vertexPreciseMath`. Each stage preserves the rounding required by that path, and Metal carries
+explicit rounding boundaries where native compilation could otherwise fuse operations. Unsupported
+requests refuse through the typed shader capability contract, and a candidate becomes available
+after its deferred shader work completes. A sticky graphics refusal suppresses coverage rebuilds
+when ordinary temporal, HDR or MSAA outputs change. See the
+[GPU precision contract](USING-KHAOZENGINE.md#precise-compute-and-vertex-arithmetic) for backend behavior.
 
 Deferred backends expose the CPU-only join through `IGpuShaderSet.EnsureCompilationReady` and its compute
 sibling. Coverage queues each cold batch first. All graphics owners are constructed before joining their

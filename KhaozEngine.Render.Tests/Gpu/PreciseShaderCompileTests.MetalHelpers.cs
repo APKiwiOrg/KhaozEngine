@@ -43,16 +43,17 @@ namespace KhaozEngine.Tests.Gpu
 
         [Theory]
         [MemberData(nameof(CarryKernels))]
-        public void CarryKernelsShipInlinablePreciseMetalHelpers(int stage)
+        public void CarryKernelsShipPreciseMetalArithmetic(int stage)
         {
-            var kernel = CoverageCarryShaders.Kernels[stage];
-            byte[] spirv = SpirvFrontEnd.ToSpirv(kernel.Source, GpuShaderStages.Compute, kernel.Name, Precise);
-            string emitted = SpirvCrossCompile.ComputeToMsl(spirv, options: Precise).ComputeSource;
-            var built = MetalShaderBuild.Compute(kernel.Source, null, options: Precise);
-            Assert.Equal(emitted, built.Program.StageOf(MetalShaderStage.Compute).Msl);
-            Assert.Equal(SpirvLocalSize.Parse(spirv, kernel.Name), (built.X, built.Y, built.Z));
-            // Publication copies float words and reduces integer bounds, so it emits no arithmetic helpers.
-            AssertInlinableHelpers(emitted, expectHelpers: kernel.Name != "CoverageCarryPublish");
+            var program = CoverageCarryKernelTests.Program(stage);
+            var built = MetalBundledProgram.Msl(program);
+            string emitted = built.StageOf(MetalShaderStage.Compute).Msl;
+            Assert.Equal(program.Compute.Msl, emitted);
+            Assert.Equal(SpirvLocalSize.Parse(program.Compute.Spirv.ToArray(), program.Id),
+                (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ));
+            if (stage == 4) Assert.DoesNotContain("fma(", emitted);
+            else Assert.Contains("fma(", emitted);
+            Assert.DoesNotContain("[[clang::optnone]]", emitted);
         }
 
         void AssertInlinableHelpers(string msl, bool expectHelpers = true)

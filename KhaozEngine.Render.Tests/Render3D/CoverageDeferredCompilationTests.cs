@@ -34,7 +34,7 @@ public sealed class CoverageDeferredCompilationTests
         };
         bool variant = owner.StartsWith("variant", StringComparison.Ordinal);
         using var fixture = new CoveragePublicationFixture(deferred: true,
-            deferredFailure: owner == "compute" ? static (_, fragment) => fragment is null : null);
+            deferredFailure: owner == "compute" ? static program => program.Id == "coverage.carry-basis" : null);
         fixture.Scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
         fixture.Begin(); fixture.Scene.AddLight(Vector3.UnitY, Color.White, 10, 1, LightShadow.Dynamic);
         fixture.Record(); fixture.Submit();

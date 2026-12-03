@@ -56,7 +56,6 @@ with the final blit's vertical flip and uses the transition's cover as its opaci
 the same flip to align its motion target with the final image and tests the background sentinel in the U channel.
 The temporal resolve and its supporting passes use the shared bundled fullscreen vertex stage.
 GLSL graphics programs go through `CreateShadersFromSpirv`.
-The GLSL coverage carry kernels use `CreateComputeShaderFromSpirv`.
 
 ### Atmosphere and backgrounds
 
@@ -258,6 +257,33 @@ draw's first corner to find the index. Pull set 1 on cascades and set 2 elsewher
 records, static indices, dynamic draw uniform and previous records in order. Uniform slots are 256
 bytes apart with an 80-byte bound range. Model motion reads the preceding submitted records using
 the previous base and matrix, or uses the current matrix when seeding correspondence.
+
+### Coverage carry
+
+The coverage bundle provides five precise compute programs. Each dispatch uses groups of 64 threads
+along X. The frame header supplies the stride in 32-bit words.
+
+| Dispatch | Program | Frame stride word | Additional binding |
+| --- | --- | --- | --- |
+| Skin | `coverage.carry-skin` | 1 | |
+| Transport | `coverage.carry-transport` | 3 | CarryTable at 4, read-only |
+| Basis | `coverage.carry-basis` | 4 | |
+| Gather | `coverage.carry-gather` | 3 | |
+| Publish | `coverage.carry-publish` | 3 | CovCurrent at 4, read-write |
+
+Set 0 holds CovStatic and CovFrame at slots 0 and 1, read-only, and CovWork and CovResults at slots 2
+and 3, read-write. The reflected layout includes every declared slot. An entry can omit an unused
+slot from its emitted code and keeps the original indices of the remaining arguments. The shaders declare byte-address storage, so Transport uses `t2` for its additional
+binding and Publish uses `u2`.
+
+The carry owner resolves all five bundle keys, creates layouts, shaders and pipelines, and joins
+deferred shader creation before making any pipeline available to recording. A capability refusal
+uses ordinary skinning. A failed candidate releases through the scene's retirement queue if setup
+cannot be drained.
+
+Gather records position failures with an integer OR. Publish selects one complete surface per actor
+and reduces its ordered unsigned bound words. The workgroup barriers include tail lanes. Native
+direction math preserves the product rounding before each add or subtract, including on Metal.
 
 ### Ocean FFT
 

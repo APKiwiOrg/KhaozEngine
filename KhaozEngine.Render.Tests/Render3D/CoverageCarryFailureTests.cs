@@ -1,11 +1,79 @@
 using System;
 using System.Linq;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
 
 public sealed class CoverageCarryFailureTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Unexpected_compile_failure_rolls_back_the_entire_candidate(bool drainFails)
+    {
+        using var fixture = new CoverageCarryGpuFixture();
+        var error = new InvalidOperationException();
+        fixture.Device.RefuseDrain = drainFails;
+        fixture.Device.FinishCompilation = program =>
+        {
+            if (program.Id == "coverage.carry-basis") throw error;
+        };
+
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(
+            () => fixture.Batch.TryAcquireOutput(fixture.Actor, out _, out _)));
+        Assert.False(fixture.Batch.DeviceRefused);
+        var candidate = fixture.Device.StageResources.ToArray();
+        Assert.NotEmpty(candidate);
+        Assert.All(candidate, resource => Assert.Equal(!drainFails, resource.Disposed));
+        fixture.Device.RefuseDrain = false;
+        fixture.Retired.FlushAll();
+        Assert.All(candidate, resource => Assert.True(resource.Disposed));
+
+        fixture.Device.FinishCompilation = null;
+        fixture.Stage();
+        var replacement = fixture.Device.StageResources.Except(candidate).ToArray();
+        Assert.NotEmpty(replacement);
+        Assert.All(replacement, resource => Assert.False(resource.Disposed));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Failed_setup_upload_keeps_the_recorded_buffer_alive_until_the_scene_drains(bool grow)
+    {
+        using var fixture = new CoverageCarryGpuFixture();
+        if (grow)
+        {
+            fixture.Stage();
+            fixture.Batch.CommitSubmitted(null);
+        }
+        int prior = fixture.Batch.CommittedSlot(fixture.Actor);
+        var error = new InvalidOperationException();
+        FakeBuffer? pending = null;
+        fixture.Device.RefuseDrain = true;
+        fixture.Device.FinishUpload = buffer =>
+        {
+            pending = (FakeBuffer)buffer;
+            throw error;
+        };
+
+        Assert.Same(error, Assert.Throws<InvalidOperationException>(() =>
+        {
+            if (grow) fixture.Batch.Reserve(3, 0, 0, 0);
+            else fixture.Batch.TryAcquireOutput(fixture.Actor, out _, out _);
+        }));
+        Assert.NotNull(pending);
+        Assert.False(pending.Disposed);
+        Assert.Equal(prior, fixture.Batch.CommittedSlot(fixture.Actor));
+        fixture.Device.RefuseDrain = false;
+        fixture.Retired.FlushAll();
+        Assert.True(pending.Disposed);
+
+        fixture.Device.FinishUpload = null;
+        fixture.Stage();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

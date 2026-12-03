@@ -33,7 +33,7 @@ internal static class CoverageArithmeticSpirvAudit
             if (opcode == 56) function = 0;
             offset += length;
         }
-        uint Id(string name) => names.Single(pair => pair.Value.StartsWith(name + "(", StringComparison.Ordinal)).Key;
+        uint Id(string name) => names.Single(pair => pair.Value == name).Key;
         uint flush = Id("covF");
         int missing = 0, arithmetic = 0;
         foreach (var body in bodies)

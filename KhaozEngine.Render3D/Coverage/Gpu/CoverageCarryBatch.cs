@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D;
 
@@ -127,22 +128,16 @@ internal sealed class CoverageCarryBatch : IDisposable, IGpuFrameCompletionConsu
         var bindings = new CoverageCarryGroupResources[groups.Count];
         var leases = new CoverageCarryHistoryLease[actors.Count];
         var resets = new uint[checked(ac * 8)];
-        var fresh = unsupported ? null : new CoverageCarrySurface(device, SlotsPerActor, ac, sc, vc, tc);
-        try
+        using var construction = new ResourceConstruction(device.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
+        var fresh = unsupported ? null : construction.Own(new CoverageCarrySurface(device, SlotsPerActor, ac, sc, vc, tc));
+        for (int i = 0; i < groups.Count; i++) bindings[i] = construction.Own(groups[i].Allocate(ac, fresh!, layouts));
+        for (int i = 0; i < actors.Count; i++)
         {
-            for (int i = 0; i < groups.Count; i++) bindings[i] = groups[i].Allocate(ac, fresh!, layouts);
-            for (int i = 0; i < actors.Count; i++)
-            {
-                device.UpdateBuffer(fresh!.Work, CoverageCarryLayout.Bytes(actors[i].WorkBase), actors[i].WorkHeader);
-                leases[i] = new(fresh, retired);
-            }
-            actors.EnsureCapacity(ac); groups.EnsureCapacity(ac);
+            device.UpdateBuffer(fresh!.Work, CoverageCarryLayout.Bytes(actors[i].WorkBase), actors[i].WorkHeader);
+            leases[i] = new(fresh, retired);
         }
-        catch
-        {
-            foreach (var binding in bindings) binding?.Dispose();
-            fresh?.Dispose(); throw;
-        }
+        actors.EnsureCapacity(ac); groups.EnsureCapacity(ac);
+        construction.Commit();
         for (int i = 0; i < groups.Count; i++) groups[i].Adopt(bindings[i], retired);
         for (int i = 0; i < actors.Count; i++) actors[i].FrameLease = leases[i];
         retired.Retire(storage); storage = fresh;
@@ -387,18 +382,20 @@ internal sealed class CoverageCarryBatch : IDisposable, IGpuFrameCompletionConsu
         CoverageCarryGroup? group = null;
         foreach (var candidate in groups)
             if (ReferenceEquals(candidate.Table, owner.Binding.Table) && candidate.Bones == owner.InverseBind.Length) { group = candidate; break; }
+        using var construction = group is null
+            ? new ResourceConstruction(device.WaitForIdle, ConstructionRollback.ReleaseThrough(retired)) : null;
         if (group is null)
         {
-            group = new(device, owner);
-            try { group.Reserve(actorCapacity, storage!, layouts, retired); }
-            catch { group.Dispose(); throw; }
-            groups.Add(group);
+            group = construction!.Own(new CoverageCarryGroup(device, owner, retired));
+            group.Reserve(actorCapacity, storage!, layouts, retired);
         }
         if (reusable >= 0)
         {
             var old = actors[reusable];
             actor = new(owner, group, SlotsPerActor, old.WorkBase, old.SurfaceBase, old.ResultBase, storage!, retired);
             device.UpdateBuffer(storage!.Work, CoverageCarryLayout.Bytes(actor.WorkBase), actor.WorkHeader);
+            if (construction is not null) groups.Add(group);
+            construction?.Commit();
             actors[reusable] = actor;
             if (!ReferenceEquals(old.Group, group) && !actors.Exists(a => ReferenceEquals(a.Group, old.Group)))
             { groups.Remove(old.Group); retired.Retire(old.Group); }
@@ -407,6 +404,8 @@ internal sealed class CoverageCarryBatch : IDisposable, IGpuFrameCompletionConsu
         actor = new(owner, group, SlotsPerActor, (uint)workWords, checked((uint)vertices * (uint)SlotsPerActor * 16),
             (uint)actors.Count * 8, storage!, retired);
         device.UpdateBuffer(storage!.Work, CoverageCarryLayout.Bytes(actor.WorkBase), actor.WorkHeader);
+        if (construction is not null) groups.Add(group);
+        construction?.Commit();
         actors.Add(actor);
         sources += t.SourceVertexCount; vertices += t.VertexCount; triangles += t.TriangleCount;
         workWords = checked(workWords + CoverageCarryLayout.WorkWords(1, t.SourceVertexCount, t.VertexCount, t.TriangleCount));
@@ -416,23 +415,40 @@ internal sealed class CoverageCarryBatch : IDisposable, IGpuFrameCompletionConsu
     {
         if (pipelinesReady) return true;
         if (unsupported) return false;
+        var programs = new GpuComputeProgram[CoverageCarryShaders.StageCount];
+        for (int stage = 0; stage < programs.Length; stage++)
+            programs[stage] = Render3DShaderBundle.GetCompute(CoverageCarryShaders.Kernels[stage].ProgramId);
         try
         {
-            for (int stage = 0; stage < CoverageCarryShaders.StageCount; stage++)
-            {
-                layouts[stage] = device.Factory.CreateResourceLayout(CoverageCarryLayout.Resources(stage));
-                shaders[stage] = device.Factory.CreateComputeShaderFromSpirv(CoverageCarryShaders.Kernels[stage].Source, CoverageCarryShaders.Options);
-                pipelines[stage] = device.Factory.CreateComputePipeline(new(shaders[stage], layouts[stage]));
-            }
-            foreach (var shader in shaders) shader.EnsureCompilationReady();
+            BuildPipelines(programs);
             pipelinesReady = true; return true;
         }
         catch (Exception error) when (error is NotSupportedException or ShaderValidationException)
         {
-            for (int i = 0; i < CoverageCarryShaders.StageCount; i++) { pipelines[i]?.Dispose(); shaders[i]?.Dispose(); layouts[i]?.Dispose(); }
-            Array.Clear(pipelines); Array.Clear(shaders); Array.Clear(layouts);
             unsupported = true; return false;
         }
+    }
+
+    void BuildPipelines(GpuComputeProgram[] programs)
+    {
+        using var construction = new ResourceConstruction(device.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
+        var factory = device.Factory;
+        var candidateLayouts = new IGpuResourceLayout[programs.Length];
+        var candidateShaders = new IGpuComputeShader[programs.Length];
+        var candidatePipelines = new IGpuComputePipeline[programs.Length];
+        for (int stage = 0; stage < programs.Length; stage++)
+        {
+            candidateLayouts[stage] = construction.Own(factory.CreateResourceLayout(CoverageCarryLayout.Resources(stage)));
+            candidateShaders[stage] = construction.Own(factory.CreateComputeShader(programs[stage]));
+            candidatePipelines[stage] = construction.Own(factory.CreateComputePipeline(
+                new(candidateShaders[stage], candidateLayouts[stage])));
+        }
+        foreach (var shader in candidateShaders) shader.EnsureCompilationReady();
+        foreach (var shader in candidateShaders) shader.EnsureDeviceReady();
+        construction.Commit();
+        candidateLayouts.CopyTo(layouts, 0);
+        candidateShaders.CopyTo(shaders, 0);
+        candidatePipelines.CopyTo(pipelines, 0);
     }
     static bool Refuse(SkinnedHostCoverage owner, CoverageFailureCode code, out CoverageFailure failure, int count = 0, int limit = 0)
     { failure = new(code, owner.Topology.HostIdentity, 0, 0, count, limit); return false; }

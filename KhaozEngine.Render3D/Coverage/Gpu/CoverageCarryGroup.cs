@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D;
 
@@ -15,27 +16,23 @@ internal sealed class CoverageCarryGroup : IDisposable
     internal uint[] FrameWords = [];
     internal int Active;
     readonly IGpuDevice device;
-    internal CoverageCarryGroup(IGpuDevice device, SkinnedHostCoverage owner)
+    internal CoverageCarryGroup(IGpuDevice device, SkinnedHostCoverage owner, GpuRetireQueue retired)
     {
         this.device = device; Table = owner.Binding.Table; Topology = owner.Topology;
         Bones = owner.InverseBind.Length; FrameStride = CoverageCarryLayout.FrameWords(Bones);
-        IGpuBuffer? host = null, table = null, indices = null;
-        try
+        using var construction = new ResourceConstruction(device.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
+        Static = ReadOnly(CoverageCarryUpload.Host(Topology, Bones));
+        TableBuffer = ReadOnly(CoverageCarryUpload.Table(Table));
+        Indices = ReadOnly(Topology.Indices);
+        construction.Commit();
+
+        IGpuBuffer ReadOnly(ReadOnlySpan<uint> words)
         {
-            uint[] words = CoverageCarryUpload.Host(Topology, Bones);
-            host = ReadOnly(words);
-            table = ReadOnly(CoverageCarryUpload.Table(Table));
-            indices = ReadOnly(Topology.Indices);
-            Static = host; TableBuffer = table; Indices = indices;
+            var buffer = construction.Own(device.Factory.CreateBuffer(new(CoverageCarryLayout.Bytes(words.Length),
+                GpuBufferUsage.StructuredBufferReadOnly, 4)));
+            device.UpdateBuffer(buffer, 0, words);
+            return buffer;
         }
-        catch { indices?.Dispose(); table?.Dispose(); host?.Dispose(); throw; }
-    }
-    IGpuBuffer ReadOnly(ReadOnlySpan<uint> words)
-    {
-        var buffer = device.Factory.CreateBuffer(new(CoverageCarryLayout.Bytes(words.Length),
-            GpuBufferUsage.StructuredBufferReadOnly, 4));
-        try { device.UpdateBuffer(buffer, 0, words); return buffer; }
-        catch { buffer.Dispose(); throw; }
     }
     internal void Reserve(int actors, CoverageCarrySurface storage, IGpuResourceLayout[] layouts, GpuRetireQueue retired)
         => Adopt(Allocate(actors, storage, layouts), retired);

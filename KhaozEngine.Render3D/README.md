@@ -2208,7 +2208,8 @@ Forward those descriptors with the captured palette and transforms. Altered or s
 [attachment coverage adapter](../KhaozEngine.Attachments.Render3D/README.md#table-coverage-preparation)
 provides complete equipment snapshots and the explicit uncovered-current-pose fallback contract.
 
-The internal `CoverageCarryBatch` records five compute dispatches with the precise position policy: current-pose skinning,
+The internal `CoverageCarryBatch` records five [compiled compute dispatches](../docs/SHADERS.md#coverage-carry)
+with the precise position policy: current-pose skinning,
 frozen refinement and scalar transport, face basis construction, ordered attribute gathering,
 then final publication with tight bounds. Uncovered records are complete before refinement reports a
 failure. Gathering writes private complete candidates and actor error flags. The final dispatch reads the

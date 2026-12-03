@@ -77,6 +77,11 @@ namespace KhaozEngine.Tests.Gpu
                     (GpuResourceKind.StructuredBufferReadWrite, MetalIndexSpace.Buffer, 2),
                     (GpuResourceKind.TextureReadWrite, MetalIndexSpace.Texture, 0),
                 ],
+                "coverage.carry-skin" or "coverage.carry-basis" or "coverage.carry-gather" => CarrySlots(),
+                "coverage.carry-transport" =>
+                    [.. CarrySlots(), (GpuResourceKind.StructuredBufferReadOnly, MetalIndexSpace.Buffer, 4)],
+                "coverage.carry-publish" =>
+                    [.. CarrySlots(), (GpuResourceKind.StructuredBufferReadWrite, MetalIndexSpace.Buffer, 4)],
                 _ => throw new ArgumentOutOfRangeException(nameof(id), id, "No expected Metal binding table is defined."),
             };
 
@@ -102,8 +107,18 @@ namespace KhaozEngine.Tests.Gpu
 
             var stage = Assert.Single(built.Stages);
             Assert.Equal(MetalShaderStage.Compute, stage.Stage);
-            Assert.Equal(ResourceAttributes(stage.Msl), actual.Length);
+            // Carry uses a shared layout with slots that individual entries leave unused.
+            if (!id.StartsWith("coverage.carry-", StringComparison.Ordinal))
+                Assert.Equal(ResourceAttributes(stage.Msl), actual.Length);
         }
+
+        static (GpuResourceKind Kind, MetalIndexSpace Space, int Index)[] CarrySlots() =>
+        [
+            (GpuResourceKind.StructuredBufferReadOnly, MetalIndexSpace.Buffer, 0),
+            (GpuResourceKind.StructuredBufferReadOnly, MetalIndexSpace.Buffer, 1),
+            (GpuResourceKind.StructuredBufferReadWrite, MetalIndexSpace.Buffer, 2),
+            (GpuResourceKind.StructuredBufferReadWrite, MetalIndexSpace.Buffer, 3),
+        ];
 
         [Fact]
         public void EveryShippedProgram_ResolvesEveryEmittedArgumentThroughItsDecorations()

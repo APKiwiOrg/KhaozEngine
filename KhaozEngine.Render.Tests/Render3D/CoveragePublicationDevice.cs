@@ -13,12 +13,13 @@ internal sealed class CoveragePublicationDevice : IGpuDevice, IGpuResourceFactor
     readonly FakeGpuDevice inner;
     readonly Dictionary<IGpuBuffer, byte[]> initialBuffers = [];
     internal ReadOnlySpan<byte> InitialBytes(IGpuBuffer buffer) => initialBuffers[buffer];
-    internal string ComputeSource(IGpuComputePipeline pipeline) => ((ComputePipeline)(pipeline is CoverageDeferredComputePipeline deferred ? deferred.Inner : pipeline)).Source;
+    internal GpuComputeProgram ComputeProgram(IGpuComputePipeline pipeline)
+        => ((ComputePipeline)(pipeline is CoverageDeferredComputePipeline deferred ? deferred.Inner : pipeline)).Program;
     readonly List<CoverageCarryTestDevice.Fence> fences = [];
     internal bool AutoComplete = true, RefusePrecise, FailSubmission;
     internal Func<GpuShaderProgram, bool>? RefuseVertex;
     internal bool DeferCoverageCompilation;
-    internal Func<string, string?, bool>? FailDeferredCompilation;
+    internal Func<GpuComputeProgram, bool>? FailDeferredCompilation;
     internal Func<GpuShaderProgram, bool>? FailDeferredGraphicsCompilation;
     internal Action? BeforeDeferredGraphicsJoin;
     internal readonly List<CoverageDeferredCompilation> DeferredPrograms = [];
@@ -88,13 +89,13 @@ internal sealed class CoveragePublicationDevice : IGpuDevice, IGpuResourceFactor
         if (options.PreciseMath) RequirePrecise(GpuShaderStages.Vertex);
         return CreateShadersFromSpirv(vertex, fragment);
     }
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => new ComputeShader(source);
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source, GpuShaderCompileOptions options)
+    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => throw new NotSupportedException();
+    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
     {
-        if (options.PreciseMath) RequirePrecise(GpuShaderStages.Compute);
-        var shader = new ComputeShader(source);
-        if (!DeferCoverageCompilation || !options.PreciseMath) return shader;
-        var deferred = new CoverageDeferredComputeShader(shader, FailDeferredCompilation?.Invoke(source, null) == true);
+        if (program.PreciseMath) RequirePrecise(GpuShaderStages.Compute);
+        var shader = new ComputeShader(program);
+        if (!DeferCoverageCompilation || !program.PreciseMath) return shader;
+        var deferred = new CoverageDeferredComputeShader(shader, FailDeferredCompilation?.Invoke(program) == true);
         DeferredPrograms.Add(deferred);
         return deferred;
     }
@@ -109,20 +110,20 @@ internal sealed class CoveragePublicationDevice : IGpuDevice, IGpuResourceFactor
     }
     public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
     {
-        if (d.Shader is not CoverageDeferredComputeShader deferred) return new ComputePipeline(((ComputeShader)d.Shader).Source);
-        return new CoverageDeferredComputePipeline(new ComputePipeline(((ComputeShader)deferred.Inner).Source), deferred);
+        if (d.Shader is not CoverageDeferredComputeShader deferred) return new ComputePipeline(((ComputeShader)d.Shader).Program);
+        return new CoverageDeferredComputePipeline(new ComputePipeline(((ComputeShader)deferred.Inner).Program), deferred);
     }
     public IGpuCommandList CreateCommandList() => new NullGpuCommandList();
     public IGpuFence CreateFence()
     { var fence = new CoverageCarryTestDevice.Fence(); fences.Add(fence); return fence; }
-    sealed class ComputePipeline(string source) : IGpuComputePipeline
-    { internal string Source { get; } = source; public void Dispose() { } }
-    sealed class ComputeShader(string source) : IGpuComputeShader
+    sealed class ComputePipeline(GpuComputeProgram program) : IGpuComputePipeline
+    { internal GpuComputeProgram Program { get; } = program; public void Dispose() { } }
+    sealed class ComputeShader(GpuComputeProgram program) : IGpuComputeShader
     {
-        internal string Source { get; } = source;
-        public uint ThreadGroupSizeX => 64;
-        public uint ThreadGroupSizeY => 1;
-        public uint ThreadGroupSizeZ => 1;
+        internal GpuComputeProgram Program { get; } = program;
+        public uint ThreadGroupSizeX => Program.ThreadGroupSizeX;
+        public uint ThreadGroupSizeY => Program.ThreadGroupSizeY;
+        public uint ThreadGroupSizeZ => Program.ThreadGroupSizeZ;
         public void Dispose() { }
     }
 }

@@ -22,7 +22,7 @@ internal sealed class CoveragePublicationFixture : IDisposable
     internal readonly List<CoveragePassEvidence> Evidence = [];
 
     internal CoveragePublicationFixture(int participants = 8, bool compute = true, bool completion = true, bool precise = true,
-        bool deferred = false, Func<string, string?, bool>? deferredFailure = null, int maxColorAttachments = 4)
+        bool deferred = false, Func<GpuComputeProgram, bool>? deferredFailure = null, int maxColorAttachments = 4)
     {
         Device = new(compute, completion, maxColorAttachments)
         { RefusePrecise = !precise, DeferCoverageCompilation = deferred, FailDeferredCompilation = deferredFailure };

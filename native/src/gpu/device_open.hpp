@@ -1,0 +1,32 @@
+#pragma once
+
+#include "khaoz/khaoz_gpu.h"
+
+namespace khaoz::gpu {
+
+inline constexpr uint32_t default_frames_in_flight = 3;
+
+struct device_open_options {
+    uint32_t frames_in_flight;
+    uint32_t diagnostic_features{};
+};
+
+using device_creator = khaoz_gpu_handle (*)(const khaoz_gpu_device_desc&, device_open_options);
+
+khaoz_gpu_handle unavailable_metal_device(const khaoz_gpu_device_desc&, device_open_options);
+
+khaoz_status create_device_v2(const khaoz_gpu_device_diagnostic_desc* input, khaoz_gpu_handle* id,
+                              khaoz_gpu_refusal* refusal, device_creator open_metal) noexcept;
+
+} // namespace khaoz::gpu
+
+namespace khaoz::vulkan {
+khaoz_gpu_handle open_gpu_device(const khaoz_gpu_device_desc& request, gpu::device_open_options options);
+}
+
+#if defined(__APPLE__)
+namespace khaoz::metal {
+khaoz_gpu_handle open_gpu_device(const khaoz_gpu_device_desc& request, gpu::device_open_options options);
+void destroy_gpu_device(khaoz_gpu_handle owner);
+} // namespace khaoz::metal
+#endif

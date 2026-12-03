@@ -1,0 +1,5 @@
+find_library(metal_framework Metal REQUIRED)
+find_library(foundation_framework Foundation REQUIRED)
+target_include_directories(khaoz_native_objects SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/metal-cpp")
+target_sources(khaoz_native_objects PRIVATE device.cpp metal_cpp.cpp)
+target_link_libraries(khaoz_native_objects PRIVATE "${metal_framework}" "${foundation_framework}" objc)

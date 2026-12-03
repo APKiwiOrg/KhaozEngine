@@ -1,4 +1,5 @@
 #include "dispatch.hpp"
+#include "gpu/legacy_vulkan.hpp"
 #include "resource_set_bind.hpp"
 
 using namespace khaoz::gpu;
@@ -6,8 +7,8 @@ using namespace khaoz::vulkan;
 
 // The C ABI validates the kinds and owner of the fixed-width handles.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_pipeline(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
-                                                        khaoz_gpu_handle pipeline, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_set_pipeline(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                          khaoz_gpu_handle pipeline, khaoz_gpu_refusal* refusal) {
     return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, commands);
         work->set_pipeline(registry().get<graphics_pipeline>(owner, pipeline, KHAOZ_GPU_KIND_GRAPHICS_PIPELINE));
@@ -15,11 +16,13 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_pipeline(khaoz_gpu_handle owner, 
 }
 
 // The C ABI validates the kinds and owner of the fixed-width handles.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_graphics_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
-                                                                     khaoz_gpu_handle set_id, uint32_t slot,
-                                                                     uint32_t dynamic_offset,
-                                                                     khaoz_gpu_refusal* refusal) {
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
+khaoz_status khaoz::vulkan::legacy::commands_set_graphics_resource_set(khaoz_gpu_handle owner,
+                                                                       khaoz_gpu_handle commands,
+                                                                       khaoz_gpu_handle set_id, uint32_t slot,
+                                                                       uint32_t dynamic_offset,
+                                                                       khaoz_gpu_refusal* refusal) {
+    // NOLINTEND(bugprone-easily-swappable-parameters)
     return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto list = commands_for(owner, commands);
         std::shared_ptr<resource_set> set;
@@ -33,8 +36,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_graphics_resource_set(khaoz_gpu_h
 
 // The C ABI validates the kinds and owner of the fixed-width handles.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_scissor(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
-                                                       const khaoz_gpu_scissor_desc* rect, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_set_scissor(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                         const khaoz_gpu_scissor_desc* rect,
+                                                         khaoz_gpu_refusal* refusal) {
     return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, commands);
         work->set_scissor(descriptor(rect));
@@ -43,16 +47,16 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_scissor(khaoz_gpu_handle owner, k
 
 // The C ABI validates the kinds and owner of the fixed-width handles.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_full_scissor(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
-                                                            khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_set_full_scissor(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                              khaoz_gpu_refusal* refusal) {
     return with_commands({owner, commands}, refusal,
                          [&](auto&, auto&) { require_recording(owner, commands)->set_full_scissor(); });
 }
 
 // The C ABI validates the kinds and owner of the fixed-width handles.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_draw(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
-                                                const khaoz_gpu_draw_desc* draw, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_draw(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                  const khaoz_gpu_draw_desc* draw, khaoz_gpu_refusal* refusal) {
     return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, commands);
         work->draw(descriptor(draw));

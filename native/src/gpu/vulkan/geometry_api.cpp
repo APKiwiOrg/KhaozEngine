@@ -1,4 +1,5 @@
 #include "dispatch.hpp"
+#include "gpu/legacy_vulkan.hpp"
 
 namespace {
 
@@ -26,9 +27,9 @@ void require_usage(const buffer& resource, khaoz_gpu_buffer_usage usage) {
 
 // The C ABI validates fixed-width handles and offsets by role.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_vertex_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
-                                                             khaoz_gpu_handle id, uint32_t slot, uint32_t offset,
-                                                             khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_set_vertex_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                               khaoz_gpu_handle id, uint32_t slot, uint32_t offset,
+                                                               khaoz_gpu_refusal* refusal) {
     return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto list = commands_for(owner, commands);
         const auto resource = buffer_for(owner, id);
@@ -49,9 +50,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_vertex_buffer(khaoz_gpu_handle ow
 
 // The C ABI validates fixed-width handles and offsets by role.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_index_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
-                                                            khaoz_gpu_handle id, uint32_t format, uint32_t offset,
-                                                            khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_set_index_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                              khaoz_gpu_handle id, uint32_t format, uint32_t offset,
+                                                              khaoz_gpu_refusal* refusal) {
     return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto list = commands_for(owner, commands);
         const auto resource = buffer_for(owner, id);
@@ -68,9 +69,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_index_buffer(khaoz_gpu_handle own
 
 // The C ABI validates the kind and owner of each fixed-width handle.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_draw_indexed(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
-                                                        const khaoz_gpu_draw_indexed_desc* draw,
-                                                        khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_draw_indexed(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                          const khaoz_gpu_draw_indexed_desc* draw,
+                                                          khaoz_gpu_refusal* refusal) {
     return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, commands);
         work->draw_indexed(descriptor(draw));

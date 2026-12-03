@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 from native_source import NATIVE, pack_source_identity
-from native_notices import MissingVendorNotice
+from native_notices import MissingVendorNotice, render_notices
 from native_stage import LIBRARIES
 from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands
 from qualified_build import verify_build
@@ -226,6 +226,26 @@ add_library(khaoz_native SHARED core.c "${code}")
             with self.assertRaises(ValueError):
                 MERGE(parts, refused, domains, source)
             self.assertFalse(refused.exists())
+
+    def test_metal_header_input_requires_the_osx_arm64_notice(self):
+        with tempfile.TemporaryDirectory() as temp:
+            native = Path(temp)
+            shutil.copyfile(NATIVE / "areas.txt", native / "areas.txt")
+            shutil.copytree(NATIVE / "notices", native / "notices")
+            vendor = native / "third_party/metal-cpp"
+            vendor.mkdir(parents=True)
+            shutil.copyfile(NATIVE / "third_party/metal-cpp/LICENSE.txt", vendor / "LICENSE.txt")
+            rid = "osx-arm64"
+            entries = {rid: {"notice_inputs": ["third_party/metal-cpp/Metal/MTLDevice.hpp"]}}
+            self.assertIn(b"[osx-arm64] third_party/metal-cpp/LICENSE.txt", render_notices(native, {"gpu"}, entries))
+
+            manifest = native / "notices/gpu.json"
+            data = json.loads(manifest.read_text())
+            del data["metal-cpp"]
+            manifest.write_text(json.dumps(data))
+            with self.assertRaises(MissingVendorNotice) as failure:
+                render_notices(native, {"gpu"}, entries)
+            self.assertEqual((failure.exception.rid, failure.exception.component), (rid, "metal-cpp"))
 
     def test_selected_domain_notices_follow_qualified_components_per_rid(self):
         with tempfile.TemporaryDirectory() as temp:

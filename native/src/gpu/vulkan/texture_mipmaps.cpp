@@ -1,3 +1,4 @@
+#include "gpu/legacy_vulkan.hpp"
 #include "texture_mipmap_admission.hpp"
 
 namespace khaoz::vulkan {
@@ -32,8 +33,8 @@ void recording::generate_mipmaps(const std::shared_ptr<texture>& target) {
 
 // The ABI checks the fixed-width handles against their kinds and owner.
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_generate_mipmaps(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
-                                                            khaoz_gpu_handle target_id, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_generate_mipmaps(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                              khaoz_gpu_handle target_id, khaoz_gpu_refusal* refusal) {
     // NOLINTEND(bugprone-easily-swappable-parameters)
     using namespace khaoz;
     using namespace khaoz::vulkan;

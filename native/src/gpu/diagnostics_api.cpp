@@ -1,7 +1,6 @@
 #include "backend_device.hpp"
 #include "dispatch.hpp"
 #include "validation_delivery.hpp"
-#include "vulkan/device_open.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -16,13 +15,6 @@ namespace {
     details.invalid_value = flags;
     details.binding = KHAOZ_GPU_DIAGNOSTIC_BACKEND_UNAVAILABLE;
     throw refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, "Pipeline diagnostic capture is unavailable"};
-}
-
-[[noreturn]] void refuse_backend(uint32_t backend) {
-    khaoz_gpu_refusal details{};
-    details.reason = KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE;
-    details.invalid_value = backend;
-    throw refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, "The selected GPU backend is unavailable"};
 }
 
 struct budget_range {
@@ -97,30 +89,6 @@ diagnostic_read backend_device::read_pipeline_diagnostics(const diagnostic_reque
 } // namespace khaoz::gpu
 
 using namespace khaoz::gpu;
-
-khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_device_diagnostic_desc* input, khaoz_gpu_handle* id,
-                                                   khaoz_gpu_refusal* refusal) {
-    return call(refusal, [&] {
-        const auto& request = descriptor(input);
-        static_cast<void>(descriptor(&request.legacy));
-        auto& token = output(id);
-        token = 0;
-        constexpr auto features =
-            abi_u32(KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA) | abi_u32(KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS);
-        if (request.legacy.validation > abi_u32(KHAOZ_GPU_VALIDATION_PROBE) ||
-            request.backend > abi_u32(KHAOZ_GPU_BACKEND_METAL) || (request.diagnostic_features & ~features) != 0)
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
-                   "Invalid diagnostic device options");
-        const auto frames_in_flight =
-            request.frames_in_flight == 0 ? khaoz::vulkan::default_frames_in_flight : request.frames_in_flight;
-        if (!khaoz::vulkan::valid_frames_in_flight(frames_in_flight))
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
-                   "Invalid GPU device frame settings");
-        if (request.backend != abi_u32(KHAOZ_GPU_BACKEND_VULKAN))
-            refuse_backend(request.backend);
-        token = khaoz::vulkan::open_gpu_device(request.legacy, {frames_in_flight, request.diagnostic_features});
-    });
-}
 
 namespace {
 

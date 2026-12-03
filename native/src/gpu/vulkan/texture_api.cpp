@@ -1,4 +1,5 @@
 #include "dispatch.hpp"
+#include "gpu/legacy_vulkan.hpp"
 #include "staging_texture_write.hpp"
 #include "texture.hpp"
 
@@ -69,8 +70,8 @@ void require_distinct_plane(const texture& source, texture_plane a, const textur
 
 } // namespace
 
-khaoz_status KHAOZ_CALL khaoz_gpu_texture_create(khaoz_gpu_handle owner, const khaoz_gpu_texture_desc* desc,
-                                                 khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::texture_create(khaoz_gpu_handle owner, const khaoz_gpu_texture_desc* desc,
+                                                   khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device, auto& lock) {
         output(id) = 0;
         const auto& request = descriptor(desc);
@@ -84,9 +85,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_create(khaoz_gpu_handle owner, const k
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_gpu_texture_update(khaoz_gpu_handle owner, khaoz_gpu_handle id,
-                                                 const khaoz_gpu_texture_region* region, const void* data,
-                                                 uint32_t length, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::texture_update(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                   const khaoz_gpu_texture_region* region, const void* data,
+                                                   uint32_t length, khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device, auto& lock) {
         const auto& request = descriptor(region);
         auto target = texture_for(owner, id);
@@ -141,10 +142,10 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_update(khaoz_gpu_handle owner, khaoz_g
 
 // The ABI checks the fixed-width handles against their kinds and owner.
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
-                                                        khaoz_gpu_handle source_id, khaoz_gpu_handle target_id,
-                                                        const khaoz_gpu_texture_copy_desc* region,
-                                                        khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_copy_texture(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                          khaoz_gpu_handle source_id, khaoz_gpu_handle target_id,
+                                                          const khaoz_gpu_texture_copy_desc* region,
+                                                          khaoz_gpu_refusal* refusal) {
     // NOLINTEND(bugprone-easily-swappable-parameters)
     return with_commands({owner, commands}, refusal, [&](auto& device, auto& lock) {
         auto work = require_recording(owner, commands);
@@ -207,9 +208,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_texture(khaoz_gpu_handle owner, 
 
 // The ABI fixes the handle and map mode widths, and validates both.
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_gpu_handle id,
-                                                  khaoz_gpu_handle fence_id, uint32_t mode,
-                                                  khaoz_gpu_texture_mapping* mapping, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::texture_try_map(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                    khaoz_gpu_handle fence_id, uint32_t mode,
+                                                    khaoz_gpu_texture_mapping* mapping, khaoz_gpu_refusal* refusal) {
     // NOLINTEND(bugprone-easily-swappable-parameters)
     return with_owner(owner, refusal, [&] {
         output(mapping) = {};
@@ -260,8 +261,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_texture_try_map(khaoz_gpu_handle owner, khaoz_
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_gpu_texture_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id,
-                                                khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::texture_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                  khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto&, auto&) {
         const auto target = texture_for(owner, id);
         const auto& staging = staging_for(*target, id);

@@ -11,8 +11,12 @@ class backend_device;
 
 class handles {
   public:
-    khaoz_gpu_handle add_device(std::shared_ptr<backend_device> device) {
-        return add(0, KHAOZ_GPU_KIND_DEVICE, std::move(device));
+    khaoz_gpu_handle add_device(const std::shared_ptr<backend_device>& device);
+
+    bool is_metal_device(khaoz_gpu_handle id) const noexcept {
+        const auto record = slots_.inspect(id);
+        return record && record->owner == 0 && record->kind() == abi_u32(KHAOZ_GPU_KIND_DEVICE) &&
+               record->has(handle_flag::metal_device);
     }
 
     template <class T> khaoz_gpu_handle add(khaoz_gpu_handle owner, khaoz_gpu_kind kind, std::shared_ptr<T> value) {
@@ -121,7 +125,8 @@ class handles {
             if ((current & static_cast<uint16_t>(handle_flag::device_lost)) != 0 ||
                 (!update.lost && (current >> 32u) != 0))
                 return;
-        } while (!properties.compare_exchange_weak(current, failure));
+        } while (!properties.compare_exchange_weak(
+            current, failure | (current & static_cast<uint16_t>(handle_flag::metal_device))));
     }
 
     std::shared_ptr<void> remove(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
@@ -132,6 +137,7 @@ class handles {
 
     std::vector<std::shared_ptr<void>> detach_device(khaoz_gpu_handle id) {
         std::lock_guard lock(mutex_);
+        inspect(0, id, KHAOZ_GPU_KIND_DEVICE);
         auto children = slots_.remove_owned(id);
         slots_.remove(id);
         return children;

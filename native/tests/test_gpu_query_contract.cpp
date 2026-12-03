@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "gpu/backend_device.hpp"
+#include "gpu/device_open.hpp"
 #include "gpu/dispatch.hpp"
 #include "gpu/validation_delivery.hpp"
 #include "gpu_mutex_observation.hpp"
@@ -238,6 +239,18 @@ TEST_SUITE("GpuQueryContract") {
         CHECK(live.resolve_result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_PENDING));
         CHECK(live.resolve_result.period_bits == 0);
         CHECK(live.ticks == std::array<uint64_t, 3>{99, 99, 99});
+    }
+
+    TEST_CASE("LegacyFencePollRoutesWithoutWaitingForTheRegistryGate") {
+        query_fixture live;
+        khaoz_status status{};
+        uint32_t signaled{1};
+        const auto poll = [&] { status = khaoz_gpu_fence_signaled(live.owner, live.fence, &signaled, &live.refusal); };
+        REQUIRE(registry_test_access::completes_with_gate_held(registry(), poll));
+        CHECK(status == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
+        CHECK(live.refusal.subject == live.owner);
+        CHECK(signaled == 0);
     }
 
     TEST_CASE("TimestampPollRefusesPublishedDeviceLoss") {
@@ -506,7 +519,11 @@ TEST_SUITE("GpuQueryContract") {
         desc.backend = KHAOZ_GPU_BACKEND_METAL;
         khaoz_gpu_handle device{123};
         khaoz_gpu_refusal refusal{};
+#if defined(__APPLE__)
+        CHECK(create_device_v2(&desc, &device, &refusal, unavailable_metal_device) == KHAOZ_ERROR_UNSUPPORTED);
+#else
         CHECK(khaoz_gpu_device_create_v2(&desc, &device, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+#endif
         CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE));
         CHECK(refusal.invalid_value == abi_u32(KHAOZ_GPU_BACKEND_METAL));
         CHECK(device == 0);

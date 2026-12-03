@@ -9,7 +9,7 @@ target_link_libraries(khaoz_native_gpu_deps PUBLIC ${CMAKE_DL_LIBS})
 target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
 target_sources(khaoz_native_objects PRIVATE
     shader_api.cpp compute_api.cpp frame_boundary_api.cpp capability_api.cpp resolve_api.cpp
-    timestamp_api.cpp diagnostics_api.cpp
+    timestamp_api.cpp diagnostics_api.cpp device_api.cpp legacy_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
     vulkan/adapter.cpp vulkan/device.cpp vulkan/device_activity.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
     vulkan/submission.cpp vulkan/frame_boundary.cpp vulkan/validation.cpp
@@ -24,6 +24,10 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp
     vulkan/texture_mipmaps.cpp vulkan/texture_resolve.cpp vulkan/texture_support.cpp vulkan/timestamp_pool.cpp
     vulkan/pipeline_diagnostics.cpp vulkan/pipeline_diagnostic_json.cpp)
+
+if(APPLE)
+    add_subdirectory(metal)
+endif()
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
@@ -65,7 +69,8 @@ if(BUILD_TESTING)
         TimestampCommandRejectsStaleToken TimestampCommandRejectsWrongKind
         TimestampPollRejectsStaleToken TimestampPollRejectsWrongKind
         DiagnosticReadRejectsStaleToken DiagnosticReadRejectsWrongKind
-        TimestampPollDoesNotWaitForTheRegistryGate TimestampPollRefusesPublishedDeviceLoss
+        TimestampPollDoesNotWaitForTheRegistryGate LegacyFencePollRoutesWithoutWaitingForTheRegistryGate
+        TimestampPollRefusesPublishedDeviceLoss
         TimestampPollRefusesLossDiscoveredByTheBackend TimestampPollPrioritizesValidationReentry
         TimestampPollKeepsDeviceLossAheadOfAnotherPublishedFault
         DiagnosticReadPrioritizesValidationReentry DiagnosticReadRejectsUnboundedEnumeration
@@ -101,6 +106,7 @@ if(BUILD_TESTING)
 
     add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp
         ../../tests/test_gpu_multisampling.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
+        ../../tests/test_gpu_legacy_routing.cpp
         ../../tests/test_gpu_compute.cpp ../../tests/test_gpu_shader_access.cpp
         ../../tests/test_gpu_mipmaps.cpp ../../tests/test_gpu_texture_parity.cpp ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp ../../tests/test_gpu_vertex_reflection.cpp
         ../../tests/test_gpu_descriptor_pools.cpp ../../tests/test_gpu_timestamps.cpp vulkan/descriptor_pools.cpp vulkan/resource_layout.cpp
@@ -172,7 +178,14 @@ if(BUILD_TESTING)
     add_gpu_case(gpu.Abi.RefusesCaseOnlyFilter Abi descriptorSize)
     set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
-    add_gpu_suite(Device HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
+    if(APPLE)
+        foreach(case MetalDeviceOpensHeadlesslyWithOnlyImplementedCapabilities MetalLegacyRoutesRefuseUnsupportedOperations
+            MetalDeviceRefusesFrozenDiagnosticRequests)
+            khaoz_add_doctest("gpu.Metal.${case}" 1 TARGET khaoz_native_gpu_tests
+                --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")
+        endforeach()
+    endif()
+    add_gpu_suite(Device LegacyRoutesRefuseDestroyedAndWrongKindOwners HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
         TimestampBatchesResolveAfterCompletionAndKeepTheirTerminalValue PipelineMetadataReportsCaptureWasNotRequested
         GraphicsPipelineV2RequiresAWitnessAndLegacyCreationStillWorks
         ResolveRejectsInactiveRecordingForMatchingTextures

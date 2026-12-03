@@ -110,15 +110,18 @@ class DeleteConfirmationTests(unittest.TestCase):
         sleep.start()
         self.addCleanup(sleep.stop)
 
-    def test_a_dropped_delete_answered_by_404_counts_as_deleted(self):
-        api = scripted_api([
-            ("GET", "/rate_limit", BUDGET),
-            ("DELETE", VERSION_PATH, ConnectionResetError()),
-            ("GET", "/rate_limit", BUDGET),
-            ("DELETE", VERSION_PATH, FakeResponse(404)),
-        ])
-        data, _ = api.request("DELETE", VERSION_PATH)
-        self.assertIsNone(data)
+    def test_a_delete_whose_reply_was_lost_is_retried_and_its_404_counts_as_deleted(self):
+        lost_replies = {"dropped connection": ConnectionResetError(), "server error": FakeResponse(502)}
+        for label, lost_reply in lost_replies.items():
+            with self.subTest(label):
+                api = scripted_api([
+                    ("GET", "/rate_limit", BUDGET),
+                    ("DELETE", VERSION_PATH, lost_reply),
+                    ("GET", "/rate_limit", BUDGET),
+                    ("DELETE", VERSION_PATH, FakeResponse(404)),
+                ])
+                data, _ = api.request("DELETE", VERSION_PATH)
+                self.assertIsNone(data)
 
     def test_a_404_after_a_dropped_budget_check_is_a_failure(self):
         api = scripted_api([

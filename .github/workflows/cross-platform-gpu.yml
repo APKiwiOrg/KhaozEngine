@@ -1650,6 +1650,7 @@ jobs:
           KE_GPU_TESTS: '1'
           KE_GRAPHICS_BACKEND: ${{ matrix.backend }}
           KE_METAL_MSL_CACHE: ${{ env.GPU_DISK_CACHE }}
+          METAL_COMPARISON: ${{ matrix.metalEvidence }}
         run: |
           mkdir -p device-evidence
           {
@@ -1713,7 +1714,9 @@ jobs:
               echo "and the detector scanned nothing at all. Do not read this as a clean run."
             else
               sink=$(grep -c 'MetalValidationLogHost' "$log" 2>/dev/null || true)
-              if [ "${sink:-0}" -gt 0 ]; then
+              if [ "$METAL_COMPARISON" = "true" ]; then
+                echo "SINK: comparison recording and delivery checks are in metal-observations and metal-suite.json."
+              elif [ "${sink:-0}" -gt 0 ]; then
                 echo "SINK: configured, the Metal categories reach this log."
                 grep -m1 'MetalValidationLogHost' "$log" || true
               else

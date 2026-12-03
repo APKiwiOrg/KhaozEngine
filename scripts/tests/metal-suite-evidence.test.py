@@ -51,20 +51,28 @@ class ReceiptTests(unittest.TestCase):
     temporal = ("TemporalFollowLinesGpuTests."
                 "A_still_line_keeps_its_energy_beside_a_box_the_orthographic_camera_follows")
 
-    def replay(self, scope, cases, *, sink=True, case_devices=True, case_tier="Validation", case_type="CppMetalDevice",
-               case_sink=True, device_free=False):
-        proof = {"provider": "CppMetalProvider", "device": "CppMetalDevice", "adapter": "Apple GPU",
-                 "deviceClass": "MTLDebugDevice", "validationClass": "Validation", "fault": None,
-                 "apiValidationRequested": True, "shaderValidationRequested": False, "captureRequested": False,
-                 "validationSink": sink}
+    def replay(self, scope, cases, *, sink=True, case_devices=True, case_tier="Debug", case_type="CppMetalDevice",
+               case_sink=True, device_free=False, case_class="MTLDebugDevice", diagnostic_recording="full",
+               tier="push", recorded_fault=False):
+        provider = "CppMetalProvider"
+        proof = {"device": case_type, "adapter": "Apple GPU", "deviceClass": case_class,
+                 "validationClass": case_tier, "fault": None, "apiValidationRequested": True,
+                 "shaderValidationRequested": tier == "deep", "captureRequested": tier == "capture"}
+
+        def log_event(event_id, purpose, data):
+            event = json.dumps({"id": event_id, "purpose": purpose, "data": data})
+            return {"category": "MetalValidationLogHost", "level": "Info", "message": event}
+
+        recorded = [log_event("host", "host", {"assembly": self.assembly, "pid": 12, "provider": provider})]
         with tempfile.TemporaryDirectory() as root:
             results = Path(root)
             observations = results / "observations"
             observations.mkdir()
             discovery = results / "cases.jsonl"
-            (results / "suite-output.log").write_text("")
-            for kind in ("device", "host"):
-                (observations / f"{self.assembly}-12.{kind}.json").write_text(json.dumps(proof))
+            log = results / "suite-output.log"
+            log.write_text("" if diagnostic_recording == "empty" else "Test run completed.\n")
+            host_proof = {"provider": provider, "validationSink": sink, "validationEvent": "host"}
+            (observations / f"{self.assembly}-12.host.json").write_text(json.dumps(host_proof))
             trx = ET.Element(TRX + "TestRun")
             records = []
             for number, (method, suffix) in enumerate(cases):
@@ -80,14 +88,24 @@ class ReceiptTests(unittest.TestCase):
                 result = ET.SubElement(trx, TRX + "UnitTestResult", testId=case_id, testName=case,
                                        executionId=f"execution-{number}", outcome="Passed")
                 output = ET.SubElement(result, TRX + "Output")
-                marker = {"sink": case_sink, "devices": [{**proof, "validationClass": case_tier, "device": case_type}]
-                          if case_devices and not device_free else []}
+                devices = [proof] if case_devices and not device_free else []
+                marker = {"sink": case_sink, "validationEvent": f"case-{number}", "devices": devices}
+                if devices:
+                    recorded.append(log_event(marker["validationEvent"], "case", devices))
                 ET.SubElement(output, TRX + "StdOut").text = (
                     "KE_METAL_TEST_HOST 12\n"
                     f"KE_METAL_CASE_EVIDENCE {json.dumps(marker)}\n")
             discovery.write_text("".join(json.dumps(row) + "\n" for row in records))
             ET.ElementTree(trx).write(results / "cases.trx")
-            return receipt("candidate", observations, results, discovery, "push", scope, None)
+            if recorded_fault:
+                recorded.append({"category": "MetalDeviceLossLatch", "level": "Error", "message": "Fixture device fault"})
+            if diagnostic_recording == "unlinked":
+                recorded.pop()
+            if diagnostic_recording != "detached":
+                (observations / f"{self.assembly}-12.validation.jsonl").write_text(
+                    "" if diagnostic_recording == "empty-recording" else
+                    "".join(json.dumps(entry) + "\n" for entry in recorded))
+            return receipt("candidate", observations, results, discovery, tier, scope, None)
 
     def test_control_only_shader_fixture_is_outside_candidate_receipts(self):
         self.assertIn("CONTROL_ONLY_CASE_ON_CANDIDATE", self.replay("focused", [(self.objective_c, "")])["problems"])
@@ -97,8 +115,20 @@ class ReceiptTests(unittest.TestCase):
                       self.replay("focused", [(self.live, "")], case_devices=False)["problems"])
 
     def test_trial_device_cannot_certify_the_case_validation_tier(self):
-        self.assertIn("METAL_CASE_TIER_MISMATCH",
-                      self.replay("focused", [(self.live, "")], case_tier="Driver")["problems"])
+        for options in ({"case_tier": "Driver"},
+                        {"case_class": "MTLLegacySVDevice", "case_tier": "ShaderValidation"},
+                        {"case_class": "MTLGPUDebugDevice", "case_tier": "ShaderValidation", "tier": "deep"},
+                        {"case_class": "AGXG15Device"},
+                        {"case_class": "MTLDebugDevice", "tier": "capture"}):
+            with self.subTest(options=options):
+                self.assertIn("METAL_CASE_TIER_MISMATCH",
+                              self.replay("focused", [(self.live, "")], **options)["problems"])
+
+    def test_validation_tier_accepts_the_held_wrapper(self):
+        for options in ({"tier": "push"}, {"tier": "deep"},
+                        {"tier": "capture", "case_class": "CaptureMTLDevice", "case_tier": "Capture"}):
+            with self.subTest(options=options):
+                self.assertEqual([], self.replay("focused", [(self.live, "")], **options)["problems"])
 
     def test_candidate_cannot_use_a_control_device(self):
         self.assertIn("PROVIDER_SUBSTITUTION",
@@ -109,6 +139,20 @@ class ReceiptTests(unittest.TestCase):
             with self.subTest(options=options):
                 self.assertIn("METAL_VALIDATION_SINK_UNPROVEN",
                               self.replay("focused", [(self.live, "")], **options)["problems"])
+
+    def test_diagnostic_recording_must_exist_beside_the_marker(self):
+        for recording in ("empty", "detached", "empty-recording"):
+            with self.subTest(recording=recording):
+                evidence = self.replay("focused", [(self.live, "")], diagnostic_recording=recording)
+                self.assertIn("METAL_VALIDATION_LOG_MISSING", evidence["problems"])
+
+    def test_case_marker_requires_its_recorded_device_event(self):
+        evidence = self.replay("focused", [(self.live, "")], diagnostic_recording="unlinked")
+        self.assertIn("METAL_VALIDATION_SINK_UNPROVEN", evidence["problems"])
+
+    def test_fault_from_validation_recording_fails_the_receipt(self):
+        evidence = self.replay("focused", [(self.live, "")], recorded_fault=True)
+        self.assertIn("METAL_DEVICE_LOSS", evidence["problems"])
 
     def test_dropping_a_required_theory_row_from_both_censuses_fails(self):
         both = [(self.temporal, "(detail: Display)"), (self.temporal, "(detail: Fine)")]

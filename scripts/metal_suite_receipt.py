@@ -34,8 +34,37 @@ def instrumented_hosts(provider):
     return hosts
 
 
+def read_validation_recording(path, problems):
+    events, losses = {}, []
+    lines = path.read_text().splitlines() if path.is_file() else []
+    if not any(line.strip() for line in lines):
+        problems.append("METAL_VALIDATION_LOG_MISSING")
+        return events, losses
+
+    try:
+        for line in filter(str.strip, lines):
+            record = json.loads(line)
+            category, level, message = record["category"], record["level"], record["message"]
+            if category == "MetalDeviceLossLatch" and level in {"Error", "Fatal"}:
+                losses.append(message)
+            if category == "MetalValidationLogHost" and message.startswith("{"):
+                event = json.loads(message)
+                event_id = event["id"]
+                if not isinstance(event_id, str) or not event_id or event_id in events:
+                    raise ValueError("Invalid or duplicate Metal validation event identifier")
+                events[event_id] = event
+    except (AttributeError, KeyError, TypeError, ValueError):
+        problems.append("METAL_VALIDATION_LOG_INVALID")
+    return events, losses
+
+
+def recorded_event(events, event_id, purpose, data):
+    return isinstance(event_id, str) and events.pop(event_id, None) == {
+        "id": event_id, "purpose": purpose, "data": data}
+
+
 def host_receipts(directory, provider, qualification, rows, problems):
-    records = {}
+    records, recordings, losses = {}, {}, []
     locations = defaultdict(set)
     for row in rows:
         for pid in row["hosts"]:
@@ -46,11 +75,16 @@ def host_receipts(directory, provider, qualification, rows, problems):
         key = (assembly, pid)
         proof = json.loads(path.read_text())
         records[key] = proof
+        events, host_losses = read_validation_recording(directory / f"{assembly}-{pid}.validation.jsonl", problems)
+        recordings[key] = events
+        losses.extend(host_losses)
         if assembly not in instrumented_hosts(provider):
             problems.append("CONTROL_ONLY_HOST_INSTRUMENTED")
         if proof["provider"] != PROVIDERS[provider][0]:
             problems.append("PROVIDER_SUBSTITUTION")
-        if proof.get("validationSink") is not True:
+        host_event = {"assembly": assembly, "pid": int(pid), "provider": proof["provider"]}
+        if proof.get("validationSink") is not True or not recorded_event(
+                events, proof.get("validationEvent"), "host", host_event):
             problems.append("METAL_VALIDATION_SINK_UNPROVEN")
         if qualification is not None:
             bases = locations[key]
@@ -59,7 +93,19 @@ def host_receipts(directory, provider, qualification, rows, problems):
             else:
                 problems.extend(check_loaded(qualification, host_library(next(iter(bases)), qualification["rid"]),
                                              proof.get("native")))
-    return records
+    return records, recordings, losses
+
+
+def classify_device_class(device_class):
+    if not device_class:
+        return "Driver"
+    if "Capture" in device_class:
+        return "Capture"
+    if "MTLGPUDebugDevice" in device_class or "SVDevice" in device_class:
+        return "ShaderValidation"
+    if "Debug" in device_class:
+        return "Debug"
+    return "Driver"
 
 
 def check_case_device(device, provider, tier, problems):
@@ -67,9 +113,11 @@ def check_case_device(device, provider, tier, problems):
         problems.append("PROVIDER_SUBSTITUTION")
     if not device["adapter"] or not device["deviceClass"] or device["fault"]:
         problems.append("METAL_DEVICE_UNHEALTHY")
+    held_class = classify_device_class(device["deviceClass"])
     if (not device["apiValidationRequested"] or device["shaderValidationRequested"] != (tier == "deep")
             or device["captureRequested"] != (tier == "capture")
-            or device["validationClass"] != ("Capture" if tier == "capture" else "Validation")):
+            or device["validationClass"] != held_class
+            or held_class != ("Capture" if tier == "capture" else "Debug")):
         problems.append("METAL_CASE_TIER_MISMATCH")
 
 
@@ -97,13 +145,14 @@ def required_oracles(provider, scope, rows, discovery):
     return required, missing
 
 
-def case_evidence(executed, hosts, provider, tier, required, problems):
+def case_evidence(executed, hosts, recordings, provider, tier, required, problems):
     device_free, unproven, proofs = [], [], {}
     for row in executed:
         identity = (row["assembly"], row["method"])
         if row["assembly"] not in instrumented_hosts(provider):
             continue
-        if len(row["hosts"]) != 1 or (row["assembly"], row["hosts"][0]) not in hosts:
+        host = (row["assembly"], row["hosts"][0]) if len(row["hosts"]) == 1 else None
+        if host not in hosts:
             unproven.append(row["test"])
             continue
         payloads = row.get("case_evidence", [])
@@ -115,7 +164,8 @@ def case_evidence(executed, hosts, provider, tier, required, problems):
         proof = payloads[0] if len(payloads) == 1 else {}
         devices = proof.get("devices", [])
         if devices or provider == "candidate" or identity in required:
-            if proof.get("sink") is not True:
+            if proof.get("sink") is not True or not recorded_event(
+                    recordings[host], proof.get("validationEvent"), "case", devices):
                 problems.append("METAL_VALIDATION_SINK_UNPROVEN")
             if not devices:
                 problems.append("METAL_CASE_DEVICE_UNPROVEN")
@@ -150,7 +200,7 @@ def receipt(provider, directory, results, discovery, tier, scope, qualification)
     if any(census.values()):
         problems.append("TEST_CENSUS_MISMATCH")
 
-    hosts = host_receipts(directory, provider, qualification, rows, problems)
+    hosts, recordings, loss = host_receipts(directory, provider, qualification, rows, problems)
     expected_hosts = {assembly for assembly, _, _, _ in expected} & instrumented_hosts(provider)
     if expected_hosts - {assembly for assembly, _ in hosts}:
         problems.append("METAL_HOST_PROOF_MISSING")
@@ -163,7 +213,7 @@ def receipt(provider, directory, results, discovery, tier, scope, qualification)
     if dormant:
         problems.append("REQUIRED_METAL_ORACLE_DORMANT")
 
-    devices, device_free, unproven = case_evidence(executed, hosts, provider, tier, required, problems)
+    devices, device_free, unproven = case_evidence(executed, hosts, recordings, provider, tier, required, problems)
     failures = candidate_failures(rows, provider)
     if provider == "candidate":
         attach_unsupported_proofs(failures, devices)
@@ -176,10 +226,10 @@ def receipt(provider, directory, results, discovery, tier, scope, qualification)
 
     log = results / "suite-output.log"
     log_lines = log.read_text(errors="replace").splitlines() if log.is_file() else []
-    loss = [line for line in log_lines if re.search(r"\[(?:ERROR|FATAL)\].*\[MetalDeviceLossLatch\]", line)]
+    loss.extend(line for line in log_lines if re.search(r"\[(?:ERROR|FATAL)\].*\[MetalDeviceLossLatch\]", line))
     if loss:
         problems.append("METAL_DEVICE_LOSS")
-    if not log.is_file():
+    if not any(line.strip() for line in log_lines):
         problems.append("METAL_VALIDATION_LOG_MISSING")
 
     control_only = [row for row in rows if any(

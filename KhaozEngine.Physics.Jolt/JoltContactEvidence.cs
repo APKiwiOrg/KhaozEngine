@@ -9,7 +9,8 @@ namespace KhaozEngine.Physics.Jolt;
 internal static class JoltContactEvidence
 {
     internal static CapsuleContactResult Query(scoped in PhysicsProofInput input,
-        in CapsuleQueryDimensions capsule, Pose pose, float separation, Span<CapsuleContact> destination)
+        in CapsuleQueryDimensions capsule, Pose pose, float separation, Span<CapsuleContact> destination,
+        JoltContactWorkspace workspace)
     {
         var refused = CapsuleContactProof.Uncertified();
         if (!input.IsAvailable || !PhysicsProofQueries.TryContactBounds(capsule, pose, separation, out var bounds) ||
@@ -24,19 +25,18 @@ internal static class JoltContactEvidence
             .Add(FeatureNumber.Exact(CapsuleContactProof.MaximumErrorMetres));
         if (!lower.IsResolved || !upper.IsResolved || !reach.IsResolved) return refused;
 
-        var collected = new CapsuleContactSampleAccumulator(separation, count);
+        var collected = workspace.Accumulator;
+        collected.Reset(separation);
         int work = PhysicsCandidateIndex.MaximumWork;
         float error = 0;
-        var geometry = new CapsuleFeatureCaptureScratch();
         for (int i = 0; i < count; i++)
         {
             ref readonly var leaf = ref input.Leaves[candidates[i]];
-            var samples = new List<PhysicsContactSample>();
             work -= LeafWork(leaf.Represented);
             if (work < 0) return refused;
-            geometry.Reset();
+            var samples = workspace.Samples(i);
             if (!PhysicsLeafGeometry.TryMap(leaf, out var map) ||
-                !Collect(leaf, map, lower, upper, capsule.Radius, reach, geometry, samples, ref error) ||
+                !Collect(leaf, map, lower, upper, capsule.Radius, reach, workspace, samples, ref error) ||
                 !collected.TryAddLeaf(leaf.LogicalBodyId, leaf.Dynamic, leaf.LeafId, samples, leaf.ErrorMetres))
                 return refused;
         }
@@ -52,15 +52,16 @@ internal static class JoltContactEvidence
     };
 
     private static bool Collect(in AdmittedColliderLeaf leaf, in InstalledPoseOperator map, FeaturePoint lower,
-        FeaturePoint upper, float radius, FeatureNumber reach, CapsuleFeatureCaptureScratch geometry,
+        FeaturePoint upper, float radius, FeatureNumber reach, JoltContactWorkspace workspace,
         List<PhysicsContactSample> samples, ref float error)
     {
         FeatureNumber queryRadius = FeatureNumber.Exact(radius);
         if (leaf.Represented is SnapshotMeshShape mesh)
         {
-            if (PhysicsLeafGeometry.Mesh(leaf, mesh, map, out var installed) != CapsuleFeatureStatus.Complete)
+            if (leaf.ContactMesh!.Get(leaf, mesh, map, out var installed) != CapsuleFeatureStatus.Complete)
                 return false;
-            var closest = new CapsuleFeatureMeshClosest(installed!, lower, upper, reach);
+            var closest = workspace.Mesh;
+            closest.Reset(installed!, lower, upper, reach);
             if (closest.Enumerate() != CapsuleFeatureStatus.Complete) return false;
             foreach (var candidate in closest.Candidates)
             {
@@ -85,9 +86,11 @@ internal static class JoltContactEvidence
             InsideExpandedBox(x, y, z, extent, box.HalfExtents, queryRadius, samples, ref error) is bool inside)
             return inside;
 
-        if (PhysicsLeafGeometry.Polyhedron(leaf, map, geometry, out var solid) != CapsuleFeatureStatus.Complete)
+        workspace.Geometry.Reset();
+        if (PhysicsLeafGeometry.Polyhedron(leaf, map, workspace.Geometry, out var solid) != CapsuleFeatureStatus.Complete)
             return false;
-        var pairs = new CapsuleFeaturePolyhedraClosest(lower, upper, reach);
+        var pairs = workspace.Polyhedra;
+        pairs.Reset(lower, upper, reach);
         if (pairs.Enumerate(solid!) != CapsuleFeatureStatus.Complete) return false;
         foreach (var pair in pairs.Candidates)
         {
@@ -112,10 +115,10 @@ internal static class JoltContactEvidence
     {
         FeatureNumber hx = FeatureNumber.Exact(half.X), hy = FeatureNumber.Exact(half.Y).Add(extent);
         FeatureNumber hz = FeatureNumber.Exact(half.Z);
-        var gaps = new[]
-        {
+        ReadOnlySpan<FeatureNumber> gaps =
+        [
             hx.Add(x), hx.Subtract(x), hy.Add(y), hy.Subtract(y), hz.Add(z), hz.Subtract(z),
-        };
+        ];
         FeatureNumber nearest = gaps[0];
         foreach (var gap in gaps)
         {

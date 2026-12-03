@@ -14,6 +14,38 @@ public sealed class AllocSensitiveCollection;
 public sealed class JoltDependentQueryAllocationTests
 {
     [NativeTheory]
+    [Trait("Issue", "2031")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WarmContactEvidenceDoesNotAllocate(bool mesh)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        PhysicsShape floor = mesh
+            ? new TriangleMeshShape([new(-2, 0, -2), new(0, 0, 2), new(2, 0, -2)], [0, 2, 1])
+            : new BoxShape(new(1, 0.5f, 1));
+        var body = world.AddStatic(floor, Pose.At(mesh ? Vector3.Zero : new(0, -0.5f, 0)));
+        using var reader = world.AcquireQueryReadLease();
+        var probe = new CapsuleShape(0.25f, 0.5f);
+        var pose = Pose.At(new(0, 0.5078125f, 0));
+        var contacts = new CapsuleContact[8];
+        CapsuleContactResult result = default;
+
+        ReadContacts();
+        AssertContact();
+        AllocationMeasurement.NoPerCallAllocation(nameof(WarmContactEvidenceDoesNotAllocate), ReadContacts);
+        AssertContact();
+
+        void ReadContacts() =>
+            result = world.QueryCapsuleContacts(probe, pose, 0.01f, contacts, QueryFilter.StaticsOnly);
+
+        void AssertContact()
+        {
+            Assert.True(result.Complete);
+            Assert.Contains(contacts[..result.Written], contact => contact.BodyHandle == body.Value);
+        }
+    }
+
+    [NativeTheory]
     [InlineData(false)]
     [InlineData(true)]
     public void WarmPublicationAndDependentQueriesDoNotAllocate(bool movingBody)

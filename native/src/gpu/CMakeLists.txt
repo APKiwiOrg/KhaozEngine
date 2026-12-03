@@ -30,6 +30,14 @@ if(APPLE)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(khaoz_gpu_cold_owner_tests ../../tests/doctest_main.cpp ../../tests/test_gpu_cold_owner.cpp)
+    target_include_directories(khaoz_gpu_cold_owner_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_gpu_cold_owner_tests PRIVATE
+        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
+    khaoz_add_doctest(gpu.Abi.ColdLegacyCallsPreserveAdmissionBeforeRegistryAllocation 1
+        TARGET khaoz_gpu_cold_owner_tests --case-sensitive=true
+        --test-case=ColdLegacyCallsPreserveAdmissionBeforeRegistryAllocation)
+
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp
         ../../tests/test_gpu_frame_boundary.cpp ../../tests/test_gpu_capability_contract.cpp
@@ -70,7 +78,7 @@ if(BUILD_TESTING)
         TimestampPollRejectsStaleToken TimestampPollRejectsWrongKind
         DiagnosticReadRejectsStaleToken DiagnosticReadRejectsWrongKind
         TimestampPollDoesNotWaitForTheRegistryGate LegacyFencePollRoutesWithoutWaitingForTheRegistryGate
-        TimestampPollRefusesPublishedDeviceLoss
+        LegacyFencePollRefusesARecycledVulkanToken TimestampPollRefusesPublishedDeviceLoss
         TimestampPollRefusesLossDiscoveredByTheBackend TimestampPollPrioritizesValidationReentry
         TimestampPollKeepsDeviceLossAheadOfAnotherPublishedFault
         DiagnosticReadPrioritizesValidationReentry DiagnosticReadRejectsUnboundedEnumeration
@@ -180,7 +188,8 @@ if(BUILD_TESTING)
 
     if(APPLE)
         foreach(case MetalDeviceOpensHeadlesslyWithOnlyImplementedCapabilities MetalLegacyRoutesRefuseUnsupportedOperations
-            MetalDeviceRefusesFrozenDiagnosticRequests)
+            MetalDeviceRefusesFrozenDiagnosticRequests MetalDeviceRefusesPerDeviceValidation
+            MetalDeviceRefusesAnAdapterSelectorWithoutCallingIt)
             khaoz_add_doctest("gpu.Metal.${case}" 1 TARGET khaoz_native_gpu_tests
                 --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")
         endforeach()

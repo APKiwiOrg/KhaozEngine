@@ -14,18 +14,9 @@ namespace {
 
 template <class Vulkan, class Metal>
 khaoz_status route_by_owner(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, Vulkan vulkan, Metal metal) noexcept {
-    bool is_metal{};
-    const auto status = khaoz::abi::guard([&] {
-        // A lock-free owner probe leaves invalid-token precedence and bounded admission to Vulkan.
-        is_metal = registry().is_metal_device(owner);
-        return KHAOZ_OK;
-    });
-    if (status != KHAOZ_OK) {
-        if (refusal != nullptr)
-            *refusal = {};
-        return status;
-    }
-    if (!is_metal)
+    // Cold probes leave Vulkan argument admission ahead of registry allocation.
+    const auto* published = published_registry();
+    if (published == nullptr || !published->is_metal_device(owner))
         return vulkan();
     return call(refusal, [&] {
         validation_delivery::require_outside(owner);

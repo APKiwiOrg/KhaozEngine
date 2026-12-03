@@ -149,9 +149,22 @@ class handles {
     handle_slots slots_;
 };
 
+namespace detail {
+inline constinit std::atomic<const handles*> registry_publication{};
+static_assert(decltype(registry_publication)::is_always_lock_free);
+} // namespace detail
+
+inline const handles* published_registry() noexcept {
+    return detail::registry_publication.load(std::memory_order_acquire);
+}
+
 inline handles& registry() {
     // Explicit teardown proves queued work is idle before releasing children.
-    static auto* const value = new handles;
+    static auto* const value = [] {
+        auto* instance = new handles;
+        detail::registry_publication.store(instance, std::memory_order_release);
+        return instance;
+    }();
     return *value;
 }
 

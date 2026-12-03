@@ -57,7 +57,9 @@ class query_pool final : public timestamp_pool {
 
 class query_backend : public backend_device {
   public:
-    backend_kind backend() const noexcept override { return backend_kind::metal; }
+    explicit query_backend(backend_kind kind = backend_kind::metal) : kind_(kind) {}
+
+    backend_kind backend() const noexcept override { return kind_; }
     void require_call(khaoz_gpu_handle) override {}
     khaoz_gpu_handle create_timestamp_pool(timestamp_pool_request request) override {
         pool = std::make_shared<query_pool>(request.capacity);
@@ -99,6 +101,9 @@ class query_backend : public backend_device {
     khaoz_gpu_handle resolved_fence{};
     diagnostic_read diagnostics{KHAOZ_GPU_DIAGNOSTIC_AVAILABLE, KHAOZ_GPU_DIAGNOSTIC_NONE, {'{', '}'}};
     khaoz_gpu_diagnostic_read_kind read_kind{KHAOZ_GPU_DIAGNOSTIC_CONSTRUCTION_IDENTITY};
+
+  private:
+    const backend_kind kind_;
 };
 
 struct query_fixture {
@@ -243,6 +248,11 @@ TEST_SUITE("GpuQueryContract") {
 
     TEST_CASE("LegacyFencePollRoutesWithoutWaitingForTheRegistryGate") {
         query_fixture live;
+        SUBCASE("healthy") {}
+        SUBCASE("device loss published") {
+            registry().set_device_fault(live.owner,
+                                        {std::bit_cast<uint32_t>(static_cast<int32_t>(VK_ERROR_DEVICE_LOST)), true});
+        }
         khaoz_status status{};
         uint32_t signaled{1};
         const auto poll = [&] { status = khaoz_gpu_fence_signaled(live.owner, live.fence, &signaled, &live.refusal); };
@@ -251,6 +261,24 @@ TEST_SUITE("GpuQueryContract") {
         CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
         CHECK(live.refusal.subject == live.owner);
         CHECK(signaled == 0);
+    }
+
+    TEST_CASE("LegacyFencePollRefusesARecycledVulkanToken") {
+        const auto retired = registry().add_device(std::make_shared<query_backend>(backend_kind::vulkan));
+        registry().detach_device(retired);
+        query_fixture replacement;
+
+        uint32_t signaled{1};
+        CHECK(khaoz_gpu_fence_signaled(retired, replacement.fence, &signaled, &replacement.refusal) ==
+              KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(replacement.refusal.reason == abi_u32(KHAOZ_GPU_REASON_STALE));
+        CHECK(replacement.refusal.subject == retired);
+        CHECK(signaled == 0);
+
+        CHECK(khaoz_gpu_fence_signaled(replacement.owner, replacement.fence, &signaled, &replacement.refusal) ==
+              KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(replacement.refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
+        CHECK(replacement.refusal.subject == replacement.owner);
     }
 
     TEST_CASE("TimestampPollRefusesPublishedDeviceLoss") {

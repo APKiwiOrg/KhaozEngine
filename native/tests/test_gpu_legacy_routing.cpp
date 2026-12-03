@@ -1,5 +1,8 @@
 #include "gpu_test_device.hpp"
 
+#include <array>
+#include <cstring>
+
 using namespace khaoz::gpu;
 using namespace khaoz::gpu::test;
 
@@ -26,39 +29,79 @@ void check_legacy_routes(khaoz_gpu_handle owner, legacy_route expected) {
         CHECK(refusal.reason == abi_u32(expected.reason));
         CHECK(refusal.subject == expected.subject);
     };
-    khaoz_gpu_handle child{};
-    uint32_t complete{};
-    void* data{};
-    khaoz_gpu_texture_mapping mapping{};
-    khaoz_gpu_device_info info{};
-    auto info_v2 = record<khaoz_gpu_device_info_v2>();
-    auto diagnostics = record<khaoz_gpu_device_diagnostic_info>();
+    const auto check_description =
+        [&]<class T>(const char* name, khaoz_status(KHAOZ_CALL* invoke)(khaoz_gpu_handle, T*, khaoz_gpu_refusal*)) {
+            CAPTURE(name);
+            T output{};
+            std::memset(&output, 0xa5, sizeof(output));
+            if constexpr (requires {
+                              output.size;
+                              output.version;
+                          }) {
+                output.size = sizeof(output);
+                output.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+            }
+            std::array<unsigned char, sizeof(output)> before{};
+            std::memcpy(before.data(), &output, sizeof(output));
+            check(name, invoke(owner, &output, &refusal));
+            const bool unchanged = std::memcmp(&output, before.data(), sizeof(output)) == 0;
+            CHECK(unchanged);
+        };
+    const auto check_created = [&](const char* name, auto invoke, auto... inputs) {
+        CAPTURE(name);
+        constexpr khaoz_gpu_handle previous{123};
+        auto output = previous;
+        check(name, invoke(owner, inputs..., &output, &refusal));
+        CHECK(output == (expected.reason == KHAOZ_GPU_REASON_UNSUPPORTED ? 0 : previous));
+    };
+    const auto check_completion = [&](const char* name, auto invoke, auto... inputs) {
+        CAPTURE(name);
+        uint32_t output{1};
+        check(name, invoke(owner, inputs..., &output, &refusal));
+        CHECK(output == 0);
+    };
+    const auto check_mapping = [&](khaoz_gpu_handle fence) {
+        CAPTURE(fence);
+        int previous{};
+        khaoz_gpu_texture_mapping output{&previous, 11, 22};
+        check("texture_try_map", khaoz_gpu_texture_try_map(owner, 0, fence, KHAOZ_GPU_MAP_READ, &output, &refusal));
+        CHECK(output.data == nullptr);
+        CHECK(output.row_pitch == 0);
+        CHECK(output.size_bytes == 0);
+    };
+    constexpr khaoz_gpu_handle child{};
 
 #define CHECK_LEGACY(name, ...) check(#name, khaoz_gpu_##name(owner, __VA_ARGS__, &refusal))
-    CHECK_LEGACY(device_describe, &info);
-    CHECK_LEGACY(device_describe_v2, &info_v2);
-    CHECK_LEGACY(device_describe_diagnostics, &diagnostics);
-    CHECK_LEGACY(device_wait, 0, &complete);
-    CHECK_LEGACY(device_wait, forever, &complete);
+
+    check_description("device_describe", khaoz_gpu_device_describe);
+    check_description("device_describe_v2", khaoz_gpu_device_describe_v2);
+    check_description("device_describe_diagnostics", khaoz_gpu_device_describe_diagnostics);
+    for (const auto timeout : {uint64_t{0}, forever}) {
+        CAPTURE(timeout);
+        check_completion("device_wait", khaoz_gpu_device_wait, timeout);
+    }
     CHECK_LEGACY(resource_destroy, child);
-    CHECK_LEGACY(buffer_create, nullptr, &child);
+    check_created("buffer_create", khaoz_gpu_buffer_create, nullptr);
     CHECK_LEGACY(buffer_update, child, 0, nullptr, 0);
+    int previous{};
+    void* data{&previous};
     CHECK_LEGACY(buffer_map, child, KHAOZ_GPU_MAP_READ, &data);
+    CHECK(data == nullptr);
     CHECK_LEGACY(buffer_unmap, child);
-    CHECK_LEGACY(buffer_try_read, child, 0, 0, nullptr, 0, &complete);
-    CHECK_LEGACY(texture_create, nullptr, &child);
+    check_completion("buffer_try_read", khaoz_gpu_buffer_try_read, child, 0, 0, nullptr, 0);
+    check_created("texture_create", khaoz_gpu_texture_create, nullptr);
     CHECK_LEGACY(texture_update, child, nullptr, nullptr, 0);
-    CHECK_LEGACY(texture_try_map, child, 0, KHAOZ_GPU_MAP_READ, &mapping);
-    CHECK_LEGACY(texture_try_map, child, 1, KHAOZ_GPU_MAP_READ, &mapping);
+    check_mapping(0);
+    check_mapping(1);
     CHECK_LEGACY(texture_unmap, child);
-    CHECK_LEGACY(sampler_create, nullptr, &child);
-    CHECK_LEGACY(shader_program_create, nullptr, &child);
-    CHECK_LEGACY(resource_layout_create, nullptr, &child);
-    CHECK_LEGACY(resource_set_create, nullptr, &child);
-    CHECK_LEGACY(graphics_pipeline_create, nullptr, &child);
-    CHECK_LEGACY(graphics_pipeline_create_v2, nullptr, nullptr, &child);
-    CHECK_LEGACY(framebuffer_create, nullptr, &child);
-    CHECK_LEGACY(commands_create, &child);
+    check_created("sampler_create", khaoz_gpu_sampler_create, nullptr);
+    check_created("shader_program_create", khaoz_gpu_shader_program_create, nullptr);
+    check_created("resource_layout_create", khaoz_gpu_resource_layout_create, nullptr);
+    check_created("resource_set_create", khaoz_gpu_resource_set_create, nullptr);
+    check_created("graphics_pipeline_create", khaoz_gpu_graphics_pipeline_create, nullptr);
+    check_created("graphics_pipeline_create_v2", khaoz_gpu_graphics_pipeline_create_v2, nullptr, nullptr);
+    check_created("framebuffer_create", khaoz_gpu_framebuffer_create, nullptr);
+    check_created("commands_create", khaoz_gpu_commands_create);
     CHECK_LEGACY(commands_begin, child);
     CHECK_LEGACY(commands_end, child);
     CHECK_LEGACY(commands_require_recording, child);
@@ -78,8 +121,8 @@ void check_legacy_routes(khaoz_gpu_handle owner, legacy_route expected) {
     CHECK_LEGACY(commands_draw, child, nullptr);
     CHECK_LEGACY(commands_draw_indexed, child, nullptr);
     CHECK_LEGACY(submit, child, nullptr, 0);
-    CHECK_LEGACY(fence_create, &child);
-    CHECK_LEGACY(fence_signaled, child, &complete);
+    check_created("fence_create", khaoz_gpu_fence_create);
+    check_completion("fence_signaled", khaoz_gpu_fence_signaled, child);
     CHECK_LEGACY(fence_reset, child);
 #undef CHECK_LEGACY
 }
@@ -143,6 +186,7 @@ TEST_SUITE("GpuMetal") {
         auto request = metal_request();
         SUBCASE("default frame depth") {}
         SUBCASE("explicit frame depth") { request.frames_in_flight = 16; }
+        SUBCASE("support probe") { request.legacy.validation = abi_u32(KHAOZ_GPU_VALIDATION_PROBE); }
         metal_device device(request);
         auto info = record<khaoz_gpu_device_info_v3>();
         ok(khaoz_gpu_device_describe_v3(device.id, &info, nullptr));
@@ -200,6 +244,40 @@ TEST_SUITE("GpuMetal") {
         CHECK(refusal.binding == abi_u32(KHAOZ_GPU_DIAGNOSTIC_BACKEND_UNAVAILABLE));
         CHECK(refusal.invalid_value == request.diagnostic_features);
         CHECK(token == 0);
+    }
+
+    TEST_CASE("MetalDeviceRefusesPerDeviceValidation") {
+        auto request = metal_request();
+        SUBCASE("on") { request.legacy.validation = abi_u32(KHAOZ_GPU_VALIDATION_ON); }
+        SUBCASE("strict") { request.legacy.validation = abi_u32(KHAOZ_GPU_VALIDATION_STRICT); }
+        SUBCASE("synchronization") { request.legacy.validation = abi_u32(KHAOZ_GPU_VALIDATION_SYNC); }
+        khaoz_gpu_handle token{123};
+        khaoz_gpu_refusal refusal{};
+        const auto status = khaoz_gpu_device_create_v2(&request, &token, &refusal);
+        CHECK(status == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_VALIDATION));
+        CHECK(token == 0);
+        if (status == KHAOZ_OK)
+            khaoz_gpu_device_destroy(token, nullptr);
+    }
+
+    TEST_CASE("MetalDeviceRefusesAnAdapterSelectorWithoutCallingIt") {
+        auto request = metal_request();
+        bool selector_invoked{};
+        request.legacy.selection_context = &selector_invoked;
+        request.legacy.select_adapter = [](const khaoz_gpu_adapter*, uint32_t, void* context) -> int32_t {
+            *static_cast<bool*>(context) = true;
+            return 0;
+        };
+        khaoz_gpu_handle token{123};
+        khaoz_gpu_refusal refusal{};
+        const auto status = khaoz_gpu_device_create_v2(&request, &token, &refusal);
+        CHECK(status == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_ADAPTER));
+        CHECK(token == 0);
+        CHECK_FALSE(selector_invoked);
+        if (status == KHAOZ_OK)
+            khaoz_gpu_device_destroy(token, nullptr);
     }
 }
 #endif

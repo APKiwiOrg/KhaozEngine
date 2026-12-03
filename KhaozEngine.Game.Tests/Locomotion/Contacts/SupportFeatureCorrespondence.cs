@@ -45,6 +45,14 @@ internal sealed class SupportFeatureCorrespondence
     internal Entry[] Entries() => _projection.OrderBy(pair => pair.Key)
         .Select(pair => new Entry(pair.Key, pair.Value)).ToArray();
 
+    internal static SupportFeatureCorrespondence FromEntries(IEnumerable<Entry> entries)
+    {
+        var mapping = new SupportFeatureCorrespondence();
+        foreach (Entry entry in entries)
+            mapping._projection.Add(entry.Authored, entry.Represented);
+        return mapping;
+    }
+
     internal readonly record struct Entry(int Authored, int Represented);
 
     internal int CompatibilityId(int authored) => _projection.GetValueOrDefault(authored, -1);

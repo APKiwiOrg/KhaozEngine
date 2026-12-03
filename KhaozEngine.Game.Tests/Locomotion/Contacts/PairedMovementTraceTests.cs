@@ -35,22 +35,20 @@ public sealed partial class PairedMovementTraceTests(ITestOutputHelper output)
     [MemberData(nameof(Workloads))]
     public void PairedCapturedCommandsKeepMovementDecisions(string workload, bool candidate)
     {
-        var control = Replay(workload, false);
-        if (!candidate)
-        {
-            AssertWorkload(workload, control);
-            return;
-        }
-
-        var observed = Replay(workload, true);
-        Assert.Equal(control.Count, observed.Count);
-        foreach (var row in control) output.WriteLine($"Bepu {row}");
-        foreach (var row in observed) output.WriteLine($"Jolt {row}");
-        for (int i = 0; i < control.Count; i++)
+        var workloads = FrozenWorkloads.Value;
+        Assert.Equal(["platform-jump", "stairs"], workloads.Keys.Order(StringComparer.Ordinal));
+        var baseline = workloads[workload];
+        var control = baseline.Frames.Select(row => row.Decode()).ToArray();
+        var observed = Replay(workload, candidate);
+        Assert.Equal(control.Length, observed.Count);
+        foreach (var row in control) output.WriteLine($"Recorded Bepu {row}");
+        foreach (var row in observed) output.WriteLine($"{(candidate ? "Jolt" : "Bepu")} {row}");
+        for (int i = 0; i < control.Length; i++)
         {
             var a = control[i];
             var b = observed[i];
             string context = $"{workload}, tick {i}, command {a.Command}, support {a.Support} / {b.Support}";
+            Assert.Equal(a.Tick, b.Tick);
             Assert.Equal(a.Command, b.Command);
             Assert.True(Vector3.Distance(a.Position, b.Position) <= 0.02f, $"{context}. Position {a.Position} / {b.Position}.");
             Assert.True(a.Support == b.Support, $"{context}. Stable support differs.");
@@ -58,13 +56,13 @@ public sealed partial class PairedMovementTraceTests(ITestOutputHelper output)
             Assert.True(a.Traversal == b.Traversal, $"{context}. Traversal {a.Traversal} / {b.Traversal}.");
         }
 
-        AssertTransitionParity(control, observed);
+        Assert.Equal(baseline.Events, OrderedEvents(control).Select(row => new FrozenEvent(row.Tick, row.Transitions)));
+        AssertTransitionParity(baseline.Events, observed);
         AssertWorkload(workload, observed);
     }
 
-    private static void AssertTransitionParity(IReadOnlyList<MovementTraceRow> control, IReadOnlyList<MovementTraceRow> observed)
+    private static void AssertTransitionParity(FrozenEvent[] expectedEvents, IReadOnlyList<MovementTraceRow> observed)
     {
-        var expectedEvents = OrderedEvents(control).ToArray();
         var actualEvents = OrderedEvents(observed).ToArray();
         Assert.Equal(expectedEvents.Select(row => row.Transitions), actualEvents.Select(row => row.Transitions));
         for (int i = 0; i < expectedEvents.Length; i++)

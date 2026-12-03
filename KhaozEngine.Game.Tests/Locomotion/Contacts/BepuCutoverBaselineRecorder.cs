@@ -27,6 +27,20 @@ internal static class BepuCutoverBaseline
     internal const string Historical = "bepu-cutover-historical-anchors.jsonl";
     internal static readonly JsonSerializerOptions Options = new() { IncludeFields = true };
 
+    internal static T Read<T>(string name) where T : class =>
+        JsonSerializer.Deserialize<T>(File.ReadAllText(SupportEquivalenceFields.Fixture(name)), Options)
+        ?? throw new InvalidDataException(name);
+
+    internal static readonly Lazy<Dictionary<string, SupportCutoverRow>> SupportRows =
+        new(() => ReadRows<SupportCutoverRow>(Support).ToDictionary(row => row.Row, StringComparer.Ordinal));
+
+    internal static readonly Lazy<Dictionary<string, SupportHistoricalAnchor>> HistoricalRows =
+        new(() => ReadRows<SupportHistoricalAnchor>(Historical).ToDictionary(row => row.Scene, StringComparer.Ordinal));
+
+    static IEnumerable<T> ReadRows<T>(string name) where T : class =>
+        File.ReadLines(SupportEquivalenceFields.Fixture(name)).Select(row =>
+            JsonSerializer.Deserialize<T>(row, Options) ?? throw new InvalidDataException(name));
+
     internal static void Write<T>(string name, T value) => WriteRows(name, new[] { value });
 
     internal static void WriteRows<T>(string name, IEnumerable<T> rows)
@@ -66,9 +80,15 @@ public sealed partial class PairedMovementTraceTests
     {
         internal static FrozenTraceRow From(MovementTraceRow row) => new(row.Tick, row.Command, row.Position,
             row.Support?.WorldId, row.Support?.LocalId, row.Outcome, row.Traversal, row.Transitions);
+
+        internal MovementTraceRow Decode() => new(Tick, Command, Position,
+            World is null ? null : new(World, Local!), Outcome, Traversal, Transitions);
     }
 
     private sealed record FrozenMovement(FrozenTraceRow[] Frames, FrozenEvent[] Events);
+
+    private static readonly Lazy<Dictionary<string, FrozenMovement>> FrozenWorkloads =
+        new(() => BepuCutoverBaseline.Read<Dictionary<string, FrozenMovement>>(BepuCutoverBaseline.Movement));
     private readonly record struct FrozenEvent(int Tick, Transition Transitions);
 
     [BepuCutoverRecordFact, Trait("Category", "Diagnostic")]
@@ -105,8 +125,7 @@ public partial class SupportNeighborhoodEquivalenceTests
         var anchors = new SupportEquivalenceQueryAnchors(recordHistory: historical.Add);
         anchors.GenerateScenes((question, scene, lease) =>
         {
-            var owner = new StaticHandle(0);
-            var geometry = RepresentedSupportScene.Capture(scene.Receiver, lease, owner, scene.AuthoredShape, scene.AuthoredPose);
+            var geometry = scene.Represented(lease);
             var row = SupportEquivalenceFields.Read(question, scene.Receiver, lease, geometry: geometry);
             SupportRefusalPremise? refusal = refusalIds.Contains(question.Row)
                 ? ReadRefusalPremise(question, scene, lease, geometry) : null;

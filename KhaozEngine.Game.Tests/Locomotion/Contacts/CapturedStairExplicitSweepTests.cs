@@ -130,10 +130,15 @@ public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper ou
             var edge = new CapturedStairEdgeOracle(fixture);
             if (candidate)
             {
-                var boundary = FrozenAcquiredBoundary(compound, command, capture);
+                var boundary = FrozenAcquiredBoundary(compound, capture);
                 AssertCandidateBoundary(fixture, boundary);
             }
-            else edge.AssertRepresentedDisagreement(capture.Footprints.First(f => edge.HasMapDisagreement(f.Request)).Request);
+            else
+            {
+                var boundary = capture.Footprints.First(f => edge.HasMapDisagreement(f.Request)).Request;
+                edge.AssertRepresentedDisagreement(boundary);
+                AssertRecordedBoundary(compound, boundary);
+            }
         }
         if (offTangency) new CapturedStairEdgeOracle(fixture).AssertSeparated(capture.Footprints.Select(f => f.Request));
         AssertAccepted(fixture, state, result, capture.Reads);

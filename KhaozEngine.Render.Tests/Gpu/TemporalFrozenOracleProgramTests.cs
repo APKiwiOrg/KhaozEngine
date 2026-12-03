@@ -83,8 +83,8 @@ public sealed class TemporalFrozenOracleProgramTests(TemporalFrozenArchive archi
     {
         Assert.Equal(captured.GetProperty("entryPoint").GetString(), loaded.EntryPoint);
         Assert.Equal(captured.GetProperty("spirv").GetBytesFromBase64(), loaded.Spirv.ToArray());
-        Assert.Equal(captured.GetProperty("msl").GetString(), loaded.Msl);
-        Assert.Equal(captured.GetProperty("hlsl").GetString(), loaded.Hlsl);
+        Assert.Equal(Encoding.UTF8.GetBytes(captured.GetProperty("msl").GetString()!), Encoding.UTF8.GetBytes(loaded.Msl));
+        Assert.Equal(Encoding.UTF8.GetBytes(captured.GetProperty("hlsl").GetString()!), Encoding.UTF8.GetBytes(loaded.Hlsl));
     }
 
     [Theory]

@@ -7,7 +7,7 @@ namespace KhaozEngine.Tests.Gpu;
 // Every release-bearing shipped program, including debug/count and both certified precision forms.
 internal static class TemporalLockReleaseDxbcPrograms
 {
-    internal static readonly (string Name, string Source)[] All = ShippedShaderPrograms.GraphicsPrograms()
+    internal static readonly (string Name, string Source)[] All = HistoricalTemporalVisibilityPrograms.GraphicsPrograms()
         .Where(p => p.FragmentGlsl.Contains(ShaderSources.TemporalLockReleaseGlsl, StringComparison.Ordinal))
         .Select(p => (p.Name + "Frag", p.FragmentGlsl)).ToArray();
 

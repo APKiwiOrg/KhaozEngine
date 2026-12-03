@@ -31,7 +31,7 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuPipeline? _detailPipeline;
 
         public TemporalDebugViewPass(IGpuDevice gd, IGpuResourceLayout resolveLayout,
-            IGpuResourceLayout fullyLitLayout, GpuOutputDescription targetOutput, Func<string, string>? rewrite = null,
+            IGpuResourceLayout fullyLitLayout, GpuOutputDescription targetOutput,
             IGpuResourceLayout? detailLayout = null, TemporalProgramResolver? programResolver = null,
             GpuRetireQueue? retired = null)
         {
@@ -41,13 +41,13 @@ namespace KhaozEngine.Render3D.Rendering
             _modeLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("DebugView", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment))));
             if (detailLayout is null)
-                _programs = construction.Own(new TemporalPrograms(gd, rewrite, programResolver).CreatePair(
-                    TemporalProgramRole.Debug, ShaderSources.TemporalDebugFragment,
+                _programs = construction.Own(new TemporalPrograms(gd, programResolver).CreatePair(
+                    TemporalProgramRole.Debug,
                     [resolveLayout, _modeLayout], [fullyLitLayout, _modeLayout], targetOutput));
             else
             {
-                _detailShaders = construction.Own(new TemporalPrograms(gd, rewrite, programResolver).CreateDetail(
-                    TemporalProgramRole.DetailDebug, ShaderSources.TemporalDetailDebugFragment));
+                _detailShaders = construction.Own(new TemporalPrograms(gd, programResolver)
+                    .CreateDetail(TemporalProgramRole.DetailDebug));
                 _detailPipeline = construction.Own(TemporalResolveRenderer.Fullscreen(f, _detailShaders,
                     [resolveLayout, _modeLayout, detailLayout], targetOutput));
             }

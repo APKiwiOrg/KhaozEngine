@@ -73,9 +73,7 @@ bool temporalShadingFlickerVeto(vec2 record, float motionPixels, float reactive)
         /// after <see cref="TemporalVisibilityGlsl"/>. A shadow creeping over a surface that already shimmers can keep
         /// the luma change alternating, so the record alone may read the passing shadow as shimmer and hold the old
         /// shading.
-        /// The visibility the scene exports moves one way there. It defines <c>TemporalShimmerVisibility</c>, so
-        /// <see cref="TemporalVisibilityPrograms.WithoutDecision"/>, which removes this text with the other visibility
-        /// helpers, leaves the score as it is in the fully lit programs.
+        /// The historical compact GLSL omits this block with the other visibility helpers.
         /// </summary>
         internal const string TemporalShimmerVisibilityGlsl = @"
 #define TemporalShimmerVisibility

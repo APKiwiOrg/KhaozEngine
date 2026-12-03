@@ -158,7 +158,7 @@ namespace KhaozEngine.Tests.Gpu
         static Dictionary<string, string> EmitEverything()
         {
             var emitted = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.WithShippedGraphicsPrograms())
             {
                 CrossCompiledPair pair = PairMsl(program);
                 emitted[program.Name + ".vertex"] = Sha256(pair.VertexSource);
@@ -202,7 +202,7 @@ namespace KhaozEngine.Tests.Gpu
             string name = key[..dot];
             string stage = key[(dot + 1)..];
 
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.WithShippedGraphicsPrograms())
             {
                 if (!string.Equals(program.Name, name, StringComparison.Ordinal)) continue;
                 CrossCompiledPair pair = PairMsl(program);

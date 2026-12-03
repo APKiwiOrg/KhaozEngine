@@ -1,7 +1,7 @@
 using System;
 using KhaozEngine.Gpu;
 
-namespace KhaozEngine.Render3D.Internal;
+namespace KhaozEngine.Tests.Gpu;
 
 /// <summary>
 /// Exact visibility gathers selected while building a fragment program, before SPIR-V compilation. Metal's raw
@@ -11,8 +11,8 @@ namespace KhaozEngine.Render3D.Internal;
 /// </summary>
 internal static class TemporalVisibilityGatherPolicy
 {
-    static readonly string CurrentGathers = TemporalVisibilityFastPath.CurrentSources(true);
-    static readonly string CurrentLoads = TemporalVisibilityFastPath.CurrentSources(false);
+    static readonly string CurrentGathers = HistoricalTemporalVisibilityGenerator.CurrentSources(true);
+    static readonly string CurrentLoads = HistoricalTemporalVisibilityGenerator.CurrentSources(false);
     static readonly string CurrentGathersCrlf = CurrentGathers.Replace("\n", "\r\n", StringComparison.Ordinal);
     static readonly string CurrentLoadsCrlf = CurrentLoads.Replace("\n", "\r\n", StringComparison.Ordinal);
 

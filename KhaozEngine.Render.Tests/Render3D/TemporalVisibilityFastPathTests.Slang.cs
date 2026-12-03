@@ -25,7 +25,7 @@ public sealed partial class TemporalVisibilityFastPathTests
         string gather = Function(generated, block + "Blockgather" + block);
         string load = Function(generated, block + "Blockload" + block);
         string legacy = LegacyDecision;
-        string legacyLoads = Compact(TemporalVisibilityFastPath.Generate(false, false, false));
+        string legacyLoads = Compact(HistoricalTemporalVisibilityGenerator.Generate(false, false, false));
 
         var expectedGathers = Captures(legacy,
             $@"vec4{legacyName}Gather(\d\d)=textureGather\(sampler2D\(\w+,LinearClamp\),vec2\(\w+\+ivec2\((\d),(\d)\)\)/{legacyName}Size,0\);");

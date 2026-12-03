@@ -38,35 +38,6 @@ namespace KhaozEngine.Tests.Gpu
 
             yield return new("FoliageDepth", ShaderSources.FoliageDepthVert, ShaderSources.ShadowDepthFrag);
             yield return new("FoliageDepthCutout", ShaderSources.FoliageDepthVert, ShaderSources.FoliageDepthCutoutFrag);
-
-
-            // Render3D fullscreen passes, all sharing FullscreenVert.
-            yield return new("PostTemporalSharpen", ShaderSources.FullscreenVert, ShaderSources.TemporalSharpenFrag);
-            // Render3D temporal resolve and its depth store, sharing FullscreenVert.
-            yield return new("TemporalResolve", ShaderSources.FullscreenVert, ShaderSources.TemporalResolveFrag);
-            yield return new("TemporalDepthStore", ShaderSources.FullscreenVert, ShaderSources.TemporalDepthStoreFrag);
-            // The resolve's History, Disocclusion, Reactive and Shimmer debug views, one program over the resolve's own
-            // core.
-            yield return new("TemporalDebugView", ShaderSources.FullscreenVert, ShaderSources.TemporalDebugFrag);
-            // The on-request count probe, the same core sampled on a coarse grid.
-            yield return new("TemporalCountProbe", ShaderSources.FullscreenVert, ShaderSources.TemporalProbeFrag);
-            // The resolve's split entry point, which TemporalResolvePolicy picks on every backend: the first pass per
-            // internal texel, the second per display pixel.
-            yield return new("TemporalPrepare", ShaderSources.FullscreenVert, ShaderSources.TemporalPrepareFrag);
-            yield return new("TemporalAccumulate", ShaderSources.FullscreenVert, ShaderSources.TemporalAccumulateFrag);
-            // The same four per-pixel programs with their 3x3 at half precision, which TemporalResolvePrecisionPolicy
-            // picks per backend.
-            yield return new("TemporalResolveHalf", ShaderSources.FullscreenVert, ShaderSources.TemporalResolveHalfFrag);
-            yield return new("TemporalAccumulateHalf", ShaderSources.FullscreenVert,
-                ShaderSources.TemporalAccumulateHalfFrag);
-            yield return new("TemporalDebugViewHalf", ShaderSources.FullscreenVert, ShaderSources.TemporalDebugHalfFrag);
-            yield return new("TemporalCountProbeHalf", ShaderSources.FullscreenVert, ShaderSources.TemporalProbeHalfFrag);
-            // The split's second pass at each precision compiled for the display's own size, without the
-            // display-sized reconstruction.
-            yield return new("TemporalAccumulateAtDisplaySize", ShaderSources.FullscreenVert,
-                ShaderSources.TemporalAccumulateAtDisplaySizeFrag);
-            yield return new("TemporalAccumulateAtDisplaySizeHalf", ShaderSources.FullscreenVert,
-                ShaderSources.TemporalAccumulateAtDisplaySizeHalfFrag);
         }
     }
 }

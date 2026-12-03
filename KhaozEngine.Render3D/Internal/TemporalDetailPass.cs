@@ -44,15 +44,12 @@ internal sealed class TemporalDetailPass
         _updateLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
             T("Child0"), T("Child1"), T("Child2"), T("Child3"), S("LinearClamp"))));
         _sampler = construction.Own(f.CreateSampler(GpuSamplerDescription.Linear));
-        _classifyShaders = construction.Own(writesStores
-            ? programs.CreateDetail(TemporalProgramRole.DetailClassifyStore, ShaderSources.TemporalDetailClassifyStoreFragment)
-            : programs.CreateDetail(TemporalProgramRole.DetailClassify, ShaderSources.TemporalDetailClassifyFragment));
+        _classifyShaders = construction.Own(programs.CreateDetail(
+            writesStores ? TemporalProgramRole.DetailClassifyStore : TemporalProgramRole.DetailClassify));
         // A certified specialization can round accumulation differently, which the stored detail amplifies.
-        _resolveShaders = construction.Own(_transport is not null
-            ? programs.CreateDetail(TemporalProgramRole.DetailTransport, static p => ShaderSources.TemporalDetailResolveFragment(p, true))
-            : programs.CreateDetail(TemporalProgramRole.DetailResolve, static p => ShaderSources.TemporalDetailResolveFragment(p)));
-        _updateShaders = construction.Own(programs.CreateDetail(TemporalProgramRole.DetailUpdate,
-            static _ => ShaderSources.TemporalDetailUpdateFrag));
+        _resolveShaders = construction.Own(programs.CreateDetail(
+            _transport is not null ? TemporalProgramRole.DetailTransport : TemporalProgramRole.DetailResolve));
+        _updateShaders = construction.Own(programs.CreateDetail(TemporalProgramRole.DetailUpdate));
         _classifyPipeline = construction.Own(TemporalResolveRenderer.Fullscreen(f, _classifyShaders, [resolveLayout, _classifyLayout],
             writesStores ? new GpuOutputDescription(null, TemporalFormats.DetailClassification,
                 TemporalFormats.PreviousDepth, ShadowVisibilityTargets.Format) : _classificationFrame!.Outputs));

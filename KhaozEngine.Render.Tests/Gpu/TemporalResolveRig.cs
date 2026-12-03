@@ -12,8 +12,7 @@ namespace KhaozEngine.Tests.Gpu
     /// One headless device, a <see cref="TemporalResolveRenderer"/> and its <see cref="TemporalHistory"/>, with the
     /// scene inputs the resolve reads uploaded per frame, for the temporal resolve's GPU facts. Every texel starts at
     /// one scene depth, and <see cref="FillDepth"/> replaces it for a scene with more than one surface. Optional outline
-    /// settings run the production edge pass over both colour inputs and a synthetic right-hand normal edge. An optional
-    /// fragment source rewrite reaches every program the renderer compiles, for oracles that run frozen rules.
+    /// settings run the production edge pass over both colour inputs and a synthetic right-hand normal edge.
     /// </summary>
     internal class TemporalResolveRig : IDisposable
     {
@@ -30,7 +29,7 @@ namespace KhaozEngine.Tests.Gpu
         long _frame;
 
         public TemporalResolveRig(int internalWidth, int internalHeight, int displayWidth, int displayHeight, float sceneNdc,
-            PixelPostProcessSettings? outlineSettings = null, Func<string, string>? fragmentSource = null,
+            PixelPostProcessSettings? outlineSettings = null,
             TemporalHistoryDetail detail = TemporalHistoryDetail.Display, IGpuDevice? device = null,
             Func<IGpuDevice, TemporalProgramResolver>? programs = null, TemporalSubmittedPrograms? submittedPrograms = null)
         {
@@ -38,7 +37,7 @@ namespace KhaozEngine.Tests.Gpu
             _height = internalHeight;
             _gd = device ?? (_gpu = GpuDeviceContext.CreateHeadless()).GpuDevice;
             if (submittedPrograms is not null) _gd = submittedPrograms.Record(_gd, recordSets: false);
-            _renderer = new TemporalResolveRenderer(_gd, fragmentSource,
+            _renderer = new TemporalResolveRenderer(_gd,
                 programResolverForTests: programs?.Invoke(_gd) ?? DetailPrograms(detail));
             _history.EnsureTargets(_gd, displayWidth, displayHeight, internalWidth, internalHeight, detail: detail);
             _scene = Input(GpuPixelFormat.R16G16B16A16Float);

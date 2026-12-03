@@ -52,8 +52,8 @@ the outlines as transparent content. Both programs preserve the alpha of each so
 The solid transition blends its uniform fill over the final image. The crossfade samples the frozen previous frame
 with the final blit's vertical flip and uses the transition's cover as its opacity. The motion-vectors view uses
 the same flip to align its motion target with the final image and tests the background sentinel in the U channel.
-Render3D's GLSL fullscreen stage, `ShaderSources.FullscreenVert`, serves the temporal resolve and
-its supporting passes. GLSL graphics programs go through `CreateShadersFromSpirv`.
+The temporal resolve and its supporting passes use the shared bundled fullscreen vertex stage.
+GLSL graphics programs go through `CreateShadersFromSpirv`.
 The GLSL coverage carry kernels use `CreateComputeShaderFromSpirv`.
 
 ### Atmosphere and backgrounds
@@ -830,7 +830,7 @@ carries jitter and the flat overlay slot in `float4` fields. Every user field th
 lanes, so none fits in the one spare lane of an earlier register. The fragment reads both values from
 their first lanes. [Direct3D 11 signature parameters](https://learn.microsoft.com/windows/win32/api/d3d11shader/ns-d3d11shader-d3d11_signature_parameter_desc)
 
-The GLSL temporal resolve and depth store read `vUv.x` with a negligible weight of `1e-30`.
+The temporal resolve and depth store read the interpolated UV with a negligible weight of `1e-30`.
 `post.edgeTemporal` gives its interpolated UV the same weight while deriving its sampling coordinate from pixel
 position. These reads keep `TEXCOORD0` live before `SV_Position` in the fragment signature, matching the
 fullscreen vertex stage's register order under FXC.
@@ -852,15 +852,21 @@ or pass `--update` to regenerate them after an authoring change.
 The standalone render test fixture uses the same module. Metal sets `KHAOZ_TEMPORAL_CURRENT_LOADS` for the
 checked decision and `KHAOZ_TEMPORAL_HALF` for narrow accumulation. Separate test variants substitute point loads
 for the previous visibility or stored-depth gathers. The frozen GLSL assets record the compiler inputs for
-original D, D-prime, and pre-fold Fine. The renderer selects its temporal programs from the Render3D bundle.
+original D, D-prime, and pre-fold Fine. The renderer selects its temporal programs from the Render3D bundle,
+including test substitutions by role. Test devices can compile an original frozen GLSL input at the factory
+boundary and compare its submitted draw with the translated oracle.
 
 The Windows FXC step compiles both stages of each active temporal capture role with the stored HLSL entry
 points and native optimized SM 5.0 settings. To capture the fragment listings, dispatch `cross-platform-gpu.yml`
 with `legs=direct3d11-native` and `dumpDxbc=true`. The capture fact fails after printing the listings so the
 test runner retains them. On that commit, run `scripts/recapture-taa-dxbc.py <run-id>` to preview the fixture
 changes, then use `--write` after inspecting them. Each active listing has a `.hlsl.sha256` companion for
-the exact fragment HLSL passed to FXC. Historical GLSL-based listings keep their `.glsl.sha256` companions in
+the exact fragment HLSL passed to FXC. Ordinary validation grades the bundled Vulkan and Metal stages as
+well as native FXC and the captured listings. Historical GLSL-based listings keep their `.glsl.sha256` companions in
 `KhaozEngine.Render.Tests/Fixtures/taa-visibility-dxbc`.
+
+The raw shader corpus retains its historical temporal GLSL rows. Current temporal stage hashes and binding
+layouts come from the Render3D bundle, which also supplies the renderer performance tooling's temporal identity.
 
 ### Precise vertex math
 

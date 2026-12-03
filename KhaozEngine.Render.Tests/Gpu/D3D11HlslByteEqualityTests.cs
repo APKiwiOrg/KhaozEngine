@@ -113,7 +113,7 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void TheCatalogCoversEveryShippedProgram()
         {
-            var graphics = ShippedShaderPrograms.GraphicsPrograms().ToArray();
+            var graphics = HistoricalTemporalVisibilityPrograms.WithShippedGraphicsPrograms().ToArray();
 
             Assert.NotEmpty(graphics);
             Assert.Equal(graphics.Length, graphics.Select(p => p.Name).Distinct(StringComparer.Ordinal).Count());
@@ -129,7 +129,7 @@ namespace KhaozEngine.Tests.Gpu
         static Dictionary<string, string> EmitEverything()
         {
             var emitted = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.WithShippedGraphicsPrograms())
             {
                 CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
                     program.VertexGlsl, program.FragmentGlsl, program.Name);
@@ -150,7 +150,7 @@ namespace KhaozEngine.Tests.Gpu
             string name = key.Substring(0, dot);
             string stage = key.Substring(dot + 1);
 
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.WithShippedGraphicsPrograms())
             {
                 if (!string.Equals(program.Name, name, StringComparison.Ordinal)) continue;
                 CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(

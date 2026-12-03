@@ -88,7 +88,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             var built = new List<(string, MetalMslProgram)>();
 
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.WithShippedGraphicsPrograms())
             {
                 built.Add((program.Name,
                     MetalShaderBuild.Pair(program.VertexGlsl, program.FragmentGlsl, cache, program.Name)));

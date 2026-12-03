@@ -3,7 +3,7 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Tests.Gpu;
 
-public static partial class ShippedShaderPrograms
+internal static partial class HistoricalTemporalVisibilityPrograms
 {
     static IEnumerable<ShippedGraphicsProgram> TemporalDetailPrograms()
     {

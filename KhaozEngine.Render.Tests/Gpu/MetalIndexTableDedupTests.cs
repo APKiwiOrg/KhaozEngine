@@ -266,11 +266,8 @@ namespace KhaozEngine.Tests.Gpu
 
         static IEnumerable<(string Name, MetalShaderIndexTable Table)> ShippedTables()
         {
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
-            {
-                yield return (program.Name,
-                    MetalShaderBuild.Pair(program.VertexGlsl, program.FragmentGlsl, null, program.Name).Table);
-            }
+            foreach (var program in MetalGraphicsCorpus.CurrentPrograms())
+                yield return (program.Name, program.Program.Table);
 
             foreach (var (assembly, program) in ShippedShaderBundles.ComputeEntries())
                 yield return ($"{assembly}:{program.Id}:{program.Variant}", MetalBundledProgram.Msl(program).Table);

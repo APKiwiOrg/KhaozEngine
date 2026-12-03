@@ -161,8 +161,8 @@ float temporalReleaseLock(float value, float motionPixels, float reactive, float
 
     static string Rewrite(string program, string visibility, string callSite, string holdRelease)
     {
-        // Test pipelines compile both members. Restore omitted resources before applying the frozen decision.
-        program = TemporalVisibilityFullyLitGpuTests.ForceCheck(program);
+        // The historical compact listing omits resources the original D input requires.
+        program = HistoricalTemporalVisibilityPrograms.RestoreDecision(program);
         // Production changes after D outside its frozen pieces come out first, so the anchors below see D's program.
         program = TemporalVisibilityFrozenDLaterChanges.Restore(program);
         string released = RewriteRelease(program, visibility, callSite, holdRelease);

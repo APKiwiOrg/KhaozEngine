@@ -52,15 +52,13 @@ namespace KhaozEngine.Render3D.Rendering
         readonly TemporalPrograms _programs;
 
         /// <summary>The split passes with optional fixture program substitutions.</summary>
-        public TemporalSplitResolve(IGpuDevice gd, Func<string, string>? fragmentSourceForTests = null,
-            TemporalProgramResolver? programResolverForTests = null)
+        public TemporalSplitResolve(IGpuDevice gd, TemporalProgramResolver? programResolverForTests = null)
         {
             _gd = gd;
-            _programs = new(gd, fragmentSourceForTests, programResolverForTests);
+            _programs = new(gd, programResolverForTests);
             IGpuResourceFactory f = gd.Factory;
             using var construction = new ResourceConstruction();
-            _prepareShaders = construction.Own(_programs.CreateFixed(TemporalProgramRole.Prepare,
-                ShaderSources.TemporalPrepareFrag, out _prepareProgram));
+            _prepareShaders = construction.Own(_programs.CreateFixed(TemporalProgramRole.Prepare, out _prepareProgram));
             _prepareLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 T("SceneColor"), T("OpaqueColor"), T("SceneDepth"), T("MotionTex"), S("LinearClamp"), U("Resolve"))));
             _accumulateLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
@@ -78,7 +76,7 @@ namespace KhaozEngine.Render3D.Rendering
             _preparePipeline = construction.Own(TemporalResolveRenderer.Fullscreen(f, _prepareShaders, _prepareLayout,
                 new GpuOutputDescription(null, prepareOutputs)));
             _accumulatePrograms = construction.Own(_programs.CreatePair(TemporalProgramRole.Accumulate,
-                ShaderSources.TemporalAccumulateFragment, [_accumulateLayout], [_fullyLitAccumulateLayout],
+                [_accumulateLayout], [_fullyLitAccumulateLayout],
                 new GpuOutputDescription(null, TemporalFormats.HistoryColor, TemporalFormats.HistoryConfidence)));
             construction.Commit();
         }

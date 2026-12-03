@@ -24,12 +24,12 @@ namespace KhaozEngine.Render3D.Rendering
             if (_boundHistory?.DetailStore is { } detail)
             {
                 (_detailDebugView ??= new TemporalDebugViewPass(_gd, ResolveLayout, FullyLitResolveLayout,
-                    targetOutput, _fragmentSourceForTests, _detailLayout, _programs.ResolveOverride, _boundRetirement)).Draw(cl, view, set, target,
+                    targetOutput, _detailLayout, _programs.ResolveOverride, _boundRetirement)).Draw(cl, view, set, target,
                         detailSet: detail.ReadSet(_boundHistory.WriteIndex));
                 return;
             }
             var pass = _debugView ??= new TemporalDebugViewPass(_gd, ResolveLayout, FullyLitResolveLayout, targetOutput,
-                _fragmentSourceForTests, programResolver: _programs.ResolveOverride, retired: _boundRetirement);
+                programResolver: _programs.ResolveOverride, retired: _boundRetirement);
             bool certified = LastVisibilityDecisionSkipped;
             pass.Draw(cl, view, ResolveSet(_boundHistory!.ReadIndex, pass.UsesVisibility(certified)), target, certified);
         }
@@ -60,12 +60,12 @@ namespace KhaozEngine.Render3D.Rendering
             if (_boundHistory?.DetailStore is { } detail)
             {
                 (_detailCountProbe ??= new TemporalCountProbe(_gd, ResolveLayout, FullyLitResolveLayout,
-                    _fragmentSourceForTests, _detailLayout, _programs.ResolveOverride, _boundRetirement)).Record(cl, set,
+                    _detailLayout, _programs.ResolveOverride, _boundRetirement)).Record(cl, set,
                         detailSet: detail.ReadSet(_boundHistory.WriteIndex));
                 return;
             }
             var pass = _countProbe ??= new TemporalCountProbe(_gd, ResolveLayout, FullyLitResolveLayout,
-                _fragmentSourceForTests, programResolver: _programs.ResolveOverride, retired: _boundRetirement);
+                programResolver: _programs.ResolveOverride, retired: _boundRetirement);
             bool certified = LastVisibilityDecisionSkipped;
             pass.Record(cl, ResolveSet(_boundHistory!.ReadIndex, pass.UsesVisibility(certified)), certified);
         }

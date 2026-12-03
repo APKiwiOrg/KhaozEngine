@@ -82,8 +82,7 @@ internal sealed partial class TemporalResolveRenderer
         using var construction = new ResourceConstruction();
         var layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
             T("SceneDepth"), T("MotionTex"), S("Samp"), U("DepthStore"), T("KeyShadowVisibility"))));
-        var shaders = construction.Own(_programs.CreateDetail(TemporalProgramRole.DepthVisibilityStore,
-            static _ => ShaderSources.TemporalDepthVisibilityStoreFrag));
+        var shaders = construction.Own(_programs.CreateDetail(TemporalProgramRole.DepthVisibilityStore));
         var pipeline = construction.Own(Fullscreen(f, shaders, layout,
             new GpuOutputDescription(null, TemporalFormats.PreviousDepth, ShadowVisibilityTargets.Format)));
         construction.Commit();

@@ -230,19 +230,6 @@ public sealed class TemporalVisibilityFullyLitGpuTests(ITestOutputHelper output)
         }
     }
 
-    // Restore the complete ordinary program, including the declarations and helpers the certified source omits.
-    // It is independently compiled through the existing hook with its full resource layout.
-    internal static string ForceCheck(string source)
-    {
-        if (!source.Contains("bool visibilityReleased = false;", StringComparison.Ordinal)) return source;
-        foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
-            if (program.Name.StartsWith("Temporal", StringComparison.Ordinal)
-                && !program.Name.EndsWith("FullyLit", StringComparison.Ordinal)
-                && source == TemporalVisibilityPrograms.WithoutDecision(program.FragmentGlsl))
-                return program.FragmentGlsl;
-        throw new InvalidOperationException("The forced check requires a known certified temporal program.");
-    }
-
     TemporalFullyLitHistoryOracle Oracle(IGpuDevice device) => TemporalFullyLitHistoryOracle.For(output, device);
 
     internal static byte[] Bytes(IGpuDevice device, IGpuTexture source)

@@ -92,7 +92,9 @@ public sealed partial class D3D11FxcValidationTests
         GpuShaderProgram program = programId.StartsWith(TemporalDetailFixturePrograms.Prefix, System.StringComparison.Ordinal)
             || programId.StartsWith("temporalVisibilityProbe.", System.StringComparison.Ordinal)
             ? TemporalDetailFixturePrograms.Bundle.Get(programId, variant) : Render3DShaderBundle.Get(programId, variant);
-        var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
+        bool captureRole = TemporalDxbcCapture.Roster().Contains((programId, variant));
+        var compiled = captureRole ? CompileTemporalWithEvidence(program).Compiled
+            : D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
         using var vertex = Compiler.Reflect<ID3D11ShaderReflection>(compiled.VertexDxbc);
         using var pixel = Compiler.Reflect<ID3D11ShaderReflection>(compiled.FragmentDxbc);
 
@@ -100,6 +102,7 @@ public sealed partial class D3D11FxcValidationTests
         Assert.Equal(varyings, vertex.OutputParameters.Select(Binding));
         Assert.Equal(varyings[..pixelInputCount], pixel.InputParameters.Select(Binding));
         Assert.Equal(Enumerable.Range(0, targetCount).Select(i => ("SV_TARGET", i, i)), pixel.OutputParameters.Select(Binding));
+        if (captureRole) TemporalVisibilityDxbcRealProgramTests.RequireActiveShape(program, Disassemble(compiled.FragmentDxbc));
     }
 
     static (string, int, int) Binding(ShaderParameterDescription parameter)

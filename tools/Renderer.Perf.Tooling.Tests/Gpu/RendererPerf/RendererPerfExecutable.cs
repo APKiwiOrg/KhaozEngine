@@ -27,7 +27,8 @@ internal static class RendererPerfExecutable
     {
         var result = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var field in typeof(ShaderSources).GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
-            .Where(f => f.FieldType == typeof(string) && (f.IsLiteral || f.IsInitOnly)))
+            .Where(f => f.FieldType == typeof(string) && (f.IsLiteral || f.IsInitOnly)
+                && !f.Name.StartsWith("Temporal", StringComparison.Ordinal)))
             result.Add(typeof(ShaderSources).FullName + "." + field.Name, (string)field.GetValue(null)!);
         RendererPerfShaderVariants.AddTo(result);
         foreach (string name in new[] { "chain.comp", "stream.comp", "fma.comp", "dependent.comp", "fullscreen.vert", "fullscreen.frag", "depth-read.frag" })

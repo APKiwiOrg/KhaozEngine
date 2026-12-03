@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
-using System.Text;
 using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
@@ -11,33 +10,12 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
-    /// <summary>
-    /// The shipped visibility decision as text (TAA shadow visibility plan, Task 7f.2). Its committed GLSL is what
-    /// <see cref="TemporalVisibilityFastPath"/> generates, D's helper stays in front of it verbatim as the slow path,
-    /// and the fast path is straight-line code with every fetch it issues counted. Device-free.
-    /// <para>TO REWRITE THE COMMITTED TEXT after a generator change: <c>KE_WRITE_VISIBILITY_FAST_PATH=1 dotnet test
-    /// KhaozEngine.Render.Tests --filter TemporalVisibilityFastPathTests</c>, then read the diff. The rewrite writes LF
-    /// and refuses to run where <c>CI</c> is set, so a leaked variable fails a CI run instead of passing it.</para>
-    /// </summary>
+    /// <summary>Checks the historical GLSL evidence and the generated Slang block.</summary>
     public sealed partial class TemporalVisibilityFastPathTests
     {
-        const string WriteEnvVar = "KE_WRITE_VISIBILITY_FAST_PATH";
-
         [Fact]
-        public void TheCommittedDecisionIsTheGeneratorsText()
-        {
-            string generated = TemporalVisibilityFastPath.Generate();
-            if (Environment.GetEnvironmentVariable(WriteEnvVar) == "1")
-            {
-                Assert.True(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")),
-                    $"{WriteEnvVar}=1 rewrites ShaderSources.TemporalVisibilityReleases.cs and is refused where CI is set. "
-                    + $"Unset {WriteEnvVar} in this environment.");
-                File.WriteAllText(CommittedPath(), CommittedFile(generated), new UTF8Encoding(false));
-                return;
-            }
-            Assert.True(generated == Lf(ShaderSources.TemporalVisibilityReleasesGlsl),
-                $"ShaderSources.TemporalVisibilityReleasesGlsl is not the generator's text. Rewrite it with {WriteEnvVar}=1.");
-        }
+        public void TheHistoricalDecisionRetainsTheExactGeneratedText()
+            => Assert.Equal(HistoricalTemporalVisibilityGenerator.Generate(), Lf(ShaderSources.TemporalVisibilityReleasesGlsl));
 
         [Fact]
         public void CheckedInSlangMatchesItsGeneratorByteForByte()
@@ -62,19 +40,18 @@ namespace KhaozEngine.Tests.Render3D
         public void TheComparisonHoldsOnACrlfCheckout()
         {
             int blocks = 0;
-            string fromCrlf = TemporalVisibilityFastPath.Generate(block =>
+            string fromCrlf = HistoricalTemporalVisibilityGenerator.Generate(block =>
             {
                 blocks++;
                 return Crlf(block);
             });
-            Assert.Equal(TemporalVisibilityFastPath.Generate(), fromCrlf);
+            Assert.Equal(HistoricalTemporalVisibilityGenerator.Generate(), fromCrlf);
             Assert.DoesNotContain('\r', fromCrlf);
             Assert.Equal(Lf(ShaderSources.TemporalVisibilityReleasesGlsl), Lf(Crlf(ShaderSources.TemporalVisibilityReleasesGlsl)));
             Assert.Equal(fromCrlf, Lf(Crlf(ShaderSources.TemporalVisibilityReleasesGlsl)));
-            Assert.DoesNotContain('\r', CommittedFile(fromCrlf));
 
             // Every verbatim block in the generator's source passes through the replay, so none escapes it.
-            string source = File.ReadAllText(SourcePath("KhaozEngine.Render3D", "Internal", "TemporalVisibilityFastPath.cs"));
+            string source = File.ReadAllText(SourcePath("KhaozEngine.Render.Tests", "Gpu", "HistoricalTemporalVisibilityGenerator.cs"));
             int verbatim = Regex.Matches(source, "@\"").Count;
             Assert.Equal(verbatim, Regex.Matches(source, @"\bVerbatim\(@""").Count);
             Assert.Equal(verbatim, blocks);
@@ -100,9 +77,9 @@ namespace KhaozEngine.Tests.Render3D
             string fast = text[text.IndexOf("    path = VisibilityFastPath;", StringComparison.Ordinal)..];
             Assert.DoesNotMatch(@"\bfor\s*\(|\bwhile\s*\(|\bdo\s*\{|\[", text);
             Assert.Empty(Regex.Matches(fast, @"\btexelFetch\("));
-            Assert.Equal(0, TemporalVisibilityFastPath.Fetches);
-            Assert.Equal(12, TemporalVisibilityFastPath.Gathers);
-            Assert.Equal(TemporalVisibilityFastPath.Gathers, Regex.Matches(fast, @"\btextureGather\(").Count);
+            Assert.Equal(0, HistoricalTemporalVisibilityGenerator.Fetches);
+            Assert.Equal(12, HistoricalTemporalVisibilityGenerator.Gathers);
+            Assert.Equal(HistoricalTemporalVisibilityGenerator.Gathers, Regex.Matches(fast, @"\btextureGather\(").Count);
             Assert.DoesNotMatch(@"sampler2D\((MotionTex|SceneDepth),", fast);
             foreach (string texture in new[] { "KeyShadowVisibility", "PreviousKeyShadowVisibility", "PrevDepth" })
                 Assert.Equal(4, Regex.Matches(fast, @"textureGather\(sampler2D\(" + texture + ", LinearClamp\\)").Count);
@@ -124,7 +101,7 @@ namespace KhaozEngine.Tests.Render3D
             })
             {
                 int programs = 0;
-                foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+                foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
                 {
                     string source = TemporalVisibilityGatherPolicy.ForBackend(program.FragmentGlsl, backend);
                     if (!source.Contains("bool temporalVisibilityReleases(", StringComparison.Ordinal)) continue;
@@ -162,18 +139,6 @@ namespace KhaozEngine.Tests.Render3D
                 Assert.True(programs > 0, $"No gathered stored-depth programs checked for {backend}.");
             }
         }
-
-        static string CommittedFile(string glsl) =>
-            "namespace KhaozEngine.Render3D.Internal;\n\n"
-            + "/// <summary>The shipped visibility decision, <c>temporalVisibilityReleases</c>. GENERATED by\n"
-            + "/// <see cref=\"TemporalVisibilityFastPath\"/>, never edited by hand. TemporalVisibilityFastPathTests holds it\n"
-            + "/// equal to the generator and rewrites it under KE_WRITE_VISIBILITY_FAST_PATH=1.</summary>\n"
-            + "internal static partial class ShaderSources\n{\n"
-            + "    internal const string TemporalVisibilityReleasesGlsl = @\"" + glsl.Replace("\"", "\"\"", StringComparison.Ordinal)
-            + "\";\n}\n";
-
-        static string CommittedPath() => SourcePath("KhaozEngine.Render3D", "Internal",
-            "ShaderSources.TemporalVisibilityReleases.cs");
 
         static string SourcePath(string project, string folder, string file, [CallerFilePath] string thisFile = "")
             => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", "..", project, folder, file));

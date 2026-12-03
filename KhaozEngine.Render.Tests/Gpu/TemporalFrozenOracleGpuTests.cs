@@ -30,11 +30,14 @@ public sealed class TemporalFrozenOracleGpuTests(ITestOutputHelper output) : Tem
         TemporalResolvePrecision precision = TemporalResolvePrecisionPolicy.For(device);
         D.Lock release = ordered ? D.Lock.Ordered : D.Lock.Precise;
         TemporalFrozenOraclePrograms.Input Role(D.Role role) => TemporalFrozenOraclePrograms.Ordinary(role, precision, release);
-        var draws = new TemporalFrozenOracleDraws();
-        using var translatedDevice = draws.UseOn(device, Enum.GetValues<D.Role>().Select(Role));
-        Func<string, string> frozen = ordered ? TemporalVisibilityFrozenD.ToD : TemporalVisibilityFrozenD.ToShippedD;
-        using var original = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, fragmentSource: frozen, device: device);
-        using var translated = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, fragmentSource: frozen, device: translatedDevice);
+        var originalDraws = new TemporalFrozenOracleDraws();
+        var translatedDraws = new TemporalFrozenOracleDraws();
+        using var originalDevice = originalDraws.UseOn(device, Enum.GetValues<D.Role>().Select(Role), original: true);
+        using var translatedDevice = translatedDraws.UseOn(device, Enum.GetValues<D.Role>().Select(Role));
+        using var original = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, device: originalDevice,
+            programs: target => TemporalTestResolve.Frozen(target, release));
+        using var translated = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, device: translatedDevice,
+            programs: target => TemporalTestResolve.Frozen(target, release));
         using var retired = GpuRetireQueue.Create(device);
         original.Renderer.SelectEntry(entry, retired);
         translated.Renderer.SelectEntry(entry, retired);
@@ -55,9 +58,11 @@ public sealed class TemporalFrozenOracleGpuTests(ITestOutputHelper output) : Tem
             device.UpdateTexture(signal, input.Visibility, 0, 0, iw, ih);
             var uniforms = TemporalResolveMath.BuildUniforms(Still, Still, TemporalJitter.Offset(frame, phases), iw, ih, dw, dh, frame > 0);
             var submitted = new List<RecordingGpuCommandList.Step>();
-            Run(original, null);
+            Run(original, submitted);
+            originalDraws.RequireSubmitted(submitted, device.Backend, output, report: false, original: true, expected);
+            submitted.Clear();
             Run(translated, submitted);
-            draws.RequireSubmitted(submitted, device.Backend, output, report: frame == 0, expected);
+            translatedDraws.RequireSubmitted(submitted, device.Backend, output, report: frame == 0, original: false, expected);
             TemporalHistorySample.Exact(frame, "frozen oracle", TemporalHistorySample.Read(original), TemporalHistorySample.Read(translated));
             original.History.MarkValidAfterFrame();
             translated.History.MarkValidAfterFrame();

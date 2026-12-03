@@ -155,9 +155,9 @@ namespace KhaozEngine.Tests.Gpu
 
             public Rig(int internalWidth, int internalHeight, int displayWidth, int displayHeight, float sceneNdc,
                 KhaozEngine.Render3D.TemporalHistoryDetail detail = KhaozEngine.Render3D.TemporalHistoryDetail.Display,
-                Func<string, string>? fragmentSource = null, Func<IGpuDevice, TemporalProgramResolver>? programs = null)
+                Func<IGpuDevice, TemporalProgramResolver>? programs = null)
                 : base(internalWidth, internalHeight, displayWidth, displayHeight, sceneNdc,
-                    fragmentSource: fragmentSource, detail: detail, programs: programs) { }
+                    detail: detail, programs: programs) { }
         }
     }
 }

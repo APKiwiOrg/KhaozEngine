@@ -147,17 +147,31 @@ public sealed class TemporalVisibilityEquivalenceGpuTests(ITestOutputHelper outp
     }
 
     [GpuTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SlangDecisionMatchesMaterializedDOnOrdinaryAndBinadeCases(bool binade)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void SlangDecisionMatchesMaterializedDOnOrdinaryAndBinadeCases(bool binade, bool slowOnly)
     {
-        using var run = new TemporalVisibilityEquivalenceProbe(512, SoftwareTarget, qualifyFrozenD: true);
+        using var run = new TemporalVisibilityEquivalenceProbe(512, SoftwareTarget, qualifyFrozenD: true, slowOnly: slowOnly);
         var inputs = new TemporalVisibilityEquivalenceInputs(1707, 960, 1707UL * 7919 + 960);
         using var textures = new TemporalVisibilityEquivalenceProbe.Textures(run.Device, inputs);
         var display = new Vector2(2560, 1440);
         var decision = binade
             ? run.Run(textures, display, new(float.Epsilon, -0.2109375f), new(-0.25f, 0f), 11, binade: true, expectedDecisionVariant: "")
-            : run.Run(textures, display, new(-0.375f, -0.055555552f), new(0.25f, -0.3888889f), 1, expectedDecisionVariant: "");
+            : run.Run(textures, display, new(-0.375f, -0.055555552f), new(0.25f, -0.3888889f), 1,
+                expectedDecisionVariant: "", expectSlowOnly: slowOnly);
+        if (slowOnly)
+        {
+            Assert.All(decision.NewFlags, flags => Assert.Equal(8u, (uint)flags & ~3u));
+            Assert.Equal(decision.DFlags, decision.NewFlags.Select(flags => (float)((uint)flags & 3u)));
+            int[] computed = Enumerable.Range(0, decision.DFlags.Length)
+                .Where(i => ((uint)decision.DFlags[i] & 1u) != 0).ToArray();
+            Assert.NotEmpty(computed);
+            TemporalHistorySample.Exact(1, "slow-only visibility signed change",
+                computed.Select(i => decision.DChange[i]).ToArray(),
+                computed.Select(i => decision.NewChange[i]).ToArray());
+            return;
+        }
         AssertExactSlangDecision(run, decision, binade);
     }
 

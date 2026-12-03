@@ -56,16 +56,14 @@ namespace KhaozEngine.Render3D.Rendering
         int _boundTargets = int.MinValue;
         TemporalHistory? _boundHistory;
         GpuRetireQueue? _boundRetirement;
-        readonly Func<string, string>? _fragmentSourceForTests;
         readonly TemporalPrograms _programs;
 
         /// <summary>A renderer with optional test substitutions for its temporal passes.</summary>
-        public TemporalResolveRenderer(IGpuDevice gd, Func<string, string>? fragmentSourceForTests = null,
-            TemporalDetailStores detailStores = TemporalDetailStores.Folded, TemporalProgramResolver? programResolverForTests = null)
+        public TemporalResolveRenderer(IGpuDevice gd, TemporalDetailStores detailStores = TemporalDetailStores.Folded,
+            TemporalProgramResolver? programResolverForTests = null)
         {
             _gd = gd;
-            _fragmentSourceForTests = fragmentSourceForTests;
-            _programs = new(gd, fragmentSourceForTests, programResolverForTests);
+            _programs = new(gd, programResolverForTests);
             _detailStores = detailStores;
             IGpuResourceFactory f = gd.Factory;
             _resolveLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
@@ -88,11 +86,10 @@ namespace KhaozEngine.Render3D.Rendering
             if (_resolvePrograms is not null) return;
             IGpuResourceFactory f = _gd.Factory;
             using var construction = new ResourceConstruction();
-            var resolve = construction.Own(_programs.CreatePair(TemporalProgramRole.Resolve, ShaderSources.TemporalResolveFragment,
+            var resolve = construction.Own(_programs.CreatePair(TemporalProgramRole.Resolve,
                 [_resolveLayout], [_fullyLitResolveLayout],
                 new GpuOutputDescription(null, TemporalFormats.HistoryColor, TemporalFormats.HistoryConfidence)));
-            var shaders = construction.Own(_programs.CreateFixed(TemporalProgramRole.DepthStore,
-                ShaderSources.TemporalDepthStoreFrag, out var program));
+            var shaders = construction.Own(_programs.CreateFixed(TemporalProgramRole.DepthStore, out var program));
             var pipeline = construction.Own(Fullscreen(f, shaders, _storeLayout,
                 new GpuOutputDescription(null, TemporalFormats.PreviousDepth)));
             construction.Commit();

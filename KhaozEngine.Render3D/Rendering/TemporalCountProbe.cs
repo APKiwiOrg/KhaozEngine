@@ -36,7 +36,7 @@ namespace KhaozEngine.Render3D.Rendering
         bool _recorded;
 
         public TemporalCountProbe(IGpuDevice gd, IGpuResourceLayout resolveLayout, IGpuResourceLayout fullyLitLayout,
-            Func<string, string>? rewrite = null, IGpuResourceLayout? detailLayout = null,
+            IGpuResourceLayout? detailLayout = null,
             TemporalProgramResolver? programResolver = null, GpuRetireQueue? retired = null)
         {
             _gd = gd;
@@ -45,13 +45,13 @@ namespace KhaozEngine.Render3D.Rendering
                 (resource, canRelease) => ResourceRetirement.Free(resource, canRelease ? null : retired));
             var outputs = new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm);
             if (detailLayout is null)
-                _programs = construction.Own(new TemporalPrograms(gd, rewrite, programResolver).CreatePair(
-                    TemporalProgramRole.Probe, ShaderSources.TemporalProbeFragment,
+                _programs = construction.Own(new TemporalPrograms(gd, programResolver).CreatePair(
+                    TemporalProgramRole.Probe,
                     [resolveLayout], [fullyLitLayout], outputs));
             else
             {
-                _detailShaders = construction.Own(new TemporalPrograms(gd, rewrite, programResolver).CreateDetail(
-                    TemporalProgramRole.DetailProbe, ShaderSources.TemporalDetailProbeFragment));
+                _detailShaders = construction.Own(new TemporalPrograms(gd, programResolver)
+                    .CreateDetail(TemporalProgramRole.DetailProbe));
                 _detailPipeline = construction.Own(TemporalResolveRenderer.Fullscreen(f, _detailShaders,
                     [resolveLayout, detailLayout], outputs));
             }

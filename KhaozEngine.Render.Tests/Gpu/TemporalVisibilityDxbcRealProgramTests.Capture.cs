@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
@@ -8,6 +9,32 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed partial class TemporalVisibilityDxbcRealProgramTests
 {
+    public static TheoryData<string, string> ActiveFragments()
+    {
+        var rows = new TheoryData<string, string>();
+        foreach (var (program, variant) in TemporalDxbcCapture.Roster()) rows.Add(program, variant);
+        return rows;
+    }
+
+    [Theory, MemberData(nameof(ActiveFragments))]
+    public void ActiveFragmentWasCapturedFromBundledHlsl(string programId, string variant)
+    {
+        GpuShaderProgram program = TemporalDxbcCapture.Program(programId, variant);
+        string path = TemporalDxbcCapture.FragmentPath(programId, variant);
+        Assert.True(File.Exists(path + ".dxbc.gz"), path);
+        Assert.Equal(TemporalDxbcCapture.Hash(program.Fragment.Hlsl), File.ReadAllText(path + ".hlsl.sha256").Trim());
+        RequireActiveShape(program, TemporalDxbcCapture.LoadFragment(programId, variant));
+    }
+
+    internal static void RequireActiveShape(GpuShaderProgram program, string listing)
+    {
+        Assert.Empty(TemporalActiveDxbc.Inspect(program, listing));
+        if (!TemporalActiveDxbcChains.Covers(program)) return;
+        string slow = TemporalDxbcCapture.LoadFragment(TemporalActiveDxbcChains.Slow, "");
+        string? certified = program.Variant == "checked" ? TemporalDxbcCapture.LoadFragment(program.Id, "certified") : null;
+        Assert.Empty(TemporalActiveDxbcChains.Inspect(program, listing, slow, certified));
+    }
+
     [Fact]
     public void BundledCaptureRosterCoversProductionAndBothDecisionWitnesses()
     {
@@ -22,5 +49,13 @@ public sealed partial class TemporalVisibilityDxbcRealProgramTests
         var nativeSignatures = D3D11FxcValidationTests.TemporalSignatures()
             .Select(row => ((string)row[0], (string)row[1])).ToHashSet();
         Assert.All(captured, key => Assert.Contains(key, nativeSignatures));
+
+        var expectedFiles = captured.SelectMany(key => new[] { ".dxbc.gz", ".hlsl.sha256" }
+                .Select(extension => TemporalDxbcCapture.FragmentPath(key.ProgramId, key.Variant) + extension))
+            .Order(StringComparer.Ordinal);
+        var copied = Directory.EnumerateFiles(TemporalDxbcCapture.DirectoryPath)
+            .Where(path => path.EndsWith(".dxbc.gz", StringComparison.Ordinal) || path.EndsWith(".hlsl.sha256", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(expectedFiles, copied);
     }
 }

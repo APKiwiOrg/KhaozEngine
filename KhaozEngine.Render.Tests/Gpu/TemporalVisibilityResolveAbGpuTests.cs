@@ -17,8 +17,7 @@ namespace KhaozEngine.Tests.Gpu
     /// production renderer, a renderer whose every program is the program D shipped
     /// (<see cref="TemporalVisibilityFrozenD.ToD"/>, the first pass and the fused entry's 3x3 loop included) through the
     /// internal fragment source hook, a mutant D that never releases on visibility, and the production programs with
-    /// their path bits exported twice (<see cref="TemporalVisibilityProductionPaths.Rewrite"/> and
-    /// <see cref="TemporalVisibilityProductionPaths.RewriteKeepingTheDecision"/>). After every frame the production and
+    /// their path bits exported by the bundled reasons and decision variants. After every frame the production and
     /// D histories must be byte-identical in colour, state, stored visibility and stored depth, except on hardware
     /// NVIDIA Direct3D 11, whose driver compiles unrelated confidence arithmetic differently whenever the visibility
     /// code changes, even on frame 0 where the check does not run. There finite colour, confidence, drift and swing

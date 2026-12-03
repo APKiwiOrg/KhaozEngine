@@ -12,6 +12,7 @@ These are the legacy compiler inputs behind the temporal visibility equivalence 
 | Both clip splices | `TemporalVisibilityFrozenDLaterChanges.WithPrecisionFloor` applied to the two D locks at `591577cfe`. These compose the A/B precision-floor controls. |
 | `decision.frag.glsl` | `TemporalVisibilityEquivalenceProbe.DSource` at `591577cfe`, including its case inputs, the temporal common and tuning constants, the frozen D visibility loop and its two output planes. |
 | `decision-fxc.frag.glsl` | `D3D11FxcValidationTests.DHelperProgram`, the source pinned beside the historical `DecisionHelper.d.dxbc.gz` listing. |
+| Five `*-metal-proxy.glsl.gz` inputs | The old full and half split accumulators at both sizes and the standalone decision, with the historical Metal current-load block. Their unmodified GLSL inputs match the corresponding historical shipped FXC source pins. The headless tests reproduce the substitution and grade the stored proxy inputs through Shaderc. |
 
 The declarations, whitespace and order belong to the original compiler inputs. The freeze preserves the resource binding shapes and LF UTF-8 bytes. The test loader assembles the original variants from fixture files.
 

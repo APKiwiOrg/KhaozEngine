@@ -122,7 +122,7 @@ namespace KhaozEngine.Tests.Gpu
             };
 
         static readonly IReadOnlyDictionary<string, ShippedGraphicsProgram> GraphicsByName =
-            ShippedShaderPrograms.GraphicsPrograms().ToDictionary(p => p.Name, StringComparer.Ordinal);
+            HistoricalTemporalVisibilityPrograms.WithShippedGraphicsPrograms().ToDictionary(p => p.Name, StringComparer.Ordinal);
 
         /// <summary>
         /// EVERY DECLARED <c>(set, binding)</c> IS A REAL INDEX PAIR, and the kind at it matches. This is the

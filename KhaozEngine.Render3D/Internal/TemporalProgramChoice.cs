@@ -54,38 +54,21 @@ internal readonly record struct TemporalProgramChoice(GpuShaderProgram Program, 
     }
 }
 
-internal readonly record struct TemporalPrograms(
-    IGpuDevice Device, Func<string, string>? LegacyRewrite, TemporalProgramResolver? ResolveOverride)
+internal readonly record struct TemporalPrograms(IGpuDevice Device, TemporalProgramResolver? ResolveOverride)
 {
-    internal TemporalVisibilityPipelinePair CreatePair(TemporalProgramRole role, Func<TemporalResolvePrecision, string> legacy,
+    internal TemporalVisibilityPipelinePair CreatePair(TemporalProgramRole role,
         IGpuResourceLayout[] checkedLayouts, IGpuResourceLayout[] certifiedLayouts, GpuOutputDescription outputs)
-    {
-        if (LegacyRewrite is { } rewrite)
-            return TemporalVisibilityPipelinePair.CreateLegacy(Device, legacy(TemporalResolvePrecisionPolicy.For(Device)),
-                rewrite, checkedLayouts, certifiedLayouts, outputs);
-
-        return new TemporalVisibilityPipelinePair(Device.Factory, Select(role, true), Select(role, false),
+        => new(Device.Factory, Select(role, true), Select(role, false),
             checkedLayouts, certifiedLayouts, outputs);
-    }
 
-    internal IGpuShaderSet CreateFixed(TemporalProgramRole role, string legacy, out GpuShaderProgram? program)
+    internal IGpuShaderSet CreateFixed(TemporalProgramRole role, out GpuShaderProgram program)
     {
-        if (LegacyRewrite is { } rewrite)
-        {
-            program = null;
-            return Device.Factory.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
-                TemporalVisibilityGatherPolicy.ForBackend(rewrite(legacy), Device.Backend));
-        }
         program = Select(role, false).Program;
         return Device.Factory.CreateShaders(program);
     }
 
-    internal IGpuShaderSet CreateDetail(TemporalProgramRole role, Func<TemporalResolvePrecision, string> legacy)
+    internal IGpuShaderSet CreateDetail(TemporalProgramRole role)
     {
-        if (LegacyRewrite is { } rewrite)
-            return Device.Factory.CreateShadersFromSpirv(ShaderSources.FullscreenVert, TemporalVisibilityGatherPolicy.ForBackend(
-                rewrite(legacy(TemporalResolvePrecisionPolicy.For(Device))), Device.Backend));
-
         bool usesVisibility = role is not (TemporalProgramRole.DetailUpdate or TemporalProgramRole.DepthVisibilityStore);
         return Device.Factory.CreateShaders(Select(role, usesVisibility).Program);
     }

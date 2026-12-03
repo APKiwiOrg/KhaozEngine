@@ -10,14 +10,14 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class TemporalVisibilityFullyLitCompiledTests
 {
-    public static IEnumerable<object[]> Programs() => ShippedShaderPrograms.GraphicsPrograms()
+    public static IEnumerable<object[]> Programs() => HistoricalTemporalVisibilityPrograms.GraphicsPrograms()
         .Where(p => p.Name.EndsWith("FullyLit", StringComparison.Ordinal)).Select(p => new object[] { p.Name });
 
     [Theory]
     [MemberData(nameof(Programs))]
     public void CertifiedSourcesOmitTheResourcesTheirCompactLayoutsDoNotBind(string name)
     {
-        string source = ShippedShaderPrograms.GraphicsPrograms().Single(p => p.Name == name).FragmentGlsl;
+        string source = HistoricalTemporalVisibilityPrograms.GraphicsPrograms().Single(p => p.Name == name).FragmentGlsl;
         Assert.DoesNotContain("KeyShadowVisibility", source, StringComparison.Ordinal);
         Assert.DoesNotContain("uniform VisibilityHistory", source, StringComparison.Ordinal);
         Assert.DoesNotContain("temporalVisibilityReleases(", source, StringComparison.Ordinal);
@@ -29,8 +29,8 @@ public sealed class TemporalVisibilityFullyLitCompiledTests
     [MemberData(nameof(Programs))]
     public void FrozenDRewritesRestoreTheOrdinaryProgramBeforeReplacingItsDecision(string name)
     {
-        ShippedGraphicsProgram certified = ShippedShaderPrograms.GraphicsPrograms().Single(p => p.Name == name);
-        ShippedGraphicsProgram ordinary = ShippedShaderPrograms.GraphicsPrograms()
+        ShippedGraphicsProgram certified = HistoricalTemporalVisibilityPrograms.GraphicsPrograms().Single(p => p.Name == name);
+        ShippedGraphicsProgram ordinary = HistoricalTemporalVisibilityPrograms.GraphicsPrograms()
             .Single(p => p.Name == name[..^"FullyLit".Length]);
         Assert.Equal(TemporalVisibilityFrozenD.ToD(ordinary.FragmentGlsl),
             TemporalVisibilityFrozenD.ToD(certified.FragmentGlsl));
@@ -42,7 +42,7 @@ public sealed class TemporalVisibilityFullyLitCompiledTests
     [MemberData(nameof(Programs))]
     public void CertifiedModulesHaveNoVisibilityReadsDecisionHelperOrGathers(string name)
     {
-        ShippedGraphicsProgram program = ShippedShaderPrograms.GraphicsPrograms().Single(p => p.Name == name);
+        ShippedGraphicsProgram program = HistoricalTemporalVisibilityPrograms.GraphicsPrograms().Single(p => p.Name == name);
         byte[] vertex = SpirvFrontEnd.ToSpirv(program.VertexGlsl, GpuShaderStages.Vertex, name);
         byte[] fragment = SpirvFrontEnd.ToSpirv(program.FragmentGlsl, GpuShaderStages.Fragment, name);
         foreach (string source in new[]

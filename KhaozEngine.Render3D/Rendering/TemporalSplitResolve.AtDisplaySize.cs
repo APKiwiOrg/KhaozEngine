@@ -27,7 +27,6 @@ namespace KhaozEngine.Render3D.Rendering
         {
             if (upscales || UpscalingProgramForTests) return _accumulatePrograms;
             _atDisplaySizePrograms ??= _programs.CreatePair(TemporalProgramRole.AccumulateDisplay,
-                precision => ShaderSources.TemporalAccumulateFragment(precision, upscales: false),
                 [_accumulateLayout], [_fullyLitAccumulateLayout],
                 new GpuOutputDescription(null, TemporalFormats.HistoryColor, TemporalFormats.HistoryConfidence));
             return _atDisplaySizePrograms;

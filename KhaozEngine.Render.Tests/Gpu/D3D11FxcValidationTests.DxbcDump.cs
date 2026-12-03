@@ -5,7 +5,6 @@ using System.Runtime.Versioning;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11;
 using KhaozEngine.Gpu.D3D11.Internal;
-using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -31,13 +30,11 @@ namespace KhaozEngine.Tests.Gpu
         [SupportedOSPlatform("windows")]
         void Print(string programId, string variant)
         {
-            GpuShaderProgram program = programId.StartsWith("temporal.", StringComparison.Ordinal)
-                ? Render3DShaderBundle.Get(programId, variant)
-                : TemporalDetailFixturePrograms.Bundle.Get(programId, variant);
-            var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
+            GpuShaderProgram program = TemporalDxbcCapture.Program(programId, variant);
+            var (compiled, vertex, fragment) = CompileTemporalWithEvidence(program);
             string key = $"{program.Id}|{(program.Variant.Length == 0 ? "-" : program.Variant)}";
-            PrintSource(key, program.Vertex, "vertex", D3D11ShaderStage.Vertex, program.VertexPreciseMath);
-            PrintSource(key, program.Fragment, "fragment", D3D11ShaderStage.Fragment, program.VertexPreciseMath);
+            PrintSource(key, "vertex", vertex);
+            PrintSource(key, "fragment", fragment);
 
             // Job logs may lose trailing spaces, which carry no meaning in the FXC listing.
             string[] lines = Disassemble(compiled.FragmentDxbc).ReplaceLineEndings("\n").Split('\n')
@@ -47,12 +44,32 @@ namespace KhaozEngine.Tests.Gpu
             _output?.WriteLine($"TAADXBCEND|{key}|fragment|{lines.Length}|{TemporalDxbcCapture.Hash(string.Join('\n', lines))}");
         }
 
-        void PrintSource(string key, GpuShaderStageCode code, string stageName, D3D11ShaderStage stage, bool vertexPrecise)
+        void PrintSource(string key, string stage, D3D11ShaderCompileRecord record)
+            => _output?.WriteLine($"TAAHLSL|{key}|{stage}|{record.FxcProfile}|{record.EntryPoint}|{record.FxcFlags:x8}|{record.HlslSha256}");
+
+        [SupportedOSPlatform("windows")]
+        static (D3D11CompiledPair Compiled, D3D11ShaderCompileRecord Vertex, D3D11ShaderCompileRecord Fragment)
+            CompileTemporalWithEvidence(GpuShaderProgram program)
         {
-            var options = new GpuShaderCompileOptions(vertexPrecise);
-            uint flags = D3D11ShaderCompileFlags.For(stage, D3D11ShaderDebug.Optimized, options);
-            string hash = TemporalDxbcCapture.Hash(code.Hlsl);
-            _output?.WriteLine($"TAAHLSL|{key}|{stageName}|{D3D11ShaderProfile.For(stage)}|{code.EntryPoint}|{flags:x8}|{hash}");
+            var diagnostics = new D3D11ShaderCompileDiagnostics();
+            using var scope = diagnostics.Use();
+            var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
+            var records = diagnostics.GetRecords();
+            Assert.Equal(2, records.Length);
+            var vertex = Assert.Single(records, row => row.Stage == GpuShaderStages.Vertex);
+            var fragment = Assert.Single(records, row => row.Stage == GpuShaderStages.Fragment);
+            RequireStage(vertex, program.Vertex, "vs_5_0");
+            RequireStage(fragment, program.Fragment, "ps_5_0");
+            return (compiled, vertex, fragment);
+
+            static void RequireStage(D3D11ShaderCompileRecord record, GpuShaderStageCode code, string profile)
+            {
+                Assert.False(record.CacheHit);
+                Assert.Equal((uint?)Vortice.D3DCompiler.ShaderFlags.OptimizationLevel3, record.FxcFlags);
+                Assert.Equal(profile, record.FxcProfile);
+                Assert.Equal(code.EntryPoint, record.EntryPoint);
+                Assert.Equal(TemporalDxbcCapture.Hash(code.Hlsl), record.HlslSha256);
+            }
         }
     }
 

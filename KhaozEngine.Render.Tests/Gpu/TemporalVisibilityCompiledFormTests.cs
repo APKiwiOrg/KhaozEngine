@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
@@ -20,7 +22,7 @@ namespace KhaozEngine.Tests.Gpu
     /// (<see cref="ShaderSources.TemporalShimmerVisibilityGlsl"/>) adds one point fetch to every shipped program and
     /// one filtered sample, which is not counted, and D's rewrite removes both. Device-free.
     /// </summary>
-    public sealed class TemporalVisibilityCompiledFormTests(ITestOutputHelper output)
+    public sealed partial class TemporalVisibilityCompiledFormTests(ITestOutputHelper output)
     {
         const uint OpImageFetch = 95, OpImageGather = 96, OpLoopMerge = 246;
 
@@ -80,8 +82,7 @@ void main() {
             { "shipped decision helper (Metal)", false, 16, 8, 4 },
         };
 
-        static string Program(string name) => name.EndsWith(" (Metal)", StringComparison.Ordinal)
-            ? TemporalVisibilityGatherPolicy.ForBackend(Program(name[..^8]), GpuBackendKind.MetalNative) : name switch
+        static string Program(string name) => name switch
             {
                 nameof(ShaderSources.TemporalAccumulateFrag) => ShaderSources.TemporalAccumulateFrag,
                 nameof(ShaderSources.TemporalAccumulateHalfFrag) => ShaderSources.TemporalAccumulateHalfFrag,
@@ -93,11 +94,33 @@ void main() {
                 _ => throw new ArgumentOutOfRangeException(nameof(name), name, "not a counted program"),
             };
 
+        static string FrozenMetalProxy(string program)
+        {
+            string key = program switch
+            {
+                nameof(ShaderSources.TemporalAccumulateFrag) => "accumulate-full",
+                nameof(ShaderSources.TemporalAccumulateHalfFrag) => "accumulate-half",
+                nameof(ShaderSources.TemporalAccumulateAtDisplaySizeFrag) => "accumulate-display-full",
+                nameof(ShaderSources.TemporalAccumulateAtDisplaySizeHalfFrag) => "accumulate-display-half",
+                "shipped decision helper" => "decision",
+                _ => throw new ArgumentOutOfRangeException(nameof(program), program, "Unknown historical Metal-policy input."),
+            };
+            using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Fixtures", "taa-visibility-frozen",
+                key + "-metal-proxy.glsl.gz"));
+            using var gzip = new GZipStream(file, CompressionMode.Decompress);
+            using var reader = new StreamReader(gzip);
+            string captured = reader.ReadToEnd();
+            string legacy = TemporalVisibilityGatherPolicy.ForBackend(Program(program), GpuBackendKind.MetalNative);
+            Assert.Equal(captured, legacy.Replace("\r\n", "\n", StringComparison.Ordinal));
+            return captured;
+        }
+
         [Theory]
         [MemberData(nameof(Counts))]
         public void PassTwoHasItsPinnedOpcodeCounts(string program, bool asD, int fetches, int gathers, int loops)
         {
-            string source = asD ? TemporalVisibilityFrozenD.ToShippedD(Program(program)) : Program(program);
+            string source = program.EndsWith(" (Metal)", StringComparison.Ordinal) ? FrozenMetalProxy(program[..^8])
+                : asD ? FrozenAccumulate(program) : Program(program);
             byte[] spirv = SpirvFrontEnd.ToSpirv(source, GpuShaderStages.Fragment, "visibility form " + program);
             (int f, int g, int l) = (Count(spirv, OpImageFetch), Count(spirv, OpImageGather), Count(spirv, OpLoopMerge));
             output.WriteLine($"{program}{(asD ? " as D" : "")}: {f} OpImageFetch, {g} OpImageGather, {l} OpLoopMerge, "
@@ -105,77 +128,41 @@ void main() {
             Assert.Equal((fetches, gathers, loops), (f, g, l));
         }
 
+        static string FrozenAccumulate(string program)
+        {
+            var role = program.Contains("AtDisplaySize", StringComparison.Ordinal)
+                ? TemporalVisibilityFrozenDClosure.Role.AccumulateDisplay : TemporalVisibilityFrozenDClosure.Role.Accumulate;
+            return TemporalVisibilityFrozenDClosure.Fragment(role, program.Contains("Half", StringComparison.Ordinal),
+                TemporalVisibilityFrozenDClosure.Lock.Precise);
+        }
+
         [Theory]
-        [InlineData("temporal.resolve")]
-        [InlineData("temporal.accumulate")]
-        [InlineData("temporal.accumulate-display")]
-        [InlineData("temporal.debug")]
-        [InlineData("temporal.probe")]
-        public void OnlyTheCheckedBundleVariantGathersVisibility(string id)
+        [MemberData(nameof(TemporalVisibilityDxbcRealProgramTests.ActiveFragments), MemberType = typeof(TemporalVisibilityDxbcRealProgramTests))]
+        public void BundledVulkanAndMetalFragmentsPreserveTheTemporalReadsAndOrderedRelease(string id, string variant)
         {
-            var checkedStage = Render3DShaderBundle.Get(id, "checked").Fragment;
-            var certifiedStage = Render3DShaderBundle.Get(id, "certified").Fragment;
-            Assert.Equal(12, Count(checkedStage.Spirv.Span, OpImageGather));
-            Assert.Equal(0, Count(certifiedStage.Spirv.Span, OpImageGather));
+            var program = TemporalDxbcCapture.Program(id, variant);
+            Assert.Empty(TemporalBundledSpirv.Inspect(program, program.Fragment.Spirv.Span));
+            Assert.Empty(TemporalBundledMetal.Inspect(program, program.Fragment.Msl));
+            if (variant == "certified")
+                Assert.DoesNotContain(program.Bindings,
+                    binding => binding.Name is "KeyShadowVisibility" or "PreviousKeyShadowVisibility" or "VisibilityHistory");
         }
 
-        /// <summary>The decision helper compiles through the shipped front end and both emitters, so the hosted DXBC
-        /// check meets no text the other legs never compiled.</summary>
-        [Fact]
-        public void TheDecisionHelperCompilesForEveryBackend()
-            => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, DecisionHelperProgram, "visibility decision helper");
-
-        /// <summary>The equivalence oracle's four programs compile through the shipped front end and both emitters, so
-        /// a GPU run cannot fail on their text alone.</summary>
-        [Fact]
-        public void TheEquivalenceProbeCompilesForEveryBackend()
+        [Theory]
+        [InlineData("resolve")]
+        [InlineData("accumulate")]
+        [InlineData("accumulate-display")]
+        public void BundledPathExportsUseTheCheckedProgramsExactLayouts(string role)
         {
-            foreach ((string name, string source) in TemporalVisibilityEquivalenceProbe.Sources)
-                ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, source, "visibility equivalence " + name);
-        }
-
-        /// <summary>The A/B fact's two path exports rewrite every program that runs the decision, leave the others alone,
-        /// compile through the shipped front end and both emitters, and reflect as many resources as the program they
-        /// rewrite, so a backend binds them with production's layout.</summary>
-        [Fact]
-        public void TheProductionPathExportCompilesForEveryBackend()
-        {
-            foreach (string program in new[]
+            GpuShaderProgram production = Render3DShaderBundle.Get("temporal." + role, "checked");
+            foreach (string variant in new[] { "reasons", "decision", "footprint" })
             {
-                ShaderSources.TemporalAccumulateFrag, ShaderSources.TemporalAccumulateHalfFrag,
-                ShaderSources.TemporalAccumulateAtDisplaySizeFrag, ShaderSources.TemporalAccumulateAtDisplaySizeHalfFrag,
-                ShaderSources.TemporalResolveFrag, ShaderSources.TemporalResolveHalfFrag,
-            })
-            {
-                foreach (Func<string, string> export in new Func<string, string>[]
-                {
-                    TemporalVisibilityProductionPaths.Rewrite, TemporalVisibilityProductionPaths.RewriteKeepingTheDecision,
-                })
-                {
-                    string rewritten = export(program);
-                    Assert.NotEqual(program, rewritten);
-                    ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, rewritten, "path export");
-                    Assert.Equal(Reflected(program), Reflected(rewritten));
-                }
-                // The second export keeps production's visibility functions word for word.
-                Assert.Contains(ShaderSources.TemporalVisibilityGlsl,
-                    TemporalVisibilityProductionPaths.RewriteKeepingTheDecision(program), StringComparison.Ordinal);
+                GpuShaderProgram export = TemporalDetailFixturePrograms.Get("paths-" + role, variant);
+                Assert.Equal(production.Bindings.ToArray(), export.Bindings.ToArray());
+                Assert.False(production.Fragment.Spirv.Span.SequenceEqual(export.Fragment.Spirv.Span));
+                Assert.NotEqual(production.Fragment.Hlsl, export.Fragment.Hlsl);
+                Assert.NotEqual(production.Fragment.Msl, export.Fragment.Msl);
             }
-            Assert.Same(ShaderSources.TemporalPrepareFrag, TemporalVisibilityProductionPaths.Rewrite(ShaderSources.TemporalPrepareFrag));
-            Assert.Same(ShaderSources.TemporalDepthStoreFrag,
-                TemporalVisibilityProductionPaths.Rewrite(ShaderSources.TemporalDepthStoreFrag));
-            Assert.Same(ShaderSources.TemporalPrepareFrag,
-                TemporalVisibilityProductionPaths.RewriteKeepingTheDecision(ShaderSources.TemporalPrepareFrag));
-        }
-
-        // The resource elements Metal's and Direct3D's emitters reflect for a fragment program.
-        static (int Msl, int Hlsl) Reflected(string fragment)
-        {
-            byte[] vertex = SpirvFrontEnd.ToSpirv(ShaderSources.FullscreenVert, GpuShaderStages.Vertex, "reflected");
-            byte[] spirv = SpirvFrontEnd.ToSpirv(fragment, GpuShaderStages.Fragment, "reflected");
-            static int Elements(ShaderReflection r) => r.ResourceLayouts.Sum(l => l.Elements.Length);
-            return (Elements(SpirvCrossCompile.VertexFragmentToMsl(vertex, spirv, "reflected").Reflection),
-                Elements(SpirvCrossCompile.VertexFragmentToHlsl(vertex, spirv, "reflected").Reflection));
         }
 
         /// <summary>Instructions with <paramref name="opcode"/> in a SPIR-V module, walked by word count after the

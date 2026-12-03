@@ -13,7 +13,7 @@ namespace KhaozEngine.Tests.Render3D;
 /// The production twin deliberately retains the original ordered arithmetic.</summary>
 public sealed class TemporalLockZeroBypassTests
 {
-    public static IEnumerable<object[]> ReleasePrograms() => ShippedShaderPrograms.GraphicsPrograms()
+    public static IEnumerable<object[]> ReleasePrograms() => HistoricalTemporalVisibilityPrograms.GraphicsPrograms()
         .Where(p => p.FragmentGlsl.Contains(ShaderSources.TemporalLockReleaseGlsl, StringComparison.Ordinal))
         .Select(p => new object[] { p.Name });
 
@@ -52,7 +52,7 @@ public sealed class TemporalLockZeroBypassTests
     [MemberData(nameof(ReleasePrograms))]
     public void EveryCompiledReleaseKeepsAllTwelveBarriersInsideOneFallbackBranch(string programName)
     {
-        ShippedGraphicsProgram program = ShippedShaderPrograms.GraphicsPrograms().Single(p => p.Name == programName);
+        ShippedGraphicsProgram program = HistoricalTemporalVisibilityPrograms.GraphicsPrograms().Single(p => p.Name == programName);
         var instructions = TemporalLockReleaseSpirv.Instructions(
             TemporalLockReleaseSpirv.Fragment(program.FragmentGlsl)).ToArray();
         var thirtyOne = instructions.Where(i => i.Op == 43 && i.Words.Length == 4 && i.Words[3] == 31)
@@ -85,7 +85,7 @@ public sealed class TemporalLockZeroBypassTests
     [MemberData(nameof(ReleasePrograms))]
     public void EveryReleaseEmitsAnHlslBranchAroundAllTwelveBarriers(string programName)
     {
-        ShippedGraphicsProgram program = ShippedShaderPrograms.GraphicsPrograms().Single(p => p.Name == programName);
+        ShippedGraphicsProgram program = HistoricalTemporalVisibilityPrograms.GraphicsPrograms().Single(p => p.Name == programName);
         Assert.StartsWith("#version 450\n#extension GL_EXT_control_flow_attributes : require\n", program.FragmentGlsl,
             StringComparison.Ordinal);
         string hlsl = SpirvCrossCompile.GlslPairToHlsl(program.VertexGlsl, program.FragmentGlsl, program.Name).FragmentSource;

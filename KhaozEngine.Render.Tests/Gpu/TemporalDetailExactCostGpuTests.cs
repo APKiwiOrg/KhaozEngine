@@ -52,7 +52,7 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
         var references = roles.Select(role => TemporalFrozenOraclePrograms.Detail(role, precision)).ToArray();
         var translatedRoles = references.Select(input => (input.Id, input.Variant)).ToArray();
         var rawRoles = references.Select(input => TemporalDecisionDrawIdentity.Legacy(device.Backend,
-            ShaderSources.FullscreenVert, input.Source(device.Backend))).ToArray();
+            TemporalVisibilityFrozenDClosure.FullscreenVertex, input.Source(device.Backend))).ToArray();
         Action<Scene3D, int> shippedPath = Path(shipped.Stage, path), frozenPath = Path(frozen.Stage, path);
         Action<Scene3D, int> translatedPath = Path(translated.Stage, path);
         for (int frame = 0; frame < Frames; frame++)
@@ -88,8 +88,6 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
         }
         qualification.AssertComplete();
         comparison.AssertComplete();
-        Assert.Empty(fixture.Rewrite!.FinePassedThrough);
-        Assert.Equal(Enum.GetValues<TemporalDetailFrozenPrograms.Role>(), fixture.Rewrite.Replaced);
         if (shadowed)
             Assert.Contains(TemporalVisibilityHistoryGpuTests.Read(device, shipped.Frame.Scene.ResolvedVisibilityTarget!),
                 value => value < byte.MaxValue);
@@ -103,7 +101,7 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
         for (int frame = 0; frame < 3; frame++)
             fixture.Shipped.Draw(Path(fixture.Shipped.Stage, CameraPath.ThirdPan), frame);
         fixture.Reset(TemporalUpscale.Native, shadowed: false);
-        using var fresh = new TemporalDetailExactCostFixture.View(fixture.Device, null);
+        using var fresh = new TemporalDetailExactCostFixture.View(fixture.Device);
         fresh.Frame.SkipFrames(checked((int)fixture.Shipped.Frame.Scene.CurrentFrameView.FrameIndex));
         Action<Scene3D, int> shared = Path(fixture.Shipped.Stage, CameraPath.Moving), own = Path(fresh.Stage, CameraPath.Moving);
         for (int frame = 0; frame < Frames; frame++)

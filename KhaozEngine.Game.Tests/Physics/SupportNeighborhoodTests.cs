@@ -306,8 +306,8 @@ public class SupportNeighborhoodTests
             scene.Lease));
 
         // A lease from another owner is refused before anything is written.
-        using var foreignWorld = new BepuPhysicsWorld(Vector3.Zero);
-        using IPhysicsQueryLease foreign = foreignWorld.AcquireQueryReadLease();
+        using var foreignWorld = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using IPhysicsQueryLease foreign = ((IPhysicsQueryLeaseSource)foreignWorld).AcquireQueryReadLease();
         SupportElement[] elements = ElementSentinels(4), original = (SupportElement[])elements.Clone();
         Assert.ThrowsAny<ArgumentException>(() => selected.QuerySupportNeighborhood(foreign, Probe, pose, Band,
             elements, JoinSentinels(4)));
@@ -350,7 +350,7 @@ public class SupportNeighborhoodTests
         int poses = 0;
         for (int solid = 0; solid < 50; solid++)
         {
-            using var scene = new Scene();
+            using var scene = solid % 2 == 0 ? new Scene() : Scene.BepuControl();
             Quaternion rotation = Quaternion.Normalize(new Quaternion(Signed(random), Signed(random), Signed(random),
                 Signed(random)));
             var position = new Vector3(Signed(random), Signed(random), Signed(random));
@@ -371,7 +371,7 @@ public class SupportNeighborhoodTests
                     points[i] = new Vector3((float)direction.X, (float)direction.Y, (float)direction.Z) * scale;
                 }
                 StaticHandle hull = scene.World.AddStatic(new ConvexHullShape(points), new Pose(position, rotation));
-                faces = SupportNeighborhoodOracle.InstalledHull(scene.World, hull);
+                faces = SupportNeighborhoodOracle.InstalledHull((BepuPhysicsWorld)scene.World, hull);
             }
             for (int sample = 0; sample < 10; sample++, poses++)
             {
@@ -575,8 +575,11 @@ public class SupportNeighborhoodTests
     {
         readonly List<IPhysicsWorldQueryView> _views = [];
         IPhysicsQueryLease? _lease;
-        internal BepuPhysicsWorld World { get; } = new(Vector3.Zero);
-        internal IPhysicsQueryLease Lease => _lease ??= World.AcquireQueryReadLease();
+        internal IPhysicsWorld World { get; }
+        internal Scene(IPhysicsWorld? world = null) => World = world ?? PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        internal static Scene BepuControl() => new(new BepuPhysicsWorld(Vector3.Zero));
+
+        internal IPhysicsQueryLease Lease => _lease ??= ((IPhysicsQueryLeaseSource)World).AcquireQueryReadLease();
         internal IPhysicsSupportNeighborhood Capability(IPhysicsWorld world) =>
             Assert.IsAssignableFrom<IPhysicsSupportNeighborhood>(world);
         /// <summary>A view excluding <paramref name="excluded"/>, released after the scene's lease.</summary>

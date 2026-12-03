@@ -143,10 +143,10 @@ public partial class SupportFootprintTests
         new ExactCurvedInstallControlTests().ExactCurvedInstallControlsMatchBaseline();
         foreach (Quaternion rotation in new[] { Quaternion.Identity, new(0, 1, 0, 0), new(0.5f, 0.5f, 0.5f, 0.5f) })
         {
-            using var world = new BepuPhysicsWorld(Vector3.Zero);
+            using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
             StaticHandle owner = world.AddStatic(new BoxShape(Vector3.One), new(new(0, -1, 0), rotation));
             var request = Request();
-            using (var lease = world.AcquireQueryReadLease())
+            using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
             {
                 SupportFootprintEquivalence.AssertMatchesReference(Capability(world), lease, request, "cold");
                 SupportFootprintEquivalence.AssertMatchesReference(Capability(world), lease, request, "warm");
@@ -162,7 +162,7 @@ public partial class SupportFootprintTests
             }
             world.RemoveStatic(owner);
             world.AddStatic(new BoxShape(Vector3.One), new(new(0, -1, 0), rotation));
-            using var rebuilt = world.AcquireQueryReadLease();
+            using var rebuilt = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
             SupportFootprintEquivalence.AssertMatchesReference(Capability(world), rebuilt, request, "rebuilt");
         }
     }

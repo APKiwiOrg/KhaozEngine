@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
@@ -17,7 +16,7 @@ public sealed class CertifiedStoredEnclosureTests
     [MemberData(nameof(Routes))]
     public void InDomainQueryEnclosureKeepsCorrectHitAndClear(string family, bool view, bool dimensions)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle handle = world.AddStatic(Shape(family), new(Vector3.Zero,
             family == "box" ? new(0.5f, 0.5f, 0.5f, 0.5f) : Quaternion.Identity));
         StaticHandle[]? exclusions = view
@@ -32,7 +31,7 @@ public sealed class CertifiedStoredEnclosureTests
     [MemberData(nameof(Routes))]
     public void InDomainCancellationReachesOperationalLeafRefusal(string family, bool view, bool dimensions)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         float rootX = family == "mesh" ? -0.25001f : -1.25001f;
         world.AddStatic(Shape(family), new(new(rootX, 0, 0),
             family == "box" ? new(0.5f, 0.5f, 0.5f, 0.5f) : Quaternion.Identity));

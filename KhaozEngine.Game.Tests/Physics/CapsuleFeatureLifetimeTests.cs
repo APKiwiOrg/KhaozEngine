@@ -2,7 +2,6 @@ using System;
 using System.Numerics;
 using System.Threading;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -36,8 +35,8 @@ public class CapsuleFeatureLifetimeTests
     public void AnAuthenticLeaseFromAnotherOwnerIsRefusedWithoutTouchingOutput()
     {
         using var scene = new Scene();
-        using var other = new BepuPhysicsWorld(Vector3.Zero);
-        using IPhysicsQueryLease foreign = other.AcquireQueryReadLease();
+        using var other = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using IPhysicsQueryLease foreign = ((IPhysicsQueryLeaseSource)other).AcquireQueryReadLease();
         IPhysicsCapsuleFeatures capability = Capability(scene.View);
         CapsuleIncidentFace[] faces = Sentinels(), original = (CapsuleIncidentFace[])faces.Clone();
         Assert.ThrowsAny<ArgumentException>(() => capability.QueryCapsuleFeature(foreign, scene.Target,
@@ -93,7 +92,7 @@ public class CapsuleFeatureLifetimeTests
         IPhysicsCapsuleFeatures capability = Capability(scene.View);
         scene.Lease.Dispose();
         scene.View.Dispose();
-        using IPhysicsQueryLease next = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease next = ((IPhysicsQueryLeaseSource)scene.World).AcquireQueryReadLease();
         CapsuleFeatureResult scripted = Scene.Result(scene.View, next, scene.Target);
         CapsuleIncidentFace[] faces = Sentinels(), original = (CapsuleIncidentFace[])faces.Clone();
         Assert.Throws<ObjectDisposedException>(() => capability.AssertFeatureCurrent(scripted, next));
@@ -210,7 +209,7 @@ public class CapsuleFeatureLifetimeTests
 
     sealed class Scene : IDisposable
     {
-        internal readonly BepuPhysicsWorld World = new(Vector3.Zero);
+        internal readonly IPhysicsWorld World = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         internal readonly IPhysicsWorldQueryView View, Excluded;
         internal readonly IPhysicsQueryLease Lease;
         internal readonly StaticHandle Target;

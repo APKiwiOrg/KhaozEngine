@@ -3,7 +3,6 @@ using System.Linq;
 using System.Numerics;
 using System.Threading;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -32,8 +31,8 @@ public sealed class SupportFootprintProofReuseViewTests
         exclusions[0] = roof;
         using var equalLooking = fixture.World.CreateQueryViewExcludingStatics([floor]);
         using var changed = fixture.World.CreateQueryViewExcludingStatics([roof]);
-        using var foreign = new BepuPhysicsWorld(Vector3.Zero);
-        using var foreignLease = foreign.AcquireQueryReadLease();
+        using var foreign = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var foreignLease = ((IPhysicsQueryLeaseSource)foreign).AcquireQueryReadLease();
         IPhysicsWorld[] receivers = [fixture.World, empty, selected, equalLooking, changed];
         using var lease = fixture.World.AcquireQueryReadLease();
         byte[][] expected = receivers.Select(Read).ToArray();

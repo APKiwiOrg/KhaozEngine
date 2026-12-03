@@ -170,26 +170,26 @@ public partial class SupportFootprintTests
             SupportNeighborhoodJoins.Joined(floor, unresolved, request.ContactBand, new()));
 
         using var installed = new SupportFootprintScene();
-        IPhysicsSupportFootprint features = Capability(installed.World);
-        using IPhysicsQueryLease lease = installed.World.AcquireQueryReadLease();
+        IPhysicsSupportFootprint features = Capability(installed.Physics);
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)installed.Physics).AcquireQueryReadLease();
         (SupportPolygon, SupportFootprintMember)[] pair = [(floor, floorValue), (unresolved, wallValue)];
         Assert.Equal(CapsuleFeatureStatus.Unsupported,
-            Publish(installed.World, lease, request, certificationJoins: false, pair).Result.Status);
+            Publish(installed.Physics, lease, request, certificationJoins: false, pair).Result.Status);
         using (SupportReferenceEvaluation.Begin())
             Assert.Equal(CapsuleFeatureStatus.Unsupported,
-                Publish(installed.World, lease, request, certificationJoins: true, pair).Result.Status);
+                Publish(installed.Physics, lease, request, certificationJoins: true, pair).Result.Status);
 
         // The support path skips the unread pair, keeps both members and certifies the floor's support exactly as
         // the reference does with the wall excluded.
         SupportQueryDiagnostics.Reset();
-        Footprint live = Publish(installed.World, lease, request, certificationJoins: true, pair);
+        Footprint live = Publish(installed.Physics, lease, request, certificationJoins: true, pair);
         Assert.Equal(1, SupportQueryDiagnostics.Snapshot().JoinsSkipped);
         Assert.Equal(CapsuleFeatureStatus.Complete, live.Result.Status);
         Assert.Equal([floorValue, wallValue], live.Members.Take(live.Result.Members));
         Assert.False(live.Joined(0, 1) || live.Joined(1, 0));
         Footprint excluded;
         using (SupportReferenceEvaluation.Begin())
-            excluded = Publish(installed.World, lease, request, certificationJoins: false, [(floor, floorValue)]);
+            excluded = Publish(installed.Physics, lease, request, certificationJoins: false, [(floor, floorValue)]);
         FootprintContribution[] supported = Certify(features, lease, request, live);
         Assert.Equal(CertifiedSupportKind.Walkable, Assert.Single(supported).Contribution.Kind);
         Assert.Equal(Certify(features, lease, request, excluded), supported);

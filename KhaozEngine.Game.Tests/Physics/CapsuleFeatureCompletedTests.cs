@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -128,7 +127,7 @@ public class CapsuleFeatureCompletedTests
 
     sealed class Scene : IDisposable
     {
-        internal readonly BepuPhysicsWorld World = new(Vector3.Zero);
+        internal readonly IPhysicsWorld World = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         internal readonly IPhysicsWorldQueryView View;
         internal readonly IPhysicsQueryLease Lease;
         internal readonly StaticHandle Target;

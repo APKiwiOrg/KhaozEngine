@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Terrain;
 using Xunit;
 
@@ -10,7 +9,7 @@ namespace KhaozEngine.Tests.Physics;
 
 /// <summary>Headless tests for the mechanism-only per-chunk dynamic-body lifecycle: an
 /// <see cref="IChunkDynamicsSource"/> yields <see cref="DynamicSpawn"/>s per chunk, which the physics world
-/// registers on load and removes on unload. Exercised against the real <see cref="BepuPhysicsWorld"/> so the
+/// registers on load and removes on unload. Exercised against the real <see cref="IPhysicsWorld"/> so the
 /// add/remove churn is verified against a live backend (no leak/throw across many chunk cycles).</summary>
 public class ChunkDynamicsTests
 {
@@ -36,7 +35,7 @@ public class ChunkDynamicsTests
     [Fact]
     public void ChunkDynamics_AddAll_RegistersEverySpawn_RemoveAll_RemovesThem()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         var source = new BoxSpawnSource(perChunk: 3);
         var handles = new List<DynamicBodyHandle>();
 
@@ -60,7 +59,7 @@ public class ChunkDynamicsTests
     [Fact]
     public void ChunkDynamics_ChurnManyLoadUnloadCycles_NoThrow_HandlesReused()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         var source = new BoxSpawnSource(perChunk: 4);
 
         // Register + step + unregister a chunk's dynamics repeatedly. This mirrors chunk streaming churn and
@@ -84,7 +83,7 @@ public class ChunkDynamicsTests
     [Fact]
     public void ChunkDynamics_EmptySpawnList_IsNoOp()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         var handles = new List<DynamicBodyHandle>();
         ChunkDynamics.AddAll(world, Array.Empty<DynamicSpawn>(), handles);
         Assert.Empty(handles);

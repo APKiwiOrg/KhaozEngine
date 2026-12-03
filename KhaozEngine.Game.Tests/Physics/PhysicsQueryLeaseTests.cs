@@ -2,7 +2,6 @@ using System;
 using System.Numerics;
 using System.Threading;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -26,8 +25,8 @@ public class PhysicsQueryLeaseTests
     [InlineData("Dispose")]
     public void ReadLeaseRefusesEveryMutationBeforeItChangesTheWorld(string operation)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        using var reference = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var reference = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Scene actual = AddScene(world);
         Scene expected = AddScene(reference);
         using (IPhysicsQueryLease lease = Acquire(world))
@@ -56,7 +55,7 @@ public class PhysicsQueryLeaseTests
     [Fact]
     public void LeaseKeepsTheExactSourceOriginAndGenerationUntilRelease()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.Rebase(new Vector3(128f, 32f, -128f));
         long first;
         using (IPhysicsQueryLease lease = Acquire(world))
@@ -74,7 +73,7 @@ public class PhysicsQueryLeaseTests
     [Fact]
     public void AViewLeasePinsItsOwnerAndPreventsViewDisposal()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle hidden = world.AddStatic(Box, Pose.At(new Vector3(2f, 0f, 0f)));
         StaticHandle visible = world.AddStatic(Box, Pose.At(new Vector3(5f, 0f, 0f)));
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics(new[] { hidden });
@@ -98,7 +97,7 @@ public class PhysicsQueryLeaseTests
     [Fact]
     public void NestedLeaseRefusalDoesNotReleaseTheOriginalLease()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using IPhysicsQueryLease lease = Acquire(world);
         Assert.Throws<InvalidOperationException>(() => Acquire(world));
         Assert.Throws<InvalidOperationException>(() => world.AddStatic(Box, Pose.Identity));
@@ -108,7 +107,7 @@ public class PhysicsQueryLeaseTests
     [Fact]
     public void DisposedLeaseCannotCertifyAQueryAndAllowsANewLease()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         IPhysicsQueryLease lease = Acquire(world);
         lease.Dispose();
         lease.Dispose();
@@ -121,7 +120,7 @@ public class PhysicsQueryLeaseTests
     [Fact]
     public void QueryExceptionDoesNotLeakTheGateOrEndTheLease()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using (IPhysicsQueryLease lease = Acquire(world))
         {
             Assert.Throws<ArgumentException>(() => world.GetDynamicPose(new DynamicBodyHandle(int.MaxValue)));
@@ -136,7 +135,7 @@ public class PhysicsQueryLeaseTests
     [Fact]
     public void WrongThreadCannotUseOrReleaseTheLease()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using IPhysicsQueryLease lease = Acquire(world);
         Exception? readError = null;
         Exception? disposeError = null;
@@ -157,7 +156,7 @@ public class PhysicsQueryLeaseTests
     [Fact]
     public void DisposedOwnerCannotGrantALease()
     {
-        var world = new BepuPhysicsWorld(Vector3.Zero);
+        var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.Dispose();
         Assert.Throws<ObjectDisposedException>(() => Acquire(world));
     }

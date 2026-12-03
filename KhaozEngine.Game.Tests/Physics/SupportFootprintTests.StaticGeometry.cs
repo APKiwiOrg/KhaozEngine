@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -18,13 +17,13 @@ public partial class SupportFootprintTests
     [InlineData("missing static removal")]
     public void InstalledTopologySurvivesChangesOutsideStaticGeometry(string mutation)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new BoxShape(new(2, 1, 2)), Pose.At(new(0, -1, 0)));
         var dynamic = world.AddDynamic(new BoxShape(Vector3.One), Pose.At(new(20, 0, 0)), new(1));
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
         SupportFootprintResult cold;
-        using (var lease = world.AcquireQueryReadLease())
+        using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
             cold = Capability(world).QuerySupportFootprint(lease, Request(), members, joins);
         var saved = members.Take(cold.Members).ToArray();
         switch (mutation)
@@ -43,7 +42,7 @@ public partial class SupportFootprintTests
         });
         try
         {
-            using var lease = world.AcquireQueryReadLease();
+            using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
             Assert.True(lease.GeometryGeneration > cold.GeometryGeneration);
             Assert.Throws<InvalidOperationException>(() => Capability(world).AssertFootprintCurrent(cold, lease));
             var next = Capability(world).QuerySupportFootprint(lease, Request(), members, joins);
@@ -63,13 +62,13 @@ public partial class SupportFootprintTests
     [InlineData("rebase", -0.125)]
     public void EverySupportedStaticMutationRecapturesAndPublishesLiveGeometry(string mutation, double height)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var floor = world.AddStatic(new BoxShape(new(2, 1, 2)), Pose.At(new(0, -1, 0)));
         var remote = world.AddStatic(new BoxShape(Vector3.One), Pose.At(new(20, 0, 0)));
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
         SupportFootprintResult cold;
-        using (var lease = world.AcquireQueryReadLease())
+        using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
             cold = Capability(world).QuerySupportFootprint(lease, Request(), members, joins);
         switch (mutation)
         {
@@ -90,7 +89,7 @@ public partial class SupportFootprintTests
         });
         try
         {
-            using var lease = world.AcquireQueryReadLease();
+            using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
             Assert.Throws<InvalidOperationException>(() => Capability(world).AssertFootprintCurrent(cold, lease));
             var next = Capability(world).QuerySupportFootprint(lease, Request(), members, joins);
             Assert.Equal(CapsuleFeatureStatus.Complete, next.Status);

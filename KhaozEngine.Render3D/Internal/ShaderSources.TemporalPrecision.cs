@@ -43,21 +43,5 @@ namespace KhaozEngine.Render3D.Internal
 
         public const string TemporalProbeHalfFrag = "#version 450\n" + TemporalHalfPrecisionGlsl
             + TemporalResolveCoreGlsl + TemporalProbeMainGlsl;
-
-        /// <summary>The fused resolve at a precision.</summary>
-        public static string TemporalResolveFragment(TemporalResolvePrecision precision) =>
-            precision == TemporalResolvePrecision.Half ? TemporalResolveHalfFrag : TemporalResolveFrag;
-
-        /// <summary>The split's second pass at a precision. Its first pass has one.</summary>
-        public static string TemporalAccumulateFragment(TemporalResolvePrecision precision) =>
-            precision == TemporalResolvePrecision.Half ? TemporalAccumulateHalfFrag : TemporalAccumulateFrag;
-
-        /// <summary>The debug views at a precision.</summary>
-        public static string TemporalDebugFragment(TemporalResolvePrecision precision) =>
-            precision == TemporalResolvePrecision.Half ? TemporalDebugHalfFrag : TemporalDebugFrag;
-
-        /// <summary>The count probe at a precision.</summary>
-        public static string TemporalProbeFragment(TemporalResolvePrecision precision) =>
-            precision == TemporalResolvePrecision.Half ? TemporalProbeHalfFrag : TemporalProbeFrag;
     }
 }

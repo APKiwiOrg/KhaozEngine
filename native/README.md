@@ -685,10 +685,10 @@ Before publication, the adapter verifies complete identity and placement against
 conservative outward bounds. The owner and exact selected view authenticate the read, including when another
 world or view has the same generation. A lease acquired through a Jolt view authenticates that view for
 proof queries. An owner-issued lease can authenticate its views. Contact samples retain the admitted snapshot
-and selection that produced them. Contact proof scratch is private to each reader. Mesh contacts retain validated
-topology and update vertices and normals in place as the installed mesh moves. Readers of the same placement share
-the validated capture. The sweep coordinate limits apply to every selected leaf. Candidate pruning uses the
-engine's bounds index with a closed aperture.
+and selection that produced them. Contact proof scratch is private to each reader. Mesh contacts retain the source
+topology decision for the life of the installed shape. Admitted meshes update vertices and normals in place and
+recheck the placement when the mesh moves. Readers of the same placement share the validated capture. The sweep
+coordinate limits apply to every selected leaf. Candidate pruning uses the engine's bounds index with a closed aperture.
 A prepared step or rebase stages the matching evidence before publishing the new generation. Footprint reads
 materialize support forms for selected placements on demand, so a warmed rebase can republish validated
 bounds without rebuilding every static's support geometry.

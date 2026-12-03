@@ -8,7 +8,7 @@ namespace KhaozEngine.Physics.Geometry;
 internal readonly record struct CapsuleFeatureMeshEdge(int A, int B, int FirstFace, int SecondFace,
     CapsuleFeatureKind Kind);
 
-/// <summary>A unit-scale installed mesh with exact source incidence and validated placement.</summary>
+/// <summary>A unit-scale mesh with exact source incidence and reusable placement storage.</summary>
 internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[] vertices, int[][] faces,
     InstalledPoseOperator transform, int leafId = 0, ReadOnlyMemory<int> authoredFaces = default,
     AuthoredMeshInventory? inventory = null, bool usesSourceTriangles = false)
@@ -72,7 +72,7 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
         return CapsuleFeatureStatus.Complete;
     }
 
-    internal CapsuleFeatureStatus Validate()
+    internal CapsuleFeatureStatus Validate(bool topologyOnly)
     {
         var duplicates = new HashSet<(int, int, int)>();
         var edgeIds = new Dictionary<(int, int), int>();
@@ -92,7 +92,7 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
             int[] sorted = (int[])face.Clone();
             Array.Sort(sorted);
             if (!duplicates.Add((sorted[0], sorted[1], sorted[2]))) return CapsuleFeatureStatus.Ambiguous;
-            if (!TrySetNormal(id)) return CapsuleFeatureStatus.Unresolved;
+            if (!topologyOnly && !TrySetNormal(id)) return CapsuleFeatureStatus.Unresolved;
             faceEdges[id] = new int[3];
             for (int j = 0; j < 3; j++)
             {
@@ -135,8 +135,11 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
             CapsuleFeatureKind kind;
             if (side == GeometrySign.Zero)
             {
-                var status = ValidateCoplanarPair(edge);
-                if (status != CapsuleFeatureStatus.Complete) return status;
+                if (!topologyOnly)
+                {
+                    var status = ValidateCoplanarPair(edge);
+                    if (status != CapsuleFeatureStatus.Complete) return status;
+                }
                 kind = CapsuleFeatureKind.FaceInterior;
             }
             else kind = side == GeometrySign.Positive ? CapsuleFeatureKind.ConvexCrease : CapsuleFeatureKind.ConcaveCrease;

@@ -3,6 +3,7 @@ namespace KhaozEngine.Physics.Geometry;
 internal sealed class RepresentedContactMesh
 {
     private readonly object _gate = new();
+    private CapsuleFeatureStatus? _topologyStatus;
     private ulong? _version;
     private CapsuleFeatureStatus _status;
     private CapsuleFeatureMesh? _mesh;
@@ -15,9 +16,8 @@ internal sealed class RepresentedContactMesh
         {
             if (_version != leaf.PlacementVersion)
             {
-                _status = _mesh is null
-                    ? PhysicsLeafGeometry.Mesh(leaf, source, map, out _mesh)
-                    : _mesh.RefreshPlacement(map);
+                _topologyStatus ??= PhysicsLeafGeometry.Mesh(leaf, source, default, out _mesh, topologyOnly: true);
+                _status = _mesh is null ? _topologyStatus.Value : _mesh.RefreshPlacement(map);
                 _version = leaf.PlacementVersion;
             }
             mesh = _status == CapsuleFeatureStatus.Complete ? _mesh : null;

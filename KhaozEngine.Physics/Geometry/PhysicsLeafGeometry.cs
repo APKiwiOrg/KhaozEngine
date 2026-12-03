@@ -103,12 +103,12 @@ internal static class PhysicsLeafGeometry
     }
 
     internal static CapsuleFeatureStatus Mesh(in AdmittedColliderLeaf leaf, SnapshotMeshShape source,
-        in InstalledPoseOperator map, out CapsuleFeatureMesh? mesh)
+        in InstalledPoseOperator map, out CapsuleFeatureMesh? mesh, bool topologyOnly = false)
     {
         return CapsuleFeatureMeshCapture.Capture(source.Indices.Length / 3, i =>
         {
             var indices = source.Indices.Slice(i * 3, 3);
             return (source.Vertices[indices[0]], source.Vertices[indices[1]], source.Vertices[indices[2]]);
-        }, map, out mesh, leaf.LeafId, leaf.OwnedFeatureIds, leaf.MeshInventory);
+        }, map, out mesh, leaf.LeafId, leaf.OwnedFeatureIds, leaf.MeshInventory, topologyOnly: topologyOnly);
     }
 }

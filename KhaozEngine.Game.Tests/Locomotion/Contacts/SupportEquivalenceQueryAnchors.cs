@@ -19,7 +19,7 @@ internal sealed record SupportEquivalenceQueryAnchor(string Row, Pose Pose, floa
 // Owns the historical questions independently of the support geometry oracle. The fixture has only integer
 // float encodings. Capture still compares the original answer fixture and never enables digest replacement.
 internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bool candidate = false,
-    Action<IPhysicsWorld>? prepareFeatureWorld = null)
+    Action<IPhysicsWorld>? prepareFeatureWorld = null, Action<SupportHistoricalAnchor>? recordHistory = null)
 {
     const string CaptureVariable = "KHAOZENGINE_SUPPORT_ANCHOR_CAPTURE";
     const string FixtureName = "support-equivalence-queries.json";
@@ -104,6 +104,20 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
 
     internal static string CapturePath(string path) => Path.GetFullPath(path, Path.GetFullPath("../../../../", AppContext.BaseDirectory));
 
+    List<OracleFace> HistoricalFaces(Scene scene, System.Func<List<OracleFace>> capture)
+    {
+        var faces = capture();
+        recordHistory?.Invoke(new(scene.Digest, faces.Select(face => face.Vertices).ToArray(), null));
+        return faces;
+    }
+
+    List<OracleTangent> HistoricalTangents(Scene scene, System.Func<List<OracleTangent>> capture)
+    {
+        var tangents = capture();
+        recordHistory?.Invoke(new(scene.Digest, null, tangents.Select(SupportHistoricalTangent.From).ToArray()));
+        return tangents;
+    }
+
     const float Band = SupportCertification.ContactBand;
     static readonly CapsuleShape[] Probes = [new(0.01f, 0.01f), new(0.2f, 0.01f)];
 
@@ -180,7 +194,7 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
                     points[i] = new Vector3((float)direction.X, (float)direction.Y, (float)direction.Z) * scale;
                 }
                 StaticHandle hull = AddStatic(world, new ConvexHullShape(points), new Pose(position, rotation));
-                faces = SupportNeighborhoodOracle.InstalledHull(world.Control, hull, HistoricalHull);
+                faces = anchors.HistoricalFaces(world, () => SupportNeighborhoodOracle.InstalledHull(world.Control, hull, HistoricalHull));
             }
             using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world.Receiver).AcquireQueryReadLease();
             for (int sample = 0; sample < 10; sample++)
@@ -207,7 +221,7 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
             var position = new Vector3(Signed(random), Signed(random), Signed(random));
             StaticHandle mesh = AddStatic(world, new TriangleMeshShape(vertices,
                 [.. Enumerable.Range(0, vertices.Length)]), new Pose(position, rotation));
-            List<OracleFace> faces = SupportNeighborhoodOracle.InstalledMesh(world.Control, mesh, HistoricalPoint);
+            List<OracleFace> faces = anchors.HistoricalFaces(world, () => SupportNeighborhoodOracle.InstalledMesh(world.Control, mesh, HistoricalPoint));
             using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world.Receiver).AcquireQueryReadLease();
             for (int sample = 0; sample < 10; sample++)
             {
@@ -245,7 +259,7 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
                 shape = new CompoundShape([new(shape, new Pose(new Vector3(Signed(random), Signed(random),
                     Signed(random)) * 0.5f, RandomRotation(random)))]);
             StaticHandle handle = AddStatic(world, shape, new Pose(position, rotation));
-            List<OracleTangent> tangents = SupportNeighborhoodOracle.InstalledCurved(world.Control, handle, HistoricalCurved);
+            List<OracleTangent> tangents = anchors.HistoricalTangents(world, () => SupportNeighborhoodOracle.InstalledCurved(world.Control, handle, HistoricalCurved));
             using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world.Receiver).AcquireQueryReadLease();
             for (int sample = 0; sample < 10; sample++)
             {
@@ -341,13 +355,13 @@ internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bo
                         points[i] = new Vector3((float)direction.X, (float)direction.Y, (float)direction.Z) * scale;
                     }
                     target = AddStatic(world, new ConvexHullShape(points), pose);
-                    faces = SupportNeighborhoodOracle.InstalledHull(world.Control, target, HistoricalHull);
+                    faces = anchors.HistoricalFaces(world, () => SupportNeighborhoodOracle.InstalledHull(world.Control, target, HistoricalHull));
                     break;
                 default:
                     Vector3[] vertices = Heightfield(random, 4, Between(random, 0.2, 0.5), Between(random, 0.05, 0.3));
                     target = AddStatic(world, new TriangleMeshShape(vertices, [.. Enumerable.Range(0, vertices.Length)]),
                         pose);
-                    faces = SupportNeighborhoodOracle.InstalledMesh(world.Control, target, HistoricalPoint);
+                    faces = anchors.HistoricalFaces(world, () => SupportNeighborhoodOracle.InstalledMesh(world.Control, target, HistoricalPoint));
                     break;
             }
             anchors._prepareFeatureWorld?.Invoke(world.Receiver);

@@ -11,7 +11,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
-public sealed class PairedMovementTraceTests(ITestOutputHelper output)
+public sealed partial class PairedMovementTraceTests(ITestOutputHelper output)
 {
     private const float Dt = 1f / 30f;
     private static readonly MoveCommand Advance = new(Vector2.UnitY, false, 0);

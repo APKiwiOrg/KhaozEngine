@@ -23,6 +23,11 @@ mkdir -p local-feed && KE_RUNTIME_IMAGE_CODEC=managed KE_AUDIO_PROVIDER=openal d
 
 It opens a GPU window, so it needs a display. Esc leaves a room.
 
+The 3D world and Dungeon rooms default to Bepu. To run them with Jolt, include `physics` in
+`KHAOZ_NATIVE_DOMAINS` when building the library above and append `-- --physics jolt` to the
+corresponding `dotnet run` command. Use `-- --physics bepu` to select Bepu explicitly. A Jolt
+installation requires the matching library and physics exports.
+
 ## Rooms
 
 | Room | What it shows | Controls |

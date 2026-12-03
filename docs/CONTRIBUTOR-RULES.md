@@ -275,6 +275,11 @@ In this repository:
   test project's fixtures. Process-global state still needs a `DisableParallelization` collection (see
   above).
 
+Mark both-backend physics theories with `[Trait("Category", "PhysicsParity")]` and use
+`test-shared/PhysicsBackendWorlds.cs` for Bepu and Jolt rows. Set `KE_NATIVE_PHYSICS=1` only with
+the native physics library staged. Default runs exercise Bepu, and native physics CI adds Jolt
+to the registered parity suites. [Native managed-test staging](../native/README.md#native-backed-managed-tests)
+
 ## Dependencies and package structure
 
 The authoritative package and umbrella catalog is [`PACKAGES.md`](PACKAGES.md), one row per package

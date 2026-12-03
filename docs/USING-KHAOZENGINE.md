@@ -47,7 +47,7 @@ or grep it: every section is an `##` heading named after the package or feature 
 - [NPC navigation (`KhaozEngine.Navigation`)](#npc-navigation-khaozenginenavigation)
 - [Body reach and physics-ground profiles (`KhaozEngine.Movement`)](#body-reach-and-physics-ground-profiles-khaozenginemovement)
 - [Bounded zones (`RimFeature` + `WorldBounds` + steep terrain)](#bounded-zones-rimfeature--worldbounds--steep-terrain)
-- [3D physics (`KhaozEngine.Physics` / `KhaozEngine.Physics.Bepu`)](#3d-physics-khaozenginephysics--khaozenginephysicsbepu)
+- [3D physics (`KhaozEngine.Physics`)](#3d-physics-khaozenginephysics)
 - [Baking prop collision (`ke-propbake`)](#baking-prop-collision-ke-propbake)
 - [Static world collision (`WorldColliders` / `WorldSurfaces`) - legacy](#static-world-collision-worldcolliders--worldsurfaces---legacy)
 - [Social / Discord presence (`KhaozEngine.Social` / `KhaozEngine.Social.Discord`)](#social--discord-presence-khaozenginesocial--khaozenginesocialdiscord)
@@ -11529,11 +11529,36 @@ A rig without them falls back to `Idle` while swimming.
 
 ---
 
-## 3D physics (`KhaozEngine.Physics` / `KhaozEngine.Physics.Bepu`)
+## 3D physics (`KhaozEngine.Physics`)
 
-The physics layer is split into a dependency-free seam (`KhaozEngine.Physics`, in `Foundation`) and an opt-in
-backend (`KhaozEngine.Physics.Bepu`, NOT in any umbrella, added explicitly like `WorldStore.Sqlite`). This is the
-same opt-in-backend pattern the `WorldStore.*` durable backends use.
+The dependency-free `KhaozEngine.Physics` seam comes through `Foundation`. Reference a backend explicitly
+in the host that installs the world. Both backends are outside the umbrella packages.
+
+### Choose a physics backend
+
+Bepu is the default. Reference `KhaozEngine.Physics.Bepu` and construct `BepuPhysicsWorld` as in the
+example below. To opt into Jolt, reference `KhaozEngine.Physics.Jolt` in the client or server head.
+It brings in the matching `KhaozEngine.Native` package. Restore it for one of the supported RIDs
+(`osx-arm64`, `win-x64`, `linux-x64`, `linux-arm64`). Source checkouts stage a native build that
+includes the `physics` domain. [Native build and staging](../native/README.md#build-and-test)
+
+```csharp
+using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
+
+using IPhysicsWorld physics = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+```
+
+Construct one world per installation and pass it to movement and streaming as `IPhysicsWorld`.
+An explicit Jolt choice either constructs Jolt or throws `PhysicsBackendUnavailableException`.
+Branch on `Reason` to distinguish `UnsupportedRid`, `LoadFailed` (missing or unloadable library),
+`MissingExport` (including a library built without physics) and `AbiMismatch`. The exception
+carries `RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the loader can read the latter.
+
+For NativeAOT, the published physics probe and package smoke qualify Jolt. Publishing BepuPhysics
+2.4.0 under NativeAOT hits trim diagnostic IL2072 because the solver passes a type without the
+required annotations to `Activator.CreateInstance`. The Bepu configuration is exercised under JIT.
+[#2046](https://github.com/APKiwiOrg/KhaozEngine/issues/2046)
 
 **Seam (`KhaozEngine.Physics`)** - what every caller sees:
 - Optional `IPhysicsQueryLeaseSource.AcquireQueryReadLease() -> IPhysicsQueryLease` establishes a
@@ -11544,10 +11569,10 @@ same opt-in-backend pattern the `WorldStore.*` durable backends use.
   threads' writes wait behind the gate, and view disposal cannot invalidate an active interval. This does
   not certify native environment residency or provide a cross-head world/bake identity.
 - Optional marker `IPhysicsConcurrentReadSource` declares that the exact receiver accepts simultaneous
-  read leases and queries from several threads. Bepu owners and their restricted views declare it: each
-  reader interval borrows private query scratch, nested reads on one thread never wait, and writers are
-  exclusive, run in arrival order and hold back new readers once queued. Forwarding wrappers stay serial
-  unless they declare it after auditing their own state. The read-path audit is in
+  read leases and queries from several threads. Bepu and Jolt owners and their restricted views declare
+  it. Nested reads on one thread can complete while a writer waits. Writers are exclusive, run in
+  arrival order and hold back new readers once queued. Forwarding wrappers stay serial unless they
+  declare it after auditing their own state. The Bepu read-path audit is in
   `docs/verification/2026-10-14-bepu-concurrent-read-audit.md`.
 - Optional `IPhysicsCapsuleContacts.QueryCapsuleContacts(capsule, pose, maxSeparationMetres,
   destination, filter) -> CapsuleContactResult` gathers independent constraints, including positive
@@ -11592,8 +11617,8 @@ same opt-in-backend pattern the `WorldStore.*` durable backends use.
   Bepu query core without constructing a shape. Restricted views retain their exclusions and read gates.
   Use this capability for continuously varying geometric enclosures, including endpoint rounding.
 - Optional `IPhysicsCapsuleFeatures.QueryCapsuleFeature(lease, target, capsule, pose, maximumSeparationMetres, faces) -> CapsuleFeatureResult`
-  certifies the closest finite feature of one static under a read lease. Bepu owners and restricted views
-  support it. See [Capsule-feature certification](#capsule-feature-certification-iphysicscapsulefeatures).
+  certifies the closest finite feature of one static under a read lease. Bepu and Jolt owners and
+  restricted views support it. See [Capsule-feature certification](#capsule-feature-certification-iphysicscapsulefeatures).
 - Optional `IPhysicsSupportNeighborhood.QuerySupportNeighborhood(lease, probe, pose, bandMetres, elements, joins, filter) -> SupportNeighborhoodResult`
   publishes every front-facing surface element of every selected static within a band of an upright probe,
   with the symmetric join matrix over them. See [Support neighborhoods](#support-neighborhoods).
@@ -11659,10 +11684,11 @@ same opt-in-backend pattern the `WorldStore.*` durable backends use.
   for feel, not to predict an exact rebound height.
 - `QueryFilter(QueryMobility Mobility = All, uint Layers = 0)` - which bodies a raycast/sweep may hit.
   `QueryMobility` is `All` (default), `Statics`, or `Dynamics`. `QueryFilter.All` / default matches every body;
-  `QueryFilter.StaticsOnly` / `QueryFilter.DynamicsOnly` restrict by mobility (the Bepu backend applies the gate,
-  so e.g. a downward ground probe passing `StaticsOnly` ignores a dynamic crate under the character). The layer
+  `QueryFilter.StaticsOnly` / `QueryFilter.DynamicsOnly` restrict by mobility, so a downward ground probe
+  passing `StaticsOnly` ignores a dynamic crate under the character. The layer
   mask (`0` = all layers) is reserved. The init-only `CullBackFaces` property (default false, outside the
-  positional parameters) makes `SweepCapsule` skip a static mesh
+  positional parameters) leaves ordinary capsule sweeps against static meshes two-sided by default on
+  Bepu and Jolt. Setting it to true makes `SweepCapsule` skip a static mesh
   triangle that does not face against the sweep, one whose front normal `Cross(C - A, B - A)` has a dot product
   with the sweep direction of at least zero, so vertical triangles are skipped too. A downward support probe
   then passes the back of a one-sided mesh and reaches what lies beyond, as Bepu's one-sided mesh contacts do.
@@ -11923,8 +11949,14 @@ The client still loads via `PropCollisionLoader.LoadAll(manifest)` (Render3D); b
 `PropCollisionBake.Bake(GltfMesh)` (and `ke-propbake`) stay in Render3D: baking is an offline/client concern,
 only loading goes headless.
 
-**NativeAOT note:** `BepuPhysicsWorld` requires an `rd.xml` shim for `Dynamic=Required All` on `BepuPhysics`
-when publishing under NativeAOT (iOS/AOT reach). Desktop and headless server targets are fine without it.
+### Jolt checkpoint and trace tooling
+
+The engine's [PhysicsTrace tool](../tools/PhysicsTrace/) can save a checkpoint between steps and restore it
+into a fresh Jolt world at `run --restore-tick <tick>`. The checkpoint carries the installed topology,
+origin, completed tick and solver state. It must be restored by the exact same native build and schema
+because it includes solver-specific state. For a replay on another RID or build, retain the portable
+ordered input recipe and compare canonical trace fields with `compare`. The checkpoint entry points
+are internal to the adapter and its tooling. [Native checkpoint and trace details](../native/README.md#checkpoint-area)
 
 ### Capsule-feature certification (`IPhysicsCapsuleFeatures`)
 
@@ -12044,8 +12076,12 @@ navigation capture and phase 6 game adoption/aggregate CPU remain separate.
 ### Exact completed-footprint reuse
 
 Discover `IPhysicsSupportFootprintReuseSource` separately on the exact selected query receiver,
-including a restricted view. Do not infer it from an underlying owner. Bepu owners and selected
-views implement it. `TryOpenSupportFootprintReuse(lease, out session)` authenticates an ordinary
+including a restricted view. Discover the capability on that receiver even when you know the underlying
+owner. Bepu owners and selected views implement it. Jolt uses the ordinary footprint query path.
+Reuse is optional because a backend can produce the same complete footprint without retaining a
+session cache. [Jolt reuse investigation](https://github.com/APKiwiOrg/KhaozEngine/issues/2038)
+
+`TryOpenSupportFootprintReuse(lease, out session)` authenticates an ordinary
 current lease and can decline. A successful session is thread-affine and non-owning. It borrows
 the opening lease only for authentication and neither retains nor acquires another explicit
 lease. The caller owns each ordinary lease and the source/view lifetime.

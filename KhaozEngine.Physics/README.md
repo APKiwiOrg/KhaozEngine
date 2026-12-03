@@ -2,8 +2,9 @@
 
 Dependency-free 3D physics seam. `IPhysicsWorld` is the render-free, headless contract the character
 controller and the netcode resolve against: authoritative on the server, re-run identically in client
-prediction. Backends implement it (add [KhaozEngine.Physics.Bepu](../KhaozEngine.Physics.Bepu)
-explicitly, it is in no umbrella). Depends only on `System.Numerics`.
+prediction. The host explicitly references [Bepu](../KhaozEngine.Physics.Bepu) or
+[Jolt](../KhaozEngine.Physics.Jolt) to provide the implementation. The seam depends only on
+`System.Numerics`.
 
 The seam is included in `KhaozEngine.Foundation`, and through it in the game and server umbrellas.
 

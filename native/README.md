@@ -413,9 +413,10 @@ peak fields on the shared result record are reserved for visual decode.
 
 ## Physics domain
 
-The optional `physics` domain supplies the `world`, `shapes`, `dynamics` and `checkpoint` ABI areas. It links a static CPU build of Jolt
-with float simulation, the baseline instruction set for the RID and cross-platform determinism
-enabled. Physics entry points and workers use round-to-nearest and preserve subnormals.
+The optional `physics` domain supplies the `world`, `shapes`, `dynamics` and `checkpoint` ABI areas.
+It links Jolt 5.7.0 as a static CPU library with float simulation, SSE2 on x64, NEON on arm64 and
+cross-platform determinism enabled. Profiling and debug rendering are disabled in the shipping
+build. Physics entry points and workers use round-to-nearest and preserve subnormals.
 Calls restore the caller's FP controls before returning. The ABI exposes only engine records
 and opaque tokens.
 The build flag audit keeps Jolt settings out of shared sources and allows the JPEG thumbnail
@@ -499,14 +500,18 @@ A prepared step or rebase stages the matching evidence before publishing the new
 materialize support forms for selected placements on demand, so a warmed rebase can republish validated
 bounds without rebuilding every static's support geometry.
 
-Certified sweeps keep the 1 mm cap. Footprint proposals include exact identity-box endpoint contact. Authored
+Certified sweeps keep the 1 mm cap. Jolt footprint proposals include exact identity-box endpoint contact. Authored
 addresses are available to internal grading queries through a parallel output, with a separate selected
 capsule-feature address. Public records and locomotion continue to use represented feature identities.
+[Evidence and certification](../docs/PHYSICS-PIPELINE.md#evidence-and-certification)
+
+### Checkpoint area
 
 The checkpoint area captures a world between steps for restore by the exact same native build and
 schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
-the completed tick and Jolt solver state. Restore reconstructs an independent world and rebinds
-captured tokens. It validates spring joint limits and springs before creating each joint and checks the
+the completed tick and Jolt solver state. This solver state is specific to the build that wrote it.
+Restore reconstructs an independent world and rebinds captured tokens. It validates spring joint
+limits and springs before creating each joint and checks the
 restored motor modes before publishing the world. The native world checks each rebound body, shape,
 logical ID and mobility together before the adapter admits its evidence. A bounded read by restored shape token returns the archived authored leaves, vertices and indices.
 The adapter rebuilds its authored-address inventories and admits the restored evidence under the new

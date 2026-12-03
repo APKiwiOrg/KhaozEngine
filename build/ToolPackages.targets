@@ -1,0 +1,42 @@
+<Project>
+  <PropertyGroup Condition="'$(_IsPacking)' == 'true' and '$(RuntimeIdentifier)' == ''">
+    <KhaozToolNativeRids>osx-arm64;linux-x64;linux-arm64;win-x64</KhaozToolNativeRids>
+    <KhaozEngineFlattenHostNatives>false</KhaozEngineFlattenHostNatives>
+    <PublishDocumentationFile>false</PublishDocumentationFile>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+  </PropertyGroup>
+
+  <Target Name="CompileToolNativeResolver" BeforeTargets="CoreCompile"
+          Condition="'@(ReferencePath->WithMetadataValue('Filename', 'Silk.NET.Core'))' != ''">
+    <ItemGroup>
+      <Compile Include="$(MSBuildThisFileDirectory)ToolNativeResolver.cs" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="FilterToolNativeAssets" AfterTargets="ResolvePackageAssets"
+          Condition="'$(KhaozToolNativeRids)' != ''">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+                                    Condition="'%(RuntimeTargetsCopyLocalItems.AssetType)' == 'native' and !$([System.String]::Copy(';$(KhaozToolNativeRids);').Contains(';%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier);'))" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The project reference supplies the interop assembly. The distribution stage supplies its binaries. -->
+  <Target Name="StageToolNativeAssets" AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(KhaozToolNativeRids)' != '' and '$(KHAOZ_NATIVE_STAGE)' != '' and '@(ResolvedFileToPublish->WithMetadataValue('RelativePath', 'KhaozEngine.Native.dll'))' != ''">
+    <ItemGroup>
+      <_ToolNativeRid Include="$(KhaozToolNativeRids)" />
+      <_ToolNativeStageFile Include="$(KHAOZ_NATIVE_STAGE)/lib/%(_ToolNativeRid.Identity)/*">
+        <RuntimeIdentifier>%(_ToolNativeRid.Identity)</RuntimeIdentifier>
+      </_ToolNativeStageFile>
+      <ResolvedFileToPublish Include="@(_ToolNativeStageFile)">
+        <RelativePath>runtimes/%(_ToolNativeStageFile.RuntimeIdentifier)/native/%(_ToolNativeStageFile.Filename)%(_ToolNativeStageFile.Extension)</RelativePath>
+        <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+      <ResolvedFileToPublish Include="$(KHAOZ_NATIVE_STAGE)/THIRD-PARTY-NOTICES.txt">
+        <RelativePath>THIRD-PARTY-NOTICES.txt</RelativePath>
+        <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+</Project>

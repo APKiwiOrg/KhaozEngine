@@ -38,6 +38,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A game that repins needs the matching `KhaozEngine.Native` nupkg with its four RID payloads in its
   vendored feed. Source launches stage the host library with `-p:KhaozNativeLibPath`, and the snapshot,
   tile-edit and coverage tools run without it. [Using KhaozEngine](docs/USING-KHAOZENGINE.md)
+- .NET tool packages ship native libraries for macOS arm64, Linux x64 and arm64, and Windows x64.
+  Tool installs use the same package IDs and carry one copy of each native library per RID, with
+  XML documentation omitted. [Packages](docs/PACKAGES.md#development)
 - The managed Vulkan diagnostic path enforces the 1.3 floor with a structured refusal.
   Instance-based global entry point resolution avoids a crash on Vulkan 1.0 loaders.
 - Completed staging readback on managed Vulkan, Direct3D 11 and Metal refuses an open write map with

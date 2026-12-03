@@ -19,7 +19,7 @@ public class FootSupportBoundaryTests
         new(new Vector2(x, z), feetY, 0.2f, 0.4f, 0.4f, CosMaxSlope);
 
     static SupportSample Find(FootSupportScene scene, FootSupportQuery query) =>
-        FootSupport.Find(null, null, scene.World, scene.Lease, query);
+        FootSupport.Find(null, null, scene.Physics, scene.Lease, query);
 
     static void AssertStatus(SupportStatus expected, SupportSample sample) =>
         Assert.True(sample.Status == expected, $"Expected {expected}, got {sample}");
@@ -160,7 +160,7 @@ public class FootSupportBoundaryTests
     public void ExcludedStaticNeverContributes(SceneVariant variant)
     {
         using FootSupportScene scene = Floor(variant, 0).Flat("box", -1, 1, -1, 1, 0.1f);
-        using IPhysicsWorldQueryView view = scene.World.CreateQueryViewExcludingStatics([scene["box"]]);
+        using IPhysicsWorldQueryView view = scene.Physics.CreateQueryViewExcludingStatics([scene["box"]]);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         AssertWalkable(0, scene["floor"], FootSupport.Find(null, null, view, lease, Query(0)));
     }
@@ -171,7 +171,7 @@ public class FootSupportBoundaryTests
     public void DynamicBodyNeverContributes(SceneVariant variant)
     {
         using FootSupportScene scene = Floor(variant, 0);
-        scene.World.AddDynamic(new BoxShape(new Vector3(1, 0.05f, 1)), Pose.At(new Vector3(0, 0.05f, 0)),
+        scene.Physics.AddDynamic(new BoxShape(new Vector3(1, 0.05f, 1)), Pose.At(new Vector3(0, 0.05f, 0)),
             DynamicBodyDescription.WithMass(1));
         AssertWalkable(0, scene["floor"], Find(scene, Query(0)));
     }

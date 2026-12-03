@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
 
@@ -100,7 +100,7 @@ public class MovementCapsuleSweepNumericTests
 
     static Capture Run(Vector3 displacement, CapsuleSweepResult declared)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = new ScriptedSweepQueryView(world.CreateQueryViewExcludingStatics([])) { Result = declared };
         var environment = new EnvironmentAcquisitionFixture(view);
         var acquired = environment.Acquire();

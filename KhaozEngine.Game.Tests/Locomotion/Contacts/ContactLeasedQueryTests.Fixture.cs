@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
@@ -14,7 +14,7 @@ public partial class ContactLeasedQueryTests
 {
     sealed class QueryScene : IDisposable
     {
-        readonly BepuPhysicsWorld? ownedWorld;
+        readonly IPhysicsWorld? ownedWorld;
         public ContactQueryView View { get; }
         public EnvironmentAcquisitionFixture Environment { get; }
         public MovementQueryLease Lease { get; }
@@ -26,7 +26,7 @@ public partial class ContactLeasedQueryTests
         public QueryScene(FootSupportScene? geometry, Func<float, float>? height = null, Vector3? normal = null,
             Vector3? scopeMax = null, float maxRise = 20, float maxDrop = 20, Vector3? scopeMin = null)
         {
-            BepuPhysicsWorld world = geometry?.World ?? (ownedWorld = new(Vector3.Zero));
+            IPhysicsWorld world = geometry?.World ?? (ownedWorld = PhysicsBackendWorlds.CreateDefault(Vector3.Zero));
             View = new(world.CreateQueryViewExcludingStatics([]));
             var identity = new MovementQueryIdentity("closure", 1, "scope");
             var frame = new MovementFrameDescriptor(WorldFrame.Origin, Vector3.Zero, 1);
@@ -65,7 +65,7 @@ public partial class ContactLeasedQueryTests
 
     sealed class WaterBufferOrdinaryScene : IDisposable
     {
-        readonly BepuPhysicsWorld _world = new(Vector3.Zero);
+        readonly IPhysicsWorld _world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         readonly IPhysicsWorldQueryView _view;
         public MovementQueryLease Lease { get; }
 

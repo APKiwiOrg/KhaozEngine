@@ -495,7 +495,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
     public void JoinedEdgeEvidenceSurvivesScratchButNotItsInterval()
     {
         using FootSupportScene scene = Partition("one-mesh");
-        BepuPhysicsWorld world = scene.World;
+        IPhysicsWorld world = scene.World;
         Vector2 from = new(0.18f, -0.125f), to = new(0.18f, -0.025f);
         float feet = (float)Oracle(scene, "one-mesh", from).Height;
         FootSupportQuery startQuery = Query(from, feet);
@@ -503,7 +503,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         // A view is created and released outside any read interval.
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
         var memo = new SupportRequestMemo();
-        IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+        IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         memo.Open(lease);
         try { AcrossIntervals(scene, world, view, lease, memo, from, to, startQuery, targetQuery); }
         finally
@@ -513,7 +513,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         }
     }
 
-    void AcrossIntervals(FootSupportScene scene, BepuPhysicsWorld world, IPhysicsWorld view, IPhysicsQueryLease lease,
+    void AcrossIntervals(FootSupportScene scene, IPhysicsWorld world, IPhysicsWorld view, IPhysicsQueryLease lease,
         SupportRequestMemo memo, Vector2 from, Vector2 to, FootSupportQuery startQuery, FootSupportQuery targetQuery)
     {
         SupportSample Read(IPhysicsWorld receiver, IPhysicsQueryLease interval, in FootSupportQuery query) =>
@@ -604,7 +604,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
 
         // A same-generation replacement reopens the same arena and reuses its slots. The closed interval's handles name
         // those slots but not the new epoch, so they cannot read the new rows.
-        using (IPhysicsQueryLease replacement = world.AcquireQueryReadLease())
+        using (IPhysicsQueryLease replacement = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
         {
             Assert.Equal(generation, replacement.GeometryGeneration);
             memo.Open(replacement);
@@ -630,7 +630,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         StaticHandle reinstalled = world.AddStatic(new TriangleMeshShape([.. TriangleA(), .. TriangleB()],
             [0, 1, 2, 3, 4, 5]), Pose.Identity);
         output.WriteLine($"static {original} reinstalled as {reinstalled}");
-        using (IPhysicsQueryLease rebuilt = world.AcquireQueryReadLease())
+        using (IPhysicsQueryLease rebuilt = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
         {
             Assert.NotEqual(generation, rebuilt.GeometryGeneration);
             memo.Open(rebuilt);
@@ -641,7 +641,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
             memo.Close();
         }
         world.Rebase(new(1, 0, 0));
-        using (IPhysicsQueryLease rebased = world.AcquireQueryReadLease())
+        using (IPhysicsQueryLease rebased = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
         {
             memo.Open(rebased);
             Assert.Throws<InvalidOperationException>(() =>

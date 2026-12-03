@@ -4,7 +4,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
@@ -261,9 +260,9 @@ public sealed class ContactFollowupTraversalTests(ITestOutputHelper output)
         Math.Abs((double)result.Feet.Y - result.Support.Height) <= result.Support.HeightError;
 
     // The dry tick's own interval, as ContactController.Step opens it: one read lease and the thread's dry memo.
-    static GroundStepResult DryTick(BepuPhysicsWorld world, Vector3 feet, Vector2 move, bool stepping)
+    static GroundStepResult DryTick(IPhysicsWorld world, Vector3 feet, Vector2 move, bool stepping)
     {
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         SupportRequestMemo? memo = SupportRequestMemo.OpenDry(lease);
         Assert.NotNull(memo);
         try

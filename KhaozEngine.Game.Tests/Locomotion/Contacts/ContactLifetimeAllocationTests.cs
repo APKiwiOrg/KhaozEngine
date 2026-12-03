@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Collections.Generic;
@@ -5,7 +6,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
 using Xunit.Abstractions;
@@ -127,7 +127,7 @@ public sealed partial class ContactLifetimeAllocationTests(ITestOutputHelper out
 
     internal static (long Movement, long Physics, long Pin) Inventory()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         using var region = SupportAllocationRegion.Start();
         var environment = new EnvironmentAcquisitionFixture(view) { ContactSupportEnabled = true };

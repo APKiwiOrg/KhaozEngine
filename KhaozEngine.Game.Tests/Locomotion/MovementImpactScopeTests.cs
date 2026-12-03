@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
@@ -14,7 +14,7 @@ public class MovementImpactScopeTests
     [Fact]
     public void RoundedInwardScopeAdditionCannotAuthorizeAnImpactQuery()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var room = new MovementSpaceKey("world", "room");
         var body = new MovementBodyQuery(new(1, 0.75f, 0), 0.3f, 0.75f, room, null);

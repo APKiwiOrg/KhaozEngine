@@ -52,7 +52,7 @@ public class MovementEnvironmentSlopeTests
 
         // The mixed-water pose really overlaps the matching solid. Coverage never licenses that move.
         var contacts = new CapsuleContact[16];
-        CapsuleContactResult solid = scene.Physics.QueryCapsuleContacts(new CapsuleShape(Radius, 1f),
+        CapsuleContactResult solid = ((IPhysicsCapsuleContacts)scene.Physics).QueryCapsuleContacts(new CapsuleShape(Radius, 1f),
             Pose.At(new Vector3(0f, sign * 0.75f, 0f)), 0.001f, contacts);
         Assert.True(solid.Complete);
         Assert.Contains(contacts.Take(solid.Written), contact => Vector3.Dot(contact.Normal, scene.WetNormal) > 0.999f && contact.Separation < 0f);
@@ -111,7 +111,7 @@ public class MovementEnvironmentSlopeTests
         Assert.All(result.Spans, span => Assert.Equal(1, span.ContactCount));
         AssertColumns(result, ceiling, 0f);
         var contacts = new CapsuleContact[16];
-        CapsuleContactResult solid = scene.Physics.QueryCapsuleContacts(new CapsuleShape(Radius, 1f), Pose.At(centre), 0.002f, contacts);
+        CapsuleContactResult solid = ((IPhysicsCapsuleContacts)scene.Physics).QueryCapsuleContacts(new CapsuleShape(Radius, 1f), Pose.At(centre), 0.002f, contacts);
         Assert.True(solid.Complete);
         Assert.Contains(contacts.Take(solid.Written), contact => Vector3.Dot(contact.Normal, scene.WetNormal) > 0.999f &&
             MathF.Abs(contact.Separation - Skin) <= solid.CertifiedErrorMetres);

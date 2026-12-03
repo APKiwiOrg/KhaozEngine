@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.NetWorld.Fixtures;
 using Xunit;
@@ -75,7 +75,7 @@ public class EffectiveMovementBindingProofTests
     [Fact]
     public void RestingAnchorIgnoresWaterAtRawPoint()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var tuning = Tuning with { Water = new(WaterTraversalMode.WadeOnly) };
         using var binding = Binding(world, tuning, -0.8f, MovementWaterField.Level("world", 0, -4));
         var frame = new MovementFrameDescriptor(WorldFrame.Origin, Vector3.Zero, 1);
@@ -94,7 +94,7 @@ public class EffectiveMovementBindingProofTests
     [Fact]
     public void RestingAnchorRefusesOutOfBandSupport()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var binding = Binding(world, Tuning, 0.4001f);
         var frame = new MovementFrameDescriptor(WorldFrame.Origin, Vector3.Zero, 1);
         Assert.Equal(MovementAvailability.Known, binding.TryAcquire(binding.CreateOrdinaryScope(frame), out var read));
@@ -111,7 +111,7 @@ public class EffectiveMovementBindingProofTests
     [InlineData(-0.05f)]
     public void RestingAnchorIncludesBothBandEndpoints(float support)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var binding = Binding(world, Tuning, support);
         var frame = new MovementFrameDescriptor(WorldFrame.Origin, Vector3.Zero, 1);
         Assert.Equal(MovementAvailability.Known, binding.TryAcquire(binding.CreateOrdinaryScope(frame), out var read));

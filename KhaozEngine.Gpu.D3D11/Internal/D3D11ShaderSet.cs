@@ -22,7 +22,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     /// teardown-order straggler into a crash.
     /// </para>
     /// </summary>
-    internal sealed class D3D11ShaderSet : ID3D11ShaderSet
+    internal sealed class D3D11ShaderSet : ID3D11ShaderSet, IGpuShaderSetProgram
     {
         readonly DeviceLiveness _liveness;
         readonly D3D11ShaderCompilation<D3D11PreparedGraphics> _prepared;
@@ -52,6 +52,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         internal D3D11ShaderCompilation<D3D11PreparedGraphics> Preparation => _prepared;
         /// <summary>The bundled program this set was compiled from, or null for a GLSL pair.</summary>
         internal GpuShaderProgram? Program { get; init; }
+        GpuShaderProgram? IGpuShaderSetProgram.Program => Program;
 
         internal object VertexHandle => _resource.Value.Vertex;
         internal object PixelHandle => _resource.Value.Pixel;

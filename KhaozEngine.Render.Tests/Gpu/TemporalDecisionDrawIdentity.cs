@@ -1,9 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
-using KhaozEngine.Gpu.Metal.Internal;
-using KhaozEngine.Gpu.Vulkan.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -24,13 +21,9 @@ internal sealed record TemporalDecisionDrawIdentity(GpuShaderProgram? Program, G
 
     internal void Require(GpuBackendKind backend, IGpuShaderSet shaders, IGpuPipeline submitted)
     {
-        GpuShaderProgram? actual = shaders switch
-        {
-            MetalShaderSet metal => metal.Program,
-            VulkanShaderSet vulkan => vulkan.Program,
-            D3D11ShaderSet d3d11 => d3d11.Program,
-            _ => throw new NotSupportedException($"No temporal shader identity for {shaders.GetType().Name}."),
-        };
+        if (shaders is not IGpuShaderSetProgram programSource)
+            throw new NotSupportedException($"No temporal shader identity for {shaders.GetType().Name}.");
+        GpuShaderProgram? actual = programSource.Program;
         Assert.Equal((Program?.Id, Program?.Variant), (actual?.Id, actual?.Variant));
         RequireStages(backend, submitted);
     }

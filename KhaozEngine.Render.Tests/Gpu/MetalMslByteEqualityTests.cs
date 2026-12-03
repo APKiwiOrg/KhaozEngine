@@ -166,7 +166,7 @@ namespace KhaozEngine.Tests.Gpu
             }
 
             // These sources carry authored precise qualifiers. Default options must still preserve the base emission.
-            foreach (object[] row in KhaozEngine.Tests.Render3D.CoverageGraphicsProgramTests.Programs())
+            foreach (object[] row in KhaozEngine.Tests.Render3D.HistoricalCoveragePrograms.Programs())
             {
                 string name = "Coverage." + (string)row[0];
                 CrossCompiledPair pair = SpirvCrossCompile.VertexFragmentToMsl(

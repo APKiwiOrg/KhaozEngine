@@ -288,7 +288,7 @@ public sealed class CoverageRecessionRowFailureTests(ITestOutputHelper output)
 
     static CoveragePublicationDevice RefusingGraphics() => new()
     {
-        RefuseVertex = (vertex, _) => vertex == ShaderSources.CoverageModelMotionVert
+        RefuseVertex = program => program.Id == "coverage.model-motion"
             ? throw new ShaderValidationException(ShaderValidationRefusal.MetalLibraryRejected, "Synthetic shader refusal.")
             { Label = "synthetic-coverage", Stage = GpuShaderStages.Vertex }
             : false,
@@ -299,7 +299,7 @@ public sealed class CoverageRecessionRowFailureTests(ITestOutputHelper output)
     {
         using var compute = new CoveragePublicationDevice
         {
-            RefuseVertex = (vertex, _) => vertex == ShaderSources.CoveragePointVert
+            RefuseVertex = program => program.Id == "coverage.point"
                 ? throw new ShaderValidationException(ShaderValidationRefusal.MetalLibraryRejected, "Synthetic late discovery refusal.")
                 { Label = "synthetic-point", Stage = GpuShaderStages.Vertex }
                 : false,

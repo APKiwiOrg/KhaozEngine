@@ -17,6 +17,44 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class CoverageRecessionPublicationGpuTests(ITestOutputHelper output)
 {
     [GpuFact]
+    public void Pulled_motion_reads_the_submitted_pose_at_the_previous_base()
+    {
+        using var gpu = GpuDeviceContext.CreateHeadless();
+        using var observed = new CoverageRecessionObservedDevice(gpu.GpuDevice);
+        using var scene = new CoverageRecessionNativeScene(observed, new(4, 4), 1, covered: true);
+        scene.Scene.Camera.Azimuth = MathF.PI;
+        scene.Scene.Camera.Elevation = 0;
+        scene.Scene.Camera.OrthoSize = 1;
+        using var native = gpu.GpuDevice.Factory.CreateCommandList();
+        using var recorded = new RecordingGpuCommandList(native)
+            { CaptureBindings = true, CaptureInstancedBindings = true, CapturePayloads = true };
+
+        scene.Prepare(0);
+        recorded.Begin(); scene.Render(recorded); recorded.End(); scene.Submission.Submit(native);
+        var previous = scene.Owners[0].Request.Surface;
+        var then = MotionExpectation.Snapshot(scene.Scene.Camera);
+
+        Vector3 translation = new(.0625f, 0, 0);
+        scene.Palette[0] = Matrix4x4.CreateTranslation(translation);
+        recorded.Clear();
+        scene.Prepare(0);
+        recorded.Begin(); scene.Render(recorded); recorded.End(); scene.Submission.Submit(native);
+        scene.AssertPublished();
+        var surface = scene.Owners[0].Request.Surface;
+        Assert.Same(previous.Current, surface.Previous);
+        Assert.Equal(previous.CurrentBase, surface.PreviousBase);
+        Assert.NotEqual((surface.Current, surface.CurrentBase), (surface.Previous, surface.PreviousBase));
+        var motionDraw = Assert.Single(recorded.Bindings, draw => observed.Pass(draw) == "motion");
+        observed.AssertPulling(recorded, motionDraw, surface);
+
+        var motion = scene.Scene.ReadMotionTargetForTests();
+        var expected = MotionExpectation.Moved(scene.Scene.Camera, then, translation, Vector3.Zero, motion.Width, motion.Height);
+        bool Centre(int x, int y) => Math.Abs(x - motion.Width / 2) <= 2 && Math.Abs(y - motion.Height / 2) <= 2;
+        Assert.True(MotionExpectation.AssertCovered(motion, Centre) > 0);
+        Assert.True(MotionExpectation.AssertDrawnPixels(motion, (_, _) => expected, .05f, Centre) > 0);
+    }
+
+    [GpuFact]
     public void Every_pass_draws_the_selected_surface_and_submitted_previous_surface()
     {
         using var gpu = GpuDeviceContext.CreateHeadless();
@@ -49,8 +87,6 @@ public sealed class CoverageRecessionPublicationGpuTests(ITestOutputHelper outpu
         Assert.Equal(prior.CurrentBase, current.PreviousBase);
         // Inspect actual native resource sets at the recorded draws, not only logical observer tokens.
         AssertDrawBindings(observed, recorded, scene, current, evidence.Count);
-        var coveredPrograms = observed.GraphicsShaders.Where(s => s.Vertex.Contains("CoverageCurrent", StringComparison.Ordinal)).ToArray();
-        Assert.NotEmpty(coveredPrograms); Assert.All(coveredPrograms, p => Assert.True(p.Options.PreciseMath));
         Assert.True(observed.ComputeShaders.Count >= 5);
         Assert.All(observed.ComputeShaders.Where(s => s.Source.Contains("CovFrameWords", StringComparison.Ordinal)),
             p => Assert.True(p.Options.PreciseMath));

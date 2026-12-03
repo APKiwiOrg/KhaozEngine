@@ -1,0 +1,46 @@
+{
+  "programs": [
+    { "id": "coverage.cascade", "source": "cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "vertexPreciseMath": true,
+      "variants": [{ "name": "", "defines": { "KHAOZ_PRESCALED_DISSOLVE": "1" } }] },
+    { "id": "coverage.cascade-dissolve", "source": "cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "vertexPreciseMath": true,
+      "variants": [{ "name": "", "defines": { "KHAOZ_DISSOLVE": "1", "KHAOZ_PRESCALED_DISSOLVE": "1" } }] },
+    { "id": "coverage.cascade-dissolve-inverted", "source": "cascade.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "vertexPreciseMath": true,
+      "variants": [{ "name": "", "defines": { "KHAOZ_DISSOLVE": "1", "KHAOZ_INVERTED": "1", "KHAOZ_PRESCALED_DISSOLVE": "1" } }] },
+    { "id": "coverage.model", "source": "model.slang", "vertexPreciseMath": true, "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "" },
+        { "name": "visibility3", "defines": { "KHAOZ_VISIBILITY_SLOT": "3" } },
+        { "name": "ambient3", "defines": { "KHAOZ_AMBIENT_SLOT": "3" } },
+        { "name": "visibility3-ambient4", "defines": { "KHAOZ_VISIBILITY_SLOT": "3", "KHAOZ_AMBIENT_SLOT": "4" } }
+      ] },
+    { "id": "coverage.model-dissolve", "source": "model.slang", "vertexPreciseMath": true, "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "", "defines": { "KHAOZ_DISSOLVE": "1" } },
+        { "name": "visibility3", "defines": { "KHAOZ_DISSOLVE": "1", "KHAOZ_VISIBILITY_SLOT": "3" } },
+        { "name": "ambient3", "defines": { "KHAOZ_DISSOLVE": "1", "KHAOZ_AMBIENT_SLOT": "3" } },
+        { "name": "visibility3-ambient4", "defines": { "KHAOZ_DISSOLVE": "1", "KHAOZ_VISIBILITY_SLOT": "3", "KHAOZ_AMBIENT_SLOT": "4" } }
+      ] },
+    { "id": "coverage.model-dissolve-motion", "source": "model.slang", "vertexPreciseMath": true, "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_DISSOLVE": "1" } },
+        { "name": "visibility4", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_DISSOLVE": "1", "KHAOZ_VISIBILITY_SLOT": "4" } },
+        { "name": "ambient4", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_DISSOLVE": "1", "KHAOZ_AMBIENT_SLOT": "4" } },
+        { "name": "visibility4-ambient5", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_DISSOLVE": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_AMBIENT_SLOT": "5" } }
+      ] },
+    { "id": "coverage.model-motion", "source": "model.slang", "vertexPreciseMath": true, "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "", "defines": { "KHAOZ_MOTION": "1" } },
+        { "name": "visibility4", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4" } },
+        { "name": "ambient4", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_AMBIENT_SLOT": "4" } },
+        { "name": "visibility4-ambient5", "defines": { "KHAOZ_MOTION": "1", "KHAOZ_VISIBILITY_SLOT": "4", "KHAOZ_AMBIENT_SLOT": "5" } }
+      ] },
+    { "id": "coverage.outline-full", "source": "outline.slang", "vertex": "vertexMain", "fragment": "fullMask", "vertexPreciseMath": true },
+    { "id": "coverage.outline-visible", "source": "outline.slang", "vertex": "vertexMain", "fragment": "visibleMask", "vertexPreciseMath": true },
+    { "id": "coverage.point", "source": "point.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "vertexPreciseMath": true,
+      "variants": [{ "name": "", "defines": { "KHAOZ_PRESCALED_DISSOLVE": "1" } }] },
+    { "id": "coverage.point-dissolve", "source": "point.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "vertexPreciseMath": true,
+      "variants": [{ "name": "", "defines": { "KHAOZ_DISSOLVE": "1", "KHAOZ_PRESCALED_DISSOLVE": "1" } }] },
+    { "id": "coverage.point-dissolve-inverted", "source": "point.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "vertexPreciseMath": true,
+      "variants": [{ "name": "", "defines": { "KHAOZ_DISSOLVE": "1", "KHAOZ_INVERTED": "1", "KHAOZ_PRESCALED_DISSOLVE": "1" } }] }
+  ]
+}

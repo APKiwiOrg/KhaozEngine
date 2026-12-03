@@ -21,7 +21,7 @@ internal sealed partial class ModelRenderer
         var restoreModelShaders = _modelOutputShaders.TryGetValue(key, out var retainedShaders)
             ? retainedShaders.CaptureRollback() : null;
         var rollbackVisibility = _visibilityShaders.CaptureRollback();
-        var rollbackCoverageVisibility = _coverageVisibility.CaptureRollback();
+        var rollbackCoverageVisibility = _coverageVisibility?.CaptureRollback();
         var rollbackLegacyDefaults = CaptureLegacyDefaultRollback();
         var rollbackFoliage = CaptureFoliageRollback();
         var rollbackTileDefaults = CaptureTileGroundDefaultRollback();
@@ -62,7 +62,7 @@ internal sealed partial class ModelRenderer
             // A failed native shader can retain its compilation refusal even when disposal also fails.
             var detached = new List<IDisposable>();
             rollbackVisibility(detached);
-            rollbackCoverageVisibility(detached);
+            rollbackCoverageVisibility?.Invoke(detached);
             rollbackLegacyDefaults(detached);
             rollbackFoliage(detached);
             rollbackTileDefaults(detached);
@@ -117,13 +117,13 @@ internal sealed partial class ModelRenderer
             _modelOutputShaders.Remove(key);
         }
         _visibilityShaders.ReleaseAmbientVariants(_retired);
-        _coverageVisibility.ReleaseAmbientVariants(_retired);
+        _coverageVisibility?.ReleaseAmbientVariants(_retired);
     }
 
     void ReleaseOutputShaders()
     {
         _visibilityShaders.Release(_retired);
-        _coverageVisibility.Release(_retired);
+        _coverageVisibility?.Release(_retired);
         foreach (var shaders in _modelOutputShaders.Values) shaders.Release(_retired);
         _modelOutputShaders.Clear();
     }
@@ -140,7 +140,7 @@ internal sealed partial class ModelRenderer
         release.FreeEach(_motion, _coverageMotionShaders, _coverageDissolveMotionShaders, _coverageShaders,
             _coverageDissolveShaders, _coveragePull, _coverageCascadeSet, _coverageCascadeUniform, _coverageCascadeLayout);
         _visibilityShaders.Release(null, ref release);
-        _coverageVisibility.Release(null, ref release);
+        _coverageVisibility?.Release(null, ref release);
         foreach (var shaders in _modelOutputShaders.Values) shaders.Release(null, ref release);
     }
 

@@ -2245,7 +2245,8 @@ registration or logical history commit. Coverage polls completions at scene begi
 `Begin()` without a host submission retains the ordinary route.
 
 Every material slice of an admitted actor reads one final indexed surface in colour/depth, temporal motion,
-directional cascades, point shadows and full/visible outlines. `UseGpuSkinning` continues to select the
+directional cascades, point shadows and full/visible outlines through the
+[bundled pulled coverage programs](../docs/SHADERS.md#pulled-coverage). `UseGpuSkinning` continues to select the
 ordinary route, while admitted coverage uses the common surface on either setting. Per-draw model, tint,
 material, dissolve and complement stay with that actor and material slice. Ordinary GPU skinning and
 coverage use disjoint header windows within one recording, so a later actor cannot replace an earlier

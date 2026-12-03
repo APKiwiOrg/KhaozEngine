@@ -23,16 +23,16 @@ internal sealed partial class TargetOutlineRenderer
             throw new GpuShaderPolicyUnsupportedException(GpuShaderPolicyRefusal.PreciseMathUnavailable, GpuShaderStages.Vertex);
         if (_coveragePull is null)
         {
+            var fullProgram = Render3DShaderBundle.Get("coverage.outline-full");
+            var visibleProgram = Render3DShaderBundle.Get("coverage.outline-visible");
             var resources = new CoveragePulledResources(_gd, _retired.Add);
             IGpuShaderSet? full = null, visible = null;
             IGpuPipeline? fullPipeline = null, visiblePipeline = null;
             try
             {
                 var factory = _gd.Factory;
-                full = factory.CreateShadersFromSpirv(ShaderSources.CoverageOutlineVert,
-                    ShaderSources.TargetOutlineFullMaskFrag, new(PreciseMath: true));
-                visible = factory.CreateShadersFromSpirv(ShaderSources.CoverageOutlineVert,
-                    ShaderSources.TargetOutlineVisibleMaskFrag, new(PreciseMath: true));
+                full = factory.CreateShaders(fullProgram);
+                visible = factory.CreateShaders(visibleProgram);
                 if (_targets is { } targets)
                 {
                     fullPipeline = BuildCoverageMaskPipeline(factory, full, targets.FullFramebuffer.Outputs, true, resources.Layout);
@@ -42,8 +42,8 @@ internal sealed partial class TargetOutlineRenderer
             }
             catch
             {
-                fullPipeline?.Dispose(); visiblePipeline?.Dispose();
-                full?.Dispose(); visible?.Dispose(); resources.Dispose();
+                ResourceConstruction.TryRelease(() => ResourceRelease.DisposeAll(
+                    fullPipeline, visiblePipeline, full, visible, resources));
                 throw;
             }
             _coveragePull = resources; _coverageFullShaders = full; _coverageVisibleShaders = visible;

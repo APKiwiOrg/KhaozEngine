@@ -39,7 +39,6 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
     internal readonly Dictionary<IGpuPipeline, GpuPipelineDescription> Pipelines = [];
     internal readonly Dictionary<IGpuShaderSet, GpuShaderProgram> CompiledGraphics = [];
     internal readonly Dictionary<IGpuTexture, GpuTextureDescription> TextureDescriptions = [];
-    readonly Dictionary<IGpuShaderSet, (string Vertex, string Fragment)> shaderPairs = [];
     internal readonly Dictionary<IGpuShaderSet, GpuShaderCompileOptions> ShaderOptions = [];
     internal readonly List<(string Source, GpuShaderCompileOptions Options)> ComputeShaders = [];
     readonly Dictionary<IGpuComputeShader, int> carryShaders = [];
@@ -122,7 +121,7 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
             shaders = inner.Factory.CreateShadersFromSpirv(vertex, fragment, options);
         }
         catch (Exception error) { Capture(nameof(CreateShadersFromSpirv), error); throw; }
-        Track(shaders); shaderPairs.Add(shaders, (vertex, fragment)); ShaderOptions.Add(shaders, options); return shaders;
+        Track(shaders); ShaderOptions.Add(shaders, options); return shaders;
     }
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
@@ -183,29 +182,33 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
     internal (bool Coverage, bool Precise) DrawPolicy(IGpuPipeline pipeline)
     {
         var shaders = Pipelines[pipeline].ShaderSet;
-        string? vertex = shaderPairs.GetValueOrDefault(shaders).Vertex;
-        return (vertex == ShaderSources.CoverageModelVert || vertex == ShaderSources.CoverageModelMotionVert
-            || vertex == ShaderSources.CoverageCascadeVert || vertex == ShaderSources.CoverageCascadeDissolveVert
-            || vertex == ShaderSources.CoveragePointVert || vertex == ShaderSources.CoveragePointDissolveVert
-            || vertex == ShaderSources.CoverageOutlineVert, ShaderOptions[shaders].PreciseMath);
+        return (Pass(shaders) is not null, ShaderOptions[shaders].PreciseMath);
     }
 
     internal string? Pass(RecordingGpuCommandList.DrawBindings draw)
     {
-        if (draw.Pipeline is null) return null;
-        if (!shaderPairs.TryGetValue(Pipelines[draw.Pipeline].ShaderSet, out var pair)) return null;
-        if (pair.Vertex == ShaderSources.CoverageModelMotionVert) return "motion";
-        if (pair.Vertex == ShaderSources.CoverageModelVert) return "colour-depth";
-        if (pair.Vertex == ShaderSources.CoverageCascadeVert || pair.Vertex == ShaderSources.CoverageCascadeDissolveVert) return "cascade";
-        if (pair.Vertex == ShaderSources.CoveragePointVert || pair.Vertex == ShaderSources.CoveragePointDissolveVert) return "point";
-        if (pair.Vertex == ShaderSources.CoverageOutlineVert)
-            return pair.Fragment == ShaderSources.TargetOutlineFullMaskFrag ? "full" : "visible";
-        return null;
+        return draw.Pipeline is null ? null : Pass(Pipelines[draw.Pipeline].ShaderSet);
     }
+
+    string? Pass(IGpuShaderSet shaders) => CompiledGraphics.GetValueOrDefault(shaders)?.Id switch
+    {
+        "coverage.model-motion" or "coverage.model-dissolve-motion" => "motion",
+        "coverage.model" or "coverage.model-dissolve" => "colour-depth",
+        "coverage.cascade" or "coverage.cascade-dissolve" or "coverage.cascade-dissolve-inverted" => "cascade",
+        "coverage.point" or "coverage.point-dissolve" or "coverage.point-dissolve-inverted" => "point",
+        "coverage.outline-full" => "full",
+        "coverage.outline-visible" => "visible",
+        _ => null,
+    };
 
     internal void AssertPulling(RecordingGpuCommandList recorded, RecordingGpuCommandList.DrawBindings draw, CoverageSurfaceRange surface)
     {
         var pipeline = Pipelines[draw.Pipeline!];
+        var program = CompiledGraphics[pipeline.ShaderSet];
+        Assert.True(program.VertexPreciseMath);
+        Assert.Empty(pipeline.VertexLayouts);
+        Assert.Equal(0u, draw.VertexStart);
+        Assert.Same(Render3DShaderBundle.Get(program.Id, program.Variant), program);
         int slot = Array.FindIndex(pipeline.ResourceLayouts.ToArray(), l => Layouts[l].Elements[0].Name == "CoverageCurrent");
         Assert.True(slot >= 0);
         var bound = draw.Sets[(uint)slot];
@@ -213,6 +216,8 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
         Assert.Same(surface.Current, resources[0]); Assert.Same(surface.Previous, resources[3]);
         Assert.Same(surface.Indices, resources[1]);
         var range = Assert.IsType<GpuBufferRange>(resources[2]);
+        Assert.Equal(80u, range.Size);
+        Assert.Equal(0u, bound.DynamicOffset % 256);
         uint offset = range.Offset + bound.DynamicOffset;
         var bytes = new byte[range.Size];
         int overlaps = 0;

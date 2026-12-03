@@ -8,6 +8,8 @@ internal static class BundledRender3DFragmentKeys
     {
         yield return ("ao.composite", "", true);
         yield return ("ao.horizon", "", false);
+        foreach (var (id, variant, sites) in CoverageKeys())
+            yield return (id, variant, sites != 0);
         yield return ("decal.ground", "", true);
         yield return ("decal.ground", "ambient-blob", true);
         foreach (string effect in new[] { "billboard", "distortion", "line", "particle" })
@@ -43,6 +45,28 @@ internal static class BundledRender3DFragmentKeys
             yield return key;
         foreach (var key in WaterKeys())
             yield return key;
+    }
+
+    internal static IEnumerable<(string Id, string Variant, int DiscardSites)> CoverageKeys()
+    {
+        foreach (string variant in new[] { "", "visibility3", "ambient3", "visibility3-ambient4" })
+        {
+            yield return ("coverage.model", variant, 1);
+            yield return ("coverage.model-dissolve", variant, 2);
+        }
+        foreach (string variant in new[] { "", "visibility4", "ambient4", "visibility4-ambient5" })
+        {
+            yield return ("coverage.model-motion", variant, 1);
+            yield return ("coverage.model-dissolve-motion", variant, 2);
+        }
+        yield return ("coverage.cascade", "", 0);
+        yield return ("coverage.cascade-dissolve", "", 1);
+        yield return ("coverage.cascade-dissolve-inverted", "", 1);
+        yield return ("coverage.point", "", 2);
+        yield return ("coverage.point-dissolve", "", 3);
+        yield return ("coverage.point-dissolve-inverted", "", 3);
+        yield return ("coverage.outline-full", "", 1);
+        yield return ("coverage.outline-visible", "", 2);
     }
 
     internal static IEnumerable<(string Id, string Variant)> GroundKeys()

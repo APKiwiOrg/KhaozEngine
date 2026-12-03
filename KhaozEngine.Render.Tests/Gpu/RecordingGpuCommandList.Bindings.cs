@@ -19,6 +19,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             internal int DrawOrdinal { get; init; }
             internal uint ElementCount { get; init; }
+            internal uint VertexStart { get; init; }
         }
 
         internal sealed record ComputeDispatchBindings(IGpuComputePipeline Pipeline,
@@ -43,14 +44,14 @@ namespace KhaozEngine.Tests.Gpu
 
         void NoteVertexSlot(uint slot, IGpuBuffer buffer) => _vertexBuffers[slot] = buffer;
 
-        void NoteDrawBindings(uint elementCount = 0)
+        void NoteDrawBindings(uint elementCount = 0, uint vertexStart = 0)
         {
             if (!CaptureBindings) return;
             var sets = new Dictionary<uint, (IGpuResourceSet Set, uint DynamicOffset)>();
             foreach (KeyValuePair<uint, Binding> bound in _graphicsSets)
                 sets[bound.Key] = (bound.Value.Set, bound.Value.DynamicOffset);
             _drawBindings.Add(new DrawBindings(_currentPipeline, sets, new Dictionary<uint, IGpuBuffer>(_vertexBuffers))
-            { DrawOrdinal = _draws, ElementCount = elementCount });
+            { DrawOrdinal = _draws, ElementCount = elementCount, VertexStart = vertexStart });
         }
 
         void NoteComputeDispatch()

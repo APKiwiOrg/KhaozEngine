@@ -123,6 +123,8 @@ namespace KhaozEngine.Tests.Gpu
                 // pipeline. A set layout carries no set number, so one declaration really does serve both, and it
                 // is what lets one palette upload feed the main pass and every shadow cascade.
                 ["SkinnedBonePalette"] = L(U("Palette", V, dynamic: true)),
+                ["Coverage.pull"] = L(Ro("CoverageCurrent", V), Ro("CoverageStatic", V),
+                    U("CoverageDraw", V, dynamic: true), Ro("CoveragePrevious", V)),
                 // Render3D/Rendering/SkinnedMotionPalette.cs, set 3 of the skinned temporal variant: the motion block and
                 // this caster's last frame at its dynamic offset. A set carries one dynamic offset, which is the palette's.
                 ["Motion.skinned"] = L(U("MotionFrame", V), U("PrevPalette", V, dynamic: true)),
@@ -305,6 +307,11 @@ namespace KhaozEngine.Tests.Gpu
             ("ModelRenderer skinned", ["Model.skinnedMain", "Model.skinnedFrag", "SkinnedBonePalette"]),
             ("ModelRenderer skinned dissolve", ["Model.skinnedMain", "Model.skinnedFrag", "SkinnedBonePalette"]),
             ("ModelRenderer skinned motion", ["Model.skinnedMain", "Model.skinnedFrag", "SkinnedBonePalette", "Motion.skinned"]),
+            ("ModelRenderer coverage", ["Model.skinnedMain", "Model.skinnedFrag", "Coverage.pull"]),
+            ("ModelRenderer coverage motion", ["Model.skinnedMain", "Model.skinnedFrag", "Coverage.pull", "Motion.frame"]),
+            ("Coverage cascade", ["Shadow.skinned", "Coverage.pull"]),
+            ("Coverage point", ["PointShadow", "PointShadow.skinnedCaster", "Coverage.pull"]),
+            ("Coverage outline", ["TargetOutline.draw", "TargetOutline.material", "Coverage.pull"]),
 
             // The rest, alphabetically. Every one is a single-set pipeline except the two ground passes, which
             // carry their own two-slot arrays below since #604 and #727.
@@ -425,8 +432,8 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void EveryShippedPipeline_StaysWithinTheRequiredMinimumDynamicUniformBuffers()
         {
-            Assert.Equal(83, ShippedLayouts.Count);
-            Assert.Equal(105, ShippedPipelines.Count);
+            Assert.Equal(84, ShippedLayouts.Count);
+            Assert.Equal(110, ShippedPipelines.Count);
             Assert.Equal(ShippedPipelines.Count,
                 ShippedPipelines.Select(p => p.Pipeline).Distinct(StringComparer.Ordinal).Count());
             Assert.Equal(ShippedLayouts.Keys.Order(StringComparer.Ordinal),

@@ -57,11 +57,18 @@ internal sealed class CoverageRecordedBindings(CoverageMultiActorFixture fixture
         foreach (var draw in fixture.Commands.Bindings)
         {
             if (draw.Pipeline is not FakePipeline { Request: { } request }) continue;
-            var kind = Classify(request.VertexGlsl, request.FragmentGlsl);
+            var kind = Classify(request.Program?.Id);
             if (kind is null) continue;
+            Assert.True(request.Program!.VertexPreciseMath);
+            Assert.Empty(request.Description.VertexLayouts);
+            Assert.Equal(0u, draw.VertexStart);
+            GpuShaderBindingCheck.RequireMatches(request.Program, request.Description.ResourceLayouts
+                .Select(layout => Assert.IsType<FakeResourceLayout>(layout).Description).ToArray());
             var (pass, pullingSet, modelSet, modelElement, modelOffset) = kind.Value;
             var pulling = draw.Sets[pullingSet];
             var resources = Set(pulling.Set).Resources;
+            Assert.Equal(0u, pulling.DynamicOffset % 256);
+            Assert.Equal(80u, Assert.IsType<GpuBufferRange>(resources[2]).Size);
             byte[] header = Uniform(draw, pullingSet, 2);
             uint[] words = MemoryMarshal.Cast<byte, uint>(header).ToArray();
             byte[] model = Uniform(draw, modelSet, modelElement);
@@ -137,14 +144,14 @@ internal sealed class CoverageRecordedBindings(CoverageMultiActorFixture fixture
     }
 
     static FakeResourceSet Set(IGpuResourceSet set) => Assert.IsType<FakeResourceSet>(set);
-    static (string Pass, uint Pulling, uint ModelSet, int ModelElement, int ModelOffset)? Classify(string vertex, string fragment)
+    static (string Pass, uint Pulling, uint ModelSet, int ModelElement, int ModelOffset)? Classify(string? id) => id switch
     {
-        if (vertex == ShaderSources.CoverageModelMotionVert) return ("motion", 2, 0, 3, 0);
-        if (vertex == ShaderSources.CoverageModelVert) return ("colour-depth", 2, 0, 3, 0);
-        if (vertex == ShaderSources.CoverageCascadeVert || vertex == ShaderSources.CoverageCascadeDissolveVert) return ("cascade", 1, 0, 0, 64);
-        if (vertex == ShaderSources.CoveragePointVert || vertex == ShaderSources.CoveragePointDissolveVert) return ("point", 2, 1, 0, 0);
-        if (vertex == ShaderSources.CoverageOutlineVert)
-            return (fragment == ShaderSources.TargetOutlineFullMaskFrag ? "full" : "visible", 2, 0, 0, 64);
-        return null;
-    }
+        "coverage.model-motion" or "coverage.model-dissolve-motion" => ("motion", 2, 0, 3, 0),
+        "coverage.model" or "coverage.model-dissolve" => ("colour-depth", 2, 0, 3, 0),
+        "coverage.cascade" or "coverage.cascade-dissolve" or "coverage.cascade-dissolve-inverted" => ("cascade", 1, 0, 0, 64),
+        "coverage.point" or "coverage.point-dissolve" or "coverage.point-dissolve-inverted" => ("point", 2, 1, 0, 0),
+        "coverage.outline-full" => ("full", 2, 0, 0, 64),
+        "coverage.outline-visible" => ("visible", 2, 0, 0, 64),
+        _ => null,
+    };
 }

@@ -48,6 +48,7 @@ internal interface ICoverageDeferredPipeline { void Bind(); }
 internal sealed class CoverageDeferredGraphicsPipeline(IGpuPipeline inner, CoverageDeferredShaderSet shader)
     : IGpuPipeline, ICoverageDeferredPipeline
 {
+    internal IGpuPipeline Inner => inner;
     public void Bind() => shader.Bind();
     public void EnsureDeviceReady() => shader.EnsureCompilationReady();
     public void Dispose() => inner.Dispose();

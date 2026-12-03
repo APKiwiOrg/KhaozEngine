@@ -64,7 +64,6 @@ The three atmosphere LUT programs evaluate the shared transport in `khaoz.atmosp
 pixel centres. `sky.transmittance` integrates without input textures. `sky.multi-scattering` samples
 transmittance, and `sky.sky-view` samples both static LUTs. The static pair depends on physical atmosphere
 settings. The sky-view LUT draws every enabled frame because it depends on the observer altitude and light directions.
-The GLSL atmosphere helpers still serve pulled coverage.
 
 `sky.background` and `sky.starfield` draw fullscreen triangles at the cleared far plane. A read-only
 `Equal` depth test confines both passes to background pixels and preserves the depth buffer for later draws.
@@ -201,8 +200,8 @@ Rigid and CPU-skinned draws bind the interior-cut map at set 2. GPU-skinned draw
 linear palette at set 2. The rigid masks compute UV gradients before the interior cut and pass them
 to the alpha sample after the cut. The skinned masks sample alpha in uniform flow before any discard.
 Both visible masks compute the depth slope before discarding pixels. They store unbiased depth for
-the composite and use the slope bias for the hardware depth test. The precise pulled coverage path
-uses its separate GLSL mask pair and pulling layout.
+the composite and use the slope bias for the hardware depth test. The coverage masks use these same
+rules with their [pulled vertex programs](#pulled-coverage).
 
 ### Shadow casters
 
@@ -241,7 +240,22 @@ anchor at set 1. Ordinary foliage point shadows use `shadow.point`. All five fol
 use the empty variant. Pass preparation queues the required pipelines before the cascade upload or
 point atlas clear and joins native compilation at the first foliage draw. If culling leaves no
 foliage draws, a successful pass finishes preparation at its end so later passes reuse the
-pipelines. Pulled coverage uses GLSL.
+pipelines.
+
+### Pulled coverage
+
+The [coverage family](../KhaozEngine.Render3D/Shaders/coverage/programs.json) draws the published
+coverage surface in the model, cascade, point and outline passes. The model routes include dissolve
+and motion and use the [model framebuffer output variants](#model-framebuffer-outputs). The cascade
+and point routes each have plain, dissolve and inverted dissolve programs. The full and visible
+outline masks have separate entries. Only the plain cascade fragment has no discard.
+
+All routes use [precise vertex math](#precise-vertex-math) for ordered projection and use default
+fragment math. They have no vertex streams. The vertex ID starts at zero and the shader adds the
+draw's first corner to find the index. Pull set 1 on cascades and set 2 elsewhere carry the current
+records, static indices, dynamic draw uniform and previous records in order. Uniform slots are 256
+bytes apart with an 80-byte bound range. Model motion reads the preceding submitted records using
+the previous base and matrix, or uses the current matrix when seeding correspondence.
 
 ### Ocean FFT
 
@@ -439,7 +453,7 @@ owners can load ordinary defaults at construction and defer motion sets until ne
 from `Render3DShaderBundle.Source` and caches them by program ID and variant. Rebuilds follow the
 [construction and retirement rule](RENDER-PIPELINE.md#render-resource-creation-failures). Both tile relief
 modes and the ordinary and prepared foliage colour paths use this compiled selector. Each manifest lists the variants
-its programs use. Pulled coverage still uses `ModelVisibilityShaders`.
+its programs use. Pulled coverage selects the ordinary or motion program for the same output shape.
 
 Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
 define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the

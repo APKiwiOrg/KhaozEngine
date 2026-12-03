@@ -211,6 +211,7 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render2D", "sprite", "", "SpriteBatch"),
             ("KhaozEngine.Render2D", "sprite.masked", "", "SpriteBatch masked"),
             ("KhaozEngine.Gpu", "scaledCopy", "", "GpuScaledCopy"),
+            .. CoverageProgramPipelines(),
             ("KhaozEngine.Render3D", "shadow.cascade", "", "ShadowMapRenderer depth"),
             ("KhaozEngine.Render3D", "shadow.cascade-dissolve", "", "ShadowMapRenderer dissolve depth"),
             ("KhaozEngine.Render3D", "shadow.cascade-dissolve-inverted", "", "ShadowMapRenderer dissolve depth"),
@@ -412,6 +413,23 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "water.surface", "", "WaterRenderer"),
             ("KhaozEngine.Render3D", "water.triangle", "", "WaterRenderer"),
         ];
+
+        static IEnumerable<(string Assembly, string Id, string Variant, string Pipeline)> CoverageProgramPipelines()
+        {
+            foreach (var (id, variant, _) in BundledRender3DFragmentKeys.CoverageKeys())
+            {
+                string pipeline = id switch
+                {
+                    "coverage.model" or "coverage.model-dissolve" => "ModelRenderer coverage",
+                    "coverage.model-motion" or "coverage.model-dissolve-motion" => "ModelRenderer coverage motion",
+                    "coverage.cascade" or "coverage.cascade-dissolve" or "coverage.cascade-dissolve-inverted" => "Coverage cascade",
+                    "coverage.point" or "coverage.point-dissolve" or "coverage.point-dissolve-inverted" => "Coverage point",
+                    "coverage.outline-full" or "coverage.outline-visible" => "Coverage outline",
+                    _ => throw new InvalidOperationException($"No pipeline layout for {id}."),
+                };
+                yield return ("KhaozEngine.Render3D", id, variant, pipeline);
+            }
+        }
 
         internal static IEnumerable<(string Id, string Variant, string Pipeline)> ShadowPrograms =>
             BundledProgramPipelines.Where(row => row.Program.StartsWith("shadow.", StringComparison.Ordinal))

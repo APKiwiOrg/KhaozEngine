@@ -59,7 +59,6 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
     const bool storage = (desc.usage & storage_usage) != 0;
     const bool attachment = color || depth;
     const bool staging_only = desc.usage == staging_usage;
-    const bool storage = (desc.usage & storage_usage) != 0;
     const bool sampled = sampled_texture(desc.usage);
     const bool sampled_cube_array = sampled && cube && desc.array_layers > 1;
     const bool multisampled = desc.sample_count != 1;

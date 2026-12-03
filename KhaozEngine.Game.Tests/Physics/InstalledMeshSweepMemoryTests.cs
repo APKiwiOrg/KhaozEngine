@@ -1,4 +1,3 @@
-using System;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,25 +18,18 @@ public sealed class InstalledMeshSweepMemoryTests(ITestOutputHelper output)
         const int triangles = 4096;
         TriangleMeshShape shape = SparseMesh(triangles);
         using var world = new BepuPhysicsWorld(Vector3.Zero);
-        StaticHandle warm, installed;
-        CapsuleSweepResult warmed, first;
-        long installation, sweep;
-        using (AllocationRegion.Start("unswept mesh installation and first sweep", 128 * 1024 * 1024))
+        StaticHandle warm = default, installed = default;
+        CapsuleSweepResult warmed = default, first = default;
+        void Warm()
         {
-            // Region startup can queue ArrayPool trimming on the finalizer thread.
-            GC.WaitForPendingFinalizers();
             warm = world.AddStatic(shape, Pose.Identity);
             warmed = Sweep(world);
             world.RemoveStatic(warm);
-
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            installed = world.AddStatic(shape, Pose.Identity);
-            installation = GC.GetAllocatedBytesForCurrentThread() - before;
-            before = GC.GetAllocatedBytesForCurrentThread();
-            first = Sweep(world);
-            sweep = GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
+        long[] allocated = AllocationMeasurement.Measure("unswept mesh installation and first sweep", Warm,
+            [() => installed = world.AddStatic(shape, Pose.Identity), () => first = Sweep(world)], 128 * 1024 * 1024);
+        long installation = allocated[0], sweep = allocated[1];
         double unswept = (double)installation / triangles, swept = (double)(installation + sweep) / triangles;
         output.WriteLine($"triangles={triangles}, unswept={unswept:F3} B/triangle, swept={swept:F3} B/triangle");
         HitContains(warmed, 1.25, 1.25);

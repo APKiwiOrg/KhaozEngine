@@ -31,12 +31,4 @@ internal sealed partial class ModelRenderer
         commands.Draw((uint)draw.CornerCount, 1, 0, 0);
         CoveragePullObserverForTests?.Invoke("motion", new(draw));
     }
-
-    void DisposeCoverageMotion(GpuRetireQueue? retired = null)
-    {
-        ResourceRetirement.Free(_coverageMotionPipeline, retired); ResourceRetirement.Free(_coverageDissolveMotionPipeline, retired);
-        ResourceRetirement.Free(_coverageMotionShaders, retired); ResourceRetirement.Free(_coverageDissolveMotionShaders, retired);
-        _coverageMotionPipeline = _coverageDissolveMotionPipeline = null;
-        _coverageMotionShaders = _coverageDissolveMotionShaders = null;
-    }
 }

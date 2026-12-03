@@ -21,7 +21,7 @@ internal sealed partial class ModelRenderer
     internal void RefuseCoverage()
     {
         _coverageRefused = true;
-        DisposeCoveragePulling(_retired);
+        ReleaseCoveragePulling();
     }
 
     internal void ReserveCoverage(int count)
@@ -57,12 +57,12 @@ internal sealed partial class ModelRenderer
             }
             catch (AmbientCoverageOutputException)
             {
-                DisposeCoveragePulling();
+                ReleaseCoveragePulling(unpublished: true);
                 throw;
             }
             catch
             {
-                DisposeCoveragePulling();
+                ReleaseCoveragePulling(unpublished: true);
                 _coverageRefused = true;
                 throw;
             }
@@ -163,17 +163,38 @@ internal sealed partial class ModelRenderer
             shaders => OpaqueMotionPipeline(factory, outputs, shaders, layouts, []), rollback.ReleaseDependency);
     }
 
-    void DisposeCoveragePulling(GpuRetireQueue? retired = null)
+    void ReleaseCoveragePulling(bool unpublished = false)
     {
-        _coverageVisibility?.Release(retired);
-        DisposeCoverageShadows(retired);
-        DisposeCoverageMotion(retired);
-        ResourceRetirement.Free(_coveragePipeline, retired); ResourceRetirement.Free(_coverageDissolvePipeline, retired);
-        ResourceRetirement.Free(_coverageShaders, retired); ResourceRetirement.Free(_coverageDissolveShaders, retired);
-        ResourceRetirement.Free(_coveragePull, retired);
+        IGpuPipeline?[] pipelines =
+            [_coveragePipeline, _coverageDissolvePipeline, _coverageMotionPipeline, _coverageDissolveMotionPipeline,
+                .. _coverageCascadePipelines];
+        IDisposable?[] dependencies =
+            [_coverageVisibility, _coverageShaders, _coverageDissolveShaders, _coverageMotionShaders,
+                _coverageDissolveMotionShaders, .. _coverageCascadeShaders, _coverageCascadeSet,
+                _coverageCascadeUniform, _coverageCascadeLayout, _coveragePull];
         _coveragePipeline = _coverageDissolvePipeline = null;
         _coverageShaders = _coverageDissolveShaders = null!;
-        _coveragePull = null!; _coverageReady = false;
+        _coverageMotionPipeline = _coverageDissolveMotionPipeline = null;
+        _coverageMotionShaders = _coverageDissolveMotionShaders = null;
+        _coverageCascadePipelines = []; _coverageCascadeShaders = [];
+        _coverageCascadeSet = null; _coverageCascadeUniform = null; _coverageCascadeLayout = null;
+        _coverageCascadeImage = [];
+        _coverageVisibility = null;
+        _coveragePull = null!;
+        _coverageReady = _coverageRebuildPending = false;
+
+        if (unpublished)
+        {
+            var rollback = new ModelOutputRollback(_retired);
+            foreach (var pipeline in pipelines)
+                if (pipeline is not null) rollback.ReleasePipeline(pipeline);
+            foreach (var dependency in dependencies) rollback.ReleaseDependency(dependency);
+        }
+        else
+        {
+            foreach (var pipeline in pipelines) _retired.Retire(pipeline);
+            foreach (var dependency in dependencies) _retired.Retire(dependency);
+        }
     }
 
 }

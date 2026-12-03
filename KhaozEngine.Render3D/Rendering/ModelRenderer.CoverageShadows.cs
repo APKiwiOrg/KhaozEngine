@@ -79,15 +79,4 @@ internal sealed partial class ModelRenderer
         commands.Draw((uint)draw.CornerCount, 1, 0, 0);
         CoveragePullObserverForTests?.Invoke("cascade", new(draw));
     }
-
-    void DisposeCoverageShadows(GpuRetireQueue? retired = null)
-    {
-        foreach (var pipeline in _coverageCascadePipelines) ResourceRetirement.Free(pipeline, retired);
-        foreach (var shaders in _coverageCascadeShaders) ResourceRetirement.Free(shaders, retired);
-        ResourceRetirement.Free(_coverageCascadeSet, retired); ResourceRetirement.Free(_coverageCascadeUniform, retired);
-        ResourceRetirement.Free(_coverageCascadeLayout, retired);
-        _coverageCascadePipelines = []; _coverageCascadeShaders = [];
-        _coverageCascadeSet = null; _coverageCascadeUniform = null; _coverageCascadeLayout = null;
-        _coverageCascadeImage = [];
-    }
 }

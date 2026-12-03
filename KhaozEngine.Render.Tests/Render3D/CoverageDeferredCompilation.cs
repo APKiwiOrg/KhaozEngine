@@ -6,6 +6,7 @@ namespace KhaozEngine.Tests.Render3D;
 internal abstract class CoverageDeferredCompilation(IDisposable inner, bool fail, Action? beforeJoin = null) : IDisposable
 {
     readonly ShaderValidationException? failure = fail ? new("Synthetic deferred coverage compilation refusal.") : null;
+    internal ShaderValidationException? Failure => failure;
     internal bool Fails => failure is not null;
     internal bool Disposed { get; private set; }
     internal bool NativeConsumed { get; private set; }

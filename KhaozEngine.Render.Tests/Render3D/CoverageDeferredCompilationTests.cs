@@ -72,23 +72,35 @@ public sealed class CoverageDeferredCompilationTests
         Assert.All(fixture.Device.Resources.Pipelines, pipeline => Assert.True(pipeline.Disposed));
     }
 
-    [Fact]
-    public void FirstUseAoVariantRefusalKeepsOrdinaryCoveredDraws()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FirstUseAoVariantRefusalKeepsOrdinaryCoveredDraws(bool refuseDisposal)
     {
         using var fixture = new CoveragePublicationFixture(deferred: true);
         fixture.Device.FailDeferredGraphicsCompilation = program => program.Id == "coverage.model"
             && program.Variant.Contains("ambient", StringComparison.Ordinal);
+        if (refuseDisposal)
+            fixture.Device.BeforeDeferredGraphicsJoin = () =>
+            {
+                var failed = Assert.Single(fixture.Device.DeferredPrograms.OfType<CoverageDeferredShaderSet>(), shader => shader.Fails);
+                failed.RefuseNextDisposal = true;
+                fixture.Device.BeforeDeferredGraphicsJoin = null;
+            };
         fixture.Scene.Post.AmbientOcclusion.Enabled = true;
         fixture.Begin(); fixture.Queue(); fixture.Record(); fixture.Submit();
 
         Assert.NotEmpty(fixture.Evidence);
         Assert.Equal(AmbientOcclusionStatus.ResourceUnavailable, fixture.Scene.EffectiveAmbientOcclusion);
-        Assert.IsType<ShaderValidationException>(fixture.Scene.AmbientOcclusionFailure);
+        var failedShader = Assert.Single(fixture.Device.DeferredPrograms.OfType<CoverageDeferredShaderSet>(), shader => shader.Fails);
+        Assert.Same(failedShader.Failure, Assert.IsType<ShaderValidationException>(fixture.Scene.AmbientOcclusionFailure));
         Assert.Equal(0, fixture.Scene.AmbientOcclusionTextureBytes);
 
         fixture.Begin(); fixture.Queue(); fixture.Record(); fixture.Submit();
         Assert.NotEmpty(fixture.Evidence);
         Assert.Equal(AmbientOcclusionStatus.ResourceUnavailable, fixture.Scene.EffectiveAmbientOcclusion);
+        fixture.Scene.Dispose();
+        Assert.True(failedShader.Disposed);
     }
 
     [Theory]

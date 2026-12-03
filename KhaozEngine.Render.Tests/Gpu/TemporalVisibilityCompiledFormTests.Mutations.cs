@@ -295,4 +295,15 @@ public sealed partial class TemporalVisibilityCompiledFormTests
                 + $"    for(int repeat = 0; repeat < 2; ++repeat)\n        {target} += {expression};", StringComparison.Ordinal);
         }
     }
+
+    [Fact]
+    public void ActiveMetalFootprintReportsAMissingCurrentCall()
+    {
+        var program = TemporalVisibilityProbePrograms.Program("decision");
+        string source = program.Fragment.Msl;
+        Assert.Empty(TemporalBundledMetal.Inspect(program, source));
+        string changed = Regex.Replace(source, @"(CurrentBlock_0 \w+) = (loadCurrent_0\([^\n]+\));", "$1{$2};");
+        Assert.NotEqual(source, changed);
+        Assert.Equal([TemporalBundledMetal.Failure.CurrentLoads], TemporalBundledMetal.Inspect(program, changed));
+    }
 }

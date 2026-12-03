@@ -35,10 +35,15 @@ internal static class TemporalBundledMetal
         {
             if (previous.Any(call => !flow.HasFastFootprint(call)))
                 failures.Add(Failure.FastFootprint);
-            for (int i = 0; i < depth.Length; i++)
+            if (current.Length != previous.Length)
+                failures.Add(Failure.CurrentLoads);
+            else
             {
-                if (!flow.HasRangeExit(current[i], previous[i], depth[i], HasRangeMargin))
-                    failures.Add(Failure.RangeGuard);
+                for (int i = 0; i < depth.Length; i++)
+                {
+                    if (!flow.HasRangeExit(current[i], previous[i], depth[i], HasRangeMargin))
+                        failures.Add(Failure.RangeGuard);
+                }
             }
         }
         return failures;

@@ -499,11 +499,9 @@ Set 0 appends `WaterVolumes` at binding 15 for rigid, foliage and CPU-skinned re
 and 6 for splat and tile ground, with `CausticMap` and `CausticSampler` on the next two bindings. The opaque foliage
 subset closes its gaps, placing the three at 10, 11 and 12. Appending preserves existing binding numbers.
 Direct3D 11 numbers registers across sets, so later sets' texture and sampler registers each move up by one.
-Bundled models, ground and foliage use `khaoz.watervolumes` for these reads across their variants.
+Bundled models, ground, foliage and pulled coverage use `khaoz.watervolumes` for these reads across their variants.
 Their visibility output uses the same `sampleKeyShadow` result as lighting.
-Pulled coverage uses the GLSL lighting helpers. The GLSL variants keep each
-bound resource live in the emitted shader so optimization preserves the register layout. Scene and standalone
-lit renderer construction require `GpuCapabilities.MaxFragmentStorageBuffers >= 3` before GPU allocation,
+Scene and standalone lit renderer construction require `GpuCapabilities.MaxFragmentStorageBuffers >= 3` before GPU allocation,
 even without opted-in water.
 Lower reports throw `LitReceiverNotSupportedException` with
 `LitReceiverRefusal.FragmentStorageBufferLimitInsufficient`, `RequiredCount`, `AvailableCount` and

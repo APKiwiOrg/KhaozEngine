@@ -1,13 +1,81 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Render3D.Internal;
+using Silk.NET.SPIRV;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
 
 public sealed class CoverageSpirvInstructionTests
 {
+    [Theory, MemberData(nameof(CoverageGraphicsProgramTests.Programs), MemberType = typeof(CoverageGraphicsProgramTests))]
+    public void Pulled_projection_keeps_ordered_uncontracted_multiply_and_add(string id, string variant)
+    {
+        var program = Render3DShaderBundle.Get(id, variant);
+        Assert.True(new CoverageSpirvProjection(program.Vertex.Spirv.Span, id).HasOrderedOutputs(), $"{id}/{variant} SPIR-V");
+    }
+
+    [Fact]
+    public void Pulled_projection_check_refuses_reordering_and_lost_no_contraction()
+    {
+        const string id = "coverage.cascade";
+        var program = Render3DShaderBundle.Get(id);
+        byte[] reordered = program.Vertex.Spirv.ToArray();
+        byte[] relaxed = program.Vertex.Spirv.ToArray();
+        Span<uint> changed = MemoryMarshal.Cast<byte, uint>(reordered.AsSpan());
+        Span<uint> decorations = MemoryMarshal.Cast<byte, uint>(relaxed.AsSpan());
+        int add = 0;
+        for (int at = 5; at < changed.Length; at += (int)(changed[at] >> 16))
+        {
+            var opcode = (Op)(changed[at] & 0xffff);
+            if (opcode == Op.FAdd && ++add == 2)
+                changed[at + 4] = changed[at + 3];
+            if (opcode == Op.Decorate && decorations[at + 2] == (uint)Decoration.NoContraction)
+                decorations[at + 2] = (uint)Decoration.RelaxedPrecision;
+        }
+        Assert.False(new CoverageSpirvProjection(reordered, id).HasOrderedOutputs());
+        Assert.False(new CoverageSpirvProjection(relaxed, id).HasOrderedOutputs());
+    }
+
+    [Fact]
+    public void Pulled_projection_check_refuses_a_projected_depth_with_an_unprojected_position()
+    {
+        const string id = "coverage.cascade";
+        var spirv = Render3DShaderBundle.Get(id).Vertex.Spirv.Span;
+        var projection = new CoverageSpirvProjection(spirv, id);
+        byte[] bypass = projection.BypassCascadePosition(spirv);
+        Assert.False(new CoverageSpirvProjection(bypass, id).HasOrderedOutputs());
+    }
+
+    [Theory, MemberData(nameof(CoverageGraphicsProgramTests.Programs), MemberType = typeof(CoverageGraphicsProgramTests))]
+    public void Pulled_projection_keeps_order_in_the_emitted_native_targets(string id, string variant)
+    {
+        var vertex = Render3DShaderBundle.Get(id, variant).Vertex;
+        Assert.True(CoverageEmittedProjection.HasOrderedOutputs(vertex.Hlsl, vertex.EntryPoint, id), $"{id}/{variant} HLSL");
+        Assert.True(CoverageEmittedProjection.HasOrderedOutputs(vertex.Msl, vertex.EntryPoint, id), $"{id}/{variant} MSL");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Native_projection_check_refuses_reassociation_and_position_bypass(bool metal)
+    {
+        const string id = "coverage.cascade";
+        var vertex = Render3DShaderBundle.Get(id).Vertex;
+        string source = metal ? vertex.Msl : vertex.Hlsl;
+        string regrouped = Regex.Replace(source,
+            @"(return \w+\.x \* \w+\.x \+ )(\w+\.y \* \w+\.y \+ \w+\.z \* \w+\.z)( \+ \w+\.w \* \w+\.w;)",
+            "$1($2)$3");
+        string bypass = Regex.Replace(source, @"(position_\d+\s*=\s*)_S\d+;", "${1}float4(0.0f);");
+        Assert.NotEqual(source, regrouped);
+        Assert.NotEqual(source, bypass);
+        Assert.False(CoverageEmittedProjection.HasOrderedOutputs(regrouped, vertex.EntryPoint, id));
+        Assert.False(CoverageEmittedProjection.HasOrderedOutputs(bypass, vertex.EntryPoint, id));
+    }
+
     [Theory]
     [InlineData(182u, 0x7fc00000u, 0x3f800000u, 0u)]
     [InlineData(183u, 0x7fc00000u, 0x3f800000u, 1u)]

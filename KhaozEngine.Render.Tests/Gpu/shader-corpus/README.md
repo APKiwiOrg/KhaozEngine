@@ -7,7 +7,8 @@ different toolchains in separate processes.
   `5d839de4` while it was still referenced.
 - `corpus.khaoz-shaders-migration.txt` is the **incoming** toolchain: `Silk.NET.Shaderc` + `Silk.NET.SPIRV.Cross` 2.23.0.
 
-`corpus.txt` retains the archived temporal GLSL and the raw compute corpus. Slang payloads use the
+`corpus.txt` retains the archived temporal GLSL and the raw compute corpus. Pulled coverage graphics use
+the Render3D bundle. Historical SPIRV-Cross MSL pins still use the archived GLSL pairs. Slang payloads use the
 [bundle hash tables](../shader-bundle-hashes) by assembly and family. Render3D's ground table covers
 splat, plain tile, relief and hex relief. Its foliage table covers ordinary and prepared colour with reduced
 opaque and motion variants, both cascade caster pairs and the prepared point caster. The Windows opaque

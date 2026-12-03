@@ -24,17 +24,14 @@ public sealed class CoverageRecessionDrawPolicyTests
             list.Begin(); scene.Render(list); list.End(); scene.Submission.Submit(list);
         }
         scene.AssertPublished();
-        string[] vertices = [ShaderSources.CoverageModelVert, ShaderSources.CoverageModelMotionVert,
-            ShaderSources.CoverageCascadeVert, ShaderSources.CoverageCascadeDissolveVert,
-            ShaderSources.CoveragePointVert, ShaderSources.CoveragePointDissolveVert, ShaderSources.CoverageOutlineVert];
-        foreach (string vertex in vertices.Where(v => temporal || v != ShaderSources.CoverageModelMotionVert))
-        {
-            var programs = device.GraphicsShaders.Where(p => p.Vertex == vertex).ToArray();
-            Assert.True(programs.Length > 0, vertex);
-            Assert.All(programs, p => Assert.True(p.Options.PreciseMath));
-        }
+        var coverage = device.CompiledGraphics.Values.Where(program =>
+            program.Id.StartsWith("coverage.", System.StringComparison.Ordinal)).ToArray();
+        Assert.Equal(BundledRender3DFragmentKeys.CoverageKeys().Select(key => key.Id).Distinct()
+            .Where(id => temporal || !id.EndsWith("-motion", System.StringComparison.Ordinal)).Order(),
+            coverage.Select(program => program.Id).Distinct().Order());
+        Assert.All(coverage, program => Assert.True(program.VertexPreciseMath));
         Assert.Equal(5, device.ComputeShaders.Count);
         Assert.All(device.ComputeShaders, p => Assert.True(p.Options.PreciseMath));
-        Assert.All(device.GraphicsShaders.Where(p => !vertices.Contains(p.Vertex)), p => Assert.False(p.Options.PreciseMath));
+        Assert.All(device.GraphicsShaders, p => Assert.False(p.Options.PreciseMath));
     }
 }

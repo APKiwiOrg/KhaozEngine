@@ -15,11 +15,11 @@ internal sealed class CoveragePublicationDevice : IGpuDevice, IGpuResourceFactor
     internal ReadOnlySpan<byte> InitialBytes(IGpuBuffer buffer) => initialBuffers[buffer];
     internal string ComputeSource(IGpuComputePipeline pipeline) => ((ComputePipeline)(pipeline is CoverageDeferredComputePipeline deferred ? deferred.Inner : pipeline)).Source;
     readonly List<CoverageCarryTestDevice.Fence> fences = [];
-    internal readonly List<(string Vertex, string Fragment, GpuShaderCompileOptions Options)> PrecisePrograms = [];
     internal bool AutoComplete = true, RefusePrecise, FailSubmission;
-    internal Func<string, string, bool>? RefuseVertex;
+    internal Func<GpuShaderProgram, bool>? RefuseVertex;
     internal bool DeferCoverageCompilation;
     internal Func<string, string?, bool>? FailDeferredCompilation;
+    internal Func<GpuShaderProgram, bool>? FailDeferredGraphicsCompilation;
     internal Action? BeforeDeferredGraphicsJoin;
     internal readonly List<CoverageDeferredCompilation> DeferredPrograms = [];
     internal readonly List<FakeResourceLayout> Layouts = [];
@@ -68,22 +68,25 @@ internal sealed class CoveragePublicationDevice : IGpuDevice, IGpuResourceFactor
     { var layout = (FakeResourceLayout)Resources.CreateResourceLayout(d); Layouts.Add(layout); return layout; }
     public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => Resources.CreateResourceSet(d);
     public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => Resources.CreateShadersFromSpirv(vertex, fragment);
-    public IGpuShaderSet CreateShaders(GpuShaderProgram program) => Resources.CreateShaders(program);
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment, GpuShaderCompileOptions options)
+    public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
-        if (options.PreciseMath)
+        if (program.VertexPreciseMath)
         {
             RequirePrecise(GpuShaderStages.Vertex);
-            if (RefuseVertex?.Invoke(vertex, fragment) == true)
+            if (RefuseVertex?.Invoke(program) == true)
                 throw new GpuShaderPolicyUnsupportedException(GpuShaderPolicyRefusal.PreciseMathUnavailable, GpuShaderStages.Vertex);
-            PrecisePrograms.Add((vertex, fragment, options));
         }
-        var shaders = CreateShadersFromSpirv(vertex, fragment);
-        if (!DeferCoverageCompilation || !options.PreciseMath) return shaders;
-        var deferred = new CoverageDeferredShaderSet(shaders, FailDeferredCompilation?.Invoke(vertex, fragment) == true,
+        var shaders = Resources.CreateShaders(program);
+        if (!DeferCoverageCompilation || !program.VertexPreciseMath) return shaders;
+        var deferred = new CoverageDeferredShaderSet(shaders, FailDeferredGraphicsCompilation?.Invoke(program) == true,
             () => BeforeDeferredGraphicsJoin?.Invoke());
         DeferredPrograms.Add(deferred);
         return deferred;
+    }
+    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment, GpuShaderCompileOptions options)
+    {
+        if (options.PreciseMath) RequirePrecise(GpuShaderStages.Vertex);
+        return CreateShadersFromSpirv(vertex, fragment);
     }
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => new ComputeShader(source);
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source, GpuShaderCompileOptions options)

@@ -14,7 +14,7 @@ namespace KhaozEngine.Tests.Gpu
 {
     public sealed partial class PreciseShaderCompileTests
     {
-        public static IEnumerable<object[]> CoverageGraphics() => CoverageGraphicsProgramTests.Programs();
+        public static IEnumerable<object[]> HistoricalCoverageGraphics() => HistoricalCoveragePrograms.Programs();
         public static IEnumerable<object[]> CarryKernels() => CoverageCarryKernelTests.Stages();
 
         [Fact]
@@ -22,15 +22,15 @@ namespace KhaozEngine.Tests.Gpu
         {
             Assert.Equal(new[] { "cascade", "cascade-complement", "cascade-dissolve", "dissolve", "main", "motion",
                 "motion-dissolve", "outline-full", "outline-visible", "point", "point-complement", "point-dissolve" },
-                CoverageGraphics().Select(p => (string)p[0]).Order());
+                HistoricalCoverageGraphics().Select(p => (string)p[0]).Order());
             Assert.Equal(new[] { "CoverageCarrySkin", "CoverageCarryTransport", "CoverageCarryBasis", "CoverageCarryGather", "CoverageCarryPublish" },
                 CoverageCarryShaders.Kernels.Select(k => k.Name));
             Assert.Equal(Enumerable.Range(0, CoverageCarryShaders.Kernels.Count), CarryKernels().Select(p => (int)p[0]));
         }
 
         [Theory]
-        [MemberData(nameof(CoverageGraphics))]
-        public void CoverageVerticesShipInlinablePreciseMetalHelpers(string name, string vertex, string fragment)
+        [MemberData(nameof(HistoricalCoverageGraphics))]
+        public void HistoricalCoverageVerticesKeepInlinablePreciseMetalHelpers(string name, string vertex, string fragment)
         {
             byte[] v = SpirvFrontEnd.ToSpirv(vertex, GpuShaderStages.Vertex, name, Precise);
             byte[] f = SpirvFrontEnd.ToSpirv(fragment, GpuShaderStages.Fragment, name);

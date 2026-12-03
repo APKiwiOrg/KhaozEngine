@@ -17,12 +17,58 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class CoverageRecessionPublicationGpuTests(ITestOutputHelper output)
 {
     [GpuFact]
-    public void Every_pass_draws_the_selected_surface_and_submitted_previous_surface()
+    public void Pulled_motion_reads_the_submitted_pose_at_the_previous_base()
+    {
+        using var gpu = GpuDeviceContext.CreateHeadless();
+        using var observed = new CoverageRecessionObservedDevice(gpu.GpuDevice);
+        using var scene = new CoverageRecessionNativeScene(observed, new(4, 4), 1, covered: true);
+        scene.Scene.Camera.Azimuth = MathF.PI;
+        scene.Scene.Camera.Elevation = 0;
+        scene.Scene.Camera.OrthoSize = 1;
+        using var native = gpu.GpuDevice.Factory.CreateCommandList();
+        using var recorded = new RecordingGpuCommandList(native)
+            { CaptureBindings = true, CaptureInstancedBindings = true, CapturePayloads = true };
+
+        scene.Prepare(0);
+        recorded.Begin(); scene.Render(recorded); recorded.End(); scene.Submission.Submit(native);
+        var previous = scene.Owners[0].Request.Surface;
+        var then = MotionExpectation.Snapshot(scene.Scene.Camera);
+
+        Vector3 translation = new(.0625f, 0, 0);
+        scene.Palette[0] = Matrix4x4.CreateTranslation(translation);
+        recorded.Clear();
+        scene.Prepare(0);
+        recorded.Begin(); scene.Render(recorded); recorded.End(); scene.Submission.Submit(native);
+        scene.AssertPublished();
+        var surface = scene.Owners[0].Request.Surface;
+        Assert.Same(previous.Current, surface.Previous);
+        Assert.Equal(previous.CurrentBase, surface.PreviousBase);
+        Assert.NotEqual((surface.Current, surface.CurrentBase), (surface.Previous, surface.PreviousBase));
+        var motionDraw = Assert.Single(recorded.Bindings, draw => observed.Pass(draw) == "motion");
+        observed.AssertPulling(recorded, motionDraw, surface);
+
+        var motion = scene.Scene.ReadMotionTargetForTests();
+        var expected = MotionExpectation.Moved(scene.Scene.Camera, then, translation, Vector3.Zero, motion.Width, motion.Height);
+        bool Centre(int x, int y) => Math.Abs(x - motion.Width / 2) <= 2 && Math.Abs(y - motion.Height / 2) <= 2;
+        Assert.True(MotionExpectation.AssertCovered(motion, Centre) > 0);
+        Assert.True(MotionExpectation.AssertDrawnPixels(motion, (_, _) => expected, .05f, Centre) > 0);
+    }
+
+    public static TheoryData<float, bool, string, string> ShadowCasterRoutes => new()
+    {
+        { 0, false, "coverage.cascade", "coverage.point" },
+        { .4f, false, "coverage.cascade-dissolve", "coverage.point-dissolve" },
+        { .4f, true, "coverage.cascade-dissolve-inverted", "coverage.point-dissolve-inverted" },
+    };
+
+    [GpuTheory, MemberData(nameof(ShadowCasterRoutes))]
+    public void Every_pass_draws_the_selected_surface_and_submitted_previous_surface(
+        float dissolve, bool invert, string expectedCascade, string expectedPoint)
     {
         using var gpu = GpuDeviceContext.CreateHeadless();
         using var observed = new CoverageRecessionObservedDevice(gpu.GpuDevice);
         var fixture = new CoverageRecessionBodySizeFixture(4, 4);
-        using var scene = new CoverageRecessionNativeScene(observed, fixture, 1, covered: true);
+        using var scene = new CoverageRecessionNativeScene(observed, fixture, 1, covered: true, dissolve, invert);
         var evidence = new List<CoveragePassEvidence>();
         scene.Scene.CoveragePassObserverForTests = evidence.Add;
         using var native = gpu.GpuDevice.Factory.CreateCommandList();
@@ -48,9 +94,7 @@ public sealed class CoverageRecessionPublicationGpuTests(ITestOutputHelper outpu
         Assert.Same(prior.Current, current.Previous);
         Assert.Equal(prior.CurrentBase, current.PreviousBase);
         // Inspect actual native resource sets at the recorded draws, not only logical observer tokens.
-        AssertDrawBindings(observed, recorded, scene, current, evidence.Count);
-        var coveredPrograms = observed.GraphicsShaders.Where(s => s.Vertex.Contains("CoverageCurrent", StringComparison.Ordinal)).ToArray();
-        Assert.NotEmpty(coveredPrograms); Assert.All(coveredPrograms, p => Assert.True(p.Options.PreciseMath));
+        AssertDrawBindings(observed, recorded, scene, current, evidence.Count, expectedCascade, expectedPoint);
         Assert.True(observed.ComputeShaders.Count >= 5);
         Assert.All(observed.ComputeShaders.Where(s => s.Source.Contains("CovFrameWords", StringComparison.Ordinal)),
             p => Assert.True(p.Options.PreciseMath));
@@ -62,7 +106,8 @@ public sealed class CoverageRecessionPublicationGpuTests(ITestOutputHelper outpu
     }
 
     internal static void AssertDrawBindings(CoverageRecessionObservedDevice observed, RecordingGpuCommandList recorded,
-        CoverageRecessionNativeScene scene, CoverageSurfaceRange current, int expectedDraws)
+        CoverageRecessionNativeScene scene, CoverageSurfaceRange current, int expectedDraws, string expectedCascade,
+        string expectedPoint)
     {
         var pulling = recorded.Bindings.Where(b => observed.Pass(b) is not null).ToArray();
         Assert.True(expectedDraws > 0);
@@ -72,10 +117,13 @@ public sealed class CoverageRecessionPublicationGpuTests(ITestOutputHelper outpu
         Assert.All(pulling, draw =>
         {
             observed.AssertPulling(recorded, draw, current);
-            if (observed.Pass(draw) == "motion")
-                Assert.Same(scene.Scene.SkinnedGpuMaterialSetAt(scene.Host), draw.Sets[1].Set);
-            else if (observed.Pass(draw) is "full" or "visible")
-                Assert.Same(scene.Scene.SkinnedOutlineMaterialSetAt(scene.Host), draw.Sets[1].Set);
+            switch (observed.Pass(draw))
+            {
+                case "cascade": observed.AssertBoundProgram(draw, expectedCascade, ""); break;
+                case "point": observed.AssertBoundProgram(draw, expectedPoint, ""); break;
+                case "motion": Assert.Same(scene.Scene.SkinnedGpuMaterialSetAt(scene.Host), draw.Sets[1].Set); break;
+                case "full" or "visible": Assert.Same(scene.Scene.SkinnedOutlineMaterialSetAt(scene.Host), draw.Sets[1].Set); break;
+            }
         });
     }
 }
@@ -96,13 +144,18 @@ internal sealed class CoverageRecessionNativeScene : IDisposable
     readonly CoverageSupportSurface support;
     readonly MeshHandle equipment;
     readonly bool covered;
+    readonly float dissolve;
+    readonly bool invertShadowDissolve;
     readonly RigidInstanceDraw[] draws = new RigidInstanceDraw[1], frozen = new RigidInstanceDraw[1];
     readonly CoverageEquipmentCommand[] memberships;
     readonly CoverageCommandPose[] commands = new CoverageCommandPose[1];
 
-    internal CoverageRecessionNativeScene(IGpuDevice device, CoverageRecessionBodySizeFixture fixture, int actors, bool covered)
+    internal CoverageRecessionNativeScene(IGpuDevice device, CoverageRecessionBodySizeFixture fixture, int actors, bool covered,
+        float dissolve = 0, bool invertShadowDissolve = false)
     {
         Fixture = fixture; this.covered = covered; ActorCount = actors;
+        this.dissolve = dissolve;
+        this.invertShadowDissolve = invertShadowDissolve;
         try
         {
             color = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
@@ -191,7 +244,8 @@ internal sealed class CoverageRecessionNativeScene : IDisposable
             }
             Scene.Draw(covered ? frozen[0] : draws[0]);
             var group = Scene.BeginMeshOutline(Color.White, 2);
-            var draw = new SkinnedInstanceDraw(Host, model) { Motion = key, Coverage = token };
+            var draw = new SkinnedInstanceDraw(Host, model)
+            { Motion = key, Coverage = token, Dissolve = dissolve, InvertShadowDissolve = invertShadowDissolve };
             Scene.DrawSkinned(draw, Palette);
             Scene.DrawSkinnedOutline(group, draw, Palette);
         }

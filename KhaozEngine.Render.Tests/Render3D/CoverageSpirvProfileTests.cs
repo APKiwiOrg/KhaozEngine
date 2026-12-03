@@ -1,10 +1,29 @@
 using System.Linq;
+using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Render3D.Internal;
+using Silk.NET.SPIRV;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
 
 public sealed class CoverageSpirvProfileTests
 {
+    [Theory, MemberData(nameof(CoverageGraphicsProgramTests.Programs), MemberType = typeof(CoverageGraphicsProgramTests))]
+    public void Compiled_coverage_vertices_use_the_absolute_hardware_vertex_index(string id, string variant)
+    {
+        var program = Render3DShaderBundle.Get(id, variant);
+        bool vertexIndex = false;
+        var instructions = new SpirvLocalSize.Instructions(program.Vertex.Spirv.Span, id);
+        while (instructions.MoveNext())
+        {
+            var words = instructions.Current;
+            Assert.False(instructions.Opcode == (uint)Op.Capability && words[1] == (uint)Capability.DrawParameters);
+            if (instructions.Opcode == (uint)Op.Decorate && words[2] == (uint)Decoration.BuiltIn)
+                vertexIndex |= words[3] == (uint)BuiltIn.VertexIndex;
+        }
+        Assert.True(vertexIndex);
+    }
+
     [Theory]
     [InlineData(48, 1)]
     [InlineData(96, 2)]

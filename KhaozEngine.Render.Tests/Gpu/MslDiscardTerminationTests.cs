@@ -34,25 +34,18 @@ public sealed class MslDiscardTerminationTests
         Assert.Equal(vertex, MslDiscardTermination.Apply(vertex));
     }
 
-    [Fact]
-    public void PulledPointShadowDiscardsEndTheFragmentEntryPoint()
+    public static IEnumerable<object[]> FragmentKeys
     {
-        const string name = "pulled point shadow";
-        var options = new GpuShaderCompileOptions(PreciseMath: true);
-        string msl = SpirvCrossCompile.VertexFragmentToMsl(
-            SpirvFrontEnd.ToSpirv(ShaderSources.CoveragePointVert, GpuShaderStages.Vertex, name, options),
-            SpirvFrontEnd.ToSpirv(ShaderSources.PointShadowRigidFrag, GpuShaderStages.Fragment, name),
-            name, options).FragmentSource;
-        int entry = msl.IndexOf(" main0(", StringComparison.Ordinal);
-        int total = Count(msl, "discard_fragment();");
-        Assert.True(entry >= 0);
-        Assert.True(total > 0);
-        Assert.Equal(0, Count(msl[..entry], "discard_fragment();"));
-        Assert.Equal(total, Count(msl, "{ discard_fragment(); return"));
+        get
+        {
+            var coverage = BundledRender3DFragmentKeys.CoverageKeys()
+                .ToDictionary(key => (key.Id, key.Variant), key => key.DiscardSites);
+            return BundledRender3DFragmentKeys.All().Select(key => new object[]
+            {
+                key.Id, key.Variant, key.Discards, coverage.GetValueOrDefault((key.Id, key.Variant), -1),
+            });
+        }
     }
-
-    public static IEnumerable<object[]> FragmentKeys => BundledRender3DFragmentKeys.All()
-        .Select(key => new object[] { key.Id, key.Variant, key.Discards });
 
     [Fact]
     public void RosterCoversEveryBundledRender3DFragment()
@@ -65,11 +58,12 @@ public sealed class MslDiscardTerminationTests
     [Theory, MemberData(nameof(FragmentKeys))]
     [Trait("Issue", "1411")]
     [Trait("Issue", "2024")]
-    public void BundledDiscardsReturnFromTheFragmentEntry(string id, string variant, bool discardsExpected)
+    public void BundledDiscardsReturnFromTheFragmentEntry(string id, string variant, bool discardsExpected, int exactSites)
     {
         var fragment = Render3DShaderBundle.Get(id, variant).Fragment;
         string msl = Regex.Replace(fragment.Msl, @"//[^\r\n]*|/\*[\s\S]*?\*/", " ");
         int discards = Regex.Matches(msl, Discard).Count;
+        if (exactSites >= 0) Assert.Equal(exactSites, discards);
         if (!discardsExpected)
         {
             Assert.Equal(0, discards);
@@ -94,12 +88,4 @@ public sealed class MslDiscardTerminationTests
             $"Discard at MSL offset {body + site.Index} must return a zero target."));
     }
 
-    static int Count(string text, string value)
-    {
-        int count = 0;
-        for (int at = text.IndexOf(value, StringComparison.Ordinal); at >= 0;
-             at = text.IndexOf(value, at + value.Length, StringComparison.Ordinal))
-            count++;
-        return count;
-    }
 }

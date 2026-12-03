@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.Render3D;
 internal sealed class CoverageRecordedBindings(CoverageMultiActorFixture fixture)
 {
     internal readonly record struct Output(IGpuBuffer Buffer, uint Base, int Vertices);
-    internal sealed record Draw(string Pass, Matrix4x4 Model, IGpuBuffer Current, IGpuBuffer Previous,
+    internal sealed record Draw(string Pass, (string Id, string Variant) Program, Matrix4x4 Model, IGpuBuffer Current, IGpuBuffer Previous,
         IGpuBuffer Indices, uint CurrentBase, uint PreviousBase, int FirstIndex, uint Count,
         IGpuResourceSet? Material, Vector4 Tint, Vector4 Emissive, Vector4 Specular,
         Matrix4x4 PreviousModel, GpuPipelineDescription Pipeline);
@@ -57,17 +57,24 @@ internal sealed class CoverageRecordedBindings(CoverageMultiActorFixture fixture
         foreach (var draw in fixture.Commands.Bindings)
         {
             if (draw.Pipeline is not FakePipeline { Request: { } request }) continue;
-            var kind = Classify(request.VertexGlsl, request.FragmentGlsl);
+            var kind = Classify(request.Program?.Id);
             if (kind is null) continue;
+            Assert.True(request.Program!.VertexPreciseMath);
+            Assert.Empty(request.Description.VertexLayouts);
+            Assert.Equal(0u, draw.VertexStart);
+            GpuShaderBindingCheck.RequireMatches(request.Program, request.Description.ResourceLayouts
+                .Select(layout => Assert.IsType<FakeResourceLayout>(layout).Description).ToArray());
             var (pass, pullingSet, modelSet, modelElement, modelOffset) = kind.Value;
             var pulling = draw.Sets[pullingSet];
             var resources = Set(pulling.Set).Resources;
+            Assert.Equal(0u, pulling.DynamicOffset % 256);
+            Assert.Equal(80u, Assert.IsType<GpuBufferRange>(resources[2]).Size);
             byte[] header = Uniform(draw, pullingSet, 2);
             uint[] words = MemoryMarshal.Cast<byte, uint>(header).ToArray();
             byte[] model = Uniform(draw, modelSet, modelElement);
             bool main = pass is "motion" or "colour-depth";
             IGpuResourceSet? material = main || pass is "full" or "visible" ? draw.Sets[1].Set : null;
-            result.Add(new(pass, MemoryMarshal.Read<Matrix4x4>(model.AsSpan(modelOffset)),
+            result.Add(new(pass, (request.Program.Id, request.Program.Variant), MemoryMarshal.Read<Matrix4x4>(model.AsSpan(modelOffset)),
                 (IGpuBuffer)resources[0], (IGpuBuffer)resources[3], (IGpuBuffer)resources[1],
                 words[0], words[3], (int)words[2], draw.ElementCount, material,
                 main ? MemoryMarshal.Read<Vector4>(model.AsSpan(64)) : default,
@@ -108,6 +115,7 @@ internal sealed class CoverageRecordedBindings(CoverageMultiActorFixture fixture
             Assert.Same(fixture.Scene.SkinnedOutlineMaterialSetAt(actor.Meshes[slice]), draw.Material);
         else
         {
+            Assert.Equal((draw.Pass == "cascade" ? "coverage.cascade" : "coverage.point", ""), draw.Program);
             Assert.Null(draw.Material); // Depth caster programs have no material texture layout.
             Assert.DoesNotContain(draw.Pipeline.ResourceLayouts.SelectMany(l => ((FakeResourceLayout)l).Description.Elements),
                 e => e.Kind == GpuResourceKind.TextureReadOnly);
@@ -137,14 +145,14 @@ internal sealed class CoverageRecordedBindings(CoverageMultiActorFixture fixture
     }
 
     static FakeResourceSet Set(IGpuResourceSet set) => Assert.IsType<FakeResourceSet>(set);
-    static (string Pass, uint Pulling, uint ModelSet, int ModelElement, int ModelOffset)? Classify(string vertex, string fragment)
+    static (string Pass, uint Pulling, uint ModelSet, int ModelElement, int ModelOffset)? Classify(string? id) => id switch
     {
-        if (vertex == ShaderSources.CoverageModelMotionVert) return ("motion", 2, 0, 3, 0);
-        if (vertex == ShaderSources.CoverageModelVert) return ("colour-depth", 2, 0, 3, 0);
-        if (vertex == ShaderSources.CoverageCascadeVert || vertex == ShaderSources.CoverageCascadeDissolveVert) return ("cascade", 1, 0, 0, 64);
-        if (vertex == ShaderSources.CoveragePointVert || vertex == ShaderSources.CoveragePointDissolveVert) return ("point", 2, 1, 0, 0);
-        if (vertex == ShaderSources.CoverageOutlineVert)
-            return (fragment == ShaderSources.TargetOutlineFullMaskFrag ? "full" : "visible", 2, 0, 0, 64);
-        return null;
-    }
+        "coverage.model-motion" or "coverage.model-dissolve-motion" => ("motion", 2, 0, 3, 0),
+        "coverage.model" or "coverage.model-dissolve" => ("colour-depth", 2, 0, 3, 0),
+        "coverage.cascade" or "coverage.cascade-dissolve" or "coverage.cascade-dissolve-inverted" => ("cascade", 1, 0, 0, 64),
+        "coverage.point" or "coverage.point-dissolve" or "coverage.point-dissolve-inverted" => ("point", 2, 1, 0, 0),
+        "coverage.outline-full" => ("full", 2, 0, 0, 64),
+        "coverage.outline-visible" => ("visible", 2, 0, 0, 64),
+        _ => null,
+    };
 }

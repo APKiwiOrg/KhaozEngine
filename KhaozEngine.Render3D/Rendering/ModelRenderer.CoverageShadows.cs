@@ -21,13 +21,15 @@ internal sealed partial class ModelRenderer
         if (_coverageCascadeLayout is null)
         {
             var factory = _gd.Factory;
+            var plain = Render3DShaderBundle.Get("coverage.cascade");
+            var dissolve = Render3DShaderBundle.Get("coverage.cascade-dissolve");
+            var inverted = Render3DShaderBundle.Get("coverage.cascade-dissolve-inverted");
             _coverageCascadeLayout = factory.CreateResourceLayout(new(new GpuResourceLayoutElement(
                 "VBlock", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, dynamic: true)));
-            // Pulled hosts follow the skinned path. Interior-cut bindings belong to rigid casters.
             _coverageCascadeShaders = new IGpuShaderSet[3];
-            _coverageCascadeShaders[0] = factory.CreateShadersFromSpirv(ShaderSources.CoverageCascadeVert, ShaderSources.ShadowDepthFrag, new(PreciseMath: true));
-            _coverageCascadeShaders[1] = factory.CreateShadersFromSpirv(ShaderSources.CoverageCascadeDissolveVert, ShaderSources.SkinnedShadowDepthDissolveFrag, new(PreciseMath: true));
-            _coverageCascadeShaders[2] = factory.CreateShadersFromSpirv(ShaderSources.CoverageCascadeDissolveVert, ShaderSources.SkinnedShadowDepthDissolveInvertedFrag, new(PreciseMath: true));
+            _coverageCascadeShaders[0] = factory.CreateShaders(plain);
+            _coverageCascadeShaders[1] = factory.CreateShaders(dissolve);
+            _coverageCascadeShaders[2] = factory.CreateShaders(inverted);
             _coverageCascadePipelines = new IGpuPipeline[3];
             for (int i = 0; i < 3; i++)
                 _coverageCascadePipelines[i] = factory.CreateGraphicsPipeline(new()
@@ -76,16 +78,5 @@ internal sealed partial class ModelRenderer
         _coveragePull.Bind(commands, 1, draw.BindingSlot);
         commands.Draw((uint)draw.CornerCount, 1, 0, 0);
         CoveragePullObserverForTests?.Invoke("cascade", new(draw));
-    }
-
-    void DisposeCoverageShadows(GpuRetireQueue? retired = null)
-    {
-        foreach (var pipeline in _coverageCascadePipelines) ResourceRetirement.Free(pipeline, retired);
-        foreach (var shaders in _coverageCascadeShaders) ResourceRetirement.Free(shaders, retired);
-        ResourceRetirement.Free(_coverageCascadeSet, retired); ResourceRetirement.Free(_coverageCascadeUniform, retired);
-        ResourceRetirement.Free(_coverageCascadeLayout, retired);
-        _coverageCascadePipelines = []; _coverageCascadeShaders = [];
-        _coverageCascadeSet = null; _coverageCascadeUniform = null; _coverageCascadeLayout = null;
-        _coverageCascadeImage = [];
     }
 }

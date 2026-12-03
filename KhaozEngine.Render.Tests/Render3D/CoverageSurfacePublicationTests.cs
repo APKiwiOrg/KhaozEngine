@@ -98,7 +98,8 @@ public sealed partial class CoverageSurfacePublicationTests
         Assert.Empty(f.Evidence); Assert.Null(f.History.SurfaceToken);
         Assert.Equal(CoverageFailureCode.UnsupportedAdapter, f.Scene.CoverageFailureFor(f.Host.Actor).Code);
         Assert.True(f.Commands.PipelineBinds.Count > 0);
-        Assert.DoesNotContain(f.Device.Resources.GraphicsPipelines, p => p.VertexGlsl.Contains("CoverageCurrent", StringComparison.Ordinal));
+        Assert.DoesNotContain(f.Device.Resources.GraphicsPipelines,
+            p => p.Program?.Id.StartsWith("coverage.", StringComparison.Ordinal) == true);
         f.Device.RefusePrecise = false;
         f.Begin(); f.Queue(30); f.Record(); f.Submit();
         Assert.Empty(f.Evidence); Assert.Null(f.History.SurfaceToken);
@@ -154,7 +155,7 @@ public sealed partial class CoverageSurfacePublicationTests
         Assert.True(last.DrawsBefore > first.DrawsBefore);
         Assert.Equal(expected, last.Data!.AsSpan(0, 64).ToArray());
         var pulled = commands.Bindings.Where(b => b.Pipeline is FakePipeline { Request: { } r }
-            && r.VertexGlsl.Contains("CoverageCurrent", StringComparison.Ordinal)).ToArray();
+            && r.Program?.Id is "coverage.model" or "coverage.model-dissolve").ToArray();
         Assert.NotEmpty(pulled);
         Assert.All(pulled, b => Assert.NotEqual(0u, b.Sets[0].DynamicOffset));
         f.Submission.Submit(commands);

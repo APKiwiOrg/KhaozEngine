@@ -181,7 +181,7 @@ namespace KhaozEngine.Tests.Gpu
         // Regression from hosted sync validation run 42367010085, VUID-vkCmdCopyBufferToImage-dstImage-07975.
         [Theory]
         [InlineData(GpuPixelFormat.R16G16B16A16Float, false, 8, 8)]
-        [InlineData(GpuPixelFormat.D32FloatS8UInt, true, 5, 4)]
+        [InlineData(GpuPixelFormat.D32FloatS8UInt, true, 4, 4)]
         public void MixedFormatUploads_AlignEachImageCopyToItsTexelBlock(
             GpuPixelFormat format, bool depthStencil, int payloadBytes, ulong alignment)
         {

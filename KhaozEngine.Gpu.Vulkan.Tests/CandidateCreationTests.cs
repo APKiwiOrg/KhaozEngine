@@ -55,6 +55,8 @@ public sealed partial class CandidateTests
             () => Assert.Equal(expected.SupportsCompute, actual.SupportsCompute),
             () => Assert.Equal(expected.SupportsShaderFloatControls, actual.SupportsShaderFloatControls),
             () => Assert.Equal(expected.MaxColorAttachments, actual.MaxColorAttachments),
+            () => Assert.Equal(expected.SupportsShadowMaps, actual.SupportsShadowMaps),
+            () => Assert.Equal(expected.SupportedMsaaSampleCounts, actual.SupportedMsaaSampleCounts),
             () => Assert.Equal(expected.MaxRenderTexture2DDimension, actual.MaxRenderTexture2DDimension),
             () => Assert.Equal(expected.MaxFragmentStorageBuffers, actual.MaxFragmentStorageBuffers),
             () => Assert.Equal(expected.MaxStorageBufferRangeBytes, actual.MaxStorageBufferRangeBytes));

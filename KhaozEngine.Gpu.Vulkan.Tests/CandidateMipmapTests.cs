@@ -48,14 +48,28 @@ public sealed partial class CandidateTests
     }
 
     [NativeTheory]
-    [InlineData(MipUsage, true)]
-    [InlineData(MipUsage | GpuTextureUsage.Cubemap, false)]
-    public void MipCreationRefusesArrayAndCubeViews(GpuTextureUsage usage, bool array)
+    [InlineData(MipUsage, 1u, true, 1u)]
+    [InlineData(MipUsage, 2u, false, 2u)]
+    [InlineData(MipUsage | GpuTextureUsage.Cubemap, 1u, false, 6u)]
+    [InlineData(MipUsage | GpuTextureUsage.Cubemap, 2u, false, 12u)]
+    public void MipGenerationKeepsEveryLayerDistinct(GpuTextureUsage usage, uint cubesOrLayers, bool array, uint layers)
     {
         using var device = Open();
-        AssertMipFeatureRefusal(() =>
-            device.Factory.CreateTexture(new(64, 64, MipFormat, usage, 7, isArray: array)));
-        using var control = device.Factory.CreateTexture(new(64, 64, MipFormat, MipUsage, 7));
+        using var texture = device.Factory.CreateTexture(new(2, 2, MipFormat, usage, 2, cubesOrLayers, isArray: array));
+        for (uint layer = 0; layer < layers; layer++)
+        {
+            byte red = (byte)(16 + 16 * layer);
+            byte[] pixels = [red, 10, 20, 255, red, 10, 20, 255, red, 10, 20, 255, red, 10, 20, 255];
+            device.UpdateTexture(texture, pixels, 0, 0, 2, 2, 0, layer);
+        }
+        using var commands = device.Factory.CreateCommandList();
+        using (GpuRecording.Open(device, commands, nameof(MipGenerationKeepsEveryLayerDistinct)))
+            commands.GenerateMipmaps(texture);
+        device.Submit(commands);
+
+        for (uint layer = 0; layer < layers; layer++)
+            Assert.Equal(new byte[] { (byte)(16 + 16 * layer), 10, 20, 255 },
+                GpuReadback.ToRgbaMip(device, texture, 1, layer, 1, 1));
         AssertValidated(device);
     }
 
@@ -64,11 +78,13 @@ public sealed partial class CandidateTests
     public void MipCreationRefusesMultisampling()
     {
         using var fixture = new CandidateFixture();
-        fixture.Invoke(CandidateFixture.Command.AttachmentProfile);
+        fixture.Invoke(CandidateFixture.Command.AdvertiseFourSamples);
         using var device = Open();
-        AssertMipFeatureRefusal(() => device.Factory.CreateTexture(
-            new(2, 2, MipFormat, MipUsage, 2, sampleCount: 4)));
-        using var control = device.Factory.CreateTexture(new(2, 2, MipFormat, MipUsage, 2));
+        using var control = device.Factory.CreateTexture(new(2, 2, MipFormat, MipUsage));
+        fixture.Invoke(CandidateFixture.Command.FailNextImageCreation);
+        AssertTextureFeatureRefusal(() => device.Factory.CreateTexture(
+            new(2, 2, MipFormat, MipUsage, sampleCount: 4)), MipFormat, MipUsage);
+        Assert.Throws<VulkanResultException>(() => device.Factory.CreateTexture(new(2, 2, MipFormat, MipUsage)));
         AssertValidated(device);
     }
 
@@ -114,8 +130,8 @@ public sealed partial class CandidateTests
         using var fixture = new CandidateFixture();
         fixture.Invoke((CandidateFixture.Command)feature);
         using var device = Open();
-        AssertMipFeatureRefusal(() =>
-            device.Factory.CreateTexture(new(64, 64, MipFormat, MipUsage, mipLevels: 7)));
+        AssertTextureFeatureRefusal(() =>
+            device.Factory.CreateTexture(new(64, 64, MipFormat, MipUsage, mipLevels: 7)), MipFormat, MipUsage);
         using var control = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             64, 64, MipFormat, GpuTextureUsage.Sampled));
         AssertValidated(device);
@@ -156,11 +172,13 @@ public sealed partial class CandidateTests
         AssertValidated(device);
     }
 
-    static void AssertMipFeatureRefusal(System.Action create)
+    static void AssertTextureFeatureRefusal(System.Action create, GpuPixelFormat format, GpuTextureUsage usage)
     {
         var refusal = Assert.Throws<VulkanFeatureException>(create);
-        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, refusal.Reason);
+        Assert.Equal(VulkanFeatureRefusal.TextureFormatUsageUnsupported, refusal.Reason);
         Assert.Equal(nameof(IGpuResourceFactory.CreateTexture), refusal.FeatureName);
+        Assert.Equal(format, refusal.Format);
+        Assert.Equal(usage, refusal.Usage);
     }
 
     static byte[] CheckerPixels(int size, uint level)

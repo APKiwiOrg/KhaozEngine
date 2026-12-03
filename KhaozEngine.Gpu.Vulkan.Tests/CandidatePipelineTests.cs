@@ -39,10 +39,8 @@ public sealed partial class CandidateTests
         using var pipeline = device.Factory.CreateGraphicsPipeline(desc);
 
         Assert.Empty(device.Capabilities.GetAttachmentUsages(unsupported)!);
-        var textureRefusal = Assert.Throws<VulkanFeatureException>(() =>
-            device.Factory.CreateTexture(new(2, 2, unsupported, depth)));
-        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, textureRefusal.Reason);
-        Assert.Equal(nameof(IGpuResourceFactory.CreateTexture), textureRefusal.FeatureName);
+        AssertTextureFeatureRefusal(() => device.Factory.CreateTexture(new(2, 2, unsupported, depth)),
+            unsupported, depth);
 
         desc.Outputs = new(unsupported, GpuPixelFormat.R8G8B8A8UNorm);
         var pipelineRefusal = Assert.Throws<VulkanFeatureException>(() => device.Factory.CreateGraphicsPipeline(desc));
@@ -53,7 +51,7 @@ public sealed partial class CandidateTests
 
     [NativeFact]
     [Trait("VulkanFixture", "Required")]
-    public void GraphicsPipelineRefusesMultisamplingOnCapableAdapter()
+    public void GraphicsPipelineUsesSupportedMultisampling()
     {
         using var fixture = new CandidateFixture();
         fixture.Invoke(CandidateFixture.Command.AttachmentProfile);
@@ -64,9 +62,7 @@ public sealed partial class CandidateTests
         using var singleSample = device.Factory.CreateGraphicsPipeline(desc);
 
         desc.Outputs = desc.Outputs.WithSampleCount(4);
-        var unsupported = Assert.Throws<VulkanFeatureException>(() => device.Factory.CreateGraphicsPipeline(desc));
-        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, unsupported.Reason);
-        Assert.Equal("Multisampling", unsupported.FeatureName);
+        using var multisample = device.Factory.CreateGraphicsPipeline(desc);
 
         desc.Outputs = desc.Outputs.WithSampleCount(3);
         var malformed = Assert.Throws<ArgumentOutOfRangeException>(() => device.Factory.CreateGraphicsPipeline(desc));
@@ -75,9 +71,9 @@ public sealed partial class CandidateTests
 
         shaders.Dispose();
         desc.Outputs = desc.Outputs.WithSampleCount(4);
-        var beforeNative = Assert.Throws<VulkanFeatureException>(() => device.Factory.CreateGraphicsPipeline(desc));
-        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, beforeNative.Reason);
-        Assert.Equal("Multisampling", beforeNative.FeatureName);
+        var disposed = Assert.Throws<GpuResourceOwnershipDisposedException>(() =>
+            device.Factory.CreateGraphicsPipeline(desc));
+        Assert.Equal(GpuResourceOwnershipRefusal.NativeHandleReleased, disposed.Reason);
         AssertValidated(device);
     }
 

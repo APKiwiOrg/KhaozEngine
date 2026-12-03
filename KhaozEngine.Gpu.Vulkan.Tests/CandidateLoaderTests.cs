@@ -122,6 +122,8 @@ public sealed partial class CandidateTests
         if (args.Length != 1) return 2;
         if (args[0].StartsWith("version-", StringComparison.Ordinal))
             return VerifyInstanceVersion(args[0]);
+        if (args[0].StartsWith("texture-probe-", StringComparison.Ordinal))
+            return VerifyTextureAdmission(args[0]);
         if (args[0] == "testkit-default")
         {
             _ = KhaozEngine.Gpu.TestKit.GpuTestGate.SkipReason();

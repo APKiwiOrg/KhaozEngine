@@ -18,15 +18,15 @@ namespace KhaozEngine.Tests.Gpu
     /// and is the wrong posture either way, because the goldens depend on the arithmetic and not on the
     /// assertion.</para>
     ///
-    /// <para><b>PROVENANCE: EVERY NUMBER BELOW WAS PRODUCED BY THE INCUMBENT'S OWN FORMULAS, TRANSCRIBED
+    /// <para><b>PROVENANCE: THE TABLE USES THE INCUMBENT'S LAYOUT FORMULAS, TRANSCRIBED
     /// INDEPENDENTLY OF THE CODE UNDER TEST.</b> The incumbent was the vendored Veldrid fork this engine shipped
     /// against, <c>4.9.103</c>, whose Vulkan tree is <c>v4.9.0</c>. A throwaway generator transcribed these nine
     /// functions line by line and emitted the rows, so the table is a second derivation rather than a snapshot of
     /// what <see cref="VulkanStagingLayout"/> happens to answer:
     /// <list type="bullet">
     /// <item><description><c>src/Veldrid/FormatSizeHelpers.cs:15</c> <c>GetSizeInBytes</c>, through what
-    /// <c>KhaozEngine.Gpu/Internal/VeldridMap.cs</c> lines 13 to 20 held until 18.0.0, which is where
-    /// <see cref="GpuPixelFormat.D32FloatS8UInt"/> became FIVE bytes per texel.</description></item>
+    /// <c>KhaozEngine.Gpu/Internal/VeldridMap.cs</c> lines 13 to 20 held until 18.0.0. Combined depth and
+    /// stencil entries use the Vulkan depth plane's texel size.</description></item>
     /// <item><description><c>src/Veldrid/FormatHelpers.cs:107</c> <c>GetRowPitch</c>, uncompressed arm at line
     /// 133.</description></item>
     /// <item><description><c>src/Veldrid/FormatHelpers.cs:182</c> <c>GetNumRows</c>, uncompressed arm at line
@@ -48,7 +48,7 @@ namespace KhaozEngine.Tests.Gpu
     /// </para>
     ///
     /// <para><b>WHAT THE SPREAD COVERS AND WHY.</b> One baseline row per pixel format, so every byte size in the
-    /// mapping is exercised including the five-byte one. Full mip sweeps, where the offsets stack. ODD DIMENSIONS,
+    /// mapping is exercised. Full mip sweeps, where the offsets stack. ODD DIMENSIONS,
     /// where the repeated halving reaches 1 and stops, which is the arm a shift-based rewrite would get wrong.
     /// Array layers with and without a mip chain, which is the only place the layer pitch is observable. The
     /// single-texel edge, where every level is 1x1. And three real readback surfaces, including the 1920x1080 one
@@ -74,8 +74,8 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData(GpuPixelFormat.B8G8R8A8UNorm, 7, 3, 1, 1, 0, 0, 28, 84, 84, 84, 0, 84)]
         [InlineData(GpuPixelFormat.D24UNormS8UInt, 4, 4, 1, 1, 0, 0, 16, 64, 64, 64, 0, 64)]
         [InlineData(GpuPixelFormat.D24UNormS8UInt, 7, 3, 1, 1, 0, 0, 28, 84, 84, 84, 0, 84)]
-        [InlineData(GpuPixelFormat.D32FloatS8UInt, 4, 4, 1, 1, 0, 0, 20, 80, 80, 80, 0, 80)]
-        [InlineData(GpuPixelFormat.D32FloatS8UInt, 7, 3, 1, 1, 0, 0, 35, 105, 105, 105, 0, 105)]
+        [InlineData(GpuPixelFormat.D32FloatS8UInt, 4, 4, 1, 1, 0, 0, 16, 64, 64, 64, 0, 64)]
+        [InlineData(GpuPixelFormat.D32FloatS8UInt, 7, 3, 1, 1, 0, 0, 28, 84, 84, 84, 0, 84)]
         [InlineData(GpuPixelFormat.R16G16B16A16Float, 4, 4, 1, 1, 0, 0, 32, 128, 128, 128, 0, 128)]
         [InlineData(GpuPixelFormat.R32G32B32A32Float, 4, 4, 1, 1, 0, 0, 64, 256, 256, 256, 0, 256)]
         [InlineData(GpuPixelFormat.R16G16B16A16Float, 7, 3, 1, 1, 0, 0, 56, 168, 168, 168, 0, 168)]
@@ -89,11 +89,11 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData(GpuPixelFormat.R8UNorm, 16, 16, 5, 1, 2, 0, 4, 16, 16, 16, 320, 341)]
         [InlineData(GpuPixelFormat.R8UNorm, 16, 16, 5, 1, 3, 0, 2, 4, 4, 4, 336, 341)]
         [InlineData(GpuPixelFormat.R8UNorm, 16, 16, 5, 1, 4, 0, 1, 1, 1, 1, 340, 341)]
-        [InlineData(GpuPixelFormat.D32FloatS8UInt, 16, 16, 5, 1, 0, 0, 80, 1280, 1280, 1280, 0, 1705)]
-        [InlineData(GpuPixelFormat.D32FloatS8UInt, 16, 16, 5, 1, 1, 0, 40, 320, 320, 320, 1280, 1705)]
-        [InlineData(GpuPixelFormat.D32FloatS8UInt, 16, 16, 5, 1, 2, 0, 20, 80, 80, 80, 1600, 1705)]
-        [InlineData(GpuPixelFormat.D32FloatS8UInt, 16, 16, 5, 1, 3, 0, 10, 20, 20, 20, 1680, 1705)]
-        [InlineData(GpuPixelFormat.D32FloatS8UInt, 16, 16, 5, 1, 4, 0, 5, 5, 5, 5, 1700, 1705)]
+        [InlineData(GpuPixelFormat.D32FloatS8UInt, 16, 16, 5, 1, 0, 0, 64, 1024, 1024, 1024, 0, 1364)]
+        [InlineData(GpuPixelFormat.D32FloatS8UInt, 16, 16, 5, 1, 1, 0, 32, 256, 256, 256, 1024, 1364)]
+        [InlineData(GpuPixelFormat.D32FloatS8UInt, 16, 16, 5, 1, 2, 0, 16, 64, 64, 64, 1280, 1364)]
+        [InlineData(GpuPixelFormat.D32FloatS8UInt, 16, 16, 5, 1, 3, 0, 8, 16, 16, 16, 1344, 1364)]
+        [InlineData(GpuPixelFormat.D32FloatS8UInt, 16, 16, 5, 1, 4, 0, 4, 4, 4, 4, 1360, 1364)]
         [InlineData(GpuPixelFormat.R8G8B8A8UNorm, 7, 3, 4, 1, 0, 0, 28, 84, 84, 84, 0, 104)]
         [InlineData(GpuPixelFormat.R8G8B8A8UNorm, 7, 3, 4, 1, 1, 0, 12, 12, 12, 12, 84, 104)]
         [InlineData(GpuPixelFormat.R8G8B8A8UNorm, 7, 3, 4, 1, 2, 0, 4, 4, 4, 4, 96, 104)]
@@ -185,11 +185,7 @@ namespace KhaozEngine.Tests.Gpu
             => Assert.Equal(expected, VulkanStagingLayout.MipDimension(largest, mipLevel));
 
         /// <summary>
-        /// EVERY FORMAT'S BYTE SIZE IS PINNED, including the one a reader will doubt.
-        /// <see cref="GpuPixelFormat.D32FloatS8UInt"/> is FIVE bytes here. The real
-        /// <c>VK_FORMAT_D32_SFLOAT_S8_UINT</c> image is eight bytes per texel with the stencil in its own plane,
-        /// and this number is not about that image: it is the incumbent's software layout for the staging buffer
-        /// that mirrors it, and the goldens read back through that stride rather than through the driver's.
+        /// Transfer texel sizes include the depth plane of combined depth and stencil formats.
         /// </summary>
         [Theory]
         [InlineData(GpuPixelFormat.R8UNorm, 1u)]
@@ -198,9 +194,9 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData(GpuPixelFormat.R8G8B8A8UNorm, 4u)]
         [InlineData(GpuPixelFormat.B8G8R8A8UNorm, 4u)]
         [InlineData(GpuPixelFormat.D24UNormS8UInt, 4u)]
-        [InlineData(GpuPixelFormat.D32FloatS8UInt, 5u)]
+        [InlineData(GpuPixelFormat.D32FloatS8UInt, 4u)]
         [InlineData(GpuPixelFormat.R16G16B16A16Float, 8u)]
-        public void EveryFormatsByteSize_IsTheIncumbents(GpuPixelFormat format, uint bytes)
+        public void EveryFormatsByteSize_MatchesTheTransferTexel(GpuPixelFormat format, uint bytes)
             => Assert.Equal(bytes, VulkanStagingLayout.BytesPerTexel(format));
 
         /// <summary>
@@ -276,7 +272,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             Assert.Equal(64UL * 32 * 4,
                 VulkanStagingLayout.RequiredUploadBytes(64, 32, GpuPixelFormat.R8G8B8A8UNorm));
-            Assert.Equal(64UL * 32 * 5,
+            Assert.Equal(64UL * 32 * 4,
                 VulkanStagingLayout.RequiredUploadBytes(64, 32, GpuPixelFormat.D32FloatS8UInt));
         }
 

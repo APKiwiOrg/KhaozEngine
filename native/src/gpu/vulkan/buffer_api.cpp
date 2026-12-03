@@ -54,7 +54,10 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_update(khaoz_gpu_handle owner, khaoz_gp
         try {
             work->upload_all_uniform_frames(target, offset, data, length);
             work->end();
-            device.submit(work);
+            device.submit(lock, work, [&] {
+                registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER);
+                require_unmapped(*target, id);
+            });
         } catch (...) {
             target.reset();
             device.release_child(lock, std::move(work));

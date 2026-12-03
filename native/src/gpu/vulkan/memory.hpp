@@ -26,8 +26,8 @@ class buffer {
 
     void write(uint32_t offset, const void* data, uint32_t length);
     void read(uint32_t offset, void* data, uint32_t length);
-    void* map(uint32_t mode);
-    void unmap();
+    void* map(uint32_t mode, bool publish = true);
+    void unmap(bool retire = true);
     void reserve_map(uint32_t mode) noexcept;
     void cancel_map() noexcept { map_state_.store(0); }
     bool has_mapping() const noexcept;

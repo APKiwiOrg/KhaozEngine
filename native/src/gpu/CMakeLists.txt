@@ -36,7 +36,8 @@ if(BUILD_TESTING)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuFrameBoundary "--test-case=${case}")
     endforeach()
-    foreach(case CounterReadDoesNotTakeTheRegistryGate CounterReadPreservesRefusedOutput CounterReadRejectsAnOldGeneration)
+    foreach(case CounterReadDoesNotTakeTheRegistryGate CounterReadPreservesRefusedOutput CounterReadRejectsAnOldGeneration
+        CounterReadDoesNotTakeTheDeviceGates CounterReadPreservesHistoryAcrossFaultAndLoss)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuCounterContract "--test-case=${case}")
     endforeach()
@@ -199,7 +200,9 @@ if(BUILD_TESTING)
         ComputeDispatchRequiresPipelineAndUsesTheDeviceLimit ComputeSetRequiresAStorageViewForAStorageImage
         ComputeWritableBufferCanAlsoBindReadOnly ComputeDynamicWindowChecksTheRotatedFrameSegment)
     if(UNIX)
-        target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_activity.cpp)
+        target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_activity.cpp ../../tests/test_gpu_timestamp_drain.cpp)
+        add_gpu_case(gpu.Wait.TimestampDrainDoesNotConsumeALaterSubmission Wait
+            TimestampDrainDoesNotConsumeALaterSubmission khaoz_native_tests)
         add_gpu_case(gpu.Wait.BoundedCallsCompleteInsidePeerRelease Wait BoundedCallsCompleteInsidePeerRelease khaoz_native_tests)
         add_gpu_case(gpu.Wait.TeardownWaitsForRejectedUploadCleanup Wait TeardownWaitsForRejectedUploadCleanup khaoz_native_tests)
         target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp ../../tests/test_gpu_wait_admission.cpp ../../tests/test_gpu_counters.cpp
@@ -227,7 +230,7 @@ if(BUILD_TESTING)
         target_link_libraries(khaoz_gpu_wait_fixture PRIVATE khaoz_native_gpu_deps khaoz_native_warnings Threads::Threads)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_gpu_suite(Wait CountersCountOnlyDrainsThatWait CountersCountOnlyBusyUniformRingBoundaries
-            CountersTrackOnlyDeferredDeviceUniformWritesUntilRetirement CountersAreReadableWhileTheDriverParksASubmission
+            CountersTrackOnlyDeferredDeviceUniformWritesUntilRetirement CountersCountOrdinaryReadMapsAndExcludeWritesAndFenceProbes
             GraphicsPipelinesSharePipelineLayoutBySetList GraphicsPipelineUsesCompiledStagesAndRenderingFormats
             DepthStencilClearKeepsSeparateStoreActions AttachmentInitializationClearsAllMipsAndLayers
             GraphicsPipelineUsesSupportedMultisampling ShadowMapsRequireTheWorkingDepthAttachment

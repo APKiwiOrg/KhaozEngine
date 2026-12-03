@@ -160,7 +160,7 @@ struct fence {
 };
 
 struct submission_admission {
-    std::unique_lock<std::mutex>& queue;
+    std::unique_lock<gpu::observed_mutex>& queue;
     device_state_lock& state;
 };
 
@@ -261,7 +261,7 @@ class device final : public gpu::backend_device {
     }
 
     gpu::observed_mutex mutex;
-    std::mutex submission_gate;
+    gpu::observed_mutex submission_gate;
     uniform_frames uniforms;
     VolkDeviceTable api{};
     VkDevice handle{};

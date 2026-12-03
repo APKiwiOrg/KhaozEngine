@@ -1,7 +1,5 @@
 #include "gpu_wait_control.hpp"
 
-#include <future>
-
 namespace {
 using namespace khaoz::gpu::test;
 using khaoz::gpu::abi_u32;
@@ -114,26 +112,44 @@ TEST_SUITE("GpuWait") {
         device.verify_and_close();
     }
 
-    TEST_CASE("CountersAreReadableWhileTheDriverParksASubmission") {
+    TEST_CASE("CountersCountOrdinaryReadMapsAndExcludeWritesAndFenceProbes") {
         const wait_control control;
         headless device;
+        const auto staging = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STAGING));
+        const auto fence = device.fence();
         const auto commands = device.recording();
+        constexpr uint32_t value = 7;
+        ok(khaoz_gpu_commands_update_buffer(device.id, commands, staging, 0, &value, sizeof(value), nullptr));
         ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
-        control.invoke(gpu_fixture_command::hold_submit);
-        auto pending =
-            std::async(std::launch::async, [&] { return khaoz_gpu_submit(device.id, commands, nullptr, 0, nullptr); });
-        control.invoke(gpu_fixture_command::await_submit);
-        khaoz_gpu_device_counters sampled{};
-        sampled.size = sizeof(sampled);
-        sampled.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
-        const auto status = khaoz_gpu_device_read_counters(device.id, &sampled, nullptr);
-        control.invoke(gpu_fixture_command::release_submit);
-        ok(pending.get());
-        ok(status);
-        CHECK(sampled.drain_count == 0);
-        CHECK(sampled.backpressure_stall_count == 0);
-        CHECK(sampled.off_timeline_deferred == 0);
-        drain(device);
+        ok(khaoz_gpu_submit(device.id, commands, &fence, 1, nullptr));
+
+        auto mode = KHAOZ_GPU_MAP_READ;
+        SUBCASE("read") {}
+        SUBCASE("read-write") { mode = KHAOZ_GPU_MAP_READ_WRITE; }
+        SUBCASE("write") { mode = KHAOZ_GPU_MAP_WRITE; }
+
+        uint32_t destination{};
+        uint32_t completed{};
+        ok(khaoz_gpu_buffer_try_read(device.id, staging, fence, 0, &destination, sizeof(destination), &completed,
+                                     nullptr));
+        CHECK(completed == 0);
+        CHECK(destination == 0);
+        CHECK(counters(device).drain_count == 0);
+
+        void* mapped{};
+        ok(khaoz_gpu_buffer_map(device.id, staging, abi_u32(mode), &mapped, nullptr));
+        REQUIRE(mapped != nullptr);
+        const auto observed = counters(device);
+        if (mode == KHAOZ_GPU_MAP_WRITE) {
+            CHECK(observed.drain_count == 0);
+            CHECK(observed.drain_ns == 0);
+        } else {
+            CHECK(observed.drain_count == 1);
+            CHECK(observed.drain_ns > 0);
+        }
+        ok(khaoz_gpu_buffer_unmap(device.id, staging, nullptr));
+        ok(khaoz_gpu_fence_signaled(device.id, fence, &completed, nullptr));
+        CHECK(completed == 1);
         device.verify_and_close();
     }
 }

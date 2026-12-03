@@ -166,8 +166,9 @@ khaoz::gpu::test::mipmap_observer mipmaps;
 khaoz::gpu::test::portability_profile portability;
 khaoz::gpu::test::pipeline_executable_profile executables;
 khaoz::gpu::test::timestamp_wait_profile timestamps;
-bool hold_fault_counter{};
-bool fault_counter_entered{};
+bool hold_counter{};
+bool return_fault_after_counter{};
+bool counter_entered{};
 bool lose_timestamp_read{};
 struct shader_modes {
     uint32_t observed;
@@ -310,11 +311,12 @@ VKAPI_ATTR VkResult VKAPI_CALL wait(VkDevice device, const VkSemaphoreWaitInfo* 
 VKAPI_ATTR VkResult VKAPI_CALL counter(VkDevice device, VkSemaphore semaphore, uint64_t* value) {
     {
         std::unique_lock lock(control);
-        if (hold_fault_counter && !fault_counter_entered) {
-            fault_counter_entered = true;
+        if (hold_counter && !counter_entered) {
+            counter_entered = true;
             changed.notify_all();
-            changed.wait(lock, [] { return !hold_fault_counter; });
-            return VK_ERROR_DEVICE_LOST;
+            changed.wait(lock, [] { return !hold_counter; });
+            if (return_fault_after_counter)
+                return VK_ERROR_DEVICE_LOST;
         }
     }
     if (lose_counter.exchange(false))
@@ -1530,15 +1532,17 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::observe_timestamp_tail:
         timestamps.arm();
         break;
+    case gpu_fixture_command::hold_completion_counter:
     case gpu_fixture_command::hold_fault_counter:
-        hold_fault_counter = true;
-        fault_counter_entered = false;
+        hold_counter = true;
+        return_fault_after_counter = command == gpu_fixture_command::hold_fault_counter;
+        counter_entered = false;
         break;
     case gpu_fixture_command::await_fault_counter:
-        changed.wait(lock, [] { return fault_counter_entered; });
+        changed.wait(lock, [] { return counter_entered; });
         break;
     case gpu_fixture_command::release_fault_counter:
-        hold_fault_counter = false;
+        hold_counter = false;
         changed.notify_all();
         break;
     case gpu_fixture_command::lose_next_timestamp_read:

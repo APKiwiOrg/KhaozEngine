@@ -175,4 +175,5 @@ enum class gpu_fixture_command : uint8_t {
     teardown_waiting,
     await_wait_or_retirement,
     permit_retirement,
+    hold_completion_counter,
 };

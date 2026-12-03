@@ -216,8 +216,10 @@ The core thread-local error buffer also carries a human-readable diagnostic.
 
 `khaoz_gpu_device_read_counters` samples the headless Vulkan device from any thread without a
 registry or device lock or a driver call. Initialize the output size and version before the call.
-It reports cumulative drain and ring-stall counts and nanoseconds. Drains poll the submitted
-cutoff and count waits for work still outstanding. A frame boundary waits outside the device
+It reports cumulative drain and ring-stall counts and nanoseconds while the device token is live,
+including after a fault or device loss. Explicit drains and ordinary read maps poll the submitted
+cutoff and count waits for work still outstanding. Write-only maps and fenced probes leave the
+drain pair unchanged. A frame boundary waits outside the device
 and submission gates when the next uniform segment is busy. A device-level uniform update
 counts each busy inactive segment whose write the GPU queue orders after earlier work. The
 outstanding gauge falls when the upload submission retires. Each atomic reading is whole.
@@ -464,9 +466,9 @@ mutex to wake teardown. The condition variable preserves the Windows runtime imp
 floor. Teardown drops the state gate before waiting and rechecks the count under that
 gate before detaching children and releasing the remaining resources.
 
-On MoltenVK an unbounded drain covering timestamp work waits with `vkDeviceWaitIdle` to
-include host query publication. Successful drains collect recordings through their captured
-timeline value. Driver submission and destruction run as CPU work outside the wait budget.
+On MoltenVK an unbounded drain covering timestamp work holds queue admission from the cutoff
+probe through `vkDeviceWaitIdle` for host query publication. Successful drains collect recordings
+through their captured timeline value. Driver submission and destruction run as CPU work outside the wait budget.
 Finite drains leave validation delivery for a blocking call. Fence polls and fenced buffer readback
 return not-ready if the registry or device is busy. Buffer readback validates token generations,
 ownership, the staging window and device fault status before trying either lock. A busy buffer

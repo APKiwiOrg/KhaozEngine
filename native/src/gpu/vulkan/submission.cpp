@@ -191,27 +191,20 @@ bool device::drain(submission_admission admission, uint64_t timeout_ns) {
         return false;
     const timeline_wait request{submitted_.load(), timeout_ns};
     auto* counter = counters_ != nullptr ? &counters_->drains : nullptr;
-    const bool needs_timestamp_idle = physical.moltenvk && timestamp_host_work_ && unbounded;
-    admission.queue.unlock();
-    if ((counter != nullptr || needs_timestamp_idle) && request.cutoff > completed())
-        query_completion(request.cutoff);
-
-    if (needs_timestamp_idle) {
-        admission.queue.lock();
-        if (timestamp_host_work_) {
-            require_live();
-            // MoltenVK publishes host query availability after signaling the timeline.
-            const bool measure = counter != nullptr && request.cutoff > completed();
-            const auto start = measure ? gpu::wait_counter::clock::now() : gpu::wait_counter::clock::time_point{};
-            const auto result = api.vkDeviceWaitIdle(handle);
-            if (measure)
-                counter->record(start);
-            queue_check(result, {"vkDeviceWaitIdle", "Could not complete host timestamp queries"});
-            timestamp_host_work_ = false;
-            observe_completion(request.cutoff);
-        }
-        admission.queue.unlock();
+    if (physical.moltenvk && timestamp_host_work_ && unbounded) {
+        // Host query publication requires device idle under the same queue admission as the cutoff.
+        if (request.cutoff > completed())
+            query_completion(request.cutoff);
+        const bool measure = counter != nullptr && request.cutoff > completed();
+        const auto start = measure ? gpu::wait_counter::clock::now() : gpu::wait_counter::clock::time_point{};
+        const auto result = api.vkDeviceWaitIdle(handle);
+        if (measure)
+            counter->record(start);
+        queue_check(result, {"vkDeviceWaitIdle", "Could not complete host timestamp queries"});
+        timestamp_host_work_ = false;
+        observe_completion(request.cutoff);
     }
+    admission.queue.unlock();
     return wait_and_release(request, counter);
 }
 
@@ -231,7 +224,9 @@ void* device::map_staging(submission_admission admission, std::shared_ptr<buffer
         lease.reset();
         throw;
     }
-    const auto cutoff = request.mode == gpu::abi_u32(KHAOZ_GPU_MAP_WRITE) ? lease->last_use : submitted_.load();
+    const bool reads = request.mode != gpu::abi_u32(KHAOZ_GPU_MAP_WRITE);
+    const auto cutoff = reads ? submitted_.load() : lease->last_use;
+    auto* counter = reads && counters_ != nullptr ? &counters_->drains : nullptr;
     lease->reserve_map(request.mode);
     gpu::registry().set_map(request.id, request.mode);
     admission.state.unlock();
@@ -239,7 +234,7 @@ void* device::map_staging(submission_admission admission, std::shared_ptr<buffer
 
     void* data{};
     try {
-        if (!wait_and_release({cutoff, forever}))
+        if (!wait_and_release({cutoff, forever}, counter))
             gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "Could not drain GPU work before mapping",
                         request.id);
         require_live();
@@ -274,6 +269,8 @@ bool device::wait_for_timeline(timeline_wait request, gpu::wait_counter* counter
 }
 
 bool device::wait_and_release(timeline_wait request, gpu::wait_counter* counter) {
+    if (counter != nullptr && request.cutoff > completed())
+        query_completion(request.cutoff);
     if (!wait_for_timeline(request, request.timeout_ns == 0 ? nullptr : counter))
         return false;
     const auto access =

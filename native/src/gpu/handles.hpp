@@ -17,12 +17,7 @@ class handles {
     }
 
     khaoz_gpu_device_counters read_counters(khaoz_gpu_handle device) const {
-        const auto record = inspect(0, device, KHAOZ_GPU_KIND_DEVICE);
-        if (!record.has(handle_flag::counters))
-            refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Device counters are unavailable", device);
-        if (auto snapshot = slots_.read_counters(device))
-            return *snapshot;
-        refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The GPU device has been released", device);
+        return read_counters(device, [] {});
     }
 
     template <class T> khaoz_gpu_handle add(khaoz_gpu_handle owner, khaoz_gpu_kind kind, std::shared_ptr<T> value) {
@@ -126,12 +121,12 @@ class handles {
         const auto loss = update.lost ? static_cast<uint16_t>(handle_flag::device_lost) : 0u;
         auto& properties = slots_.properties(id);
         auto current = properties.load();
-        const auto failure = (uint64_t{update.value} << 32u) | loss | abi_u32(KHAOZ_GPU_KIND_DEVICE);
+        const auto failure = (uint64_t{update.value} << 32u) | loss;
         do {
             if ((current & static_cast<uint16_t>(handle_flag::device_lost)) != 0 ||
                 (!update.lost && (current >> 32u) != 0))
                 return;
-        } while (!properties.compare_exchange_weak(current, failure));
+        } while (!properties.compare_exchange_weak(current, failure | static_cast<uint32_t>(current)));
     }
 
     std::shared_ptr<void> remove(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
@@ -149,6 +144,16 @@ class handles {
 
   private:
     friend class registry_test_access;
+    khaoz_gpu_device_counters read_counters(khaoz_gpu_handle device, auto before_sample) const {
+        const auto record = inspect(0, device, KHAOZ_GPU_KIND_DEVICE);
+        if (!record.has(handle_flag::counters))
+            refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Device counters are unavailable", device);
+        before_sample();
+        if (auto snapshot = slots_.read_counters(device))
+            return *snapshot;
+        refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The GPU device has been released", device);
+    }
+
     observed_mutex mutex_;
     handle_slots slots_;
 };

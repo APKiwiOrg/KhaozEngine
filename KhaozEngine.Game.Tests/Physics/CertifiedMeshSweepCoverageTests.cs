@@ -19,16 +19,14 @@ public sealed class CertifiedMeshSweepCoverageTests
         var mesh = CertifiedMeshSweepTests.Quad();
         var start = new Vector3(-0.5f, 2, -0.25f);
         var delta = new Vector3(0, -4, 0);
-        using var oracle = new BepuPhysicsWorld(Vector3.Zero);
-        StaticHandle reference = oracle.AddStatic(mesh, Pose.Identity);
-        var expected = CertifiedSweepExactOracle.TriangleEntry(oracle, reference, 0, start, 0.25f, 0.5f, delta);
+        var expected = CertifiedSweepExactOracle.TriangleEntry(mesh.Vertices[mesh.Indices[0]],
+            mesh.Vertices[mesh.Indices[1]], mesh.Vertices[mesh.Indices[2]], Pose.Identity, start, 0.25f, 0.5f, delta);
         Assert.InRange(1.25, expected.Lower, expected.Upper);
 
         using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
         StaticHandle far = world.AddStatic(mesh, Pose.At(new(100, 0, 0)));
         world.AddStatic(mesh, Pose.Identity);
-        using var view = world.CreateQueryViewExcludingStatics([far]);
-        HitContains(BepuCertifiedCapsuleSweepTests.Read(view, Pose.At(start), delta), 1.25, 1.25);
+        HitContains(Read(world, start, delta, exclusions: [far]), 1.25, 1.25);
     }
 
     [Fact]

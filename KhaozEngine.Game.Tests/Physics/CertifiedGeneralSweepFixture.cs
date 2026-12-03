@@ -1,15 +1,11 @@
 using System;
-using System.Collections.Generic;
 using System.Numerics;
-using BepuPhysics.Collidables;
-using BepuSim = BepuPhysics.Simulation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
-internal static class CertifiedGeneralSweepFixture
+internal static partial class CertifiedGeneralSweepFixture
 {
     internal static ConvexHullShape OverFaceCapHull()
     {
@@ -25,17 +21,10 @@ internal static class CertifiedGeneralSweepFixture
         return new(points);
     }
 
-    internal static StaticHandle AddOverFaceCapHull(BepuPhysicsWorld world, Pose pose)
-    {
-        StaticHandle handle = world.AddStatic(OverFaceCapHull(), pose);
-        var shapes = Sim(world).Shapes;
-        var root = Static(world, handle).Shape;
-        var leaf = shapes.GetShape<Compound>(root.Index).Children[0].ShapeIndex;
-        Assert.Equal(257, shapes.GetShape<ConvexHull>(leaf.Index).FaceToVertexIndicesStart.Length);
-        return handle;
-    }
+    internal static StaticHandle AddOverFaceCapHull(IPhysicsWorld world, Pose pose) =>
+        world.AddStatic(OverFaceCapHull(), pose);
 
-    internal static CapsuleSweepResult Read(BepuPhysicsWorld world, Vector3 centre, Vector3 delta,
+    internal static CapsuleSweepResult Read(IPhysicsWorld world, Vector3 centre, Vector3 delta,
         float radius = 0.25f, float length = 1f, QueryFilter filter = default,
         bool useDimensions = false, StaticHandle[]? exclusions = null)
     {
@@ -43,25 +32,15 @@ internal static class CertifiedGeneralSweepFixture
         object receiver = (object?)view ?? world;
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)receiver).AcquireQueryReadLease();
         lease.AssertCurrent();
+        Assert.Same(receiver is IPhysicsWorldQueryView selected ? selected.SourceWorld : receiver, lease.SourceWorld);
         CapsuleSweepResult result = useDimensions
             ? ((IPhysicsCapsuleGeometryQueries)receiver).SweepCapsuleCertified(new CapsuleQueryDimensions(radius, length),
                 Pose.At(centre), delta, filter)
-            : ((IPhysicsCapsuleSweep)receiver).SweepCapsuleCertified(new CapsuleShape(radius, length),
+            : Assert.IsAssignableFrom<IPhysicsCapsuleSweep>(receiver).SweepCapsuleCertified(new CapsuleShape(radius, length),
                 Pose.At(centre), delta, filter);
         lease.AssertCurrent();
         return result;
     }
-
-    internal static BepuSim Sim(BepuPhysicsWorld world) => world.SimulationForTests;
-    internal static (BepuPhysics.StaticHandle Handle, TypedIndex Shape) Static(BepuPhysicsWorld world, StaticHandle handle) =>
-        world.StaticHandlesForTests[handle.Value];
-
-    internal static void Mutate(BepuPhysicsWorld world, Action<BepuSim> mutation, int? changedStatic = null) =>
-        world.MutateForTests(mutation, changedStatic);
-
-    internal static StaticHandle Install(BepuPhysicsWorld world, BoxShape shape, Pose pose,
-        Action<BepuSim, BepuPhysics.StaticHandle> beforePublication) =>
-        world.InstallForTests(shape, pose, beforePublication);
 
     internal static void Clear(CapsuleSweepResult result, float representedLength)
     {

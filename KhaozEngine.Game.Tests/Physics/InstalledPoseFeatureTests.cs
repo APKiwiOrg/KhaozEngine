@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
 using Xunit;
@@ -13,16 +14,19 @@ public class InstalledPoseFeatureTests
     internal static Quaternion Tilt => new(0, 0, 0.6f, 0.8f);
     internal static Quaternion ThreeDimensional => new(0.5f, 0.5f, 0.5f, 0.5f + 1f / (1 << 22));
 
-    // Seven installed box rows. Complete is required only after both independent forward proofs.
+    public static IEnumerable<object[]> IdentityBoxRows() =>
+        PhysicsBackendWorlds.WithBackends([["exact-identity-control"]]);
+
     [Theory]
-    [InlineData("near-w")]
-    [InlineData("yaw")]
-    [InlineData("tilt")]
-    [InlineData("three-dimensional")]
-    [InlineData("translated-yaw")]
-    [InlineData("large-frame-tilt")]
-    [InlineData("exact-identity-control")]
-    public void InstalledBoxRobustFaceInteriorPublishesUnchangedErrorBounds(string row)
+    [InlineData("near-w", false)]
+    [InlineData("yaw", false)]
+    [InlineData("tilt", false)]
+    [InlineData("three-dimensional", false)]
+    [InlineData("translated-yaw", false)]
+    [InlineData("large-frame-tilt", false)]
+    [MemberData(nameof(IdentityBoxRows))]
+    [Trait("Category", "PhysicsParity")]
+    public void InstalledBoxRobustFaceInteriorPublishesUnchangedErrorBounds(string row, bool candidate)
     {
         Quaternion q;
         Vector3 translation = Vector3.Zero, proposal, inward;
@@ -58,12 +62,19 @@ public class InstalledPoseFeatureTests
             default: throw new ArgumentOutOfRangeException(nameof(row));
         }
         Assert.True(InBand(q));
-        InstalledPoseSourceChecks.Coefficients(q);
-        InstalledPoseSourceChecks.PointOperations(q, translation, new Vector3(0, 1.25f, 0));
+        if (!candidate)
+        {
+            InstalledPoseSourceChecks.Coefficients(q);
+            InstalledPoseSourceChecks.PointOperations(q, translation, new Vector3(0, 1.25f, 0));
+        }
         V t = V.From(translation);
         Face real = BoxTop(Real(q), t, proposal);
         Face represented = BoxTop(Represented(q), t, proposal);
-        using var scene = new InstalledPoseScene(new BoxShape(Vector3.One), new Pose(translation, q));
+        var shape = new BoxShape(Vector3.One);
+        var pose = new Pose(translation, q);
+        using var scene = candidate
+            ? new InstalledPoseScene(PhysicsBackendWorlds.Create(candidate, Vector3.Zero), shape, pose)
+            : new InstalledPoseScene(shape, pose);
         scene.CheckTargetRay(proposal, inward);
         scene.AssertComplete(proposal, real, represented);
     }

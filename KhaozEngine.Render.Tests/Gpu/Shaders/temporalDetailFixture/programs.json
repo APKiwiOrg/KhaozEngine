@@ -1,0 +1,945 @@
+{
+  "programs": [
+    {
+      "id": "temporalDetailFixture.transport",
+      "source": "detail.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_TRANSPORT": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1",
+              "KHAOZ_TEMPORAL_METAL_FUSE_REMAINDER": "1"
+            }
+          }
+        },
+        {
+          "name": "narrower",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_TRANSPORT": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1",
+              "KHAOZ_TEMPORAL_METAL_FUSE_REMAINDER": "1"
+            }
+          }
+        },
+        {
+          "name": "wider",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_TRANSPORT": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "31"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1",
+              "KHAOZ_TEMPORAL_METAL_FUSE_REMAINDER": "1"
+            }
+          }
+        },
+        {
+          "name": "original",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_TRANSPORT": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1",
+              "KHAOZ_TEMPORAL_METAL_FUSE_REMAINDER": "1"
+            }
+          }
+        },
+        {
+          "name": "marks-only",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_TRANSPORT": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1",
+              "KHAOZ_TEMPORAL_METAL_FUSE_REMAINDER": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.classify",
+      "source": "detail.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "narrower",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_CLASSIFY": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_FINE_VALIDITY": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "wider",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_CLASSIFY": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "31"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "original",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_CLASSIFY": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "marks-only",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_CLASSIFY": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.classify-store",
+      "source": "detail.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "narrower",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_CLASSIFY": "1",
+            "KHAOZ_TEMPORAL_FINE_STORE": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_FINE_VALIDITY": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "wider",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_CLASSIFY": "1",
+            "KHAOZ_TEMPORAL_FINE_STORE": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "31"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "original",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_CLASSIFY": "1",
+            "KHAOZ_TEMPORAL_FINE_STORE": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "marks-only",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_CLASSIFY": "1",
+            "KHAOZ_TEMPORAL_FINE_STORE": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.classify-export",
+      "source": "detail.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_CLASSIFY_EXPORT": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.resolve",
+      "source": "detail.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "nearest",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_NEAREST": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1",
+              "KHAOZ_TEMPORAL_METAL_FUSE_REMAINDER": "1"
+            }
+          }
+        },
+        {
+          "name": "markers",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_MARKERS": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1",
+              "KHAOZ_TEMPORAL_METAL_FUSE_REMAINDER": "1"
+            }
+          }
+        },
+        {
+          "name": "narrower",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1",
+              "KHAOZ_TEMPORAL_METAL_FUSE_REMAINDER": "1"
+            }
+          }
+        },
+        {
+          "name": "wider",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "31"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1",
+              "KHAOZ_TEMPORAL_METAL_FUSE_REMAINDER": "1"
+            }
+          }
+        },
+        {
+          "name": "original",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1",
+              "KHAOZ_TEMPORAL_METAL_FUSE_REMAINDER": "1"
+            }
+          }
+        },
+        {
+          "name": "marks-only",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1",
+              "KHAOZ_TEMPORAL_METAL_FUSE_REMAINDER": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.update",
+      "source": "detailUpdate.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "copy-up",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE_COPY_UP": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.result",
+      "source": "result.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain"
+    },
+    {
+      "id": "temporalDetailFixture.children",
+      "source": "children.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_METAL_FUSE_REMAINDER": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.motion-display",
+      "source": "resolve.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "checked",
+          "defines": {
+            "KHAOZ_TEMPORAL_MOTION_PROOF": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "certified",
+          "defines": {
+            "KHAOZ_TEMPORAL_MOTION_PROOF": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.motion-fine",
+      "source": "detail.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_MOTION_PROOF": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "narrower",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_MOTION_PROOF": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "wider",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "31",
+            "KHAOZ_TEMPORAL_MOTION_PROOF": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "original",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3",
+            "KHAOZ_TEMPORAL_MOTION_PROOF": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "marks-only",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3",
+            "KHAOZ_TEMPORAL_MOTION_PROOF": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.paths-resolve",
+      "source": "resolve.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "reasons",
+          "defines": {
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_PATH_PROOF": "1",
+            "KHAOZ_TEMPORAL_PATH_REASONS": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "decision",
+          "defines": {
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_PATH_PROOF": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "footprint",
+          "defines": {
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_PATH_PROOF": "1",
+            "KHAOZ_TEMPORAL_PATH_REASONS": "1",
+            "KHAOZ_TEMPORAL_FOOTPRINT_PROOF": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.paths-accumulate",
+      "source": "accumulate.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "reasons",
+          "defines": {
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_PATH_PROOF": "1",
+            "KHAOZ_TEMPORAL_PATH_REASONS": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "decision",
+          "defines": {
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_PATH_PROOF": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "footprint",
+          "defines": {
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_PATH_PROOF": "1",
+            "KHAOZ_TEMPORAL_PATH_REASONS": "1",
+            "KHAOZ_TEMPORAL_FOOTPRINT_PROOF": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.paths-accumulate-display",
+      "source": "accumulate.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "reasons",
+          "defines": {
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_PATH_PROOF": "1",
+            "KHAOZ_TEMPORAL_DISPLAY_SIZE": "1",
+            "KHAOZ_TEMPORAL_PATH_REASONS": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "decision",
+          "defines": {
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_PATH_PROOF": "1",
+            "KHAOZ_TEMPORAL_DISPLAY_SIZE": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "footprint",
+          "defines": {
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_PATH_PROOF": "1",
+            "KHAOZ_TEMPORAL_DISPLAY_SIZE": "1",
+            "KHAOZ_TEMPORAL_PATH_REASONS": "1",
+            "KHAOZ_TEMPORAL_FOOTPRINT_PROOF": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.no-barriers-resolve",
+      "source": "resolve.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_NO_BARRIERS": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.no-barriers-accumulate",
+      "source": "accumulate.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_NO_BARRIERS": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.no-barriers-accumulate-display",
+      "source": "accumulate.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_NO_BARRIERS": "1",
+            "KHAOZ_TEMPORAL_DISPLAY_SIZE": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.shimmer-resolve",
+      "source": "resolve.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_NO_SHIMMER_GATE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.shimmer-accumulate",
+      "source": "accumulate.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_NO_SHIMMER_GATE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.shimmer-accumulate-display",
+      "source": "accumulate.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_NO_SHIMMER_GATE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_DISPLAY_SIZE": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.shimmer-debug",
+      "source": "debug.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_NO_SHIMMER_GATE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.debug",
+      "source": "detail.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "narrower",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_FINE_DEBUG": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "wider",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "31",
+            "KHAOZ_TEMPORAL_FINE_DEBUG": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "original",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3",
+            "KHAOZ_TEMPORAL_FINE_DEBUG": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "marks-only",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3",
+            "KHAOZ_TEMPORAL_FINE_DEBUG": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "temporalDetailFixture.probe",
+      "source": "detail.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "narrower",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_FINE_PROBE": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "wider",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "31",
+            "KHAOZ_TEMPORAL_FINE_PROBE": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "original",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3",
+            "KHAOZ_TEMPORAL_FINE_PROBE": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        },
+        {
+          "name": "marks-only",
+          "defines": {
+            "KHAOZ_TEMPORAL_FINE": "1",
+            "KHAOZ_TEMPORAL_CHECKED": "1",
+            "KHAOZ_TEMPORAL_FINE_IGNORE_LOCK": "1",
+            "KHAOZ_TEMPORAL_FINE_DISTRUST": "3",
+            "KHAOZ_TEMPORAL_FINE_PROBE": "1"
+          },
+          "fragmentTargetDefines": {
+            "metal": {
+              "KHAOZ_TEMPORAL_HALF": "1",
+              "KHAOZ_TEMPORAL_CURRENT_LOADS": "1"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

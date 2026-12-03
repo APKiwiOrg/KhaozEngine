@@ -1,5 +1,6 @@
 # Task 7h Z positive-zero lock bypass
 
+This record describes the former GLSL implementation. The [Slang temporal bundle](../../../../docs/SHADERS.md#temporal-resolve) is the active path.
 The task starts on `fix/taa-vis-zero-lock` at `b4690959e`, clean. It changes only the release call site and test
 plumbing. The ordered helper, its constants and the C# twin retain their arithmetic. Version 21.11.0 is staged.
 Integration belongs to the orchestrator. No timing, benchmark, stress, billed workflow, merge, tag or release is

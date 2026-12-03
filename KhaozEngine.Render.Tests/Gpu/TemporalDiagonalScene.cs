@@ -22,10 +22,10 @@ public sealed class TemporalDiagonalScene : IDisposable
         TemporalHistoryDetail detail, TemporalDetailGate gate)
     {
         if (gate == TemporalDetailGate.Production) gate = TemporalDetailGateVariants.Selected;
-        string Rewrite(string source) => TemporalDetailGateVariants.Rewrite(source, gate);
+        var programs = TemporalDetailFixturePrograms.ForGate(gate);
         if (_rig is null) _rig = new TemporalResolveRig(iw, ih, width, height, ndc,
-            fragmentSource: Rewrite, detail: detail);
-        else _rig.ResetCapture(iw, ih, width, height, ndc, detail, Rewrite, gate != _gate);
+            detail: detail, programs: _ => programs);
+        else _rig.ResetCapture(iw, ih, width, height, ndc, detail, programs, gate != _gate);
         _gate = gate;
         return _rig;
     }

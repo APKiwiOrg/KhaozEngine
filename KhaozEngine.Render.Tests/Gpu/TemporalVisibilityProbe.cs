@@ -19,38 +19,6 @@ internal sealed class TemporalVisibilityProbe : IDisposable
     readonly IGpuTexture _output;
     internal IGpuDevice Device => _gpu.GpuDevice;
 
-    const string Header = @"
-layout(set=0,binding=0) uniform texture2D SceneDepth;
-layout(set=0,binding=1) uniform texture2D MotionTex;
-layout(set=0,binding=2) uniform texture2D PrevDepth;
-layout(set=0,binding=3) uniform texture2D KeyShadowVisibility;
-layout(set=0,binding=4) uniform texture2D PreviousKeyShadowVisibility;
-layout(set=0,binding=5) uniform sampler LinearClamp;
-layout(set=0,binding=6) uniform Probe {
-    vec4 CurrentDepth; vec4 Sizes; vec4 Jitter; vec4 PreviousJitter;
-    vec4 Site; vec4 Reference; vec4 Flags;
-};
-";
-    const string Main = @"
-layout(location=0) out float Result;
-void main() {
-    float change = 0.0;
-    bool valid = Flags.x > 0.5 && Flags.y < 0.5
-        && all(greaterThanEqual(Site.zw, vec2(0.0))) && all(lessThanEqual(Site.zw, vec2(1.0)))
-        && temporalVisibilityChange(Site.xy, ivec2(Reference.yz), ivec2(Sizes.xy) - 1, Site.zw, Reference.x, change);
-    // The stub used for behavioural RED must retain the same layout as the real helper.
-    float sink = float(textureSize(sampler2D(SceneDepth, LinearClamp), 0).x
-        + textureSize(sampler2D(MotionTex, LinearClamp), 0).x
-        + textureSize(sampler2D(PrevDepth, LinearClamp), 0).x
-        + textureSize(sampler2D(KeyShadowVisibility, LinearClamp), 0).x
-        + textureSize(sampler2D(PreviousKeyShadowVisibility, LinearClamp), 0).x) + PreviousJitter.x;
-    int channel = int(gl_FragCoord.x);
-    Result = channel == 0 ? change : channel == 1 ? (valid ? 1.0 : 0.0)
-        : channel == 2 ? (valid && abs(change) > 0.1 ? 1.0 : 0.0)
-        : sink * 1e-30;
-}
-";
-
     internal TemporalVisibilityProbe(Action<IGpuDevice>? beforeShader = null)
     {
         try
@@ -67,9 +35,7 @@ void main() {
             elements.Add(new("Probe", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment));
             _layout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(elements.ToArray())));
             beforeShader?.Invoke(Device);
-            IGpuShaderSet shaders = Own(f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
-                "#version 450\n" + Header + ShaderSources.TemporalCommonGlsl + ShaderSources.TemporalResolveTuningGlsl
-                + ShaderSources.TemporalVisibilityMaskGlsl + ShaderSources.TemporalVisibilityGlsl + Main));
+            IGpuShaderSet shaders = Own(f.CreateShaders(TemporalVisibilityProbePrograms.Program("release")));
             _pipeline = Own(f.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendAttachments = [GpuBlendAttachment.OverrideBlend],

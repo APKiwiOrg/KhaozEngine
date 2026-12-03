@@ -43,9 +43,9 @@ public sealed class TemporalDetailUpdateGpuTests
         using IGpuTexture child3 = Texture(1, 1, TemporalFormats.HistoryColor);
         using IGpuFramebuffer children = f.CreateFramebuffer(null, child0, child1, child2, child3);
         using IGpuFramebuffer framebuffer = f.CreateFramebuffer(null, target);
-        using IGpuShaderSet shaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, TransportFragment);
-        using IGpuShaderSet copy = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, upward
-            ? TemporalDetailResultTestSource.CopyUp(ShaderSources.TemporalDetailUpdateFrag) : ShaderSources.TemporalDetailUpdateFrag);
+        using IGpuShaderSet shaders = f.CreateShaders(TemporalDetailFixturePrograms.Get("children"));
+        using IGpuShaderSet copy = f.CreateShaders(upward ? TemporalDetailFixturePrograms.Get("update", "copy-up")
+            : Render3DShaderBundle.Get("temporal.detail-update"));
         using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
             T("DetailColor"), T("Result"), T("Mean"), T("Transport"),
             new GpuResourceLayoutElement("LinearClamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));
@@ -99,30 +99,6 @@ public sealed class TemporalDetailUpdateGpuTests
         IGpuTexture Texture(uint width, uint height, GpuPixelFormat format) => f.CreateTexture(
             GpuTextureDescription.Texture2D(width, height, format, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
     }
-
-    // The production transport helper is now called by the display-grid resolve, then the fine store copies it.
-    const string TransportFragment = @"#version 450
-layout(set=0, binding=0) uniform texture2D DetailColor;
-layout(set=0, binding=1) uniform texture2D Result;
-layout(set=0, binding=2) uniform texture2D Mean;
-layout(set=0, binding=3) uniform texture2D Transport;
-layout(set=0, binding=4) uniform sampler LinearClamp;
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oChild0;
-layout(location=1) out vec4 oChild1;
-layout(location=2) out vec4 oChild2;
-layout(location=3) out vec4 oChild3;
-" + TemporalDetailMath.Glsl + ShaderSources.TemporalDetailFetchGlsl + ShaderSources.TemporalDetailStoredResultGlsl
-        + ShaderSources.TemporalDetailChildrenGlsl + @"
-void main() {
-    vec4 r = texelFetch(sampler2D(Result, LinearClamp), ivec2(0), 0);
-    vec4 mean = texelFetch(sampler2D(Mean, LinearClamp), ivec2(0), 0);
-    vec4 t = texelFetch(sampler2D(Transport, LinearClamp), ivec2(0), 0);
-    detailMeanAt(t.xy, vec2(1.0));
-    detailChildren(r, mean, detailA, detailB, detailC, detailD, t.z, oChild0, oChild1, oChild2, oChild3);
-    // The fixture also preserves exact halves under either adjacent format conversion.
-    if (vUv.x < 0.0) oChild0 = vec4(0.0);
-}";
 
     static GpuResourceLayoutElement T(string name) => new(name, GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment);
 }

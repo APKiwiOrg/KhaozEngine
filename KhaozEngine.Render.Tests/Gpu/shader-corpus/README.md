@@ -7,13 +7,17 @@ different toolchains in separate processes.
   `5d839de4` while it was still referenced.
 - `corpus.khaoz-shaders-migration.txt` is the **incoming** toolchain: `Silk.NET.Shaderc` + `Silk.NET.SPIRV.Cross` 2.23.0.
 
-`corpus.txt` covers the current GLSL shaders. Slang payloads use the
+`corpus.txt` retains the archived temporal GLSL and the raw compute corpus. Slang payloads use the
 [bundle hash tables](../shader-bundle-hashes) by assembly and family. Render3D's ground table covers
 splat, plain tile, relief and hex relief. Its foliage table covers ordinary and prepared colour with reduced
 opaque and motion variants, both cascade caster pairs and the prepared point caster. The Windows opaque
 foliage listings and archived GLSL captures live with the
 [foliage DXBC fixtures](../../Fixtures/foliage-opaque-dxbc/). Its outline table covers silhouette hulls and
-rigid and skinned target outlines.
+rigid and skinned target outlines. Its temporal table covers the checked and certified Display passes,
+Fine history, the depth and visibility stores, debug and count probes, and sharpening. The current
+[captured FXC listings](../../Fixtures/taa-visibility-dxbc-active/), archived
+[visibility input](../../Fixtures/taa-visibility-frozen/) and [pre-fold Fine input](../../Fixtures/taa-fine-frozen/)
+keep their own source and listing hashes.
 Its water table covers the surface and caustic draws. [Bundle hashes](../../../docs/SHADERS.md#bundle-hashes)
 describes the checks and update procedure.
 
@@ -26,7 +30,7 @@ existence. Two processes and a diff is what is left.
 
 ## Regenerating
 
-Regenerate `corpus.txt` after changing the shipped GLSL shader set.
+Regenerate `corpus.txt` after changing the GLSL corpus inputs.
 
 ```bash
 KE_WRITE_SHADER_CORPUS=1 dotnet test KhaozEngine.Render.Tests --filter ShaderCorpus
@@ -37,8 +41,9 @@ directory. That is what makes a toolchain comparison readable at all: the tables
 moved hash cannot tell a one-word header change apart from a permuted binding. The dump is not
 committed.
 
-Backend-specific program selection is applied before emission. Temporal visibility's Metal current-load policy
-selects the same GLSL for the MSL row that the renderer builds. SPIR-V and HLSL retain their gathered program.
+The archived GLSL corpus reproduces the former Metal current-load policy before MSL emission.
+Its SPIR-V and HLSL rows retain the gathered program. The active temporal stages come from the
+[target-specific Slang build](../../../docs/SHADERS.md#temporal-resolve).
 
 `corpus.veldrid-spirv.txt` **cannot be regenerated.** The toolchain that produced it is not
 referenced anywhere in the tree any more. To retake it, check out `5d839de4` into a throwaway

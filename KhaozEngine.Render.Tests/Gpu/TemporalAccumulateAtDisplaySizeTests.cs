@@ -1,5 +1,5 @@
-using System.Linq;
 using System.Numerics;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -9,30 +9,9 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// THE SPLIT'S SECOND PASS AT THE DISPLAY'S OWN SIZE, PINNED
-    /// (<see cref="ShaderSources.TemporalAccumulateAtDisplaySizeFrag"/>). It is the upscaling program with one switch
-    /// after the precision header, validates, and is what the split records on a frame whose display is no larger than
-    /// its internal size, the test the shader makes before a pixel may take the display-sized reconstruction.
-    /// Device-free. That it writes the same history as the upscaling program there is held on a GPU by the temporal
-    /// facts' printed lines and by <c>TemporalEntryIdentityGpuTests</c> at Native.
-    /// </summary>
+    /// <summary>Verifies the split's submitted size and certification variants and their compiled reconstruction paths.</summary>
     public sealed class TemporalAccumulateAtDisplaySizeTests
     {
-        [Theory]
-        [InlineData("Full")]
-        [InlineData("Half")]
-        public void TheProgramIsTheUpscalingOneWithTheSwitchAfterThePrecisionHeader(string precisionName)
-        {
-            var precision = System.Enum.Parse<TemporalResolvePrecision>(precisionName);
-            string header = precision == TemporalResolvePrecision.Half
-                ? ShaderSources.TemporalHalfPrecisionGlsl : ShaderSources.TemporalFullPrecisionGlsl;
-            string upscaling = ShaderSources.TemporalAccumulateFragment(precision, upscales: true);
-            string atDisplaySize = ShaderSources.TemporalAccumulateFragment(precision, upscales: false);
-            Assert.Equal(ShaderSources.TemporalAccumulateFragment(precision), upscaling);
-            Assert.Equal(upscaling.Replace(header, header + ShaderSources.TemporalAtDisplaySizeGlsl), atDisplaySize);
-        }
-
         [Fact]
         public void TheFullProgramValidates() => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert,
             ShaderSources.TemporalAccumulateAtDisplaySizeFrag, "TemporalAccumulateAtDisplaySize");
@@ -59,28 +38,50 @@ namespace KhaozEngine.Tests.Gpu
         {
             using var rig = new HeadlessSceneRig(backend);
             rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
+            rig.Scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
             rig.Scene.TemporalResolveEntryForTests = TemporalResolveEntry.Split;
-            TemporalResolvePrecision precision = TemporalResolvePrecisionPolicy.For(backend);
-            string upscaling = TemporalVisibilityGatherPolicy.ForBackend(
-                ShaderSources.TemporalAccumulateFragment(precision, upscales: true), backend);
-            string atDisplaySize = TemporalVisibilityGatherPolicy.ForBackend(
-                ShaderSources.TemporalAccumulateFragment(precision, upscales: false), backend);
+            using var commands = new RecordingGpuCommandList(new NullGpuCommandList()) { Steps = [] };
+            var native = RecordSize(TemporalUpscale.Native, upscales: false);
+            var upscale = RecordSize(TemporalUpscale.Performance, upscales: true);
+            var nativeAgain = RecordSize(TemporalUpscale.Native, upscales: false);
 
-            rig.Scene.Post.Temporal.Upscale = TemporalUpscale.Native;
-            rig.Frame();
-            TemporalResolveRenderer resolve = rig.Scene.TemporalResolveRendererForTests!;
-            Assert.False(TemporalSplitResolve.Upscales(resolve.LastUniforms));
-            Assert.Equal(atDisplaySize, resolve.LastEntryFragmentsForTests()[1]);
-            Assert.True(resolve.SplitResolveForTests!.AtDisplaySizeBuiltForTests);
+            Assert.Same(native.Checked.Pipeline, nativeAgain.Checked.Pipeline);
+            Assert.Same(native.Certified.Pipeline, nativeAgain.Certified.Pipeline);
+            AssertSpecialization(native.Checked.Program, upscale.Checked.Program);
+            AssertSpecialization(native.Certified.Program, upscale.Certified.Program);
 
-            rig.Scene.Post.Temporal.Upscale = TemporalUpscale.Performance;
-            rig.Frame();
-            Assert.True(TemporalSplitResolve.Upscales(resolve.LastUniforms));
-            Assert.Equal(upscaling, resolve.LastEntryFragmentsForTests()[1]);
+            ((IGpuPipeline Pipeline, GpuShaderProgram Program) Checked, (IGpuPipeline Pipeline, GpuShaderProgram Program) Certified)
+                RecordSize(TemporalUpscale preset, bool upscales)
+            {
+                rig.Scene.Post.Temporal.Upscale = preset;
+                return (CheckDraw(upscales, certified: false), CheckDraw(upscales, certified: true));
+            }
 
-            string[] requested = rig.Factory.GraphicsPipelines.Select(p => p.FragmentGlsl).ToArray();
-            Assert.Single(requested, f => f == atDisplaySize);
-            Assert.Single(requested, f => f == upscaling);
+            (IGpuPipeline Pipeline, GpuShaderProgram Program) CheckDraw(bool upscales, bool certified)
+            {
+                commands.Steps!.Clear();
+                rig.Frame(commands: commands);
+                TemporalResolveRenderer resolve = rig.Scene.TemporalResolveRendererForTests!;
+                Assert.Equal(upscales, TemporalSplitResolve.Upscales(resolve.LastUniforms));
+                Assert.Equal(certified, resolve.LastVisibilityDecisionSkipped);
+                string id = upscales ? "temporal.accumulate" : "temporal.accumulate-display";
+                var step = Assert.Single(commands.Steps!, s => (s.Pipeline as FakePipeline)?.Request?.Program?.Id == id);
+                var program = ((FakePipeline)step.Pipeline!).Request!.Value.Program!;
+                Assert.Equal(certified ? "certified" : "checked", program.Variant);
+                return (step.Pipeline!, program);
+            }
+        }
+
+        // Display reconstruction is the only blend toward a weight-normalized, neighbourhood-clamped colour.
+        // Matching that emitted shape keeps helper names and kernel constants free to change.
+        static readonly Regex DisplayReconstruction = new(@"(?:mix|lerp)\(\w+, clamp\([\w.]+ / (?:float3\()?max\(");
+
+        static void AssertSpecialization(GpuShaderProgram native, GpuShaderProgram upscale)
+        {
+            Assert.Matches(DisplayReconstruction, upscale.Fragment.Msl);
+            Assert.DoesNotMatch(DisplayReconstruction, native.Fragment.Msl);
+            Assert.Matches(DisplayReconstruction, upscale.Fragment.Hlsl);
+            Assert.DoesNotMatch(DisplayReconstruction, native.Fragment.Hlsl);
         }
 
         [Fact]
@@ -92,10 +93,7 @@ namespace KhaozEngine.Tests.Gpu
             rig.Scene.TemporalResolveEntryForTests = TemporalResolveEntry.Split;
             for (int i = 0; i < 3; i++) rig.Frame();
             Assert.False(rig.Scene.TemporalResolveRendererForTests!.SplitResolveForTests!.AtDisplaySizeBuiltForTests);
-            Assert.DoesNotContain(rig.Factory.GraphicsPipelines, p => p.FragmentGlsl
-                == TemporalVisibilityGatherPolicy.ForBackend(
-                    ShaderSources.TemporalAccumulateFragment(TemporalResolvePrecision.Half, upscales: false),
-                    GpuBackendKind.MetalNative));
+            Assert.DoesNotContain(rig.Factory.GraphicsPipelines, p => p.Program?.Id == "temporal.accumulate-display");
         }
     }
 }

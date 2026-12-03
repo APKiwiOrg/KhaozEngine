@@ -38,19 +38,12 @@ public sealed class TemporalDebugViewSceneTests
         return rig;
     }
 
-    static bool IsDebugView(IGpuPipeline? p)
-        => Is(p, ShaderSources.TemporalDebugFrag)
-            || Is(p, TemporalVisibilityPrograms.WithoutDecision(ShaderSources.TemporalDebugFrag));
+    static GpuShaderProgram? Program(IGpuPipeline? pipeline) => (pipeline as FakePipeline)?.Request?.Program;
 
-    static bool Is(IGpuPipeline? p, string fragment) => (p as FakePipeline)?.Request?.FragmentGlsl == fragment;
+    static bool IsDebugView(IGpuPipeline? pipeline) => Program(pipeline)?.Id == "temporal.debug";
 
-    // A draw of either entry point of the resolve (TemporalResolveEntry), whichever the policy or its override picks,
-    // at the precision of the rig's backend, upscaling or at the display's own size.
-    static bool IsResolve(IGpuPipeline? p)
-        => Enum.GetValues<TemporalResolveEntry>().Any(e => new[] { false, true }.Any(upscales =>
-            new[] { false, true }.Any(fullyLit => TemporalResolveRenderer.EntryFragments(e,
-                TemporalResolvePrecisionPolicy.For(Backend), upscales, withoutVisibility: fullyLit)
-                .Any(fragment => Is(p, fragment)))));
+    static bool IsResolve(IGpuPipeline? pipeline) => Program(pipeline)?.Id is "temporal.resolve"
+        or "temporal.depth-store" or "temporal.prepare" or "temporal.accumulate" or "temporal.accumulate-display";
 
     [Theory]
     [MemberData(nameof(ResolveViews))]
@@ -63,7 +56,7 @@ public sealed class TemporalDebugViewSceneTests
         Assert.False(rig.Scene.TemporalActive);
         Assert.False(rig.Scene.TemporalDebugViewBuiltForTests);
         Assert.Null(rig.Scene.TemporalResolveRendererForTests);
-        Assert.DoesNotContain(rig.Factory.GraphicsPipelines, p => p.FragmentGlsl == ShaderSources.TemporalDebugFrag);
+        Assert.DoesNotContain(rig.Factory.GraphicsPipelines, p => p.Program?.Id == "temporal.debug");
         Assert.DoesNotContain(capture.Draws, d => IsDebugView(d.Pipeline));
     }
 
@@ -82,21 +75,22 @@ public sealed class TemporalDebugViewSceneTests
         // the set the fused resolve binds, which the renderer builds on either entry point for the views.
         TemporalResolveEntry entry = resolve.LastEntry
             ?? throw new InvalidOperationException("the resolve recorded no entry point");
-        string[] fragments = resolve.LastEntryFragmentsForTests();
-        int resolveDraw = capture.Draws.FindIndex(d => Is(d.Pipeline, fragments[0]));
+        var (first, second) = resolve.LastEntryProgramsForTests;
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        int resolveDraw = capture.Draws.FindIndex(d => ReferenceEquals(first, Program(d.Pipeline)));
         DrawCapture.Drawn drawn = Assert.Single(capture.Draws, d => IsDebugView(d.Pipeline));
         int viewDraw = capture.Draws.IndexOf(drawn);
         Assert.True(resolveDraw >= 0 && viewDraw > resolveDraw + 1,
             $"the view draw {viewDraw} follows the {entry} resolve's draws from {resolveDraw}");
-        Assert.True(Is(capture.Draws[resolveDraw + 1].Pipeline, fragments[1]));
+        Assert.Same(second, Program(capture.Draws[resolveDraw + 1].Pipeline));
         if (entry == TemporalResolveEntry.Fused) Assert.Same(capture.Draws[resolveDraw].Set0, drawn.Set0);
         Assert.Same(resolve.CurrentSet, drawn.Set0);
         Assert.NotNull(drawn.Set1);
         // Into the target the post chain ended on, the draw right before it.
         Assert.Same(capture.Draws[viewDraw - 1].Framebuffer, drawn.Framebuffer);
-        FakeGraphicsPipelineRequest pipeline = Assert.Single(rig.Factory.GraphicsPipelines,
-            p => p.FragmentGlsl == (resolve.LastVisibilityDecisionSkipped
-                ? TemporalVisibilityPrograms.WithoutDecision(ShaderSources.TemporalDebugFrag) : ShaderSources.TemporalDebugFrag));
+        var pipeline = Assert.IsType<FakePipeline>(drawn.Pipeline).Request!.Value;
+        Assert.Equal(resolve.LastVisibilityDecisionSkipped ? "certified" : "checked", pipeline.Program!.Variant);
         Assert.Same(resolve.LastVisibilityDecisionSkipped ? resolve.FullyLitResolveLayout : resolve.ResolveLayout,
             pipeline.Description.ResourceLayouts[0]);
         Assert.Equal(2, pipeline.Description.ResourceLayouts.Length);
@@ -113,8 +107,8 @@ public sealed class TemporalDebugViewSceneTests
         // The next frame resolves and draws it again, once, with the pipeline already built.
         capture.Clear();
         rig.Frame(W, H, commands: capture);
-        Assert.Single(capture.Draws, d => IsDebugView(d.Pipeline));
-        Assert.Single(rig.Factory.GraphicsPipelines, p => p.FragmentGlsl == ShaderSources.TemporalDebugFrag);
+        var nextDraw = Assert.Single(capture.Draws, d => IsDebugView(d.Pipeline));
+        Assert.Same(drawn.Pipeline, nextDraw.Pipeline);
     }
 
     [Fact]
@@ -124,7 +118,7 @@ public sealed class TemporalDebugViewSceneTests
         for (int i = 0; i < 3; i++) rig.Frame(W, H);
         Assert.True(rig.Scene.ResolvedLastRenderForTests);
         Assert.False(rig.Scene.TemporalDebugViewBuiltForTests);
-        Assert.DoesNotContain(rig.Factory.GraphicsPipelines, p => p.FragmentGlsl == ShaderSources.TemporalDebugFrag);
+        Assert.DoesNotContain(rig.Factory.GraphicsPipelines, p => p.Program?.Id == "temporal.debug");
     }
 
     /// <summary>A view neither turns the temporal frame on nor touches what runs before it: with it and without it the

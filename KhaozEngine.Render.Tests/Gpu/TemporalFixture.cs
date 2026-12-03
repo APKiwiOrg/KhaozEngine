@@ -30,9 +30,11 @@ public sealed class TemporalFixture : IDisposable
         : this(displayWidth, displayHeight, setup, null) { }
 
     // An injected device is borrowed. The caller keeps it alive until this fixture finishes disposing.
-    internal TemporalFixture(int displayWidth, int displayHeight, Action<Scene3D>? setup, IGpuDevice? device)
+    internal TemporalFixture(int displayWidth, int displayHeight, Action<Scene3D>? setup, IGpuDevice? device,
+        TemporalSubmittedPrograms? submittedPrograms = null, bool recordProgramSets = false)
     {
         Device = device ?? (_ownedGpu = GpuDeviceContext.CreateHeadless()).GpuDevice;
+        if (submittedPrograms is not null) Device = submittedPrograms.Record(Device, recordSets: recordProgramSets);
         IGpuResourceFactory f = Device.Factory;
         _targetTexture = CreateTarget(f, displayWidth, displayHeight);
         Target = f.CreateFramebuffer(null, _targetTexture);
@@ -65,6 +67,8 @@ public sealed class TemporalFixture : IDisposable
 
     internal RecordingGpuCommandList RecordSteps() => Recorder ??= new RecordingGpuCommandList(_commands) { Steps = [] };
 
+    internal void StopRecordingSteps() => Recorder = null;
+
     /// <summary>Wall time of the last frame's Submit and drain, in milliseconds: the GPU work plus its submission.</summary>
     public double LastSubmitMilliseconds { get; private set; }
 
@@ -95,9 +99,9 @@ public sealed class TemporalFixture : IDisposable
         Scene.EffectTimeSeconds = n / 60f;
         draw(Scene, n);
         Scene.PrepareFrame();
-        if (TemporalDetailGateVariants.Selected != TemporalDetailGate.Production
-            && Scene.TemporalResolveRendererForTests is null)
-            Scene.InstallTemporalResolveForTests(source => TemporalDetailGateVariants.Rewrite(source, TemporalDetailGateVariants.Selected));
+        if (Scene.TemporalResolveRendererForTests is null
+            && (Scene.TemporalHistory.CaptureDetailPathForTests || TemporalDetailGateVariants.Selected != TemporalDetailGate.Production))
+            Scene.InstallTemporalResolveForTests(TemporalDetailFixturePrograms.ForGate(TemporalDetailGate.Production));
         submission?.Begin();
         IGpuCommandList commands = (IGpuCommandList?)Recorder ?? _commands;
         Recorder?.Clear();

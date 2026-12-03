@@ -2,6 +2,7 @@
   <ItemGroup>
     <_PointShadowOracleLighting Include="../KhaozEngine.Render3D/Shaders/khaoz/lighting.slang">
       <FixturePath>khaoz/lighting.slang</FixturePath>
+      <RewritePointShadowLighting>true</RewritePointShadowLighting>
     </_PointShadowOracleLighting>
     <RenderShaderFixture Include="@(_PointShadowOracleLighting)" />
     <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/dissolve.slang">

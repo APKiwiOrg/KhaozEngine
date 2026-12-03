@@ -3,13 +3,7 @@ using System.Numerics;
 
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>
-    /// The CPU half of the temporal resolve (TEMPORAL-RESOLVE section 3): the reprojection matrices and
-    /// the depth parameters the shader reads, and C# mirrors of the kernel, the depth linearisation, the
-    /// static reprojection and the luma weighting it applies, kept in sync with
-    /// <c>ShaderSources.TemporalResolveCoreGlsl</c> so the tests can compute what the shader must output. Pure and
-    /// allocation-free.
-    /// </summary>
+    /// <summary>Builds the resolve uniforms and mirrors the Slang kernel, depth linearisation, reprojection and luma weighting for CPU checks.</summary>
     internal static class TemporalResolveMath
     {
         /// <summary>The Lanczos 2 kernel, <c>sinc(x) * sinc(x / 2)</c> on <c>|x| &lt; 2</c>, zero beyond. Mirrors
@@ -203,9 +197,7 @@ namespace KhaozEngine.Render3D.Internal
         /// <summary>The inverse of <see cref="ToWeighted"/>. Mirrors <c>fromWeighted</c>.</summary>
         public static Vector3 FromWeighted(Vector3 w) => w / MathF.Max(1f - Luma(w), 1.0e-4f);
 
-        /// <summary>Step 6's carried-lock release, bit for bit what <c>temporalReleaseLock</c>
-        /// (<c>ShaderSources.TemporalLockReleaseGlsl</c>) computes on every backend: each step one float32 operation in
-        /// the shader's order, nothing fused, and the clamps as GLSL's <c>min(max(x, 0), 1)</c>.</summary>
+        /// <summary>Mirrors the Slang lock release with the same ordered single-precision operations and clamps.</summary>
         public static float ReleaseLock(float value, float motionPixels, float reactive, float edgeMotion)
         {
             float moved = motionPixels - TemporalResolveTuning.LockMotionStartPixels;

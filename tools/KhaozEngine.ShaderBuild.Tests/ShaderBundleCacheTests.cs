@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using KhaozEngine.Gpu;
 using KhaozEngine.ShaderBuild;
 using Xunit;
 
@@ -15,6 +16,7 @@ public sealed class ShaderBundleCacheTests : IDisposable
     [Theory]
     [InlineData("")]
     [InlineData("compute")]
+    [InlineData("fragmentTargets")]
     public void Warm_cache_matches_clean_serial_bundle_bytes(string fixture)
     {
         var manifest = Path.Combine(AppContext.BaseDirectory, "Fixtures", fixture, "programs.json");
@@ -27,6 +29,41 @@ public sealed class ShaderBundleCacheTests : IDisposable
         Assert.Equal(serial, parallel);
         Assert.Equal(serial, cold);
         Assert.Equal(serial, warm);
+    }
+
+    [Fact]
+    public void Changing_a_Metal_fragment_define_replaces_only_its_cached_payload()
+    {
+        var folder = BundleBuildTests.CopyFragmentTargetFixture(Path.Combine(_folder, "fragmentTargets"));
+        var manifest = Path.Combine(folder, "programs.json");
+        WriteManifest("2.0");
+        var before = ReadProgram(BuildCached(manifest));
+
+        WriteManifest("4.0");
+        var warmBytes = BuildCached(manifest);
+        var cleanBytes = BuildUncached(manifest, degree: "1");
+        var warm = ReadProgram(warmBytes);
+
+        Assert.NotEqual(before.Fragment.Msl, warm.Fragment.Msl);
+        BundleBuildTests.AssertStageBytesEqual(before.Vertex, warm.Vertex);
+        Assert.True(before.Fragment.Spirv.Span.SequenceEqual(warm.Fragment.Spirv.Span));
+        Assert.Equal(before.Fragment.Hlsl, warm.Fragment.Hlsl);
+        Assert.Equal(cleanBytes, warmBytes);
+
+        void WriteManifest(string metalGain) => File.WriteAllText(manifest, $$"""
+            {"programs":[{"id":"{{BundleBuildTests.FragmentTargetProgram}}","source":"precision.slang",
+              "vertex":"vertexMain","fragment":"fragmentMain","variants":[{"name":"","defines":{"SHARED_GAIN":"3.0"},
+              "fragmentTargetDefines":{
+                "metal":{"TARGET_GAIN":"{{metalGain}}","USE_HALF":"1"}
+              }
+            }]}]}
+            """);
+
+        static GpuShaderProgram ReadProgram(byte[] bytes)
+        {
+            using var stream = new MemoryStream(bytes);
+            return GpuShaderBundle.Load(stream, "fragment-target-cache").Get(BundleBuildTests.FragmentTargetProgram);
+        }
     }
 
     [Fact]
@@ -46,6 +83,35 @@ public sealed class ShaderBundleCacheTests : IDisposable
 
         Assert.False(before.AsSpan().SequenceEqual(clean));
         Assert.Equal(clean, warm);
+    }
+
+    [Fact]
+    public void Strict_diagnostics_refuse_a_successful_compile_without_replacing_the_bundle()
+    {
+        var folder = BundleBuildTests.CopyFragmentTargetFixture(Path.Combine(_folder, "diagnostics"));
+        var manifest = Path.Combine(folder, "programs.json");
+        var source = Path.Combine(folder, "precision.slang");
+        var output = Path.Combine(_folder, "bundle.json");
+        File.WriteAllText(manifest, $$"""
+            {"programs":[{"id":"{{BundleBuildTests.FragmentTargetProgram}}","source":"precision.slang",
+              "vertex":"vertexMain","fragment":"fragmentMain",
+              "variants":[{"name":"warning","defines":{"SHARED_GAIN":"3.0"} }]}]}
+            """);
+        var clean = BuildCached(manifest);
+        File.AppendAllText(source, "\n#if UNDEFINED_DIAGNOSTIC_PROBE\n#endif\n");
+        using var diagnostics = new StringWriter();
+        Assert.Equal(0, RunBuild(manifest, Path.Combine(_folder, "warning-control.json"), diagnostics));
+        Assert.NotEmpty(diagnostics.ToString());
+
+        var pins = SlangcPins.Load(PinsPath);
+        var compiler = SlangcResolver.ResolveToolchain(pins, slangcOverride: null, SlangcResolver.DefaultCacheRoot());
+        var refusal = Assert.Throws<ShaderBuildException>(() => ShaderBundleBuilder.BuildToFile(manifest, compiler,
+            pins.Version, Environment.GetEnvironmentVariable, TextWriter.Null, output, Cache, strictDiagnostics: true));
+        Assert.Equal(ShaderBuildFailure.StrictDiagnostics, refusal.Failure);
+        Assert.Equal(BundleBuildTests.FragmentTargetProgram, refusal.ProgramId);
+        Assert.Equal("warning", refusal.Variant);
+        Assert.Equal(1, RunBuild(manifest, output, TextWriter.Null, strictDiagnostics: true));
+        Assert.Equal(clean, File.ReadAllBytes(output));
     }
 
     [Theory]
@@ -134,7 +200,8 @@ public sealed class ShaderBundleCacheTests : IDisposable
         return File.ReadAllBytes(output);
     }
 
-    private int RunBuild(string manifest, string output, TextWriter error, string? compiler = null)
+    private int RunBuild(string manifest, string output, TextWriter error, string? compiler = null,
+        bool strictDiagnostics = false)
     {
         string? EnvironmentForBuild(string name) => name switch
         {
@@ -142,9 +209,9 @@ public sealed class ShaderBundleCacheTests : IDisposable
             SlangcResolver.OverrideVariable => compiler,
             _ => Environment.GetEnvironmentVariable(name),
         };
-        return Program.Run(
-            ["--manifest", manifest, "--out", output, "--pins", PinsPath, "--cache-dir", Cache],
-            TextWriter.Null, error, EnvironmentForBuild);
+        string[] arguments = ["--manifest", manifest, "--out", output, "--pins", PinsPath, "--cache-dir", Cache];
+        if (strictDiagnostics) arguments = [.. arguments, "--strict-diagnostics", "true"];
+        return Program.Run(arguments, TextWriter.Null, error, EnvironmentForBuild);
     }
 
     public void Dispose()

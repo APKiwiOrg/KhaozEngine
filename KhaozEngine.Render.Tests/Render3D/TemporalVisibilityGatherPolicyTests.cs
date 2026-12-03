@@ -17,8 +17,8 @@ public sealed class TemporalVisibilityGatherPolicyTests
         string source = Lf(ShaderSources.TemporalAccumulateFrag);
         if (crlf) source = source.Replace("\n", "\r\n", StringComparison.Ordinal);
         string selected = TemporalVisibilityGatherPolicy.ForBackend(source, GpuBackendKind.MetalNative);
-        string expected = Lf(source).Replace(TemporalVisibilityFastPath.CurrentSources(true),
-            TemporalVisibilityFastPath.CurrentSources(false), StringComparison.Ordinal);
+        string expected = Lf(source).Replace(HistoricalTemporalVisibilityGenerator.CurrentSources(true),
+            HistoricalTemporalVisibilityGenerator.CurrentSources(false), StringComparison.Ordinal);
         Assert.Equal(expected, Lf(selected));
         Assert.NotEqual(source, selected);
         Assert.Same(selected, TemporalVisibilityGatherPolicy.ForBackend(selected, GpuBackendKind.MetalNative));

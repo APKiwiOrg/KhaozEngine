@@ -77,10 +77,10 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Fact]
-        public void EveryShippedGraphicsProgram_EmitsTheRegistersTheRegisterSchemeAssigns()
+        public void EveryHistoricalTemporalGraphicsProgram_EmitsTheRegistersTheRegisterSchemeAssigns()
         {
             var problems = new List<string>();
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
             {
                 CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
                     program.VertexGlsl, program.FragmentGlsl, program.Name);
@@ -90,6 +90,27 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(problems.Count == 0, Report(problems));
         }
 
+        [Theory]
+        [MemberData(nameof(TemporalVisibilityDxbcRealProgramTests.ActiveFragments), MemberType = typeof(TemporalVisibilityDxbcRealProgramTests))]
+        public void BundledTemporalRegistersMatchTheNativeLayoutScheme(string programId, string variant)
+        {
+            GpuShaderProgram program = TemporalDxbcCapture.Program(programId, variant);
+            var layouts = program.Bindings.GroupBy(binding => binding.Set)
+                .Select(set => new GpuResourceLayoutDescription(set.Select(binding =>
+                    new GpuResourceLayoutElement(binding.Name, binding.Kind, GpuShaderStages.Fragment)).ToArray()));
+            var emitted = new[] { program.Vertex.Hlsl, program.Fragment.Hlsl }
+                .SelectMany(stage => RegisterPattern.Matches(stage).Select(match => match.Groups[1].Value))
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+            string? unused = programId switch
+            {
+                "temporal.prepare" or "temporal.depth-store" or "temporal.depth-visibility-store"
+                    or "temporal.detail-update" or "temporalVisibilityProbe.decisionSlow" => "s0",
+                "temporal.detail-classify" or "temporal.detail-classify-store" => "t1",
+                _ => null,
+            };
+            Assert.Equal(SchemeRegisters(layouts).Where(register => register != unused), emitted);
+        }
+
         static void Compare(string name, ShaderReflection reflection, List<string> problems, params string[] stages)
         {
             var emitted = new SortedSet<string>(StringComparer.Ordinal);
@@ -97,7 +118,7 @@ namespace KhaozEngine.Tests.Gpu
                 foreach (Match match in RegisterPattern.Matches(stage))
                     emitted.Add(match.Groups[1].Value);
 
-            SortedSet<string> assigned = SchemeRegisters(reflection);
+            SortedSet<string> assigned = SchemeRegisters(reflection.ResourceLayouts);
             if (emitted.SetEquals(assigned)) return;
 
             problems.Add($"  {name}:\n"
@@ -108,11 +129,11 @@ namespace KhaozEngine.Tests.Gpu
         // Every register the CPU side would bind for this program, through the real numbering function. The
         // layouts arrive in set order and the scheme's per-set base is the running total of the earlier ones,
         // which is the same accumulation a pipeline does over its ResourceLayouts array.
-        static SortedSet<string> SchemeRegisters(ShaderReflection reflection)
+        static SortedSet<string> SchemeRegisters(IEnumerable<GpuResourceLayoutDescription> layouts)
         {
             var registers = new SortedSet<string>(StringComparer.Ordinal);
             var running = new D3D11RegisterCounts(0, 0, 0, 0);
-            foreach (GpuResourceLayoutDescription layout in reflection.ResourceLayouts)
+            foreach (GpuResourceLayoutDescription layout in layouts)
             {
                 var slots = new D3D11RegisterSlot[layout.Elements.Length];
                 D3D11RegisterCounts counts = D3D11RegisterScheme.AssignWithinLayout(layout.Elements, slots);

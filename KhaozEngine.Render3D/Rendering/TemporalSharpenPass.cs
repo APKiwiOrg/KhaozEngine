@@ -6,17 +6,7 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering
 {
-    /// <summary>
-    /// The temporal sharpen: one RCAS fullscreen pass (<see cref="ShaderSources.TemporalSharpenFrag"/>) that
-    /// <see cref="PixelPostProcess"/> runs after the tonemap while temporal anti-aliasing is on with a sharpness
-    /// above zero. The post chain builds it lazily on the first frame that needs it, so a scene that never sharpens
-    /// creates none of its shaders, pipeline, sampler or buffer.
-    /// <para>
-    /// Resource sets are cached per source texture rather than per named ping, so the pass follows whichever
-    /// texture the chain hands it. <see cref="ReleaseSets"/> drops them whenever the chain's targets are rebuilt,
-    /// and a steady frame only looks one up.
-    /// </para>
-    /// </summary>
+    /// <summary>Lazily draws the bundled RCAS program on tonemapped colour and caches the sets by source texture.</summary>
     internal sealed class TemporalSharpenPass : IDisposable
     {
         internal struct SharpenUbo { public Vector4 Params; }   // .xy = 1/source size, .z = sharpness, .w reserved
@@ -34,16 +24,18 @@ namespace KhaozEngine.Render3D.Rendering
         {
             _gd = gd;
             IGpuResourceFactory f = gd.Factory;
-            _shaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, ShaderSources.TemporalSharpenFrag);
-            _layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
+            using var construction = new ResourceConstruction();
+            _shaders = construction.Own(f.CreateShaders(TemporalProgramChoice.Get(TemporalProgramRole.Sharpen).Program));
+            _layout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Src", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
-                new GpuResourceLayoutElement("Sharpen", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));
-            _ubo = f.CreateBuffer(new GpuBufferDescription(SharpenBufferBytes, GpuBufferUsage.UniformBuffer));
+                new GpuResourceLayoutElement("Sharpen", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment))));
+            _ubo = construction.Own(f.CreateBuffer(new GpuBufferDescription(SharpenBufferBytes, GpuBufferUsage.UniformBuffer)));
             // Point sampling with clamp addressing (GpuSamplerDescription.Point clamps every axis): exact texels, and
             // the ring repeats the edge at the frame border instead of wrapping.
-            _sampler = f.CreateSampler(GpuSamplerDescription.Point);
-            _pipeline = BuildPipeline(output);
+            _sampler = construction.Own(f.CreateSampler(GpuSamplerDescription.Point));
+            _pipeline = construction.Own(BuildPipeline(output));
+            construction.Commit();
         }
 
         /// <summary>The colour format the pipeline was last built for. Internal, for the tests.</summary>

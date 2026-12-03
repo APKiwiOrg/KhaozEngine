@@ -93,13 +93,13 @@ public sealed class TemporalLockReleaseCompiledTests
         "TemporalCountProbeHalf", "TemporalDebugView", "TemporalDebugViewHalf",
     }.SelectMany(name => new[] { name, name + "FullyLit" }).Concat(TemporalLockReleaseSpirv.DetailIncluders).ToArray();
 
-    static IEnumerable<ShippedGraphicsProgram> Temporal() => ShippedShaderPrograms.GraphicsPrograms()
+    static IEnumerable<ShippedGraphicsProgram> Temporal() => HistoricalTemporalVisibilityPrograms.GraphicsPrograms()
         .Where(p => p.Name.Contains("Temporal", StringComparison.Ordinal));
 
     [Fact]
     public void ExactlyTheCheckedAndFullyLitIncludersCarryTheLockRelease()
     {
-        string[] including = ShippedShaderPrograms.GraphicsPrograms()
+        string[] including = HistoricalTemporalVisibilityPrograms.GraphicsPrograms()
             .Where(p => p.FragmentGlsl.Contains(ShaderSources.TemporalLockReleaseGlsl, StringComparison.Ordinal))
             .Select(p => p.Name).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(Includers.Order(StringComparer.Ordinal), including);
@@ -168,7 +168,7 @@ public sealed class TemporalLockReleaseCompiledTests
     [Fact]
     public void EveryIncluderCompilesTwelveBarriers()
     {
-        foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms()
+        foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms()
             .Where(p => Includers.Contains(p.Name)))
         {
             int barriers = TemporalLockReleaseSpirv.Barriers(TemporalLockReleaseSpirv.Fragment(program.FragmentGlsl));

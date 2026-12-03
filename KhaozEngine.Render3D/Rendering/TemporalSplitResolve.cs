@@ -19,23 +19,12 @@ namespace KhaozEngine.Render3D.Rendering
         Accumulate,
     }
 
-    /// <summary>
-    /// The split entry point's objects (<see cref="ShaderSources.TemporalPrepareFrag"/> and
-    /// <see cref="ShaderSources.TemporalAccumulateFrag"/>): the first pass over the internal texels into
-    /// <see cref="TemporalSplitFormats"/>'s targets and the history's previous depth, then the second pass over the
-    /// display pixels into the history pair's write targets. <see cref="TemporalResolveRenderer"/> owns it, builds it
-    /// the first time the split is chosen, and shares its clamp sampler and uniform buffer with it.
-    /// <para><b>ITS TARGETS EXIST ONLY WHILE THE SPLIT RUNS.</b> They follow the history's internal size and are made
-    /// on the first frame that records the split. A frame that records the fused entry point, or no resolve, retires
-    /// them (<see cref="ReleaseTargets"/>), so a device that falls back to the fused entry point, or a process forced
-    /// to it, holds none of them. The pipelines stay for the next time.</para>
-    /// <para>The sets and framebuffers name the scene's inputs and the history targets, so they are rebuilt with a new
-    /// input texture or history generation and let go with the renderer's own sets.</para>
-    /// </summary>
+    /// <summary>Owns the bundled prepare and accumulation passes and retires their transient targets when the split is idle.</summary>
     internal sealed partial class TemporalSplitResolve : IDisposable
     {
         readonly IGpuDevice _gd;
         readonly IGpuShaderSet _prepareShaders;
+        readonly GpuShaderProgram? _prepareProgram;
         readonly TemporalVisibilityPipelinePair _accumulatePrograms;
         readonly IGpuResourceLayout _prepareLayout, _accumulateLayout, _fullyLitAccumulateLayout;
         readonly IGpuPipeline _preparePipeline;
@@ -48,42 +37,37 @@ namespace KhaozEngine.Render3D.Rendering
         TemporalResolveInputs _boundInputs;
         int _boundTargets = int.MinValue;
         TemporalHistory? _boundHistory;
-        readonly Func<string, string>? _fragmentSourceForTests;
+        readonly TemporalPrograms _programs;
 
-        /// <summary>The split's objects on <paramref name="gd"/>. <paramref name="fragmentSourceForTests"/> is the
-        /// owning renderer's test rewrite of each fragment program's text, null outside tests.</summary>
-        public TemporalSplitResolve(IGpuDevice gd, Func<string, string>? fragmentSourceForTests = null)
+        /// <summary>The split passes with optional fixture program substitutions.</summary>
+        public TemporalSplitResolve(IGpuDevice gd, TemporalProgramResolver? programResolverForTests = null)
         {
             _gd = gd;
-            _fragmentSourceForTests = fragmentSourceForTests;
+            _programs = new(gd, programResolverForTests);
             IGpuResourceFactory f = gd.Factory;
-            _prepareShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
-                FragmentSource(ShaderSources.TemporalPrepareFrag));
-            _prepareLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
-                T("SceneColor"), T("OpaqueColor"), T("SceneDepth"), T("MotionTex"), S("LinearClamp"), U("Resolve")));
-            _accumulateLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
+            using var construction = new ResourceConstruction();
+            _prepareShaders = construction.Own(_programs.CreateFixed(TemporalProgramRole.Prepare, out _prepareProgram));
+            _prepareLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
+                T("SceneColor"), T("OpaqueColor"), T("SceneDepth"), T("MotionTex"), S("LinearClamp"), U("Resolve"))));
+            _accumulateLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 T("SceneColor"), T("SceneDepth"), T("MotionTex"), T("PrevDepth"), T("HistoryColor"),
                 T("HistoryConfidence"), T("PreparedColour"), T("PreparedSurface"), T("PreparedExpected"),
                 T("PreparedEdge"), S("LinearClamp"), U("Resolve"),
-                T("KeyShadowVisibility"), T("PreviousKeyShadowVisibility"), U("VisibilityHistory")));
-            _fullyLitAccumulateLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
+                T("KeyShadowVisibility"), T("PreviousKeyShadowVisibility"), U("VisibilityHistory"))));
+            _fullyLitAccumulateLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 T("SceneColor"), T("SceneDepth"), T("MotionTex"), T("PrevDepth"), T("HistoryColor"),
                 T("HistoryConfidence"), T("PreparedColour"), T("PreparedSurface"), T("PreparedExpected"),
-                T("PreparedEdge"), S("LinearClamp"), U("Resolve")));
+                T("PreparedEdge"), S("LinearClamp"), U("Resolve"))));
             var prepareOutputs = new GpuPixelFormat[TemporalSplitFormats.FirstPassAttachments];
             TemporalSplitFormats.Targets.CopyTo(prepareOutputs, 0);
             prepareOutputs[^1] = TemporalFormats.PreviousDepth;
-            _preparePipeline = TemporalResolveRenderer.Fullscreen(f, _prepareShaders, _prepareLayout,
-                new GpuOutputDescription(null, prepareOutputs));
-            _accumulatePrograms = new TemporalVisibilityPipelinePair(gd,
-                ShaderSources.TemporalAccumulateFragment(TemporalResolvePrecisionPolicy.For(gd)), [_accumulateLayout], [_fullyLitAccumulateLayout],
-                new GpuOutputDescription(null, TemporalFormats.HistoryColor, TemporalFormats.HistoryConfidence),
-                _fragmentSourceForTests);
+            _preparePipeline = construction.Own(TemporalResolveRenderer.Fullscreen(f, _prepareShaders, _prepareLayout,
+                new GpuOutputDescription(null, prepareOutputs)));
+            _accumulatePrograms = construction.Own(_programs.CreatePair(TemporalProgramRole.Accumulate,
+                [_accumulateLayout], [_fullyLitAccumulateLayout],
+                new GpuOutputDescription(null, TemporalFormats.HistoryColor, TemporalFormats.HistoryConfidence)));
+            construction.Commit();
         }
-
-        // Apply fixture rewrites before selecting this backend's current visibility reads.
-        string FragmentSource(string source) => TemporalVisibilityGatherPolicy.ForBackend(
-            _fragmentSourceForTests?.Invoke(source) ?? source, _gd.Backend);
 
         /// <summary>For the cost measurement alone: which pass <see cref="Run"/> leaves out, so each pass can be timed
         /// on its own. The output is then not a resolve.</summary>
@@ -152,8 +136,13 @@ namespace KhaozEngine.Render3D.Rendering
         /// size.</summary>
         internal RenderPassProfiling? Profiling { get; set; }
 
-        public void Run(IGpuCommandList cl, TemporalHistory history, bool upscales, bool withoutVisibility = false)
+        public void Run(IGpuCommandList cl, TemporalHistory history, bool upscales, bool withoutVisibility = false) =>
+            Record(cl, history, SelectAccumulate(upscales, withoutVisibility));
+
+        internal (GpuShaderProgram?, GpuShaderProgram?) Record(IGpuCommandList cl, TemporalHistory history,
+            TemporalVisibilityPipelinePair.Selection accumulate)
         {
+            GpuShaderProgram? prepareDraw = null, accumulateDraw = null;
             using (Profiling?.Pass(cl, "temporal.prepare", executed: SkipPassForTests != TemporalSplitPass.Prepare) ?? default)
                 if (SkipPassForTests != TemporalSplitPass.Prepare)
                 {
@@ -162,17 +151,20 @@ namespace KhaozEngine.Render3D.Rendering
                     cl.SetPipeline(_preparePipeline);
                     cl.SetGraphicsResourceSet(0, _prepareSet!);
                     cl.Draw(3);
+                    prepareDraw = _prepareProgram;
                 }
             using (Profiling?.Pass(cl, "temporal.accumulate", executed: SkipPassForTests != TemporalSplitPass.Accumulate) ?? default)
                 if (SkipPassForTests != TemporalSplitPass.Accumulate)
                 {
                     cl.SetFramebuffer(history.ResolveFramebuffer(history.WriteIndex));
-                    cl.SetPipeline(AccumulatePrograms(upscales).Select(withoutVisibility));
-                    cl.SetGraphicsResourceSet(0, (UsesVisibility(upscales, withoutVisibility) ? _accumulateSets
+                    cl.SetPipeline(accumulate.Pipeline);
+                    cl.SetGraphicsResourceSet(0, (accumulate.UsesVisibility ? _accumulateSets
                         : _fullyLitAccumulateSets)[history.ReadIndex]
                         ?? throw new InvalidOperationException("TemporalSplitResolve.Run was called before Bind."));
                     cl.Draw(3);
+                    accumulateDraw = accumulate.Program;
                 }
+            return (prepareDraw, accumulateDraw);
         }
 
         /// <summary>Let go of the sets and framebuffers, which name the scene's inputs and the history targets, into

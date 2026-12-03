@@ -9,6 +9,7 @@ using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using Xunit;
 using Xunit.Abstractions;
+using Xunit.Sdk;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -27,14 +28,42 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
 {
     const int W = 2560, H = 1440, Rounds = 15, Warm = 2, Block = 12, Settle = 10;
 
-    // V0 runs the scene's own renderer. The others install a rewrite before the first resolve.
-    internal static readonly (string Label, Func<string, string>? Rewrite)[] Variants =
+    internal sealed record Variant(string Label, Func<IGpuDevice, TemporalProgramResolver>? Programs,
+        bool RequiresFrozenDraw = false);
+
+    internal static readonly Variant[] Variants =
     [
-        ("V0 shipped", null), ("V1 check removed", TemporalVisibilityCostPrograms.WithoutCheck),
-        ("V3 D", TemporalVisibilityFrozenD.ToD),
-        ("V6 no check, identity barriers", source =>
-            TemporalVisibilityCostPrograms.WithoutBarriers(TemporalVisibilityCostPrograms.WithoutCheck(source))),
+        new("V0 shipped", null),
+        new("V1 check removed", _ => TemporalDetailFixturePrograms.NoCheck),
+        new("V3 D", TemporalTestResolve.FrozenPrecise, RequiresFrozenDraw: true),
+        new("V6 no check, identity barriers", _ => TemporalDetailFixturePrograms.NoBarriers),
     ];
+
+    [GpuTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void FrozenCostWarmupRequiresTheFrozenStagesAtTheSubmittedDraw(bool fallsThrough, bool forwardsProduction)
+    {
+        using var context = GpuDeviceContext.CreateHeadless();
+        IGpuDevice device = context.GpuDevice;
+        using var forwarding = new ShaderOverrideGpuDevice(device, static source => source,
+            programRewrite: program => forwardsProduction && program.Id == "temporalFrozen.resolve"
+                ? Render3DShaderBundle.Get("temporal.resolve", "checked") : program);
+        Variant frozen = Assert.Single(Variants, variant => variant.RequiresFrozenDraw);
+        Variant substitute = frozen with
+        {
+            Programs = gpu => fallsThrough ? static (_, _) => null : TemporalTestResolve.FrozenPrecise(gpu),
+        };
+        using var mode = new Mode(substitute, TemporalUpscale.Native, false, TemporalResolveEntry.Fused, device: forwarding);
+
+        if (fallsThrough)
+            Assert.Throws<SingleException>(() => mode.WarmBeforeTiming(1, TemporalUpscale.Native));
+        else if (forwardsProduction)
+            Assert.ThrowsAny<XunitException>(() => mode.WarmBeforeTiming(1, TemporalUpscale.Native));
+        else
+            mode.WarmBeforeTiming(1, TemporalUpscale.Native);
+    }
 
     [Trait("Category", "Diagnostic")]
     [GpuFact(RequiresRealGpu = true)]
@@ -69,20 +98,23 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
         internal readonly List<double> Wall = [], Submit = [];
         internal int LastFrame = -1;
         readonly Action<Scene3D, int> _draw;
+        readonly TemporalSubmittedPrograms? _frozenDraws;
 
-        internal Mode(string label, TemporalUpscale preset, bool field, TemporalResolveEntry? entry,
-            Func<string, string>? rewrite, int iw = 0, int ih = 0)
+        internal Mode(Variant variant, TemporalUpscale preset, bool field, TemporalResolveEntry? entry,
+            int iw = 0, int ih = 0, IGpuDevice? device = null)
         {
-            Label = label;
+            Label = variant.Label;
             Entry = entry;
             var stage = new FrontStage(W, H, 4.5f);
+            if (variant.RequiresFrozenDraw) _frozenDraws = new TemporalSubmittedPrograms();
             Fx = new TemporalFixture(W, H, s => stage.Setup(s,
-                entry is null ? AntiAliasing.Off : AntiAliasing.Temporal, preset));
+                entry is null ? AntiAliasing.Off : AntiAliasing.Temporal, preset), device,
+                _frozenDraws, recordProgramSets: _frozenDraws is not null);
             Action<Scene3D, int> draw = field ? TemporalResolveCostPerfGpuTests.FieldScene(stage)
                 : TemporalResolveCostPerfGpuTests.BoxesScene(stage);
             _draw = (s, n) => { LastFrame = n; draw(s, n); };
             Fx.Scene.TemporalResolveEntryForTests = entry;
-            if (rewrite is not null) TemporalTestResolve.Install(Fx, rewrite);
+            if (variant.Programs is { } programs) TemporalTestResolve.Install(Fx, programs(Fx.Device));
             if (entry is null)
             {
                 Fx.Scene.Post.RenderScale = RenderScale.FixedInternal;
@@ -92,13 +124,36 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
         }
 
         internal void Frames(int count) => Fx.Frames(count, _draw);
+
+        internal void WarmBeforeTiming(int count, TemporalUpscale preset)
+        {
+            if (_frozenDraws is null)
+            {
+                Frames(count);
+                return;
+            }
+            Frames(count - 1);
+            Fx.RecordSteps();
+            try
+            {
+                Frames(1);
+                foreach (var program in TemporalTestResolve.FrozenEntryPrograms(Fx.Device.Backend, Entry!.Value,
+                    preset != TemporalUpscale.Native, TemporalVisibilityFrozenDClosure.Lock.Precise))
+                    _frozenDraws.RequireFrozenDraw(Fx, program);
+            }
+            finally
+            {
+                Fx.StopRecordingSteps();
+            }
+        }
+
         public void Dispose() => Fx.Dispose();
     }
 
     void Run(bool field, TemporalUpscale preset)
     {
         // Match the original cost fixture's software early return before measuring or building extra fixtures.
-        using var shipped = new Mode("V0 shipped fused", preset, field, TemporalResolveEntry.Fused, null);
+        using var shipped = new Mode(Variants[0] with { Label = "V0 shipped fused" }, preset, field, TemporalResolveEntry.Fused);
         string device = shipped.Fx.Device.Capabilities.DeviceName;
         output.WriteLine($"{shipped.Fx.Device.Backend} on {device}");
         if (TemporalResolveCostPerfGpuTests.IsSoftwareDevice(device))
@@ -116,14 +171,15 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
             Assert.True(counts.CountsFrameIndex >= 0, "the resolve's counts were never sampled");
             int iw = counts.InternalWidth, ih = counts.InternalHeight;
             foreach (TemporalResolveEntry entry in new[] { TemporalResolveEntry.Fused, TemporalResolveEntry.Split })
-                foreach ((string label, Func<string, string>? rewrite) in Variants)
+                foreach (Variant variant in Variants)
                 {
-                    if (entry == TemporalResolveEntry.Fused && rewrite is null) continue;
-                    var mode = new Mode(label + " " + entry.ToString().ToLowerInvariant(), preset, field, entry, rewrite);
+                    if (entry == TemporalResolveEntry.Fused && variant.Programs is null) continue;
+                    var mode = new Mode(variant with { Label = variant.Label + " " + entry.ToString().ToLowerInvariant() },
+                        preset, field, entry);
                     modes.Add(mode);
-                    mode.Frames(Settle);
+                    mode.WarmBeforeTiming(Settle, preset);
                 }
-            var off = new Mode("Off drift control", preset, field, null, null, iw, ih);
+            var off = new Mode(new Variant("Off drift control", null), preset, field, null, iw, ih);
             modes.Insert(0, off);
             off.Frames(Settle);
             ReportBarrierControl(modes, field, "settled");

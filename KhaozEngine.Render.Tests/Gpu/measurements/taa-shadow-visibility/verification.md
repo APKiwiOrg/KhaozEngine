@@ -1,5 +1,6 @@
 # Local TAA shadow visibility correctness gate
 
+This record describes the former GLSL implementation. The [Slang temporal bundle](../../../../docs/SHADERS.md#temporal-resolve) is the active path.
 Tested commit: `44a9879b7b844effd030c3b881d5059f7341ecfe` on `fix/taa-shadow-visibility`.
 
 Backend: `MetalNative`. Device: `Apple M2 Max`. Device class: `hardware`.

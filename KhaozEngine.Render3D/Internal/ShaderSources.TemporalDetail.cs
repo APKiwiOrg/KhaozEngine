@@ -7,18 +7,7 @@ internal static partial class ShaderSources
     internal static string TemporalDetailClassifyFragment(TemporalResolvePrecision precision) =>
         TemporalDetailClassify(precision, "", "");
 
-    /// <summary>The validity pass that also writes previous depth and the visibility history, for matching grids.</summary>
-    internal static string TemporalDetailClassifyStoreFragment(TemporalResolvePrecision precision) =>
-        TemporalDetailClassify(precision, @"layout(location=1) out vec4 oDepth;
-layout(location=2) out vec4 oVisibility;
-", @"    ivec2 storeTexel = ivec2(gl_FragCoord.xy);
-    float storeNdcDepth = texelFetch(sampler2D(SceneDepth, LinearClamp), storeTexel, 0).r;
-    vec2 storeMotion = texelFetch(sampler2D(MotionTex, LinearClamp), storeTexel, 0).rg;
-    float storeViewDepth = temporalViewDepth(storeMotion, storeNdcDepth);
-    oDepth = vec4(storeViewDepth + vUv.x * 1.0e-30, 0.0, 0.0, 1.0);
-" + TemporalVisibilityStoreGlsl("oVisibility", "storeTexel", "LinearClamp"));
-
-    static string TemporalDetailClassify(TemporalResolvePrecision precision, string storeOutputs, string storeWrites) =>
+    internal static string TemporalDetailClassify(TemporalResolvePrecision precision, string storeOutputs, string storeWrites) =>
         "#version 450\n" + DetailPrecision(precision) + TemporalResolvePreparationGlsl + @"
 layout(set=1, binding=0) uniform texture2D DetailColor;
 vec4 detailClassification;

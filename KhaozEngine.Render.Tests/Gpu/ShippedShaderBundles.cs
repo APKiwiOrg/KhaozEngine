@@ -14,6 +14,9 @@ namespace KhaozEngine.Tests.Gpu
     {
         internal static readonly string[] Names = ["KhaozEngine.Gpu", "KhaozEngine.Render2D", "KhaozEngine.Render3D"];
 
+        internal static IEnumerable<(string Assembly, GpuShaderProgram Program)> GraphicsEntries()
+            => Names.SelectMany(name => GpuShaderBundle.FromAssembly(For(name)).Programs.Select(program => (name, program)));
+
         internal static IEnumerable<(string Assembly, GpuComputeProgram Program)> ComputeEntries()
             => Names.SelectMany(name => GpuShaderBundle.FromAssembly(For(name)).ComputePrograms.Select(program => (name, program)));
 

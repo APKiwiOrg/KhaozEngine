@@ -131,26 +131,18 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(underOneName, underAnother);
         }
 
-        /// <summary>
-        /// THE ELEVEN FULLSCREEN POST PROGRAMS ARE ONE VERTEX MODULE, which is the shipped case the dedup exists
-        /// for rather than a contrived one. Every one of them is built from <c>ShaderSources.FullscreenVert</c>.
-        /// </summary>
+        /// <summary>The bundled temporal passes reuse one Vulkan fullscreen vertex module.</summary>
         [Fact]
         public void TheShippedFullscreenPasses_ShareOneVertexModule()
         {
             var api = new FakeVulkanShaderApi();
             var cache = new VulkanShaderModuleCache(api);
 
-            ShippedGraphicsProgram[] fullscreen = ShippedShaderPrograms.GraphicsPrograms()
-                .Where(p => string.Equals(p.VertexGlsl, ShaderSources.FullscreenVert, StringComparison.Ordinal))
-                .ToArray();
-
-            Assert.True(fullscreen.Length >= 11,
-                $"Only {fullscreen.Length} shipped programs share FullscreenVert, where there were 11. That is a "
-                + "statement about the catalog rather than about the cache, so read the catalog diff.");
+            GpuShaderProgram[] fullscreen = TemporalDxbcCapture.ProductionPrograms().ToArray();
+            Assert.NotEmpty(fullscreen);
 
             ulong[] vertexModules = fullscreen
-                .Select(p => new VulkanShaderSet(cache, p.VertexGlsl, p.FragmentGlsl, p.Name).VertexModule)
+                .Select(p => VulkanShaderSet.FromSpirv(cache, p).VertexModule)
                 .Distinct()
                 .ToArray();
 

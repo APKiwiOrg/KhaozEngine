@@ -45,7 +45,7 @@ namespace KhaozEngine.Tests.Gpu
         internal static IReadOnlyList<ShaderCorpusRow> Emit(Action<string, byte[]>? dump = null)
         {
             var rows = new List<ShaderCorpusRow>();
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
                 EmitGraphics(program, rows, dump);
 
             rows.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
@@ -57,7 +57,7 @@ namespace KhaozEngine.Tests.Gpu
         internal static IReadOnlyList<string> ExpectedKeys()
         {
             var keys = new List<string>();
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
             {
                 foreach (string stage in new[] { "vertex", "fragment" })
                 {

@@ -114,7 +114,7 @@ namespace KhaozEngine.Tests.Gpu
             var disagreements = new List<string>();
             var stopwatch = Stopwatch.StartNew();
 
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
             {
                 // Building at all is four of the five assertions: every refusal class is a throw in here.
                 MetalMslProgram built = MetalShaderBuild.Pair(
@@ -169,10 +169,9 @@ namespace KhaozEngine.Tests.Gpu
         {
             var names = new HashSet<string>(StringComparer.Ordinal);
 
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (var program in MetalGraphicsCorpus.CurrentPrograms())
             {
-                MetalMslProgram built = MetalShaderBuild.Pair(
-                    program.VertexGlsl, program.FragmentGlsl, null, program.Name);
+                MetalMslProgram built = program.Program;
 
                 Assert.Equal(2, built.Stages.Count);
                 foreach (MetalMslStage stage in built.Stages)

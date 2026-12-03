@@ -1,0 +1,14 @@
+    vec2 currentSize = vec2(textureSize(sampler2D(KeyShadowVisibility, LinearClamp), 0));
+    vec4 currentGather00 = textureGather(sampler2D(KeyShadowVisibility, LinearClamp), vec2(at0 + ivec2(1, 1)) / currentSize, 0);
+    vec4 currentGather10 = textureGather(sampler2D(KeyShadowVisibility, LinearClamp), vec2(at0 + ivec2(2, 1)) / currentSize, 0);
+    vec4 currentGather01 = textureGather(sampler2D(KeyShadowVisibility, LinearClamp), vec2(at0 + ivec2(1, 2)) / currentSize, 0);
+    vec4 currentGather11 = textureGather(sampler2D(KeyShadowVisibility, LinearClamp), vec2(at0 + ivec2(2, 2)) / currentSize, 0);
+    float current0 = currentGather00.w;
+    float current1 = currentGather00.z;
+    float current2 = currentGather10.z;
+    float current3 = currentGather00.x;
+    float current4 = currentGather00.y;
+    float current5 = currentGather10.y;
+    float current6 = currentGather01.x;
+    float current7 = currentGather01.y;
+    float current8 = currentGather11.y;

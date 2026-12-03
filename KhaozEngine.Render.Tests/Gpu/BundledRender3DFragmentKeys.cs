@@ -39,6 +39,8 @@ internal static class BundledRender3DFragmentKeys
             yield return key;
         foreach (string effect in new[] { "background", "multi-scattering", "sky-view", "starfield", "transmittance" })
             yield return ($"sky.{effect}", "", false);
+        foreach (var key in TemporalKeys())
+            yield return key;
         foreach (var key in WaterKeys())
             yield return key;
     }
@@ -111,6 +113,19 @@ internal static class BundledRender3DFragmentKeys
         }
         yield return ("shadow.point", "", true);
         yield return ("shadow.point-skinned", "", true);
+    }
+
+    static IEnumerable<(string Id, string Variant, bool Discards)> TemporalKeys()
+    {
+        foreach (string pass in new[] { "accumulate", "accumulate-display", "debug", "probe", "resolve" })
+        {
+            yield return ($"temporal.{pass}", "checked", false);
+            yield return ($"temporal.{pass}", "certified", false);
+        }
+        foreach (string pass in new[] { "depth-store", "depth-visibility-store", "detail-classify",
+                     "detail-classify-store", "detail-debug", "detail-probe", "detail-resolve", "detail-update",
+                     "prepare", "sharpen" })
+            yield return ($"temporal.{pass}", "", false);
     }
 
     static IEnumerable<(string Id, string Variant, bool Discards)> WaterKeys()

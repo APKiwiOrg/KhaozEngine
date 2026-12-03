@@ -16,7 +16,7 @@ public sealed class NonWaterShaderSourceEqualityTests
     public void EveryNonWaterStageMatchesPinnedSourceText()
     {
         var actual = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+        foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
         {
             if (program.Name is "BoundedWater" or "WaterTriangle" or "WaterClipmapTriangle") continue;
             actual.Add(program.Name + ".vertex", Sha256(program.VertexGlsl));

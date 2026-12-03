@@ -7,6 +7,7 @@
     <KhaozShaderBundle>$(IntermediateOutputPath)khaoz.shaders.json</KhaozShaderBundle>
     <_KhaozShaderInputList>$(IntermediateOutputPath)khaoz.shaders.inputs</_KhaozShaderInputList>
     <_KhaozShaderStageCache>$(IntermediateOutputPath)khaoz.shader-stages</_KhaozShaderStageCache>
+    <_KhaozShaderStrictDiagnosticsArgument Condition="'$(KhaozShaderStrictDiagnostics)' == 'true'"> --strict-diagnostics true</_KhaozShaderStrictDiagnosticsArgument>
     <KhaozShaderDotnet>$(DOTNET_HOST_PATH)</KhaozShaderDotnet>
     <KhaozShaderDotnet Condition="'$(KhaozShaderDotnet)' == ''">dotnet</KhaozShaderDotnet>
     <_KhaozShaderManifestDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$([System.IO.Path]::GetDirectoryName('$(KhaozShaderManifest)'))'))</_KhaozShaderManifestDirectory>
@@ -32,7 +33,7 @@
       <_KhaozShaderInput Include="$(KhaozShaderManifest);@(KhaozShaderManifestPart);@(KhaozShaderSource);$(KhaozShaderPins);@(KhaozShaderBuildTool)" />
       <FileWrites Include="$(_KhaozShaderInputList)" />
     </ItemGroup>
-    <WriteLinesToFile File="$(_KhaozShaderInputList)" Lines="@(_KhaozShaderInput->'%(FullPath)')"
+    <WriteLinesToFile File="$(_KhaozShaderInputList)" Lines="@(_KhaozShaderInput->'%(FullPath)');$(_KhaozShaderStrictDiagnosticsArgument)"
                       Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
 
@@ -45,7 +46,7 @@
     <PropertyGroup>
       <_KhaozShaderSlangcArgument Condition="'$(SLANGC)' != ''"> --slangc &quot;$(SLANGC)&quot;</_KhaozShaderSlangcArgument>
     </PropertyGroup>
-    <Exec Command="&quot;$(KhaozShaderDotnet)&quot; exec &quot;@(KhaozShaderBuildTool->'%(FullPath)')&quot; --manifest &quot;$([System.IO.Path]::GetFullPath('$(KhaozShaderManifest)'))&quot; --out &quot;$([System.IO.Path]::GetFullPath('$(KhaozShaderBundle)'))&quot; --pins &quot;$(KhaozShaderPins)&quot; --cache-dir &quot;$([System.IO.Path]::GetFullPath('$(_KhaozShaderStageCache)'))&quot;$(_KhaozShaderSlangcArgument)"
+    <Exec Command="&quot;$(KhaozShaderDotnet)&quot; exec &quot;@(KhaozShaderBuildTool->'%(FullPath)')&quot; --manifest &quot;$([System.IO.Path]::GetFullPath('$(KhaozShaderManifest)'))&quot; --out &quot;$([System.IO.Path]::GetFullPath('$(KhaozShaderBundle)'))&quot; --pins &quot;$(KhaozShaderPins)&quot; --cache-dir &quot;$([System.IO.Path]::GetFullPath('$(_KhaozShaderStageCache)'))&quot;$(_KhaozShaderSlangcArgument)$(_KhaozShaderStrictDiagnosticsArgument)"
           StandardOutputImportance="low" />
     <ItemGroup>
       <FileWrites Include="$(KhaozShaderBundle)" />

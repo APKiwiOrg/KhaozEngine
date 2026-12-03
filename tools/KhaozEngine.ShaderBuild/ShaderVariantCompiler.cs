@@ -25,7 +25,7 @@ internal static class ShaderVariantCompiler
 
     public static IReadOnlyList<BundleProgram> Compile(
         ShaderManifest manifest, int degree, TextWriter diagnostics,
-        Func<ManifestProgram, ManifestVariant, TextWriter, BundleProgram> compile)
+        Func<ManifestProgram, ManifestVariant, TextWriter, BundleProgram> compile, bool strictDiagnostics = false)
     {
         var variants = manifest.Programs.SelectMany(
             program => program.Variants.Select(variant => (Program: program, Variant: variant))).ToArray();
@@ -38,6 +38,10 @@ internal static class ShaderVariantCompiler
             try
             {
                 var built = compile(program, variant, buffered);
+                if (strictDiagnostics && buffered.GetStringBuilder().Length != 0)
+                    throw new ShaderBuildException(ShaderBuildFailure.StrictDiagnostics,
+                        $"Shader program '{program.Id}' variant '{variant.Name}' emitted compiler diagnostics.")
+                    { ProgramId = program.Id, Variant = variant.Name };
                 results[index] = new VariantResult(built, buffered.ToString(), null);
             }
             catch (Exception problem)

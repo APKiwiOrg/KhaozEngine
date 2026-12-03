@@ -29,34 +29,33 @@ internal static class TemporalDetailStoreStructure
             Formats(TemporalFormats.PreviousDepth, ShadowVisibilityTargets.Format), Store],
     };
 
-    /// <summary>The entry fragments <see cref="Expected"/>'s passes compile, as the renderer reports them.</summary>
-    internal static string[] ExpectedFragments(TemporalDetailStores stores, bool matchingGrids, IGpuDevice device)
-    {
-        TemporalResolvePrecision precision = TemporalResolvePrecisionPolicy.For(device);
-        string Gathered(string source) => TemporalVisibilityGatherPolicy.ForBackend(source, device.Backend);
-        string resolve = Gathered(ShaderSources.TemporalDetailResolveFragment(precision));
-        string classify = Gathered(ShaderSources.TemporalDetailClassifyFragment(precision));
-        return stores switch
-        {
-            TemporalDetailStores.SeparateForTests => [classify, resolve, ShaderSources.TemporalDepthStoreFrag],
-            _ when matchingGrids => [Gathered(ShaderSources.TemporalDetailClassifyStoreFragment(precision)), resolve],
-            _ => [classify, resolve, ShaderSources.TemporalDepthVisibilityStoreFrag],
-        };
-    }
+    internal static (string Id, string Variant)[] ShippedPrograms(bool matchingGrids) => matchingGrids
+        ? [("temporal.detail-classify-store", ""), ("temporal.detail-resolve", ""), ("temporal.detail-update", "")]
+        : [("temporal.detail-classify", ""), ("temporal.detail-resolve", ""), ("temporal.depth-visibility-store", ""),
+            ("temporal.detail-update", "")];
 
     /// <summary>The recorded steps from the draw before the fine resolve through the next fine store draw.</summary>
-    internal static string[] Recorded(RecordingGpuCommandList recorder, Scene3D scene)
+    internal static string[] Recorded(RecordingGpuCommandList recorder, Scene3D scene) =>
+        DetailSteps(recorder).Select(step => Name(scene, step)).ToArray();
+
+    static string Name(Scene3D scene, RecordingGpuCommandList.Step step)
     {
         IGpuTexture visibility = scene.TemporalResolveRendererForTests!.VisibilityHistory
             .Texture(scene.TemporalHistory.WriteIndex);
-        List<RecordingGpuCommandList.Step> steps = recorder.Steps!;
-        string[] named = steps.Select(step => step.Framebuffer is { } framebuffer
+        return step.Framebuffer is { } framebuffer
             ? Formats(framebuffer.Outputs.Colour)
-            : ReferenceEquals(step.CopyDestination, visibility) ? VisibilityCopy : "copy").ToArray();
+            : ReferenceEquals(step.CopyDestination, visibility) ? VisibilityCopy : "copy";
+    }
+
+    internal static IEnumerable<RecordingGpuCommandList.Step> DetailSteps(RecordingGpuCommandList recorder)
+    {
+        List<RecordingGpuCommandList.Step> steps = recorder.Steps!;
+        string?[] named = steps.Select(step => step.Framebuffer is { } framebuffer
+            ? Formats(framebuffer.Outputs.Colour) : null).ToArray();
         int resolve = Array.IndexOf(named, Resolve);
-        if (resolve < 1) return named;
+        if (resolve < 1) return steps;
         int store = Array.IndexOf(named, Store, resolve + 1);
-        return store < 0 ? named[(resolve - 1)..] : named[(resolve - 1)..(store + 1)];
+        return steps.GetRange(resolve - 1, (store < 0 ? steps.Count : store + 1) - (resolve - 1));
     }
 
     static string Formats(params GpuPixelFormat[] formats) => string.Join("+", formats);

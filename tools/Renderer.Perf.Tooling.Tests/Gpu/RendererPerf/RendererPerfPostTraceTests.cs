@@ -52,8 +52,8 @@ public sealed class RendererPerfPostTraceTests
         AssertBundledDraws(draws, "outline.skinned-full", mode != "outdoors", "outline.mask");
         AssertBundledDraws(draws, "outline.skinned-visible", mode != "outdoors", "outline.visible-mask");
         AssertBundledDraws(draws, "outline.composite", mode != "outdoors", "outline.composite");
-        Assert.All(rig.Commands.Events.Where(e => IsDraw(e, ShaderSources.TemporalDepthStoreFrag)),
-            e => Assert.Equal("temporal.depth-store", e.Owner?.Id));
+        AssertBundledDraws(draws, "temporal.depth-store", !retroOrMsaa && mode != "split",
+            "temporal.depth-store");
         if (mode == "outdoors")
         {
             Assert.Equal(2, rig.Commands.Events.Count(e => e.Op == "dispatch"));
@@ -224,9 +224,6 @@ public sealed class RendererPerfPostTraceTests
         }
     }
 
-    static bool IsDraw(GeometryTraceCommands.Event e, string shader) =>
-        e.Op.StartsWith("draw", StringComparison.Ordinal)
-        && e.Pipeline is FakePipeline { Request: { } request } && request.FragmentGlsl == shader;
 
     [Fact]
     public void Prime_observer_failure_survives_render_entry()

@@ -3,22 +3,7 @@ using System.Numerics;
 
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>
-    /// The CPU mirror of <c>ShaderSources.TemporalSharpenFrag</c>: robust contrast adaptive sharpening (RCAS, after
-    /// AMD FidelityFX Super Resolution 1) of one pixel against its north, west, east and south neighbours
-    /// (TEMPORAL-RESOLVE section 4). Keep the noise term, the limiter and the weighted blend in sync
-    /// with the shader. The input is display-referred colour in 0 to 1, after the tonemap.
-    /// <para>
-    /// The negative lobe applied to the four neighbours is solved per channel from the ring's minimum and maximum,
-    /// each widened by the centre, so the output cannot leave 0 to 1. The most restrictive channel wins, and its
-    /// bound is capped at <see cref="Limit"/> and scaled by the sharpness. A tap at exactly 0 or exactly 1 in any
-    /// channel, in the ring or at the centre, bounds the range and leaves no room for a negative lobe, so such a
-    /// pixel is left alone. The exception is a channel whose four ring taps all sit at the same extreme: that channel
-    /// sets no bound on that side, as in FSR 1, so a clipped highlight or a pure primary still sharpens through its
-    /// other channels. A centre standing alone against its ring is treated as noise and gets at most half the lobe,
-    /// which is what keeps the pass from bringing back the shimmer the temporal resolve removed.
-    /// </para>
-    /// </summary>
+    /// <summary>Mirrors the bundled RCAS pass, including the noise limiter and lobe bound for display-referred colour.</summary>
     internal static class TemporalSharpenMath
     {
         /// <summary>The largest lobe magnitude RCAS allows, 0.25 minus 1/16.</summary>

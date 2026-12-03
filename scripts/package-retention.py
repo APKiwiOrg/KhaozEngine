@@ -17,6 +17,8 @@ API_HOST = "api.github.com"
 ORG = "APKiwiOrg"
 REPOSITORY = f"{ORG}/KhaozEngine"
 PACKAGES = f"/orgs/{ORG}/packages"
+CATALOG = Path(__file__).resolve().parents[1] / "docs" / "PACKAGES.md"
+CATALOG_ROW = re.compile(r"^\| \[(KhaozEngine\.[A-Za-z0-9.]+)\]\(\.\./")
 CORE_RESERVE = 200
 BATCH_SIZE = 25
 RUN_SECONDS = 330 * 60
@@ -203,8 +205,25 @@ class Summary:
                 summary.writelines(f"- {line}\n" for line in lines)
 
 
+def package_path(package):
+    return f"{PACKAGES}/nuget/{quote(package, safe='')}"
+
+
 def versions_path(package):
-    return f"{PACKAGES}/nuget/{quote(package, safe='')}/versions"
+    return f"{package_path(package)}/versions"
+
+
+def catalog_package_names(text):
+    names = set()
+    in_comment = False
+    for line in text.splitlines():
+        if "<!--" in line:
+            in_comment = True
+        if not in_comment and (row := CATALOG_ROW.match(line)):
+            names.add(row[1])
+        if "-->" in line:
+            in_comment = False
+    return sorted(names)
 
 
 def prunable_package_names(packages):
@@ -214,13 +233,26 @@ def prunable_package_names(packages):
             and ((row.get("repository") or {}).get("full_name") or "").casefold() == repository]
 
 
+def published_packages(api, names):
+    for name in names:
+        try:
+            package, _ = api.request("GET", package_path(name))
+        except ApiError as error:
+            if error.status != 404:
+                raise
+            print(f"{name} not published", flush=True)
+            continue
+        yield package
+
+
 def scan(api, args, stats):
-    packages = prunable_package_names(
-        api.pages(f"{PACKAGES}?package_type=nuget&visibility=private&per_page=100"))
+    # GITHUB_TOKEN sees an empty org package list but can read each linked package by name.
+    names = catalog_package_names(CATALOG.read_text(encoding="utf-8"))
+    if not names:
+        raise ValueError(f"{CATALOG.name} lists no packages")
+    packages = prunable_package_names(published_packages(api, names))
     if not packages:
         raise ValueError(f"No private NuGet packages linked to {REPOSITORY} were visible to this token")
-    if len(set(packages)) != len(packages):
-        raise ValueError("GitHub returned duplicate packages during pagination")
     missing = set(args.show_versions) - set(packages)
     if missing:
         raise ValueError(f"Requested sample packages were not found: {', '.join(sorted(missing))}")

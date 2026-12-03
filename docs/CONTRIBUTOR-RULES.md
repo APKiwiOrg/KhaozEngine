@@ -533,6 +533,7 @@ dependency is already blocked, so the engine release completes without another p
 
 Tagged releases publish to GitHub Packages. Daily retention keeps the newest 10 versions of each private package and all
 versions from the last 14 days, since private storage is billed and games restore from their vendored feeds.
+It reads package names from `docs/PACKAGES.md`, because GITHUB_TOKEN sees an empty organization package list.
 Use the package name and version ID in the retention log to [restore a version within 30 days](https://docs.github.com/en/rest/packages/packages#restore-package-version-for-an-organization),
 or rebuild it from its `v*` tag.
 

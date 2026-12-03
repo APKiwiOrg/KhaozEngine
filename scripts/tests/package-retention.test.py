@@ -11,6 +11,7 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parents[1] / "package-retention.py"
 retention = runpy.run_path(str(SCRIPT))
 prunable_package_names = retention["prunable_package_names"]
+catalog_package_names = retention["catalog_package_names"]
 select_deletable_ids = retention["select_deletable_ids"]
 
 VERSIONS = json.loads("""
@@ -36,6 +37,18 @@ class RetentionTests(unittest.TestCase):
             {"name": "Unlinked", "visibility": "private", "repository": None},
         ]
         self.assertEqual(prunable_package_names(packages), ["Engine"])
+
+    def test_package_names_come_from_catalog_rows_outside_comments(self):
+        catalog = "\n".join([
+            "| Package | What it gives you |",
+            "| [KhaozEngine.Gpu](../KhaozEngine.Gpu/README.md) | GPU |",
+            "<!--",
+            "| [KhaozEngine.Retired](../KhaozEngine.Retired/README.md) | gone |",
+            "-->",
+            "See [KhaozEngine.Ecs](../KhaozEngine.Ecs/README.md) for entities.",
+            "| [KhaozEngine.Audio](../KhaozEngine.Audio/README.md) | Audio |",
+        ])
+        self.assertEqual(catalog_package_names(catalog), ["KhaozEngine.Audio", "KhaozEngine.Gpu"])
 
     def test_recent_versions_are_kept_beyond_the_count_including_the_cutoff(self):
         self.assertEqual(select_deletable_ids(VERSIONS, NOW, 1, 14), [20, 15, 12, 10])

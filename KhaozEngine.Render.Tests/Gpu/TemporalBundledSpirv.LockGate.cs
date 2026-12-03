@@ -1,5 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 using Silk.NET.SPIRV;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -17,16 +20,23 @@ internal static partial class TemporalBundledSpirv
         readonly Dictionary<uint, Instruction> _predicates;
         readonly Dictionary<uint, Instruction> _ands;
         readonly Dictionary<uint, Instruction> _products;
+        readonly Dictionary<uint, Instruction> _surfaceValues;
         readonly HashSet<uint> _zero;
+        readonly HashSet<uint> _ownFlag;
         readonly HashSet<uint> _masks;
         readonly HashSet<uint> _true;
         readonly HashSet<uint> _false;
         readonly HashSet<uint> _zeroFloat;
         readonly HashSet<uint> _oneFloat;
         readonly HashSet<uint> _reactiveGain;
+        readonly HashSet<uint> _half;
+        readonly HashSet<uint> _dilationReach;
+        readonly HashSet<uint> _depthScale;
+        readonly HashSet<uint> _preparedSurface;
+        readonly HashSet<uint> _preparedEdge;
         readonly Dictionary<uint, SpirvFragmentModule.Block[]> _selections;
 
-        internal SpirvLockGate(SpirvFragmentModule.Function function, Instruction[] code, HashSet<uint> shifts,
+        internal SpirvLockGate(GpuShaderProgram program, SpirvFragmentModule.Function function, Instruction[] code, HashSet<uint> shifts,
             Dictionary<uint, Instruction> bitcasts)
         {
             _function = function;
@@ -39,19 +49,36 @@ internal static partial class TemporalBundledSpirv
                 .ToDictionary(i => i.Words[2]);
             _ands = Definitions(code, Op.BitwiseAnd);
             _products = Definitions(code, Op.FMul);
+            _surfaceValues = code.Where(i => i.Op is Op.Load or Op.ImageFetch or Op.CompositeExtract or Op.ConvertFToS
+                or Op.FAdd or Op.LogicalNot or Op.FOrdGreaterThan).ToDictionary(i => i.Words[2]);
             _zero = Constants(code, 0);
+            _ownFlag = Constants(code, 32);
             _masks = Constants(code, 0x7f800000);
             _true = code.Where(i => i.Op == Op.ConstantTrue).Select(i => i.Words[2]).ToHashSet();
             _false = code.Where(i => i.Op == Op.ConstantFalse).Select(i => i.Words[2]).ToHashSet();
-            _zeroFloat = Floats(0);
-            _oneFloat = Floats(0x3f800000);
-            _reactiveGain = Floats(0x40800000);
+            _zeroFloat = Floats(0f);
+            _oneFloat = Floats(1f);
+            _reactiveGain = Floats(TemporalResolveTuning.ReactiveGain);
+            _half = Floats(0.5f);
+            _dilationReach = Floats(TemporalResolveTuning.DilationReachInternalPixels);
+            _depthScale = Floats(1f + TemporalResolveTuning.DisocclusionTolerance);
+            var sets = Decorations(code, 34);
+            var bindings = Decorations(code, 33);
+            _preparedSurface = BoundImages("PreparedSurface");
+            _preparedEdge = BoundImages("PreparedEdge");
             _selections = function.Blocks.Values.Where(block => block.Merge is { Kind: Op.SelectionMerge }
                 && block.Successors.Length == 2).GroupBy(block => block.Merge!.Value.Target)
                 .ToDictionary(group => group.Key, group => group.ToArray());
 
-            HashSet<uint> Floats(uint bits) => code.Where(i => i.Op == Op.Constant && types.Contains(i.Words[1])
-                && i.Words[3] == bits).Select(i => i.Words[2]).ToHashSet();
+            HashSet<uint> Floats(float value) => code.Where(i => i.Op == Op.Constant && types.Contains(i.Words[1])
+                && i.Words[3] == BitConverter.SingleToUInt32Bits(value)).Select(i => i.Words[2]).ToHashSet();
+
+            HashSet<uint> BoundImages(string name)
+            {
+                var binding = program.Bindings.FirstOrDefault(entry => entry.Name == name);
+                return binding.Name == null ? [] : bindings.Where(pair => pair.Value == binding.Binding
+                    && sets.TryGetValue(pair.Key, out uint set) && set == binding.Set).Select(pair => pair.Key).ToHashSet();
+            }
         }
 
         static HashSet<uint> Constants(Instruction[] code, uint value)
@@ -96,10 +123,48 @@ internal static partial class TemporalBundledSpirv
             uint[] reactive = inputs.Where(IsReactive).ToArray();
             if (motion.Length != 1 || reactive.Length != 1 || motion[0] == reactive[0]) return false;
             uint edge = inputs.Single(id => id != motion[0] && id != reactive[0]);
-            return FloatChoice(edge) is { } gated && _zeroFloat.Contains(gated.Yes) && _floats.ContainsKey(gated.No)
-                && Conjuncts(gated.Condition) is { } gate
-                && (gate.Left == historyGate.Left || gate.Right == historyGate.Left);
+            uint history = SurfaceValue(historyGate.Right, Op.LogicalNot) is not null ? historyGate.Left
+                : SurfaceValue(historyGate.Left, Op.LogicalNot) is not null ? historyGate.Right : 0;
+            if (history == 0 || FloatChoice(edge) is not { } gated || !_zeroFloat.Contains(gated.Yes)
+                || Conjuncts(gated.Condition) is not { } gate) return false;
+            uint own = gate.Left == history ? gate.Right : gate.Right == history ? gate.Left : 0;
+            return _preparedSurface.Count > 0
+                ? StoredOwnReprojected(own) && IsTextureComponent(gated.No, _preparedEdge, 0)
+                : ComputedOwnReprojected(own, gated.No);
         }
+
+        bool StoredOwnReprojected(uint condition)
+            => _predicates.TryGetValue(condition, out var test) && test.Op == Op.INotEqual
+                && ComparedInput(test, _zero) is { } masked && _ands.TryGetValue(masked, out var bits)
+                && ComparedInput(bits, _ownFlag) is { } flag && SurfaceValue(flag, Op.ConvertFToS) is { } convert
+                && SurfaceValue(convert.Words[3], Op.FAdd) is { } round && ComparedInput(round, _half) is { } packed
+                && IsTextureComponent(packed, _preparedSurface, 2);
+
+        bool IsTextureComponent(uint value, HashSet<uint> images, uint component)
+            => SurfaceValue(value, Op.CompositeExtract) is { } extract && extract.Words[4] == component
+                && SurfaceValue(extract.Words[3], Op.ImageFetch) is { } fetch
+                && SurfaceValue(fetch.Words[3], Op.Load) is { } load && images.Contains(load.Words[3]);
+
+        bool ComputedOwnReprojected(uint condition, uint edge)
+        {
+            if (FloatChoice(edge) is not { } edgeChoice || !_zeroFloat.Contains(edgeChoice.No)
+                || ExtInst(edgeChoice.Yes, 66) is null) return false;
+            uint[] terms = Leaves(condition).ToArray();
+            return terms.Length == 3 && terms.Count(term => SurfaceValue(term, Op.LogicalNot) is { } untested
+                    && SurfaceValue(untested.Words[3], Op.Load) is not null) == 1
+                && terms.Count(term => SurfaceValue(term, Op.FOrdGreaterThan) is { } reach && reach.Words[3] == edge
+                    && _dilationReach.Contains(reach.Words[4])) == 1
+                && terms.Count(term => SurfaceValue(term, Op.FOrdGreaterThan) is { } farther
+                    && SurfaceValue(farther.Words[3], Op.Load) is not null
+                    && _products.TryGetValue(farther.Words[4], out var scaled)
+                    && ComparedInput(scaled, _depthScale) is { } closest && SurfaceValue(closest, Op.Load) is not null) == 1;
+        }
+
+        IEnumerable<uint> Leaves(uint condition)
+            => Conjuncts(condition) is { } pair ? Leaves(pair.Left).Concat(Leaves(pair.Right)) : [condition];
+
+        Instruction? SurfaceValue(uint value, Op opcode)
+            => _surfaceValues.TryGetValue(value, out var step) && step.Op == opcode ? step : null;
 
         bool IsScreenMotion(uint id) => FloatChoice(id) is { } screen && _zeroFloat.Contains(screen.No)
             && Conjuncts(screen.Condition) is not null && ExtInst(screen.Yes, 66) is not null;

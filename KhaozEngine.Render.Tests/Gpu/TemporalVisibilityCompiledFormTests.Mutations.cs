@@ -14,6 +14,7 @@ public sealed partial class TemporalVisibilityCompiledFormTests
     {
         WrongResource, RangeExit, BarrierInput, LockBranch, LockPrecision, UnconditionalLock, WrongLockOperand,
         ReadBeforeGathers, ReadAfterGathers, UngatedEdge, ChangedBypassValue, MotionOutsideScreen, UnscaledReactive,
+        RidgeEdgeGate, FusedRidgeEdgeGate,
     }
 
     [Theory]
@@ -30,14 +31,19 @@ public sealed partial class TemporalVisibilityCompiledFormTests
     [InlineData(VulkanMutation.ChangedBypassValue)]
     [InlineData(VulkanMutation.MotionOutsideScreen)]
     [InlineData(VulkanMutation.UnscaledReactive)]
+    [InlineData(VulkanMutation.RidgeEdgeGate)]
+    [InlineData(VulkanMutation.FusedRidgeEdgeGate)]
     public void ActiveVulkanChecksRejectChangedReadsOrRelease(VulkanMutation mutation)
     {
-        var program = TemporalDxbcCapture.Program("temporal.accumulate", "checked");
+        string id = mutation == VulkanMutation.FusedRidgeEdgeGate ? "temporal.resolve" : "temporal.accumulate";
+        var program = TemporalDxbcCapture.Program(id, "checked");
         byte[] original = program.Fragment.Spirv.ToArray();
         Assert.Empty(TemporalBundledSpirv.Inspect(program, original));
         var instructions = TemporalLockReleaseSpirv.Instructions(original).ToArray();
-        uint shiftAmount = instructions.First(i => i.Op == (int)Op.Constant && i.Words[3] == 31).Words[2];
-        uint sign = instructions.Single(i => i.Op == (int)Op.ShiftRightLogical && i.Words[4] == shiftAmount).Words[2];
+        var shiftAmounts = instructions.Where(i => i.Op == (int)Op.Constant && i.Words[3] == 31)
+            .Select(i => i.Words[2]).ToHashSet();
+        uint sign = instructions.Single(i => i.Op == (int)Op.ShiftRightLogical && shiftAmounts.Contains(i.Words[4])
+            && instructions.Count(step => step.Op == (int)Op.BitwiseOr && step.Words.Skip(3).Contains(i.Words[2])) == 12).Words[2];
         var barrier = instructions.First(i => i.Op == (int)Op.BitwiseOr && i.Words.Skip(3).Contains(sign));
         var (mutant, reason) = mutation switch
         {
@@ -54,6 +60,8 @@ public sealed partial class TemporalVisibilityCompiledFormTests
             VulkanMutation.ChangedBypassValue => (ChangeBypassValue(), TemporalBundledSpirv.Failure.LockGuard),
             VulkanMutation.MotionOutsideScreen => (ChangeMotionOutsideScreen(), TemporalBundledSpirv.Failure.LockGuard),
             VulkanMutation.UnscaledReactive => (ChangeReactiveGain(), TemporalBundledSpirv.Failure.LockGuard),
+            VulkanMutation.RidgeEdgeGate or VulkanMutation.FusedRidgeEdgeGate
+                => (GateEdgeOnRidge(), TemporalBundledSpirv.Failure.LockGuard),
             _ => throw new ArgumentOutOfRangeException(nameof(mutation)),
         };
         Assert.Contains(reason, TemporalBundledSpirv.Inspect(program, mutant));
@@ -185,6 +193,28 @@ public sealed partial class TemporalVisibilityCompiledFormTests
             var clamp = Definition(Op.ExtInst, FiniteCasts()[1].Words[3]);
             var scale = Definition(Op.FMul, clamp.Words[5]);
             return Change(scale.Words, scale.Words[3] == FloatConstant(4) ? 3 : 4, FloatConstant(1));
+        }
+
+        byte[] GateEdgeOnRidge()
+        {
+            var finite = FiniteCasts();
+            var edge = Definition(Op.Phi, finite[2].Words[3]);
+            var ownAndHistory = Definition(Op.Phi, BranchForPhi(edge).Words[1]);
+            var own = BranchForPhi(ownAndHistory);
+            var lockCheck = instructions.Take(Array.IndexOf(instructions, finite[0]))
+                .Last(i => i.Op == (int)Op.INotEqual);
+            var lockBits = Definition(Op.Bitcast, lockCheck.Words[3]);
+            var raisedLock = Definition(Op.Phi, lockBits.Words[3]);
+            uint ridge = BranchForPhi(raisedLock).Words[1];
+            Assert.NotEqual(ridge, own.Words[1]);
+            return Change(own.Words, 1, ridge);
+        }
+
+        TemporalLockReleaseSpirv.Instruction BranchForPhi(TemporalLockReleaseSpirv.Instruction phi)
+        {
+            uint block = instructions.Take(Array.IndexOf(instructions, phi)).Last(i => i.Op == (int)Op.Label).Words[1];
+            var merge = instructions.Single(i => i.Op == (int)Op.SelectionMerge && i.Words[1] == block);
+            return instructions[Array.IndexOf(instructions, merge) + 1];
         }
 
         byte[] DecorateLockOperation()

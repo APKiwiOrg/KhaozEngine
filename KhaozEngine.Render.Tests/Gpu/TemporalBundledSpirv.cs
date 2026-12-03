@@ -19,7 +19,7 @@ internal static partial class TemporalBundledSpirv
         var failures = new HashSet<Failure>();
         var (decisions, releases) = TemporalArtifactRoles.Work(program);
         CheckGathers(program, function, code, decisions, failures);
-        CheckBarriers(function, code, releases, failures);
+        CheckBarriers(program, function, code, releases, failures);
         return failures;
     }
 
@@ -134,7 +134,7 @@ internal static partial class TemporalBundledSpirv
     static Dictionary<uint, Instruction> Definitions(Instruction[] code, Op op)
         => code.Where(i => i.Op == op).ToDictionary(i => i.Words[2]);
 
-    static void CheckBarriers(SpirvFragmentModule.Function function, Instruction[] code, int releases,
+    static void CheckBarriers(GpuShaderProgram program, SpirvFragmentModule.Function function, Instruction[] code, int releases,
         HashSet<Failure> failures)
     {
         var constants31 = code.Where(i => i.Op == Op.Constant && i.Words[3] == 31).Select(i => i.Words[2]).ToHashSet();
@@ -157,7 +157,7 @@ internal static partial class TemporalBundledSpirv
             .Select(b => new LockArm(b.Id, b.Merge!.Value.Target, b.Condition, Reach(function, b.Successors[0], b.Merge.Value.Target)
                 .Except(Reach(function, b.Successors[1], b.Merge.Value.Target)).ToHashSet()))
             .OrderBy(arm => arm.Blocks.Count).ToArray();
-        var gate = new SpirvLockGate(function, code, shifts, bitcasts);
+        var gate = new SpirvLockGate(program, function, code, shifts, bitcasts);
         var arms = barriers.GroupBy(barrier => guardRegions.FirstOrDefault(arm => arm.Blocks.Contains(barrier.Block))).ToArray();
         if (arms.Length != releases || arms.Any(arm => arm.Key is null || arm.Count() != 12
                 || !gate.Grades(arm.Key, arm.ToArray())))

@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -6,7 +7,6 @@ using KhaozEngine.Movement;
 using KhaozEngine.Netcode;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.NetWorld;
@@ -187,7 +187,7 @@ internal sealed partial class PlayerRangeMovementTestRig : IDisposable
 
     static IPhysicsWorld CreateWorld(bool wallAndBox)
     {
-        var world = new BepuPhysicsWorld();
+        var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(8f, 0.1f, 8f)), Pose.At(new Vector3(0f, -0.1f, 0f)));
         if (wallAndBox)
         {

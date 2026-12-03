@@ -7,14 +7,11 @@ target_compile_definitions(khaoz_native_gpu_deps PUBLIC
     VK_NO_PROTOTYPES VMA_STATIC_VULKAN_FUNCTIONS=0 VMA_DYNAMIC_VULKAN_FUNCTIONS=1)
 target_link_libraries(khaoz_native_gpu_deps PUBLIC ${CMAKE_DL_LIBS})
 target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
-target_sources(khaoz_native PRIVATE vulkan/device_activity.cpp)
-target_include_directories(khaoz_native PRIVATE "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(khaoz_native PRIVATE khaoz_native_warnings)
 target_sources(khaoz_native_objects PRIVATE
     shader_api.cpp compute_api.cpp frame_boundary_api.cpp capability_api.cpp resolve_api.cpp
     timestamp_api.cpp diagnostics_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
-    vulkan/adapter.cpp vulkan/device.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
+    vulkan/adapter.cpp vulkan/device.cpp vulkan/device_activity.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
     vulkan/submission.cpp vulkan/frame_boundary.cpp vulkan/validation.cpp
     vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
     vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp vulkan/vertex_pipeline_input.cpp
@@ -29,7 +26,7 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/pipeline_diagnostics.cpp vulkan/pipeline_diagnostic_json.cpp)
 
 if(BUILD_TESTING)
-    target_sources(khaoz_native_tests PRIVATE vulkan/device_activity.cpp ../../tests/test_gpu_descriptor_retention.cpp
+    target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp
         ../../tests/test_gpu_frame_boundary.cpp ../../tests/test_gpu_capability_contract.cpp
         ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_resolve_lifetime.cpp
@@ -199,8 +196,6 @@ if(BUILD_TESTING)
         ComputeWritableBufferCanAlsoBindReadOnly ComputeDynamicWindowChecksTheRotatedFrameSegment)
     if(UNIX)
         target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_activity.cpp)
-        target_include_directories(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests")
-        target_compile_definitions(khaoz_native_tests PRIVATE KHAOZ_GPU_ACTIVITY_TEST)
         add_gpu_case(gpu.Wait.BoundedCallsCompleteInsidePeerRelease Wait BoundedCallsCompleteInsidePeerRelease khaoz_native_tests)
         add_gpu_case(gpu.Wait.TeardownWaitsForRejectedUploadCleanup Wait TeardownWaitsForRejectedUploadCleanup khaoz_native_tests)
         target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp ../../tests/test_gpu_wait_admission.cpp

@@ -3,13 +3,28 @@
 #include "gpu_upload_scene.hpp"
 
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 
 namespace {
 
 using namespace khaoz::gpu::test;
 using khaoz::gpu::abi_u32;
+using khaoz::vulkan::device_activity_test_access;
 using command = gpu_fixture_command;
+
+class scoped_activity_observer {
+  public:
+    explicit scoped_activity_observer(khaoz_gpu_handle id) : owner_(khaoz::vulkan::device_for(id)) {
+        device_activity_test_access::set_observer(*owner_, observe_activity);
+    }
+    ~scoped_activity_observer() { device_activity_test_access::set_observer(*owner_, nullptr); }
+    scoped_activity_observer(const scoped_activity_observer&) = delete;
+    scoped_activity_observer& operator=(const scoped_activity_observer&) = delete;
+
+  private:
+    std::shared_ptr<khaoz::vulkan::device> owner_;
+};
 
 class scoped_probe {
   public:
@@ -131,6 +146,7 @@ TEST_SUITE("GpuWait") {
     TEST_CASE("BoundedCallsCompleteInsidePeerRelease") {
         resolved_query scene;
         REQUIRE(scene.poll());
+        const scoped_activity_observer observer(scene.device.id);
         bool poll{};
         bool admitted{};
         SUBCASE("poll admission") { poll = true; }
@@ -174,6 +190,7 @@ TEST_SUITE("GpuWait") {
 
     TEST_CASE("TeardownWaitsForRejectedUploadCleanup") {
         upload_scene scene;
+        const scoped_activity_observer observer(scene.device.id);
         scene.device.buffer(KHAOZ_GPU_BUFFER_VERTEX);
         auto pending = scene.park_rejection(command::reject_device_oom);
         const auto revoked = khaoz_gpu_resource_destroy(scene.device.id, scene.target, nullptr);

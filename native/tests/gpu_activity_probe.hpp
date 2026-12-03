@@ -1,10 +1,23 @@
 #pragma once
 
-#include <cstdint>
+#include "gpu/vulkan/dispatch.hpp"
+
+namespace khaoz::vulkan {
+
+class device_activity_test_access {
+  public:
+    using point = device_activity::point;
+
+    static void set_observer(device& owner, device_activity::observer callback) noexcept {
+        owner.activity_.observer_.store(callback, std::memory_order_relaxed);
+    }
+};
+
+} // namespace khaoz::vulkan
 
 namespace khaoz::gpu::test {
 
-enum class activity_point : uint8_t { entering_release, releasing, waiting, contended };
+using activity_point = vulkan::device_activity_test_access::point;
 
 struct activity_probe {
     virtual void observe(activity_point point) noexcept = 0;

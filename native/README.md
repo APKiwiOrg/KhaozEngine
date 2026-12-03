@@ -36,8 +36,9 @@ KE_NATIVE_TESTS=1 dotnet test KhaozEngine.Native.Tests -c Release --filter Categ
 ```
 
 The portable Linux GPU tests use both the shared-library runner and the object-linked
-native test runner. Only the latter compiles the activity scheduling probes used to
-park a release and observe teardown entering its wait.
+native test runner. The object-linked runner installs a per-device observer to park a
+release and observe teardown entering its wait. All consumers of the native object
+library link the same activity gate.
 
 The `linux-x64-asan` preset enables AddressSanitizer and UndefinedBehaviorSanitizer. Builds use
 vendored sources from the checkout. See [Native third-party dependencies](third_party/README.md)

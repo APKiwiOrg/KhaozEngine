@@ -270,6 +270,7 @@ class device final : public gpu::backend_device {
 
   private:
     friend class texture_map_test_access;
+    friend class device_activity_test_access;
     texture_map_lock texture_map_lock_;
 
     class active_operation {

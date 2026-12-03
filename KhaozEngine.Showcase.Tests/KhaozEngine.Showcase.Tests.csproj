@@ -18,6 +18,9 @@
          transitively pulls in Audio: keeping it out of KhaozEngine.Render.Tests is what stops an Audio- or
          Showcase-adjacent change from dragging the heaviest test project into the affected set (#211). -->
     <ProjectReference Include="../KhaozEngine.Showcase/KhaozEngine.Showcase.csproj" />
+    <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
+    <ProjectReference Include="../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
+    <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
     <!-- ShowcaseStringsTests names StringId and ResourceStringCatalog. -->
     <ProjectReference Include="../KhaozEngine.App/KhaozEngine.App.csproj" />
     <!-- ShowcaseBootLogTests names SessionLogOptions. -->
@@ -33,4 +36,5 @@
     <ProjectReference Include="../KhaozEngine.Game.Render3D/KhaozEngine.Game.Render3D.csproj" />
     <ProjectReference Include="../KhaozEngine.Terrain/KhaozEngine.Terrain.csproj" />
   </ItemGroup>
+  <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
 </Project>

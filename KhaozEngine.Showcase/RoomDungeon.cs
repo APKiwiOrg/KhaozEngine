@@ -7,7 +7,6 @@ using KhaozEngine.App;
 using KhaozEngine.Dungeon;
 using KhaozEngine.Game;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
@@ -23,7 +22,7 @@ namespace KhaozEngine.Showcase
     ///
     /// Collision: <see cref="DungeonStampResult.Statics"/> (merged wall runs, floor-slab runs, and the pitched
     /// stair ramps - already sized and placed off the same <c>DungeonConfig.CellSizeMeters</c>/
-    /// <c>FloorHeightMeters</c> the layout was generated with) is registered with a <see cref="BepuPhysicsWorld"/>,
+    /// <c>FloorHeightMeters</c> the layout was generated with) is registered with the chosen <see cref="IPhysicsWorld"/>,
     /// exactly like Room3D's prop statics. <c>CharacterController3D</c> still needs a single-valued
     /// <c>Func&lt;float, float, float&gt; groundHeight</c>, matching <c>TerrainCollision</c>'s continuous
     /// heightfield model - exactly one ground Y per (x, z). A generated dungeon has no such single-valued
@@ -105,7 +104,8 @@ namespace KhaozEngine.Showcase
 
         // Physics world holding the dungeon's stamped collision statics (walls, floor slabs, stair ramps),
         // stepped each frame and consulted by CharacterController3D, matching Room3D's pattern.
-        BepuPhysicsWorld _physics = null!;
+        IPhysicsWorld _physics = null!;
+        readonly ShowcasePhysicsBackend _physicsBackend;
 
         // The canonical signal-driven stair-glide presentation: ReplicatedCharacterAnimators (KhaozEngine.Game.Render3D,
         // "the character bridge") owns one AnimatedCharacter brain for this room's single local entity (id 0), driven
@@ -120,6 +120,10 @@ namespace KhaozEngine.Showcase
         bool _animated;
         readonly List<CharacterSample> _samples = new(1);
 
+        public RoomDungeon() : this(ShowcasePhysicsBackend.Default) { }
+
+        internal RoomDungeon(ShowcasePhysicsBackend physicsBackend) => _physicsBackend = physicsBackend;
+
         public RoomDungeon Init(Scene3D scene, ShowcaseHud hud)
         {
             _scene = scene; _hud = hud;
@@ -127,6 +131,21 @@ namespace KhaozEngine.Showcase
         }
 
         public override void OnEnter()
+        {
+            _physics = _physicsBackend.CreateWorld();
+            try
+            {
+                BuildRoom();
+            }
+            catch
+            {
+                _physics.Dispose();
+                _physics = null!;
+                throw;
+            }
+        }
+
+        void BuildRoom()
         {
             DungeonLayout layout = DungeonGenerator.Generate(_config, Seed);
             DungeonKitMap kit = DungeonKitMap.Greybox();
@@ -155,7 +174,6 @@ namespace KhaozEngine.Showcase
             // stair ramp DungeonStamp built, fed straight in (already sized/placed off the layout's own
             // CellSizeMeters/FloorHeightMeters, so this matches the visual stamp exactly), matching Room3D's
             // AddStatic pattern for its town-building/prop collision.
-            _physics = new BepuPhysicsWorld();
             foreach ((PhysicsShape shape, Pose pose) in stamp.Statics)
                 _physics.AddStatic(shape, pose);
 

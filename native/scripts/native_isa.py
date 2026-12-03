@@ -21,33 +21,45 @@ TARGET_SELECTORS = {
 INDIRECT_OPTION_PREFIXES = (
     "-X", "--config", "-Wa,", "-Wp,", "-Wl,", "-specs", "--specs", "-wrapper", "-fplugin",
 )
-MACOS_CLANG_PCH_FILES = {
-    "-emit-pch": "cmake_pch.hxx.pch",
-    "-include": "cmake_pch.hxx",
-    "-include-pch": "cmake_pch.hxx.pch",
+CMAKE_PCH_HEADERS = {
+    "cmake_pch.h.c": "cmake_pch.h",
+    "cmake_pch.hxx.cxx": "cmake_pch.hxx",
 }
+CLANG_PCH_OPTIONS = {"-emit-pch", "-include", "-include-pch"}
+
+
+def cmake_target_directory(entry):
+    directory = Path(entry.get("directory", ""))
+    if not directory.is_absolute():
+        return None
+    directory = directory.resolve()
+    output = (directory / entry.get("output", "")).resolve()
+    return next((parent for parent in output.parents
+                 if parent.name.endswith(".dir") and parent.parent.name == "CMakeFiles"
+                 and directory in parent.parents), None)
 
 
 def audit_clang_pch(entry, arguments):
     option = next(arguments, "")
-    filename = MACOS_CLANG_PCH_FILES.get(option)
-    require(filename is not None, f"{entry['file']}: unexpected Clang forwarding option {option!r}")
-    directory = Path(entry.get("directory", ""))
-    output = directory / entry.get("output", "")
-    target = next((parent for parent in output.parents
-                   if parent.name.endswith(".dir") and parent.parent.name == "CMakeFiles"
-                   and directory in parent.parents), None)
-    require(directory.is_absolute() and target is not None,
-            f"{entry['file']}: expected a CMake output for Clang precompiled header options")
-    expected = target / filename
+    require(option in CLANG_PCH_OPTIONS, f"{entry['file']}: unexpected Clang forwarding option {option!r}")
+    target = cmake_target_directory(entry)
+    require(target is not None, f"{entry['file']}: expected a CMake output for Clang precompiled header options")
+    directory = Path(entry["directory"]).resolve()
+    source = (directory / entry["file"]).resolve()
+    header = CMAKE_PCH_HEADERS.get(source.name)
     if option == "-emit-pch":
-        require(output == expected and directory / entry["file"] == target / "cmake_pch.hxx.cxx",
+        output = (directory / entry["output"]).resolve()
+        require(header is not None and source == target / source.name and output == target / (header + ".pch"),
                 f"{entry['file']}: unexpected Clang precompiled header generation")
     else:
         marker = next(arguments, "")
-        operand = next(arguments, "")
-        require(marker == "-Xclang" and directory / operand == expected,
-                f"{entry['file']}: {option} must forward the target's generated {filename}")
+        operand = (directory / next(arguments, "")).resolve()
+        headers = (header,) if header is not None else CMAKE_PCH_HEADERS.values()
+        suffix = ".pch" if option == "-include-pch" else ""
+        expected = {target / (name + suffix) for name in headers}
+        require(marker == "-Xclang" and operand in expected,
+                f"{entry['file']}: {option} must forward the target's generated precompiled header")
+    return option
 
 
 def machine_options(rid, entry):

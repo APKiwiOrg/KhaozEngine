@@ -17,7 +17,7 @@ internal sealed class RuntimeStaticScene : IDisposable
     internal const float Dt = 1f / 30;
 
     internal RuntimeStaticScene(bool contact, Vector3 origin = default,
-        Action<KhaozEngine.Physics.Bepu.BepuPhysicsWorld, OrdinaryMovementRegistration.Builder>? install = null)
+        Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? install = null)
     {
         Scene = new(origin: origin, extent: new(origin + new Vector3(-20, -8, -20), origin + new Vector3(20, 8, 20), origin.Y, origin.Y),
             height: (_, _) => origin.Y,

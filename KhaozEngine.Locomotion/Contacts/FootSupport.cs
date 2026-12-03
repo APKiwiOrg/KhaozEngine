@@ -46,6 +46,11 @@ internal static class FootSupport
     /// <summary>As the delegate overload, offering the read to <paramref name="memo"/>.</summary>
     internal static SupportSample Find(Func<float, float, float>? groundHeight,
         Func<float, float, Vector3>? groundNormal, IPhysicsWorld? world, IPhysicsQueryLease? lease,
+        in FootSupportQuery query, SupportRequestMemo? memo) =>
+        Find(groundHeight, groundNormal, world, new PhysicsFootprintRead(lease), query, memo);
+
+    internal static SupportSample Find(Func<float, float, float>? groundHeight,
+        Func<float, float, Vector3>? groundNormal, IPhysicsWorld? world, in PhysicsFootprintRead lease,
         in FootSupportQuery query, SupportRequestMemo? memo)
     {
         Validate(query);
@@ -98,6 +103,10 @@ internal static class FootSupport
     /// of a read it remembers and remembers each read it certifies (SC-15). Analytic sampling stays with the
     /// caller, so the fact a repeat is keyed on is sampled afresh.</summary>
     internal static SupportSample Find(FootAnalyticGround? analytic, IPhysicsWorld? world, IPhysicsQueryLease? lease,
+        in FootSupportQuery query, SupportFootprintBounds? scope, SupportRequestMemo? memo) =>
+        Find(analytic, world, new PhysicsFootprintRead(lease), query, scope, memo);
+
+    private static SupportSample Find(FootAnalyticGround? analytic, IPhysicsWorld? world, in PhysicsFootprintRead lease,
         in FootSupportQuery query, SupportFootprintBounds? scope, SupportRequestMemo? memo)
     {
         SupportQueryDiagnostics.Record(SupportQueryCounter.Find);
@@ -108,13 +117,13 @@ internal static class FootSupport
         SupportSample sample;
         if (world is not null)
         {
-            ArgumentNullException.ThrowIfNull(lease);
+            if (lease.IsEmpty) throw new ArgumentNullException(nameof(lease));
             IPhysicsSupportFootprint features = world as IPhysicsSupportFootprint ?? throw new MovementCapabilityException(MovementConfigurationRefusal.SupportFootprintRequired,
                 "Foot support needs a physics world that offers complete footprint queries.")
             { RequiredCapability = typeof(IPhysicsSupportFootprint) };
             // The interval's arena holds evidence whether or not the memo serves repeats, so a bypassed or reference
             // read keeps the same accounting.
-            SupportContinuityArena? arena = memo is not null && ReferenceEquals(memo.Lease, lease) ? memo.Arena : null;
+            SupportContinuityArena? arena = memo is not null && memo.ReadInterval.IsSame(lease) ? memo.Arena : null;
             if (memo is not null && memo.Serves(lease))
             {
                 // The lease is authenticated before the memo is read, as the backend authenticates it before a
@@ -165,11 +174,11 @@ internal static class FootSupport
     // The selected physics member's interval evidence (CF-4). The footprint is authenticated again after selection,
     // then the winner's direct joined walkable row is copied into the interval arena with its source and exact query,
     // and the sample keeps only the handle.
-    static SupportSample WithEvidence(IPhysicsSupportFootprint features, IPhysicsQueryLease lease,
+    static SupportSample WithEvidence(IPhysicsSupportFootprint features, in PhysicsFootprintRead lease,
         SupportContinuityArena arena, in SupportFootprintResult result, in FootSupportQuery query, ProbeScratch scratch,
         int member, in SupportSample sample)
     {
-        features.AssertFootprintCurrent(result, lease);
+        lease.AssertFootprintCurrent(features, result);
         return sample with
         {
             Continuity = SupportContinuity.Capture(arena, result, query, scratch.Members, scratch.Joins, member),
@@ -178,15 +187,14 @@ internal static class FootSupport
 
     // Runs the one complete query, applies both proposal guards and offers every certified contribution. A
     // refused query or certificate refuses the whole Find.
-    static SupportFootprintResult Certify(IPhysicsSupportFootprint features, IPhysicsQueryLease lease,
+    static SupportFootprintResult Certify(IPhysicsSupportFootprint features, in PhysicsFootprintRead lease,
         in SupportFootprintRequest request, in FootSupportQuery query, SupportFootprintBounds? scope,
         ProbeScratch scratch, ref Selection selection, out bool refused)
     {
         // Certification reads only joins between members with a positive upward bound, so the backend skips the rest.
         SupportFootprintResult result;
         using (SupportCertificationJoins.Arm())
-            result = features.QuerySupportFootprint(lease, request, scratch.Members, scratch.Joins,
-                QueryFilter.StaticsOnly);
+            result = lease.QueryFootprint(features, request, scratch.Members, scratch.Joins);
         FootprintScope? certified = scope is { } bounds ? new(bounds, request.BandLower, request.BandUpper) : null;
         int count;
         using (ContactAllocationDiagnostics.Begin(ContactAllocationPhase.SupportCertification))

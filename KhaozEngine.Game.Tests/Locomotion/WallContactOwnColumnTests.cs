@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -118,7 +120,7 @@ public class WallContactOwnColumnTests
     // Walk a held angle to the face for ten seconds, re-aiming every tick to hold the same angle, and report what
     // the walk looked like. Efficiency is the TANGENTIAL projection of each tick's displacement on the contour
     // tangent at the position it started from, signed, so a radial wobble cannot read as along-face progress.
-    static Ride WalkAlong(in MoveTuning t, in Bank bank, float leanDegrees, bool run, float hz)
+    static Ride WalkAlong(in MoveTuning t, in Bank bank, float leanDegrees, bool run, float hz, IPhysicsWorld? world = null)
     {
         float dt = 1f / hz;
         int ticks = (int)MathF.Round(10f * hz);
@@ -146,7 +148,7 @@ public class WallContactOwnColumnTests
             float up = bank.Sign > 0 ? -sin : sin;
             Vector2 dir = new(tx * cos + ux * up, tz * cos + uz * up);
 
-            MoveState next = CharacterMovement.StepTowards(s, dir, run, dt, bank.Height, t, bank.NormalAt);
+            MoveState next = CharacterMovement.StepTowards(s, dir, run, dt, bank.Height, t, bank.NormalAt, world);
             float dx = next.Position.X - x, dz = next.Position.Z - z;
             tangential += dx * tx + dz * tz;
             if (MathF.Sqrt(dx * dx + dz * dz) < 1e-4f)
@@ -215,11 +217,12 @@ public class WallContactOwnColumnTests
     const int MaxAirborne = 70;
     const float MaxCreepPerTick = 3e-5f;
 
-    [Theory]
-    [MemberData(nameof(Rides))]
-    public void A_bank_ride_holds_its_ceiling_without_oscillating(float bend, float lean, bool run, float hz)
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(RidesWithWorlds))]
+    public void A_bank_ride_holds_its_ceiling_without_oscillating(float bend, float lean, bool run, float hz, bool? candidate)
     {
-        Ride r = WalkAlong(Tuning, new Bank(bend, 1), lean, run, hz);
+        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
+        Ride r = WalkAlong(Tuning, new Bank(bend, 1), lean, run, hz, world);
         _out.WriteLine(r.Measured);
 
         Assert.True(r.Efficiency >= LoEfficiency, $"the wall contact ate the along-face travel: {r.Measured}");
@@ -289,11 +292,12 @@ public class WallContactOwnColumnTests
     const float LoConcaveEfficiency = 0.90f;
     const float HiConcaveEfficiency = 1.06f;
 
-    [Theory]
-    [MemberData(nameof(ConcaveRides))]
-    public void A_concave_bank_ride_is_left_exactly_as_it_was(float bend, float lean, bool run, float hz)
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(ConcaveRidesWithWorlds))]
+    public void A_concave_bank_ride_is_left_exactly_as_it_was(float bend, float lean, bool run, float hz, bool? candidate)
     {
-        Ride r = WalkAlong(Tuning, new Bank(bend, -1), lean, run, hz);
+        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
+        Ride r = WalkAlong(Tuning, new Bank(bend, -1), lean, run, hz, world);
         _out.WriteLine(r.Measured);
 
         Assert.True(r.Efficiency >= LoConcaveEfficiency, $"the wall contact ate the along-face travel: {r.Measured}");
@@ -353,10 +357,11 @@ public class WallContactOwnColumnTests
     // red on five of the thirty-two rows.
     const float MaxGullyClimb = 3e-3f;
 
-    [Theory]
-    [MemberData(nameof(GullyRides))]
-    public void An_asymmetric_gully_still_refuses_rather_than_seating(float startZ, float lean, bool run, float hz)
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(GullyRidesWithWorlds))]
+    public void An_asymmetric_gully_still_refuses_rather_than_seating(float startZ, float lean, bool run, float hz, bool? candidate)
     {
+        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
         MoveTuning t = Tuning;
         float dt = 1f / hz;
         int ticks = (int)MathF.Round(10f * hz);
@@ -373,7 +378,7 @@ public class WallContactOwnColumnTests
         int airborne = 0;
         for (int i = 0; i < ticks; i++)
         {
-            s = CharacterMovement.StepTowards(s, dir, run, dt, AsymGully, t, AsymGullyNormal);
+            s = CharacterMovement.StepTowards(s, dir, run, dt, AsymGully, t, AsymGullyNormal, world);
             maxClimb = MathF.Max(maxClimb, s.Position.Y - t.CapsuleHalfHeight - startFeet);
             if (!s.Grounded) airborne++;
         }
@@ -396,14 +401,15 @@ public class WallContactOwnColumnTests
     // It is asserted separately from the band above even though the band already covers it, because a ride that
     // goes from a dead stop to full travel is the single clearest statement this fix makes and a reader looking
     // for it should not have to find it inside a sixty-row theory.
-    [Theory]
-    [InlineData(5f)]
-    [InlineData(10f)]
-    [InlineData(20f)]
-    [InlineData(30f)]
-    public void The_ladder_coverage_ceiling_no_longer_parks_the_walker(float lean)
+    public static IEnumerable<object[]> LadderRowsWithWorlds() =>
+        PhysicsBackendWorlds.WithBackends([[5f], [10f], [20f], [30f]], includeTerrainOnly: true);
+
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(LadderRowsWithWorlds))]
+    public void The_ladder_coverage_ceiling_no_longer_parks_the_walker(float lean, bool? candidate)
     {
-        Ride r = WalkAlong(Tuning, new Bank(8f, 1), lean, run: true, hz: 15f);
+        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
+        Ride r = WalkAlong(Tuning, new Bank(8f, 1), lean, run: true, hz: 15f, world);
         _out.WriteLine(r.Measured);
         Assert.True(r.LongestStall == 0, $"the 8 m bend at a run at 15 Hz still parks: {r.Measured}");
         Assert.True(r.Efficiency >= LoEfficiency, $"the 8 m bend at a run at 15 Hz still crawls: {r.Measured}");
@@ -537,4 +543,13 @@ public class WallContactOwnColumnTests
         float tx = -MathF.Sin(dTheta), tz = MathF.Cos(dTheta);
         return bank.Height(r0 + k * stepLength * tx, k * stepLength * tz) - bank.Height(r0, 0f);
     }
+
+    public static IEnumerable<object[]> RidesWithWorlds() =>
+        PhysicsBackendWorlds.WithBackends(Rides(), includeTerrainOnly: true);
+
+    public static IEnumerable<object[]> ConcaveRidesWithWorlds() =>
+        PhysicsBackendWorlds.WithBackends(ConcaveRides(), includeTerrainOnly: true);
+
+    public static IEnumerable<object[]> GullyRidesWithWorlds() =>
+        PhysicsBackendWorlds.WithBackends(GullyRides(), includeTerrainOnly: true);
 }

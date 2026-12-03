@@ -5,6 +5,7 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
+using KhaozEngine.Physics.Geometry;
 using Xunit;
 using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
 
@@ -12,10 +13,11 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public sealed partial class CapturedStairExplicitSweepTests
 {
-    [Fact]
-    public void CapturedStairZeroOriginInitialTickUsesRepresentedSupport()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void CapturedStairZeroOriginInitialTickUsesRepresentedSupport(bool candidate)
     {
-        using var fixture = Fixture(true, true, false);
+        using var fixture = Fixture(true, true, false, candidate);
         fixture.RecordBindings = true;
         var state = fixture.StateAtFeet(fixture.Rotate(new(0, 0.5f, -0.25f)));
         Vector3 along = fixture.Rotate(Vector3.UnitZ);
@@ -30,8 +32,12 @@ public sealed partial class CapturedStairExplicitSweepTests
         SupportFootprintRequest boundary = capture.Footprints[1].Request;
         Assert.Equal(unchecked((int)0xbe199999), BitConverter.SingleToInt32Bits(boundary.Axis.X));
         Assert.Equal(0x3e19999a, BitConverter.SingleToInt32Bits(boundary.Radius));
-        new CapturedStairEdgeOracle(fixture).AssertRepresentedDisagreement(boundary);
-        AssertRepresentedDiscriminantWins(fixture, boundary);
+        if (candidate) AssertCandidateBoundary(fixture, boundary);
+        else
+        {
+            new CapturedStairEdgeOracle(fixture).AssertRepresentedDisagreement(boundary);
+            AssertRepresentedDiscriminantWins(fixture, boundary);
+        }
         Assert.All(capture.Footprints, f => Assert.Equal(CapsuleFeatureStatus.Complete, f.Result.Status));
         AssertAccepted(fixture, state, result, capture.Reads);
         Assert.True(Vector3.Dot(result.State.State.Position - state.State.Position, along) > 0);
@@ -41,8 +47,8 @@ public sealed partial class CapturedStairExplicitSweepTests
 
     static void AssertRepresentedDiscriminantWins(CapturedStairSweepFixture fixture, SupportFootprintRequest request)
     {
-        using var lease = fixture.World.AcquireQueryReadLease();
-        var sim = CertifiedGeneralSweepFixture.Sim(fixture.World);
+        using var lease = fixture.Read();
+        var sim = CertifiedGeneralSweepFixture.Sim(fixture.Scene.World);
         var scratch = new CapsuleFeatureCaptureScratch();
         var leaves = new List<CapsuleFeaturePolyhedron>();
         var pool = new SupportPolygonPool();
@@ -50,7 +56,7 @@ public sealed partial class CapturedStairExplicitSweepTests
         bool disagreement = false;
         foreach (StaticHandle handle in fixture.StairHandles)
         {
-            var entry = CertifiedGeneralSweepFixture.Static(fixture.World, handle);
+            var entry = CertifiedGeneralSweepFixture.Static(fixture.Scene.World, handle);
             sim.Statics.GetDescription(entry.Handle, out var installed);
             Assert.Equal(CapsuleFeatureStatus.Complete, SupportNeighborhoodPolyhedra.Capture(sim, entry.Shape, installed.Pose, scratch, leaves));
             foreach (CapsuleFeaturePolyhedron leaf in leaves)

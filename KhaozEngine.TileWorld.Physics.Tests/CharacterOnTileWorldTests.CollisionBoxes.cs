@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.TileWorld.Physics.TileWorldPhysicsTestData;
 
@@ -18,10 +19,11 @@ public partial class CharacterOnTileWorldTests
     // back from 20.68 to 20.8, and both end at x 20.2 and 21.8, inside a footprint from x 20 to 22 and z 20 to 21.
     const float SeatFront = BenchZ + 0.08f, BackNorthFace = BenchZ + 0.8f, BoxesEastEnd = BenchX + 1.8f;
 
-    [Fact]
-    public void ABodyStandsOnABenchSeatAtTheSeatTop()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void ABodyStandsOnABenchSeatAtTheSeatTop(bool candidate)
     {
-        using var scene = new Scene(BoxedBenchWorld());
+        using var scene = new Scene(BoxedBenchWorld(), candidate);
         // Over the seat, 0.15 m in from its front edge and 0.45 m clear of the back, so the capsule touches the seat top
         // alone.
         float tileZ = SeatFront + 0.15f;
@@ -37,10 +39,11 @@ public partial class CharacterOnTileWorldTests
         Assert.Equal(tileZ, -scene.Absolute(body).Z, 0.02f);
     }
 
-    [Fact]
-    public void ABenchBackStopsABodyInsideTheOldFootprint()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void ABenchBackStopsABodyInsideTheOldFootprint(bool candidate)
     {
-        using var scene = new Scene(BoxedBenchWorld());
+        using var scene = new Scene(BoxedBenchWorld(), candidate);
 
         Vector3 stopped = scene.Absolute(scene.Walk(scene.Place(BenchX + 1f, BenchZ + 3.5f), South, 120));
 
@@ -52,10 +55,11 @@ public partial class CharacterOnTileWorldTests
         Assert.Equal(BenchX + 1f, stopped.X, 0.05f);
     }
 
-    [Fact]
-    public void ABodyWalksIntoTheEmptyEndOfTheFootprintUpToTheSeat()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void ABodyWalksIntoTheEmptyEndOfTheFootprintUpToTheSeat(bool candidate)
     {
-        using var scene = new Scene(BoxedBenchWorld());
+        using var scene = new Scene(BoxedBenchWorld(), candidate);
 
         // Along the seat's middle row from the east, where the boxes end 0.2 m short of the footprint's east edge.
         Vector3 stopped = scene.Absolute(scene.Walk(scene.Place(BenchX + 5.5f, BenchZ + 0.4f), West, 120));

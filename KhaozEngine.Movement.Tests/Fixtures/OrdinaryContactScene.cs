@@ -4,13 +4,15 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
 internal sealed class OrdinaryContactScene : IDisposable
 {
-    internal BepuPhysicsWorld Physics { get; } = new(Vector3.Zero);
+    internal IPhysicsWorld World { get; }
+    internal BepuPhysicsWorld Physics => (BepuPhysicsWorld)World;
     internal MoveTuning Tuning { get; }
     internal OrdinaryMovementRegistration Registration { get; }
     internal EffectiveMovementBinding Binding { get; }
@@ -26,20 +28,21 @@ internal sealed class OrdinaryContactScene : IDisposable
     internal OrdinaryContactScene(MoveTuning? tuning = null, Func<float, float, float>? height = null,
         Func<float, float, Vector3>? normal = null, OrdinaryMovementExtent? extent = null,
         IMovementWaterField? water = null, Vector3? origin = null,
-        Action<BepuPhysicsWorld, OrdinaryMovementRegistration.Builder>? install = null,
-        MovementBoundary? boundary = null)
+        Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? install = null,
+        MovementBoundary? boundary = null, bool candidate = false)
     {
+        World = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         Tuning = tuning ?? DefaultTuning;
         Height = height ?? ((_, _) => 0f);
         Normal = normal;
-        var builder = OrdinaryMovementRegistration.CreateBuilder("world", Physics,
+        var builder = OrdinaryMovementRegistration.CreateBuilder("world", World,
             extent ?? new(new(-20, -4, -20), new(20, 4, 20), 0, 0));
-        install?.Invoke(Physics, builder);
-        if (origin.HasValue) Physics.Rebase(origin.Value);
-        using (var lease = Physics.AcquireQueryReadLease()) Registration = builder.Build(lease);
-        Binding = EffectiveMovementBinding.Ordinary(Tuning, Physics, Registration, Height, Normal,
+        install?.Invoke(World, builder);
+        if (origin.HasValue) World.Rebase(origin.Value);
+        using (var lease = ((IPhysicsQueryLeaseSource)World).AcquireQueryReadLease()) Registration = builder.Build(lease);
+        Binding = EffectiveMovementBinding.Ordinary(Tuning, World, Registration, Height, Normal,
             boundary ?? MovementBoundary.Rectangle(-20, -20, 20, 20), water);
-        Frame = new(WorldFrame.Origin, Physics.Origin, 1);
+        Frame = new(WorldFrame.Origin, World.Origin, 1);
         Scope = Binding.CreateOrdinaryScope(Frame);
     }
 
@@ -52,5 +55,5 @@ internal sealed class OrdinaryContactScene : IDisposable
     internal FramedMovementState State(Vector3 centre, bool grounded = true) =>
         new(new MoveState { Position = centre, Grounded = grounded }, Frame, null);
 
-    public void Dispose() { Binding.Dispose(); Physics.Dispose(); }
+    public void Dispose() { Binding.Dispose(); World.Dispose(); }
 }

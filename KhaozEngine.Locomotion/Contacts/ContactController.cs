@@ -38,7 +38,10 @@ internal static partial class ContactController
         MovementConfigurationValidation.ValidateDryDirect(tuning with { FootRadiusFraction = foot.FootRadiusFraction }, world);
         IPhysicsQueryLeaseSource? leases = world as IPhysicsQueryLeaseSource;
 
-        using IPhysicsQueryLease? lease = leases?.AcquireQueryReadLease();
+        using var borrowed = world is IPhysicsTransientQueryLeaseSource transient
+            ? transient.AcquireTransientQueryLease() : default;
+        using IPhysicsQueryLease? owned = borrowed.IsEmpty ? leases?.AcquireQueryReadLease() : null;
+        var lease = new PhysicsFootprintRead(owned, borrowed);
         // The tick's lease is its interval, so its exact repeat reads share one memo that closes with the tick.
         SupportRequestMemo? memo = SupportRequestMemo.OpenDry(lease);
         try

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -125,7 +127,7 @@ public class WallFaceTroughTests
 
     // Hold a heading from the floor line and report what the walk looked like. Lean is measured from the trough axis:
     // negative leans into the shallower flank, positive into the steeper one.
-    static Ride WalkAlong(in Trough trough, float leanDegrees, bool run, float hz, float seconds)
+    static Ride WalkAlong(in Trough trough, float leanDegrees, bool run, float hz, float seconds, IPhysicsWorld? world)
     {
         MoveTuning t = Tuning;
         float dt = 1f / hz;
@@ -145,7 +147,7 @@ public class WallFaceTroughTests
         for (int i = 0; i < ticks; i++)
         {
             float x = s.Position.X, z = s.Position.Z;
-            MoveState next = CharacterMovement.StepTowards(s, dir, run, dt, trough.Height, t, trough.NormalAt);
+            MoveState next = CharacterMovement.StepTowards(s, dir, run, dt, trough.Height, t, trough.NormalAt, world);
             float dx = next.Position.X - x, dz = next.Position.Z - z;
             travel += dx;
             if (MathF.Sqrt(dx * dx + dz * dz) < 1e-4f)
@@ -245,13 +247,14 @@ public class WallFaceTroughTests
             "no band is pinned for this (trough, speed, tick rate) - measure it before sweeping it"),
     };
 
-    [Theory]
-    [MemberData(nameof(Rides))]
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(RidesWithWorlds))]
     public void An_asymmetric_trough_keeps_the_narrow_face_that_is_still_telling_the_truth(string name, bool run,
-        float hz)
+        float hz, bool? candidate)
     {
+        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
         (Trough trough, float lean) = Case(name);
-        Ride r = WalkAlong(trough, lean, run, hz, seconds: 10f);
+        Ride r = WalkAlong(trough, lean, run, hz, seconds: 10f, world);
         _out.WriteLine(r.Measured);
         Bounds b = Expected(name, run, hz);
 
@@ -351,13 +354,14 @@ public class WallFaceTroughTests
             "no window is pinned for this (trough, speed, tick rate) - measure it before sweeping it"),
     };
 
-    [Theory]
-    [MemberData(nameof(FineLeanRides))]
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(FineLeanRidesWithWorlds))]
     public void The_flank_window_at_one_degree_keeps_the_face_that_keeps_more_of_the_command(string name, bool run,
-        float hz)
+        float hz, bool? candidate)
     {
+        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
         (Trough trough, float _) = Case(name);
-        Swept s = SweepWindow(trough, run, hz, 60, 75);
+        Swept s = SweepWindow(trough, run, hz, 60, 75, world);
         _out.WriteLine(s.Measured);
 
         WindowBounds b = Window(name, run, hz);
@@ -373,13 +377,13 @@ public class WallFaceTroughTests
     /// mean ride over the window, the worst single ride in it, and the longest stall anywhere in it. One helper
     /// rather than two loops, so the positive window and its mirror are measured by the same arithmetic in the same
     /// order and a difference between them is a difference in the GEOMETRY.</summary>
-    static Swept SweepWindow(in Trough trough, bool run, float hz, int loLean, int hiLean)
+    static Swept SweepWindow(in Trough trough, bool run, float hz, int loLean, int hiLean, IPhysicsWorld? world)
     {
         float total = 0f, worst = float.MaxValue, worstLean = 0f, stallLean = 0f;
         int rides = 0, longestStall = 0;
         for (int lean = loLean; lean <= hiLean; lean++)
         {
-            Ride r = WalkAlong(trough, lean, run, hz, seconds: 10f);
+            Ride r = WalkAlong(trough, lean, run, hz, seconds: 10f, world);
             total += r.Efficiency;
             rides++;
             if (r.Efficiency < worst) { worst = r.Efficiency; worstLean = lean; }
@@ -462,12 +466,13 @@ public class WallFaceTroughTests
             "no mirrored window is pinned for this (trough, speed, tick rate) - measure it before sweeping it"),
     };
 
-    [Theory]
-    [MemberData(nameof(FineLeanRides))]
-    public void The_mirrored_flank_window_carries_the_deeper_half_of_the_residual(string name, bool run, float hz)
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(FineLeanRidesWithWorlds))]
+    public void The_mirrored_flank_window_carries_the_deeper_half_of_the_residual(string name, bool run, float hz, bool? candidate)
     {
+        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
         (Trough trough, float _) = Case(name);
-        Swept s = SweepWindow(trough, run, hz, -75, -60);
+        Swept s = SweepWindow(trough, run, hz, -75, -60, world);
         _out.WriteLine(s.Measured);
 
         MirrorBounds b = MirrorWindow(name, run, hz);
@@ -572,4 +577,10 @@ public class WallFaceTroughTests
         float into = v.X * fx + v.Y * fz;
         return (v.X - into * fx, v.Y - into * fz);
     }
+
+    public static IEnumerable<object[]> RidesWithWorlds() =>
+        PhysicsBackendWorlds.WithBackends(Rides(), includeTerrainOnly: true);
+
+    public static IEnumerable<object[]> FineLeanRidesWithWorlds() =>
+        PhysicsBackendWorlds.WithBackends(FineLeanRides(), includeTerrainOnly: true);
 }

@@ -12,6 +12,8 @@
   <ItemGroup>
     <ProjectReference Include="../KhaozEngine.Movement/KhaozEngine.Movement.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
+    <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
+    <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../KhaozEngine.Game.Tests/Locomotion/Contacts/SupportAllocationRegion.cs" Link="Fixtures/SupportAllocationRegion.cs" />
@@ -30,5 +32,9 @@
   <ItemGroup>
     <Compile Include="../test-shared/PathPublicationDigest.cs" Link="Fixtures/PathPublicationDigest.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../test-shared/PhysicsBackendWorlds.cs" Link="Physics/PhysicsBackendWorlds.cs" />
+  </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />
+  <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
 </Project>

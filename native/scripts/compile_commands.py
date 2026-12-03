@@ -2,6 +2,7 @@
 
 import json
 import shlex
+from pathlib import PureWindowsPath
 
 
 def read_compile_commands(contents):
@@ -11,23 +12,42 @@ def read_compile_commands(contents):
     return entries
 
 
-def compiler_options(entry, rid):
-    source = entry["file"]
+def is_msvc_driver(compiler):
+    return PureWindowsPath(compiler).stem.casefold() in {"cl", "clang-cl"}
+
+
+def windows_tokens(command):
+    # Preserve Windows path separators while joining quoted operands to their options.
+    tokens = shlex.shlex(command, posix=True)
+    tokens.whitespace_split = True
+    tokens.commenters = ""
+    tokens.quotes = '"'
+    tokens.escape = ""
+    return tokens
+
+
+def compile_arguments(entry, *, windows=None):
     if "arguments" in entry:
         arguments = entry["arguments"]
-    elif rid == "win-x64":
-        # Preserve Windows path separators while joining quoted operands to their options.
-        command = shlex.shlex(entry["command"], posix=True)
-        command.whitespace_split = True
-        command.commenters = ""
-        command.quotes = '"'
-        command.escape = ""
-        arguments = list(command)
-    else:
+    elif windows is False:
         arguments = shlex.split(entry["command"])
+    else:
+        tokens = windows_tokens(entry["command"])
+        compiler = next(tokens, None)
+        if compiler and (windows or is_msvc_driver(compiler)):
+            arguments = [compiler, *tokens]
+        else:
+            arguments = shlex.split(entry["command"])
 
-    if not isinstance(arguments, list) or len(arguments) < 2 or not all(isinstance(arg, str) for arg in arguments):
-        raise ValueError(f"{source}: missing compiler invocation")
+    if (not isinstance(arguments, list) or not arguments or not arguments[0]
+            or not all(isinstance(argument, str) for argument in arguments)):
+        raise ValueError(f"{entry['file']}: missing compiler invocation")
+    return arguments
+
+
+def compiler_options(entry, rid):
+    source = entry["file"]
+    arguments = compile_arguments(entry, windows=rid == "win-x64")
     options = arguments[1:]
     if not options or any(option.startswith("@") for option in options):
         raise ValueError(f"{source}: expected expanded compiler options")

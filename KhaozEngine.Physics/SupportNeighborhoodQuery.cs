@@ -88,6 +88,17 @@ public readonly struct SupportNeighborhoodResult
         Origin = origin;
         GeometryGeneration = generation;
     }
+
+    internal static SupportNeighborhoodResult Unstamped(int elements) =>
+        new(elements);
+
+    private SupportNeighborhoodResult(int elements)
+    {
+        this = default;
+        Status = CapsuleFeatureStatus.Complete;
+        Elements = elements;
+        JoinWordsPerRow = JoinWordsFor(elements);
+    }
 }
 
 /// <summary>Optional support neighborhood capability in the exact selected query view. A backend that offers it

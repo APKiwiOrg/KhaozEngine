@@ -7,6 +7,7 @@ Vendor paths are relative to this directory. Notice manifests and excerpts under
 | Component | Version | Upstream repository | Archive reference | Commit | License | Notice |
 | --- | --- | --- | --- | --- | --- | --- |
 | doctest | 2.5.0 | https://github.com/doctest/doctest | refs/tags/v2.5.0 | d44d4f6e66232d716af82f00a063759e9d0e50d6 | MIT | `doctest/LICENSE.txt` |
+| jolt | 5.7.0 | https://github.com/jrouwe/JoltPhysics | cf16769bb0ede9c45d57d06068ff0689e9702f5c | cf16769bb0ede9c45d57d06068ff0689e9702f5c | MIT | `notices/physics-jolt.txt` |
 | miniaudio | 0.11.26 | https://github.com/mackron/miniaudio | 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 | 877ea4a7c2601c7b0f2a44e83dfac42e6470fea6 | MIT-0 | `notices/audio-miniaudio.txt` |
 | ogg | 1.3.6+git20260302 | https://github.com/xiph/ogg | 06a5e0262cdc28aa4ae6797627a783b5010440f0 | 06a5e0262cdc28aa4ae6797627a783b5010440f0 | BSD-3-Clause | `notices/audio-ogg.txt` |
 | sdl3 | 3.4.20+git20261130 | https://github.com/libsdl-org/SDL | d6467bd8e02db10365ed6cfc9cc830d966d0c943 | d6467bd8e02db10365ed6cfc9cc830d966d0c943 | Zlib and bundled licenses | `sdl3/LICENSE.txt, notices/platform.json` |
@@ -43,6 +44,17 @@ retained, because the repository's dash and prose guards read every tracked Mark
 Run `sh native/scripts/refresh-third-party.sh --check` to verify the complete inventory and hashes
 offline. Pass a component name to restore its tracked files from the pinned archive. The refresh
 verifies the archive and every selected file before copying it into the checkout.
+
+The [Jolt rebase patch](patches/jolt-rebase.patch) adds a bulk body translation and broadphase refit.
+Jolt's position setter resets its sleep timer. The patch instead shifts the sleep samples with each
+body and preserves the timer and activation state. Jolt caches contact points and body-pair offsets
+in body-local space. The engine shifts its retained world-space contact witnesses separately.
+The [Jolt solver trace patch](patches/jolt-solver-trace.patch) observes sorted contact constraints at the
+velocity solver and exposes the retained normal of a distance constraint to the engine trace.
+The solver trace patch follows the rebase patch. The upstream file manifest stays pinned to the archive.
+Each patch has a [rebase](patches/jolt-rebase.files.sha256) or [solver trace](patches/jolt-solver-trace.files.sha256)
+post-patch inventory. Offline verification reverses the patches in order from last to first, verifying each
+intermediate state and the upstream hashes. Refresh applies the patches after checking the archive files.
 
 ## Redistribution notices
 

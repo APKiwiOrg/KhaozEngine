@@ -5,7 +5,6 @@ using System.Numerics;
 namespace KhaozEngine.Physics.Geometry;
 
 internal readonly record struct PhysicsContactSample(Vector3 Normal, float Depth, int FeatureId);
-
 internal sealed class CapsuleContactProof
 {
     const int MaximumContacts = 16384;

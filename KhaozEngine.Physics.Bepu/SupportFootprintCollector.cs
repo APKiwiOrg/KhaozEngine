@@ -49,7 +49,7 @@ internal sealed class SupportFootprintCollector : SupportFootprintProof
     }
 
     internal CapsuleFeatureStatus Collect(Simulation simulation, StaticHandle owner, in StaticDescription description,
-        InstalledSupportGeometryCache installed, long staticGeometryVersion)
+        InstalledSupportGeometryCache installed, long staticGeometryVersion, BepuAuthoredFeatures? authored = null)
     {
         if (WorkFailed) return CapsuleFeatureStatus.Unsupported;
         Polygons.Clear();
@@ -75,6 +75,9 @@ internal sealed class SupportFootprintCollector : SupportFootprintProof
             }
         }
         if (captured != CapsuleFeatureStatus.Complete) return captured;
+        if (authored is not null)
+            foreach (var polygon in Polygons)
+                polygon.AuthoredElementId = authored.Face(simulation, description.Shape, polygon.ElementId);
         return CollectSource(owner);
     }
 

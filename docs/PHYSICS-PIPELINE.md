@@ -5,10 +5,11 @@ been resolved against the static world. The physics counterpart to [RENDER-PIPEL
 the boxes name real types so you can jump into the code, but detail stops at the layer boundaries. For the
 shared "seam + opt-in backend" rule this is one instance of, see [DEPENDENCY-SEAMS.md](DEPENDENCY-SEAMS.md).
 
-The one idea, same as the GPU seam: **nothing above `KhaozEngine.Physics` touches BepuPhysics.** The seam is
-`IPhysicsWorld` plus value-type shapes/poses/queries (only `System.Numerics`); the backend
-(`KhaozEngine.Physics.Bepu`) is the sole assembly that references BepuPhysics, added explicitly like
-`Netcode.LiteNetLib` or `WorldStore.Sqlite`.
+Movement, streaming and netcode use the dependency-free `KhaozEngine.Physics` seam, which provides
+`IPhysicsWorld` and value types for shapes, poses and queries. Hosts reference a backend explicitly
+and choose it once when installing a world. Bepu is the default. The Showcase's 3D world and Dungeon rooms
+accept `--physics bepu|jolt`. An explicit Jolt selection propagates the adapter's typed startup refusal.
+[Consumer setup and refusal reasons](USING-KHAOZENGINE.md#choose-a-physics-backend)
 
 ## The flow
 
@@ -24,7 +25,7 @@ flowchart TD
         STEP["CharacterMovement.Step(in MoveState, cmd, dt,<br/>groundDelegate, tuning, groundNormal?, IPhysicsWorld?, clampXz?)<br/>horizontal core + vertical physics; resolves vs complete world or selected query view"]
     end
 
-    subgraph seam["KhaozEngine.Physics - the backend seam (nothing above touches BepuPhysics)"]
+    subgraph seam["KhaozEngine.Physics - the backend seam"]
         IPW["IPhysicsWorld and IPhysicsWorldQueryView<br/>AddStatic / RemoveStatic / Step<br/>Raycast / SweepCapsule / ComputePenetration<br/>AddDynamic / RemoveDynamic / GetDynamicPose /<br/>GetDynamicVelocity / IsAwake<br/>AddConstraint / RemoveConstraint / SetConstraintTarget"]
         SHAPE["PhysicsShape (value types)<br/>Sphere / Capsule / Box / Cylinder /<br/>ConvexHull / TriangleMesh / Compound"]
         AUX["Pose / PhysicsMaterial / QueryFilter<br/>StaticHandle / RayHit / SweepHit<br/>DynamicBodyHandle / DynamicBodyDescription<br/>ConstraintHandle / ConstraintDescription"]
@@ -32,8 +33,10 @@ flowchart TD
     end
 
     BEPU["KhaozEngine.Physics.Bepu - BepuPhysicsWorld : IPhysicsWorld<br/>(the only assembly referencing BepuPhysics)"]
+    JOLT["KhaozEngine.Physics.Jolt - JoltPhysicsWorld : IPhysicsWorld"]
 
     LIB["BepuPhysics v2 2.4.0<br/>pure-managed Simulation, no native libs"]
+    NATIVE["KhaozEngine.Native<br/>native physics domain with statically linked Jolt"]
 
     CC --> STEP
     SRV --> STEP
@@ -44,18 +47,40 @@ flowchart TD
     IPW --> BEPU
     BEPU -->|"installed geometry and candidate samples"| GEOMETRY
     BEPU --> LIB
+    IPW --> JOLT
+    JOLT -->|"authenticated represented geometry"| GEOMETRY
+    JOLT --> NATIVE
 ```
 
-Note how `Raycast`/`SweepCapsule`/`ComputePenetration` live on the seam, not the backend: ledge detection,
-jump targeting, line-of-sight, ground probes, and move-and-slide are all expressed in seam types, so a
-different backend (a native Jolt/PhysX wrapper, say) is a new `KhaozEngine.Physics.<X>` package with **zero**
-changes upstream. Unlike the GPU seam there is no auto-selector yet: a consumer constructs the backend
-directly (`new BepuPhysicsWorld()`) and hands the `IPhysicsWorld` down.
+Ledge detection, jump targeting, line of sight, ground probes and move-and-slide use the seam's
+`Raycast`, `SweepCapsule` and `ComputePenetration` operations. A zero-distance capsule sweep hit means
+start contact. Its `Normal` is backend-defined and may be zero. Resolve start contact with
+`ComputePenetration` before treating a sweep normal as a wall or floor direction. The legacy mover also
+checks floor support from a clear pose before moving along a kinematic box top, so start contact can
+preserve support without blocking horizontal travel.
 
-Bepu captures represented geometry from installed shapes and validates coverage against its own
-trees. Queries that take a read lease authenticate it against the selected view. The shared
-`KhaozEngine.Physics.Geometry` routines use the captured evidence to bound capsule sweeps, classify
-incident faces, and certify support witnesses and joins. Results use the public Physics query types.
+## Evidence and certification
+
+Proofs certify the geometry represented by the installed shape, including sweeps, incident faces,
+support witnesses and joins. Jolt audits installation against authored geometry, including placement
+drift in compound leaves, and refuses a shape above the 1 mm installation error cap. An authored surface
+value is therefore compared against a proof interval widened by the audited error. Bepu validates coverage
+against its own trees and preserves exact authored containment where its representation is exact.
+
+Only the owning `JoltPhysicsWorld` can create its evidence publisher or read its live rows. Inside an
+authenticated operation, the world checks the lease and selected view, then attaches the receiver, source,
+lease, origin and generation to the output. The shared snapshot proofs have no lease or receiver and
+return unstamped data. Trusted geometry and result constructors that take a receiver and lease are called
+from authenticated backend operations. Geometry helpers can run on caller-built input without minting
+current evidence. Bepu keeps its existing authenticated stamping path. This boundary prevents an
+independently assembled snapshot from producing a result that passes a live view's currency check.
+
+Jolt's footprint proposal proof accepts exact closed contact with an identity-oriented box at the
+proposal endpoint when the geometric witness proves it. Earlier contact or overlap still blocks the
+proposal. The closed-box rule belongs to Jolt's represented-geometry proof path. Bepu retains its
+existing proposal evaluator and can miss that endpoint contact.
+
+## Rigid bodies and constraints
 
 Beyond static bodies, the seam also carries dynamic rigid bodies and joints. `AddDynamic` takes a
 `PhysicsShape` (the same box/sphere/capsule/cylinder/hull/compound descriptors as statics) plus a
@@ -204,16 +229,15 @@ player uses, orientation slerped between snapshots.
    world means terrain-only (the analytic field still clamps Y).
 3. Everything in step 2 is expressed in `KhaozEngine.Physics` seam types (`IPhysicsWorld`, `CapsuleShape`,
    `Pose`, `RayHit`/`SweepHit`). Nothing in `Locomotion`, `NetWorld`, or the game references BepuPhysics.
-4. `BepuPhysicsWorld` (the backend) answers those queries over a single-threaded deterministic BepuPhysics
-   `Simulation`. It is the only assembly that pulls the `BepuPhysics` package; consumers add it explicitly,
-   exactly like a netcode transport or a WorldStore backend.
+4. The installed backend answers those queries. Bepu uses a single-threaded deterministic BepuPhysics
+   `Simulation`. Jolt runs through the shared native physics domain.
 5. Static bodies got into that simulation from the bake side-flow: `ke-propbake` wrote a `.coll` shape per
    prop, `PropCollisionLoader` read them into an id -> `PhysicsShape` map, and `Scene3DChunkSink` (via
    `ChunkStatics`) called `AddStatic`/`RemoveStatic` as chunks streamed in and out. The `.coll` decode itself is
    the render-free `PropCollisionFormat` in `KhaozEngine.Physics`, so a headless authoritative server (no
-   Render3D/Gpu/Windowing) loads the same shapes via `PropCollisionFormat.LoadDirectory`/`Load` and builds an
-   identical `BepuPhysicsWorld` to predict against; the client's `PropCollisionLoader.LoadAll(manifest)` decodes
-   through the same code, so the shapes - and therefore the queries - are byte-identical.
+   Render3D/Gpu/Windowing) loads the same shapes via `PropCollisionFormat.LoadDirectory`/`Load`. The client
+   decodes through the same code with `PropCollisionLoader.LoadAll(manifest)`. Use the same backend and
+   settings on both heads when the client predicts against the server's geometry.
 
 ## Where to look in the code
 
@@ -223,6 +247,7 @@ player uses, orientation slerped between snapshots.
 | Dynamic bodies | [`KhaozEngine.Physics/DynamicBodyDescription.cs`](../KhaozEngine.Physics/DynamicBodyDescription.cs) |
 | Joints / motors / servos | [`KhaozEngine.Physics/ConstraintDescription.cs`](../KhaozEngine.Physics/ConstraintDescription.cs) (`ConstraintKind`, `ConstraintMotor`, `ConstraintAttachment`, the joint factory methods), `ConstraintHandle.cs` |
 | BepuPhysics binding | [`KhaozEngine.Physics.Bepu/BepuPhysicsWorld.cs`](../KhaozEngine.Physics.Bepu/BepuPhysicsWorld.cs), `ShapeFactory.cs`, `HitHandlers.cs` |
+| Jolt binding | [`KhaozEngine.Physics.Jolt/JoltPhysicsWorld.cs`](../KhaozEngine.Physics.Jolt/JoltPhysicsWorld.cs), [native physics domain](../native/README.md#physics-domain) |
 | Movement that resolves vs the seam | [`KhaozEngine.Locomotion/CharacterMovement.cs`](../KhaozEngine.Locomotion/CharacterMovement.cs) (`Step`) |
 | Local controller / server sim / client prediction | `KhaozEngine.Game.Render3D/CharacterController3D.cs`, `KhaozEngine.NetWorld/PlayerMoveSimulator.cs`, `WorldClient.cs` |
 | Shape bake (offline) | [`KhaozEngine.PropSurface.Tool/Program.cs`](../KhaozEngine.PropSurface.Tool/Program.cs) (`ke-propbake`), `KhaozEngine.Render3D/Models/PropCollisionBake.cs` |

@@ -73,8 +73,10 @@ backend depending on the tile adapter or changing the caller's arithmetic enviro
 
 The internal `KhaozEngine.Physics.Geometry` namespace holds backend-neutral proof routines for
 certified capsule queries, support neighborhoods, support footprints and static geometry evidence.
-Physics.Bepu uses them through its existing reference to Physics. Physics retains zero project
-references, and Physics.Bepu owns the binding to BepuPhysics.
+Physics.Bepu and Physics.Jolt use them through their references to Physics. Physics retains zero
+project references. Physics.Bepu owns the managed BepuPhysics binding. Physics.Jolt references
+`KhaozEngine.Physics` and `KhaozEngine.Native`. The native package dependency supplies the RID
+asset with Jolt linked inside the physics domain. Only engine-owned records and tokens cross that ABI.
 
 ## Every seam in the engine
 
@@ -82,6 +84,7 @@ references, and Physics.Bepu owns the binding to BepuPhysics.
 |---|---|---|---|
 | GPU / rendering | `KhaozEngine.Gpu` (`GpuDeviceContext` + `GpuInterfaces`, `GpuBackendSelector`, `GpuBackendProviders` / `IGpuBackendProvider`, and `GpuRecording`, the mandatory open-recording gate described below). It builds NO device of its own since 18.0.0 | THREE engine-owned native backends, all of which ship outside the seam and all of which are carried by the `Game2D` / `Game3D` umbrellas since 18.0.0: `KhaozEngine.Gpu.D3D11` (`KhaozEngineD3D11.Register()`), `KhaozEngine.Gpu.Vulkan` (`KhaozEngineVulkan.Register()`) and `KhaozEngine.Gpu.Metal` (`KhaozEngineMetal.Register()`), plus any other registered out-of-package provider. `KhaozEngine.Windowing.GpuBackends` registers the running platform's one, and `AppWindow` calls it at boot | Silk.NET.Shaderc and Silk.NET.SPIRV.Cross (+ their `.Native` blobs and the shared Silk.NET.SPIRV enums) in the seam, as the SHADER TOOLCHAIN and nothing else, replacing Veldrid.SPIRV in 18.0.0, plus Vortice.Direct3D11 for the driver-threading probe. Vortice.Direct3D11 + Vortice.D3DCompiler in the D3D11 backend and Silk.NET.Vulkan (+ its KHR and EXT extension packages) in the Vulkan one. The Metal backend declares NO third-party binding at all: its Objective-C interop is engine-owned `libobjc` and `Metal.framework` P/Invoke. None of the three declares a shader toolchain package of its own |
 | 3D physics | `KhaozEngine.Physics` (`IPhysicsWorld`, value-type shapes/poses/queries, and since the floating-origin release also the default-method `Origin` / `CanRebase` / `Rebase(newOrigin)`, so an existing implementer keeps compiling and correctly reports that it cannot rebase - the seam learns a plain `Vector3`, never a frame type, and keeps its zero project references) | `KhaozEngine.Physics.Bepu` (`BepuPhysicsWorld`, which overrides all three: bulk direct pose writes plus broadphase refits over every allocated body set and the statics, so sleeping bodies, contacts and constraints all survive a shift) | BepuPhysics v2 |
+| Native 3D physics | `KhaozEngine.Physics` (`IPhysicsWorld`) | Opt-in `KhaozEngine.Physics.Jolt` references `KhaozEngine.Native` for the [native physics domain](../native/README.md#physics-domain) and its RID assets | Jolt, statically linked into the native runtime |
 | Netcode transport | `KhaozEngine.Netcode` (`INetTransport` incl. the default-method `Stats` -> `NetTransportStats`, `LoopbackTransport`). `Send` BORROWS its payload span for the call only, so an implementation that needs the bytes afterwards copies them, which is what lets `NetServer.Broadcast` frame once and hand the same span to every peer. `Disconnect(id, reason)` is implemented by both in-tree transports rather than left to its reason-dropping default | `KhaozEngine.Netcode.LiteNetLib` (fills `Stats` via `EnableStatistics`, passes the span to `NetPeer.Send`, which copies) | LiteNetLib |
 | Persistence | `KhaozEngine.WorldStore` (`IWorldStore`, `InMemoryWorldStore`) | `WorldStore.Sqlite`, `WorldStore.SqlServer`. The SQLite one also references `KhaozEngine.Sqlite` for `SqliteStoreConnection`, the shared unpooled open/gate/dispose lifecycle, and `SqliteSchemaWidening`, which reads declared tables, columns and optional indexes before acquiring and rechecking under a write lock. Schema DDL stays in the store | Microsoft.Data.Sqlite / SqlClient |
 | Durable mutation journal | `KhaozEngine.WorldStore.Journal` (`IMutationJournalStore`, `IMutationJournalMaintenance`, additive `IMutationJournalAgeMaintenance` and `IMutationJournalStreamListing`, immutable values, canonical fingerprints, checked recovery, `InMemoryMutationJournalStore`, and bounded `MutationJournalExecutor`) | `WorldStore.Sqlite.SqliteMutationJournalStore`, `WorldStore.SqlServer.SqlServerMutationJournalStore`. Games own event meanings, reducers, live-state application, projection codecs, and admin authorization | Microsoft.Data.Sqlite / SqlClient only in the provider packages |
@@ -762,7 +765,7 @@ KhaozEngine.Movement -> KhaozEngine.Physics
 These forward edges compose the existing seams without adding a reverse edge to Navigation or Physics.
 Movement has no direct Primitives reference and carries no backend, input, rendering, ECS, NetWorld or
 TileWorld dependency. The caller chooses any physics backend. The nonpackable Movement test project
-references only Movement and Physics.Bepu.
+references Movement, both physics adapters and TestSupport.Native for headless backend parity.
 
 `MovementBody`, `ReachTarget` and `ReachGeometry` provide pure numeric 3D capsule, yawed-box and point
 reach. Capsule half-height includes its radius. Box yaw follows a physics pose about +Y. Distance and
@@ -2535,7 +2538,7 @@ To swap or add a backend for a seam that already has the separate-package split:
 | Seam | Contract | Backend |
 |---|---|---|
 | GPU | `../KhaozEngine.Gpu/GpuDeviceContext.cs`, `GpuInterfaces.cs`, `GpuBackendSelector.cs`, `GpuBackendProviders.cs` | `../KhaozEngine.Gpu.Metal/`, `../KhaozEngine.Gpu.D3D11/`, `../KhaozEngine.Gpu.Vulkan/`, registered through `../KhaozEngine.Windowing/GpuBackends.cs` |
-| Physics | `../KhaozEngine.Physics/IPhysicsWorld.cs` | `../KhaozEngine.Physics.Bepu/BepuPhysicsWorld.cs` |
+| Physics | `../KhaozEngine.Physics/IPhysicsWorld.cs` | `../KhaozEngine.Physics.Bepu/BepuPhysicsWorld.cs`, `../KhaozEngine.Physics.Jolt/JoltPhysicsWorld.cs` |
 | Netcode | `../KhaozEngine.Netcode/` (`INetTransport`, `LoopbackTransport`) | `../KhaozEngine.Netcode.LiteNetLib/` |
 | Connect-time gate | `../KhaozEngine.Netcode/IConnectionAuthenticator.cs`, `HandshakeToken.cs` | `../KhaozEngine.Netcode/ConnectionGate.cs` (the three decorators + `Wrap` / `BuildToken`), forwarded from `../KhaozEngine.NetWorld/ProtocolHandshake.cs` and `VersionCheckingAuthenticator.cs` |
 | Persistence | `../KhaozEngine.WorldStore/IWorldStore.cs`, `InMemoryWorldStore.cs` | `../KhaozEngine.WorldStore.Sqlite/`, `../KhaozEngine.WorldStore.SqlServer/` |

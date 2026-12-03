@@ -265,7 +265,8 @@ public partial class SupportFootprintTests
         var members = new SupportFootprintMember[SupportFootprintResult.MaximumElements];
         var joins = new ulong[SupportFootprintResult.MaximumElements * SupportFootprintResult.JoinWordsFor(
             SupportFootprintResult.MaximumElements)];
-        return new(collector.Publish(receiver, lease, members, joins, certificationJoins), members, joins);
+        return new(SupportFootprintScenes.PublishTestFootprint(collector, receiver, lease, members, joins, certificationJoins),
+            members, joins);
     }
 
     static FootprintContribution[] Certify(IPhysicsSupportFootprint features, IPhysicsQueryLease lease,

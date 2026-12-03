@@ -40,6 +40,21 @@ def plan(full, segments, directory, native_base=None):
     return json.loads(result.stdout)
 
 
+def check_solution_destination_alias(scratch):
+    destination = scratch / 'physical' / 'solutions'
+    destination.mkdir(parents=True)
+    alias = scratch / 'linked-solutions'
+    try:
+        alias.symlink_to(destination, target_is_directory=True)
+    except OSError:
+        if os.name == 'nt':
+            return
+        raise
+
+    selected = plan(False, ['game'], alias)
+    assert projects(alias / 'product.slnx') == selected['build_roots']
+
+
 def check_registered_native_roots(scratch):
     build = runpy.run_path(str(ROOT / "scripts/ci-product-build.py"))
     load = runpy.run_path
@@ -505,6 +520,7 @@ def main():
     canonical = projects(ROOT / 'KhaozEngine.slnx')
     with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as scratch:
         scratch = Path(scratch)
+        check_solution_destination_alias(scratch)
         check_gpu_scope(matcher, rules, manifest, set(canonical), scratch)
         check_native_call_sites(matcher, rules, manifest, scratch)
         check_registered_native_roots(scratch)
@@ -514,7 +530,7 @@ def main():
         tests = projects(scratch / 'tests.slnx')
         assert sorted(roots) == sorted(canonical + outside)
         assert len(roots) == len(set(roots))
-        assert len(tests) == 45 and len(outside) == 15
+        assert len(tests) == 45 and len(outside) == 18
         assert sum(item['role'] == 'compile' for item in manifest.values()) - len(outside) == 12
         assert set(tests) == set(full['test_roots'])
         assert not set(tests) & set(outside)

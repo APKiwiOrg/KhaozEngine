@@ -2,7 +2,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -18,10 +18,11 @@ public sealed class PhysicsRebaseWorkTests
 {
     /// <summary>A rebase walks unmanaged buffers and must allocate nothing managed. Isolation and the checked
     /// no-GC region prevent concurrent collections from perturbing per-thread allocation accounting.</summary>
-    [Fact]
-    public void Rebase_AllocatesNothing_AtAResidentStreamingScale()
+    [Trait("Category", "PhysicsParity")]
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void Rebase_AllocatesNothing_AtAResidentStreamingScale(bool candidate)
     {
-        using BepuPhysicsWorld world = PhysicsRebaseResidentWorld.CreateWarmed();
+        using IPhysicsWorld world = PhysicsRebaseResidentWorld.Warm(PhysicsBackendWorlds.Create(candidate));
         long allocated = AllocationMeasurement.Measure("two warmed rebases", () =>
         {
             world.Rebase(PhysicsRebaseResidentWorld.Shift);

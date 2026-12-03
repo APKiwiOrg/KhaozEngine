@@ -8,12 +8,14 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class BepuCertifiedCapsuleSweepTests
 {
-    [Fact]
-    public void SelectedViewCanExcludeAnUnprovedBoundFamily()
+    [Trait("Category", "PhysicsParity")]
+    [Theory]
+    [MemberData(nameof(SweepBackends))]
+    public void SelectedViewCanExcludeAnUnprovedBoundFamily(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         // A 257-face hull stays unsupported under GS-3 as more leaf families are admitted.
-        StaticHandle hull = CertifiedGeneralSweepFixture.AddOverFaceCapHull(world, Pose.At(new(100, 0, 0)));
+        StaticHandle hull = InstallOverFaceCapHull(world, Pose.At(new(100, 0, 0)));
         world.AddStatic(Box, Pose.Identity);
         Refused(Read(world));
         using var view = world.CreateQueryViewExcludingStatics([hull]);
@@ -42,10 +44,12 @@ public partial class BepuCertifiedCapsuleSweepTests
         Contains(Read(world, filter: QueryFilter.DynamicsOnly), 1.25);
     }
 
-    [Fact]
-    public void ExclusionSnapshotDoesNotExcludeAReplacementHandle()
+    [Trait("Category", "PhysicsParity")]
+    [Theory]
+    [MemberData(nameof(SweepBackends))]
+    public void ExclusionSnapshotDoesNotExcludeAReplacementHandle(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         StaticHandle old = world.AddStatic(Box, Pose.Identity);
         using var view = world.CreateQueryViewExcludingStatics([old]);
         Clear(Read(view), 4);
@@ -55,20 +59,24 @@ public partial class BepuCertifiedCapsuleSweepTests
         Contains(Read(view), 1.25);
     }
 
-    [Fact]
-    public void ANewWallIsSeenByAnExistingView()
+    [Trait("Category", "PhysicsParity")]
+    [Theory]
+    [MemberData(nameof(SweepBackends))]
+    public void ANewWallIsSeenByAnExistingView(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         using var view = world.CreateQueryViewExcludingStatics([]);
         Clear(Read(view), 4);
         world.AddStatic(Box, Pose.Identity);
         Contains(Read(view), 1.25);
     }
 
-    [Fact]
-    public void RemovingAWallUpdatesTheExistingView()
+    [Trait("Category", "PhysicsParity")]
+    [Theory]
+    [MemberData(nameof(SweepBackends))]
+    public void RemovingAWallUpdatesTheExistingView(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         StaticHandle wall = world.AddStatic(Box, Pose.Identity);
         using var view = world.CreateQueryViewExcludingStatics([]);
         Contains(Read(view), 1.25);
@@ -129,12 +137,14 @@ public partial class BepuCertifiedCapsuleSweepTests
         Contains(Read(world), 1.25);
     }
 
-    [Fact]
-    public void RefusedLeasedMutationDoesNotInvalidateUnchangedEvidence()
+    [Trait("Category", "PhysicsParity")]
+    [Theory]
+    [MemberData(nameof(SweepBackends))]
+    public void RefusedLeasedMutationDoesNotInvalidateUnchangedEvidence(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         var sweep = Assert.IsAssignableFrom<IPhysicsCapsuleSweep>(world);
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         long generation = lease.GeometryGeneration;
         Assert.Throws<InvalidOperationException>(() => world.AddStatic(Box, Pose.Identity));
         lease.AssertCurrent();
@@ -202,10 +212,12 @@ public partial class BepuCertifiedCapsuleSweepTests
         Contains(Read(world), 1.25);
     }
 
-    [Fact]
-    public void DisposedReceiverCannotUseItsCapturedCapability()
+    [Trait("Category", "PhysicsParity")]
+    [Theory]
+    [MemberData(nameof(SweepBackends))]
+    public void DisposedReceiverCannotUseItsCapturedCapability(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         var view = world.CreateQueryViewExcludingStatics([]);
         var sweep = Assert.IsAssignableFrom<IPhysicsCapsuleSweep>(view);
         view.Dispose();

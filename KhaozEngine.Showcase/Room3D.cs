@@ -6,7 +6,6 @@ using KhaozEngine.App;
 using KhaozEngine.Game;
 using KhaozEngine.Gui;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
@@ -115,7 +114,8 @@ namespace KhaozEngine.Showcase
 
         // Physics world shared by the chunk sink (adds/removes prop statics on stream load/unload) and
         // CharacterController3D (resolves the capsule against those statics).
-        BepuPhysicsWorld _physics = null!;
+        IPhysicsWorld _physics = null!;
+        readonly ShowcasePhysicsBackend _physicsBackend;
 
         CharacterController3D _character = null!;
         MeshHandle _capsule;
@@ -177,6 +177,10 @@ namespace KhaozEngine.Showcase
         // steps to the same place Render3DSample does.
         int _palIdx = 2;
 
+        public Room3D() : this(ShowcasePhysicsBackend.Default) { }
+
+        internal Room3D(ShowcasePhysicsBackend physicsBackend) => _physicsBackend = physicsBackend;
+
         public Room3D Init(Scene3D scene, Texture2D white, DpiFont hudFont, ShowcaseHud hud)
         {
             _scene = scene; _white = white; _hudFont = hudFont; _hud = hud;
@@ -184,6 +188,21 @@ namespace KhaozEngine.Showcase
         }
 
         public override void OnEnter()
+        {
+            _physics = _physicsBackend.CreateWorld();
+            try
+            {
+                BuildRoom();
+            }
+            catch
+            {
+                _physics.Dispose();
+                _physics = null!;
+                throw;
+            }
+        }
+
+        void BuildRoom()
         {
             // Sample the natural ground at the town centre BEFORE flattening (a throwaway field over the
             // un-flattened preset), so the plateau's target height meets the surrounding ground smoothly.
@@ -208,7 +227,6 @@ namespace KhaozEngine.Showcase
             // overlay draws the same trunk cylinders rather than an auto-baked hull. The shapes dictionary is
             // passed to Scene3DChunkSink, which on each chunk load/unload adds/removes the per-placement statics so
             // the character collides against exactly the props in the currently-loaded ring.
-            _physics = new BepuPhysicsWorld();
             string propsDir = Path.Combine(AppContext.BaseDirectory, "assets", "props");
             _collisionShapes = PropCollisionFormat.LoadDirectory(propsDir);
 
@@ -337,7 +355,6 @@ namespace KhaozEngine.Showcase
             // MaxLoadsPerFrame apply budget is irrelevant here). PrimeAround blocks on the async CPU builds and
             // applies the whole ring before the first frame.
             _streamer.PrimeAround(_character.Position);
-            // Step the physics world once after the initial ring loads so Bepu's broad phase is current.
             _physics.Step(1f / 30f);
 
             _environment = new Room3DEnvironment(_scene.Post);

@@ -19,6 +19,8 @@ internal partial class SupportFootprintProof
     internal readonly List<SupportCurvedLeaf> Curves = [];
     readonly SupportFootprintCurved _curvedKernel;
     readonly SupportCurvedWork _curvedWork;
+    CapsuleSweepProofScratch? _proposalSweep;
+    internal CapsuleSweepProofScratch ProposalSweep => _proposalSweep ??= new();
     internal bool WorkFailed => _curvedWork.Failed;
     internal SupportCurvedWorkObservation CurvedWork => _curvedWork.Snapshot;
 
@@ -31,10 +33,12 @@ internal partial class SupportFootprintProof
     }
     readonly SupportTangentKernel _contactKernel = new();
     internal readonly List<SupportPolygon> Polygons = [];
+    private RepresentedFootprintWalk? _representedWalk;
+    internal RepresentedFootprintWalk RepresentedWalk => _representedWalk ??= new();
     readonly SupportProposalVerdict[] _verdicts = new SupportProposalVerdict[2];
     readonly FeaturePoint[] _contactStarts = new FeaturePoint[2], _contactEnds = new FeaturePoint[2],
         _contactDirections = new FeaturePoint[2];
-    readonly StaticHandle?[] _targets = new StaticHandle?[2];
+    readonly bool[] _authenticated = new bool[2];
     readonly double[] _contactLow = new double[2], _contactHigh = new double[2];
     readonly bool[] _hasContactGeometry = new bool[2];
     SupportFootprintRequest _request;
@@ -76,6 +80,7 @@ internal partial class SupportFootprintProof
 
     /// <summary>Lets CurvedWork verify that admission retained a member before injecting a refusal.</summary>
     internal int MemberCountForTests => _count;
+    internal int MemberCount => _count;
 
     /// <summary>Lets CurvedWork verify the below-band pass used by its late-refusal regression.</summary>
     internal bool BelowBandPassForTests => _belowBandPass;
@@ -90,7 +95,7 @@ internal partial class SupportFootprintProof
         _curvedKernel.ResetStatistics();
         PolygonPool.Reset();
         Array.Clear(_verdicts);
-        Array.Clear(_targets);
+        Array.Clear(_authenticated);
         Array.Clear(_hasContactGeometry);
         using var phase = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.SupportColumnSetup);
         bool boundsKnown = SupportFootprintBounds.TryCreate(request, out var bounds);
@@ -98,25 +103,39 @@ internal partial class SupportFootprintProof
         return boundsKnown && SupportFootprintBounds.TryColumn(request, out _columnBottom, out _columnTop);
     }
 
+    internal float ProposalContactBand => _request.ContactBand;
+
+    internal GeometrySign CurvedProposalHeight(in SupportCurvedLeaf leaf, int part,
+        in SupportFootprintProposal proposal, out GeometryInterval height) =>
+        _curvedKernel.Lowest(leaf, part, proposal, _request.BandLower, _request.BandUpper, out height);
+
+    internal static GeometryInterval ProposalStartLowest(in SupportFootprintProposal proposal) =>
+        GeometryInterval.Exact(proposal.Start.Position.Y)
+            .Subtract(GeometryInterval.Exact(proposal.Probe.Length).Multiply(GeometryInterval.Exact(0.5)))
+            .Subtract(GeometryInterval.Exact(proposal.Probe.Radius));
+
+    internal void InvalidProposalStart(int index, GeometryInterval startLowest) =>
+        _verdicts[index] = new(SupportProposalStatus.InvalidStart, startLowest.Lower, startLowest.Upper);
+
     internal void Proposal(int index, SweepHit? hit) =>
         Proposal(index, hit.HasValue, hit.GetValueOrDefault());
 
     internal void Proposal(int index, bool hit, in SweepHit contact)
     {
         if (!hit) return;
-        SupportFootprintProposal proposal = index == 0 ? _request.AxisProposal : _request.FootProposal;
-        GeometryInterval startLowest = GeometryInterval.Exact(proposal.Start.Position.Y)
-            .Subtract(GeometryInterval.Exact(proposal.Probe.Length).Multiply(GeometryInterval.Exact(0.5)))
-            .Subtract(GeometryInterval.Exact(proposal.Probe.Radius));
-        _targets[index] = contact.Body;
+        var proposal = index == 0 ? _request.AxisProposal : _request.FootProposal;
         if (contact.Distance == 0 && contact.Normal == Vector3.Zero)
-        {
-            _verdicts[index] = new(SupportProposalStatus.InvalidStart, startLowest.Lower, startLowest.Upper);
-            return;
-        }
+            InvalidProposalStart(index, ProposalStartLowest(proposal));
+        else BeginProposalContact(index, contact.Distance, contact.Body.HasValue);
+    }
+
+    internal void BeginProposalContact(int index, float distance, bool authenticated)
+    {
+        var proposal = index == 0 ? _request.AxisProposal : _request.FootProposal;
+        _authenticated[index] = authenticated;
         _verdicts[index] = new(SupportProposalStatus.Contact, 0, 0);
         FeaturePoint centre = FeaturePoint.Exact(new(proposal.Start.Position.X,
-            proposal.Start.Position.Y - contact.Distance, proposal.Start.Position.Z));
+            proposal.Start.Position.Y - distance, proposal.Start.Position.Z));
         FeatureNumber half = FeatureNumber.Exact(proposal.Probe.Length).Multiply(FeatureNumber.Exact(0.5));
         _contactStarts[index] = new(centre.X, centre.Y.Subtract(half), centre.Z);
         _contactEnds[index] = new(centre.X, centre.Y.Add(half), centre.Z);
@@ -163,16 +182,22 @@ internal partial class SupportFootprintProof
     bool ContactHeight(SupportPolygon polygon, int index, bool sourceHeight = false)
     {
         SupportFootprintProposal proposal = index == 0 ? _request.AxisProposal : _request.FootProposal;
-        // The rectangle certificate reproduces the source-height evaluation only.
-        if (!sourceHeight || !SupportRectangleContact.TryLowest(polygon, proposal, out GeometrySign height,
-            out GeometryInterval bounds))
-            height = SupportFootprintProposalGeometry.Lowest(polygon, proposal, out bounds, sourceHeight);
+        if (!sourceHeight || !polygon.TryProposalHeight(index, out var height, out var bounds))
+            height = ProposalHeight(polygon, proposal, sourceHeight, out bounds);
         if (height == GeometrySign.Unresolved) return false;
         if (height != GeometrySign.Positive) return true;
         _contactLow[index] = _hasContactGeometry[index] ? Math.Max(_contactLow[index], bounds.Lower) : bounds.Lower;
         _contactHigh[index] = _hasContactGeometry[index] ? Math.Max(_contactHigh[index], bounds.Upper) : bounds.Upper;
         _hasContactGeometry[index] = true;
         return true;
+    }
+
+    internal static GeometrySign ProposalHeight(SupportPolygon polygon, in SupportFootprintProposal proposal,
+        bool sourceHeight, out GeometryInterval bounds)
+    {
+        using var height = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedProposalHeight);
+        return sourceHeight && SupportRectangleContact.TryLowest(polygon, proposal, out var sign, out bounds)
+            ? sign : SupportFootprintProposalGeometry.Lowest(polygon, proposal, out bounds, sourceHeight);
     }
 
     GeometrySign CurvedContactMember(StaticHandle owner, in SupportCurvedLeaf leaf, int part, int index)
@@ -199,6 +224,26 @@ internal partial class SupportFootprintProof
     bool RefineContact(in Member member, int index) => member.Polygon is { } polygon ?
         ContactHeight(polygon, index, sourceHeight: true) : CurvedContactHeight(member.Curved, member.Part, index);
 
+    internal void KeepMemberPolygons(int firstPolygon, int firstMember)
+    {
+        int count = 0;
+        for (int i = firstMember; i < _count; i++)
+            if (_members[i].Polygon is { } polygon)
+                _sourceMembers[count++] = polygon;
+        var retained = _sourceMembers.AsSpan(0, count);
+        PolygonPool.KeepFrom(firstPolygon, retained);
+        retained.Clear();
+    }
+
+    internal void TrimOversizedGeometry()
+    {
+        const int limit = SupportFootprintResult.MaximumElements;
+        if (PolygonPool.RetainedCount <= limit) return;
+        PolygonPool.Trim(limit);
+        Polygons.Clear();
+        if (Polygons.Capacity > limit) Polygons.Capacity = limit;
+    }
+
     internal CapsuleFeatureStatus CollectSource(StaticHandle owner)
     {
         CapsuleFeatureStatus polygons = CollectPolygons();
@@ -208,19 +253,31 @@ internal partial class SupportFootprintProof
     internal SupportFootprintResult Refused(CapsuleFeatureStatus status) =>
         SupportFootprintResult.Refused(status, status == CapsuleFeatureStatus.CapacityExceeded ? _count : 0);
 
-    /// <summary>Publishes the members with either all joins or the joins read by certification.</summary>
-    internal SupportFootprintResult Publish(IPhysicsWorld receiver, IPhysicsQueryLease lease,
-        Span<SupportFootprintMember> members, Span<ulong> joins, bool certificationJoins)
+    internal SupportFootprintResult Commit(IPhysicsWorld receiver, IPhysicsQueryLease lease,
+        Span<SupportFootprintMember> members, Span<ulong> joins, bool certificationJoins,
+        AuthoredSupportOutput authored = default)
+    {
+        using var phase = _curvedWork.Failed ? default : ContactAllocationDiagnostics.Begin(ContactAllocationPhase.SupportJoins);
+        var payload = Evaluate(members.Length, joins.Length, certificationJoins, authored);
+        if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
+        var result = SupportFootprintResult.Completed(receiver, lease, payload.Members, payload.Witnesses,
+            payload.AxisVerdict, payload.FootVerdict);
+        CopyTo(members, joins, authored);
+        return result;
+    }
+
+    /// <summary>Checks capacity and support evidence and computes the requested joins.</summary>
+    internal SupportFootprintResult Evaluate(int rowCapacity, int joinCapacity, bool certificationJoins,
+        AuthoredSupportOutput authored)
     {
         if (_curvedWork.Failed) return Refused(CapsuleFeatureStatus.Unsupported);
-        using var phase = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.SupportJoins);
         int stride = SupportFootprintResult.JoinWordsFor(_count);
-        if (_count > SupportFootprintResult.MaximumElements || members.Length < _count || joins.Length < _count * stride)
+        if (_count > SupportFootprintResult.MaximumElements || rowCapacity < _count || joinCapacity < _count * stride || !authored.Fits(_count))
             return Refused(CapsuleFeatureStatus.CapacityExceeded);
         for (int index = 0; index < 2; index++)
         {
             if (_verdicts[index].Status != SupportProposalStatus.Contact) continue;
-            if (_targets[index] is null || !_hasContactGeometry[index]) return Refused(CapsuleFeatureStatus.Unsupported);
+            if (!_authenticated[index] || !_hasContactGeometry[index]) return Refused(CapsuleFeatureStatus.Unsupported);
             double low = _contactLow[index], high = _contactHigh[index];
             if (BandUncertain(low, high))
             {
@@ -273,11 +330,18 @@ internal partial class SupportFootprintProof
         if (_curvedWork.Failed) return Refused(CapsuleFeatureStatus.Unsupported);
         int witnesses = 0;
         for (int i = 0; i < _count; i++) witnesses += _members[i].Value.WitnessCount;
-        SupportFootprintResult result = SupportFootprintResult.Completed(receiver, lease, _count, witnesses,
-            _verdicts[0], _verdicts[1]);
-        for (int i = 0; i < _count; i++) members[i] = _members[i].Value;
-        matrix.CopyTo(joins);
-        return result;
+        return SupportFootprintResult.Unstamped(_count, witnesses, _verdicts[0], _verdicts[1]);
+    }
+
+    internal void CopyTo(Span<SupportFootprintMember> members, Span<ulong> joins, AuthoredSupportOutput authored)
+    {
+        for (int i = 0; i < _count; i++)
+        {
+            var member = _members[i];
+            members[i] = member.Value;
+            authored.Write(i, member.Polygon?.AuthoredElementId ?? member.Value.ElementId);
+        }
+        _matrix.AsSpan(0, _count * SupportFootprintResult.JoinWordsFor(_count)).CopyTo(joins);
     }
 
     bool BandUncertain(double low, double high) =>

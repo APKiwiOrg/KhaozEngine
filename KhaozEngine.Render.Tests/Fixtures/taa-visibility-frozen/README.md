@@ -30,5 +30,7 @@ The capture runs only when `KE_CAPTURE_TEMPORAL_ORACLES` names an output archive
 filter selects `TemporalFrozenOracleProgramTests`. It writes a companion `temporal-oracles.provenance.json`
 when the archive is named `temporal-oracles.json.gz`. The record pins the compiler assemblies and native
 binaries used for capture, their options, the decompressed bundle bytes and the composed GLSL inputs.
-Tests check the pins, compare draws against the same-backend GLSL references and identify the pipeline
-submitted for each role.
+The test loader verifies the decompressed v2 payload against the pin, then carries its graphics
+records verbatim in a v3 envelope for the production reader. The fixture tests compare every loaded
+key, binding and stage payload with the archive. Device tests compare draws against the same-backend
+GLSL references and identify the pipeline submitted for each role.

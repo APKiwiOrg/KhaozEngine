@@ -25,7 +25,7 @@ internal static class TemporalFrozenOracleCapture
         byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new
         {
             format = GpuShaderBundle.Format,
-            version = GpuShaderBundle.FormatVersion,
+            version = TemporalFrozenOracleCarrier.ArchiveVersion,
             slangc = compiler.Toolchain,
             programs,
         });

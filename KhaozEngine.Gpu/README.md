@@ -545,10 +545,10 @@ What it owns today:
     about the GPU, so those members reported FALSE. Keep the gate: `CreateFence()` throws on a backend that
     answers false rather than return a fence that lies, and a caller that cannot get one keeps whatever it did
     before.
-- **Compiled shader programs.** `GpuShaderBundle.FromAssembly(assembly)` loads the embedded Slang v2 bundle.
-  Rebuild assemblies that embed v1. Use `Get(id, variant)` with `CreateShaders(GpuShaderProgram)` for graphics
+- **Compiled shader programs.** `GpuShaderBundle.FromAssembly(assembly)` loads the embedded Slang v3 bundle.
+  Rebuild assemblies that embed v1 or v2. Use `Get(id, variant)` with `CreateShaders(GpuShaderProgram)` for graphics
   and `GetCompute(id, variant)` with `CreateComputeShader(GpuComputeProgram)` for compute. Compute programs
-  carry a binding table and validated workgroup dimensions. Either inherited factory default throws
+  carry a binding table, validated workgroup dimensions and the stored `PreciseMath` flag. Either inherited factory default throws
   `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`.
   Pipeline creation requires the program's bindings and the pipeline's layouts to match one to one, refused with
   `BundleLayoutMismatch`. [docs/SHADERS.md](../docs/SHADERS.md) owns the authoring, build and loading rules.

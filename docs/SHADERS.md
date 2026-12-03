@@ -350,8 +350,9 @@ A project lists its programs in a `programs.json` beside its sources:
 - `source` is the program's entry file, a `.slang` file at a relative path inside the manifest folder.
 - A graphics program names both Slang entry points with `vertex` and `fragment`. A compute program names
   its single entry point with `compute`. Each entry point is an identifier.
-- Graphics programs may set `vertexPreciseMath`, which defaults to false. Compute programs use default
-  math. [Precise vertex math](#precise-vertex-math) describes the graphics option.
+- Graphics programs may set `vertexPreciseMath` and compute programs may set `computePreciseMath`.
+  Either field requires a boolean and defaults to false. [Precise vertex math](#precise-vertex-math)
+  and [precise compute math](#precise-compute-math) describe the policies.
 - `variants` is optional. Without it a program has one variant, the empty name. With it each variant has a
   unique name and optional `defines`, a map of identifier to string value that the build step passes to
   slangc as `-D NAME=value` for every stage and target of that variant. A nonempty name must match
@@ -382,8 +383,8 @@ family in its own folder and keep the include list alphabetical so parallel chan
 The build step refuses an invalid manifest with `ManifestInvalid`, naming the manifest and setting
 `ProgramId` when it has read the id. A repeated or invalid include path, or an include in a family manifest,
 sets `Parameter` to the offending path when available. A duplicate id or an id outside its family prefix
-sets both `ProgramId` and `Parameter` to the id. An incomplete or mixed stage shape, `vertexPreciseMath`
-on a compute entry, or any `computePreciseMath` field is invalid.
+sets both `ProgramId` and `Parameter` to the id. The stage shape must be complete. Each precision
+field belongs to its own program kind, and compute variants cannot declare fragment target defines.
 
 ### Fragment target defines
 
@@ -509,14 +510,14 @@ gives the vertex and fragment stages the same reflected bindings for each varian
 
 ## The bundle
 
-A UTF-8 JSON bundle has `format` (`khaoz-shader-bundle`), `version` (`GpuShaderBundle.FormatVersion`, 2),
+A UTF-8 JSON bundle has `format` (`khaoz-shader-bundle`), `version` (`GpuShaderBundle.FormatVersion`, 3),
 `slangc` (the version that built it) and `programs`. Each entry carries `id`, `variant`, `kind` and
 `bindings`. Every id has one kind across its variants and every id and variant pair is unique. The kind
 chooses the remaining fields.
 
-- `graphics` has `vertexPreciseMath` and the `vertex` and `fragment` stages.
-- `compute` has `workgroupSize`, an array of three positive 32-bit unsigned integers in X, Y, Z order,
-  and one `compute` stage. It uses default math. The wire refuses precision fields on compute entries.
+- `graphics` has a required `vertexPreciseMath` boolean and the `vertex` and `fragment` stages.
+- `compute` has a required `computePreciseMath` boolean, `workgroupSize` (three positive 32-bit
+  unsigned integers in X, Y, Z order) and one `compute` stage.
 
 Each entry allows only the fields for its kind. A stage carries `entryPoint`, base64 `spirv`, `msl` and
 `hlsl`. For compute, the loader verifies
@@ -573,7 +574,7 @@ texel buffers, other unsupported resource shapes and missing or conflicting slot
 | `BundleProgramKindMismatch` | An existing key belongs to the other getter. | `Label` (the program id), `Stages` (the program's actual stage mask) |
 
 The reader rejects duplicate JSON members at any depth, then checks the format and version before reading
-program entries. Rebuild assemblies with embedded v1 bundles to load them with the v2 reader.
+program entries. Rebuild every assembly with an embedded v1 or v2 bundle for the v3 reader.
 
 ### Bundle hashes
 
@@ -910,7 +911,7 @@ fragment input by stage.
 
 ### Temporal resolve
 
-The Render3D v2 bundle includes 20 temporal graphics variants for fused resolve, split prepare and
+The Render3D bundle includes 20 temporal graphics variants for fused resolve, split prepare and
 accumulate, depth and visibility stores, Fine history, debug views, the count probe and sharpening.
 The renderer selects the pass and its checked or certified variant with the matching resource layout.
 Certified Display passes omit current and previous visibility inputs. Fine resolve uses the checked
@@ -951,9 +952,9 @@ layouts come from the Render3D bundle, which also supplies the renderer performa
 
 A manifest program with `"vertexPreciseMath": true` gets the same precise policy as a precise GLSL pair:
 
-- The build step compiles that program's vertex stage with `-fp-mode precise -O0` for every target, so no
-  optimizer pass reorders or folds its arithmetic. Every other stage and program compiles without those flags,
-  so adding a precise program leaves every other program's bytes unchanged.
+- The build step compiles that program's vertex stage with `-fp-mode precise -O0` for every target.
+  The setting is scoped to that vertex stage, so the fragment stage and other programs keep their own
+  compile settings and bytes.
 - `-fp-mode precise` alone changes nothing in slangc 2026.23 output and emits no float-controls execution
   mode, so only `-O0` changes the compiled bytes. Vulkan therefore declares `SignedZeroInfNanPreserve 32` on
   the vertex entry point before module creation, through the same `SpirvPreciseMath.Declare` the GLSL path
@@ -965,6 +966,13 @@ A manifest program with `"vertexPreciseMath": true` gets the same precise policy
   other stage keeps fast math on.
 - Direct3D 11 compiles the precise vertex stage with the FXC `IeeeStrictness` flag, as it does a precise GLSL
   vertex stage. The flag is part of that stage's cache key.
+
+### Precise compute math
+
+A manifest program with `"computePreciseMath": true` compiles its compute stage with
+`-fp-mode precise -O0` on all three targets. The v3 bundle carries the flag in
+`GpuComputeProgram.PreciseMath` alongside the reflected workgroup dimensions and binding table.
+An omitted manifest flag keeps the default compile settings.
 
 ### Construction identity
 

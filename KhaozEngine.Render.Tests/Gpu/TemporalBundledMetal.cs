@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 internal static class TemporalBundledMetal
 {
-    internal enum Failure { CurrentLoads, HistoryGathers, RangeGuard }
+    internal enum Failure { CurrentLoads, HistoryGathers, FastFootprint, RangeGuard }
 
     internal static HashSet<Failure> Inspect(GpuShaderProgram program, string source)
     {
@@ -33,6 +33,8 @@ internal static class TemporalBundledMetal
             failures.Add(Failure.HistoryGathers);
         else
         {
+            if (previous.Any(call => !flow.HasFastFootprint(call)))
+                failures.Add(Failure.FastFootprint);
             for (int i = 0; i < depth.Length; i++)
             {
                 if (!flow.HasRangeExit(current[i], previous[i], depth[i], HasRangeMargin))

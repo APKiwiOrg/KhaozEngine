@@ -259,4 +259,40 @@ public sealed partial class TemporalVisibilityCompiledFormTests
             + $"{{\n        {type} repeated = {repeated};\n        {target} = repeated;\n    }}");
         Assert.Contains(TemporalBundledMetal.Failure.HistoryGathers, TemporalBundledMetal.Inspect(program, changed));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ActiveMetalFootprintCountsDirectReadsAndUnbracedLoops(bool directRead)
+    {
+        var program = TemporalVisibilityProbePrograms.Program("decision");
+        string source = program.Fragment.Msl;
+        Assert.Empty(TemporalBundledMetal.Inspect(program, source));
+        string changed = directRead ? ReadDepthIntoGatherCoordinate() : SumTwoUnbracedGathers();
+        Assert.NotEqual(source, changed);
+        Assert.Contains(directRead ? TemporalBundledMetal.Failure.FastFootprint : TemporalBundledMetal.Failure.HistoryGathers,
+            TemporalBundledMetal.Inspect(program, changed));
+
+        string ReadDepthIntoGatherCoordinate()
+        {
+            var current = Regex.Match(source, @"(?m)^[ \t]*CurrentBlock_0 \w+ = loadCurrent_0\([^\n]+;");
+            Assert.True(current.Success);
+            string depth = Regex.Match(source, @"\b(PrevDepth_\d+) \[\[texture\(").Groups[1].Value;
+            Assert.NotEmpty(depth);
+            string read = current.Value + $"\n    float extraDepth = {depth}.read(uint2(0), 0).x;";
+            string withRead = source.Replace(current.Value, read, StringComparison.Ordinal);
+            return Regex.Replace(withRead, @"(gatherHistory_0\([^\n]*PreviousKeyShadowVisibility[^\n]*, )(\w+)\);",
+                "$1$2 + int2(int(extraDepth)));");
+        }
+
+        string SumTwoUnbracedGathers()
+        {
+            var gather = Regex.Match(source, @"(?m)^[ \t]*float4 (?<target>\w+) = (?<read>[^\n]*\.gather\([^\n]*);");
+            Assert.True(gather.Success);
+            string target = gather.Groups["target"].Value;
+            string expression = Regex.Replace(gather.Groups["read"].Value, @"float2\((\w+)\)", "float2($1 + int2(repeat, 0))");
+            return source.Replace(gather.Value, $"    float4 {target} = float4(0);\n"
+                + $"    for(int repeat = 0; repeat < 2; ++repeat)\n        {target} += {expression};", StringComparison.Ordinal);
+        }
+    }
 }

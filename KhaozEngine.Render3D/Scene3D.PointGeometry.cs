@@ -23,9 +23,7 @@ public sealed partial class Scene3D
         if (_pointShadows is not { } renderer || _pointShadowAtlas is null
             || _packedPointSlots.Count == 0) return 0;
 
-        foreach (var source in _foliagePointSources)
-            if (source.Batch.AnchorSet is not null)
-            { renderer.PrepareFoliagePipeline(_model.PreparedAnchorLayout); break; }
+        using var foliagePreparation = PreparePointFoliage(renderer);
         int draws = 0;
         IGpuBuffer? instances = _model.InstanceBuffer;
         PointShadowAtlas? activeAtlas = null;
@@ -78,7 +76,7 @@ public sealed partial class Scene3D
                 if ((packed.Casters & PointShadowCasterSet.StaticRigid) != 0)
                     draws += DrawFoliagePointShadowFace(cl, renderer, packed.Atlas, packed.PackedIndex, face,
                         packed.Row, packed.LightPosAbsolute, packed.Radius, packed.NearRadius,
-                        packed.ExclusionMin, packed.ExclusionMax, packed);
+                        packed.ExclusionMin, packed.ExclusionMax, packed, foliagePreparation);
                 else ProfilePointPass(cl, packed, PointProfilePass.Foliage, face, executed: false);
                 if ((packed.Casters & PointShadowCasterSet.Skinned) != 0 && packed.RequestIndex >= 0)
                     draws += DrawPointSkinnedCastersForFace(cl, renderer, packed, face);
@@ -88,7 +86,15 @@ public sealed partial class Scene3D
         ReportSkippedTransientPointRows(cl);
         if (activeAtlas is not null)
             using (ProfilePass(cl, "shadow.point.finish")) renderer.EndPass(cl);
+        foliagePreparation?.Publish();
         return draws;
     }
 
+    FoliageShadowPreparation? PreparePointFoliage(PointShadowRenderer renderer)
+    {
+        foreach (var source in _foliagePointSources)
+            if (source.Batch.AnchorSet is not null)
+                return renderer.PrepareFoliagePipeline(_model.PreparedAnchorLayout);
+        return null;
+    }
 }

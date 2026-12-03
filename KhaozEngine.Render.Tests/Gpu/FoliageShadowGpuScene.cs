@@ -3,6 +3,7 @@ using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Tests.MapDoc;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -30,11 +31,22 @@ public sealed class FoliageShadowGpuScene : IDisposable
         }
     }
 
-    public byte[] Capture(Action<Scene3D> draw)
+    internal SceneResourceHandle PublishFoliage(MeshHandle mesh, Matrix4x4 transform, RenderAnchor anchor,
+        FoliageMotionProfile profile)
+    {
+        Scene3D scene = Scene;
+        var local = transform * Matrix4x4.CreateTranslation(-anchor.X, -anchor.Y, -anchor.Z);
+        return NativeResourceUploadGpuTests.Publish(scene, _gpu!.GpuDevice, new(null, null,
+            new SceneFoliageSource(anchor, new[] { local }, new[] { .1f }, new[] { 0 },
+                [new("caster", [mesh], profile, true)],
+                SceneFoliageTransformSpace.AnchorLocal), default));
+    }
+
+    public byte[] Capture(Action<Scene3D> draw, Vector3 renderOrigin = default)
     {
         Scene3D scene = Scene;
         scene.CameraOverride = null;
-        scene.RenderOrigin = Vector3.Zero;
+        scene.RenderOrigin = renderOrigin;
         scene.EffectTimeSeconds = 1f;
         scene.Post.TransparentBackground = false;
         scene.Post.Starfield = false;

@@ -19,6 +19,12 @@ separately. Standalone `MapRenderMaterials.Load` results implement `IDisposable`
 when disposed. Material objects and collection storage remain charged even with no texture maps.
 Prefer the combined input lease for scene preparation.
 
+An unavailable or incompatible native image library returns `MapRenderAssetStatus.BackendUnavailable`
+from `MapRenderAssets.LoadSelected`, `MapPreparedInputLease.LoadSelected` and `MapRenderAssetCache.Acquire`,
+and `MapRenderMaterials.Load` throws `MapRenderAssetRefusal` with that status. Each result and refusal
+carries the image codec's `NativeImageBackendFailure` in `BackendFailure`, with its reason, runtime
+identifier, expected ABI and actual ABI. No tier or material falls back to the managed codec.
+
 Native render materials use the embedded closed `map-render-material.schema.json` contract. Every member
 is required, including nullable texture resource IDs. Textures name verified Material dependencies.
 Numeric terrain IDs need explicit caller mappings. Prop material authority stays in the GLB.
@@ -277,6 +283,9 @@ Register the plan before recording frames, and dispose it when its CPU inventory
 
 `MapRenderTransition.Findings` preserves refusal details. Its optional `Capacity` carries the limit name,
 requested amount and allowance from scene acquisition and residency admission.
+Its optional `BackendFailure` carries the image codec's compatibility result when an unavailable or
+incompatible native library refused a selected decode. The status is then `Invalid`, because
+`MapSceneStatus` describes the scene and has no backend member.
 `MapRenderAdmission.TryReserve(demand, out capacity)` also reports CPU or GPU admission pressure.
 A waiting upload retains `Incomplete` status and exposes the limiting demand in its transition.
 

@@ -15,7 +15,7 @@ internal sealed class TemporalSubmittedPrograms
     readonly Dictionary<IGpuResourceSet, GpuResourceSetDescription> _sets = new(ReferenceEqualityComparer.Instance);
 
     internal IGpuDevice Record(IGpuDevice device, bool recordSets = true) => new ShaderOverrideGpuDevice(device, static source => source,
-        programCreated: (program, shaders) =>
+        shaderCreated: (program, shaders) =>
         {
             if (program.Id.StartsWith("temporal.", StringComparison.Ordinal)
                 || program.Id.StartsWith("temporalFrozen.", StringComparison.Ordinal)

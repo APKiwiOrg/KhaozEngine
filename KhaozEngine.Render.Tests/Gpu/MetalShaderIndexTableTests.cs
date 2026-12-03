@@ -114,7 +114,7 @@ namespace KhaozEngine.Tests.Gpu
             var disagreements = new List<string>();
             var stopwatch = Stopwatch.StartNew();
 
-            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.WithShippedGraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
             {
                 // Building at all is four of the five assertions: every refusal class is a throw in here.
                 MetalMslProgram built = MetalShaderBuild.Pair(

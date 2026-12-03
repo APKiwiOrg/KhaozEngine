@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <IsPackable>false</IsPackable>
-    <OutputType>Library</OutputType>
+    <OutputType>Exe</OutputType>
+    <GenerateProgramFile>false</GenerateProgramFile>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- Pinned so moved files keep their KhaozEngine.Tests.* namespaces, consistent with every other split
          test project. -->
     <RootNamespace>KhaozEngine.Tests</RootNamespace>
@@ -21,5 +23,21 @@
          assembly from the KhaozEngine.Audio-hosted runtime Sfx backend, referenced directly. -->
     <ProjectReference Include="../KhaozEngine.Sfx.Tool/KhaozEngine.Sfx.Tool.csproj" />
     <ProjectReference Include="../KhaozEngine.TestSupport/KhaozEngine.TestSupport.csproj" />
+    <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
+    <None Include="../native/tests/audio/fixtures/*.ogg;../native/tests/audio/fixtures/*.mp3"
+          Link="AudioFixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
+  <Target Name="StageAudioTestFixtures" AfterTargets="StageNativeAssets">
+    <PropertyGroup>
+      <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
+    </PropertyGroup>
+    <ItemGroup>
+      <_AudioFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_audio_fixture$(_KhaozNativeExtension)" />
+      <_AudioFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_stale_abi_fixture$(_KhaozNativeExtension)" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_AudioFixture)" DestinationFolder="$(TargetDir)AudioTestAssets">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
 </Project>

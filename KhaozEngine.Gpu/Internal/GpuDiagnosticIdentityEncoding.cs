@@ -9,6 +9,7 @@ namespace KhaozEngine.Gpu.Internal;
 /// <summary>Canonical length-prefixed little-endian encodings. No native handle enters these identities.</summary>
 internal static class GpuDiagnosticIdentityEncoding
 {
+    internal const string ConfigurationDomain = "khaozengine.pipeline-diagnostic-configuration/1";
     internal static readonly UTF8Encoding Utf8 = new(false, true);
 
     internal static GpuDiagnosticDigest Bytes(ReadOnlySpan<byte> bytes, string source)
@@ -57,7 +58,7 @@ internal static class GpuDiagnosticIdentityEncoding
         => Encode("khaozengine.pipeline-code-generation/1", w => { Backend(w, backend); Options(w, options); });
 
     internal static GpuDiagnosticDigest Configuration(GpuEffectiveDiagnosticConfiguration c)
-        => Encode("khaozengine.pipeline-diagnostic-configuration/1", w =>
+        => Encode(ConfigurationDomain, w =>
         {
             Backend(w, c.Backend); String(w, c.AdapterKey); String(w, c.Driver);
             w.Write(c.Requested.CompilerMetadata); w.Write(c.Requested.RuntimeInvocations);

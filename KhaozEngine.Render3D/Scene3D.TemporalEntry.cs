@@ -10,6 +10,8 @@ namespace KhaozEngine.Render3D
         /// policy. For tests, such as the cost measurement, which times both on one scene.</summary>
         internal TemporalResolveEntry? TemporalResolveEntryForTests { get; set; }
 
+        internal int TemporalEntryPendingRetirementsForTests => _retired.PendingCount;
+
         // PrepareTemporalResolve's choice, on the render that runs the resolve. A device with too few colour attachments
         // for the split's first pass records the fused entry point, forced or not.
         TemporalResolveEntry ChooseTemporalEntry() =>

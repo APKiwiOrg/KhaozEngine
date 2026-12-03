@@ -37,13 +37,17 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly Device _device;
         readonly VulkanDeviceLossLatch _loss;
         readonly IDeviceLiveness _liveness;
+        readonly bool _imageCubeArray;
+        readonly VulkanImageAdmission _imageAdmission;
 
         /// <param name="vk">The instance's loaded API.</param>
         /// <param name="device">The device that owns every resource made here and outlives them all.</param>
         /// <param name="loss">The device's loss latch, which every result here is checked against.</param>
         /// <param name="liveness">The device's liveness token, which gates every destroy.</param>
+        /// <param name="imageCubeArray">Whether cube array views are enabled.</param>
+        /// <param name="imageAdmission">The chosen adapter's texture profiles.</param>
         internal VulkanResourceApi(Vk vk, Device device, VulkanDeviceLossLatch loss,
-            IDeviceLiveness liveness)
+            IDeviceLiveness liveness, bool imageCubeArray, VulkanImageAdmission imageAdmission)
         {
             ArgumentNullException.ThrowIfNull(vk);
             ArgumentNullException.ThrowIfNull(loss);
@@ -53,6 +57,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _device = device;
             _loss = loss;
             _liveness = liveness;
+            _imageCubeArray = imageCubeArray;
+            _imageAdmission = imageAdmission;
         }
 
         /// <inheritdoc/>
@@ -105,14 +111,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         {
             // THE CUBEMAP EXPANSION, reproduced from the incumbent's _actualImageArrayLayers: a cubemap's logical
             // layer count is multiplied by six, because a cube face IS an array layer to Vulkan.
-            uint layers = spec.Cubemap ? spec.ArrayLayers * 6 : spec.ArrayLayers;
-
-            ImageCreateFlags flags = ImageCreateFlags.CreateMutableFormatBit;
-            if (spec.Cubemap) flags |= ImageCreateFlags.CreateCubeCompatibleBit;
+            uint layers = spec.Cubemap ? checked(spec.ArrayLayers * 6) : spec.ArrayLayers;
 
             var createInfo = new ImageCreateInfo(
                 sType: StructureType.ImageCreateInfo,
-                flags: flags,
+                flags: VulkanImageAdmission.FlagsFor(spec.Cubemap),
                 // The seam expresses 2D textures, 2D arrays and cubemaps and nothing else, so there is no image
                 // type to derive: a cubemap is a 2D image with six layers and the cube-compatible flag.
                 imageType: ImageType.Type2D,
@@ -129,6 +132,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 // buffer before anything reads it (V-F8).
                 initialLayout: ImageLayout.Undefined);
 
+            if (spec.Cubemap && spec.ArrayLayers > 1 && !_imageCubeArray)
+                throw VulkanTextureRefusals.Unsupported(spec.Format, spec.DeclaredUsage);
+
+            _imageAdmission.Require(spec, createInfo);
             Result created = _vk.CreateImage(_device, in createInfo, null, out Image image);
             Check(created, "vkCreateImage", "create an image");
             return image.Handle;
@@ -167,7 +174,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         {
             // The cubemap expansion again, on the RANGE this time, reproduced from VkTextureView's
             // "subresourceRange.layerCount *= 6".
-            uint layers = spec.Cubemap ? spec.ArrayLayers * 6 : spec.ArrayLayers;
+            uint layers = spec.Cubemap ? checked(spec.ArrayLayers * 6) : spec.ArrayLayers;
             uint baseLayer = spec.Cubemap ? spec.BaseArrayLayer * 6 : spec.BaseArrayLayer;
 
             var createInfo = new ImageViewCreateInfo(

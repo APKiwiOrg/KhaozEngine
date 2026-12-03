@@ -11,12 +11,14 @@ namespace KhaozEngine.Gpu.Internal
         // SPV_KHR_float_controls works with the pinned SPIR-V 1.0 module. No IDs or dataflow change.
         internal static byte[] Declare(byte[] spirv)
         {
-            ReadOnlySpan<uint> words = MemoryMarshal.Cast<byte, uint>(spirv);
+            ReadOnlySpan<byte> bytes = spirv;
+            SpirvValidation.RequireLength(bytes.Length);
+            ReadOnlySpan<uint> words = MemoryMarshal.Cast<byte, uint>(bytes);
             var entries = new List<uint>();
-            int capabilityEnd = 5, extensionEnd = 5, modeEnd = 5;
+            int capabilityEnd = SpirvValidation.HeaderWords, extensionEnd = capabilityEnd, modeEnd = capabilityEnd;
             bool hasCapability = false, hasExtension = false;
             var declared = new HashSet<uint>();
-            for (int offset = 5; offset < words.Length;)
+            for (int offset = SpirvValidation.HeaderWords; offset < words.Length;)
             {
                 int length = (int)(words[offset] >> 16);
                 uint opcode = words[offset] & 0xffffu;

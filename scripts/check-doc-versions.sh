@@ -92,7 +92,7 @@ catalog_rows=$(awk '
   /-->/ { in_comment=0 }
 ' "$catalog" | sort)
 packable_rows=""
-for csproj in KhaozEngine.*/KhaozEngine.*.csproj tools/Coverage.Verify/Coverage.Verify.csproj; do
+for csproj in KhaozEngine.*/KhaozEngine.*.csproj native/KhaozEngine.Native.csproj tools/Coverage.Verify/Coverage.Verify.csproj; do
   dir=$(dirname "$csproj")
   # skip non-packable projects (tests, probes, the bundled validator)
   if grep -q '<IsPackable>false</IsPackable>' "$csproj"; then continue; fi

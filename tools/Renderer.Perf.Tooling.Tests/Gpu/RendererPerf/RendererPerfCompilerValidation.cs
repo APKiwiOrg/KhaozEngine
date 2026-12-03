@@ -62,27 +62,11 @@ internal static class RendererPerfCompilerValidation
 
     internal static void Pipeline(GpuPipelineCompilerReport pipeline)
     {
-        var identity = pipeline.Identity;
-        foreach (var digest in new[] { identity.PipelineSha256, identity.SourceSha256, identity.ShaderArtifactSha256,
-            identity.LayoutSha256, identity.DiagnosticConfigurationSha256, identity.CodeGenerationSha256 }) Digest(digest);
-        Require((Text(identity.CompilerFlags) || pipeline.Status == GpuDiagnosticStatus.Invalid) && GpuDiagnosticIdentityEncoding.Utf8.GetByteCount(identity.CompilerFlags) <= 16384 && (pipeline.Status == GpuDiagnosticStatus.Available
-            ? !pipeline.Executables.IsEmpty && pipeline.Reason is null : Text(pipeline.Reason)), "Metric", "Compiler collection needs executable evidence or an unavailable reason.");
-        Require(pipeline.Status == GpuDiagnosticStatus.Invalid || new[] { identity.PipelineSha256, identity.SourceSha256,
-            identity.LayoutSha256, identity.DiagnosticConfigurationSha256, identity.CodeGenerationSha256 }
-            .All(d => d.Status == GpuDiagnosticStatus.Available) && identity.ShaderArtifactSha256.Status != GpuDiagnosticStatus.Invalid,
-            "Compiler", "Missing construction correspondence invalidates the pipeline row.");
-        foreach (var stage in identity.Stages)
-        {
-            Require(Text(stage.Stage) && Text(stage.EntryPoint), "Compiler", "Stage identity is missing.");
-            Digest(stage.SourceSha256); Digest(stage.ShaderArtifactSha256);
-            if (stage.EmittedSourceSha256 is { } emitted) Digest(emitted);
-        }
-        Require(!identity.Stages.IsDefaultOrEmpty || pipeline.Status == GpuDiagnosticStatus.Invalid, "Compiler", "Construction identity requires retained stages.");
-        Require((identity.SourceSha256.Status == GpuDiagnosticStatus.Invalid && pipeline.Status == GpuDiagnosticStatus.Invalid
-                || identity.SourceSha256 == GpuDiagnosticIdentityEncoding.Stages("source", identity.Stages))
-            && (identity.ShaderArtifactSha256.Status == GpuDiagnosticStatus.Invalid && pipeline.Status == GpuDiagnosticStatus.Invalid
-                || identity.ShaderArtifactSha256 == GpuDiagnosticIdentityEncoding.Stages("artifact", identity.Stages)),
-            "Compiler", "Stage and aggregate digests disagree.");
+        Require(pipeline.Status == GpuDiagnosticStatus.Available
+            ? !pipeline.Executables.IsEmpty && pipeline.Reason is null : Text(pipeline.Reason),
+            "Metric", "Compiler collection needs executable evidence or an unavailable reason.");
+        ConstructionIdentity(pipeline.Identity, allowIncomplete: pipeline.Status == GpuDiagnosticStatus.Invalid,
+            requireEffectiveConfiguration: true);
         foreach (var executable in pipeline.Executables)
         {
             Require(Text(executable.Name) && Text(executable.Stage) && Text(executable.EntryPoint), "Metric", "Executable identity is missing.");
@@ -97,6 +81,38 @@ internal static class RendererPerfCompilerValidation
                 RendererPerfReportJson.Metric(statistic.Metric);
             }
         }
+    }
+
+    internal static void ConstructionWitness(GpuPipelineConstructionIdentity identity)
+        => ConstructionIdentity(identity, allowIncomplete: false, requireEffectiveConfiguration: false);
+
+    static void ConstructionIdentity(GpuPipelineConstructionIdentity identity, bool allowIncomplete,
+        bool requireEffectiveConfiguration)
+    {
+        foreach (var digest in new[] { identity.PipelineSha256, identity.SourceSha256, identity.ShaderArtifactSha256,
+            identity.LayoutSha256, identity.DiagnosticConfigurationSha256, identity.CodeGenerationSha256 }) Digest(digest);
+        Require((Text(identity.CompilerFlags) || allowIncomplete)
+            && GpuDiagnosticIdentityEncoding.Utf8.GetByteCount(identity.CompilerFlags) <= 16384,
+            "Metric", "Compiler flags are missing or exceed their UTF-8 limit.");
+        var configuration = identity.DiagnosticConfigurationSha256.Status;
+        bool hasRequiredConfiguration = configuration == GpuDiagnosticStatus.Available
+            || !requireEffectiveConfiguration && configuration == GpuDiagnosticStatus.Unsupported;
+        Require(allowIncomplete || hasRequiredConfiguration && new[] { identity.PipelineSha256, identity.SourceSha256,
+            identity.LayoutSha256, identity.CodeGenerationSha256 }.All(d => d.Status == GpuDiagnosticStatus.Available)
+            && identity.ShaderArtifactSha256.Status != GpuDiagnosticStatus.Invalid,
+            "Compiler", "Missing construction correspondence invalidates the pipeline row.");
+        foreach (var stage in identity.Stages)
+        {
+            Require(Text(stage.Stage) && Text(stage.EntryPoint), "Compiler", "Stage identity is missing.");
+            Digest(stage.SourceSha256); Digest(stage.ShaderArtifactSha256);
+            if (stage.EmittedSourceSha256 is { } emitted) Digest(emitted);
+        }
+        Require(!identity.Stages.IsDefaultOrEmpty || allowIncomplete, "Compiler", "Construction identity requires retained stages.");
+        Require((identity.SourceSha256.Status == GpuDiagnosticStatus.Invalid && allowIncomplete
+                || identity.SourceSha256 == GpuDiagnosticIdentityEncoding.Stages("source", identity.Stages))
+            && (identity.ShaderArtifactSha256.Status == GpuDiagnosticStatus.Invalid && allowIncomplete
+                || identity.ShaderArtifactSha256 == GpuDiagnosticIdentityEncoding.Stages("artifact", identity.Stages)),
+            "Compiler", "Stage and aggregate digests disagree.");
     }
 
     static void Digest(GpuDiagnosticDigest digest)

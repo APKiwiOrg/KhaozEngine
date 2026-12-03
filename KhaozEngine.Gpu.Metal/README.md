@@ -452,13 +452,18 @@ submissions. A queue drain also covers newly flushed setup work and committed pr
 completion or an earlier explicit drain, including abandoned recordings. Those buffers signal no timeline
 value. A write mapping flushes setup without draining, because the caller is the producer.
 
-**`TryReadBuffer` does not wait at all.** It polls the completion fence and copies from the staging buffer's
+**`TryReadBuffer` does not wait for GPU work.** It polls the completion fence and copies from the staging buffer's
 `contents()` pointer, calling neither `Map` nor `WaitForIdle`, the setup flush, a submit or the submit lock. A
 Shared buffer a blit wrote is visible to the CPU once that command buffer has completed, which is what the fence
-reports, and the copy is recorded in the submitted list rather than the setup batch.
+reports, and the copy is recorded in the submitted list rather than the setup batch. A staging buffer
+with an open map refuses the read with `AlreadyMapped`, `Backend`, `ExistingMode` and
+`RequestedMode` set to `Read`. A read-only map can open while a transient copy is active.
+A write or read-write map refuses during that copy. An additional transient read may return busy.
 
 `IGpuFencedReadback.MapForRead(staging, fence)` returns the same pointer once the fence has signaled, with no
 flush, no drain and no storage-mode synchronisation, because a staging texture is Shared storage and never Managed.
+A staging resource has one explicit map at a time. An ordinary map and a fenced texture map check the same
+lease and refuse the second map with `AlreadyMapped` and both modes.
 
 **A device-level `UpdateTexture` records into a device-owned setup command buffer rather than issuing its own
 queue submit.** The incumbent created a staging texture, a command list and a whole `SubmitCommands` per call.
@@ -660,6 +665,12 @@ workgroups along each axis from the caller. The bundle also supplies buffer, tex
 indices in independent argument tables. Buffer indices above 15 are reserved from bundled resources to leave
 room for vertex streams, which count down from 30. [Shader loading](../docs/SHADERS.md#loading-a-program)
 covers validation and refusals.
+
+The shared native ABI accepts encoded MSL stages and reflected bindings through its typed program
+entries. It checks that each Metal argument namespace matches the resource kind and each index is
+unique within that namespace. The shared managed translation preserves the logical set, slot and
+resource kind alongside the supplied Metal namespace and index. See the
+[GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) for the typed reasons.
 
 **One library per STAGE is forced, not chosen.** SPIRV-Cross emits each stage as its own translation unit and
 names both entry points `main0`, so compiling the two texts together is a duplicate-symbol error. The
@@ -1061,6 +1072,12 @@ or `Dispatch`). Refusal precedes native commands, recorded operations, encoder o
 of pending clears. Graphics and compute bindings are separate, survive framebuffer changes and pass boundaries,
 and reset at `Begin`, so state from a prior recording cannot silently supply a forgotten pipeline
 ([#1690](https://github.com/APKiwiOrg/KhaozEngine/issues/1690)).
+
+Apple documents limits on threads within a threadgroup. Its compute dispatch documentation
+and feature tables specify no per-axis threadgroup count ceiling below `uint.MaxValue`, so
+the shared group-count check cannot refuse a Metal dispatch.
+[Metal compute dispatch](https://developer.apple.com/documentation/metal/mtlcomputecommandencoder/dispatchthreadgroups(_:threadsperthreadgroup:)), [Metal feature set tables](https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf).
+See the [shared dispatch refusal](../KhaozEngine.Gpu/README.md#refusals).
 
 **The order inside a draw is four steps and it is written once.** The pass opens (the deferred begin, which
 folds the pending clears into load actions and emits the viewport and the scissor if either is owed), then the

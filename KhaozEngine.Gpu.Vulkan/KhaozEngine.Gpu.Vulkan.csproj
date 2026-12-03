@@ -19,6 +19,11 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../KhaozEngine.Gpu/KhaozEngine.Gpu.csproj" />
+    <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
+    <Compile Include="../native/managed/gpu/NativeGpuShaderRefusal.cs" Link="Internal/Cpp/NativeGpuShaderRefusal.cs" />
+    <Compile Include="../native/managed/gpu/NativeGpuRecordingRefusal.cs" Link="Internal/Cpp/NativeGpuRecordingRefusal.cs" />
+    <Compile Include="../native/managed/gpu/NativeGpuResolveRefusal.cs" Link="Internal/Cpp/NativeGpuResolveRefusal.cs" />
+    <Compile Include="../native/managed/gpu/NativeGpuTimestampRefusal.cs" Link="Internal/Cpp/NativeGpuTimestampRefusal.cs" />
     <!-- The engine logger, for the one line the support probe writes when it answers no. Declared explicitly
          rather than ridden transitively through KhaozEngine.Gpu, the same way KhaozEngine.Gpu.D3D11 declares it:
          a backend that logs should say so in its own project file. -->
@@ -36,6 +41,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Gpu.Vulkan.Tests" />
     <InternalsVisibleTo Include="Renderer.Perf.Tooling.Tests" />
     <!-- The uniform ring's SEMANTIC tests are shared with the Direct3D 11 backend (decisions V-P5, V-T6): one
          internal test-only interface and BOTH adapters live in KhaozEngine.TestSupport.Gpu, which is
@@ -43,4 +49,12 @@
          package carries the same grant, added by the same row. -->
     <InternalsVisibleTo Include="KhaozEngine.TestSupport.Gpu" />
   </ItemGroup>
+  <Target Name="PinNativeAbiPackageVersion" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Update="@(_ProjectReferencesWithVersions)"
+                                      Condition="'%(_ProjectReferencesWithVersions.Filename)' == 'KhaozEngine.Native'">
+        <ProjectVersion>[$(KhaozEngineVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
 </Project>

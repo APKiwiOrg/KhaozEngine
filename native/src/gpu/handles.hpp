@@ -1,0 +1,133 @@
+#pragma once
+
+#include "handle_slots.hpp"
+#include "registry_mutex.hpp"
+
+#include <mutex>
+
+namespace khaoz::gpu {
+
+class backend_device;
+
+class handles {
+  public:
+    khaoz_gpu_handle add_device(std::shared_ptr<backend_device> device) {
+        return add(0, KHAOZ_GPU_KIND_DEVICE, std::move(device));
+    }
+
+    template <class T> khaoz_gpu_handle add(khaoz_gpu_handle owner, khaoz_gpu_kind kind, std::shared_ptr<T> value) {
+        std::lock_guard lock(mutex_);
+        return slots_.add({owner, abi_u32(kind)}, std::move(value));
+    }
+
+    template <class T>
+    khaoz_gpu_handle add_memory(khaoz_gpu_handle owner, khaoz_gpu_kind kind, std::shared_ptr<T> value, uint32_t length,
+                                bool staging) {
+        uint64_t properties = (uint64_t{length} << 32u) | abi_u32(kind);
+        if (staging)
+            properties |= static_cast<uint16_t>(handle_flag::staging);
+        std::lock_guard lock(mutex_);
+        return slots_.add({owner, properties}, std::move(value));
+    }
+
+    template <class T> std::shared_ptr<T> get(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) {
+        std::lock_guard lock(mutex_);
+        inspect(owner, id, kind);
+        return std::static_pointer_cast<T>(slots_.get(id));
+    }
+
+    template <class T> std::shared_ptr<T> try_get(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) {
+        std::unique_lock lock(mutex_, std::try_to_lock);
+        if (!lock)
+            return {};
+        inspect(owner, id, kind);
+        return std::static_pointer_cast<T>(slots_.get(id));
+    }
+
+    handle_record inspect(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_kind kind) const {
+        const auto expected_kind = abi_u32(kind);
+        const auto item = slots_.inspect(id);
+        if (!item) {
+            throw refusal_error{
+                KHAOZ_ERROR_STALE_HANDLE,
+                {KHAOZ_GPU_REASON_STALE, 0, id, 0, 0, expected_kind, 0, 0, 0, 0, 0, 0, 0, 0, nullptr, {}},
+                "The GPU handle is invalid or has been released"};
+        }
+        const auto actual_kind = item->kind();
+        if ((expected_kind != 0 && actual_kind != expected_kind) ||
+            (owner != 0 && actual_kind == abi_u32(KHAOZ_GPU_KIND_DEVICE))) {
+            throw refusal_error{
+                KHAOZ_ERROR_WRONG_KIND,
+                {KHAOZ_GPU_REASON_KIND, 0, id, 0, 0, expected_kind, actual_kind, 0, 0, 0, 0, 0, 0, 0, nullptr, {}},
+                "The GPU handle has the wrong kind"};
+        }
+        if (item->owner != owner) {
+            throw refusal_error{KHAOZ_ERROR_WRONG_OWNER,
+                                {KHAOZ_GPU_REASON_OWNER,
+                                 0,
+                                 id,
+                                 owner,
+                                 item->owner,
+                                 expected_kind,
+                                 actual_kind,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 nullptr,
+                                 {}},
+                                "The resource belongs to another device"};
+        }
+        return *item;
+    }
+
+    // The owning device mutex serializes map metadata publication and handle removal.
+    void set_map(khaoz_gpu_handle id, std::optional<uint32_t> mode) noexcept { slots_.set_map(id, mode); }
+
+    void clear_map_if_live(khaoz_gpu_handle id) noexcept {
+        std::lock_guard lock(mutex_);
+        if (slots_.inspect(id))
+            slots_.set_map(id, std::nullopt);
+    }
+
+    // The backend lifetime gate keeps the pool token attached while publishing the batch.
+    void set_timestamp_batch_state(khaoz_gpu_handle id, uint32_t count, bool ended) noexcept {
+        const auto phase = ended ? static_cast<uint16_t>(handle_flag::timestamp_batch_ended) : 0u;
+        slots_.properties(id).store((uint64_t{count} << 32u) | phase | abi_u32(KHAOZ_GPU_KIND_TIMESTAMP_POOL));
+    }
+
+    // The device gate or an active driver call keeps the token attached during fault publication.
+    void set_device_fault(khaoz_gpu_handle id, uint32_t value, bool lost) noexcept {
+        const auto loss = lost ? static_cast<uint16_t>(handle_flag::device_lost) : 0u;
+        slots_.properties(id).store((uint64_t{value} << 32u) | loss | abi_u32(KHAOZ_GPU_KIND_DEVICE));
+    }
+
+    std::shared_ptr<void> remove(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
+        std::lock_guard lock(mutex_);
+        inspect(owner, id, static_cast<khaoz_gpu_kind>(0));
+        return slots_.remove(id);
+    }
+
+    std::vector<std::shared_ptr<void>> detach_device(khaoz_gpu_handle id) {
+        std::lock_guard lock(mutex_);
+        auto children = slots_.remove_owned(id);
+        slots_.remove(id);
+        return children;
+    }
+
+  private:
+    friend class registry_test_access;
+    registry_mutex mutex_;
+    handle_slots slots_;
+};
+
+inline handles& registry() {
+    // Explicit teardown proves queued work is idle before releasing children.
+    static auto* const value = new handles;
+    return *value;
+}
+
+} // namespace khaoz::gpu

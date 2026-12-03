@@ -65,6 +65,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             };
         }
 
+        internal static string Token(int result) => Token((Result)result);
+
         /// <summary>The stable token for a result, for a telemetry header field that has to group cleanly across
         /// sessions. The spec's own spelling, so it can be searched for.</summary>
         internal static string Token(Result result) => result switch

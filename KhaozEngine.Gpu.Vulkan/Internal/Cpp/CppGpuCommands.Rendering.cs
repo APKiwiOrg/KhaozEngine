@@ -1,0 +1,75 @@
+using System;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
+using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
+using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
+
+namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+
+internal sealed unsafe partial class CppGpuCommands
+{
+    public void SetFramebuffer(IGpuFramebuffer fb) => SetFramebufferWithStoreActions(fb, default);
+
+    public void SetFramebufferWithStoreActions(IGpuFramebuffer fb, in GpuAttachmentStoreActions stores)
+    {
+        ulong commands = Handle;
+        ulong owner = Owner.Handle;
+        khaoz_gpu_refusal refusal;
+        const string context = "Binding a framebuffer";
+        int status = khaoz_gpu_commands_require_recording(owner, commands, &refusal);
+        CheckRendering(status, in refusal, nameof(SetFramebuffer), context);
+        var target = CppGpuFramebuffer.RequireFramebuffer(fb);
+        var desc = new khaoz_gpu_attachment_store_desc
+        {
+            size = (uint)sizeof(khaoz_gpu_attachment_store_desc),
+            version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+            discard_color_mask = stores.DiscardColourMask,
+            discard_depth = stores.DiscardDepth ? 1u : 0u,
+            discard_stencil = stores.DiscardStencil ? 1u : 0u,
+        };
+        status = khaoz_gpu_commands_set_framebuffer(owner, commands, target.Handle, &desc, &refusal);
+        CheckRendering(status, in refusal, nameof(SetFramebuffer), context, "framebuffer");
+    }
+
+    public void ClearColorTarget(uint index, Color rgba)
+    {
+        var desc = new khaoz_gpu_color_clear_desc
+        {
+            size = (uint)sizeof(khaoz_gpu_color_clear_desc),
+            version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+            index = index,
+            red = rgba.R,
+            green = rgba.G,
+            blue = rgba.B,
+            alpha = rgba.A,
+        };
+        khaoz_gpu_refusal refusal;
+        int status = khaoz_gpu_commands_clear_color(Owner.Handle, Handle, &desc, &refusal);
+        if (refusal.reason == (uint)KHAOZ_GPU_REASON_COLOR_ATTACHMENT_INDEX)
+            throw new ArgumentOutOfRangeException(nameof(index), refusal.invalid_value, Message(nameof(ClearColorTarget)));
+        CheckRendering(status, in refusal, nameof(ClearColorTarget), "Clearing a colour target");
+    }
+
+    public void ClearDepthStencil(float depth)
+    {
+        khaoz_gpu_refusal refusal;
+        int status = khaoz_gpu_commands_clear_depth(Owner.Handle, Handle, depth, &refusal);
+        if (refusal.reason == (uint)KHAOZ_GPU_REASON_RANGE)
+            throw new ArgumentOutOfRangeException(nameof(depth), depth, Message(nameof(ClearDepthStencil)));
+        CheckRendering(status, in refusal, nameof(ClearDepthStencil), "Clearing the depth attachment");
+    }
+
+    static void CheckRendering(int status, in khaoz_gpu_refusal refusal, string command, string recordingContext,
+        string? parameter = null, string kind = "buffer")
+    {
+        var reason = (khaoz_gpu_reason)refusal.reason;
+        if (reason is KHAOZ_GPU_REASON_FRAMEBUFFER_NOT_BOUND or KHAOZ_GPU_REASON_DEPTH_ATTACHMENT_MISSING)
+            throw new GpuBoundFramebufferException(reason == KHAOZ_GPU_REASON_FRAMEBUFFER_NOT_BOUND
+                ? GpuBoundFramebufferRefusal.FramebufferNotBound : GpuBoundFramebufferRefusal.DepthAttachmentMissing,
+                Message(command))
+            { Command = command };
+
+        Check(status, in refusal, reason == KHAOZ_GPU_REASON_NOT_RECORDING ? recordingContext : command, parameter, kind);
+    }
+}

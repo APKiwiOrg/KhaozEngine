@@ -234,7 +234,7 @@ internal static partial class NativeRenderAssetFixtures
         return Pack(root, glb.AsSpan(28 + jsonLength).ToArray());
     }
 
-    internal static byte[] Glb(string variant = "valid", int width = 1, int height = 1, int seed = 0)
+    internal static byte[] Glb(string variant = "valid", int width = 1, int height = 1, int seed = 0, byte[]? imageOverride = null)
     {
         byte[] image = Png(width, height, (byte)(220 + seed % 30));
         if (variant == "large-image")
@@ -251,6 +251,7 @@ internal static partial class NativeRenderAssetFixtures
         }
         if (variant == "bad-image") image = [1, 2, 3, 4];
         if (variant == "corrupt-image") image = image[..33];
+        image = imageOverride ?? image;
         var bin = new byte[72 + image.Length];
         float[] positions = [-2, 3, 4, 2, 3, 4, -2, 5, 4, -2, 6, 4, 2, 6, 4, -2, 8, 4];
         positions[0] += seed * .01f;
@@ -270,15 +271,36 @@ internal static partial class NativeRenderAssetFixtures
             """)!.AsObject();
         root["bufferViews"]![2]!["byteLength"] = image.Length;
         root["buffers"]![0]!["byteLength"] = bin.Length;
+        if (variant == "webp-fallback")
+        {
+            root["extensionsUsed"] = new JsonArray("EXT_texture_webp");
+            root["textures"]![0]!["extensions"] = new JsonObject
+            { ["EXT_texture_webp"] = new JsonObject { ["source"] = 1 } };
+            root["images"]!.AsArray().Add(new JsonObject { ["uri"] = "data:image/webp;base64,UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA" });
+        }
+        if (variant == "duplicate-images")
+        {
+            string images = root["images"]!.ToJsonString();
+            string members = root.ToJsonString()[..^1];
+            return Pack(members + ",\"images\":" + images + "}", bin);
+        }
+        if (variant == "two-images")
+        {
+            root["images"]!.AsArray().Add(new JsonObject { ["uri"] = "data:image/png;base64," + Convert.ToBase64String(Png(2, 3)) });
+            root["textures"]!.AsArray().Add(new JsonObject { ["source"] = 1 });
+            root["materials"]![1]!["pbrMetallicRoughness"]!["baseColorTexture"] = new JsonObject { ["index"] = 1 };
+        }
         if (variant == "large-accessor") root["accessors"]![0]!["count"] = 1048577;
         if (variant == "external") root["images"]![0] = new JsonObject { ["uri"] = "unverified.png" };
         if (variant == "instanced") root["nodes"]!.AsArray().Add(new JsonObject { ["mesh"] = 0 });
         return Pack(root, bin);
     }
 
-    internal static byte[] Pack(JsonObject root, byte[] bin)
+    internal static byte[] Pack(JsonObject root, byte[] bin) => Pack(root.ToJsonString(), bin);
+
+    static byte[] Pack(string members, byte[] bin)
     {
-        byte[] json = Encoding.UTF8.GetBytes(root.ToJsonString());
+        byte[] json = Encoding.UTF8.GetBytes(members);
         int j = (json.Length + 3) & ~3, b = (bin.Length + 3) & ~3;
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream);

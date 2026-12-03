@@ -8,6 +8,7 @@ using System.Text;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -654,7 +655,10 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuResourceLayout empty = factory.CreateResourceLayout(new GpuResourceLayoutDescription());
             using IGpuResourceLayout storage = factory.CreateResourceLayout(CopyLayout());
             using IGpuComputePipeline pipeline = factory.CreateComputePipeline(new GpuComputePipelineDescription(shader, empty, storage));
-            Assert.NotEqual(0UL, Assert.IsType<VulkanComputePipeline>(pipeline).Handle);
+            ulong handle = gpu.GpuDevice is CppGpuDevice
+                ? Assert.IsType<CppGpuComputePipeline>(pipeline).BindingHandle
+                : Assert.IsType<VulkanComputePipeline>(pipeline).Handle;
+            Assert.NotEqual(0UL, handle);
         }
 
         static GpuResourceLayoutDescription CopyLayout(bool wrongSlot = false) => new(

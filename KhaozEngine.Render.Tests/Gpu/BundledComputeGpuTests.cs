@@ -34,6 +34,98 @@ public sealed class BundledComputeGpuTests
             Program().Compute.Msl);
 
     [GpuFact]
+    public void ComputeOffsetRebindsOnlyItsDeclaredUniformWindow()
+    {
+        using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
+        IGpuDevice device = gpu.GpuDevice;
+        IGpuResourceFactory factory = device.Factory;
+        var program = GpuShaderBundle.FromAssembly(typeof(BundledComputeGpuTests).Assembly).GetCompute("compute-offset");
+        using var shader = factory.CreateComputeShader(program);
+        using var layout = factory.CreateResourceLayout(new(
+            new("Fixed", GpuResourceKind.UniformBuffer, GpuShaderStages.Compute),
+            new("Window", GpuResourceKind.UniformBuffer, GpuShaderStages.Compute, dynamic: true),
+            new("Output", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
+        using var pipeline = factory.CreateComputePipeline(new(shader, layout));
+        const uint alignment = 256;
+        const uint windowBytes = 16;
+        using var parameters = factory.CreateBuffer(new(3 * alignment, GpuBufferUsage.UniformBuffer));
+        device.UpdateBuffer(parameters, 0, 13u);
+        device.UpdateBuffer(parameters, alignment, 5u);
+        device.UpdateBuffer(parameters, 2 * alignment, 17u);
+        using var output = factory.CreateBuffer(new(sizeof(uint), GpuBufferUsage.StructuredBufferReadWrite, sizeof(uint)));
+        using var set = factory.CreateResourceSet(new(layout,
+            new GpuBufferRange(parameters, 0, windowBytes), new GpuBufferRange(parameters, alignment, windowBytes), output));
+        using var commands = factory.CreateCommandList();
+        using var staging = factory.CreateBuffer(new(2 * sizeof(uint), GpuBufferUsage.Staging));
+        using var completion = factory.CreateFence();
+
+        commands.Begin();
+        commands.SetComputePipeline(pipeline);
+        commands.SetComputeResourceSet(0, set);
+        commands.Dispatch(1, 1, 1);
+        commands.CopyBuffer(output, 0, staging, 0, sizeof(uint));
+        commands.SetComputeResourceSet(0, set, alignment);
+        commands.Dispatch(1, 1, 1);
+        commands.CopyBuffer(output, 0, staging, sizeof(uint), sizeof(uint));
+        commands.End();
+        device.Submit(commands, completion);
+        device.WaitForIdle();
+
+        Span<uint> words = stackalloc uint[2];
+        Assert.True(device.TryReadBuffer(staging, completion, 0, MemoryMarshal.AsBytes(words)));
+        Assert.Equal(18u, words[0]);
+        Assert.Equal(30u, words[1]);
+    }
+
+    [GpuTheory]
+    [InlineData(1, 2, 22u, 23u)]
+    [InlineData(2, 0, 22u, 32u)]
+    [InlineData(2, 1, 32u, 32u)]
+    public void DependentStorageDispatchesPreserveEarlierReadsAndWrites(int source, int target,
+        uint expectedFirstOutput, uint expectedSecondOutput)
+    {
+        using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
+        IGpuDevice device = gpu.GpuDevice;
+        IGpuResourceFactory factory = device.Factory;
+        var program = GpuShaderBundle.FromAssembly(typeof(BundledComputeGpuTests).Assembly).GetCompute("compute-storage");
+        using var shader = factory.CreateComputeShader(program);
+        using var layout = factory.CreateResourceLayout(new(
+            new("Input", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Compute),
+            new("Output", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
+        using var pipeline = factory.CreateComputePipeline(new(shader, layout));
+        var description = new GpuBufferDescription(sizeof(uint), GpuBufferUsage.StructuredBufferReadOnly |
+            GpuBufferUsage.StructuredBufferReadWrite, sizeof(uint));
+        using var first = factory.CreateBuffer(description);
+        using var intermediate = factory.CreateBuffer(description);
+        using var last = factory.CreateBuffer(description);
+        IGpuBuffer[] buffers = [first, intermediate, last];
+        device.UpdateBuffer(first, 0, 21u);
+        device.UpdateBuffer(last, 0, 31u);
+        using var initial = factory.CreateResourceSet(new(layout, first, intermediate));
+        using var next = factory.CreateResourceSet(new(layout, buffers[source], buffers[target]));
+        using var commands = factory.CreateCommandList();
+        using var staging = factory.CreateBuffer(new(2 * sizeof(uint), GpuBufferUsage.Staging));
+        using var completion = factory.CreateFence();
+
+        commands.Begin();
+        commands.SetComputePipeline(pipeline);
+        commands.SetComputeResourceSet(0, initial);
+        commands.Dispatch(1, 1, 1);
+        commands.SetComputeResourceSet(0, next);
+        commands.Dispatch(1, 1, 1);
+        commands.CopyBuffer(intermediate, 0, staging, 0, sizeof(uint));
+        commands.CopyBuffer(buffers[target], 0, staging, sizeof(uint), sizeof(uint));
+        commands.End();
+        device.Submit(commands, completion);
+        device.WaitForIdle();
+
+        Span<uint> words = stackalloc uint[2];
+        Assert.True(device.TryReadBuffer(staging, completion, 0, MemoryMarshal.AsBytes(words)));
+        Assert.Equal(expectedFirstOutput, words[0]);
+        Assert.Equal(expectedSecondOutput, words[1]);
+    }
+
+    [GpuFact]
     public void Shared_scratch_writes_four_channels_to_every_layer_of_a_store_only_rgba16f_array()
     {
         using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();

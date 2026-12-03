@@ -1,0 +1,179 @@
+#include "dispatch.hpp"
+
+#include <algorithm>
+#include <span>
+
+using namespace khaoz::gpu;
+using namespace khaoz::vulkan;
+
+khaoz_status KHAOZ_CALL khaoz_gpu_commands_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
+                                                  khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto&, auto&) {
+        output(id) = registry().add(owner, KHAOZ_GPU_KIND_COMMANDS, std::make_shared<khaoz::vulkan::command_list>());
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_fence_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
+                                               khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto&, auto&) {
+        output(id) = registry().add(owner, KHAOZ_GPU_KIND_FENCE, std::make_shared<khaoz::vulkan::fence>());
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_commands_begin(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                 khaoz_gpu_refusal* refusal) {
+    return with_commands({owner, id}, refusal, [&](auto& device, auto& lock) {
+        std::shared_ptr<recording> previous;
+        {
+            const auto list = commands_for(owner, id);
+            if (list->active != nullptr && !list->sealed) {
+                refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RECORDING,
+                       "The command list is already recording", id);
+            }
+            previous = std::exchange(list->active, std::make_shared<recording>(device));
+            list->sealed = false;
+        }
+        if (previous != nullptr)
+            device.release_child(lock, std::move(previous));
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_commands_end(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                               khaoz_gpu_refusal* refusal) {
+    return with_commands({owner, id}, refusal, [&](auto& device, auto& lock) {
+        auto list = commands_for(owner, id);
+        if (list->sealed) {
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_ALREADY_SEALED, "The command list is already sealed",
+                   id);
+        }
+        if (list->active == nullptr) {
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_RECORDING, "The command list is not recording",
+                   id);
+        }
+        try {
+            list->active->end();
+        } catch (...) {
+            auto rejected = std::move(list->active);
+            list.reset();
+            device.release_child(lock, std::move(rejected));
+            throw;
+        }
+        list->sealed = true;
+    });
+}
+
+// The C ABI passes fixed-width handles and checks their kind and owner before use.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_gpu_commands_update_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle list,
+                                                         khaoz_gpu_handle id, uint32_t offset, const void* data,
+                                                         uint32_t length, khaoz_gpu_refusal* refusal) {
+    return with_commands({owner, list}, refusal, [&](auto&, auto&) {
+        const auto work = require_recording(owner, list);
+        auto target = buffer_for(owner, id);
+        require_data(data, length);
+        require_range(target->size, {offset, length}, id);
+        require_unmapped(*target, id);
+        if (length != 0)
+            work->upload(target, offset, data, length);
+    });
+}
+
+// The C ABI passes fixed-width handles and checks their kind and owner before use.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle list,
+                                                       khaoz_gpu_handle source_id, uint32_t source_offset,
+                                                       khaoz_gpu_handle target_id, uint32_t target_offset,
+                                                       uint32_t length, khaoz_gpu_refusal* refusal) {
+    return with_commands({owner, list}, refusal, [&](auto&, auto&) {
+        const auto work = require_recording(owner, list);
+        auto source = buffer_for(owner, source_id);
+        auto target = buffer_for(owner, target_id);
+        require_range(source->size, {source_offset, length}, source_id);
+        require_range(target->size, {target_offset, length}, target_id);
+        if (source_offset % 4 != 0 || target_offset % 4 != 0) {
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_ALIGNMENT, "The copy offsets must be aligned",
+                   source_offset % 4 != 0 ? source_id : target_id);
+        }
+        if (length == 0)
+            return;
+        if (source == target && source_offset < target_offset + length && target_offset < source_offset + length) {
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_OVERLAP, "The source and target ranges overlap",
+                   source_id);
+        }
+        require_unmapped(*source, source_id);
+        require_unmapped(*target, target_id);
+        work->copy(source, source_offset, target, target_offset, length);
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_submit(khaoz_gpu_handle owner, khaoz_gpu_handle id, const khaoz_gpu_handle* fences,
+                                         uint32_t fence_count, khaoz_gpu_refusal* refusal) {
+    return with_commands({owner, id}, refusal, [&](auto& device, auto& lock) {
+        auto list = commands_for(owner, id);
+        if (!list->sealed || list->active == nullptr) {
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_SEALED, "Submit requires a sealed command list",
+                   id);
+        }
+        const auto require_unmapped_resources = [&] {
+            for (const auto& resource : list->active->buffers)
+                require_unmapped(*resource, id);
+        };
+        require_unmapped_resources();
+        if (fences == nullptr && fence_count != 0) {
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "A nonempty fence span needs data");
+        }
+
+        std::vector<std::shared_ptr<khaoz::vulkan::fence>> completions;
+        completions.reserve(fence_count);
+        for (const auto handle : std::span{fences, fence_count}) {
+            auto completion = fence_for(owner, handle);
+            if (completion->completion != 0 || std::ranges::find(completions, completion) != completions.end()) {
+                refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_FENCE_BUSY,
+                       "Submit requires distinct, unsignaled fences", handle);
+            }
+            completions.push_back(std::move(completion));
+        }
+
+        const uint64_t value = device.submit(lock, list->active, [&] {
+            require_unmapped_resources();
+            for (const auto handle : std::span{fences, fence_count}) {
+                if (fence_for(owner, handle)->completion != 0)
+                    refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_FENCE_BUSY,
+                           "Submit requires an unsignaled fence", handle);
+            }
+        });
+        device.uniforms.submitted();
+        for (const auto& completion : completions)
+            completion->completion = value;
+        list->active.reset();
+        list->sealed = false;
+        list.reset();
+        device.release_completed(lock, device.completed());
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_fence_signaled(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t* signaled,
+                                                 khaoz_gpu_refusal* refusal) {
+    return with_owner(owner, refusal, [&] {
+        output(signaled) = 0;
+        registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
+        registry().inspect(owner, id, KHAOZ_GPU_KIND_FENCE);
+        const auto device = try_device_for(owner);
+        if (device == nullptr)
+            return;
+        std::unique_lock lock(device->mutex, std::try_to_lock);
+        if (!lock)
+            return;
+        const auto fence = registry().try_get<khaoz::vulkan::fence>(owner, id, KHAOZ_GPU_KIND_FENCE);
+        if (fence == nullptr)
+            return;
+        *signaled = device->is_lost() || (fence->completion != 0 && device->poll() >= fence->completion);
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_fence_reset(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto&, auto&) {
+        auto completion = fence_for(owner, id);
+        completion->completion = 0;
+    });
+}

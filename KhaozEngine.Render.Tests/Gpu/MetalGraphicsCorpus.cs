@@ -7,10 +7,7 @@ internal static class MetalGraphicsCorpus
 {
     internal static IEnumerable<(string Name, MetalMslProgram Program)> CurrentPrograms()
     {
-        foreach (var program in ShippedShaderPrograms.GraphicsPrograms())
-            yield return (program.Name, MetalShaderBuild.Pair(program.VertexGlsl, program.FragmentGlsl, null, program.Name));
-
-        foreach (var program in TemporalDxbcCapture.ProductionPrograms())
-            yield return ($"{program.Id}/{program.Variant}", MetalBundledProgram.Msl(program));
+        foreach (var (assembly, program) in ShippedShaderBundles.GraphicsEntries())
+            yield return ($"{assembly}/{program.Id}/{program.Variant}", MetalBundledProgram.Msl(program));
     }
 }

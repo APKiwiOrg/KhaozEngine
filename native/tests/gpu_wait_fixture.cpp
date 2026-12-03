@@ -1,0 +1,1582 @@
+#include "gpu/abi_u32.hpp"
+#include "gpu/vulkan/loader.hpp"
+#include "gpu_buffer_lifetime_observer.hpp"
+#include "gpu_fixture_control.hpp"
+#include "gpu_mipmap_observer.hpp"
+#include "gpu_portability_profile.hpp"
+#include "gpu_recorded_command_witness.hpp"
+#include "gpu_setup_lifetime_observer.hpp"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <bit>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
+#include <new>
+#include <span>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using khaoz::vulkan::loader;
+
+loader system_loader;
+PFN_vkGetInstanceProcAddr instance_proc{};
+PFN_vkGetDeviceProcAddr device_proc{};
+VkDevice held_device{};
+VkInstance held_instance{};
+std::vector<VkSemaphore> gates;
+size_t released{};
+VkSemaphoreSubmitInfo first_completion{};
+VkSemaphoreSubmitInfo last_completion{};
+std::mutex control;
+std::condition_variable changed;
+
+struct driver_pause {
+    bool held{};
+    bool entered{};
+
+    void arm() {
+        held = true;
+        entered = false;
+    }
+
+    void park() {
+        std::unique_lock lock(control);
+        if (!held)
+            return;
+        entered = true;
+        changed.notify_all();
+        changed.wait(lock, [&] { return !held; });
+    }
+
+    void await(std::unique_lock<std::mutex>& lock) {
+        changed.wait(lock, [&] { return entered || !held; });
+    }
+
+    void release() {
+        held = false;
+        changed.notify_all();
+    }
+};
+
+driver_pause setup_end_pause;
+driver_pause staging_destroy_pause;
+driver_pause staging_map_pause;
+
+enum class buffer_read : uint8_t { uniform, vertex, index };
+
+struct buffer_write_observer {
+    VkCommandBuffer command{};
+    std::vector<VkBufferMemoryBarrier2> barriers;
+    gpu_fixture_buffer_write result{};
+    buffer_read read{};
+    bool armed{};
+};
+buffer_write_observer write_observer;
+struct geometry_lifetime_observer {
+    VkBuffer vertex{};
+    VkBuffer index{};
+    gpu_fixture_geometry_lifetime lifetime{};
+    bool armed{};
+};
+geometry_lifetime_observer geometry_observer;
+khaoz::gpu::test::buffer_lifetime_observer transfer_source;
+khaoz::gpu::test::buffer_lifetime_observer upload_target;
+khaoz::gpu::test::setup_lifetime_observer setup_texture;
+bool legacy_dispatch{};
+khaoz::gpu::test::recorded_command_witness recorded_commands;
+bool lose_submit{};
+std::atomic_bool lose_counter{};
+bool fail_idle{};
+bool hold_wait{};
+bool wait_entered{};
+bool no_devices{};
+bool reject_adapters{};
+bool reject_next_adapters{};
+bool require_sync_validation{};
+bool require_validation_off{};
+bool hold_submit{};
+bool submit_entered{};
+bool report_during_submit{};
+bool release_only_waited_submissions{};
+bool disable_next_float_controls{};
+bool disable_float_controls{};
+bool hold_shader_creation{};
+bool shader_creation_entered{};
+bool fail_shader_creation{};
+bool fail_device_creation{};
+bool fail_instance_version{};
+bool omit_instance_version{};
+bool limit_instance_version{};
+bool report_supported_version{};
+bool omit_create_instance{};
+bool omit_instance_extensions{};
+bool omit_instance_layers{};
+bool fail_instance_creation{};
+bool observe_shader_modes{};
+bool hold_descriptor_allocation{};
+bool descriptor_allocation_entered{};
+bool fail_descriptor_free{};
+bool limit_next_pipeline_descriptors{};
+bool limit_pipeline_descriptors{};
+bool hold_compute_recording{};
+bool compute_recording_entered{};
+enum class compute_limit : uint8_t { none, dynamic_uniforms, stage_images, layout_images };
+compute_limit next_compute_limit{};
+compute_limit active_compute_limit{};
+bool disable_next_bgra8_blending{};
+bool disable_bgra8_blending{};
+bool next_attachment_profile{};
+bool attachment_profile{};
+bool limit_next_fragment_storage{};
+bool limit_fragment_storage{};
+VkFormatFeatureFlags next_denied_mipmap_feature{};
+VkFormatFeatureFlags denied_mipmap_feature{};
+bool deny_next_mip_transfer_chain{};
+bool deny_mip_transfer_chain{};
+bool deny_next_sampled_storage_combination{};
+bool deny_sampled_storage_combination{};
+bool deny_next_cube_arrays{};
+bool deny_cube_arrays{};
+bool allow_null_device_lookups{};
+bool advertise_next_four_samples{};
+bool advertise_four_samples{};
+bool fail_next_image_creation{};
+bool fail_next_buffer_creation{};
+khaoz::gpu::test::mipmap_observer mipmaps;
+khaoz::gpu::test::portability_profile portability;
+struct shader_modes {
+    uint32_t observed;
+    uint32_t precise;
+};
+shader_modes shader_modes_seen{};
+gpu_fixture_pipeline_info last_pipeline{};
+gpu_fixture_depth_rendering last_depth_rendering{};
+gpu_fixture_attachment_initialization last_attachment_initialization{};
+VkImageView last_depth_view{};
+
+void report_validation_error();
+
+void await_permission(std::unique_lock<std::mutex>& lock) {
+    if (!hold_wait)
+        return;
+    wait_entered = true;
+    changed.notify_all();
+    changed.wait(lock, [] { return !hold_wait; });
+}
+
+template <class Target, class Source> Target entry_point(Source address) {
+    // Vulkan dispatch returns erased function pointers for the named Vulkan signatures.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return reinterpret_cast<Target>(address);
+}
+
+template <class F> F find(VkDevice device, const char* name) { return entry_point<F>(device_proc(device, name)); }
+
+VkResult release(VkDevice device, uint64_t cutoff) {
+    VkSemaphoreSignalInfo signal{};
+    signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO;
+    signal.value = 1;
+    // Signal once per gate for https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/8212.
+    for (; released < gates.size() && released < cutoff; ++released) {
+        signal.semaphore = gates[released];
+        const auto result = find<PFN_vkSignalSemaphore>(device, "vkSignalSemaphore")(device, &signal);
+        if (result != VK_SUCCESS)
+            return result;
+    }
+    return VK_SUCCESS;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSubmitInfo2* submits, VkFence fence) {
+    std::unique_lock lock(control);
+    if (hold_submit) {
+        submit_entered = true;
+        changed.notify_all();
+        changed.wait(lock, [] { return !hold_submit; });
+    }
+    if (std::exchange(report_during_submit, false))
+        report_validation_error();
+    if (count != 1 || submits->waitSemaphoreInfoCount != 0)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    try {
+        gates.push_back(VK_NULL_HANDLE);
+    } catch (const std::bad_alloc&) {
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
+    }
+    VkSemaphoreTypeCreateInfo type{};
+    type.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
+    type.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+    VkSemaphoreCreateInfo desc{};
+    desc.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    desc.pNext = &type;
+    const auto created =
+        find<PFN_vkCreateSemaphore>(held_device, "vkCreateSemaphore")(held_device, &desc, nullptr, &gates.back());
+    if (created != VK_SUCCESS) {
+        gates.pop_back();
+        return created;
+    }
+
+    VkSemaphoreSubmitInfo hold{};
+    hold.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    hold.semaphore = gates.back();
+    hold.value = 1;
+    hold.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    auto work = *submits;
+    work.waitSemaphoreInfoCount = 1;
+    work.pWaitSemaphoreInfos = &hold;
+    const auto result = find<PFN_vkQueueSubmit2>(held_device, "vkQueueSubmit2")(queue, 1, &work, fence);
+    if (result == VK_SUCCESS) {
+        setup_texture.submit({work.pCommandBufferInfos, work.commandBufferInfoCount});
+        if (work.signalSemaphoreInfoCount != 0) {
+            last_completion = work.pSignalSemaphoreInfos[0];
+            if (gates.size() == 1)
+                first_completion = last_completion;
+        }
+    }
+    if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
+        find<PFN_vkDestroySemaphore>(held_device, "vkDestroySemaphore")(held_device, gates.back(), nullptr);
+        gates.pop_back();
+    }
+    if (result == VK_SUCCESS && std::exchange(lose_submit, false))
+        return VK_ERROR_DEVICE_LOST;
+    return result;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL submit_legacy(VkQueue queue, uint32_t count, const VkSubmitInfo* submits,
+                                             VkFence fence) {
+    if (count != 1)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    const auto* values = static_cast<const VkTimelineSemaphoreSubmitInfo*>(submits->pNext);
+    if (submits->waitSemaphoreCount != 0 || submits->commandBufferCount != 1 || submits->signalSemaphoreCount != 1 ||
+        values == nullptr || values->sType != VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO ||
+        values->signalSemaphoreValueCount != 1)
+        return VK_ERROR_INITIALIZATION_FAILED;
+
+    auto command = VkCommandBufferSubmitInfo{};
+    command.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+    command.commandBuffer = submits->pCommandBuffers[0];
+    auto completion = VkSemaphoreSubmitInfo{};
+    completion.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+    completion.semaphore = submits->pSignalSemaphores[0];
+    completion.value = values->pSignalSemaphoreValues[0];
+    completion.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    auto work = VkSubmitInfo2{};
+    work.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+    work.commandBufferInfoCount = 1;
+    work.pCommandBufferInfos = &command;
+    work.signalSemaphoreInfoCount = 1;
+    work.pSignalSemaphoreInfos = &completion;
+    return submit(queue, 1, &work, fence);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL wait(VkDevice device, const VkSemaphoreWaitInfo* info, uint64_t timeout) {
+    if (timeout != 0) {
+        std::unique_lock lock(control);
+        await_permission(lock);
+        const uint64_t cutoff = release_only_waited_submissions ? info->pValues[0] : gates.size();
+        const auto result = release(device, cutoff);
+        if (result != VK_SUCCESS)
+            return result;
+    }
+    return find<PFN_vkWaitSemaphores>(device, "vkWaitSemaphores")(device, info, timeout);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL counter(VkDevice device, VkSemaphore semaphore, uint64_t* value) {
+    if (lose_counter.exchange(false))
+        return VK_ERROR_DEVICE_LOST;
+    return find<PFN_vkGetSemaphoreCounterValue>(device, "vkGetSemaphoreCounterValue")(device, semaphore, value);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL idle(VkDevice device) {
+    {
+        std::unique_lock lock(control);
+        if (std::exchange(fail_idle, false))
+            return VK_ERROR_OUT_OF_HOST_MEMORY;
+        await_permission(lock);
+        const auto result = release(device, gates.size());
+        if (result != VK_SUCCESS)
+            return result;
+    }
+    return find<PFN_vkDeviceWaitIdle>(device, "vkDeviceWaitIdle")(device);
+}
+
+VKAPI_ATTR void VKAPI_CALL destroy(VkDevice device, const VkAllocationCallbacks* allocator) {
+    for (const auto semaphore : gates)
+        find<PFN_vkDestroySemaphore>(device, "vkDestroySemaphore")(device, semaphore, nullptr);
+    gates.clear();
+    find<PFN_vkDestroyDevice>(device, "vkDestroyDevice")(device, allocator);
+    held_device = VK_NULL_HANDLE;
+    released = 0;
+    first_completion = {};
+    last_completion = {};
+    lose_counter = false;
+    release_only_waited_submissions = false;
+    observe_shader_modes = false;
+}
+
+void report_validation_error() {
+    const auto emit =
+        entry_point<PFN_vkSubmitDebugUtilsMessageEXT>(instance_proc(held_instance, "vkSubmitDebugUtilsMessageEXT"));
+    VkDebugUtilsMessengerCallbackDataEXT diagnostic{};
+    diagnostic.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CALLBACK_DATA_EXT;
+    diagnostic.messageIdNumber = 42;
+    diagnostic.pMessageIdName = "KE-fixture-message";
+    diagnostic.pMessage = "The GPU fixture emitted a validation error.";
+    emit(held_instance, VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT, VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT,
+         &diagnostic);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL enumerate_devices(VkInstance instance, uint32_t* count, VkPhysicalDevice* devices) {
+    const auto enumerate =
+        entry_point<PFN_vkEnumeratePhysicalDevices>(instance_proc(instance, "vkEnumeratePhysicalDevices"));
+    if (std::exchange(no_devices, false)) {
+        *count = 0;
+        return VK_SUCCESS;
+    }
+    return enumerate(instance, count, devices);
+}
+
+VKAPI_ATTR void VKAPI_CALL features(VkPhysicalDevice device, VkPhysicalDeviceFeatures2* features) {
+    const auto query =
+        entry_point<PFN_vkGetPhysicalDeviceFeatures2>(instance_proc(held_instance, "vkGetPhysicalDeviceFeatures2"));
+    query(device, features);
+    portability.apply(device, *features);
+    if (deny_cube_arrays)
+        features->features.imageCubeArray = VK_FALSE;
+    if (!reject_adapters)
+        return;
+    for (auto* extension = static_cast<VkBaseOutStructure*>(features->pNext); extension != nullptr;
+         extension = extension->pNext) {
+        if (extension->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES) {
+            // Vulkan pNext headers identify the concrete structure before it is accessed.
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+            reinterpret_cast<VkPhysicalDeviceVulkan12Features*>(extension)->timelineSemaphore = VK_FALSE;
+        }
+    }
+}
+
+VKAPI_ATTR void VKAPI_CALL core_features(VkPhysicalDevice device, VkPhysicalDeviceFeatures* features_out) {
+    const auto query =
+        entry_point<PFN_vkGetPhysicalDeviceFeatures>(instance_proc(held_instance, "vkGetPhysicalDeviceFeatures"));
+    query(device, features_out);
+    if (deny_cube_arrays)
+        features_out->imageCubeArray = VK_FALSE;
+}
+
+VKAPI_ATTR void VKAPI_CALL properties(VkPhysicalDevice device, VkPhysicalDeviceProperties2* properties_out) {
+    const auto query =
+        entry_point<PFN_vkGetPhysicalDeviceProperties2>(instance_proc(held_instance, "vkGetPhysicalDeviceProperties2"));
+    query(device, properties_out);
+    for (auto* extension = static_cast<VkBaseOutStructure*>(properties_out->pNext); extension != nullptr;
+         extension = extension->pNext) {
+        if (disable_float_controls && extension->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES) {
+            // Vulkan pNext headers identify the concrete structure before it is accessed.
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+            reinterpret_cast<VkPhysicalDeviceFloatControlsProperties*>(extension)
+                ->shaderSignedZeroInfNanPreserveFloat32 = VK_FALSE;
+        }
+    }
+    portability.apply(*properties_out);
+}
+
+VKAPI_ATTR void VKAPI_CALL core_properties(VkPhysicalDevice device, VkPhysicalDeviceProperties* result) {
+    const auto query =
+        entry_point<PFN_vkGetPhysicalDeviceProperties>(instance_proc(held_instance, "vkGetPhysicalDeviceProperties"));
+    query(device, result);
+    portability.apply(*result);
+    if (advertise_four_samples) {
+        constexpr auto four = khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
+        result->limits.framebufferColorSampleCounts |= four;
+        result->limits.framebufferDepthSampleCounts |= four;
+        result->limits.framebufferStencilSampleCounts |= four;
+    }
+    if (attachment_profile) {
+        result->limits.framebufferColorSampleCounts |= khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
+        result->limits.maxFramebufferWidth = 2;
+        result->limits.maxFramebufferHeight = 3;
+        result->limits.maxColorAttachments = 2;
+    }
+    if (limit_fragment_storage)
+        result->limits.maxPerStageDescriptorStorageBuffers = 2;
+    if (limit_pipeline_descriptors) {
+        result->limits.maxPerStageDescriptorSamplers = 1;
+        result->limits.maxPerStageResources = 2;
+        result->limits.maxDescriptorSetStorageBuffers = 1;
+        result->limits.maxDescriptorSetUniformBuffers = 1;
+    }
+    switch (active_compute_limit) {
+    case compute_limit::dynamic_uniforms:
+        result->limits.maxDescriptorSetUniformBuffersDynamic = 1;
+        break;
+    case compute_limit::stage_images:
+        result->limits.maxPerStageDescriptorStorageImages = 1;
+        break;
+    case compute_limit::layout_images:
+        result->limits.maxDescriptorSetStorageImages = 1;
+        break;
+    case compute_limit::none:
+        break;
+    }
+}
+
+VKAPI_ATTR void VKAPI_CALL format_properties(VkPhysicalDevice device, VkFormat format, VkFormatProperties* result) {
+    const auto query = entry_point<PFN_vkGetPhysicalDeviceFormatProperties>(
+        instance_proc(held_instance, "vkGetPhysicalDeviceFormatProperties"));
+    query(device, format, result);
+    if (format == VK_FORMAT_R8G8B8A8_UNORM)
+        result->optimalTilingFeatures &= ~denied_mipmap_feature;
+    if (disable_bgra8_blending && format == VK_FORMAT_B8G8R8A8_UNORM)
+        result->optimalTilingFeatures &= ~khaoz::gpu::abi_u32(VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL image_format_properties(VkPhysicalDevice device, VkFormat format, VkImageType type,
+                                                       VkImageTiling tiling, VkImageUsageFlags usage,
+                                                       VkImageCreateFlags flags, VkImageFormatProperties* result) {
+    const auto query = entry_point<PFN_vkGetPhysicalDeviceImageFormatProperties>(
+        instance_proc(held_instance, "vkGetPhysicalDeviceImageFormatProperties"));
+    const auto color = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+    const auto depth = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+    const auto sampled = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_SAMPLED_BIT);
+    const auto transfer_destination = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    const auto storage = khaoz::gpu::abi_u32(VK_IMAGE_USAGE_STORAGE_BIT);
+    if (deny_sampled_storage_combination && format == VK_FORMAT_R8G8B8A8_UNORM &&
+        (usage & (sampled | storage)) == (sampled | storage))
+        return VK_ERROR_FORMAT_NOT_SUPPORTED;
+    if (attachment_profile && format == VK_FORMAT_R8_UNORM && (usage & color) != 0)
+        return VK_ERROR_FORMAT_NOT_SUPPORTED;
+    if (attachment_profile && format == VK_FORMAT_D32_SFLOAT_S8_UINT &&
+        (usage & (depth | transfer_destination)) == (depth | transfer_destination))
+        return VK_ERROR_FORMAT_NOT_SUPPORTED;
+    if (attachment_profile && format == VK_FORMAT_D32_SFLOAT_S8_UINT && (usage & depth) != 0) {
+        // Answered here, not by the driver, because D32_SFLOAT_S8_UINT support is optional in Vulkan.
+        result->maxExtent = {16384, 16384, 1};
+        result->maxMipLevels = 15;
+        result->maxArrayLayers = 2048;
+        result->sampleCounts = khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_1_BIT);
+        result->maxResourceSize = uint64_t{1} << 31u;
+        return VK_SUCCESS;
+    }
+    if (attachment_profile && (usage & sampled) != 0 &&
+        ((format == VK_FORMAT_B8G8R8A8_UNORM && (usage & color) != 0) ||
+         (format == VK_FORMAT_D32_SFLOAT && (usage & depth) != 0)))
+        return VK_ERROR_FORMAT_NOT_SUPPORTED;
+    if (advertise_four_samples &&
+        (((format == VK_FORMAT_R8G8B8A8_UNORM || format == VK_FORMAT_R32_SFLOAT) && (usage & color) != 0) ||
+         (format == VK_FORMAT_D32_SFLOAT_S8_UINT && (usage & depth) != 0))) {
+        constexpr auto samples =
+            khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_1_BIT) | khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
+        *result = {{2, 2, 1}, 2, 1, samples, 4096};
+        return VK_SUCCESS;
+    }
+    const auto status = query(device, format, type, tiling, usage, flags, result);
+    const auto transfer_chain = sampled | transfer_destination | khaoz::gpu::abi_u32(VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    if (status == VK_SUCCESS && deny_mip_transfer_chain && format == VK_FORMAT_R8G8B8A8_UNORM &&
+        usage == transfer_chain)
+        result->maxMipLevels = 1;
+    if (status == VK_SUCCESS && attachment_profile && (usage & color) != 0)
+        result->sampleCounts |= khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
+    if (status == VK_SUCCESS && advertise_four_samples)
+        result->sampleCounts |= khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
+    return status;
+}
+
+void record_shader_modes(const VkShaderModuleCreateInfo& desc) {
+    constexpr uint32_t op_entry_point = 15;
+    constexpr uint32_t op_execution_mode = 16;
+    constexpr uint32_t signed_zero_inf_nan_preserve = 4461;
+    const std::span words{desc.pCode, desc.codeSize / sizeof(uint32_t)};
+    constexpr uint32_t execution_model_vertex = 0;
+    constexpr uint32_t execution_model_fragment = 4;
+    uint32_t entry{};
+    uint32_t stage{};
+    for (size_t offset = 5; offset < words.size();) {
+        const auto length = words[offset] >> 16u;
+        if (length == 0 || length > words.size() - offset)
+            return;
+        const auto opcode = words[offset] & 0xffffu;
+        if (opcode == op_entry_point && length >= 3) {
+            const auto model = words[offset + 1];
+            stage = 0;
+            if (model == execution_model_vertex)
+                stage = static_cast<uint32_t>(VK_SHADER_STAGE_VERTEX_BIT);
+            else if (model == execution_model_fragment)
+                stage = static_cast<uint32_t>(VK_SHADER_STAGE_FRAGMENT_BIT);
+            entry = words[offset + 2];
+            shader_modes_seen.observed |= stage;
+        }
+        if (opcode == op_execution_mode && length == 4 && words[offset + 1] == entry &&
+            words[offset + 2] == signed_zero_inf_nan_preserve && words[offset + 3] == 32)
+            shader_modes_seen.precise |= stage;
+        offset += length;
+    }
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_shader(VkDevice device, const VkShaderModuleCreateInfo* desc,
+                                             const VkAllocationCallbacks* allocator, VkShaderModule* result) {
+    {
+        std::unique_lock lock(control);
+        if (hold_shader_creation) {
+            shader_creation_entered = true;
+            changed.notify_all();
+            changed.wait(lock, [] { return !hold_shader_creation; });
+        }
+        if (std::exchange(fail_shader_creation, false))
+            return VK_ERROR_OUT_OF_HOST_MEMORY;
+        if (observe_shader_modes)
+            record_shader_modes(*desc);
+    }
+    return find<PFN_vkCreateShaderModule>(device, "vkCreateShaderModule")(device, desc, allocator, result);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL allocate_descriptors(VkDevice device, const VkDescriptorSetAllocateInfo* desc,
+                                                    VkDescriptorSet* sets) {
+    {
+        std::unique_lock lock(control);
+        if (hold_descriptor_allocation) {
+            descriptor_allocation_entered = true;
+            changed.notify_all();
+            changed.wait(lock, [] { return !hold_descriptor_allocation; });
+        }
+    }
+    return find<PFN_vkAllocateDescriptorSets>(device, "vkAllocateDescriptorSets")(device, desc, sets);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL free_descriptors(VkDevice device, VkDescriptorPool pool, uint32_t count,
+                                                const VkDescriptorSet* sets) {
+    {
+        std::lock_guard lock(control);
+        if (std::exchange(fail_descriptor_free, false))
+            return VK_ERROR_OUT_OF_HOST_MEMORY;
+    }
+    return find<PFN_vkFreeDescriptorSets>(device, "vkFreeDescriptorSets")(device, pool, count, sets);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL device_extensions(VkPhysicalDevice device, const char* layer, uint32_t* count,
+                                                 VkExtensionProperties* entries) {
+    const auto query = entry_point<PFN_vkEnumerateDeviceExtensionProperties>(
+        instance_proc(held_instance, "vkEnumerateDeviceExtensionProperties"));
+    return portability.extensions(query, device, layer, count, entries);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_device(VkPhysicalDevice physical, const VkDeviceCreateInfo* desc,
+                                             const VkAllocationCallbacks* allocator, VkDevice* result) {
+    {
+        std::lock_guard lock(control);
+        if (std::exchange(fail_device_creation, false))
+            return VK_ERROR_INITIALIZATION_FAILED;
+    }
+    const auto create = entry_point<PFN_vkCreateDevice>(instance_proc(held_instance, "vkCreateDevice"));
+    const auto status = portability.create_device(create, physical, desc, allocator, result);
+    if (status == VK_SUCCESS) {
+        held_device = *result;
+        device_proc = entry_point<PFN_vkGetDeviceProcAddr>(instance_proc(held_instance, "vkGetDeviceProcAddr"));
+    }
+    return status;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL fail_version(uint32_t*) { return VK_ERROR_INITIALIZATION_FAILED; }
+
+VKAPI_ATTR VkResult VKAPI_CALL supported_version(uint32_t* version) {
+    *version = VK_API_VERSION_1_3;
+    return VK_SUCCESS;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL old_version(uint32_t* version) {
+    *version = VK_API_VERSION_1_2;
+    return VK_SUCCESS;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc, const VkAllocationCallbacks* allocator,
+                                               VkInstance* result) {
+    {
+        std::lock_guard lock(control);
+        fail_next_image_creation = false;
+        fail_next_buffer_creation = false;
+        if (std::exchange(fail_instance_creation, false))
+            return VK_ERROR_INITIALIZATION_FAILED;
+    }
+    reject_adapters = std::exchange(reject_next_adapters, false);
+    disable_float_controls = std::exchange(disable_next_float_controls, false);
+    limit_pipeline_descriptors = std::exchange(limit_next_pipeline_descriptors, false);
+    active_compute_limit = std::exchange(next_compute_limit, compute_limit::none);
+    disable_bgra8_blending = std::exchange(disable_next_bgra8_blending, false);
+    attachment_profile = std::exchange(next_attachment_profile, false);
+    limit_fragment_storage = std::exchange(limit_next_fragment_storage, false);
+    denied_mipmap_feature = std::exchange(next_denied_mipmap_feature, VkFormatFeatureFlags{0});
+    deny_mip_transfer_chain = std::exchange(deny_next_mip_transfer_chain, false);
+    deny_sampled_storage_combination = std::exchange(deny_next_sampled_storage_combination, false);
+    deny_cube_arrays = std::exchange(deny_next_cube_arrays, false);
+    advertise_four_samples = std::exchange(advertise_next_four_samples, false);
+    portability.begin_instance();
+    if (std::exchange(require_validation_off, false) && desc->enabledLayerCount != 0)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    if (std::exchange(require_sync_validation, false)) {
+        bool enabled = false;
+        for (auto* entry = static_cast<const VkBaseInStructure*>(desc->pNext); entry != nullptr; entry = entry->pNext) {
+            if (entry->sType != VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT)
+                continue;
+            // Vulkan pNext headers identify the concrete structure before it is accessed.
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+            const auto& validation = *reinterpret_cast<const VkValidationFeaturesEXT*>(entry);
+            for (uint32_t i = 0; i < validation.enabledValidationFeatureCount; ++i)
+                enabled |= validation.pEnabledValidationFeatures[i] ==
+                           VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
+        }
+        if (!enabled)
+            return VK_ERROR_INITIALIZATION_FAILED;
+    }
+    const auto create = entry_point<PFN_vkCreateInstance>(instance_proc(VK_NULL_HANDLE, "vkCreateInstance"));
+    const auto status = create(desc, allocator, result);
+    if (legacy_dispatch && status == VK_SUCCESS)
+        held_instance = *result;
+    return status;
+}
+
+VKAPI_ATTR void VKAPI_CALL destroy_legacy_instance(VkInstance instance, const VkAllocationCallbacks* allocator) {
+    const auto destroy = entry_point<PFN_vkDestroyInstance>(instance_proc(instance, "vkDestroyInstance"));
+    if (held_instance == instance)
+        held_instance = VK_NULL_HANDLE;
+    destroy(instance, allocator);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_graphics(VkDevice device, VkPipelineCache cache, uint32_t count,
+                                               const VkGraphicsPipelineCreateInfo* infos,
+                                               const VkAllocationCallbacks* allocator, VkPipeline* result) {
+    const auto status = find<PFN_vkCreateGraphicsPipelines>(device, "vkCreateGraphicsPipelines")(
+        device, cache, count, infos, allocator, result);
+    if (status != VK_SUCCESS || count == 0)
+        return status;
+    std::lock_guard lock(control);
+    last_pipeline = {std::bit_cast<uint64_t>(infos->layout), 0, 0, 0, 0};
+    for (auto* entry = static_cast<const VkBaseInStructure*>(infos->pNext); entry != nullptr; entry = entry->pNext) {
+        if (entry->sType != VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO)
+            continue;
+        // Vulkan identifies the concrete pNext structure through its type field.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto& rendering = *reinterpret_cast<const VkPipelineRenderingCreateInfo*>(entry);
+        last_pipeline.dynamic_rendering = infos->renderPass == VK_NULL_HANDLE ? 1u : 0u;
+        if (rendering.colorAttachmentCount != 0)
+            last_pipeline.color_format = khaoz::gpu::abi_u32(rendering.pColorAttachmentFormats[0]);
+        last_pipeline.depth_format = khaoz::gpu::abi_u32(rendering.depthAttachmentFormat);
+        last_pipeline.stencil_format = khaoz::gpu::abi_u32(rendering.stencilAttachmentFormat);
+        break;
+    }
+    return status;
+}
+
+VKAPI_ATTR void VKAPI_CALL begin_rendering(VkCommandBuffer command, const VkRenderingInfo* rendering) {
+    {
+        std::lock_guard lock(control);
+        recorded_commands.count();
+        mipmaps.begin_rendering(command);
+        last_depth_rendering = {};
+        if (const auto* depth = rendering->pDepthAttachment; depth != nullptr) {
+            last_depth_view = depth->imageView;
+            last_depth_rendering.attachment_live = last_depth_view != VK_NULL_HANDLE;
+            last_depth_rendering.clear_depth = depth->clearValue.depthStencil.depth;
+            last_depth_rendering.depth_layout = khaoz::gpu::abi_u32(depth->imageLayout);
+            last_depth_rendering.depth_load = khaoz::gpu::abi_u32(depth->loadOp);
+            last_depth_rendering.depth_store = khaoz::gpu::abi_u32(depth->storeOp);
+        }
+        if (const auto* stencil = rendering->pStencilAttachment; stencil != nullptr) {
+            last_depth_rendering.clear_stencil = stencil->clearValue.depthStencil.stencil;
+            last_depth_rendering.stencil_layout = khaoz::gpu::abi_u32(stencil->imageLayout);
+            last_depth_rendering.stencil_load = khaoz::gpu::abi_u32(stencil->loadOp);
+            last_depth_rendering.stencil_store = khaoz::gpu::abi_u32(stencil->storeOp);
+        }
+    }
+    find<PFN_vkCmdBeginRendering>(held_device, "vkCmdBeginRendering")(command, rendering);
+}
+
+VKAPI_ATTR void VKAPI_CALL end_rendering(VkCommandBuffer command) {
+    {
+        std::lock_guard lock(control);
+        recorded_commands.count();
+        mipmaps.end_rendering(command);
+    }
+    find<PFN_vkCmdEndRendering>(held_device, "vkCmdEndRendering")(command);
+}
+
+VKAPI_ATTR void VKAPI_CALL blit_image(VkCommandBuffer command, VkImage source, VkImageLayout read, VkImage target,
+                                      VkImageLayout write, uint32_t count, const VkImageBlit* regions,
+                                      VkFilter filter) {
+    {
+        std::lock_guard lock(control);
+        if (!recorded_commands.forwards_transfer())
+            return;
+        if (source == target)
+            mipmaps.blit(command, source, std::span(regions, count));
+    }
+    find<PFN_vkCmdBlitImage>(held_device, "vkCmdBlitImage")(command, source, read, target, write, count, regions,
+                                                            filter);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_image_view(VkDevice device, const VkImageViewCreateInfo* desc,
+                                                 const VkAllocationCallbacks* allocator, VkImageView* out) {
+    const auto status = find<PFN_vkCreateImageView>(device, "vkCreateImageView")(device, desc, allocator, out);
+    std::lock_guard lock(control);
+    if (status == VK_SUCCESS)
+        mipmaps.created(*desc, *out);
+    return status;
+}
+
+VKAPI_ATTR void VKAPI_CALL destroy_image_view(VkDevice device, VkImageView view,
+                                              const VkAllocationCallbacks* allocator) {
+    find<PFN_vkDestroyImageView>(device, "vkDestroyImageView")(device, view, allocator);
+    std::lock_guard lock(control);
+    mipmaps.destroyed(view);
+    if (view == last_depth_view) {
+        last_depth_rendering.attachment_live = false;
+        last_depth_view = VK_NULL_HANDLE;
+    }
+}
+
+gpu_fixture_attachment_initialization initialization_range(const VkImageSubresourceRange& range) {
+    return {.color = {},
+            .depth = 0,
+            .stencil = 0,
+            .aspects = range.aspectMask,
+            .base_mip = range.baseMipLevel,
+            .mip_count = range.levelCount,
+            .base_layer = range.baseArrayLayer,
+            .layer_count = range.layerCount};
+}
+
+VKAPI_ATTR void VKAPI_CALL clear_depth_image(VkCommandBuffer command, VkImage image, VkImageLayout layout,
+                                             const VkClearDepthStencilValue* clear, uint32_t count,
+                                             const VkImageSubresourceRange* ranges) {
+    if (count != 0) {
+        std::lock_guard lock(control);
+        last_attachment_initialization = initialization_range(ranges[0]);
+        last_attachment_initialization.depth = clear->depth;
+        last_attachment_initialization.stencil = clear->stencil;
+    }
+    find<PFN_vkCmdClearDepthStencilImage>(held_device, "vkCmdClearDepthStencilImage")(command, image, layout, clear,
+                                                                                      count, ranges);
+}
+
+VKAPI_ATTR void VKAPI_CALL clear_color_image(VkCommandBuffer command, VkImage image, VkImageLayout layout,
+                                             const VkClearColorValue* clear, uint32_t count,
+                                             const VkImageSubresourceRange* ranges) {
+    if (count != 0) {
+        std::lock_guard lock(control);
+        last_attachment_initialization = initialization_range(ranges[0]);
+        std::ranges::copy(std::span(clear->float32), last_attachment_initialization.color.begin());
+        setup_texture.clear(command, image);
+    }
+    find<PFN_vkCmdClearColorImage>(held_device, "vkCmdClearColorImage")(command, image, layout, clear, count, ranges);
+}
+
+VKAPI_ATTR void VKAPI_CALL copy_buffer_to_image(VkCommandBuffer command, VkBuffer source, VkImage image,
+                                                VkImageLayout layout, uint32_t count,
+                                                const VkBufferImageCopy* regions) {
+    {
+        std::lock_guard lock(control);
+        if (!recorded_commands.forwards_transfer())
+            return;
+        if (count != 0)
+            setup_texture.upload(command, image);
+    }
+    find<PFN_vkCmdCopyBufferToImage>(held_device, "vkCmdCopyBufferToImage")(command, source, image, layout, count,
+                                                                            regions);
+}
+
+VKAPI_ATTR void VKAPI_CALL destroy_image(VkDevice device, VkImage image, const VkAllocationCallbacks* allocator) {
+    find<PFN_vkDestroyImage>(device, "vkDestroyImage")(device, image, allocator);
+    std::lock_guard lock(control);
+    setup_texture.destroy(image);
+}
+
+VKAPI_ATTR void VKAPI_CALL pipeline_barrier(VkCommandBuffer command, const VkDependencyInfo* dependency) {
+    {
+        std::lock_guard lock(control);
+        if (!recorded_commands.forwards_barrier())
+            return;
+        if (dependency->imageMemoryBarrierCount != 0)
+            mipmaps.observe(command, std::span(dependency->pImageMemoryBarriers, dependency->imageMemoryBarrierCount));
+        if (write_observer.armed && dependency->bufferMemoryBarrierCount != 0) {
+            const std::span barriers(dependency->pBufferMemoryBarriers, dependency->bufferMemoryBarrierCount);
+            write_observer.command = command;
+            write_observer.barriers.assign(barriers.begin(), barriers.end());
+        }
+    }
+    find<PFN_vkCmdPipelineBarrier2>(held_device, "vkCmdPipelineBarrier2")(command, dependency);
+}
+
+bool orders_buffer_copy(const VkBufferMemoryBarrier2& barrier, VkBuffer target, const VkBufferCopy& write,
+                        buffer_read read) {
+    auto read_stages = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    auto read_access = VK_ACCESS_2_MEMORY_READ_BIT;
+    switch (read) {
+    case buffer_read::uniform:
+        read_stages |= VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        read_access |= VK_ACCESS_2_UNIFORM_READ_BIT;
+        break;
+    case buffer_read::vertex:
+        read_stages |= VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT;
+        read_access |= VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT;
+        break;
+    case buffer_read::index:
+        read_stages |= VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT;
+        read_access |= VK_ACCESS_2_INDEX_READ_BIT;
+        break;
+    }
+    constexpr auto copy_stages =
+        VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    constexpr auto transfer_writes = VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+    return barrier.buffer == target && barrier.offset == write.dstOffset && barrier.size == write.size &&
+           barrier.srcQueueFamilyIndex == barrier.dstQueueFamilyIndex && (barrier.srcStageMask & read_stages) != 0 &&
+           (barrier.srcAccessMask & read_access) != 0 && (barrier.dstStageMask & copy_stages) != 0 &&
+           (barrier.dstAccessMask & transfer_writes) != 0;
+}
+
+// Vulkan fixes the source and destination parameter types for this entry.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source, VkBuffer target, uint32_t count,
+                                       const VkBufferCopy* regions) {
+    {
+        std::lock_guard lock(control);
+        if (!recorded_commands.forwards_transfer())
+            return;
+        if (count != 0) {
+            transfer_source.observe(source);
+            upload_target.observe(target);
+        }
+        if (write_observer.armed && count != 0) {
+            const auto& write = regions[0];
+            const bool ordered = command == write_observer.command &&
+                                 std::ranges::any_of(write_observer.barriers, [&](const auto& barrier) {
+                                     return orders_buffer_copy(barrier, target, write, write_observer.read);
+                                 });
+            write_observer.result = {write.dstOffset, write.size, ordered};
+            write_observer.armed = false;
+        }
+    }
+    find<PFN_vkCmdCopyBuffer>(held_device, "vkCmdCopyBuffer")(command, source, target, count, regions);
+}
+
+enum class witnessed : uint8_t {
+    begin_rendering,
+    end_rendering,
+    barrier,
+    copy_buffer,
+    copy_image,
+    resolve_image,
+    copy_buffer_to_image,
+    copy_image_to_buffer,
+    blit_image,
+};
+
+constexpr std::array witnessed_names{
+    "vkCmdBeginRendering", "vkCmdEndRendering",      "vkCmdPipelineBarrier2",  "vkCmdCopyBuffer", "vkCmdCopyImage",
+    "vkCmdResolveImage",   "vkCmdCopyBufferToImage", "vkCmdCopyImageToBuffer", "vkCmdBlitImage",
+};
+
+// One forwarding hook per witnessed command and lookup path. Rendering scopes always reach the driver.
+template <witnessed Command, bool Device, class... Args> VKAPI_ATTR void VKAPI_CALL witnessed_command(Args... args) {
+    {
+        std::lock_guard lock(control);
+        if (Command <= witnessed::end_rendering)
+            recorded_commands.count();
+        else if (!(Command == witnessed::barrier ? recorded_commands.forwards_barrier()
+                                                 : recorded_commands.forwards_transfer()))
+            return;
+    }
+    const auto* name = witnessed_names.at(static_cast<size_t>(Command));
+    const auto address = Device ? device_proc(held_device, name) : instance_proc(held_instance, name);
+    entry_point<void(VKAPI_PTR*)(Args...)>(address)(args...);
+}
+
+template <witnessed Command, bool Device, class... Args>
+PFN_vkVoidFunction witness(void(VKAPI_PTR* /*signature*/)(Args...)) {
+    return entry_point<PFN_vkVoidFunction>(&witnessed_command<Command, Device, Args...>);
+}
+
+template <bool Device> PFN_vkVoidFunction witness_transfer(std::string_view symbol) {
+    if (symbol == "vkCmdCopyImage")
+        return witness<witnessed::copy_image, Device>(PFN_vkCmdCopyImage{});
+    if (symbol == "vkCmdResolveImage")
+        return witness<witnessed::resolve_image, Device>(PFN_vkCmdResolveImage{});
+    if (symbol == "vkCmdCopyBufferToImage")
+        return witness<witnessed::copy_buffer_to_image, Device>(PFN_vkCmdCopyBufferToImage{});
+    if (symbol == "vkCmdCopyImageToBuffer")
+        return witness<witnessed::copy_image_to_buffer, Device>(PFN_vkCmdCopyImageToBuffer{});
+    return nullptr;
+}
+
+// The managed control asks the exported device lookup directly, which installs no other command observer.
+PFN_vkVoidFunction witness_direct_command(std::string_view symbol) {
+    if (symbol == "vkCmdBeginRendering")
+        return witness<witnessed::begin_rendering, false>(PFN_vkCmdBeginRendering{});
+    if (symbol == "vkCmdEndRendering")
+        return witness<witnessed::end_rendering, false>(PFN_vkCmdEndRendering{});
+    if (symbol == "vkCmdPipelineBarrier2")
+        return witness<witnessed::barrier, false>(PFN_vkCmdPipelineBarrier2{});
+    if (symbol == "vkCmdCopyBuffer")
+        return witness<witnessed::copy_buffer, false>(PFN_vkCmdCopyBuffer{});
+    if (symbol == "vkCmdBlitImage")
+        return witness<witnessed::blit_image, false>(PFN_vkCmdBlitImage{});
+    return witness_transfer<false>(symbol);
+}
+
+// Vulkan fixes the adjacent first-binding and binding-count types.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+VKAPI_ATTR void VKAPI_CALL bind_vertex_buffers(VkCommandBuffer command, uint32_t first, uint32_t count,
+                                               const VkBuffer* buffers, const VkDeviceSize* offsets) {
+    {
+        std::lock_guard lock(control);
+        if (geometry_observer.armed && first == 0 && count != 0) {
+            geometry_observer.vertex = buffers[0];
+            geometry_observer.lifetime.vertex_live = true;
+        }
+    }
+    find<PFN_vkCmdBindVertexBuffers>(held_device, "vkCmdBindVertexBuffers")(command, first, count, buffers, offsets);
+}
+
+VKAPI_ATTR void VKAPI_CALL bind_index_buffer(VkCommandBuffer command, VkBuffer buffer, VkDeviceSize offset,
+                                             VkIndexType format) {
+    {
+        std::lock_guard lock(control);
+        if (geometry_observer.armed) {
+            geometry_observer.index = buffer;
+            geometry_observer.lifetime.index_live = true;
+            geometry_observer.armed = false;
+        }
+    }
+    find<PFN_vkCmdBindIndexBuffer>(held_device, "vkCmdBindIndexBuffer")(command, buffer, offset, format);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL end_commands(VkCommandBuffer command) {
+    setup_end_pause.park();
+    return find<PFN_vkEndCommandBuffer>(held_device, "vkEndCommandBuffer")(command);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL map_memory(VkDevice device, VkDeviceMemory memory, VkDeviceSize offset,
+                                          VkDeviceSize size, VkMemoryMapFlags flags, void** data) {
+    staging_map_pause.park();
+    return find<PFN_vkMapMemory>(device, "vkMapMemory")(device, memory, offset, size, flags, data);
+}
+
+VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, const VkAllocationCallbacks* allocator) {
+    staging_destroy_pause.park();
+    {
+        std::lock_guard lock(control);
+        if (buffer == geometry_observer.vertex)
+            geometry_observer.lifetime.vertex_live = false;
+        if (buffer == geometry_observer.index)
+            geometry_observer.lifetime.index_live = false;
+    }
+    find<PFN_vkDestroyBuffer>(device, "vkDestroyBuffer")(device, buffer, allocator);
+    std::lock_guard lock(control);
+    transfer_source.destroy(buffer);
+    upload_target.destroy(buffer);
+}
+
+void require_fixture_device(VkDevice device, const char* name) {
+    if (device != VK_NULL_HANDLE)
+        return;
+    std::fprintf(stderr, "The Vulkan fixture rejects vkGetDeviceProcAddr with a null device for %s.\n", name);
+    std::abort();
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_sampler(VkDevice device, const VkSamplerCreateInfo* desc,
+                                              const VkAllocationCallbacks* allocator, VkSampler* result) {
+    const auto forwarded = portability.observe_sampler(*desc);
+    return find<PFN_vkCreateSampler>(device, "vkCreateSampler")(device, &forwarded, allocator, result);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_image(VkDevice device, const VkImageCreateInfo* desc,
+                                            const VkAllocationCallbacks* allocation, VkImage* result) {
+    {
+        std::lock_guard lock(control);
+        if (std::exchange(fail_next_image_creation, false))
+            return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    }
+    const auto create = entry_point<PFN_vkCreateImage>(instance_proc(held_instance, "vkCreateImage"));
+    return create(device, desc, allocation, result);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_buffer(VkDevice device, const VkBufferCreateInfo* desc,
+                                             const VkAllocationCallbacks* allocation, VkBuffer* result) {
+    {
+        std::lock_guard lock(control);
+        if (std::exchange(fail_next_buffer_creation, false))
+            return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    }
+    const auto create = entry_point<PFN_vkCreateBuffer>(instance_proc(held_instance, "vkCreateBuffer"));
+    return create(device, desc, allocation, result);
+}
+
+void park_compute_recording() {
+    std::unique_lock lock(control);
+    if (hold_compute_recording) {
+        compute_recording_entered = true;
+        changed.notify_all();
+        changed.wait(lock, [] { return !hold_compute_recording; });
+    }
+}
+
+VKAPI_ATTR void VKAPI_CALL bind_pipeline(VkCommandBuffer command, VkPipelineBindPoint point, VkPipeline pipeline) {
+    if (point == VK_PIPELINE_BIND_POINT_COMPUTE)
+        park_compute_recording();
+    find<PFN_vkCmdBindPipeline>(held_device, "vkCmdBindPipeline")(command, point, pipeline);
+}
+
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Vulkan fixes the dispatch parameter order.
+VKAPI_ATTR void VKAPI_CALL dispatch_compute(VkCommandBuffer command, uint32_t x, uint32_t y, uint32_t z) {
+    park_compute_recording();
+    find<PFN_vkCmdDispatch>(held_device, "vkCmdDispatch")(command, x, y, z);
+}
+
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const char* name) {
+    if (device == VK_NULL_HANDLE && allow_null_device_lookups)
+        return nullptr;
+    require_fixture_device(device, name);
+    const std::string_view symbol{name};
+    held_device = device;
+    if (symbol == "vkQueueSubmit")
+        return entry_point<PFN_vkVoidFunction>(submit_legacy);
+    if (symbol == "vkQueueSubmit2")
+        return entry_point<PFN_vkVoidFunction>(submit);
+    if (symbol == "vkCmdBindPipeline")
+        return entry_point<PFN_vkVoidFunction>(bind_pipeline);
+    if (symbol == "vkCmdDispatch")
+        return entry_point<PFN_vkVoidFunction>(dispatch_compute);
+    if (symbol == "vkCmdPipelineBarrier2")
+        return entry_point<PFN_vkVoidFunction>(pipeline_barrier);
+    if (symbol == "vkCmdCopyBuffer")
+        return entry_point<PFN_vkVoidFunction>(copy_buffer);
+    if (symbol == "vkCmdCopyBufferToImage")
+        return entry_point<PFN_vkVoidFunction>(copy_buffer_to_image);
+    if (const auto transfer = witness_transfer<true>(symbol); transfer != nullptr)
+        return transfer;
+    if (symbol == "vkCmdBindVertexBuffers")
+        return entry_point<PFN_vkVoidFunction>(bind_vertex_buffers);
+    if (symbol == "vkCmdBindIndexBuffer")
+        return entry_point<PFN_vkVoidFunction>(bind_index_buffer);
+    if (symbol == "vkEndCommandBuffer")
+        return entry_point<PFN_vkVoidFunction>(end_commands);
+    if (symbol == "vkMapMemory")
+        return entry_point<PFN_vkVoidFunction>(map_memory);
+    if (symbol == "vkDestroyImage")
+        return entry_point<PFN_vkVoidFunction>(destroy_image);
+    if (symbol == "vkDestroyBuffer")
+        return entry_point<PFN_vkVoidFunction>(destroy_buffer);
+    if (symbol == "vkCreateImage")
+        return entry_point<PFN_vkVoidFunction>(create_image);
+    if (symbol == "vkCreateBuffer")
+        return entry_point<PFN_vkVoidFunction>(create_buffer);
+    if (symbol == "vkCreateImageView")
+        return entry_point<PFN_vkVoidFunction>(create_image_view);
+    if (symbol == "vkDestroyImageView")
+        return entry_point<PFN_vkVoidFunction>(destroy_image_view);
+    if (symbol == "vkCmdClearColorImage")
+        return entry_point<PFN_vkVoidFunction>(clear_color_image);
+    if (symbol == "vkCmdClearDepthStencilImage")
+        return entry_point<PFN_vkVoidFunction>(clear_depth_image);
+    if (symbol == "vkCmdBeginRendering")
+        return entry_point<PFN_vkVoidFunction>(begin_rendering);
+    if (symbol == "vkCmdEndRendering")
+        return entry_point<PFN_vkVoidFunction>(end_rendering);
+    if (symbol == "vkCmdBlitImage")
+        return entry_point<PFN_vkVoidFunction>(blit_image);
+    if (symbol == "vkWaitSemaphores")
+        return entry_point<PFN_vkVoidFunction>(wait);
+    if (symbol == "vkGetSemaphoreCounterValue")
+        return entry_point<PFN_vkVoidFunction>(counter);
+    if (symbol == "vkCreateSampler")
+        return entry_point<PFN_vkVoidFunction>(create_sampler);
+    if (symbol == "vkCreateShaderModule")
+        return entry_point<PFN_vkVoidFunction>(create_shader);
+    if (symbol == "vkCreateGraphicsPipelines")
+        return entry_point<PFN_vkVoidFunction>(create_graphics);
+    if (symbol == "vkAllocateDescriptorSets")
+        return entry_point<PFN_vkVoidFunction>(allocate_descriptors);
+    if (symbol == "vkFreeDescriptorSets")
+        return entry_point<PFN_vkVoidFunction>(free_descriptors);
+    if (symbol == "vkDeviceWaitIdle")
+        return entry_point<PFN_vkVoidFunction>(idle);
+    if (symbol == "vkDestroyDevice")
+        return entry_point<PFN_vkVoidFunction>(destroy);
+    return device_proc(device, name);
+}
+
+} // namespace
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_fixture_command command) {
+    std::unique_lock lock(control);
+    switch (command) {
+    case gpu_fixture_command::lose_next_submit:
+        lose_submit = true;
+        break;
+    case gpu_fixture_command::lose_next_counter_read:
+        lose_counter = true;
+        break;
+    case gpu_fixture_command::fail_next_idle:
+        fail_idle = true;
+        break;
+    case gpu_fixture_command::hold_blocking_wait:
+        hold_wait = true;
+        wait_entered = false;
+        break;
+    case gpu_fixture_command::await_blocking_wait:
+        changed.wait(lock, [] { return wait_entered || !hold_wait; });
+        break;
+    case gpu_fixture_command::release_blocking_wait:
+        hold_wait = false;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::report_validation_error:
+        report_validation_error();
+        break;
+    case gpu_fixture_command::no_devices:
+        no_devices = true;
+        break;
+    case gpu_fixture_command::reject_adapters:
+        reject_next_adapters = true;
+        break;
+    case gpu_fixture_command::require_sync_validation:
+        require_sync_validation = true;
+        break;
+    case gpu_fixture_command::require_validation_off:
+        require_validation_off = true;
+        break;
+    case gpu_fixture_command::hold_submit:
+        hold_submit = true;
+        submit_entered = false;
+        break;
+    case gpu_fixture_command::await_submit:
+        changed.wait(lock, [] { return submit_entered; });
+        break;
+    case gpu_fixture_command::release_submit:
+        hold_submit = false;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::report_during_submit:
+        report_during_submit = true;
+        break;
+    case gpu_fixture_command::release_only_waited_submissions:
+        release_only_waited_submissions = true;
+        break;
+    case gpu_fixture_command::disable_float_controls:
+        disable_next_float_controls = true;
+        break;
+    case gpu_fixture_command::hold_shader_creation:
+        hold_shader_creation = true;
+        shader_creation_entered = false;
+        break;
+    case gpu_fixture_command::await_shader_creation:
+        changed.wait(lock, [] { return shader_creation_entered || !hold_shader_creation; });
+        break;
+    case gpu_fixture_command::release_shader_creation:
+        hold_shader_creation = false;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::fail_instance_version:
+        fail_instance_version = true;
+        break;
+    case gpu_fixture_command::omit_create_instance:
+        report_supported_version = true;
+        omit_create_instance = true;
+        break;
+    case gpu_fixture_command::omit_instance_extensions:
+        report_supported_version = true;
+        omit_instance_extensions = true;
+        break;
+    case gpu_fixture_command::omit_instance_layers:
+        report_supported_version = true;
+        omit_instance_layers = true;
+        break;
+    case gpu_fixture_command::fail_next_instance_creation:
+        report_supported_version = true;
+        fail_instance_creation = true;
+        break;
+    case gpu_fixture_command::limit_instance_version:
+        limit_instance_version = true;
+        break;
+    case gpu_fixture_command::omit_instance_version:
+        omit_instance_version = true;
+        break;
+    case gpu_fixture_command::fail_next_device_creation:
+        fail_device_creation = true;
+        break;
+    case gpu_fixture_command::fail_next_shader_creation:
+        fail_shader_creation = true;
+        break;
+    case gpu_fixture_command::observe_shader_modes:
+        shader_modes_seen = {};
+        observe_shader_modes = true;
+        break;
+    case gpu_fixture_command::hold_descriptor_allocation:
+        hold_descriptor_allocation = true;
+        descriptor_allocation_entered = false;
+        break;
+    case gpu_fixture_command::await_descriptor_allocation:
+        changed.wait(lock, [] { return descriptor_allocation_entered || !hold_descriptor_allocation; });
+        break;
+    case gpu_fixture_command::release_descriptor_allocation:
+        hold_descriptor_allocation = false;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::fail_next_descriptor_free:
+        fail_descriptor_free = true;
+        break;
+    case gpu_fixture_command::limit_pipeline_descriptors:
+        limit_next_pipeline_descriptors = true;
+        break;
+    case gpu_fixture_command::hold_compute_recording:
+        hold_compute_recording = true;
+        compute_recording_entered = false;
+        break;
+    case gpu_fixture_command::await_compute_recording:
+        changed.wait(lock, [] { return compute_recording_entered || !hold_compute_recording; });
+        break;
+    case gpu_fixture_command::release_compute_recording:
+        hold_compute_recording = false;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::limit_compute_dynamic_uniforms:
+        next_compute_limit = compute_limit::dynamic_uniforms;
+        break;
+    case gpu_fixture_command::limit_compute_stage_images:
+        next_compute_limit = compute_limit::stage_images;
+        break;
+    case gpu_fixture_command::limit_compute_layout_images:
+        next_compute_limit = compute_limit::layout_images;
+        break;
+    case gpu_fixture_command::disable_bgra8_blending:
+        disable_next_bgra8_blending = true;
+        break;
+    case gpu_fixture_command::deny_linear_mipmap_filter:
+        next_denied_mipmap_feature = khaoz::gpu::abi_u32(VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+        break;
+    case gpu_fixture_command::deny_mipmap_blit_source:
+        next_denied_mipmap_feature = khaoz::gpu::abi_u32(VK_FORMAT_FEATURE_BLIT_SRC_BIT);
+        break;
+    case gpu_fixture_command::deny_mipmap_blit_destination:
+        next_denied_mipmap_feature = khaoz::gpu::abi_u32(VK_FORMAT_FEATURE_BLIT_DST_BIT);
+        break;
+    case gpu_fixture_command::hold_setup_end:
+        setup_end_pause.arm();
+        break;
+    case gpu_fixture_command::await_setup_end:
+        setup_end_pause.await(lock);
+        break;
+    case gpu_fixture_command::release_setup_end:
+        setup_end_pause.release();
+        break;
+    case gpu_fixture_command::hold_staging_destroy:
+        staging_destroy_pause.arm();
+        break;
+    case gpu_fixture_command::await_staging_destroy:
+        staging_destroy_pause.await(lock);
+        break;
+    case gpu_fixture_command::release_staging_destroy:
+        staging_destroy_pause.release();
+        break;
+    case gpu_fixture_command::hold_staging_map:
+        staging_map_pause.arm();
+        break;
+    case gpu_fixture_command::await_staging_map:
+        staging_map_pause.await(lock);
+        break;
+    case gpu_fixture_command::release_staging_map:
+        staging_map_pause.release();
+        break;
+    case gpu_fixture_command::allow_null_device_lookups:
+        allow_null_device_lookups = true;
+        break;
+    case gpu_fixture_command::permit_sampled_storage_queries:
+        deny_sampled_storage_combination = false;
+        break;
+    case gpu_fixture_command::advertise_four_samples:
+        advertise_next_four_samples = true;
+        break;
+    case gpu_fixture_command::fail_next_image_creation:
+        fail_next_image_creation = true;
+        break;
+    case gpu_fixture_command::fail_next_buffer_creation:
+        fail_next_buffer_creation = true;
+        break;
+    case gpu_fixture_command::witness_recorded_commands:
+        recorded_commands.arm(true);
+        break;
+    case gpu_fixture_command::observe_recorded_commands:
+        recorded_commands.arm(false);
+        break;
+    case gpu_fixture_command::deny_cube_arrays:
+        deny_next_cube_arrays = true;
+        break;
+    case gpu_fixture_command::deny_sampled_storage_combination:
+        deny_next_sampled_storage_combination = true;
+        break;
+    case gpu_fixture_command::deny_mip_transfer_chain:
+        deny_next_mip_transfer_chain = true;
+        break;
+    case gpu_fixture_command::observe_mipmap_view:
+        mipmaps.arm();
+        break;
+    case gpu_fixture_command::limit_fragment_storage:
+        limit_next_fragment_storage = true;
+        break;
+    case gpu_fixture_command::attachment_profile:
+        next_attachment_profile = true;
+        break;
+    case gpu_fixture_command::observe_next_buffer_write:
+    case gpu_fixture_command::observe_next_vertex_write:
+    case gpu_fixture_command::observe_next_index_write:
+        write_observer = {};
+        write_observer.armed = true;
+        if (command == gpu_fixture_command::observe_next_vertex_write)
+            write_observer.read = buffer_read::vertex;
+        if (command == gpu_fixture_command::observe_next_index_write)
+            write_observer.read = buffer_read::index;
+        break;
+    case gpu_fixture_command::portability_bias_on:
+        portability.request_bias(true);
+        break;
+    case gpu_fixture_command::portability_bias_off:
+        portability.request_bias(false);
+        break;
+    case gpu_fixture_command::vertex_layout_profile:
+        portability.request();
+        break;
+    case gpu_fixture_command::observe_transfer_source:
+        transfer_source.arm();
+        break;
+    case gpu_fixture_command::observe_setup_texture:
+        setup_texture.arm();
+        break;
+    case gpu_fixture_command::observe_upload_target:
+        upload_target.arm();
+        break;
+    case gpu_fixture_command::enable_legacy_dispatch:
+        legacy_dispatch = true;
+        break;
+    case gpu_fixture_command::disable_legacy_dispatch:
+        legacy_dispatch = false;
+        break;
+    case gpu_fixture_command::observe_geometry_lifetime:
+        geometry_observer = {};
+        geometry_observer.armed = true;
+        break;
+    }
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_mipmap_view_state(gpu_fixture_mipmap_state* out) {
+    std::lock_guard lock(control);
+    *out = {mipmaps.live(), mipmaps.ordered(), mipmaps.pass_broken(), mipmaps.adjacent_blits_ordered()};
+}
+
+extern "C" __attribute__((visibility("default"))) float gpu_fixture_sampler_lod_bias() {
+    return portability.sampler_bias();
+}
+
+extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_recorded_commands() {
+    std::lock_guard lock(control);
+    return recorded_commands.disarm();
+}
+
+extern "C" __attribute__((visibility("default"))) void
+gpu_fixture_setup_texture_state(gpu_fixture_setup_lifetime* out) {
+    std::lock_guard lock(control);
+    *out = setup_texture.state();
+}
+
+extern "C" __attribute__((visibility("default"))) VkResult gpu_fixture_complete_first_submission() {
+    VkSemaphoreSubmitInfo completion{};
+    VkDevice device{};
+    {
+        std::lock_guard lock(control);
+        if (first_completion.semaphore == VK_NULL_HANDLE || gates.size() < 2)
+            return VK_ERROR_INITIALIZATION_FAILED;
+        device = held_device;
+        completion = first_completion;
+        const auto result = release(device, 1);
+        if (result != VK_SUCCESS)
+            return result;
+    }
+    VkSemaphoreWaitInfo wait_info{};
+    wait_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+    wait_info.semaphoreCount = 1;
+    wait_info.pSemaphores = &completion.semaphore;
+    wait_info.pValues = &completion.value;
+    return find<PFN_vkWaitSemaphores>(device, "vkWaitSemaphores")(device, &wait_info, UINT64_MAX);
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_upload_target_state(uint32_t* out) {
+    std::lock_guard lock(control);
+    *out = upload_target.code();
+}
+
+extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_transfer_source_state() {
+    std::lock_guard lock(control);
+    return transfer_source.code();
+}
+
+extern "C" __attribute__((visibility("default"))) int32_t gpu_fixture_complete_submitted_work() {
+    VkDevice device{};
+    VkSemaphoreSubmitInfo completion{};
+    {
+        std::lock_guard lock(control);
+        device = held_device;
+        completion = last_completion;
+        if (completion.semaphore == VK_NULL_HANDLE)
+            return VK_NOT_READY;
+        const auto result = release(device, gates.size());
+        if (result != VK_SUCCESS)
+            return result;
+    }
+    VkSemaphoreWaitInfo wait_info{};
+    wait_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
+    wait_info.semaphoreCount = 1;
+    wait_info.pSemaphores = &completion.semaphore;
+    wait_info.pValues = &completion.value;
+    return find<PFN_vkWaitSemaphores>(device, "vkWaitSemaphores")(device, &wait_info, UINT64_MAX);
+}
+
+extern "C" __attribute__((visibility("default"))) void
+gpu_fixture_geometry_lifetime_state(gpu_fixture_geometry_lifetime* out) {
+    std::lock_guard lock(control);
+    *out = geometry_observer.lifetime;
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_last_buffer_write(gpu_fixture_buffer_write* out) {
+    std::lock_guard lock(control);
+    *out = write_observer.result;
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_shader_modes(shader_modes* modes) {
+    std::lock_guard lock(control);
+    *modes = shader_modes_seen;
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_last_pipeline(gpu_fixture_pipeline_info* info) {
+    std::lock_guard lock(control);
+    *info = last_pipeline;
+}
+
+extern "C" __attribute__((visibility("default"))) void
+gpu_fixture_last_depth_rendering(gpu_fixture_depth_rendering* info) {
+    std::lock_guard lock(control);
+    *info = last_depth_rendering;
+}
+
+extern "C" __attribute__((visibility("default"))) void
+gpu_fixture_last_attachment_initialization(gpu_fixture_attachment_initialization* info) {
+    std::lock_guard lock(control);
+    *info = last_attachment_initialization;
+}
+
+extern "C" __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
+vkGetInstanceProcAddr(VkInstance instance, const char* name) {
+    const std::string_view symbol{name};
+    if (symbol == "vkEnumerateInstanceVersion") {
+        std::lock_guard lock(control);
+        if (std::exchange(omit_instance_version, false))
+            return nullptr;
+        if (std::exchange(fail_instance_version, false))
+            return entry_point<PFN_vkVoidFunction>(fail_version);
+        if (std::exchange(limit_instance_version, false))
+            return entry_point<PFN_vkVoidFunction>(old_version);
+        if (std::exchange(report_supported_version, false))
+            return entry_point<PFN_vkVoidFunction>(supported_version);
+    }
+    if (instance == VK_NULL_HANDLE) {
+        std::lock_guard lock(control);
+        if (symbol == "vkCreateInstance" && std::exchange(omit_create_instance, false))
+            return nullptr;
+        if (symbol == "vkEnumerateInstanceExtensionProperties" && std::exchange(omit_instance_extensions, false))
+            return nullptr;
+        if (symbol == "vkEnumerateInstanceLayerProperties" && std::exchange(omit_instance_layers, false))
+            return nullptr;
+    }
+    if (instance_proc == nullptr)
+        instance_proc = system_loader.open(std::getenv("KE_GPU_FIXTURE_SYSTEM_LOADER"));
+    if (instance_proc == nullptr)
+        return nullptr;
+    if (instance != VK_NULL_HANDLE)
+        held_instance = instance;
+    if (symbol == "vkCreateInstance")
+        return entry_point<PFN_vkVoidFunction>(create_instance);
+    if (symbol == "vkDestroyInstance" && legacy_dispatch)
+        return entry_point<PFN_vkVoidFunction>(destroy_legacy_instance);
+    if (symbol == "vkEnumerateDeviceExtensionProperties")
+        return entry_point<PFN_vkVoidFunction>(device_extensions);
+    if (symbol == "vkCreateDevice" && instance != VK_NULL_HANDLE)
+        return entry_point<PFN_vkVoidFunction>(create_device);
+    if (symbol == "vkCreateImage" && instance != VK_NULL_HANDLE)
+        return entry_point<PFN_vkVoidFunction>(create_image);
+    if (symbol == "vkCreateBuffer" && instance != VK_NULL_HANDLE)
+        return entry_point<PFN_vkVoidFunction>(create_buffer);
+    if (symbol == "vkEnumeratePhysicalDevices")
+        return entry_point<PFN_vkVoidFunction>(enumerate_devices);
+    if (symbol == "vkGetPhysicalDeviceProperties2")
+        return entry_point<PFN_vkVoidFunction>(properties);
+    if (symbol == "vkGetPhysicalDeviceProperties")
+        return entry_point<PFN_vkVoidFunction>(core_properties);
+    if (symbol == "vkGetPhysicalDeviceImageFormatProperties")
+        return entry_point<PFN_vkVoidFunction>(image_format_properties);
+    if (symbol == "vkGetPhysicalDeviceFormatProperties")
+        return entry_point<PFN_vkVoidFunction>(format_properties);
+    if (symbol == "vkGetPhysicalDeviceFeatures")
+        return entry_point<PFN_vkVoidFunction>(core_features);
+    if (symbol == "vkGetPhysicalDeviceFeatures2")
+        return entry_point<PFN_vkVoidFunction>(features);
+    if (symbol == "vkGetDeviceProcAddr" && instance != VK_NULL_HANDLE) {
+        device_proc = entry_point<PFN_vkGetDeviceProcAddr>(instance_proc(instance, name));
+        return entry_point<PFN_vkVoidFunction>(device_dispatch);
+    }
+    if (held_device != VK_NULL_HANDLE && (symbol == "vkQueueSubmit" || symbol == "vkWaitSemaphores" ||
+                                          symbol == "vkDeviceWaitIdle" || symbol == "vkDestroyDevice"))
+        return device_dispatch(held_device, name);
+    return instance_proc(instance, name);
+}
+
+extern "C" __attribute__((visibility("default"))) VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
+vkGetDeviceProcAddr(VkDevice device, const char* name) {
+    const std::string_view symbol{name};
+    // Silk also looks for global and instance entries through its device resolver.
+    if (device == VK_NULL_HANDLE && legacy_dispatch) {
+        if (symbol == "vkGetInstanceProcAddr")
+            return entry_point<PFN_vkVoidFunction>(vkGetInstanceProcAddr);
+        if (symbol == "vkGetDeviceProcAddr")
+            return entry_point<PFN_vkVoidFunction>(vkGetDeviceProcAddr);
+        if (symbol == "vkEnumerateInstanceVersion" || symbol == "vkCreateInstance" ||
+            symbol == "vkEnumerateInstanceExtensionProperties" || symbol == "vkEnumerateInstanceLayerProperties")
+            return vkGetInstanceProcAddr(VK_NULL_HANDLE, name);
+        return vkGetInstanceProcAddr(held_instance, name);
+    }
+    if (device == VK_NULL_HANDLE && allow_null_device_lookups) {
+        if (held_device != VK_NULL_HANDLE && device_proc != nullptr) {
+            if (const auto address = device_dispatch(held_device, name); address != nullptr)
+                return address;
+        }
+        if (held_instance != VK_NULL_HANDLE) {
+            if (const auto address = vkGetInstanceProcAddr(held_instance, name); address != nullptr)
+                return address;
+        }
+        return vkGetInstanceProcAddr(VK_NULL_HANDLE, name);
+    }
+    require_fixture_device(device, name);
+    if (instance_proc == nullptr)
+        return nullptr;
+    if (std::string_view{name} == "vkCreateImage")
+        return entry_point<PFN_vkVoidFunction>(create_image);
+    if (std::string_view{name} == "vkCreateBuffer")
+        return entry_point<PFN_vkVoidFunction>(create_buffer);
+    if (const auto command = witness_direct_command(name); command != nullptr)
+        return command;
+    const auto query = entry_point<PFN_vkGetDeviceProcAddr>(instance_proc(held_instance, "vkGetDeviceProcAddr"));
+    if (symbol == "vkQueueSubmit" || symbol == "vkWaitSemaphores" || symbol == "vkDeviceWaitIdle" ||
+        symbol == "vkDestroyDevice")
+        return device_dispatch(device, name);
+    return query == nullptr ? nullptr : query(device, name);
+}

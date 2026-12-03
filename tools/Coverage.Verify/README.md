@@ -3,7 +3,7 @@
 `Coverage.Verify` ships as the `KhaozEngine.Coverage.Tool` dotnet tool, command `ke-coverage`.
 Its executable and tests stay outside `KhaozEngine.slnx` and every engine umbrella, keeping offline
 construction and process verification out of ordinary solution builds and test discovery.
-The standard `scripts/pack-packages.sh` inventory packs both the solution and this tool. The guarded
+The cumulative pack includes this tool even though it builds outside the solution. The guarded
 local-feed wrapper and release publish use that inventory. No runtime package references the tool.
 Public fixtures contain synthetic geometry only.
 The living [equipment coverage guide](../../docs/EQUIPMENT-COVERAGE.md) connects this offline contract
@@ -87,8 +87,9 @@ dotnet tools/Coverage.Verify/bin/Release/net10.0/Coverage.Verify.dll verify-samp
 Format 1 manifests require `formatVersion`, `host`, `map`, `configuration`, `inverseBind`,
 `stateSchemaSha256`, `domains`, `candidateSampleIds` and `samples`. Every external reference is an
 object with `path` and lowercase `sha256`, checked against exact bytes before parsing. References resolve
-beside their declaring file. Host and part assets are self-contained GLBs. Every material slice is
-validated. `inverseBind` must equal the imported host palette. Matrices are arrays of sixteen finite
+beside their declaring file. Host and part assets are self-contained GLBs. The verifier validates geometry
+in every material slice without decoding textures, so source runs need no native image library.
+`inverseBind` must equal the imported host palette. Matrices are arrays of sixteen finite
 binary32 values in row-major order. Duplicate and unknown members, invalid digests, nonfinite numbers,
 invalid membership and over-capacity inventories refuse with `CoverageBuildDataException.Reason` and a
 rooted `Path`. Wrapped asset refusals retain their typed inner exception.

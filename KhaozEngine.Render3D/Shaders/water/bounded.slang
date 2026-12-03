@@ -74,12 +74,25 @@ float4 boundedFragment(WaterVaryings input) : SV_Target0
     WaterSurfaceLighting lighting = waterSurfaceLighting(Water, BathyTex, BathySamp, data, bedDepth, frame);
     if (Water.ColumnExtinction.w > 0.5)
     {
-        if (!containsOriginalDomain(data.world)) discard;
+        if (!containsOriginalDomain(data.world))
+        {
+            discard;
+            return float4(0.0);
+        }
         return waterColumnOutput(Water, WaterLitFrame, Atmosphere, AtmoSkyView, AtmoSkySampler,
             ColumnShadowAtlas, ColumnShadowSampler, ColumnSceneColor, data, lighting);
     }
 
-    float4 surface = waterSurfaceOutput(Water, Atmosphere, AtmoSkyView, AtmoSkySampler, data.world, bedDepth, lighting);
-    if (!containsOriginalDomain(data.world)) discard;
+    float4 surface;
+    if (!tryWaterSurfaceOutput(Water, Atmosphere, AtmoSkyView, AtmoSkySampler, data.world, bedDepth, lighting, surface))
+    {
+        discard;
+        return float4(0.0);
+    }
+    if (!containsOriginalDomain(data.world))
+    {
+        discard;
+        return float4(0.0);
+    }
     return surface;
 }

@@ -46,6 +46,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 };
             }
 
+            _maps.RequireUnmapped(target, GpuMapMode.Read);
             if (!own.Signaled)
             {
                 throw new GpuStagingMapStateException(GpuStagingMapRefusal.CompletionNotSignaled,

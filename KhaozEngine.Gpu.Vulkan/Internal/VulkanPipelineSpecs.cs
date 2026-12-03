@@ -140,6 +140,15 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             RequireHandle(vertexModule, "vertex shader module");
             RequireHandle(fragmentModule, "fragment shader module");
 
+            return Build(description, pipelineLayout, vertexModule, fragmentModule);
+        }
+
+        internal static VulkanGraphicsPipelineSpec For(in GpuPipelineDescription description)
+            => Build(description, 0, 0, 0);
+
+        static VulkanGraphicsPipelineSpec Build(in GpuPipelineDescription description, ulong pipelineLayout,
+            ulong vertexModule, ulong fragmentModule)
+        {
             VulkanVertexBinding[] bindings = VulkanVertexInput.Build(
                 description.VertexLayouts, out VulkanVertexAttribute[] attributes);
 

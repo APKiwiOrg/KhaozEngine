@@ -245,22 +245,31 @@ void main() {
     sealed record Pass(string Name, IGpuPipeline Pipeline, IGpuFramebuffer Framebuffer, IGpuTexture Target);
 
     /// <summary>A probe drawing <paramref name="size"/> squared cases.</summary>
-    internal TemporalLockReleaseProbe(int size)
+    internal TemporalLockReleaseProbe(int size, Action<IGpuDevice>? beforeShader = null)
     {
-        Size = size;
-        IGpuResourceFactory f = Device.Factory;
-        _uniforms = Own(f.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.UniformBuffer)));
-        var elements = new List<GpuResourceLayoutElement>();
-        foreach (string name in new[] { "CaseValue", "CaseMotion", "CaseReactive", "CaseEdge" })
-            elements.Add(new(name, GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment));
-        elements.Add(new("LinearClamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment));
-        _preciseLayout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(elements.ToArray())));
-        elements.Add(new("Probe", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment));
-        _barrierLayout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(elements.ToArray())));
-        _inputs = Enumerable.Range(0, 4).Select(_ => Own(f.CreateTexture(GpuTextureDescription.Texture2D((uint)Size,
-            (uint)Size, GpuPixelFormat.R32Float, GpuTextureUsage.Sampled)))).ToArray();
-        _precise = MakePass("P", PreciseSource, _preciseLayout);
-        _barrier = MakePass("B", null, _barrierLayout);
+        try
+        {
+            Size = size;
+            IGpuResourceFactory f = Device.Factory;
+            _uniforms = Own(f.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.UniformBuffer)));
+            var elements = new List<GpuResourceLayoutElement>();
+            foreach (string name in new[] { "CaseValue", "CaseMotion", "CaseReactive", "CaseEdge" })
+                elements.Add(new(name, GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment));
+            elements.Add(new("LinearClamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment));
+            _preciseLayout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(elements.ToArray())));
+            elements.Add(new("Probe", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment));
+            _barrierLayout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(elements.ToArray())));
+            _inputs = Enumerable.Range(0, 4).Select(_ => Own(f.CreateTexture(GpuTextureDescription.Texture2D((uint)Size,
+                (uint)Size, GpuPixelFormat.R32Float, GpuTextureUsage.Sampled)))).ToArray();
+            beforeShader?.Invoke(Device);
+            _precise = MakePass("P", PreciseSource, _preciseLayout);
+            _barrier = MakePass("B", null, _barrierLayout);
+        }
+        catch
+        {
+            GpuFixtureRollback.Release(_gpu, _owned);
+            throw;
+        }
     }
 
     Pass MakePass(string name, string? source, IGpuResourceLayout layout)

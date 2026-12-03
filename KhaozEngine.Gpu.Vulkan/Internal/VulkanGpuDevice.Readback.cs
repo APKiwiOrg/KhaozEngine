@@ -40,28 +40,24 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             fence.RequireOwner(_timeline, nameof(completion));
 
-            VulkanBuffer buffer = RequireMappable(staging);
-            ObjectDisposedException.ThrowIf(buffer.IsDisposed, staging);
-
-            if (!ReferenceEquals(buffer.Owner, _resources))
-            {
-                throw new GpuResourceOwnershipArgumentException(GpuResourceOwnershipRefusal.DifferentDevice,
-                    "That staging buffer was created by a DIFFERENT native Vulkan device, so its memory is not this "
-                    + "device's to read. Read it through the device that created it.", nameof(staging))
-                {
-                    ExpectedBackend = GpuBackendKind.VulkanNative,
-                    ResourceKind = "buffer",
-                    Context = nameof(TryReadBuffer),
-                };
-            }
+            VulkanBuffer buffer = RequireOwnedStagingBuffer(staging, nameof(TryReadBuffer));
 
             GpuReadWindow.Require(buffer.SizeInBytes, offsetBytes, destination.Length);
 
+            _maps.RequireUnmapped(buffer, GpuMapMode.Read);
             if (!fence.Signaled) return false;
 
-            if (!destination.IsEmpty) buffer.Allocation.Invalidate(offsetBytes, (ulong)destination.Length);
-            GpuReadWindow.CopyOut(buffer.MappedPointer, offsetBytes, destination);
-            return true;
+            if (!_maps.TryBeginReadback(buffer)) return false;
+            try
+            {
+                if (!destination.IsEmpty) buffer.Allocation.Invalidate(offsetBytes, (ulong)destination.Length);
+                GpuReadWindow.CopyOut(buffer.MappedPointer, offsetBytes, destination);
+                return true;
+            }
+            finally
+            {
+                _maps.EndReadback(buffer);
+            }
         }
     }
 }

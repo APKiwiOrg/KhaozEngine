@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
@@ -279,8 +280,9 @@ public class GroundMoveContextTests
 
     [Theory]
     [MemberData(nameof(InvalidGroundTuning))]
-    public void GroundTuningRejectsInvalidControlsBeforeSampling(MoveTuning tuning)
+    public void GroundTuningRejectsInvalidControlsBeforeSampling(int scenario)
     {
+        MoveTuning tuning = InvalidTunings[scenario];
         bool sampled = false;
         var context = new GroundMoveContext((_, _) => { sampled = true; return 0f; });
 
@@ -292,40 +294,39 @@ public class GroundMoveContextTests
         Assert.False(sampled);
     }
 
-    public static IEnumerable<object[]> InvalidGroundTuning()
-    {
-        MoveTuning[] invalid =
-        [
-            Tuning with { WalkSpeed = -1f }, Tuning with { WalkSpeed = float.NaN },
-            Tuning with { RunSpeed = float.PositiveInfinity }, Tuning with { RunSpeed = -1f },
-            Tuning with { CapsuleRadius = 0f }, Tuning with { CapsuleRadius = float.NaN },
-            Tuning with { CapsuleHalfHeight = float.PositiveInfinity },
-            Tuning with { CapsuleRadius = 0.05f, CapsuleHalfHeight = 0.099f },
-            Tuning with { CapsuleRadius = 0.25f, CapsuleHalfHeight = 0.254f },
-            Tuning with { MaxSlopeRadians = float.NaN }, Tuning with { MaxSlopeRadians = -0.1f },
-            Tuning with { MaxSlopeRadians = MathF.PI / 2f },
-            Tuning with { StepHeight = -0.1f }, Tuning with { StepHeight = float.PositiveInfinity },
-            Tuning with { Gravity = float.NaN }, Tuning with { Gravity = -1f },
-            Tuning with { MaxFallSpeed = -1f }, Tuning with { GroundedEpsilon = -0.1f },
-            Tuning with { MaxStepClimbSpeed = float.NaN }, Tuning with { MaxStepClimbSpeed = -1f },
-            Tuning with { AirControl = -0.1f }, Tuning with { AirControl = 1.1f },
-            Tuning with { CoyoteTime = float.NaN }, Tuning with { JumpBuffer = -0.1f },
-            Tuning with { JumpSpeed = float.NaN }, Tuning with { AirBrakeAccel = -1f },
-            Tuning with { FacingTurnSpeed = float.NaN }, Tuning with { FacingTurnSpeed = -1f },
-            Tuning with { TractionHysteresisRadians = -0.1f },
-            Tuning with { TractionHysteresisRadians = float.PositiveInfinity },
-            Tuning with { SlideFrictionRampRadians = float.NaN },
-            Tuning with { WadeStartDepthFraction = -0.1f },
-            Tuning with { WadeEndDepthFraction = 0.1f },
-            Tuning with { WadeMinSpeedScale = 1.1f },
-            Tuning with { SwimExitDepthFraction = 0.7f },
-            Tuning with { SwimEnterDepthFraction = float.NaN },
-            Tuning with { SwimSpeed = -1f }, Tuning with { SwimSurfaceSubmersionFraction = 1.1f },
-            Tuning with { SwimBuoyancyStiffness = float.PositiveInfinity },
-            default,
-        ];
-        foreach (MoveTuning tuning in invalid) yield return [tuning];
-    }
+    static readonly MoveTuning[] InvalidTunings =
+    [
+        Tuning with { WalkSpeed = -1f }, Tuning with { WalkSpeed = float.NaN },
+        Tuning with { RunSpeed = float.PositiveInfinity }, Tuning with { RunSpeed = -1f },
+        Tuning with { CapsuleRadius = 0f }, Tuning with { CapsuleRadius = float.NaN },
+        Tuning with { CapsuleHalfHeight = float.PositiveInfinity },
+        Tuning with { CapsuleRadius = 0.05f, CapsuleHalfHeight = 0.099f },
+        Tuning with { CapsuleRadius = 0.25f, CapsuleHalfHeight = 0.254f },
+        Tuning with { MaxSlopeRadians = float.NaN }, Tuning with { MaxSlopeRadians = -0.1f },
+        Tuning with { MaxSlopeRadians = MathF.PI / 2f },
+        Tuning with { StepHeight = -0.1f }, Tuning with { StepHeight = float.PositiveInfinity },
+        Tuning with { Gravity = float.NaN }, Tuning with { Gravity = -1f },
+        Tuning with { MaxFallSpeed = -1f }, Tuning with { GroundedEpsilon = -0.1f },
+        Tuning with { MaxStepClimbSpeed = float.NaN }, Tuning with { MaxStepClimbSpeed = -1f },
+        Tuning with { AirControl = -0.1f }, Tuning with { AirControl = 1.1f },
+        Tuning with { CoyoteTime = float.NaN }, Tuning with { JumpBuffer = -0.1f },
+        Tuning with { JumpSpeed = float.NaN }, Tuning with { AirBrakeAccel = -1f },
+        Tuning with { FacingTurnSpeed = float.NaN }, Tuning with { FacingTurnSpeed = -1f },
+        Tuning with { TractionHysteresisRadians = -0.1f },
+        Tuning with { TractionHysteresisRadians = float.PositiveInfinity },
+        Tuning with { SlideFrictionRampRadians = float.NaN },
+        Tuning with { WadeStartDepthFraction = -0.1f },
+        Tuning with { WadeEndDepthFraction = 0.1f },
+        Tuning with { WadeMinSpeedScale = 1.1f },
+        Tuning with { SwimExitDepthFraction = 0.7f },
+        Tuning with { SwimEnterDepthFraction = float.NaN },
+        Tuning with { SwimSpeed = -1f }, Tuning with { SwimSurfaceSubmersionFraction = 1.1f },
+        Tuning with { SwimBuoyancyStiffness = float.PositiveInfinity },
+        default,
+    ];
+
+    public static IEnumerable<object[]> InvalidGroundTuning() =>
+        Enumerable.Range(0, InvalidTunings.Length).Select(index => new object[] { index });
 
     [Fact]
     public void OriginMutationDuringProviderIsRejectedAndNextStepCanRecover()

@@ -11,4 +11,10 @@ public enum GpuFramebufferRefusal
     AttachmentViewMissing,
     /// <summary>Refuses a framebuffer with no colour or depth attachment.</summary>
     NoAttachments,
+    /// <summary>Refuses more colour attachments than the device admits.</summary>
+    ColourAttachmentCountExceeded,
+    /// <summary>Refuses a texture that appears in more than one attachment slot.</summary>
+    DuplicateAttachment,
+    /// <summary>Refuses an extent that exceeds a framebuffer dimension limit.</summary>
+    ExtentExceeded,
 }

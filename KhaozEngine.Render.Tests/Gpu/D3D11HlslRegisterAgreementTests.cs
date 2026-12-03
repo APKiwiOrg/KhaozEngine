@@ -77,10 +77,10 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Fact]
-        public void EveryShippedGraphicsProgram_EmitsTheRegistersTheRegisterSchemeAssigns()
+        public void EveryHistoricalTemporalGraphicsProgram_EmitsTheRegistersTheRegisterSchemeAssigns()
         {
             var problems = new List<string>();
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
             {
                 CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
                     program.VertexGlsl, program.FragmentGlsl, program.Name);

@@ -30,7 +30,6 @@ internal static class RendererPerfExecutable
             .Where(f => f.FieldType == typeof(string) && (f.IsLiteral || f.IsInitOnly)
                 && !f.Name.StartsWith("Temporal", StringComparison.Ordinal)))
             result.Add(typeof(ShaderSources).FullName + "." + field.Name, (string)field.GetValue(null)!);
-        RendererPerfShaderVariants.AddTo(result);
         foreach (string name in new[] { "chain.comp", "stream.comp", "fma.comp", "dependent.comp", "fullscreen.vert", "fullscreen.frag", "depth-read.frag" })
             result.Add("control." + name, RendererPerfControlShaders.Source(name));
         var bytes = ShaderBundlesByName();

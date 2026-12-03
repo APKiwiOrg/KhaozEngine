@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D;
@@ -82,49 +83,79 @@ public sealed class WaterVolumeLayoutTests
         });
     }
 
-    [Fact]
-    public void EveryLitVariantRetainsItsWaterReaderAfterOptimization()
+    public static TheoryData<string, string> BundledWaterReaders
     {
-        ShippedGraphicsProgram[] programs = ShippedShaderPrograms.GraphicsPrograms()
-            .Where(p => p.WaterVolumeBinding.HasValue).ToArray();
-        string[] litPrograms =
-        [
-            "Foliage", "FoliageOpaque", "FoliageOpaqueMotion", "PreparedFoliageOpaque", "PreparedFoliageOpaqueMotion",
-            "PreparedFoliage", "PreparedFoliageMotion", "FoliageMotion"
-        ];
-        Assert.Equal(litPrograms.SelectMany(name => new[] { name, name + "Visibility" }).Order(StringComparer.Ordinal),
-            programs.Select(program => program.Name).Order(StringComparer.Ordinal));
-        foreach (ShippedGraphicsProgram program in programs)
+        get
         {
-            CrossCompiledPair compiled = SpirvCrossCompile.GlslPairToHlsl(
-                program.VertexGlsl, program.FragmentGlsl, program.Name);
-            GpuResourceLayoutElement[] elements = compiled.Reflection.ResourceLayouts[0].Elements;
-            int binding = program.WaterVolumeBinding!.Value;
-            Assert.Equal(binding + 3 + MaterialTailAfter(binding), elements.Length);
-            Assert.Equal(GpuResourceKind.StructuredBufferReadOnly, elements[binding].Kind);
-            Assert.Equal(GpuResourceKind.TextureReadOnly, elements[binding + 1].Kind);
-            Assert.Equal(GpuResourceKind.Sampler, elements[binding + 2].Kind);
-            (string water, string map, string sampler) = binding switch
+            var cases = new TheoryData<string, string>();
+            foreach (var program in GpuShaderBundle.FromAssembly(typeof(ModelRenderer).Assembly).Programs)
             {
-                15 => ("t10", "t11", "s3"),
-                10 => ("t6", "t7", "s2"),
-                _ => ("t3", "t4", "s1"),
-            };
-            AssertWaterRegisters(compiled.FragmentSource, water, map, sampler);
+                if (ExpectedWaterRegisters(program.Id).HasValue)
+                    cases.Add(program.Id, program.Variant);
+            }
+            return cases;
         }
+    }
 
-        var bundle = GpuShaderBundle.FromAssembly(typeof(ModelRenderer).Assembly);
-        var models = bundle.Programs.Where(program => program.Id.StartsWith("model.", StringComparison.Ordinal)).ToArray();
-        Assert.NotEmpty(models);
-        foreach (var program in models)
-        {
-            bool skinned = program.Id.StartsWith("model.skinned", StringComparison.Ordinal);
-            if (skinned) AssertWaterRegisters(program.Fragment.Hlsl, "t3", "t4", "s1");
-            else AssertWaterRegisters(program.Fragment.Hlsl, "t10", "t11", "s3");
-        }
+    // Written apart from ExpectedWaterRegisters, so a receiver dropped from that switch fails here.
+    static readonly string[] ShippedWaterReaderIds =
+    [
+        "foliage.lit", "foliage.lit-motion", "foliage.opaque", "foliage.opaque-motion",
+        "foliage.prepared-lit", "foliage.prepared-lit-motion", "foliage.prepared-opaque", "foliage.prepared-opaque-motion",
+        "ground.relief", "ground.relief-hex", "ground.relief-hex-motion", "ground.relief-motion",
+        "ground.splat", "ground.splat-motion", "ground.tile", "ground.tile-motion",
+        "model.cpu-skinned-dissolve-motion", "model.cpu-skinned-motion", "model.rigid", "model.rigid-dissolve",
+        "model.rigid-motion", "model.skinned", "model.skinned-dissolve", "model.skinned-dissolve-motion",
+        "model.skinned-motion",
+    ];
 
-        foreach (var program in bundle.Programs.Where(program => program.Id.StartsWith("ground.", StringComparison.Ordinal)))
-            AssertWaterRegisters(program.Fragment.Hlsl, "t3", "t4", "s1");
+    [Fact]
+    public void TheWaterReaderTheoryCoversExactlyTheShippedReceivers()
+    {
+        string[] selected = [.. BundledWaterReaders.Select(row => (string)row[0]).Distinct().Order(StringComparer.Ordinal)];
+        Assert.Equal(ShippedWaterReaderIds.Order(StringComparer.Ordinal), selected);
+    }
+
+    [Theory, MemberData(nameof(BundledWaterReaders))]
+    public void EveryBundledLitVariantRetainsItsWaterReaderAfterOptimization(string id, string variant)
+    {
+        var program = Render3DShaderBundle.Get(id, variant);
+        AssertBundledWaterRegisters(id, program.Fragment.Hlsl);
+    }
+
+    static (string Water, string Map, string Sampler)? ExpectedWaterRegisters(string id) => id switch
+    {
+        "foliage.opaque" or "foliage.opaque-motion" or "foliage.prepared-opaque" or "foliage.prepared-opaque-motion"
+            => ("t6", "t7", "s2"),
+        "foliage.lit" or "foliage.lit-motion" or "foliage.prepared-lit" or "foliage.prepared-lit-motion"
+            => ("t10", "t11", "s3"),
+        _ when id.StartsWith("model.skinned", StringComparison.Ordinal) || id.StartsWith("ground.", StringComparison.Ordinal)
+            => ("t3", "t4", "s1"),
+        _ when id.StartsWith("model.", StringComparison.Ordinal) => ("t10", "t11", "s3"),
+        _ => null,
+    };
+
+    static void AssertBundledWaterRegisters(string id, string fragment)
+    {
+        var (water, map, sampler) = ExpectedWaterRegisters(id)!.Value;
+        Assert.Matches(BundledWaterDeclaration(water), fragment);
+        AssertWaterRegisters(fragment, water, map, sampler);
+    }
+
+    static string BundledWaterDeclaration(string register)
+        => $@"(?m)^\s*ByteAddressBuffer\s+WaterVolumes(?:_\d+)?\s*:\s*register\({register}\);";
+
+    [Fact]
+    public void AReceiverWithTheWaterRegisterOccupiedByADifferentResourceIsRejected()
+    {
+        const string id = "foliage.lit";
+        string fragment = Render3DShaderBundle.Get(id).Fragment.Hlsl;
+        AssertBundledWaterRegisters(id, fragment);
+
+        string missing = Regex.Replace(fragment, BundledWaterDeclaration("t10"),
+            "ByteAddressBuffer Unrelated : register(t10);");
+        Assert.NotEqual(fragment, missing);
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertBundledWaterRegisters(id, missing));
     }
 
     static void AssertWaterRegisters(string fragment, string water, string map, string sampler)

@@ -46,7 +46,6 @@ public sealed class AtmosphereRendererTests
     [Theory]
     [InlineData("Model", 11)]
     [InlineData("ModelDissolve", 11)]
-    [InlineData("Foliage", 11)]
     [InlineData("SkinnedModel", 4)]
     [InlineData("SkinnedModelDissolve", 4)]
     [InlineData("LegacyWater", 7)]
@@ -56,7 +55,6 @@ public sealed class AtmosphereRendererTests
         {
             "Model" => (ShaderSources.ModelVert, ShaderSources.ModelFrag),
             "ModelDissolve" => (ShaderSources.ModelVert, ShaderSources.ModelDissolveFrag),
-            "Foliage" => (ShaderSources.FoliageVert, ShaderSources.ModelFrag),
             "SkinnedModel" => (ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelFrag),
             "SkinnedModelDissolve" => (ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelDissolveFrag),
             "LegacyWater" => (FrozenWaterShaders.SurfaceVertex, FrozenWaterShaders.SurfaceFragment),
@@ -66,7 +64,7 @@ public sealed class AtmosphereRendererTests
         var fragmentBytes = SpirvFrontEnd.ToSpirv(fragment, GpuShaderStages.Fragment, program);
         var pair = SpirvCrossCompile.VertexFragmentToMsl(vertexBytes, fragmentBytes, program);
         var elements = pair.Reflection.ResourceLayouts[0].Elements;
-        bool waterReceiver = program is "Model" or "ModelDissolve" or "Foliage" or "SkinnedModel"
+        bool waterReceiver = program is "Model" or "ModelDissolve" or "SkinnedModel"
             or "SkinnedModelDissolve";
         // The rigid model layout ends with the five-element material tail (#1776), after the water bindings.
         int materialTail = prefix == 11 ? 5 : 0;

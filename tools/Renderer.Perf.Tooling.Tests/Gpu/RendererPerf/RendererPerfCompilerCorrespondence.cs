@@ -201,7 +201,7 @@ internal static class RendererPerfCompilerCorrespondence
         GpuEffectiveDiagnosticConfiguration configuration, ImmutableArray<string>.Builder reasons)
     {
         void Require(bool condition, string reason) { if (!condition) reasons.Add(reason); }
-        RendererPerfCompilerValidation.Pipeline(new(w, GpuDiagnosticStatus.Unsupported, "Construction witness only.", []));
+        RendererPerfCompilerValidation.ConstructionWitness(w);
         Require(w.DiagnosticConfigurationSha256 == GpuDiagnosticIdentityEncoding.Configuration(configuration),
             "Witness does not identify the full actual device configuration.");
         Require(w.CodeGenerationSha256.Source == "khaozengine.pipeline-code-generation/1", "Unknown code-generation encoding provenance.");

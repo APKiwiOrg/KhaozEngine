@@ -43,6 +43,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
                 };
             }
 
+            _staging.Maps.RequireUnmapped(staging, GpuMapMode.Read);
             if (!own.Signaled)
             {
                 throw new GpuStagingMapStateException(GpuStagingMapRefusal.CompletionNotSignaled,

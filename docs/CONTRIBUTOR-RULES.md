@@ -233,7 +233,7 @@ classification is unclear. The detailed rationale lives in
 
 ## Writing tests
 
-Every test guards something distinct: a contract, a rule, an owner ruling or a past regression. These fifteen
+Every test guards something distinct: a contract, a rule, an owner ruling or a past regression. These seventeen
 rules bind this repository and every game repo. The reasons and worked lessons behind them are the owner's
 private standard and are not published here. Agents receive them when they work on tests. The headlines are
 listed so a rule can be cited by number.
@@ -253,6 +253,8 @@ listed so a rule can be cited by number.
 13. **No sleeps, retries or bigger budgets for flakes.**
 14. **Tooling tests live with their tooling.**
 15. **A refusal test breaks one rule.**
+16. **Cross each real boundary once.**
+17. **A test owns what it touches.**
 
 In this repository:
 
@@ -483,9 +485,29 @@ One related batch gets one version bump. Item commits can remain separate, follo
 commit. Commit subjects use `area(scope): summary`. A release commit uses the new version as scope.
 
 Packing is cumulative and occurs on every package-bearing finish. The local-feed wrapper and release
-call `scripts/pack-packages.sh`, which packs the solution and the outside-solution `tools/Coverage.Verify`
-dotnet tool. Build that tool explicitly
-before using the inventory's `--no-build` option. The package catalog guard includes its nested project.
+call `scripts/pack-packages.sh`, which packs the solution, `tools/Coverage.Verify` and
+`KhaozEngine.Native`. Build those two outside-solution projects before using `--no-build`.
+The distribution pack verifies `KHAOZ_NATIVE_STAGE` against the current committed `native/` tree
+and exports the verified absolute path before running any `dotnet pack` command. A complete stage
+covers all four shipping RIDs.
+`build/ToolPackages.targets` applies one native RID list to every framework-dependent .NET tool
+package. It keeps native payloads under `runtimes/<rid>/native`, keeps managed platform-specific
+dependencies, and omits XML documentation from the tool payload. During the distribution pack it
+stages the verified `KhaozEngine.Native` libraries and notices for tools that carry the managed
+interop assembly. Tools using Silk.NET probe the reported Linux RID and the portable glibc RID for
+the process architecture. Source-built .NET distributions can report a distro-specific RID. The tools
+admit the bundled glibc files only on glibc hosts.
+
+The local-feed wrapper validates an explicit `KHAOZ_NATIVE_STAGE`. When unset, it looks in
+`${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/`, keyed by the Git
+tree ID of `native/`. On a cache miss it uses `gh` to download and validate artifacts from the
+newest successful Product CI run with the matching inventory, then caches the verified stage.
+A pull request artifact is eligible only if its head is reachable from the packing commit or a
+fetched ref from the canonical origin.
+`--dry-run` resolves and reports the stage and feed. If the stage is unavailable, dispatch
+`product-ci.yml` on the ref and wait for it to pass before retrying. Product CI retains the
+artifacts for seven days. The release workflow resolves the same stage before packing.
+
 `scripts/pack-local-feed.sh` refuses to overwrite a released version unless the tree is exactly that
 clean tagged commit. It also refuses to write the shared feed until HEAD is an ancestor of current
 `origin/main` and the tree is clean. A
@@ -510,8 +532,13 @@ version and creates the canonical annotated message. Do not hand-create a tag. T
 exception is when a consumer is explicitly pinned and waiting on this engine change. In that case the
 dependency is already blocked, so the engine release completes without another prompt.
 
-`local-feed` is a gitignored development convenience. GitHub Packages is the durable release store.
-Prune the local feed only above the lowest version still pinned by a consumer.
+`local-feed` is a gitignored development convenience. Prune it only above the lowest version still pinned by a consumer.
+
+Tagged releases publish to GitHub Packages. Daily retention keeps the newest 10 versions of each private package and all
+versions from the last 14 days, since private storage is billed and games restore from their vendored feeds.
+It reads package names from `docs/PACKAGES.md`, because GITHUB_TOKEN sees an empty organization package list.
+Use the package name and version ID in the retention log to [restore a version within 30 days](https://docs.github.com/en/rest/packages/packages#restore-package-version-for-an-organization),
+or rebuild it from its `v*` tag.
 
 A release holds the release lock from the moment it fixes its anchor until the tag is pushed or the
 release stops. Run `scripts/release-lock.sh acquire vX.Y.Z` with `KE_RELEASE_LOCK_OWNER` set, and
@@ -525,8 +552,9 @@ every session in writing as well.
 
 The pre-tag gate is hosted. Dispatch `ci` and `cross-platform-gpu` on `main` at the release commit and
 wait for both. The `ci` dispatch runs the full restore, build, test, determinism pass, pack and SQL
-Server jobs without publishing. The `cross-platform-gpu` dispatch with default inputs runs the full
-suite on every backend. Tag that same commit. The tag run finds the successful `ci` dispatch through
+Server jobs without publishing. Before the `ci` dispatch, check that Product CI has a retained
+successful stage for the release commit's `native/` tree. The `cross-platform-gpu` dispatch with
+default inputs runs the full suite on every backend. Tag that same commit. The tag run finds the successful `ci` dispatch through
 `scripts/ci-prior-gate.sh`, skips the tests it already passed, then packs and publishes. The tag run's
 `prior-gate` job logs the reused run's URL, which the release report cites as the test evidence beside
 the tag run itself. A tag run that logs no reuse ran the full suite again, which is correct but means

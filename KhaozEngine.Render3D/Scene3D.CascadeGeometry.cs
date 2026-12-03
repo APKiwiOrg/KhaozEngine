@@ -40,13 +40,7 @@ public sealed partial class Scene3D
         // rasterizes the whole world to fill a 19 m footprint.
         int count = _cascadeCount;
         ResetShadowPassCounters();
-        using (ProfileCpu("cpu.shadow.upload-packing"))
-        using (ProfilePass(cl, "shadow.directional.setup"))
-        {
-            UploadFoliageShadowCascades(cl);
-            _model.BeginShadowPass(cl, _cascadeDepthVps.AsSpan(0, count), count, _frameOrigin,
-                _cascadeNoiseScales.AsSpan(0, count), discardWorkingDepth: _profiling is null);
-        }
+        using var foliagePreparation = BeginDirectionalShadowPass(cl, count);
         int rigidOccurrence = 0;
 
         // Rigid + CPU-skinned casters draw with the rigid depth pipeline + the per-cascade light matrix (bound by
@@ -121,7 +115,7 @@ public sealed partial class Scene3D
         }
 
         DrawCoverageCascades(cl, count);
-        for (int c = 0; c < count; c++) DrawFoliageShadowCascade(cl, c);
+        for (int c = 0; c < count; c++) DrawFoliageShadowCascade(cl, c, foliagePreparation);
 
         // GPU-skinned casters (the default path): one LIGHT-MATRIX slot per (cascade, caster), folding that
         // cascade's column-transformed matrix. The caster's bones are NOT here: they were packed once per caster
@@ -191,6 +185,25 @@ public sealed partial class Scene3D
             for (int c = 0; c < count; c++) SkipProfilePass(cl, "shadow.cascade.gpu-skinned", c);
         }
         using (ProfilePass(cl, "shadow.directional.finish")) _model.EndShadowPass(cl);
+        foliagePreparation?.Publish();
     }
 
+    FoliageShadowPreparation? BeginDirectionalShadowPass(IGpuCommandList cl, int count)
+    {
+        FoliageShadowPreparation? foliagePreparation = null;
+        try
+        {
+            using var cpu = ProfileCpu("cpu.shadow.upload-packing");
+            using var setup = ProfilePass(cl, "shadow.directional.setup");
+            foliagePreparation = UploadFoliageShadowCascades(cl);
+            _model.BeginShadowPass(cl, _cascadeDepthVps.AsSpan(0, count), count, _frameOrigin,
+                _cascadeNoiseScales.AsSpan(0, count), discardWorkingDepth: _profiling is null);
+            return foliagePreparation;
+        }
+        catch
+        {
+            foliagePreparation?.Dispose();
+            throw;
+        }
+    }
 }

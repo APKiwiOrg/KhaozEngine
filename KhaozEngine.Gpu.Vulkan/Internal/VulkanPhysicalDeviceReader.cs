@@ -61,7 +61,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         double TimestampPeriodNanoseconds = 0d,
         uint MaxStorageBufferRangeBytes = 0,
         bool SignedZeroInfNanPreserveFloat32 = false,
-        uint MaxRenderTexture2DDimension = 0);
+        uint MaxRenderTexture2DDimension = 0)
+    {
+        internal GpuDispatchLimits DispatchLimits { get; init; }
+    }
 
     /// <summary>
     /// The one place a <c>VkPhysicalDevice</c> is turned into plain data, shared by the support probe and by
@@ -123,6 +126,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 GraphicsFamilyPresents: false,
                 MaxPerStageDescriptorStorageBuffers: properties.Limits.MaxPerStageDescriptorStorageBuffers);
 
+            uint* maxGroups = properties.Limits.MaxComputeWorkGroupCount;
             return new VulkanPhysicalDeviceRead(
                 facts,
                 features,
@@ -141,7 +145,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 timestampValidBits, properties.Limits.TimestampPeriod, properties.Limits.MaxStorageBufferRange,
                 clearsVersionFloor && ReadFloatControls(vk, device),
                 Math.Min(properties.Limits.MaxImageDimension2D,
-                    Math.Min(properties.Limits.MaxFramebufferWidth, properties.Limits.MaxFramebufferHeight)));
+                    Math.Min(properties.Limits.MaxFramebufferWidth, properties.Limits.MaxFramebufferHeight)))
+            { DispatchLimits = new GpuDispatchLimits(maxGroups[0], maxGroups[1], maxGroups[2]) };
         }
 
         /// <summary>
@@ -219,7 +224,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 TessellationShader: core.TessellationShader,
                 MultiViewport: core.MultiViewport,
                 DrawIndirectFirstInstance: core.DrawIndirectFirstInstance,
-                ShaderFloat64: core.ShaderFloat64);
+                ShaderFloat64: core.ShaderFloat64,
+                ImageCubeArray: core.ImageCubeArray);
         }
 
         // V-G2's read. The driver id is the authoritative half and comes off VkPhysicalDeviceDriverProperties,

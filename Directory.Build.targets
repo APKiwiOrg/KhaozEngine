@@ -4,6 +4,10 @@
   <Import Project="$(MSBuildThisFileDirectory)build/FloatUlp.targets" />
   <!-- The Slang shader build, for a project that sets KhaozShaderManifest. -->
   <Import Project="$(MSBuildThisFileDirectory)build/KhaozEngine.Shaders.targets" />
+  <Import Project="$(MSBuildThisFileDirectory)build/ToolPackages.targets" Condition="'$(PackAsTool)' == 'true'" />
+  <!-- Source-run native staging, for an app that sets KhaozStageNativeAssets. The version-push guard only
+       proves an app project non-packable while it has no imports of its own, so the import lives here. -->
+  <Import Project="$(MSBuildThisFileDirectory)build/StageNativeAssets.targets" Condition="'$(KhaozStageNativeAssets)' == 'true'" />
   <!-- Relativize the source/PDB paths embedded in packed (Release) DLLs so no absolute build-box
        home path (e.g. /Users/&lt;name&gt;/KhaozEngine/...) ships in the shipped DLL's PE debug directory,
        regardless of which machine packs the release. The embedded path is recoverable via `strings`
@@ -30,6 +34,11 @@
   <PropertyGroup Condition="'$(ContinuousIntegrationBuild)' == '' and '$(Configuration)' == 'Release' and '$(IsPackable)' != 'false'">
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
     <DeterministicSourcePaths Condition="'$(DeterministicSourcePaths)' == ''">true</DeterministicSourcePaths>
+  </PropertyGroup>
+
+  <!-- Project-reference test builds use the managed image comparator until native assets are staged. -->
+  <PropertyGroup Condition="'$(IsTestProject)' == 'true' and '$(RunSettingsFilePath)' == '' and '$(KE_RUNTIME_IMAGE_CODEC)' == '' and '$(KhaozNativeLibPath)' == '' and '$(KE_NATIVE_TESTS)' != '1'">
+    <RunSettingsFilePath>$(MSBuildThisFileDirectory)test-shared/ManagedImageCodec.runsettings</RunSettingsFilePath>
   </PropertyGroup>
 
   <!-- THE LINUX NATIVE LOAD PATH lives in the Foundation package's build folder, because a consumer

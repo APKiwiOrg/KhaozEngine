@@ -15,7 +15,7 @@ internal sealed class ShaderOverrideGpuDevice(IGpuDevice inner, Func<string, str
     Action<GpuPipelineDescription, IGpuPipeline>? pipelineCreated = null,
     Func<GpuComputeProgram, Exception?>? computeRefusal = null,
     Func<GpuShaderProgram, GpuShaderProgram>? programRewrite = null,
-    Action<GpuShaderProgram, IGpuShaderSet>? programCreated = null,
+    Action<GpuShaderProgram, IGpuShaderSet>? shaderCreated = null,
     Func<GpuShaderProgram, (string Vertex, string Fragment)?>? originalStages = null) : IGpuDevice, IGpuResourceFactory
 {
     public GpuBackendKind Backend => inner.Backend;
@@ -78,7 +78,7 @@ internal sealed class ShaderOverrideGpuDevice(IGpuDevice inner, Func<string, str
         var shaders = originalStages?.Invoke(selected) is { } original
             ? inner.Factory.CreateShadersFromSpirv(original.Vertex, original.Fragment)
             : inner.Factory.CreateShaders(selected);
-        programCreated?.Invoke(selected, shaders);
+        shaderCreated?.Invoke(selected, shaders);
         return shaders;
     }
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => inner.Factory.CreateComputeShaderFromSpirv(rewrite(source));

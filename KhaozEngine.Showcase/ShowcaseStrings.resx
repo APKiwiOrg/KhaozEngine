@@ -135,7 +135,7 @@
   <data name="Input.LastSfx" xml:space="preserve"><value>Last SFX</value></data>
   <data name="Input.Gamepad" xml:space="preserve"><value>Gamepad</value></data>
   <data name="Input.Clipboard" xml:space="preserve"><value>Clipboard</value></data>
-  <data name="Input.Keys" xml:space="preserve"><value>Drag the box  Tap  Long-press resets  Space pause  1/2/3 speed  Z blip  X 3D thud  C/V clipboard</value></data>
+  <data name="Input.Keys" xml:space="preserve"><value>Drag the box  Tap  Long-press resets  Space pause  1/2/3 speed  M music  Z blip  X 3D thud  C/V clipboard</value></data>
   <data name="Screens.Intro" xml:space="preserve"><value>Screens stack: modals freeze what is beneath, overlays show it through a scrim.</value></data>
   <data name="Screens.Settings" xml:space="preserve"><value>Settings dialog</value></data>
   <data name="Screens.SettingsCaption" xml:space="preserve"><value>A modal dialog with keyboard and gamepad focus</value></data>

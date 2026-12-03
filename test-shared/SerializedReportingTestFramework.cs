@@ -32,6 +32,10 @@ public sealed class SerializedReportingTestFramework : XunitTestFramework
         protected override async void RunTestCases(IEnumerable<IXunitTestCase> testCases, IMessageSink executionMessageSink,
             ITestFrameworkExecutionOptions executionOptions)
         {
+#if KE_VULKAN_SUITE_SERIALIZED_REPORTING
+            testCases = Gpu.VulkanSuiteFramework.Capture(
+                System.IO.Path.GetFileNameWithoutExtension(TestAssembly.Assembly.AssemblyPath), testCases);
+#endif
             using var runner = new Runner(TestAssembly, testCases, DiagnosticMessageSink, executionMessageSink, executionOptions);
             await runner.RunAsync();
         }

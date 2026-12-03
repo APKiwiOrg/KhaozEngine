@@ -56,8 +56,9 @@ namespace KhaozEngine.Tests.Render3D
 
         [Theory]
         [MemberData(nameof(AllPrimitives))]
-        public void Primitive_Vertex_Colors_Are_White(GltfMesh mesh)
+        public void Primitive_Vertex_Colors_Are_White(string primitive)
         {
+            GltfMesh mesh = CreatePrimitive(primitive);
             Assert.NotEmpty(mesh.Vertices);
             foreach (var v in mesh.Vertices)
                 Assert.Equal(Vector4.One, v.Color);
@@ -67,8 +68,9 @@ namespace KhaozEngine.Tests.Render3D
 
         [Theory]
         [MemberData(nameof(AllPrimitives))]
-        public void Primitive_Uvs_Are_Within_Unit_Square(GltfMesh mesh)
+        public void Primitive_Uvs_Are_Within_Unit_Square(string primitive)
         {
+            GltfMesh mesh = CreatePrimitive(primitive);
             Assert.NotEmpty(mesh.Vertices);
             foreach (var v in mesh.Vertices)
             {
@@ -79,16 +81,18 @@ namespace KhaozEngine.Tests.Render3D
 
         [Theory]
         [MemberData(nameof(AllPrimitives))]
-        public void Primitive_IndexCount_Divisible_By_3(GltfMesh mesh)
+        public void Primitive_IndexCount_Divisible_By_3(string primitive)
         {
+            GltfMesh mesh = CreatePrimitive(primitive);
             Assert.NotEmpty(mesh.Indices);
             Assert.Equal(0, mesh.Indices.Length % 3);
         }
 
         [Theory]
         [MemberData(nameof(AllPrimitives))]
-        public void Primitive_Indices_Are_All_In_Range(GltfMesh mesh)
+        public void Primitive_Indices_Are_All_In_Range(string primitive)
         {
+            GltfMesh mesh = CreatePrimitive(primitive);
             Assert.NotEmpty(mesh.Indices);
             foreach (var idx in mesh.Indices)
                 Assert.InRange(idx, 0, mesh.Vertices.Length - 1);
@@ -96,8 +100,9 @@ namespace KhaozEngine.Tests.Render3D
 
         [Theory]
         [MemberData(nameof(AllPrimitives))]
-        public void Primitive_Normals_Are_Unit_Length(GltfMesh mesh)
+        public void Primitive_Normals_Are_Unit_Length(string primitive)
         {
+            GltfMesh mesh = CreatePrimitive(primitive);
             Assert.NotEmpty(mesh.Vertices);
             foreach (var v in mesh.Vertices)
                 Assert.Equal(1f, v.Normal.Length(), 3);
@@ -467,14 +472,18 @@ namespace KhaozEngine.Tests.Render3D
             (nameof(MeshPrimitives.Plane), () => MeshPrimitives.Plane()),
         ];
 
-        // Every shipped factory, guarded by CanonicalCasesCoverEveryPrimitiveFactory, plus the parameters that
-        // change the generated topology.
+        static readonly (string Name, Func<GltfMesh> Build)[] PrimitiveVariants =
+        [
+            ("UncappedCylinder", () => MeshPrimitives.Cylinder(capped: false)),
+            ("UncappedCone", () => MeshPrimitives.Cone(capped: false)),
+            ("SubdividedPlane", () => MeshPrimitives.Plane(2f, 3f, 4, 5)),
+        ];
+
         public static System.Collections.Generic.IEnumerable<object[]> AllPrimitives() =>
-            PrimitiveFactories.Select(factory => factory.Build())
-                .Append(MeshPrimitives.Cylinder(capped: false))
-                .Append(MeshPrimitives.Cone(capped: false))
-                .Append(MeshPrimitives.Plane(2f, 3f, 4, 5))
-                .Select(mesh => new object[] { mesh });
+            PrimitiveFactories.Concat(PrimitiveVariants).Select(factory => new object[] { factory.Name });
+
+        static GltfMesh CreatePrimitive(string name) =>
+            PrimitiveFactories.Concat(PrimitiveVariants).Single(factory => factory.Name == name).Build();
 
         [Fact]
         public void CanonicalCasesCoverEveryPrimitiveFactory()
@@ -488,9 +497,9 @@ namespace KhaozEngine.Tests.Render3D
 
         [Theory]
         [MemberData(nameof(AllPrimitives))]
-        public void Primitive_Winding_Matches_Stored_Normals(GltfMesh mesh)
+        public void Primitive_Winding_Matches_Stored_Normals(string primitive)
         {
-            AssertWindingMatchesNormals(mesh);
+            AssertWindingMatchesNormals(CreatePrimitive(primitive));
         }
 
         [Fact]

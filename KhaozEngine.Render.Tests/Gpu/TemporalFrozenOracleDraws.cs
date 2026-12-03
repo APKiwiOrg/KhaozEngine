@@ -19,7 +19,7 @@ internal sealed class TemporalFrozenOracleDraws
         string fullscreen = TemporalVisibilityFrozenDClosure.FullscreenVertex;
         return new ShaderOverrideGpuDevice(device, static text => text,
             originalStages: program => original && programs.TryGetValue(program, out string? source) ? (fullscreen, source) : null,
-            programCreated: (program, shaders) =>
+            shaderCreated: (program, shaders) =>
             {
                 if (program.Id.StartsWith("temporal.", StringComparison.Ordinal)
                     || program.Id.StartsWith("temporalFrozen.", StringComparison.Ordinal))

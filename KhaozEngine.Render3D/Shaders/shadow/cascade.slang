@@ -102,23 +102,45 @@ float4 fragmentMain(CascadeVaryings input) : SV_Target0
     float alpha = Albedo.Sample(Samp, input.uv).a;
 #elif !defined(KHAOZ_SKINNED)
     if (input.cut.w > 0.5 && interiorCut(InteriorCut, U.InteriorCutWindow, U.InteriorCutHeights, input.cut.xyz))
+    {
         discard;
+        return float4(0.0);
+    }
 #endif
 
 #if defined(KHAOZ_INVERTED)
-    if (!survivesShadowDissolve(input.noisePosition, input.dissolve.x, input.complement, true)) discard;
+    if (!survivesShadowDissolve(input.noisePosition, input.dissolve.x, input.complement, true))
+    {
+        discard;
+        return float4(0.0);
+    }
 #else
-    if (!survivesShadowDissolve(input.noisePosition, input.dissolve.x, input.complement, false)) discard;
+    if (!survivesShadowDissolve(input.noisePosition, input.dissolve.x, input.complement, false))
+    {
+        discard;
+        return float4(0.0);
+    }
 #endif
 
 #if defined(KHAOZ_CUTOUT)
     if (input.cut.w > 0.5 && interiorCut(InteriorCut, U.InteriorCutWindow, U.InteriorCutHeights, input.cut.xyz))
+    {
         discard;
+        return float4(0.0);
+    }
 #if defined(KHAOZ_INVERTED)
     // Keep TEXCOORD3 live ahead of the cutout inputs for FXC.
-    if (input.cutoff > 0.0 && alpha < input.cutoff + input.complement * 1e-30) discard;
+    if (input.cutoff > 0.0 && alpha < input.cutoff + input.complement * 1e-30)
+    {
+        discard;
+        return float4(0.0);
+    }
 #else
-    if (input.cutoff > 0.0 && alpha < input.cutoff) discard;
+    if (input.cutoff > 0.0 && alpha < input.cutoff)
+    {
+        discard;
+        return float4(0.0);
+    }
 #endif
 #endif
 #endif

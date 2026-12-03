@@ -111,12 +111,12 @@ What it owns today:
   `FallbackFailure` so neither stack has to be reconstructed from a log. When the request never threw,
   `InnerException` is the same object as `FallbackFailure`. A backend NAMED outright never reaches
   it: naming one turns fallback off, so its failure propagates alone.
-- **`GpuThreadingCaps` / `GpuThreadingDiagnostics`** (17.22.0) - the graphics driver's multi-threading
-  capabilities, on **Direct3D11 only**: `DriverCommandLists` and `DriverConcurrentCreates`, read straight off the
-  live device with `ID3D11Device::CheckFeatureSupport` (`D3D11_FEATURE_THREADING`) and surfaced on
-  `GpuDeviceContext.ThreadingCaps` (and `AppWindow.ThreadingCaps`). `GpuThreadingDiagnostics.Describe` renders the
-  value, `ShouldWarn` says whether it is the bad case, and `EmulatedCommandListsWarning` is the wording the engine
-  logs. All three are pure, so a game's debug overlay shows exactly what the log says.
+- **`GpuThreadingCaps` / `GpuThreadingDiagnostics`** (17.22.0) - the backend reports
+  `DriverCommandLists` and `DriverConcurrentCreates` on `GpuDeviceContext.ThreadingCaps`
+  and `AppWindow.ThreadingCaps`. Direct3D11 reads them through `D3D11_FEATURE_THREADING`.
+  The headless native Vulkan candidate reports driver command lists and leaves concurrent
+  creation unadvertised. It supports completion fences and reports timestamp queries unavailable.
+  `GpuThreadingDiagnostics` formats the value and identifies the Direct3D11 emulation warning.
   - **Why it exists.** A driver reporting `DriverCommandLists=FALSE` cannot build deferred-context command lists,
     so the D3D11 runtime emulates them by recording every call into a token stream and replaying it. That is a
     fixed cost on every recorded command, and the deleted Veldrid incumbent added an extra
@@ -279,6 +279,11 @@ What it owns today:
   or zero when unknown. Vulkan intersects `maxImageDimension2D`, `maxFramebufferWidth` and
   `maxFramebufferHeight`. Metal uses the Mac-family guarantee of 16384 and Direct3D 11 the feature-level
   11 guarantee of 16384. Optional larger-target paths fall back when the limit is unknown or exceeded.
+  `AttachmentUsages` reports exact single-sample attachment usage combinations by `GpuPixelFormat`.
+  Use `GetAttachmentUsages(format)` to check the complete usage you need. Each entry is one supported
+  combination drawn from `RenderTarget`, `RenderTarget | Sampled`, `DepthStencil` or `DepthStencil | Sampled`.
+  The flags in an entry work together. An empty list means the format supports no attachment
+  combination. When the query returns null, follow the provider's usual allocation or fallback path.
   `MaxStorageBufferRangeBytes` is the maximum admitted whole storage
   binding in bytes, or zero when unknown. Vulkan retains `maxStorageBufferRange` from the selected
   physical device. Direct3D 11 folds its adapter-dependent resource guarantee with the full raw-view
@@ -674,6 +679,16 @@ there on `build` and on a rid-agnostic `publish`, no-op on Windows, macOS and `p
 because `Foundation` is not in this package's dependency closure, so a project that references this one and no
 umbrella would otherwise get nothing. One physical rule file, so the two copies cannot drift.
 
+## Native Vulkan vertex input
+
+The candidate matches the compiled vertex entry point's inputs to layout attributes by
+location and numeric class. Only matched streams need a vertex buffer bind. The candidate
+checks non-indexed vertex windows and instance windows against the bound streams.
+
+Every index in an indexed draw, plus the signed base vertex, must select valid elements from
+the bound per-vertex streams. The same contract applies to GPU-written index data. Use the
+draw's first index to select a subrange of the index buffer.
+
 ## Refusals
 
 `GpuBackendProviderMissingException`, `GpuBackendRetiredException` and `GpuNoUsableBackendException`
@@ -706,6 +721,15 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `GpuBackendCreationArgumentException`, `GpuBackendCreationRefusal.ForeignDiagnosticSettings` | Refuses headless creation with diagnostic settings not owned by the requested backend. | `ParamName`, `ExpectedBackend`, `ActualType` |
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.FramebufferNotBound` | Refuses a framebuffer-dependent command when no framebuffer is bound. | `Command` |
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.DepthAttachmentMissing` | Refuses a depth clear when the bound framebuffer declares no depth attachment. | `Command` |
+| `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.PipelineOutputsIncompatible` | Refuses a native Vulkan candidate draw when pipeline and framebuffer outputs differ. | `Command`, `PipelineColourCount` and `FramebufferColourCount` for a count mismatch, or `ColourAttachmentIndex`, `PipelineFormat` and `FramebufferFormat` for a format mismatch. The index is null for depth and the format is null for an absent attachment. |
+| `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.AttachmentSampled` | Refuses a native Vulkan candidate draw that samples an attachment of its bound framebuffer. | `Command`, `Slot`, `Binding` |
+| `GpuRecordingStateException`, `GpuRecordingStateRefusal.ResourceSetNotBound` | Refuses a native Vulkan candidate draw with a required resource set missing. | `Backend`, `Command`, `Slot` |
+| `GpuRecordingStateException`, `GpuRecordingStateRefusal.ResourceSetIncompatible` | Refuses a native Vulkan candidate draw with an incompatible resource-set layout. | `Backend`, `Command`, `Slot` |
+| `GpuRecordingStateException`, `GpuRecordingStateRefusal.VertexBufferNotBound` | Refuses a native Vulkan candidate draw with a required vertex input slot unbound. | `Backend`, `Command`, `Slot` |
+| `GpuRecordingStateException`, `GpuRecordingStateRefusal.IndexBufferNotBound` | Refuses a native Vulkan candidate indexed draw with no index buffer. | `Backend`, `Command` |
+| `GpuRecordingStateException`, `GpuRecordingStateRefusal.VertexFetchOutOfRange` | Refuses a native Vulkan candidate draw whose non-indexed vertex or instance window exceeds its stream. | `Backend`, `Command`, `Slot` |
+| `GpuRecordingStateException`, `GpuRecordingStateRefusal.ValidationSinkReentry` | Refuses same-thread reentry or teardown of a device with busy validation delivery from a sink. | `Backend`, `Command` |
+| `ShaderValidationException`, `ShaderValidationRefusal.VertexInputMissing` or `VertexInputTypeMismatch` | Refuses native Vulkan graphics pipeline creation if a vertex input is missing or has the wrong numeric class. | `Label`, `Stage`, `Location` |
 | `GpuDynamicBindingException`, `GpuDynamicBindingRefusal.DynamicElementMissing` | Refuses a nonzero dynamic offset on a set with no dynamic layout element, on all three native backends. | `ParamName`, `Backend`, `Set`, `DynamicOffset` |
 | `GpuCompiledShaderUnsupportedException`, `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` | Refuses compiled graphics or compute when the factory inherits the default `CreateShaders` or `CreateComputeShader` implementation. | `ProgramId`, `Variant` (empty for the default variant), `FactoryType` |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleCorrupt` | Refuses a shader bundle that is not JSON or has a malformed field, a resource kind that is not a `GpuResourceKind` member name or a repeated program variant. Also refuses a program whose bindings in a set do not run from 0 without a gap, or that puts two bindings on one set and binding. | `Label` (the bundle origin or resource name) and `InnerException` for a malformed bundle. For a program's bindings, `Label` (the program id), `Set` and `Binding` (the first binding out of place in set then binding order). |
@@ -756,7 +780,14 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalResourceUseListMissing` | Refuses a cross-compiled Metal stage with no resource-use list. | `Label`, `Stage` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalSetIndexInvalid` | Refuses an emitted resource use naming an undeclared set. | `Label`, `Stage`, `Set`, `LayoutCount`, `Binding` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalVertexBufferCollision` | Refuses a reflected vertex resource buffer colliding with vertex stream indices. | `Label`, `Set`, `Binding`, `ArgumentIndex`, `StreamCount`, `LowestStreamIndex`, `BufferTableSize`, `Policy` |
-| `ShaderValidationArgumentException`, `ShaderValidationRefusal.SpirvLengthInvalid` | Refuses an empty or unaligned SPIR-V module at Vulkan cache admission. | `ParamName`, `ByteLength`, `WordBytes` |
+| `ShaderValidationArgumentException`, `ShaderValidationRefusal.SpirvLengthInvalid` | Refuses an incomplete five-word SPIR-V header or a partial word before Vulkan rewriting or module creation. | `ParamName`, `ByteLength`, `WordBytes` |
+| `ShaderValidationArgumentException`, `ShaderValidationRefusal.ProgramStageMismatch` | Refuses a typed stage in the wrong position in a native program. | `Stage`, `ExpectedStage` |
+| `ShaderValidationArgumentException`, `ShaderValidationRefusal.ShaderPayloadKindUnknown` or `ShaderPayloadKindsMismatch` | Refuses an unknown native payload kind or different kinds in the two graphics stages. | `Stage`, `RejectedValue`, plus `ExpectedPayloadKind` for a mismatch |
+| `ShaderValidationArgumentException`, `ShaderValidationRefusal.MslSourceInvalid` or `ShaderEntryPointInvalid` | Refuses empty, invalid UTF-8 or NUL-containing MSL source or entry names, and overlong entry names. | `Stage`, `ByteLength` |
+| `ShaderValidationArgumentException`, `ShaderValidationRefusal.ShaderPrecisionFlagInvalid` | Refuses a native shader precision flag outside the binary range. | `Stage`, `RejectedValue` |
+| `ShaderValidationArgumentException`, `ShaderValidationRefusal.WorkgroupDimensionInvalid` | Refuses a zero workgroup dimension or the dimension that makes the cumulative product exceed `UInt32.MaxValue`. | `Stage`, `WorkgroupAxis` (zero-based), `RejectedValue` |
+| `ShaderValidationArgumentException`, `ShaderValidationRefusal.ShaderBindingKindInvalid`, `ShaderBindingVisibilityInvalid` or `ShaderBindingSlotDuplicate` | Refuses an unknown resource kind, incompatible stage visibility or a repeated logical slot. | `Stage` (binding visibility), `Set`, `Binding`, `ResourceKind` |
+| `ShaderValidationArgumentException`, `ShaderValidationRefusal.MetalBindingNamespaceMismatch` or `MetalBindingIndexDuplicate` | Refuses a Metal argument namespace that conflicts with the resource kind or an index repeated within that namespace. These checks apply to MSL payloads. | `Stage` (binding visibility), `Set`, `Binding`, `ResourceKind`, `MetalNamespace`, `MetalIndex` |
 | `ShaderValidationRangeException`, `ShaderValidationRefusal.MetalVertexStreamCountInvalid` | Refuses a vertex stream count outside the Metal argument table capacity. | `ParamName`, `ActualValue`, `Label`, `StreamCount`, `BufferTableSize` |
 | `ShaderValidationException`, `ShaderValidationRefusal.ReflectionResourceKindUnsupported` | Refuses a reflected resource kind absent from the GPU contract mirror. | `Label`, `NativeResourceKind`, `SourceDeclaration` |
 | `ShaderValidationException`, `ShaderValidationRefusal.ReflectionVertexFormatUnsupported` | Refuses a reflected vertex input format absent from the GPU contract mirror. | `Label`, `NativeBaseType`, `ComponentCount` |
@@ -764,6 +795,9 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `ShaderValidationException`, `ShaderValidationRefusal.SpirvLengthInvalid` | Refuses bytes that cannot form the required SPIR-V word or module layout. | `Label`, `ByteLength`, `MinimumHeaderBytes`, `WordBytes` |
 | `ShaderValidationException`, `ShaderValidationRefusal.SpirvMagicInvalid` | Refuses a SPIR-V module with the wrong magic number. | `Label`, `ActualMagic`, `ExpectedMagic` |
 | `GpuResourceSetException`, `GpuResourceSetRefusal.BufferWindowOutsideResource` | Refuses a binding window that does not fit within the buffer. | `ParamName`, `ElementName`, `Binding`, `RangeOffset`, `RangeBytes`, `BufferBytes` |
+| `GpuResourceSetException`, `GpuResourceSetRefusal.BufferUsageMissing` | Refuses a buffer without the descriptor's required usage. | `ParamName`, `ElementName`, `Binding`, `ResourceKind`, `ActualBufferUsage`, `RequiredBufferUsage` |
+| `GpuResourceSetException`, `GpuResourceSetRefusal.BufferOffsetMisaligned` | Refuses a buffer offset that is not aligned for its descriptor. | `ParamName`, `ElementName`, `Binding`, `ResourceKind`, `RangeOffset`, `RangeBytes`, `BufferBytes`, `RequiredOffsetAlignment` |
+| `GpuResourceSetException`, `GpuResourceSetRefusal.BufferWindowExceedsDescriptorLimit` | Refuses a window larger than the adapter allows in a descriptor. | `ParamName`, `ElementName`, `Binding`, `ResourceKind`, `RangeOffset`, `RangeBytes`, `BufferBytes`, `MaximumRangeBytes` |
 | `GpuResourceSetException`, `GpuResourceSetRefusal.NativeHandleMissing` | Refuses a set resource whose native handle was already released. | `ParamName`, `ElementName`, `Binding`, `ResourceKind`, `NativeHandleKind` |
 | `GpuResourceSetException`, `GpuResourceSetRefusal.ResourceCountMismatch` | Refuses a set whose resource count differs from its layout. | `ParamName`, `DeclaredCount`, `SuppliedCount` |
 | `GpuResourceSetException`, `GpuResourceSetRefusal.ResourceKindMismatch` | Refuses a resource whose type does not match the layout element. | `ParamName`, `ElementName`, `Binding`, `ResourceKind`, `ActualType`, `ExpectedType` |
@@ -778,10 +812,14 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `GpuFramebufferException`, `GpuFramebufferRefusal.AttachmentShapeMismatch` | Refuses attachments that do not share one size and sample count. | `Attachment`, `Width`, `Height`, `SampleCount`, `ExpectedWidth`, `ExpectedHeight`, `ExpectedSampleCount` |
 | `GpuFramebufferException`, `GpuFramebufferRefusal.AttachmentViewMissing` | Refuses an attachment with no required native render view. | `ParamName`, `Attachment`, `ActualUsage`, `RequiredUsage`, `IsStaging`, `NativeHandleKind` |
 | `GpuFramebufferException`, `GpuFramebufferRefusal.NoAttachments` | Refuses a framebuffer with no colour or depth attachment. | `ParamName`, `ColourAttachmentCount`, `HasDepth` |
+| `GpuFramebufferException`, `GpuFramebufferRefusal.ColourAttachmentCountExceeded` | Refuses a framebuffer above the colour attachment limit. | `ParamName`, `ColourAttachmentCount`, `MaxColourAttachmentCount` |
+| `GpuFramebufferException`, `GpuFramebufferRefusal.DuplicateAttachment` | Refuses a framebuffer with a repeated texture. | `ParamName`, `AttachmentIndex`, `AttachmentToken` |
+| `GpuFramebufferException`, `GpuFramebufferRefusal.ExtentExceeded` | Refuses a framebuffer whose extent exceeds a device axis limit. | `ParamName`, `Width`, `Height`, the exceeded `MaxWidth` or `MaxHeight` |
 | `GpuPipelineOutputsException`, `GpuPipelineOutputsRefusal.BlendCountMismatch` | Refuses a graphics pipeline whose blend state count differs from its colour outputs. | `ParamName`, `DeclaredBlendCount`, `ColourOutputCount`, `PipelineKind` |
 | `GpuResourceLayoutException`, `GpuResourceLayoutRefusal.DynamicOffsetUnsupportedForKind` | Refuses a dynamic offset on a resource kind the backend cannot rebase. | `ParamName`, `Backend`, `ElementName`, `Binding`, `ResourceKind` |
 | `GpuTextureTransferArgumentException`, `GpuTextureTransferRefusal.MipChainRequired` | Refuses mip generation without a real texture and multiple mip levels. | `ParamName`, `MipLevels`, `IsStaging`, `NativeHandleMissing` |
 | `GpuTextureTransferArgumentException`, `GpuTextureTransferRefusal.ResolveShapeMismatch` | Refuses a multisample resolve whose source or destination is not a compatible attachment. | `ParamName`, `SourceSampleCount`, `DestinationSampleCount`, `SourceWidth`, `SourceHeight`, `DestinationWidth`, `DestinationHeight`, `SourceFormat`, `DestinationFormat`, `SourceIsStaging`, `DestinationIsStaging` |
+| `GpuTextureTransferArgumentException`, `GpuTextureTransferRefusal.MultisampledTransferImage` | Refuses a transfer between a staging buffer or CPU payload and a multisampled image. | `ParamName`, `SourceSampleCount`, `DestinationSampleCount` |
 | `GpuTextureTransferArgumentException`, `GpuTextureTransferRefusal.TextureShapeMismatch` | Refuses a whole-texture copy between incompatible shapes. | `ParamName`, `SourceWidth`, `SourceHeight`, `SourceFormat`, `SourceMipLevels`, `SourceArrayLayers`, `DestinationWidth`, `DestinationHeight`, `DestinationFormat`, `DestinationMipLevels`, `DestinationArrayLayers` |
 | `GpuSwapchainCopyArgumentException`, `GpuSwapchainCopyRefusal.ColourAttachmentCount` | Refuses a swapchain source without exactly one colour attachment. | `ParamName`, `ColourAttachmentCount` |
 | `GpuSwapchainCopyArgumentException`, `GpuSwapchainCopyRefusal.DestinationShapeMismatch` | Refuses a swapchain copy destination whose complete texture shape differs. | `ParamName`, `SourceWidth`, `SourceHeight`, `SourceFormat`, `DestinationWidth`, `DestinationHeight`, `DestinationFormat`, `DestinationMipLevels`, `DestinationSampleCount` |
@@ -800,6 +838,7 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `GpuRecordingStateException`, `GpuRecordingStateRefusal.SubmissionWithoutSeal` | submission of a command list without a sealed recording | `Backend`, `Command` |
 | `GpuRecordingStateException`, `GpuRecordingStateRefusal.GraphicsPipelineNotBound` | Draw or DrawIndexed without a graphics pipeline in this recording | `Backend`, `Command` |
 | `GpuRecordingStateException`, `GpuRecordingStateRefusal.ComputePipelineNotBound` | Dispatch without a compute pipeline in this recording | `Backend`, `Command` |
+| `ArgumentOutOfRangeException` | An admitted `Dispatch` exceeds the inclusive backend limit for an axis. Zero is valid and the first failing axis is chosen in X, Y, Z order. | `ParamName` (`groupCountX`, `groupCountY` or `groupCountZ`), `ActualValue` (the rejected `uint` count) |
 | `GpuTimestampStateException`, `GpuTimestampRefusal.BatchNotEnded` | resolving or awaiting a batch that has not ended | `Command`, `Count` |
 | `GpuTimestampStateException`, `GpuTimestampRefusal.BatchNotRecording` | a timestamp write or tail arm before the batch begins | `Command` |
 | `GpuTimestampRangeException`, `GpuTimestampRefusal.FinalIndexRequired` | arming any index except the batch final index | `ParamName`, `ActualValue`, `FinalIndex`, `Count` |
@@ -841,11 +880,15 @@ is required. Messages are developer prose. `ParamName` and `ActualValue` keep th
 |---|---|---|
 | `GpuCopyAlignmentException`, `GpuCopyAlignmentRefusal.UnalignedOffset` | A copy or readback offset not divisible by four | `ParamName`, `ActualValue`, `Context`, `Side`, `AlignmentBytes`, optional `PayloadBytes`, `RecoveryOperation` |
 | `GpuRgbaReadbackException`, `GpuRgbaReadbackRefusal.SourceShapeMismatch` | A whole-source RGBA8 readback with incompatible format, mip count, sample count or dimensions | `ParamName`, `RequestedWidth`, `RequestedHeight`, `SourceWidth`, `SourceHeight`, `SourceFormat`, `SourceMipLevels`, `SourceSampleCount`, `MipReadbackOperation`, `ResolveOperation` |
-| `GpuStagingMapStateException`, `GpuStagingMapRefusal.AlreadyMapped` | A second map while the resource is mapped | `Backend`, `ExistingMode`, `RequestedMode` |
+| `GpuStagingMapStateException`, `GpuStagingMapRefusal.AlreadyMapped` | A map or mapped read while the resource is mapped | `Backend`, `ExistingMode`, `RequestedMode` |
+| `GpuStagingMapStateException`, `GpuStagingMapRefusal.UsedWhileMapped` | A copy, update or submit that uses a staging resource with an open map | `Backend`, `ExistingMode`, `Command` |
 | `GpuStagingMapStateException`, `GpuStagingMapRefusal.NotMapped` | An unmap without an open map | `Backend` |
 | `GpuStagingMapStateException`, `GpuStagingMapRefusal.CompletionNotSignaled` | A fenced read map before completion | `Command` |
 | `GpuStagingMapStateException`, `GpuStagingMapRefusal.MappingMissing` | A Vulkan staging write without mapped backing memory | `Backend` |
 | `GpuStagingMapArgumentException`, `GpuStagingMapRefusal.StagingUsageRequired` | A map or read of a resource without the required staging usage | `ParamName` where previously supplied, `Backend`, `ResourceKind`, `RequiredBufferUsage` or `RequiredTextureUsage` |
+
+The native Vulkan candidate enforces the `UsedWhileMapped` guard. Managed backends leave
+copy, update and submit ordering against an open map to the caller.
 
 The state exception derives from `InvalidOperationException`, the staging and shape argument exceptions
 from `ArgumentException`, and the alignment exception from `ArgumentOutOfRangeException`. A shape's

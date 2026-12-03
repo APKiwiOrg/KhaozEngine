@@ -58,12 +58,12 @@ namespace KhaozEngine.Tests.Gpu
         /// cannot ship a program that nothing compiles.
         /// </summary>
         [Fact]
-        public void EveryShippedGraphicsProgram_SurvivesFxcWithAContiguousSignature()
+        public void EveryHistoricalTemporalGraphicsProgram_SurvivesFxcWithAContiguousSignature()
         {
             if (!KhaozEngineD3D11.IsPlatformSupported) return;   // no d3dcompiler off Windows
 
             var failures = new List<string>();
-            ShippedGraphicsProgram[] programs = ShippedShaderPrograms.GraphicsPrograms().ToArray();
+            ShippedGraphicsProgram[] programs = HistoricalTemporalVisibilityPrograms.GraphicsPrograms().ToArray();
             Assert.NotEmpty(programs);
             foreach (ShippedGraphicsProgram program in programs)
             {
@@ -185,57 +185,6 @@ void main() { Data[gl_GlobalInvocationID.x] = 1.0; }";
 
         // ---- the incidents, device-free on every leg -----------------------------------------------------
 
-        /// <summary>
-        /// THE SHADOW INCIDENT, ASSERTED. Every shadow depth vertex declares the model pass's full instance
-        /// stream and reads only a few of it, so without the sink SPIRV-Cross would drop the rest and hole the
-        /// signature. What is checked is the emitted HLSL's own input semantics, so this holds on macOS and Linux
-        /// too and the sink cannot be removed anywhere without a red test.
-        /// </summary>
-        [Theory]
-        [InlineData("FoliageDepth")]
-        [InlineData("FoliageDepthCutout")]
-        public void TheShadowVertexSink_KeepsTheEmittedInputSignatureGapFree(string programName)
-        {
-            ShippedGraphicsProgram program = Program(programName);
-            CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
-                program.VertexGlsl, program.FragmentGlsl, programName);
-
-            uint[] inputs = Semantics(pair.VertexSource, "SPIRV_Cross_Input");
-
-            Assert.NotEmpty(inputs);
-            AssertContiguousFromZero(inputs, programName + " vertex inputs",
-                "The negligible-but-live sink in ShaderSources.Shadow.cs is what keeps this contiguous: it reads "
-                + "every declared input with a 1e-30 weight so SPIRV-Cross cannot drop one. Removing it holes the "
-                + "signature, and a holed signature is what corrupted WARP so the main model and splat passes "
-                + "rendered no colour at all.");
-        }
-
-        /// <summary>
-        /// THE SAME RULE ON THE DEPTH FRAGMENTS THAT READ MORE THAN THE DEPTH (issues #15 and #387). The cutout
-        /// fragments read six interpolants and the inverted one has no use of its own for location 3, so without
-        /// its 1e-30 sink SPIRV-Cross would drop it and leave locations 4 and 5 above a hole. Every fragment input
-        /// must be gap-free from 0 and match a vertex output at the same index, as on the terrain pair below.
-        /// </summary>
-        [Theory]
-        [InlineData("FoliageDepth")]
-        [InlineData("FoliageDepthCutout")]
-        public void TheShadowDepthFragments_ReadAGapFreeInterpolantPrefix(string programName)
-        {
-            ShippedGraphicsProgram program = Program(programName);
-            CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
-                program.VertexGlsl, program.FragmentGlsl, programName);
-
-            uint[] vertexOutputs = Semantics(pair.VertexSource, "SPIRV_Cross_Output");
-            uint[] fragmentInputs = Semantics(pair.FragmentSource, "SPIRV_Cross_Input");
-
-            Assert.NotEmpty(fragmentInputs);
-            AssertContiguousFromZero(fragmentInputs, programName + " fragment inputs",
-                "Every interpolant a shadow depth fragment declares must be read, with a 1e-30 sink where the "
-                + "fragment has no other use for it (ShaderSources.Shadow.cs), or FXC/WARP reads the ones above the "
-                + "hole as garbage.");
-            Assert.All(fragmentInputs, index => Assert.Contains(index, vertexOutputs));
-        }
-
         [Fact]
         public void TheOverlayMeshVertexSink_KeepsTheEmittedInputSignatureGapFree()
         {
@@ -249,19 +198,12 @@ void main() { Data[gl_GlobalInvocationID.x] = 1.0; }";
                 .Where(input => input.Name == "TEXCOORD").Select(input => input.Index).ToArray());
         }
 
-        /// <summary>
-        /// THE CATALOG-WIDE SWEEP. The three named cases above pin history: shadow, terrain and overlay mesh are
-        /// the specific programs that already holed a signature, each with its own fix and its own regression
-        /// test. This sweep is for the next one: it walks every program in <c>ShippedShaderPrograms</c>
-        /// rather than only the three with a named incident, so a future program's holed signature is caught here
-        /// instead of needing the path-gated Windows FXC leg to find it, the way the overlay mesh's own hole was
-        /// first caught only on that leg's first run.
-        /// </summary>
+        /// <summary>Checks that the archived temporal GLSL keeps contiguous HLSL vertex semantics.</summary>
         [Fact]
         public void EveryCatalogProgram_EmitsAGapFreeVertexInputSignature()
         {
             var failures = new List<string>();
-            ShippedGraphicsProgram[] programs = ShippedShaderPrograms.GraphicsPrograms().ToArray();
+            ShippedGraphicsProgram[] programs = HistoricalTemporalVisibilityPrograms.GraphicsPrograms().ToArray();
             Assert.NotEmpty(programs);
             foreach (ShippedGraphicsProgram program in programs)
             {
@@ -310,10 +252,6 @@ void main() { oColor = vec4(vUv, 0, 1); }";
         }
 
         // ---- helpers -------------------------------------------------------------------------------------
-
-        internal static ShippedGraphicsProgram Program(string name)
-            => ShippedShaderPrograms.GraphicsPrograms()
-                .Single(p => string.Equals(p.Name, name, StringComparison.Ordinal));
 
         // The TEXCOORD indices declared inside one of SPIRV-Cross's generated stage-interface structs, sorted.
         // A text read of the EMITTED HLSL rather than a reflection of the compiled DXBC, deliberately: the

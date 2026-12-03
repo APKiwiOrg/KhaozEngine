@@ -263,32 +263,62 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(3, fixture.Modules.DistinctModuleCount);
         }
 
-        // ---- the one refusal above the driver ------------------------------------------------------------
-
-        /// <summary>
-        /// A BYTE LENGTH THAT IS NOT A WHOLE NUMBER OF WORDS IS REFUSED BEFORE THE DRIVER SEES IT.
-        /// <c>vkCreateShaderModule</c> reads <c>codeSize</c> in bytes and <c>pCode</c> as a <c>uint*</c>, so a
-        /// misaligned length makes the ICD read past the end of the buffer, which is a crash with no useful stack
-        /// rather than an error. It sits on the CACHE rather than on the native seam precisely so it can be
-        /// asserted here, with no loader, which is the same division every other subsystem in this package uses.
-        /// </summary>
         [Theory]
         [InlineData(0)]
         [InlineData(1)]
         [InlineData(7)]
-        public void ASpirvBlobThatIsNotAWholeNumberOfWords_IsRefused(int length)
+        [InlineData(4)]
+        [InlineData(21)]
+        public void ShaderModuleCacheRejectsIncompleteSpirv(int length)
         {
             var api = new FakeVulkanShaderApi();
             var cache = new VulkanShaderModuleCache(api);
+            var program = GpuShaderBundle.FromAssembly(typeof(GpuShaderProgram).Assembly).Get("scaledCopy");
 
-            ShaderValidationArgumentException ex = Assert.Throws<ShaderValidationArgumentException>(() => cache.GetOrCreate(new byte[length]));
-
-            Assert.IsAssignableFrom<ArgumentException>(ex);
-            Assert.Equal(ShaderValidationRefusal.SpirvLengthInvalid, ex.Reason);
-            Assert.Equal("spirv", ex.ParamName);
-            Assert.Equal(length, ex.ByteLength);
-            Assert.Equal(4, ex.WordBytes);
+            AssertSpirvLengthRefused(length, () => cache.GetOrCreate(new byte[length]));
             Assert.Empty(api.Created);
+            Assert.NotEqual(0ul, cache.GetOrCreate(program.Vertex.Spirv.Span));
+        }
+
+        [Theory]
+        [InlineData(4, true)]
+        [InlineData(21, false)]
+        public void CompiledShaderValidationPrecedesRewritingAndModuleCreation(int length, bool invalidVertex)
+        {
+            var cache = new VulkanShaderModuleCache(new FakeVulkanShaderApi());
+            var source = GpuShaderBundle.FromAssembly(typeof(GpuShaderProgram).Assembly).Get("scaledCopy");
+            var stage = invalidVertex ? source.Vertex : source.Fragment;
+            var malformed = new GpuShaderStageCode(stage.EntryPoint, stage.Spirv[..length], stage.Msl, stage.Hlsl);
+            var invalid = new GpuShaderProgram(source.Id, source.Variant, true,
+                invalidVertex ? malformed : source.Vertex, invalidVertex ? source.Fragment : malformed, source.Bindings);
+
+            AssertSpirvLengthRefused(length, () => VulkanShaderSet.FromSpirv(cache, invalid));
+            Assert.Equal(0, cache.DistinctModuleCount);
+            using var control = VulkanShaderSet.FromSpirv(cache, source);
+            Assert.NotEqual(0ul, control.VertexModule);
+            Assert.NotEqual(0ul, control.FragmentModule);
+        }
+
+        [Theory]
+        [InlineData(4)]
+        [InlineData(21)]
+        public void PreciseSpirvRewriteRefusesIncompleteWordsBeforeParsing(int length)
+        {
+            var program = GpuShaderBundle.FromAssembly(typeof(GpuShaderProgram).Assembly).Get("scaledCopy");
+            var bytes = program.Vertex.Spirv.ToArray();
+
+            AssertSpirvLengthRefused(length, () => SpirvPreciseMath.Declare(bytes[..length]));
+            Assert.True(SpirvPreciseMath.Declare(bytes).Length >= bytes.Length);
+        }
+
+        static void AssertSpirvLengthRefused(int length, Action operation)
+        {
+            var failure = Assert.Throws<ShaderValidationArgumentException>(operation);
+            Assert.IsAssignableFrom<ArgumentException>(failure);
+            Assert.Equal("spirv", failure.ParamName);
+            Assert.Equal(ShaderValidationRefusal.SpirvLengthInvalid, failure.Reason);
+            Assert.Equal(length, failure.ByteLength);
+            Assert.Equal(4, failure.WordBytes);
         }
     }
 }

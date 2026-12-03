@@ -26,9 +26,6 @@ internal static partial class HistoricalTemporalVisibilityPrograms
             .Replace(ShaderSources.TemporalShimmerVisibilityGlsl, string.Empty, StringComparison.Ordinal);
     }
 
-    internal static IEnumerable<ShippedGraphicsProgram> WithShippedGraphicsPrograms()
-        => ShippedShaderPrograms.GraphicsPrograms().Concat(GraphicsPrograms());
-
     internal static string RestoreDecision(string source)
     {
         if (!source.Contains("bool visibilityReleased = false;", StringComparison.Ordinal)) return source;

@@ -18,7 +18,7 @@ namespace KhaozEngine.Windowing
         /// </summary>
         unsafe void WireKeyRepeat()
         {
-            nint glfwWindow = _window.Native?.Glfw ?? 0;
+            nint glfwWindow = SilkWindow.Native?.Glfw ?? 0;
             if (glfwWindow == 0) return;
 
             var glfw = Silk.NET.GLFW.GlfwProvider.GLFW.Value;
@@ -38,7 +38,7 @@ namespace KhaozEngine.Windowing
         /// </summary>
         unsafe void WireTextInput()
         {
-            nint glfwWindow = _window.Native?.Glfw ?? 0;
+            nint glfwWindow = SilkWindow.Native?.Glfw ?? 0;
             if (glfwWindow == 0) return;
 
             var glfw = Silk.NET.GLFW.GlfwProvider.GLFW.Value;

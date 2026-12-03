@@ -27,6 +27,7 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "ao"),
             ("KhaozEngine.Render3D", "decal"),
             ("KhaozEngine.Render3D", "effects"),
+            ("KhaozEngine.Render3D", "foliage"),
             ("KhaozEngine.Render3D", "ground"),
             ("KhaozEngine.Render3D", "model"),
             ("KhaozEngine.Render3D", "ocean"),

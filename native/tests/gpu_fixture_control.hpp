@@ -1,0 +1,142 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+
+struct gpu_fixture_pipeline_info {
+    uint64_t layout;
+    uint32_t dynamic_rendering;
+    uint32_t color_format;
+    uint32_t depth_format;
+    uint32_t stencil_format;
+};
+
+struct gpu_fixture_depth_rendering {
+    float clear_depth;
+    uint32_t clear_stencil;
+    uint32_t depth_layout;
+    uint32_t stencil_layout;
+    uint32_t depth_load;
+    uint32_t stencil_load;
+    uint32_t depth_store;
+    uint32_t stencil_store;
+    bool attachment_live;
+};
+
+struct gpu_fixture_attachment_initialization {
+    std::array<float, 4> color;
+    float depth;
+    uint32_t stencil;
+    uint32_t aspects;
+    uint32_t base_mip;
+    uint32_t mip_count;
+    uint32_t base_layer;
+    uint32_t layer_count;
+};
+
+struct gpu_fixture_buffer_write {
+    uint64_t offset;
+    uint64_t length;
+    bool ordered;
+};
+
+struct gpu_fixture_geometry_lifetime {
+    bool vertex_live;
+    bool index_live;
+};
+
+struct gpu_fixture_mipmap_state {
+    bool live;
+    bool ordered;
+    bool pass_broken;
+    bool adjacent_blits_ordered;
+};
+
+struct gpu_fixture_setup_lifetime {
+    bool clear_recorded;
+    bool upload_recorded;
+    bool submitted;
+    bool live;
+};
+
+enum class gpu_fixture_command : uint8_t {
+    lose_next_submit,
+    fail_next_idle,
+    hold_blocking_wait,
+    await_blocking_wait,
+    release_blocking_wait,
+    report_validation_error,
+    no_devices,
+    reject_adapters,
+    require_sync_validation,
+    require_validation_off,
+    hold_submit,
+    await_submit,
+    release_submit,
+    report_during_submit,
+    release_only_waited_submissions,
+    disable_float_controls,
+    hold_shader_creation,
+    await_shader_creation,
+    release_shader_creation,
+    fail_next_shader_creation,
+    observe_shader_modes,
+    hold_descriptor_allocation,
+    await_descriptor_allocation,
+    release_descriptor_allocation,
+    fail_next_descriptor_free,
+    limit_pipeline_descriptors,
+    disable_bgra8_blending,
+    attachment_profile,
+    observe_next_buffer_write,
+    observe_next_vertex_write,
+    observe_next_index_write,
+    observe_geometry_lifetime,
+    vertex_layout_profile,
+    observe_transfer_source,
+    limit_fragment_storage,
+    deny_linear_mipmap_filter,
+    deny_mip_transfer_chain,
+    observe_mipmap_view,
+    deny_mipmap_blit_source,
+    deny_mipmap_blit_destination,
+    fail_next_device_creation,
+    fail_instance_version,
+    omit_instance_version,
+    limit_instance_version,
+    omit_create_instance,
+    omit_instance_extensions,
+    fail_next_instance_creation,
+    omit_instance_layers,
+    lose_next_counter_read,
+    hold_compute_recording,
+    await_compute_recording,
+    release_compute_recording,
+    limit_compute_dynamic_uniforms,
+    limit_compute_stage_images,
+    limit_compute_layout_images,
+    observe_setup_texture,
+    observe_upload_target,
+    enable_legacy_dispatch,
+    disable_legacy_dispatch,
+    portability_bias_on,
+    portability_bias_off,
+    deny_sampled_storage_combination,
+    deny_cube_arrays,
+    hold_setup_end,
+    await_setup_end,
+    release_setup_end,
+    hold_staging_destroy,
+    await_staging_destroy,
+    release_staging_destroy,
+    hold_staging_map,
+    await_staging_map,
+    release_staging_map,
+    allow_null_device_lookups,
+    permit_sampled_storage_queries,
+    advertise_four_samples,
+    fail_next_image_creation,
+    fail_next_buffer_creation,
+    witness_recorded_commands,
+    observe_recorded_commands,
+};

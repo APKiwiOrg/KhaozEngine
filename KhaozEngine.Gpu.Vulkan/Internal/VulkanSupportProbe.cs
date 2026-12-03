@@ -77,9 +77,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <para>
         /// The caller swallows exceptions: the provider contract says the probe must NEVER throw, because "we
         /// could not even ask" and "no" are the same answer to the settings screen and the fallback that consume
-        /// it. The two failures worth a WORDED answer rather than a swallowed exception are caught here, because
-        /// a machine with no loader and a machine with a 1.0 loader are the two most likely "no" answers in the
-        /// fleet and both deserve to say so.
+        /// it. The probe reports the requirement when the loader is missing or below the version floor.
         /// </para>
         /// </summary>
         internal static string? MissingRequirement()
@@ -96,51 +94,38 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 return NoLoaderResolved + " (" + ex.GetType().Name + ": " + ex.Message + ")";
             }
 
-            uint loaderVersion = 0;
-            try
-            {
-                Result versionResult = vk.EnumerateInstanceVersion(ref loaderVersion);
-                if (versionResult != Result.Success)
-                {
-                    return "the Vulkan loader could not report its instance version (vkEnumerateInstanceVersion "
-                        + "returned " + versionResult + ")";
-                }
-            }
-            catch (Exception ex)
-            {
-                // vkEnumerateInstanceVersion is itself a 1.1 entry point, so a loader that does not export it is
-                // a Vulkan 1.0 loader and is three versions below this backend's floor. Caught rather than left
-                // to the provider's blanket catch so the message says which fact was missing.
-                return "the Vulkan loader exposes no vkEnumerateInstanceVersion, which means a 1.0 loader, and "
-                    + "this backend needs 1.3 (" + ex.GetType().Name + ")";
-            }
+            if (!VulkanInstanceVersion.TryQuery(vk, out Result versionResult, out uint loaderVersion, out string? missing))
+                return missing;
+
+            if (versionResult != Result.Success)
+                return VulkanInstanceVersion.QueryFailed((int)versionResult);
 
             if (loaderVersion < VulkanDeviceRequirements.MinimumApiVersion)
-            {
-                return "the Vulkan loader reports instance version "
-                    + VulkanDeviceRequirements.FormatApiVersion(loaderVersion)
-                    + ", below the 1.3 floor this backend is built on";
-            }
+                return VulkanInstanceVersion.BelowFloor(loaderVersion);
 
             // V-N2's clamp, kept in its stated form rather than simplified to the constant. The comparison above
             // already proves which side wins, and writing the min anyway is what keeps this line readable as the
             // decision it implements when somebody moves the floor.
             uint requestedVersion = Math.Min(loaderVersion, VulkanDeviceRequirements.MinimumApiVersion);
-            return MissingRequirementThroughInstance(vk, requestedVersion);
+            if (!VulkanGlobalEntryPoints.TryLoad(vk, out var globals, out missing))
+                return missing;
+
+            return MissingRequirementThroughInstance(vk, globals, requestedVersion);
         }
 
         // The throwaway instance and everything under it. No layers, no extensions: the headless path enables no
         // surface extension (V-N6) and the validation knob is a device-creation concern, so the smallest instance
         // that can enumerate devices is the right one to ask through.
-        static string? MissingRequirementThroughInstance(Vk vk, uint apiVersion)
+        static string? MissingRequirementThroughInstance(Vk vk, VulkanGlobalEntryPoints globals, uint apiVersion)
         {
+            using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.SupportProbe);
             var applicationInfo = new ApplicationInfo(
                 sType: StructureType.ApplicationInfo, apiVersion: apiVersion);
 
             var createInfo = new InstanceCreateInfo(
                 sType: StructureType.InstanceCreateInfo, pApplicationInfo: &applicationInfo);
 
-            Result created = vk.CreateInstance(in createInfo, null, out Instance instance);
+            Result created = globals.CreateInstance(in createInfo, out Instance instance);
             if (created == Result.ErrorIncompatibleDriver)
             {
                 // MACHINE STATE TWO, and the state that turned main red on the plain ubuntu-latest runner (CI run

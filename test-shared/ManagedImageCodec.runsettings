@@ -1,0 +1,7 @@
+<RunSettings>
+  <RunConfiguration>
+    <EnvironmentVariables>
+      <KE_RUNTIME_IMAGE_CODEC>managed</KE_RUNTIME_IMAGE_CODEC>
+    </EnvironmentVariables>
+  </RunConfiguration>
+</RunSettings>

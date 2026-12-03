@@ -75,6 +75,29 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
+        [GpuFact(RequiresCompletionFences = true)]
+        public void A_direct_staging_upload_is_visible_to_a_fenced_read()
+        {
+            using var context = GpuDeviceContext.CreateHeadless();
+            var device = context.GpuDevice;
+            var fenced = Assert.IsAssignableFrom<IGpuFencedReadback>(device);
+            using var staging = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+                Width, Height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Staging));
+            using var commands = device.Factory.CreateCommandList();
+            using var fence = device.Factory.CreateFence();
+            byte[] pattern = Pattern();
+
+            device.UpdateTexture(staging, pattern, 0, 0, Width, Height);
+            commands.Begin();
+            commands.End();
+            device.Submit(commands, fence);
+            device.WaitForIdle();
+
+            MappedData mapped = fenced.MapForRead(staging, fence);
+            try { Assert.Equal(pattern, Destride(mapped)); }
+            finally { device.Unmap(staging); }
+        }
+
         // Every WaitForIdle on the device's timeline, including one that found nothing to wait for. Direct3D 11
         // counts every drain in DrainCount already, so its reading is that.
         static long DrainCalls(IGpuDevice gd) => gd switch

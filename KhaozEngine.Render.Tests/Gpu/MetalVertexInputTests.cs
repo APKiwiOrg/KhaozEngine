@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Metal.Internal.ObjC;
@@ -86,11 +85,10 @@ namespace KhaozEngine.Tests.Gpu
             int programs = 0, vertexBufferEntries = 0, highest = -1;
             string highestProgram = "none";
 
-            foreach (var program in MetalGraphicsCorpus.CurrentPrograms())
+            foreach (var (name, program) in MetalGraphicsCorpus.CurrentPrograms())
             {
-                MetalMslProgram built = program.Program;
-
-                IReadOnlyList<int> indices = MetalVertexPlan.VertexStageBufferIndices(built.Table);
+                MetalShaderIndexTable table = program.Table;
+                IReadOnlyList<int> indices = MetalVertexPlan.VertexStageBufferIndices(table);
                 vertexBufferEntries += indices.Count;
                 programs++;
 
@@ -99,18 +97,18 @@ namespace KhaozEngine.Tests.Gpu
                     // THE LITERAL PROPERTY 8.3 STATES: no index the emission chose reaches 30 downward, so even a
                     // one-stream pipeline built on this program has its stream to itself.
                     Assert.True(index < MetalVertexStreamIndex.ForSlot(0),
-                        $"{program.Name}: the emitted vertex function binds a resource at [[buffer({index})]], "
+                        $"{name}: the emitted vertex function binds a resource at [[buffer({index})]], "
                         + "which is inside the range M-B2 pins vertex streams to.");
 
                     if (index <= highest) continue;
                     highest = index;
-                    highestProgram = program.Name;
+                    highestProgram = name;
                 }
 
                 // And the shipped scheme end to end: two streams is the most any renderer declares (the model
                 // pass's vertex plus instance buffers), so this is the real pipeline shape rather than the
                 // one-stream floor above.
-                MetalVertexPlan.RequireNoCollision(2, built.Table, program.Name);
+                MetalVertexPlan.RequireNoCollision(2, table, name);
             }
 
             int headroom = MetalVertexStreamIndex.LowestIndexFor(0) - 1 - highest;

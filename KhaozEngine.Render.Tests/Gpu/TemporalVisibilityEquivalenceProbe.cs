@@ -106,34 +106,44 @@ void main() {
     /// <summary>A probe drawing <paramref name="hardwareSize"/> squared cases a draw, or
     /// <paramref name="softwareSize"/> squared on a software adapter.</summary>
     internal TemporalVisibilityEquivalenceProbe(int hardwareSize, int softwareSize,
-        string decisionVariant = "", bool qualifyFrozenD = false, bool slowOnly = false)
+        string decisionVariant = "", bool qualifyFrozenD = false, bool slowOnly = false,
+        Action<IGpuDevice>? beforeShader = null)
     {
-        Size = Device.Diagnostics.SoftwareAdapter == true ? softwareSize : hardwareSize;
-        IGpuResourceFactory f = Device.Factory;
-        _uniforms = Own(f.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer)));
-        _caseLayout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
-            new GpuResourceLayoutElement("PrevDepth", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
-            new GpuResourceLayoutElement("LinearClamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
-            new GpuResourceLayoutElement("Probe", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment))));
-        var elements = new List<GpuResourceLayoutElement>();
-        foreach (string name in new[] { "SceneDepth", "MotionTex", "PrevDepth", "KeyShadowVisibility", "PreviousKeyShadowVisibility" })
-            elements.Add(new(name, GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment));
-        elements.Add(new("LinearClamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment));
-        elements.Add(new("Probe", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment));
-        foreach (string name in CaseTargets) elements.Add(new(name, GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment));
-        _layout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(elements.ToArray())));
-        _case = MakeBundled("case", _caseLayout, CaseTargets.Length);
-        _caseTargets = _case.Targets;
-        _d = MakePass("translated D", "", _layout, 2, compiled: TemporalFrozenOraclePrograms.DecisionProgram);
-        if (qualifyFrozenD)
+        try
         {
-            _legacyD = MakePass("legacy D", DSource, _layout, 2);
-            _materializedD = MakePass("materialized D", TemporalVisibilityFrozenDClosure.Decision, _layout, 2,
-                vertex: TemporalVisibilityFrozenDClosure.FullscreenVertex);
+            Size = Device.Diagnostics.SoftwareAdapter == true ? softwareSize : hardwareSize;
+            IGpuResourceFactory f = Device.Factory;
+            _uniforms = Own(f.CreateBuffer(new GpuBufferDescription(80, GpuBufferUsage.UniformBuffer)));
+            _caseLayout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
+                new GpuResourceLayoutElement("PrevDepth", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
+                new GpuResourceLayoutElement("LinearClamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
+                new GpuResourceLayoutElement("Probe", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment))));
+            var elements = new List<GpuResourceLayoutElement>();
+            foreach (string name in new[] { "SceneDepth", "MotionTex", "PrevDepth", "KeyShadowVisibility", "PreviousKeyShadowVisibility" })
+                elements.Add(new(name, GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment));
+            elements.Add(new("LinearClamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment));
+            elements.Add(new("Probe", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment));
+            foreach (string name in CaseTargets) elements.Add(new(name, GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment));
+            _layout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(elements.ToArray())));
+            beforeShader?.Invoke(Device);
+            _case = MakeBundled("case", _caseLayout, CaseTargets.Length);
+            _caseTargets = _case.Targets;
+            _d = MakePass("translated D", "", _layout, 2, compiled: TemporalFrozenOraclePrograms.DecisionProgram);
+            if (qualifyFrozenD)
+            {
+                _legacyD = MakePass("legacy D", DSource, _layout, 2);
+                _materializedD = MakePass("materialized D", TemporalVisibilityFrozenDClosure.Decision, _layout, 2,
+                    vertex: TemporalVisibilityFrozenDClosure.FullscreenVertex);
+            }
+            _production = MakeBundled(slowOnly ? "decisionSlow" : "decision", _layout, 2, decisionVariant);
+            _classifier = MakeBundled("classifier", _layout, 2);
+            _unruled = MakeBundled("unruled", _layout, 2);
         }
-        _production = MakeBundled(slowOnly ? "decisionSlow" : "decision", _layout, 2, decisionVariant);
-        _classifier = MakeBundled("classifier", _layout, 2);
-        _unruled = MakeBundled("unruled", _layout, 2);
+        catch
+        {
+            GpuFixtureRollback.Release(_gpu, _owned);
+            throw;
+        }
     }
 
     Pass MakeBundled(string role, IGpuResourceLayout layout, int targets, string variant = "") =>

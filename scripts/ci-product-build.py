@@ -7,6 +7,7 @@ from pathlib import Path
 import posixpath
 import re
 import runpy
+import subprocess
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -128,11 +129,57 @@ def write_solution(path, selected):
     tree.write(path, encoding='utf-8')
 
 
+def git_lines(*arguments):
+    result = subprocess.run(['git', *arguments], cwd=ROOT, capture_output=True, text=True)
+    return result.stdout.splitlines() if result.returncode == 0 else []
+
+
+def native_comparison_base(pull_request_base, event, reason):
+    if event == 'push':
+        # The pinned scope action exposes the selected passing commit as a seven-character abbreviation.
+        match = re.fullmatch(
+            r'[1-9][0-9]* files? changed since the last passing run \(([0-9a-f]{7})\)\. Segments: .+', reason,
+        )
+        if not match:
+            return None
+        commits = git_lines('rev-parse', f'--disambiguate={match[1]}')
+        if len(commits) != 1:
+            return None
+        base, = commits
+        return base if git_lines('merge-base', base, 'HEAD') == [base] else None
+
+    if not re.fullmatch(r'[0-9a-f]{40}', pull_request_base):
+        return None
+    bases = git_lines('merge-base', '--all', pull_request_base, 'HEAD')
+    return bases[0] if len(bases) == 1 else None
+
+
+def can_reuse_render_native_stage(pull_request_base, event, reason, registered_render_roots):
+    base = native_comparison_base(pull_request_base, event, reason)
+    if base is None:
+        return False
+    trees = git_lines('rev-parse', '--verify', f'{base}:native')
+    if not trees or trees != git_lines('rev-parse', '--verify', 'HEAD:native'):
+        return False
+    directories = sorted(posixpath.dirname(project) for project in registered_render_roots)
+    if not directories:
+        return True
+    scene_paths = [f':(exclude,glob){directory}/Gpu/**' for directory in directories]
+    comparison = subprocess.run(['git', 'diff', '--quiet', base, 'HEAD', '--', *directories, *scene_paths],
+                                cwd=ROOT, capture_output=True)
+    return comparison.returncode == 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('full', choices=('true', 'false'))
     parser.add_argument('segments', help='JSON array emitted by ci-scope')
     parser.add_argument('--solutions', type=Path, help='Write solutions into this directory')
+    parser.add_argument('--include-candidate-gate', action='store_true',
+                        help='Include extra build roots for the Product CI Vulkan candidate gate')
+    parser.add_argument('--native-base', default='', help='Pull request base commit for native stage reuse')
+    parser.add_argument('--scope-event', default='', help='Event passed to the pinned scope action')
+    parser.add_argument('--scope-reason', default='', help='Reason emitted by the pinned scope action')
     args = parser.parse_args()
 
     try:
@@ -146,12 +193,27 @@ def main():
         canonical = {item.attrib['Path'].replace('\\', '/') for item in ET.parse(SOLUTION).iter('Project')}
         outside = set(runpy.run_path(str(ROOT / 'scripts/outside-solution-projects.py'))['outside'](ROOT))
         graph = audit_inventory(manifest, canonical, outside)
+        managed_projects = runpy.run_path(str(ROOT / 'native/scripts/run-managed-tests.py'))['managed_projects']
+        native_projects = set(managed_projects(ROOT))
+        if unknown := native_projects - graph.keys():
+            raise ValueError(f'Registered native test projects missing from the inventory: {sorted(unknown)}')
+        native_projects.update(project for project in graph if project.startswith('native/'))
         valid_rules = audit_rules(manifest, graph, full)
         selected = manifest if full else set(segments)
         tests = sorted({root for name in selected if manifest[name]['role'] == 'test'
                         for root in manifest[name]['roots']})
         build = sorted(canonical | outside if full else {root for name in selected for root in manifest[name]['roots']})
         overlays = sorted(set(selected) & OVERLAYS.keys())
+        candidate, = manifest['compile-vulkan-candidate-tests']['roots']
+        render_roots = set(manifest['render']['roots'])
+        native_selected = bool((native_projects - render_roots).intersection(build) or candidate in build)
+        render = 'render' in selected
+        candidate_gate = full or native_selected or render
+        native_build = full or native_selected or (render and not can_reuse_render_native_stage(
+            args.native_base, args.scope_event, args.scope_reason, render_roots & native_projects,
+        ))
+        if args.include_candidate_gate and candidate_gate:
+            build = sorted(set(build) | {candidate} | render_roots)
         if args.solutions:
             args.solutions.mkdir(parents=True, exist_ok=True)
             write_solution(args.solutions / 'product.slnx', build)
@@ -159,7 +221,7 @@ def main():
             write_solution(args.solutions / 'water.slnx', manifest['water-kernel']['roots'])
         print(json.dumps({'build_roots': build, 'test_roots': tests,
                           'outside_roots': sorted(outside.intersection(build)), 'overlays': overlays,
-                          'valid_rules': valid_rules}))
+                          'valid_rules': valid_rules, 'native': native_build, 'candidate': candidate_gate}))
     except (KeyError, OSError, TypeError, ValueError, ET.ParseError) as error:
         parser.error(str(error))
 

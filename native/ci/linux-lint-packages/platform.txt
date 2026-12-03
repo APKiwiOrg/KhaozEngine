@@ -1,0 +1,17 @@
+libdbus-1-dev
+libegl-dev
+libudev-dev
+libwayland-bin
+libwayland-dev
+libx11-dev
+libxcursor-dev
+libxext-dev
+libxfixes-dev
+libxi-dev
+libxkbcommon-dev
+libxrandr-dev
+libxrender-dev
+libxss-dev
+libxtst-dev
+pkgconf
+zlib1g-dev

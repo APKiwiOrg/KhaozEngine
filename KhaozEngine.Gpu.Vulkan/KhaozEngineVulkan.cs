@@ -76,5 +76,7 @@ namespace KhaozEngine.Gpu.Vulkan
         /// </para>
         /// </summary>
         public static void Register() => GpuBackendProviders.Register(GpuBackendKind.VulkanNative, _provider);
+
+        internal static IGpuBackendProvider CreateCandidate() => new Internal.Cpp.CppVulkanProvider();
     }
 }

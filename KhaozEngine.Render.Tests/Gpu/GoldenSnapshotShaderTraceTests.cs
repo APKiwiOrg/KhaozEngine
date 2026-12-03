@@ -34,7 +34,7 @@ public sealed class GoldenSnapshotShaderTraceTests(ITestOutputHelper output)
             .ToDictionary(program => (program.Id, program.Variant));
         try
         {
-            trace.Run(new GoldenSnapshotTests().Golden3D_TexturedMesh);
+            trace.Run(new GoldenSnapshotTests(output).Golden3D_TexturedMesh);
         }
         finally
         {

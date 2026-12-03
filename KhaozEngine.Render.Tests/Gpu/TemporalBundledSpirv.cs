@@ -51,7 +51,9 @@ internal static partial class TemporalBundledSpirv
         var set = Decorations(code, 34);
         (uint Set, uint Binding) Resource(Instruction i)
         {
-            uint handle = loads[sampled[i.Words[3]].Words[3]].Words[3];
+            uint image = i.Words[3];
+            if (sampled.TryGetValue(image, out var combined)) image = combined.Words[3];
+            uint handle = loads[image].Words[3];
             return (set[handle], binding[handle]);
         }
         (uint Set, uint Binding) Role(string name)
@@ -71,8 +73,16 @@ internal static partial class TemporalBundledSpirv
         if (gathers.Length == decisions * 12)
             foreach (var group in gathers.Chunk(12))
             {
-                int start = Array.IndexOf(code, group[0]), end = Array.IndexOf(code, group[^1]);
-                if (code.Skip(start).Take(end - start + 1).Any(i => i.Op == Op.ImageFetch))
+                var fast = FindFastRegion(function, code, group.Select(i => i.Block).ToHashSet(),
+                    fetch => Resource(fetch) == Role("PrevDepth"));
+                if (fast is null)
+                {
+                    failures.Add(Failure.GatherFootprint);
+                    continue;
+                }
+                if (code.Any(i => fast.Contains(i.Block) && i.Op == Op.LoopMerge))
+                    failures.Add(Failure.GatherLoop);
+                if (code.Any(i => fast.Contains(i.Block) && i.Op == Op.ImageFetch))
                     failures.Add(Failure.FastPointReads);
             }
 
@@ -89,6 +99,32 @@ internal static partial class TemporalBundledSpirv
                 rangeTests.Count(test => Reach(function, test.Successors[1], test.Id).Contains(depth)
                     && !Reach(function, test.Successors[0], test.Id).Contains(depth)) != 1))
             failures.Add(Failure.RangeGuard);
+    }
+
+    static HashSet<uint>? FindFastRegion(SpirvFragmentModule.Function function, Instruction[] code,
+        HashSet<uint> gathers, Func<Instruction, bool> isPreviousDepth)
+    {
+        HashSet<uint>? best = null;
+        foreach (var branch in function.Blocks.Values.Where(b => b.Successors.Length == 2
+                     && b.Merge is { Kind: Op.SelectionMerge }))
+        {
+            var first = Reach(function, branch.Successors[0], branch.Id);
+            var second = Reach(function, branch.Successors[1], branch.Id);
+            var firstOnly = first.Except(second).ToHashSet();
+            var secondOnly = second.Except(first).ToHashSet();
+            Choose(firstOnly, secondOnly);
+            Choose(secondOnly, firstOnly);
+        }
+        return best;
+
+        void Choose(HashSet<uint> candidate, HashSet<uint> opposite)
+        {
+            if (!gathers.IsSubsetOf(candidate) || best is not null && best.Count <= candidate.Count)
+                return;
+            if (code.Any(i => opposite.Contains(i.Block) && i.Op == Op.LoopMerge)
+                && code.Any(i => opposite.Contains(i.Block) && i.Op == Op.ImageFetch && isPreviousDepth(i)))
+                best = candidate;
+        }
     }
 
     static Dictionary<uint, uint> Decorations(Instruction[] code, uint decoration)

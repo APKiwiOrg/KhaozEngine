@@ -45,7 +45,7 @@ internal static class TemporalActiveDxbc
         return branches;
     }
 
-    static void CheckGathers(GpuShaderProgram program, List<Instruction> code, (int, bool)[][] branches, int decisions,
+    static void CheckGathers(GpuShaderProgram program, List<Instruction> code, (int Head, bool Then)[][] branches, int decisions,
         HashSet<Failure> failures)
     {
         int[] sites = Enumerable.Range(0, code.Count)
@@ -65,7 +65,14 @@ internal static class TemporalActiveDxbc
         }
         foreach (int[] group in sites.Chunk(12))
         {
-            var fast = code.GetRange(group[0], group[^1] - group[0] + 1);
+            var entry = branches[group[0]].LastOrDefault(arm => StartsAfterSlowArm(code, branches, arm));
+            if (entry.Head == 0 || group.Any(index => !branches[index].Contains(entry)))
+            {
+                failures.Add(Failure.GatherFootprint);
+                continue;
+            }
+            var fast = code.Where((_, index) => branches[index].Contains(entry)).ToArray();
+            if (fast.Any(instruction => instruction.Opcode == "loop")) failures.Add(Failure.GatherLoop);
             if (fast.Any(instruction => instruction.Opcode.StartsWith("ld", StringComparison.Ordinal)))
                 failures.Add(Failure.FastPointReads);
             if (fast.Any(instruction => instruction.Sources.Concat(instruction.Destinations)
@@ -78,6 +85,17 @@ internal static class TemporalActiveDxbc
                 || !IsRangeCondition(code, depth[^1]))
                 failures.Add(Failure.DepthRangeGuard);
         }
+    }
+
+    static bool StartsAfterSlowArm(List<Instruction> code, (int Head, bool Then)[][] branches, (int Head, bool Then) entry)
+    {
+        int prior = entry.Head - 1;
+        if (!entry.Then || code[entry.Head].Opcode != "if_z" || prior < 0 || code[prior].Opcode != "endif") return false;
+        var previous = branches[prior][^1];
+        return previous.Then && code[previous.Head].Opcode == "if_nz"
+            && code[previous.Head].Sources.SequenceEqual(code[entry.Head].Sources)
+            && code.Skip(previous.Head + 1).Take(prior - previous.Head - 1)
+                .Any(instruction => instruction.Opcode == "loop");
     }
 
     static bool IsRangeCondition(List<Instruction> code, (int Index, bool Then) arm)

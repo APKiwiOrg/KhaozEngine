@@ -64,7 +64,11 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
         }
     }
 
-    public enum FlowMutation { Gather, PointLoad, Loop, RangeGate, Barrier, Bypass, UnconditionalLock, WrongLockOperand }
+    public enum FlowMutation
+    {
+        Gather, PointLoad, Loop, RangeGate, Barrier, Bypass, UnconditionalLock, WrongLockOperand,
+        ReadBeforeGathers, ReadAfterGathers,
+    }
 
     [Theory]
     [InlineData(FlowMutation.Gather)]
@@ -75,6 +79,8 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
     [InlineData(FlowMutation.Bypass)]
     [InlineData(FlowMutation.UnconditionalLock)]
     [InlineData(FlowMutation.WrongLockOperand)]
+    [InlineData(FlowMutation.ReadBeforeGathers)]
+    [InlineData(FlowMutation.ReadAfterGathers)]
     public void BundledResolveChecksRejectChangedReadOrLockFlow(FlowMutation mutation)
     {
         const string id = "temporal.resolve", variant = "checked";
@@ -83,14 +89,17 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
         Assert.Empty(Inspect(program, listing));
         string[] lines = listing.Split('\n');
         int gather = Array.FindIndex(lines, line => line.TrimStart().StartsWith("gather4", StringComparison.Ordinal));
+        int lastGather = Array.FindLastIndex(lines, line => line.TrimStart().StartsWith("gather4", StringComparison.Ordinal));
+        string pointLoad = lines.First(line => line.TrimStart().StartsWith("ld_indexable", StringComparison.Ordinal));
         int range = Array.FindIndex(lines, line => line.EndsWith("l(0.099878)", StringComparison.Ordinal));
         int shift = Array.FindIndex(lines, line => line.TrimStart().StartsWith("ushr ", StringComparison.Ordinal)
             && line.EndsWith("l(31)", StringComparison.Ordinal));
         var (index, replacement, reason) = mutation switch
         {
             FlowMutation.Gather => (gather, "", Failure.GatherFootprint),
-            FlowMutation.PointLoad => (gather + 1, lines.First(line => line.TrimStart().StartsWith("ld_indexable", StringComparison.Ordinal))
-                + "\n" + lines[gather + 1], Failure.FastPointReads),
+            FlowMutation.PointLoad => (gather + 1, pointLoad + "\n" + lines[gather + 1], Failure.FastPointReads),
+            FlowMutation.ReadBeforeGathers => (gather, pointLoad + "\n" + lines[gather], Failure.FastPointReads),
+            FlowMutation.ReadAfterGathers => (lastGather, lines[lastGather] + "\n" + pointLoad, Failure.FastPointReads),
             FlowMutation.Loop => (gather, "loop\n" + lines[gather] + "\nendloop", Failure.GatherLoop),
             FlowMutation.RangeGate => (range + 1, lines[range + 1].Replace("lt ", "ge ", StringComparison.Ordinal), Failure.DepthRangeGuard),
             FlowMutation.Barrier => (shift + 1, "", Failure.BarrierCount),

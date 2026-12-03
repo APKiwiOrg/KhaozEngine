@@ -112,7 +112,6 @@ if(BUILD_TESTING)
         file(WRITE "${portable_ctest}" "")
     endif()
 
-    set_target_properties(khaoz_native_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
     set(wait_portable)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set(wait_portable PORTABLE "${portable_ctest}")

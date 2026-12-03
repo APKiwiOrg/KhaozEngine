@@ -145,6 +145,18 @@ class FloorAuditTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 macos(library)
 
+    def test_macos_accepts_foundation_and_metal_at_the_deployment_floor(self):
+        frameworks = [
+            f"/System/Library/Frameworks/{name}.framework/Versions/A/{name}" for name in ("Foundation", "Metal")
+        ]
+        commands = self.macho_commands() + [self.dylib(0xc, path) for path in frameworks]
+        with tempfile.TemporaryDirectory() as temp:
+            library = Path(temp) / "fixture.dylib"
+            library.write_bytes(self.macho_file(commands))
+            result = macos(library)
+            self.assertEqual(result["minimum_os"], "15.0")
+            self.assertTrue(set(frameworks).issubset(result["dependencies"]))
+
     def test_macos_accounts_for_every_dylib_load_directive(self):
         extension = "/usr/lib/libz.1.dylib"
         commands = self.macho_commands()

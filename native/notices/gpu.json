@@ -1,4 +1,5 @@
 {
+  "metal-cpp": {"osx-arm64": ["third_party/metal-cpp/LICENSE.txt"]},
   "vma": {"all": ["third_party/vma/LICENSE.txt"]},
   "volk": {"all": ["third_party/volk/LICENSE.md"]},
   "vulkan-headers": {"all": [

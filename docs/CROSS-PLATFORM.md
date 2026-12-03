@@ -561,7 +561,9 @@ inputs. Before candidate test processes start, CI stages its verified `osx-arm64
 The receipt matches the loaded image's path, RID, ABI and digest to the qualified asset. It reconciles discovery
 with the TRX and checks independently declared oracle rows. Each Metal test host records diagnostics to
 a JSON Lines transcript. The receipt matches the host and each required live device to events written by
-that sink, and checks the recorded fault entries. Device-free assertions are identified separately.
+that sink, including a native or Objective-C provider's device-open diagnostic for each observed device.
+It checks fault entries and requires the recorder's completion status to report successful writes.
+Device-free assertions are identified separately.
 The receipt identifies the slice that owns a typed refusal. A refusal
 remains a failed case even when the device evidence corroborates the unsupported capability.
 

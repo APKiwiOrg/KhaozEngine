@@ -11,6 +11,9 @@ from vulkan_suite_results import discoveries, reconcile, result_rows
 
 ROSTER = json.loads(Path(__file__).with_name("metal-suite-roster.json").read_text())
 PROVIDERS = {"control": ("MetalBackendProvider", "MetalGpuDevice"), "candidate": ("CppMetalProvider", "CppMetalDevice")}
+DEVICE_DIAGNOSTICS = {"control": "MetalGpuDevice", "candidate": "MetalCandidateDevice"}
+OPEN_FIELDS = ("device", "adapter", "deviceClass", "appleFamily", "validationClass",
+               "apiValidationRequested", "shaderValidationRequested", "captureRequested")
 COMPLETE = {"Passed", "Failed"}
 
 
@@ -47,20 +50,45 @@ def read_validation_recording(path, problems):
             category, level, message = record["category"], record["level"], record["message"]
             if category == "MetalDeviceLossLatch" and level in {"Error", "Fatal"}:
                 losses.append(message)
-            if category == "MetalValidationLogHost" and message.startswith("{"):
+            if (category == "MetalValidationLogHost" or category in DEVICE_DIAGNOSTICS.values()) and message.startswith("{"):
                 event = json.loads(message)
-                event_id = event["id"]
+                if category == "MetalValidationLogHost":
+                    event_id = event["id"]
+                elif event.get("purpose") == "device-open":
+                    event_id = event["data"]["id"]
+                else:
+                    continue
                 if not isinstance(event_id, str) or not event_id or event_id in events:
                     raise ValueError("Invalid or duplicate Metal validation event identifier")
-                events[event_id] = event
+                events[event_id] = (category, event)
     except (AttributeError, KeyError, TypeError, ValueError):
         problems.append("METAL_VALIDATION_LOG_INVALID")
     return events, losses
 
 
 def recorded_event(events, event_id, purpose, data):
-    return isinstance(event_id, str) and events.pop(event_id, None) == {
-        "id": event_id, "purpose": purpose, "data": data}
+    return isinstance(event_id, str) and events.pop(event_id, None) == (
+        "MetalValidationLogHost", {"id": event_id, "purpose": purpose, "data": data})
+
+
+def recorded_device_open(events, provider, device):
+    event_id = device.get("openEvent")
+    expected = {field: device.get(field) for field in OPEN_FIELDS}
+    expected.update(id=event_id, fault=device.get("openFault"))
+    return isinstance(event_id, str) and events.pop(event_id, None) == (
+        DEVICE_DIAGNOSTICS[provider], {"purpose": "device-open", "data": expected})
+
+
+def check_recording_status(path, validation_event, problems):
+    try:
+        status = json.loads(path.read_text())
+    except (OSError, ValueError):
+        status = None
+    if (not isinstance(status, dict) or "validationEvent" not in status
+            or status["validationEvent"] != validation_event or type(status.get("writeFailed")) is not bool):
+        problems.append("METAL_VALIDATION_RECORDING_UNPROVEN")
+    elif status["writeFailed"]:
+        problems.append("METAL_VALIDATION_RECORDING_FAILED")
 
 
 def host_receipts(directory, provider, qualification, rows, problems):
@@ -86,6 +114,8 @@ def host_receipts(directory, provider, qualification, rows, problems):
         if proof.get("validationSink") is not True or not recorded_event(
                 events, proof.get("validationEvent"), "host", host_event):
             problems.append("METAL_VALIDATION_SINK_UNPROVEN")
+        check_recording_status(directory / f"{assembly}-{pid}.validation-status.json",
+                               proof.get("validationEvent"), problems)
         if qualification is not None:
             bases = locations[key]
             if len(bases) != 1:
@@ -111,7 +141,7 @@ def classify_device_class(device_class):
 def check_case_device(device, provider, tier, problems):
     if device["device"] != PROVIDERS[provider][1]:
         problems.append("PROVIDER_SUBSTITUTION")
-    if not device["adapter"] or not device["deviceClass"] or device["fault"]:
+    if not device["adapter"] or not device["deviceClass"] or device["fault"] or device.get("openFault"):
         problems.append("METAL_DEVICE_UNHEALTHY")
     held_class = classify_device_class(device["deviceClass"])
     if (not device["apiValidationRequested"] or device["shaderValidationRequested"] != (tier == "deep")
@@ -170,6 +200,8 @@ def case_evidence(executed, hosts, recordings, provider, tier, required, problem
             if not devices:
                 problems.append("METAL_CASE_DEVICE_UNPROVEN")
             for device in devices:
+                if not recorded_device_open(recordings[host], provider, device):
+                    problems.append("METAL_BACKEND_DIAGNOSTICS_UNPROVEN")
                 check_case_device(device, provider, tier, problems)
             proofs[row["assembly"], row["case_id"]] = devices
     if unproven:

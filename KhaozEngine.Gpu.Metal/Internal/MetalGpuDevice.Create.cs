@@ -209,8 +209,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 // CreateForWindow's own catch does, because ownership of it transfers to the api this builds.
                 if (host is { } resolved) created.AttachSwapchain(resolved, syncToVerticalBlank);
 
-                if (MetalDeviceObservation.Current is { } observer)
-                    observer(created, new(device.ClassName(), selected.Facts.HighestAppleFamily));
+                if (MetalDeviceObservation.IsActive)
+                    MetalDeviceObservation.ReportCreated(created, new(device.ClassName(), selected.Facts.HighestAppleFamily), log);
 
                 // No threading probe and no threading failure. That pair exists because the GPU package holds
                 // no device object of its own for D3D11ThreadingProbe to read a raw Direct3D 11 pointer

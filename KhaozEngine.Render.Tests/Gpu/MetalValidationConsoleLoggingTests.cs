@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Text.Json;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
@@ -190,6 +192,35 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.True(Log.IsConfigured);
             Assert.True(Log.For<MetalDeviceLossLatch>().IsEnabled(LogLevel.Error));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ARecorderWriteFailureInvalidatesLaterAcknowledgments(bool failWrite)
+        {
+            using var writer = new DiagnosticWriter();
+            using var recording = new MetalValidationRecording(writer, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            using var manager = new LogManager(BuildMetalOptions(recording));
+            using var scope = Log.Use(manager);
+
+            writer.FailWrites = failWrite;
+            Log.Get("MetalGpuDevice").Info("Device open");
+            writer.FailWrites = false;
+            string? acknowledgment = recording.Record("case", new { Device = true });
+
+            Assert.Equal(!failWrite, acknowledgment is not null);
+        }
+
+        sealed class DiagnosticWriter : StringWriter
+        {
+            internal bool FailWrites { get; set; }
+
+            public override void WriteLine(string? value)
+            {
+                if (FailWrites) throw new IOException();
+                base.WriteLine(value);
+            }
         }
 
         static LoggerOptions BuildMetalOptions(ILogSink destination)

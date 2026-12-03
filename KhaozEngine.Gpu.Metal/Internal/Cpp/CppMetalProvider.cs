@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
@@ -9,6 +10,8 @@ namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
 internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadlessDiagnosticProvider
 {
+    static readonly ILogger DeviceLog = Log.Get("MetalCandidateDevice");
+
     public bool IsSupported()
     {
         try
@@ -47,10 +50,9 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
 
     static GpuProviderDevice OpenHeadless(bool observe)
         => Open(MetalDeviceSelection.FromEnvironment(), MetalFramesInFlight.FromEnvironment(out _),
-            observe ? MetalDeviceObservation.Current : null);
+            observe && MetalDeviceObservation.IsActive);
 
-    static GpuProviderDevice Open(MetalDeviceRequest selection, int framesInFlight,
-        Action<IGpuDevice, MetalDeviceIdentity>? observer)
+    static GpuProviderDevice Open(MetalDeviceRequest selection, int framesInFlight, bool observe)
     {
         if (!OperatingSystem.IsMacOS()) throw MetalBackendProvider.PlatformRefusalForTests("headless");
         if (selection.Kind != MetalDeviceRequestKind.Default)
@@ -76,13 +78,13 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
         };
         ulong handle = 0;
         khaoz_gpu_refusal refusal;
-        int status = CppMetalIdentity.Open(in request, &handle, &refusal, observer is not null, out var identity);
+        int status = CppMetalIdentity.Open(in request, &handle, &refusal, observe, out var identity);
         if (status != 0) throw CreationRefusal(in refusal);
 
         try
         {
-            var device = new CppMetalDevice(handle, observer is not null);
-            observer?.Invoke(device, identity);
+            var device = new CppMetalDevice(handle, observe);
+            if (observe) MetalDeviceObservation.ReportCreated(device, identity, DeviceLog);
             return new(device, null, null);
         }
         catch

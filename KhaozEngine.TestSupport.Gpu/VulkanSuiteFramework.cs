@@ -38,9 +38,20 @@ public sealed class VulkanSuiteFramework(IMessageSink diagnostic) : XunitTestFra
         protected override async void RunTestCases(IEnumerable<IXunitTestCase> testCases, IMessageSink sink,
             ITestFrameworkExecutionOptions options)
         {
-            using var runner = new XunitTestAssemblyRunner(TestAssembly, Capture(_assemblyName, testCases),
+            using var runner = new EvidenceAssemblyRunner(TestAssembly, Capture(_assemblyName, testCases),
                 DiagnosticMessageSink, sink, options);
             await runner.RunAsync();
+        }
+    }
+
+    internal class EvidenceAssemblyRunner(ITestAssembly assembly, IEnumerable<IXunitTestCase> cases,
+        IMessageSink diagnostic, IMessageSink execution, ITestFrameworkExecutionOptions options)
+        : XunitTestAssemblyRunner(assembly, cases, diagnostic, execution, options)
+    {
+        protected override async Task BeforeTestAssemblyFinishedAsync()
+        {
+            await base.BeforeTestAssemblyFinishedAsync();
+            MetalSuiteObservation.CompleteExecution();
         }
     }
 

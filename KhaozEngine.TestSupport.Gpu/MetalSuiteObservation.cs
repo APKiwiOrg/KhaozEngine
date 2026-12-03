@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Threading;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal;
@@ -19,6 +20,7 @@ internal static class MetalSuiteObservation
 
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     static MetalValidationRecording? _recording;
+    static Action? _complete;
 
     internal static bool UsesSelectedProvider(string? assembly)
         => assembly is "KhaozEngine.Render.Tests" or "KhaozEngine.TileEdit.Tests";
@@ -53,11 +55,14 @@ internal static class MetalSuiteObservation
         var provider = GpuBackendProviders.Require(GpuBackendKind.MetalNative);
         string providerName = provider.GetType().Name;
         string? evidence = recording.Record("host", new { Assembly = assembly, Pid = pid, Provider = providerName });
+        _complete = () => recording.Complete(host + ".validation-status.json", evidence);
         var proof = new HostProof(providerName, evidence is not null, evidence,
             RuntimeInformation.OSDescription, RuntimeInformation.ProcessArchitecture.ToString(),
             provider is CppMetalProvider ? MacNativeTestImage.Read() : null);
         File.WriteAllText(host + ".host.json", JsonSerializer.Serialize(proof, Json));
     }
+
+    internal static void CompleteExecution() => Interlocked.Exchange(ref _complete, null)?.Invoke();
 
     internal sealed class Case : IDisposable
     {
@@ -67,12 +72,7 @@ internal static class MetalSuiteObservation
 
         internal Case() => _scope = MetalDeviceObservation.Use(Observe);
 
-        void Observe(IGpuDevice device, MetalDeviceIdentity identity)
-        {
-            var arming = MetalValidationReader.Current();
-            _devices.Enqueue(new(device, identity, arming.DebugLayerArmed, arming.ShaderValidationArmed,
-                Environment.GetEnvironmentVariable("MTL_CAPTURE_ENABLED") == "1"));
-        }
+        void Observe(IGpuDevice device, MetalDeviceOpen opened) => _devices.Enqueue(new(device, opened));
 
         internal string Encode()
         {
@@ -88,22 +88,22 @@ internal static class MetalSuiteObservation
     {
         IGpuDevice device = observed.Device;
         var caps = device.Capabilities;
-        var kind = MetalValidation.ClassifyDevice(observed.Identity.DeviceClass ?? "");
+        var opened = observed.Opened;
         var native = device as CppMetalDevice;
-        return new(device.GetType().Name, caps.DeviceName, observed.Identity.DeviceClass, observed.Identity.AppleFamily,
-            kind.ToString(), caps.SupportsCompletionFences, caps.SupportsCompute, caps.SupportsTimestamps,
+        return new(opened.Device, opened.Adapter, opened.DeviceClass, opened.AppleFamily,
+            opened.ValidationClass, caps.SupportsCompletionFences, caps.SupportsCompute, caps.SupportsTimestamps,
             native?.ReportedSampleMask ?? (uint)caps.SupportedMsaaSampleCounts,
             native?.ReportedColorAttachments ?? (uint)caps.MaxColorAttachments, caps.MaxRenderTexture2DDimension,
-            device.Diagnostics.DeviceLossReason, observed.ApiValidationRequested, observed.ShaderValidationRequested,
-            observed.CaptureRequested);
+            device.Diagnostics.DeviceLossReason, opened.ApiValidationRequested, opened.ShaderValidationRequested,
+            opened.CaptureRequested, opened.Id, opened.Fault);
     }
 
-    sealed record ObservedDevice(IGpuDevice Device, MetalDeviceIdentity Identity,
-        bool ApiValidationRequested, bool ShaderValidationRequested, bool CaptureRequested);
+    sealed record ObservedDevice(IGpuDevice Device, MetalDeviceOpen Opened);
     sealed record HostProof(string Provider, bool ValidationSink, string? ValidationEvent,
         string OperatingSystem, string Architecture, MacNativeTestImage? Native);
     sealed record CaseProof(bool Sink, string? ValidationEvent, DeviceProof[] Devices);
     sealed record DeviceProof(string Device, string Adapter, string? DeviceClass, int AppleFamily, string ValidationClass,
         bool CompletionFences, bool Compute, bool Timestamps, uint SampleMask, uint ColorAttachmentCount, uint RenderTextureLimit,
-        string? Fault, bool ApiValidationRequested, bool ShaderValidationRequested, bool CaptureRequested);
+        string? Fault, bool ApiValidationRequested, bool ShaderValidationRequested, bool CaptureRequested,
+        string OpenEvent, string? OpenFault);
 }

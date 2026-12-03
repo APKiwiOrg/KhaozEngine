@@ -46,7 +46,8 @@ void check_legacy_routes(khaoz_gpu_handle owner, legacy_route expected) {
             if (!clear_on_unsupported || expected.reason != KHAOZ_GPU_REASON_UNSUPPORTED)
                 std::memcpy(expected_output.data(), &output, sizeof(output));
             check(name, invoke(owner, &output, &refusal));
-            CHECK(std::memcmp(&output, expected_output.data(), sizeof(output)) == 0);
+            const bool matches = std::memcmp(&output, expected_output.data(), sizeof(output)) == 0;
+            CHECK(matches);
         };
     const auto check_created = [&](const char* name, auto invoke, auto... inputs) {
         CAPTURE(name);

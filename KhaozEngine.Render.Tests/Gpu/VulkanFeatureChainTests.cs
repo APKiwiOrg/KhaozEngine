@@ -25,15 +25,10 @@ namespace KhaozEngine.Tests.Gpu
             DynamicRendering: true, Synchronization2: true, TimelineSemaphore: true,
             SamplerAnisotropy: true, FillModeNonSolid: true, DepthClamp: true, IndependentBlend: true,
             GeometryShader: true, TessellationShader: true, MultiViewport: true,
-            DrawIndirectFirstInstance: true, ShaderFloat64: true);
+            DrawIndirectFirstInstance: true, ShaderFloat64: true, ImageCubeArray: true);
 
-        /// <summary>
-        /// A conformant 1.3 device gets exactly the SEVEN named features and nothing else. The count is asserted
-        /// as well as the membership, because the failure this row exists to prevent is an eighth feature quietly
-        /// joining the list.
-        /// </summary>
         [Fact]
-        public void ACapableDevice_EnablesExactlySevenFeaturesByName()
+        public void ACapableDevice_EnablesExactlyEightFeaturesByName()
         {
             VulkanFeatureSelection selection = VulkanFeatureChain.Select(Everything, "llvmpipe");
 
@@ -41,7 +36,7 @@ namespace KhaozEngine.Tests.Gpu
                 new[]
                 {
                     "dynamicRendering", "synchronization2", "timelineSemaphore",
-                    "samplerAnisotropy", "fillModeNonSolid", "depthClamp", "independentBlend",
+                    "samplerAnisotropy", "fillModeNonSolid", "depthClamp", "independentBlend", "imageCubeArray",
                 },
                 selection.EnabledFeatureNames);
         }
@@ -131,16 +126,12 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.DoesNotContain("samplerAnisotropy", selection.EnabledFeatureNames);
             Assert.False(selection.SamplerAnisotropy);
-            // The other three are unaffected: one missing optional does not turn the rest off.
             Assert.True(selection.FillModeNonSolid);
             Assert.True(selection.DepthClamp);
             Assert.True(selection.IndependentBlend);
+            Assert.True(selection.ImageCubeArray);
         }
 
-        /// <summary>
-        /// A device with none of the four optional features still creates, with exactly the three required ones.
-        /// The lower bound of the whole policy, and the shape a minimal conformant 1.3 implementation presents.
-        /// </summary>
         [Fact]
         public void ADeviceWithNoOptionalFeatures_StillCreates()
         {
@@ -148,7 +139,7 @@ namespace KhaozEngine.Tests.Gpu
                 DynamicRendering: true, Synchronization2: true, TimelineSemaphore: true,
                 SamplerAnisotropy: false, FillModeNonSolid: false, DepthClamp: false, IndependentBlend: false,
                 GeometryShader: false, TessellationShader: false, MultiViewport: false,
-                DrawIndirectFirstInstance: false, ShaderFloat64: false);
+                DrawIndirectFirstInstance: false, ShaderFloat64: false, ImageCubeArray: false);
 
             VulkanFeatureSelection selection = VulkanFeatureChain.Select(support, "minimal 1.3 device");
 

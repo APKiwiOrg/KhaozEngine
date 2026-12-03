@@ -4,6 +4,7 @@
   <Import Project="$(MSBuildThisFileDirectory)build/FloatUlp.targets" />
   <!-- The Slang shader build, for a project that sets KhaozShaderManifest. -->
   <Import Project="$(MSBuildThisFileDirectory)build/KhaozEngine.Shaders.targets" />
+  <Import Project="$(MSBuildThisFileDirectory)build/ToolPackages.targets" Condition="'$(PackAsTool)' == 'true'" />
   <!-- Source-run native staging, for an app that sets KhaozStageNativeAssets. The version-push guard only
        proves an app project non-packable while it has no imports of its own, so the import lives here. -->
   <Import Project="$(MSBuildThisFileDirectory)build/StageNativeAssets.targets" Condition="'$(KhaozStageNativeAssets)' == 'true'" />

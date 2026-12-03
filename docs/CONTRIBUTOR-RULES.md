@@ -493,7 +493,15 @@ Packing is cumulative and occurs on every package-bearing finish. The local-feed
 call `scripts/pack-packages.sh`, which packs the solution, `tools/Coverage.Verify` and
 `KhaozEngine.Native`. Build those two outside-solution projects before using `--no-build`.
 The distribution pack verifies `KHAOZ_NATIVE_STAGE` against the current committed `native/` tree
-before running any `dotnet pack` command. A complete stage covers all four shipping RIDs.
+and exports the verified absolute path before running any `dotnet pack` command. A complete stage
+covers all four shipping RIDs.
+`build/ToolPackages.targets` applies one native RID list to every framework-dependent .NET tool
+package. It keeps native payloads under `runtimes/<rid>/native`, keeps managed platform-specific
+dependencies, and omits XML documentation from the tool payload. During the distribution pack it
+stages the verified `KhaozEngine.Native` libraries and notices for tools that carry the managed
+interop assembly. Tools using Silk.NET probe the reported Linux RID and the portable glibc RID for
+the process architecture. Source-built .NET distributions can report a distro-specific RID. The tools
+admit the bundled glibc files only on glibc hosts.
 
 The local-feed wrapper validates an explicit `KHAOZ_NATIVE_STAGE`. When unset, it looks in
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/`, keyed by the Git

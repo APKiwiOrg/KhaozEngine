@@ -635,8 +635,10 @@ between RIDs. Checkpoint bytes are local to the native build that wrote them. Th
 
 ## Managed loader
 
-`NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first and otherwise uses
-a safe assembly-directory search for a flattened asset. It checks the core exports and compares
+`NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first. On glibc Linux it
+also probes the portable RID for the process architecture, so a distro-specific .NET RID can use
+the shipped binaries. On supported hosts it falls back to a safe assembly-directory search for a
+flattened asset. It checks the core exports and compares
 the exact ABI integer before returning a process-lifetime handle. A probe returns a typed status,
 RID and expected and actual ABI integers when available. `Require()` carries those fields on a
 refusal that adapters can translate to their own exception type. NativeAOT import fixup takes a

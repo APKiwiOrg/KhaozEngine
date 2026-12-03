@@ -172,7 +172,7 @@ public class ConstraintTests
     [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     public void SliderJoint_StaysOnItsAxis_UnderLateralPush_AndClampsTravel(bool candidate)
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero); // no gravity: isolate the slider behaviour
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         var anchor = new Vector3(0f, 0f, 0f);
         // Slider along X, travel clamped to [-1, 1] m. The body starts at the anchor and is shoved along +Y and +Z
         // (off-axis) and +X (past the limit). It must stay on the X line (Y,Z ~ 0) and stop at the +X limit.
@@ -370,7 +370,7 @@ public class ConstraintTests
     [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     public void BallSocket_TwoDynamicBodies_StayPinnedAtTheSharedPoint(bool candidate)
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero); // no gravity: isolate the pin
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         var a = world.AddDynamic(SmallBox, Pose.At(new Vector3(0f, 0f, 0f)),
             new DynamicBodyDescription(1f) { SleepThreshold = 0f });
         var b = world.AddDynamic(SmallBox, Pose.At(new Vector3(1f, 0f, 0f)),
@@ -515,7 +515,7 @@ public class ConstraintTests
     [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     public void HingeServo_ReachesAndHoldsTheTargetAngle_WithoutOscillationBlowup(bool candidate)
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero); // no gravity: isolate the servo hold
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         var pivot = new Vector3(0f, 5f, 0f);
         // A 1 kg arm hinged at the pivot, extending +X, hinge axis Z (swings in the X-Y plane). The servo drives
         // the hinge to +0.8 rad and must reach and hold it (measured as the arm angle from +X), no wild spin.
@@ -565,7 +565,7 @@ public class ConstraintTests
     [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     public void HingeMotor_SpinsAtTargetVelocity_UntilLimitsClampIt(bool candidate)
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero); // no gravity: isolate the motor
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         var pivot = new Vector3(0f, 5f, 0f);
         var bodyStart = pivot + new Vector3(1.5f, 0f, 0f); // 0-angle rest pose (horizontal +X)
         DynamicBodyHandle arm = world.AddDynamic(SmallBox, Pose.At(bodyStart),
@@ -611,7 +611,7 @@ public class ConstraintTests
     [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     public void SliderServo_MovesAPlatformToTarget_AndHoldsAgainstGravity(bool candidate)
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate); // gravity ON: the servo must hold the platform up
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         var anchor = new Vector3(0f, 0f, 0f);
         // A 2 kg platform on a vertical (Y) slider from a world anchor at the origin. The servo commands offset +2 m
         // (up) and must lift it there against gravity and hold, force cap high enough to carry the weight.
@@ -651,7 +651,7 @@ public class ConstraintTests
     [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     public void Winch_ReelsAHangingBodyUpward_OverTime(bool candidate)
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate); // gravity ON: the body hangs, the winch pulls it up
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         var anchor = new Vector3(0f, 10f, 0f);
         // A 1 kg body hanging 4 m below the anchor on a distance servo (winch). Shrinking the target length reels it
         // up toward the anchor. Start the servo at the current 4 m so it holds, then reel in to 1 m over the run.

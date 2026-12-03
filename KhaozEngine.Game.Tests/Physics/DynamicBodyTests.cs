@@ -272,7 +272,7 @@ public class DynamicBodyTests
     [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     public void SetDynamicVelocity_WakesAndMovesTheBody(bool candidate)
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero); // no gravity: isolate the velocity effect
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         var box = new BoxShape(new Vector3(0.5f, 0.5f, 0.5f));
         DynamicBodyHandle h = world.AddDynamic(box, Pose.At(new Vector3(0f, 0f, 0f)),
             new DynamicBodyDescription(1f) { SleepThreshold = 0f });
@@ -304,7 +304,7 @@ public class DynamicBodyTests
     [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     public void KinematicBody_MassZero_IgnoresGravity_ButMovesByVelocity(bool candidate)
     {
-        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate); // Earth gravity
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         var box = new BoxShape(new Vector3(0.5f, 0.5f, 0.5f));
         // Mass <= 0 => infinite mass (kinematic): gravity must not move it, but its velocity must.
         DynamicBodyHandle h = world.AddDynamic(box, Pose.At(new Vector3(0f, 5f, 0f)),

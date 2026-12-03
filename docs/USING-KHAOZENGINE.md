@@ -11958,6 +11958,10 @@ because it includes solver-specific state. For a replay on another RID or build,
 ordered input recipe and compare canonical trace fields with `compare`. The checkpoint entry points
 are internal to the adapter and its tooling. [Native checkpoint and trace details](../native/README.md#checkpoint-area)
 
+Restore only trusted snapshots emitted by the same engine build. Build and schema checks establish
+compatibility, and unkeyed integrity checks detect corruption. The host establishes provenance and
+keeps untrusted network, content and save inputs out of restore.
+
 ### Capsule-feature certification (`IPhysicsCapsuleFeatures`)
 
 A sweep or ray hit reports a contact normal, not the face it touched. `IPhysicsCapsuleFeatures` names the

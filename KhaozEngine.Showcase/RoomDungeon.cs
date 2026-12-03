@@ -223,8 +223,6 @@ namespace KhaozEngine.Showcase
             // rather than the stylized cel/outline one. Press O to toggle it on (see OnUpdate); OnExit resets it
             // back to that default for the menu / other rooms.
 
-            // Step the physics world once so Bepu's broad phase is current before the first rendered frame,
-            // matching Room3D's post-load priming step.
             _physics.Step(1f / 30f);
 
             _built = true;

@@ -510,6 +510,9 @@ capsule-feature address. Public records and locomotion continue to use represent
 The checkpoint area captures a world between steps for restore by the exact same native build and
 schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
 the completed tick and Jolt solver state. This solver state is specific to the build that wrote it.
+Restore accepts only trusted snapshots the engine emitted. Keep restore outside untrusted network,
+content and save ingestion. Build and schema checks establish compatibility, and the unkeyed checksum
+detects corruption. The host establishes checkpoint provenance separately.
 Restore reconstructs an independent world and rebinds captured tokens. It validates spring joint
 limits and springs before creating each joint and checks the
 restored motor modes before publishing the world. The native world checks each rebound body, shape,
@@ -553,9 +556,11 @@ refusal also runs against the staged shipping library. The capture replay uses S
 dummy driver, which supports relative mouse mode.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
-project path per line. Each native RID job runs the listed projects against its staged shipping library.
+project path per line. Add `physics` after a path to select it only when the job stages the physics domain.
+Each native RID job runs its selected projects against the staged shipping library.
 It sets `KE_NATIVE_TESTS=1` and uses the filter `(Category=Native|Category=PhysicsParity)&VulkanFixture!=Required`.
-The parity theories include Jolt when the job sets `KE_NATIVE_PHYSICS=1`. The Linux Vulkan candidate
+When the job sets `KE_NATIVE_PHYSICS=1`, parity theories include Jolt and the Showcase project's
+staged Jolt selection must pass. The Linux Vulkan candidate
 gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. An empty
 registration runs no managed tests. Each listed project must produce a passing, nonempty result
 with no skips. The loader suite additionally requires its named cases.

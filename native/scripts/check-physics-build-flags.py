@@ -79,21 +79,26 @@ def verify_release_options(rid, source, options, definitions):
 
 
 def verify_vptr_scope(source, options, target, includes_jolt):
-    enabled = False
-    excluded = False
+    consumer = includes_jolt and target != "Jolt.dir" and target in PHYSICS_TARGETS | PHYSICS_TEST_TARGETS
+    sanitizer_enabled = False
+    vptr_enabled = False
+    vptr_excluded = False
     for option in options:
         flag, _, kinds = option.partition("=")
-        if not {"undefined", "vptr"}.intersection(kinds.split(",")):
-            continue
+        kinds = set(kinds.split(","))
         if flag == "-fsanitize":
-            enabled = True
-            excluded = False
-        elif flag == "-fno-sanitize":
-            excluded = True
-    if enabled and includes_jolt and target != "Jolt.dir" and not excluded:
+            sanitizer_enabled = True
+            if {"undefined", "vptr"} & kinds:
+                vptr_enabled = True
+        elif flag == "-fno-sanitize" and {"all", "undefined", "vptr"} & kinds:
+            if not consumer or option != "-fno-sanitize=vptr":
+                raise ValueError(f"{source}: only Jolt consumers may use the vptr-only sanitizer exception")
+            vptr_enabled = False
+            vptr_excluded = True
+    if consumer and vptr_enabled:
         raise ValueError(f"{source}: Jolt consumers require -fno-sanitize=vptr")
-    if not includes_jolt and "-fno-sanitize=vptr" in options:
-        raise ValueError(f"{source}: the Jolt vptr exception leaked into another target")
+    if vptr_excluded and not sanitizer_enabled:
+        raise ValueError(f"{source}: the Jolt vptr exception requires a sanitizer build")
 
 
 def verify_shared_fp_scope(rid, source, target, options, definitions):

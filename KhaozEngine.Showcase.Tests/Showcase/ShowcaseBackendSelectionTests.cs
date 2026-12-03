@@ -5,6 +5,7 @@ using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Showcase;
+using KhaozEngine.Tests.Native;
 using Xunit;
 
 namespace KhaozEngine.Tests.Showcase;
@@ -23,6 +24,7 @@ public sealed class ShowcaseBackendSelectionTests
     }
 
     [PhysicsNativeAssetFact(staged: true)]
+    [Trait("Category", "Native")]
     public void ExplicitJoltSelectionConstructsAJoltWorld()
     {
         using IPhysicsWorld world = ShowcasePhysicsBackend.Parse(["--physics", "jolt"]).CreateWorld();
@@ -41,7 +43,7 @@ public sealed class ShowcaseBackendSelectionTests
         });
         Assert.Equal(PhysicsBackendUnavailableReason.LoadFailed, refusal.Reason);
         Assert.Equal(RuntimeInformation.RuntimeIdentifier, refusal.RuntimeIdentifier);
-        Assert.NotEqual(0u, refusal.ExpectedAbi);
+        Assert.Equal(NativeTestAbi.Current, refusal.ExpectedAbi);
         Assert.Null(refusal.ActualAbi);
     }
 

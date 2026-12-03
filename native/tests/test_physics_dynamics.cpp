@@ -115,6 +115,11 @@ TEST_SUITE("physics_dynamics") {
         CHECK(khaoz_physics_apply(world.token, &batch, &error) == KHAOZ_ERROR_STALE_HANDLE);
         CHECK(error.operation_index == 2);
         CHECK(outputs[0].token == 33);
+        CHECK(outputs[0].logical_id == 34);
+        CHECK(outputs[1].token == 35);
+        CHECK(outputs[1].logical_id == 36);
+        CHECK(outputs[2].token == 37);
+        CHECK(outputs[2].logical_id == 38);
         khaoz_body_record row{};
         CHECK(khaoz_physics_read_dynamic(world.token, body.body, &row) == KHAOZ_OK);
         CHECK(row.pose.position.x == 1);

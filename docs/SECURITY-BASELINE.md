@@ -30,10 +30,16 @@ The engine reaches platform APIs and bundled native code through narrow seams:
 | `libspirv-cross` (via `Silk.NET.SPIRV.Cross` + `.Native`) | `KhaozEngine.Gpu` shader path | SPIR-V to MSL / HLSL cross-compile at load |
 | Silk.NET.OpenAL | `KhaozEngine.Audio` | audio device output |
 | `khaoz_native`, engine-owned C++ with vendored Vulkan headers, volk and VMA | `KhaozEngine.Native` interop and the opt-in headless Vulkan candidate | In-process GPU resource management, compiled SPIR-V admission, submission and readback |
+| `khaoz_native` physics domain, engine-owned C++ with statically linked Jolt | `KhaozEngine.Physics.Jolt` through `KhaozEngine.Native` | Collision geometry installation, rigid-body simulation and queries, and checkpoint capture and restore |
 
 A memory-safety bug in this code can affect the game process. Consumers republish to pick up fixes
 to bundled native code. The engine-owned C ABI checks descriptor sizes and versions, token kinds,
 ownership and lifetimes before dispatch.
+
+Restore Jolt checkpoints only from trusted snapshots emitted by the same engine build. Keep restore
+out of untrusted network, content and save ingestion. The build and schema checks establish compatibility.
+Unkeyed integrity checks detect corruption. The host establishes provenance before passing bytes to the
+[checkpoint interface](../native/README.md#checkpoint-area).
 
 ### Native build and runtime trust
 

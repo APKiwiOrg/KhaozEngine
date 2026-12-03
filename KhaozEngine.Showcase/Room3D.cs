@@ -355,7 +355,6 @@ namespace KhaozEngine.Showcase
             // MaxLoadsPerFrame apply budget is irrelevant here). PrimeAround blocks on the async CPU builds and
             // applies the whole ring before the first frame.
             _streamer.PrimeAround(_character.Position);
-            // Step the physics world once after the initial ring loads so Bepu's broad phase is current.
             _physics.Step(1f / 30f);
 
             _environment = new Room3DEnvironment(_scene.Post);

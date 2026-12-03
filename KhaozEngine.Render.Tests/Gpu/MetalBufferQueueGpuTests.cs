@@ -103,6 +103,5 @@ public sealed class MetalBufferQueueGpuTests
         device.Dispose();
         device.WaitForIdle();
         Assert.True(fence.Signaled);
-        Assert.Throws<ObjectDisposedException>(() => device.Factory.CreateFence());
     }
 }

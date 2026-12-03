@@ -44,6 +44,22 @@
   "positive": [
     [
       "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_later_begin_can_submit_first_and_a_reused_fence_covers_the_new_copy"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.Buffer_readback_ring_preserves_the_payload_tag_and_unwritten_tail"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.Device_teardown_allows_late_disposal_of_submitted_and_abandoned_children"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.StagingBufferReadbackGpuTests.CompletedReadRefusesAnOpenWriteMapThenReturnsThePayload"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.RegistrationSelectsOnlyAnExplicitCandidate"
     ],
     [
@@ -69,6 +85,22 @@
       ]
     ],
     "render-2": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_later_begin_can_submit_first_and_a_reused_fence_covers_the_new_copy"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.Buffer_readback_ring_preserves_the_payload_tag_and_unwritten_tail"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.Device_teardown_allows_late_disposal_of_submitted_and_abandoned_children"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.StagingBufferReadbackGpuTests.CompletedReadRefusesAnOpenWriteMapThenReturnsThePayload"
+      ],
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh"

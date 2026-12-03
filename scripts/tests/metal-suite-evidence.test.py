@@ -188,15 +188,15 @@ class ReceiptTests(unittest.TestCase):
         self.assertFalse(any(missing["census"].values()))
         self.assertIn("REQUIRED_METAL_ORACLE_MISSING", missing["problems"])
 
-    def test_dropping_the_candidate_buffer_refusal_row_fails_the_receipt(self):
+    def test_dropping_the_candidate_fenced_map_refusal_row_fails_the_receipt(self):
         method = "MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand"
         cases = [(method, f'(command: "{command}", reason: {reason})') for command, reason in (
             ("MapForRead", "TextureTransferNotImplemented"), ("Unmap", "TextureTransferNotImplemented"),
             ("CreateTexture", "GraphicsResourcesNotImplemented"), ("CreateShadersFromSpirv", "GraphicsShaderNotImplemented"),
             ("CreateComputeShaderFromSpirv", "ComputeNotImplemented"), ("ResizeSwapchain", "PresentationNotImplemented"))]
         self.assertEqual([], self.replay("focused", cases)["problems"])
-        without_buffer = [case for case in cases if '"CreateBuffer"' not in case[1]]
-        missing = self.replay("focused", without_buffer)
+        without_fenced_map = [case for case in cases if '"MapForRead"' not in case[1]]
+        missing = self.replay("focused", without_fenced_map)
         self.assertFalse(any(missing["census"].values()))
         self.assertIn("REQUIRED_METAL_ORACLE_MISSING", missing["problems"])
 

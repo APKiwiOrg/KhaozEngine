@@ -13,7 +13,8 @@ The package also contains an internal C++ adapter for headless engine tests on A
 default adapter and its queue through the shared native ABI. It records and submits Shared-buffer blits,
 supports completion fences and reads staging bytes through ordinary maps and nonblocking fenced copies.
 It reports zero color attachments and no attachment sample counts. Texture maps, rendering, compute,
-timestamps and pipeline diagnostics have typed refusals.
+timestamps and pipeline diagnostics have typed refusals. `MetalQueueException` identifies the refused command
+and carries the relevant fence, command-list capacity or driver error details.
 The managed test support selects it only with `KE_METAL_TEST_PROVIDER=candidate`.
 
 The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the

@@ -13,15 +13,17 @@ internal sealed class SupportFootprintProofReuseFixture : IDisposable
     readonly SupportQueryDiagnostics.ThreadState _prior =
         SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
 
-    internal BepuPhysicsWorld World { get; } = new(Vector3.Zero);
+    internal IPhysicsWorld Physics { get; }
+    internal BepuPhysicsWorld World => (BepuPhysicsWorld)Physics;
     internal SupportFootprintReuseDomain Domain { get; } = new(new object(), new object());
     internal SupportFootprintRequest Request { get; } = SupportFootprintTests.Request();
     internal SupportFootprintMember[] Members { get; } = new SupportFootprintMember[256];
     internal ulong[] Joins { get; } = new ulong[1024];
 
-    internal SupportFootprintProofReuseFixture(bool empty = false)
+    internal SupportFootprintProofReuseFixture(bool empty = false, bool candidate = false)
     {
-        if (!empty) World.AddStatic(new BoxShape(new(1, 0.1f, 1)), Pose.At(new(0, -0.1f, 0)));
+        Physics = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        if (!empty) Physics.AddStatic(new BoxShape(new(1, 0.1f, 1)), Pose.At(new(0, -0.1f, 0)));
     }
 
     internal IPhysicsSupportFootprintReuseSession Open(IPhysicsQueryLease lease, IPhysicsWorld? receiver = null)
@@ -33,7 +35,7 @@ internal sealed class SupportFootprintProofReuseFixture : IDisposable
     }
 
     internal SupportFootprintResult Query(IPhysicsQueryLease lease) =>
-        World.QuerySupportFootprint(lease, Request, Members, Joins);
+        ((IPhysicsSupportFootprint)Physics).QuerySupportFootprint(lease, Request, Members, Joins);
 
     internal static IPhysicsSupportFootprintReuseSession Open(BepuPhysicsWorld world, IPhysicsQueryLease lease)
     {
@@ -193,7 +195,7 @@ internal sealed class SupportFootprintProofReuseFixture : IDisposable
 
     public void Dispose()
     {
-        World.Dispose();
+        Physics.Dispose();
         SupportQueryDiagnostics.Exchange(_prior);
     }
 }

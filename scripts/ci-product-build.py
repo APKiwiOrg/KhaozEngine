@@ -114,6 +114,7 @@ def audit_rules(manifest, graph, full):
 
 def write_solution(path, selected):
     tree = ET.parse(SOLUTION)
+    directory = path.parent.resolve()
     pending = set(selected)
     for parent in list(tree.iter()):
         for project in parent.findall('Project'):
@@ -121,10 +122,10 @@ def write_solution(path, selected):
             if source not in pending:
                 parent.remove(project)
                 continue
-            project.set('Path', Path(os.path.relpath(ROOT / source, path.parent)).as_posix())
+            project.set('Path', Path(os.path.relpath(ROOT / source, directory)).as_posix())
             pending.remove(source)
     for source in sorted(pending):
-        ET.SubElement(tree.getroot(), 'Project', {'Path': Path(os.path.relpath(ROOT / source, path.parent)).as_posix()})
+        ET.SubElement(tree.getroot(), 'Project', {'Path': Path(os.path.relpath(ROOT / source, directory)).as_posix()})
     ET.indent(tree, space='  ')
     tree.write(path, encoding='utf-8')
 

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -179,7 +181,7 @@ public class WallFaceAttractorTests
     // gradient ramp times one step and therefore different for every (speed, rate) pair swept. Starting out in the
     // apron lets the contact itself choose, which costs the ride its first handful of ticks at full commanded speed
     // and no more.
-    static Ride WalkAlong(in MoveTuning t, float leanDegrees, bool run, float hz, float seconds)
+    static Ride WalkAlong(in MoveTuning t, float leanDegrees, bool run, float hz, float seconds, IPhysicsWorld? world)
     {
         float dt = 1f / hz;
         int ticks = (int)MathF.Round(seconds * hz);
@@ -199,7 +201,7 @@ public class WallFaceAttractorTests
         for (int i = 0; i < ticks; i++)
         {
             float x = s.Position.X, z = s.Position.Z;
-            MoveState next = CharacterMovement.StepTowards(s, dir, run, dt, Bank.Height, t, Bank.NormalAt);
+            MoveState next = CharacterMovement.StepTowards(s, dir, run, dt, Bank.Height, t, Bank.NormalAt, world);
             float dx = next.Position.X - x, dz = next.Position.Z - z;
             travel += dx;
             float step = MathF.Sqrt(dx * dx + dz * dz);
@@ -338,11 +340,12 @@ public class WallFaceAttractorTests
             "no band is pinned for this (lean, speed, tick rate) - measure it before sweeping it"),
     };
 
-    [Theory]
-    [MemberData(nameof(Rides))]
-    public void A_noisy_bank_traverse_is_never_parked_by_its_own_micro_geometry(float lean, bool run, float hz)
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(RidesWithWorlds))]
+    public void A_noisy_bank_traverse_is_never_parked_by_its_own_micro_geometry(float lean, bool run, float hz, bool? candidate)
     {
-        Ride r = WalkAlong(Tuning, lean, run, hz, seconds: 10f);
+        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
+        Ride r = WalkAlong(Tuning, lean, run, hz, seconds: 10f, world);
         _out.WriteLine(r.Measured);
         Bounds b = Expected(lean, run, hz);
 
@@ -461,18 +464,19 @@ public class WallFaceAttractorTests
     // instead from instrumented engine builds while the constants were being chosen, and that measurement lives at
     // CharacterMovement.WideFaceKeepMargin where the constant it justifies is. What a fixture can see is the
     // consequence, and both of this build's consequences are asserted below.
-    [Theory]
-    [InlineData(false, 15f)]
-    [InlineData(false, 30f)]
-    [InlineData(true, 15f)]
-    [InlineData(true, 30f)]
-    public void No_heading_across_the_trigger_boundary_parks_the_walker(bool run, float hz)
+    public static IEnumerable<object[]> SpeedsAndRatesWithWorlds() =>
+        PhysicsBackendWorlds.WithBackends([[false, 15f], [false, 30f], [true, 15f], [true, 30f]], includeTerrainOnly: true);
+
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(SpeedsAndRatesWithWorlds))]
+    public void No_heading_across_the_trigger_boundary_parks_the_walker(bool run, float hz, bool? candidate)
     {
+        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
         float worst = float.MaxValue, best = float.MinValue, worstLean = 0f, bestLean = 0f;
         int longestStall = 0, stallLean = 0;
         for (int lean = 60; lean <= 87; lean++)
         {
-            Ride r = WalkAlong(Tuning, lean, run, hz, seconds: 10f);
+            Ride r = WalkAlong(Tuning, lean, run, hz, seconds: 10f, world);
             if (r.Efficiency < worst) { worst = r.Efficiency; worstLean = lean; }
             if (r.Efficiency > best) { best = r.Efficiency; bestLean = lean; }
             if (r.LongestStall > longestStall) { longestStall = r.LongestStall; stallLean = lean; }
@@ -538,18 +542,16 @@ public class WallFaceAttractorTests
     //
     // The two walk rows come through the whole chain within a few points of where they started and are pinned
     // with the ordinary headroom.
-    [Theory]
-    [InlineData(false, 15f)]
-    [InlineData(false, 30f)]
-    [InlineData(true, 15f)]
-    [InlineData(true, 30f)]
-    public void The_shallow_half_of_the_range_is_swept_too(bool run, float hz)
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(SpeedsAndRatesWithWorlds))]
+    public void The_shallow_half_of_the_range_is_swept_too(bool run, float hz, bool? candidate)
     {
+        using var world = candidate is bool selected ? PhysicsBackendWorlds.Create(selected) : null;
         float worst = float.MaxValue, worstLean = 0f;
         int longestStall = 0, stallLean = 0;
         for (int lean = ShallowLo; lean <= ShallowHi; lean++)
         {
-            Ride r = WalkAlong(Tuning, lean, run, hz, seconds: 10f);
+            Ride r = WalkAlong(Tuning, lean, run, hz, seconds: 10f, world);
             if (r.Efficiency < worst) { worst = r.Efficiency; worstLean = lean; }
             if (r.LongestStall > longestStall) { longestStall = r.LongestStall; stallLean = lean; }
         }
@@ -641,4 +643,7 @@ public class WallFaceAttractorTests
         // the unit command with it.
         return MathF.Abs(vx * (-gz / m) - vz * (-gx / m));
     }
+
+    public static IEnumerable<object[]> RidesWithWorlds() =>
+        PhysicsBackendWorlds.WithBackends(Rides(), includeTerrainOnly: true);
 }

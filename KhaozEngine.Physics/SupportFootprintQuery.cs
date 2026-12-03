@@ -65,6 +65,19 @@ public readonly struct SupportFootprintResult
     public IPhysicsWorld? QueryWorld { get; }
     public IPhysicsWorld? SourceWorld { get; }
     public IPhysicsQueryLease? Lease { get; }
+    internal PhysicsBorrowedQueryLease BorrowedLease { get; }
+    internal PhysicsFootprintRead ReadInterval => new(Lease, BorrowedLease);
+
+    internal SupportFootprintResult BindLease(IPhysicsQueryLease? lease, PhysicsBorrowedQueryLease borrowed = default) =>
+        new(this, lease, borrowed);
+
+    private SupportFootprintResult(in SupportFootprintResult result, IPhysicsQueryLease? lease,
+        PhysicsBorrowedQueryLease borrowed)
+    {
+        this = result;
+        Lease = lease;
+        BorrowedLease = borrowed;
+    }
     public Vector3 Origin { get; }
     public long GeometryGeneration { get; }
     public SupportProposalVerdict AxisVerdict { get; }
@@ -125,6 +138,20 @@ public readonly struct SupportFootprintResult
         Lease = lease;
         Origin = origin;
         GeometryGeneration = generation;
+        AxisVerdict = axis;
+        FootVerdict = foot;
+    }
+
+    internal static SupportFootprintResult Unstamped(int members, int witnesses, SupportProposalVerdict axis, SupportProposalVerdict foot) =>
+        new(members, witnesses, axis, foot);
+
+    private SupportFootprintResult(int members, int witnesses, SupportProposalVerdict axis, SupportProposalVerdict foot)
+    {
+        this = default;
+        Status = CapsuleFeatureStatus.Complete;
+        Members = members;
+        Witnesses = witnesses;
+        JoinWordsPerRow = JoinWordsFor(members);
         AxisVerdict = axis;
         FootVerdict = foot;
     }

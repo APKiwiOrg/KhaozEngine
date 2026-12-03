@@ -2,8 +2,9 @@
 
 Dependency-free 3D physics seam. `IPhysicsWorld` is the render-free, headless contract the character
 controller and the netcode resolve against: authoritative on the server, re-run identically in client
-prediction. Backends implement it (add [KhaozEngine.Physics.Bepu](../KhaozEngine.Physics.Bepu)
-explicitly, it is in no umbrella). Depends only on `System.Numerics`.
+prediction. The host explicitly references [Bepu](../KhaozEngine.Physics.Bepu) or
+[Jolt](../KhaozEngine.Physics.Jolt) to provide the implementation. The seam depends only on
+`System.Numerics`.
 
 The seam is included in `KhaozEngine.Foundation`, and through it in the game and server umbrellas.
 
@@ -159,8 +160,8 @@ Ordinary column probes, support admission and movement do not request this capab
   deterministic under a fixed dt.
 - **`IPhysicsWorldQueryView` / `CreateQueryViewExcludingStatics`** - a non-owning, read-only view over the
   same simulation. `SourceWorld` is the exact logical `IPhysicsWorld` that received the factory call. The
-  default factory throws `NotSupportedException`, including for an empty selection, and the Bepu backend
-  supports it. A view snapshots source-local `StaticHandle` values, applies exclusions before nearest or
+  default factory throws `NotSupportedException`, including for an empty selection. Bepu and
+  [Jolt](../native/README.md#physics-domain) support it. A view snapshots source-local `StaticHandle` values, applies exclusions before nearest or
   deepest selection, keeps the existing mobility gates independent, forwards dynamic observations, and does
   not filter simulation contacts. `CanRebase` is false while `Origin` follows the source live. Mutations and
   nested factories throw. `Dispose` is idempotent and disposes only the view. After disposal, operations and
@@ -181,8 +182,9 @@ Ordinary column probes, support admission and movement do not request this capab
 - **`IPhysicsStaticGeometrySource.StaticGeometryGeneration`** - optional installer provenance marker.
   Bepu and its restricted views expose the existing static-support version. Static installation and
   live removal each advance it exactly once, before mutation. Removing a missing static preserves it.
-  Failed installation may conservatively advance it. Steps, dynamics, constraints and pure rebases preserve it.
-  This marker does not replace the read lease's current `GeometryGeneration`.
+  Failed installation may conservatively advance it. Steps, dynamics, constraints and pure rebases preserve
+  the Bepu marker. Jolt advances its marker on static installation, live removal and rebases. This marker
+  does not replace the read lease's current `GeometryGeneration`.
 - **`IPhysicsStaticMutationSource` / `IPhysicsStaticMutationLease`** - optional exclusive writer intervals
   over a complete physics owner. `AcquireStaticMutationLease()` captures the exact owner and origin without
   advancing either geometry generation. Other readers and writers wait until disposal. The acquiring thread
@@ -215,7 +217,7 @@ Ordinary column probes, support admission and movement do not request this capab
   contact queries. Radius and cylindrical length retain their exact represented values. This avoids
   constructing a persistent capsule shape for an enclosure whose dimensions vary with endpoint rounding.
   Geometry, filters, completeness, validation, selected-view restrictions and lifetime rules match the
-  shape-input capabilities. Bepu owners and restricted views implement both routes through the same core.
+  shape-input capabilities. Both backends provide both routes on their owners and selected views.
 - **`IPhysicsCapsuleFeatures`** - optional finite-feature certification for one static. Under a read lease
   from the same receiver, `QueryCapsuleFeature(lease, target, capsule, pose, maximumSeparationMetres, faces)`
   names the closest feature of `target` to a capsule at `pose` within the capsule radius plus the
@@ -297,6 +299,7 @@ Ordinary column probes, support admission and movement do not request this capab
   **`ConstraintAttachment`**: `OnBody(handle)` for a dynamic body, or `AtWorld(pose)`/`AtWorld(position)` for a
   fixed world-space anchor. At least one end must be a dynamic body. Removing either connected body cleans up the
   constraint automatically. **`ConstraintHandle`** is the opaque handle.
+  The optional Jolt adapter documents its [joint tuning support](../native/README.md#physics-domain).
 - **Motors and servos** (powered joints) - layer a drive onto the description with `WithHingeMotor(velocity)` /
   `WithHingeServo(angle)` / `WithSliderMotor(velocity)` / `WithSliderServo(offset)` / `WithWinch(length)`. A MOTOR
   chases a target velocity (rad/s or m/s), a SERVO chases and holds a target position/angle/length. Each takes

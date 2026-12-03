@@ -82,17 +82,27 @@ public class SweepBackFaceCullingTests
         AssertHitAt(hit, floor, FloorT);
     }
 
-    [Fact]
-    public void WithoutCullingBackFacesStillBlock()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void WithoutCullingBackFacesStillBlock(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        world.AddStatic(new TriangleMeshShape(Quad(0f, facesUp: true), Indices), Pose.Identity);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        StaticHandle floor = world.AddStatic(new TriangleMeshShape(Quad(0f, facesUp: true), Indices), Pose.Identity);
         StaticHandle ceiling = world.AddStatic(new TriangleMeshShape(Quad(0.1f, facesUp: false), Indices), Pose.Identity);
 
         Assert.True(world.SweepCapsule(Capsule, Start, -Vector3.UnitY, Distance, out SweepHit hit, QueryFilter.StaticsOnly));
         AssertHitAt(hit, ceiling, UpperT);
         Assert.True(world.SweepCapsule(Capsule, Start, -Vector3.UnitY, Distance, out SweepHit defaulted));
         AssertHitAt(defaulted, ceiling, UpperT);
+        Assert.InRange(Vector3.Dot(defaulted.Normal, Vector3.UnitY), 0.999f, 1.001f);
+
+        using var ceilingOnly = world.CreateQueryViewExcludingStatics([floor]);
+        Assert.False(ceilingOnly.SweepCapsule(Capsule, Start, -Vector3.UnitY, Distance, out _, Culling));
+
+        Pose below = Pose.At(Start.Position with { Y = -0.405f });
+        Assert.True(ceilingOnly.SweepCapsule(Capsule, below, Vector3.UnitY, Distance, out SweepHit front, Culling));
+        AssertHitAt(front, ceiling, UpperT);
+        Assert.InRange(Vector3.Dot(front.Normal, -Vector3.UnitY), 0.999f, 1.001f);
     }
 
     // The MeshSweepNearestHitTests scenes with culling on. Both meshes face up, so nothing is culled and the

@@ -113,9 +113,14 @@ internal readonly struct ContactQueryContext
 
 /// <summary>Ordinary dry delegates and primitives, forwarded without changing arithmetic or selection.</summary>
 internal readonly struct DryContactQueryContext(Func<float, float, float>? height,
-    Func<float, float, Vector3>? normal, IPhysicsWorld? world, IPhysicsQueryLease? lease,
+    Func<float, float, Vector3>? normal, IPhysicsWorld? world, PhysicsFootprintRead lease,
     MoveTuning tuning, Func<float, float, float, MovementMedium>? medium = null, SupportRequestMemo? memo = null)
 {
+    internal DryContactQueryContext(Func<float, float, float>? height, Func<float, float, Vector3>? normal,
+        IPhysicsWorld? world, IPhysicsQueryLease? lease, MoveTuning tuning,
+        Func<float, float, float, MovementMedium>? medium = null, SupportRequestMemo? memo = null)
+        : this(height, normal, world, new PhysicsFootprintRead(lease), tuning, medium, memo) { }
+
     readonly float _halfHeight = tuning.CapsuleHalfHeight;
     internal bool HasShell => world is not null;
     internal Vector3 KernelFeet(Vector3 centre, in MoveTuning knobs) =>

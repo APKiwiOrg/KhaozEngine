@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using BepuPhysics;
 using KhaozEngine.Physics;
@@ -40,7 +41,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportFootprint
 
     SupportFootprintResult QuerySupportFootprintCore(IPhysicsWorld receiver, IPhysicsQueryLease lease,
         in SupportFootprintRequest request, Span<SupportFootprintMember> members, Span<ulong> joins,
-        QueryFilter filter, StaticQueryExclusions? exclusions)
+        QueryFilter filter, StaticQueryExclusions? exclusions, AuthoredSupportOutput authored = default)
     {
         // Taken first, so a refused or throwing query still consumes the request and no later query inherits it.
         bool certificationJoins = SupportCertificationJoins.Take();
@@ -56,7 +57,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportFootprint
         SupportFootprintCollector collector = scratch.Footprints.Take();
         try
         {
-            FootprintReuseSession? reuse = FootprintReuse(receiver, lease, exclusions, collector);
+            FootprintReuseSession? reuse = authored.Requested ? null : FootprintReuse(receiver, lease, exclusions, collector);
             ulong sourceVersion = reuse?.SourceVersion ?? 0;
             SupportFootprintProofKey key = reuse is null ? default :
                 SupportFootprintProofKey.Create(request, filter, certificationJoins);
@@ -66,7 +67,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportFootprint
                 if (reuse.Memo.TryCopy(receiver, lease, key, members, joins, out var copied)) return copied;
             }
             SupportFootprintResult result = CollectFootprint(collector, receiver, lease, request, members, joins, filter,
-                exclusions, certificationJoins);
+                exclusions, certificationJoins, authored);
             SupportQueryDiagnostics.ObserveCurvedWork(collector.CurvedWork with { FootprintStatus = result.Status });
             SupportQueryDiagnostics.Refusal(result.Status);
             // A diagnostic callback may have reset or closed the source while the full evaluator ran.
@@ -81,7 +82,8 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportFootprint
 
     SupportFootprintResult CollectFootprint(SupportFootprintCollector collector, IPhysicsWorld receiver,
         IPhysicsQueryLease lease, in SupportFootprintRequest request, Span<SupportFootprintMember> members,
-        Span<ulong> joins, QueryFilter filter, StaticQueryExclusions? exclusions, bool certificationJoins)
+        Span<ulong> joins, QueryFilter filter, StaticQueryExclusions? exclusions, bool certificationJoins,
+        AuthoredSupportOutput authored)
     {
         if (!collector.Begin(request) || request.Radius > 2 || !FootprintProposalDomain(request.AxisProposal) ||
             !FootprintProposalDomain(request.FootProposal)) return collector.Refused(CapsuleFeatureStatus.Unsupported);
@@ -105,7 +107,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportFootprint
             if (filter.Mobility == QueryMobility.Dynamics) break;
             _sim.Statics.GetDescription(installed, out var description);
             CapsuleFeatureStatus captured = collector.Collect(_sim, seam, description, _installedSupportGeometry,
-                _staticGeometryVersion);
+                _staticGeometryVersion, _authoredStatics.GetValueOrDefault(seam.Value));
             if (captured != CapsuleFeatureStatus.Complete) return collector.Refused(captured);
         }
         if (filter.Mobility != QueryMobility.Dynamics && collector.BeginBelowBandPass())
@@ -113,10 +115,10 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportFootprint
             {
                 _sim.Statics.GetDescription(installed, out var description);
                 CapsuleFeatureStatus captured = collector.Collect(_sim, seam, description, _installedSupportGeometry,
-                    _staticGeometryVersion);
+                    _staticGeometryVersion, _authoredStatics.GetValueOrDefault(seam.Value));
                 if (captured != CapsuleFeatureStatus.Complete) return collector.Refused(captured);
             }
-        return collector.Publish(receiver, lease, members, joins, certificationJoins);
+        return collector.Commit(receiver, lease, members, joins, certificationJoins, authored);
     }
 
     static bool FootprintProposalDomain(in SupportFootprintProposal proposal) =>

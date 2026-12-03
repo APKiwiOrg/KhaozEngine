@@ -23,6 +23,13 @@ mkdir -p "$(dirname "$lib")" "$symbols"
 domains=$(sed -n 's/^KHAOZ_NATIVE_DOMAINS:STRING=//p' "$build/CMakeCache.txt" | tr -d '\r')
 "$python" -B "$scripts/qualified_build.py" "$build" "$rid" "$lib" --domains="$domains"
 
+case ";$domains;" in
+    *";physics;"*)
+        "$python" -B "$scripts/check-physics-probes.py" "$rid" "$lib" \
+            --jolt-archive "$build/src/physics/jolt/Jolt.lib"
+        ;;
+esac
+
 case "$rid" in
     linux-*)
         objcopy --only-keep-debug "$lib" "$symbols/$name.debug"

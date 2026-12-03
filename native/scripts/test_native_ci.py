@@ -344,6 +344,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             CHECK_RESULTS(results(suite, names, skipped=names[1]), suite)
 
+    def test_showcase_registration_requires_physics_and_a_named_passing_case(self):
+        managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]
+        project = "KhaozEngine.Showcase.Tests/KhaozEngine.Showcase.Tests.csproj"
+        self.assertIn(project, managed(SCRIPTS.parents[1]))
+        self.assertNotIn(project, managed(SCRIPTS.parents[1], physics=False))
+        case = "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionConstructsAJoltWorld"
+        suite = "showcase-physics"
+        self.assertEqual(CHECK_RESULTS(results(suite, [case]), suite), 1)
+        with self.assertRaises(ValueError):
+            CHECK_RESULTS(results(suite, ["unrelated passing case"]), suite)
+
     def test_registered_project_leaves_vulkan_fixture_cases_to_the_candidate_gate(self):
         run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
 

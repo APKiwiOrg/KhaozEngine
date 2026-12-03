@@ -46,6 +46,9 @@ REQUIRED = {
         )
     },
     "managed": set(),
+    "showcase-physics": {
+        "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionConstructsAJoltWorld",
+    },
     "managed-gpu": {
         GPU_CLASS + case for case in (
             "HeadlessCreationUsesTheCandidate",

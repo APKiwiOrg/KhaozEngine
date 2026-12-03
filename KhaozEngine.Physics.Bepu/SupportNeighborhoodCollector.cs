@@ -55,7 +55,7 @@ internal sealed class SupportNeighborhoodCollector : SupportNeighborhoodProof
     /// elements of its sphere, capsule and cylinder leaves, or the triangles of its mesh near the probe. A capture
     /// refusal is the neighborhood's status, and failed bounded arithmetic in a kernel is Unsupported.</summary>
     internal CapsuleFeatureStatus Collect(Simulation simulation, SeamStaticHandle seam,
-        in StaticDescription description)
+        in StaticDescription description, BepuAuthoredFeatures? authored = null)
     {
         Polygons.Clear();
         Curves.Clear();
@@ -72,7 +72,10 @@ internal sealed class SupportNeighborhoodCollector : SupportNeighborhoodProof
                 _leaves);
             if (captured != CapsuleFeatureStatus.Complete) return captured;
             foreach (CapsuleFeaturePolyhedron leaf in _leaves)
+            {
+                authored?.Attach(simulation, description.Shape, leaf);
                 SupportPolygons.Polygons(seam, leaf, PolygonPool, Polygons);
+            }
             captured = SupportNeighborhoodCurved.Capture(simulation, description.Shape, description.Pose, Curves);
             if (captured != CapsuleFeatureStatus.Complete) return captured;
         }

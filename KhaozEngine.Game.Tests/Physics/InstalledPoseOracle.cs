@@ -21,6 +21,7 @@ internal static class InstalledPoseOracle
     // NormalizedIdeal uses I+(A-I)/s, so no approximate square root enters that distinction.
     internal static M Real(Quaternion q) => Coefficients(q, false);
     internal static M Represented(Quaternion q) => Coefficients(q, true);
+    internal static M JoltRepresented(Quaternion q) => Coefficients(q, true, jolt: true);
     internal static M NormalizedIdeal(Quaternion q)
     {
         M a = Real(q);
@@ -29,15 +30,17 @@ internal static class InstalledPoseOracle
             V.UnitZ + (a.Z - V.UnitZ) / s);
     }
 
-    static M Coefficients(Quaternion q, bool rounded)
+    static M Coefficients(Quaternion q, bool rounded, bool jolt = false)
     {
         R Eval(R value) => rounded ? Single(value) : value;
         R x = R.From(q.X), y = R.From(q.Y), z = R.From(q.Z), w = R.From(q.W);
         R xx = Eval(Eval(x + x) * x), yy = Eval(Eval(y + y) * y), zz = Eval(Eval(z + z) * z);
         R xy = Eval(Eval(x + x) * y), xz = Eval(Eval(x + x) * z), xw = Eval(Eval(x + x) * w);
         R yz = Eval(Eval(y + y) * z), yw = Eval(Eval(y + y) * w), zw = Eval(Eval(z + z) * w);
+        // Jolt 5.7 Mat44::sRotation subtracts the squared Z term first in the Y diagonal.
+        R diagonalY = jolt ? Eval(Eval(R.One - zz) - xx) : Eval(Eval(R.One - xx) - zz);
         return new(new(Eval(Eval(R.One - yy) - zz), Eval(xy + zw), Eval(xz - yw)),
-            new(Eval(xy - zw), Eval(Eval(R.One - xx) - zz), Eval(yz + xw)),
+            new(Eval(xy - zw), diagonalY, Eval(yz + xw)),
             new(Eval(xz + yw), Eval(yz - xw), Eval(Eval(R.One - xx) - yy)));
     }
 

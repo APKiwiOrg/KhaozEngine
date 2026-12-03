@@ -14,6 +14,6 @@ if (KhaozEngine.Gpu.Metal.KhaozEngineMetal.IsPlatformSupported)
 // head runs rather than relying on whoever launched it still having the terminal open.
 KhaozEngine.Diagnostics.SessionLog.Configure(ShowcaseApp.BootLogOptions());
 
-using var app = new ShowcaseApp();
+using var app = new ShowcaseApp(ShowcasePhysicsBackend.Parse(args));
 app.Run();
 return 0;

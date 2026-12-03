@@ -30,10 +30,10 @@ public class ConstraintTests
     // damped settling is Task 2's motor/friction territory.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void HingePendulum_SwingsUnderGravity_ConfinedToTheHingePlane_PinnedAtThePivot()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void HingePendulum_SwingsUnderGravity_ConfinedToTheHingePlane_PinnedAtThePivot(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         // Pivot at (0,5,0). A 1 kg box hung 1.5 m to the +X side, hinge axis = Z so it swings in the X-Y plane.
         var pivot = new Vector3(0f, 5f, 0f);
         var bodyStart = pivot + new Vector3(1.5f, 0f, 0f);
@@ -85,10 +85,10 @@ public class ConstraintTests
     // Distance joint: a body hangs at rope length below a world anchor, not falling through.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void DistanceJoint_HoldsAFallingBodyAtRopeLength()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void DistanceJoint_HoldsAFallingBodyAtRopeLength(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         var anchor = new Vector3(0f, 10f, 0f);
         const float ropeLength = 3f;
         // A 2 kg body starting just below the anchor. Rope: min 0, max 3. It falls until the rope goes taut at 3 m.
@@ -113,10 +113,10 @@ public class ConstraintTests
         Assert.True(world.GetDynamicPose(bob).Position.Y < anchor.Y - 2.5f, "body must have fallen to the end of the rope");
     }
 
-    [Fact]
-    public void DistanceJoint_MinEqualsMax_IsARigidRod()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void DistanceJoint_MinEqualsMax_IsARigidRod(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         var anchor = new Vector3(0f, 10f, 0f);
         const float rod = 2f;
         DynamicBodyHandle bob = world.AddDynamic(SmallBox, Pose.At(anchor + new Vector3(0f, -rod, 0f)),
@@ -134,10 +134,10 @@ public class ConstraintTests
     // Weld: two bodies move rigidly - their relative pose stays constant over many steps.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void WeldJoint_KeepsTheRelativePoseConstant_OverManySteps()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void WeldJoint_KeepsTheRelativePoseConstant_OverManySteps(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         // Two boxes side by side in free fall (no ground), welded. Their relative offset must stay ~constant as
         // they fall together and tumble (a small initial spin makes orientation evolve).
         var a = world.AddDynamic(SmallBox, Pose.At(new Vector3(0f, 5f, 0f)),
@@ -169,10 +169,10 @@ public class ConstraintTests
     // Slider: a body pushed sideways stays on its axis; travel is clamped by the limits.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void SliderJoint_StaysOnItsAxis_UnderLateralPush_AndClampsTravel()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void SliderJoint_StaysOnItsAxis_UnderLateralPush_AndClampsTravel(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero); // no gravity: isolate the slider behaviour
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         var anchor = new Vector3(0f, 0f, 0f);
         // Slider along X, travel clamped to [-1, 1] m. The body starts at the anchor and is shoved along +Y and +Z
         // (off-axis) and +X (past the limit). It must stay on the X line (Y,Z ~ 0) and stop at the +X limit.
@@ -221,10 +221,10 @@ public class ConstraintTests
     // Hinge limits clamp the swing: a driven hinge never exceeds its angular limits.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void HingeWithLimits_NeverExceedsThemAcrossTheSwing()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void HingeWithLimits_NeverExceedsThemAcrossTheSwing(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         var pivot = new Vector3(0f, 5f, 0f);
         var bodyStart = pivot + new Vector3(1.5f, 0f, 0f); // horizontal, this is the 0-angle rest pose
         DynamicBodyHandle bob = world.AddDynamic(SmallBox, Pose.At(bodyStart),
@@ -258,10 +258,10 @@ public class ConstraintTests
     // Lifecycle: removing a constrained body cleans its constraints (no crash, no dangling solver ref).
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void RemovingAConstrainedBody_CleansItsConstraints_AndSteppingStaysSafe()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void RemovingAConstrainedBody_CleansItsConstraints_AndSteppingStaysSafe(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         var a = world.AddDynamic(SmallBox, Pose.At(new Vector3(0f, 5f, 0f)), DynamicBodyDescription.WithMass(1f));
         var b = world.AddDynamic(SmallBox, Pose.At(new Vector3(0.6f, 5f, 0f)), DynamicBodyDescription.WithMass(1f));
         ConstraintHandle weld = world.AddConstraint(ConstraintDescription.WeldJoint(
@@ -280,10 +280,10 @@ public class ConstraintTests
         world.RemoveConstraint(weld); // double-remove: still a no-op
     }
 
-    [Fact]
-    public void RemoveConstraint_MidSim_IsSafe_AndDoubleRemoveIsANoOp()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void RemoveConstraint_MidSim_IsSafe_AndDoubleRemoveIsANoOp(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         var anchor = new Vector3(0f, 10f, 0f);
         DynamicBodyHandle bob = world.AddDynamic(SmallBox, Pose.At(anchor + new Vector3(0f, -2f, 0f)),
             new DynamicBodyDescription(1f) { SleepThreshold = 0f });
@@ -303,10 +303,10 @@ public class ConstraintTests
             "after the rope is removed the body must fall past the old rope length");
     }
 
-    [Fact]
-    public void AddConstraint_WithStaleBodyHandle_Throws()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void AddConstraint_WithStaleBodyHandle_Throws(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         var a = world.AddDynamic(SmallBox, Pose.At(new Vector3(0f, 5f, 0f)), DynamicBodyDescription.WithMass(1f));
         world.RemoveDynamic(a); // a is now stale
         Assert.Throws<ArgumentException>(() => world.AddConstraint(ConstraintDescription.DistanceJoint(
@@ -314,10 +314,10 @@ public class ConstraintTests
             Vector3.Zero, Vector3.Zero, 0f, 1f)));
     }
 
-    [Fact]
-    public void AddConstraint_BothEndsWorldAnchors_Throws()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void AddConstraint_BothEndsWorldAnchors_Throws(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         Assert.Throws<ArgumentException>(() => world.AddConstraint(ConstraintDescription.DistanceJoint(
             ConstraintAttachment.AtWorld(Vector3.Zero), ConstraintAttachment.AtWorld(new Vector3(1f, 0f, 0f)),
             Vector3.Zero, Vector3.Zero, 0f, 1f)));
@@ -367,10 +367,10 @@ public class ConstraintTests
     // Dynamic-to-dynamic ball socket: two free bodies pinned at a shared point stay pinned.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void BallSocket_TwoDynamicBodies_StayPinnedAtTheSharedPoint()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void BallSocket_TwoDynamicBodies_StayPinnedAtTheSharedPoint(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero); // no gravity: isolate the pin
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         var a = world.AddDynamic(SmallBox, Pose.At(new Vector3(0f, 0f, 0f)),
             new DynamicBodyDescription(1f) { SleepThreshold = 0f });
         var b = world.AddDynamic(SmallBox, Pose.At(new Vector3(1f, 0f, 0f)),
@@ -400,9 +400,9 @@ public class ConstraintTests
 
     // Builds a world with a single world-anchored hinge whose pivot is at `pivot`, plus the dynamic bob it holds.
     // The anchor is the shapeless kinematic body created for the AtWorld end; the queries below must not see it.
-    static (IPhysicsWorld world, DynamicBodyHandle bob) HingeAnchoredAt(Vector3 pivot)
+    static (IPhysicsWorld world, DynamicBodyHandle bob) HingeAnchoredAt(Vector3 pivot, bool candidate)
     {
-        IPhysicsWorld world = new BepuPhysicsWorld();
+        IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         DynamicBodyHandle bob = world.AddDynamic(SmallBox, Pose.At(pivot + new Vector3(1.5f, 0f, 0f)),
             new DynamicBodyDescription(1f) { SleepThreshold = 0f });
         world.AddConstraint(ConstraintDescription.HingeJoint(
@@ -412,11 +412,11 @@ public class ConstraintTests
         return (world, bob);
     }
 
-    [Fact]
-    public void Raycast_ThroughAWorldAnchorPivot_Misses()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void Raycast_ThroughAWorldAnchorPivot_Misses(bool candidate)
     {
         var pivot = new Vector3(0f, 5f, 0f);
-        (IPhysicsWorld world, _) = HingeAnchoredAt(pivot);
+        (IPhysicsWorld world, _) = HingeAnchoredAt(pivot, candidate);
         using (world)
         {
             // Ray straight through the pivot point along +X (default filter = QueryMobility.All). The bob sits at
@@ -429,11 +429,11 @@ public class ConstraintTests
         }
     }
 
-    [Fact]
-    public void CapsuleSweep_ThroughAWorldAnchorPivot_Misses()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void CapsuleSweep_ThroughAWorldAnchorPivot_Misses(bool candidate)
     {
         var pivot = new Vector3(0f, 5f, 0f);
-        (IPhysicsWorld world, _) = HingeAnchoredAt(pivot);
+        (IPhysicsWorld world, _) = HingeAnchoredAt(pivot, candidate);
         using (world)
         {
             // Sweep a small capsule straight through the pivot along +X (default filter). It must reach the pivot
@@ -445,11 +445,11 @@ public class ConstraintTests
         }
     }
 
-    [Fact]
-    public void DynamicsOnlyRaycast_ThroughAWorldAnchorPivot_Misses()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void DynamicsOnlyRaycast_ThroughAWorldAnchorPivot_Misses(bool candidate)
     {
         var pivot = new Vector3(0f, 5f, 0f);
-        (IPhysicsWorld world, _) = HingeAnchoredAt(pivot);
+        (IPhysicsWorld world, _) = HingeAnchoredAt(pivot, candidate);
         using (world)
         {
             // The anchor is a KINEMATIC body, so a QueryMobility.Dynamics ray (which accepts non-statics) is the
@@ -462,8 +462,8 @@ public class ConstraintTests
         }
     }
 
-    [Fact]
-    public void CharacterMovement_WalksThroughAWorldAnchoredHingePivot_WithoutStalling()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void CharacterMovement_WalksThroughAWorldAnchoredHingePivot_WithoutStalling(bool candidate)
     {
         // A world-anchored hinge pivot at ground level, directly in the character's path. With a shape-bearing
         // anchor the character's collide-and-slide sweep (default filter) would snag on the invisible sphere at the
@@ -473,7 +473,7 @@ public class ConstraintTests
         // blocks farther on and is not part of this assertion).
         const float halfH = 0.9f;
         var pivot = new Vector3(3f, halfH, 0f); // on the character's line of travel, at capsule-centre height
-        (IPhysicsWorld world, _) = HingeAnchoredAt(pivot);
+        (IPhysicsWorld world, _) = HingeAnchoredAt(pivot, candidate);
         using (world)
         {
             var tuning = MoveTuning.Default;
@@ -512,10 +512,10 @@ public class ConstraintTests
     // Hinge angle servo: drives the hinge to a target angle and holds it, no oscillation blowup.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void HingeServo_ReachesAndHoldsTheTargetAngle_WithoutOscillationBlowup()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void HingeServo_ReachesAndHoldsTheTargetAngle_WithoutOscillationBlowup(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero); // no gravity: isolate the servo hold
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         var pivot = new Vector3(0f, 5f, 0f);
         // A 1 kg arm hinged at the pivot, extending +X, hinge axis Z (swings in the X-Y plane). The servo drives
         // the hinge to +0.8 rad and must reach and hold it (measured as the arm angle from +X), no wild spin.
@@ -562,10 +562,10 @@ public class ConstraintTests
     // Hinge velocity motor: spins the hinge at a target angular velocity until an angular limit clamps it.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void HingeMotor_SpinsAtTargetVelocity_UntilLimitsClampIt()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void HingeMotor_SpinsAtTargetVelocity_UntilLimitsClampIt(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero); // no gravity: isolate the motor
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         var pivot = new Vector3(0f, 5f, 0f);
         var bodyStart = pivot + new Vector3(1.5f, 0f, 0f); // 0-angle rest pose (horizontal +X)
         DynamicBodyHandle arm = world.AddDynamic(SmallBox, Pose.At(bodyStart),
@@ -608,10 +608,10 @@ public class ConstraintTests
     // Slider position servo: lifts a platform to a target offset and holds it against gravity.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void SliderServo_MovesAPlatformToTarget_AndHoldsAgainstGravity()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void SliderServo_MovesAPlatformToTarget_AndHoldsAgainstGravity(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(); // gravity ON: the servo must hold the platform up
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         var anchor = new Vector3(0f, 0f, 0f);
         // A 2 kg platform on a vertical (Y) slider from a world anchor at the origin. The servo commands offset +2 m
         // (up) and must lift it there against gravity and hold, force cap high enough to carry the weight.
@@ -648,10 +648,10 @@ public class ConstraintTests
     // Distance winch: a hanging body reels UP as the servo's target length shrinks over time.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void Winch_ReelsAHangingBodyUpward_OverTime()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void Winch_ReelsAHangingBodyUpward_OverTime(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(); // gravity ON: the body hangs, the winch pulls it up
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         var anchor = new Vector3(0f, 10f, 0f);
         // A 1 kg body hanging 4 m below the anchor on a distance servo (winch). Shrinking the target length reels it
         // up toward the anchor. Start the servo at the current 4 m so it holds, then reel in to 1 m over the run.
@@ -679,10 +679,10 @@ public class ConstraintTests
         Assert.True(MathF.Abs(endDist - 1f) < 0.3f, $"winch must reel to ~1 m from the anchor, ended at {endDist:F3} m");
     }
 
-    [Fact]
-    public void SetConstraintTarget_OnAStaleOrMotorlessConstraint_Throws()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void SetConstraintTarget_OnAStaleOrMotorlessConstraint_Throws(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         // A passive distance joint (no winch): retargeting it has no motor to drive, so it throws.
         DynamicBodyHandle bob = world.AddDynamic(SmallBox, Pose.At(new Vector3(0f, 8f, 0f)),
             new DynamicBodyDescription(1f) { SleepThreshold = 0f });
@@ -707,10 +707,10 @@ public class ConstraintTests
     // A hinge drive on the wrong joint kind is rejected at add time.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void AddConstraint_WithAMotorForTheWrongJointKind_Throws()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void AddConstraint_WithAMotorForTheWrongJointKind_Throws(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         DynamicBodyHandle body = world.AddDynamic(SmallBox, Pose.At(new Vector3(0f, 5f, 0f)),
             DynamicBodyDescription.WithMass(1f));
         // A distance joint carrying a HINGE servo: the drive does not match the kind, so the add throws.
@@ -777,10 +777,10 @@ public class ConstraintMotorAllocTests
     // garbage, so a game can drive a servo goal every tick without GC pressure.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void SetConstraintTarget_SteadyState_AllocatesNothing()
+    [Theory, Trait("Category", "PhysicsParity"), MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void SetConstraintTarget_SteadyState_AllocatesNothing(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         var anchor = new Vector3(0f, 10f, 0f);
         DynamicBodyHandle load = world.AddDynamic(SmallBox, Pose.At(anchor + new Vector3(0f, -3f, 0f)),
             new DynamicBodyDescription(1f) { SleepThreshold = 0f });

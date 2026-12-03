@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run registered Category=Native tests against one staged shipping library."""
+"""Run registered native and physics parity tests against one staged shipping library."""
 
 import argparse
 import os
@@ -11,18 +11,27 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 LOADER_PROJECT = "KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj"
+SHOWCASE_PROJECT = "KhaozEngine.Showcase.Tests/KhaozEngine.Showcase.Tests.csproj"
+REQUIRED_SUITES = {LOADER_PROJECT: "loader", SHOWCASE_PROJECT: "showcase-physics"}
 
 
-def managed_projects(root):
-    projects = [line.strip() for line in (root / "native/ci/managed-tests.txt").read_text().splitlines() if line.strip()]
-    for project in projects:
+def managed_projects(root, *, physics=True):
+    projects = {}
+    for line in (root / "native/ci/managed-tests.txt").read_text().splitlines():
+        project = line.strip()
+        if not project:
+            continue
+        physics_only = project.endswith(" physics")
+        if physics_only:
+            project = project.removesuffix(" physics").rstrip()
         path = PurePosixPath(project)
         if (path.is_absolute() or path.as_posix() != project or ".." in path.parts
                 or path.suffix != ".csproj" or "\\" in project or ":" in project):
             raise ValueError(f"Invalid registered native test project: {project}")
-    if len(set(projects)) != len(projects):
-        raise ValueError("Duplicate registered native test project")
-    return projects
+        if project in projects:
+            raise ValueError(f"Duplicate registered native test project: {project}")
+        projects[project] = physics_only
+    return [project for project, physics_only in projects.items() if physics or not physics_only]
 
 
 def run_managed_tests(projects, library, fixtures):
@@ -35,12 +44,12 @@ def run_managed_tests(projects, library, fixtures):
         for index, project in enumerate(projects):
             results = Path(directory) / str(index)
             subprocess.run(
-                ["dotnet", "test", project, "-c", "Release", "--filter", "Category=Native&VulkanFixture!=Required",
+                ["dotnet", "test", project, "-c", "Release", "--filter", "(Category=Native|Category=PhysicsParity)&VulkanFixture!=Required",
                  f"-p:KhaozNativeLibPath={library.resolve()}", f"-p:KhaozNativeFixturePath={fixtures.resolve()}",
                  "--logger", "trx;LogFileName=native.trx", "--results-directory", str(results)],
                 check=True, cwd=ROOT, env=environment,
             )
-            suite = "loader" if project == LOADER_PROJECT else "managed"
+            suite = REQUIRED_SUITES.get(project, "managed")
             count = check_results(ET.parse(results / "native.trx").getroot(), suite)
             print(f"{project}: verified {count} passing native cases", flush=True)
 
@@ -52,7 +61,7 @@ def main():
     args = parser.parse_args()
 
     try:
-        projects = managed_projects(ROOT)
+        projects = managed_projects(ROOT, physics=os.environ.get("KE_NATIVE_PHYSICS") == "1")
         if projects:
             (ROOT / "local-feed").mkdir(exist_ok=True)
         run_managed_tests(projects, args.library, args.fixtures)

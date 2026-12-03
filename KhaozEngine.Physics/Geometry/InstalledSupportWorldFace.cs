@@ -16,6 +16,7 @@ internal sealed class InstalledSupportWorldFace
     readonly int[] _topologyMeetings;
 
     internal int ElementId { get; }
+    internal int AuthoredElementId { get; }
     internal ReadOnlySpan<FeaturePoint> Vertices => _vertices;
     internal ReadOnlySpan<FeaturePoint> Edges => _edges;
     internal ReadOnlySpan<Vector3> SourceVertices => _sourceVertices;
@@ -33,13 +34,15 @@ internal sealed class InstalledSupportWorldFace
     internal SupportVerticalDomain VerticalDomain { get; }
     internal InstalledSupportMemberFacts MemberFacts { get; }
 
-    /// <summary>Later same-leaf element ids whose shared edge certifies a meeting with this face first.</summary>
+    /// <summary>Element ids of the later faces of the same leaf that share a captured edge with this face and whose
+    /// meeting with it, this face first, <see cref="SupportNeighborhoodJoins.CertifiesTopologyMeeting"/> proved.</summary>
     internal ReadOnlySpan<int> TopologyMeetings => _topologyMeetings;
 
     internal InstalledSupportWorldFace(SupportPolygon polygon, int[] topologyMeetings)
     {
         _topologyMeetings = topologyMeetings;
         ElementId = polygon.ElementId;
+        AuthoredElementId = polygon.AuthoredElementId;
         _vertices = polygon.Vertices.ToArray();
         _edges = polygon.Edges.ToArray();
         _sourceVertices = polygon.SourceVertices.ToArray();

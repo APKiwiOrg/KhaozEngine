@@ -2,7 +2,7 @@ using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics;
 
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
@@ -18,7 +18,7 @@ internal sealed class ContactDropFixture : IDisposable
 
     internal ContactDropFixture(float height = 4, MoveTuning? tuning = null,
         PhysicsNavBakeOptions? options = null, IMovementWaterField? water = null,
-        Action<BepuPhysicsWorld, OrdinaryMovementRegistration.Builder>? install = null,
+        Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? install = null,
         MovementBoundary? boundary = null)
     {
         MoveTuning body = tuning ?? Tuning;

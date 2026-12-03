@@ -10,11 +10,11 @@ internal sealed class DrySupportMemoPool
 {
     readonly SupportRequestMemo[] _memos = [new(), new(), new(), new()];
 
-    internal SupportRequestMemo Open(IPhysicsQueryLease lease)
+    internal SupportRequestMemo Open(in PhysicsFootprintRead lease)
     {
         foreach (SupportRequestMemo memo in _memos)
         {
-            if (memo.Lease is not null) continue;
+            if (!memo.ReadInterval.IsEmpty) continue;
             memo.Open(lease);
             return memo;
         }

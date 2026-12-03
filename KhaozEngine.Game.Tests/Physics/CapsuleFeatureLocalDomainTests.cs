@@ -60,7 +60,7 @@ public class CapsuleFeatureLocalDomainTests
         CapsuleIncidentFace[] faces = [sentinel, sentinel, sentinel];
         var published = CapsuleFeatureGeometryQuery.Publish(0, 6, CapsuleFeatureKind.Vertex, axisPoint, corner,
             FeaturePoint.Dot(delta, delta), [0], [FeaturePoint.Exact(Vector3.UnitY)], 256, world, lease, target,
-            FeatureNumber.Exact(0.01f), faces);
+            FeatureNumber.Exact(0.01f), faces, out _, default);
         Assert.Equal(CapsuleFeatureStatus.Unresolved, published.Status);
         Assert.Equal(0, published.Written);
         var result = world.QueryCapsuleFeature(lease, target, new CapsuleShape(0.01f, 0), Pose.At(axis), 0.0001f,

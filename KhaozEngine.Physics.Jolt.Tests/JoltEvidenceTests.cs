@@ -1,0 +1,336 @@
+using System;
+using System.Numerics;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Physics;
+using KhaozEngine.Physics.Geometry;
+using KhaozEngine.Physics.Jolt;
+using KhaozEngine.Tests.Native;
+using Xunit;
+
+namespace KhaozEngine.Tests.Physics.Jolt;
+
+public sealed class JoltEvidenceTests
+{
+    private static readonly BoxShape Box = new(new Vector3(0.5f));
+    private static readonly CapsuleShape Probe = new(0.25f, 0.5f);
+    private static readonly Vector3 RayOrigin = new(0, 2, 0);
+
+    [NativeTheory]
+    [InlineData(0.5f, -2f, 4f, 1.25)]
+    [InlineData(0.03125f, -2f, 4f, 1.71875)]
+    [InlineData(0.5f, -0.75f, -1f, 0)]
+    public void CertifiedWitnessContainsExactFirstEvent(float halfWidth, float start, float delta, double exactEvent)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var sweep = Assert.IsAssignableFrom<IPhysicsCapsuleGeometryQueries>(world);
+        var capsule = new CapsuleQueryDimensions(Probe.Radius, Probe.Length);
+        var pose = Pose.At(new(start, 0, 0));
+        Vector3 displacement = new(delta, 0, 0);
+        var clear = sweep.SweepCapsuleCertified(capsule, pose, displacement);
+        Assert.Equal(new CapsuleSweepResult(CapsuleSweepStatus.Clear, MathF.Abs(delta), null, 0), clear);
+
+        world.AddStatic(new BoxShape(new(halfWidth, 0.5f, 0.5f)), Pose.Identity);
+        var hit = sweep.SweepCapsuleCertified(capsule, pose, displacement);
+        Assert.Equal(CapsuleSweepStatus.Hit, hit.Status);
+        Assert.True(hit.ClearThroughDistance <= exactEvent && exactEvent <= hit.ImpactDistance);
+        Assert.InRange(hit.CertifiedErrorMetres, 0, 0.001f);
+        if (exactEvent == 0) Assert.Equal(0, hit.ClearThroughDistance);
+        Assert.Equal(default, sweep.SweepCapsuleCertified(capsule, pose, new(float.NaN, 0, 0)));
+    }
+
+    [NativeFact]
+    public void StreamedStaticPublishesExactlyOneSelectionChange()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        StaticHandle old = world.AddStatic(Box, Pose.Identity);
+        using var view = world.CreateQueryViewExcludingStatics([old]);
+        var ray = Assert.IsAssignableFrom<IPhysicsStaticEvidenceRaycast>(view);
+        var source = Assert.IsAssignableFrom<IPhysicsStaticGeometrySource>(view);
+        long generation = source.StaticGeometryGeneration;
+        using (var lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease())
+        {
+            Assert.False(view.Raycast(RayOrigin, -Vector3.UnitY, 4, out _));
+            Assert.Equal(PhysicsEvidenceStatus.Complete, ray.RaycastStaticEvidence(lease, RayOrigin, -Vector3.UnitY, 4,
+                out RayHit? miss, out int leaf));
+            Assert.Null(miss);
+            Assert.Equal(-1, leaf);
+        }
+
+        StaticHandle replacement;
+        using (var mutation = world.AcquireStaticMutationLease())
+        {
+            world.RemoveStatic(old);
+            replacement = world.AddStatic(new CompoundShape([new(Box, Pose.At(new(8, 0, 0))), new(Box, Pose.Identity)]),
+                Pose.Identity);
+            Assert.Equal(generation + 2, mutation.StaticGeometryGeneration);
+        }
+        Assert.NotEqual(old, replacement);
+        AssertReplacement();
+        world.Step(1f / 60f);
+        AssertReplacement();
+
+        void AssertReplacement()
+        {
+            using var read = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
+            Assert.Equal(generation + 2, source.StaticGeometryGeneration);
+            Assert.True(view.Raycast(RayOrigin, -Vector3.UnitY, 4, out RayHit ordinary));
+            Assert.Equal(replacement, ordinary.Body);
+            Assert.Equal(PhysicsEvidenceStatus.Complete, ray.RaycastStaticEvidence(read, RayOrigin, -Vector3.UnitY, 4,
+                out RayHit? evidence, out int hitLeaf));
+            Assert.Equal(ordinary, evidence);
+            Assert.Equal(1, hitLeaf);
+        }
+    }
+
+    [NativeFact]
+    public void UnresolvedOrShortEvidenceLeavesBufferUntouched()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var contacts = Assert.IsAssignableFrom<IPhysicsCapsuleGeometryQueries>(world);
+        StaticHandle wall = world.AddStatic(Box, Pose.At(new(-0.625f, 0, 0)));
+        StaticHandle floor = world.AddStatic(Box, Pose.At(new(0, -1.0078125f, 0)));
+        var sentinel = new CapsuleContact(Vector3.UnitZ, 7, false, 99, 1, 2);
+        CapsuleContact[] destination = [sentinel, sentinel];
+        var shortResult = contacts.QueryCapsuleContacts(Probe, Pose.Identity, 0.01f, destination.AsSpan(0, 1));
+        Assert.False(shortResult.Complete);
+        Assert.Equal(0, shortResult.Written);
+        Assert.Equal(2, shortResult.RequiredCapacity);
+        Assert.Equal(new[] { sentinel, sentinel }, destination);
+
+        var refusedLayer = Assert.Throws<PhysicsContactCapabilityException>(() => contacts.QueryCapsuleContacts(Probe,
+            Pose.Identity, 0.01f, destination, new QueryFilter(QueryMobility.All, 1)));
+        Assert.Equal(PhysicsContactCapabilityFailure.UnsupportedLayers, refusedLayer.Reason);
+        Assert.Equal(1u, refusedLayer.Layers);
+        // A finite pose beyond the represented arithmetic domain cannot authenticate contact samples.
+        var bad = contacts.QueryCapsuleContacts(Probe, Pose.At(new(float.MaxValue, 0, 0)), 0.01f, destination);
+        Assert.False(bad.Complete);
+        Assert.Equal(0, bad.Written);
+        Assert.Equal(0, bad.RequiredCapacity);
+        Assert.Equal(new[] { sentinel, sentinel }, destination);
+
+        var complete = contacts.QueryCapsuleContacts(Probe, Pose.Identity, 0.01f, destination);
+        Assert.True(complete.Complete);
+        Assert.Equal(2, complete.Written);
+        Assert.Equal(2, complete.RequiredCapacity);
+        Assert.Contains(destination, c => c.BodyHandle == wall.Value && c.Separation < 0 && c.Normal == Vector3.UnitX);
+        Assert.Contains(destination, c => c.BodyHandle == floor.Value && c.Separation > 0 && c.Normal == Vector3.UnitY);
+    }
+
+    [NativeTheory]
+    [InlineData(false, 0.375f, -0.375f)]
+    [InlineData(true, 0.6875f, -0.0625f)]
+    public void AnalyticContactRetainsTheSignedDepthOfTheClosestBoundary(bool cylinder, float x, float separation)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        PhysicsShape shape = cylinder ? new CylinderShape(0.5f, 1) : Box;
+        var pose = Pose.At(new(0, cylinder ? -0.5f : 0, 0));
+        StaticHandle body = world.AddStatic(shape, pose);
+        var contacts = new CapsuleContact[2];
+        var result = world.QueryCapsuleContacts(Probe, Pose.At(new(x, 0, 0)), 0.01f, contacts);
+        Assert.True(result.Complete);
+        Assert.Equal(1, result.Written);
+        Assert.Equal(body.Value, contacts[0].BodyHandle);
+        Assert.Equal(Vector3.UnitX, contacts[0].Normal);
+        Assert.InRange(MathF.Abs(contacts[0].Separation - separation), 0, result.CertifiedErrorMetres);
+    }
+
+    [NativeTheory]
+    [InlineData("missing")]
+    [InlineData("inward")]
+    [InlineData("stale")]
+    public unsafe void IncompleteNativeLeafCoverageCannotPublishAPrefix(string fault)
+    {
+        bool inject = false;
+        khaoz_leaf_bounds[] currentRows = [];
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default, Intercept);
+        world.AddStatic(new CompoundShape([new(Box, Pose.Identity), new(Box, Pose.At(new(4, 0, 0)))]), Pose.Identity);
+        var remote = world.AddStatic(Box, Pose.At(new(8, 0, 0)));
+        var displacement = new Vector3(4, 0, 0);
+        var start = Pose.At(new(-2, 0, 0));
+        Assert.Equal(CapsuleSweepStatus.Hit, world.SweepCapsuleCertified(Probe, start, displacement).Status);
+
+        world.RemoveStatic(remote);
+        currentRows = world.CopyLiveLeafBounds();
+        Assert.Equal(2, currentRows.Length);
+        inject = true;
+        Assert.Equal(default, world.SweepCapsuleCertified(Probe, start, displacement));
+
+        int Intercept(bool shape, uint kind, void* payload, int status, ref khaoz_counts counts)
+        {
+            if (!inject || shape || kind != (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS)
+                return status;
+            if (fault == "missing")
+            {
+                if (payload is null)
+                {
+                    counts.required--;
+                    return status;
+                }
+                ((khaoz_leaf_bounds*)payload)[0] = currentRows[0];
+                counts.required = counts.written = 1;
+                return 0;
+            }
+            if (payload is not null && status == 0)
+            {
+                ref var first = ref ((khaoz_leaf_bounds*)payload)[0];
+                if (fault == "inward") first.minimum.x = 0;
+                else if (fault == "stale") first.generation--;
+            }
+            return status;
+        }
+    }
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SweepDomainChecksOnlySelectedLeaves(bool moving)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        world.AddStatic(Box, Pose.Identity);
+        var far = Pose.At(new(CapsuleGeneralSweepPolicy.MaximumStoredCoordinate + 1, 0, 0));
+        StaticHandle excluded = default;
+        if (moving)
+            world.AddDynamic(Box, far, DynamicBodyDescription.WithMass(1));
+        else
+            excluded = world.AddStatic(Box, far);
+
+        var start = Pose.At(new(0, 2, 0));
+        var displacement = new Vector3(0, -2, 0);
+        Assert.Equal(CapsuleSweepStatus.Unresolved, world.SweepCapsuleCertified(Probe, start, displacement).Status);
+
+        using var view = world.CreateQueryViewExcludingStatics(moving ? [] : [excluded]);
+        var result = ((IPhysicsCapsuleSweep)view).SweepCapsuleCertified(Probe, start, displacement,
+            moving ? QueryFilter.StaticsOnly : default);
+        Assert.Equal(CapsuleSweepStatus.Hit, result.Status);
+        Assert.InRange(1, result.ClearThroughDistance, result.ImpactDistance!.Value);
+    }
+
+    [NativeFact]
+    public void InstalledIndexMatchesExhaustiveClosedBoxSelection()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        StaticHandle excluded = world.AddStatic(Box, Pose.At(new(0, 0, -0.5f)));
+        var bodies = new (StaticHandle Handle, Vector3 Center)[4];
+        for (int i = 0; i < bodies.Length; i++)
+        {
+            Vector3 center = new(i - 1.5f, 0, i % 2);
+            bodies[i] = (world.AddStatic(Box, Pose.At(center)), center);
+        }
+        using var view = (JoltQueryView)world.CreateQueryViewExcludingStatics([excluded]);
+        using var lease = view.AcquireQueryReadLease();
+        var aperture = new PhysicsAabb(new(-0.75f, -0.25f, -0.5f), new(0.75f, 0.25f, 0.5f));
+        var expected = new System.Collections.Generic.List<int>();
+        foreach (var (handle, center) in bodies)
+        {
+            Vector3 lo = center - Box.HalfExtents, hi = center + Box.HalfExtents;
+            if (hi.X >= aperture.Lower.X && lo.X <= aperture.Upper.X &&
+                hi.Y >= aperture.Lower.Y && lo.Y <= aperture.Upper.Y &&
+                hi.Z >= aperture.Lower.Z && lo.Z <= aperture.Upper.Z)
+                expected.Add(handle.Value);
+        }
+        Span<int> candidates = stackalloc int[bodies.Length + 1];
+        Assert.Equal(PhysicsEvidenceStatus.Complete, world.CollectLiveCandidatesForTests(lease, aperture,
+            QueryFilter.StaticsOnly, candidates, out int count, view));
+        Assert.Equal(expected, candidates[..count].ToArray());
+    }
+
+    [NativeFact]
+    public void SurfaceEvidenceUsesItsSelectedReceiverAndOriginalLease()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        using var foreign = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        StaticHandle omitted = world.AddStatic(Box, Pose.At(new(0, -0.75f, 0)));
+        StaticHandle deck = world.AddStatic(Box, Pose.Identity);
+        using var view = world.CreateQueryViewExcludingStatics([omitted]);
+        using var other = world.CreateQueryViewExcludingStatics([]);
+        var features = Assert.IsAssignableFrom<IPhysicsCapsuleFeatures>(view);
+        var supports = Assert.IsAssignableFrom<IPhysicsSupportFootprint>(view);
+        var capture = Assert.IsAssignableFrom<IPhysicsStaticEvidence>(view);
+        var pose = Pose.At(Vector3.UnitY);
+        var proposal = new SupportFootprintProposal(Probe, Pose.At(new(0, 1.125f, 0)), 0.25f);
+        var request = new SupportFootprintRequest(Vector2.Zero, 0.25f, 0.499, 0.501, 0.8f, 0.0001f, proposal, proposal);
+        var faces = new CapsuleIncidentFace[4];
+        var members = new SupportFootprintMember[8];
+        var joins = new ulong[8];
+
+        using (var invalid = foreign.AcquireQueryReadLease())
+            Assert.Throws<ArgumentException>(() => features.QueryCapsuleFeature(invalid, deck, Probe, pose, 0.001f, faces));
+        using (var sibling = ((IPhysicsQueryLeaseSource)other).AcquireQueryReadLease())
+            Assert.Throws<ArgumentException>(() => features.QueryCapsuleFeature(sibling, deck, Probe, pose, 0.001f, faces));
+
+        CapsuleFeatureResult feature;
+        SupportFootprintResult footprint;
+        using (var lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease())
+        {
+            Assert.Equal(CapsuleFeatureStatus.Unavailable,
+                features.QueryCapsuleFeature(lease, omitted, Probe, pose, 0.001f, faces).Status);
+            feature = features.QueryCapsuleFeature(lease, deck, Probe, pose, 0.001f, faces);
+            Assert.Equal(CapsuleFeatureStatus.Complete, feature.Status);
+            features.AssertFeatureCurrent(feature, lease);
+            Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+                Assert.Throws<PhysicsEvidenceCurrentnessException>(
+                    () => ((IPhysicsCapsuleFeatures)other).AssertFeatureCurrent(feature, lease)).Reason);
+
+            footprint = supports.QuerySupportFootprint(lease, request, members, joins);
+            Assert.Equal(CapsuleFeatureStatus.Complete, footprint.Status);
+            supports.AssertFootprintCurrent(footprint, lease);
+            Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+                Assert.Throws<PhysicsEvidenceCurrentnessException>(
+                    () => ((IPhysicsSupportFootprint)other).AssertFootprintCurrent(footprint, lease)).Reason);
+            foreach (var (source, origin, generation, reason) in new[]
+            {
+                (foreign, lease.Origin, lease.GeometryGeneration, PhysicsEvidenceCurrentnessFailure.WrongSource),
+                (world, Vector3.UnitX, lease.GeometryGeneration, PhysicsEvidenceCurrentnessFailure.WrongOrigin),
+                (world, lease.Origin, lease.GeometryGeneration + 1, PhysicsEvidenceCurrentnessFailure.WrongGeneration),
+            })
+            {
+                var forged = footprint.WithCapturedMetadataForTests(source, origin, generation);
+                var refusal = Assert.Throws<PhysicsEvidenceCurrentnessException>(
+                    () => supports.AssertFootprintCurrent(forged, lease));
+                Assert.Equal(reason, refusal.Reason);
+                Assert.Equal(origin, refusal.ResultOrigin);
+                Assert.Equal(generation, refusal.ResultGeneration);
+            }
+
+            var captured = new System.Collections.Generic.HashSet<int>();
+            Assert.Equal(PhysicsEvidenceStatus.Complete, capture.CaptureStaticEvidence(lease, new(-1), new(1), 6,
+                (in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> vertices) =>
+                {
+                    Assert.Equal(deck, face.Static);
+                    Assert.Equal(PhysicsEvidenceKind.SolidPolygon, face.Kind);
+                    Assert.Equal(4, vertices.Length);
+                    return captured.Add(face.Feature);
+                }));
+            Assert.Equal(6, captured.Count);
+        }
+
+        using var current = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
+        Assert.Equal(feature.GeometryGeneration, current.GeometryGeneration);
+        Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongLease,
+            Assert.Throws<PhysicsEvidenceCurrentnessException>(() => features.AssertFeatureCurrent(feature, current)).Reason);
+        Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongLease,
+            Assert.Throws<PhysicsEvidenceCurrentnessException>(() => supports.AssertFootprintCurrent(footprint, current)).Reason);
+    }
+
+    [NativeFact]
+    public void NeighborhoodRefusesThe257thRelevantElementAtomically()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var neighborhood = Assert.IsAssignableFrom<IPhysicsSupportNeighborhood>(world);
+        var deck = new BoxShape(new(1, 0.25f, 1));
+        for (int i = 0; i < 257; i++)
+            world.AddStatic(deck, Pose.At(new(0, -0.75f, 0)));
+        using var lease = world.AcquireQueryReadLease();
+        var sentinel = new SupportElement { ElementId = 42 };
+        var elements = new SupportElement[256];
+        Array.Fill(elements, sentinel);
+        var joins = new ulong[256 * SupportNeighborhoodResult.JoinWordsFor(256)];
+        Array.Fill(joins, ulong.MaxValue);
+        var result = neighborhood.QuerySupportNeighborhood(lease, Probe, Pose.Identity, 0.001f, elements, joins);
+        Assert.Equal(CapsuleFeatureStatus.CapacityExceeded, result.Status);
+        Assert.Equal(257, result.RequiredElements);
+        Assert.Equal(0, result.Elements);
+        Assert.All(elements, element => Assert.Equal(sentinel, element));
+        Assert.All(joins, join => Assert.Equal(ulong.MaxValue, join));
+    }
+}

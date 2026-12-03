@@ -1,6 +1,6 @@
 namespace KhaozEngine.Physics.Geometry;
 
-internal static class PhysicsProofQueries
+internal static partial class PhysicsProofQueries
 {
     /// <summary>Checks the bounded upright-probe domain shared by feature and neighborhood proofs.</summary>
     internal static bool UprightProbe(CapsuleShape probe, Pose pose, float band) =>

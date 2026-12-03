@@ -25,16 +25,18 @@ internal sealed class FootSupportScene : IDisposable
 
     /// <summary>A scene whose world is expressed against <paramref name="origin"/> before any static is added, so
     /// every builder still works in the local frame.</summary>
-    internal FootSupportScene(SceneVariant variant, Vector3 origin = default)
+    internal FootSupportScene(SceneVariant variant, Vector3 origin = default, bool candidate = false)
     {
         _variant = variant;
-        if (origin != Vector3.Zero) World.Rebase(origin);
+        Physics = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        if (origin != Vector3.Zero) Physics.Rebase(origin);
     }
 
-    internal BepuPhysicsWorld World { get; } = new(Vector3.Zero);
+    internal IPhysicsWorld Physics { get; }
+    internal BepuPhysicsWorld World => (BepuPhysicsWorld)Physics;
 
     /// <summary>The scene's read lease, acquired on first use and released with the scene.</summary>
-    internal IPhysicsQueryLease Lease => _lease ??= World.AcquireQueryReadLease();
+    internal IPhysicsQueryLease Lease => _lease ??= ((IPhysicsQueryLeaseSource)Physics).AcquireQueryReadLease();
 
     internal StaticHandle this[string name] => _statics[name];
 
@@ -54,11 +56,12 @@ internal sealed class FootSupportScene : IDisposable
         {
             Vector3 centre = top + Vector3.Transform(new Vector3(0, -thickness / 2, 0), tilt);
             var half = new Vector3(halfLength, thickness / 2, halfWidth);
-            StaticHandle box = World.AddStatic(new BoxShape(half), new Pose(centre, tilt));
+            StaticHandle box = Physics.AddStatic(new BoxShape(half), new Pose(centre, tilt));
             _statics.Add(name, box);
             _faces.Add(name, () => SupportNeighborhoodOracle.Box(box, half, new Pose(centre, tilt)));
             // Support uses the represented binary32 matrix, followed by exact affine arithmetic.
-            var matrix = InstalledPoseOracle.Represented(tilt);
+            var matrix = Physics is BepuPhysicsWorld ? InstalledPoseOracle.Represented(tilt) :
+                InstalledPoseOracle.JoltRepresented(tilt);
             V BoxCorner(float x, float z) => matrix.Apply(V.From(new Vector3(x * half.X, half.Y, z * half.Z))) +
                 V.From(centre);
             _tops.Add(name, [BoxCorner(1, -1), BoxCorner(1, 1), BoxCorner(-1, 1)]);
@@ -118,7 +121,7 @@ internal sealed class FootSupportScene : IDisposable
     {
         int[] indices = new int[vertices.Length];
         for (int i = 0; i < indices.Length; i++) indices[i] = i;
-        StaticHandle mesh = World.AddStatic(new TriangleMeshShape(vertices, indices), Pose.Identity);
+        StaticHandle mesh = Physics.AddStatic(new TriangleMeshShape(vertices, indices), Pose.Identity);
         _statics.Add(name, mesh);
         _faces.Add(name, () => SupportNeighborhoodOracle.InstalledMesh(World, mesh));
         return this;
@@ -126,7 +129,7 @@ internal sealed class FootSupportScene : IDisposable
 
     internal FootSupportScene Hull(string name, Vector3[] points)
     {
-        StaticHandle hull = World.AddStatic(new ConvexHullShape(points), Pose.Identity);
+        StaticHandle hull = Physics.AddStatic(new ConvexHullShape(points), Pose.Identity);
         _statics.Add(name, hull);
         _faces.Add(name, () => SupportNeighborhoodOracle.InstalledHull(World, hull));
         return this;
@@ -140,7 +143,7 @@ internal sealed class FootSupportScene : IDisposable
     /// <summary>Any shape installed at <paramref name="pose"/>. The pose is kept for <see cref="PoseOf"/>.</summary>
     internal FootSupportScene Add(string name, PhysicsShape shape, Pose pose)
     {
-        _statics.Add(name, World.AddStatic(shape, pose));
+        _statics.Add(name, Physics.AddStatic(shape, pose));
         _poses.Add(name, pose);
         return this;
     }
@@ -156,7 +159,7 @@ internal sealed class FootSupportScene : IDisposable
     public void Dispose()
     {
         try { _lease?.Dispose(); }
-        finally { World.Dispose(); }
+        finally { Physics.Dispose(); }
     }
 }
 
@@ -299,13 +302,13 @@ internal static class FootSupportScenes
     /// first tread alone and moves every later riser along by the difference. The box variant stacks solid boxes on
     /// Y 0, so every nosing belongs to one static. The mesh variant is one static of tread and riser quads.</summary>
     internal static FootSupportScene Stairs(SceneVariant variant, float tread, float riser, int risers,
-        float halfWidth = 1, float? firstTread = null)
+        float halfWidth = 1, float? firstTread = null, bool candidate = false)
     {
         float RiserX(int k) => k == 1 ? 0 : (firstTread ?? tread) + tread * (k - 2);
         float landingEnd = RiserX(risers) + 2;
         if (variant == SceneVariant.Box)
         {
-            var boxes = new FootSupportScene(variant).Flat("floor", -4, 0, -5, 5, 0);
+            var boxes = new FootSupportScene(variant, candidate: candidate).Flat("floor", -4, 0, -5, 5, 0);
             for (int k = 1; k <= risers; k++)
                 boxes.Flat($"step{k}", RiserX(k), landingEnd, -halfWidth, halfWidth, riser * k);
             return boxes;
@@ -322,16 +325,16 @@ internal static class FootSupportScenes
             vertices.AddRange(FootSupportScene.Quad(new(x0, y1, -halfWidth), new(x1, y1, -halfWidth),
                 new(x0, y1, halfWidth), new(x1, y1, halfWidth)));
         }
-        return new FootSupportScene(variant).Mesh("stairs", [.. vertices]);
+        return new FootSupportScene(variant, candidate: candidate).Mesh("stairs", [.. vertices]);
     }
 
     /// <summary>Ascending +X from x 0, with a floor before the first riser and a landing after the last.</summary>
-    internal static FootSupportScene Staircase(SceneVariant variant, int steps, float riser, float tread) =>
-        Stairs(variant, tread, riser, steps);
+    internal static FootSupportScene Staircase(SceneVariant variant, int steps, float riser, float tread, bool candidate = false) =>
+        Stairs(variant, tread, riser, steps, candidate: candidate);
 
     /// <summary>A single riser at x 0 between a level floor and a level landing.</summary>
-    internal static FootSupportScene Doorstep(SceneVariant variant, float height) =>
-        Staircase(variant, 1, height, 0.3f);
+    internal static FootSupportScene Doorstep(SceneVariant variant, float height, bool candidate = false) =>
+        Staircase(variant, 1, height, 0.3f, candidate);
 
     /// <summary>One mesh triangle "incline" through the origin rising to +X by <paramref name="degrees"/>, covering
     /// x in [-10.5, 10.5] along z 0. Its recorded top is the plane through its installed vertices.</summary>

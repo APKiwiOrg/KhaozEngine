@@ -15,6 +15,28 @@ namespace KhaozEngine.Locomotion;
 // body stands above OnPropSkin, the ordinary prop sweep follows the surface as before.
 public static partial class CharacterMovement
 {
+    private static bool CanTraverseAtDynamicFloor(IPhysicsWorld world, CapsuleShape capsule, Vector3 pos,
+        Vector3 horizontal, float cosMaxSlope)
+    {
+        float travel = horizontal.Length();
+        if (travel <= SweepTravelResolution) return false;
+
+        float lift = capsule.Length + 2f * capsule.Radius;
+        Vector3 above = pos + lift * Vector3.UnitY;
+        if (!world.SweepCapsule(capsule, Pose.At(above), -Vector3.UnitY, lift + SkinWidth,
+                out SweepHit floor, QueryFilter.DynamicsOnly) ||
+            !HasSweepImpactNormal(floor) || floor.Normal.Y < cosMaxSlope ||
+            !UnderFootprint(floor.Point, pos, capsule.Radius))
+            return false;
+
+        float floorCentre = above.Y - floor.Distance;
+        if (MathF.Abs(floorCentre - pos.Y) > SkinWidth) return false;
+
+        // Cast above the verified support so its start contact cannot hide a wall.
+        var clearPose = Pose.At(pos with { Y = floorCentre + SkinWidth });
+        return !world.SweepCapsule(capsule, clearPose, horizontal / travel, travel, out _);
+    }
+
     // The highest low prop top this rule seats a terrain-height body on in one tick, measured from its start height.
     // The evidence it covers: a 0.3 m capsule sank through flat lips of 0.025 to 0.1 m above the terrain.
     private const float LowPropRise = 0.1f;
@@ -31,7 +53,7 @@ public static partial class CharacterMovement
         float maxProbe = MathF.Max(SkinWidth, probeStart - terrainGroundY + SkinWidth);
         if (!world.SweepCapsule(capsule, Pose.At(new Vector3(pos.X, probeStart, pos.Z)), -Vector3.UnitY, maxProbe,
                 out SweepHit hit) ||
-            hit.Normal.Y < MathF.Max(LipLandingFlatNormalY, cosMaxSlope) ||
+            !HasSweepImpactNormal(hit) || hit.Normal.Y < MathF.Max(LipLandingFlatNormalY, cosMaxSlope) ||
             !UnderFootprint(hit.Point, pos, capsule.Radius))
             return groundY;
         float centreY = probeStart - hit.Distance;

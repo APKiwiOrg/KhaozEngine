@@ -6,7 +6,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 ## 24.12.0
 
-2026-12-02
+2026-12-03
 
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
   depth transfers agree with the mapped row pitch and the 32-bit staging limit counts four bytes per texel. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
@@ -37,7 +37,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
   The new `KhaozEngine.Native` package supplies ABI 14 binaries for Linux x64 and arm64, macOS arm64
-  and Windows x64, with GPU, audio, image and platform areas. Public GPU refusals identify unavailable
+  and Windows x64, with GPU, audio, image, platform and physics areas. Public GPU refusals identify unavailable
   native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
   results and validation sink reentry. [Native package](native/README.md)
 - Compute dispatches above a backend's workgroup count limit now report the rejected axis and count
@@ -129,6 +129,16 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   next step would put it in swimming depth. [#1281](https://github.com/APKiwiOrg/KhaozEngine/issues/1281)
 - Bepu's capsule witness, sweep and support proofs live in an internal geometry layer in `KhaozEngine.Physics`,
   so a second physics backend can share them. Bepu query results are unchanged. [Physics pipeline](docs/PHYSICS-PIPELINE.md)
+- Hosts can opt into Jolt for 3D rigid bodies and collision queries. Bepu stays the default.
+  An unavailable Jolt runtime raises `PhysicsBackendUnavailableException` with a reason, runtime
+  identifier and ABI details. Product CI qualifies the Jolt CPU library with profiling and debug rendering
+  disabled. [Backend selection](docs/USING-KHAOZENGINE.md#choose-a-physics-backend)
+- Jolt checkpoints restore into a fresh world on the same build. PhysicsTrace compares canonical
+  body, contact, query and solver traces for ordered replay. [Checkpoint area](native/README.md#checkpoint-area)
+- Jolt's ordinary capsule sweeps collide with both sides of static meshes by default. Explicit back-face
+  culling respects the authored front face. [Physics queries](docs/USING-KHAOZENGINE.md#3d-physics-khaozenginephysics)
+- The legacy mover keeps its support and moves across a kinematic box top when a sweep starts in contact.
+  The fix applies to Bepu and Jolt. [Physics pipeline](docs/PHYSICS-PIPELINE.md)
 - The SQLite account store reports `AccountDataRefusal.UpdateReturnedNoRow` when an adopted table discards a
   whitelist change, ban or unban for an existing account. It rolls back trigger writes and returns `null` for a
   missing account. [#1718](https://github.com/APKiwiOrg/KhaozEngine/issues/1718)

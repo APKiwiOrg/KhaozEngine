@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using BepuPhysics;
 using KhaozEngine.Physics;
@@ -30,7 +31,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportNeighborhood
 
     SupportNeighborhoodResult QuerySupportNeighborhoodCore(IPhysicsWorld receiver, IPhysicsQueryLease lease,
         CapsuleShape probe, Pose pose, float bandMetres, Span<SupportElement> elements, Span<ulong> joins,
-        QueryFilter filter, StaticQueryExclusions? exclusions)
+        QueryFilter filter, StaticQueryExclusions? exclusions, AuthoredSupportOutput authored = default)
     {
         AuthenticateFeatureLease(lease);
         using QueryOperation scope = EnterQuery();
@@ -56,7 +57,7 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportNeighborhood
         SupportNeighborhoodCollector collector = scratch.Neighborhoods.Take();
         try
         {
-            SupportNeighborhoodResult result = Collect(collector, receiver, lease, probe, pose, bandMetres, elements, joins, filter, exclusions);
+            SupportNeighborhoodResult result = Collect(collector, receiver, lease, probe, pose, bandMetres, elements, joins, filter, exclusions, authored);
             if (result.Status != CapsuleFeatureStatus.CapacityExceeded) SupportQueryDiagnostics.Refusal(result.Status);
             return result;
         }
@@ -65,22 +66,24 @@ public sealed partial class BepuPhysicsWorld : IPhysicsSupportNeighborhood
 
     SupportNeighborhoodResult Collect(SupportNeighborhoodCollector collector, IPhysicsWorld receiver,
         IPhysicsQueryLease lease, CapsuleShape probe, Pose pose, float bandMetres, Span<SupportElement> elements,
-        Span<ulong> joins, QueryFilter filter, StaticQueryExclusions? exclusions)
+        Span<ulong> joins, QueryFilter filter, StaticQueryExclusions? exclusions, AuthoredSupportOutput authored = default)
     {
         collector.Begin(probe, pose, bandMetres);
         if (!collector.IsResolved) return SupportNeighborhoodResult.Refused(CapsuleFeatureStatus.Unsupported);
-        // A dynamics-only filter selects no static, so its neighborhood is certified empty.
-        if (filter.Mobility == QueryMobility.Dynamics) return collector.Publish(receiver, lease, elements, joins);
-
-        // Read the live registry and poses inside the authenticated read interval. Scratch is reused storage only: every
-        // shape and pose is read again for each query, so no cached geometry outlives a shape removal or reuse.
-        foreach (var (seam, installed) in collector.Candidates(_sim, _reverseHandles, exclusions, probe, pose,
-                     bandMetres))
+        if (filter.Mobility != QueryMobility.Dynamics)
         {
-            _sim.Statics.GetDescription(installed, out var description);
-            CapsuleFeatureStatus collected = collector.Collect(_sim, seam, description);
-            if (collected != CapsuleFeatureStatus.Complete) return SupportNeighborhoodResult.Refused(collected);
+            foreach (var (seam, installed) in collector.Candidates(_sim, _reverseHandles, exclusions, probe, pose,
+                         bandMetres))
+            {
+                _sim.Statics.GetDescription(installed, out var description);
+                CapsuleFeatureStatus collected = collector.Collect(_sim, seam, description, _authoredStatics.GetValueOrDefault(seam.Value));
+                if (collected != CapsuleFeatureStatus.Complete) return SupportNeighborhoodResult.Refused(collected);
+            }
         }
-        return collector.Publish(receiver, lease, elements, joins);
+        var payload = collector.Evaluate(elements.Length, joins.Length, authored);
+        if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
+        var result = SupportNeighborhoodResult.Completed(receiver, lease, payload.Elements);
+        collector.CopyTo(elements, joins, authored);
+        return result;
     }
 }

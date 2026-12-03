@@ -54,21 +54,31 @@ public sealed class CertifiedRigidSweepCorrespondenceTests
         Refused(Read(world, Centre, Delta, length: 0, useDimensions: true));
     }
 
-    [Fact]
-    public void RotatedBoxRigidRootSubtractionCannotPublishClear()
+    [Trait("Category", "PhysicsParity")]
+    [Theory]
+    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    public void RotatedBoxRigidRootSubtractionCannotPublishClear(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
         var handle = world.AddStatic(new BoxShape(new(2, 2, 1024)), new Pose(new(1024, 0, 0), new(0.5f, 0.5f, 0.5f, 0.5f)));
-        InstalledSweepGeometry geometry = Capture(world, handle);
-        Assert.True(geometry.TryPose(geometry.ParentPose, out var map) && map.IsExactlyRigid);
         Vector3 centre = new(-0.25001f, 0, 0), delta = new(0, 0.125f, 0);
         // The cyclic map sends local Z to world X. The near face is exactly world X = 0.
         Assert.True(-(double)centre.X > 0.25);
-        Vector3 local = OperationalCentre(geometry, centre);
-        Assert.Equal(-1024.25f, local.Z);
-        Assert.Equal(0.25f, -geometry.Half.Z - local.Z);
-        Refused(Read(world, centre, delta, length: 0));
-        Refused(Read(world, centre, delta, length: 0, useDimensions: true));
+        if (world is BepuPhysicsWorld bepu)
+        {
+            InstalledSweepGeometry geometry = Capture(bepu, handle);
+            Assert.True(geometry.TryPose(geometry.ParentPose, out var map) && map.IsExactlyRigid);
+            Vector3 local = OperationalCentre(geometry, centre);
+            Assert.Equal(-1024.25f, local.Z);
+            Assert.Equal(0.25f, -geometry.Half.Z - local.Z);
+        }
+
+        var capsule = new CapsuleShape(0.25f, 0f);
+        Refused(BepuCertifiedCapsuleSweepTests.Read(world, Pose.At(centre), delta, capsule));
+        using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
+        var queries = Assert.IsAssignableFrom<IPhysicsCapsuleGeometryQueries>(world);
+        Refused(queries.SweepCapsuleCertified(new CapsuleQueryDimensions(0.25f, 0), Pose.At(centre), delta));
+        lease.AssertCurrent();
     }
 
     [Fact]

@@ -590,6 +590,121 @@ and checks the scans through EOI before writing straight RGBA8 into the caller's
 capacity reports the required dimensions and byte count and leaves the destination untouched. The
 peak fields on the shared result record are reserved for visual decode.
 
+## Physics domain
+
+The optional `physics` domain supplies the `world`, `shapes`, `dynamics` and `checkpoint` ABI areas.
+It links Jolt 5.7.0 as a static CPU library with float simulation, SSE2 on x64, NEON on arm64 and
+cross-platform determinism enabled. Profiling and debug rendering are disabled in the shipping
+build. Physics entry points and workers use round-to-nearest and preserve subnormals.
+Calls restore the caller's FP controls before returning. The ABI exposes only engine records
+and opaque tokens.
+The build flag audit keeps Jolt settings out of shared sources and allows the JPEG thumbnail
+decoder's source-local rounding option.
+The dynamics and checkpoint CTest executables isolate their process-wide allocation replacements.
+
+World creation accepts a scratch arena from 1 byte through 256 MiB. A size outside that range
+returns `KHAOZ_ERROR_INVALID_ARGUMENT`. Failure to allocate the initial arena returns
+`KHAOZ_ERROR_OUT_OF_MEMORY` with a zero world token. The engine checks the initial arena
+before starting the solver. Jolt's solver assumes allocations succeed. If a solver allocation,
+resize or aligned allocation fails, the engine writes `KhaozEngine physics: Jolt allocation failed`
+synchronously to standard error before terminating the process with a failure exit code. A host
+that stops draining a full standard-error pipe blocks termination, as with any synchronous
+fatal report. The failure path needs no heap allocation. On POSIX it disables thread
+cancellation before reporting. This applies on the simulation thread and workers, including
+when the solver needs temporary memory beyond the arena.
+
+Worlds own their installed static shapes and apply validated batches in order. A batch can reference a
+body created by an earlier operation in that batch. Failed preflight leaves the world and
+result buffer untouched. The preparing thread can inspect a pending tick before publishing.
+A completed tick retains its body and contact records until the next successful publication,
+and a short read returns the required count while leaving the destination untouched.
+
+Static shapes cover boxes, spheres, capsules, base-aligned cylinders and hulls, one-sided triangle
+meshes and flattened convex compounds. Installation copies represented geometry, including authored
+leaf and feature identities, and refuses a geometry audit whose error exceeds 1 mm. Hull correspondence
+bounds distance to the represented solid and includes leaf pose drift. Exact vertex matches add zero
+error. Other witnesses bound roundoff from the operations used to measure distance. Static installs
+and ordered box adds validate publishable leaf bounds before assigning a body ID. Shape tokens and
+live and retained leaf bounds describe the installed representation. Rays, capsule sweeps and static
+penetration queries address a stable world generation. They filter by mobility, layer and excluded
+static IDs before comparing distance or penetration depth. Ordinary capsule sweeps accept either
+side of a mesh by default and report the contact normal toward the capsule. Explicit back-face
+culling tests the authored front normal against the sweep direction. Equal results prefer stable logical body,
+authored leaf and feature IDs, followed by witness and normal ordering.
+
+Positive-mass rigid bodies use convex collision shapes. Nonpositive mass selects a kinematic
+body that moves by velocity and appears in nonstatic queries, including when its shape is a mesh.
+Jolt receives finite placeholder mass and inertia to construct kinematics. They still respond
+as infinite-mass bodies during simulation. Velocity changes wake dynamic bodies. Installation and
+velocity writes preserve accepted vectors. Linear and angular magnitudes are capped at 2^63 in
+metres and radians per second respectively so Jolt's squared lengths stay finite. Values above that
+ceiling return `VelocityMagnitudeOutOfRange` through the managed refusal.
+
+The world owns ball sockets, hinges, sliders, distance joints and welds. Ball sockets and welds
+apply frequency and damping to their translation, and welds also apply both to their rotation.
+Distance joints apply tuning at their limits. Explicit slider tuning springs transverse motion,
+the add-time relative rotation and axial travel stops. Explicit unlimited-hinge tuning springs its
+pin and alignment while leaving twist free for swing or drive. A range covering -pi to pi is
+equivalent to an unlimited hinge. An effective angular stop returns `UnsupportedSpringTuning`
+for explicit positive frequency or damping because SixDOF supports spring alignment and has
+rigid angular stops. World-anchor bodies are invisible to queries.
+Removing a body retires its attached constraints. Driven joints accept updated targets. Contacts use
+constant pair friction and apply each moving body's restitution on impact.
+
+Rebase takes a target origin between steps. It stages translated bounds and retained tick rows
+before shifting solver bodies, sleep samples and world anchors. The bulk refit preserves activation,
+velocities and body-local cached contacts. Retained body poses are reconstructed from the shifted
+centre of mass and captured shape offset. Published witnesses and leaf bounds move to the new
+frame with the same completed tick ID. Rebase commits the origin and geometry generations together.
+A static mutation lease captured in the prior frame refuses further use. The managed adapter receives
+the translated body and contact rows in its reusable pending buffers as part of the native transaction.
+A warmed rebase allocates no managed memory.
+
+`KhaozEngine.Physics.Jolt` is the opt-in managed adapter package. Its explicit factory checks the
+runtime ABI and the world, shapes, dynamics and checkpoint exports before constructing a world. A refusal carries its reason,
+the RID and the ABI values. Bepu remains the default. A Jolt read lease belongs to its acquiring
+thread, admits concurrent readers and keeps the owner alive until it releases. A selected query view retains
+the exact source world, copies the requested logical static exclusions and rejects mutations. Removing
+an excluded static leaves a later replacement visible to the view.
+
+Certified capsule sweeps, complete contacts, feature incidence, neighborhoods, footprints and static evidence
+read represented leaves. The independent native manifest gives each leaf's feature and vertex-entry counts.
+Before publication, the adapter verifies complete identity and placement against the installed source and checks
+conservative outward bounds. The owner and exact selected view authenticate the read, including when another
+world or view has the same generation. A lease acquired through a Jolt view authenticates that view for
+proof queries. An owner-issued lease can authenticate its views. Contact samples retain the admitted snapshot
+and selection that produced them. The sweep coordinate limits apply to every selected leaf. Candidate pruning
+uses the engine's bounds index with a closed aperture.
+A prepared step or rebase stages the matching evidence before publishing the new generation. Footprint reads
+materialize support forms for selected placements on demand, so a warmed rebase can republish validated
+bounds without rebuilding every static's support geometry.
+
+Certified sweeps keep the 1 mm cap. Jolt footprint proposals include exact identity-box endpoint contact. Authored
+addresses are available to internal grading queries through a parallel output, with a separate selected
+capsule-feature address. Public records and locomotion continue to use represented feature identities.
+[Evidence and certification](../docs/PHYSICS-PIPELINE.md#evidence-and-certification)
+
+### Checkpoint area
+
+The checkpoint area captures a world between steps for restore by the exact same native build and
+schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
+the completed tick and Jolt solver state. This solver state is specific to the build that wrote it.
+Restore accepts only trusted snapshots the engine emitted. Keep restore outside untrusted network,
+content and save ingestion. Build and schema checks establish compatibility, and the unkeyed checksum
+detects corruption. The host establishes checkpoint provenance separately.
+Restore reconstructs an independent world and rebinds captured tokens. It validates spring joint
+limits and springs before creating each joint and checks the
+restored motor modes before publishing the world. The native world checks each rebound body, shape,
+logical ID and mobility together before the adapter admits its evidence. A bounded read by restored shape token returns the archived authored leaves, vertices and indices.
+The adapter rebuilds its authored-address inventories and admits the restored evidence under the new
+world's write interval before returning it. An excluded view still filters out its excluded shapes.
+
+[PhysicsTrace](../tools/PhysicsTrace/) runs the portable little-endian ordered world recipe. It hashes
+named scalar fields for body state, queries, contacts and retained solver values without hashing ABI
+padding. A comparison reports the first different field and tick. The command stream is portable
+between RIDs. Checkpoint bytes are local to the native build that wrote them. The
+[trace tooling tests](../tools/PhysicsTrace.Tests/) run in tooling validation without a native library.
+
 ## Managed loader
 
 `NativeLibraryGate` probes the app-local `runtimes/<rid>/native` asset first. On glibc Linux it
@@ -622,11 +737,14 @@ refusal also runs against the staged shipping library. The capture replay uses S
 dummy driver, which supports relative mouse mode.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
-project path per line. Each native RID job runs the listed projects with `KE_NATIVE_TESTS=1` and
-`Category=Native&VulkanFixture!=Required`, using its staged shipping library. The Linux Vulkan
-candidate gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture.
-An empty registration runs no managed tests. Each listed project must produce a passing, nonempty
-result with no skips. The loader suite additionally requires its named cases.
+project path per line. Add `physics` after a path to select it only when the job stages the physics domain.
+Each native RID job runs its selected projects against the staged shipping library.
+It sets `KE_NATIVE_TESTS=1` and uses the filter `(Category=Native|Category=PhysicsParity)&VulkanFixture!=Required`.
+When the job sets `KE_NATIVE_PHYSICS=1`, parity theories include Jolt and the Showcase project's
+staged Jolt selection must pass. The Linux Vulkan candidate
+gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. An empty
+registration runs no managed tests. Each listed project must produce a passing, nonempty result
+with no skips. The loader suite additionally requires its named cases.
 
 ## Verified staging and packaging
 
@@ -634,6 +752,9 @@ Each build stages its shipping library at `lib/<rid>/<library>` and the debug in
 `symbols/<rid>/`. Linux uses a separate `.debug` file with a GNU debuglink in the shared library,
 macOS uses a `.dSYM` bundle and Windows uses a `.pdb`. Loader fixtures stay in the build tree.
 Staging audits the stripped binary for exact exports, architecture and platform import closure.
+Physics staging checks the private symbol table before stripping. Windows checks the linked Jolt
+archive because PE images lack private symbols. Product CI also checks the qualified compiler flags
+for disabled profiling, external profiling and debug rendering.
 The checker uses the core and selected domain allowlists in `ci/runtime-floor/<rid>/`, one allowed
 system import per line. macOS uses system paths only. Linux uses the allowlisted glibc system
 libraries and the architecture's dynamic loader. Windows accepts allowlisted system DLLs and
@@ -665,8 +786,14 @@ managed assembly, package README, one `runtimes/<rid>/native/<library>` asset pe
 and one notices file. The package's transitive build target copies the notices file into each
 published directory that contains its native assets. This includes the publish root for a
 RID-specific publish and the `runtimes/<rid>/native` directories for a portable publish.
-Keep symbols in the stage artifact. Pack verification
-uses an isolated feed outside the checkout.
+Keep symbols in the stage artifact. Pack verification uses an isolated feed outside the checkout.
+Product CI packs the physics seam and both backends alongside the native package for package-consumer
+smokes. JIT runs the Bepu world first and adds Jolt with `KE_NATIVE_PHYSICS=1`. NativeAOT smokes
+and the published physics probe use Jolt. The default Bepu probe configuration is compile-only in CI.
+The ordered physics recipe restores at tick 32 on each packaged RID. The gate compares the per-tick
+digest receipts.
+The off-by-default `physics-determinism-trials` manual input runs six replays per RID on the same
+package, with two uninterrupted runs and one restore in each worker mode.
 
 Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
 to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under
@@ -701,6 +828,9 @@ a macOS 15 arm64 runner and also checks the portable publish layout. The Linux m
 the typed unsupported RID refusal.
 `Test: native-lint` checks declaration and export guard fixtures, vendoring, compile-command
 includes, formatting, clang-tidy, generated bindings, the sanitizer build and the pack contract.
+The include guard and clang-tidy share source selection. A CMake-generated Clang precompiled-header
+translation unit is excluded only for a vendor-only target, with the expected source and output
+paths and validated forwarding options.
 These jobs contribute to `CI passed`.
 
 The Linux RID jobs and sanitizer leg provision build images before running CMake, Ninja and CTest

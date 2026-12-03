@@ -13,8 +13,8 @@ internal readonly record struct SupportCurvedLeaf(int LeafId, SupportCurvedShape
     GeometryVector Axis, double Radius, double HalfLength, GeometryVector AcrossX, GeometryVector AcrossY,
     GeometryVector AcrossZ, Vector3 SourceColumn, ReadOnlyMemory<int> AuthoredParts = default)
 {
-    internal int ElementId(int part) => LeafId * SupportPolygons.FaceStride +
-        (AuthoredParts.IsEmpty ? part : AuthoredParts.Span[part]);
+    internal int ElementId(int part) =>
+        SupportPolygons.ElementId(LeafId, AuthoredParts.IsEmpty ? part : AuthoredParts.Span[part]);
 
     internal int Parts => Shape == SupportCurvedShape.Cylinder ? 3 : 1;
 
@@ -36,7 +36,6 @@ internal static class SupportCurvedGeometry
             return CapsuleFeatureStatus.Unresolved;
         GeometryVector axis = GeometryVectorOperations.Normalize(FeaturePoint.Exact(column).Bounds);
         if (!axis.IsResolved) return CapsuleFeatureStatus.Unsupported;
-        // I - axis * axis^T uses each offset component once, avoiding extra interval width in the radial projection.
         GeometryInterval one = GeometryInterval.Exact(1);
         GeometryInterval xy = Negate(axis.X.Multiply(axis.Y)), xz = Negate(axis.X.Multiply(axis.Z));
         GeometryInterval yz = Negate(axis.Y.Multiply(axis.Z));
@@ -44,7 +43,6 @@ internal static class SupportCurvedGeometry
         var acrossY = new GeometryVector(xy, one.Subtract(axis.Y.Square()), yz);
         var acrossZ = new GeometryVector(xz, yz, one.Subtract(axis.Z.Square()));
         if (!acrossX.IsResolved || !acrossY.IsResolved || !acrossZ.IsResolved) return CapsuleFeatureStatus.Unsupported;
-        // Proofs enclose the installed world solid. Pair-relative Bepu evaluation can differ by about 1e-7 m.
         leaves.Add(new(leafId, shape, FeaturePoint.Exact(position).Bounds, axis, radius, half, acrossX, acrossY,
             acrossZ, column, authoredParts));
         return CapsuleFeatureStatus.Complete;
@@ -93,7 +91,6 @@ internal sealed class SupportTangentKernel
     {
         _x = start.X.Bounds;
         _z = start.Z.Bounds;
-        // The outer endpoints enclose the axis. Every height between the inner endpoints is certainly on it.
         _low = start.Y.Bounds.Lower;
         _high = end.Y.Bounds.Upper;
         _certainLow = start.Y.Bounds.Upper;
@@ -162,7 +159,6 @@ internal sealed class SupportTangentKernel
             if (!sample.Normal.IsResolved || !sample.Witness.IsResolved) return GeometrySign.Negative;
             // An unresolved height never excludes a member.
             front |= !sample.Height.IsResolved || sample.Height.Upper >= -_band;
-            // Hulls retain the extra uncertainty from near tangency or flat stretches of axis.
             normal = i == 0 ? sample.Normal : Hull(normal, sample.Normal);
             witness = i == 0 ? sample.Witness : Hull(witness, sample.Witness);
         }
@@ -176,13 +172,11 @@ internal sealed class SupportTangentKernel
         return GeometrySign.Positive;
     }
 
-    // Within Domain, subdivision preserves resolved bounds inside each kept span's intervals.
-    // The front, normal and witness checks therefore remain true for every descendant.
+    // The verdict the full run reaches from the kept spans and the reached bound, when they certify it.
     bool Certified(double upper, out GeometrySign verdict)
     {
         bool negative = true;
         GeometryInterval reached = GeometryInterval.Exact(upper).Subtract(_radius);
-        // A reached bound that passes the upper-band check keeps every later minimum within that check.
         bool positive = reached.IsResolved && reached.Lower <= _band;
         foreach (Span span in _spans)
         {
@@ -221,7 +215,6 @@ internal sealed class SupportTangentKernel
 
     void Prune(double upper)
     {
-        // A span outside the reached bound cannot minimize distance. At least one span contains a reaching point.
         int kept = 0;
         for (int i = 0; i < _spans.Count; i++)
             if (_spans[i].Sample.Distance.Lower <= upper) _spans[kept++] = _spans[i];

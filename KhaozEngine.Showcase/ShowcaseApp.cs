@@ -27,6 +27,7 @@ namespace KhaozEngine.Showcase
     public sealed class ShowcaseApp : GameApp3D
     {
         readonly SceneManager _scenes = new();
+        readonly ShowcasePhysicsBackend _physicsBackend;
 
         /// <summary>Points of bottom-edge clearance the F7-F10 display readout band occupies, so a room can reserve
         /// it (the map editor's <see cref="KhaozEngine.MapEditor.MapEditorOptions.StatusBottomOffset"/>) and not
@@ -51,7 +52,10 @@ namespace KhaozEngine.Showcase
         static readonly (int W, int H)[] ResCycle = { (1024, 640), (1280, 720), (1600, 900) };
         int _resIndex;
 
-        public ShowcaseApp() : base(BuildOptions()) { }
+        public ShowcaseApp() : this(ShowcasePhysicsBackend.Default) { }
+
+        internal ShowcaseApp(ShowcasePhysicsBackend physicsBackend) : base(BuildOptions())
+            => _physicsBackend = physicsBackend;
 
         /// <summary>The session-log bootstrap the head hands to <see cref="SessionLog.Configure(SessionLogOptions)"/>
         /// before the window opens. It is a method rather than three lines in Program.cs so the contract is
@@ -129,7 +133,7 @@ namespace KhaozEngine.Showcase
             // here, since a GameScene cannot reach Surface3D itself). Its overlays draw crisp through the UI pass,
             // and its render/skinning toggles toast through the shared hud.
             Rooms.Add(new ShowcaseRoomEntry(ShowcaseStrings.RoomWorldTitle, ShowcaseStrings.RoomWorldBlurb,
-                () => new Room3D().Init(Scene, _white, dpi22, _hud)));
+                () => new Room3D(_physicsBackend).Init(Scene, _white, dpi22, _hud)));
 
             // RoomVfx is the particles + modern VFX room: every authored VfxPresets effect played through a
             // ParticleEffectPlayer and drawn with Render3D's modern particle pass (bloom on by default), on the same
@@ -146,7 +150,7 @@ namespace KhaozEngine.Showcase
             // RoomDungeon is the walkable dungeon-generator demo: DungeonGenerator + DungeonStamp over the greybox
             // kit, rendered as instanced props through the same shared Scene3D as Room3D. Its outline toggle toasts.
             Rooms.Add(new ShowcaseRoomEntry(ShowcaseStrings.RoomDungeonTitle, ShowcaseStrings.RoomDungeonBlurb,
-                () => new RoomDungeon().Init(Scene, _hud)));
+                () => new RoomDungeon(_physicsBackend).Init(Scene, _hud)));
 
             // Map editor: the turn-key KhaozEngine.MapEditor scene, registered directly (see RoomMapEditor's doc
             // comment for why a wrapper GameScene would leave it half-wired) over the committed showcase demo

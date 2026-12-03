@@ -268,12 +268,17 @@ In this repository:
   `cross-platform-gpu.yml`). Run it on demand with the cross-platform-gpu `renderTestFilter` input set to
   `Category=Diagnostic`. Issue #491 is the precedent: a wall-clock bound that flaked on a loaded shared runner.
 - Rule 14's reference is `tools/Renderer.Perf.Tooling.Tests`, outside `KhaozEngine.slnx`. It runs on the free
-  `tooling-validation.yml` workflow when its own inputs change, never in the engine full suite. `tools/Items.Benchmark.Tests` and
-  `tools/NavCapture.Research.Tests` follow the same pattern. Which project a tooling family lives in is the owner's
+  `tooling-validation.yml` workflow when its own inputs change, never in the engine full suite. `tools/Items.Benchmark.Tests`,
+  `tools/NavCapture.Research.Tests` and `tools/PhysicsTrace.Tests` follow the same pattern. Which project a tooling family lives in is the owner's
   decision, family by family, and moving one means out of the engine's default CI run, never deletion.
 - Rule 6's shared helpers include `test-shared` (allocation measurement, serialized reporting) and each area
   test project's fixtures. Process-global state still needs a `DisableParallelization` collection (see
   above).
+
+Mark both-backend physics theories with `[Trait("Category", "PhysicsParity")]` and use
+`test-shared/PhysicsBackendWorlds.cs` for Bepu and Jolt rows. Set `KE_NATIVE_PHYSICS=1` only with
+the native physics library staged. Default runs exercise Bepu, and native physics CI adds Jolt
+to the registered parity suites. [Native managed-test staging](../native/README.md#native-backed-managed-tests)
 
 ## Dependencies and package structure
 
@@ -307,13 +312,13 @@ sh scripts/build-release-tests.sh KhaozEngine.slnx
 dotnet test KhaozEngine.slnx -c Release --no-build --filter "Category!=LiveSocket&Category!=Diagnostic"
 ```
 
-The two non-packable AOT probes, `KhaozEngine.Physics.AotProbe` and
-`KhaozEngine.Server.AotProbe`, share a
+The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
+projects and the native package smoke share a
 [`Microsoft.DotNet.ILCompiler` floor](../KhaozEngine.Physics.AotProbe/PatchedILCompiler.targets) of
 10.0.14 for net10.0. This fixes [GHSA-p3jp-9v83-76w9](https://github.com/advisories/GHSA-p3jp-9v83-76w9)
 when an older SDK such as 10.0.301 supplies a vulnerable compiler. The rule compares the SDK's
 `KnownILCompilerPack` version before `ProcessFrameworkReferences` and only raises versions below the
-floor. An SDK that supplies a patched compiler keeps its own version. No other project imports the rule.
+floor. An SDK that supplies a patched compiler keeps its own version.
 A repository-wide SDK pin can follow when the [renderer evidence identity](CROSS-PLATFORM.md) next
 moves to a patched runtime. Its exact SDK 10.0.402 and runtime 10.0.13 gate remains unchanged.
 
@@ -327,7 +332,7 @@ resolved roots include this exact project, also build the offline verifier requi
 Canonical project selection uses actual file identity, never a basename match. Ordinary engine CI and
 native engine shards never run or discover the tooling suite. `tooling-validation.yml` owns its free
 three-OS validation and the prerequisite gate for separately authorized renderer campaigns.
-Its `select` job is bounded at five minutes and watches the inputs of the four free tooling suites
+Its `select` job is bounded at five minutes and watches the inputs of the free tooling suites
 on main pushes and pull requests. A new commit on a pull request cancels older runs in its PR group.
 Main pushes, manual dispatches, reusable calls, label removals and reruns each have their own run
 group, so no later event can interrupt a renderer prerequisite and a retried older run cannot cancel

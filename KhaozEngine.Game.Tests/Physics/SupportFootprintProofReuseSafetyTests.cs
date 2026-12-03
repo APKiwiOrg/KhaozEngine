@@ -11,15 +11,16 @@ namespace KhaozEngine.Tests.Physics;
 
 public sealed class SupportFootprintProofReuseSafetyTests(ITestOutputHelper output)
 {
-    [Fact]
-    public void JoinWordBoundaryAndOwnedCapacityRespectPayloadBudget()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void JoinWordBoundaryAndOwnedCapacityRespectPayloadBudget(bool candidate)
     {
-        using var fixture = new SupportFootprintProofReuseFixture(empty: true);
+        using var fixture = new SupportFootprintProofReuseFixture(empty: true, candidate: candidate);
         var plane = new TriangleMeshShape([new(-2, 0, -2), new(2, 0, -2), new(0, 0, 2)], [0, 1, 2]);
         for (int i = 0; i < 65; i++)
-            fixture.World.AddStatic(plane, Pose.Identity);
-        var roof = fixture.World.AddStatic(plane, Pose.At(new(0, 0.25f, 0)));
-        using var lease = fixture.World.AcquireQueryReadLease();
+            fixture.Physics.AddStatic(plane, Pose.Identity);
+        var roof = fixture.Physics.AddStatic(plane, Pose.At(new(0, 0.25f, 0)));
+        using var lease = ((IPhysicsQueryLeaseSource)fixture.Physics).AcquireQueryReadLease();
         var result = fixture.Query(lease);
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         Assert.Equal(66, result.Members);
@@ -34,7 +35,7 @@ public sealed class SupportFootprintProofReuseSafetyTests(ITestOutputHelper outp
         var sourceMembers = (SupportFootprintMember[])fixture.Members.Clone();
         var sourceJoins = (ulong[])fixture.Joins.Clone();
         var key = SupportFootprintProofKey.Create(fixture.Request, default, false);
-        var empty = SupportFootprintResult.Completed(fixture.World, lease, 0, 0, default, default);
+        var empty = SupportFootprintResult.Completed(fixture.Physics, lease, 0, 0, default, default);
         int tableBytes;
         using (var memo = new SupportFootprintProofMemo())
         {
@@ -66,13 +67,13 @@ public sealed class SupportFootprintProofReuseSafetyTests(ITestOutputHelper outp
             fixture.FillSentinels();
             var tails = (SupportFootprintMember[])fixture.Members.Clone();
             var joinTails = (ulong[])fixture.Joins.Clone();
-            bool hit = memo.TryCopy(fixture.World, lease, key, fixture.Members, fixture.Joins, out var copied);
+            bool hit = memo.TryCopy(fixture.Physics, lease, key, fixture.Members, fixture.Joins, out var copied);
             Assert.Equal(stored > 0, hit);
             if (!hit) copied = fixture.Query(lease);
             Assert.Equal(expected, SupportFootprintProofReuseFixture.SerializePayloadBits(copied, fixture.Members, fixture.Joins));
             Assert.Equal(tails.Skip(result.Members), fixture.Members.Skip(result.Members));
             Assert.Equal(joinTails.Skip(result.Members * result.JoinWordsPerRow), fixture.Joins.Skip(result.Members * result.JoinWordsPerRow));
-            Assert.False(memo.TryCopy(fixture.World, lease, key with { AxisX = stored }, fixture.Members, fixture.Joins, out _));
+            Assert.False(memo.TryCopy(fixture.Physics, lease, key with { AxisX = stored }, fixture.Members, fixture.Joins, out _));
             output.WriteLine($"budget={budget}, table={tableBytes}, payload={payloadBytes}, retained={SupportQueryDiagnostics.Retention}");
         }
         using (var memo = new SupportFootprintProofMemo())
@@ -81,13 +82,13 @@ public sealed class SupportFootprintProofReuseSafetyTests(ITestOutputHelper outp
             Assert.Equal(512, SupportQueryDiagnostics.Retention.Keys);
             Assert.Equal(tableBytes, SupportQueryDiagnostics.Retention.Bytes);
             memo.Remember(key with { AxisX = 512 }, empty, [], []);
-            Assert.False(memo.TryCopy(fixture.World, lease, key with { AxisX = 512 }, [], [], out _));
-            Assert.True(memo.TryCopy(fixture.World, lease, key with { AxisX = 511 }, [], [], out _));
+            Assert.False(memo.TryCopy(fixture.Physics, lease, key with { AxisX = 512 }, [], [], out _));
+            Assert.True(memo.TryCopy(fixture.Physics, lease, key with { AxisX = 511 }, [], [], out _));
         }
         using (var memo = new SupportFootprintProofMemo(0))
         {
             memo.Remember(key, result, sourceMembers, sourceJoins);
-            Assert.False(memo.TryCopy(fixture.World, lease, key, fixture.Members, fixture.Joins, out _));
+            Assert.False(memo.TryCopy(fixture.Physics, lease, key, fixture.Members, fixture.Joins, out _));
             Assert.Equal(0, SupportQueryDiagnostics.Retention.Bytes);
         }
         Assert.True(SupportQueryDiagnostics.Snapshot().FootprintReuseBudgetSkips > 0);

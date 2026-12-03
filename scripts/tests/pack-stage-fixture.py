@@ -37,6 +37,9 @@ def copy_validation(repo):
 def write_stage(repo, stage, fault=""):
     domains = shipping_domains(repo)
     entries = fixture(stage, repo, domains=domains)
+    if "physics" in domains:
+        for entry in entries.values():
+            entry["notice_inputs"].append("third_party/jolt/Jolt/Jolt.h")
     rid = "linux-arm64"
     if fault == "missing-rid":
         del entries[rid]

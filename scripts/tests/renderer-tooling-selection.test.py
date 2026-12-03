@@ -137,6 +137,7 @@ class SelectionTests(unittest.TestCase):
             output = pathlib.Path(directory) / 'output'
             for event, suite in [('workflow_dispatch', 'items'), ('workflow_dispatch', 'nav'),
                                  ('workflow_dispatch', 'coverage'), ('workflow_call', 'coverage'),
+                                 ('workflow_dispatch', 'physics-trace'), ('workflow_call', 'physics-trace'),
                                  ('workflow_dispatch', 'renderer'), ('workflow_call', 'renderer')]:
                 output.write_text('')
                 result = subprocess.run(['bash', '-c', commands], cwd=ROOT, capture_output=True, text=True,
@@ -147,7 +148,7 @@ class SelectionTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 fields = dict(line.split('=', 1) for line in output.read_text().splitlines())
                 self.assertEqual(fields[suite], 'true')
-                for other in {'renderer', 'items', 'nav', 'coverage'} - {suite}:
+                for other in {'renderer', 'items', 'nav', 'coverage', 'physics-trace'} - {suite}:
                     self.assertEqual(fields[other], 'false')
                     other_matrix = 'matrix' if other == 'renderer' else other + '-matrix'
                     self.assertEqual(json.loads(fields[other_matrix]), {'include': []})
@@ -194,7 +195,7 @@ class SelectionTests(unittest.TestCase):
         push = workflow.split('  push:\n', 1)[1].split('  pull_request:\n', 1)[0]
         pr = workflow.split('  pull_request:\n', 1)[1].split('  workflow_dispatch:\n', 1)[0]
         inputs = set()
-        for suite in ['renderer', 'items', 'nav', 'coverage']:
+        for suite in ['renderer', 'items', 'nav', 'coverage', 'physics-trace']:
             watched = set(selector.watched_paths(suite))
             self.assertTrue(watched, suite)
             inputs |= watched

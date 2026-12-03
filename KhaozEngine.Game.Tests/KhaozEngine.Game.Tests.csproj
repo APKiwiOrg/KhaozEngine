@@ -45,6 +45,8 @@
     <None Include="Locomotion/Contacts/Fixtures/support-exact-curved-install-controls.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Locomotion/Contacts/Fixtures/support-equivalence-fields.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Locomotion/Contacts/Fixtures/support-equivalence.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Locomotion/Contacts/Fixtures/support-jolt-exact-ids.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Locomotion/Contacts/Fixtures/support-bepu-refusal-ids.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Physics/Fixtures/cylinder-admission-before.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Physics/Fixtures/cylinder-admission-interior-before.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Locomotion/Contacts/Fixtures/grimhollow-stairs-collision.json" CopyToOutputDirectory="PreserveNewest" />
@@ -69,6 +71,8 @@
     <ProjectReference Include="../KhaozEngine.Objectives/KhaozEngine.Objectives.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics/KhaozEngine.Physics.csproj" />
     <ProjectReference Include="../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
+    <ProjectReference Include="../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
+    <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
     <ProjectReference Include="../KhaozEngine.Primitives/KhaozEngine.Primitives.csproj" />
     <ProjectReference Include="../KhaozEngine.Progression/KhaozEngine.Progression.csproj" />
     <ProjectReference Include="../KhaozEngine.Render3D/KhaozEngine.Render3D.csproj" />
@@ -90,6 +94,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../test-shared/PhysicsRebaseResidentWorld.cs" Link="Physics/PhysicsRebaseResidentWorld.cs" />
+    <Compile Include="../test-shared/PhysicsBackendWorlds.cs" Link="Physics/PhysicsBackendWorlds.cs" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../test-shared/RefusalConstructorFence.cs" Link="Shared/RefusalConstructorFence.cs" />
@@ -98,6 +103,7 @@
     <Compile Include="../test-shared/PathPublicationDigest.cs" Link="Fixtures/PathPublicationDigest.cs" />
   </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />
+  <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
   <ItemGroup>
     <Using Include="KhaozEngine.Physics.Geometry" />
   </ItemGroup>

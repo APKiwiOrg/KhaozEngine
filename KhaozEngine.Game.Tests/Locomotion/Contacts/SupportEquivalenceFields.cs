@@ -41,20 +41,44 @@ internal sealed class SupportEquivalenceFields
         return Convert.ToHexString(SHA256.HashData(stream.ToArray()))[..32];
     }
 
-    internal static Row Read(SupportEquivalenceQueryAnchor q, IPhysicsWorld world, IPhysicsQueryLease lease)
+    internal static Row Read(SupportEquivalenceQueryAnchor q, IPhysicsWorld world, IPhysicsQueryLease lease,
+        StaticHandle? candidateHandle = null, SupportFeatureCorrespondence? correspondence = null, RepresentedSupportScene? geometry = null)
     {
+        bool authored = geometry is not null;
         var capture = new SupportEquivalenceFields();
         string summary;
         if (q.TargetId.HasValue)
         {
             var faces = new CapsuleIncidentFace[256];
-            var r = ((IPhysicsCapsuleFeatures)world).QueryCapsuleFeature(lease, new(q.TargetId.Value),
-                new CapsuleShape(q.Radius, q.Length), q.Pose, q.Band, faces, QueryFilter.StaticsOnly);
-            capture.Feature(r);
-            for (int i = 0; i < r.Written; i++)
+            if (authored) Array.Fill(faces, SupportDecisionOracle.UntouchedFace);
+            var stableTarget = new StaticHandle(q.TargetId.Value);
+            var probe = new CapsuleShape(q.Radius, q.Length);
+            var addresses = new int[faces.Length];
+            Array.Fill(addresses, -1);
+            int authoredFeature = -1;
+            var targetHandle = candidateHandle ?? stableTarget;
+            var r = authored || correspondence is not null
+                ? ((IAuthoredSupportQueries)world).QueryCapsuleFeature(lease, targetHandle, probe, q.Pose, q.Band,
+                    faces, QueryFilter.StaticsOnly, out authoredFeature, addresses)
+                : ((IPhysicsCapsuleFeatures)world).QueryCapsuleFeature(lease, targetHandle, probe, q.Pose, q.Band,
+                    faces, QueryFilter.StaticsOnly);
+            if (geometry is not null)
+                Assert.Null(SupportDecisionOracle.AuditFeature(q, geometry, world, lease, candidateHandle ?? stableTarget,
+                    geometry.IsMesh, r, faces, authoredFeature, addresses).NumericFailure);
+            int target = r.Status == CapsuleFeatureStatus.Complete
+                ? CanonicalBody(r.Target, candidateHandle, stableTarget.Value) : r.Target.Value;
+            int feature = r.Status == CapsuleFeatureStatus.Complete
+                ? (authored ? authoredFeature : correspondence?.CompatibilityId(authoredFeature) ?? r.FeatureId) : r.FeatureId;
+            capture.Feature(r, target, feature);
+            int FaceId(int i) => authored ? addresses[i] :
+                correspondence?.CompatibilityId(addresses[i]) ?? faces[i].FaceId;
+            var faceOrder = authored || correspondence is not null ? Enumerable.Range(0, r.Written).OrderBy(FaceId) :
+                Enumerable.Range(0, r.Written);
+            int outputFace = 0;
+            foreach (int i in faceOrder)
             {
-                capture.prefix = $"face/{i}/";
-                capture.I("id", "identity", faces[i].FaceId);
+                capture.prefix = $"face/{outputFace++}/";
+                capture.I("id", "identity", FaceId(i));
                 capture.V("normal", "normal", faces[i].Normal);
                 capture.F("normalError", "enclosure", faces[i].NormalError);
                 capture.I("incidence", "eligibility", (int)faces[i].Incidence);
@@ -63,8 +87,8 @@ internal sealed class SupportEquivalenceFields
         }
         else
         {
-            var (r, joined) = capture.Neighborhood(q, world, lease, q.Slope, "primary/");
-            capture.Neighborhood(q, world, lease, q.AlternateSlope, "alternate/");
+            var (r, joined) = capture.Neighborhood(q, world, lease, q.Slope, "primary/", candidateHandle, correspondence, geometry);
+            capture.Neighborhood(q, world, lease, q.AlternateSlope, "alternate/", candidateHandle, correspondence, geometry);
             summary = $"{q.Row} {r.Status} {r.Elements} {joined}";
         }
         return new(q.Row, q.SceneDigest, JsonSerializer.Serialize(SupportEquivalenceQueryAnchors.Bits.Encode(q)),
@@ -72,26 +96,40 @@ internal sealed class SupportEquivalenceFields
     }
 
     (SupportNeighborhoodResult, int) Neighborhood(SupportEquivalenceQueryAnchor q, IPhysicsWorld world,
-        IPhysicsQueryLease lease, float slope, string section)
+        IPhysicsQueryLease lease, float slope, string section, StaticHandle? candidateHandle, SupportFeatureCorrespondence? correspondence, RepresentedSupportScene? geometry)
     {
         var elements = new SupportElement[256];
         var joins = new ulong[1024];
         var contributions = new SupportContribution[256];
         var capability = (IPhysicsSupportNeighborhood)world;
-        var r = capability.QuerySupportNeighborhood(lease, new CapsuleShape(q.Radius, q.Length), q.Pose, q.Band,
-            elements, joins, QueryFilter.StaticsOnly);
+        if (geometry is not null) SupportDecisionOracle.MarkUnwritten(elements, joins);
+        var probe = new CapsuleShape(q.Radius, q.Length);
+        var addresses = new int[elements.Length];
+        Array.Fill(addresses, -1);
+        bool authored = geometry is not null;
+        var r = authored || correspondence is not null
+            ? ((IAuthoredSupportQueries)world).QuerySupportNeighborhood(lease, probe, q.Pose, q.Band,
+                elements, joins, QueryFilter.StaticsOnly, addresses)
+            : capability.QuerySupportNeighborhood(lease, probe, q.Pose, q.Band, elements, joins, QueryFilter.StaticsOnly);
+        if (geometry is not null)
+            Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, geometry, capability, lease, r, elements, joins, addresses).NumericFailure);
         prefix = section;
         I("status", "eligibility", (int)r.Status);
         I("elements", "eligibility", r.Elements);
         I("required", "eligibility", r.RequiredElements);
         I("stride", "joins", r.JoinWordsPerRow);
+        int Feature(int index) => authored ? addresses[index] :
+            correspondence?.CompatibilityId(addresses[index]) ?? elements[index].ElementId;
+        bool project = authored || correspondence is not null;
+        int[] order = project ? Enumerable.Range(0, r.Elements).OrderBy(Feature).ToArray() :
+            Enumerable.Range(0, r.Elements).ToArray();
         for (int i = 0; i < r.Elements; i++)
         {
             prefix = section + $"element/{i}/";
-            var e = elements[i];
-            I("static", "identity", e.Static.Value);
+            var e = elements[order[i]];
+            I("static", "identity", CanonicalBody(e.Static, candidateHandle, 0));
             I("kind", "identity", (int)e.Kind);
-            I("id", "identity", e.ElementId);
+            I("id", "identity", Feature(order[i]));
             V("normal", "normal", e.Normal);
             F("normalError", "enclosure", e.NormalError);
             V("witness", "witness", e.Witness);
@@ -101,35 +139,54 @@ internal sealed class SupportEquivalenceFields
         }
         prefix = section;
         int joined = 0;
-        for (int i = 0; i < r.Elements * r.JoinWordsPerRow; i++)
-        {
-            L($"join/{i}", "joins", (long)joins[i]);
-            joined += BitOperations.PopCount(joins[i]);
-        }
+        for (int row = 0; row < r.Elements; row++)
+            for (int word = 0; word < r.JoinWordsPerRow; word++)
+            {
+                ulong mapped = 0;
+                int first = word * 64;
+                for (int col = first; col < Math.Min(first + 64, r.Elements); col++)
+                {
+                    int source = order[col];
+                    if ((joins[order[row] * r.JoinWordsPerRow + source / 64] & (1UL << (source % 64))) != 0)
+                        mapped |= 1UL << (col - first);
+                }
+                if (!project) mapped = joins[row * r.JoinWordsPerRow + word];
+                L($"join/{row * r.JoinWordsPerRow + word}", "joins", (long)mapped);
+                joined += BitOperations.PopCount(mapped);
+            }
         int count = SupportCertification.CertifyNeighborhood(capability, lease, r, elements, joins, q.Axis, slope, contributions);
         I("contributions", "eligibility", count);
         for (int i = 0; i < count; i++)
         {
             prefix = section + $"contribution/{i}/";
-            var c = contributions[i];
+            var c = contributions[order[i]];
             I("kind", "eligibility", (int)c.Kind);
             D("lower", "height", c.Lower);
             D("upper", "height", c.Upper);
             V("normal", "normal", c.Normal);
             V("witness", "witness", c.Witness);
-            I("id", "identity", c.FeatureId);
+            I("id", "identity", c.Kind == CertifiedSupportKind.Refused || !project ? c.FeatureId :
+                Feature(Array.FindIndex(elements, 0, r.Elements, e => e.ElementId == c.FeatureId)));
         }
         return (r, joined / 2);
     }
 
-    void Feature(CapsuleFeatureResult r)
+    // The frozen scenes each contain one body, with logical fixture ID 0.
+    static int CanonicalBody(StaticHandle actual, StaticHandle? installed, int stableId)
+    {
+        if (installed is not { } handle) return actual.Value;
+        Assert.Equal(handle, actual);
+        return stableId;
+    }
+
+    void Feature(CapsuleFeatureResult r, int target, int feature)
     {
         I("status", "eligibility", (int)r.Status);
         I("written", "eligibility", r.Written);
         I("required", "eligibility", r.RequiredCapacity);
-        I("target", "identity", r.Target.Value);
+        I("target", "identity", target);
         I("leaf", "identity", r.LeafId);
-        I("id", "identity", r.FeatureId);
+        I("id", "identity", feature);
         I("kind", "identity", (int)r.Kind);
         V("axis", "witness", r.AxisPoint);
         V("geometry", "witness", r.GeometryPoint);

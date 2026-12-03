@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
@@ -39,15 +39,17 @@ public class WalkableSlopeNoStepUpTests
         return new TriangleMeshShape(v.ToArray(), idx.ToArray());
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void WalkableSlope_ClimbsSmoothly_NoStepUpForwardTeleport(bool run)
+    public static IEnumerable<object[]> Paces() =>
+        PhysicsBackendWorlds.WithBackends([[false], [true]]);
+
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(Paces))]
+    public void WalkableSlope_ClimbsSmoothly_NoStepUpForwardTeleport(bool run, bool candidate)
     {
         var t = Consumer;
         float dt = 1f / 30f;
         float halfH = t.CapsuleHalfHeight;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         world.AddStatic(Ramp(), Pose.At(Vector3.Zero));
         world.Step(dt);
 

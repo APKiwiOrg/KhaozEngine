@@ -19,9 +19,11 @@ namespace KhaozEngine.Tests.Physics;
 public enum FootprintPartition { Boxes, Hulls, Compound, Mesh }
 
 /// <summary>Installed float geometry. Capture reads shapes and poses only, never production support kernels.</summary>
-internal sealed class SupportFootprintScene : IDisposable
+internal sealed class SupportFootprintScene(bool candidate = false) : IDisposable
 {
-    internal BepuPhysicsWorld World { get; } = new(Vector3.Zero);
+    internal IPhysicsWorld Physics { get; } = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+    internal BepuPhysicsWorld World => (BepuPhysicsWorld)Physics;
+    internal List<CapturedPolyhedronFace> CapturedFaces { get; } = [];
     internal StaticHandle Crate { get; set; }
     internal List<OracleFace> Faces { get; } = [];
     internal List<OracleTangent> Curves { get; } = [];
@@ -30,7 +32,7 @@ internal sealed class SupportFootprintScene : IDisposable
 
     internal StaticHandle Install(PhysicsShape shape, Pose pose)
     {
-        StaticHandle handle = World.AddStatic(shape, pose);
+        StaticHandle handle = Physics.AddStatic(shape, pose);
         Capture(handle);
         return handle;
     }
@@ -40,6 +42,16 @@ internal sealed class SupportFootprintScene : IDisposable
         Faces.RemoveAll(f => f.Static == owner);
         Curves.RemoveAll(f => f.Static == owner);
         Meshes.Remove(owner);
+        CapturedFaces.RemoveAll(f => f.Face.Static == owner);
+        if (Physics is KhaozEngine.Physics.Jolt.JoltPhysicsWorld jolt)
+        {
+            foreach (var face in JoltFootprintOracle.Capture(jolt, owner))
+            {
+                Faces.Add(face.Face);
+                CapturedFaces.Add(face);
+            }
+            return;
+        }
         BepuSim sim = World.SimulationForTests;
         var handles = World.StaticHandlesForTests;
         sim.Statics.GetDescription(handles[owner.Value].Handle, out StaticDescription description);
@@ -93,14 +105,26 @@ internal sealed class SupportFootprintScene : IDisposable
         }
     }
 
-    public void Dispose() => World.Dispose();
+    public void Dispose() => Physics.Dispose();
 }
 
 internal static class SupportFootprintScenes
 {
-    internal static SupportFootprintScene HiddenCrate(FootprintPartition partition, bool reverse = false, float slope = 60)
+    internal static SupportFootprintResult PublishTestFootprint(SupportFootprintCollector collector,
+        IPhysicsWorld receiver, IPhysicsQueryLease lease, Span<SupportFootprintMember> members, Span<ulong> joins,
+        bool certificationJoins)
     {
-        var scene = new SupportFootprintScene();
+        var payload = collector.Evaluate(members.Length, joins.Length, certificationJoins, default);
+        if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
+        var result = SupportFootprintResult.Completed(receiver, lease, payload.Members, payload.Witnesses,
+            payload.AxisVerdict, payload.FootVerdict);
+        collector.CopyTo(members, joins, default);
+        return result;
+    }
+
+    internal static SupportFootprintScene HiddenCrate(FootprintPartition partition, bool reverse = false, float slope = 60, bool candidate = false)
+    {
+        var scene = new SupportFootprintScene(candidate);
         float angle = slope * MathF.PI / 180;
         Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle);
         Vector3 top = new(0.2f, 0.25f, 0);
@@ -147,7 +171,7 @@ internal static class SupportFootprintScenes
         return scene;
     }
 
-    internal static SupportFootprintScene Fan(int count)
+    internal static SupportFootprintScene Fan(int count, bool candidate = false)
     {
         if (count < 3) throw new ArgumentOutOfRangeException(nameof(count));
         var vertices = new Vector3[count * 3];
@@ -158,7 +182,7 @@ internal static class SupportFootprintScenes
             vertices[3 * i + 1] = new(2 * MathF.Cos(a), 0, 2 * MathF.Sin(a));
             vertices[3 * i + 2] = new(2 * MathF.Cos(b), 0, 2 * MathF.Sin(b));
         }
-        var scene = new SupportFootprintScene();
+        var scene = new SupportFootprintScene(candidate);
         int[] indices = new int[vertices.Length];
         for (int i = 0; i < count; i++)
         {

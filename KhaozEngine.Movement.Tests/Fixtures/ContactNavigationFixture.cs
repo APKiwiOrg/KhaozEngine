@@ -57,7 +57,7 @@ internal static class ContactNavigationFixture
         new(scene.Height, scene.Normal, scene.Physics, null, null, null, water, scene.Registration,
             MovementBoundary.Rectangle(-20, -20, 20, 20));
 
-    internal static void Box(BepuPhysicsWorld world, OrdinaryMovementRegistration.Builder builder,
+    internal static void Box(IPhysicsWorld world, OrdinaryMovementRegistration.Builder builder,
         string owner, Vector3 min, Vector3 max)
     {
         var handle = world.AddStatic(new BoxShape((max - min) / 2), Pose.At((max + min) / 2));

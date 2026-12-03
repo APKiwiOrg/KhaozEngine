@@ -1,17 +1,18 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
 public partial class BepuCertifiedCapsuleSweepTests
 {
-    [Fact]
-    public void StoredCoordinateDomainIncludesTheBoundaryAndRefusesTheNextFloat()
+    [Trait("Category", "PhysicsParity")]
+    [Theory]
+    [MemberData(nameof(SweepBackends))]
+    public void StoredCoordinateDomainIncludesTheBoundaryAndRefusesTheNextFloat(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         const float limit = 1_000_000f;
         float centre = limit - 0.5f;
         Assert.Equal(limit, centre + 0.5f);
@@ -24,12 +25,18 @@ public partial class BepuCertifiedCapsuleSweepTests
         Refused(Read(world));
     }
 
-    [Fact]
-    public void SelectionCannotHideAnOutOfDomainTreeBound()
+    [Trait("Category", "PhysicsParity")]
+    [Theory]
+    [MemberData(nameof(SweepBackends))]
+    public void StoredCoordinateLimitFollowsTheBackendSelectionBoundary(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         StaticHandle far = world.AddStatic(new SphereShape(0.5f), Pose.At(new(2_000_000, 0, 0)));
+        Refused(Read(world));
+
         using var view = world.CreateQueryViewExcludingStatics([far]);
-        Refused(Read(view));
+        var selected = Read(view);
+        if (jolt) Clear(selected, 4);
+        else Refused(selected);
     }
 }

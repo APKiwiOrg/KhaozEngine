@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
@@ -9,22 +10,18 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 
 public sealed partial class CapturedStairExplicitSweepTests
 {
-    [Theory]
-    [InlineData(false, "remove")]
-    [InlineData(true, "remove")]
-    [InlineData(false, "reuse")]
-    [InlineData(true, "reuse")]
-    [InlineData(false, "registration")]
-    [InlineData(true, "registration")]
-    [InlineData(false, "expired")]
-    [InlineData(true, "expired")]
-    [InlineData(false, "disposed")]
-    [InlineData(true, "disposed")]
-    [InlineData(false, "scope")]
-    [InlineData(true, "scope")]
-    public void CapturedStairRegistrationAndLeaseFailuresHoldAtomically(bool compound, string fault)
+    public static IEnumerable<object[]> LifetimeFaults()
     {
-        using var fixture = Fixture(compound);
+        foreach (string fault in new[] { "remove", "reuse", "registration", "expired", "disposed", "scope" })
+            foreach (object[] row in PhysicsBackendWorlds.WithBackends([[false, fault], [true, fault]]))
+                yield return row;
+    }
+
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(LifetimeFaults))]
+    public void CapturedStairRegistrationAndLeaseFailuresHoldAtomically(bool compound, string fault, bool candidate)
+    {
+        using var fixture = Fixture(compound, candidate: candidate);
         fixture.RecordBindings = true;
         var input = fixture.StateAtFeet(new(0, 0.5f, -0.25f));
         var capture = new TickCapture(fixture);
@@ -35,8 +32,8 @@ public sealed partial class CapturedStairExplicitSweepTests
 
         if (fault is "remove" or "reuse")
         {
-            var oldNative = CertifiedGeneralSweepFixture.Static(fixture.World, selected);
-            long generation = fixture.World.StaticGeometryGeneration;
+            var oldNative = candidate ? default : CertifiedGeneralSweepFixture.Static(fixture.Scene.World, selected);
+            long generation = fixture.StaticGeneration;
             fixture.World.RemoveStatic(selected);
             if (fault == "reuse")
             {
@@ -45,11 +42,14 @@ public sealed partial class CapturedStairExplicitSweepTests
                 var points = new Vector3[8];
                 for (int i = 0; i < points.Length; i++) points[i] = CapturedStairSweepFixture.Point(part.GetProperty("points")[i]);
                 StaticHandle replacement = fixture.World.AddStatic(new ConvexHullShape(points), Pose.Identity);
-                var reused = CertifiedGeneralSweepFixture.Static(fixture.World, replacement);
-                Assert.Equal(oldNative.Handle.Value, reused.Handle.Value);
+                if (!candidate)
+                {
+                    var reused = CertifiedGeneralSweepFixture.Static(fixture.Scene.World, replacement);
+                    Assert.Equal(oldNative.Handle.Value, reused.Handle.Value);
+                }
                 Assert.NotEqual(selected, replacement);
             }
-            Assert.True(fixture.World.StaticGeometryGeneration > generation);
+            Assert.True(fixture.StaticGeneration > generation);
             fixture.View.Reset();
             int analytic = fixture.Producer.AnalyticGroundCalls, bindings = fixture.Producer.ContactSupportCalls;
             var stale = fixture.Producer.Acquire();

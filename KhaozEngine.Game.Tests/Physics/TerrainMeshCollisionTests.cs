@@ -198,10 +198,12 @@ public class TerrainMeshCollisionTests
     // The chunk-lifecycle helper (ChunkTerrainCollision) that Scene3DChunkSink drives on load/unload.
     // ---------------------------------------------------------------------
 
-    [Fact]
-    public void ChunkTerrainCollision_Add_RegistersSurface_Remove_RemovesIt()
+    [Theory]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void ChunkTerrainCollision_Add_RegistersSurface_Remove_RemovesIt(bool candidate)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         TerrainChunkMesh chunk = FlatChunk(height: 9f);
 
         bool added = ChunkTerrainCollision.Add(world, chunk, out StaticHandle h);
@@ -282,8 +284,10 @@ public class TerrainMeshCollisionTests
         Features = new ITerrainFeature[] { new RampFeature(refX, slope) },
     });
 
-    [Fact]
-    public void TerrainRaycast_At100Km_HitsTheFieldHeight_WithOnlyTheQueryQuantumLeft()
+    [Theory]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void TerrainRaycast_At100Km_HitsTheFieldHeight_WithOnlyTheQueryQuantumLeft(bool candidate)
     {
         const float far = 100_000f;          // binade [65536, 131072): one float32 ULP is 7.8 mm
         const float ulp = 7.8125e-3f;
@@ -293,7 +297,7 @@ public class TerrainMeshCollisionTests
         TerrainField field = RampField(far, slope);
         TerrainChunkMesh chunk = TerrainChunkBuilder.Build(field, region, lod: 0);
 
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
         Assert.True(ChunkTerrainCollision.Add(world, chunk, out _));
 
         // The point the test MEANS, in double, and the float32 coordinates the ray can actually carry.
@@ -323,8 +327,10 @@ public class TerrainMeshCollisionTests
             $"{slope * ulp * 2f * 1000f:F4} mm this slope's lateral quantization can explain");
     }
 
-    [Fact]
-    public void TerrainChunk_At100Km_IsAsPreciseAsTheSameChunkAtTheOrigin()
+    [Theory]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void TerrainChunk_At100Km_IsAsPreciseAsTheSameChunkAtTheOrigin(bool candidate)
     {
         // The release headline as a comparison rather than a tolerance: the same chunk shape, meshed and collided
         // at the origin and at 100 km, answers the same downward ray to the same height. Under the pre-bake
@@ -332,19 +338,19 @@ public class TerrainMeshCollisionTests
         // 100 km operands.
         const float far = 100_000f, slope = 0.05f;
 
-        static float HitHeight(float originXz, float slopeRef, float localX, float localZ)
+        static float HitHeight(bool candidate, float originXz, float slopeRef, float localX, float localZ)
         {
             var region = new TerrainChunkRegion { OriginX = originXz, OriginZ = originXz, Size = 60f };
             TerrainField field = RampField(slopeRef, slope);
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate);
             Assert.True(ChunkTerrainCollision.Add(world, TerrainChunkBuilder.Build(field, region, lod: 0), out _));
             Assert.True(world.Raycast(new Vector3(originXz + localX, 500f, originXz + localZ), -Vector3.UnitY, 1000f,
                 out RayHit hit, QueryFilter.StaticsOnly));
             return 500f - hit.Distance;
         }
 
-        float atOrigin = HitHeight(0f, 0f, 30.125f, 21.5f);
-        float atRange = HitHeight(far, far, 30.125f, 21.5f);
+        float atOrigin = HitHeight(candidate, 0f, 0f, 30.125f, 21.5f);
+        float atRange = HitHeight(candidate, far, far, 30.125f, 21.5f);
         Assert.True(MathF.Abs(atOrigin - atRange) < 1e-3f,
             $"the chunk at 100 km answers {atRange:F6} m where the same chunk at the origin answers {atOrigin:F6} m");
     }

@@ -148,14 +148,6 @@ internal static class CapsuleFeatureGeometry
         return validation;
     }
 
-    internal static CapsuleFeatureStatus TransformVertices(Vector3[] local, in RigidPose pose, out FeaturePoint[] world,
-        out InstalledPoseOperator transform)
-    {
-        world = new FeaturePoint[local.Length];
-        if (!BepuInstalledPose.TryCreate(pose, out transform)) return CapsuleFeatureStatus.Unsupported;
-        return TransformVertices(local, pose, transform, world);
-    }
-
     // Every vertex through the operator already created for the pose.
     internal static CapsuleFeatureStatus TransformVertices(Vector3[] local, in RigidPose pose,
         in InstalledPoseOperator transform, FeaturePoint[] world)

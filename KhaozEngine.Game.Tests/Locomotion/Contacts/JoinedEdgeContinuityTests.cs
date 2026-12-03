@@ -709,7 +709,8 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         Assert.True(collector.Begin(request));
         collector.SeedMembersForTests([(west, westValue), (unresolved, eastValue)]);
         var raw = new RawFootprint();
-        raw.Result = collector.Publish(installed.World, lease, raw.Members, raw.Joins, true);
+        raw.Result = collector.Commit(installed.World, lease,
+            raw.Members, raw.Joins, true);
         Assert.Equal(CapsuleFeatureStatus.Unsupported, raw.Result.Status);
         Assert.Equal(0, raw.Result.Members);
         Assert.All(raw.Members, member => Assert.Equal(default, member));

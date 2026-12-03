@@ -16,7 +16,7 @@ internal static class ShapeFactory
 {
     /// <summary>Adds a seam shape to the Bepu simulation and returns its <see cref="TypedIndex"/>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static TypedIndex Add(BepuSim sim, BufferPool pool, PhysicsShape shape)
+    internal static TypedIndex Add(BepuSim sim, BufferPool pool, PhysicsShape shape, BepuAuthoredFeatures? authored = null)
     {
         return shape switch
         {
@@ -25,9 +25,9 @@ internal static class ShapeFactory
             // BoxShape HalfExtents -> Bepu Box full width/height/depth
             BoxShape b => sim.Shapes.Add(new Box(b.HalfExtents.X * 2f, b.HalfExtents.Y * 2f, b.HalfExtents.Z * 2f)),
             CylinderShape cy => AddBaseAlignedCylinder(sim, pool, cy),
-            ConvexHullShape ch => AddConvexHull(sim, pool, ch),
+            ConvexHullShape ch => AddConvexHull(sim, pool, ch, authored),
             TriangleMeshShape tm => AddTriangleMesh(sim, pool, tm),
-            CompoundShape co => AddCompound(sim, pool, co),
+            CompoundShape co => AddCompound(sim, pool, co, authored),
             _ => throw new NotSupportedException($"PhysicsShape type '{shape.GetType().Name}' is not supported by the Bepu backend.")
         };
     }
@@ -169,7 +169,7 @@ internal static class ShapeFactory
         }
     }
 
-    private static TypedIndex AddConvexHull(BepuSim sim, BufferPool pool, ConvexHullShape ch)
+    private static TypedIndex AddConvexHull(BepuSim sim, BufferPool pool, ConvexHullShape ch, BepuAuthoredFeatures? authored)
     {
         // Bepu RECENTERS a ConvexHull on its computed centre of mass (the second out param). The prop is
         // placed at its mesh-local origin (base, XZ-centred on the placement), so a bare hull sits about its
@@ -182,6 +182,7 @@ internal static class ShapeFactory
         try
         {
             var hullIndex = sim.Shapes.Add(hull);
+            authored?.Register(hullIndex, hull, ch.Points, centre);
             builder.AddForKinematic(hullIndex, new RigidPose(centre, Quaternion.Identity), 1f);
             builder.BuildKinematicCompound(out var children);
             return sim.Shapes.Add(new Compound(children));
@@ -215,13 +216,13 @@ internal static class ShapeFactory
         return sim.Shapes.Add(mesh);
     }
 
-    private static TypedIndex AddCompound(BepuSim sim, BufferPool pool, CompoundShape co)
+    private static TypedIndex AddCompound(BepuSim sim, BufferPool pool, CompoundShape co, BepuAuthoredFeatures? authored)
     {
         var builder = new CompoundBuilder(pool, sim.Shapes, co.Children.Length);
         try
         {
             foreach (var child in co.Children)
-                AddFlattenedChild(sim, pool, ref builder, child.Shape, child.Local);
+                AddFlattenedChild(sim, pool, ref builder, child.Shape, child.Local, authored);
             builder.BuildKinematicCompound(out var compoundChildren);
             var compound = new Compound(compoundChildren);
             return sim.Shapes.Add(compound);
@@ -240,7 +241,7 @@ internal static class ShapeFactory
     // lift) into the child's local pose, so a building proxy (a compound of convex hulls baked by
     // PropCollisionBake.BakeProxy) is swept correctly. A nested CompoundShape is recursed into the SAME builder
     // (pose-composed), so the final compound is always one flat level of convex leaves.
-    private static void AddFlattenedChild(BepuSim sim, BufferPool pool, ref CompoundBuilder builder, PhysicsShape shape, Pose local)
+    private static void AddFlattenedChild(BepuSim sim, BufferPool pool, ref CompoundBuilder builder, PhysicsShape shape, Pose local, BepuAuthoredFeatures? authored)
     {
         switch (shape)
         {
@@ -278,13 +279,15 @@ internal static class ShapeFactory
                     ConvexHullHelper.CreateShape(ch.Points.AsSpan(), pool, out Vector3 centre, out var hull);
                     Vector3 off = Vector3.Transform(centre, local.Orientation);
                     var p = new RigidPose(local.Position + off, local.Orientation);
-                    builder.AddForKinematic(sim.Shapes.Add(hull), in p, 1f);
+                    var hullIndex = sim.Shapes.Add(hull);
+                    authored?.Register(hullIndex, hull, ch.Points, centre);
+                    builder.AddForKinematic(hullIndex, in p, 1f);
                     break;
                 }
             case CompoundShape nested:
                 foreach (var c in nested.Children)
                 {
-                    AddFlattenedChild(sim, pool, ref builder, c.Shape, local.Compose(c.Local));
+                    AddFlattenedChild(sim, pool, ref builder, c.Shape, local.Compose(c.Local), authored);
                 }
                 break;
             case TriangleMeshShape:

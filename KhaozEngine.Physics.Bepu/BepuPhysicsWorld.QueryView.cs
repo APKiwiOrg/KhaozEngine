@@ -80,7 +80,7 @@ public sealed partial class BepuPhysicsWorld
             _owner.AuthenticateFeatureLease(lease);
             ThrowIfDisposed();
             return _owner.QueryCapsuleFeatureCore(this, lease, target, capsule, pose, maximumSeparationMetres,
-                faces, filter, _exclusions);
+                faces, filter, _exclusions, out _, default);
         }
 
         public void AssertFeatureCurrent(in CapsuleFeatureResult result, IPhysicsQueryLease lease)

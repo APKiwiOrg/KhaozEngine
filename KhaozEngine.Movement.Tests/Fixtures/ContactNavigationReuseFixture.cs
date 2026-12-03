@@ -131,7 +131,7 @@ internal sealed class ContactNavigationReuseFixture : IDisposable
     readonly IPhysicsWorldQueryView? _unsupported;
 
     internal ContactNavigationReuseFixture(bool physicsWins = false, bool unsupported = false, bool skippedFloor = false,
-        int maxSteps = 160)
+        int maxSteps = 160, bool candidate = false)
     {
         float top = skippedFloor ? 1 : physicsWins ? 0.125f : 0;
         From = new(-0.075f, top, 0.125f);
@@ -152,9 +152,9 @@ internal sealed class ContactNavigationReuseFixture : IDisposable
         {
             if (skippedFloor) Box(world, builder, "lower", new(-8, -0.25f, -8), new(8, 0, 8));
             Box(world, builder, "floor", new(-8, skippedFloor ? 0.8f : -0.25f, -8), new(8, top, 8));
-        });
-        _unsupported = unsupported ? new UnsupportedView(Scene.Physics.CreateQueryViewExcludingStatics([])) : null;
-        Context = new(Scene.Height, Scene.Normal, Scene.Physics, null, null, _unsupported,
+        }, candidate: candidate);
+        _unsupported = unsupported ? new UnsupportedView(Scene.World.CreateQueryViewExcludingStatics([])) : null;
+        Context = new(Scene.Height, Scene.Normal, Scene.World, null, null, _unsupported,
             water, Scene.Registration, MovementBoundary.Rectangle(-20, -20, 20, 20));
         Bake = PhysicsNavBake.Capture(Context, Options with { MaxEdgeProbeSteps = maxSteps }, _ => 0);
         Trace.Clear();

@@ -1,0 +1,51 @@
+diff --git a/jolt/Jolt/Physics/Collision/ContactListener.h b/jolt/Jolt/Physics/Collision/ContactListener.h
+index ea9fb5662..d03f924bd 100644
+--- a/jolt/Jolt/Physics/Collision/ContactListener.h
++++ b/jolt/Jolt/Physics/Collision/ContactListener.h
+@@ -82,0 +83,6 @@ public:
++	// The sorted velocity constraint order is read-only and may be reported concurrently for different islands.
++	virtual void				OnContactSolveOrder([[maybe_unused]] uint32 inStep, [[maybe_unused]] uint32 inIsland, [[maybe_unused]] uint32 inOrder,
++									[[maybe_unused]] const Body &inBody1, [[maybe_unused]] const Body &inBody2,
++									[[maybe_unused]] const SubShapeID &inShape1, [[maybe_unused]] const SubShapeID &inShape2) noexcept { }
++
++
+diff --git a/jolt/Jolt/Physics/Constraints/ContactConstraintManager.cpp b/jolt/Jolt/Physics/Constraints/ContactConstraintManager.cpp
+index 7bc01409b..13d28b79d 100644
+--- a/jolt/Jolt/Physics/Constraints/ContactConstraintManager.cpp
++++ b/jolt/Jolt/Physics/Constraints/ContactConstraintManager.cpp
+@@ -1511,0 +1512,14 @@ void ContactConstraintManager::SortContacts(uint32 *ioConstraintOffsetBegin, uin
++void ContactConstraintManager::ReportSolveOrder(uint32 inStep, uint32 inIsland, const uint32 *inBegin, const uint32 *inEnd) const noexcept
++{
++	if (mContactListener == nullptr)
++		return;
++
++	for (const uint32 *offset = inBegin; offset != inEnd; ++offset)
++	{
++		const ContactConstraintBase &constraint = *reinterpret_cast<const ContactConstraintBase *>(mConstraints + *offset);
++		const SubShapeIDPair &key = mWriteCache->FromHandle(constraint.mCachedManifoldHandle)->GetKey();
++		mContactListener->OnContactSolveOrder(inStep, inIsland, uint32(offset - inBegin),
++			*constraint.mBody1, *constraint.mBody2, key.GetSubShapeID1(), key.GetSubShapeID2());
++	}
++}
++
+diff --git a/jolt/Jolt/Physics/Constraints/ContactConstraintManager.h b/jolt/Jolt/Physics/Constraints/ContactConstraintManager.h
+index ed6f06d2a..ac3589435 100644
+--- a/jolt/Jolt/Physics/Constraints/ContactConstraintManager.h
++++ b/jolt/Jolt/Physics/Constraints/ContactConstraintManager.h
+@@ -168,0 +169 @@ public:
++	void						ReportSolveOrder(uint32 inStep, uint32 inIsland, const uint32 *inBegin, const uint32 *inEnd) const noexcept;
+diff --git a/jolt/Jolt/Physics/Constraints/DistanceConstraint.h b/jolt/Jolt/Physics/Constraints/DistanceConstraint.h
+index d237b8fd2..89e8e27fc 100644
+--- a/jolt/Jolt/Physics/Constraints/DistanceConstraint.h
++++ b/jolt/Jolt/Physics/Constraints/DistanceConstraint.h
+@@ -85,0 +86,3 @@ public:
++	/// Retained normal used when the current anchors coincide.
++	Vec3							GetWorldSpaceNormal() const								{ return mWorldSpaceNormal; }
++
+diff --git a/jolt/Jolt/Physics/PhysicsSystem.cpp b/jolt/Jolt/Physics/PhysicsSystem.cpp
+index 6cf2b0778..f39d8b96b 100644
+--- a/jolt/Jolt/Physics/PhysicsSystem.cpp
++++ b/jolt/Jolt/Physics/PhysicsSystem.cpp
+@@ -1520,0 +1521,2 @@ void PhysicsSystem::JobSolveVelocityConstraints(PhysicsUpdateContext *ioContext,
++			if (has_contacts)
++				mContactManager.ReportSolveOrder(uint32(ioStep - ioContext->mSteps.data()), island_idx, contacts_begin, contacts_end);

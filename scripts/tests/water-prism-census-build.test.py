@@ -153,6 +153,10 @@ with tempfile.TemporaryDirectory(prefix='khaozengine-census-build-') as temporar
             else:
                 packages = {package.name for package in feed.glob('*.nupkg')}
                 assert packages == expected_packages, (command, packages)
+                with zipfile.ZipFile(feed / 'KhaozEngine.Native.0.0.0.nupkg') as package:
+                    notices = package.read('THIRD-PARTY-NOTICES.txt')
+                    assert b'notices/physics-jolt.txt' in notices
+                    assert notices == (stage / 'THIRD-PARTY-NOTICES.txt').read_bytes()
 print('census build policy passed with paired controls and refusals for both pack scripts')
 
 if options.artifact_proof:

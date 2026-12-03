@@ -27327,7 +27327,8 @@ using IGpuShaderSet shaders = device.Factory.CreateShaders(program);
 
 Resolve compute with `bundle.GetCompute(id, variant)` and pass its `GpuComputeProgram` to
 `device.Factory.CreateComputeShader(program)`. Use the returned shader in a `GpuComputePipelineDescription`.
-Its `ThreadGroupSizeX/Y/Z` come from the validated bundle.
+The program carries the validated `ThreadGroupSizeX/Y/Z` and the stored `PreciseMath` flag.
+The returned shader reports the workgroup dimensions.
 
 - The pipeline's resource layouts must match `program.Bindings` one to one: element M of the layout at set N is
   binding M of set N, of the binding's `GpuResourceKind`, with nothing extra. Anything else throws
@@ -27336,7 +27337,7 @@ Its `ThreadGroupSizeX/Y/Z` come from the validated bundle.
 - A missing, stale or malformed bundle refuses at load with `BundleMissing`, `BundleFormatUnsupported` (with
   `FormatVersion`) or `BundleCorrupt`, and an unknown id or variant with `BundleProgramUnknown` or
   `BundleVariantUnknown`. Looking up a key through the wrong typed getter refuses with
-  `BundleProgramKindMismatch`. The reader accepts v2 and requires rebuilding assemblies that embed v1.
+  `BundleProgramKindMismatch`. The reader requires v3. Rebuild assemblies that embed v1 or v2.
   The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists the identifiers.
 - A factory serving `SpriteBatch`, `GpuScaledCopy`, `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
   must implement or forward `CreateShaders(GpuShaderProgram)`, including when optional post effects are

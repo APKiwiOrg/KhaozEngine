@@ -17,9 +17,11 @@ from zipfile import BadZipFile, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE_SCRIPTS = ROOT / "native/scripts"
 sys.path.insert(0, str(NATIVE_SCRIPTS))
+sys.path.insert(0, str(ROOT / "scripts"))
 from native_archive import canonical_entries
 from native_source import git_command, pack_source_identity
 from native_stage import LIBRARIES, domain_set, read_inventory, sha256, validate
+from gpu_suite_stage import qualification
 
 REPO = "APKiwiOrg/KhaozEngine"
 WORKFLOW = "product-ci.yml"
@@ -284,7 +286,7 @@ def check_stage(stage, domains, source):
     return stage
 
 
-def immutable_stage_inputs(run, scratch, native_inputs):
+def immutable_stage_inputs(run, scratch, native_inputs, *, provenance=None):
     jobs = attempt_jobs(run)
     pack_job = producer(jobs, PACKAGE_JOB)
     rows = rows_for_job(pack_job)
@@ -313,6 +315,9 @@ def immutable_stage_inputs(run, scratch, native_inputs):
         download_verified(artifact, parts / name)
     print(f"native-stage: verified attempt {pack_job['run_attempt']} package {package_artifact} RID parts {artifacts}",
           file=sys.stderr)
+    if provenance is not None:
+        provenance.update(repository=REPO, workflow=WORKFLOW, run=run["databaseId"],
+                          attempt=pack_job["run_attempt"])
     return match
 
 
@@ -335,7 +340,7 @@ def named_stage_inputs(run, scratch, native_inputs):
     return match
 
 
-def hosted_stage(cache, domains, source, *, verify_repository=False):
+def hosted_stage(cache, domains, source, *, verify_repository=False, gpu_suite=None):
     for run in successful_runs():
         if not trusted_run(run):
             continue
@@ -347,7 +352,9 @@ def hosted_stage(cache, domains, source, *, verify_repository=False):
             try:
                 immutable = pull_request or verify_repository
                 collect = immutable_stage_inputs if immutable else named_stage_inputs
-                match = collect(run, scratch, source["native_inputs"])
+                provenance = {}
+                options = {"provenance": provenance} if gpu_suite else {}
+                match = collect(run, scratch, source["native_inputs"], **options)
                 if match is None:
                     continue
                 inventory, origin = match
@@ -368,18 +375,21 @@ def hosted_stage(cache, domains, source, *, verify_repository=False):
                 if not cache.is_dir():
                     raise
                 check_stage(cache, domains, source)
+            if gpu_suite:
+                rid, output = gpu_suite
+                output.write_text(json.dumps(qualification(rid, inventory[rid], source, provenance), indent=2) + "\n")
             return cache
     raise StageUnavailable(f"No successful Product CI run has an available stage for {source['native_inputs']}.")
 
 
-def resolve(explicit, *, hosted_only=False):
+def resolve(explicit, *, hosted_only=False, gpu_suite=None):
     source = pack_source_identity()
     domains = domain_set(subprocess.check_output(
         [sys.executable, "-B", str(NATIVE_SCRIPTS / "check-native-abi.py"), "--list-domains"], text=True,
     ).strip())
     if hosted_only:
         destination = Path(tempfile.mkdtemp(prefix="verified-native-stage-")) / "stage"
-        return hosted_stage(destination, domains, source, verify_repository=True)
+        return hosted_stage(destination, domains, source, verify_repository=True, gpu_suite=gpu_suite)
     if explicit:
         return check_stage(Path(explicit).resolve(strict=True), domains, source)
     cache_home = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
@@ -397,13 +407,18 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--hosted-only", action="store_true", help="Resolve a fresh same-repository Product CI stage")
     mode.add_argument("--explicit-only", action="store_true", help="Require KHAOZ_NATIVE_STAGE")
+    parser.add_argument("--gpu-suite-rid", choices=LIBRARIES)
+    parser.add_argument("--gpu-suite-qualification", type=Path)
     args = parser.parse_args()
+    if bool(args.gpu_suite_rid) != bool(args.gpu_suite_qualification) or args.gpu_suite_rid and not args.hosted_only:
+        parser.error("GPU suite qualification requires its RID, output path and --hosted-only")
+    gpu_suite = (args.gpu_suite_rid, args.gpu_suite_qualification) if args.gpu_suite_rid else None
     explicit = os.environ.get("KHAOZ_NATIVE_STAGE")
     if args.explicit_only and not explicit:
         print("native-stage: set KHAOZ_NATIVE_STAGE to a verified four-RID stage.", file=sys.stderr)
         return 20
     try:
-        print(resolve(explicit, hosted_only=args.hosted_only))
+        print(resolve(explicit, hosted_only=args.hosted_only, gpu_suite=gpu_suite))
     except StageUnavailable as error:
         print(f"native-stage: {error}", file=sys.stderr)
         print(f"Dispatch Product CI ({WORKFLOW}) on the ref to regenerate the four-RID stage.", file=sys.stderr)

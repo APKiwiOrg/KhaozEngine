@@ -1,0 +1,286 @@
+{
+  "gpu_hosts": [
+    "KhaozEngine.Render.Tests",
+    "KhaozEngine.TileEdit.Tests"
+  ],
+  "control_only_hosts": [
+    "KhaozEngine.MapEditor.Tests",
+    "KhaozEngine.WorldMap.Gui.Tests"
+  ],
+  "candidate_prefixes": [
+    "KhaozEngine.Tests.Gpu.GoldenSnapshot",
+    "KhaozEngine.Tests.Gpu.TemporalFollow",
+    "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.",
+    "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.",
+    "KhaozEngine.Tests.Gpu.MetalConditionalTextureOrderGpuTests.",
+    "KhaozEngine.Tests.Gpu.MetalFoliagePipelineGpuTests.",
+    "KhaozEngine.Tests.Gpu.MetalResourceGpuTests.",
+    "KhaozEngine.Tests.Gpu.MetalResourceSetGpuTests.DisposingASet_ReleasesNothingItNamed",
+    "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.",
+    "KhaozEngine.Tests.Gpu.RecordTimeUniformRewriteGpuTests.",
+    "KhaozEngine.Tests.TileEdit.RenderServiceTests."
+  ],
+  "control_only_cases": {
+    "KhaozEngine.Render.Tests": [
+      "MetalSwapchainGpuTests",
+      "MetalFrameCaptureTests",
+      "TemporalSteadyFrameAllocationTests",
+      "FrameHistoryRecorderGpuTests",
+      "MetalBackendPackageTests",
+      "MetalBackendRegistrationTests",
+      "MetalEarlyFrameSubmissionGpuTests",
+      "MetalRecordingAllocationGpuTests",
+      "MetalPipelineGpuTests",
+      "MetalShaderGpuTests",
+      "MetalResourceGpuTests.EightDeviceLevelTextureUploads_ShareOneSetupCommandBuffer",
+      "MetalResourceGpuTests.MapFlushesThePendingSetupBatchBeforeItDrains",
+      "MetalResourceGpuTests.Samplers_OfEveryDescriptionTheEngineBuilds_AreAccepted"
+    ]
+  },
+  "positive": [
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.RegistrationSelectsOnlyAnExplicitCandidate"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.SelectedMetalDeviceReportsImplementedCapabilities"
+    ]
+  ],
+  "required": {
+    "checker": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh"
+      ]
+    ],
+    "render-1": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.TemporalFollowLinesGpuTests.A_still_line_keeps_its_energy_beside_a_box_the_orthographic_camera_follows"
+      ]
+    ],
+    "render-2": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.SelectedMetalDeviceReportsImplementedCapabilities"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalResourceGpuTests.ABufferWrittenAtAnOffset_ReadsBackThroughMap"
+      ]
+    ],
+    "rest": [
+      [
+        "KhaozEngine.TileEdit.Tests",
+        "KhaozEngine.Tests.TileEdit.RenderServiceTests.RenderView_ProducesAPngOfTheRequestedSize"
+      ]
+    ]
+  },
+  "parity_families": [
+    {
+      "family": "foliage",
+      "owner": "T6 S7",
+      "reason": [
+        "CompiledProgramsUnavailable",
+        "GraphicsShaderNotImplemented",
+        "ComputeNotImplemented"
+      ],
+      "operation": [
+        "CreateShaders",
+        "CreateShadersFromSpirv",
+        "CreateComputeShader",
+        "CreateComputeShaderFromSpirv"
+      ],
+      "caller_prefix": [
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.EnsureFoliage",
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.EnsurePreparedFoliagePipeline",
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.OpaqueFoliagePipeline",
+        "KhaozEngine.Render3D.Rendering.Foliage"
+      ]
+    },
+    {
+      "family": "foliage",
+      "owner": "T6 S7",
+      "operation": [
+        "CreateShaders",
+        "CreateShadersFromSpirv",
+        "CreateComputeShader",
+        "CreateComputeShaderFromSpirv"
+      ],
+      "caller_prefix": [
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.BuildFoliageColourPipeline",
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.<EnsureFoliagePipeline>",
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.<EnsurePreparedFoliagePipeline>",
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.<OpaqueFoliagePipeline>",
+        "KhaozEngine.Render3D.Rendering.ModelMotionResources.get_FoliageShaders",
+        "KhaozEngine.Render3D.Rendering.FoliageShadowRenderer.StagePipelines",
+        "KhaozEngine.Render3D.Rendering.PointShadowRenderer.CreateFoliagePreparation"
+      ],
+      "reason": [
+        "CompiledProgramsUnavailable",
+        "GraphicsShaderNotImplemented",
+        "ComputeNotImplemented"
+      ]
+    },
+    {
+      "family": "temporal",
+      "owner": "T6 S7",
+      "reason": [
+        "CompiledProgramsUnavailable",
+        "GraphicsShaderNotImplemented",
+        "ComputeNotImplemented"
+      ],
+      "operation": [
+        "CreateShaders",
+        "CreateShadersFromSpirv",
+        "CreateComputeShader",
+        "CreateComputeShaderFromSpirv"
+      ],
+      "caller_prefix": [
+        "KhaozEngine.Render3D.Rendering.Temporal"
+      ]
+    },
+    {
+      "family": "coverage",
+      "owner": "T6 S7",
+      "reason": [
+        "CompiledProgramsUnavailable",
+        "GraphicsShaderNotImplemented",
+        "ComputeNotImplemented"
+      ],
+      "operation": [
+        "CreateShaders",
+        "CreateShadersFromSpirv",
+        "CreateComputeShader",
+        "CreateComputeShaderFromSpirv"
+      ],
+      "caller_prefix": [
+        "KhaozEngine.Render3D.Coverage",
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.CreateCoverage"
+      ]
+    },
+    {
+      "reason": [
+        "CompiledProgramsUnavailable"
+      ],
+      "operation": [
+        "CreateComputeShader"
+      ],
+      "family": "compute",
+      "owner": "T6 S5"
+    },
+    {
+      "reason": [
+        "CompiledProgramsUnavailable"
+      ],
+      "operation": [
+        "CreateShaders"
+      ],
+      "family": "bundled-graphics",
+      "owner": "T6 S3"
+    },
+    {
+      "reason": [
+        "RecordingNotImplemented",
+        "BufferTransferNotImplemented"
+      ],
+      "family": "recording-and-buffer-readback",
+      "owner": "T6 S2"
+    },
+    {
+      "reason": [
+        "GraphicsResourcesNotImplemented",
+        "GraphicsShaderNotImplemented"
+      ],
+      "family": "bundled-graphics",
+      "owner": "T6 S3"
+    },
+    {
+      "reason": [
+        "TextureTransferNotImplemented"
+      ],
+      "family": "texture-transfer",
+      "owner": "T6 S4"
+    },
+    {
+      "reason": [
+        "ComputeNotImplemented"
+      ],
+      "family": "compute",
+      "owner": "T6 S5"
+    },
+    {
+      "reason": [
+        "TimestampUnsupported",
+        "DiagnosticsNotImplemented"
+      ],
+      "family": "timestamps-and-diagnostics",
+      "owner": "T6 S6"
+    },
+    {
+      "reason": [
+        "PresentationNotImplemented",
+        "CandidateHeadlessOnly"
+      ],
+      "family": "window-and-presentation",
+      "owner": "T8"
+    }
+  ],
+  "unsupported": [
+    {
+      "reason": "TimestampUnsupported",
+      "capability": "timestamps"
+    },
+    {
+      "reason": "ComputeNotImplemented",
+      "capability": "compute"
+    }
+  ],
+  "shared_shader_helpers": [
+    "KhaozEngine.Render3D.Rendering.CompiledModelOutputShaders.Select",
+    "KhaozEngine.Render3D.Rendering.ModelVisibilityShaders.TrySelect",
+    "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShaders",
+    "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShadersFromSpirv"
+  ],
+  "candidate_positive": [
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampRefusalUsesTheSharedContract"
+    ]
+  ],
+  "control_required": {
+    "render-2": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalSwapchainGpuTests.AHeadlessLayerVendsDrawablesAndPresentsThem"
+      ]
+    ],
+    "projects-1": [
+      [
+        "KhaozEngine.MapEditor.Tests",
+        "KhaozEngine.Tests.MapEditTool.NativeMapCaptureWireTests.NativeRenderWire_TransportsExactRequest"
+      ]
+    ]
+  },
+  "candidate_required": {
+    "render-2": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampRefusalUsesTheSharedContract"
+      ]
+    ]
+  }
+}

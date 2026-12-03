@@ -543,6 +543,31 @@ for the same pull request. A rerun uses its own group, and each main push has a 
 The Sunday 18:00 UTC schedule still runs all backends in full, including both Vulkan validation
 tiers. The matrix reports its own result independently of Product CI.
 
+### Metal provider comparison
+
+Set `legs=metal-native` and `metalImplementation=control`, `candidate` or `both` for a hosted comparison
+on `macos-26`. Pushes, pull requests, the weekly schedule and golden bakes use the Objective-C control.
+Each provider runs in its own test processes with `KE_GRAPHICS_BACKEND=metal-native` and the committed
+`metal-native` goldens. The control runs the full suite, including Cocoa and the MapEditor tooling shard.
+The candidate runs the headless Render and TileEdit comparison cases declared in
+`scripts/metal-suite-roster.json`.
+
+For the first textured checker, use `renderTestFilter=FullyQualifiedName~Golden3D_TexturedMesh` with
+`bake=false`. The checker uses its regular two frames, readback and 0.01 tolerance.
+The candidate reports failures at the operations it still refuses.
+
+The stage job selects a successful same-repository Product CI producer and attempt for the same native
+inputs. Before candidate test processes start, CI stages its verified `osx-arm64` library in the host output.
+The receipt matches the loaded image's path, RID, ABI and digest to the qualified asset. It reconciles discovery
+with the TRX, records device capabilities, and identifies the slice that owns a typed refusal. A refusal
+remains a failed case even when the device evidence corroborates the unsupported capability.
+
+The launch tier still controls the instrument. `push` arms the API debug layer, `deep` adds shader
+validation, and `capture` records a capture device instead. The receipt records the observed Metal class
+and checks it against the tier.
+
+### Vulkan provider comparison
+
 For Vulkan comparison, set `vulkanImplementation` to `control`, `candidate` or `both`.
 The default is `control`. Pushes, pull requests and the schedule use the managed control.
 Set `legs=vulkan-native` for a control-only dispatch with comparison evidence. An all-leg

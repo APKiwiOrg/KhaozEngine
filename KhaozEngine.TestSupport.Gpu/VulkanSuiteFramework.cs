@@ -13,15 +13,20 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class VulkanSuiteFramework(IMessageSink diagnostic) : XunitTestFramework(diagnostic)
 {
+    static bool MetalEvidence => !string.IsNullOrEmpty(MetalSuiteObservation.EvidenceDirectory);
+    static bool VulkanEvidence => !string.IsNullOrEmpty(VulkanSuiteObservation.EvidenceDirectory);
+
     protected override ITestFrameworkExecutor CreateExecutor(AssemblyName assemblyName)
-        => string.IsNullOrEmpty(VulkanSuiteObservation.EvidenceDirectory)
+        => !MetalEvidence && !VulkanEvidence
             ? base.CreateExecutor(assemblyName)
             : new EvidenceExecutor(assemblyName, SourceInformationProvider, DiagnosticMessageSink);
 
     internal static IEnumerable<IXunitTestCase> Capture(string assembly, IEnumerable<IXunitTestCase> cases)
     {
-        if (string.IsNullOrEmpty(VulkanSuiteObservation.EvidenceDirectory)) return cases;
-        VulkanSuiteObservation.ObserveExecution(assembly);
+        bool metal = MetalEvidence && MetalSuiteObservation.UsesSelectedProvider(assembly);
+        if (!metal && !VulkanEvidence) return cases;
+        if (VulkanEvidence) VulkanSuiteObservation.ObserveExecution(assembly);
+        if (metal) MetalSuiteObservation.ObserveExecution(assembly);
         return cases.Select(test => new EvidenceCase(test));
     }
 
@@ -112,8 +117,9 @@ public sealed class VulkanSuiteFramework(IMessageSink diagnostic) : XunitTestFra
             {
                 var result = await base.InvokeTestAsync(aggregator);
                 string? receipt = VulkanSuiteRefusals.Describe(aggregator.ToException());
-                string output = result.Item2 + $"\nKE_VULKAN_TEST_HOST {Environment.ProcessId}\n";
-                if (receipt is not null) output += "KE_VULKAN_FAILURE " + receipt + "\n";
+                string prefix = MetalEvidence ? "KE_METAL" : "KE_VULKAN";
+                string output = result.Item2 + $"\n{prefix}_TEST_HOST {Environment.ProcessId}\n";
+                if (receipt is not null) output += $"{prefix}_FAILURE {receipt}\n";
                 return Tuple.Create(result.Item1, output);
             }
             finally

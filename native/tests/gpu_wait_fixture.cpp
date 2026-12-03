@@ -103,6 +103,8 @@ bool permit_retirement{};
 bool lose_submit{};
 std::atomic_bool lose_counter{};
 bool fail_idle{};
+bool hold_idle{};
+bool idle_entered{};
 bool hold_wait{};
 bool wait_entered{};
 bool no_devices{};
@@ -329,6 +331,11 @@ VKAPI_ATTR VkResult VKAPI_CALL idle(VkDevice device) {
         std::unique_lock lock(control);
         if (std::exchange(fail_idle, false))
             return VK_ERROR_OUT_OF_HOST_MEMORY;
+        if (hold_idle) {
+            idle_entered = true;
+            changed.notify_all();
+            changed.wait(lock, [] { return !hold_idle; });
+        }
         await_permission(lock);
         const auto result = release(device, gates.size());
         if (result != VK_SUCCESS)
@@ -1278,6 +1285,17 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::permit_retirement:
         permit_retirement = true;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::hold_device_idle:
+        hold_idle = true;
+        idle_entered = false;
+        break;
+    case gpu_fixture_command::await_device_idle:
+        changed.wait(lock, [] { return idle_entered; });
+        break;
+    case gpu_fixture_command::release_device_idle:
+        hold_idle = false;
         changed.notify_all();
         break;
     case gpu_fixture_command::hold_blocking_wait:

@@ -6,7 +6,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 internal static partial class TemporalBundledSpirv
 {
-    sealed record LockArm(uint Condition, HashSet<uint> Blocks);
+    sealed record LockArm(uint Head, uint Merge, uint Condition, HashSet<uint> Blocks);
 
     sealed class SpirvLockGate
     {
@@ -16,9 +16,15 @@ internal static partial class TemporalBundledSpirv
         readonly Dictionary<uint, Instruction> _floats;
         readonly Dictionary<uint, Instruction> _predicates;
         readonly Dictionary<uint, Instruction> _ands;
+        readonly Dictionary<uint, Instruction> _products;
         readonly HashSet<uint> _zero;
         readonly HashSet<uint> _masks;
         readonly HashSet<uint> _true;
+        readonly HashSet<uint> _false;
+        readonly HashSet<uint> _zeroFloat;
+        readonly HashSet<uint> _oneFloat;
+        readonly HashSet<uint> _reactiveGain;
+        readonly Dictionary<uint, SpirvFragmentModule.Block[]> _selections;
 
         internal SpirvLockGate(SpirvFragmentModule.Function function, Instruction[] code, HashSet<uint> shifts,
             Dictionary<uint, Instruction> bitcasts)
@@ -29,12 +35,23 @@ internal static partial class TemporalBundledSpirv
             var types = code.Where(i => i.Op == Op.TypeFloat && i.Words[2] == 32).Select(i => i.Words[1]).ToHashSet();
             _floats = code.Where(i => i.Block != 0 && i.Words.Length > 2 && types.Contains(i.Words[1]))
                 .ToDictionary(i => i.Words[2]);
-            _predicates = code.Where(i => i.Op is Op.LogicalOr or Op.Phi or Op.IEqual or Op.INotEqual)
+            _predicates = code.Where(i => i.Op is Op.LogicalAnd or Op.LogicalOr or Op.Phi or Op.IEqual or Op.INotEqual)
                 .ToDictionary(i => i.Words[2]);
             _ands = Definitions(code, Op.BitwiseAnd);
+            _products = Definitions(code, Op.FMul);
             _zero = Constants(code, 0);
             _masks = Constants(code, 0x7f800000);
             _true = code.Where(i => i.Op == Op.ConstantTrue).Select(i => i.Words[2]).ToHashSet();
+            _false = code.Where(i => i.Op == Op.ConstantFalse).Select(i => i.Words[2]).ToHashSet();
+            _zeroFloat = Floats(0);
+            _oneFloat = Floats(0x3f800000);
+            _reactiveGain = Floats(0x40800000);
+            _selections = function.Blocks.Values.Where(block => block.Merge is { Kind: Op.SelectionMerge }
+                && block.Successors.Length == 2).GroupBy(block => block.Merge!.Value.Target)
+                .ToDictionary(group => group.Key, group => group.ToArray());
+
+            HashSet<uint> Floats(uint bits) => code.Where(i => i.Op == Op.Constant && types.Contains(i.Words[1])
+                && i.Words[3] == bits).Select(i => i.Words[2]).ToHashSet();
         }
 
         static HashSet<uint> Constants(Instruction[] code, uint value)
@@ -56,7 +73,9 @@ internal static partial class TemporalBundledSpirv
             if (!_floats.TryGetValue(result, out var product) || product.Op != Op.FMul) return false;
             uint[] lockRoots = product.Words.Skip(3).Where(_bitcasts.ContainsKey)
                 .Select(operand => _bitcasts[operand].Words[3]).Where(roots.ContainsKey).Select(id => roots[id]).ToArray();
-            if (lockRoots.Length != 1) return false;
+            if (lockRoots is not [var lockValue]
+                || !UsesReleaseInputs(lockValue, roots.Values.Where(id => id != lockValue).ToArray())
+                || !MergesRelease(arm, lockValue, barriers[^1].Words[2])) return false;
 
             var nonzero = new List<uint>();
             var finite = new List<uint>();
@@ -66,6 +85,52 @@ internal static partial class TemporalBundledSpirv
 
         uint Input(Instruction barrier) => barrier.Words[_shifts.Contains(barrier.Words[3]) ? 4 : 3];
 
+        bool UsesReleaseInputs(uint lockValue, uint[] inputs)
+        {
+            if (FloatChoice(lockValue) is not { } ridge || !_oneFloat.Contains(ridge.Yes)
+                || FloatChoice(ridge.No) is not { } initial || !_zeroFloat.Contains(initial.No)
+                || Conjuncts(initial.Condition) is not { } historyGate)
+                return false;
+
+            uint[] motion = inputs.Where(IsScreenMotion).ToArray();
+            uint[] reactive = inputs.Where(IsReactive).ToArray();
+            if (motion.Length != 1 || reactive.Length != 1 || motion[0] == reactive[0]) return false;
+            uint edge = inputs.Single(id => id != motion[0] && id != reactive[0]);
+            return FloatChoice(edge) is { } gated && _zeroFloat.Contains(gated.Yes) && _floats.ContainsKey(gated.No)
+                && Conjuncts(gated.Condition) is { } gate
+                && (gate.Left == historyGate.Left || gate.Right == historyGate.Left);
+        }
+
+        bool IsScreenMotion(uint id) => FloatChoice(id) is { } screen && _zeroFloat.Contains(screen.No)
+            && Conjuncts(screen.Condition) is not null && ExtInst(screen.Yes, 66) is not null;
+
+        bool IsReactive(uint id) => ExtInst(id, 43) is { } clamp && _zeroFloat.Contains(clamp.Words[6])
+            && _oneFloat.Contains(clamp.Words[7]) && _products.TryGetValue(clamp.Words[5], out var scale)
+            && ComparedInput(scale, _reactiveGain) is not null;
+
+        Instruction? ExtInst(uint id, uint opcode)
+            => _floats.TryGetValue(id, out var instruction) && instruction.Op == Op.ExtInst
+                && instruction.Words[4] == opcode ? instruction : null;
+
+        bool MergesRelease(LockArm arm, uint lockValue, uint orderedBits)
+            => _floats.Values.Any(phi => phi.Block == arm.Merge && PhiChoice(phi) is { } result
+                && result.Head == arm.Head && result.No == lockValue && _bitcasts.TryGetValue(result.Yes, out var cast)
+                && cast.Words[3] == orderedBits);
+
+        Choice? FloatChoice(uint value)
+        {
+            if (!_floats.TryGetValue(value, out var definition)) return null;
+            uint[] w = definition.Words;
+            return definition.Op == Op.Select ? new(0, w[3], w[4], w[5]) : PhiChoice(definition);
+        }
+
+        (uint Left, uint Right)? Conjuncts(uint condition)
+        {
+            if (!_predicates.TryGetValue(condition, out var test)) return null;
+            if (test.Op == Op.LogicalAnd) return (test.Words[3], test.Words[4]);
+            return PhiChoice(test) is { } choice && _false.Contains(choice.No) ? (choice.Condition, choice.Yes) : null;
+        }
+
         bool ReadPredicate(uint condition, List<uint> nonzero, List<uint> finite)
         {
             if (!_predicates.TryGetValue(condition, out var test)) return false;
@@ -74,8 +139,8 @@ internal static partial class TemporalBundledSpirv
             {
                 case Op.LogicalOr:
                     return ReadPredicate(words[3], nonzero, finite) && ReadPredicate(words[4], nonzero, finite);
-                case Op.Phi when ShortCircuitOr(test) is { } alternatives:
-                    return ReadPredicate(alternatives.Left, nonzero, finite) && ReadPredicate(alternatives.Right, nonzero, finite);
+                case Op.Phi when PhiChoice(test) is { } alternatives && _true.Contains(alternatives.Yes):
+                    return ReadPredicate(alternatives.Condition, nonzero, finite) && ReadPredicate(alternatives.No, nonzero, finite);
                 case Op.INotEqual when ComparedInput(test, _zero) is { } lockBits
                     && _bitcasts.TryGetValue(lockBits, out var lockValue):
                     nonzero.Add(lockValue.Words[3]);
@@ -90,22 +155,23 @@ internal static partial class TemporalBundledSpirv
             }
         }
 
-        (uint Left, uint Right)? ShortCircuitOr(Instruction phi)
+        readonly record struct Choice(uint Head, uint Condition, uint Yes, uint No);
+
+        Choice? PhiChoice(Instruction phi)
         {
             uint[] words = phi.Words;
-            if (words.Length != 7 || _true.Contains(words[3]) == _true.Contains(words[5])) return null;
-            int trueValue = _true.Contains(words[3]) ? 3 : 5;
-            int other = 8 - trueValue;
-            var branches = _function.Blocks.Values.Where(b => b.Merge is { Kind: Op.SelectionMerge }
-                && b.Merge.Value.Target == phi.Block && b.Successors.Length == 2).ToArray();
-            if (branches.Length != 1) return null;
-            var branch = branches[0];
+            if (phi.Op != Op.Phi || words.Length != 7
+                || !_selections.TryGetValue(phi.Block, out var branches) || branches is not [var branch]) return null;
             var whenTrue = Reach(_function, branch.Successors[0], phi.Block);
             var whenFalse = Reach(_function, branch.Successors[1], phi.Block);
-            uint trueIncoming = words[trueValue + 1], otherIncoming = words[other + 1];
-            return whenTrue.Contains(trueIncoming) && !whenFalse.Contains(trueIncoming)
-                && whenFalse.Contains(otherIncoming) && !whenTrue.Contains(otherIncoming)
-                ? (branch.Condition, words[other]) : null;
+            if (Owns(whenTrue, whenFalse, words[4]) && Owns(whenFalse, whenTrue, words[6]))
+                return new(branch.Id, branch.Condition, words[3], words[5]);
+            return Owns(whenTrue, whenFalse, words[6]) && Owns(whenFalse, whenTrue, words[4])
+                ? new(branch.Id, branch.Condition, words[5], words[3]) : null;
+
+            bool Owns(HashSet<uint> arm, HashSet<uint> opposite, uint incoming)
+                => arm.Contains(incoming) && !opposite.Contains(incoming)
+                    || incoming == branch.Id && arm.Count == 0;
         }
 
         static uint? ComparedInput(Instruction test, HashSet<uint> constants)

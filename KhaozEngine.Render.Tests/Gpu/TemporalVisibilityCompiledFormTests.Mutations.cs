@@ -13,7 +13,7 @@ public sealed partial class TemporalVisibilityCompiledFormTests
     public enum VulkanMutation
     {
         WrongResource, RangeExit, BarrierInput, LockBranch, LockPrecision, UnconditionalLock, WrongLockOperand,
-        ReadBeforeGathers, ReadAfterGathers,
+        ReadBeforeGathers, ReadAfterGathers, UngatedEdge, ChangedBypassValue, MotionOutsideScreen, UnscaledReactive,
     }
 
     [Theory]
@@ -26,6 +26,10 @@ public sealed partial class TemporalVisibilityCompiledFormTests
     [InlineData(VulkanMutation.WrongLockOperand)]
     [InlineData(VulkanMutation.ReadBeforeGathers)]
     [InlineData(VulkanMutation.ReadAfterGathers)]
+    [InlineData(VulkanMutation.UngatedEdge)]
+    [InlineData(VulkanMutation.ChangedBypassValue)]
+    [InlineData(VulkanMutation.MotionOutsideScreen)]
+    [InlineData(VulkanMutation.UnscaledReactive)]
     public void ActiveVulkanChecksRejectChangedReadsOrRelease(VulkanMutation mutation)
     {
         var program = TemporalDxbcCapture.Program("temporal.accumulate", "checked");
@@ -46,6 +50,10 @@ public sealed partial class TemporalVisibilityCompiledFormTests
             VulkanMutation.WrongLockOperand => (RepeatReactiveInput(), TemporalBundledSpirv.Failure.LockGuard),
             VulkanMutation.ReadBeforeGathers => (InsertPointRead(before: true), TemporalBundledSpirv.Failure.FastPointReads),
             VulkanMutation.ReadAfterGathers => (InsertPointRead(before: false), TemporalBundledSpirv.Failure.FastPointReads),
+            VulkanMutation.UngatedEdge => (RemoveEdgeGate(), TemporalBundledSpirv.Failure.LockGuard),
+            VulkanMutation.ChangedBypassValue => (ChangeBypassValue(), TemporalBundledSpirv.Failure.LockGuard),
+            VulkanMutation.MotionOutsideScreen => (ChangeMotionOutsideScreen(), TemporalBundledSpirv.Failure.LockGuard),
+            VulkanMutation.UnscaledReactive => (ChangeReactiveGain(), TemporalBundledSpirv.Failure.LockGuard),
             _ => throw new ArgumentOutOfRangeException(nameof(mutation)),
         };
         Assert.Contains(reason, TemporalBundledSpirv.Inspect(program, mutant));
@@ -119,13 +127,64 @@ public sealed partial class TemporalVisibilityCompiledFormTests
 
         byte[] RepeatReactiveInput()
         {
+            var inputs = FiniteCasts();
+            Assert.NotEqual(inputs[1].Words[3], inputs[2].Words[3]);
+            return Change(inputs[2].Words, 3, inputs[1].Words[3]);
+        }
+
+        TemporalLockReleaseSpirv.Instruction[] FiniteCasts()
+        {
             uint mask = instructions.Single(i => i.Op == (int)Op.Constant && i.Words[3] == 0x7f800000).Words[2];
-            var lastTests = instructions.Take(Array.IndexOf(instructions, LockMerge()))
-                .Where(i => i.Op == (int)Op.BitwiseAnd && i.Words[4] == mask).TakeLast(2).ToArray();
-            var bitcasts = lastTests.Select(test => instructions.Single(i => i.Op == (int)Op.Bitcast
-                && i.Words[2] == test.Words[3])).ToArray();
-            Assert.NotEqual(bitcasts[0].Words[3], bitcasts[1].Words[3]);
-            return Change(bitcasts[1].Words, 3, bitcasts[0].Words[3]);
+            return instructions.Take(Array.IndexOf(instructions, LockMerge()))
+                .Where(i => i.Op == (int)Op.BitwiseAnd && i.Words[4] == mask).TakeLast(3)
+                .Select(test => Definition(Op.Bitcast, test.Words[3])).ToArray();
+        }
+
+        TemporalLockReleaseSpirv.Instruction Definition(Op op, uint id)
+            => instructions.Single(i => i.Op == (int)op && i.Words[2] == id);
+
+        uint FloatConstant(float value)
+        {
+            uint type = instructions.Single(i => i.Op == (int)Op.TypeFloat && i.Words[2] == 32).Words[1];
+            return instructions.Single(i => i.Op == (int)Op.Constant && i.Words[1] == type
+                && i.Words[3] == BitConverter.SingleToUInt32Bits(value)).Words[2];
+        }
+
+        byte[] RemoveEdgeGate()
+        {
+            uint gated = FiniteCasts()[2].Words[3];
+            var edge = Definition(Op.Phi, gated);
+            uint raw = edge.Words[edge.Words[3] == FloatConstant(0) ? 5 : 3];
+            var uses = instructions.Where(i => i.Op == (int)Op.Bitcast && i.Words[3] == gated).ToArray();
+            Assert.Contains(uses, use => Array.IndexOf(instructions, use) < Array.IndexOf(instructions, LockMerge()));
+            Assert.Contains(uses, use => Array.IndexOf(instructions, use) > Array.IndexOf(instructions, LockMerge()));
+            byte[] result = (byte[])original.Clone();
+            var words = MemoryMarshal.Cast<byte, uint>(result.AsSpan());
+            foreach (var use in uses) words[Offset(use.Words) + 3] = raw;
+            return result;
+        }
+
+        byte[] ChangeBypassValue()
+        {
+            var merge = LockMerge();
+            var branch = instructions[Array.IndexOf(instructions, merge) + 1];
+            var target = instructions.Single(i => i.Op == (int)Op.Label && i.Words[1] == merge.Words[1]);
+            var phi = instructions[Array.IndexOf(instructions, target) + 1];
+            Assert.Equal((int)Op.Phi, phi.Op);
+            return Change(phi.Words, phi.Words[4] == branch.Words[3] ? 3 : 5, FloatConstant(1));
+        }
+
+        byte[] ChangeMotionOutsideScreen()
+        {
+            var motion = Definition(Op.Phi, FiniteCasts()[0].Words[3]);
+            return Change(motion.Words, motion.Words[3] == FloatConstant(0) ? 3 : 5, FloatConstant(1));
+        }
+
+        byte[] ChangeReactiveGain()
+        {
+            var clamp = Definition(Op.ExtInst, FiniteCasts()[1].Words[3]);
+            var scale = Definition(Op.FMul, clamp.Words[5]);
+            return Change(scale.Words, scale.Words[3] == FloatConstant(4) ? 3 : 4, FloatConstant(1));
         }
 
         byte[] DecorateLockOperation()

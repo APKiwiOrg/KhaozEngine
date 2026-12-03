@@ -84,7 +84,7 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
     public enum FlowMutation
     {
         Gather, PointLoad, Loop, RangeGate, Barrier, Bypass, UnconditionalLock, WrongLockOperand,
-        ReadBeforeGathers, ReadAfterGathers,
+        ReadBeforeGathers, ReadAfterGathers, BranchMergeLock,
     }
 
     [Theory]
@@ -98,6 +98,7 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
     [InlineData(FlowMutation.WrongLockOperand)]
     [InlineData(FlowMutation.ReadBeforeGathers)]
     [InlineData(FlowMutation.ReadAfterGathers)]
+    [InlineData(FlowMutation.BranchMergeLock)]
     public void BundledResolveChecksRejectChangedReadOrLockFlow(FlowMutation mutation)
     {
         const string id = "temporal.resolve", variant = "checked";
@@ -111,6 +112,8 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
         int range = Array.FindIndex(lines, line => line.EndsWith("l(0.099878)", StringComparison.Ordinal));
         int shift = Array.FindIndex(lines, line => line.TrimStart().StartsWith("ushr ", StringComparison.Ordinal)
             && line.EndsWith("l(31)", StringComparison.Ordinal));
+        int temps = TemporalVisibilityDxbc.Declarations(listing).Temps;
+        string merged = $"r{temps}.x";
         var (index, replacement, reason) = mutation switch
         {
             FlowMutation.Gather => (gather, "", Failure.GatherFootprint),
@@ -124,10 +127,15 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
             FlowMutation.UnconditionalLock => (shift - 1, "if_nz l(1)", Failure.BarrierGuard),
             FlowMutation.WrongLockOperand => (shift - 4, lines[shift - 4].Replace("r8.w", "r12.x", StringComparison.Ordinal),
                 Failure.BarrierGuard),
+            FlowMutation.BranchMergeLock => (shift - 1,
+                $"if_nz l(1)\n  mov {merged}, l(1)\nelse\n  mov {merged}, {lines[shift - 1].Trim().Split(' ')[1]}\nendif\nif_nz {merged}",
+                Failure.BarrierGuard),
             _ => throw new ArgumentOutOfRangeException(nameof(mutation)),
         };
         Assert.NotEqual(lines[index], replacement);
         lines[index] = replacement;
+        if (mutation == FlowMutation.BranchMergeLock)
+            lines[Array.IndexOf(lines, $"dcl_temps {temps}")] = $"dcl_temps {temps + 1}";
         Assert.Contains(reason, Inspect(program, string.Join('\n', lines)));
     }
 }

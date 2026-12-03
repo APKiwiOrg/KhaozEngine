@@ -154,7 +154,7 @@ internal static partial class TemporalBundledSpirv
             .Select(i => i.Block).ToHashSet();
         var guardRegions = function.Blocks.Values.Where(b => dontFlatten.Contains(b.Id) && b.Successors.Length == 2
                 && b.Merge is { Kind: Op.SelectionMerge })
-            .Select(b => new LockArm(b.Condition, Reach(function, b.Successors[0], b.Merge!.Value.Target)
+            .Select(b => new LockArm(b.Id, b.Merge!.Value.Target, b.Condition, Reach(function, b.Successors[0], b.Merge.Value.Target)
                 .Except(Reach(function, b.Successors[1], b.Merge.Value.Target)).ToHashSet()))
             .OrderBy(arm => arm.Blocks.Count).ToArray();
         var gate = new SpirvLockGate(function, code, shifts, bitcasts);

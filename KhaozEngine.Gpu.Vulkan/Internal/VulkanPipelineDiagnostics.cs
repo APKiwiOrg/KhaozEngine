@@ -26,8 +26,10 @@ internal sealed class VulkanPipelineDiagnostics
     IVulkanPipelineExecutableApi? _api;
     readonly string _configuration;
     readonly string? _failure;
+    Action? _requireOwner;
     readonly IVulkanCompilerMaterializer _materializer;
     readonly GpuEffectiveDiagnosticConfiguration? _effective;
+    internal bool HasExecutableApi => _api is not null;
     internal bool StatisticsSupported => _extension && _feature;
     internal VulkanPipelineDiagnostics WithConfiguration(GpuEffectiveDiagnosticConfiguration? effective)
         => new(_requested, _extension, _feature, _api, _configuration, _failure, _materializer, effective);
@@ -43,6 +45,7 @@ internal sealed class VulkanPipelineDiagnostics
 
     internal PipelineCreateFlags CaptureFlags => _requested && _extension && _feature
         ? PipelineCreateFlags.CreateCaptureStatisticsBitKhr : 0;
+    internal void BindOwner(Action requireOwner) => _requireOwner = requireOwner;
     internal void Bind(IVulkanPipelineExecutableApi api) => _api = api;
 
     internal GpuPipelineConstructionIdentity Construction(VulkanPipelineIdentity identity, PipelineCreateFlags flags)
@@ -80,7 +83,7 @@ internal sealed class VulkanPipelineDiagnostics
         if (invalid is null && absence is null && (flags & PipelineCreateFlags.CreateCaptureStatisticsBitKhr) == 0)
             invalid = "The pipeline lacks VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR.";
         if (invalid is null && absence is null && _api is null) invalid = "Pipeline executable entry points are unavailable.";
-        return new VulkanCompilerRead(_api, _materializer, pipeline, witness, request, checkOperation, cancellation)
+        return new VulkanCompilerRead(_api, _materializer, pipeline, witness, request, checkOperation, cancellation, _requireOwner)
             .Run(invalid, absence);
     }
 

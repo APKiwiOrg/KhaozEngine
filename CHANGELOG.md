@@ -36,7 +36,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 14 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 15 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform and physics areas. Public GPU refusals identify unavailable
   native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
   results and validation sink reentry. [Native package](native/README.md)
@@ -46,8 +46,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   uniform offsets and reports the same descriptor limit refusals as the managed Vulkan provider.
   [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
 - The opt-in C++ Vulkan candidate reports its implemented device capabilities from the selected adapter,
-  matching the managed provider for those capabilities. Timestamp and pipeline diagnostic requests use the
-  shared contracts and return typed refusals until the candidate implements them.
+  matching the managed provider for those capabilities. It supports timestamp pools on graphics queues
+  with usable counters and budgeted graphics compiler reads when the selected device supports capture.
   [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
 - Headless frame loops on the opt-in C++ Vulkan candidate retire completed work at `Present()`
   and report device loss found there through `Diagnostics.IsDeviceLost`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
@@ -70,6 +70,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - .NET tool packages ship native libraries for macOS arm64, Linux x64 and arm64, and Windows x64.
   Tool installs use the same package IDs and carry one copy of each native library per RID, with
   XML documentation omitted. [Packages](docs/PACKAGES.md#development)
+- With compiler capture requested, a budgeted Vulkan read reports a disposed or lost owner as incomplete and
+  Invalid even when capture support is absent. The managed Vulkan backend also returns Invalid for a simple
+  read on that owner. Both providers check owner liveness before caller checks and retain evidence on device loss.
 - The managed Vulkan diagnostic path enforces the 1.3 floor with a structured refusal.
   Instance-based global entry point resolution avoids a crash on Vulkan 1.0 loaders.
 - Completed staging readback on managed Vulkan, Direct3D 11 and Metal refuses an open write map with

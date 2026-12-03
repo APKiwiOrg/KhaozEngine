@@ -5,6 +5,7 @@ using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Native;
 using Xunit;
 
@@ -13,6 +14,59 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 public sealed partial class CandidateTests
 {
     [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PinnedAdapterResolvesCompletedFrameTimestamps(bool candidate)
+    {
+        var control = new VulkanBackendProvider();
+        var settings = control.ResolveHeadlessSettings(new(false, false));
+        using var selected = control.CreateHeadless(settings).Device;
+        var configuration = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(selected).DiagnosticConfiguration;
+        IGpuHeadlessDiagnosticProvider provider = candidate
+            ? Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate())
+            : control;
+
+        using var device = provider.CreateHeadless(settings.WithAdapter(configuration.AdapterKey)).Device;
+        using var pool = device.Factory.CreateTimestampPool(3);
+        using var fence = device.Factory.CreateFence();
+        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+            4, 4, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+        using var framebuffer = device.Factory.CreateFramebuffer(null, texture);
+        using var commands = device.Factory.CreateCommandList();
+        commands.Begin();
+        commands.BeginTimestamps(pool, 3);
+        commands.WriteTimestamp(pool, 0);
+        commands.SetFramebuffer(framebuffer);
+        commands.ClearColorTarget(0, Color.Black);
+        commands.WriteTimestamp(pool, 1);
+        commands.ClearColorTarget(0, Color.White);
+        Assert.IsAssignableFrom<IGpuCommandListTimestampEnd>(commands).FinishTimestampsOnEnd(pool, 2);
+        commands.End();
+
+        ulong[] ticks = [37, 41, 43, 47];
+        Assert.Equal(GpuTimestampStatus.Pending, pool.TryResolve(fence, ticks, out double period));
+        Assert.Equal(0d, period);
+        Assert.Equal(new ulong[] { 37, 41, 43, 47 }, ticks);
+        device.Submit(commands, fence);
+        if (device is VulkanGpuDevice vulkan)
+            vulkan.WaitForHostTimestampAvailability();
+        else
+            device.WaitForIdle();
+        Assert.Equal(GpuTimestampStatus.Ready, pool.TryResolve(fence, ticks, out period));
+        Assert.Equal(0ul, ticks[0]);
+        Assert.True(ticks[2] >= ticks[1]);
+        Assert.Equal(47ul, ticks[3]);
+        Assert.True(double.IsFinite(period) && period > 0d);
+        ulong[] repeated = [0, 0, 0, 47];
+        Assert.Equal(GpuTimestampStatus.Ready, pool.TryResolve(fence, repeated, out double repeatedPeriod));
+        Assert.Equal(ticks, repeated);
+        Assert.Equal(period, repeatedPeriod);
+        if (candidate)
+            AssertValidated(device);
+    }
+
+    [NativeTheory]
+    [Trait("VulkanFixture", "Required")]
     [InlineData(nameof(IGpuResourceFactory.CreateTimestampPool))]
     [InlineData(nameof(IGpuCommandList.BeginTimestamps))]
     [InlineData(nameof(IGpuCommandList.WriteTimestamp))]
@@ -20,6 +74,8 @@ public sealed partial class CandidateTests
     [InlineData(nameof(IGpuCommandListTimestampEnd.FinishTimestampsOnEnd))]
     public void TimestampRefusalIdentifiesTheOperationAndBackend(string operation)
     {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(CandidateFixture.Command.DisableTimestamps);
         using var device = Open();
         Assert.False(device.Capabilities.SupportsTimestamps);
         using var commands = device.Factory.CreateCommandList();
@@ -41,13 +97,72 @@ public sealed partial class CandidateTests
         commands.End();
     }
 
-    [NativeTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PipelineDiagnosticRefusalIdentifiesTheRead(bool compute)
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public void UnsupportedTimestampQueueRefusesBeforePoolOwnership()
+    {
+        using var fixture = new CandidateFixture();
+        using var other = Open();
+        using var pool = other.Factory.CreateTimestampPool(1);
+        fixture.Invoke(CandidateFixture.Command.DisableTimestamps);
+        using var device = Open();
+        using var commands = device.Factory.CreateCommandList();
+        commands.Begin();
+        var refusal = Assert.Throws<GpuTimestampUnsupportedException>(() => commands.BeginTimestamps(pool, 1));
+        Assert.Equal(GpuTimestampRefusal.TimestampUnsupported, refusal.Reason);
+        Assert.Equal(GpuBackendKind.VulkanNative, refusal.Backend);
+        Assert.Equal(nameof(IGpuCommandList.BeginTimestamps), refusal.Command);
+        AssertNativeTimestampSupportPrecedesOwnership(device, commands, pool);
+        commands.End();
+    }
+
+    static unsafe void AssertNativeTimestampSupportPrecedesOwnership(IGpuDevice device, IGpuCommandList commands,
+        IGpuTimestampPool pool)
+    {
+        var request = new khaoz_gpu_timestamp_command_desc
+        {
+            size = (uint)sizeof(khaoz_gpu_timestamp_command_desc),
+            version = KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION,
+            pool = Assert.IsType<CppGpuTimestampPool>(pool).Handle,
+            operation = (uint)khaoz_gpu_timestamp_operation.KHAOZ_GPU_TIMESTAMP_BEGIN,
+            value = 1,
+        };
+        khaoz_gpu_refusal refusal;
+        Assert.NotEqual(0, KhaozNative.khaoz_gpu_commands_timestamps(Assert.IsType<CppGpuDevice>(device).Handle,
+            Assert.IsType<CppGpuCommands>(commands).Handle, &request, &refusal));
+        Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_TIMESTAMP_UNAVAILABLE, refusal.reason);
+    }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public void FinishedTailReportsTimestampDeviceLossWithoutPublishingTicks()
+    {
+        using var fixture = new CandidateFixture();
+        using var device = Open();
+        using var pool = device.Factory.CreateTimestampPool(1);
+        using var commands = device.Factory.CreateCommandList();
+        using var fence = device.Factory.CreateFence();
+        commands.Begin();
+        commands.BeginTimestamps(pool, 1);
+        Assert.IsAssignableFrom<IGpuCommandListTimestampEnd>(commands).FinishTimestampsOnEnd(pool, 0);
+        commands.End();
+        fixture.Invoke(CandidateFixture.Command.LoseNextSubmit);
+        var loss = Assert.Throws<VulkanResultException>(() => device.Submit(commands, fence));
+        Assert.Equal(VulkanResultRefusal.CandidateDeviceLost, loss.Reason);
+
+        ulong[] ticks = [37];
+        var refusal = Assert.Throws<GpuTimestampStateException>(() => pool.TryResolve(fence, ticks, out _));
+        Assert.Equal(GpuTimestampRefusal.TimestampDeviceUnavailable, refusal.Reason);
+        Assert.Equal(GpuBackendKind.VulkanNative, refusal.Backend);
+        Assert.Equal(37ul, ticks[0]);
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    public void ComputePipelineDiagnosticRefusalIdentifiesTheRead()
     {
         using var device = Open();
-        using var pipeline = CreateDiagnosticPipeline(device.Factory, compute);
+        using var pipeline = CreateDiagnosticPipeline(device.Factory, compute: true);
         var read = Assert.IsAssignableFrom<IGpuPipelineDiagnostics>(pipeline);
         var refusal = Assert.Throws<VulkanFeatureException>(() => read.ReadCompilerReport());
         Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, refusal.Reason);
@@ -55,6 +170,164 @@ public sealed partial class CandidateTests
         Assert.Equal(device.Capabilities.DeviceName, refusal.DeviceName);
         Assert.Equal(GpuDiagnosticAvailabilityReason.BackendUnavailable, refusal.DiagnosticReason);
         Assert.Equal(pipeline.Handle, refusal.PipelineHandle);
+    }
+
+    [NativeFact]
+    public void PipelineDiagnosticReadReportsCaptureWasNotRequested()
+    {
+        using var device = Open();
+        using var pipeline = CreateDiagnosticPipeline(device.Factory, compute: false);
+        var read = Assert.IsAssignableFrom<IGpuPipelineDiagnostics>(pipeline);
+        var report = read.ReadCompilerReport();
+        Assert.Equal(GpuDiagnosticStatus.Unsupported, report.Status);
+        Assert.Equal(nameof(GpuDiagnosticAvailabilityReason.NotRequested), report.Reason);
+        Assert.Empty(report.Executables);
+        Assert.Same(Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline).ConstructionIdentity,
+            report.Identity);
+    }
+
+    [NativeFact]
+    public void FrozenCompilerCaptureMatchesTheControlOnThePinnedAdapter()
+    {
+        var request = new GpuPipelineDiagnosticRequest(true, false);
+        var controlProvider = new VulkanBackendProvider();
+        using var control = controlProvider.CreateHeadless(controlProvider.ResolveHeadlessSettings(request)).Device;
+        var expected = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(control).DiagnosticConfiguration;
+        var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
+        var frozen = provider.ResolveHeadlessSettings(request).WithAdapter(expected.AdapterKey);
+        using var device = provider.CreateHeadless(frozen).Device;
+        var actual = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(device).DiagnosticConfiguration;
+        Assert.Equal(request, actual.Requested);
+        Assert.Equal(expected.AdapterKey, actual.AdapterKey);
+        Assert.Equal(expected.Driver, actual.Driver);
+        Assert.Equal(expected.ValidationEnabled, actual.ValidationEnabled);
+        Assert.Equal(expected.PipelineStatisticsSupported, actual.PipelineStatisticsSupported);
+        Assert.Equal(expected.PipelineExecutableFeatureEnabled, actual.PipelineExecutableFeatureEnabled);
+        Assert.Equal(expected.CompilerMetadataEnabled, actual.CompilerMetadataEnabled);
+        Assert.Equal(expected.PipelineCaptureFlags, actual.PipelineCaptureFlags);
+        Assert.False(actual.RuntimeInvocationsEnabled);
+
+        var program = LoadCompiledProgram();
+        var reference = ReadGraphicsReport(control, program);
+        var report = ReadGraphicsReport(device, program);
+        Assert.Equal(reference.Status, report.Status);
+        if (!actual.PipelineStatisticsSupported)
+        {
+            Assert.Equal(nameof(GpuDiagnosticAvailabilityReason.DeviceUnsupported), report.Reason);
+            Assert.Empty(report.Executables);
+        }
+        AssertValidated(device);
+    }
+
+    static GpuPipelineCompilerReport ReadGraphicsReport(IGpuDevice device, GpuShaderProgram program)
+    {
+        using var shaders = device.Factory.CreateShaders(program);
+        using var layout = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
+        using var pipeline = device.Factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout));
+        var witness = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline).ConstructionIdentity;
+        var report = Assert.IsAssignableFrom<IGpuPipelineDiagnostics>(pipeline).ReadCompilerReport();
+        Assert.Equal(witness.PipelineSha256, report.Identity.PipelineSha256);
+        Assert.Equal(witness.DiagnosticConfigurationSha256, report.Identity.DiagnosticConfigurationSha256);
+        return report;
+    }
+
+    [NativeTheory]
+    [Trait("VulkanFixture", "Required")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExecutableMetadataRequiresTheFeatureAndKeepsItsWitness(bool feature)
+    {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(feature ? CandidateFixture.Command.AdvertisePipelineExecutables
+            : CandidateFixture.Command.OmitPipelineExecutableFeature);
+        var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
+        var baseline = provider.ResolveHeadlessSettings(new(false, false));
+        using var device = provider.CreateHeadless(baseline.WithDiagnostics(new(true, false))).Device;
+        var configuration = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(device).DiagnosticConfiguration;
+        Assert.Equal(feature, configuration.PipelineStatisticsSupported);
+        Assert.Equal(feature, configuration.CompilerMetadataEnabled);
+        Assert.Equal(feature, configuration.PipelineExecutableFeatureEnabled);
+        var native = Assert.IsType<CppGpuDevice>(device);
+        using var shaders = device.Factory.CreateShaders(LoadCompiledProgram());
+        using var layout = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
+        using var pipeline = Assert.IsType<CppGpuPipeline>(device.Factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout)));
+        var witness = pipeline.ConstructionIdentity;
+        VerifyNativeWitness(native, pipeline, witness);
+        var report = pipeline.ReadCompilerReport();
+        Assert.Equal(witness.DiagnosticConfigurationSha256, report.Identity.DiagnosticConfigurationSha256);
+        Assert.Equal(witness.PipelineSha256, report.Identity.PipelineSha256);
+
+        if (feature)
+        {
+            Assert.Equal(GpuDiagnosticStatus.Available, report.Status);
+            var vertex = Assert.Single(report.Executables, row => row.Stage == "VertexBit");
+            var statistic = Assert.Single(vertex.Statistics);
+            Assert.Equal("raw \"counter\"", statistic.Name);
+            Assert.Equal("driver\nvalue", statistic.Description);
+            Assert.Equal(GpuDiagnosticProvenance.VendorCompiler, statistic.Metric.Provenance);
+            var value = Assert.IsType<GpuDiagnosticValue>(statistic.Metric.Value);
+            Assert.Equal(GpuDiagnosticValueType.UInt64, value.Type);
+            Assert.Equal(9007199254740993ul, value.UInt64);
+            var bounded = pipeline.ReadCompilerReport(new(1, 4, 4, 256, 16384, 4), _ => { }, default);
+            Assert.False(bounded.Complete);
+            Assert.Equal(GpuDiagnosticStatus.Invalid, bounded.Report.Status);
+            Assert.Equal(nameof(GpuDiagnosticAvailabilityReason.LimitExceeded), bounded.Report.Reason);
+            Assert.Empty(bounded.Report.Executables);
+            var boundedIdentity = Assert.IsType<GpuPipelineConstructionIdentity>(bounded.Report.Identity);
+            Assert.Equal(witness.PipelineSha256, boundedIdentity.PipelineSha256);
+            Assert.Equal(witness.DiagnosticConfigurationSha256, boundedIdentity.DiagnosticConfigurationSha256);
+        }
+        else
+        {
+            Assert.Equal(GpuDiagnosticStatus.Unsupported, report.Status);
+            Assert.Equal(nameof(GpuDiagnosticAvailabilityReason.DeviceUnsupported), report.Reason);
+            Assert.Empty(report.Executables);
+            var bounded = pipeline.ReadCompilerReport(VulkanPipelineDiagnostics.MaximumRequest, _ => { }, default);
+            Assert.True(bounded.Complete);
+            Assert.False(bounded.Counts.EnumerationRequired);
+            Assert.True(bounded.Counts.CountsComplete);
+            Assert.Null(bounded.Counts.ExecutableCount);
+            Assert.Null(bounded.Counts.TotalStatistics);
+            Assert.Empty(bounded.Failures);
+        }
+        AssertValidated(device);
+    }
+
+    static unsafe void VerifyNativeWitness(CppGpuDevice device, CppGpuPipeline pipeline,
+        GpuPipelineConstructionIdentity witness)
+    {
+        var request = new khaoz_gpu_diagnostic_read_desc
+        {
+            size = (uint)sizeof(khaoz_gpu_diagnostic_read_desc),
+            version = KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION,
+            kind = (uint)khaoz_gpu_diagnostic_read_kind.KHAOZ_GPU_DIAGNOSTIC_CONSTRUCTION_IDENTITY,
+            max_executables = 1,
+            max_text_utf8_bytes = 256,
+            max_compiler_flags_utf8_bytes = 16384,
+            max_enumeration_attempts = 1,
+        };
+        var result = new khaoz_gpu_diagnostic_read_result
+        {
+            size = (uint)sizeof(khaoz_gpu_diagnostic_read_result),
+            version = KhaozNative.KHAOZ_GPU_DESCRIPTOR_VERSION,
+        };
+        Assert.Equal(0, KhaozNative.khaoz_gpu_pipeline_read_diagnostics(device.Handle, pipeline.Handle, &request, &result, null));
+        Assert.Equal((uint)GpuDiagnosticAvailabilityReason.LimitExceeded, result.reason);
+        Assert.Equal(0u, result.written_bytes);
+        Assert.True(result.required_bytes > 0);
+        var bytes = new byte[result.required_bytes];
+        fixed (byte* output = bytes)
+        {
+            request.bytes = output;
+            request.byte_capacity = (uint)bytes.Length;
+            Assert.Equal(0, KhaozNative.khaoz_gpu_pipeline_read_diagnostics(device.Handle, pipeline.Handle, &request, &result, null));
+        }
+        Assert.Equal((uint)GpuDiagnosticStatus.Available, result.status);
+        Assert.Equal((uint)bytes.Length, result.written_bytes);
+        var captured = Assert.IsType<GpuPipelineConstructionIdentity>(
+            JsonSerializer.Deserialize<GpuPipelineConstructionIdentity>(bytes));
+        Assert.Equal(witness.PipelineSha256, captured.PipelineSha256);
+        Assert.Equal(witness.DiagnosticConfigurationSha256, captured.DiagnosticConfigurationSha256);
     }
 
     [NativeTheory]
@@ -85,7 +358,7 @@ public sealed partial class CandidateTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void PipelineWitnessReportsUnavailableEffectiveConfiguration(bool compute, bool validationArmed)
+    public void PipelineWitnessReflectsEffectiveConfiguration(bool compute, bool validationArmed)
     {
         var provider = new CppVulkanProvider();
         var settings = Assert.IsType<CppVulkanDiagnosticSettings>(provider.ResolveHeadlessSettings(new(false, false)));
@@ -93,15 +366,13 @@ public sealed partial class CandidateTests
         var startup = settings.Startup with { Validation = validation };
         using var device = Assert.IsType<CppGpuDevice>(provider.CreateHeadless(settings with { Startup = startup }).Device);
         Assert.Equal(validationArmed, device.ValidationState.Armed);
-        Assert.False(device.SupportsPipelineDiagnostics);
 
         using var pipeline = CreateDiagnosticPipeline(device.Factory, compute);
         var construction = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline);
         var configuration = construction.ConstructionIdentity.DiagnosticConfigurationSha256;
 
-        Assert.Equal(GpuDiagnosticStatus.Unsupported, configuration.Status);
-        Assert.Null(configuration.Sha256);
-        Assert.False(string.IsNullOrWhiteSpace(configuration.Reason));
+        Assert.Equal(GpuDiagnosticStatus.Available, configuration.Status);
+        Assert.NotNull(configuration.Sha256);
     }
 
     static CppGpuResource CreateDiagnosticPipeline(IGpuResourceFactory factory, bool compute)
@@ -170,15 +441,13 @@ public sealed partial class CandidateTests
         using var other = Assert.IsType<CppGpuDevice>(Open());
         using var commands = device.Factory.CreateCommandList();
         commands.Begin();
-        // Native Vulkan cannot allocate timestamp pools until its backend hooks are implemented.
-        const ulong opaqueHandle = 0x1000;
-        var foreign = new CppGpuTimestampPool(other, opaqueHandle, 1);
+        using var foreign = Assert.IsType<CppGpuTimestampPool>(other.Factory.CreateTimestampPool(1));
         var refusal = Assert.Throws<GpuResourceOwnershipArgumentException>(() => commands.BeginTimestamps(foreign, 1));
         Assert.Equal(GpuResourceOwnershipRefusal.DifferentDevice, refusal.Reason);
         Assert.Equal("pool", refusal.ParamName);
         Assert.Equal(typeof(CppGpuTimestampPool), refusal.ActualType);
         Assert.Equal(typeof(CppGpuTimestampPool), refusal.ExpectedType);
-        Assert.Equal(opaqueHandle, refusal.ResourceHandle);
+        Assert.Equal(foreign.Handle, refusal.ResourceHandle);
         Assert.Equal(device.Handle, refusal.ExpectedOwner);
         Assert.Equal(other.Handle, refusal.ActualOwner);
         commands.End();
@@ -187,16 +456,15 @@ public sealed partial class CandidateTests
     [NativeTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public void FrozenDiagnosticRefusalIdentifiesTheRequestedFeature(bool runtimeInvocations)
+    public void FrozenDiagnosticRefusalIdentifiesRuntimeInvocations(bool compilerMetadata)
     {
         var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
-        var request = new GpuPipelineDiagnosticRequest(!runtimeInvocations, runtimeInvocations);
+        var request = new GpuPipelineDiagnosticRequest(compilerMetadata, true);
         var baseline = provider.ResolveHeadlessSettings(new(false, false));
         var fromResolve = Assert.Throws<VulkanFeatureException>(() => provider.ResolveHeadlessSettings(request));
         var frozen = baseline.WithDiagnostics(request);
         var fromOpen = Assert.Throws<VulkanFeatureException>(() => provider.CreateHeadless(frozen));
-        string feature = runtimeInvocations ? nameof(GpuPipelineDiagnosticRequest.RuntimeInvocations)
-            : nameof(GpuPipelineDiagnosticRequest.CompilerMetadata);
+        const string feature = nameof(GpuPipelineDiagnosticRequest.RuntimeInvocations);
         Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, fromResolve.Reason);
         Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, fromOpen.Reason);
         Assert.Equal(feature, fromResolve.FeatureName);

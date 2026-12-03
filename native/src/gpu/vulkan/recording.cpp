@@ -49,8 +49,16 @@ recording::~recording() { owner_.api.vkDestroyCommandPool(owner_.handle, pool_, 
 void recording::retain(std::shared_ptr<const void> resource) { retained_resources_.insert(std::move(resource)); }
 
 void recording::end() {
+    prepare_end();
+    seal();
+}
+
+void recording::prepare_end() {
     finish_rendering();
     layouts_.restore(commands);
+}
+
+void recording::seal() {
     check(owner_.api.vkEndCommandBuffer(commands), {"vkEndCommandBuffer", "Could not seal a transfer recording"});
 }
 
@@ -100,8 +108,8 @@ std::shared_ptr<buffer> device::acquire_upload(uint32_t length) {
 void device::recycle_upload(std::shared_ptr<buffer>& chunk) noexcept {
     if (chunk->size != chunk_bytes)
         return;
-    std::lock_guard retirement(retirement_mutex_);
-    if (free_upload_count_ < free_uploads_.size())
+    std::unique_lock retirement(retirement_mutex_, std::try_to_lock);
+    if (retirement && free_upload_count_ < free_uploads_.size())
         free_uploads_[free_upload_count_++] = std::move(chunk);
 }
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "handle_slots.hpp"
-#include "registry_mutex.hpp"
+#include "observed_mutex.hpp"
 
 #include <mutex>
 
@@ -99,10 +99,29 @@ class handles {
         slots_.properties(id).store((uint64_t{count} << 32u) | phase | abi_u32(KHAOZ_GPU_KIND_TIMESTAMP_POOL));
     }
 
+    void end_timestamp_batch_if_live(khaoz_gpu_handle id, uint32_t count) noexcept {
+        if (slots_.inspect(id))
+            set_timestamp_batch_state(id, count, true);
+    }
+
+    struct device_fault_update {
+        uint32_t value;
+        bool lost;
+    };
+
     // The device gate or an active driver call keeps the token attached during fault publication.
-    void set_device_fault(khaoz_gpu_handle id, uint32_t value, bool lost) noexcept {
-        const auto loss = lost ? static_cast<uint16_t>(handle_flag::device_lost) : 0u;
-        slots_.properties(id).store((uint64_t{value} << 32u) | loss | abi_u32(KHAOZ_GPU_KIND_DEVICE));
+    void set_device_fault(khaoz_gpu_handle id, device_fault_update update) noexcept {
+        if (update.value == 0)
+            return;
+        const auto loss = update.lost ? static_cast<uint16_t>(handle_flag::device_lost) : 0u;
+        auto& properties = slots_.properties(id);
+        auto current = properties.load();
+        const auto failure = (uint64_t{update.value} << 32u) | loss | abi_u32(KHAOZ_GPU_KIND_DEVICE);
+        do {
+            if ((current & static_cast<uint16_t>(handle_flag::device_lost)) != 0 ||
+                (!update.lost && (current >> 32u) != 0))
+                return;
+        } while (!properties.compare_exchange_weak(current, failure));
     }
 
     std::shared_ptr<void> remove(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
@@ -120,7 +139,7 @@ class handles {
 
   private:
     friend class registry_test_access;
-    registry_mutex mutex_;
+    observed_mutex mutex_;
     handle_slots slots_;
 };
 

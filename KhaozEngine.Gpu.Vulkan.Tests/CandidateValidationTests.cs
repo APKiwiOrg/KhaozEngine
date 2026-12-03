@@ -10,6 +10,47 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
+    [NativeFact]
+    public void ControlTimestampHostWaitSurfacesLatchedStrictValidation()
+    {
+        var provider = new VulkanBackendProvider();
+        var settings = Assert.IsType<VulkanHeadlessDiagnosticSettings>(provider.ResolveHeadlessSettings(new(false, false)));
+        using var device = Assert.IsType<VulkanGpuDevice>(
+            provider.CreateHeadless(settings with { Validation = VulkanValidationMode.Strict }).Device);
+        var pump = Assert.IsType<VulkanValidationPump>(device.EnabledValidationPump);
+        pump.Report(new(VulkanValidationSeverity.Error, 42, "timestamp-validation", "Timestamp work failed validation."));
+        var error = Assert.Throws<VulkanValidationException>(device.WaitForHostTimestampAvailability);
+        Assert.Equal(VulkanValidationRefusal.StrictErrorLatched, error.Reason);
+        Assert.Equal(nameof(IGpuDevice.WaitForIdle), error.Site);
+        Assert.Equal(42, error.MessageId);
+        Assert.Equal("timestamp-validation", error.MessageIdName);
+    }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public void FrozenDiagnosticsKeepSyncValidationAfterTheEnvironmentChanges()
+    {
+        using var fixture = new CandidateFixture();
+        var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
+        string? previous = Environment.GetEnvironmentVariable(VulkanValidation.EnvVarName);
+        try
+        {
+            Environment.SetEnvironmentVariable(VulkanValidation.EnvVarName, "sync");
+            var settings = provider.ResolveHeadlessSettings(new(true, false));
+            Environment.SetEnvironmentVariable(VulkanValidation.EnvVarName, "off");
+            fixture.Invoke(CandidateFixture.Command.RequireSyncValidation);
+            using var device = provider.CreateHeadless(settings).Device;
+            var configuration = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(device).DiagnosticConfiguration;
+            Assert.True(configuration.ValidationEnabled);
+            Assert.True(configuration.Requested.CompilerMetadata);
+            AssertValidated(device);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(VulkanValidation.EnvVarName, previous);
+        }
+    }
+
     [NativeTheory]
     [Trait("VulkanFixture", "Required")]
     [InlineData("off")]

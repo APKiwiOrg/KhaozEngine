@@ -2,6 +2,7 @@
 
 #include "khaoz/khaoz_gpu.h"
 
+#include <exception>
 #include <memory>
 #include <span>
 #include <vector>
@@ -53,6 +54,9 @@ struct timestamp_record_request {
     uint32_t value;
 };
 
+void validate_timestamp_marker(const timestamp_record_request& marker, const timestamp_batch& batch,
+                               bool list_tail_armed);
+
 struct timestamp_poll_request {
     khaoz_gpu_handle owner;
     khaoz_gpu_handle pool_token;
@@ -78,6 +82,7 @@ struct diagnostic_request {
     uint32_t max_text_utf8_bytes;
     uint32_t max_compiler_flags_utf8_bytes;
     uint32_t max_enumeration_attempts;
+    bool include_partial{};
 };
 
 struct diagnostic_read {
@@ -85,6 +90,8 @@ struct diagnostic_read {
     khaoz_gpu_diagnostic_reason reason;
     std::vector<uint8_t> bytes{};
     uint32_t required_bytes{};
+    khaoz_gpu_compiler_read_counts counts{};
+    std::exception_ptr driver_failure{};
 };
 
 } // namespace khaoz::gpu

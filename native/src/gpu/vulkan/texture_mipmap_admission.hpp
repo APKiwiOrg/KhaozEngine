@@ -12,8 +12,7 @@ struct mipmap_recording {
 };
 
 template <class AcquireGate>
-void record_mipmaps(device& owner, std::unique_lock<std::mutex>& lock, mipmap_recording request,
-                    AcquireGate acquire_gate) {
+void record_mipmaps(device& owner, device_state_lock& lock, mipmap_recording request, AcquireGate acquire_gate) {
     {
         const auto target = gpu::registry().get<texture>(request.owner, request.texture, KHAOZ_GPU_KIND_TEXTURE);
         if (target->desc.mip_levels <= 1 || target->handle == VK_NULL_HANDLE) {

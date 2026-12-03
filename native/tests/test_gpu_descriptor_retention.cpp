@@ -3,6 +3,7 @@
 #include "gpu/vulkan/dispatch.hpp"
 #include "gpu/vulkan/resource_set.hpp"
 #include "gpu/vulkan/sampler.hpp"
+#include "gpu_mutex_observation.hpp"
 
 #include <array>
 #include <atomic>
@@ -46,6 +47,8 @@ struct VkDevice_T {
     bool wait_parked{};
     bool hold_submit{};
     bool submit_parked{};
+    bool hold_command_pool{};
+    bool command_pool_parked{};
 };
 
 namespace {
@@ -116,6 +119,18 @@ VKAPI_ATTR VkResult VKAPI_CALL allocate_commands(VkDevice device, const VkComman
     return VK_SUCCESS;
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL create_command_pool(VkDevice device, const VkCommandPoolCreateInfo*,
+                                                   const VkAllocationCallbacks*, VkCommandPool* result) {
+    std::unique_lock lock(device->gate);
+    if (device->hold_command_pool) {
+        device->command_pool_parked = true;
+        device->changed.notify_all();
+        device->changed.wait(lock, [&] { return !device->hold_command_pool; });
+    }
+    *result = &device->command_pool;
+    return VK_SUCCESS;
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL begin_commands(VkCommandBuffer, const VkCommandBufferBeginInfo*) { return VK_SUCCESS; }
 VKAPI_ATTR VkResult VKAPI_CALL end_commands(VkCommandBuffer) { return VK_SUCCESS; }
 VKAPI_ATTR VkResult VKAPI_CALL submit_commands(VkQueue, uint32_t, const VkSubmitInfo2*, VkFence) {
@@ -171,7 +186,7 @@ class retirement_device {
         api.vkUpdateDescriptorSets = write_set;
         api.vkCreateSampler = create<VkSampler, VkSamplerCreateInfo, &VkDevice_T::sampler>;
         api.vkDestroySampler = destroy<VkSampler>;
-        api.vkCreateCommandPool = create<VkCommandPool, VkCommandPoolCreateInfo, &VkDevice_T::command_pool>;
+        api.vkCreateCommandPool = create_command_pool;
         api.vkDestroyCommandPool = destroy<VkCommandPool>;
         api.vkAllocateCommandBuffers = allocate_commands;
         api.vkBeginCommandBuffer = begin_commands;
@@ -462,6 +477,56 @@ TEST_SUITE("GpuDescriptorRetirement") {
         REQUIRE(khaoz_gpu_device_wait(device.id, forever, &completed, nullptr) == KHAOZ_OK);
         CHECK(completed == 1);
         CHECK(driver.live_sets == 0u);
+    }
+
+    TEST_CASE("FiniteDrainCompletesSetupWhileAStateOnlyOperationHoldsTheDevice") {
+        using khaoz::gpu::mutex_test_access;
+        retirement_device device;
+        auto& driver = device.driver;
+        const auto owner = khaoz::vulkan::device_for(device.id);
+        {
+            std::unique_lock state(owner->mutex);
+            owner->record_texture_setup(state, [](auto&) {});
+        }
+        khaoz_gpu_handle commands{};
+        REQUIRE(khaoz_gpu_commands_create(device.id, &commands, nullptr) == KHAOZ_OK);
+        driver.hold_submit = true;
+        khaoz_status status{};
+        uint32_t completed{};
+        std::thread drain([&] {
+            submit_fixture = &driver;
+            status = khaoz_gpu_device_wait(device.id, 0, &completed, nullptr);
+            mutex_test_access::complete(owner->mutex);
+        });
+        {
+            std::unique_lock lock(driver.gate);
+            driver.changed.wait(lock, [&] { return driver.submit_parked; });
+            driver.hold_command_pool = true;
+        }
+        khaoz_status state_status{};
+        std::thread state_only([&] { state_status = khaoz_gpu_commands_begin(device.id, commands, nullptr); });
+        {
+            std::unique_lock lock(driver.gate);
+            driver.changed.wait(lock, [&] { return driver.command_pool_parked; });
+            mutex_test_access::arm(owner->mutex);
+            driver.completed = 1;
+            driver.hold_submit = false;
+            driver.changed.notify_all();
+        }
+        const auto outcome = mutex_test_access::outcome(owner->mutex);
+        {
+            std::lock_guard lock(driver.gate);
+            driver.hold_command_pool = false;
+            driver.changed.notify_all();
+        }
+        state_only.join();
+        drain.join();
+        mutex_test_access::disarm(owner->mutex);
+
+        CHECK(outcome == mutex_test_access::event::complete);
+        CHECK(state_status == KHAOZ_OK);
+        CHECK(status == KHAOZ_OK);
+        CHECK(completed == 1);
     }
 
     TEST_CASE("TimedDrainReturnsWhileALaterSubmitHoldsTheDevice") {

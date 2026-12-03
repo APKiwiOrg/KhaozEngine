@@ -1543,6 +1543,78 @@ internal partial struct khaoz_gpu_diagnostic_read_result
     public uint required_bytes;
 }
 
+internal enum khaoz_gpu_compiler_count_flag
+{
+    KHAOZ_GPU_COMPILER_EXECUTABLE_COUNT = 1,
+    KHAOZ_GPU_COMPILER_EXECUTABLE_COUNT_COMPLETE = 2,
+    KHAOZ_GPU_COMPILER_TOTAL_STATISTICS = 4,
+    KHAOZ_GPU_COMPILER_REFUSED_EXECUTABLE_INDEX = 8,
+    KHAOZ_GPU_COMPILER_REFUSED_COUNT = 16,
+}
+
+internal partial struct khaoz_gpu_compiler_read_counts
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint executable_count;
+
+    [NativeTypeName("uint64_t")]
+    public ulong total_statistics;
+
+    [NativeTypeName("uint32_t")]
+    public uint refused_executable_index;
+
+    [NativeTypeName("uint32_t")]
+    public uint refused_count;
+}
+
+internal partial struct khaoz_gpu_device_diagnostic_info
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint driver_version;
+
+    [NativeTypeName("uint32_t")]
+    public uint capture_flags;
+
+    [NativeTypeName("uint8_t[16]")]
+    public _adapter_id_e__FixedBuffer adapter_id;
+
+    [InlineArray(16)]
+    public partial struct _adapter_id_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
+internal unsafe partial struct khaoz_gpu_pipeline_witness_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("const uint8_t *")]
+    public byte* json;
+
+    [NativeTypeName("uint32_t")]
+    public uint json_bytes;
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -1776,6 +1848,18 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_pipeline_read_diagnostics([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong pipeline, [NativeTypeName("const khaoz_gpu_diagnostic_read_desc *")] khaoz_gpu_diagnostic_read_desc* request, khaoz_gpu_diagnostic_read_result* result, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_device_describe_diagnostics([NativeTypeName("khaoz_gpu_handle")] ulong device, khaoz_gpu_device_diagnostic_info* info, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_graphics_pipeline_create_v2([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("const khaoz_gpu_graphics_pipeline_desc *")] khaoz_gpu_graphics_pipeline_desc* desc, [NativeTypeName("const khaoz_gpu_pipeline_witness_desc *")] khaoz_gpu_pipeline_witness_desc* witness, [NativeTypeName("khaoz_gpu_handle *")] ulong* pipeline, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_pipeline_read_budgeted_diagnostics([NativeTypeName("khaoz_gpu_handle")] ulong device, [NativeTypeName("khaoz_gpu_handle")] ulong pipeline, [NativeTypeName("const khaoz_gpu_diagnostic_read_desc *")] khaoz_gpu_diagnostic_read_desc* request, khaoz_gpu_diagnostic_read_result* result, khaoz_gpu_compiler_read_counts* counts, khaoz_gpu_refusal* refusal);
 
     [NativeTypeName("#define KHAOZ_GPU_DESCRIPTOR_VERSION 2u")]
     public const uint KHAOZ_GPU_DESCRIPTOR_VERSION = 2U;

@@ -87,6 +87,12 @@ class backend_device {
   protected:
     virtual void require_resolve_recording(resolve_recording recording);
     virtual void require_compute_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands);
+
+  public:
+    virtual bool acquire_timestamp_call() noexcept { return true; }
+    virtual void release_timestamp_call() noexcept {}
+
+  protected:
     backend_device() = default;
     backend_device(const backend_device&) = delete;
     backend_device& operator=(const backend_device&) = delete;

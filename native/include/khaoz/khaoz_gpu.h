@@ -381,6 +381,7 @@ typedef struct khaoz_gpu_device_info_v3 {
     uint32_t timestamp_valid_bits;
     /* IEEE binary64 nanoseconds per tick. Both timestamp fields are zero when unavailable. */
     uint64_t timestamp_period_bits;
+    /* Nonzero when the selected device can capture pipeline executable statistics. */
     uint32_t diagnostics_available;
     uint32_t storage_texture_formats;
     /* Indexed by khaoz_gpu_pixel_format, with zero masks for unsupported formats. */
@@ -1109,9 +1110,45 @@ typedef struct khaoz_gpu_diagnostic_read_result {
     uint32_t required_bytes;
 } khaoz_gpu_diagnostic_read_result;
 
+enum khaoz_gpu_compiler_count_flag {
+    KHAOZ_GPU_COMPILER_EXECUTABLE_COUNT = 1,
+    KHAOZ_GPU_COMPILER_EXECUTABLE_COUNT_COMPLETE = 2,
+    KHAOZ_GPU_COMPILER_TOTAL_STATISTICS = 4,
+    KHAOZ_GPU_COMPILER_REFUSED_EXECUTABLE_INDEX = 8,
+    KHAOZ_GPU_COMPILER_REFUSED_COUNT = 16
+};
+
+typedef struct khaoz_gpu_compiler_read_counts {
+    uint32_t size;
+    uint32_t version;
+    uint32_t flags;
+    uint32_t executable_count;
+    uint64_t total_statistics;
+    uint32_t refused_executable_index;
+    uint32_t refused_count;
+} khaoz_gpu_compiler_read_counts;
+
+typedef struct khaoz_gpu_device_diagnostic_info {
+    uint32_t size;
+    uint32_t version;
+    uint32_t driver_version;
+    uint32_t capture_flags;
+    uint8_t adapter_id[16];
+} khaoz_gpu_device_diagnostic_info;
+
+typedef struct khaoz_gpu_pipeline_witness_desc {
+    uint32_t size;
+    uint32_t version;
+    const uint8_t* json;
+    uint32_t json_bytes;
+} khaoz_gpu_pipeline_witness_desc;
+
 /* Validate both headers. Diagnostic requests are frozen before opening the selected backend. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_device_diagnostic_desc* request,
                                                              khaoz_gpu_handle* device, khaoz_gpu_refusal* refusal);
+/* Requires and copies the compact UTF-8 JSON witness described in native/README.md. */
+/* The caller supplies the schema and construction correspondence. The parser admits up to eight value levels. */
+/* The document limit is 32 KiB, and the unescaped CompilerFlags string is limited to 16,384 UTF-8 bytes. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_pool_create(khaoz_gpu_handle device,
                                                                   const khaoz_gpu_timestamp_pool_desc* request,
                                                                   khaoz_gpu_handle* pool, khaoz_gpu_refusal* refusal);
@@ -1126,11 +1163,27 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_try_resolve(khaoz_gpu_hand
                                                                   khaoz_gpu_refusal* refusal);
 /* Cold read into a bounded UTF-8 JSON span. Initialize both headers. */
 /* Zero byte capacity permits refusal or a size probe without materializing evidence. */
+/* Available denotes a published snapshot. A complete compiler report with no statistics can itself be Unsupported. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_handle device,
                                                                       khaoz_gpu_handle pipeline,
                                                                       const khaoz_gpu_diagnostic_read_desc* request,
                                                                       khaoz_gpu_diagnostic_read_result* result,
                                                                       khaoz_gpu_refusal* refusal);
+/* Budgeted compiler read. Initialize all three headers and select PIPELINE_METADATA. */
+/* Device loss during enumeration returns its refusal after publishing the partial snapshot and counts. */
+/* An Available snapshot can contain an Invalid report. The result reason survives a tight byte budget. */
+
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_diagnostics(khaoz_gpu_handle device,
+                                                                        khaoz_gpu_device_diagnostic_info* info,
+                                                                        khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create_v2(khaoz_gpu_handle device,
+                                                                        const khaoz_gpu_graphics_pipeline_desc* desc,
+                                                                        const khaoz_gpu_pipeline_witness_desc* witness,
+                                                                        khaoz_gpu_handle* pipeline,
+                                                                        khaoz_gpu_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_budgeted_diagnostics(
+    khaoz_gpu_handle device, khaoz_gpu_handle pipeline, const khaoz_gpu_diagnostic_read_desc* request,
+    khaoz_gpu_diagnostic_read_result* result, khaoz_gpu_compiler_read_counts* counts, khaoz_gpu_refusal* refusal);
 
 #ifdef __cplusplus
 }

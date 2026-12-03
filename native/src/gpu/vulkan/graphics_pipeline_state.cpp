@@ -280,6 +280,7 @@ std::shared_ptr<graphics_pipeline> create_graphics_pipeline(device& owner, const
 
     auto layout = owner.pipeline_layouts.get_or_create(std::move(sets));
     auto create = info<VkGraphicsPipelineCreateInfo>(VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO);
+    create.flags = owner.pipeline_capture_flags();
     create.pNext = &formats;
     create.stageCount = static_cast<uint32_t>(stages.size());
     create.pStages = stages.data();

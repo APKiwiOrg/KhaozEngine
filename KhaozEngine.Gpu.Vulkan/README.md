@@ -1995,6 +1995,10 @@ or `candidate`. Each value runs in its own process, including the textured golde
 TestKit and application registration use the managed provider by default. See [cross-platform testing](../docs/CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml)
 for the hosted selector, stage checks and receipts.
 
+If Vulkan rejects an immediate buffer update for host or device memory exhaustion,
+the candidate releases the upload's command pool, staging storage and buffer reference
+before returning the error. The caller can retry without an intervening drain.
+
 A candidate write map waits for the staging resource's last submitted use before exposing
 host memory. The wait targets that submission and runs outside the device lock.
 Both Vulkan providers refuse fenced readback on an explicitly mapped staging resource with
@@ -2039,14 +2043,35 @@ The destination must be a single-sample image with matching dimensions and forma
 The shadow map capability requires a sampled `R32Float` color attachment and a
 `D32FloatS8UInt` depth attachment.
 
-The candidate's timestamp pool and command methods, including final-on-End, refuse with
-`GpuTimestampUnsupportedException`. The refusal identifies the backend and operation.
-Graphics and compute pipelines retain their immutable construction witnesses at creation. The
-configuration digest is unavailable because the native ABI exposes only part of the effective
-diagnostic configuration.
-Compiler reads on either pipeline kind refuse with `VulkanFeatureException` and identify
-`BackendUnavailable`, the device and the pipeline handle. Headless settings freeze the capture
-request before device creation. A refused capture request identifies the requested feature.
+The candidate supports timestamp pools on the selected graphics queue when its counter has 1 to
+64 valid bits and the device supplies a finite positive tick period. A pool has one unresolved
+batch. Use the submission's completion fence to poll it. A terminal result is repeatable until
+the next batch. Final-on-End writes after pending clears, rendering and layout restoration.
+An explicit idle drain on MoltenVK completes host query publication for outstanding timestamp
+work. Timestamp polling defers validation delivery to a blocking device call.
+Queues without usable counters refuse pool and recording operations with
+`GpuTimestampUnsupportedException`, which identifies the backend and operation.
+
+Headless diagnostic settings freeze the adapter, validation and compiler capture request.
+Compiler capture uses `VK_KHR_pipeline_executable_properties` when the selected device
+also supports `pipelineExecutableInfo`. Read the bounded compiler report outside measured
+frames. Budgeted reads require four enumeration attempts in the request and preserve the
+actual failure on cancellation or a failed check. A capture-off pipeline reports Unsupported
+on the simple read and an incomplete Invalid result on the budgeted read. A complete native
+enumeration with zero statistics retains its executable rows. The budgeted read retains
+observed counts and admitted rows alongside a device-loss failure. An invalid vendor
+format or non-finite value retains the named statistic with an Invalid metric. Both
+Vulkan providers check device and pipeline liveness before reporting missing hardware support.
+On the managed backend a simple read with capture requested also returns Invalid after device
+disposal or loss. Budgeted reads validate the owner before invoking caller checks and again
+before continuing from a successful check. A failed final `native-read-after` check retains
+the completed enumeration and its counts. An enumeration that has already failed
+returns its original failure before this final check. The pipeline retains its immutable
+construction identity at creation, and an available native
+report carries that capture identity. Vulkan refuses runtime invocation capture with a
+`VulkanFeatureException` that carries the request and diagnostic reason.
+
+Candidate compute compiler reads retain the typed BackendUnavailable refusal.
 
 Both Vulkan providers enable `imageCubeArray` on adapters that support it. Unsupported
 adapters refuse cube-array images with `TextureFormatUsageUnsupported`. Upload and copy

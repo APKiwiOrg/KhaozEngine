@@ -9,7 +9,7 @@ namespace khaoz::vulkan {
 
 class texture_map_lock {
   public:
-    std::unique_lock<std::mutex> acquire(std::mutex& mutex) {
+    template <class Mutex> std::unique_lock<Mutex> acquire(Mutex& mutex) {
         signal(event::acquiring);
         return std::unique_lock(mutex);
     }

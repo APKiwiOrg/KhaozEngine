@@ -15,6 +15,14 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDeviceDiagnosticConfi
             ? Instance.Messenger?.Pump : null;
     public GpuEffectiveDiagnosticConfiguration DiagnosticConfiguration => _diagnosticConfiguration
         ?? throw new InvalidOperationException("This device did not use explicit frozen diagnostic settings.");
+    void RequireCompilerOwner()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_loss.IsLost)
+            VulkanResultCodes.Require(Result.ErrorDeviceLost, _loss.Site ?? "ReadCompilerReport");
+        ObjectDisposedException.ThrowIf(_liveness.IsDead, this);
+    }
+
     static string AdapterKey(Vk vk, PhysicalDevice device)
     {
         var id = new PhysicalDeviceIDProperties { SType = StructureType.PhysicalDeviceIDProperties };

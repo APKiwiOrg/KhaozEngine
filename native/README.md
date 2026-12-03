@@ -35,6 +35,11 @@ KE_NATIVE_TESTS=1 dotnet test KhaozEngine.Native.Tests -c Release --filter Categ
   -p:KhaozNativeLibPath="$native_build" -p:KhaozNativeFixturePath="$native_build"
 ```
 
+The portable Linux GPU tests use both the shared-library runner and the object-linked
+native test runner. The object-linked runner installs a per-device observer to park a
+release and observe teardown entering its wait. All consumers of the native object
+library link the same activity gate.
+
 The `linux-x64-asan` preset enables AddressSanitizer and UndefinedBehaviorSanitizer. Builds use
 vendored sources from the checkout. See [Native third-party dependencies](third_party/README.md)
 for the offline hash check and explicit refresh command. A selected domain can list its manylinux
@@ -154,7 +159,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (14), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (15), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -299,6 +304,7 @@ in an open recording. The shared entry checks the pool and list owner and the ba
 identity, sequence and final index before recording work. Backends record an armed tail after
 ordinary End finalization and before sealing. An armed or submitted pool retires after GPU
 completion or terminal teardown. Failed or abandoned recordings leave unresolved pools quarantined.
+Use each timestamp pool from one thread.
 
 `khaoz_gpu_timestamp_try_resolve` accepts a caller-owned tick span and the same-device fence of
 the submission that ended the batch. Keep the fence live and unreset through resolution. Initialize
@@ -307,6 +313,8 @@ and report zero period. Ready copies the ended batch only, with a zero first tic
 nanoseconds per tick encoded as IEEE binary64 bits. Terminal data remains stable until the next
 begin. A busy registry can report Pending without waiting. A published device fault takes
 precedence over contention. Backends recheck loss after polling and before reading ticks.
+Resolving retains the device through publication and pool release. Validation queued by a
+poll is delivered at a later blocking boundary.
 
 `khaoz_gpu_device_create_v2` freezes the optional compiler metadata and runtime invocation request
 and the uniform frame depth before opening the selected backend. Its sized
@@ -316,12 +324,38 @@ frames. The shared entry admits up to 1 MiB of bytes, 1 to 64 executables, up to
 per executable, a total no greater than the product of those row limits, 1 to 256 UTF-8 bytes
 per text field, 1 to 16,384 UTF-8 bytes for compiler flags and 1 to 4 enumeration attempts.
 Backends enforce those limits before allocating or filling native arrays. Zero byte capacity
-permits a refusal or a known size query without materializing evidence. A suitable backend
-produces a bounded UTF-8 JSON snapshot with the public `GpuPipelineConstructionIdentity` or
-`GpuPipelineCompilerReport` member names, numeric enum values and detached text. The result
-reports the availability reason, written bytes and required bytes when known. Failed calls and
-unavailable results leave the byte span unchanged. Both query families refuse in the Vulkan
-candidate and publish no corresponding capability.
+permits a refusal or a known size query without materializing evidence. Compiler reports use
+the public `GpuPipelineCompilerReport` member names, numeric enum values and detached text.
+The ABI's Available status means a snapshot was published. A complete enumeration with zero
+statistics publishes an Unsupported compiler report that retains its executable rows. The result
+reports the availability reason, written bytes and required bytes when known. On this raw read, failed calls and
+unavailable results leave the byte span unchanged. The Vulkan candidate reports support in
+`diagnostics_available` when the selected adapter advertises the executable extension and
+feature. `khaoz_gpu_device_describe_diagnostics` reports the adapter UUID, driver version and
+actual capture flags. Compiler capture must be requested before opening the device.
+
+`khaoz_gpu_pipeline_read_budgeted_diagnostics` uses the same report format with a separate
+counts record. The count flags identify observed totals, whether the executable total is
+definitive, and any refused index or count. Its Available result may carry an incomplete
+Invalid report with admitted executable and statistic rows. Device loss during enumeration publishes this snapshot and its counts before returning
+the typed device-loss refusal. A malformed or non-finite vendor statistic contributes an
+Invalid metric to the retained count. A successful report fits in exactly its serialized
+byte length. For an incomplete report the result reason remains available even when its
+text does not fit in the JSON. The original read refuses an invalid metric with QueryFailed before serializing
+that metric, and leaves the byte span untouched when enumeration fails.
+
+`khaoz_gpu_graphics_pipeline_create_v2` requires and copies a witness into the compiled
+pipeline. The witness is an opaque compact UTF-8 JSON object of at most 32 KiB with an
+unescaped `CompilerFlags` string. The transport accepts unescaped member names and
+object, array, string, unsigned 32-bit integer and null values. It admits up to eight value
+levels and a `CompilerFlags` string of at most 16,384 UTF-8 bytes. The caller owns the schema
+and correspondence to the compiled pipeline. The managed Vulkan candidate supplies a
+`GpuPipelineConstructionIdentity`.
+The legacy creation entry accepts no witness. Construction reads can report the required size
+without copying it. Compiler reads include the same witness and retain vendor statistic types and text.
+The reader reports `NotRequested`, `DeviceUnsupported`, `CaptureMissing`, `QueryFailed`
+or `LimitExceeded` when it cannot publish evidence. Capture pipelines use Vulkan's
+`VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR` flag. Vulkan has no runtime invocation capture.
 
 Texture setup batches initial layout transitions and uploads until the next submit, map or drain.
 Mip generation supports partial or full sampled 2D color chains with one layer and one sample.
@@ -383,20 +417,55 @@ updates against earlier reads. Recorded uploads target the current segment. Publ
 copies use the supplied offsets in the underlying allocation. Shader writes are visible to a later
 staging copy. Recordings retain geometry buffers, pipelines, sets and attachments through submission completion.
 Eligible color textures support recorded mipmap generation. Depth uploads and copies use the depth
-aspect, and multisampled color attachments support explicit resolve. Timestamps and windowed presentation
-remain unavailable.
+aspect, and multisampled color attachments support explicit resolve. Windowed presentation remains unavailable.
 
 Compute recording holds a per-list lock and releases the device mutex before entering Vulkan.
-The same list lock orders other commands that touch the recording. Every drain flushes pending setup,
-snapshots the submitted timeline and releases the device lock before waiting. The timeout
-bounds waiting for GPU completion and lock admission. Successful drains collect recordings
-through their captured timeline value. Driver submission and destruction run as CPU work
-outside the wait budget. Fence polls and fenced buffer readback
+The same list lock orders other commands that touch the recording.
+
+Submission and recording admission serialize per device. Queue access has a separate gate
+that callers acquire before the device lock. Setup sealing, timeline queries and queue
+submission release the device lock before calling Vulkan. Timestamp encoding keeps exclusive
+access to its list while the driver call runs outside the device lock. Accepted submissions
+publish fence and timestamp completion together. A drain takes its setup batch at admission
+and flushes it through the queue gate without reacquiring the device lock. Finite drains
+use try-locks for admission, reservation and retirement. When one of these gates is
+busy, they return Pending and retain sealed setup and accepted recordings for the next
+drain. The timeout bounds GPU waiting.
+
+The queue gate serializes submitters. Before calling the driver, the submitter reserves an
+empty retirement slot for the next timeline value under the retirement gate. The caller
+owns the recording throughout the call. On acceptance the submitter fills the slot before
+publishing the value. Host or device allocation failure rejects the reservation and leaves
+the slot empty for retry. The caller releases an immediate upload outside the queue and
+state gates under a device activity lease. A sealed setup or public command list keeps its
+own retry reference. An ambiguous driver failure retains the recording for teardown.
+Polling or waiting marks accepted values completed only through the published cutoff.
+At retirement admission, the completed cutoff identifies a fixed prefix of accepted values.
+Any release point may remove members of this prefix under the retirement gate. A retry can
+reuse only an unpublished value beyond the cutoff. Retirement releases recordings outside
+the gates under the activity lease. A single lock-free word holds the activity count
+and the closing bit.
+Timestamp calls and frame boundaries increment it only while admission is open. Drains
+retain their lease under the state gate at admission. A caller already holding that gate
+can transfer protection to a cleanup lease before unlocking it. Open-device release is
+one atomic decrement. Teardown closes admission and establishes idle or device loss
+before waiting for the count. An inconclusive idle result reopens admission without
+changing the count. Only the last release during close locks the condition variable's
+mutex to wake teardown. The condition variable preserves the Windows runtime import
+floor. Teardown drops the state gate before waiting and rechecks the count under that
+gate before detaching children and releasing the remaining resources.
+
+On MoltenVK an unbounded drain covering timestamp work waits with `vkDeviceWaitIdle` to
+include host query publication. Successful drains collect recordings through their captured
+timeline value. Driver submission and destruction run as CPU work outside the wait budget.
+Finite drains leave validation delivery for a blocking call. Fence polls and fenced buffer readback
 return not-ready if the registry or device is busy. Buffer readback validates token generations,
 ownership, the staging window and device fault status before trying either lock. A busy buffer
 read leaves its destination untouched.
 The published handle slots keep that metadata readable without locks. Fence polls, fenced texture
-maps and buffer readback only observe completion. Submit, ordinary maps, explicit resource
+maps and buffer readback only observe completion. Ordinary maps recheck ownership after
+flushing setup, and a rejected staging lease is released outside the device lock.
+Submit, ordinary maps, explicit resource
 disposal and successful drains release completed recordings outside the device lock.
 `khaoz_gpu_device_frame_boundary` polls submitted work, advances the uniform segment and releases
 completed recordings' storage and retired resources. The next uniform write uses the segment opened
@@ -428,7 +497,10 @@ The internal Vulkan candidate uses the existing managed provider slot. The packa
 registration selects the managed Vulkan provider. The candidate requires the shared native
 package at the engine version and reports the RID and both ABI values when its runtime is
 unavailable. The headless candidate reports `DriverCommandLists=true`,
-`DriverConcurrentCreates=false`, completion fences available and timestamps unavailable.
+`DriverConcurrentCreates=false` and completion fences. It reports timestamps when the selected
+graphics queue has 1 to 64 valid counter bits and the physical device supplies a finite positive
+tick period. A Vulkan recording retains its pools through completion. Resolving uses preallocated
+query storage, a nonblocking fence poll and a query read without the Vulkan wait flag.
 
 Product CI tests the driver-free GPU ABI on every RID. A hosted Linux x64 job uses the staged
 shipping binary, native test binaries from the qualified Linux build and managed candidate

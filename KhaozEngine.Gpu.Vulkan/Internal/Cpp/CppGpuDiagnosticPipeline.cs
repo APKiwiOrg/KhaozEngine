@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
@@ -12,20 +13,24 @@ internal abstract class CppGpuDiagnosticPipeline(CppGpuDevice owner, ulong handl
     GpuPipelineConstructionIdentity construction)
     : CppGpuResource(owner, handle, kind), IGpuPipelineDiagnostics, IGpuPipelineConstructionDiagnostics
 {
-    static readonly GpuDiagnosticDigest UnavailableConfiguration = new(null, GpuDiagnosticIdentityEncoding.ConfigurationDomain,
-        GpuDiagnosticStatus.Unsupported, "The native Vulkan ABI does not expose the effective device diagnostic configuration.");
-
     public GpuPipelineConstructionIdentity ConstructionIdentity { get; } = construction;
 
-    internal static GpuPipelineConstructionIdentity CreateConstructionIdentity(VulkanPipelineIdentity identity)
-        => VulkanPipelineDiagnostics.CreateConstructionIdentity(identity, UnavailableConfiguration);
-
     public unsafe GpuPipelineCompilerReport ReadCompilerReport()
+        => ReadNativeCompilerReport(VulkanPipelineDiagnostics.MaximumRequest, null, out _, out _);
+
+    protected unsafe GpuPipelineCompilerReport ReadNativeCompilerReport(GpuPipelineCompilerReadRequest limits,
+        khaoz_gpu_compiler_read_counts* observed, out GpuDiagnosticAvailabilityReason reason, out VulkanResultException? loss, int byteCapacity = (int)KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES)
     {
         const string operation = nameof(ReadCompilerReport);
-        const int maximumBytes = (int)KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES;
-        var limits = VulkanPipelineDiagnostics.MaximumRequest;
-        int capacity = Owner.SupportsPipelineDiagnostics ? maximumBytes : 0;
+        loss = null;
+        ulong pipeline = HandleOrZero;
+        if (pipeline == 0)
+        {
+            reason = GpuDiagnosticAvailabilityReason.CaptureMissing;
+            return new(ConstructionIdentity, GpuDiagnosticStatus.Invalid, "The pipeline was disposed.", []);
+        }
+        if ((uint)byteCapacity > KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES) throw new ArgumentOutOfRangeException(nameof(byteCapacity));
+        int capacity = Owner.DiagnosticConfiguration.CompilerMetadataEnabled ? byteCapacity : 0;
         byte[]? rented = capacity == 0 ? null : ArrayPool<byte>.Shared.Rent(capacity);
         try
         {
@@ -50,13 +55,30 @@ internal abstract class CppGpuDiagnosticPipeline(CppGpuDevice owner, ulong handl
                     size = (uint)sizeof(khaoz_gpu_diagnostic_read_result),
                     version = KHAOZ_GPU_DESCRIPTOR_VERSION,
                 };
-                ulong pipeline = Handle;
                 khaoz_gpu_refusal refusal;
-                int status = khaoz_gpu_pipeline_read_diagnostics(Owner.Handle, pipeline, &request, &result, &refusal);
+                int status = observed == null
+                    ? khaoz_gpu_pipeline_read_diagnostics(Owner.Handle, pipeline, &request, &result, &refusal)
+                    : khaoz_gpu_pipeline_read_budgeted_diagnostics(Owner.Handle, pipeline, &request, &result, observed, &refusal);
+                if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET)
+                {
+                    reason = GpuDiagnosticAvailabilityReason.LimitExceeded;
+                    return new(ConstructionIdentity, GpuDiagnosticStatus.Invalid, reason.ToString(), []);
+                }
                 if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DIAGNOSTICS_UNAVAILABLE)
                     throw CppGpuDiagnosticRefusal.Unavailable(operation, (GpuDiagnosticAvailabilityReason)refusal.binding,
                         Owner.Capabilities.DeviceName, pipeline);
-                CppGpuCall.Check(status, in refusal, operation);
+                if (observed != null && status == (int)khaoz_status_code.KHAOZ_ERROR_FAULTED
+                    && refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DEVICE_LOST
+                    && result.written_bytes != 0)
+                    loss = new VulkanResultException(VulkanResultRefusal.CandidateDeviceLost, CppGpuCall.Message(operation))
+                    {
+                        Call = Marshal.PtrToStringUTF8((nint)refusal.driver_call) ?? operation,
+                        ResultCode = refusal.driver_result,
+                        ResultToken = VulkanResultCodes.Token(refusal.driver_result),
+                    };
+                else
+                    CppGpuCall.Check(status, in refusal, operation);
+                reason = (GpuDiagnosticAvailabilityReason)result.reason;
                 return MaterializeCompilerReport(ConstructionIdentity, in result,
                     new ReadOnlySpan<byte>(bytes, (int)result.written_bytes));
             }
@@ -76,8 +98,11 @@ internal abstract class CppGpuDiagnosticPipeline(CppGpuDevice owner, ulong handl
             return new(construction, status, ((GpuDiagnosticAvailabilityReason)result.reason).ToString(), []);
         if (status != GpuDiagnosticStatus.Available)
             return new(construction, GpuDiagnosticStatus.Invalid, "Unknown native diagnostic status.", []);
-        return JsonSerializer.Deserialize<GpuPipelineCompilerReport>(payload)
+        var report = JsonSerializer.Deserialize<GpuPipelineCompilerReport>(payload)
             ?? throw new JsonException("The pipeline diagnostic payload was empty.");
+        return report.Status == GpuDiagnosticStatus.Invalid && report.Reason is null
+            && result.reason != (uint)GpuDiagnosticAvailabilityReason.None
+            ? report with { Reason = ((GpuDiagnosticAvailabilityReason)result.reason).ToString() } : report;
     }
 }
 
@@ -91,6 +116,6 @@ internal static class CppGpuDiagnosticRefusal
 
     internal static VulkanFeatureException CaptureUnavailable(GpuPipelineDiagnosticRequest request,
         GpuDiagnosticAvailabilityReason reason)
-        => Unavailable(request.CompilerMetadata ? nameof(request.CompilerMetadata) : nameof(request.RuntimeInvocations),
+        => Unavailable(request.RuntimeInvocations ? nameof(request.RuntimeInvocations) : nameof(request.CompilerMetadata),
             reason, request: request);
 }

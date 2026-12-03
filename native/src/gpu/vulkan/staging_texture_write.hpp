@@ -19,7 +19,7 @@ struct staging_texture_write {
 
 template <class AfterDriver = decltype([]() noexcept {})>
     requires std::is_nothrow_invocable_v<AfterDriver&>
-void write_staging_texture(device& owner, std::unique_lock<std::mutex>& lock, std::shared_ptr<buffer> staging,
+void write_staging_texture(device& owner, device_state_lock& lock, std::shared_ptr<buffer> staging,
                            const staging_texture_write& request, AfterDriver after_driver = {}) {
     const auto last_use = staging->last_use;
     constexpr auto write = gpu::abi_u32(KHAOZ_GPU_MAP_WRITE);

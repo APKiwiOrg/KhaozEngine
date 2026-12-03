@@ -58,7 +58,18 @@ template <class F> khaoz_status with_device(khaoz_gpu_handle owner, khaoz_gpu_re
     });
 }
 
-template <class F> auto create_child_unlocked(device& owner, std::unique_lock<std::mutex>& lock, F create) {
+template <class F> khaoz_status with_submission(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body) noexcept {
+    return with_owner(owner, refusal, [&] {
+        const auto device = device_for(owner);
+        const deliver_validation_on_exit delivery{*device};
+        std::unique_lock queue(device->submission_gate);
+        std::unique_lock state(device->mutex);
+        device->require_live();
+        translate_device_loss(*device, [&] { body(*device, submission_admission{queue, state}); });
+    });
+}
+
+template <class F> auto create_child_unlocked(device& owner, device_state_lock& lock, F create) {
     decltype(create()) value;
     std::exception_ptr failure;
     try {
@@ -82,7 +93,7 @@ template <class F> auto create_child_unlocked(device& owner, std::unique_lock<st
 }
 
 template <class T, class F>
-khaoz_gpu_handle publish_child(device& owner, std::unique_lock<std::mutex>& lock, std::shared_ptr<T> child, F publish) {
+khaoz_gpu_handle publish_child(device& owner, device_state_lock& lock, std::shared_ptr<T> child, F publish) {
     try {
         return publish(child);
     } catch (...) {
@@ -110,7 +121,7 @@ struct command_identity {
 
 class command_list_lock {
   public:
-    command_list_lock(device& owner, std::unique_lock<std::mutex>& lock, command_identity commands)
+    command_list_lock(device& owner, device_state_lock& lock, command_identity commands)
         : gate_(commands_for(commands.owner, commands.list)->gate), serial_(*gate_, std::try_to_lock) {
         if (serial_)
             return;
@@ -132,12 +143,18 @@ template <class F> khaoz_status with_commands(command_identity commands, khaoz_g
     });
 }
 
-inline auto require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
-    const auto list = commands_for(owner, id);
-    if (list->active == nullptr || list->sealed) {
+inline void require_recording(const command_list& list, khaoz_gpu_handle id) {
+    if (list.active == nullptr || list.sealed) {
         gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_RECORDING, "The command list is not recording",
                     id);
     }
+    if (list.encoding_timestamps)
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RECORDING, "The command list is busy", id);
+}
+
+inline auto require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
+    const auto list = commands_for(owner, id);
+    require_recording(*list, id);
     return list->active;
 }
 

@@ -6,6 +6,7 @@
 
 #include <optional>
 #include <span>
+#include <string>
 
 namespace khaoz::vulkan {
 
@@ -47,6 +48,11 @@ struct graphics_pipeline_outputs {
     uint32_t sample_count{1};
 };
 
+struct pipeline_witness {
+    std::string json;
+    uint32_t compiler_flags_bytes{};
+};
+
 class graphics_pipeline {
   public:
     graphics_pipeline(const VolkDeviceTable& api, VkDevice device, std::shared_ptr<const pipeline_layout> layout,
@@ -59,6 +65,8 @@ class graphics_pipeline {
     VkPipeline handle{};
     const std::shared_ptr<const pipeline_layout> layout;
     const graphics_pipeline_outputs outputs;
+    pipeline_witness witness;
+    const VkPipelineCreateFlags capture_flags;
 
   private:
     const VolkDeviceTable& api_;

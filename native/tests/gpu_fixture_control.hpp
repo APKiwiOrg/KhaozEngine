@@ -59,6 +59,19 @@ struct gpu_fixture_setup_lifetime {
     bool live;
 };
 
+struct gpu_fixture_upload_state {
+    bool pool_live;
+    bool staging_live;
+    bool target_live;
+    bool released_by_submitter;
+    uint32_t pool_destroys;
+    uint32_t staging_destroys;
+    uint32_t target_destroys;
+    uint32_t device_destroys;
+    bool teardown_waited;
+    bool released_before_retirement;
+};
+
 enum class gpu_fixture_command : uint8_t {
     lose_next_submit,
     fail_next_idle,
@@ -139,4 +152,27 @@ enum class gpu_fixture_command : uint8_t {
     fail_next_buffer_creation,
     witness_recorded_commands,
     observe_recorded_commands,
+    disable_timestamps,
+    advertise_pipeline_executables,
+    omit_pipeline_executable_feature,
+    require_idle_for_timestamp_queries,
+    observe_timestamp_tail,
+    hold_fault_counter,
+    await_fault_counter,
+    release_fault_counter,
+    lose_next_timestamp_read,
+    zero_executable_statistics,
+    malformed_executable_statistic,
+    hold_buffer_destroy,
+    await_buffer_destroy,
+    release_buffer_destroy,
+    observe_upload,
+    reject_host_oom,
+    reject_device_oom,
+    update_returned,
+    await_cleanup_or_return,
+    watch_teardown,
+    teardown_waiting,
+    await_wait_or_retirement,
+    permit_retirement,
 };

@@ -53,6 +53,7 @@ public sealed partial class CandidateTests
                 Assert.IsType<VulkanHeadlessDiagnosticSettings>(settings).Validation), actual.SamplerLodBias),
             () => Assert.Equal(expected.SupportsCompletionFences, actual.SupportsCompletionFences),
             () => Assert.Equal(expected.SupportsCompute, actual.SupportsCompute),
+            () => Assert.Equal(expected.SupportsTimestamps, actual.SupportsTimestamps),
             () => Assert.Equal(expected.SupportsShaderFloatControls, actual.SupportsShaderFloatControls),
             () => Assert.Equal(expected.MaxColorAttachments, actual.MaxColorAttachments),
             () => Assert.Equal(expected.SupportsShadowMaps, actual.SupportsShadowMaps),

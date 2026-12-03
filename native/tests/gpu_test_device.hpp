@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gpu/abi_u32.hpp"
+
 #include <doctest/doctest.h>
 
 #include "khaoz/khaoz_gpu.h"
@@ -65,7 +67,7 @@ struct headless {
     khaoz_gpu_handle id{};
     std::atomic_uint32_t validation_errors{};
 
-    explicit headless(khaoz_gpu_device_desc desc = headless_request()) {
+    explicit headless(khaoz_gpu_device_desc desc = headless_request(), uint32_t diagnostic_features = 0) {
         if (desc.validation_sink == nullptr) {
             desc.validation_sink = [](void* context, uint32_t error, int32_t, const char*, const char*) {
                 if (error != 0)
@@ -73,7 +75,17 @@ struct headless {
             };
             desc.validation_context = &validation_errors;
         }
-        ok(khaoz_gpu_device_create(&desc, &id, nullptr));
+        if (diagnostic_features == 0) {
+            ok(khaoz_gpu_device_create(&desc, &id, nullptr));
+        } else {
+            const khaoz_gpu_device_diagnostic_desc request{sizeof(request),
+                                                           KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                           desc,
+                                                           abi_u32(KHAOZ_GPU_BACKEND_VULKAN),
+                                                           diagnostic_features,
+                                                           0};
+            ok(khaoz_gpu_device_create_v2(&request, &id, nullptr));
+        }
     }
 
     ~headless() {

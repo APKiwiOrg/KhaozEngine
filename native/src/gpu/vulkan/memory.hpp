@@ -40,6 +40,7 @@ class buffer {
     const uint32_t uniform_stride;
     VkDeviceSize frame_base(uint32_t frame) const noexcept { return VkDeviceSize{uniform_stride} * frame; }
     uint64_t last_use{};
+    bool submission_pending{};
 
   private:
     VmaAllocator allocator_;

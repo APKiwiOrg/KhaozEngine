@@ -11,7 +11,7 @@ target_sources(khaoz_native_objects PRIVATE
     shader_api.cpp compute_api.cpp frame_boundary_api.cpp capability_api.cpp resolve_api.cpp
     timestamp_api.cpp diagnostics_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
-    vulkan/adapter.cpp vulkan/device.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
+    vulkan/adapter.cpp vulkan/device.cpp vulkan/device_activity.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
     vulkan/submission.cpp vulkan/frame_boundary.cpp vulkan/validation.cpp
     vulkan/shader_module_cache.cpp vulkan/shader_program_api.cpp
     vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp vulkan/vertex_pipeline_input.cpp
@@ -22,7 +22,8 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/pipeline_descriptor_limits.cpp
     vulkan/resource_descriptor_api.cpp vulkan/resource_layout.cpp vulkan/resource_set.cpp vulkan/descriptor_pools.cpp
     vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp
-    vulkan/texture_mipmaps.cpp vulkan/texture_resolve.cpp vulkan/texture_support.cpp)
+    vulkan/texture_mipmaps.cpp vulkan/texture_resolve.cpp vulkan/texture_support.cpp vulkan/timestamp_pool.cpp
+    vulkan/pipeline_diagnostics.cpp vulkan/pipeline_diagnostic_json.cpp)
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
@@ -49,9 +50,10 @@ if(BUILD_TESTING)
         TimestampMarkersRouteToTheOwningRecording TimestampRefusalIdentifiesTheRecording
         TimestampFinalIndexRefusalIdentifiesTheLastIndex TimestampCommandRejectsForeignPool
         TimestampPollRejectsTooSmallOutput TimestampPollKeepsOutputUntilReady
+        TimestampPollKeepsTheDeviceThroughPublicationAndChildRelease
         TimestampPollRejectsInvalidCalibrationWithoutPublishing DiagnosticReadRoutesBothKindsAndPreservesTheTail
         DiagnosticReadReportsInsufficientCapacityWithoutPublishing DiagnosticReadReportsUnavailableWithoutPublishing
-        DiagnosticCreationRefusesTheFrozenOptionalRequest DiagnosticCreationValidatesNestedHeader
+        DiagnosticCreationRefusesFrozenRuntimeInvocations DiagnosticCreationValidatesNestedHeader
         TimestampCreateChecksSize TimestampCreateChecksVersion
         TimestampCommandChecksSize TimestampCommandChecksVersion
         TimestampPollChecksSize TimestampPollChecksVersion
@@ -65,6 +67,7 @@ if(BUILD_TESTING)
         DiagnosticReadRejectsStaleToken DiagnosticReadRejectsWrongKind
         TimestampPollDoesNotWaitForTheRegistryGate TimestampPollRefusesPublishedDeviceLoss
         TimestampPollRefusesLossDiscoveredByTheBackend TimestampPollPrioritizesValidationReentry
+        TimestampPollKeepsDeviceLossAheadOfAnotherPublishedFault
         DiagnosticReadPrioritizesValidationReentry DiagnosticReadRejectsUnboundedEnumeration
         DiagnosticReadRejectsInconsistentStatisticLimits DiagnosticReadAllowsAZeroByteRefusalProbe
         DiagnosticCreationValidatesModeBeforeBackendDispatch DiagnosticCreationValidatesFrameDepthBeforeBackendDispatch
@@ -91,7 +94,7 @@ if(BUILD_TESTING)
     foreach(case DescriptorSetAndResourcesRetireWithRecording RevokedPipelineRetiresWithItsRecording
         RetiringASetLeavesQueueOperationsAvailable
         ZeroTimeoutDrainReturnsWhileDescriptorFreeIsParked DrainRetiresOnlyItsWaitedSubmissionCutoff
-        TimedDrainReturnsWhileALaterSubmitHoldsTheDevice)
+        TimedDrainReturnsWhileALaterSubmitHoldsTheDevice FiniteDrainCompletesSetupWhileAStateOnlyOperationHoldsTheDevice)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuDescriptorRetirement "--test-case=${case}")
     endforeach()
@@ -100,7 +103,7 @@ if(BUILD_TESTING)
         ../../tests/test_gpu_multisampling.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
         ../../tests/test_gpu_compute.cpp ../../tests/test_gpu_shader_access.cpp
         ../../tests/test_gpu_mipmaps.cpp ../../tests/test_gpu_texture_parity.cpp ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp ../../tests/test_gpu_vertex_reflection.cpp
-        ../../tests/test_gpu_descriptor_pools.cpp vulkan/descriptor_pools.cpp vulkan/resource_layout.cpp
+        ../../tests/test_gpu_descriptor_pools.cpp ../../tests/test_gpu_timestamps.cpp vulkan/descriptor_pools.cpp vulkan/resource_layout.cpp
         vulkan/image_layout_tracker.cpp vulkan/shader_module_cache.cpp
         vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp vulkan/shader_access_tracker.cpp)
     target_include_directories(khaoz_native_gpu_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
@@ -123,12 +126,16 @@ if(BUILD_TESTING)
     endforeach()
 
     function(add_gpu_case name group case)
+        set(test_target khaoz_native_gpu_tests)
+        if(ARGC GREATER 3)
+            set(test_target "${ARGV3}")
+        endif()
         set(portable)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT group STREQUAL "Abi")
             set(portable PORTABLE "${portable_ctest}")
         endif()
 
-        khaoz_add_doctest("${name}" 1 TARGET khaoz_native_gpu_tests ${portable}
+        khaoz_add_doctest("${name}" 1 TARGET "${test_target}" ${portable}
             --case-sensitive=true "--test-suite=Gpu${group}" "--test-case=${case}")
         if(group STREQUAL "Abi")
             set_tests_properties("${name}" PROPERTIES ENVIRONMENT
@@ -155,6 +162,7 @@ if(BUILD_TESTING)
     add_gpu_suite(Abi DeviceDescribeRejectsShortOutputWithoutWriting DeviceDescribeRejectsWrongOutputVersionWithoutWriting
         DescriptorSize DescriptorVersion DeviceFrameSettingsValidateTheExtendedDescriptor
         InvalidDevice LoaderUnavailable LayoutTrackerKeepsDepthStencilCoupled
+        TimestampNormalizationAccountsForWidthWrapAndRejectsCumulativeOverflow
         VertexReflectionEvaluatesSignedAndBooleanDefaults
         ShaderModuleCacheUsesBytesEntryAndPrecision DescriptorLayoutCacheUsesTypeAndStageVisibility
         DescriptorPoolsBudgetTypesAndReuseReleasedSlots DescriptorPoolRetriesExhaustionAndFragmentationWithoutSpendingBudget
@@ -165,6 +173,8 @@ if(BUILD_TESTING)
     set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
     add_gpu_suite(Device HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
+        TimestampBatchesResolveAfterCompletionAndKeepTheirTerminalValue PipelineMetadataReportsCaptureWasNotRequested
+        GraphicsPipelineV2RequiresAWitnessAndLegacyCreationStillWorks
         ResolveRejectsInactiveRecordingForMatchingTextures
         ResolveRejectsSingleSampleSourceForBothStoreActions MultisampleColorAndDepthResolvePreservesTheSource
         MultisampledTextureArraysAreRefusedAtAdmission PreservingResolveSurvivesAPartialDraw
@@ -185,8 +195,11 @@ if(BUILD_TESTING)
         ComputeDispatchRequiresPipelineAndUsesTheDeviceLimit ComputeSetRequiresAStorageViewForAStorageImage
         ComputeWritableBufferCanAlsoBindReadOnly ComputeDynamicWindowChecksTheRotatedFrameSegment)
     if(UNIX)
-        target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp
-            ../../tests/test_gpu_setup_retention.cpp ../../tests/test_gpu_staging_lifetime.cpp)
+        target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_activity.cpp)
+        add_gpu_case(gpu.Wait.BoundedCallsCompleteInsidePeerRelease Wait BoundedCallsCompleteInsidePeerRelease khaoz_native_tests)
+        add_gpu_case(gpu.Wait.TeardownWaitsForRejectedUploadCleanup Wait TeardownWaitsForRejectedUploadCleanup khaoz_native_tests)
+        target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp ../../tests/test_gpu_wait_admission.cpp
+            ../../tests/test_gpu_submission_rejection.cpp ../../tests/test_gpu_setup_retention.cpp ../../tests/test_gpu_staging_lifetime.cpp)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
         add_library(khaoz_gpu_partial_fixture SHARED ../../tests/gpu_partial_fixture.c)
         set(gpu_exports "${PROJECT_SOURCE_DIR}/exports/gpu.txt")
@@ -204,7 +217,8 @@ if(BUILD_TESTING)
         target_link_libraries(khaoz_gpu_partial_fixture PRIVATE khaoz_native_warnings)
         set_target_properties(khaoz_gpu_partial_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_library(khaoz_gpu_wait_fixture SHARED
-            ../../tests/gpu_wait_fixture.cpp ../../tests/gpu_portability_profile.cpp vulkan/loader.cpp)
+            ../../tests/gpu_wait_fixture.cpp ../../tests/gpu_portability_profile.cpp
+            ../../tests/gpu_pipeline_executable_profile.cpp vulkan/loader.cpp)
         target_include_directories(khaoz_gpu_wait_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
         target_link_libraries(khaoz_gpu_wait_fixture PRIVATE khaoz_native_gpu_deps khaoz_native_warnings Threads::Threads)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
@@ -214,6 +228,7 @@ if(BUILD_TESTING)
             RevokedStagingTextureReleasesItsBufferOutsideDeviceLock DepthStagingUpdateKeepsFenceAndMapAdmissionAvailable
             GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
             FiniteDrainFlushesQueuedTextureSetup InconclusiveWait LaterSubmissionCannotOverwriteAnEarlierDrawUniform
+            MalformedNativeCompilerStatisticLeavesOutputUntouched
             LaterGeometryWritesPreserveAnEarlierIndexedDraw ReplacedGeometryBuffersRetireWithTheirDraw
             PipelineAdmissionChecksPortableVertexSlotsAndStrideRules
             LossRetainsAcceptedUploadUntilIdleIsEstablished DestroyDrainsWorkHeldInFlight
@@ -222,6 +237,12 @@ if(BUILD_TESTING)
             FinalValidationSinkRefusesSameDeviceFrameBoundary
             ReadbackRefusesInvalidInputsWhileSubmissionHoldsDevice OrdinaryTextureMapDeliversValidation
             OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice
+            RejectedUploadRetriesReleaseEachRecording
+            FiniteRetirementLeavesALaterRejectionToItsSubmitter
+            FencedTextureMapWinsWhileOrdinaryMapFlushesSetup RevokedTextureMapReleasesItsStagingLeaseOutsideTheDeviceGate
+            EarlierCompletionRemainsReadableWhileTheDriverAdmitsAnIndependentSubmit
+            TimestampPollDefersPendingValidationDelivery TimestampTailFollowsFinalizationAndHostAvailabilityFollowsDeviceIdle
+            TimestampLossPublishesWhileAnotherFaultSourceIsParked
             PreciseShaderProgramRequiresFloatControls DescriptorFreeFailureReachesDeviceDiagnostics
             GeneratedMipChainIsSampledByTheNextSubmission MipGenerationBreaksRenderingAndOrdersAdjacentBlits
             RevokedMipTextureRetiresWithItsRecording ComputeRecordingLeavesDeviceAvailable

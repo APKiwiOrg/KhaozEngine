@@ -4,7 +4,7 @@ using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
-internal sealed class CandidateFixture : IDisposable
+internal sealed partial class CandidateFixture : IDisposable
 {
     internal enum Command : byte
     {
@@ -62,6 +62,11 @@ internal sealed class CandidateFixture : IDisposable
         FailNextBufferCreation = 76,
         WitnessRecordedCommands = 77,
         ObserveRecordedCommands = 78,
+        DisableTimestamps = 79,
+        AdvertisePipelineExecutables = 80,
+        OmitPipelineExecutableFeature = 81,
+        ZeroExecutableStatistics = 88,
+        MalformedExecutableStatistic = 89,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

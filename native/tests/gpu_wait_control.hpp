@@ -17,13 +17,17 @@ class wait_control {
     wait_control(const wait_control&) = delete;
     wait_control& operator=(const wait_control&) = delete;
 
-    void invoke(gpu_fixture_command command) const {
+    using command_handler = void (*)(gpu_fixture_command);
+
+    command_handler controller() const {
         // POSIX defines dlsym conversion to the named function's declared type.
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        const auto control = reinterpret_cast<void (*)(gpu_fixture_command)>(dlsym(module_, "gpu_fixture_control"));
+        const auto control = reinterpret_cast<command_handler>(dlsym(module_, "gpu_fixture_control"));
         REQUIRE(control != nullptr);
-        control(command);
+        return control;
     }
+
+    void invoke(gpu_fixture_command command) const { controller()(command); }
 
     gpu_fixture_pipeline_info pipeline_info() const {
         return observe<gpu_fixture_pipeline_info>("gpu_fixture_last_pipeline");
@@ -47,6 +51,34 @@ class wait_control {
         const auto read = reinterpret_cast<uint32_t (*)()>(dlsym(module_, "gpu_fixture_transfer_source_state"));
         REQUIRE(read != nullptr);
         return read();
+    }
+
+    void float_statistic(double value) const {
+        // POSIX defines dlsym conversion to the named function's declared type.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto set = reinterpret_cast<void (*)(double)>(dlsym(module_, "gpu_fixture_compiler_float"));
+        REQUIRE(set != nullptr);
+        set(value);
+    }
+
+    void complete_submitted_work() const {
+        // POSIX defines dlsym conversion to the named function's declared type.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto complete = reinterpret_cast<int32_t (*)()>(dlsym(module_, "gpu_fixture_complete_submitted_work"));
+        REQUIRE(complete != nullptr);
+        REQUIRE(complete() == 0);
+    }
+
+    gpu_fixture_upload_state upload_state() const {
+        return observe<gpu_fixture_upload_state>("gpu_fixture_upload_state_read");
+    }
+
+    bool timestamp_tail_ordered() const {
+        // POSIX defines the function pointer conversion for dlsym.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto read = reinterpret_cast<uint32_t (*)()>(dlsym(module_, "gpu_fixture_timestamp_tail_ordered"));
+        REQUIRE(read != nullptr);
+        return read() != 0;
     }
 
     gpu_fixture_mipmap_state mipmap_state() const {

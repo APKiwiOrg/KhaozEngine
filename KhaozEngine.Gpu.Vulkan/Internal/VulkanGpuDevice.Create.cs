@@ -28,8 +28,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             return Acquire(key, window: null);
         }
 
-        internal static GpuProviderDevice CreateHeadless(VulkanHeadlessDiagnosticSettings settings)
-            => Acquire(new VulkanInstanceKey(false, default, settings.Validation), null, settings);
+        internal static GpuProviderDevice CreateHeadless(VulkanHeadlessDiagnosticSettings settings, VulkanDiagnosticDeviceProfile? profile = null)
+            => Acquire(new VulkanInstanceKey(false, default, settings.Validation), null, settings, profile);
 
         /// <summary>
         /// Create a WINDOWED device: a surface from the window, the presenting-family check V-N5 makes against it,
@@ -71,13 +71,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // over, and a throw anywhere below would otherwise hold the process instance alive for the rest of the
         // run. Ownership transfers on a SUCCESSFUL construction only, which is the same rule
         // GpuDeviceContext.Adopt applies one level up.
-        static GpuProviderDevice Acquire(in VulkanInstanceKey key, VulkanWindowRequest? window, VulkanHeadlessDiagnosticSettings? settings = null)
+        static GpuProviderDevice Acquire(in VulkanInstanceKey key, VulkanWindowRequest? window,
+            VulkanHeadlessDiagnosticSettings? settings = null, VulkanDiagnosticDeviceProfile? profile = null)
         {
             VulkanInstanceLease<VulkanInstance> lease = VulkanInstance.Acquire(key);
 
             try
             {
-                return Create(lease, window, settings);
+                return Create(lease, window, settings, profile);
             }
             catch (Exception error) when (settings is not null)
             {
@@ -98,7 +99,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             return validation;
         }
 
-        static GpuProviderDevice Create(VulkanInstanceLease<VulkanInstance> lease, VulkanWindowRequest? window, VulkanHeadlessDiagnosticSettings? settings = null)
+        static GpuProviderDevice Create(VulkanInstanceLease<VulkanInstance> lease, VulkanWindowRequest? window,
+            VulkanHeadlessDiagnosticSettings? settings, VulkanDiagnosticDeviceProfile? profile)
         {
             VulkanInstance instance = lease.Value;
             Vk vk = instance.Api;
@@ -117,7 +119,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             try
             {
                 using var audit = VulkanTestAudit.WithPump(instance.Messenger?.Pump);
-                return CreateOn(lease, vk, instance, surfaces, surface, window, settings);
+                return CreateOn(lease, vk, instance, surfaces, surface, window, settings, profile);
             }
             catch (Exception error) when (settings is not null)
             {
@@ -134,7 +136,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         }
 
         static GpuProviderDevice CreateOn(VulkanInstanceLease<VulkanInstance> lease, Vk vk, VulkanInstance instance,
-            VulkanSurfaceApi? surfaces, ulong surface, VulkanWindowRequest? window, VulkanHeadlessDiagnosticSettings? settings = null)
+            VulkanSurfaceApi? surfaces, ulong surface, VulkanWindowRequest? window, VulkanHeadlessDiagnosticSettings? settings,
+            VulkanDiagnosticDeviceProfile? profile)
         {
             bool windowed = window is not null;
 
@@ -198,23 +201,26 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             // candidate it last asked about.
             surfaces?.BindPhysicalDevice(handles[chosen]);
 
-            VulkanPipelineDiagnostics? pipelineDiagnostics = VulkanPipelineExecutableApi.Discover(
-                vk, handles[chosen], instance.ValidationConfiguration, settings?.Diagnostics.CompilerMetadata);
+            profile ??= new(VulkanPipelineExecutableApi.Discover(
+                vk, handles[chosen], instance.ValidationConfiguration, settings?.Diagnostics.CompilerMetadata));
+            VulkanPipelineDiagnostics pipelineDiagnostics = profile.Diagnostics;
             var explicitPipelineCache = settings is null ? null : VulkanPipelineCacheFile.Open(settings.PipelineCache, read.PipelineCacheIdentity);
             var explicitSpirvCache = settings is null ? null : SpirvBytesCache.Open(settings.SpirvCache);
             GpuEffectiveDiagnosticConfiguration? effective = settings is null ? null
-                : EffectiveConfiguration(vk, handles[chosen], read, settings, pipelineDiagnostics!, instance.ValidationConfiguration,
+                : EffectiveConfiguration(vk, handles[chosen], read, settings, pipelineDiagnostics, instance.ValidationConfiguration,
                     explicitPipelineCache?.Path, explicitSpirvCache?.DirectoryPath);
-            pipelineDiagnostics = pipelineDiagnostics?.WithConfiguration(effective);
-            Device device = CreateDevice(vk, handles[chosen], read.GraphicsQueueFamily, features, windowed, pipelineDiagnostics);
-            var liveness = new DeviceLiveness();
-            var loss = new VulkanDeviceLossLatch(liveness);
+            pipelineDiagnostics = pipelineDiagnostics.WithConfiguration(effective);
+            // An injected executable API supplies its own statistics without a driver capture flag.
+            var nativeCapture = pipelineDiagnostics.HasExecutableApi ? 0 : pipelineDiagnostics.CaptureFlags;
+            Device device = CreateDevice(vk, handles[chosen], read.GraphicsQueueFamily, features, windowed, nativeCapture);
+            var liveness = profile.Liveness;
+            var loss = profile.Loss;
 
             try
             {
                 vk.GetDeviceQueue(device, read.GraphicsQueueFamily, 0, out Queue graphicsQueue);
                 Name(instance, device, graphicsQueue);
-                if (pipelineDiagnostics is not null && pipelineDiagnostics.CaptureFlags != 0)
+                if (nativeCapture != 0)
                     pipelineDiagnostics.Bind(new VulkanPipelineExecutableApi(vk, instance.Handle, device, liveness, loss));
 
                 // THE ONE TIMELINE (V-F1), created with the device because everything else is created against it:
@@ -261,7 +267,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     // THE PIPELINE SEAM (row 13), a pure driver-call adapter like the four above it: the vertex
                     // input derivation, the blend attachment count, the dynamic state list and the whole disk
                     // cache all sit above it in device-free types.
-                    new VulkanPipelineApi(vk, device, loss, liveness, pipelineDiagnostics),
+                    new VulkanPipelineApi(vk, device, loss, liveness, pipelineDiagnostics, nativeCapture),
                     // THE DISK PIPELINE CACHE, OPENED HERE rather than inside the constructor, and keyed on the
                     // device's own identity off the SAME physical-device read, so the file the cache is seeded
                     // from belongs to the device that was actually selected (V-S7). The open also PRUNES stale
@@ -294,6 +300,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     timestamps: new VulkanTimestampSupport(read.TimestampValidBits, read.TimestampPeriodNanoseconds),
                     compileCache: settings is null ? null : new SpirvCompileCache(settings.CompileCache, SpirvCompileCache.DefaultCapacity));
 
+                pipelineDiagnostics.BindOwner(created.RequireCompilerOwner);
                 created.DiagnosticAdapterIdentity = read.PipelineCacheIdentity;
                 created.DiagnosticValidationRequest = instance.Validation;
                 created._diagnosticConfiguration = effective;
@@ -332,7 +339,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // incumbent's cross-family path is not reproduced because its queue-create loop writes the graphics family
         // index for every entry instead of the loop variable, which is a spec violation validation flags.
         static Device CreateDevice(Vk vk, PhysicalDevice physicalDevice, uint queueFamily,
-            in VulkanFeatureSelection features, bool windowed, VulkanPipelineDiagnostics? diagnostics)
+            in VulkanFeatureSelection features, bool windowed, PipelineCreateFlags nativeCapture)
         {
             float priority = 1.0f;
             var queueInfo = new DeviceQueueCreateInfo(
@@ -341,7 +348,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 queueCount: 1,
                 pQueuePriorities: &priority);
 
-            bool capture = diagnostics is not null && diagnostics.CaptureFlags != 0;
+            bool capture = nativeCapture != 0;
             var executable = new PhysicalDevicePipelineExecutablePropertiesFeaturesKHR(
                 sType: StructureType.PhysicalDevicePipelineExecutablePropertiesFeaturesKhr,
                 pipelineExecutableInfo: capture);

@@ -204,15 +204,22 @@ void device::create_device() {
     desc.pEnabledFeatures = &enabled_features;
     desc.queueCreateInfoCount = 1;
     desc.pQueueCreateInfos = &queue;
-    const char* extension = portability_subset_extension;
+    std::array<const char*, 2> extensions{};
     portability_subset_features portability;
     if (physical.portability_subset) {
         portability.samplerMipLodBias = physical.portability_sampler_lod_bias ? VK_TRUE : VK_FALSE;
         portability.pNext = &features12;
         desc.pNext = &portability;
-        desc.enabledExtensionCount = 1;
-        desc.ppEnabledExtensionNames = &extension;
+        extensions.at(desc.enabledExtensionCount++) = portability_subset_extension;
     }
+    auto executable = info<VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR>(
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR);
+    if (pipeline_capture_flags() != 0) {
+        executable.pipelineExecutableInfo = VK_TRUE;
+        features13.pNext = &executable;
+        extensions.at(desc.enabledExtensionCount++) = VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME;
+    }
+    desc.ppEnabledExtensionNames = extensions.data();
     create_handle(handle, [&](auto* out) { return instance_api_.vkCreateDevice(physical.handle, &desc, nullptr, out); },
                   {"vkCreateDevice", "Could not create the GPU device"});
     {
@@ -291,36 +298,39 @@ void device::report_driver_failure(const char* operation, VkResult result) noexc
 }
 
 device::active_operation::active_operation(device& owner) : owner_(owner) {
-    std::lock_guard lock(owner_.activity_mutex_);
-    ++owner_.active_operations_;
+    if (!owner_.activity_.enter())
+        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The GPU device is closing");
 }
 
-device::active_operation::~active_operation() {
-    std::lock_guard lock(owner_.activity_mutex_);
-    if (--owner_.active_operations_ == 0)
-        owner_.operations_drained_.notify_all();
+device::active_operation::active_operation(device& owner, const device_state_lock&) : owner_(owner) {
+    owner_.activity_.retain_under_state();
 }
 
-device::unlocked_operation::unlocked_operation(device& owner, std::unique_lock<std::mutex>& lock)
-    : active_(owner), lock_(lock) {
+device::active_operation::~active_operation() { owner_.activity_.leave(); }
+
+device::unlocked_operation::unlocked_operation(device& owner, device_state_lock& lock)
+    : active_(owner, lock), lock_(lock) {
     lock_.unlock();
 }
 
 device::unlocked_operation::~unlocked_operation() { lock_.lock(); }
 
-void device::release_child(std::unique_lock<std::mutex>& lock, std::shared_ptr<const void> child) {
+void device::release_child(device_state_lock& lock, std::shared_ptr<const void> child) {
     while_unlocked(lock, [&] {
         child.reset();
         descriptors.retry_pending();
     });
 }
 
-void device::close(std::unique_lock<std::mutex>& lock) {
+void device::close(device_state_lock& lock) {
     require_open();
     validation_.reserve_teardown(token_);
-    closing_ = true;
+    activity_.close_admission();
     lock.unlock();
-    const VkResult result = api.vkDeviceWaitIdle(handle);
+    const VkResult result = [&] {
+        std::lock_guard queue(submission_gate);
+        return api.vkDeviceWaitIdle(handle);
+    }();
     lock.lock();
     if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST) {
         cancel_close();
@@ -329,15 +339,7 @@ void device::close(std::unique_lock<std::mutex>& lock) {
 
     if (result == VK_ERROR_DEVICE_LOST)
         publish_fault(result);
-    for (;;) {
-        std::unique_lock activity(activity_mutex_);
-        if (active_operations_ == 0)
-            return;
-        lock.unlock();
-        operations_drained_.wait(activity, [&] { return active_operations_ == 0; });
-        activity.unlock();
-        lock.lock();
-    }
+    activity_.quiesce(lock);
 }
 
 device::~device() { release(); }
@@ -345,6 +347,7 @@ device::~device() { release(); }
 void device::release() noexcept {
     if (handle != VK_NULL_HANDLE) {
         texture_setup_.reset();
+        detached_texture_setup_.clear();
         pending_.clear();
         pipelines.clear();
         pipeline_layouts.clear();

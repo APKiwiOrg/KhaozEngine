@@ -24,7 +24,6 @@ public sealed partial class CandidateTests
         Assert.Equal(GpuBackendKind.VulkanNative, device.Backend);
         Assert.NotEmpty(device.Capabilities.DeviceName);
         Assert.True(device.Capabilities.SupportsCompletionFences);
-        Assert.False(device.Capabilities.SupportsTimestamps);
         Assert.Equal(new GpuThreadingCaps(true, false), threading);
         Assert.True(device.Capabilities.SupportsCompute);
         if (Environment.GetEnvironmentVariable("KE_VULKAN_DEVICE") == "llvmpipe")

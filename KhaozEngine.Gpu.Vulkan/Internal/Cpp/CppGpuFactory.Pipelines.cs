@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
@@ -52,12 +53,15 @@ internal sealed unsafe partial class CppGpuFactory
         _ = VulkanFormats.ToSampleCount(sampleCount);
 
         var identity = VulkanPipelineIdentity.CandidateGraphics(shaders.DiagnosticIdentity, descriptions, spec);
-        var construction = CppGpuDiagnosticPipeline.CreateConstructionIdentity(identity);
+        var construction = device.PipelineEvidence.Construction(identity, (Silk.NET.Vulkan.PipelineCreateFlags)
+            device.DiagnosticConfiguration.PipelineCaptureFlags);
+        var witnessJson = JsonSerializer.SerializeToUtf8Bytes(construction);
 
         fixed (ulong* layoutList = handles)
         fixed (khaoz_gpu_vertex_binding* bindingList = bindings)
         fixed (khaoz_gpu_vertex_attribute* attributeList = attributes)
         fixed (khaoz_gpu_pipeline_attachment* attachmentList = attachments)
+        fixed (byte* witnessBytes = witnessJson)
         {
             var desc = new khaoz_gpu_graphics_pipeline_desc
             {
@@ -91,7 +95,14 @@ internal sealed unsafe partial class CppGpuFactory
 
             ulong handle;
             khaoz_gpu_refusal refusal;
-            int status = khaoz_gpu_graphics_pipeline_create(device.Handle, &desc, &handle, &refusal);
+            var witness = new khaoz_gpu_pipeline_witness_desc
+            {
+                size = (uint)sizeof(khaoz_gpu_pipeline_witness_desc),
+                version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+                json = witnessBytes,
+                json_bytes = (uint)witnessJson.Length,
+            };
+            int status = khaoz_gpu_graphics_pipeline_create_v2(device.Handle, &desc, &witness, &handle, &refusal);
             CheckPipelineDescriptor(in refusal, shaders.Program.Id);
             Check(status, in refusal, nameof(CreateGraphicsPipeline),
                 refusal.subject == desc.program ? "shaders" : refusal.subject != 0 ? "layout" : nameof(d));
@@ -218,8 +229,8 @@ internal sealed unsafe partial class CppGpuFactory
     };
 }
 
-internal sealed class CppGpuPipeline(CppGpuDevice owner, ulong handle, GpuPipelineConstructionIdentity construction)
-    : CppGpuDiagnosticPipeline(owner, handle, "graphics pipeline", construction), IGpuPipeline
+internal sealed partial class CppGpuPipeline(CppGpuDevice owner, ulong handle, GpuPipelineConstructionIdentity construction)
+    : CppGpuDiagnosticPipeline(owner, handle, "graphics pipeline", construction), IGpuPipeline, IGpuBudgetedPipelineDiagnostics
 {
     internal ulong HandleForBinding
     {

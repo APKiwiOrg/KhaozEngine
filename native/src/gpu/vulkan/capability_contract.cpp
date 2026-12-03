@@ -1,6 +1,7 @@
 #include "dispatch.hpp"
 
 #include <algorithm>
+#include <bit>
 
 namespace khaoz::vulkan {
 
@@ -22,6 +23,13 @@ khaoz_gpu_device_info_v3 device::describe_capabilities(khaoz_gpu_handle) {
         result.features |= gpu::abi_u32(KHAOZ_GPU_FEATURE_SHADOW_MAPS);
     result.sample_count_mask = sample_count_mask_;
     std::ranges::copy(attachment_samples_, result.attachment_samples);
+    result.diagnostics_available = physical.pipeline_statistics ? 1u : 0u;
+    if (timestamps_supported()) {
+        result.features |= gpu::abi_u32(KHAOZ_GPU_FEATURE_TIMESTAMPS);
+        result.timestamp_valid_bits = physical.timestamp_valid_bits;
+        result.timestamp_period_bits =
+            std::bit_cast<uint64_t>(static_cast<double>(physical.properties.limits.timestampPeriod));
+    }
     return result;
 }
 

@@ -3,9 +3,12 @@
 #include "gpu_buffer_lifetime_observer.hpp"
 #include "gpu_fixture_control.hpp"
 #include "gpu_mipmap_observer.hpp"
+#include "gpu_pipeline_executable_profile.hpp"
 #include "gpu_portability_profile.hpp"
 #include "gpu_recorded_command_witness.hpp"
 #include "gpu_setup_lifetime_observer.hpp"
+#include "gpu_timestamp_wait_profile.hpp"
+#include "gpu_upload_lifetime.hpp"
 
 #include <algorithm>
 #include <array>
@@ -92,6 +95,11 @@ khaoz::gpu::test::buffer_lifetime_observer upload_target;
 khaoz::gpu::test::setup_lifetime_observer setup_texture;
 bool legacy_dispatch{};
 khaoz::gpu::test::recorded_command_witness recorded_commands;
+khaoz::gpu::test::upload_lifetime upload;
+bool update_returned{};
+std::thread::id teardown_thread;
+bool retirement_entered{};
+bool permit_retirement{};
 bool lose_submit{};
 std::atomic_bool lose_counter{};
 bool fail_idle{};
@@ -103,6 +111,8 @@ bool reject_next_adapters{};
 bool require_sync_validation{};
 bool require_validation_off{};
 bool hold_submit{};
+bool hold_buffer_destroy{};
+bool buffer_destroy_entered{};
 bool submit_entered{};
 bool report_during_submit{};
 bool release_only_waited_submissions{};
@@ -137,6 +147,8 @@ bool next_attachment_profile{};
 bool attachment_profile{};
 bool limit_next_fragment_storage{};
 bool limit_fragment_storage{};
+bool disable_next_timestamps{};
+bool disable_timestamps{};
 VkFormatFeatureFlags next_denied_mipmap_feature{};
 VkFormatFeatureFlags denied_mipmap_feature{};
 bool deny_next_mip_transfer_chain{};
@@ -152,6 +164,11 @@ bool fail_next_image_creation{};
 bool fail_next_buffer_creation{};
 khaoz::gpu::test::mipmap_observer mipmaps;
 khaoz::gpu::test::portability_profile portability;
+khaoz::gpu::test::pipeline_executable_profile executables;
+khaoz::gpu::test::timestamp_wait_profile timestamps;
+bool hold_fault_counter{};
+bool fault_counter_entered{};
+bool lose_timestamp_read{};
 struct shader_modes {
     uint32_t observed;
     uint32_t precise;
@@ -201,6 +218,8 @@ VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSub
         changed.notify_all();
         changed.wait(lock, [] { return !hold_submit; });
     }
+    if (upload.result != VK_SUCCESS)
+        return std::exchange(upload.result, VK_SUCCESS);
     if (std::exchange(report_during_submit, false))
         report_validation_error();
     if (count != 1 || submits->waitSemaphoreInfoCount != 0)
@@ -289,6 +308,15 @@ VKAPI_ATTR VkResult VKAPI_CALL wait(VkDevice device, const VkSemaphoreWaitInfo* 
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL counter(VkDevice device, VkSemaphore semaphore, uint64_t* value) {
+    {
+        std::unique_lock lock(control);
+        if (hold_fault_counter && !fault_counter_entered) {
+            fault_counter_entered = true;
+            changed.notify_all();
+            changed.wait(lock, [] { return !hold_fault_counter; });
+            return VK_ERROR_DEVICE_LOST;
+        }
+    }
     if (lose_counter.exchange(false))
         return VK_ERROR_DEVICE_LOST;
     return find<PFN_vkGetSemaphoreCounterValue>(device, "vkGetSemaphoreCounterValue")(device, semaphore, value);
@@ -304,7 +332,12 @@ VKAPI_ATTR VkResult VKAPI_CALL idle(VkDevice device) {
         if (result != VK_SUCCESS)
             return result;
     }
-    return find<PFN_vkDeviceWaitIdle>(device, "vkDeviceWaitIdle")(device);
+    const auto status = find<PFN_vkDeviceWaitIdle>(device, "vkDeviceWaitIdle")(device);
+    if (status == VK_SUCCESS) {
+        std::lock_guard lock(control);
+        timestamps.idle();
+    }
+    return status;
 }
 
 VKAPI_ATTR void VKAPI_CALL destroy(VkDevice device, const VkAllocationCallbacks* allocator) {
@@ -312,10 +345,16 @@ VKAPI_ATTR void VKAPI_CALL destroy(VkDevice device, const VkAllocationCallbacks*
         find<PFN_vkDestroySemaphore>(device, "vkDestroySemaphore")(device, semaphore, nullptr);
     gates.clear();
     find<PFN_vkDestroyDevice>(device, "vkDestroyDevice")(device, allocator);
+    {
+        const std::lock_guard lock(control);
+        ++upload.state.device_destroys;
+        teardown_thread = {};
+    }
     held_device = VK_NULL_HANDLE;
     released = 0;
     first_completion = {};
     last_completion = {};
+    timestamps.reset();
     lose_counter = false;
     release_only_waited_submissions = false;
     observe_shader_modes = false;
@@ -350,6 +389,7 @@ VKAPI_ATTR void VKAPI_CALL features(VkPhysicalDevice device, VkPhysicalDeviceFea
     portability.apply(device, *features);
     if (deny_cube_arrays)
         features->features.imageCubeArray = VK_FALSE;
+    executables.features(*features);
     if (!reject_adapters)
         return;
     for (auto* extension = static_cast<VkBaseOutStructure*>(features->pNext); extension != nullptr;
@@ -376,6 +416,11 @@ VKAPI_ATTR void VKAPI_CALL properties(VkPhysicalDevice device, VkPhysicalDeviceP
     query(device, properties_out);
     for (auto* extension = static_cast<VkBaseOutStructure*>(properties_out->pNext); extension != nullptr;
          extension = extension->pNext) {
+        if (timestamps.needs_idle() && extension->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES) {
+            // Vulkan identifies the concrete property structure by its pNext tag.
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+            reinterpret_cast<VkPhysicalDeviceDriverProperties*>(extension)->driverID = VK_DRIVER_ID_MOLTENVK;
+        }
         if (disable_float_controls && extension->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES) {
             // Vulkan pNext headers identify the concrete structure before it is accessed.
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -405,6 +450,8 @@ VKAPI_ATTR void VKAPI_CALL core_properties(VkPhysicalDevice device, VkPhysicalDe
     }
     if (limit_fragment_storage)
         result->limits.maxPerStageDescriptorStorageBuffers = 2;
+    if (disable_timestamps)
+        result->limits.timestampPeriod = 0.0F;
     if (limit_pipeline_descriptors) {
         result->limits.maxPerStageDescriptorSamplers = 1;
         result->limits.maxPerStageResources = 2;
@@ -562,7 +609,11 @@ VKAPI_ATTR VkResult VKAPI_CALL device_extensions(VkPhysicalDevice device, const 
                                                  VkExtensionProperties* entries) {
     const auto query = entry_point<PFN_vkEnumerateDeviceExtensionProperties>(
         instance_proc(held_instance, "vkEnumerateDeviceExtensionProperties"));
-    return portability.extensions(query, device, layer, count, entries);
+    if (layer != nullptr)
+        return portability.extensions(query, device, layer, count, entries);
+    return executables.extensions(count, entries, [&](uint32_t* length, VkExtensionProperties* data) {
+        return portability.extensions(query, device, nullptr, length, data);
+    });
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL create_device(VkPhysicalDevice physical, const VkDeviceCreateInfo* desc,
@@ -573,7 +624,9 @@ VKAPI_ATTR VkResult VKAPI_CALL create_device(VkPhysicalDevice physical, const Vk
             return VK_ERROR_INITIALIZATION_FAILED;
     }
     const auto create = entry_point<PFN_vkCreateDevice>(instance_proc(held_instance, "vkCreateDevice"));
-    const auto status = portability.create_device(create, physical, desc, allocator, result);
+    const auto status = executables.create_device(*desc, [&](const auto* adjusted) {
+        return portability.create_device(create, physical, adjusted, allocator, result);
+    });
     if (status == VK_SUCCESS) {
         held_device = *result;
         device_proc = entry_point<PFN_vkGetDeviceProcAddr>(instance_proc(held_instance, "vkGetDeviceProcAddr"));
@@ -609,12 +662,14 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
     disable_bgra8_blending = std::exchange(disable_next_bgra8_blending, false);
     attachment_profile = std::exchange(next_attachment_profile, false);
     limit_fragment_storage = std::exchange(limit_next_fragment_storage, false);
+    disable_timestamps = std::exchange(disable_next_timestamps, false);
     denied_mipmap_feature = std::exchange(next_denied_mipmap_feature, VkFormatFeatureFlags{0});
     deny_mip_transfer_chain = std::exchange(deny_next_mip_transfer_chain, false);
     deny_sampled_storage_combination = std::exchange(deny_next_sampled_storage_combination, false);
     deny_cube_arrays = std::exchange(deny_next_cube_arrays, false);
     advertise_four_samples = std::exchange(advertise_next_four_samples, false);
     portability.begin_instance();
+    executables.begin_instance();
     if (std::exchange(require_validation_off, false) && desc->enabledLayerCount != 0)
         return VK_ERROR_INITIALIZATION_FAILED;
     if (std::exchange(require_sync_validation, false)) {
@@ -649,8 +704,9 @@ VKAPI_ATTR void VKAPI_CALL destroy_legacy_instance(VkInstance instance, const Vk
 VKAPI_ATTR VkResult VKAPI_CALL create_graphics(VkDevice device, VkPipelineCache cache, uint32_t count,
                                                const VkGraphicsPipelineCreateInfo* infos,
                                                const VkAllocationCallbacks* allocator, VkPipeline* result) {
-    const auto status = find<PFN_vkCreateGraphicsPipelines>(device, "vkCreateGraphicsPipelines")(
-        device, cache, count, infos, allocator, result);
+    const auto status =
+        executables.create_graphics(find<PFN_vkCreateGraphicsPipelines>(device, "vkCreateGraphicsPipelines"), device,
+                                    cache, {infos, count}, allocator, result);
     if (status != VK_SUCCESS || count == 0)
         return status;
     std::lock_guard lock(control);
@@ -676,6 +732,7 @@ VKAPI_ATTR void VKAPI_CALL begin_rendering(VkCommandBuffer command, const VkRend
         std::lock_guard lock(control);
         recorded_commands.count();
         mipmaps.begin_rendering(command);
+        timestamps.begin_rendering(command, *rendering);
         last_depth_rendering = {};
         if (const auto* depth = rendering->pDepthAttachment; depth != nullptr) {
             last_depth_view = depth->imageView;
@@ -700,6 +757,7 @@ VKAPI_ATTR void VKAPI_CALL end_rendering(VkCommandBuffer command) {
         std::lock_guard lock(control);
         recorded_commands.count();
         mipmaps.end_rendering(command);
+        timestamps.end_rendering(command);
     }
     find<PFN_vkCmdEndRendering>(held_device, "vkCmdEndRendering")(command);
 }
@@ -799,8 +857,10 @@ VKAPI_ATTR void VKAPI_CALL pipeline_barrier(VkCommandBuffer command, const VkDep
         std::lock_guard lock(control);
         if (!recorded_commands.forwards_barrier())
             return;
-        if (dependency->imageMemoryBarrierCount != 0)
+        if (dependency->imageMemoryBarrierCount != 0) {
             mipmaps.observe(command, std::span(dependency->pImageMemoryBarriers, dependency->imageMemoryBarrierCount));
+            timestamps.barriers(command, {dependency->pImageMemoryBarriers, dependency->imageMemoryBarrierCount});
+        }
         if (write_observer.armed && dependency->bufferMemoryBarrierCount != 0) {
             const std::span barriers(dependency->pBufferMemoryBarriers, dependency->bufferMemoryBarrierCount);
             write_observer.command = command;
@@ -847,6 +907,7 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source,
             return;
         if (count != 0) {
             transfer_source.observe(source);
+            upload.copied({.staging = source, .target = target});
             upload_target.observe(target);
         }
         if (write_observer.armed && count != 0) {
@@ -953,11 +1014,6 @@ VKAPI_ATTR void VKAPI_CALL bind_index_buffer(VkCommandBuffer command, VkBuffer b
     find<PFN_vkCmdBindIndexBuffer>(held_device, "vkCmdBindIndexBuffer")(command, buffer, offset, format);
 }
 
-VKAPI_ATTR VkResult VKAPI_CALL end_commands(VkCommandBuffer command) {
-    setup_end_pause.park();
-    return find<PFN_vkEndCommandBuffer>(held_device, "vkEndCommandBuffer")(command);
-}
-
 VKAPI_ATTR VkResult VKAPI_CALL map_memory(VkDevice device, VkDeviceMemory memory, VkDeviceSize offset,
                                           VkDeviceSize size, VkMemoryMapFlags flags, void** data) {
     staging_map_pause.park();
@@ -967,7 +1023,20 @@ VKAPI_ATTR VkResult VKAPI_CALL map_memory(VkDevice device, VkDeviceMemory memory
 VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, const VkAllocationCallbacks* allocator) {
     staging_destroy_pause.park();
     {
-        std::lock_guard lock(control);
+        std::unique_lock lock(control);
+        if (std::this_thread::get_id() == teardown_thread && !retirement_entered) {
+            retirement_entered = true;
+            upload.state.released_before_retirement = upload.state.pool_destroys == 1 &&
+                                                      upload.state.staging_destroys == 1 &&
+                                                      upload.state.target_destroys == 1;
+            changed.notify_all();
+            changed.wait(lock, [] { return permit_retirement; });
+        }
+        if (hold_buffer_destroy && !buffer_destroy_entered) {
+            buffer_destroy_entered = true;
+            changed.notify_all();
+            changed.wait(lock, [] { return !hold_buffer_destroy; });
+        }
         if (buffer == geometry_observer.vertex)
             geometry_observer.lifetime.vertex_live = false;
         if (buffer == geometry_observer.index)
@@ -977,6 +1046,24 @@ VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, cons
     std::lock_guard lock(control);
     transfer_source.destroy(buffer);
     upload_target.destroy(buffer);
+    upload.destroy_buffer(buffer);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_command_pool(VkDevice device, const VkCommandPoolCreateInfo* desc,
+                                                   const VkAllocationCallbacks* allocator, VkCommandPool* pool) {
+    const auto result = find<PFN_vkCreateCommandPool>(device, "vkCreateCommandPool")(device, desc, allocator, pool);
+    if (result == VK_SUCCESS) {
+        std::lock_guard lock(control);
+        upload.allocated(*pool);
+    }
+    return result;
+}
+
+VKAPI_ATTR void VKAPI_CALL destroy_command_pool(VkDevice device, VkCommandPool pool,
+                                                const VkAllocationCallbacks* allocator) {
+    find<PFN_vkDestroyCommandPool>(device, "vkDestroyCommandPool")(device, pool, allocator);
+    std::lock_guard lock(control);
+    upload.destroy_pool(pool);
 }
 
 void require_fixture_device(VkDevice device, const char* name) {
@@ -990,6 +1077,47 @@ VKAPI_ATTR VkResult VKAPI_CALL create_sampler(VkDevice device, const VkSamplerCr
                                               const VkAllocationCallbacks* allocator, VkSampler* result) {
     const auto forwarded = portability.observe_sampler(*desc);
     return find<PFN_vkCreateSampler>(device, "vkCreateSampler")(device, &forwarded, allocator, result);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL executable_properties(VkDevice, const VkPipelineInfoKHR* info, uint32_t* count,
+                                                     VkPipelineExecutablePropertiesKHR* output) {
+    return executables.properties(info->pipeline, count, output);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL executable_statistics(VkDevice, const VkPipelineExecutableInfoKHR* info, uint32_t* count,
+                                                     VkPipelineExecutableStatisticKHR* output) {
+    return executables.statistics(*info, count, output);
+}
+
+VKAPI_ATTR void VKAPI_CALL write_timestamp(VkCommandBuffer command, VkPipelineStageFlags2 stage, VkQueryPool pool,
+                                           uint32_t index) {
+    {
+        std::lock_guard lock(control);
+        timestamps.timestamp(command, index);
+    }
+    find<PFN_vkCmdWriteTimestamp2>(held_device, "vkCmdWriteTimestamp2")(command, stage, pool, index);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL seal_recording(VkCommandBuffer command) {
+    setup_end_pause.park();
+    {
+        std::lock_guard lock(control);
+        timestamps.seal(command);
+    }
+    return find<PFN_vkEndCommandBuffer>(held_device, "vkEndCommandBuffer")(command);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL query_results(VkDevice device, VkQueryPool pool, uint32_t first, uint32_t count,
+                                             size_t size, void* data, VkDeviceSize stride, VkQueryResultFlags flags) {
+    {
+        std::lock_guard lock(control);
+        if (std::exchange(lose_timestamp_read, false))
+            return VK_ERROR_DEVICE_LOST;
+        if (!timestamps.host_queries_ready())
+            return VK_NOT_READY;
+    }
+    return find<PFN_vkGetQueryPoolResults>(device, "vkGetQueryPoolResults")(device, pool, first, count, size, data,
+                                                                            stride, flags);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL create_image(VkDevice device, const VkImageCreateInfo* desc,
@@ -1051,6 +1179,12 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(dispatch_compute);
     if (symbol == "vkCmdPipelineBarrier2")
         return entry_point<PFN_vkVoidFunction>(pipeline_barrier);
+    if (symbol == "vkCmdWriteTimestamp2")
+        return entry_point<PFN_vkVoidFunction>(write_timestamp);
+    if (symbol == "vkEndCommandBuffer")
+        return entry_point<PFN_vkVoidFunction>(seal_recording);
+    if (symbol == "vkGetQueryPoolResults")
+        return entry_point<PFN_vkVoidFunction>(query_results);
     if (symbol == "vkCmdCopyBuffer")
         return entry_point<PFN_vkVoidFunction>(copy_buffer);
     if (symbol == "vkCmdCopyBufferToImage")
@@ -1061,8 +1195,10 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(bind_vertex_buffers);
     if (symbol == "vkCmdBindIndexBuffer")
         return entry_point<PFN_vkVoidFunction>(bind_index_buffer);
-    if (symbol == "vkEndCommandBuffer")
-        return entry_point<PFN_vkVoidFunction>(end_commands);
+    if (symbol == "vkCreateCommandPool")
+        return entry_point<PFN_vkVoidFunction>(create_command_pool);
+    if (symbol == "vkDestroyCommandPool")
+        return entry_point<PFN_vkVoidFunction>(destroy_command_pool);
     if (symbol == "vkMapMemory")
         return entry_point<PFN_vkVoidFunction>(map_memory);
     if (symbol == "vkDestroyImage")
@@ -1097,6 +1233,10 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_dispatch(VkDevice device, const 
         return entry_point<PFN_vkVoidFunction>(create_shader);
     if (symbol == "vkCreateGraphicsPipelines")
         return entry_point<PFN_vkVoidFunction>(create_graphics);
+    if (executables.enabled() && symbol == "vkGetPipelineExecutablePropertiesKHR")
+        return entry_point<PFN_vkVoidFunction>(executable_properties);
+    if (executables.enabled() && symbol == "vkGetPipelineExecutableStatisticsKHR")
+        return entry_point<PFN_vkVoidFunction>(executable_statistics);
     if (symbol == "vkAllocateDescriptorSets")
         return entry_point<PFN_vkVoidFunction>(allocate_descriptors);
     if (symbol == "vkFreeDescriptorSets")
@@ -1121,6 +1261,22 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::fail_next_idle:
         fail_idle = true;
+        break;
+    case gpu_fixture_command::watch_teardown:
+        teardown_thread = std::this_thread::get_id();
+        retirement_entered = false;
+        permit_retirement = false;
+        break;
+    case gpu_fixture_command::teardown_waiting:
+        upload.state.teardown_waited = true;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::await_wait_or_retirement:
+        changed.wait(lock, [] { return upload.state.teardown_waited || retirement_entered; });
+        break;
+    case gpu_fixture_command::permit_retirement:
+        permit_retirement = true;
+        changed.notify_all();
         break;
     case gpu_fixture_command::hold_blocking_wait:
         hold_wait = true;
@@ -1157,6 +1313,35 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::release_submit:
         hold_submit = false;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::observe_upload:
+        upload.arm(VK_SUCCESS);
+        break;
+    case gpu_fixture_command::reject_host_oom:
+        upload.arm(VK_ERROR_OUT_OF_HOST_MEMORY);
+        break;
+    case gpu_fixture_command::reject_device_oom:
+        upload.arm(VK_ERROR_OUT_OF_DEVICE_MEMORY);
+        break;
+    case gpu_fixture_command::update_returned:
+        upload.finish_update();
+        update_returned = true;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::await_cleanup_or_return:
+        changed.wait(lock, [] { return update_returned || buffer_destroy_entered; });
+        break;
+    case gpu_fixture_command::hold_buffer_destroy:
+        update_returned = false;
+        hold_buffer_destroy = true;
+        buffer_destroy_entered = false;
+        break;
+    case gpu_fixture_command::await_buffer_destroy:
+        changed.wait(lock, [] { return buffer_destroy_entered; });
+        break;
+    case gpu_fixture_command::release_buffer_destroy:
+        hold_buffer_destroy = false;
         changed.notify_all();
         break;
     case gpu_fixture_command::report_during_submit:
@@ -1326,6 +1511,39 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::limit_fragment_storage:
         limit_next_fragment_storage = true;
         break;
+    case gpu_fixture_command::disable_timestamps:
+        disable_next_timestamps = true;
+        break;
+    case gpu_fixture_command::advertise_pipeline_executables:
+    case gpu_fixture_command::omit_pipeline_executable_feature:
+        executables.request(command == gpu_fixture_command::advertise_pipeline_executables);
+        break;
+    case gpu_fixture_command::zero_executable_statistics:
+        executables.request_statistics(khaoz::gpu::test::pipeline_executable_profile::statistics_mode::empty);
+        break;
+    case gpu_fixture_command::malformed_executable_statistic:
+        executables.request_statistics(khaoz::gpu::test::pipeline_executable_profile::statistics_mode::malformed);
+        break;
+    case gpu_fixture_command::require_idle_for_timestamp_queries:
+        timestamps.require_idle();
+        break;
+    case gpu_fixture_command::observe_timestamp_tail:
+        timestamps.arm();
+        break;
+    case gpu_fixture_command::hold_fault_counter:
+        hold_fault_counter = true;
+        fault_counter_entered = false;
+        break;
+    case gpu_fixture_command::await_fault_counter:
+        changed.wait(lock, [] { return fault_counter_entered; });
+        break;
+    case gpu_fixture_command::release_fault_counter:
+        hold_fault_counter = false;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::lose_next_timestamp_read:
+        lose_timestamp_read = true;
+        break;
     case gpu_fixture_command::attachment_profile:
         next_attachment_profile = true;
         break;
@@ -1419,6 +1637,11 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_upload_target
 extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_transfer_source_state() {
     std::lock_guard lock(control);
     return transfer_source.code();
+}
+
+extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_timestamp_tail_ordered() {
+    std::lock_guard lock(control);
+    return timestamps.ordered() ? 1u : 0u;
 }
 
 extern "C" __attribute__((visibility("default"))) int32_t gpu_fixture_complete_submitted_work() {
@@ -1579,4 +1802,39 @@ vkGetDeviceProcAddr(VkDevice device, const char* name) {
         symbol == "vkDestroyDevice")
         return device_dispatch(device, name);
     return query == nullptr ? nullptr : query(device, name);
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_upload_state_read(gpu_fixture_upload_state* out) {
+    std::lock_guard lock(control);
+    *out = upload.state;
+}
+
+extern "C" __attribute__((visibility("default"))) uint64_t gpu_fixture_compiler_pipeline() {
+    return std::bit_cast<uint64_t>(executables.captured());
+}
+
+extern "C" __attribute__((visibility("default"))) void
+gpu_fixture_compiler_scenario(khaoz::gpu::test::pipeline_executable_profile::enumeration_case value) {
+    executables.scenario(value);
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_compiler_float(double value) {
+    executables.float_statistic(value);
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_compiler_loss(uint32_t step) {
+    executables.lose_at(step);
+}
+
+extern "C" __attribute__((visibility("default"))) VkResult
+gpu_fixture_compiler_properties(VkPipeline pipeline, uint32_t* count, VkPipelineExecutablePropertiesKHR* rows) {
+    return executables.properties(pipeline, count, rows);
+}
+
+extern "C" __attribute__((visibility("default"))) VkResult gpu_fixture_compiler_statistics(
+    VkPipeline pipeline, uint32_t executable, uint32_t* count, VkPipelineExecutableStatisticKHR* rows) {
+    VkPipelineExecutableInfoKHR info{};
+    info.pipeline = pipeline;
+    info.executableIndex = executable;
+    return executables.statistics(info, count, rows);
 }

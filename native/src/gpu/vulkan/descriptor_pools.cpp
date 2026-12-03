@@ -54,7 +54,7 @@ std::unique_ptr<descriptor_allocation> descriptor_pools::allocate(const resource
                                                                   std::span<VkWriteDescriptorSet> writes) {
     auto allocation = std::make_unique<descriptor_allocation>();
     allocation->counts = layout.counts;
-    std::unique_ptr<descriptor_allocation> freed;
+    descriptor_allocation* freed{};
     try {
         std::lock_guard lock(mutex_);
         freed = free_pending_locked();
@@ -64,10 +64,10 @@ std::unique_ptr<descriptor_allocation> descriptor_pools::allocate(const resource
         if (!writes.empty())
             api_.vkUpdateDescriptorSets(device_, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
     } catch (...) {
-        report_frees(std::move(freed));
+        report_frees(freed);
         throw;
     }
-    report_frees(std::move(freed));
+    report_frees(freed);
     return allocation;
 }
 
@@ -105,10 +105,12 @@ size_t descriptor_pools::allocate_set(const resource_layout& layout, VkDescripto
 void descriptor_pools::free(std::unique_ptr<descriptor_allocation> allocation) noexcept {
     std::unique_lock lock(mutex_, std::try_to_lock);
     if (!lock) {
-        std::lock_guard pending_lock(pending_mutex_);
-        allocation->next = std::move(pending_);
-        pending_ = std::move(allocation);
-        has_pending_.store(true, std::memory_order_release);
+        // Bounded retirement can return descriptors while the pool gate is held.
+        auto* entry = allocation.release();
+        auto* head = pending_.load(std::memory_order_relaxed);
+        do {
+            entry->next = head;
+        } while (!pending_.compare_exchange_weak(head, entry, std::memory_order_release, std::memory_order_relaxed));
         return;
     }
     const auto result = free_now(*allocation);
@@ -125,27 +127,22 @@ void descriptor_pools::retry_pending() noexcept {
         return;
     auto batch = free_pending_locked();
     lock.unlock();
-    report_frees(std::move(batch));
+    report_frees(batch);
 }
 
-std::unique_ptr<descriptor_allocation> descriptor_pools::free_pending_locked() noexcept {
+descriptor_allocation* descriptor_pools::free_pending_locked() noexcept {
     if (!has_pending())
         return nullptr;
-    std::unique_ptr<descriptor_allocation> batch;
-    {
-        std::lock_guard pending_lock(pending_mutex_);
-        batch = std::move(pending_);
-        has_pending_.store(false, std::memory_order_release);
-    }
-    for (auto* entry = batch.get(); entry != nullptr; entry = entry->next.get())
+    auto* batch = pending_.exchange(nullptr, std::memory_order_acquire);
+    for (auto* entry = batch; entry != nullptr; entry = entry->next)
         entry->free_result = free_now(*entry);
     return batch;
 }
 
-void descriptor_pools::report_frees(std::unique_ptr<descriptor_allocation> batch) const noexcept {
+void descriptor_pools::report_frees(descriptor_allocation* batch) const noexcept {
     while (batch != nullptr) {
-        auto entry = std::move(batch);
-        batch = std::move(entry->next);
+        const std::unique_ptr<descriptor_allocation> entry{batch};
+        batch = entry->next;
         if (entry->free_result != VK_SUCCESS && diagnostics_.report_failure != nullptr)
             diagnostics_.report_failure(diagnostics_.context, entry->free_result);
     }
@@ -167,13 +164,17 @@ VkResult descriptor_pools::free_now(const descriptor_allocation& allocation) noe
 }
 
 void descriptor_pools::clear() noexcept {
-    retry_pending();
-    std::lock_guard lock(mutex_);
-    for (const auto& current : pools_)
-        api_.vkDestroyDescriptorPool(device_, current.handle, nullptr);
-    pools_.clear();
-    largest_request_ = {};
-    outstanding_sets_ = peak_sets_ = 0;
+    descriptor_allocation* freed{};
+    {
+        std::lock_guard lock(mutex_);
+        freed = free_pending_locked();
+        for (const auto& current : pools_)
+            api_.vkDestroyDescriptorPool(device_, current.handle, nullptr);
+        pools_.clear();
+        largest_request_ = {};
+        outstanding_sets_ = peak_sets_ = 0;
+    }
+    report_frees(freed);
 }
 
 } // namespace khaoz::vulkan

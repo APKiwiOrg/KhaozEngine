@@ -410,6 +410,23 @@ public sealed class NativeLoaderTests
             Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET, native(member++));
             Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE, native(member++));
             Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE, native(member++));
+            CheckGpuLayout<khaoz_gpu_compiler_read_counts>(native, ref member,
+                [nameof(khaoz_gpu_compiler_read_counts.size), nameof(khaoz_gpu_compiler_read_counts.version),
+                 nameof(khaoz_gpu_compiler_read_counts.flags), nameof(khaoz_gpu_compiler_read_counts.executable_count),
+                 nameof(khaoz_gpu_compiler_read_counts.total_statistics),
+                 nameof(khaoz_gpu_compiler_read_counts.refused_executable_index),
+                 nameof(khaoz_gpu_compiler_read_counts.refused_count)]);
+            CheckGpuLayout<khaoz_gpu_device_diagnostic_info>(native, ref member,
+                [nameof(khaoz_gpu_device_diagnostic_info.size),
+                 nameof(khaoz_gpu_device_diagnostic_info.version),
+                 nameof(khaoz_gpu_device_diagnostic_info.driver_version),
+                 nameof(khaoz_gpu_device_diagnostic_info.capture_flags),
+                 nameof(khaoz_gpu_device_diagnostic_info.adapter_id)]);
+            CheckGpuLayout<khaoz_gpu_pipeline_witness_desc>(native, ref member,
+                [nameof(khaoz_gpu_pipeline_witness_desc.size),
+                 nameof(khaoz_gpu_pipeline_witness_desc.version),
+                 nameof(khaoz_gpu_pipeline_witness_desc.json),
+                 nameof(khaoz_gpu_pipeline_witness_desc.json_bytes)]);
             Assert.Equal(0u, native(member));
         }
         finally

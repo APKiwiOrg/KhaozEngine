@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <span>
+#include <string_view>
 
 namespace {
 
@@ -60,6 +62,26 @@ khaoz_gpu_handle uniform_layout(khaoz_gpu_handle owner, uniform_mode mode) {
     return layout;
 }
 
+constexpr khaoz_gpu_pipeline_attachment fullscreen_color{
+    sizeof(khaoz_gpu_pipeline_attachment), KHAOZ_GPU_DESCRIPTOR_VERSION, rgba, 0, 0, 0, 0, 0, 0, 0};
+
+khaoz_gpu_graphics_pipeline_desc fullscreen_pipeline(khaoz_gpu_handle owner, const khaoz_gpu_handle* layout, bool dual,
+                                                     uint32_t samples = 1) {
+    khaoz_gpu_graphics_pipeline_desc graphics{};
+    graphics.size = sizeof(graphics);
+    graphics.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    graphics.program = fullscreen_program(owner, dual);
+    graphics.layouts = layout;
+    graphics.layout_count = 1;
+    graphics.colors = &fullscreen_color;
+    graphics.color_count = 1;
+    graphics.depth_clip = 1;
+    graphics.sample_count = samples;
+    graphics.topology = abi_u32(KHAOZ_GPU_TOPOLOGY_TRIANGLE_LIST);
+    graphics.cull = abi_u32(KHAOZ_GPU_CULL_NONE);
+    return graphics;
+}
+
 struct draw_target {
     khaoz_gpu_handle texture{};
     khaoz_gpu_handle staging{};
@@ -94,20 +116,7 @@ struct fullscreen_fixture {
                                                    uniforms.data(), dual ? 2u : 1u};
         ok(khaoz_gpu_resource_set_create(device.id, &bindings, &set, nullptr));
 
-        khaoz_gpu_graphics_pipeline_desc graphics{};
-        graphics.size = sizeof(graphics);
-        graphics.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
-        graphics.program = fullscreen_program(device.id, dual);
-        graphics.layouts = &layout;
-        graphics.layout_count = 1;
-        const khaoz_gpu_pipeline_attachment color{
-            sizeof(color), KHAOZ_GPU_DESCRIPTOR_VERSION, rgba, 0, 0, 0, 0, 0, 0, 0};
-        graphics.colors = &color;
-        graphics.color_count = 1;
-        graphics.depth_clip = 1;
-        graphics.sample_count = samples;
-        graphics.topology = abi_u32(KHAOZ_GPU_TOPOLOGY_TRIANGLE_LIST);
-        graphics.cull = abi_u32(KHAOZ_GPU_CULL_NONE);
+        const auto graphics = fullscreen_pipeline(device.id, &layout, dual, samples);
         ok(khaoz_gpu_graphics_pipeline_create(device.id, &graphics, &pipeline, nullptr));
     }
 
@@ -212,6 +221,72 @@ struct fullscreen_fixture {
 } // namespace
 
 TEST_SUITE("GpuDevice") {
+    TEST_CASE("GraphicsPipelineV2RequiresAWitnessAndLegacyCreationStillWorks") {
+        headless device(sync_request());
+        const auto layout = uniform_layout(device.id, uniform_mode::static_uniform);
+        const auto graphics = fullscreen_pipeline(device.id, &layout, false);
+        khaoz_gpu_handle pipeline{123};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_graphics_pipeline_create_v2(device.id, &graphics, nullptr, &pipeline, &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+        CHECK(pipeline == 0);
+        ok(khaoz_gpu_graphics_pipeline_create(device.id, &graphics, &pipeline, nullptr));
+        CHECK(pipeline != 0);
+
+        constexpr std::string_view document{R"({"CompilerFlags":"","CallerTag":7})"};
+        std::array<uint8_t, document.size()> input{};
+        std::ranges::copy(document, input.begin());
+        const khaoz_gpu_pipeline_witness_desc witness{sizeof(witness), KHAOZ_GPU_DESCRIPTOR_VERSION, input.data(),
+                                                      static_cast<uint32_t>(input.size())};
+        ok(khaoz_gpu_graphics_pipeline_create_v2(device.id, &graphics, &witness, &pipeline, nullptr));
+        input.fill(0);
+        std::array<uint8_t, document.size() + 1> output{};
+        output.back() = 0x71;
+        const khaoz_gpu_diagnostic_read_desc read{sizeof(read),
+                                                  KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                  abi_u32(KHAOZ_GPU_DIAGNOSTIC_CONSTRUCTION_IDENTITY),
+                                                  static_cast<uint32_t>(output.size()),
+                                                  output.data(),
+                                                  1,
+                                                  0,
+                                                  0,
+                                                  64,
+                                                  1,
+                                                  1};
+        khaoz_gpu_diagnostic_read_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0};
+        ok(khaoz_gpu_pipeline_read_diagnostics(device.id, pipeline, &read, &result, nullptr));
+        CHECK(result.status == abi_u32(KHAOZ_GPU_DIAGNOSTIC_AVAILABLE));
+        CHECK(result.written_bytes == document.size());
+        CHECK(std::ranges::equal(std::span{output}.first(document.size()), document));
+        CHECK(output.back() == 0x71);
+        device.verify_and_close();
+    }
+
+    TEST_CASE("PipelineMetadataReportsCaptureWasNotRequested") {
+        fullscreen_fixture scene;
+        using namespace khaoz::gpu;
+        uint8_t canary = 0x71;
+        const khaoz_gpu_diagnostic_read_desc request{sizeof(request),
+                                                     KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                     abi_u32(KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA),
+                                                     1,
+                                                     &canary,
+                                                     1,
+                                                     1,
+                                                     1,
+                                                     64,
+                                                     256,
+                                                     4};
+        khaoz_gpu_diagnostic_read_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0};
+        ok(khaoz_gpu_pipeline_read_diagnostics(scene.device.id, scene.pipeline, &request, &result, nullptr));
+        CHECK(result.status == abi_u32(KHAOZ_GPU_DIAGNOSTIC_UNSUPPORTED));
+        CHECK(result.reason == abi_u32(KHAOZ_GPU_DIAGNOSTIC_NOT_REQUESTED));
+        CHECK(result.written_bytes == 0);
+        CHECK(canary == 0x71);
+        scene.device.verify_and_close();
+    }
+
     TEST_CASE("PreservingResolveSurvivesAPartialDraw") {
         fullscreen_fixture fixture(uniform_mode::static_uniform, target_sampling::multisampled);
         const auto early = fixture.create_target();
@@ -334,6 +409,65 @@ TEST_SUITE("GpuDevice") {
 #include "gpu_wait_control.hpp"
 
 TEST_SUITE("GpuWait") {
+    TEST_CASE("MalformedNativeCompilerStatisticLeavesOutputUntouched") {
+        const wait_control control;
+        bool non_finite{};
+        SUBCASE("unknown tag") { non_finite = false; }
+        SUBCASE("non-finite value") { non_finite = true; }
+        control.invoke(non_finite ? gpu_fixture_command::advertise_pipeline_executables
+                                  : gpu_fixture_command::malformed_executable_statistic);
+        headless device(sync_request(), abi_u32(KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA));
+        const auto layout = uniform_layout(device.id, uniform_mode::static_uniform);
+        const auto graphics = fullscreen_pipeline(device.id, &layout, false);
+        constexpr std::string_view document{R"({"CompilerFlags":"","CallerTag":7})"};
+        std::array<uint8_t, document.size()> input{};
+        std::ranges::copy(document, input.begin());
+        const khaoz_gpu_pipeline_witness_desc witness{sizeof(witness), KHAOZ_GPU_DESCRIPTOR_VERSION, input.data(),
+                                                      static_cast<uint32_t>(input.size())};
+        khaoz_gpu_handle pipeline{};
+        ok(khaoz_gpu_graphics_pipeline_create_v2(device.id, &graphics, &witness, &pipeline, nullptr));
+
+        if (non_finite)
+            control.float_statistic(std::numeric_limits<double>::quiet_NaN());
+        std::array<uint8_t, 4096> output{};
+        output.fill(0x71);
+        khaoz_gpu_diagnostic_read_desc read{sizeof(read),
+                                            KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                            abi_u32(KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA),
+                                            static_cast<uint32_t>(output.size()),
+                                            output.data(),
+                                            2,
+                                            1,
+                                            2,
+                                            256,
+                                            16384,
+                                            4};
+        khaoz_gpu_diagnostic_read_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0};
+        khaoz_gpu_compiler_read_counts counts{};
+        counts.size = sizeof(counts);
+        counts.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        ok(khaoz_gpu_pipeline_read_budgeted_diagnostics(device.id, pipeline, &read, &result, &counts, nullptr));
+        REQUIRE(result.status == abi_u32(KHAOZ_GPU_DIAGNOSTIC_AVAILABLE));
+        const auto payload = std::span(output).first(result.written_bytes);
+        constexpr std::string_view invalid_value{R"("Value":null)"};
+        const auto field = std::ranges::search(payload, invalid_value);
+        REQUIRE(!field.empty());
+        constexpr std::string_view status_field{R"(,"Status":0)"};
+        const auto tight =
+            static_cast<uint32_t>(field.end() - payload.begin()) + static_cast<uint32_t>(status_field.size());
+        REQUIRE(tight < result.written_bytes);
+        for (const auto capacity : {static_cast<uint32_t>(output.size()), tight}) {
+            read.byte_capacity = capacity;
+            output.fill(0x71);
+            ok(khaoz_gpu_pipeline_read_diagnostics(device.id, pipeline, &read, &result, nullptr));
+            CHECK(result.status == abi_u32(KHAOZ_GPU_DIAGNOSTIC_INVALID));
+            CHECK(result.reason == abi_u32(KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED));
+            CHECK(result.written_bytes == 0);
+            CHECK(std::ranges::all_of(output, [](auto byte) { return byte == 0x71; }));
+        }
+        device.verify_and_close();
+    }
+
     TEST_CASE("LaterSubmissionCannotOverwriteAnEarlierDrawUniform") {
         const wait_control control;
         control.invoke(gpu_fixture_command::require_sync_validation);

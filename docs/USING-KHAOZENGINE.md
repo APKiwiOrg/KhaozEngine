@@ -27760,13 +27760,12 @@ overload that forwards zero or one fence and throws `NotSupportedException` for 
 
 ### GPU timestamps without waiting
 
-The internal native Vulkan candidate reports `SupportsTimestamps` false and refuses timestamp
-pool creation and recording with `GpuTimestampRefusal.TimestampUnsupported`. Gate on the device
-capability before allocating pools or arming a final marker. Candidate graphics and compute
-pipelines retain a detached construction identity even with compiler capture disabled. The
-configuration digest stays unavailable until the native ABI exposes the effective settings. Capture
-requests and compiler report reads for either pipeline kind expose
-`GpuDiagnosticAvailabilityReason.BackendUnavailable` through the typed Vulkan feature refusal.
+The internal native Vulkan candidate supports timestamp pools and final-on-End on queues with
+usable timestamp counters. Candidate pipelines retain a detached construction identity even with
+compiler capture disabled. Request compiler capture in frozen headless settings and read the
+bounded report outside measured frames. On devices without the required Vulkan extension or
+feature, the report identifies the missing support. Vulkan refuses runtime invocation capture
+through the typed feature refusal.
 
 
 Gate timestamp collection on `GpuCapabilities.SupportsTimestamps`. It defaults to false. Native Vulkan

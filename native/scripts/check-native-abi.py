@@ -415,6 +415,16 @@ def check_gpu_call_layouts(include_root, target):
         "khaoz_gpu_texture_resolve_desc": (32, {
             "size": 0, "version": 4, "source": 8, "destination": 16, "preserve_source": 24,
         }),
+        "khaoz_gpu_compiler_read_counts": (32, {
+            "size": 0, "version": 4, "flags": 8, "executable_count": 12, "total_statistics": 16,
+            "refused_executable_index": 24, "refused_count": 28,
+        }),
+        "khaoz_gpu_device_diagnostic_info": (32, {
+            "size": 0, "version": 4, "driver_version": 8, "capture_flags": 12, "adapter_id": 16,
+        }),
+        "khaoz_gpu_pipeline_witness_desc": (24, {
+            "size": 0, "version": 4, "json": 8, "json_bytes": 16,
+        }),
     }
     checks = [
         '#include "khaoz/khaoz_gpu.h"',
@@ -447,6 +457,17 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(_Generic(&khaoz_gpu_pipeline_read_diagnostics, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, uint64_t, const khaoz_gpu_diagnostic_read_desc*, khaoz_gpu_diagnostic_read_result*, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-pipeline_read_diagnostics-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_pipeline_read_budgeted_diagnostics, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, uint64_t, const khaoz_gpu_diagnostic_read_desc*, '
+        'khaoz_gpu_diagnostic_read_result*, khaoz_gpu_compiler_read_counts*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-pipeline_read_budgeted_diagnostics-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_device_describe_diagnostics, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_device_diagnostic_info*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-device_describe_diagnostics-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_graphics_pipeline_create_v2, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, const khaoz_gpu_graphics_pipeline_desc*, '
+        'const khaoz_gpu_pipeline_witness_desc*, uint64_t*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-graphics_pipeline_create_v2-signature");',
     ]
     for record, (size, offsets) in layouts.items():
         checks.append(f'_Static_assert(sizeof({record}) == {size}, "gpu-refusal-layout: {record} size");')

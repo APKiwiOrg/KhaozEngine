@@ -15,21 +15,20 @@ namespace KhaozEngine.Tests.Gpu
     /// <summary>
     /// The Slang bundle resolve runs alongside the frozen D and D-prime programs, a frozen no-release mutant,
     /// and the bundled reasons and decision exports. Qualification compares the frozen GLSL and translated stages
-    /// at the submitted draws. After every frame the production and
-    /// D histories must be byte-identical in colour, state, stored visibility and stored depth, except on hardware
+    /// at the submitted draws. After every frame production and ordered D-prime must have byte-identical colour,
+    /// state, stored visibility and stored depth, except on hardware
     /// NVIDIA Direct3D 11, whose driver compiles unrelated confidence arithmetic differently whenever the visibility
     /// code changes, even on frame 0 where the check does not run. There finite colour, confidence, drift and swing
-    /// differences against D are printed as counts and maximum half steps. Their non-finite classes must match.
-    /// D's paired entries are diagnostic only. Locks,
+    /// differences against D-prime are printed as counts and maximum half steps. Their non-finite classes must match.
+    /// D-prime's paired entries are diagnostic only. Locks,
     /// R8 and depth stay exact on every device. Both exporting rigs
     /// must write production's locks and the same path words less the slow path's reasons. The mutant must differ,
     /// which shows the frames exercise the release. The exported paths must
     /// reach minimum counts of fast-path and range-skip pixels, so the identity is shown on the production program's
     /// own fast path and skip. This is the one proof that covers the lock gate (R1), the pass-one mask (R3-lite) and
     /// the range skip (R4) at the call site together.
-    /// <para>D prime uses the barrier-ordered lock release. The frozen D rig retains its original <c>precise</c>
-    /// lock release. On Metal, which lowered that helper as the barrier form computes, production's history must equal it
-    /// byte for byte every frame. Elsewhere the differences are printed only, since WARP and lavapipe divided by three
+    /// <para>The original D rig retains its <c>precise</c> lock release. On Metal the test requires its history to
+    /// equal production byte for byte every frame. Other backends report the differences because WARP and lavapipe divided by three
     /// where the barrier form multiplies by its rounded reciprocal.</para>
     /// <para>Two frame sets run. Random frames carry random colour with isolated ridges, two surfaces, random motion
     /// with background texels, moving R8 edges and random stored locks, a third of them exactly zero. Threshold frames

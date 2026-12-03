@@ -26,7 +26,7 @@ public sealed class PhysicsLeaseTests
         var members = new SupportFootprintMember[SupportFootprintResult.MaximumElements];
         var joins = new ulong[members.Length * SupportFootprintResult.JoinWordsFor(members.Length)];
         var evidence = read.QueryFootprint(world, request, members, joins);
-        Assert.Equal(CapsuleFeatureStatus.Complete, evidence.Status);
+        Assert.Equal(CapsuleFeatureStatus.Complete, evidence.Result.Status);
         read.AssertFootprintCurrent(world, evidence);
 
         var refused = Assert.Throws<PhysicsEvidenceCurrentnessException>(() => read.AssertFootprintCurrent(other, evidence));
@@ -34,6 +34,7 @@ public sealed class PhysicsLeaseTests
     }
 
     [NativeFact]
+    [Trait("Issue", "2051")]
     public void BorrowedFootprintCannotSurviveReacquisitionAtTheSameGeneration()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -47,7 +48,7 @@ public sealed class PhysicsLeaseTests
         var joins = new ulong[members.Length * SupportFootprintResult.JoinWordsFor(members.Length)];
         var retained = first.QueryFootprint(world, request, members, joins, QueryFilter.StaticsOnly);
         first.AssertFootprintCurrent(world, retained);
-        Assert.Null(retained.Lease);
+        Assert.Null(retained.Result.Lease);
         long generation = first.GeometryGeneration;
         first.Dispose();
 
@@ -60,6 +61,10 @@ public sealed class PhysicsLeaseTests
         Assert.IsType<ObjectDisposedException>(stale);
         Assert.Equal(PhysicsEvidenceCurrentnessFailure.WrongLease,
             Assert.IsType<PhysicsEvidenceCurrentnessException>(refusal).Reason);
+        var current = second.QueryFootprint(world, request, members, joins, QueryFilter.StaticsOnly);
+        second.AssertFootprintCurrent(world, current);
+        Assert.Equal(retained.Result, current.Result);
+        Assert.Equal(retained.Result.GetHashCode(), current.Result.GetHashCode());
     }
 
     [NativeFact]

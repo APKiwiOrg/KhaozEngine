@@ -81,7 +81,7 @@ public sealed class JoltDependentQueryAllocationTests
             using var borrowed = leases.AcquireTransientQueryLease();
             hitRay = world.Raycast(Vector3.UnitY, -Vector3.UnitY, 2, out ray, QueryFilter.StaticsOnly);
             hitSweep = world.SweepCapsule(probe, Pose.At(Vector3.UnitY), -Vector3.UnitY, 2, out sweep, QueryFilter.StaticsOnly);
-            footprint = new PhysicsFootprintRead(null, borrowed).QueryFootprint(world, request, members, joins);
+            footprint = new PhysicsFootprintRead(null, borrowed).QueryFootprint(world, request, members, joins).Result;
         }
 
         void AssertComplete()

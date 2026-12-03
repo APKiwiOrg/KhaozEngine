@@ -65,23 +65,18 @@ public readonly struct SupportFootprintResult
     public IPhysicsWorld? QueryWorld { get; }
     public IPhysicsWorld? SourceWorld { get; }
     public IPhysicsQueryLease? Lease { get; }
-    internal PhysicsBorrowedQueryLease BorrowedLease { get; }
-    internal PhysicsFootprintRead ReadInterval => new(Lease, BorrowedLease);
-
-    internal SupportFootprintResult BindLease(IPhysicsQueryLease? lease, PhysicsBorrowedQueryLease borrowed = default) =>
-        new(this, lease, borrowed);
-
-    private SupportFootprintResult(in SupportFootprintResult result, IPhysicsQueryLease? lease,
-        PhysicsBorrowedQueryLease borrowed)
-    {
-        this = result;
-        Lease = lease;
-        BorrowedLease = borrowed;
-    }
     public Vector3 Origin { get; }
     public long GeometryGeneration { get; }
     public SupportProposalVerdict AxisVerdict { get; }
     public SupportProposalVerdict FootVerdict { get; }
+
+    internal SupportFootprintResult BindLease(IPhysicsQueryLease? lease) => new(this, lease);
+
+    private SupportFootprintResult(in SupportFootprintResult result, IPhysicsQueryLease? lease)
+    {
+        this = result;
+        Lease = lease;
+    }
 
     SupportFootprintResult(CapsuleFeatureStatus status, int requiredElements)
     {

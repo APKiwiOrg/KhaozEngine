@@ -692,6 +692,8 @@ uses the engine's bounds index with a closed aperture.
 A prepared step or rebase stages the matching evidence before publishing the new generation. Footprint reads
 materialize support forms for selected placements on demand, so a warmed rebase can republish validated
 bounds without rebuilding every static's support geometry.
+The transient footprint read keeps its acquisition token alongside the public result. Continuity evidence
+retains both so a later lease over the same generation cannot authenticate an earlier read.
 
 Certified sweeps keep the 1 mm cap. Jolt footprint proposals include exact identity-box endpoint contact. Authored
 addresses are available to internal grading queries through a parallel output, with a separate selected

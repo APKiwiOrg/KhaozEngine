@@ -27427,8 +27427,9 @@ identical transcendental or denormal behavior across devices. Coverage kernels m
 position arithmetic as `precise`. External factories that have not implemented precision reject a precise
 request with `NotSupportedException` rather than silently ignoring it.
 
-Bundled compute uses default math. Slang graphics can opt in to
-[precise vertex math](SHADERS.md#precise-vertex-math).
+Slang programs can opt in to [precise compute math](SHADERS.md#precise-compute-math) or
+[precise vertex math](SHADERS.md#precise-vertex-math) in the manifest. Pass the loaded program to
+`CreateComputeShader(program)` or `CreateShaders(program)` to apply its per-stage policy.
 
 ### A shader source is compiled to SPIR-V once per process (17.37.0)
 

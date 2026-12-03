@@ -101,11 +101,13 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(stage, refusal.Stage);
         }
 
-        [Fact]
-        public void The_bundled_kernel_uses_compute_only_indices_and_all_three_group_axes()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void The_bundled_kernel_preserves_indices_group_axes_and_compile_policy(bool precise)
         {
             var liveness = new FakeMetalDeviceLiveness();
-            GpuComputeProgram program = ComputeProgram();
+            GpuComputeProgram program = ComputeProgram(precise);
             MetalMslProgram msl = MetalBundledProgram.Msl(program);
             Assert.Equal(new MetalMslStage(MetalShaderStage.Compute, "wideKernel", program.Compute.Msl), Assert.Single(msl.Stages));
 
@@ -141,6 +143,9 @@ namespace KhaozEngine.Tests.Gpu
                 "khaozengine.bundle-msl/1", GpuDiagnosticStatus.Available, null), stage.SourceSha256);
             Assert.Equal(GpuDiagnosticStatus.Unsupported, stage.ShaderArtifactSha256.Status);
             Assert.Contains("program=hand-built,variant=wide", identity.CompilerFlags);
+            Assert.Contains(precise ? ";fastMath=0;" : ";fastMath=1;", identity.CompilerFlags);
+            var ordinary = new MetalComputePipeline(liveness, ComputeShader(liveness, ComputeProgram(), msl), layouts, default);
+            Assert.Equal(!precise, identity.CodeGenerationSha256 == ordinary.ConstructionIdentity.CodeGenerationSha256);
         }
 
         [Theory]
@@ -201,7 +206,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(GpuShaderStages.Compute, refusal.Stage);
         }
 
-        static GpuComputeProgram ComputeProgram()
+        static GpuComputeProgram ComputeProgram(bool precise = false)
             => new("hand-built", "wide",
                 new GpuShaderStageCode("wideKernel", default, "kernel void wideKernel() {}", ""),
                 [
@@ -210,7 +215,7 @@ namespace KhaozEngine.Tests.Gpu
                     new GpuShaderBinding("Output", 1, 0, GpuResourceKind.StructuredBufferReadWrite, 15, 0),
                     new GpuShaderBinding("Image", 1, 1, GpuResourceKind.TextureReadWrite, 0, 1),
                     new GpuShaderBinding("Sampler", 1, 2, GpuResourceKind.Sampler, 0, 0),
-                ], 8, 4, 2);
+                ], 8, 4, 2, precise);
 
         static MetalComputeShader ComputeShader(FakeMetalDeviceLiveness liveness, GpuComputeProgram program, MetalMslProgram msl)
             => MetalBundledProgram.ComputeShader(liveness, new MetalCompiledStage(MetalShaderStage.Compute, default, default),

@@ -1089,8 +1089,9 @@ Direct3D 11 consumes DXBC, and there is no supported DXC path to DXBC, so Shader
 this backend at all. `SpirvLocalSize` still hand-parses the workgroup size out of the module, because D3D11
 takes it from the module while the seam's `IGpuComputeShader.ThreadGroupSize*` has to report it.
 
-A bundled graphics or compute program passes its build-time HLSL straight to the same FXC call from its
-Slang entry points. Bundled compute uses default math and reports the bundle's validated group dimensions.
+A bundled graphics or compute program passes its build-time HLSL and Slang entry points to the same FXC call.
+Bundled compute reports the bundle's validated group dimensions and applies IEEE strictness when the program
+requests [precise compute math](../docs/SHADERS.md#precise-compute-math).
 Its pipeline checks the HLSL registers against the layout rule. Read-only textures and structured buffers
 share the `t` sequence, and storage textures and writable structured buffers share `u`.
 [docs/SHADERS.md](../docs/SHADERS.md#loading-a-program) describes that path.

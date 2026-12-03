@@ -3,12 +3,15 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.D3D11;
 using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
 using Xunit;
@@ -95,6 +98,67 @@ public sealed class D3D11ComputePipelineLifetimeTests
         });
     }
 
+    [Fact]
+    public void Overlapping_bundled_compute_requests_use_policy_specific_bytecode_and_evidence()
+    {
+        var ordinary = LoadCompute("step", "wide", 8, 4, 2);
+        GpuComputeProgram precise = new(ordinary.Id, ordinary.Variant, ordinary.Compute, ordinary.Bindings,
+            ordinary.ThreadGroupSizeX, ordinary.ThreadGroupSizeY, ordinary.ThreadGroupSizeZ, preciseMath: true);
+        const uint strict = 0x00002000;
+        WithOverlappingCompiles(ordinary, precise, null, (first, second) =>
+        {
+            var defaultShader = Assert.IsType<D3D11ComputeShader>(first);
+            var preciseShader = Assert.IsType<D3D11ComputeShader>(second);
+            Assert.Equal(D3D11ShaderDebug.Optimized, CapturedFlags(defaultShader));
+            Assert.Equal(D3D11ShaderDebug.Optimized | strict, CapturedFlags(preciseShader));
+            var options = preciseShader.DiagnosticEvidence!.CodeGenerationOptions;
+            Assert.Contains(options, option => option.Key == "d3d.flags1" &&
+                option.Value == (D3D11ShaderDebug.Optimized | strict).ToString("X8", CultureInfo.InvariantCulture));
+        }, captureFlags: true);
+    }
+
+    static uint CapturedFlags(D3D11ComputeShader shader) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(shader.Bytecode.Span);
+
+    [Fact]
+    public void Bundled_compute_partitions_the_native_fxc_cache_by_effective_policy()
+    {
+        if (KhaozEngineD3D11.IsPlatformSupported)
+            RequireFxcPolicyAndCacheKeys();
+    }
+
+    [SupportedOSPlatform("windows")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void RequireFxcPolicyAndCacheKeys()
+    {
+        GpuComputeProgram precise = ComputePreciseMathGpuTests.Program(precise: true);
+        GpuComputeProgram ordinary = new(precise.Id, precise.Variant, precise.Compute, precise.Bindings,
+            precise.ThreadGroupSizeX, precise.ThreadGroupSizeY, precise.ThreadGroupSizeZ);
+        string directory = Path.Combine(Path.GetTempPath(), "ke-bundled-compute-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            const uint flags = D3D11ShaderDebug.Optimized;
+            var cache = new D3D11DxbcCache(directory);
+            var capture = new D3D11ShaderCompileDiagnostics();
+            using var scope = capture.Use();
+            var defaultCode = D3D11ShaderBuild.Compute(ordinary, flags, cache);
+            var preciseCode = D3D11ShaderBuild.Compute(precise, flags, cache);
+            Assert.NotEmpty(defaultCode.Dxbc);
+            Assert.NotEmpty(preciseCode.Dxbc);
+            var records = capture.GetRecords();
+            var defaultCompile = Assert.Single(records, record => record.FxcFlags == flags);
+            var preciseCompile = Assert.Single(records, record => record.FxcFlags == (flags | 0x00002000u));
+            Assert.Equal("cs_5_0", preciseCompile.FxcProfile);
+            Assert.Equal(precise.Compute.EntryPoint, preciseCompile.EntryPoint);
+            Assert.NotEqual(defaultCompile.SourceKey, preciseCompile.SourceKey);
+            Assert.Equal(defaultCode.Dxbc, cache.TryRead(defaultCompile.SourceKey));
+            Assert.Equal(preciseCode.Dxbc, cache.TryRead(preciseCompile.SourceKey));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
     static GpuComputeProgram LoadCompute(string id, string variant, uint x, uint y, uint z)
     {
         var bundle = new JsonObject
@@ -109,7 +173,7 @@ public sealed class D3D11ComputePipelineLifetimeTests
     }
 
     static void WithOverlappingCompiles(GpuComputeProgram firstProgram, GpuComputeProgram secondProgram,
-        Action<GpuComputeProgram>? onCompile, Action<IGpuComputeShader, IGpuComputeShader> verify)
+        Action<GpuComputeProgram>? onCompile, Action<IGpuComputeShader, IGpuComputeShader> verify, bool captureFlags = false)
     {
         Assert.Equal(firstProgram.Compute.Hlsl, secondProgram.Compute.Hlsl);
         Assert.Equal(firstProgram.Compute.EntryPoint, secondProgram.Compute.EntryPoint);
@@ -123,7 +187,7 @@ public sealed class D3D11ComputePipelineLifetimeTests
                 release.Task.GetAwaiter().GetResult();
             }
             onCompile?.Invoke(program);
-        });
+        }, captureFlags);
         var cache = new D3D11DxbcCache(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
         var compiler = native.CreateCompiler(cache);
         using var first = compiler.CreateComputeShader(firstProgram);
@@ -248,7 +312,8 @@ public sealed class D3D11ComputePipelineLifetimeTests
         public void Dispose() => Disposals++;
     }
 
-    internal sealed class BundledComputeCompilerApi(byte[] dxbc, Action<GpuComputeProgram>? onCompile = null) : ID3D11ShaderCompilerApi
+    internal sealed class BundledComputeCompilerApi(byte[] dxbc, Action<GpuComputeProgram>? onCompile = null,
+        bool captureFlags = false) : ID3D11ShaderCompilerApi
     {
         internal D3D11ShaderCompiler CreateCompiler(D3D11DxbcCache? cache = null) => new(new DeviceLiveness(), this, cache, D3D11ShaderDebug.Optimized,
             new(false, D3D11RecordMode.Deferred, false, false), null!);
@@ -261,9 +326,14 @@ public sealed class D3D11ComputePipelineLifetimeTests
 
         public D3D11CompiledCompute Compute(GpuComputeProgram program, uint flags, D3D11DxbcCache? cache)
         {
-            Assert.Equal(D3D11ShaderDebug.Optimized, flags);
             onCompile?.Invoke(program);
-            return new(dxbc, program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
+            byte[] bytes = dxbc;
+            if (captureFlags)
+            {
+                bytes = new byte[sizeof(uint)];
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes, flags);
+            }
+            return new(bytes, program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
         }
 
         public object CreateShader(byte[] code, D3D11ShaderStage stage)

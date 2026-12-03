@@ -135,7 +135,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         internal MetalComputeShader CreateComputeShader(GpuComputeProgram program)
         {
             MetalMslProgram msl = MetalBundledProgram.Msl(program);
-            MetalCompiledStage stage = CompileOnMacOs(msl, bundleProgramId: program.Id)[0];
+            MetalCompiledStage stage = CompileOnMacOs(msl, MetalBundledProgram.Options(program), bundleProgramId: program.Id)[0];
             try
             {
                 return MetalBundledProgram.ComputeShader(_liveness, stage, _tables.Canonical(msl.Table), program, _effective);

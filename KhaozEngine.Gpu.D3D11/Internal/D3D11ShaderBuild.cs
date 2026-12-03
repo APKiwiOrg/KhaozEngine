@@ -123,7 +123,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         {
             ArgumentNullException.ThrowIfNull(program);
             string tag = program.Variant.Length == 0 ? program.Id : program.Id + "/" + program.Variant;
-            byte[] dxbc = BundledStage(program.Compute, D3D11ShaderStage.Compute, flags, default, cache, tag);
+            byte[] dxbc = BundledStage(program.Compute, D3D11ShaderStage.Compute, flags, new(program.PreciseMath), cache, tag);
             return new D3D11CompiledCompute(dxbc, program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
         }
 

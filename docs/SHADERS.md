@@ -958,15 +958,27 @@ A manifest program with `"computePreciseMath": true` compiles its compute stage 
 `GpuComputeProgram.PreciseMath` alongside the reflected workgroup dimensions and binding table.
 An omitted manifest flag keeps the default compile settings.
 
+- Managed Vulkan declares `SignedZeroInfNanPreserve 32` before module creation. It refuses a precise
+  compute program with `GpuShaderPolicyUnsupportedException`, reason `FloatControlsUnavailable` and
+  stage `Compute` when the device lacks binary32 float controls. The C++ Vulkan candidate currently
+  refuses precise compute with the same exception and stage and reason `PreciseMathUnavailable`.
+- Metal compiles the bundled MSL with fast math off for a precise compute stage. It uses the stored
+  entry point and canonical Metal binding table, with the workgroup dimensions from the bundle.
+- Direct3D 11 compiles the bundled HLSL at `cs_5_0` with FXC `IeeeStrictness` for a precise compute
+  stage. The effective flags partition both in-flight compilation and the DXBC cache.
+
 ### Construction identity
 
 The construction identity of a pipeline built from a program records the bundled source in place of GLSL.
 Vulkan records the bundled SPIR-V (`khaozengine.bundle-spirv/1`) as the source, the SPIR-V handed to the
-driver (`spirv.bytes/1`) as the artifact, and the program id and variant in the compiler flags. A bundled
-compute pipeline records one `compute` stage with entry point `main` and all three workgroup dimensions.
+driver (`spirv.bytes/1`) as the artifact, and the program id and variant in the compiler flags. The
+per-device module cache keys on the bytes passed to the driver, including declared float controls for
+precise compute. A bundled compute pipeline records one `compute` stage with entry point `main` and all
+three workgroup dimensions.
 
 On Metal each stage's source digest is its bundled MSL (`khaozengine.bundle-msl/1`), the code-generation options
-are `frontend=khaozengine.shader-bundle/1` and the `msl.compile` pin, and the stage artifact stays
+are `frontend=khaozengine.shader-bundle/1` and the `msl.compile` pin, including the effective fast math
+setting for compute. The stage artifact stays
 `Unsupported`, because the runtime compile retains no native artifact. A bundled compute pipeline records one
 `compute` stage with the Slang entry point name, program id, variant and X, Y and Z workgroup dimensions.
 

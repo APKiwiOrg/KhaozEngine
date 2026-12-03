@@ -279,6 +279,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         {
             ArgumentNullException.ThrowIfNull(program);
             GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, program);
+            RequirePrecise(new GpuShaderCompileOptions(program.PreciseMath), GpuShaderStages.Compute);
             return VulkanComputeShader.FromSpirv(_modules, program);
         }
 

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
@@ -42,6 +44,7 @@ internal sealed unsafe class CppMetalDevice : IGpuDevice
             MaxStorageBufferRangeBytes = info.max_storage_buffer_range_bytes,
             MaxColorAttachments = (int)facts.max_color_attachments,
             MaxRenderTexture2DDimension = facts.max_render_texture_dimension,
+            AttachmentUsages = ImmutableDictionary<GpuPixelFormat, IReadOnlyList<GpuTextureUsage>>.Empty,
         };
         Diagnostics = new(facts.software_adapter != 0, facts.device_lost != 0 ? "Metal device lost" : null);
         Factory = new CppMetalFactory(this);

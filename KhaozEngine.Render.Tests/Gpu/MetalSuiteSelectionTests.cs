@@ -51,5 +51,8 @@ public sealed class MetalSuiteSelectionTests
         Assert.Equal(GpuSampleCounts.One, device.Capabilities.SupportedMsaaSampleCounts);
         Assert.Equal(0u, device.Capabilities.MaxRenderTexture2DDimension);
         Assert.Equal(0, device.Capabilities.MaxFragmentStorageBuffers);
+        var attachments = device.Capabilities.GetAttachmentUsages(GpuPixelFormat.R8G8B8A8UNorm);
+        Assert.NotNull(attachments);
+        Assert.Empty(attachments);
     }
 }

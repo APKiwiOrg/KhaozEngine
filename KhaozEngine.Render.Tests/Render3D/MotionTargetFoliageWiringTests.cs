@@ -138,15 +138,15 @@ public sealed class MotionTargetFoliageWiringTests
 
     static RecordingGpuCommandList.DrawBindings FoliageDraw(RecordingGpuCommandList cl) => Assert.Single(cl.Bindings,
         d => d.Pipeline is FakePipeline { Request: { } r }
-            && (r.VertexGlsl == ShaderSources.FoliageVert || r.VertexGlsl == ShaderSources.FoliageMotionVert));
+            && r.Program?.Id is "foliage.lit" or "foliage.opaque" or "foliage.lit-motion" or "foliage.opaque-motion");
 
     [Theory]
-    [InlineData(4, 4, false, "FoliageMotion")]
-    [InlineData(5, 5, false, "FoliageMotionVisibility")]
-    [InlineData(8, 5, false, "FoliageMotionVisibility")]
-    [InlineData(4, 4, true, "FoliageOpaqueMotion")]
-    [InlineData(5, 5, true, "FoliageOpaqueMotionVisibility")]
-    [InlineData(8, 5, true, "FoliageOpaqueMotionVisibility")]
+    [InlineData(4, 4, false, "foliage.lit-motion")]
+    [InlineData(5, 5, false, "foliage.lit-motion/visibility4")]
+    [InlineData(8, 5, false, "foliage.lit-motion/visibility4")]
+    [InlineData(4, 4, true, "foliage.opaque-motion")]
+    [InlineData(5, 5, true, "foliage.opaque-motion/visibility4")]
+    [InlineData(8, 5, true, "foliage.opaque-motion/visibility4")]
     public void TheFoliageDrawBindsItsVariantAndTheMotionBlockAtSetTwoOnlyWhileTemporal(
         int maxColorAttachments, int outputs, bool opaque, string program)
     {
@@ -158,7 +158,7 @@ public sealed class MotionTargetFoliageWiringTests
         {
             RecordingGpuCommandList.DrawBindings draw = FoliageDraw(off);
             FakeGraphicsPipelineRequest request = ((FakePipeline)draw.Pipeline!).Request!.Value;
-            Assert.Equal(opaque ? "FoliageOpaque" : "Foliage", MotionTargetPrograms.Name(request));
+            Assert.Equal(opaque ? "foliage.opaque" : "foliage.lit", request.ProgramId);
             MotionTargetPrograms.AssertLayout(request, 3);
             Assert.Equal(2, request.Description.ResourceLayouts.Length);
             Assert.Equal(new uint[] { 0, 1 }, draw.Sets.Keys.Order().ToArray());
@@ -171,7 +171,7 @@ public sealed class MotionTargetFoliageWiringTests
         {
             RecordingGpuCommandList.DrawBindings draw = FoliageDraw(on);
             FakeGraphicsPipelineRequest request = ((FakePipeline)draw.Pipeline!).Request!.Value;
-            Assert.Equal(program, MotionTargetPrograms.Name(request));
+            Assert.Equal(program, request.ProgramId);
             MotionTargetPrograms.AssertLayout(request, outputs);
             Assert.Equal(3, request.Description.ResourceLayouts.Length);
             Assert.Equal(new uint[] { 0, 1, 2 }, draw.Sets.Keys.Order().ToArray());

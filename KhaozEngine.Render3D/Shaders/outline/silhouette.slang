@@ -59,8 +59,12 @@ SilhouetteVaryings vertexMain(SilhouetteVertex input)
 [shader("fragment")]
 SilhouetteTargets fragmentMain([[vk::location(0)]] float3 worldPosition : TEXCOORD0)
 {
+    SilhouetteTargets rejected = {};
     if (Draw.Params.y > 0.5 && interiorCut(InteriorCut, Draw.InteriorCutWindow, Draw.InteriorCutHeights, worldPosition))
+    {
         discard;
+        return rejected;
+    }
 
     SilhouetteTargets output;
     output.color = Draw.Color;

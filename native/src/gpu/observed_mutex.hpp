@@ -24,6 +24,7 @@ class observed_mutex {
     static_assert(std::atomic<event>::is_always_lock_free);
 
     void signal(event value) noexcept {
+        // An inactive observer costs one relaxed load and branch.
         if (event_.load(std::memory_order_relaxed) != event::observing)
             return;
         std::lock_guard lock(observation_mutex_);
@@ -35,8 +36,9 @@ class observed_mutex {
 
     std::atomic<event> event_{event::inactive};
     std::mutex observation_mutex_;
-    std::condition_variable observation_changed_;
     std::mutex mutex_;
+    // Atomic wait and notify import a synchronization API set outside the Windows runtime floor.
+    std::condition_variable observation_changed_;
 };
 
 } // namespace khaoz::gpu

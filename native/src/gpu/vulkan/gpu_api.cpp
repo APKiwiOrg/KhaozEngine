@@ -1,6 +1,7 @@
 #include "device_open.hpp"
 #include "dispatch.hpp"
 
+#include <cstring>
 #include <limits>
 
 using namespace khaoz::gpu;
@@ -8,18 +9,43 @@ using khaoz::vulkan::deliver_validation_on_exit;
 using khaoz::vulkan::device_for;
 using khaoz::vulkan::with_owner;
 
+namespace {
+
+struct device_creation {
+    const khaoz_gpu_device_desc& desc;
+    uint32_t frames_in_flight;
+};
+
+device_creation creation_request(const khaoz_gpu_device_desc* input) {
+    uint32_t size{};
+    if (input != nullptr)
+        std::memcpy(&size, input, sizeof(size));
+    if (size != sizeof(khaoz_gpu_device_desc_v2))
+        return {descriptor(input), khaoz::vulkan::default_frames_in_flight};
+
+    if (input->version != KHAOZ_GPU_DESCRIPTOR_VERSION)
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_DESCRIPTOR, "Invalid GPU device descriptor version");
+    khaoz_gpu_device_desc_v2 extended{};
+    std::memcpy(&extended, input, sizeof(extended));
+    if (!khaoz::vulkan::valid_frames_in_flight(extended.frames_in_flight) || extended.reserved != 0)
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Invalid GPU device frame settings");
+    return {*input, extended.frames_in_flight};
+}
+
+} // namespace
+
 void khaoz::vulkan::device::require_call(khaoz_gpu_handle owner) {
     gpu::validation_delivery::require_outside(owner);
     std::lock_guard lock(mutex);
     require_live();
 }
 
-khaoz_gpu_handle khaoz::vulkan::open_gpu_device(const khaoz_gpu_device_desc& request, uint32_t diagnostic_features) {
+khaoz_gpu_handle khaoz::vulkan::open_gpu_device(const khaoz_gpu_device_desc& request, device_open_options options) {
     if (request.validation > abi_u32(KHAOZ_GPU_VALIDATION_PROBE)) {
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Unknown GPU validation mode");
     }
-    auto device = std::make_shared<khaoz::vulkan::device>();
-    device->freeze_pipeline_diagnostics(diagnostic_features);
+    auto device = std::make_shared<khaoz::vulkan::device>(options.frames_in_flight);
+    device->freeze_pipeline_diagnostics(options.diagnostic_features);
     device->open(request);
     device->deliver_validation();
     std::lock_guard lock(device->mutex);
@@ -32,7 +58,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* des
                                                 khaoz_gpu_refusal* refusal) {
     return call(refusal, [&] {
         output(id) = 0;
-        *id = khaoz::vulkan::open_gpu_device(descriptor(desc), 0);
+        const auto [request, frames_in_flight] = creation_request(desc);
+        *id = khaoz::vulkan::open_gpu_device(request, {.frames_in_flight = frames_in_flight});
     });
 }
 

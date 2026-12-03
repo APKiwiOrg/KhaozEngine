@@ -62,13 +62,16 @@ WaterVaryings clipmapVertex(ClipmapVertex input)
 }
 
 
-float4 surfaceOutput(WaterFragmentInputs data, float bedDepth, WaterSurfaceFrame frame)
+bool trySurfaceOutput(WaterFragmentInputs data, float bedDepth, WaterSurfaceFrame frame, out float4 surface)
 {
     WaterSurfaceLighting lighting = waterSurfaceLighting(Water, BathyTex, BathySamp, data, bedDepth, frame);
     if (Water.ColumnExtinction.w > 0.5)
-        return waterColumnOutput(Water, WaterLitFrame, Atmosphere, AtmoSkyView, AtmoSkySampler,
+    {
+        surface = waterColumnOutput(Water, WaterLitFrame, Atmosphere, AtmoSkyView, AtmoSkySampler,
             ColumnShadowAtlas, ColumnShadowSampler, ColumnSceneColor, data, lighting);
-    return waterSurfaceOutput(Water, Atmosphere, AtmoSkyView, AtmoSkySampler, data.world, bedDepth, lighting);
+        return true;
+    }
+    return tryWaterSurfaceOutput(Water, Atmosphere, AtmoSkyView, AtmoSkySampler, data.world, bedDepth, lighting, surface);
 }
 
 [shader("fragment")]
@@ -77,7 +80,13 @@ float4 surfaceFragment(WaterVaryings input) : SV_Target0
     WaterFragmentInputs data = prepareWaterFragment(Water, BathyTex, BathySamp, OceanMap, OceanSamp, DepthTex, input);
     float bedDepth = opticalBedDepth(Water, OpticsTex, data.world, data.legacyDepth);
     WaterSurfaceFrame frame = prepareWaterSurfaceFrame(Water, Atmosphere, AtmoSkyView, AtmoSkySampler, data);
-    return surfaceOutput(data, bedDepth, frame);
+    float4 surface;
+    if (!trySurfaceOutput(data, bedDepth, frame, surface))
+    {
+        discard;
+        return float4(0.0);
+    }
+    return surface;
 }
 
 [shader("fragment")]
@@ -85,11 +94,24 @@ float4 triangleFragment(WaterVaryings input) : SV_Target0
 {
     WaterFragmentInputs data = prepareWaterFragment(Water, BathyTex, BathySamp, OceanMap, OceanSamp, DepthTex, input);
     WaterSurfaceFrame frame = prepareWaterSurfaceFrame(Water, Atmosphere, AtmoSkyView, AtmoSkySampler, data);
-    if (isnan(data.groundDepth)) discard;
+    if (isnan(data.groundDepth))
+    {
+        discard;
+        return float4(0.0);
+    }
 
     float bedDepth;
     if (!tryTriangleOpticalBedDepth(OpticsTex, Water.OpticsRect, Water.OpticsParams, data.world, bedDepth))
+    {
         discard;
+        return float4(0.0);
+    }
 
-    return surfaceOutput(data, bedDepth, frame);
+    float4 surface;
+    if (!trySurfaceOutput(data, bedDepth, frame, surface))
+    {
+        discard;
+        return float4(0.0);
+    }
+    return surface;
 }

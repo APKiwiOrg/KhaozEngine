@@ -43,7 +43,7 @@ flushes are safe. Calling it before `Begin` or after `End` throws `InvalidOperat
   with a bool for a caller that wants to detect that case
   ([#88](https://github.com/APKiwiOrg/KhaozEngine/issues/88)). A negative zoom is a mirror rather than a
   degeneracy and still converts exactly.
-- `Texture2D` - GPU texture. PNG load via StbImageSharp. Dispose drains the device (`WaitForIdle`) before
+- `Texture2D` - GPU texture. Image loading uses `ImageRgba`. Dispose drains the device (`WaitForIdle`) before
   freeing the handle when the texture carries a device reference (every engine loader: `LoadTexture`,
   `RenderToTexture`, `SpriteFont`'s atlas), since a queued upload may still reference it. A texture obtained
   via the public `Wrap(...)` factory has no device to hand it, so it disposes immediately.
@@ -111,9 +111,44 @@ flushes are safe. Calling it before `Begin` or after `End` throws `InvalidOperat
   The callback still must not dispose them itself, because the recorded command list names them until that
   submit.
 
-The GPU backend stays behind `KhaozEngine.Gpu`; this package has no direct graphics-backend reference (deps:
-`KhaozEngine.Gpu` + `KhaozEngine.Windowing` + StbTrueTypeSharp/StbImageSharp). Windowing/input come from
-`KhaozEngine.Windowing` (`AppWindow`, Silk.NET windowing, GLFW natives bundled per-RID - no SDL2/brew).
+The graphics backend stays behind `KhaozEngine.Gpu`. Windowing and input come from
+`KhaozEngine.Windowing` (`AppWindow`, Silk.NET windowing and GLFW natives bundled per RID).
+
+## Visual image decoding
+
+`ImageRgba.Load` and `Decode` read JPEG, PNG, BMP, TGA, PSD, GIF and HDR into tightly packed, top-left,
+straight RGBA8. The native stb_image codec is the default on `osx-arm64`, `win-x64`, `linux-x64`
+and `linux-arm64`. Other RIDs default to StbImageSharp. Set `KE_RUNTIME_IMAGE_CODEC` to `managed` or
+`native` before the first decode or codec-specific budget preflight. The selection freezes at that
+point and is shared by texture, material, startup icon and
+[report preview](../KhaozEngine.BugReports.Client/README.md#report-previews) paths, including decodes on
+workers and before window or graphics initialization.
+The native codec decodes flat and run-length encoded Radiance RGBE. The managed codec decodes
+run-length encoded Radiance RGBE and reports `ImageDecodeException` with
+`ImageDecodeStatus.Unsupported` for flat scanlines.
+
+`DecodeBounded` checks PNG and JPEG headers, pixel counts and peak allowance before pixel decode.
+For PNG it validates each chunk through a complete IEND. It returns `ImageDecodeStatus.Invalid` for
+a chunk length beyond the available bytes or a missing IEND. Bytes after IEND are ignored.
+The shared demand bounds both providers using PNG depth, colour type and interlace, or JPEG frame
+type and component sampling. Native ignores data beyond the exact inflated PNG rows, even an
+invalid DEFLATE remainder. The managed comparator counts the inflated length before decoding and
+needs room for any surplus. Composed loads evaluate against their fixed ceiling and reuse that
+demand after reserving it against the current balance. JPEG adds the fixed workspace reserve to the caller's allowance.
+A budget below the demand returns `ImageDecodeStatus.CapacityExceeded`. A budget between the former
+header estimate and this working-set bound now returns that status on both providers, because the
+decoder's live allocations need that much. CgBI PNG and JPEG frame types
+the decoder cannot read return `ImageDecodeStatus.Unsupported`. See
+[decode gates](../docs/CAPACITY-DEMAND.md#decode-gates) for the byte model. An unavailable or
+incompatible native library reports
+`ImageDecodeStatus.BackendUnavailable` and structured `BackendFailure` details through `ImageDecodeException`
+for `Load`, `Decode` and report JPEG previews, or `ImageDecodeRefusal` for `DecodeBounded`.
+Three composed boundaries keep the same `BackendFailure` record. The ordinary glTF material loaders rethrow
+the `ImageDecodeException` itself, as the byte import exception contract in the
+[Render3D README](../KhaozEngine.Render3D/README.md) describes. The strict glTF loader carries it on
+`GltfDecodeRefusal`, see [strict decoder capacity](../KhaozEngine.Render3D/README.md#strict-decoder-capacity).
+The [map adapter](../KhaozEngine.MapDoc.Render3D/README.md) carries it on map material, tier, prepared-input
+and residency results. Callers above those boundaries apply their own failure policy.
 
 ## `TextHelper` - pixel-snapped UI text
 

@@ -118,6 +118,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             try
             {
+                using var audit = VulkanTestAudit.WithPump(instance.Messenger?.Pump);
                 return CreateOn(lease, vk, instance, surfaces, surface, window, settings, profile);
             }
             catch (Exception error) when (settings is not null)
@@ -253,7 +254,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     // anything about a resource sits above them in device-free types, which is what lets the
                     // usage derivation, the eager view set, the resting layouts, the staging arithmetic and the
                     // sampler mapping all run under dotnet test with no loader.
-                    new VulkanResourceApi(vk, device, loss, liveness),
+                    new VulkanResourceApi(vk, device, loss, liveness, features.ImageCubeArray,
+                        new VulkanImageAdmission(vk, handles[chosen])),
                     new VulkanSetupSink(vk),
                     // THE DESCRIPTOR SEAM (row 10), a pure driver-call adapter for the same reason the two above
                     // are: the type mapping, the content dedup, the pool sizing, the per-type accounting and the
@@ -368,7 +370,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 samplerAnisotropy: features.SamplerAnisotropy,
                 fillModeNonSolid: features.FillModeNonSolid,
                 depthClamp: features.DepthClamp,
-                independentBlend: features.IndependentBlend);
+                independentBlend: features.IndependentBlend,
+                imageCubeArray: features.ImageCubeArray);
 
             var features2 = new PhysicalDeviceFeatures2(
                 sType: StructureType.PhysicalDeviceFeatures2,

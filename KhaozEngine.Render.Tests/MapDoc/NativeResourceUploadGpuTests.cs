@@ -167,11 +167,14 @@ public sealed class NativeResourceUploadGpuTests
         return count;
     }
 
-    static SceneResourceHandle Publish(NativeUploadTestScene host, SceneUploadData data)
+    static SceneResourceHandle Publish(NativeUploadTestScene host, SceneUploadData data) =>
+        Publish(host.Scene, host.Device, data);
+
+    internal static SceneResourceHandle Publish(Scene3D scene, IGpuDevice device, SceneUploadData data)
     {
-        using var upload = host.Scene.PrepareResourceUpload(data, new NativeUploadReservation(host.Scene.MeasureResourceUpload(data)));
+        using var upload = scene.PrepareResourceUpload(data, new NativeUploadReservation(scene.MeasureResourceUpload(data)));
         upload.Advance(long.MaxValue);
-        host.Device.WaitForIdle();
+        device.WaitForIdle();
         Assert.True(upload.Ready);
         return upload.Publish();
     }

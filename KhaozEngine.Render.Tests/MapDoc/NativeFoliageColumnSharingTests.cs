@@ -4,8 +4,10 @@ using System.Linq;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
 using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Render3D;
+using KhaozEngine.Render3D;
 using KhaozEngine.Terrain;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
@@ -36,6 +38,49 @@ public sealed partial class NativeMapFoliageTests
         public int Count => columns.Count;
         public GroundCoverInstanceColumns Columns => columns;
     }
+
+    [Fact]
+    public void Columns_PublishedDrawKeepsItsAnchorAndInstanceStreamUntilRetirement()
+    {
+        using var host = new NativeUploadTestScene();
+        var scene = host.Scene;
+        var anchor = new RenderAnchor(19, 5, 11);
+        var origin = new Vector3(8, 2, -3);
+        scene.RenderOrigin = origin;
+        scene.Camera.Target = new(anchor.X, anchor.Y, anchor.Z);
+        var mesh = scene.LoadMesh(NativeResourceUploadTests.Triangle());
+        var source = new SceneFoliageSource(anchor, new[] { Matrix4x4.CreateTranslation(.5f, .375f, -.25f) },
+            new[] { .1f }, new[] { 0 }, new SceneFoliageModelBinding[] { new("blade", new[] { mesh }, default, false) },
+            SceneFoliageTransformSpace.AnchorLocal);
+        var handle = NativeResourceUploadTests.Publish(scene, new(null, null, source, default));
+        using var commands = host.Device.Factory.CreateCommandList();
+        using var recording = new RecordingGpuCommandList(commands) { CaptureBindings = true, CapturePayloads = true };
+
+        scene.Begin();
+        Assert.Equal(1, scene.DrawPreparedFoliage(handle, Vector3.Zero, new(), anchor, shadows: false));
+        host.Render(recording, commands);
+        var draw = Assert.Single(recording.Bindings, binding => binding.Pipeline is FakePipeline { Request: { } request }
+            && request.Program?.Id == "foliage.prepared-opaque");
+        var anchorSet = Assert.IsType<FakeResourceSet>(draw.Sets[2].Set);
+        var buffer = Assert.IsType<FakeBuffer>(anchorSet.Bound("SceneAnchor"));
+        var anchorUpload = Assert.Single(recording.Uploads, upload => ReferenceEquals(upload.Buffer, buffer));
+        var bytes = Assert.IsType<byte[]>(anchorUpload.Data);
+        var absolute = new Vector3(anchor.X, anchor.Y, anchor.Z);
+        Assert.Equal(new Vector4(absolute - origin, 0), MemoryMarshal.Read<Vector4>(bytes));
+        Assert.Equal(new Vector4(absolute, 0), MemoryMarshal.Read<Vector4>(bytes.AsSpan(16)));
+        Assert.Equal(0, scene.LastFoliageStats.InstanceUploadBytes);
+        var stream = Assert.IsType<FakeBuffer>(draw.VertexBuffers[1]);
+
+        scene.ReleaseResource(handle);
+        Assert.False(anchorSet.Disposed);
+        Assert.False(buffer.Disposed);
+        Assert.False(stream.Disposed);
+        for (int i = 0; i < GpuRetireQueue.DefaultFrameDelay; i++) scene.Begin();
+        Assert.True(anchorSet.Disposed);
+        Assert.True(buffer.Disposed);
+        Assert.True(stream.Disposed);
+    }
+
     [Fact]
     public void Columns_BoundsAndDependencyDigestMatchTheFullEightCornerHandoff()
     {

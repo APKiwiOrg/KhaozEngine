@@ -51,33 +51,42 @@ void main() {
 }
 ";
 
-    internal TemporalVisibilityProbe()
+    internal TemporalVisibilityProbe(Action<IGpuDevice>? beforeShader = null)
     {
-        IGpuResourceFactory f = Device.Factory;
-        _output = Own(f.CreateTexture(GpuTextureDescription.Texture2D(4, 1, GpuPixelFormat.R32Float,
-            GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled)));
-        _framebuffer = Own(f.CreateFramebuffer(null, _output));
-        _uniforms = Own(f.CreateBuffer(new GpuBufferDescription(112, GpuBufferUsage.UniformBuffer)));
-        var elements = new List<GpuResourceLayoutElement>();
-        foreach (string name in new[] { "SceneDepth", "MotionTex", "PrevDepth", "KeyShadowVisibility", "PreviousKeyShadowVisibility" })
-            elements.Add(new(name, GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment));
-        elements.Add(new("LinearClamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment));
-        elements.Add(new("Probe", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment));
-        _layout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(elements.ToArray())));
-        IGpuShaderSet shaders = Own(f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
-            "#version 450\n" + Header + ShaderSources.TemporalCommonGlsl + ShaderSources.TemporalResolveTuningGlsl
-            + ShaderSources.TemporalVisibilityMaskGlsl + ShaderSources.TemporalVisibilityGlsl + Main));
-        _pipeline = Own(f.CreateGraphicsPipeline(new GpuPipelineDescription
+        try
         {
-            BlendAttachments = [GpuBlendAttachment.OverrideBlend],
-            DepthStencil = GpuDepthStencilState.Disabled,
-            Rasterizer = new(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, false, false),
-            Topology = GpuPrimitiveTopology.TriangleList,
-            ResourceLayouts = [_layout],
-            ShaderSet = shaders,
-            VertexLayouts = [],
-            Outputs = _framebuffer.Outputs,
-        }));
+            IGpuResourceFactory f = Device.Factory;
+            _output = Own(f.CreateTexture(GpuTextureDescription.Texture2D(4, 1, GpuPixelFormat.R32Float,
+                GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled)));
+            _framebuffer = Own(f.CreateFramebuffer(null, _output));
+            _uniforms = Own(f.CreateBuffer(new GpuBufferDescription(112, GpuBufferUsage.UniformBuffer)));
+            var elements = new List<GpuResourceLayoutElement>();
+            foreach (string name in new[] { "SceneDepth", "MotionTex", "PrevDepth", "KeyShadowVisibility", "PreviousKeyShadowVisibility" })
+                elements.Add(new(name, GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment));
+            elements.Add(new("LinearClamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment));
+            elements.Add(new("Probe", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment));
+            _layout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(elements.ToArray())));
+            beforeShader?.Invoke(Device);
+            IGpuShaderSet shaders = Own(f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
+                "#version 450\n" + Header + ShaderSources.TemporalCommonGlsl + ShaderSources.TemporalResolveTuningGlsl
+                + ShaderSources.TemporalVisibilityMaskGlsl + ShaderSources.TemporalVisibilityGlsl + Main));
+            _pipeline = Own(f.CreateGraphicsPipeline(new GpuPipelineDescription
+            {
+                BlendAttachments = [GpuBlendAttachment.OverrideBlend],
+                DepthStencil = GpuDepthStencilState.Disabled,
+                Rasterizer = new(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, false, false),
+                Topology = GpuPrimitiveTopology.TriangleList,
+                ResourceLayouts = [_layout],
+                ShaderSet = shaders,
+                VertexLayouts = [],
+                Outputs = _framebuffer.Outputs,
+            }));
+        }
+        catch
+        {
+            GpuFixtureRollback.Release(_gpu, _owned);
+            throw;
+        }
     }
 
     T Own<T>(T resource) where T : IDisposable { _owned.Add(resource); return resource; }

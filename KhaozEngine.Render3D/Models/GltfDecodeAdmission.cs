@@ -10,11 +10,26 @@ using KhaozEngine.Render2D;
 
 namespace KhaozEngine.Render3D;
 
-public enum GltfDecodeStatus { Invalid, Unsupported, CapacityExceeded }
-public sealed class GltfDecodeRefusal(GltfDecodeStatus status, string detail) : Exception(detail)
+public enum GltfDecodeStatus { Invalid, Unsupported, CapacityExceeded, BackendUnavailable }
+public sealed class GltfDecodeRefusal : Exception
 {
-    public GltfDecodeStatus Status { get; } = status;
+    public GltfDecodeRefusal(GltfDecodeStatus status, string detail) : base(detail) => Status = status;
+
+    internal GltfDecodeRefusal(ImageDecodeRefusal image) : base(image.Message, image)
+    {
+        Status = image.Status switch
+        {
+            ImageDecodeStatus.Unsupported => GltfDecodeStatus.Unsupported,
+            ImageDecodeStatus.CapacityExceeded => GltfDecodeStatus.CapacityExceeded,
+            ImageDecodeStatus.BackendUnavailable => GltfDecodeStatus.BackendUnavailable,
+            _ => GltfDecodeStatus.Invalid,
+        };
+        BackendFailure = image.BackendFailure;
+    }
+
+    public GltfDecodeStatus Status { get; }
     public GltfDecodeCapacity? Capacity { get; init; }
+    public NativeImageBackendFailure? BackendFailure { get; }
 }
 
 public readonly record struct GltfAccessorFact(int Count, int ComponentBytes, int Components, int Stride);
@@ -39,12 +54,23 @@ public sealed class GltfDecodeAdmission
     public IReadOnlyList<GltfAccessorFact> Accessors { get; }
     public IReadOnlyList<ImageDecodeInfo> Images { get; }
 
+    readonly GltfImageDemands _imageDemands;
+
+    internal ImageDecodeDemand ImageDemand(int imageIndex)
+    {
+        if (!_imageDemands.TryGetValue(imageIndex, out var evaluated))
+            throw Invalid("Material image index was not evaluated.");
+        return evaluated;
+    }
+
     GltfDecodeAdmission(bool allowed, long peak, long owned = 0, long corners = 0, long indices = 0,
-        int parts = 0, GltfAccessorFact[]? accessors = null, ImageDecodeInfo[]? images = null, GltfDecodeCapacity? capacity = null)
+        int parts = 0, GltfAccessorFact[]? accessors = null, ImageDecodeInfo[]? images = null, GltfDecodeCapacity? capacity = null,
+        GltfImageDemands imageDemands = default)
     {
         Allowed = allowed; Capacity = capacity; PeakBytes = peak; OwnedBytes = owned;
         ExpandedVertexReferences = corners; IndexCount = indices; PartCount = parts;
         Accessors = Array.AsReadOnly(accessors ?? []); Images = Array.AsReadOnly(images ?? []);
+        _imageDemands = imageDemands;
     }
 
     public static GltfDecodeAdmission Measure(ReadOnlyMemory<byte> glb, GltfDecodeBudget budget)
@@ -54,7 +80,7 @@ public sealed class GltfDecodeAdmission
         try { return Scan(glb, budget); }
         catch (GltfDecodeRefusal ex) when (ex.Status == GltfDecodeStatus.CapacityExceeded) { return new(false, long.MaxValue, capacity: ex.Capacity); }
         catch (OverflowException) { return new(false, long.MaxValue); }
-        catch (ImageDecodeRefusal ex) { throw new GltfDecodeRefusal((GltfDecodeStatus)ex.Status, ex.Message); }
+        catch (ImageDecodeRefusal ex) { throw new GltfDecodeRefusal(ex); }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or ArgumentOutOfRangeException or FormatException)
         { throw new GltfDecodeRefusal(GltfDecodeStatus.Invalid, "Invalid binary glTF metadata: " + ex.Message); }
     }
@@ -69,7 +95,7 @@ public sealed class GltfDecodeAdmission
         long remaining = budget.RemainingBytes;
         if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxPeakBytes.1", "MaxPeakBytes", budget.Limits.MaxPeakBytes - remaining, metadata, budget.Limits.MaxPeakBytes, metadata > remaining, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) return new(false, metadata, capacity: new(nameof(GltfDecodeLimits.MaxPeakBytes),
             (decimal)budget.Limits.MaxPeakBytes - remaining + metadata, budget.Limits.MaxPeakBytes));
-        using var json = JsonDocument.Parse(jsonBytes);
+        using var json = JsonDocument.Parse(jsonBytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
         JsonElement root = json.RootElement;
         if (root.GetProperty("asset").GetProperty("version").GetString() != "2.0")
             throw new GltfDecodeRefusal(GltfDecodeStatus.Unsupported, "Only glTF 2.0 is supported.");
@@ -145,8 +171,9 @@ public sealed class GltfDecodeAdmission
         if (corners == 0) throw Invalid("glTF has no triangles.");
         if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxVertices.2", "MaxVertices", 0, corners, budget.Limits.MaxVertices, corners > budget.Limits.MaxVertices, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) throw Refused(nameof(GltfDecodeLimits.MaxVertices), corners, budget.Limits.MaxVertices);
         if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxIndices.1", "MaxIndices", 0, indices, budget.Limits.MaxIndices, indices > budget.Limits.MaxIndices, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) throw Refused(nameof(GltfDecodeLimits.MaxIndices), indices, budget.Limits.MaxIndices);
-        long pixels = 0, encodedImages = 0;
+        long pixels = 0, encodedImages = 0, imageScratch = 0;
         var images = new List<ImageDecodeInfo>();
+        var imageDemands = new GltfImageDemands();
         foreach (int id in materials)
         {
             if (id < 0) continue;
@@ -165,31 +192,47 @@ public sealed class GltfDecodeAdmission
             3L * (Unsafe.SizeOf<MeshWeldKey>() + 20) + 128);
         long arrayHeaders = checked(24L * (64 + 32L * materials.Count + 10L * facts.Length + nodeCount + 3L * images.Count));
         long peak = checked(metadata + owned + corners * (256 + weldPerCorner) + indices * 16 +
-            nodeCount * 64L + pixels * 8 + encodedImages * 2 + arrayHeaders);
+            nodeCount * 64L + imageScratch + encodedImages + arrayHeaders + imageDemands.WorkspaceBytes);
         remaining = budget.RemainingBytes;
         return new(!DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxPeakBytes.2", "MaxPeakBytes", budget.Limits.MaxPeakBytes - remaining, peak, budget.Limits.MaxPeakBytes, !(peak <= remaining), CapacityDemandLifetime.Transient, allowanceSource: budget.Limits), peak, owned, corners, indices, materials.Count, facts, images.ToArray(),
-            !DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxPeakBytes.3", "MaxPeakBytes", budget.Limits.MaxPeakBytes - remaining, peak, budget.Limits.MaxPeakBytes, !(peak <= remaining), CapacityDemandLifetime.Transient, allowanceSource: budget.Limits) ? null : new(nameof(GltfDecodeLimits.MaxPeakBytes), (decimal)budget.Limits.MaxPeakBytes - remaining + peak, budget.Limits.MaxPeakBytes));
+            !DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxPeakBytes.3", "MaxPeakBytes", budget.Limits.MaxPeakBytes - remaining, peak, budget.Limits.MaxPeakBytes, !(peak <= remaining), CapacityDemandLifetime.Transient, allowanceSource: budget.Limits) ? null : new(nameof(GltfDecodeLimits.MaxPeakBytes), (decimal)budget.Limits.MaxPeakBytes - remaining + peak, budget.Limits.MaxPeakBytes), imageDemands);
 
         void AddImage(JsonElement material, string channel)
         {
             if (!material.TryGetProperty(channel, out var texture)) return;
             int textureId = texture.GetProperty("index").GetInt32();
-            var image = root.GetProperty("images")[root.GetProperty("textures")[textureId].GetProperty("source").GetInt32()];
-            ReadOnlyMemory<byte> content;
-            if (image.TryGetProperty("uri", out var uri)) content = DataUri(uri.GetString()!);
-            else
-            {
-                var view = views[image.GetProperty("bufferView").GetInt32()];
-                content = Buffer(root, view.GetProperty("buffer").GetInt32(), binary)
-                    .Slice(Int(view, "byteOffset", 0), view.GetProperty("byteLength").GetInt32());
-            }
-            ImageDecodeInfo info = ImageDecodeAdmission.Probe(content.Span);
+            var selected = root.GetProperty("textures")[textureId];
+            if (selected.TryGetProperty("extensions", out var overrides) &&
+                (overrides.TryGetProperty("EXT_texture_webp", out _) ||
+                 overrides.TryGetProperty("KHR_texture_basisu", out _) ||
+                 overrides.TryGetProperty("MSFT_texture_dds", out _)))
+                throw new GltfDecodeRefusal(GltfDecodeStatus.Unsupported, "Texture source overrides are unsupported.");
+            int imageIndex = selected.GetProperty("source").GetInt32();
+            bool measured = imageDemands.TryGetValue(imageIndex, out var evaluated);
+            ReadOnlyMemory<byte> content = measured ? default : ImageContent(imageIndex);
+            ImageDecodeHeader imageHeader = measured ? default : ImageDecodeAdmission.ReadHeader(content.Span);
+            ImageDecodeInfo info = measured ? evaluated.Info : imageHeader.Info;
             long p = checked((long)info.Width * info.Height);
             if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxImagePixels.1", "MaxImagePixels", 0, p, budget.Limits.MaxImagePixels, p > budget.Limits.MaxImagePixels, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) throw Refused(nameof(GltfDecodeLimits.MaxImagePixels), p, budget.Limits.MaxImagePixels);
             if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxImageBufferPixels.1", "MaxImageBufferPixels", 0, p, Array.MaxLength / 4, p > Array.MaxLength / 4, CapacityDemandLifetime.Transient)) throw Refused("MaxImageBufferPixels", p, Array.MaxLength / 4);
             if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxImages.1", "MaxImages", images.Count, 1, budget.Limits.MaxImages, images.Count >= budget.Limits.MaxImages, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) throw Refused(nameof(GltfDecodeLimits.MaxImages), (long)images.Count + 1, budget.Limits.MaxImages);
-            pixels = checked(pixels + p); encodedImages = checked(encodedImages + content.Length);
+            pixels = checked(pixels + p); encodedImages = checked(encodedImages + info.EncodedBytes);
+            if (!measured)
+            {
+                evaluated = ImageDecodeAdmission.Evaluate(imageHeader, content.Span, budget.Limits.MaxPeakBytes);
+                imageDemands.Add(imageIndex, evaluated);
+            }
+            imageScratch = checked(imageScratch + evaluated.PeakBytes - 4 * p);
             images.Add(info);
+        }
+
+        ReadOnlyMemory<byte> ImageContent(int imageIndex)
+        {
+            var image = root.GetProperty("images")[imageIndex];
+            if (image.TryGetProperty("uri", out var uri)) return DataUri(uri.GetString()!);
+            var view = views[image.GetProperty("bufferView").GetInt32()];
+            return Buffer(root, view.GetProperty("buffer").GetInt32(), binary)
+                .Slice(Int(view, "byteOffset", 0), view.GetProperty("byteLength").GetInt32());
         }
     }
 

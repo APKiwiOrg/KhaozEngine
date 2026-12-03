@@ -52,9 +52,12 @@ public sealed partial class CandidateTests
             () => Assert.Equal(PinnedVulkanSamplerSupport.Read(adapter,
                 Assert.IsType<VulkanHeadlessDiagnosticSettings>(settings).Validation), actual.SamplerLodBias),
             () => Assert.Equal(expected.SupportsCompletionFences, actual.SupportsCompletionFences),
+            () => Assert.Equal(expected.SupportsCompute, actual.SupportsCompute),
             () => Assert.Equal(expected.SupportsTimestamps, actual.SupportsTimestamps),
             () => Assert.Equal(expected.SupportsShaderFloatControls, actual.SupportsShaderFloatControls),
             () => Assert.Equal(expected.MaxColorAttachments, actual.MaxColorAttachments),
+            () => Assert.Equal(expected.SupportsShadowMaps, actual.SupportsShadowMaps),
+            () => Assert.Equal(expected.SupportedMsaaSampleCounts, actual.SupportedMsaaSampleCounts),
             () => Assert.Equal(expected.MaxRenderTexture2DDimension, actual.MaxRenderTexture2DDimension),
             () => Assert.Equal(expected.MaxFragmentStorageBuffers, actual.MaxFragmentStorageBuffers),
             () => Assert.Equal(expected.MaxStorageBufferRangeBytes, actual.MaxStorageBufferRangeBytes));
@@ -94,8 +97,10 @@ public sealed partial class CandidateTests
         var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
         var settings = provider.ResolveHeadlessSettings(new(false, false));
         const string unavailable = "uuid:00000000000000000000000000000000";
-        var error = Assert.Throws<VulkanBackendCreationStateException>(
-            () => provider.CreateHeadless(settings.WithAdapter(unavailable)));
+        VulkanBackendCreationStateException error;
+        using (VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal))
+            error = Assert.Throws<VulkanBackendCreationStateException>(
+                () => provider.CreateHeadless(settings.WithAdapter(unavailable)));
         Assert.Equal(VulkanBackendCreationRefusal.PinnedAdapterUnavailable, error.Reason);
         Assert.Equal(unavailable, error.AdapterKey);
 

@@ -13,6 +13,8 @@ struct buffer_allocation {
     uint32_t size;
     uint32_t usage;
     bool upload;
+    uint32_t uniform_stride{};
+    uint32_t uniform_frames{};
 };
 
 class buffer {
@@ -24,8 +26,8 @@ class buffer {
 
     void write(uint32_t offset, const void* data, uint32_t length);
     void read(uint32_t offset, void* data, uint32_t length);
-    void* map(uint32_t mode);
-    void unmap();
+    void* map(uint32_t mode, bool publish = true);
+    void unmap(bool retire = true);
     void reserve_map(uint32_t mode) noexcept;
     void cancel_map() noexcept { map_state_.store(0); }
     bool has_mapping() const noexcept;
@@ -35,6 +37,8 @@ class buffer {
     const uint32_t size;
     const uint32_t usage;
     const bool staging;
+    const uint32_t uniform_stride;
+    VkDeviceSize frame_base(uint32_t frame) const noexcept { return VkDeviceSize{uniform_stride} * frame; }
     uint64_t last_use{};
     bool submission_pending{};
 

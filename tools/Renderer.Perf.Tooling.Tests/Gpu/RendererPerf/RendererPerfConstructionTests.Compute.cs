@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
@@ -33,6 +34,38 @@ public sealed partial class RendererPerfConstructionTests
         Assert.Same(wide, diagnostic.LastBundledComputeProgram);
         var witness = Assert.Single(cold.Pipelines).Identity;
         Assert.Equal((8u, 4u, 2u), (witness.LocalSizeX, witness.LocalSizeY, witness.LocalSizeZ));
+    }
+
+    [Fact]
+    public void Compute_inventory_round_trips_with_unavailable_configuration_and_refuses_correspondence()
+    {
+        const int maximumBytes = 1048576;
+        const int maximumOperations = 9;
+        var source = ComputeBundle();
+        var captured = CaptureCompute(source.GetCompute("step", "wide"));
+        using var diagnostic = ComputeDiagnostic();
+        var replay = CollectReplay(captured, diagnostic, source);
+        Assert.Empty(replay.Failures);
+        Assert.Empty(RendererPerfCompilerCorrespondence.Validate(captured, replay.Pipelines, replay.Compiler,
+            maximumOperations, captured.Operations[0]));
+
+        var occurrence = Assert.Single(captured.Occurrences);
+        var unavailable = new GpuDiagnosticDigest(null, GpuDiagnosticIdentityEncoding.ConfigurationDomain,
+            GpuDiagnosticStatus.Unsupported, "The candidate does not expose its effective configuration.");
+        var witness = occurrence.Production with { DiagnosticConfigurationSha256 = unavailable };
+        var inventory = captured with { Occurrences = [occurrence with { Production = witness }] };
+
+        Assert.Multiple(
+            () =>
+            {
+                byte[] json = RendererPerfCompilerJson.Serialize(inventory, maximumBytes);
+                var detached = RendererPerfCompilerJson.Parse(json, maximumBytes);
+                Assert.Equal(unavailable, Assert.Single(detached.Occurrences).Production.DiagnosticConfigurationSha256);
+                Assert.Equal(json, RendererPerfCompilerJson.Serialize(detached, maximumBytes));
+            },
+            () => Assert.Contains("device configuration",
+                Assert.Single(RendererPerfCompilerCorrespondence.Validate(inventory, replay.Pipelines, replay.Compiler,
+                    maximumOperations, inventory.Operations[0])), StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

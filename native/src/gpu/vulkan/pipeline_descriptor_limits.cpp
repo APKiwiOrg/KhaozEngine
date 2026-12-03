@@ -14,6 +14,7 @@ struct descriptor_totals {
     uint64_t dynamic_uniforms{};
     uint64_t storage{};
     uint64_t sampled{};
+    uint64_t storage_images{};
 
     void add(VkDescriptorType type) {
         switch (type) {
@@ -32,13 +33,16 @@ struct descriptor_totals {
         case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
             ++sampled;
             break;
+        case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+            ++storage_images;
+            break;
         default:
             break;
         }
     }
 
     uint64_t uniform_total() const noexcept { return uniforms + dynamic_uniforms; }
-    uint64_t resources() const noexcept { return uniform_total() + storage + sampled; }
+    uint64_t resources() const noexcept { return uniform_total() + storage + sampled + storage_images; }
 };
 
 struct stage_visibility {
@@ -46,12 +50,13 @@ struct stage_visibility {
     khaoz_gpu_shader_stage stage;
 };
 
-constexpr std::array graphics_stages{
+constexpr std::array shader_stages{
     stage_visibility{VK_SHADER_STAGE_VERTEX_BIT, KHAOZ_GPU_SHADER_VERTEX},
     stage_visibility{VK_SHADER_STAGE_GEOMETRY_BIT, KHAOZ_GPU_SHADER_GEOMETRY},
     stage_visibility{VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, KHAOZ_GPU_SHADER_TESSELLATION_CONTROL},
     stage_visibility{VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, KHAOZ_GPU_SHADER_TESSELLATION_EVALUATION},
     stage_visibility{VK_SHADER_STAGE_FRAGMENT_BIT, KHAOZ_GPU_SHADER_FRAGMENT},
+    stage_visibility{VK_SHADER_STAGE_COMPUTE_BIT, KHAOZ_GPU_SHADER_COMPUTE},
 };
 
 struct descriptor_limit {
@@ -100,7 +105,10 @@ void require_stage_limits(const descriptor_totals& counts, const VkPhysicalDevic
                    limits.maxPerStageDescriptorStorageBuffers, stage});
     require_limit({KHAOZ_GPU_PIPELINE_LIMIT_STAGE_SAMPLED_IMAGES, counts.sampled,
                    limits.maxPerStageDescriptorSampledImages, stage});
-    if (shader_stage == KHAOZ_GPU_SHADER_VERTEX || shader_stage == KHAOZ_GPU_SHADER_FRAGMENT) {
+    require_limit({KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES, counts.storage_images,
+                   limits.maxPerStageDescriptorStorageImages, stage});
+    if (shader_stage == KHAOZ_GPU_SHADER_VERTEX || shader_stage == KHAOZ_GPU_SHADER_FRAGMENT ||
+        shader_stage == KHAOZ_GPU_SHADER_COMPUTE) {
         const auto outputs = shader_stage == KHAOZ_GPU_SHADER_FRAGMENT ? color_outputs : 0u;
         require_limit({KHAOZ_GPU_PIPELINE_LIMIT_STAGE_RESOURCES, counts.resources() + outputs,
                        limits.maxPerStageResources, stage});
@@ -116,12 +124,12 @@ void require_pipeline_set_count(const VkPhysicalDeviceLimits& limits, uint32_t c
 void require_pipeline_descriptor_limits(const VkPhysicalDeviceLimits& limits, const pipeline_set_layouts& sets,
                                         uint32_t color_outputs) {
     descriptor_totals total;
-    std::array<descriptor_totals, graphics_stages.size()> per_stage{};
+    std::array<descriptor_totals, shader_stages.size()> per_stage{};
     for (const auto& set : sets) {
         for (const auto& binding : set->bindings) {
             total.add(binding.type);
-            for (size_t i = 0; i < graphics_stages.size(); ++i) {
-                if ((binding.stages & abi_u32(graphics_stages[i].flag)) != 0)
+            for (size_t i = 0; i < shader_stages.size(); ++i) {
+                if ((binding.stages & abi_u32(shader_stages[i].flag)) != 0)
                     per_stage[i].add(binding.type);
             }
         }
@@ -135,8 +143,10 @@ void require_pipeline_descriptor_limits(const VkPhysicalDeviceLimits& limits, co
         {KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_BUFFERS, total.storage, limits.maxDescriptorSetStorageBuffers});
     require_limit(
         {KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLED_IMAGES, total.sampled, limits.maxDescriptorSetSampledImages});
-    for (size_t i = 0; i < graphics_stages.size(); ++i)
-        require_stage_limits(per_stage[i], limits, graphics_stages[i].stage, color_outputs);
+    require_limit(
+        {KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES, total.storage_images, limits.maxDescriptorSetStorageImages});
+    for (size_t i = 0; i < shader_stages.size(); ++i)
+        require_stage_limits(per_stage[i], limits, shader_stages[i].stage, color_outputs);
 }
 
 } // namespace khaoz::vulkan

@@ -48,13 +48,25 @@ internal sealed partial class CandidateFixture : IDisposable
         OmitInstanceExtensions = 45,
         FailNextInstanceCreation = 46,
         OmitInstanceLayers = 47,
-        PortabilityBiasOn = 49,
-        PortabilityBiasOff = 50,
-        DisableTimestamps = 51,
-        AdvertisePipelineExecutables = 52,
-        OmitPipelineExecutableFeature = 53,
-        ZeroExecutableStatistics = 60,
-        MalformedExecutableStatistic = 61,
+        LimitComputeDynamicUniforms = 52,
+        EnableLegacyDispatch = 57,
+        DisableLegacyDispatch = 58,
+        PortabilityBiasOn = 59,
+        PortabilityBiasOff = 60,
+        DenySampledStorageCombination = 61,
+        DenyCubeArrays = 62,
+        AllowNullDeviceLookups = 72,
+        PermitSampledStorageQueries = 73,
+        AdvertiseFourSamples = 74,
+        FailNextImageCreation = 75,
+        FailNextBufferCreation = 76,
+        WitnessRecordedCommands = 77,
+        ObserveRecordedCommands = 78,
+        DisableTimestamps = 79,
+        AdvertisePipelineExecutables = 80,
+        OmitPipelineExecutableFeature = 81,
+        ZeroExecutableStatistics = 88,
+        MalformedExecutableStatistic = 89,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -98,9 +110,24 @@ internal sealed partial class CandidateFixture : IDisposable
 
     internal enum TransferSource : uint { Unobserved, Live, Released }
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    delegate uint ReadRecordedCommands();
+
+    /// <summary>Ends the armed witness and returns the commands and the transfers among them that it saw.</summary>
+    internal (uint Commands, uint Transfers) RecordedCommands()
+    {
+        uint packed = Marshal.GetDelegateForFunctionPointer<ReadRecordedCommands>(
+            NativeLibrary.GetExport(_library, "gpu_fixture_recorded_commands"))();
+        return (packed & 0xffff, packed >> 16);
+    }
+
     internal uint TransferSourceState()
         => Marshal.GetDelegateForFunctionPointer<ReadTransferSourceState>(
             NativeLibrary.GetExport(_library, "gpu_fixture_transfer_source_state"))();
+
+    internal int CompleteFirstSubmission()
+        => Marshal.GetDelegateForFunctionPointer<CompleteWork>(
+            NativeLibrary.GetExport(_library, "gpu_fixture_complete_first_submission"))();
 
     internal TransferSource ObservedTransferSource() => (TransferSource)TransferSourceState();
 

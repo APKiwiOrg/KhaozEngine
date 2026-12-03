@@ -25,10 +25,11 @@ VkBufferUsageFlags native_usage(uint32_t usage) {
 } // namespace
 
 buffer::buffer(VmaAllocator allocator, buffer_allocation request)
-    : size(request.size), usage(request.usage), staging((request.usage & gpu::abi_u32(KHAOZ_GPU_BUFFER_STAGING)) != 0),
-      allocator_(allocator) {
+    : size(request.size), usage(request.usage),
+      staging(request.uniform_stride == 0 && (request.usage & gpu::abi_u32(KHAOZ_GPU_BUFFER_STAGING)) != 0),
+      uniform_stride(request.uniform_stride), allocator_(allocator) {
     auto desc = info<VkBufferCreateInfo>(VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
-    desc.size = size;
+    desc.size = uniform_stride == 0 ? size : frame_base(request.uniform_frames);
     desc.usage = native_usage(request.usage);
     VmaAllocationCreateInfo allocation{};
     allocation.usage =
@@ -57,7 +58,7 @@ void buffer::read(uint32_t offset, void* data, uint32_t length) {
           {"vmaCopyAllocationToMemory", "Could not read buffer bytes"});
 }
 
-void* buffer::map(uint32_t mode) {
+void* buffer::map(uint32_t mode, bool publish) {
     void* data{};
     check(vmaMapMemory(allocator_, allocation_, &data), {"vmaMapMemory", "Could not map the buffer"});
     if (mode != gpu::abi_u32(KHAOZ_GPU_MAP_WRITE)) {
@@ -67,16 +68,18 @@ void* buffer::map(uint32_t mode) {
             check(result, {"vmaInvalidateAllocation", "Could not invalidate the mapped buffer"});
         }
     }
-    map_state_.store(mode + 1);
+    if (publish)
+        map_state_.store(mode + 1);
     return data;
 }
 
-void buffer::unmap() {
+void buffer::unmap(bool retire) {
     const VkResult result = mapping_mode() == gpu::abi_u32(KHAOZ_GPU_MAP_READ)
                                 ? VK_SUCCESS
                                 : vmaFlushAllocation(allocator_, allocation_, 0, size);
     vmaUnmapMemory(allocator_, allocation_);
-    map_state_.store(0);
+    if (retire)
+        cancel_map();
     check(result, {"vmaFlushAllocation", "Could not flush the mapped buffer"});
 }
 

@@ -5,7 +5,6 @@ using System.Runtime.Versioning;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu.Internal;
 using Vortice.Direct3D11;
-using Vortice.Mathematics;
 
 namespace KhaozEngine.Gpu.D3D11.Internal
 {
@@ -314,24 +313,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height)
             => UpdateTexture(texture, data, x, y, width, height, 0u, 0u);
 
-        /// <summary>
-        /// THE DEVICE-LEVEL TEXTURE WRITE, and the third clause of
-        /// https://github.com/APKiwiOrg/KhaozEngine/issues/494: it takes the SAME short submit lock the buffer
-        /// write takes, scoped to the write and never to a frame, so it cannot land in the middle of a replay.
-        /// There is no command-list texture write on this seam at all, so this is the only path a texture upload
-        /// can take and there is nothing on the emitter to share with.
-        /// <para>
-        /// THE ROW PITCH IS DERIVED FROM THE DATA rather than from a format table, and that is exact rather than
-        /// approximate: the seam's contract is a tightly packed <paramref name="width"/> by
-        /// <paramref name="height"/> region, so its rows are <c>data.Length / height</c> bytes apart by
-        /// definition. A format table here would be a second source for the same number, and it is the one that
-        /// would drift, because the seam admits a caller that packs its own rows.
-        /// </para>
-        /// <para>
-        /// AN ARRAY LAYER THE TEXTURE DOES NOT HAVE IS REFUSED HERE, by name, before anything native runs. See
-        /// <see cref="D3D11UploadBounds"/> for why D3D11 itself will not do it (#695).
-        /// </para>
-        /// </summary>
+        /// <inheritdoc/>
         public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height,
             uint mipLevel, uint arrayLayer)
         {
@@ -365,26 +347,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             D3D11UploadBounds.RequireMipLevel(mipLevel, destination.MipLevels);
             D3D11UploadBounds.RequireRegionFits(mipLevel, x, y, width, height, destination.Width, destination.Height);
 
-            lock (_submitLock)
-            {
-                UpdateTextureWindows(destination, data, x, y, width, height, mipLevel, arrayLayer);
-            }
-        }
-
-        // The one native call the device-level texture write makes. D3D11CalcSubresource is the mip index plus
-        // the layer's stride through the chain, the same arithmetic the emitter's copies use, and the box is the
-        // requested region at the requested origin.
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        [SupportedOSPlatform("windows")]
-        void UpdateTextureWindows(D3D11Texture destination, byte[] data, uint x, uint y, uint width, uint height,
-            uint mipLevel, uint arrayLayer)
-        {
-            int subresource = (int)(mipLevel + (arrayLayer * destination.MipLevels));
-            int rowPitch = data.Length / (int)height;
-            var region = new Box((int)x, (int)y, 0, (int)(x + width), (int)(y + height), 1);
-
-            _context.UpdateSubresource<byte>(data, destination.DeviceTexture, subresource, rowPitch,
-                data.Length, region);
+            _staging.UpdateTexture(destination, data, x, y, width, height, mipLevel, arrayLayer);
         }
 
         // ---- Staging map and unmap ----
@@ -471,23 +434,8 @@ namespace KhaozEngine.Gpu.D3D11.Internal
 
         // ---- Device loss ----
 
-        /// <summary>
-        /// Decision G3's one native call at a fault site, implemented by the device itself because it already
-        /// holds the <c>ID3D11Device</c> and the body is one expression. NEVER throws: a reason read that faulted
-        /// during a device loss would replace the diagnostic with a second, less informative failure at exactly
-        /// the moment the first one mattered.
-        /// </summary>
-        int ID3D11RemovedReason.GetDeviceRemovedReason()
-        {
-            try
-            {
-                return ReadRemovedReasonWindows();
-            }
-            catch
-            {
-                return D3D11DeviceLossCodes.Ok;
-            }
-        }
+        /// <summary>Forward the native removal HRESULT and read faults to the device-loss latch.</summary>
+        int ID3D11RemovedReason.GetDeviceRemovedReason() => ReadRemovedReasonWindows();
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         [SupportedOSPlatform("windows")]

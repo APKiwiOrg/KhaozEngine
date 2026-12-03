@@ -147,6 +147,7 @@ void device::record_timestamps(const gpu::timestamp_record_request& request) {
     std::shared_ptr<command_list> list;
     std::unique_lock lock(mutex);
     require_live();
+    const command_list_lock serial(*this, lock, {request.target.owner, request.target.commands});
     list = commands_for(request.target.owner, request.target.commands);
     require_recording(*list, request.target.commands);
     if (list->recording_id != request.recording_id)

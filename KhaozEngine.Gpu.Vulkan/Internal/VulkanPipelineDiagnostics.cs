@@ -49,14 +49,18 @@ internal sealed class VulkanPipelineDiagnostics
     internal void Bind(IVulkanPipelineExecutableApi api) => _api = api;
 
     internal GpuPipelineConstructionIdentity Construction(VulkanPipelineIdentity identity, PipelineCreateFlags flags)
+        => CreateConstructionIdentity(identity, _effective is not null ? GpuDiagnosticIdentityEncoding.Configuration(_effective)
+            : GpuDiagnosticIdentityEncoding.Text($"VK_KHR_pipeline_executable_properties,requested={_requested},extension={_extension},"
+                + $"pipelineExecutableInfo={_feature},flags={(uint)flags},{_configuration},{identity.CompilerFlags}", "vulkan.diagnostic-configuration/1"));
+
+    internal static GpuPipelineConstructionIdentity CreateConstructionIdentity(VulkanPipelineIdentity identity,
+        GpuDiagnosticDigest configuration)
         => new(GpuDiagnosticIdentityEncoding.Known(identity.PipelineSha256, "vulkan.pipeline/1"),
             GpuDiagnosticIdentityEncoding.Stages("source", identity.Stages),
             GpuDiagnosticIdentityEncoding.Stages("artifact", identity.Stages),
             GpuDiagnosticIdentityEncoding.Known(identity.LayoutSha256, "vulkan.layout/1"),
-            _effective is not null ? GpuDiagnosticIdentityEncoding.Configuration(_effective)
-                : GpuDiagnosticIdentityEncoding.Text($"VK_KHR_pipeline_executable_properties,requested={_requested},extension={_extension},"
-                    + $"pipelineExecutableInfo={_feature},flags={(uint)flags},{_configuration},{identity.CompilerFlags}", "vulkan.diagnostic-configuration/1"),
-            identity.CodeGeneration, identity.CompilerFlags, identity.LocalSizeX, identity.LocalSizeY, identity.LocalSizeZ, identity.Stages);
+            configuration, identity.CodeGeneration, identity.CompilerFlags, identity.LocalSizeX, identity.LocalSizeY,
+            identity.LocalSizeZ, identity.Stages);
 
     internal GpuPipelineCompilerReport Read(ulong pipeline, PipelineCreateFlags flags, VulkanPipelineIdentity identity,
         GpuPipelineConstructionIdentity? construction = null)

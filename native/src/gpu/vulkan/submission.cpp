@@ -57,16 +57,12 @@ void device::queue_check(VkResult result, driver_call call) {
     check(result, call);
 }
 
-recording& device::texture_setup() {
-    if (texture_setup_ == nullptr)
-        texture_setup_ = std::make_shared<recording>(*this);
-    return *texture_setup_;
-}
-
 void device::flush_texture_setup(device_state_lock& lock) {
     detach_texture_setup();
-    if (!detached_texture_setup_.empty())
+    if (!detached_texture_setup_.empty()) {
         while_unlocked(lock, [&] { flush_detached_texture_setup(gate_access::blocking); });
+        require_live();
+    }
 }
 
 void device::detach_texture_setup() {
@@ -98,7 +94,6 @@ bool device::flush_detached_texture_setup(gate_access access) {
 
 uint64_t device::submit(submission_admission admission, const std::shared_ptr<recording>& work) {
     const buffer_submission reservations{*work};
-    flush_texture_setup(admission.state);
     return submit_recording(admission.state, work);
 }
 

@@ -18,6 +18,8 @@ from native_stage import abi_version, domain_set
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = ROOT / "native/KhaozEngine.Native.csproj"
+NOTICE = "THIRD-PARTY-NOTICES.txt"
+CORE_NOTICES = b"KhaozEngine.Native Third-Party Notices\n"
 ASSETS = {
     "linux-arm64": ("libkhaoz_native.so", "libkhaoz_native.so.debug", "NEON", ["-march=armv8-a"]),
     "linux-x64": ("libkhaoz_native.so", "libkhaoz_native.so.debug", "SSE2", ["-march=x86-64"]),
@@ -85,11 +87,15 @@ def fixture(stage, repo=ROOT, *, domains=None):
         entries[rid] = {
             "library": write_asset(stage, f"lib/{rid}/{name}", fixture_library(rid)),
             "symbols": symbols,
-            "abi": abi, "domains": domains.copy(), "source": source.copy(), "runtime": facts,
+            "abi": abi, "domains": domains.copy(), "source": source.copy(), "runtime": facts, "notice_inputs": [],
             "toolchain": {**fixture_toolchain(shipping[rid], rid), "target_flags": flags,
                           "compile_database_sha256": "a" * 64, "build_library_sha256": "b" * 64},
         }
     return entries
+
+
+def write_core_notices(stage):
+    (stage / NOTICE).write_bytes(CORE_NOTICES)
 
 
 class NativePackTests(unittest.TestCase):
@@ -114,6 +120,7 @@ class NativePackTests(unittest.TestCase):
             root = Path(temp)
             stage = root / "stage with spaces"
             entries = fixture(stage, domains=self.domains)
+            write_core_notices(stage)
             (stage / "inventory.json").write_text(json.dumps(entries), encoding="utf-8")
             result = self.pack(root / "feed", stage)
             self.assertEqual(result.returncode, 0, result.stdout)
@@ -128,6 +135,8 @@ class NativePackTests(unittest.TestCase):
                     self.assertEqual(package.read(name), data, name)
                 self.assertIn("lib/net10.0/KhaozEngine.Native.dll", package.namelist())
                 self.assertIn("README.md", package.namelist())
+                self.assertEqual(package.read(NOTICE), CORE_NOTICES)
+                self.assertIn("buildTransitive/KhaozEngine.Native.targets", package.namelist())
                 self.assertFalse(any(name.endswith((".pdb", ".debug")) or ".dSYM/" in name
                                      for name in package.namelist()))
 
@@ -145,7 +154,8 @@ class NativePackTests(unittest.TestCase):
             "absent": "MISSING", "missing-rid": "RID_SET", "extra-file": "FILE_SET",
             "wrong-rid": "LIBRARY_PATH", "wrong-machine": "BINARY_IDENTITY", "wrong-digest": "ASSET_DIGEST",
             "wrong-size": "ASSET_SIZE", "stale-inputs": "NATIVE_INPUTS", "wrong-abi": "ABI",
-            "wrong-domains": "DOMAINS",
+            "wrong-domains": "DOMAINS", "unmapped-component": "MISSING_VENDOR_NOTICE",
+            "wrong-notices": "NOTICE_CONTENT",
             "wrong-image": "BUILD_RECIPE", "wrong-compiler": "BUILD_RECIPE",
             "wrong-cmake": "BUILD_RECIPE", "wrong-ninja": "BUILD_RECIPE",
         }
@@ -154,6 +164,7 @@ class NativePackTests(unittest.TestCase):
                 root = Path(temp)
                 stage = root / "stage"
                 entries = fixture(stage, domains=self.domains)
+                write_core_notices(stage)
                 rid = "linux-arm64"
                 entry = entries[rid]
                 library = stage / entry["library"]["path"]
@@ -190,6 +201,10 @@ class NativePackTests(unittest.TestCase):
                     entries["win-x64"]["toolchain"]["generator_version"] = "1.12.1"
                 if error == "wrong-domains":
                     entry["domains"].append("fixture-invalid")
+                if error == "unmapped-component":
+                    entry["notice_inputs"] = ["third_party/fixture/vendor.c"]
+                if error == "wrong-notices":
+                    (stage / NOTICE).write_bytes(b"Altered notice")
                 (stage / "inventory.json").write_text(json.dumps(entries), encoding="utf-8")
                 result = self.pack(root / "feed", None if error == "absent" else stage)
                 self.assertNotEqual(result.returncode, 0, result.stdout)

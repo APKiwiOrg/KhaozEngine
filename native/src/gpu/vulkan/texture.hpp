@@ -30,7 +30,9 @@ class texture {
     bool can_generate_mipmaps() const noexcept { return mip_generation_; }
     VkExtent2D extent(uint32_t mip) const;
     texture_layout layout(texture_plane plane) const;
-    VkImageSubresourceLayers subresource(texture_plane plane) const;
+    VkImageSubresourceLayers subresource(texture_plane plane, uint32_t count = 1) const;
+    VkImageSubresourceRange subresource_range(texture_plane plane, uint32_t count = 1) const;
+    bool is_depth() const noexcept { return (aspects & gpu::abi_u32(VK_IMAGE_ASPECT_DEPTH_BIT)) != 0; }
     void require_plane(texture_plane plane, khaoz_gpu_handle id) const;
     void require_region(texture_plane plane, VkOffset2D offset, VkExtent2D size, khaoz_gpu_handle id) const;
 
@@ -38,6 +40,7 @@ class texture {
     const uint32_t layers;
     VkImage handle{};
     VkImageView sampled_view{};
+    VkImageView storage_view{};
     VkImageView attachment_view{};
     VkImageAspectFlags aspects{gpu::abi_u32(VK_IMAGE_ASPECT_COLOR_BIT)};
     VkImageLayout resting{VK_IMAGE_LAYOUT_GENERAL};

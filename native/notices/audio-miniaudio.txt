@@ -1,0 +1,26 @@
+miniaudio 0.11.26 and the embedded dr_wav 0.14.6, dr_mp3 0.7.4 and dr_flac 0.13.4 by David Reid
+
+MIT No Attribution (MIT-0)
+
+Copyright 2026 David Reid
+Copyright 2025 David Reid
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+The amalgamation carries dr_flac under its FLAC compile guard. dr_mp3 is based on lieff's minimp3 (CC0-1.0).
+https://github.com/lieff/minimp3/blob/master/LICENSE
+
+The noise implementation credits Tonic's public-domain pink-noise code. The resource manager credits Austin Appleby's public-domain MurmurHash3 and Peter Scott's C port. The power-of-two helper credits Sean Eron Anderson's public-domain Bit Twiddling Hacks.

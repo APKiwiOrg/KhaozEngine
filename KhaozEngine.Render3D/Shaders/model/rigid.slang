@@ -152,10 +152,18 @@ ModelTargets fragmentMain(ModelVaryings input)
     float3 normal = normalize(input.normal);
     LitMaterialSample material = sampleLitMaterial(input.uv, materialGradScale(U), Albedo, Samp, NormalMap,
         NormalSamp, RoughnessMap, RoughnessSamp, EmissiveMap, EmissiveSamp);
-    if (input.specParams.z > 0.0 && material.albedo.a < input.specParams.z) discard;
+    ModelTargets rejected = {};
+    if (input.specParams.z > 0.0 && material.albedo.a < input.specParams.z)
+    {
+        discard;
+        return rejected;
+    }
 #ifndef KHAOZ_DISSOLVE
     if (input.specParams.w > 0.5 && interiorCut(InteriorCut, U.InteriorCutWindow, U.InteriorCutHeights, input.worldPos))
+    {
         discard;
+        return rejected;
+    }
 #endif
 
     LitSurface surface = lightModelSurface(U, material, input.worldPos, input.position.xy, normal, input.tangent,
@@ -165,14 +173,22 @@ ModelTargets fragmentMain(ModelVaryings input)
 #ifdef KHAOZ_DISSOLVE
     float threshold = saturate(input.dissolve.x);
     float mask = dissolveMask(input.worldPos + U.RenderOrigin.xyz);
-    if (!survivesDissolve(mask, threshold, input.dissolveComplement)) discard;
+    if (!survivesDissolve(mask, threshold, input.dissolveComplement))
+    {
+        discard;
+        return rejected;
+    }
     lit += input.emissive.rgb * dissolveEdge(mask, threshold, input.dissolve.y) * step(0.001, threshold);
 #else
     if (input.dissolve.x > 0.0 || input.dissolveComplement > 0.5)
     {
         float threshold = saturate(input.dissolve.x);
         float mask = dissolveMask(input.worldPos + U.RenderOrigin.xyz);
-        if (!survivesDissolve(mask, threshold, input.dissolveComplement)) discard;
+        if (!survivesDissolve(mask, threshold, input.dissolveComplement))
+        {
+            discard;
+            return rejected;
+        }
         lit += input.emissive.rgb * dissolveEdge(mask, threshold, input.dissolve.y);
     }
     else

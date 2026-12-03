@@ -37,9 +37,7 @@ namespace KhaozEngine.Render3D
         internal int Width { get; }
         internal int Height { get; }
 
-        /// <summary>Decode <paramref name="encoded"/> into a new source, or null when it does not decode (a corrupt
-        /// or unsupported image is an absent map, never a throw). The encoded bytes are copied, so the source never
-        /// pins the buffer they were sliced from, such as a whole GLB binary chunk.</summary>
+        /// <summary>A new source over a private copy of the bytes, null for corrupt or unsupported data, or a throw when the native codec is unavailable.</summary>
         internal static MaterialImageSource? TryCreate(string identity, ReadOnlySpan<byte> encoded)
         {
             ImageRgba decoded;
@@ -47,7 +45,7 @@ namespace KhaozEngine.Render3D
             {
                 decoded = ImageRgba.Decode(encoded);
             }
-            catch
+            catch (Exception ex) when (ex is not ImageDecodeException { Status: ImageDecodeStatus.BackendUnavailable })
             {
                 return null;
             }

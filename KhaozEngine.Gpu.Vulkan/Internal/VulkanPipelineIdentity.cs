@@ -45,10 +45,14 @@ internal sealed record VulkanShaderIdentity(string Source, string Artifact, stri
                           Bundled("fragment", program.Fragment.Spirv.Span, program.Fragment.Spirv.Span)], flags);
 
     internal static VulkanShaderIdentity Program(GpuComputeProgram program)
+        => ComputeProgram(program, $"{BundleFrontend},program={program.Id},variant={program.Variant}");
+
+    internal static VulkanShaderIdentity CandidateProgram(GpuComputeProgram program) => ComputeProgram(program, BundleFrontend);
+
+    static VulkanShaderIdentity ComputeProgram(GpuComputeProgram program, string flags)
     {
         ReadOnlySpan<byte> spirv = program.Compute.Spirv.Span;
-        return CreateBundled([Bundled("compute", spirv, spirv)],
-            $"{BundleFrontend},program={program.Id},variant={program.Variant}");
+        return CreateBundled([Bundled("compute", spirv, spirv)], flags);
     }
 
     static VulkanShaderIdentity CreateBundled(ImmutableArray<GpuPipelineStageIdentity> stages, string flags)
@@ -80,20 +84,25 @@ internal sealed record VulkanPipelineIdentity(string PipelineSha256, string Sour
         GpuDiagnosticStatus.Invalid, "Code-generation inputs were not retained.");
 
     internal static VulkanPipelineIdentity Compute(VulkanComputeShader shader, VulkanResourceLayout[] layouts)
+        => Compute(shader.DiagnosticIdentity, Layout(layouts), (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
+
+    internal static VulkanPipelineIdentity CandidateCompute(VulkanShaderIdentity shader, GpuResourceLayoutDescription[] layouts,
+        (uint X, uint Y, uint Z) localSize)
+        => Compute(shader, Layout(layouts), localSize);
+
+    static VulkanPipelineIdentity Compute(VulkanShaderIdentity shader, string layout, (uint X, uint Y, uint Z) localSize)
     {
-        string layout = Layout(layouts);
         string pipeline = Digest(writer =>
         {
             writer.Write("compute,main,no-specialization");
-            writer.Write(shader.DiagnosticIdentity.Artifact);
+            writer.Write(shader.Artifact);
             writer.Write(layout);
-            writer.Write(shader.ThreadGroupSizeX);
-            writer.Write(shader.ThreadGroupSizeY);
-            writer.Write(shader.ThreadGroupSizeZ);
+            writer.Write(localSize.X);
+            writer.Write(localSize.Y);
+            writer.Write(localSize.Z);
         });
-        return new(pipeline, shader.DiagnosticIdentity.Source, shader.DiagnosticIdentity.Artifact, layout,
-            shader.DiagnosticIdentity.CompilerFlags, shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ)
-        { Stages = shader.DiagnosticIdentity.Stages, CodeGeneration = shader.DiagnosticIdentity.CodeGeneration };
+        return new(pipeline, shader.Source, shader.Artifact, layout, shader.CompilerFlags, localSize.X, localSize.Y, localSize.Z)
+        { Stages = shader.Stages, CodeGeneration = shader.CodeGeneration };
     }
 
     internal static VulkanPipelineIdentity Graphics(VulkanShaderSet shaders, VulkanResourceLayout[] layouts,
@@ -102,7 +111,7 @@ internal sealed record VulkanPipelineIdentity(string PipelineSha256, string Sour
 
     internal static VulkanPipelineIdentity CandidateGraphics(VulkanShaderIdentity shaders, GpuResourceLayoutDescription[] layouts,
         VulkanGraphicsPipelineSpec spec)
-        => Graphics(shaders, Layout(layouts, static layout => layout.Elements), spec, scissorTestEnabled: true);
+        => Graphics(shaders, Layout(layouts), spec, scissorTestEnabled: true);
 
     static VulkanPipelineIdentity Graphics(VulkanShaderIdentity shaders, string layout, VulkanGraphicsPipelineSpec spec,
         bool scissorTestEnabled)
@@ -150,6 +159,8 @@ internal sealed record VulkanPipelineIdentity(string PipelineSha256, string Sour
     }
 
     static string Layout(VulkanResourceLayout[] layouts) => Layout(layouts, static layout => layout.Elements);
+
+    static string Layout(GpuResourceLayoutDescription[] layouts) => Layout(layouts, static layout => layout.Elements);
 
     delegate ReadOnlySpan<GpuResourceLayoutElement> LayoutElements<T>(T layout);
 

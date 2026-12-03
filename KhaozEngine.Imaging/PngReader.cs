@@ -23,7 +23,10 @@ public static class PngReader
     /// </summary>
     /// <exception cref="PngDecodeDataException">The PNG is malformed, with a reason and applicable identifiers.</exception>
     /// <exception cref="PngDecodeNotSupportedException">A PNG feature is unsupported, with a reason and its identifiers.</exception>
-    public static PngImage Decode(ReadOnlySpan<byte> png)
+    public static PngImage Decode(ReadOnlySpan<byte> png) => Decode(png, MaxDecodedBytes);
+
+    internal static PngImage Decode(ReadOnlySpan<byte> png, int maxBytes, int outputPixelBytes = 0,
+        int maxDimension = int.MaxValue)
     {
         if (png.Length < Signature.Length || !png[..Signature.Length].SequenceEqual(Signature))
             throw new PngDecodeDataException(PngDecodeRefusal.SignatureInvalid, "invalid PNG signature")
@@ -70,7 +73,7 @@ public static class PngReader
                 if (sawHeader || offset != Signature.Length)
                     throw new PngDecodeDataException(PngDecodeRefusal.HeaderOutOfOrder, "PNG IHDR must be the first and only header chunk")
                     { Offset = offset };
-                header = ParseHeader(data);
+                header = ParseHeader(data, maxBytes, outputPixelBytes, maxDimension);
                 sawHeader = true;
             }
             else if (IsType(type, "IDAT"))
@@ -78,7 +81,7 @@ public static class PngReader
                 if (!sawHeader || dataEnded || sawEnd)
                     throw new PngDecodeDataException(PngDecodeRefusal.DataOutOfOrder, "PNG IDAT chunks are out of order")
                     { ChunkType = TypeName(type), Offset = offset };
-                ValidateCompressedAllocation(compressed.Length, data.Length);
+                ValidateCompressedAllocation(compressed.Length, data.Length, maxBytes);
                 compressed.Write(data);
                 sawData = true;
             }
@@ -113,7 +116,7 @@ public static class PngReader
                 else
                 {
                     transparency = PngTransparency.Parse(
-                        header.ColorType, header.BitDepth, header.Width, header.Height, data);
+                        header.ColorType, header.BitDepth, header.Width, header.Height, data, maxBytes);
                 }
             }
             else if ((type[0] & 0x20) == 0 && !IsType(type, "PLTE"))
@@ -141,14 +144,14 @@ public static class PngReader
         return DecodePayload(header, palette, transparency, compressed.ToArray());
     }
 
-    private static Header ParseHeader(ReadOnlySpan<byte> data)
+    private static Header ParseHeader(ReadOnlySpan<byte> data, int maxBytes, int outputPixelBytes, int maxDimension)
     {
         if (data.Length != 13)
             throw new PngDecodeDataException(PngDecodeRefusal.HeaderLengthMismatch, "PNG IHDR must contain 13 bytes")
             { ActualLength = data.Length, ExpectedLength = 13 };
         uint width = Read32(data, 0);
         uint height = Read32(data, 4);
-        if (width == 0 || height == 0 || width > int.MaxValue || height > int.MaxValue)
+        if (width == 0 || height == 0 || width > maxDimension || height > maxDimension)
             throw new PngDecodeDataException(PngDecodeRefusal.DimensionsInvalid, "PNG dimensions must be positive supported integers")
             { Width = width, Height = height };
 
@@ -180,15 +183,16 @@ public static class PngReader
             { InterlaceMethod = data[12] };
         bool interlaced = data[12] == 1;
 
-        // A palette expands to at most four 8-bit samples per pixel.
         int bitsPerPixel = channels * bitDepth;
         long pixels = (long)width * height;
-        long raster = pixels * Math.Max(1, bitsPerPixel / 8);
-        long expanded = colorType == 3 ? pixels * 4 : raster;
+        int rasterPixelBytes = Math.Max(1, bitsPerPixel / 8);
+        int expandedPixelBytes = Math.Max(outputPixelBytes, colorType == 3 ? 4 : rasterPixelBytes);
+        long raster = (long)Int128.Min((Int128)pixels * rasterPixelBytes, long.MaxValue);
+        long expanded = (long)Int128.Min((Int128)pixels * expandedPixelBytes, long.MaxValue);
         long filtered = PngInterlace.FilteredLength((int)width, (int)height, bitsPerPixel, interlaced);
-        if (raster > MaxDecodedBytes || expanded > MaxDecodedBytes || filtered > MaxDecodedBytes)
-            throw new PngDecodeDataException(PngDecodeRefusal.DecodedAllocationCapExceeded, $"PNG decoded payload exceeds the {MaxDecodedBytes}-byte allocation cap")
-            { RasterBytes = raster, ExpandedBytes = expanded, FilteredBytes = filtered, MaximumBytes = MaxDecodedBytes };
+        if (expanded > maxBytes || filtered > maxBytes)
+            throw new PngDecodeDataException(PngDecodeRefusal.DecodedAllocationCapExceeded, $"PNG decoded payload exceeds the {maxBytes}-byte allocation cap")
+            { RasterBytes = raster, ExpandedBytes = expanded, FilteredBytes = filtered, MaximumBytes = maxBytes };
         return new Header((int)width, (int)height, colorType, channels, bitDepth, interlaced, (int)filtered);
     }
 
@@ -232,14 +236,14 @@ public static class PngReader
 
     // Injects only the accumulated-size fault, without allocating a cap-sized compressed stream.
     internal static void RejectCompressedAllocationForTests(long compressedBytes, int chunkBytes) =>
-        ValidateCompressedAllocation(compressedBytes, chunkBytes);
+        ValidateCompressedAllocation(compressedBytes, chunkBytes, MaxDecodedBytes);
 
-    private static void ValidateCompressedAllocation(long compressedBytes, int chunkBytes)
+    private static void ValidateCompressedAllocation(long compressedBytes, int chunkBytes, int maxBytes)
     {
         long required = compressedBytes + chunkBytes;
-        if (required > MaxDecodedBytes)
+        if (required > maxBytes)
             throw new PngDecodeDataException(PngDecodeRefusal.CompressedAllocationCapExceeded, "PNG compressed payload exceeds the allocation cap")
-            { RequiredBytes = required, MaximumBytes = MaxDecodedBytes };
+            { RequiredBytes = required, MaximumBytes = maxBytes };
     }
 
     private static bool IsType(ReadOnlySpan<byte> type, string expected) =>

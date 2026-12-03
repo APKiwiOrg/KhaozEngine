@@ -23,13 +23,17 @@ struct attachment_ref {
 std::shared_ptr<const texture> require_attachment(khaoz_gpu_handle owner, framebuffer& result,
                                                   attachment_ref attachment) {
     const auto image = registry().get<texture>(owner, attachment.id, KHAOZ_GPU_KIND_TEXTURE);
-    if (result.extent.width == 0)
+    if (result.extent.width == 0) {
         result.extent = image->extent(0);
+        result.sample_count = image->desc.sample_count;
+    }
     khaoz_gpu_refusal details{};
     details.subject = attachment.id;
     details.binding = attachment.index;
-    if (image->desc.width != result.extent.width || image->desc.height != result.extent.height) {
-        refuse_attachment(KHAOZ_GPU_REASON_FRAMEBUFFER_SHAPE, details, "Framebuffer attachments must share a size");
+    if (image->desc.width != result.extent.width || image->desc.height != result.extent.height ||
+        image->desc.sample_count != result.sample_count) {
+        refuse_attachment(KHAOZ_GPU_REASON_FRAMEBUFFER_SHAPE, details,
+                          "Framebuffer attachments must share a size and sample count");
     }
     if (image->attachment_view == VK_NULL_HANDLE || (image->desc.usage & attachment.usage) == 0) {
         details.invalid_value = image->desc.usage;
@@ -92,7 +96,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_framebuffer_create(khaoz_gpu_handle owner, con
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                                              khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto&, auto&) { require_recording(owner, commands); });
+    return with_commands({owner, commands}, refusal, [&](auto&, auto&) { require_recording(owner, commands); });
 }
 
 // The ABI checks the fixed-width handles against their kinds and owner.
@@ -102,7 +106,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_framebuffer(khaoz_gpu_handle owne
                                                            const khaoz_gpu_attachment_store_desc* stores,
                                                            khaoz_gpu_refusal* refusal) {
     // NOLINTEND(bugprone-easily-swappable-parameters)
-    return with_device(owner, refusal, [&](auto&, auto&) {
+    return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, commands);
         const auto target = registry().get<framebuffer>(owner, id, KHAOZ_GPU_KIND_FRAMEBUFFER);
         attachment_stores actions{};
@@ -122,7 +126,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_framebuffer(khaoz_gpu_handle owne
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_clear_color(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                                        const khaoz_gpu_color_clear_desc* clear,
                                                        khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto&, auto&) {
+    return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, commands);
         work->clear_color(descriptor(clear));
     });
@@ -132,7 +136,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_clear_color(khaoz_gpu_handle owner, k
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_clear_depth(khaoz_gpu_handle owner, khaoz_gpu_handle commands, float depth,
                                                        khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto&, auto&) {
+    return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, commands);
         work->clear_depth(depth);
     });

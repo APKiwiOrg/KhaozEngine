@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
@@ -315,40 +316,40 @@ public class PhysicsNavCaptureTests
 
     [Theory]
     [MemberData(nameof(InvalidOptions))]
-    public void InvalidOptionsAreRejectedBeforeClassifyingOrAllocating(PhysicsNavBakeOptions options)
+    public void InvalidOptionsAreRejectedBeforeClassifyingOrAllocating(int scenario)
     {
+        PhysicsNavBakeOptions options = InvalidCaptureOptions[scenario];
         using var world = FlatWorld();
 
         Assert.Throws<ArgumentOutOfRangeException>(() => PhysicsNavBake.Capture(PhysicsOnly(world), options,
             _ => throw new InvalidOperationException("Invalid options reached classification.")));
     }
 
-    public static IEnumerable<object[]> InvalidOptions()
-    {
-        PhysicsNavBakeOptions[] invalid =
-        [
-            Options with { MinX = float.NaN }, Options with { MinZ = float.NegativeInfinity },
-            Options with { MaxX = float.PositiveInfinity }, Options with { MaxZ = float.NaN },
-            Options with { MaxX = 102f }, Options with { MaxZ = -78f },
-            Options with { CellSize = 0f }, Options with { CellSize = -1f }, Options with { CellSize = float.NaN },
-            Options with { ProbeHeight = float.NaN }, Options with { ProbeHeight = float.PositiveInfinity },
-            Options with { ProbeRange = 0f }, Options with { ProbeRange = float.PositiveInfinity },
-            Options with { ProbeHeight = -float.MaxValue, ProbeRange = float.MaxValue },
-            Options with { MaxSlopeRadians = -0.1f }, Options with { MaxSlopeRadians = float.NaN },
-            Options with { MaxSlopeRadians = MathF.PI / 2f },
-            Options with { MaxCells = 0 }, Options with { MaxCells = 3 },
-            Options with { MaxLayerCells = 0 }, Options with { MaxLayerCells = 3 },
-            Options with { MaxSurfacesPerColumn = 0 }, Options with { MaxSurfacesPerColumn = int.MaxValue },
-            Options with { EdgeProbeSeconds = 0f }, Options with { EdgeProbeSeconds = float.NaN },
-            Options with { EdgeProbeSeconds = float.MaxValue, MaxEdgeProbeSteps = 2 },
-            Options with { MaxEdgeProbeSteps = 0 },
-            Options with { MinX = -float.MaxValue, MaxX = float.MaxValue },
-            Options with { CellSize = float.Epsilon },
-            Options with { MinX = 0f, MinZ = 0f, MaxX = 50000f, MaxZ = 50000f, MaxCells = int.MaxValue, MaxLayerCells = int.MaxValue },
-            Options with { MaxSurfacesPerColumn = int.MaxValue / 4 },
-        ];
-        foreach (PhysicsNavBakeOptions options in invalid) yield return [options];
-    }
+    static readonly PhysicsNavBakeOptions[] InvalidCaptureOptions =
+    [
+        Options with { MinX = float.NaN }, Options with { MinZ = float.NegativeInfinity },
+        Options with { MaxX = float.PositiveInfinity }, Options with { MaxZ = float.NaN },
+        Options with { MaxX = 102f }, Options with { MaxZ = -78f },
+        Options with { CellSize = 0f }, Options with { CellSize = -1f }, Options with { CellSize = float.NaN },
+        Options with { ProbeHeight = float.NaN }, Options with { ProbeHeight = float.PositiveInfinity },
+        Options with { ProbeRange = 0f }, Options with { ProbeRange = float.PositiveInfinity },
+        Options with { ProbeHeight = -float.MaxValue, ProbeRange = float.MaxValue },
+        Options with { MaxSlopeRadians = -0.1f }, Options with { MaxSlopeRadians = float.NaN },
+        Options with { MaxSlopeRadians = MathF.PI / 2f },
+        Options with { MaxCells = 0 }, Options with { MaxCells = 3 },
+        Options with { MaxLayerCells = 0 }, Options with { MaxLayerCells = 3 },
+        Options with { MaxSurfacesPerColumn = 0 }, Options with { MaxSurfacesPerColumn = int.MaxValue },
+        Options with { EdgeProbeSeconds = 0f }, Options with { EdgeProbeSeconds = float.NaN },
+        Options with { EdgeProbeSeconds = float.MaxValue, MaxEdgeProbeSteps = 2 },
+        Options with { MaxEdgeProbeSteps = 0 },
+        Options with { MinX = -float.MaxValue, MaxX = float.MaxValue },
+        Options with { CellSize = float.Epsilon },
+        Options with { MinX = 0f, MinZ = 0f, MaxX = 50000f, MaxZ = 50000f, MaxCells = int.MaxValue, MaxLayerCells = int.MaxValue },
+        Options with { MaxSurfacesPerColumn = int.MaxValue / 4 },
+    ];
+
+    public static IEnumerable<object[]> InvalidOptions() =>
+        Enumerable.Range(0, InvalidCaptureOptions.Length).Select(index => new object[] { index });
 
     [Theory]
     [InlineData(0x03u, 0x04u, 0x03u, true)]

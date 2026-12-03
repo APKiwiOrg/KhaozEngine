@@ -52,6 +52,13 @@ struct gpu_fixture_mipmap_state {
     bool adjacent_blits_ordered;
 };
 
+struct gpu_fixture_setup_lifetime {
+    bool clear_recorded;
+    bool upload_recorded;
+    bool submitted;
+    bool live;
+};
+
 struct gpu_fixture_upload_state {
     bool pool_live;
     bool staging_live;
@@ -115,8 +122,36 @@ enum class gpu_fixture_command : uint8_t {
     fail_next_instance_creation,
     omit_instance_layers,
     lose_next_counter_read,
+    hold_compute_recording,
+    await_compute_recording,
+    release_compute_recording,
+    limit_compute_dynamic_uniforms,
+    limit_compute_stage_images,
+    limit_compute_layout_images,
+    observe_setup_texture,
+    observe_upload_target,
+    enable_legacy_dispatch,
+    disable_legacy_dispatch,
     portability_bias_on,
     portability_bias_off,
+    deny_sampled_storage_combination,
+    deny_cube_arrays,
+    hold_setup_end,
+    await_setup_end,
+    release_setup_end,
+    hold_staging_destroy,
+    await_staging_destroy,
+    release_staging_destroy,
+    hold_staging_map,
+    await_staging_map,
+    release_staging_map,
+    allow_null_device_lookups,
+    permit_sampled_storage_queries,
+    advertise_four_samples,
+    fail_next_image_creation,
+    fail_next_buffer_creation,
+    witness_recorded_commands,
+    observe_recorded_commands,
     disable_timestamps,
     advertise_pipeline_executables,
     omit_pipeline_executable_feature,

@@ -1,10 +1,11 @@
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Terrain;
 using KhaozEngine.Tests.Gpu;
+using KhaozEngine.Tests.Render3D;
 using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc;
@@ -27,17 +28,17 @@ public sealed class NativeMapRenderingCompatibilityTests
         scene.DrawPreparedFoliage(handle, Vector3.Zero, new() { DrawRadius = 100, DistantDensity = 1 }, default);
         host.Render();
         var factory = (FakeGpuResourceFactory)host.Device.Factory;
-        var prepared = factory.GraphicsPipelines.Where(p => p.VertexGlsl.Contains("uniform SceneAnchor"));
-        var pipeline = Assert.Single(prepared);
+        var pipeline = Assert.Single(factory.GraphicsPipelines, p =>
+            p.Program?.Id == (temporal ? "foliage.prepared-lit-motion" : "foliage.prepared-lit"));
         bool visibility = temporal && attachments >= 5;
+        var program = Assert.IsType<GpuShaderProgram>(pipeline.Program);
+        Assert.Equal(visibility ? "visibility4" : "", program.Variant);
         Assert.Equal(3 + (temporal ? 1 : 0) + (visibility ? 1 : 0), pipeline.Description.Outputs.Colour.Length);
         Assert.Equal(pipeline.Description.Outputs.Colour.Length, pipeline.Description.BlendAttachments.Length);
+        var outputs = new LitModelPackingTests.SpirvPacking(program.Fragment.Spirv.Span).FragmentOutputs();
         if (visibility)
-        {
-            Assert.Contains("layout(location=4) out float oKeyVisibility;", pipeline.FragmentGlsl);
-            Assert.Contains("oKeyVisibility = keyShadow;", pipeline.FragmentGlsl);
-        }
-        else Assert.DoesNotContain("oKeyVisibility", pipeline.FragmentGlsl);
+            Assert.Contains((4u, GpuVertexElementFormat.Float1), outputs);
+        else Assert.DoesNotContain(outputs, output => output.Location == 4);
         scene.ReleaseResource(handle);
     }
 

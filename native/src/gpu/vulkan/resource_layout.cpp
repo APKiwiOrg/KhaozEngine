@@ -39,6 +39,10 @@ resource_layout::resource_layout(const VolkDeviceTable& api, VkDevice device, st
 
 resource_layout::~resource_layout() { api_.vkDestroyDescriptorSetLayout(device_, handle, nullptr); }
 
+uint32_t resource_layout::declared_dynamic_count() const noexcept {
+    return static_cast<uint32_t>(std::ranges::count_if(bindings, &layout_binding::caller_offset));
+}
+
 std::shared_ptr<resource_layout> resource_layout_cache::get_or_create(std::vector<layout_binding> bindings) {
     std::lock_guard lock(mutex_);
     auto [entry, inserted] = layouts_.try_emplace(bindings);

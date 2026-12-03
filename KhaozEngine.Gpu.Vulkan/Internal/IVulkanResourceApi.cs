@@ -22,9 +22,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// <param name="Usage">The derived usage bits.</param>
     /// <param name="SampleCount">The requested sample count, refused here rather than clamped (V-C6).</param>
     /// <param name="Cubemap">Whether the image is cube-compatible.</param>
+    /// <param name="DeclaredUsage">The original texture usage for admission refusals.</param>
     internal readonly record struct VulkanImageSpec(
         uint Width, uint Height, uint MipLevels, uint ArrayLayers, GpuPixelFormat Format, bool DepthStencil,
-        VulkanImageUsage Usage, uint SampleCount, bool Cubemap);
+        VulkanImageUsage Usage, uint SampleCount, bool Cubemap, GpuTextureUsage DeclaredUsage = GpuTextureUsage.None);
 
     /// <summary>One <c>VkImageViewCreateInfo</c>'s worth of decisions.</summary>
     /// <param name="Image">The <c>VkImage</c> the view is over.</param>

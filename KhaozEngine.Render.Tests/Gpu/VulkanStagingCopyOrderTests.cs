@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Primitives;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -137,6 +138,77 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.DoesNotContain(trace, t => t.StartsWith("MemoryBarrier", StringComparison.Ordinal));
             Assert.Contains(trace, t => t.StartsWith("CopyImage(", StringComparison.Ordinal));
+        }
+
+        /// <summary>A refused copy records nothing and leaves the pending pass for the next legal command.</summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void RefusedMultisampledImageCopiesRecordNoCommands(bool toImage)
+        {
+            var fixture = new VulkanResourceFixture(maxMsaaSampleCount: 4);
+            using var image = fixture.Factory.CreateTexture(VulkanResourceFixture.Texture(2, 2,
+                GpuTextureUsage.RenderTarget, sampleCount: 4));
+            using var staging = fixture.Factory.CreateTexture(VulkanResourceFixture.Texture(2, 2,
+                GpuTextureUsage.Staging, sampleCount: 4));
+            using var colour = fixture.Factory.CreateTexture(VulkanResourceFixture.Texture(2, 2,
+                GpuTextureUsage.RenderTarget));
+            using var readback = fixture.Factory.CreateTexture(VulkanResourceFixture.Texture(2, 2,
+                GpuTextureUsage.Staging));
+            using var framebuffer = fixture.Factory.CreateFramebuffer(null, colour);
+            var source = toImage ? staging : image;
+            var target = toImage ? image : staging;
+
+            using var list = fixture.CreateList();
+            list.Begin();
+            list.SetFramebuffer(framebuffer);
+            list.ClearColorTarget(0, Color.White);
+            fixture.Trace.Clear();
+            Assert.Equal(GpuTextureTransferRefusal.MultisampledTransferImage,
+                Assert.Throws<GpuTextureTransferArgumentException>(() => list.CopyTexture(source, target)).Reason);
+            Assert.Equal(GpuTextureTransferRefusal.MultisampledTransferImage,
+                Assert.Throws<GpuTextureTransferArgumentException>(() =>
+                    list.CopyTextureSubresource(source, 0, 0, target, 0, 0, 2, 2)).Reason);
+            var missing = Assert.Throws<GpuTextureTransferRangeException>(() =>
+                list.CopyTextureSubresource(source, toImage ? 1u : 0u, 0, target, toImage ? 0u : 1u, 0, 2, 2));
+            Assert.Equal(GpuTextureTransferRefusal.SubresourceOutOfRange, missing.Reason);
+            Assert.Equal(toImage ? "source" : "destination", missing.Side);
+            Assert.Empty(fixture.Trace);
+            Assert.Empty(fixture.RenderApi.Begins);
+            Assert.Equal(0, fixture.RenderApi.EndCount);
+
+            list.CopyTexture(colour, readback);
+            Assert.Equal(VulkanLoadOp.Clear, Assert.Single(fixture.RenderApi.Begins).Colour[0].LoadOp);
+            Assert.Equal(1, fixture.RenderApi.EndCount);
+        }
+
+        /// <summary>The recording state is refused ahead of the sample count and of a missing subresource.</summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ACopyOutsideARecordingReportsTheRecordingStateFirst(bool sealedList)
+        {
+            var fixture = new VulkanResourceFixture(maxMsaaSampleCount: 4);
+            using var image = fixture.Factory.CreateTexture(VulkanResourceFixture.Texture(2, 2,
+                GpuTextureUsage.RenderTarget, sampleCount: 4));
+            using var staging = fixture.Factory.CreateTexture(VulkanResourceFixture.Texture(2, 2,
+                GpuTextureUsage.Staging, sampleCount: 4));
+
+            using var list = fixture.CreateList();
+            if (sealedList)
+            {
+                list.Begin();
+                list.End();
+            }
+            fixture.Trace.Clear();
+            Assert.All(new Action[]
+            {
+                () => list.CopyTexture(image, staging),
+                () => list.CopyTextureSubresource(image, 0, 0, staging, 2, 2),
+                () => list.CopyTextureSubresource(staging, 1, 0, image, 0, 0, 2, 2),
+            }, copy => Assert.Equal(GpuRecordingStateRefusal.CommandOutsideRecording,
+                Assert.Throws<GpuRecordingStateException>(copy).Reason));
+            Assert.Empty(fixture.Trace);
         }
 
         const string ToTransfer = "MemoryBarrier(toTransfer)";

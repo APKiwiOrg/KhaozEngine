@@ -71,16 +71,21 @@ VkSampleCountFlagBits samples(uint32_t count) {
     case 4:
     case 8:
     case 16:
-    case 32: {
-        khaoz_gpu_refusal details{};
-        details.reason = abi_u32(KHAOZ_GPU_REASON_PIPELINE_FEATURE);
-        details.binding = abi_u32(KHAOZ_GPU_PIPELINE_FIELD_SAMPLE_COUNT);
-        details.invalid_value = count;
-        throw refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, "The graphics pipeline requires multisampling"};
-    }
+    case 32:
+        return static_cast<VkSampleCountFlagBits>(count);
     default:
         unmapped(KHAOZ_GPU_PIPELINE_FIELD_SAMPLE_COUNT, count);
     }
+}
+
+void require_sample_support(VkSampleCountFlags supported, VkSampleCountFlagBits count) {
+    if ((supported & count) != 0)
+        return;
+    khaoz_gpu_refusal details{};
+    details.reason = abi_u32(KHAOZ_GPU_REASON_PIPELINE_FEATURE);
+    details.binding = abi_u32(KHAOZ_GPU_PIPELINE_FIELD_SAMPLE_COUNT);
+    details.invalid_value = abi_u32(count);
+    throw refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, "The adapter does not support the pipeline sample count"};
 }
 
 struct outputs {
@@ -99,6 +104,10 @@ struct outputs {
             if (depth != VK_FORMAT_D32_SFLOAT)
                 stencil = depth;
             require_support(owner, depth, KHAOZ_GPU_TEXTURE_DEPTH_STENCIL);
+        }
+
+        if (desc.has_depth == 0 && desc.color_count == 0) {
+            require_sample_support(owner.physical.properties.limits.framebufferNoAttachmentsSampleCounts, sample_count);
         }
 
         constexpr VkColorComponentFlags all_channels =
@@ -152,6 +161,11 @@ struct outputs {
             .pQueueFamilyIndices = nullptr,
             .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
         };
+        const auto& limits = owner.physical.properties.limits;
+        const auto limit = usage == KHAOZ_GPU_TEXTURE_RENDER_TARGET ? limits.framebufferColorSampleCounts
+                                                                    : limits.framebufferDepthSampleCounts;
+        const auto supported = format == stencil ? limit & limits.framebufferStencilSampleCounts : limit;
+        require_sample_support(supported, sample_count);
         owner.require_image_support(request);
     }
 
@@ -257,6 +271,7 @@ std::shared_ptr<graphics_pipeline> create_graphics_pipeline(device& owner, const
     formats.stencilAttachmentFormat = targets.stencil;
 
     graphics_pipeline_outputs output;
+    output.sample_count = abi_u32(targets.sample_count);
     output.vertex_streams = std::move(vertices.streams);
     if (desc.has_depth != 0)
         output.depth = desc.depth_format;

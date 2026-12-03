@@ -34,6 +34,9 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     internal sealed class FakeD3D11StagingMemory : ID3D11StagingMemory, IDisposable
     {
+        internal sealed record TextureUpdate(object Target, int Subresource, byte[] Data,
+            uint X, uint Y, uint Width, uint Height);
+
         readonly byte[] _bytes;
         readonly List<string> _calls = new();
         readonly HashSet<object> _mapped = new(ReferenceEqualityComparer.Instance);
@@ -65,6 +68,13 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>The row pitch a texture map reports. Deliberately unlike any packed width, so a test asserting
         /// the mapped size cannot pass on an arithmetic that ignored the pitch.</summary>
         internal uint RowPitch { get; set; } = 64;
+
+        internal (object Target, int Subresource, GpuMapMode Mode)? LastTextureMap { get; private set; }
+        internal int? LastTextureUnmap { get; private set; }
+        internal TextureUpdate? LastTextureUpdate { get; private set; }
+        internal Action<GpuMapMode>? BeforeTextureMap { get; set; }
+        internal Action? BeforeTextureRowsWritten { get; set; }
+        internal Action<int>? BeforeTextureUnmap { get; set; }
 
         /// <summary>The submit lock the access under test was built with, so this fake can record whether each
         /// call arrived holding it. Left null by a test that does not care.</summary>
@@ -104,11 +114,33 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         /// <inheritdoc/>
-        public int MapTexture(object texture, GpuMapMode mode, out IntPtr data, out uint rowPitchBytes)
-            => MapAny(nameof(MapTexture), texture, out data, out rowPitchBytes);
+        public int MapTexture(object texture, int subresource, GpuMapMode mode, out IntPtr data, out uint rowPitchBytes)
+        {
+            BeforeTextureMap?.Invoke(mode);
+            LastTextureMap = (texture, subresource, mode);
+            return MapAny(nameof(MapTexture), texture, out data, out rowPitchBytes);
+        }
 
         /// <inheritdoc/>
-        public void UnmapTexture(object texture) => UnmapAny(nameof(UnmapTexture), texture);
+        public void UnmapTexture(object texture, int subresource)
+        {
+            BeforeTextureUnmap?.Invoke(subresource);
+            LastTextureUnmap = subresource;
+            UnmapAny(nameof(UnmapTexture), texture);
+        }
+
+        public void WriteTextureRows(D3D11MappedTextureRows rows, ReadOnlySpan<byte> data)
+        {
+            BeforeTextureRowsWritten?.Invoke();
+            rows.Write(data);
+        }
+
+        public void UpdateTextureSubresource(object texture, int subresource, byte[] data, uint x, uint y,
+            uint width, uint height)
+        {
+            Record(nameof(UpdateTextureSubresource));
+            LastTextureUpdate = new(texture, subresource, data.AsSpan().ToArray(), x, y, width, height);
+        }
 
         public void Dispose()
         {
@@ -208,18 +240,19 @@ namespace KhaozEngine.Tests.Gpu
     /// computed from.</summary>
     internal sealed class FakeStagingTexture : IGpuTexture, ID3D11MappableResource
     {
-        internal FakeStagingTexture(uint width = 4, uint height = 4, bool mappable = true)
+        internal FakeStagingTexture(uint width = 4, uint height = 4, bool mappable = true, uint mipLevels = 1)
         {
             Width = width;
             Height = height;
             IsMappable = mappable;
+            MipLevels = mipLevels;
         }
 
         public uint Width { get; }
 
         public uint Height { get; }
 
-        public uint MipLevels => 1;
+        public uint MipLevels { get; }
 
         public uint SampleCount => 1;
 

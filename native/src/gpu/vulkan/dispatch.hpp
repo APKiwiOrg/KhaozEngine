@@ -114,6 +114,35 @@ inline auto commands_for(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
     return gpu::registry().get<command_list>(owner, id, KHAOZ_GPU_KIND_COMMANDS);
 }
 
+struct command_identity {
+    khaoz_gpu_handle owner;
+    khaoz_gpu_handle list;
+};
+
+class command_list_lock {
+  public:
+    command_list_lock(device& owner, device_state_lock& lock, command_identity commands)
+        : gate_(commands_for(commands.owner, commands.list)->gate), serial_(*gate_, std::try_to_lock) {
+        if (serial_)
+            return;
+        lock.unlock();
+        serial_.lock();
+        lock.lock();
+        owner.require_live();
+    }
+
+  private:
+    std::shared_ptr<std::mutex> gate_;
+    std::unique_lock<std::mutex> serial_;
+};
+
+template <class F> khaoz_status with_commands(command_identity commands, khaoz_gpu_refusal* refusal, F body) noexcept {
+    return with_device(commands.owner, refusal, [&](device& owner, auto& lock) {
+        const command_list_lock serial(owner, lock, commands);
+        body(owner, lock);
+    });
+}
+
 inline void require_recording(const command_list& list, khaoz_gpu_handle id) {
     if (list.active == nullptr || list.sealed) {
         gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_RECORDING, "The command list is not recording",

@@ -18,10 +18,12 @@ internal sealed partial class ModelRenderer
     {
         var old = new OpaqueOutputState(this);
         var key = ModelShaderOutputs.From(outputs);
-        bool keepModelShaders = _modelOutputShaders.ContainsKey(key);
+        var restoreModelShaders = _modelOutputShaders.TryGetValue(key, out var retainedShaders)
+            ? retainedShaders.CaptureRollback() : null;
         var rollbackVisibility = _visibilityShaders.CaptureRollback();
         var rollbackCoverageVisibility = _coverageVisibility.CaptureRollback();
         var rollbackLegacyDefaults = CaptureLegacyDefaultRollback();
+        var rollbackFoliage = CaptureFoliageRollback();
         var rollbackTileDefaults = CaptureTileGroundDefaultRollback();
         ModelMotionResources? oldMotion = _motion;
         var rollbackMotionShaders = oldMotion?.CaptureShaderRollback();
@@ -32,10 +34,10 @@ internal sealed partial class ModelRenderer
         try
         {
             BuildPipelines(_gd.Factory, outputs, rollback);
-            if (ambient || old.Foliage is not null) EnsureFoliagePipeline();
-            if (ambient || old.OpaqueFoliage is not null) OpaqueFoliagePipeline();
-            if (ambient || old.PreparedFoliage is not null) EnsurePreparedFoliagePipeline();
-            if (ambient || old.PreparedOpaqueFoliage is not null) EnsurePreparedFoliagePipeline(opaqueMaterial: true);
+            if (ambient || old.Foliage is not null) EnsureFoliagePipeline(rollback);
+            if (ambient || old.OpaqueFoliage is not null) OpaqueFoliagePipeline(rollback);
+            if (ambient || old.PreparedFoliage is not null) EnsurePreparedFoliagePipeline(opaqueMaterial: false, rollback);
+            if (ambient || old.PreparedOpaqueFoliage is not null) EnsurePreparedFoliagePipeline(opaqueMaterial: true, rollback);
             if (ambient)
             {
                 var shaders = ModelOutputShaders(outputs);
@@ -62,11 +64,13 @@ internal sealed partial class ModelRenderer
             rollbackVisibility(detached);
             rollbackCoverageVisibility(detached);
             rollbackLegacyDefaults(detached);
+            rollbackFoliage(detached);
             rollbackTileDefaults(detached);
             rollbackMotionShaders?.Invoke(detached);
             if (!ReferenceEquals(failedMotion, oldMotion) && failedMotion is not null)
                 detached.Add(failedMotion);
-            if (!keepModelShaders && _modelOutputShaders.Remove(key, out var failedShaders))
+            if (restoreModelShaders is not null) restoreModelShaders(detached);
+            else if (_modelOutputShaders.Remove(key, out var failedShaders))
                 detached.Add(failedShaders);
 
             failed.ReleaseAfterRefusal(rollback);
@@ -86,14 +90,10 @@ internal sealed partial class ModelRenderer
     Action<List<IDisposable>> CaptureLegacyDefaultRollback()
     {
         var (coverageMotion, coverageDissolve) = (_coverageMotionShaders, _coverageDissolveMotionShaders);
-        var (foliage, opaqueFoliage, opaqueFoliageMotion) = (_foliageShaders, _foliageOpaqueShaders, _foliageOpaqueMotionShaders);
         return detached =>
         {
             ResourceConstruction.RestoreShaderSelection(ref _coverageMotionShaders, coverageMotion, detached);
             ResourceConstruction.RestoreShaderSelection(ref _coverageDissolveMotionShaders, coverageDissolve, detached);
-            ResourceConstruction.RestoreShaderSelection(ref _foliageShaders, foliage, detached);
-            ResourceConstruction.RestoreShaderSelection(ref _foliageOpaqueShaders, opaqueFoliage, detached);
-            ResourceConstruction.RestoreShaderSelection(ref _foliageOpaqueMotionShaders, opaqueFoliageMotion, detached);
         };
     }
 
@@ -158,8 +158,7 @@ internal sealed partial class ModelRenderer
         readonly IGpuPipeline? _tile, _tileRelief, _tileHex;
         readonly IGpuPipeline? _coverage, _coverageDissolve, _coverageMotion, _coverageDissolveMotion;
         internal readonly IGpuPipeline? Foliage, OpaqueFoliage, PreparedFoliage, PreparedOpaqueFoliage;
-        readonly IGpuShaderSet? _preparedFoliageShaders, _preparedOpaqueFoliageShaders;
-        readonly GpuOutputDescription _tileOutputs, _foliageOutputs, _preparedOutputs, _coverageOutputs;
+        readonly GpuOutputDescription _tileOutputs, _foliageOutputs, _coverageOutputs;
         readonly GpuVertexLayoutDescription _tileVertex, _tileInstance;
         internal readonly bool CoverageReady, CoveragePending;
 
@@ -173,10 +172,7 @@ internal sealed partial class ModelRenderer
             (_coverageMotion, _coverageDissolveMotion) = (model._coverageMotionPipeline, model._coverageDissolveMotionPipeline);
             (_coverageOutputs, CoverageReady, CoveragePending) = (model._coverageOutputs, model._coverageReady, model._coverageRebuildPending);
             (Foliage, OpaqueFoliage, _foliageOutputs) = (model._foliagePipeline, model._foliageOpaquePipeline, model._foliageOutputs);
-            (PreparedFoliage, PreparedOpaqueFoliage, _preparedOutputs) =
-                (model._preparedFoliagePipeline, model._preparedFoliageOpaquePipeline, model._preparedFoliageOutputs);
-            (_preparedFoliageShaders, _preparedOpaqueFoliageShaders) =
-                (model._preparedFoliageShaders, model._preparedFoliageOpaqueShaders);
+            (PreparedFoliage, PreparedOpaqueFoliage) = (model._preparedFoliagePipeline, model._preparedFoliageOpaquePipeline);
         }
 
         internal void Restore(ModelRenderer model)
@@ -189,10 +185,7 @@ internal sealed partial class ModelRenderer
             (model._coverageMotionPipeline, model._coverageDissolveMotionPipeline) = (_coverageMotion, _coverageDissolveMotion);
             (model._coverageOutputs, model._coverageReady, model._coverageRebuildPending) = (_coverageOutputs, CoverageReady, CoveragePending);
             (model._foliagePipeline, model._foliageOpaquePipeline, model._foliageOutputs) = (Foliage, OpaqueFoliage, _foliageOutputs);
-            (model._preparedFoliagePipeline, model._preparedFoliageOpaquePipeline, model._preparedFoliageOutputs) =
-                (PreparedFoliage, PreparedOpaqueFoliage, _preparedOutputs);
-            (model._preparedFoliageShaders, model._preparedFoliageOpaqueShaders) =
-                (_preparedFoliageShaders, _preparedOpaqueFoliageShaders);
+            (model._preparedFoliagePipeline, model._preparedFoliageOpaquePipeline) = (PreparedFoliage, PreparedOpaqueFoliage);
         }
 
         internal void EnsureDeviceReady()
@@ -214,16 +207,12 @@ internal sealed partial class ModelRenderer
         {
             foreach (var pipeline in Pipelines())
                 release.TryFree(pipeline, retired);
-            release.TryFree(_preparedFoliageShaders, retired);
-            release.TryFree(_preparedOpaqueFoliageShaders, retired);
         }
 
         internal void ReleaseAfterRefusal(ModelOutputRollback rollback)
         {
             foreach (var pipeline in Pipelines())
                 if (pipeline is not null) rollback.ReleasePipeline(pipeline);
-            rollback.ReleaseDependency(_preparedFoliageShaders);
-            rollback.ReleaseDependency(_preparedOpaqueFoliageShaders);
         }
 
         ReadOnlySpan<IGpuPipeline?> Pipelines() =>

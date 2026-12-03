@@ -32,7 +32,7 @@ public sealed partial class AudioSystem : IDisposable
 
     private readonly IMusicBackend _backend;
     private readonly ISfxBackend _sfxBackend;
-    private readonly OpenAlContext? _context;   // shared OpenAL context (owned here); null when silent
+    private readonly IDisposable? _context;
     private readonly ILogger _logger;
     private readonly List<string> _trackNames;
     private readonly List<string> _sfxNames = new();
@@ -58,32 +58,15 @@ public sealed partial class AudioSystem : IDisposable
     private MusicFade _fade;                  // pure dt-driven single-stream crossfade state
 
     /// <summary>
-    /// Creates an audio system using the OpenAL streaming backend.
+    /// Creates an audio system using the process-selected desktop audio provider.
     /// </summary>
     /// <param name="trackNames">Optional initial track names (content asset names, no extension).</param>
     /// <param name="logger">Optional logger; defaults to the ambient <c>Log</c> facade.</param>
     public AudioSystem(IEnumerable<string>? trackNames = null, ILogger? logger = null)
     {
         _logger = logger ?? Log.For<AudioSystem>();
-        // Build ONE shared OpenAL context for both music and SFX (OpenAL has one context per process). On
-        // failure (no device) fall back to silent Null backends with no context, preserving today's behavior.
-        try
-        {
-            _context = new OpenAlContext(_logger);
-            _backend = new OpenAlMusicBackend(_context, _logger);
-            _sfxBackend = new OpenAlSfxBackend(_context, _logger);
-        }
-        catch (Exception ex)
-        {
-            // No OpenAL implementation / audio device (headless CI, server, no sound card): stay silent
-            // rather than crash. A real device on the player's machine still gets the OpenAL backends.
-            _logger.Warn("audio unavailable; using silent backends.", ex);
-            _context?.Dispose();
-            _context = null;
-            _backend = new NullMusicBackend();
-            _sfxBackend = new NullSfxBackend();
-        }
         _trackNames = trackNames is null ? new List<string>() : new List<string>(trackNames);
+        (_backend, _sfxBackend, _context) = AudioBackendSelection.Open(_logger);
     }
 
     /// <summary>
@@ -96,6 +79,7 @@ public sealed partial class AudioSystem : IDisposable
     /// <param name="logger">Optional logger; defaults to the ambient <c>Log</c> facade.</param>
     public AudioSystem(IMusicBackend backend, IEnumerable<string>? trackNames = null, ILogger? logger = null)
     {
+        _ = AudioBackendSelection.UseNative;
         _logger = logger ?? Log.For<AudioSystem>();
         _backend = backend ?? throw new ArgumentNullException(nameof(backend));
         _sfxBackend = new NullSfxBackend();
@@ -112,6 +96,7 @@ public sealed partial class AudioSystem : IDisposable
     /// <param name="logger">Optional logger; defaults to the ambient <c>Log</c> facade.</param>
     public AudioSystem(IMusicBackend music, ISfxBackend sfx, IEnumerable<string>? trackNames = null, ILogger? logger = null)
     {
+        _ = AudioBackendSelection.UseNative;
         _logger = logger ?? Log.For<AudioSystem>();
         _backend = music ?? throw new ArgumentNullException(nameof(music));
         _sfxBackend = sfx ?? throw new ArgumentNullException(nameof(sfx));
@@ -581,7 +566,8 @@ public sealed partial class AudioSystem : IDisposable
         EnsureOwningThread();
         if (_disposed) return;
         // Ahead of the music early-out: SFX play through the same device when no music is registered or enabled.
-        _context?.PollOutputDevice();
+        if (_context is OpenAlContext openal) openal.PollOutputDevice();
+        if (_context is NativeAudioContext native) native.PollOutput();
         UpdateLoopMix();
         if (_backend.TrackCount == 0 || !_available || !_musicEnabled) return;
 

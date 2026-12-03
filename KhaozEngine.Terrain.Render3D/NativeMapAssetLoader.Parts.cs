@@ -12,7 +12,10 @@ public static partial class NativeMapAssetLoader
 {
     /// <summary>Loads a declared mesh tier with strict image admission, preserving origin, parts and units.</summary>
     public static IReadOnlyList<GltfMeshPart> LoadParts(MapResolvedAsset asset, MapAssetClosure closure,
-        GltfDecodeBudget budget, string? lodResourceId = null)
+        GltfDecodeBudget budget, string? lodResourceId = null) => LoadParts(asset, closure, budget, lodResourceId, null);
+
+    internal static IReadOnlyList<GltfMeshPart> LoadParts(MapResolvedAsset asset, MapAssetClosure closure,
+        GltfDecodeBudget budget, string? lodResourceId, GltfDecodeAdmission? admission)
     {
         RequireDescriptor(asset, closure); ArgumentNullException.ThrowIfNull(budget);
         string id = lodResourceId ?? asset.MeshResourceId;
@@ -28,8 +31,8 @@ public static partial class NativeMapAssetLoader
         try
         {
             ReadOnlyMemory<byte> bytes = resource.Bytes;
-            var measured = GltfDecodeAdmission.Measure(bytes, budget);
-            var parts = GltfLoader.LoadPartsWithMaterialsStrict(bytes, asset.Id + "/" + id, budget);
+            var measured = admission ?? GltfDecodeAdmission.Measure(bytes, budget);
+            var parts = GltfLoader.LoadPartsWithMaterialsStrict(bytes, asset.Id + "/" + id, budget, measured);
             owned = measured.OwnedBytes;
             long copyBytes = parts.Sum(part => checked(24L + part.Mesh.Vertices.LongLength * ModelVertex.SizeInBytes));
             if (!budget.TryReserve(0, copyBytes)) throw new GltfDecodeRefusal(GltfDecodeStatus.CapacityExceeded, "Scaled native vertices exceed the remaining allowance.");

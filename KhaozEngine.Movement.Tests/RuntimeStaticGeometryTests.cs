@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
@@ -10,21 +9,28 @@ namespace KhaozEngine.Tests.Movement;
 
 public class RuntimeStaticGeometryTests
 {
-    public static IEnumerable<object[]> Shapes()
-    {
-        yield return [new SphereShape(1)];
-        yield return [new BoxShape(Vector3.One)];
-        yield return [new CapsuleShape(0.5f, 1)];
-        yield return [new CylinderShape(1, 2)];
-        yield return [new ConvexHullShape([new(-1, 0, -1), new(1, 0, -1), new(0, 0, 1), new(0, 2, 0)])];
-        yield return [new TriangleMeshShape([new(0, -1, -1), new(0, 1, -1), new(0, 0, 1)], [0, 1, 2])];
-        yield return [new CompoundShape([new(new CompoundShape([new(new BoxShape(Vector3.One), Pose.Identity)]), Pose.Identity)])];
-    }
-
     [Theory]
-    [MemberData(nameof(Shapes))]
-    public void AllSupportedShapesAdmitRotatedAbsolutePosesAndSurviveRebase(PhysicsShape shape)
+    [InlineData(nameof(SphereShape))]
+    [InlineData(nameof(BoxShape))]
+    [InlineData(nameof(CapsuleShape))]
+    [InlineData(nameof(CylinderShape))]
+    [InlineData(nameof(ConvexHullShape))]
+    [InlineData(nameof(TriangleMeshShape))]
+    [InlineData(nameof(CompoundShape))]
+    public void AllSupportedShapesAdmitRotatedAbsolutePosesAndSurviveRebase(string kind)
     {
+        PhysicsShape shape = kind switch
+        {
+            nameof(SphereShape) => new SphereShape(1),
+            nameof(BoxShape) => new BoxShape(Vector3.One),
+            nameof(CapsuleShape) => new CapsuleShape(0.5f, 1),
+            nameof(CylinderShape) => new CylinderShape(1, 2),
+            nameof(ConvexHullShape) => new ConvexHullShape([new(-1, 0, -1), new(1, 0, -1), new(0, 0, 1), new(0, 2, 0)]),
+            nameof(TriangleMeshShape) => new TriangleMeshShape([new(0, -1, -1), new(0, 1, -1), new(0, 0, 1)], [0, 1, 2]),
+            nameof(CompoundShape) => new CompoundShape(
+                [new(new CompoundShape([new(new BoxShape(Vector3.One), Pose.Identity)]), Pose.Identity)]),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
         using var scene = new OrdinaryContactScene(origin: new(8, 0, -8),
             extent: new(new(-20), new(20), 0, 0));
         var request = RuntimeStaticChange.Set(new("world", "shape"), shape,

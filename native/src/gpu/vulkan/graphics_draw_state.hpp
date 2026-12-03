@@ -14,6 +14,7 @@ struct graphics_set_binding {
     std::shared_ptr<const resource_set> set;
     uint32_t offset{};
     bool dirty{};
+    uint32_t frame{};
 };
 
 struct graphics_draw_state {

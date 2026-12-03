@@ -11,14 +11,17 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 public sealed partial class CandidateTests
 {
     [NativeFact]
-    public void SingleSampleAttachmentProfileRejectsMultisampling()
+    [Trait("VulkanFixture", "Required")]
+    public void AttachmentSampleMaskFallsBackToTheCommonCount()
     {
+        using var fixture = new CandidateFixture();
+        fixture.Invoke(CandidateFixture.Command.AttachmentProfile);
         using var device = Open();
         const GpuPixelFormat format = GpuPixelFormat.R8G8B8A8UNorm;
         Assert.Contains(GpuTextureUsage.RenderTarget, device.Capabilities.GetAttachmentUsages(format)!);
-        Assert.False(device.Capabilities.SupportsMsaaSampleCount(2));
+        Assert.Equal(GpuSampleCounts.One, device.Capabilities.SupportedMsaaSampleCounts);
         var failure = Assert.Throws<ArgumentException>(() =>
-            device.Factory.CreateTexture(new(2, 2, format, GpuTextureUsage.RenderTarget, sampleCount: 2)));
+            device.Factory.CreateTexture(new(2, 2, format, GpuTextureUsage.RenderTarget, sampleCount: 4)));
         Assert.Equal("d", failure.ParamName);
 
         using var texture = device.Factory.CreateTexture(new(2, 2, format, GpuTextureUsage.RenderTarget));
@@ -42,10 +45,7 @@ public sealed partial class CandidateTests
         Assert.Null(default(GpuCapabilities).GetAttachmentUsages(sampleable));
         Assert.Empty(device.Capabilities.GetAttachmentUsages((GpuPixelFormat)32)!);
         Assert.Empty(device.Capabilities.GetAttachmentUsages(unsupported)!);
-        var unsupportedAttachment = Assert.Throws<VulkanFeatureException>(() =>
-            device.Factory.CreateTexture(new(2, 2, unsupported, color)));
-        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, unsupportedAttachment.Reason);
-        Assert.Equal(nameof(IGpuResourceFactory.CreateTexture), unsupportedAttachment.FeatureName);
+        AssertTextureFeatureRefusal(() => device.Factory.CreateTexture(new(2, 2, unsupported, color)), unsupported, color);
         Assert.Equal([color], device.Capabilities.GetAttachmentUsages(attachmentOnly)!);
         Assert.Contains(sampled, device.Capabilities.GetAttachmentUsages(sampleable)!);
         var depthUsages = device.Capabilities.GetAttachmentUsages(GpuPixelFormat.R32Float)!;
@@ -53,10 +53,8 @@ public sealed partial class CandidateTests
         Assert.DoesNotContain(GpuTextureUsage.DepthStencil | GpuTextureUsage.Sampled, depthUsages);
         using var texture = device.Factory.CreateTexture(new(2, 2, attachmentOnly, color));
         using var sampledTexture = device.Factory.CreateTexture(new(2, 2, sampleable, sampled));
-        var failure = Assert.Throws<VulkanFeatureException>(() =>
-            device.Factory.CreateTexture(new(2, 2, attachmentOnly, sampled)));
-        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, failure.Reason);
-        Assert.Equal(nameof(IGpuResourceFactory.CreateTexture), failure.FeatureName);
+        AssertTextureFeatureRefusal(() => device.Factory.CreateTexture(new(2, 2, attachmentOnly, sampled)),
+            attachmentOnly, sampled);
         AssertValidated(device);
     }
 

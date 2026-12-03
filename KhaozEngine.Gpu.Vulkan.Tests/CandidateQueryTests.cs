@@ -159,12 +159,24 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
+    public void ComputePipelineDiagnosticRefusalIdentifiesTheRead()
+    {
+        using var device = Open();
+        using var pipeline = CreateDiagnosticPipeline(device.Factory, compute: true);
+        var read = Assert.IsAssignableFrom<IGpuPipelineDiagnostics>(pipeline);
+        var refusal = Assert.Throws<VulkanFeatureException>(() => read.ReadCompilerReport());
+        Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, refusal.Reason);
+        Assert.Equal(nameof(IGpuPipelineDiagnostics.ReadCompilerReport), refusal.FeatureName);
+        Assert.Equal(device.Capabilities.DeviceName, refusal.DeviceName);
+        Assert.Equal(GpuDiagnosticAvailabilityReason.BackendUnavailable, refusal.DiagnosticReason);
+        Assert.Equal(pipeline.Handle, refusal.PipelineHandle);
+    }
+
+    [NativeFact]
     public void PipelineDiagnosticReadReportsCaptureWasNotRequested()
     {
         using var device = Open();
-        using var shaders = device.Factory.CreateShaders(LoadCompiledProgram());
-        using var layout = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
-        using var pipeline = device.Factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout));
+        using var pipeline = CreateDiagnosticPipeline(device.Factory, compute: false);
         var read = Assert.IsAssignableFrom<IGpuPipelineDiagnostics>(pipeline);
         var report = read.ReadCompilerReport();
         Assert.Equal(GpuDiagnosticStatus.Unsupported, report.Status);
@@ -318,21 +330,62 @@ public sealed partial class CandidateTests
         Assert.Equal(witness.DiagnosticConfigurationSha256, captured.DiagnosticConfigurationSha256);
     }
 
-    [NativeFact]
-    public void PipelineConstructionWitnessSurvivesDisposalWithoutCapture()
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PipelineConstructionWitnessSurvivesDisposalWithoutCapture(bool compute)
     {
         using var device = Open();
-        using var shaders = device.Factory.CreateShaders(LoadCompiledProgram());
-        using var layout = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
-        using var pipeline = device.Factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout));
+        using var pipeline = CreateDiagnosticPipeline(device.Factory, compute);
         var construction = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline);
+        var witness = construction.ConstructionIdentity;
         pipeline.Dispose();
 
-        var witness = construction.ConstructionIdentity;
         Assert.Same(witness, construction.ConstructionIdentity);
         Assert.Equal(GpuDiagnosticStatus.Available, witness.PipelineSha256.Status);
         Assert.Equal(GpuDiagnosticStatus.Available, witness.ShaderArtifactSha256.Status);
         Assert.Equal(GpuDiagnosticStatus.Available, witness.LayoutSha256.Status);
+        if (compute)
+        {
+            var stage = Assert.Single(witness.Stages);
+            Assert.Equal(("compute", "main"), (stage.Stage, stage.EntryPoint));
+            Assert.Equal((1u, 1u, 1u), (witness.LocalSizeX, witness.LocalSizeY, witness.LocalSizeZ));
+        }
+    }
+
+    [NativeTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void PipelineWitnessReflectsEffectiveConfiguration(bool compute, bool validationArmed)
+    {
+        var provider = new CppVulkanProvider();
+        var settings = Assert.IsType<CppVulkanDiagnosticSettings>(provider.ResolveHeadlessSettings(new(false, false)));
+        var validation = validationArmed ? VulkanValidationMode.On : VulkanValidationMode.Off;
+        var startup = settings.Startup with { Validation = validation };
+        using var device = Assert.IsType<CppGpuDevice>(provider.CreateHeadless(settings with { Startup = startup }).Device);
+        Assert.Equal(validationArmed, device.ValidationState.Armed);
+
+        using var pipeline = CreateDiagnosticPipeline(device.Factory, compute);
+        var construction = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline);
+        var configuration = construction.ConstructionIdentity.DiagnosticConfigurationSha256;
+
+        Assert.Equal(GpuDiagnosticStatus.Available, configuration.Status);
+        Assert.NotNull(configuration.Sha256);
+    }
+
+    static CppGpuResource CreateDiagnosticPipeline(IGpuResourceFactory factory, bool compute)
+    {
+        if (compute)
+        {
+            using var shader = factory.CreateComputeShader(EmptyComputeProgram("diagnostic-compute"));
+            return Assert.IsType<CppGpuComputePipeline>(factory.CreateComputePipeline(new(shader)));
+        }
+
+        using var shaders = factory.CreateShaders(LoadCompiledProgram());
+        using var layout = PipelineLayout(factory, GpuResourceKind.TextureReadOnly);
+        return Assert.IsType<CppGpuPipeline>(factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout)));
     }
 
     [Theory]
@@ -342,7 +395,7 @@ public sealed partial class CandidateTests
     {
         var witness = KhaozEngine.Gpu.Vulkan.Internal.VulkanPipelineDiagnostics.DisabledIdentity;
         var native = new khaoz_gpu_diagnostic_read_result { status = (uint)status, reason = (uint)reason };
-        var report = CppGpuPipeline.MaterializeCompilerReport(witness, in native, []);
+        var report = CppGpuDiagnosticPipeline.MaterializeCompilerReport(witness, in native, []);
         Assert.Same(witness, report.Identity);
         Assert.Equal(status, report.Status);
         Assert.Empty(report.Executables);
@@ -365,7 +418,7 @@ public sealed partial class CandidateTests
             written_bytes = (uint)payload.Length,
         };
 
-        var report = CppGpuPipeline.MaterializeCompilerReport(construction, in native, payload);
+        var report = CppGpuDiagnosticPipeline.MaterializeCompilerReport(construction, in native, payload);
         Assert.Equal(GpuDiagnosticStatus.Available, report.Status);
         Assert.Equal(captured.PipelineSha256, report.Identity.PipelineSha256);
         Assert.Equal(captured.DiagnosticConfigurationSha256, report.Identity.DiagnosticConfigurationSha256);

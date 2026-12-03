@@ -24,23 +24,26 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     /// division by nothing.
     /// </para>
     /// <para>
-    /// ONE PER DEVICE, and NOT thread-safe by itself. The submit lock is what serializes it: decision W4 has
-    /// staging <c>Map</c> and <c>Unmap</c> take that lock for the duration of the map call and nothing longer, so
-    /// two threads mapping two staging resources are serialized against each other and against a replay. See
-    /// <see cref="D3D11StagingAccess"/>, which is where that lock is taken, and the package README's threading
-    /// section for the contract.
+    /// Map bookkeeping supports admission checks before an attempt to take the immediate-context lock.
     /// </para>
     /// </summary>
     internal sealed class D3D11StagingMaps
     {
+        readonly object _gate = new();
         readonly Dictionary<object, GpuMapMode> _open = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>How many mappings are open right now. Zero at every frame boundary in a correct consumer, and
         /// the number a leak check reads.</summary>
-        internal int OpenCount => _open.Count;
+        internal int OpenCount
+        {
+            get { lock (_gate) return _open.Count; }
+        }
 
         /// <summary>Whether <paramref name="resource"/> is mapped right now.</summary>
-        internal bool IsMapped(object resource) => _open.ContainsKey(resource);
+        internal bool IsMapped(object resource)
+        {
+            lock (_gate) return _open.ContainsKey(resource);
+        }
 
         /// <summary>
         /// Take the bookkeeping for a map of <paramref name="resource"/>, refusing a second one. Called INSIDE the
@@ -50,21 +53,24 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         {
             ArgumentNullException.ThrowIfNull(resource);
 
-            if (_open.TryGetValue(resource, out GpuMapMode existing))
+            lock (_gate)
             {
-                throw new GpuStagingMapStateException(GpuStagingMapRefusal.AlreadyMapped,
-                    $"This staging resource is already mapped for {existing} on the native Direct3D 11 backend, so "
-                    + $"a second map for {mode} would fail in the runtime and return a null pointer. Unmap the "
-                    + "first mapping before taking another. A readback is Map, read, Unmap, and holding one open "
-                    + "across a frame also blocks every copy into it.")
-                {
-                    Backend = GpuBackendKind.Direct3D11Native,
-                    ExistingMode = existing,
-                    RequestedMode = mode,
-                };
+                RequireUnmapped(resource, mode);
+                _open.Add(resource, mode);
             }
+        }
 
-            _open.Add(resource, mode);
+        internal void RequireUnmapped(object resource, GpuMapMode mode)
+        {
+            lock (_gate)
+                if (_open.TryGetValue(resource, out GpuMapMode existing))
+                    throw new GpuStagingMapStateException(GpuStagingMapRefusal.AlreadyMapped,
+                        $"The native Direct3D 11 staging resource is already mapped for {existing}.")
+                    {
+                        Backend = GpuBackendKind.Direct3D11Native,
+                        ExistingMode = existing,
+                        RequestedMode = mode,
+                    };
         }
 
         /// <summary>
@@ -75,7 +81,8 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         {
             ArgumentNullException.ThrowIfNull(resource);
 
-            if (_open.Remove(resource)) return;
+            lock (_gate)
+                if (_open.Remove(resource)) return;
 
             throw new GpuStagingMapStateException(GpuStagingMapRefusal.NotMapped,
                 "This staging resource is not mapped on the native Direct3D 11 backend, so there is nothing to "
@@ -94,9 +101,12 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// </summary>
         internal int Forget()
         {
-            int open = _open.Count;
-            _open.Clear();
-            return open;
+            lock (_gate)
+            {
+                int open = _open.Count;
+                _open.Clear();
+                return open;
+            }
         }
 
         /// <summary>
@@ -119,12 +129,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// </summary>
         internal static MappedData ForBuffer(IntPtr data, uint sizeInBytes) => new(data, sizeInBytes, sizeInBytes);
 
-        /// <summary>
-        /// <c>D3D11CalcSubresource</c> for the mip 0, layer 0 subresource every staging map on this seam names.
-        /// The seam's <c>Map(IGpuTexture, GpuMapMode)</c> carries no mip and no layer, exactly as
-        /// <c>ResolveTexture</c> carries none, so subresource zero is the whole of what can be asked for and the
-        /// constant is named rather than written as a literal at the call.
-        /// </summary>
+        /// <summary>Base mip and layer for the public staging map.</summary>
         internal const int Subresource = 0;
 
         /// <summary>The site name the device-loss latch records for this path. A constant rather than a literal at
@@ -138,36 +143,28 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// maps first saw a removal is the only ordering information a post-mortem gets.</summary>
         internal const string RingMapSite = "a uniform-ring Map";
 
-        /// <summary>
-        /// DECISION G3'S MAP CHECK SITE, AND WHY IT IS IN THE DEVICE-FREE HALF. <c>ID3D11DeviceContext::Map</c>
-        /// hands failure back as an HRESULT rather than as a throw, so a caller that ignored it would read through
-        /// whatever pointer the failed call left behind, which is null, and the readback would come out as an
-        /// empty image with nothing logged. This is the one place that result is interpreted.
-        /// <para>
-        /// BOTH MAPS ON THIS BACKEND LAND HERE, which is what <paramref name="site"/> is for. The staging map is
-        /// the one G3 names, and the constant-buffer ring's <c>MAP_WRITE_NO_OVERWRITE</c> is the second
-        /// (https://github.com/APKiwiOrg/KhaozEngine/issues/500): it discarded its result for one release, so a
-        /// failed ring map handed back a null pointer that every later uniform write memcpy'd through. The site
-        /// is carried rather than assumed because which map first saw a removal is the only ordering information
-        /// a post-mortem gets out of a sticky HRESULT.
-        /// </para>
-        /// <para>
-        /// THE LATCH IS ASKED FIRST AND BEFORE ANYTHING ELSE AT ALL, which is the immediacy clause of G3 rather
-        /// than an ordering preference: <c>DXGI_ERROR_DEVICE_REMOVED</c> is sticky, so the reason is only
-        /// meaningful at the first site that notices, and building an exception message ahead of the check would
-        /// put a call between the fault and <c>GetDeviceRemovedReason</c>.
-        /// </para>
-        /// <para>
-        /// A NULL LATCH SKIPS THE CHECK AND STILL THROWS, which is every device-free test and any path built
-        /// without a device behind it. It is the honest degradation: a failed map is still a failed map, and the
-        /// only thing missing is the attribution.
-        /// </para>
-        /// </summary>
+        /// <summary>Interpret a native Map result and deliver any first-loss notification.</summary>
         internal static void RequireMapped(int hresult, D3D11DeviceLossLatch? loss, string site = MapSite)
         {
+            D3D11DeviceLossLatch.Notification notification = default;
+            try
+            {
+                RequireMappedWithNotification(hresult, loss, out notification, site);
+            }
+            finally
+            {
+                notification.Deliver();
+            }
+        }
+
+        /// <summary>Interpret a native Map result and leave loss notification to the caller.</summary>
+        internal static void RequireMappedWithNotification(int hresult, D3D11DeviceLossLatch? loss,
+            out D3D11DeviceLossLatch.Notification notification, string site = MapSite)
+        {
+            notification = default;
             if (!D3D11DeviceLossCodes.IsFailure(hresult)) return;
 
-            bool lost = loss?.Check(hresult, site) ?? false;
+            bool lost = loss is not null && loss.Capture(hresult, site, out notification);
 
             throw new D3D11MapResultException(D3D11MapResultRefusal.MapFailed,
                 $"Mapping a resource on the native Direct3D 11 backend failed at {site} with "

@@ -58,6 +58,21 @@ public sealed partial class CandidateTests
         }
     }
 
+    [Fact]
+    public Task PublishedTestKitIgnoresTheCandidateSelector()
+    {
+        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        {
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        start.Environment["KE_VULKAN_TEST_PROVIDER"] = "candidate";
+        start.Environment.Remove("KE_VULKAN_SUITE_EVIDENCE");
+        start.ArgumentList.Add(typeof(CandidateTests).Assembly.Location);
+        start.ArgumentList.Add("testkit-default");
+        return VerifyLoaderProbe(start);
+    }
+
     static async Task VerifyLoaderProbe(ProcessStartInfo start)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
@@ -107,6 +122,14 @@ public sealed partial class CandidateTests
         if (args.Length != 1) return 2;
         if (args[0].StartsWith("version-", StringComparison.Ordinal))
             return VerifyInstanceVersion(args[0]);
+        if (args[0].StartsWith("texture-probe-", StringComparison.Ordinal))
+            return VerifyTextureAdmission(args[0]);
+        if (args[0] == "testkit-default")
+        {
+            _ = KhaozEngine.Gpu.TestKit.GpuTestGate.SkipReason();
+            Assert.IsType<VulkanBackendProvider>(GpuBackendProviders.Require(GpuBackendKind.VulkanNative));
+            return 0;
+        }
         var provider = KhaozEngineVulkan.CreateCandidate();
         if (args[0] == "missing-loader-bootstrap")
         {
@@ -130,7 +153,7 @@ public sealed partial class CandidateTests
         Assert.Equal(args[0] switch
         {
             "missing" => (uint?)null,
-            "stale" => ExpectedAbi - 1,
+            "stale" => NativeTestAbi.Stale,
             "missing-pipeline-export" => ExpectedAbi,
             _ => throw new ArgumentOutOfRangeException(nameof(args)),
         }, error.ActualAbi);

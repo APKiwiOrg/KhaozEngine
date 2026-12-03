@@ -233,6 +233,7 @@ and submission gates when the next uniform segment is busy. A device-level unifo
 counts each busy inactive segment whose write the GPU queue orders after earlier work. The
 outstanding gauge falls when the upload submission retires. Each atomic reading is whole.
 Frames begun and swapchain acquisition readings are zero on this headless provider.
+A live Metal token returns the typed unsupported refusal and clears a correctly sized output record.
 
 The candidate supports buffer and texture upload, copy, staging map and fenced readback.
 Textures can be 2D images, arrays, cubemaps, cube arrays or CPU-mappable staging resources.

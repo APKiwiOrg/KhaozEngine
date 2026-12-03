@@ -911,7 +911,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_draw_indexed(khaoz_gpu_hand
                                                                   khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe(khaoz_gpu_handle device, khaoz_gpu_device_info* info,
                                                             khaoz_gpu_refusal* refusal);
-/* Set size and version. Failure preserves the output. Each value is sampled without a lock or driver call. */
+/* Set size and version. Vulkan samples without a lock or driver call and preserves the output on refusal. */
+/* Metal clears a correctly sized output and returns unsupported. */
 /* Outstanding writes are a gauge. Duration fields are cumulative nanoseconds. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_counters(khaoz_gpu_handle device,
                                                                  khaoz_gpu_device_counters* counters,

@@ -122,7 +122,6 @@ class recording {
 };
 
 struct command_list {
-    const std::shared_ptr<std::mutex> gate{std::make_shared<std::mutex>()};
     std::shared_ptr<recording> active;
     const std::shared_ptr<std::mutex> gate = std::make_shared<std::mutex>();
     bool sealed{};

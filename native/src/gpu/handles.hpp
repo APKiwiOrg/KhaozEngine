@@ -11,8 +11,18 @@ class backend_device;
 
 class handles {
   public:
-    khaoz_gpu_handle add_device(std::shared_ptr<backend_device> device) {
-        return add(0, KHAOZ_GPU_KIND_DEVICE, std::move(device));
+    khaoz_gpu_handle add_device(std::shared_ptr<backend_device> device, device_counter_values** counters = nullptr) {
+        std::lock_guard lock(mutex_);
+        return slots_.add({0, abi_u32(KHAOZ_GPU_KIND_DEVICE)}, std::move(device), counters);
+    }
+
+    khaoz_gpu_device_counters read_counters(khaoz_gpu_handle device) const {
+        const auto record = inspect(0, device, KHAOZ_GPU_KIND_DEVICE);
+        if (!record.has(handle_flag::counters))
+            refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Device counters are unavailable", device);
+        if (auto snapshot = slots_.read_counters(device))
+            return *snapshot;
+        refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The GPU device has been released", device);
     }
 
     template <class T> khaoz_gpu_handle add(khaoz_gpu_handle owner, khaoz_gpu_kind kind, std::shared_ptr<T> value) {

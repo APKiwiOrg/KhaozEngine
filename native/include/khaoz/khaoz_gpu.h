@@ -346,6 +346,20 @@ typedef struct khaoz_gpu_device_info {
     uint32_t max_render_texture_dimension;
 } khaoz_gpu_device_info;
 
+typedef struct khaoz_gpu_device_counters {
+    uint32_t size;
+    uint32_t version;
+    uint64_t frames_begun;
+    uint64_t drain_count;
+    uint64_t drain_ns;
+    uint64_t backpressure_stall_count;
+    uint64_t backpressure_stall_ns;
+    uint64_t off_timeline_deferred;
+    uint64_t off_timeline_outstanding;
+    uint64_t acquire_wait_count;
+    uint64_t acquire_wait_ns;
+} khaoz_gpu_device_counters;
+
 typedef struct khaoz_gpu_device_info_v2 {
     uint32_t size;
     uint32_t version;
@@ -897,6 +911,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_draw_indexed(khaoz_gpu_hand
                                                                   khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe(khaoz_gpu_handle device, khaoz_gpu_device_info* info,
                                                             khaoz_gpu_refusal* refusal);
+/* Set size and version. Failure preserves the output. Each value is sampled without a lock or driver call. */
+/* Outstanding writes are a gauge. Duration fields are cumulative nanoseconds. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_counters(khaoz_gpu_handle device,
+                                                                 khaoz_gpu_device_counters* counters,
+                                                                 khaoz_gpu_refusal* refusal);
 /* Initialize size and version before calling. Failure leaves the record untouched. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle device, khaoz_gpu_device_info_v2* info,
                                                                khaoz_gpu_refusal* refusal);

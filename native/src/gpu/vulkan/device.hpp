@@ -102,11 +102,14 @@ class recording {
     void copy_texture(const texture& source, texture_plane source_plane, const texture& target,
                       texture_plane target_plane, VkExtent2D extent);
     void recycle_uploads() noexcept;
+    uint32_t uniform_segments() const noexcept { return uniform_segments_; }
+    bool updates_all_uniform_frames() const noexcept { return updates_all_uniform_frames_; }
 
     VkCommandBuffer commands{};
     std::unordered_set<std::shared_ptr<buffer>> buffers;
 
   private:
+    void note_uniform_segment(uint32_t frame) noexcept { uniform_segments_ |= uint32_t{1} << frame; }
     uint32_t stage(std::span<const std::byte> data, uint32_t alignment);
     void copy_region(const std::shared_ptr<buffer>& source, const std::shared_ptr<buffer>& target,
                      const VkBufferCopy& range);
@@ -137,6 +140,8 @@ class recording {
     std::shared_ptr<vulkan_timestamp_pool> timestamp_tail_;
     khaoz_gpu_handle timestamp_tail_token_{};
     uint32_t upload_offset_{};
+    uint32_t uniform_segments_{};
+    bool updates_all_uniform_frames_{};
     VkCommandPool pool_{};
 };
 
@@ -184,7 +189,10 @@ class device final : public gpu::backend_device {
     device& operator=(const device&) = delete;
 
     void open(const khaoz_gpu_device_desc& desc);
-    void bind_token(khaoz_gpu_handle token) noexcept { token_ = token; }
+    void bind_token(khaoz_gpu_handle token, gpu::device_counter_values* counters = nullptr) noexcept {
+        token_ = token;
+        counters_ = counters;
+    }
     khaoz_gpu_device_info describe() const;
     khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner) override;
     bool timestamps_supported() const noexcept;
@@ -311,7 +319,9 @@ class device final : public gpu::backend_device {
         uint64_t timeout_ns;
     };
 
-    bool wait_and_release(timeline_wait request);
+    bool wait_for_timeline(timeline_wait request, gpu::wait_counter* counter = nullptr);
+    bool wait_and_release(timeline_wait request, gpu::wait_counter* counter = nullptr);
+    void advance_uniform_frame();
     void query_completion(uint64_t cutoff);
     void observe_completion(uint64_t through) noexcept;
     bool retire_recordings(uint64_t cutoff, gate_access access = gate_access::blocking) noexcept;
@@ -341,6 +351,7 @@ class device final : public gpu::backend_device {
         explicit retirement_slot(uint64_t value) : sequence(value) {}
         const uint64_t sequence;
         std::shared_ptr<recording> work;
+        uint32_t deferred_patches{};
     };
     retirement_slot* reserve_retirement(uint64_t sequence, gate_access access);
     struct detached_setup {
@@ -355,6 +366,7 @@ class device final : public gpu::backend_device {
     size_t free_upload_count_{};
     device_activity activity_;
     khaoz_gpu_handle token_{};
+    gpu::device_counter_values* counters_{};
     bool compiler_metadata_{};
 };
 

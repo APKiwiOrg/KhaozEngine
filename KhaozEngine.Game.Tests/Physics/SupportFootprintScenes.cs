@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
 using Xunit;
+using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
 using CompoundChild = KhaozEngine.Physics.CompoundChild;
 
@@ -28,11 +29,21 @@ internal sealed partial class SupportFootprintScene(bool candidate = false) : ID
         return handle;
     }
 
-    internal StaticHandle InstallFixture(PhysicsShape shape, Pose pose, InstalledPoseOracle.M basis)
+    internal StaticHandle InstallFixture(PhysicsShape shape, Pose pose, M basis)
     {
+        if (shape is CompoundShape)
+            throw new NotSupportedException("The authored fixture supports one leaf.");
+
+        Pose centeredPose = pose;
+        if (shape is CylinderShape cylinder)
+        {
+            var localCentre = V.From(new(0, cylinder.Length * 0.5f, 0));
+            centeredPose = pose with { Position = RoundedPoint(basis, V.From(pose.Position), localCentre).AsSingle() };
+        }
+
         StaticHandle owner = Physics.AddStatic(shape, pose);
         Faces.AddRange(SupportNeighborhoodOracle.FixtureFaces(owner, shape, pose, basis));
-        foreach (var part in SupportFootprintCurvedProofOracle.Parts(owner, shape, pose, basis.Y))
+        foreach (var part in SupportFootprintCurvedProofOracle.Parts(owner, shape, centeredPose, basis.Y))
             Curves.Add(part.Tangent);
         if (shape is TriangleMeshShape) Meshes.Add(owner);
         return owner;

@@ -41,6 +41,12 @@ public sealed class PartitionedHullQueryTests
         Assert.True(world.SweepCapsule(capsule, Pose.At(center), -Vector3.UnitX, 2, out var hit, QueryFilter.StaticsOnly));
         Assert.Equal(owner, hit.Body);
         Assert.Equal(0f, hit.Distance);
+        // Bepu's zero-time callback carries only the hit time and collidable.
+        if (candidate)
+        {
+            Assert.InRange(MathF.Abs(hit.Point.X - faceX), 0, WitnessTolerance);
+            AssertNear(hit.Normal, Vector3.UnitX);
+        }
         Assert.True(world.ComputePenetration(capsule, Pose.At(center), out var translation));
         AssertNear(translation, (faceX - (center.X - capsule.Radius)) * Vector3.UnitX);
     }

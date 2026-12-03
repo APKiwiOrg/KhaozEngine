@@ -177,13 +177,12 @@ internal static partial class CornerFeatureOracle
             Assert.True(seen.Add(face.Feature));
             Assert.Equal(3, points.Length);
             var triangle = expected[face.Feature];
-            var expectedPoints = new HashSet<PhysicsEvidencePoint>
-            {
-                new(triangle.A.X, triangle.A.Y, triangle.A.Z),
-                new(triangle.B.X, triangle.B.Y, triangle.B.Z),
-                new(triangle.C.X, triangle.C.Y, triangle.C.Z),
-            };
-            Assert.True(expectedPoints.SetEquals(points.ToArray()));
+            var a = new PhysicsEvidencePoint(triangle.A.X, triangle.A.Y, triangle.A.Z);
+            var b = new PhysicsEvidencePoint(triangle.B.X, triangle.B.Y, triangle.B.Z);
+            var c = new PhysicsEvidencePoint(triangle.C.X, triangle.C.Y, triangle.C.Z);
+            var observed = (points[0], points[1], points[2]);
+            Assert.True(observed == (a, b, c) || observed == (b, c, a) || observed == (c, a, b),
+                $"Triangle {face.Feature} expected {(a, b, c)}, got {observed}.");
             return true;
         }
     }

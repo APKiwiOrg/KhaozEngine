@@ -10,7 +10,7 @@ public sealed class CornerFixtureEvidenceTests
 {
     [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     [Trait("Category", "PhysicsParity")]
-    public void TranslatedCornerTrianglesKeepTheirAuthoredCoordinatesAndFeatureIds(bool candidate)
+    public void TranslatedCornerTrianglesKeepTheirOrientedVerticesAndFeatureIds(bool candidate)
     {
         var a = new Vector3(-1, 0, -1);
         var b = new Vector3(1, 0, -1);
@@ -21,7 +21,7 @@ public sealed class CornerFixtureEvidenceTests
         Triangle[] expected =
         [
             new(a + translation, b + translation, c + translation),
-            new(a + translation, d + translation, b + translation),
+            new(d + translation, b + translation, a + translation),
         ];
 
         using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);

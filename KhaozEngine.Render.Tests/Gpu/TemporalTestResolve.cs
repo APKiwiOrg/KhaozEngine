@@ -44,13 +44,13 @@ internal static class TemporalTestResolve
             release, precisionFloor, neverReleases), selected is not (D.Role.Prepare or D.Role.DepthStore));
     };
 
-    internal static (string Id, string Variant)[] FrozenEntryKeys(IGpuDevice device, TemporalResolveEntry entry,
+    internal static GpuShaderProgram[] FrozenEntryPrograms(GpuBackendKind backend, TemporalResolveEntry entry,
         bool upscales, D.Lock release, bool precisionFloor = false, bool neverReleases = false)
     {
-        var precision = TemporalResolvePrecisionPolicy.For(device);
-        (string, string) Key(D.Role role) =>
-            TemporalFrozenOraclePrograms.OrdinaryKey(role, precision, release, precisionFloor, neverReleases);
-        return entry == TemporalResolveEntry.Fused ? [Key(D.Role.Resolve), Key(D.Role.DepthStore)]
-            : [Key(D.Role.Prepare), Key(upscales ? D.Role.Accumulate : D.Role.AccumulateDisplay)];
+        var precision = TemporalResolvePrecisionPolicy.For(backend);
+        GpuShaderProgram Expected(D.Role role) =>
+            TemporalFrozenOraclePrograms.OrdinaryProgram(role, precision, release, precisionFloor, neverReleases);
+        return entry == TemporalResolveEntry.Fused ? [Expected(D.Role.Resolve), Expected(D.Role.DepthStore)]
+            : [Expected(D.Role.Prepare), Expected(upscales ? D.Role.Accumulate : D.Role.AccumulateDisplay)];
     }
 }

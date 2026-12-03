@@ -305,8 +305,9 @@ namespace KhaozEngine.Tests.Gpu
                         else if (steps is not null)
                         {
                             D.Lock release = ReferenceEquals(rig, shippedD) ? D.Lock.Precise : D.Lock.Ordered;
-                            submitted.RequirePasses(steps, TemporalTestResolve.FrozenEntryKeys(rig.Device, expected,
-                                dw != iw || dh != ih, release, precisionFloor, neverReleases: ReferenceEquals(rig, mutant)));
+                            var referencePrograms = TemporalTestResolve.FrozenEntryPrograms(rig.Device.Backend, expected,
+                                dw != iw || dh != ih, release, precisionFloor, neverReleases: ReferenceEquals(rig, mutant));
+                            submitted.RequireFrozenPasses(steps, rig.Device.Backend, referencePrograms);
                         }
                         Assert.True(uniforms.Equals(rig.Renderer.LastUniforms),
                             $"frame {frame}: the resolve did not receive the shared uniforms");

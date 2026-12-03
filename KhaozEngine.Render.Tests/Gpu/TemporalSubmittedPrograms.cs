@@ -32,20 +32,31 @@ internal sealed class TemporalSubmittedPrograms
     internal void RequireEntry(IReadOnlyList<RecordingGpuCommandList.Step> steps, TemporalResolveEntry entry,
         bool upscales, GpuBackendKind backend, bool frozen, bool certified)
     {
-        string family = frozen ? "temporalFrozen" : "temporal";
-        string variant = frozen ? (backend == GpuBackendKind.MetalNative ? "d-prime-half" : "d-prime-full")
-            : certified ? "certified" : "checked";
-        (string Id, string Variant)[] expected = entry == TemporalResolveEntry.Fused
-            ? [($"{family}.resolve", variant), ($"{family}.depth-store", "")]
-            : [($"{family}.prepare", ""), ($"{family}.{(upscales ? "accumulate" : "accumulate-display")}", variant)];
-        var actual = steps.Where(step => step.Pipeline is { } pipeline && _pipelines.ContainsKey(pipeline))
-            .Select(step => _pipelines[step.Pipeline!].Program)
-            .Where(program => program.Id is "temporal.resolve" or "temporal.depth-store" or "temporal.prepare"
+        var draws = steps.Where(step => step.Pipeline is { } pipeline && _pipelines.TryGetValue(pipeline, out var compiled)
+            && compiled.Program.Id is "temporal.resolve" or "temporal.depth-store" or "temporal.prepare"
                 or "temporal.accumulate" or "temporal.accumulate-display"
                 or "temporalFrozen.resolve" or "temporalFrozen.depth-store" or "temporalFrozen.prepare"
-                or "temporalFrozen.accumulate" or "temporalFrozen.accumulate-display")
-            .Select(program => (program.Id, program.Variant));
-        Assert.Equal(expected, actual);
+                or "temporalFrozen.accumulate" or "temporalFrozen.accumulate-display");
+        if (frozen)
+        {
+            RequireFrozenPasses(draws, backend, TemporalTestResolve.FrozenEntryPrograms(backend, entry, upscales,
+                TemporalVisibilityFrozenDClosure.Lock.Ordered));
+            return;
+        }
+
+        string variant = certified ? "certified" : "checked";
+        RequirePasses(draws, entry == TemporalResolveEntry.Fused
+            ? [("temporal.resolve", variant), ("temporal.depth-store", "")]
+            : [("temporal.prepare", ""), (upscales ? "temporal.accumulate" : "temporal.accumulate-display", variant)]);
+    }
+
+    internal void RequireFrozenPasses(IEnumerable<RecordingGpuCommandList.Step> steps, GpuBackendKind backend,
+        IReadOnlyList<GpuShaderProgram> expected)
+    {
+        var draws = steps.Where(step => step.Pipeline is not null).ToArray();
+        RequirePasses(draws, expected.Select(program => (program.Id, program.Variant)));
+        for (int i = 0; i < expected.Count; i++)
+            TemporalDecisionDrawIdentity.Bundled(backend, expected[i]).RequireStages(backend, draws[i].Pipeline!);
     }
 
     internal void RequirePasses(IEnumerable<RecordingGpuCommandList.Step> steps,
@@ -58,7 +69,13 @@ internal sealed class TemporalSubmittedPrograms
     }
 
     internal GpuResourceSetDescription RequireDraw(TemporalFixture fixture, string id, string variant,
-        IGpuFramebuffer? target = null)
+        IGpuFramebuffer? target = null) => RequireDraw(fixture, id, variant, target, expected: null);
+
+    internal void RequireFrozenDraw(TemporalFixture fixture, GpuShaderProgram expected) =>
+        RequireDraw(fixture, expected.Id, expected.Variant, target: null, expected);
+
+    GpuResourceSetDescription RequireDraw(TemporalFixture fixture, string id, string variant, IGpuFramebuffer? target,
+        GpuShaderProgram? expected)
     {
         var step = Assert.Single(fixture.Recorder!.Steps!, step => step.Pipeline is { } handle
             && (target is not null ? ReferenceEquals(step.Framebuffer, target)
@@ -66,6 +83,9 @@ internal sealed class TemporalSubmittedPrograms
         Assert.True(_pipelines.TryGetValue(step.Pipeline!, out var compiled), $"The draw must submit {id}/{variant}.");
         var (program, pipeline) = compiled;
         Assert.Equal((id, variant), (program.Id, program.Variant));
+        if (expected is not null)
+            TemporalDecisionDrawIdentity.Bundled(fixture.Device.Backend, expected)
+                .RequireStages(fixture.Device.Backend, step.Pipeline!);
         Assert.NotNull(step.Set0);
         var bound = _sets[step.Set0];
         Assert.Same(pipeline.ResourceLayouts[0], bound.Layout);

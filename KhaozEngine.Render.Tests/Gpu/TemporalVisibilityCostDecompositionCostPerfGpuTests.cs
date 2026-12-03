@@ -39,21 +39,28 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
         new("V6 no check, identity barriers", _ => TemporalDetailFixturePrograms.NoBarriers),
     ];
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void FrozenCostWarmupChecksTheDrawWithASubstitutedResolver(bool fallsThrough)
+    [GpuTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void FrozenCostWarmupRequiresTheFrozenStagesAtTheSubmittedDraw(bool fallsThrough, bool forwardsProduction)
     {
-        using var device = new FakeGpuDevice();
+        using var context = GpuDeviceContext.CreateHeadless();
+        IGpuDevice device = context.GpuDevice;
+        using var forwarding = new ShaderOverrideGpuDevice(device, static source => source,
+            programRewrite: program => forwardsProduction && program.Id == "temporalFrozen.resolve"
+                ? Render3DShaderBundle.Get("temporal.resolve", "checked") : program);
         Variant frozen = Assert.Single(Variants, variant => variant.RequiresFrozenDraw);
         Variant substitute = frozen with
         {
             Programs = gpu => fallsThrough ? static (_, _) => null : TemporalTestResolve.FrozenPrecise(gpu),
         };
-        using var mode = new Mode(substitute, TemporalUpscale.Native, false, TemporalResolveEntry.Fused, device: device);
+        using var mode = new Mode(substitute, TemporalUpscale.Native, false, TemporalResolveEntry.Fused, device: forwarding);
 
         if (fallsThrough)
             Assert.Throws<SingleException>(() => mode.WarmBeforeTiming(1, TemporalUpscale.Native));
+        else if (forwardsProduction)
+            Assert.ThrowsAny<XunitException>(() => mode.WarmBeforeTiming(1, TemporalUpscale.Native));
         else
             mode.WarmBeforeTiming(1, TemporalUpscale.Native);
     }
@@ -130,9 +137,9 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
             try
             {
                 Frames(1);
-                foreach (var (id, variant) in TemporalTestResolve.FrozenEntryKeys(Fx.Device, Entry!.Value,
+                foreach (var program in TemporalTestResolve.FrozenEntryPrograms(Fx.Device.Backend, Entry!.Value,
                     preset != TemporalUpscale.Native, TemporalVisibilityFrozenDClosure.Lock.Precise))
-                    _frozenDraws.RequireDraw(Fx, id, variant);
+                    _frozenDraws.RequireFrozenDraw(Fx, program);
             }
             finally
             {

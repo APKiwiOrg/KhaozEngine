@@ -4,6 +4,7 @@ using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
 using static KhaozEngine.Native.Interop.khaoz_gpu_shader_payload_kind;
 using static KhaozEngine.Native.Interop.khaoz_gpu_shader_stage;
+using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
@@ -22,6 +23,7 @@ internal sealed unsafe partial class CppGpuFactory
                 (khaoz_gpu_resource_kind)binding.Kind, (uint)KHAOZ_GPU_SHADER_COMPUTE, (uint)binding.MetalIndex);
         }
 
+        var identity = VulkanShaderIdentity.CandidateProgram(program);
         var (status, handle, refusal) = NativeGpuShader.CreateCompute(device.Handle, KHAOZ_GPU_SHADER_PAYLOAD_SPIRV,
             program.Compute.Spirv.Span, VulkanPipelineApi.SpirvEntryPoint[..^1], bindings,
             (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ), preciseMath: false);
@@ -30,7 +32,7 @@ internal sealed unsafe partial class CppGpuFactory
                 program.Id, program.Variant, GetType());
 
         Check(status, in refusal, nameof(CreateComputeShader), nameof(program), kind: "compute program");
-        return new CppGpuComputeShader(device, handle, program);
+        return new CppGpuComputeShader(device, handle, program, identity);
     }
 
     public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
@@ -43,19 +45,33 @@ internal sealed unsafe partial class CppGpuFactory
         GpuShaderBindingCheck.RequireMatches(shader.Program, descriptions);
 
         var handles = Array.ConvertAll(layouts, layout => layout.Handle);
+        var identity = VulkanPipelineIdentity.CandidateCompute(shader.DiagnosticIdentity, descriptions,
+            (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
+        var construction = CppGpuDiagnosticPipeline.CreateConstructionIdentity(identity);
         var (status, handle, refusal) = NativeGpuCompute.CreatePipeline(device.Handle, shader.Handle, handles);
+        CheckPipelineLimits(in refusal, nameof(CreateComputePipeline));
+        if (refusal.reason == (uint)KHAOZ_GPU_REASON_PIPELINE_BINDINGS)
+            throw new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch, Message(nameof(CreateComputePipeline)))
+            {
+                Label = shader.Program.Id,
+                Stage = GpuShaderStages.Compute,
+                Set = (int)refusal.invalid_value,
+                Binding = (int)refusal.binding,
+            };
         Check(status, in refusal, nameof(CreateComputePipeline), "shader", "compute program");
-        return new CppGpuComputePipeline(device, handle);
+        return new CppGpuComputePipeline(device, handle, construction);
     }
 }
 
-internal sealed class CppGpuComputeShader(CppGpuDevice owner, ulong handle, GpuComputeProgram program)
+internal sealed class CppGpuComputeShader(CppGpuDevice owner, ulong handle, GpuComputeProgram program,
+    VulkanShaderIdentity diagnosticIdentity)
     : CppGpuResource(owner, handle, "compute program"), IGpuComputeShader
 {
     public uint ThreadGroupSizeX { get; } = program.ThreadGroupSizeX;
     public uint ThreadGroupSizeY { get; } = program.ThreadGroupSizeY;
     public uint ThreadGroupSizeZ { get; } = program.ThreadGroupSizeZ;
     internal GpuComputeProgram Program { get; } = program;
+    internal VulkanShaderIdentity DiagnosticIdentity { get; } = diagnosticIdentity;
 
     internal static CppGpuComputeShader RequireShader(IGpuComputeShader? shader, string context)
         => shader as CppGpuComputeShader
@@ -70,8 +86,8 @@ internal sealed class CppGpuComputeShader(CppGpuDevice owner, ulong handle, GpuC
             };
 }
 
-internal sealed class CppGpuComputePipeline(CppGpuDevice owner, ulong handle)
-    : CppGpuResource(owner, handle, "compute pipeline"), IGpuComputePipeline
+internal sealed class CppGpuComputePipeline(CppGpuDevice owner, ulong handle, GpuPipelineConstructionIdentity construction)
+    : CppGpuDiagnosticPipeline(owner, handle, "compute pipeline", construction), IGpuComputePipeline
 {
     internal ulong BindingHandle
     {

@@ -96,7 +96,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_framebuffer_create(khaoz_gpu_handle owner, con
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                                              khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto&, auto&) { require_recording(owner, commands); });
+    return with_commands({owner, commands}, refusal, [&](auto&, auto&) { require_recording(owner, commands); });
 }
 
 // The ABI checks the fixed-width handles against their kinds and owner.

@@ -7,6 +7,43 @@
 #include <array>
 #include <bit>
 #include <memory>
+#include <thread>
+#include <vulkan/vulkan.h>
+
+namespace khaoz::gpu {
+
+class registry_test_access {
+  public:
+    static bool completes_with_gate_held(handles& owner, auto poll) {
+        using event = registry_mutex::event;
+        auto& mutex = owner.mutex_;
+        std::jthread poller;
+        std::unique_lock gate(mutex);
+        std::unique_lock observation(mutex.observation_gate_);
+        poller = std::jthread([&] {
+            {
+                std::unique_lock start(mutex.observation_gate_);
+                mutex.observation_changed_.wait(
+                    start, [&] { return mutex.event_.load(std::memory_order_relaxed) != event::inactive; });
+            }
+            poll();
+            mutex.signal(event::complete);
+        });
+        mutex.event_.store(event::observing, std::memory_order_relaxed);
+        mutex.observation_changed_.notify_all();
+        mutex.observation_changed_.wait(
+            observation, [&] { return mutex.event_.load(std::memory_order_relaxed) != event::observing; });
+        const bool completed = mutex.event_.load(std::memory_order_relaxed) == event::complete;
+        observation.unlock();
+        gate.unlock();
+        poller.join();
+        observation.lock();
+        mutex.event_.store(event::inactive, std::memory_order_relaxed);
+        return completed;
+    }
+};
+
+} // namespace khaoz::gpu
 
 namespace {
 using namespace khaoz::gpu;
@@ -39,6 +76,9 @@ class query_backend : public backend_device {
     void record_timestamps(const timestamp_record_request& request) override { marker = request; }
     timestamp_read try_resolve_timestamps(const timestamp_poll_request& request) override {
         resolved_fence = request.fence;
+        if (lose_in_poll)
+            registry().set_device_fault(request.owner,
+                                        std::bit_cast<uint32_t>(static_cast<int32_t>(VK_ERROR_DEVICE_LOST)), true);
         return result;
     }
     diagnostic_read read_pipeline_diagnostics(const diagnostic_request& request) override {
@@ -46,6 +86,7 @@ class query_backend : public backend_device {
         return diagnostics;
     }
 
+    bool lose_in_poll{};
     uint64_t recording{11};
     std::shared_ptr<query_pool> pool;
     timestamp_record_request marker{};
@@ -99,6 +140,13 @@ struct query_fixture {
                                              2};
     khaoz_gpu_diagnostic_read_result read_result{record<khaoz_gpu_diagnostic_read_result>()};
 };
+khaoz_status poll_before_registry_gate_release(query_fixture& live) {
+    khaoz_status status{};
+    const bool completed = registry_test_access::completes_with_gate_held(registry(), [&] { status = live.poll(); });
+    REQUIRE_MESSAGE(completed, "The timestamp poll attempted a blocking registry acquisition");
+    return status;
+}
+
 } // namespace
 
 TEST_SUITE("GpuQueryContract") {
@@ -123,7 +171,7 @@ TEST_SUITE("GpuQueryContract") {
         CHECK(live.backend->marker.target.commands == live.list);
         CHECK(live.backend->marker.pool_token == live.pool);
         const auto pool = live.backend->marker.pool;
-        REQUIRE(pool);
+        REQUIRE(pool.get() != nullptr);
         CHECK(pool->capacity == live.pool_desc.capacity);
         CHECK(live.backend->marker.recording_id == live.backend->recording);
 
@@ -179,6 +227,57 @@ TEST_SUITE("GpuQueryContract") {
         CHECK(live.refusal.actual_owner == foreign.owner);
     }
 
+    TEST_CASE("TimestampPollDoesNotWaitForTheRegistryGate") {
+        query_fixture live;
+        live.ended(2);
+        CHECK(poll_before_registry_gate_release(live) == KHAOZ_OK);
+        CHECK(live.resolve_result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_PENDING));
+        CHECK(live.resolve_result.period_bits == 0);
+        CHECK(live.ticks == std::array<uint64_t, 3>{99, 99, 99});
+    }
+
+    TEST_CASE("TimestampPollRefusesPublishedDeviceLoss") {
+        query_fixture live;
+        live.ended(2);
+        registry().set_device_fault(live.owner, std::bit_cast<uint32_t>(static_cast<int32_t>(VK_ERROR_DEVICE_LOST)),
+                                    true);
+        CHECK(poll_before_registry_gate_release(live) == KHAOZ_ERROR_FAULTED);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
+        CHECK(live.ticks == std::array<uint64_t, 3>{99, 99, 99});
+    }
+
+    TEST_CASE("TimestampPollRefusesLossDiscoveredByTheBackend") {
+        query_fixture live;
+        constexpr std::array<uint64_t, 2> elapsed{0, 7};
+        live.ended(2);
+        live.backend->lose_in_poll = true;
+        live.backend->result = {KHAOZ_GPU_TIMESTAMP_READY, elapsed, std::bit_cast<uint64_t>(2.5)};
+        live.resolve_result.period_bits = 17;
+        CHECK(live.poll() == KHAOZ_ERROR_FAULTED);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
+        CHECK(live.resolve_result.period_bits == 17);
+        CHECK(live.ticks == std::array<uint64_t, 3>{99, 99, 99});
+    }
+
+    TEST_CASE("TimestampPollPrioritizesValidationReentry") {
+        query_fixture live;
+        live.ended(2);
+        live.resolve_desc.fence = 0;
+        const validation_delivery sink{live.owner};
+        CHECK(live.poll() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_VALIDATION_REENTRY));
+        CHECK(live.refusal.subject == live.owner);
+    }
+
+    TEST_CASE("DiagnosticReadPrioritizesValidationReentry") {
+        query_fixture live;
+        ++live.read_desc.version;
+        const validation_delivery sink{live.owner};
+        CHECK(live.read() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_VALIDATION_REENTRY));
+        CHECK(live.refusal.subject == live.owner);
+    }
+
     TEST_CASE("TimestampPollRejectsTooSmallOutput") {
         query_fixture live;
         live.ended(2);
@@ -206,6 +305,11 @@ TEST_SUITE("GpuQueryContract") {
         CHECK(live.resolve_result.written_ticks == elapsed.size());
         CHECK(live.resolve_result.period_bits == std::bit_cast<uint64_t>(2.5));
         CHECK(live.ticks == std::array<uint64_t, 3>{0, 7, 99});
+        live.ticks = {99, 99, 99};
+        REQUIRE(live.poll() == KHAOZ_OK);
+        CHECK(live.resolve_result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_READY));
+        CHECK(live.resolve_result.period_bits == std::bit_cast<uint64_t>(2.5));
+        CHECK(live.ticks == std::array<uint64_t, 3>{0, 7, 99});
     }
 
     TEST_CASE("TimestampPollRejectsInvalidCalibrationWithoutPublishing") {
@@ -218,6 +322,45 @@ TEST_SUITE("GpuQueryContract") {
         CHECK(live.resolve_result.written_ticks == 0);
         CHECK(live.resolve_result.period_bits == 0);
         CHECK(live.ticks == std::array<uint64_t, 3>{99, 99, 99});
+        live.ticks = {88, 88, 88};
+        REQUIRE(live.poll() == KHAOZ_OK);
+        CHECK(live.resolve_result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_INVALID));
+        CHECK(live.resolve_result.period_bits == 0);
+        CHECK(live.ticks == std::array<uint64_t, 3>{88, 88, 88});
+    }
+
+    TEST_CASE("DiagnosticReadRejectsUnboundedEnumeration") {
+        query_fixture live;
+        live.read_desc.max_enumeration_attempts = UINT32_MAX;
+        live.read_result.required_bytes = 17;
+        CHECK(live.read() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET));
+        CHECK(live.refusal.binding == abi_u32(KHAOZ_GPU_DIAGNOSTIC_BUDGET_ENUMERATION_ATTEMPTS));
+        CHECK(live.refusal.subject == live.pipeline);
+        CHECK(live.read_result.required_bytes == 17);
+        CHECK(live.bytes == std::array<uint8_t, 3>{0xff, 0xff, 0xff});
+    }
+
+    TEST_CASE("DiagnosticReadRejectsInconsistentStatisticLimits") {
+        query_fixture live;
+        live.read_desc.max_total_statistics =
+            live.read_desc.max_executables * live.read_desc.max_statistics_per_executable + 1;
+        CHECK(live.read() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET));
+        CHECK(live.refusal.binding == abi_u32(KHAOZ_GPU_DIAGNOSTIC_BUDGET_TOTAL_STATISTICS));
+        CHECK(live.refusal.subject == live.pipeline);
+        CHECK(live.read_result.written_bytes == 0);
+    }
+
+    TEST_CASE("DiagnosticReadAllowsAZeroByteRefusalProbe") {
+        query_fixture live;
+        live.read_desc.byte_capacity = 0;
+        live.read_desc.bytes = nullptr;
+        live.backend->diagnostics = {KHAOZ_GPU_DIAGNOSTIC_UNSUPPORTED, KHAOZ_GPU_DIAGNOSTIC_NOT_REQUESTED};
+        REQUIRE(live.read() == KHAOZ_OK);
+        CHECK(live.read_result.status == abi_u32(KHAOZ_GPU_DIAGNOSTIC_UNSUPPORTED));
+        CHECK(live.read_result.reason == abi_u32(KHAOZ_GPU_DIAGNOSTIC_NOT_REQUESTED));
+        CHECK(live.read_result.written_bytes == 0);
     }
 
     TEST_CASE("DiagnosticReadRoutesBothKindsAndPreservesTheTail") {
@@ -254,8 +397,45 @@ TEST_SUITE("GpuQueryContract") {
         CHECK(live.bytes == std::array<uint8_t, 3>{0xff, 0xff, 0xff});
     }
 
+    TEST_CASE("DiagnosticCreationValidatesModeBeforeBackendDispatch") {
+        auto desc = record<khaoz_gpu_device_diagnostic_desc>();
+        desc.legacy = record<khaoz_gpu_device_desc>();
+        desc.legacy.validation = abi_u32(KHAOZ_GPU_VALIDATION_PROBE) + 1;
+        desc.backend = KHAOZ_GPU_BACKEND_METAL;
+        khaoz_gpu_handle device{123};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_device_create_v2(&desc, &device, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_INVALID_ARGUMENT));
+        CHECK(device == 0);
+    }
+
+    TEST_CASE("DiagnosticCreationValidatesFrameDepthBeforeBackendDispatch") {
+        auto desc = record<khaoz_gpu_device_diagnostic_desc>();
+        desc.legacy = record<khaoz_gpu_device_desc>();
+        desc.backend = KHAOZ_GPU_BACKEND_METAL;
+        SUBCASE("below minimum") { desc.frames_in_flight = 1; }
+        SUBCASE("above maximum") { desc.frames_in_flight = 17; }
+        khaoz_gpu_handle device{123};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_device_create_v2(&desc, &device, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_INVALID_ARGUMENT));
+        CHECK(device == 0);
+    }
+
+    TEST_CASE("DiagnosticCreationIdentifiesAnUnavailableBackend") {
+        auto desc = record<khaoz_gpu_device_diagnostic_desc>();
+        desc.legacy = record<khaoz_gpu_device_desc>();
+        desc.backend = KHAOZ_GPU_BACKEND_METAL;
+        khaoz_gpu_handle device{123};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_device_create_v2(&desc, &device, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE));
+        CHECK(refusal.invalid_value == abi_u32(KHAOZ_GPU_BACKEND_METAL));
+        CHECK(device == 0);
+    }
+
     TEST_CASE("DiagnosticCreationRefusesTheFrozenOptionalRequest") {
-        auto desc = record<khaoz_gpu_device_desc_v2>();
+        auto desc = record<khaoz_gpu_device_diagnostic_desc>();
         desc.legacy = record<khaoz_gpu_device_desc>();
         desc.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
         khaoz_gpu_handle device{123};
@@ -268,7 +448,7 @@ TEST_SUITE("GpuQueryContract") {
     }
 
     TEST_CASE("DiagnosticCreationValidatesNestedHeader") {
-        auto desc = record<khaoz_gpu_device_desc_v2>();
+        auto desc = record<khaoz_gpu_device_diagnostic_desc>();
         desc.legacy = record<khaoz_gpu_device_desc>();
         ++desc.legacy.version;
         desc.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
@@ -395,7 +575,7 @@ TEST_SUITE("GpuQueryContract") {
     }
 
     TEST_CASE("DiagnosticCreationChecksSize") {
-        auto desc = record<khaoz_gpu_device_desc_v2>();
+        auto desc = record<khaoz_gpu_device_diagnostic_desc>();
         desc.legacy = record<khaoz_gpu_device_desc>();
         --desc.size;
         desc.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
@@ -406,7 +586,7 @@ TEST_SUITE("GpuQueryContract") {
     }
 
     TEST_CASE("DiagnosticCreationChecksVersion") {
-        auto desc = record<khaoz_gpu_device_desc_v2>();
+        auto desc = record<khaoz_gpu_device_diagnostic_desc>();
         desc.legacy = record<khaoz_gpu_device_desc>();
         ++desc.version;
         desc.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
@@ -459,12 +639,12 @@ TEST_SUITE("GpuQueryContract") {
     TEST_CASE("TimestampPollRejectsStaleToken") {
         query_fixture live;
         live.ended(2);
-        const auto previous = live.resolve_desc.fence;
-        live.resolve_desc.fence = 0;
+        registry().remove(live.owner, live.fence);
+        const auto replacement = registry().add(live.owner, KHAOZ_GPU_KIND_FENCE, std::make_shared<int>());
+        REQUIRE(replacement != live.fence);
         CHECK(live.poll() == KHAOZ_ERROR_STALE_HANDLE);
-        CHECK(live.refusal.subject == live.resolve_desc.fence);
+        CHECK(live.refusal.subject == live.fence);
         CHECK(live.refusal.expected_kind == abi_u32(KHAOZ_GPU_KIND_FENCE));
-        live.resolve_desc.fence = previous;
     }
 
     TEST_CASE("TimestampPollRejectsWrongKind") {

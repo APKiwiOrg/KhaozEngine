@@ -23,15 +23,15 @@ internal static class PngInterlace
     /// <summary>Total filtered bytes the image's passes occupy, including one filter byte per row.</summary>
     public static long FilteredLength(int width, int height, int bitsPerPixel, bool interlaced)
     {
-        long total = 0;
+        Int128 total = 0;
         foreach (Pass pass in interlaced ? Adam7 : Single)
         {
             long passWidth = Extent(width, pass.X, pass.Dx);
             long passHeight = Extent(height, pass.Y, pass.Dy);
             if (passWidth == 0 || passHeight == 0) continue;
-            total += passHeight * (1 + RowBytes(passWidth, bitsPerPixel));
+            total += (Int128)passHeight * (1 + RowBytes(passWidth, bitsPerPixel));
         }
-        return total;
+        return (long)Int128.Min(total, long.MaxValue);
     }
 
     public static byte[] Reconstruct(ReadOnlySpan<byte> filtered, int width, int height, int bitsPerPixel, bool interlaced)

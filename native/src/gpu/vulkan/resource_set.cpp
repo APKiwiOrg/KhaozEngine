@@ -21,11 +21,13 @@ resource_set::resource_set(device& owner, std::shared_ptr<const resource_layout>
         write.descriptorCount = 1;
         write.descriptorType = layout->bindings[i].type;
         if (const auto* buffer = std::get_if<bound_buffer>(&resources[i])) {
-            buffers[i] = {buffer->target->handle, buffer->offset, buffer->size};
+            const auto offset = write.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC ? 0u : buffer->offset;
+            buffers[i] = {buffer->target->handle, offset, buffer->size};
             write.pBufferInfo = &buffers[i];
         } else if (const auto* texture = std::get_if<std::shared_ptr<khaoz::vulkan::texture>>(&resources[i])) {
-            images[i].imageView = (*texture)->sampled_view;
-            images[i].imageLayout = (*texture)->resting;
+            const bool storage = write.descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+            images[i].imageView = storage ? (*texture)->storage_view : (*texture)->sampled_view;
+            images[i].imageLayout = storage ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             write.pImageInfo = &images[i];
         } else {
             images[i].sampler = std::get<std::shared_ptr<sampler>>(resources[i])->handle;

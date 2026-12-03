@@ -85,10 +85,22 @@ void image_layout_tracker::transition(VkCommandBuffer commands, const tracked_im
     }
 }
 
-bool image_layout_tracker::needs_layout(VkImage image, VkImageLayout layout) const {
-    const auto found = layouts_.find(image);
-    return found != layouts_.end() &&
-           std::ranges::any_of(found->second, [&](const auto& cell) { return cell.second.current != layout; });
+bool image_layout_tracker::needs_layout(const tracked_image_range& image, VkImageLayout layout) const {
+    const auto found = layouts_.find(image.handle);
+    if (found == layouts_.end())
+        return image.resting != layout;
+    const auto& range = image.range;
+    uint64_t matching{};
+    for (const auto& [cell, state] : found->second) {
+        if ((cell.aspect & range.aspectMask) == 0 || cell.mip < range.baseMipLevel ||
+            cell.mip - range.baseMipLevel >= range.levelCount || cell.layer < range.baseArrayLayer ||
+            cell.layer - range.baseArrayLayer >= range.layerCount)
+            continue;
+        if (state.current != layout)
+            return true;
+        ++matching;
+    }
+    return image.resting != layout && matching < uint64_t{range.levelCount} * range.layerCount;
 }
 
 void image_layout_tracker::restore(VkCommandBuffer commands) {

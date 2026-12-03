@@ -47,17 +47,18 @@ def check_registered_native_roots(scratch):
     registry = scratch / "native/ci/managed-tests.txt"
     registry.parent.mkdir(parents=True)
     registry.write_text((ROOT / "native/ci/managed-tests.txt").read_text()
-                        + "KhaozEngine.Audio.Tests/KhaozEngine.Audio.Tests.csproj\n")
+                        + "KhaozEngine.Foundation.Tests/KhaozEngine.Foundation.Tests.csproj\n")
 
     def fixture_load(path):
         if Path(path).name == "run-managed-tests.py":
             return {"managed_projects": lambda _: managed(scratch)}
         return load(path)
 
-    for segment, expected in (("audio", True), ("world-map", False)):
+    for segment, expected in (("foundation", True), ("world-map", False)):
         output = StringIO()
+        args = ["ci-product-build.py", "false", json.dumps([segment]), "--include-candidate-gate"]
         with patch("runpy.run_path", side_effect=fixture_load), \
-                patch("sys.argv", ["ci-product-build.py", "false", json.dumps([segment])]), redirect_stdout(output):
+                patch("sys.argv", args), redirect_stdout(output):
             result = build["main"]()
         assert result in (None, 0), result
         actual = json.loads(output.getvalue())
@@ -198,6 +199,13 @@ def check_candidate_native_plans(matcher, rules, scratch):
     assert not new_base.full and new_base.segments == ['render'], new_base
     result = product_scope_plan(new_base, 'push', before, checkout)
     assert result['candidate'] and not result['native'], result
+
+    image = change('KhaozEngine.Render.Tests/Render2D/ImageDecodeProcess.cs', 'native image test change')
+    image_scope = matcher.decide('push', {'before': current}, 'branch', (ROOT / '.github/ci-scope.txt').read_text(),
+                                 image, run_git, lambda _: {'workflow_runs': history}, workflow)
+    assert not image_scope.full and image_scope.segments == ['render'], image_scope
+    result = product_scope_plan(image_scope, 'push', current, checkout)
+    assert result['candidate'] and result['native'], result
     assert not failures, '\n'.join(failures)
 
 
@@ -397,11 +405,13 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
     selector, golden = workflow.split('\n  gpu-golden:\n', 1)
     gate, matrix_steps = golden.split('    steps:\n', 1)
     matrix_steps = matrix_steps.split('\n  gpu-full-suite:', 1)[0]
-    assert re.findall(r'^    if: (.+)$', gate, re.M) == ["needs.legs.outputs.selected == 'true'"]
+    assert re.findall(r'^    if: (.+)$', gate, re.M) == [
+        "always() && needs.legs.result == 'success' && needs.legs.outputs.selected == 'true'"]
     assert "selected: ${{ steps.scope.outputs.selected || 'true' }}" in selector
     assert 'matrix.skip' not in matrix_steps and 'Report the GPU skip' not in matrix_steps
 
-    pick = textwrap.dedent(selector.split('      - id: pick\n', 1)[1].split('        run: |\n', 1)[1])
+    legs_job = selector.split('\n  vulkan-stage:\n', 1)[0]
+    pick = textwrap.dedent(legs_job.split('      - id: pick\n', 1)[1].split('        run: |\n', 1)[1])
     output = scratch / 'gpu-leg-output'
     subprocess.run(
         ['bash', '-c', pick],
@@ -413,7 +423,7 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
     rows = json.loads(values['matrix'])['include']
     assert sorted(row['backend'] for row in rows) == ['direct3d11-native', 'metal-native', 'vulkan-native']
     assert all(row['shard'] == '' and row['primary'] == '1' for row in rows)
-    assert values['sharded'] == '[]' and values['vulkan_native'] == 'true'
+    assert values['sharded'] == '[]' and values['sync'] == '[]' and values['candidate'] == 'false'
 
 
 def check_native_call_sites(matcher, rules, manifest, scratch):
@@ -526,7 +536,7 @@ def main():
             ('KhaozEngine.Gpu/Source.cs', True, True),
             ('KhaozEngine.Gpu.Vulkan/Source.cs', True, True),
             ('tools/KhaozEngine.ShaderBuild/Source.cs', True, True),
-            ('KhaozEngine.Audio/Source.cs', False, False),
+            ('KhaozEngine.Audio/Source.cs', True, True),
         ):
             affected_full, tokens, _ = matcher.select(rules, [path])
             result = plan(affected_full, tokens, scratch, native_base)
@@ -538,6 +548,14 @@ def main():
 
         _, tokens, _ = matcher.select(rules, ['KhaozEngine.Native.Tests/NativeLoaderTests.cs'])
         assert plan(False, tokens, scratch)['native']
+        for path in (
+            'KhaozEngine.Render2D/ImageRgba.cs',
+            'KhaozEngine.TestSupport.Native/NativeAttributes.cs',
+            'native/src/image/visual_decode.cpp',
+        ):
+            full, tokens, _ = matcher.select(rules, [path])
+            assert not full and 'render' in tokens, path
+            assert plan(False, tokens, scratch)['native'], path
 
     if args.replay:
         paths = subprocess.check_output(['git', 'ls-files', '-z'], cwd=ROOT).decode().split('\0')

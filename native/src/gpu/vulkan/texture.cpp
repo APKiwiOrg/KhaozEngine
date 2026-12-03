@@ -56,6 +56,7 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
     const bool cube = (desc.usage & cube_usage) != 0;
     const bool color = (desc.usage & target_usage) != 0;
     const bool depth = (desc.usage & depth_usage) != 0;
+    const bool storage = (desc.usage & storage_usage) != 0;
     const bool attachment = color || depth;
     const bool staging_only = desc.usage == staging_usage;
     const bool storage = (desc.usage & storage_usage) != 0;
@@ -120,9 +121,11 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
         refuse_texture_format_usage(desc);
     if ((desc.usage & sampled_usage) != 0)
         resting = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    else if (!storage && depth)
+    else if (storage)
+        resting = VK_IMAGE_LAYOUT_GENERAL;
+    else if (depth)
         resting = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-    else if (!storage && color)
+    else if (color)
         resting = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     const VkImageCreateInfo image{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,

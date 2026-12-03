@@ -116,6 +116,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             try
             {
+                using var audit = VulkanTestAudit.WithPump(instance.Messenger?.Pump);
                 return CreateOn(lease, vk, instance, surfaces, surface, window, settings);
             }
             catch (Exception error) when (settings is not null)

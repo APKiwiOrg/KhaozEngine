@@ -1,3 +1,5 @@
+using System.Threading.Tasks;
+using KhaozEngine.Tests.Native;
 using System;
 using System.IO;
 using System.Linq;
@@ -11,6 +13,12 @@ namespace KhaozEngine.Tests.Audio;
 
 public sealed class AudioSystemLoopTests : IDisposable
 {
+    [NativeFact]
+    public Task NativeQuiescedLoopKeepsItsIdentityUntilReleaseSucceeds() => NativeAudioProbe.Run("release");
+
+    [NativeFact]
+    public Task NativeLoopAppliesBusGainAndUsesTheFirstSfxExtension() => NativeAudioProbe.Run("gain");
+
     readonly string _directory = Path.Combine(Path.GetTempPath(), "khaozengine-protected-loops", "task-3", Guid.NewGuid().ToString("N"));
     readonly AudioLoopLogger _logger = new();
 

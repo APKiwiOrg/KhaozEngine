@@ -142,6 +142,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_submit(khaoz_gpu_handle owner, khaoz_gpu_handl
                            "Submit requires an unsignaled fence", handle);
             }
         });
+        device.uniforms.submitted();
         for (const auto& completion : completions)
             completion->completion = value;
         list->active.reset();
@@ -171,11 +172,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_fence_signaled(khaoz_gpu_handle owner, khaoz_g
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_fence_reset(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto&) {
+    return with_device(owner, refusal, [&](auto&, auto&) {
         auto completion = fence_for(owner, id);
-        if (completion->completion != 0 && completion->completion > device.poll()) {
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_FENCE_BUSY, "The fence is still pending", id);
-        }
         completion->completion = 0;
     });
 }

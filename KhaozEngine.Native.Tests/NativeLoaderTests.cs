@@ -105,6 +105,9 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_device_desc.validation), nameof(khaoz_gpu_device_desc.adapter_name),
                  nameof(khaoz_gpu_device_desc.select_adapter), nameof(khaoz_gpu_device_desc.selection_context),
                  nameof(khaoz_gpu_device_desc.validation_sink), nameof(khaoz_gpu_device_desc.validation_context)]);
+            CheckGpuLayout<khaoz_gpu_device_desc_v2>(native, ref member,
+                [nameof(khaoz_gpu_device_desc_v2.legacy), nameof(khaoz_gpu_device_desc_v2.frames_in_flight),
+                 nameof(khaoz_gpu_device_desc_v2.reserved)]);
             CheckGpuLayout<khaoz_gpu_adapter>(native, ref member,
                 [nameof(khaoz_gpu_adapter.name), nameof(khaoz_gpu_adapter.rejection),
                  nameof(khaoz_gpu_adapter.persistent_id), nameof(khaoz_gpu_adapter.adapter_class),
@@ -148,12 +151,13 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_device_info_v3.sample_count_mask), nameof(khaoz_gpu_device_info_v3.timestamp_valid_bits),
                  nameof(khaoz_gpu_device_info_v3.timestamp_period_bits), nameof(khaoz_gpu_device_info_v3.diagnostics_available),
                  nameof(khaoz_gpu_device_info_v3.storage_texture_formats), nameof(khaoz_gpu_device_info_v3.attachment_samples)]);
-            CheckGpuLayout<khaoz_gpu_device_desc_v2>(native, ref member,
-                [nameof(khaoz_gpu_device_desc_v2.size),
-                 nameof(khaoz_gpu_device_desc_v2.version),
-                 nameof(khaoz_gpu_device_desc_v2.legacy),
-                 nameof(khaoz_gpu_device_desc_v2.backend),
-                 nameof(khaoz_gpu_device_desc_v2.diagnostic_features)]);
+            CheckGpuLayout<khaoz_gpu_device_diagnostic_desc>(native, ref member,
+                [nameof(khaoz_gpu_device_diagnostic_desc.size),
+                 nameof(khaoz_gpu_device_diagnostic_desc.version),
+                 nameof(khaoz_gpu_device_diagnostic_desc.legacy),
+                 nameof(khaoz_gpu_device_diagnostic_desc.backend),
+                 nameof(khaoz_gpu_device_diagnostic_desc.diagnostic_features),
+                 nameof(khaoz_gpu_device_diagnostic_desc.frames_in_flight)]);
             CheckGpuLayout<khaoz_gpu_timestamp_pool_desc>(native, ref member,
                 [nameof(khaoz_gpu_timestamp_pool_desc.size),
                  nameof(khaoz_gpu_timestamp_pool_desc.version),
@@ -387,7 +391,11 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_dispatch_desc.group_count_x),
                  nameof(khaoz_gpu_dispatch_desc.group_count_y),
                  nameof(khaoz_gpu_dispatch_desc.group_count_z)]);
+            Assert.Equal((uint)khaoz_gpu_pipeline_limit.KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES, native(member++));
+            Assert.Equal((uint)khaoz_gpu_pipeline_limit.KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES, native(member++));
             Assert.Equal((uint)sizeof(ulong), native(member++));
+            Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE, native(member++));
+            Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET, native(member++));
             Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE, native(member++));
             Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE, native(member++));
             Assert.Equal(0u, native(member));
@@ -404,6 +412,25 @@ public sealed class NativeLoaderTests
         Assert.Equal((uint)Unsafe.SizeOf<T>(), native(member++));
         foreach (string field in fields)
             Assert.Equal((uint)Marshal.OffsetOf<T>(field), native(member++));
+    }
+
+    [NativeFact]
+    public void AudioStatusLayoutPreservesAbi5Offsets()
+    {
+        Assert.Equal(56, Unsafe.SizeOf<khaoz_audio_status>());
+        int[] offsets = [
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.frames_mixed)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.sink_frames)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.sink_silence_frames)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.music_underrun_frames)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.music_state)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.music_decode_reason)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.active_one_shots)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.active_loops)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.device_available)),
+            (int)Marshal.OffsetOf<khaoz_audio_status>(nameof(khaoz_audio_status.device_backend)),
+        ];
+        Assert.Equal(new[] { 0, 8, 16, 24, 32, 36, 40, 44, 48, 52 }, offsets);
     }
 
     private static uint OffsetOf(string field) => (uint)Marshal.OffsetOf<LayoutRecord>(field);
@@ -513,7 +540,7 @@ public sealed class NativeLoaderTests
                 AssertRefused(NativeProbeStatus.LoadFailed, null);
                 break;
             case "stale":
-                AssertRefused(NativeProbeStatus.AbiMismatch, KhaozNative.KHAOZ_NATIVE_ABI_VERSION - 1u);
+                AssertRefused(NativeProbeStatus.AbiMismatch, NativeTestAbi.Stale);
                 break;
             case "missing-export":
                 AssertRefused(NativeProbeStatus.MissingExport, KhaozNative.KHAOZ_NATIVE_ABI_VERSION);

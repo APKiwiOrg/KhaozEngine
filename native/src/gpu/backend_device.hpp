@@ -59,9 +59,10 @@ class backend_device {
     virtual timestamp_recording_info inspect_timestamp_recording(timestamp_recording_target target);
     // Revalidate the recording under the backend gate and retain the pool through submission.
     virtual void record_timestamps(const timestamp_record_request& request);
-    // A poll retains its pool while borrowing stable elapsed ticks and may return Pending under contention.
+    // Recheck loss after polling completion and before reading ticks from retained pool storage.
     virtual timestamp_read try_resolve_timestamps(const timestamp_poll_request& request);
     virtual void freeze_pipeline_diagnostics(uint32_t flags);
+    // Enforce the admitted counts before allocating or enumerating. A zero-byte probe materializes no evidence.
     virtual diagnostic_read read_pipeline_diagnostics(const diagnostic_request& request);
     virtual resolve_textures inspect_resolve(resolve_recording recording,
                                              const khaoz_gpu_texture_resolve_desc& request);
@@ -84,6 +85,7 @@ class backend_device {
     virtual void dispatch_compute(khaoz_gpu_handle owner, khaoz_gpu_handle commands, const dispatch_groups& groups);
 
   protected:
+    virtual void require_resolve_recording(resolve_recording recording);
     virtual void require_compute_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands);
     backend_device() = default;
     backend_device(const backend_device&) = delete;

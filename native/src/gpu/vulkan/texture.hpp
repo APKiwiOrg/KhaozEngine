@@ -40,6 +40,7 @@ class texture {
     const uint32_t layers;
     VkImage handle{};
     VkImageView sampled_view{};
+    VkImageView storage_view{};
     VkImageView attachment_view{};
     VkImageView storage_view{};
     VkImageAspectFlags aspects{gpu::abi_u32(VK_IMAGE_ASPECT_COLOR_BIT)};

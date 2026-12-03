@@ -73,6 +73,8 @@ inline VkImageUsageFlags texture_image_usage(uint32_t usage) {
         result |= abi_u32(VK_IMAGE_USAGE_STORAGE_BIT);
     if (sampled_texture(usage))
         result |= abi_u32(VK_IMAGE_USAGE_SAMPLED_BIT);
+    if ((usage & abi_u32(KHAOZ_GPU_TEXTURE_STORAGE)) != 0)
+        result |= abi_u32(VK_IMAGE_USAGE_STORAGE_BIT);
     return result;
 }
 

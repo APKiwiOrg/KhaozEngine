@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tarfile
 from tempfile import TemporaryDirectory
+from time import sleep
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 from zipfile import ZipFile
@@ -18,33 +20,59 @@ from native_build_recipe import read_recipe
 
 
 def download(url, archive):
-    for attempt in range(4):
+    retry_delays = (5, 15, 45)
+    attempts = len(retry_delays) + 1
+    for attempt in range(1, attempts + 1):
+        source_url = url
         try:
             with urlopen(url, timeout=45) as source, archive.open("wb") as output:
+                source_url = source.geturl()
                 shutil.copyfileobj(source, output)
             return
-        except OSError:
-            if attempt == 3:
+        except OSError as error:
+            if isinstance(error, HTTPError):
+                host = urlsplit(error.url).hostname
+                failure = f"HTTP {error.code}"
+                error.close()
+            else:
+                host = urlsplit(source_url).hostname
+                failure = type(error).__name__
+            print(f"Download attempt {attempt}/{attempts} from {host} failed ({failure})", file=sys.stderr)
+            if attempt == attempts:
                 raise
+            sleep(retry_delays[attempt - 1])
 
 
-def install_tool(specification, destination):
-    url = specification["url"]
-    filename = Path(urlsplit(url).path).name
-    with TemporaryDirectory() as scratch:
-        archive = Path(scratch) / filename
-        download(url, archive)
-        with archive.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        if digest != specification["sha256"]:
-            raise ValueError(f"SHA-256 mismatch for {filename}")
-        if filename.endswith(".zip"):
-            with ZipFile(archive) as zip_archive:
+def extract_verified_archive(archive, expected, destination):
+    with archive.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+            return False
+        stream.seek(0)
+        if archive.suffix == ".zip":
+            with ZipFile(stream) as zip_archive:
                 zip_archive.extractall(destination)
         else:
-            with tarfile.open(archive, "r:gz") as tar_archive:
+            with tarfile.open(fileobj=stream, mode="r:gz") as tar_archive:
                 tar_archive.extractall(destination, filter="data")
-    return destination / specification["bin"]
+    return True
+
+
+def install_tool(specification, destination, archive_cache):
+    url = specification["url"]
+    filename = Path(urlsplit(url).path).name
+    expected = specification["sha256"]
+    bin_directory = destination / specification["bin"]
+    cached = archive_cache / filename if archive_cache is not None else None
+    if cached is not None and cached.is_file() and extract_verified_archive(cached, expected, destination):
+        return bin_directory
+    with TemporaryDirectory(dir=archive_cache) as scratch:
+        archive = Path(scratch) / filename
+        download(url, archive)
+        if not extract_verified_archive(archive, expected, destination):
+            raise ValueError(f"SHA-256 mismatch for {filename}")
+        if cached is not None:
+            archive.replace(cached)
+    return bin_directory
 
 
 def command(directory, name, extension):
@@ -54,15 +82,17 @@ def command(directory, name, extension):
     return program
 
 
-def install(recipe, rid, destination):
+def install(recipe, rid, destination, *, archive_cache=None):
     target = recipe["shipping"][rid]
     specifications = target["build_tools"]
     toolchain = target["toolchain"]
     extension = ".exe" if rid == "win-x64" else ""
     destination = destination.absolute()
     destination.mkdir(parents=True)
-    cmake_bin = install_tool(specifications["cmake"], destination / "cmake")
-    ninja_bin = install_tool(specifications["ninja"], destination / "ninja")
+    if archive_cache is not None:
+        archive_cache.mkdir(parents=True, exist_ok=True)
+    cmake_bin = install_tool(specifications["cmake"], destination / "cmake", archive_cache)
+    ninja_bin = install_tool(specifications["ninja"], destination / "ninja", archive_cache)
     tools = {"cmake": command(cmake_bin, "cmake", extension), "ctest": command(cmake_bin, "ctest", extension),
              "ninja": command(ninja_bin, "ninja", extension)}
     expected = {"cmake": f"cmake version {toolchain['cmake_version']}",
@@ -79,10 +109,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rid", choices=recipe["shipping"])
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--archive-cache", type=Path)
     parser.add_argument("--github-path", type=Path)
     args = parser.parse_args()
     try:
-        tools = install(recipe, args.rid, args.destination)
+        tools = install(recipe, args.rid, args.destination, archive_cache=args.archive_cache)
         if args.github_path is not None:
             with args.github_path.open("a", encoding="utf-8") as stream:
                 for directory in dict.fromkeys(path.parent for path in tools.values()):

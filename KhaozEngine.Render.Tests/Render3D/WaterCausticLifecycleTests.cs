@@ -125,17 +125,12 @@ public sealed class WaterCausticLifecycleTests
     static WaterPlane Plane(float x, float halfExtent = 2f, WaterLook? look = null, float z = 0f) =>
         new(x, 0f, z, halfExtent, look: look ?? Caustic);
 
-    public static TheoryData<string, WaterCausticDiagnostics> NonParticipants() => new()
-    {
-        { "no water", default },
-        { "not opted in", default },
-        { "zero strength", new WaterCausticDiagnostics(1, 0, 0, 0, 0) },
-        { "fft only", new WaterCausticDiagnostics(1, 0, 1, 0, 0) },
-    };
-
     [Theory]
-    [MemberData(nameof(NonParticipants))]
-    public void No_participating_body_records_no_pass_and_allocates_no_atlas(string name, WaterCausticDiagnostics expected)
+    [InlineData("no water", 0, 0)]
+    [InlineData("not opted in", 0, 0)]
+    [InlineData("zero strength", 1, 0)]
+    [InlineData("fft only", 1, 1)]
+    public void No_participating_body_records_no_pass_and_allocates_no_atlas(string name, int queued, int excludedFft)
     {
         using var h = new Host();
         WaterPlane[] planes = name switch
@@ -155,7 +150,7 @@ public sealed class WaterCausticLifecycleTests
         Assert.DoesNotContain(h.Factory.ShaderRequests, r => r.ProgramId is "water.caustic-field"
             or "water.caustic-subtract" or "water.caustic-sheet");
         Assert.False(h.UploadedWindowBlock);
-        Assert.Equal(expected, h.Scene.WaterCausticDiagnostics);
+        Assert.Equal(new WaterCausticDiagnostics(queued, 0, excludedFft, 0, 0), h.Scene.WaterCausticDiagnostics);
     }
 
     /// <summary>The replacement never drains. A frame in flight may still read the sets naming the placeholder, so they

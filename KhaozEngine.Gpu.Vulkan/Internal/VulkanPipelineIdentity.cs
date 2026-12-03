@@ -34,20 +34,25 @@ internal sealed record VulkanShaderIdentity(string Source, string Artifact, stri
     }
 
     internal static VulkanShaderIdentity Program(GpuShaderProgram program, ReadOnlySpan<byte> vertexArtifact)
-    {
-        ImmutableArray<GpuPipelineStageIdentity> stages =
-            [Bundled("vertex", program.Vertex.Spirv.Span, vertexArtifact),
-                Bundled("fragment", program.Fragment.Spirv.Span, program.Fragment.Spirv.Span)];
-        string flags = $"{BundleFrontend},program={program.Id},variant={program.Variant}"
-            + (program.VertexPreciseMath ? ",precise=1" : "");
-        return CreateBundled(stages, flags);
-    }
+        => GraphicsProgram(program, vertexArtifact, $"{BundleFrontend},program={program.Id},variant={program.Variant}"
+            + (program.VertexPreciseMath ? ",precise=1" : ""));
+
+    internal static VulkanShaderIdentity CandidateProgram(GpuShaderProgram program, ReadOnlySpan<byte> vertexArtifact)
+        => GraphicsProgram(program, vertexArtifact, BundleFrontend + (program.VertexPreciseMath ? ",precise=1" : ""));
+
+    static VulkanShaderIdentity GraphicsProgram(GpuShaderProgram program, ReadOnlySpan<byte> vertexArtifact, string flags)
+        => CreateBundled([Bundled("vertex", program.Vertex.Spirv.Span, vertexArtifact),
+                          Bundled("fragment", program.Fragment.Spirv.Span, program.Fragment.Spirv.Span)], flags);
 
     internal static VulkanShaderIdentity Program(GpuComputeProgram program)
+        => ComputeProgram(program, $"{BundleFrontend},program={program.Id},variant={program.Variant}");
+
+    internal static VulkanShaderIdentity CandidateProgram(GpuComputeProgram program) => ComputeProgram(program, BundleFrontend);
+
+    static VulkanShaderIdentity ComputeProgram(GpuComputeProgram program, string flags)
     {
         ReadOnlySpan<byte> spirv = program.Compute.Spirv.Span;
-        return CreateBundled([Bundled("compute", spirv, spirv)],
-            $"{BundleFrontend},program={program.Id},variant={program.Variant}");
+        return CreateBundled([Bundled("compute", spirv, spirv)], flags);
     }
 
     static VulkanShaderIdentity CreateBundled(ImmutableArray<GpuPipelineStageIdentity> stages, string flags)
@@ -79,30 +84,42 @@ internal sealed record VulkanPipelineIdentity(string PipelineSha256, string Sour
         GpuDiagnosticStatus.Invalid, "Code-generation inputs were not retained.");
 
     internal static VulkanPipelineIdentity Compute(VulkanComputeShader shader, VulkanResourceLayout[] layouts)
+        => Compute(shader.DiagnosticIdentity, Layout(layouts), (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
+
+    internal static VulkanPipelineIdentity CandidateCompute(VulkanShaderIdentity shader, GpuResourceLayoutDescription[] layouts,
+        (uint X, uint Y, uint Z) localSize)
+        => Compute(shader, Layout(layouts), localSize);
+
+    static VulkanPipelineIdentity Compute(VulkanShaderIdentity shader, string layout, (uint X, uint Y, uint Z) localSize)
     {
-        string layout = Layout(layouts);
         string pipeline = Digest(writer =>
         {
             writer.Write("compute,main,no-specialization");
-            writer.Write(shader.DiagnosticIdentity.Artifact);
+            writer.Write(shader.Artifact);
             writer.Write(layout);
-            writer.Write(shader.ThreadGroupSizeX);
-            writer.Write(shader.ThreadGroupSizeY);
-            writer.Write(shader.ThreadGroupSizeZ);
+            writer.Write(localSize.X);
+            writer.Write(localSize.Y);
+            writer.Write(localSize.Z);
         });
-        return new(pipeline, shader.DiagnosticIdentity.Source, shader.DiagnosticIdentity.Artifact, layout,
-            shader.DiagnosticIdentity.CompilerFlags, shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ)
-        { Stages = shader.DiagnosticIdentity.Stages, CodeGeneration = shader.DiagnosticIdentity.CodeGeneration };
+        return new(pipeline, shader.Source, shader.Artifact, layout, shader.CompilerFlags, localSize.X, localSize.Y, localSize.Z)
+        { Stages = shader.Stages, CodeGeneration = shader.CodeGeneration };
     }
 
     internal static VulkanPipelineIdentity Graphics(VulkanShaderSet shaders, VulkanResourceLayout[] layouts,
         VulkanGraphicsPipelineSpec spec)
+        => Graphics(shaders.DiagnosticIdentity, Layout(layouts), spec, spec.Rasterizer.ScissorTestEnabled);
+
+    internal static VulkanPipelineIdentity CandidateGraphics(VulkanShaderIdentity shaders, GpuResourceLayoutDescription[] layouts,
+        VulkanGraphicsPipelineSpec spec)
+        => Graphics(shaders, Layout(layouts), spec, scissorTestEnabled: true);
+
+    static VulkanPipelineIdentity Graphics(VulkanShaderIdentity shaders, string layout, VulkanGraphicsPipelineSpec spec,
+        bool scissorTestEnabled)
     {
-        string layout = Layout(layouts);
         string pipeline = Digest(writer =>
         {
             writer.Write("graphics,vertex=main,fragment=main,no-specialization,dynamic=viewport+scissor");
-            writer.Write(shaders.DiagnosticIdentity.Artifact);
+            writer.Write(shaders.Artifact);
             writer.Write(layout);
             writer.Write((int)spec.Topology);
             writer.Write(spec.VertexBindings.Length);
@@ -128,7 +145,7 @@ internal sealed record VulkanPipelineIdentity(string PipelineSha256, string Sour
             writer.Write(spec.BlendFactor.Z); writer.Write(spec.BlendFactor.W);
             writer.Write((int)spec.Rasterizer.CullMode); writer.Write((int)spec.Rasterizer.FillMode);
             writer.Write((int)spec.Rasterizer.FrontFace); writer.Write(spec.Rasterizer.DepthClipEnabled);
-            writer.Write(spec.Rasterizer.ScissorTestEnabled);
+            writer.Write(scissorTestEnabled);
             writer.Write(spec.DepthStencil.DepthTestEnabled); writer.Write(spec.DepthStencil.DepthWriteEnabled);
             writer.Write((int)spec.DepthStencil.Comparison);
             writer.Write(spec.ColourFormats.Length);
@@ -137,18 +154,24 @@ internal sealed record VulkanPipelineIdentity(string PipelineSha256, string Sour
             if (spec.DepthFormat.HasValue) writer.Write((int)spec.DepthFormat.Value);
             writer.Write(spec.SampleCount);
         });
-        return new(pipeline, shaders.DiagnosticIdentity.Source, shaders.DiagnosticIdentity.Artifact, layout,
-            shaders.DiagnosticIdentity.CompilerFlags)
-        { Stages = shaders.DiagnosticIdentity.Stages, CodeGeneration = shaders.DiagnosticIdentity.CodeGeneration };
+        return new(pipeline, shaders.Source, shaders.Artifact, layout, shaders.CompilerFlags)
+        { Stages = shaders.Stages, CodeGeneration = shaders.CodeGeneration };
     }
 
-    static string Layout(VulkanResourceLayout[] layouts) => Digest(writer =>
+    static string Layout(VulkanResourceLayout[] layouts) => Layout(layouts, static layout => layout.Elements);
+
+    static string Layout(GpuResourceLayoutDescription[] layouts) => Layout(layouts, static layout => layout.Elements);
+
+    delegate ReadOnlySpan<GpuResourceLayoutElement> LayoutElements<T>(T layout);
+
+    static string Layout<T>(T[] layouts, LayoutElements<T> elements) => Digest(writer =>
     {
         writer.Write(layouts.Length);
-        foreach (VulkanResourceLayout layout in layouts)
+        foreach (T layout in layouts)
         {
-            writer.Write(layout.Elements.Length);
-            foreach (GpuResourceLayoutElement element in layout.Elements)
+            var bindings = elements(layout);
+            writer.Write(bindings.Length);
+            foreach (GpuResourceLayoutElement element in bindings)
             {
                 writer.Write(element.Name ?? ""); writer.Write((int)element.Kind);
                 writer.Write((int)element.Stages); writer.Write(element.Dynamic);

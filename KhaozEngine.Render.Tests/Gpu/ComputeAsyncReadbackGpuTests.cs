@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11.Internal;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -16,16 +17,6 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     public sealed class ComputeAsyncReadbackGpuTests
     {
-        const string WriteWords = @"#version 450
-layout(local_size_x = 1) in;
-layout(std430, set = 0, binding = 0) buffer WordBuf { uint Words[]; };
-void main() {
-    Words[0] = 7u;
-    Words[1] = 11u;
-    Words[2] = 13u;
-    Words[3] = 17u;
-}";
-
         const uint Bytes = 4 * sizeof(uint);
         const uint SliceOffset = sizeof(uint);
         const uint SliceBytes = 3 * sizeof(uint);
@@ -33,6 +24,9 @@ void main() {
         readonly ITestOutputHelper _output;
 
         public ComputeAsyncReadbackGpuTests(ITestOutputHelper output) => _output = output;
+
+        static GpuComputeProgram ReadbackProgram(string variant = "") => GpuShaderBundle.FromAssembly(typeof(ComputeAsyncReadbackGpuTests).Assembly)
+            .GetCompute("readback-words", variant);
 
         [GpuFact]
         public void RecordedCopyReadsTheRequestedSliceAfterCompletion()
@@ -48,7 +42,7 @@ void main() {
             using IGpuBuffer words = f.CreateBuffer(new GpuBufferDescription(
                 Bytes, GpuBufferUsage.StructuredBufferReadWrite, sizeof(uint)));
             using IGpuBuffer staging = f.CreateBuffer(new GpuBufferDescription(Bytes, GpuBufferUsage.Staging));
-            using IGpuComputeShader shader = f.CreateComputeShaderFromSpirv(WriteWords);
+            using IGpuComputeShader shader = f.CreateComputeShader(ReadbackProgram());
             using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("WordBuf", GpuResourceKind.StructuredBufferReadWrite,
                     GpuShaderStages.Compute)));
@@ -90,16 +84,21 @@ void main() {
 
             using IGpuBuffer words = f.CreateBuffer(new GpuBufferDescription(
                 Bytes, GpuBufferUsage.StructuredBufferReadWrite, sizeof(uint)));
-            using IGpuComputeShader shader = f.CreateComputeShaderFromSpirv(WriteWords);
+            using IGpuComputeShader shader = f.CreateComputeShader(ReadbackProgram());
             using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("WordBuf", GpuResourceKind.StructuredBufferReadWrite,
                     GpuShaderStages.Compute)));
             using IGpuResourceSet set = f.CreateResourceSet(new GpuResourceSetDescription(layout, words));
             using IGpuComputePipeline pipeline = f.CreateComputePipeline(
                 new GpuComputePipelineDescription(shader, layout));
+            using IGpuComputeShader laterShader = f.CreateComputeShader(ReadbackProgram("later"));
+            using IGpuComputePipeline laterPipeline = f.CreateComputePipeline(
+                new GpuComputePipelineDescription(laterShader, layout));
             using IGpuFence completion = f.CreateFence();
+            using IGpuFence laterCompletion = f.CreateFence();
             using var ring = new GpuBufferReadbackRing(device, 3, Bytes);
             using IGpuCommandList cl = f.CreateCommandList();
+            using IGpuCommandList later = f.CreateCommandList();
             var destination = Filled((int)Bytes);
 
             cl.Begin();
@@ -114,14 +113,37 @@ void main() {
             Assert.Equal(Filled((int)Bytes), destination);
 
             device.Submit(cl, completion);
-            // The test drains once at completion. D3D11 Submit itself does not flush to the driver.
+
+            later.Begin();
+            later.SetComputePipeline(laterPipeline);
+            later.SetComputeResourceSet(0, set);
+            later.Dispatch(1, 1, 1);
+            Assert.True(ring.TryRecord(later, words, SliceOffset, SliceBytes, 0x10000002bul, laterCompletion));
+            later.End();
             device.WaitForIdle();
+            Assert.True(completion.Signaled);
+            Assert.False(laterCompletion.Signaled);
 
             Assert.True(ring.TryRead(destination, out frameId, out count));
             Assert.Equal(0x10000002aul, frameId);
             Assert.Equal(Bytes, count);
             Assert.Equal(new uint[] { 7u, 11u, 13u, 17u },
                 MemoryMarshal.Cast<byte, uint>(destination).ToArray());
+
+            var earlier = destination.AsSpan().ToArray();
+            Assert.False(ring.TryRead(destination, out frameId, out count));
+            Assert.Equal(0ul, frameId);
+            Assert.Equal(0u, count);
+            Assert.Equal(earlier, destination);
+
+            device.Submit(later, laterCompletion);
+            device.WaitForIdle();
+
+            Assert.True(ring.TryRead(destination, out frameId, out count));
+            Assert.Equal(0x10000002bul, frameId);
+            Assert.Equal(SliceBytes, count);
+            Assert.Equal(new uint[] { 111u, 113u, 117u },
+                MemoryMarshal.Cast<byte, uint>(destination.AsSpan(0, (int)count)).ToArray());
             Assert.Equal(3, ring.Capacity);
             Assert.Equal(0, ring.PendingCount);
         }
@@ -156,7 +178,17 @@ void main() {
             Assert.Equal(GpuStagingMapRefusal.StagingUsageRequired, nonStaging.Reason);
             Assert.Equal(Filled(4), four);
 
-            Assert.Throws<ObjectDisposedException>(() => device.TryReadBuffer(disposed, completion, 0, four));
+            if (device is CppGpuDevice)
+            {
+                var released = Assert.Throws<GpuResourceOwnershipDisposedException>(
+                    () => device.TryReadBuffer(disposed, completion, 0, four));
+                Assert.Equal(GpuResourceOwnershipRefusal.NativeHandleReleased, released.Reason);
+                Assert.Equal("buffer", released.ResourceKind);
+            }
+            else
+            {
+                Assert.Throws<ObjectDisposedException>(() => device.TryReadBuffer(disposed, completion, 0, four));
+            }
             Assert.Equal(Filled(4), four);
 
             ArgumentOutOfRangeException unaligned = Assert.Throws<ArgumentOutOfRangeException>(

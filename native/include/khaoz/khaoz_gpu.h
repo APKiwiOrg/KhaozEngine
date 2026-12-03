@@ -182,9 +182,13 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_TIMESTAMP_OUTPUT = 116,
     /* binding: diagnostic reason, invalid_value: frozen features or read kind. */
     KHAOZ_GPU_REASON_DIAGNOSTICS_UNAVAILABLE = 117,
+    /* invalid_value: selected khaoz_gpu_backend. */
+    KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE = 118,
+    /* subject: pipeline, binding: khaoz_gpu_diagnostic_budget_field, invalid_value: supplied value, limit: maximum. */
+    KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET = 119,
     /* invalid_value: requested pixel format, required_usage: requested texture usage. */
-    KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE = 118,
-    KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE = 119
+    KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE = 120,
+    KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE = 121
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -204,7 +208,9 @@ enum khaoz_gpu_pipeline_limit {
     KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLERS = 6,
     KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_UNIFORM_BUFFERS = 7,
     KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_BUFFERS = 8,
-    KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLED_IMAGES = 9
+    KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLED_IMAGES = 9,
+    KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES = 10,
+    KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES = 11
 };
 
 enum khaoz_gpu_kind {
@@ -314,6 +320,13 @@ typedef struct khaoz_gpu_device_desc {
     khaoz_gpu_validation_sink validation_sink;
     void* validation_context;
 } khaoz_gpu_device_desc;
+
+/* Pass legacy with size set to sizeof(khaoz_gpu_device_desc_v2) to freeze frame depth. */
+typedef struct khaoz_gpu_device_desc_v2 {
+    khaoz_gpu_device_desc legacy;
+    uint32_t frames_in_flight;
+    uint32_t reserved;
+} khaoz_gpu_device_desc_v2;
 
 typedef struct khaoz_gpu_device_info {
     char adapter_name[256];
@@ -985,13 +998,15 @@ enum khaoz_gpu_diagnostic_feature {
     KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS = 2
 };
 
-typedef struct khaoz_gpu_device_desc_v2 {
+typedef struct khaoz_gpu_device_diagnostic_desc {
     uint32_t size;
     uint32_t version;
     khaoz_gpu_device_desc legacy;
     uint32_t backend;
     uint32_t diagnostic_features;
-} khaoz_gpu_device_desc_v2;
+    /* Zero selects the default of three frames. Otherwise the range is two to sixteen. */
+    uint32_t frames_in_flight;
+} khaoz_gpu_device_diagnostic_desc;
 
 typedef struct khaoz_gpu_timestamp_pool_desc {
     uint32_t size;
@@ -1059,6 +1074,18 @@ enum khaoz_gpu_diagnostic_reason {
     KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED = 6
 };
 
+enum khaoz_gpu_diagnostic_budget_field {
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_BYTES = 0,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_EXECUTABLES = 1,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_STATISTICS_PER_EXECUTABLE = 2,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_TOTAL_STATISTICS = 3,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_TEXT_BYTES = 4,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_COMPILER_FLAGS_BYTES = 5,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_ENUMERATION_ATTEMPTS = 6
+};
+
+#define KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES 1048576u
+
 typedef struct khaoz_gpu_diagnostic_read_desc {
     uint32_t size;
     uint32_t version;
@@ -1083,7 +1110,7 @@ typedef struct khaoz_gpu_diagnostic_read_result {
 } khaoz_gpu_diagnostic_read_result;
 
 /* Validate both headers. Diagnostic requests are frozen before opening the selected backend. */
-KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_device_desc_v2* request,
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_device_diagnostic_desc* request,
                                                              khaoz_gpu_handle* device, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_pool_create(khaoz_gpu_handle device,
                                                                   const khaoz_gpu_timestamp_pool_desc* request,
@@ -1092,11 +1119,13 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_timestamps(khaoz_gpu_handle
                                                                 const khaoz_gpu_timestamp_command_desc* request,
                                                                 khaoz_gpu_refusal* refusal);
 /* Initialize both headers. Pending and Invalid leave ticks untouched. This call never waits. */
+/* The fence belongs to the submission that ended the batch and stays live and unreset through resolution. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_try_resolve(khaoz_gpu_handle device, khaoz_gpu_handle pool,
                                                                   const khaoz_gpu_timestamp_resolve_desc* request,
                                                                   khaoz_gpu_timestamp_resolve_result* result,
                                                                   khaoz_gpu_refusal* refusal);
 /* Cold read into a bounded UTF-8 JSON span. Initialize both headers. */
+/* Zero byte capacity permits refusal or a size probe without materializing evidence. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_handle device,
                                                                       khaoz_gpu_handle pipeline,
                                                                       const khaoz_gpu_diagnostic_read_desc* request,

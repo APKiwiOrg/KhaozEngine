@@ -13,6 +13,8 @@ struct buffer_allocation {
     uint32_t size;
     uint32_t usage;
     bool upload;
+    uint32_t uniform_stride{};
+    uint32_t uniform_frames{};
 };
 
 class buffer {
@@ -35,6 +37,8 @@ class buffer {
     const uint32_t size;
     const uint32_t usage;
     const bool staging;
+    const uint32_t uniform_stride;
+    VkDeviceSize frame_base(uint32_t frame) const noexcept { return VkDeviceSize{uniform_stride} * frame; }
     uint64_t last_use{};
 
   private:

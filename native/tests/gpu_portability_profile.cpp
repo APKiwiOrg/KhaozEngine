@@ -109,6 +109,13 @@ VkResult portability_profile::create_device(PFN_vkCreateDevice create, VkPhysica
     if (adapter == adapters_.end())
         return create(physical, desc, allocator, result);
 
+    const std::span requested_extensions{desc->ppEnabledExtensionNames, desc->enabledExtensionCount};
+    const auto is_portability = [](const char* name) {
+        return std::string_view{name} == vulkan::portability_subset_extension;
+    };
+    if (std::ranges::none_of(requested_extensions, is_portability))
+        return VK_ERROR_EXTENSION_NOT_PRESENT;
+
     auto adjusted = *desc;
     const auto* head = static_cast<const VkBaseInStructure*>(adjusted.pNext);
     if (head == nullptr || head->sType != vulkan::portability_subset_features_type)
@@ -132,8 +139,8 @@ VkResult portability_profile::create_device(PFN_vkCreateDevice create, VkPhysica
         return VK_ERROR_FEATURE_NOT_PRESENT;
     adjusted.pNext = head->pNext;
     std::vector<const char*> extensions;
-    for (const auto* name : std::span{desc->ppEnabledExtensionNames, desc->enabledExtensionCount}) {
-        if (std::string_view{name} != vulkan::portability_subset_extension)
+    for (const auto* name : requested_extensions) {
+        if (!is_portability(name))
             extensions.push_back(name);
     }
     adjusted.ppEnabledExtensionNames = extensions.data();

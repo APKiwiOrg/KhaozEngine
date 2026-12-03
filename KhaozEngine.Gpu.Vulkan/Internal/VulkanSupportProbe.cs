@@ -118,6 +118,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // that can enumerate devices is the right one to ask through.
         static string? MissingRequirementThroughInstance(Vk vk, VulkanGlobalEntryPoints globals, uint apiVersion)
         {
+            using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.SupportProbe);
             var applicationInfo = new ApplicationInfo(
                 sType: StructureType.ApplicationInfo, apiVersion: apiVersion);
 

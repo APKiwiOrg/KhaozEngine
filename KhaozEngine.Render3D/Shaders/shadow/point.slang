@@ -81,19 +81,37 @@ float4 fragmentMain(PointVaryings input) : SV_Target0
 #if defined(KHAOZ_DISSOLVE)
 #if !defined(KHAOZ_SKINNED)
     if (input.cut.w > 0.5 && interiorCut(InteriorCut, U.InteriorCutWindow, U.InteriorCutHeights, input.cut.xyz))
+    {
         discard;
+        return float4(0.0);
+    }
 #endif
 #if defined(KHAOZ_INVERTED)
-    if (!survivesShadowDissolve(input.noisePosition, input.dissolve.x, input.complement, true)) discard;
+    if (!survivesShadowDissolve(input.noisePosition, input.dissolve.x, input.complement, true))
+    {
+        discard;
+        return float4(0.0);
+    }
 #else
-    if (!survivesShadowDissolve(input.noisePosition, input.dissolve.x, input.complement, false)) discard;
+    if (!survivesShadowDissolve(input.noisePosition, input.dissolve.x, input.complement, false))
+    {
+        discard;
+        return float4(0.0);
+    }
 #endif
 #endif
 
     float toLight = length(input.worldPosition - U.LightPosRadius.xyz);
-    if (toLight < U.Near.x) discard;
-    if (all(input.worldPosition >= U.ExclusionMin.xyz) && all(input.worldPosition <= U.ExclusionMax.xyz))
+    if (toLight < U.Near.x)
+    {
         discard;
+        return float4(0.0);
+    }
+    if (all(input.worldPosition >= U.ExclusionMin.xyz) && all(input.worldPosition <= U.ExclusionMax.xyz))
+    {
+        discard;
+        return float4(0.0);
+    }
 
     float distance = saturate(toLight / max(U.LightPosRadius.w, 1e-4));
 #if defined(KHAOZ_INVERTED)

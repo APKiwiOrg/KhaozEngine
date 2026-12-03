@@ -18,7 +18,7 @@ namespace KhaozEngine.MapEdit.Tools;
 public sealed class RenderTools(RenderService render)
 {
     [McpServerTool(Name = "render_topdown"), Description("Renders a top-down orthographic PNG of the open map over a world rect (defaults to the document bounds). The camera looks straight down with world +X to the right and world +Z DOWN the image. Returns a text block naming the rect, image size, and meters-per-pixel, then the PNG image. Overlays (exclusion, region, and feature fills) draw by default. Renders terrain only when no asset manifests were supplied. When the rect is wider than the streamed ring covers, the text block says so and names the covered distance. Needs a headless GPU device.")]
-    public IEnumerable<ContentBlock> RenderTopDown(
+    public CallToolResult RenderTopDown(
         [Description("Minimum world X of the rect in meters. Null uses the document bounds.")] float? minX = null,
         [Description("Minimum world Z of the rect in meters. Null uses the document bounds.")] float? minZ = null,
         [Description("Maximum world X of the rect in meters. Null uses the document bounds.")] float? maxX = null,
@@ -28,10 +28,10 @@ public sealed class RenderTools(RenderService render)
         [Description("When true, draw the exclusion, region, and feature overlay fills. Defaults to true.")] bool includeOverlays = true,
         [Description("When true (the default), a manifest entry flagged textured shows its baked materials, matching the editor's TexturedProps toggle. When false, every prop renders flattened regardless of the manifest flag.")] bool textured = true,
         [Description("Complete closed native request JSON. Required for native documents and refused for analytic documents.")] string? nativeRequestJson = null)
-        => ToolGuard.Guard(() => render.NativeBlocks(nativeRequestJson, MapCaptureRoute.TopDown) ?? TopDownBlocks(minX, minZ, maxX, maxZ, width, height, includeOverlays, textured));
+        => RenderToolResult.Capture(() => render.NativeBlocks(nativeRequestJson, MapCaptureRoute.TopDown) ?? TopDownBlocks(minX, minZ, maxX, maxZ, width, height, includeOverlays, textured));
 
     [McpServerTool(Name = "render_view"), Description("Renders a perspective PNG of the open map from an eye point looking toward a target point, with a vertical field of view. Returns a text block naming the eye, target, image size, and field of view, then the PNG image. Eye and target must not coincide. Renders terrain only when no asset manifests were supplied. Needs a headless GPU device.")]
-    public IEnumerable<ContentBlock> RenderView(
+    public CallToolResult RenderView(
         [Description("Eye world X in meters.")] float eyeX,
         [Description("Eye world Y in meters (Y is up).")] float eyeY,
         [Description("Eye world Z in meters.")] float eyeZ,
@@ -43,7 +43,7 @@ public sealed class RenderTools(RenderService render)
         [Description("Vertical field of view in degrees. Defaults to 60.")] float fovDegrees = 60f,
         [Description("When true (the default), a manifest entry flagged textured shows its baked materials, matching the editor's TexturedProps toggle. When false, every prop renders flattened regardless of the manifest flag.")] bool textured = true,
         [Description("Complete closed native request JSON. Required for native documents and refused for analytic documents.")] string? nativeRequestJson = null)
-        => ToolGuard.Guard(() => render.NativeBlocks(nativeRequestJson, MapCaptureRoute.View) ?? ViewBlocks(eyeX, eyeY, eyeZ, targetX, targetY, targetZ, width, height, fovDegrees, textured));
+        => RenderToolResult.Capture(() => render.NativeBlocks(nativeRequestJson, MapCaptureRoute.View) ?? ViewBlocks(eyeX, eyeY, eyeZ, targetX, targetY, targetZ, width, height, fovDegrees, textured));
 
     IEnumerable<ContentBlock> TopDownBlocks(float? minX, float? minZ, float? maxX, float? maxZ,
         int width, int height, bool includeOverlays, bool textured)

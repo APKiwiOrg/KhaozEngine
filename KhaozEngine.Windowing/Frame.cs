@@ -42,9 +42,13 @@ namespace KhaozEngine.Windowing
         /// framebuffer-to-window fallback.</summary>
         internal void SetMetrics(int framebufferWidth, int framebufferHeight, int windowWidth, int windowHeight,
             float osContentScale)
+            => SetMetrics(framebufferWidth, framebufferHeight, windowWidth, windowHeight, osContentScale, osContentScale);
+
+        internal void SetMetrics(int framebufferWidth, int framebufferHeight, int windowWidth, int windowHeight,
+            float contentScaleX, float contentScaleY)
         {
             var logical = DisplayScale.Logical(framebufferWidth, framebufferHeight, windowWidth, windowHeight,
-                osContentScale);
+                contentScaleX, contentScaleY);
             Width = framebufferWidth; Height = framebufferHeight;
             LogicalWidth = logical.Width; LogicalHeight = logical.Height;
             _contentScale = logical.ContentScale;

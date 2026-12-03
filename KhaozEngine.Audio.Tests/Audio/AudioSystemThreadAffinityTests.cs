@@ -1,3 +1,6 @@
+using System.Threading.Tasks;
+using KhaozEngine.Tests.Native;
+using KhaozEngine.Tests.Audio;
 using System;
 using System.IO;
 using System.Numerics;
@@ -16,6 +19,9 @@ namespace KhaozEngine.Tests;
 /// </summary>
 public sealed class AudioSystemThreadAffinityTests : IDisposable
 {
+    [NativeFact]
+    public Task NativeAudioUsesTheSameOwnerThread() => NativeAudioProbe.Run("thread");
+
     private readonly string _dir;
 
     public AudioSystemThreadAffinityTests()
@@ -52,7 +58,7 @@ public sealed class AudioSystemThreadAffinityTests : IDisposable
         return caught;
     }
 
-    private static void AssertThrowsOffThread(string member, Action action)
+    internal static void AssertThrowsOffThread(string member, Action action)
     {
         Exception? caught = RunOffThread(action);
         AudioThreadAffinityException refused = Assert.IsType<AudioThreadAffinityException>(caught);

@@ -48,17 +48,20 @@ internal sealed class CandidateFixture : IDisposable
         OmitInstanceExtensions = 45,
         FailNextInstanceCreation = 46,
         OmitInstanceLayers = 47,
-        PortabilityBiasOn = 49,
-        PortabilityBiasOff = 50,
-        DenySampledStorageCombination = 51,
-        DenyCubeArrays = 52,
-        AllowNullDeviceLookups = 62,
-        PermitSampledStorageQueries = 63,
-        AdvertiseFourSamples = 64,
-        FailNextImageCreation = 65,
-        FailNextBufferCreation = 66,
-        WitnessRecordedCommands = 67,
-        ObserveRecordedCommands = 68,
+        LimitComputeDynamicUniforms = 52,
+        EnableLegacyDispatch = 57,
+        DisableLegacyDispatch = 58,
+        PortabilityBiasOn = 59,
+        PortabilityBiasOff = 60,
+        DenySampledStorageCombination = 61,
+        DenyCubeArrays = 62,
+        AllowNullDeviceLookups = 72,
+        PermitSampledStorageQueries = 73,
+        AdvertiseFourSamples = 74,
+        FailNextImageCreation = 75,
+        FailNextBufferCreation = 76,
+        WitnessRecordedCommands = 77,
+        ObserveRecordedCommands = 78,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -116,6 +119,10 @@ internal sealed class CandidateFixture : IDisposable
     internal uint TransferSourceState()
         => Marshal.GetDelegateForFunctionPointer<ReadTransferSourceState>(
             NativeLibrary.GetExport(_library, "gpu_fixture_transfer_source_state"))();
+
+    internal int CompleteFirstSubmission()
+        => Marshal.GetDelegateForFunctionPointer<CompleteWork>(
+            NativeLibrary.GetExport(_library, "gpu_fixture_complete_first_submission"))();
 
     internal TransferSource ObservedTransferSource() => (TransferSource)TransferSourceState();
 

@@ -23,8 +23,10 @@ void require_resolvable(const resolve_textures& textures, khaoz_gpu_handle desti
 
 } // namespace
 
+void backend_device::require_resolve_recording(resolve_recording recording) { require_call(recording.owner); }
+
 resolve_textures backend_device::inspect_resolve(resolve_recording recording, const khaoz_gpu_texture_resolve_desc&) {
-    require_call(recording.owner);
+    require_resolve_recording(recording);
     refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Texture resolve is unavailable", recording.commands);
 }
 

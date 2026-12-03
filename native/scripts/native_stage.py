@@ -8,6 +8,7 @@ import re
 from native_binary_identity import check_binary_identity
 from native_build_recipe import read_recipe, toolchain_mismatch
 from native_isa import BASELINE_OPTIONS, ISA, allowed_machine_options
+from native_notices import NOTICE_FILE, render_notices
 from native_source import NATIVE
 
 LIBRARIES = {
@@ -85,6 +86,14 @@ def check_entry(rid, entry, domains, abi, recipe):
         raise StageRefusal("ABI", f"{rid} does not match requested ABI {abi}")
     if entry["domains"] != domains:
         raise StageRefusal("DOMAINS", f"{rid} does not match requested domains {domains}")
+    inputs = entry["notice_inputs"]
+    if (not isinstance(inputs, list) or any(
+            not isinstance(name, str) or "\\" in name or ".." in PurePosixPath(name).parts
+            or PurePosixPath(name).as_posix() != name
+            or not name.startswith(("third_party/", "build/"))
+            or len(PurePosixPath(name).parts) < (3 if name.startswith("third_party/") else 2)
+            for name in inputs) or inputs != sorted(set(inputs))):
+        raise ValueError(f"{rid} has an invalid notice input inventory")
 
     facts = entry["runtime"]
     toolchain = entry["toolchain"]
@@ -147,7 +156,10 @@ def validate(stage, domains, expected_rids, source, require_current_commit=False
     if any(entry["source"] != built_from for entry in entries.values()):
         raise ValueError("The stage parts do not share the same source provenance")
 
+    notices = render_notices(native, domains, entries)
     expected_files = {"inventory.json", *files}
+    if expected_rids == set(LIBRARIES):
+        expected_files.add(NOTICE_FILE)
     expected_dirs = {parent.as_posix() for name in files for parent in PurePosixPath(name).parents} - {"."}
     actual_files = set()
     for path in stage.rglob("*"):
@@ -159,6 +171,8 @@ def validate(stage, domains, expected_rids, source, require_current_commit=False
     if expected_files != actual_files:
         raise StageRefusal("FILE_SET", f"Stage files differ: missing {sorted(expected_files - actual_files)}, "
                          f"extra {sorted(actual_files - expected_files)}")
+    if NOTICE_FILE in expected_files and (stage / NOTICE_FILE).read_bytes() != notices:
+        raise StageRefusal("NOTICE_CONTENT", "Staged third-party notices differ from the selected domain notices")
     for relative, asset in files.items():
         actual = describe_asset(stage, relative)
         if type(asset["size"]) is not int or asset["size"] <= 0 or asset["size"] != actual["size"]:

@@ -59,14 +59,14 @@ public sealed class WavDecoderTests
     /// Builds a valid 16-bit PCM RIFF/WAVE file with one extra chunk (<paramref name="chunkId"/> /
     /// <paramref name="chunkPayload"/>) ahead of 'fmt ', RIFF-padded to an even boundary as the spec requires.
     /// </summary>
-    private static byte[] BuildWavWithLeadingChunk(string chunkId, byte[] chunkPayload, short channels,
+    internal static byte[] BuildWavWithLeadingChunk(string chunkId, byte[] chunkPayload, short channels,
         int sampleRate, short[] samples)
     {
         using var ms = new MemoryStream();
         using (var w = new BinaryWriter(ms, Encoding.ASCII, leaveOpen: true))
         {
             w.Write(Encoding.ASCII.GetBytes("RIFF"));
-            w.Write(0);                               // RIFF size (the decoder reads and ignores this)
+            w.Write(44 + chunkPayload.Length + (chunkPayload.Length & 1) + samples.Length * 2);
             w.Write(Encoding.ASCII.GetBytes("WAVE"));
 
             w.Write(Encoding.ASCII.GetBytes(chunkId));

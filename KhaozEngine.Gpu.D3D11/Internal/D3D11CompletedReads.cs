@@ -92,6 +92,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
                 };
             }
 
+            _staging.Maps.RequireUnmapped(staging, GpuMapMode.Read);
             if (!Monitor.TryEnter(_submitLock)) return false;
             try
             {

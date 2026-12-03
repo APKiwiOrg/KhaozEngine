@@ -538,8 +538,11 @@ serializer options, instead of exploding into typed parameters. A lake feature:
 query, mutation) runs on a machine with no display or graphics device. A render on a machine with no
 headless GPU device fails with `MapRenderException`, catchable as `InvalidOperationException`, carrying the
 selected `Backend`, `Operation` and original `InnerException`. `Reason` is a known document or render rule when available,
-with its typed context in `Finding`, or `RenderFailed` for another capture failure. `ToolGuard` retains this
-exception through `McpException.InnerException` and preserves its precise transport text. A zero view direction
+with its typed context in `Finding`, or `RenderFailed` for another capture failure. Render tool errors preserve
+their diagnostic text. An error with a typed GPU refusal also carries a `structuredContent.gpuRefusals`
+array with the exception type, wrapper types, operation, reason and identifiers. Candidate
+names and rejections stay ordered JSON arrays. A missing candidate rejection stays null in
+its array position. A zero view direction
 uses `MapRenderArgumentException`, `RenderLookDirectionZero` and the submitted `Eye` and `Target`, before GPU work.
 
 Both renders take a `textured` bool (default `true`), mirroring the editor's `MapEditorOptions.TexturedProps`
@@ -548,6 +551,10 @@ toggle: `true` renders a manifest entry's textured multi-material parts when it 
 it into the throwaway `ViewportWorld` the render call builds (`ViewportWorld.TexturedPropsEnabled`), so a
 render call gets the same textured-vs-flat choice the GUI viewport does without a live editor session
 open. Additive parameter, no new verb.
+
+For source runs without a staged native image library, set `KE_RUNTIME_IMAGE_CODEC=managed` in the MCP
+server's environment before requesting captures that load visual assets. Flattened props can also decode a
+base-colour texture to average its colour.
 
 Authored placements and scatter draw through the world's streamed ring, so each render streams where it looks
 (`RenderStreamPlan`). `render_view` streams around its eye with the editor's default ring, so it shows what the

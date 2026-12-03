@@ -193,7 +193,8 @@ public sealed partial class Scene3D
     /// pipeline. The query runs on the light's first face and is reused by the other five. Returns the draws.</summary>
     int DrawFoliagePointShadowFace(IGpuCommandList cl, PointShadowRenderer renderer, PointShadowAtlas atlas,
         int packedIndex, int face, int row, Vector3 lightPosition, float radius, float nearRadius,
-        Vector3 exclusionMin, Vector3 exclusionMax, in PackedPointShadowSlot packed)
+        Vector3 exclusionMin, Vector3 exclusionMax, in PackedPointShadowSlot packed,
+        FoliageShadowPreparation? preparation)
     {
         if (face == 0 || packedIndex != _foliagePointFaceLight)
         {
@@ -236,7 +237,7 @@ public sealed partial class Scene3D
                     ShadowCastKind.Opaque);
             if (faceRun.Batch.AnchorSet is { } anchor)
                 renderer.DrawPreparedFoliage(cl, mesh.Vb, mesh.Ib, mesh.IndexCount, mesh.IndexFormat, faceRun.Buffer,
-                    faceRun.Run.Start, faceRun.Run.Count, anchor, _model.PreparedAnchorLayout);
+                    faceRun.Run.Start, faceRun.Run.Count, anchor, preparation);
             else
                 renderer.DrawCasterRun(cl, mesh.Vb, mesh.Ib, mesh.IndexCount, mesh.IndexFormat, faceRun.Buffer,
                     faceRun.Run.Start, faceRun.Run.Count);

@@ -123,8 +123,10 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_TIMESTAMP_NOT_ENDED = 115,
     KHAOZ_GPU_REASON_TIMESTAMP_OUTPUT = 116,
     KHAOZ_GPU_REASON_DIAGNOSTICS_UNAVAILABLE = 117,
-    KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE = 118,
-    KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE = 119,
+    KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE = 118,
+    KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET = 119,
+    KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE = 120,
+    KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE = 121,
 }
 
 internal enum khaoz_gpu_loader_entry_point
@@ -147,6 +149,8 @@ internal enum khaoz_gpu_pipeline_limit
     KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_UNIFORM_BUFFERS = 7,
     KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_BUFFERS = 8,
     KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLED_IMAGES = 9,
+    KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES = 10,
+    KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES = 11,
 }
 
 internal enum khaoz_gpu_kind
@@ -319,6 +323,17 @@ internal unsafe partial struct khaoz_gpu_device_desc
     public delegate* unmanaged[Cdecl]<void*, uint, int, sbyte*, sbyte*, void> validation_sink;
 
     public void* validation_context;
+}
+
+internal partial struct khaoz_gpu_device_desc_v2
+{
+    public khaoz_gpu_device_desc legacy;
+
+    [NativeTypeName("uint32_t")]
+    public uint frames_in_flight;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal partial struct khaoz_gpu_device_info
@@ -1335,7 +1350,7 @@ internal enum khaoz_gpu_diagnostic_feature
     KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS = 2,
 }
 
-internal partial struct khaoz_gpu_device_desc_v2
+internal partial struct khaoz_gpu_device_diagnostic_desc
 {
     [NativeTypeName("uint32_t")]
     public uint size;
@@ -1350,6 +1365,9 @@ internal partial struct khaoz_gpu_device_desc_v2
 
     [NativeTypeName("uint32_t")]
     public uint diagnostic_features;
+
+    [NativeTypeName("uint32_t")]
+    public uint frames_in_flight;
 }
 
 internal partial struct khaoz_gpu_timestamp_pool_desc
@@ -1455,6 +1473,17 @@ internal enum khaoz_gpu_diagnostic_reason
     KHAOZ_GPU_DIAGNOSTIC_CAPTURE_MISSING = 4,
     KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED = 5,
     KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED = 6,
+}
+
+internal enum khaoz_gpu_diagnostic_budget_field
+{
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_BYTES = 0,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_EXECUTABLES = 1,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_STATISTICS_PER_EXECUTABLE = 2,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_TOTAL_STATISTICS = 3,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_TEXT_BYTES = 4,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_COMPILER_FLAGS_BYTES = 5,
+    KHAOZ_GPU_DIAGNOSTIC_BUDGET_ENUMERATION_ATTEMPTS = 6,
 }
 
 internal unsafe partial struct khaoz_gpu_diagnostic_read_desc
@@ -1730,7 +1759,7 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_gpu_device_create_v2([NativeTypeName("const khaoz_gpu_device_desc_v2 *")] khaoz_gpu_device_desc_v2* request, [NativeTypeName("khaoz_gpu_handle *")] ulong* device, khaoz_gpu_refusal* refusal);
+    public static extern int khaoz_gpu_device_create_v2([NativeTypeName("const khaoz_gpu_device_diagnostic_desc *")] khaoz_gpu_device_diagnostic_desc* request, [NativeTypeName("khaoz_gpu_handle *")] ulong* device, khaoz_gpu_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
@@ -1753,4 +1782,7 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_GPU_SHADER_ENTRY_POINT_MAX_BYTES 255u")]
     public const uint KHAOZ_GPU_SHADER_ENTRY_POINT_MAX_BYTES = 255U;
+
+    [NativeTypeName("#define KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES 1048576u")]
+    public const uint KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES = 1048576U;
 }

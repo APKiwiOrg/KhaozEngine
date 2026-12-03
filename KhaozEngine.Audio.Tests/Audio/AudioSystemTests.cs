@@ -80,7 +80,7 @@ public sealed class AudioSystemTests
     [Fact]
     public void DefaultCtorHasExpectedDefaults()
     {
-        var audio = new AudioSystem(new[] { "x" });
+        using var audio = new AudioSystem(new NullMusicBackend(), new NullSfxBackend(), new[] { "x" });
 
         Assert.Equal(0.66f, audio.MasterVolume);
         Assert.Equal(0.4f, audio.MusicVolume);

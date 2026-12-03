@@ -67,7 +67,7 @@ internal static partial class RendererPerfCompilerJson
             if (recipe.RecipeSha256 != RendererPerfConstructionEncoding.Digest(recipe, inventory.Shaders, inventory.Layouts))
                 throw new RendererPerfCompilerJsonException(RendererPerfCompilerJsonRefusal.Inventory, "Canonical recipe hash disagrees with retained values.");
         foreach (var occurrence in inventory.Occurrences)
-            RendererPerfCompilerValidation.Pipeline(new(occurrence.Production, KhaozEngine.Gpu.GpuDiagnosticStatus.Unsupported, "Construction witness only.", []));
+            RendererPerfCompilerValidation.ConstructionWitness(occurrence.Production);
     }
     static void Preflight(JsonElement root, int operations)
     {

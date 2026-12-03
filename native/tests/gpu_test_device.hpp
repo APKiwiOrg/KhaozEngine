@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gpu/abi_u32.hpp"
+
 #include <doctest/doctest.h>
 
 #include "khaoz/khaoz_gpu.h"
@@ -76,9 +78,12 @@ struct headless {
         if (diagnostic_features == 0) {
             ok(khaoz_gpu_device_create(&desc, &id, nullptr));
         } else {
-            const khaoz_gpu_device_desc_v2 request{sizeof(request), KHAOZ_GPU_DESCRIPTOR_VERSION, desc,
-                                                   static_cast<uint32_t>(KHAOZ_GPU_BACKEND_VULKAN),
-                                                   diagnostic_features};
+            const khaoz_gpu_device_diagnostic_desc request{sizeof(request),
+                                                           KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                           desc,
+                                                           abi_u32(KHAOZ_GPU_BACKEND_VULKAN),
+                                                           diagnostic_features,
+                                                           0};
             ok(khaoz_gpu_device_create_v2(&request, &id, nullptr));
         }
     }

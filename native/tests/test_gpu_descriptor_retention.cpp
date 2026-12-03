@@ -485,8 +485,8 @@ TEST_SUITE("GpuDescriptorRetirement") {
         auto& driver = device.driver;
         const auto owner = khaoz::vulkan::device_for(device.id);
         {
-            std::lock_guard state(owner->mutex);
-            static_cast<void>(owner->texture_setup());
+            std::unique_lock state(owner->mutex);
+            owner->record_texture_setup(state, [](auto&) {});
         }
         khaoz_gpu_handle commands{};
         REQUIRE(khaoz_gpu_commands_create(device.id, &commands, nullptr) == KHAOZ_OK);

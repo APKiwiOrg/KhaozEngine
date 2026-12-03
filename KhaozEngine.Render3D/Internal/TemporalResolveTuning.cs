@@ -1,26 +1,6 @@
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>
-    /// THE RESOLVE'S TUNING CONSTANTS, one for one with the <c>const float</c> block in
-    /// <c>ShaderSources.TemporalResolveTuningGlsl</c> and <c>ShaderSources.TemporalCommonGlsl</c>.
-    /// <c>TemporalResolveShaderTests</c> pins the two copies together, and the resolve's acceptance tests tune them. Each
-    /// comment names the design step (TEMPORAL-RESOLVE section 3) the constant belongs to.
-    /// <para><b>ONE SET OF RULES, TWO ENTRY POINTS.</b> The constants are read by shared shader functions, the
-    /// per-texel preparation (<see cref="ShaderSources.TemporalPrepareGlsl"/>) and the per-pixel accumulation
-    /// (<see cref="ShaderSources.TemporalAccumulateGlsl"/>), which both entry points call: the fused pass, which
-    /// prepares each pixel's 3x3 inline, and the split, whose first pass prepares each internal texel once into
-    /// <see cref="TemporalSplitFormats"/>'s targets and whose second pass accumulates each display pixel from them. So
-    /// a constant tunes both. Both round the weighted colour and the reactive difference to half float in integer
-    /// steps, which the split stores exactly, so the two apply every rule to the same values, and
-    /// <c>TemporalEntryIdentityGpuTests</c> shows they write the same history bit for bit on hardware and on WARP. On
-    /// a software Vulkan device (llvmpipe) colour, drift and swing stay within their measured bounds, while
-    /// confidence, lock, mark, R8 and depth remain exact.
-    /// The split's targets hold 24 bytes an internal texel, 82.3 MB at 3456x2234 Quality, and exist only while it runs.
-    /// <see cref="TemporalResolvePolicy"/> picks the split on every backend at every size, from the hosted NVIDIA
-    /// measurements on Direct3D 11 and Vulkan and the Metal figures, and the design records them
-    /// (TEMPORAL-RESOLVE section 3, The resolve), with the Vulkan frame boundary that frees replaced
-    /// targets (<see href="https://github.com/APKiwiOrg/KhaozEngine/issues/1199">#1199</see>).</para>
-    /// </summary>
+    /// <summary>CPU tuning constants mirrored by the shared Slang temporal parameters and helpers.</summary>
     internal static class TemporalResolveTuning
     {
         /// <summary>Qualified visibility changes release locks strictly above this magnitude.</summary>
@@ -92,10 +72,7 @@ namespace KhaozEngine.Render3D.Internal
         public const float LockMotionStartPixels = 1f;
         /// <summary>Step 6. Display pixels of motion per frame where locks are fully released.</summary>
         public const float LockMotionEndPixels = 4f;
-        /// <summary>Step 6. The motion release's slope, the float32 nearest one over the span between
-        /// <see cref="LockMotionStartPixels"/> and <see cref="LockMotionEndPixels"/>, <c>0x3EAAAAAB</c>. The release
-        /// multiplies by it instead of dividing by the span, so every backend rounds the same single product. The shader
-        /// writes it as its exact decimal (<c>ShaderSources.TemporalLockReleaseGlsl</c>).</summary>
+        /// <summary>The float32 reciprocal of the motion release span used by the Slang lock release.</summary>
         public const float LockMotionReleaseScale = 1f / (LockMotionEndPixels - LockMotionStartPixels);
         /// <summary>Step 6. Lock lost per unit of reactive estimate.</summary>
         public const float LockReactiveRelease = 2f;
@@ -481,14 +458,7 @@ namespace KhaozEngine.Render3D.Internal
         /// whole left it at 0.37 or less and the line one texel wide crossing the textured wall 29 and 58 trail
         /// pixels.</summary>
         public const float MovingShareConfidence = 0f;
-        /// <summary>Step 4 for a converged pixel (<see cref="ShaderSources.TemporalDisplayKernelGlsl"/>). Below
-        /// Native a pixel that kept its history takes the colour of the 3x3 reconstructed with the Lanczos 2 sized in
-        /// display pixels as its carried confidence rises from this to whole, in place of the one sized in internal
-        /// pixels, which band-limits each frame to the internal Nyquist. Its alpha keeps the internal reconstruction.
-        /// On the mip bias checkerboard Performance keeps 0.768 of native's local contrast against 0.747, and Quality
-        /// 0.883 against 0.781. From 0.25, with <see cref="DisplayKernelFullWeight"/> at 0.1, it kept 0.785 and 0.896,
-        /// and a ridged keyed box crossing the textured wall at Quality left 6 pixels in excess of its trail floor
-        /// against 4, under a bound of 7.</summary>
+        /// <summary>Carried confidence at which the bundled accumulation begins blending toward the display-sized kernel below Native.</summary>
         public const float DisplayKernelConfidenceStart = 0.5f;
         /// <summary>Step 4 for a converged pixel. The display-sized share falls to none as the pixel moves this many
         /// display pixels a frame, where the history is resampled every frame and a sparse current sample shows as
@@ -502,11 +472,7 @@ namespace KhaozEngine.Render3D.Internal
         /// pixel takes it only in proportion. Not measured apart: the one variant at 0.1 also started the share at a
         /// quarter of the confidence (<see cref="DisplayKernelConfidenceStart"/>).</summary>
         public const float DisplayKernelFullWeight = 0.25f;
-        /// <summary>Steps 5 and 8, the shimmer score (<see cref="ShaderSources.TemporalShimmerGlsl"/>). A swing below
-        /// this weighted luma scores none, and it floors the swing the drift is read against. At 1/256 a textured
-        /// receiver behind a shadow retreating 8 pixels a frame at Native lagged 0.0072221 against design D's
-        /// 0.0072211, with or without <see cref="VisibilityShimmerGate"/>: the lag sits on frames after the edge has
-        /// passed, where the visibility no longer changes. Before the chroma precision floor it measured D's own value.</summary>
+        /// <summary>The luma floor for the shimmer score and its relative drift calculation.</summary>
         public const float ShimmerFloor = 1f / 32f;
         /// <summary>Step 5. Minimum chroma half-width on a pixel moving less than <see cref="ShimmerStillPixels"/>,
         /// in binary16 RGB rounding steps, including the weighted-colour

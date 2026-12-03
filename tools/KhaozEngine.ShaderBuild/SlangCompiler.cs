@@ -47,23 +47,32 @@ public sealed class SlangCompiler
     /// <summary>Compiles one entry point for one target, returning the code and its reflection JSON.</summary>
     public SlangOutput Compile(
         string source, string entryPoint, string stage, SlangTarget target, IReadOnlyDictionary<string, string> defines, bool preciseMath)
-        => Compile(source, entryPoint, stage, target, defines, preciseMath, _diagnostics);
+        => Compile(source, entryPoint, stage, target, defines, preciseMath, _diagnostics, validator: null, fragmentTargetDefines: null);
 
     internal SlangOutput Compile(
-        string source, string entryPoint, string stage, SlangTarget target, IReadOnlyDictionary<string, string> defines,
+        string source, string entryPoint, string stage, SlangTarget target, ManifestVariant variant,
         bool preciseMath, TextWriter diagnostics, string? validator = null)
+        => Compile(source, entryPoint, stage, target, variant.Defines, preciseMath, diagnostics, validator,
+            stage == "fragment" ? variant.FragmentTargetDefines : null);
+
+    private SlangOutput Compile(
+        string source, string entryPoint, string stage, SlangTarget target, IEnumerable<KeyValuePair<string, string>> defines,
+        bool preciseMath, TextWriter diagnostics, string? validator,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? fragmentTargetDefines)
     {
         var number = Interlocked.Increment(ref _next);
-        var output = Path.Combine(_outputs, number + target switch { SlangTarget.Spirv => ".spv", SlangTarget.Metal => ".metal", _ => ".hlsl" });
+        var (targetName, extension, profile) = target switch
+        {
+            SlangTarget.Spirv => ("spirv", ".spv", "spirv_1_3"),
+            SlangTarget.Metal => ("metal", ".metal", null),
+            _ => ("hlsl", ".hlsl", "sm_5_0"),
+        };
+        var output = Path.Combine(_outputs, number + extension);
         var reflection = Path.Combine(_outputs, number + ".json");
         source = source.Replace('\\', '/');
-        var arguments = new List<string> { source, "-I", _sources.Root };
-        arguments.AddRange(target switch
-        {
-            SlangTarget.Spirv => ["-target", "spirv", "-profile", "spirv_1_3"],
-            SlangTarget.Metal => ["-target", "metal"],
-            _ => ["-target", "hlsl", "-profile", "sm_5_0"],
-        });
+        var arguments = new List<string> { source, "-I", _sources.Root, "-target", targetName };
+        if (profile is not null)
+            arguments.AddRange(["-profile", profile]);
         // slangc 2026.23 emits no float-controls mode for precise, so the Vulkan loader declares it on the unoptimized module.
         if (preciseMath)
             arguments.AddRange(["-fp-mode", "precise", "-O0"]);
@@ -71,6 +80,8 @@ public sealed class SlangCompiler
         // Visual Studio diagnostics are the file(line,col): error form MSBuild and IDEs recognise.
         arguments.AddRange(["-diagnostic-format", "vs", "-diagnostic-color", "never"]);
         arguments.AddRange(["-entry", entryPoint, "-stage", stage]);
+        if (fragmentTargetDefines?.TryGetValue(targetName, out var targetDefines) == true)
+            defines = defines.Concat(targetDefines);
         foreach (var define in defines.OrderBy(d => d.Key, StringComparer.Ordinal))
             arguments.AddRange(["-D", $"{define.Key}={define.Value}"]);
         var key = _cache?.Key(arguments, validator is not null);

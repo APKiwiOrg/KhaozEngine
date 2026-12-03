@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -11,12 +12,11 @@ namespace KhaozEngine.Tests.Gpu
     /// One headless device, a <see cref="TemporalResolveRenderer"/> and its <see cref="TemporalHistory"/>, with the
     /// scene inputs the resolve reads uploaded per frame, for the temporal resolve's GPU facts. Every texel starts at
     /// one scene depth, and <see cref="FillDepth"/> replaces it for a scene with more than one surface. Optional outline
-    /// settings run the production edge pass over both colour inputs and a synthetic right-hand normal edge. An optional
-    /// fragment source rewrite reaches every program the renderer compiles, for oracles that run frozen rules.
+    /// settings run the production edge pass over both colour inputs and a synthetic right-hand normal edge.
     /// </summary>
     internal class TemporalResolveRig : IDisposable
     {
-        readonly GpuDeviceContext _gpu;
+        readonly GpuDeviceContext? _gpu;
         readonly IGpuDevice _gd;
         TemporalResolveRenderer _renderer;
         readonly TemporalHistory _history = new();
@@ -29,15 +29,16 @@ namespace KhaozEngine.Tests.Gpu
         long _frame;
 
         public TemporalResolveRig(int internalWidth, int internalHeight, int displayWidth, int displayHeight, float sceneNdc,
-            PixelPostProcessSettings? outlineSettings = null, Func<string, string>? fragmentSource = null,
-            TemporalHistoryDetail detail = TemporalHistoryDetail.Display)
+            PixelPostProcessSettings? outlineSettings = null,
+            TemporalHistoryDetail detail = TemporalHistoryDetail.Display, IGpuDevice? device = null,
+            Func<IGpuDevice, TemporalProgramResolver>? programs = null, TemporalSubmittedPrograms? submittedPrograms = null)
         {
             _width = internalWidth;
             _height = internalHeight;
-            _gpu = GpuDeviceContext.CreateHeadless();
-            _gd = _gpu.GpuDevice;
-            _renderer = new TemporalResolveRenderer(_gd, fragmentSource
-                ?? (source => TemporalDetailGateVariants.Rewrite(source, TemporalDetailGateVariants.Selected)));
+            _gd = device ?? (_gpu = GpuDeviceContext.CreateHeadless()).GpuDevice;
+            if (submittedPrograms is not null) _gd = submittedPrograms.Record(_gd, recordSets: false);
+            _renderer = new TemporalResolveRenderer(_gd,
+                programResolverForTests: programs?.Invoke(_gd) ?? DetailPrograms(detail));
             _history.EnsureTargets(_gd, displayWidth, displayHeight, internalWidth, internalHeight, detail: detail);
             _scene = Input(GpuPixelFormat.R16G16B16A16Float);
             _opaque = Input(GpuPixelFormat.R16G16B16A16Float);
@@ -69,7 +70,7 @@ namespace KhaozEngine.Tests.Gpu
 
         /// <summary>Start another synthetic capture on this device. Inputs and history are cold at its first uniform.</summary>
         internal void ResetCapture(int width, int height, int displayWidth, int displayHeight, float ndc,
-            TemporalHistoryDetail detail, Func<string, string>? fragmentSource, bool changePrograms)
+            TemporalHistoryDetail detail, TemporalProgramResolver programs, bool changePrograms)
         {
             if (_outlineTargets is not null) throw new InvalidOperationException("An outlined rig cannot change inputs.");
             _gd.WaitForIdle();
@@ -79,8 +80,7 @@ namespace KhaozEngine.Tests.Gpu
                 _renderer.Dispose();
                 // The history owns the fine pass compiled against the preceding renderer and gate.
                 _history.ReleaseTargets();
-                _renderer = new TemporalResolveRenderer(_gd, fragmentSource
-                ?? (source => TemporalDetailGateVariants.Rewrite(source, TemporalDetailGateVariants.Selected)));
+                _renderer = new TemporalResolveRenderer(_gd, programResolverForTests: programs);
             }
             if (_width != width || _height != height)
             {
@@ -96,6 +96,13 @@ namespace KhaozEngine.Tests.Gpu
             var depths = new float[width * height];
             Array.Fill(depths, ndc);
             FillDepth(depths);
+        }
+
+        static TemporalProgramResolver? DetailPrograms(TemporalHistoryDetail detail)
+        {
+            TemporalDetailGate gate = TemporalDetailGateVariants.Selected;
+            return detail == TemporalHistoryDetail.Fine && gate != TemporalDetailGate.Production
+                ? TemporalDetailFixturePrograms.ForGate(gate) : null;
         }
 
         internal IGpuDevice Device => _gd;
@@ -157,11 +164,12 @@ namespace KhaozEngine.Tests.Gpu
         /// projection. <paramref name="afterResolve"/> records into the same recording after the resolve, as a debug
         /// view draws over the set and uniforms the resolve bound.</summary>
         public void Resolve(in TemporalResolveUniforms uniforms, IGpuTexture? visibility = null,
-            Action<IGpuCommandList>? afterResolve = null)
+            Action<IGpuCommandList>? afterResolve = null, List<RecordingGpuCommandList.Step>? submittedSteps = null)
         {
             _renderer.BindInputs(new TemporalResolveInputs(_outlineTargets?.PingA ?? _scene,
                 _outlineTargets?.PingB ?? _opaque, _depth, _motion, visibility), _history);
-            using IGpuCommandList cl = _gd.Factory.CreateCommandList();
+            using IGpuCommandList native = _gd.Factory.CreateCommandList();
+            IGpuCommandList cl = submittedSteps is null ? native : new RecordingGpuCommandList(native) { Steps = submittedSteps };
             using (GpuRecording.Open(_gd, cl, nameof(TemporalResolveRig)))
             {
                 _renderer.PrepareUniforms(cl, uniforms, new TemporalDepthStoreUniforms { CurrentDepth = uniforms.CurrentDepth });
@@ -176,7 +184,7 @@ namespace KhaozEngine.Tests.Gpu
                 _history.DetailStore?.Update(cl, _history.WriteIndex);
                 afterResolve?.Invoke(cl);
             }
-            _gd.Submit(cl);
+            _gd.Submit(native);
             _gd.WaitForIdle();
             Assert.NotNull(_renderer.CurrentSet);
         }
@@ -196,7 +204,7 @@ namespace KhaozEngine.Tests.Gpu
             _opaque.Dispose();
             _depth.Dispose();
             _motion.Dispose();
-            _gpu.Dispose();
+            _gpu?.Dispose();
         }
     }
 }

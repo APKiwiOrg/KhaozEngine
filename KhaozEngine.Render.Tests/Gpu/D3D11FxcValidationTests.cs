@@ -58,12 +58,12 @@ namespace KhaozEngine.Tests.Gpu
         /// cannot ship a program that nothing compiles.
         /// </summary>
         [Fact]
-        public void EveryShippedGraphicsProgram_SurvivesFxcWithAContiguousSignature()
+        public void EveryHistoricalTemporalGraphicsProgram_SurvivesFxcWithAContiguousSignature()
         {
             if (!KhaozEngineD3D11.IsPlatformSupported) return;   // no d3dcompiler off Windows
 
             var failures = new List<string>();
-            ShippedGraphicsProgram[] programs = ShippedShaderPrograms.GraphicsPrograms().ToArray();
+            ShippedGraphicsProgram[] programs = HistoricalTemporalVisibilityPrograms.GraphicsPrograms().ToArray();
             Assert.NotEmpty(programs);
             foreach (ShippedGraphicsProgram program in programs)
             {
@@ -198,12 +198,12 @@ void main() { Data[gl_GlobalInvocationID.x] = 1.0; }";
                 .Where(input => input.Name == "TEXCOORD").Select(input => input.Index).ToArray());
         }
 
-        /// <summary>Checks that the active GLSL catalog keeps contiguous HLSL vertex semantics.</summary>
+        /// <summary>Checks that the archived temporal GLSL keeps contiguous HLSL vertex semantics.</summary>
         [Fact]
         public void EveryCatalogProgram_EmitsAGapFreeVertexInputSignature()
         {
             var failures = new List<string>();
-            ShippedGraphicsProgram[] programs = ShippedShaderPrograms.GraphicsPrograms().ToArray();
+            ShippedGraphicsProgram[] programs = HistoricalTemporalVisibilityPrograms.GraphicsPrograms().ToArray();
             Assert.NotEmpty(programs);
             foreach (ShippedGraphicsProgram program in programs)
             {

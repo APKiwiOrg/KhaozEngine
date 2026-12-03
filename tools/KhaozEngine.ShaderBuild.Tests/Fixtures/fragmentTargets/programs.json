@@ -1,0 +1,21 @@
+{
+  "programs": [
+    {
+      "id": "fragmentTargets.precision", "source": "precision.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "", "defines": { "SHARED_GAIN": "3.0" } },
+        { "name": "empty", "defines": { "SHARED_GAIN": "3.0" }, "fragmentTargetDefines": {} },
+        {
+          "name": "targeted",
+          "defines": { "SHARED_GAIN": "3.0" },
+          "fragmentTargetDefines": {
+            "metal": { "TARGET_GAIN": "2.0", "USE_HALF": "1" },
+            "hlsl": { "TARGET_GAIN": "2.0" },
+            "spirv": { "TARGET_GAIN": "2.0" }
+          }
+        },
+        { "name": "full", "defines": { "SHARED_GAIN": "3.0", "TARGET_GAIN": "2.0" } }
+      ]
+    }
+  ]
+}

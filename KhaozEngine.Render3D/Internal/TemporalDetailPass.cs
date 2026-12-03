@@ -6,8 +6,7 @@ using static KhaozEngine.Render3D.Internal.FragmentPassResources;
 
 namespace KhaozEngine.Render3D.Internal;
 
-/// <summary>Display-grid validity and resolve, then the fine-grid copy. Owned by the detail store, so all
-/// sets and framebuffers retire before the history generation they borrow. No independent frame or pair index.</summary>
+/// <summary>Records display-grid validity and resolve, then updates the Fine atlas for the same write index.</summary>
 internal sealed class TemporalDetailPass
 {
     readonly IGpuResourceSet?[] _fineSets = new IGpuResourceSet?[2];
@@ -26,63 +25,59 @@ internal sealed class TemporalDetailPass
     readonly IGpuResourceFactory _factory;
 
     internal TemporalDetailPass(IGpuDevice gd, TemporalHistory history, TemporalDetailStore store,
-        IGpuResourceLayout resolveLayout, IGpuResourceLayout fineLayout, Func<string, string>? fragmentSourceForTests,
-        bool writesStores = false)
+        IGpuResourceLayout resolveLayout, IGpuResourceLayout fineLayout, TemporalPrograms programs,
+        GpuRetireQueue? retired, bool writesStores)
     {
         _fineLayout = fineLayout;
         _factory = gd.Factory;
         WritesStores = writesStores;
-        try
+        using var construction = new ResourceConstruction(gd.WaitForIdle,
+            (resource, canRelease) => ResourceRetirement.Free(resource, canRelease ? null : retired));
+        IGpuResourceFactory f = gd.Factory;
+        _classification = construction.Own(Target(f, history, TemporalFormats.DetailClassification));
+        for (int child = 0; child < 4; child++)
+            _children[child] = construction.Own(Target(f, history, TemporalFormats.HistoryColor));
+        if (history.CaptureDetailPathForTests)
+            _transport = construction.Own(Target(f, history, GpuPixelFormat.R32G32B32A32Float));
+        if (!writesStores) _classificationFrame = construction.Own(f.CreateFramebuffer(null, _classification));
+        _classifyLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(T("DetailColor"))));
+        _updateLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
+            T("Child0"), T("Child1"), T("Child2"), T("Child3"), S("LinearClamp"))));
+        _sampler = construction.Own(f.CreateSampler(GpuSamplerDescription.Linear));
+        _classifyShaders = construction.Own(programs.CreateDetail(
+            writesStores ? TemporalProgramRole.DetailClassifyStore : TemporalProgramRole.DetailClassify));
+        // A certified specialization can round accumulation differently, which the stored detail amplifies.
+        _resolveShaders = construction.Own(programs.CreateDetail(
+            _transport is not null ? TemporalProgramRole.DetailTransport : TemporalProgramRole.DetailResolve));
+        _updateShaders = construction.Own(programs.CreateDetail(TemporalProgramRole.DetailUpdate));
+        _classifyPipeline = construction.Own(TemporalResolveRenderer.Fullscreen(f, _classifyShaders, [resolveLayout, _classifyLayout],
+            writesStores ? new GpuOutputDescription(null, TemporalFormats.DetailClassification,
+                TemporalFormats.PreviousDepth, ShadowVisibilityTargets.Format) : _classificationFrame!.Outputs));
+        var outputs = new GpuPixelFormat[TemporalDetailMath.ResolveAttachments + (_transport is null ? 0 : 1)];
+        Array.Fill(outputs, TemporalFormats.HistoryColor);
+        outputs[1] = TemporalFormats.HistoryConfidence;
+        if (_transport is not null) outputs[^1] = GpuPixelFormat.R32G32B32A32Float;
+        _resolvePipeline = construction.Own(TemporalResolveRenderer.Fullscreen(f, _resolveShaders, [resolveLayout, _fineLayout],
+            new GpuOutputDescription(null, outputs)));
+        _updatePipeline = construction.Own(TemporalResolveRenderer.Fullscreen(f, _updateShaders, _updateLayout,
+            new GpuOutputDescription(null, TemporalFormats.HistoryColor)));
+        for (int write = 0; write < 2; write++)
         {
-            IGpuResourceFactory f = gd.Factory;
-            _classification = Target(f, history, TemporalFormats.DetailClassification);
-            for (int child = 0; child < 4; child++) _children[child] = Target(f, history, TemporalFormats.HistoryColor);
-            if (history.CaptureDetailPathForTests) _transport = Target(f, history, GpuPixelFormat.R32G32B32A32Float);
-            if (!writesStores) _classificationFrame = f.CreateFramebuffer(null, _classification);
-            _classifyLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(T("DetailColor")));
-            _updateLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
-                T("Child0"), T("Child1"), T("Child2"), T("Child3"), S("LinearClamp")));
-            _sampler = f.CreateSampler(GpuSamplerDescription.Linear);
-            TemporalResolvePrecision precision = TemporalResolvePrecisionPolicy.For(gd);
-            string Fragment(string source) => TemporalVisibilityGatherPolicy.ForBackend(
-                fragmentSourceForTests?.Invoke(source) ?? source, gd.Backend);
-            _classifyShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, Fragment(writesStores
-                ? ShaderSources.TemporalDetailClassifyStoreFragment(precision)
-                : ShaderSources.TemporalDetailClassifyFragment(precision)));
-            // One checked resolve for every certificate state. A certified specialization rounds the shared
-            // accumulation's float32 values differently on some compilers, and the stored detail amplifies that.
-            _resolveShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
-                Fragment(ShaderSources.TemporalDetailResolveFragment(precision, _transport is not null)));
-            _updateShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, Fragment(ShaderSources.TemporalDetailUpdateFrag));
-            _classifyPipeline = TemporalResolveRenderer.Fullscreen(f, _classifyShaders, [resolveLayout, _classifyLayout],
-                writesStores ? new GpuOutputDescription(null, TemporalFormats.DetailClassification,
-                    TemporalFormats.PreviousDepth, ShadowVisibilityTargets.Format) : _classificationFrame!.Outputs);
-            // R, state and the four children, then the test-only transport after them.
-            var outputs = new GpuPixelFormat[TemporalDetailMath.ResolveAttachments + (_transport is null ? 0 : 1)];
-            Array.Fill(outputs, TemporalFormats.HistoryColor);
-            outputs[1] = TemporalFormats.HistoryConfidence;
-            if (_transport is not null) outputs[^1] = GpuPixelFormat.R32G32B32A32Float;
-            _resolvePipeline = TemporalResolveRenderer.Fullscreen(f, _resolveShaders, [resolveLayout, _fineLayout],
-                new GpuOutputDescription(null, outputs));
-            _updatePipeline = TemporalResolveRenderer.Fullscreen(f, _updateShaders, _updateLayout,
-                new GpuOutputDescription(null, TemporalFormats.HistoryColor));
-            for (int write = 0; write < 2; write++)
-            {
-                _classifySets[write] = f.CreateResourceSet(new GpuResourceSetDescription(_classifyLayout, store.Color(1 - write)));
-                _fineSets[write] = f.CreateResourceSet(new GpuResourceSetDescription(_fineLayout,
-                    store.Color(1 - write), _classification));
-                var targets = new IGpuTexture[outputs.Length];
-                targets[0] = history.Color(write);
-                targets[1] = history.Confidence(write);
-                for (int child = 0; child < 4; child++) targets[2 + child] = _children[child]!;
-                if (_transport is not null) targets[^1] = _transport;
-                _resolveFrames[write] = f.CreateFramebuffer(null, targets);
-                _updateFrames[write] = f.CreateFramebuffer(null, store.Color(write));
-                _updateSets[write] = f.CreateResourceSet(new GpuResourceSetDescription(_updateLayout,
-                    _children[0]!, _children[1]!, _children[2]!, _children[3]!, _sampler));
-            }
+            _classifySets[write] = construction.Own(f.CreateResourceSet(
+                new GpuResourceSetDescription(_classifyLayout, store.Color(1 - write))));
+            _fineSets[write] = construction.Own(f.CreateResourceSet(
+                new GpuResourceSetDescription(_fineLayout, store.Color(1 - write), _classification)));
+            var targets = new IGpuTexture[outputs.Length];
+            targets[0] = history.Color(write);
+            targets[1] = history.Confidence(write);
+            for (int child = 0; child < 4; child++) targets[2 + child] = _children[child]!;
+            if (_transport is not null) targets[^1] = _transport;
+            _resolveFrames[write] = construction.Own(f.CreateFramebuffer(null, targets));
+            _updateFrames[write] = construction.Own(f.CreateFramebuffer(null, store.Color(write)));
+            _updateSets[write] = construction.Own(f.CreateResourceSet(new GpuResourceSetDescription(_updateLayout,
+                _children[0]!, _children[1]!, _children[2]!, _children[3]!, _sampler)));
         }
-        catch { Release(null); throw; }
+        construction.Commit();
     }
 
     static IGpuTexture Target(IGpuResourceFactory f, TemporalHistory history, GpuPixelFormat format) =>

@@ -1,5 +1,6 @@
 # Task 7h K, certified fully lit specialization
 
+This record describes the former GLSL implementation. The [Slang temporal bundle](../../../../docs/SHADERS.md#temporal-resolve) is the active path.
 **Status:** The certified-program layout fix passes all local gates and free hosted run 39717871617.
 Each renderer has 1841 passed, zero failed and one opt-in dump skip. Synchronization validation passes
 648 with zero failures or skips and a confirmed armed producer. Ready for orchestrator review of

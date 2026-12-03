@@ -17,17 +17,7 @@ namespace KhaozEngine.Render3D.Internal
         /// <summary>The two display-resolution history colour targets: resolved HDR colour and coverage alpha.</summary>
         public const GpuPixelFormat HistoryColor = GpuPixelFormat.R16G16B16A16Float;
 
-        /// <summary>The two display-resolution confidence, stability and shimmer record targets: the accumulated
-        /// sample weight over the fixed <see cref="TemporalResolveTuning.MaxAccumulation"/> in red, which can exceed
-        /// one, and the thin feature lock in green. Where history was valid and the surface the pixel reprojected by
-        /// moved, green holds minus one minus the lock, minus three minus the lock where the pixel followed the edge
-        /// of a nearer surface that moved in the world, and minus five minus the lock on a pixel of that surface
-        /// itself while the camera follows it (<see cref="TemporalResolveTuning.WorldMotionMetres"/>), so the next
-        /// frame reads the lock back and knows a moving surface showed there, whether that history followed one, and
-        /// whether that surface's own pixels stored it. A frame with no valid history stores the lock plain. Blue and
-        /// alpha hold the shimmer record (<see cref="ShaderSources.TemporalShimmerGlsl"/>): drift, the signed average of
-        /// this frame's luma less its reprojected history, and swing, the average of its size. A separate target would
-        /// add a third resolve attachment and renumber every resolve binding for the same memory.</summary>
+        /// <summary>The bundled resolve stores confidence, the surface-encoded lock, signed shimmer drift and absolute swing in RGBA order.</summary>
         public const GpuPixelFormat HistoryConfidence = GpuPixelFormat.R16G16B16A16Float;
 
         /// <summary>The two internal-resolution previous depth targets: linear view depth, background at 1e30.</summary>

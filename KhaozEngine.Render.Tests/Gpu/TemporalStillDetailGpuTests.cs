@@ -99,7 +99,7 @@ namespace KhaozEngine.Tests.Gpu
             Matrix4x4 projection = Perspective((float)DisplayW / DisplayH);
             TemporalViewInput still = View(Eye, projection);
             using var rig = new Rig(iw, ih, DisplayW, DisplayH, NdcDepth(projection, SceneMetres),
-                fragmentSource: gate == TemporalDetailGate.Production ? null : source => TemporalDetailGateVariants.Rewrite(source, gate), detail: detail);
+                detail: detail, programs: _ => TemporalDetailFixturePrograms.ForGate(gate));
             float[] motion = Pairs(iw, ih, (_, _) => Vector2.Zero);
             float lowestConfidence = float.PositiveInfinity, maxChange = 0f, previous = 0f;
             for (int n = 0; n < Converge + Measured; n++)
@@ -258,7 +258,7 @@ namespace KhaozEngine.Tests.Gpu
             Matrix4x4 projection = Perspective((float)DisplayW / DisplayH);
             TemporalViewInput still = View(Eye, projection);
             using var rig = new Rig(iw, ih, DisplayW, DisplayH, NdcDepth(projection, SceneMetres),
-                fragmentSource: gate == TemporalDetailGate.Production ? null : source => TemporalDetailGateVariants.Rewrite(source, gate), detail: detail);
+                detail: detail, programs: _ => TemporalDetailFixturePrograms.ForGate(gate));
             float[] motion = Pairs(iw, ih, (_, _) => Vector2.Zero);
             var previous = new float[pixels.Count];
             var minimum = new float[pixels.Count];
@@ -305,7 +305,7 @@ namespace KhaozEngine.Tests.Gpu
             Matrix4x4 projection = Perspective((float)DisplayW / DisplayH);
             TemporalViewInput still = View(Eye, projection);
             using var rig = new Rig(iw, ih, DisplayW, DisplayH, NdcDepth(projection, SceneMetres),
-                fragmentSource: gate == TemporalDetailGate.Production ? null : source => TemporalDetailGateVariants.Rewrite(source, gate), detail: detail);
+                detail: detail, programs: _ => TemporalDetailFixturePrograms.ForGate(gate));
             float[] motion = Pairs(iw, ih, (_, _) => Vector2.Zero);
             List<int> pixels = ColumnPixels(factor, iw / 2);
             var coverage = new float[pixels.Count];
@@ -346,7 +346,7 @@ namespace KhaozEngine.Tests.Gpu
             Matrix4x4 projection = Perspective((float)DisplayW / DisplayH);
             TemporalViewInput still = View(Eye, projection);
             using var rig = new Rig(iw, ih, DisplayW, DisplayH, NdcDepth(projection, SceneMetres),
-                fragmentSource: gate == TemporalDetailGate.Production ? null : source => TemporalDetailGateVariants.Rewrite(source, gate), detail: detail);
+                detail: detail, programs: _ => TemporalDetailFixturePrograms.ForGate(gate));
             var lastCovered = new int[DisplayW];
             Array.Fill(lastCovered, -1);
             float trail = 0f;
@@ -384,7 +384,7 @@ namespace KhaozEngine.Tests.Gpu
             Matrix4x4 projection = Perspective((float)DisplayW / DisplayH);
             TemporalViewInput still = View(Eye, projection);
             using var rig = new Rig(iw, ih, DisplayW, DisplayH, NdcDepth(projection, SceneMetres),
-                fragmentSource: gate == TemporalDetailGate.Production ? null : source => TemporalDetailGateVariants.Rewrite(source, gate), detail: detail);
+                detail: detail, programs: _ => TemporalDetailFixturePrograms.ForGate(gate));
             float[] motion = Pairs(iw, ih, (_, _) => Vector2.Zero);
             List<int> pixels = ColumnPixels(factor, iw / 2);
             int frames = 1;
@@ -416,7 +416,7 @@ namespace KhaozEngine.Tests.Gpu
             float[][] Trajectory(bool stepped)
             {
                 using var rig = new Rig(iw, ih, DisplayW, DisplayH, NdcDepth(projection, SceneMetres),
-                fragmentSource: gate == TemporalDetailGate.Production ? null : source => TemporalDetailGateVariants.Rewrite(source, gate), detail: detail);
+                detail: detail, programs: _ => TemporalDetailFixturePrograms.ForGate(gate));
                 float[] motion = Pairs(iw, ih, (_, _) => Vector2.Zero);
                 var values = new float[Measured][];
                 for (int n = 0; n < Converge + Measured; n++)

@@ -90,7 +90,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             var census = new Census();
 
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
             {
                 MetalMslProgram built = MetalShaderBuild.Pair(
                     program.VertexGlsl, program.FragmentGlsl, null, program.Name);

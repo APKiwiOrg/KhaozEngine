@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
@@ -87,8 +88,13 @@ namespace KhaozEngine.Tests.Gpu
             // A walk each, since a walk holds the meshes its scene loaded.
             var fusedWalk = new PerspectiveFollowLines(W, H, Speed, preset, BladeTexels);
             var splitWalk = new PerspectiveFollowLines(W, H, Speed, preset, BladeTexels);
-            using var fused = new TemporalFixture(W, H, s => Setup(s, fusedWalk, preset, outline));
-            using var split = new TemporalFixture(W, H, s => Setup(s, splitWalk, preset, outline));
+            var submitted = new TemporalSubmittedPrograms();
+            using var fused = new TemporalFixture(W, H, s => Setup(s, fusedWalk, preset, outline),
+                device: null, submittedPrograms: submitted);
+            using var split = new TemporalFixture(W, H, s => Setup(s, splitWalk, preset, outline),
+                device: null, submittedPrograms: submitted);
+            fused.RecordSteps();
+            split.RecordSteps();
             fused.Scene.TemporalResolveEntryForTests = TemporalResolveEntry.Fused;
             split.Scene.TemporalResolveEntryForTests = TemporalResolveEntry.Split;
             output.WriteLine($"{fused.Device.Backend} on {fused.Device.Capabilities.DeviceName}, {W}x{H} {preset}"
@@ -99,12 +105,16 @@ namespace KhaozEngine.Tests.Gpu
             var oracle = nvidia ? new TemporalNvidiaHistoryOracle(output) : null;
             var dFusedWalk = new PerspectiveFollowLines(W, H, Speed, preset, BladeTexels);
             var dSplitWalk = new PerspectiveFollowLines(W, H, Speed, preset, BladeTexels);
-            using var dFused = nvidia ? new TemporalFixture(W, H, s => Setup(s, dFusedWalk, preset, outline)) : null;
-            using var dSplit = nvidia ? new TemporalFixture(W, H, s => Setup(s, dSplitWalk, preset, outline)) : null;
+            using var dFused = nvidia ? new TemporalFixture(W, H, s => Setup(s, dFusedWalk, preset, outline),
+                device: null, submittedPrograms: submitted) : null;
+            using var dSplit = nvidia ? new TemporalFixture(W, H, s => Setup(s, dSplitWalk, preset, outline),
+                device: null, submittedPrograms: submitted) : null;
             if (dFused is not null && dSplit is not null)
             {
-                TemporalTestResolve.Install(dFused, TemporalVisibilityFrozenD.ToD);
-                TemporalTestResolve.Install(dSplit, TemporalVisibilityFrozenD.ToD);
+                TemporalTestResolve.Install(dFused, TemporalTestResolve.FrozenOrdered(dFused.Device));
+                TemporalTestResolve.Install(dSplit, TemporalTestResolve.FrozenOrdered(dSplit.Device));
+                dFused.RecordSteps();
+                dSplit.RecordSteps();
                 dFused.Scene.TemporalResolveEntryForTests = TemporalResolveEntry.Fused;
                 dSplit.Scene.TemporalResolveEntryForTests = TemporalResolveEntry.Split;
             }
@@ -127,16 +137,13 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.True(split.Scene.ResolvedLastRenderForTests, $"frame {n}: only the fused scene resolved");
                 Assert.Equal(TemporalResolveEntry.Fused, fused.Scene.TemporalResolveRendererForTests?.LastEntry);
                 Assert.Equal(TemporalResolveEntry.Split, split.Scene.TemporalResolveRendererForTests?.LastEntry);
-                // At Native the split records its second pass compiled without the display-sized reconstruction,
-                // and the fused resolve keeps it, so this walk also holds that program to the rule's own output.
-                string splitProgram = ShaderSources.TemporalAccumulateFragment(
-                    TemporalResolvePrecisionPolicy.For(split.Device), upscales: preset != TemporalUpscale.Native);
-                if (split.Scene.TemporalResolveRendererForTests!.LastVisibilityDecisionSkipped)
-                    splitProgram = TemporalVisibilityPrograms.WithoutDecision(splitProgram);
-                Assert.Equal(TemporalVisibilityGatherPolicy.ForBackend(splitProgram, split.Device.Backend),
-                    split.Scene.TemporalResolveRendererForTests.LastEntryFragmentsForTests()[1]);
                 var fusedRenderer = fused.Scene.TemporalResolveRendererForTests!;
                 var splitRenderer = split.Scene.TemporalResolveRendererForTests!;
+                bool upscales = preset != TemporalUpscale.Native;
+                submitted.RequireEntry(fused.Recorder!.Steps!, TemporalResolveEntry.Fused, upscales, fused.Device.Backend,
+                    frozen: false, certified: fusedRenderer.LastVisibilityDecisionSkipped);
+                submitted.RequireEntry(split.Recorder!.Steps!, TemporalResolveEntry.Split, upscales, split.Device.Backend,
+                    frozen: false, certified: splitRenderer.LastVisibilityDecisionSkipped);
                 Assert.Equal(fusedRenderer.LastVisibilityUniforms.PreviousJitter,
                     splitRenderer.LastVisibilityUniforms.PreviousJitter);
                 Assert.Equal(new Vector4(previousJitter, n > 0 ? 1f : 0f, 0f),
@@ -159,6 +166,10 @@ namespace KhaozEngine.Tests.Gpu
                     Read(split, static h => h.PreviousDepth(h.WriteIndex)));
                 if (dFused is not null && dSplit is not null)
                 {
+                    submitted.RequireEntry(dFused.Recorder!.Steps!, TemporalResolveEntry.Fused, upscales, dFused.Device.Backend,
+                        frozen: true, certified: false);
+                    submitted.RequireEntry(dSplit.Recorder!.Steps!, TemporalResolveEntry.Split, upscales, dSplit.Device.Backend,
+                        frozen: true, certified: false);
                     TemporalHistorySample df = TemporalHistorySample.Read(dFused), ds = TemporalHistorySample.Read(dSplit);
                     oracle!.ObserveD(n, df, ds);
                     TemporalHistorySample pf = TemporalHistorySample.Read(fused), ps = TemporalHistorySample.Read(split);
@@ -221,16 +232,20 @@ namespace KhaozEngine.Tests.Gpu
         {
             var settings = new PixelPostProcessSettings();
             SetupOutline(settings, outline);
-            using var fused = new TemporalResolveRig(N, N, display, display, SceneNdc, outline ? settings : null);
-            using var split = new TemporalResolveRig(N, N, display, display, SceneNdc, outline ? settings : null);
+            var submitted = new TemporalSubmittedPrograms();
+            var steps = new List<RecordingGpuCommandList.Step>();
+            using var fused = new TemporalResolveRig(N, N, display, display, SceneNdc, outline ? settings : null,
+                submittedPrograms: submitted);
+            using var split = new TemporalResolveRig(N, N, display, display, SceneNdc, outline ? settings : null,
+                submittedPrograms: submitted);
             using var unlocked = new TemporalResolveRig(N, N, display, display, SceneNdc, outline ? settings : null);
             var entryState = new TemporalEntryStateComparison(TemporalDeviceClass.IsLavapipe(fused.Device));
             bool nvidia = TemporalDeviceClass.IsHardwareNvidiaD3D11(fused.Device);
             var oracle = nvidia ? new TemporalNvidiaHistoryOracle(output) : null;
             using var dFused = nvidia ? new TemporalResolveRig(N, N, display, display, SceneNdc,
-                outline ? settings : null, TemporalVisibilityFrozenD.ToD) : null;
+                outline ? settings : null, programs: TemporalTestResolve.FrozenOrdered, submittedPrograms: submitted) : null;
             using var dSplit = nvidia ? new TemporalResolveRig(N, N, display, display, SceneNdc,
-                outline ? settings : null, TemporalVisibilityFrozenD.ToD) : null;
+                outline ? settings : null, programs: TemporalTestResolve.FrozenOrdered, submittedPrograms: submitted) : null;
             using GpuRetireQueue retired = GpuRetireQueue.Create(split.Device);
             split.Renderer.SelectEntry(TemporalResolveEntry.Split, retired);
             using GpuRetireQueue? dRetired = dSplit is null ? null : GpuRetireQueue.Create(dSplit.Device);
@@ -239,8 +254,11 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuTexture b = VisibilitySignal(split.Device);
             using IGpuTexture? da = dFused is null ? null : VisibilitySignal(dFused.Device);
             using IGpuTexture? db = dSplit is null ? null : VisibilitySignal(dSplit.Device);
-            (TemporalResolveRig Rig, IGpuTexture Signal)[] entries = dFused is null || dSplit is null
-                ? [(fused, a), (split, b)] : [(fused, a), (split, b), (dFused, da!), (dSplit, db!)];
+            (TemporalResolveRig Rig, IGpuTexture Signal, TemporalResolveEntry Entry, bool Frozen)[] entries =
+                dFused is null || dSplit is null
+                    ? [(fused, a, TemporalResolveEntry.Fused, false), (split, b, TemporalResolveEntry.Split, false)]
+                    : [(fused, a, TemporalResolveEntry.Fused, false), (split, b, TemporalResolveEntry.Split, false),
+                        (dFused, da!, TemporalResolveEntry.Fused, true), (dSplit, db!, TemporalResolveEntry.Split, true)];
             output.WriteLine($"{fused.Device.Backend} on {fused.Device.Capabilities.DeviceName}, moving shadow {preset}, "
                 + $"outline {outline}");
             int[] edges = [8, 8, 2, 8, 0, 8];
@@ -253,7 +271,7 @@ namespace KhaozEngine.Tests.Gpu
                 byte[] bytes = Enumerable.Range(0, N * N).Select(i => i % N >= edges[frame] ? (byte)255 : (byte)0).ToArray();
                 Vector2 jitter = new(frame % 2 == 0 ? 0.125f : -0.25f, 0.0625f);
                 var uniforms = TemporalResolveMath.BuildUniforms(Still, Still, jitter, N, N, display, display, frame > 0);
-                foreach ((TemporalResolveRig rig, IGpuTexture signal) in entries)
+                foreach (var (rig, signal, entry, frozen) in entries)
                 {
                     rig.Device.UpdateTexture(signal, bytes, 0, 0, N, N);
                     float[] current = Grey((x, _) => x == 1 ? 0.7f : 0.2f);
@@ -262,7 +280,9 @@ namespace KhaozEngine.Tests.Gpu
                     if (frame > 0)
                         rig.FillHistory(Grey(display, display, (_, _) => 0.4f),
                             States(display, display, (_, _) => Vector2.One), SceneLinear);
-                    rig.Resolve(uniforms, signal);
+                    steps.Clear();
+                    rig.Resolve(uniforms, signal, submittedSteps: steps);
+                    submitted.RequireEntry(steps, entry, display > N, rig.Device.Backend, frozen, certified: false);
                     Assert.Equal(outline, rig.OutlineBuilt);
                     if (outline)
                     {

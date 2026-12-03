@@ -5,14 +5,7 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering
 {
-    /// <summary>
-    /// The History, Disocclusion, Reactive and Shimmer debug views (<see cref="ShaderSources.TemporalDebugFrag"/>): one
-    /// fullscreen pass over the final target, bound to the set the resolve used this frame plus an immutable mode
-    /// block per view. The mode blocks are written once at construction through the device-level
-    /// <c>IGpuDevice.UpdateBuffer</c>, which reaches every copy of a ring-backed uniform buffer, so drawing a view
-    /// uploads nothing and needs no pass closed for it. The only other uniform buffer it reads is the resolve's own, written earlier in the same
-    /// recording.
-    /// </summary>
+    /// <summary>Draws the bundled temporal debug view using the current resolve resources and an immutable view selector.</summary>
     internal sealed class TemporalDebugViewPass : IDisposable
     {
         internal struct DebugViewUbo { public Vector4 Mode; }   // .x = the SceneDebugView value
@@ -31,32 +24,37 @@ namespace KhaozEngine.Render3D.Rendering
         readonly IGpuPipeline? _detailPipeline;
 
         public TemporalDebugViewPass(IGpuDevice gd, IGpuResourceLayout resolveLayout,
-            IGpuResourceLayout fullyLitLayout, GpuOutputDescription targetOutput, Func<string, string>? rewrite = null,
-            IGpuResourceLayout? detailLayout = null)
+            IGpuResourceLayout fullyLitLayout, GpuOutputDescription targetOutput,
+            IGpuResourceLayout? detailLayout = null, TemporalProgramResolver? programResolver = null,
+            GpuRetireQueue? retired = null)
         {
             IGpuResourceFactory f = gd.Factory;
-            _modeLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
-                new GpuResourceLayoutElement("DebugView", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));
-            for (int i = 0; i < Views.Length; i++)
-            {
-                _modeBuffers[i] = f.CreateBuffer(new GpuBufferDescription(DebugViewBufferBytes,
-                    GpuBufferUsage.UniformBuffer));
-                gd.UpdateBuffer(_modeBuffers[i], 0, new DebugViewUbo { Mode = new Vector4((int)Views[i], 0f, 0f, 0f) });
-                _modeSets[i] = f.CreateResourceSet(new GpuResourceSetDescription(_modeLayout, _modeBuffers[i]));
-            }
+            using var construction = new ResourceConstruction(gd.WaitForIdle,
+                (resource, canRelease) => ResourceRetirement.Free(resource, canRelease ? null : retired));
+            _modeLayout = construction.Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
+                new GpuResourceLayoutElement("DebugView", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment))));
             if (detailLayout is null)
-                _programs = new TemporalVisibilityPipelinePair(gd,
-                    ShaderSources.TemporalDebugFragment(TemporalResolvePrecisionPolicy.For(gd)),
-                    [resolveLayout, _modeLayout], [fullyLitLayout, _modeLayout], targetOutput, rewrite);
+                _programs = construction.Own(new TemporalPrograms(gd, programResolver).CreatePair(
+                    TemporalProgramRole.Debug,
+                    [resolveLayout, _modeLayout], [fullyLitLayout, _modeLayout], targetOutput));
             else
             {
-                string source = ShaderSources.TemporalDetailDebugFragment(TemporalResolvePrecisionPolicy.For(gd));
-                _detailShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
-                    TemporalVisibilityGatherPolicy.ForBackend(rewrite?.Invoke(source) ?? source, gd.Backend));
-                _detailPipeline = TemporalResolveRenderer.Fullscreen(f, _detailShaders,
-                    [resolveLayout, _modeLayout, detailLayout], targetOutput);
+                _detailShaders = construction.Own(new TemporalPrograms(gd, programResolver)
+                    .CreateDetail(TemporalProgramRole.DetailDebug));
+                _detailPipeline = construction.Own(TemporalResolveRenderer.Fullscreen(f, _detailShaders,
+                    [resolveLayout, _modeLayout, detailLayout], targetOutput));
             }
+            for (int i = 0; i < Views.Length; i++)
+            {
+                _modeBuffers[i] = construction.Own(f.CreateBuffer(new GpuBufferDescription(DebugViewBufferBytes,
+                    GpuBufferUsage.UniformBuffer)));
+                _modeSets[i] = construction.Own(f.CreateResourceSet(new GpuResourceSetDescription(_modeLayout, _modeBuffers[i])));
+                gd.UpdateBuffer(_modeBuffers[i], 0, new DebugViewUbo { Mode = new Vector4((int)Views[i], 0f, 0f, 0f) });
+            }
+            construction.Commit();
         }
+
+        internal bool UsesVisibility(bool certified) => _programs?.Select(certified).UsesVisibility ?? true;
 
         /// <summary>Replace <paramref name="target"/>'s image with <paramref name="view"/>. Any other view draws
         /// nothing.</summary>
@@ -73,7 +71,7 @@ namespace KhaozEngine.Render3D.Rendering
             };
             if (slot < 0) return;
             cl.SetFramebuffer(target);
-            cl.SetPipeline(_detailPipeline ?? _programs!.Select(withoutVisibility));
+            cl.SetPipeline(_detailPipeline ?? _programs!.Select(withoutVisibility).Pipeline);
             cl.SetGraphicsResourceSet(0, resolveSet);
             cl.SetGraphicsResourceSet(1, _modeSets[slot]);
             if (detailSet is not null) cl.SetGraphicsResourceSet(2, detailSet);

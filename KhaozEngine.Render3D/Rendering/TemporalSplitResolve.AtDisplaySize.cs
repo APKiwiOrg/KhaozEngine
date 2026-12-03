@@ -3,10 +3,7 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering
 {
-    /// <summary>The second pass compiled for the display's own size
-    /// (<see cref="ShaderSources.TemporalAccumulateAtDisplaySizeFrag"/>), without the display-sized reconstruction no
-    /// pixel takes there. Built on the first frame that records it, with the upscaling pass's layout and outputs, and
-    /// kept beside it, so a change of preset switches between two built pipelines.</summary>
+    /// <summary>Selects the bundled accumulation specialized for matching internal and display grids.</summary>
     internal sealed partial class TemporalSplitResolve
     {
         TemporalVisibilityPipelinePair? _atDisplaySizePrograms;
@@ -26,16 +23,14 @@ namespace KhaozEngine.Render3D.Rendering
         TemporalVisibilityPipelinePair AccumulatePrograms(bool upscales)
         {
             if (upscales || UpscalingProgramForTests) return _accumulatePrograms;
-            _atDisplaySizePrograms ??= new TemporalVisibilityPipelinePair(_gd,
-                ShaderSources.TemporalAccumulateFragment(TemporalResolvePrecisionPolicy.For(_gd), upscales: false),
+            _atDisplaySizePrograms ??= _programs.CreatePair(TemporalProgramRole.AccumulateDisplay,
                 [_accumulateLayout], [_fullyLitAccumulateLayout],
-                new GpuOutputDescription(null, TemporalFormats.HistoryColor, TemporalFormats.HistoryConfidence),
-                _fragmentSourceForTests);
+                new GpuOutputDescription(null, TemporalFormats.HistoryColor, TemporalFormats.HistoryConfidence));
             return _atDisplaySizePrograms;
         }
 
-        internal bool UsesVisibility(bool upscales, bool withoutVisibility)
-            => AccumulatePrograms(upscales).UsesVisibility(withoutVisibility);
+        internal TemporalVisibilityPipelinePair.Selection SelectAccumulate(bool upscales, bool withoutVisibility)
+            => AccumulatePrograms(upscales).Select(withoutVisibility);
 
         void DisposeAtDisplaySize()
         {

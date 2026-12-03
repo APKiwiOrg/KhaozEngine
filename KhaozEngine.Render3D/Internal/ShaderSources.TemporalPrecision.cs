@@ -1,23 +1,6 @@
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>
-    /// THE ACCUMULATION'S PRECISION (TEMPORAL-RESOLVE section 3, The resolve). Every program that
-    /// includes <see cref="TemporalAccumulateGlsl"/> starts with one of two headers. They name the types of the 3x3's
-    /// Lanczos kernels and their products, its colour and alpha range, its sample weight, its largest reactive
-    /// difference and its lumas (<c>afloat</c>, <c>avec3</c>, <c>avec4</c>), and the conversions to and from them.
-    /// <see cref="TemporalFullPrecisionGlsl"/> makes them single floats and every conversion nothing, so the full
-    /// programs compile to the same bytes as before the choice existed. <see cref="TemporalHalfPrecisionGlsl"/> makes
-    /// them half floats through <c>GL_EXT_shader_explicit_arithmetic_types_float16</c>.
-    /// <para><b>WHAT RUNS AT HALF</b> was chosen by measurement. The prepared values the 3x3 gathers are half floats
-    /// already (<c>temporalHalf</c>), so their range, their lumas and their largest reactive difference are exact at
-    /// half, and only the kernels and their products round. The reconstruction's sums stay single floats: summed at
-    /// half, the followed keyed box at 2 px a frame at Quality left one pixel more of trail than its bound. The
-    /// moments, the ridge that refreshes the lock, the clip, the depth tests, the history and the blend stay single
-    /// floats too.</para>
-    /// <para><b>ONE PRECISION A DEVICE.</b> Every temporal program on a device takes the precision
-    /// <see cref="TemporalResolvePrecisionPolicy"/> picks for it: both entry points, so they still agree bit for bit,
-    /// and the debug views and the count probe, which re-evaluate the fused core.</para>
-    /// </summary>
+    /// <summary>Precision headers retained for the archived GLSL temporal reference programs.</summary>
     internal static partial class ShaderSources
     {
         // ---- The two headers, each right after #version ----
@@ -60,21 +43,5 @@ namespace KhaozEngine.Render3D.Internal
 
         public const string TemporalProbeHalfFrag = "#version 450\n" + TemporalHalfPrecisionGlsl
             + TemporalResolveCoreGlsl + TemporalProbeMainGlsl;
-
-        /// <summary>The fused resolve at a precision.</summary>
-        public static string TemporalResolveFragment(TemporalResolvePrecision precision) =>
-            precision == TemporalResolvePrecision.Half ? TemporalResolveHalfFrag : TemporalResolveFrag;
-
-        /// <summary>The split's second pass at a precision. Its first pass has one.</summary>
-        public static string TemporalAccumulateFragment(TemporalResolvePrecision precision) =>
-            precision == TemporalResolvePrecision.Half ? TemporalAccumulateHalfFrag : TemporalAccumulateFrag;
-
-        /// <summary>The debug views at a precision.</summary>
-        public static string TemporalDebugFragment(TemporalResolvePrecision precision) =>
-            precision == TemporalResolvePrecision.Half ? TemporalDebugHalfFrag : TemporalDebugFrag;
-
-        /// <summary>The count probe at a precision.</summary>
-        public static string TemporalProbeFragment(TemporalResolvePrecision precision) =>
-            precision == TemporalResolvePrecision.Half ? TemporalProbeHalfFrag : TemporalProbeFrag;
     }
 }

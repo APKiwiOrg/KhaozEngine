@@ -1,5 +1,6 @@
 # Temporal visibility non-finite depth qualification
 
+This record describes the former GLSL implementation. The [Slang temporal bundle](../../../../docs/SHADERS.md#temporal-resolve) is the active path.
 Status is DONE_WITH_CONCERNS. The required fix and proofs are complete. The permitted Vulkan grain guard remains red.
 
 Task 7e fixes the shared visibility footprint. It does not change the Direct3D compiler policy, release threshold, accumulation, display share or any other temporal guard.

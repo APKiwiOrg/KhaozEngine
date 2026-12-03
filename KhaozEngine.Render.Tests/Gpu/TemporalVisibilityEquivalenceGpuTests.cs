@@ -95,7 +95,7 @@ public sealed class TemporalVisibilityEquivalenceGpuTests(ITestOutputHelper outp
         for (int d = 0; d < draws.Length; d++)
         {
             TemporalVisibilityEquivalenceProbe.Outputs outputs = run.Run(textures,
-                new Vector2(displayWidth, displayHeight), draws[d].Jitter, draws[d].Previous, d + 1);
+                new Vector2(displayWidth, displayHeight), draws[d].Jitter, draws[d].Previous, d + 1, expectedDecisionVariant: "");
             var counts = new long[bitsCount];
             for (int i = 0; i < outputs.Centre.Length; i++)
             {
@@ -146,6 +146,70 @@ public sealed class TemporalVisibilityEquivalenceGpuTests(ITestOutputHelper outp
         Assert.True(unmet.Length == 0, "reported paths too thin: " + string.Join(", ", unmet));
     }
 
+    [GpuTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void SlangDecisionMatchesMaterializedDOnOrdinaryAndBinadeCases(bool binade, bool slowOnly)
+    {
+        using var run = new TemporalVisibilityEquivalenceProbe(512, SoftwareTarget, qualifyFrozenD: true, slowOnly: slowOnly);
+        var inputs = new TemporalVisibilityEquivalenceInputs(1707, 960, 1707UL * 7919 + 960);
+        using var textures = new TemporalVisibilityEquivalenceProbe.Textures(run.Device, inputs);
+        var display = new Vector2(2560, 1440);
+        var decision = binade
+            ? run.Run(textures, display, new(float.Epsilon, -0.2109375f), new(-0.25f, 0f), 11, binade: true, expectedDecisionVariant: "")
+            : run.Run(textures, display, new(-0.375f, -0.055555552f), new(0.25f, -0.3888889f), 1,
+                expectedDecisionVariant: "", expectSlowOnly: slowOnly);
+        if (slowOnly)
+        {
+            Assert.All(decision.NewFlags, flags => Assert.Equal(8u, (uint)flags & ~3u));
+            Assert.Equal(decision.DFlags, decision.NewFlags.Select(flags => (float)((uint)flags & 3u)));
+            int[] computed = Enumerable.Range(0, decision.DFlags.Length)
+                .Where(i => ((uint)decision.DFlags[i] & 1u) != 0).ToArray();
+            Assert.NotEmpty(computed);
+            TemporalHistorySample.Exact(1, "slow-only visibility signed change",
+                computed.Select(i => decision.DChange[i]).ToArray(),
+                computed.Select(i => decision.NewChange[i]).ToArray());
+            return;
+        }
+        AssertExactSlangDecision(run, decision, binade);
+    }
+
+    void AssertExactSlangDecision(TemporalVisibilityEquivalenceProbe run, TemporalVisibilityEquivalenceProbe.Outputs result,
+        bool binade)
+    {
+        var counts = new long[Enum.GetValues<Flag>().Length];
+        long fastChanges = 0, slowChanges = 0;
+        for (int i = 0; i < result.Centre.Length; i++)
+        {
+            ulong flags = TemporalVisibilityEquivalenceProbe.Combine(result, i);
+            if ((flags & (1UL << (int)Flag.ChangeMismatch)) != 0)
+            {
+                if ((flags & (1UL << (int)Flag.ReportedFast)) != 0) fastChanges++;
+                else slowChanges++;
+                if (fastChanges + slowChanges <= 8)
+                    output.WriteLine($"Site {result.Centre[i]:R}, path {result.NewFlags[i]:R}, "
+                        + $"D 0x{BitConverter.SingleToUInt32Bits(result.DChange[i]):x8}, "
+                        + $"Slang 0x{BitConverter.SingleToUInt32Bits(result.NewChange[i]):x8}");
+            }
+            for (int bit = 0; bit < counts.Length; bit++)
+                if ((flags & (1UL << bit)) != 0) counts[bit]++;
+        }
+
+        output.WriteLine($"{run.Device.Backend} on {run.Device.Capabilities.DeviceName}, Slang {(binade ? "binade" : "ordinary")}: "
+            + Describe(counts));
+        output.WriteLine($"Change differences by path, fast {fastChanges}, slow {slowChanges}");
+        Assert.Equal(result.Centre.LongLength, counts[(int)Flag.Written]);
+        Assert.True(counts[(int)Flag.ReportedFast] > 0);
+        Assert.True(counts[(int)Flag.ReportedSlow] > 0);
+        if (binade) Assert.True(counts[(int)Flag.ReportedSlowBinade] > 0);
+        else Assert.True(counts[(int)Flag.ReportedRangeSkip] > 0);
+        Assert.Equal(0, counts[(int)Flag.DecisionMismatch]);
+        Assert.Equal(0, counts[(int)Flag.ValidityMismatch]);
+        Assert.Equal(0, counts[(int)Flag.ChangeMismatch]);
+        Assert.Equal(0, counts[(int)Flag.ReportedPathMismatch]);
+    }
+
     // The binade draws' jitter, each against a previous jitter of the other signs: every sign pair, zero, the float
     // after zero and the float before one half.
     static readonly (string Name, Vector2 Jitter, Vector2 Previous)[] BinadeDraws =
@@ -178,7 +242,7 @@ public sealed class TemporalVisibilityEquivalenceGpuTests(ITestOutputHelper outp
         {
             (string name, Vector2 jitter, Vector2 previous) = BinadeDraws[d];
             TemporalVisibilityEquivalenceProbe.Outputs outputs = run.Run(textures,
-                new Vector2(displayWidth, displayHeight), jitter, previous, 11 + d, binade: true);
+                new Vector2(displayWidth, displayHeight), jitter, previous, 11 + d, binade: true, expectedDecisionVariant: "");
             var counts = new long[bitsCount];
             // Per power of two up to 2048, by axis: cases sent to D's path by it, and fast-path cases beside it.
             var sent = new long[2, 12];

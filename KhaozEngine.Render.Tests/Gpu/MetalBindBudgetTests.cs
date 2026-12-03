@@ -184,10 +184,9 @@ namespace KhaozEngine.Tests.Gpu
             string worstProgram = "";
             var report = new List<string>();
 
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (var program in MetalGraphicsCorpus.CurrentPrograms())
             {
-                MetalShaderIndexTable table = MetalShaderBuild.Pair(
-                    program.VertexGlsl, program.FragmentGlsl, null, program.Name).Table;
+                MetalShaderIndexTable table = program.Program.Table;
 
                 var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
                 var calls = new FakeMetalEncoderCalls();

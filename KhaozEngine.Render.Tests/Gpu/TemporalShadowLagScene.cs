@@ -33,7 +33,8 @@ public sealed class TemporalShadowLagScene : IDisposable
         if (_fixture is null)
         {
             _fixture = new TemporalFixture(w, h);
-            _fixture.Scene.InstallTemporalResolveForTests(source => TemporalDetailGateVariants.Rewrite(source, _gate));
+            _fixture.Scene.InstallTemporalResolveForTests((role, usesVisibility) =>
+                TemporalDetailFixturePrograms.GateChoice(role, usesVisibility, _gate));
         }
         TemporalFixture fx = _fixture;
         if (fx.DisplayWidth != w * factor) fx.Resize(w * factor, h * factor);

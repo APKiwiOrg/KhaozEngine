@@ -20,20 +20,7 @@ public sealed class TemporalDetailResultGpuTests(ITestOutputHelper output)
         using var raw = Texture(TemporalFormats.HistoryColor, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled);
         using var rounded = Texture(TemporalFormats.HistoryColor, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled);
         using var target = f.CreateFramebuffer(null, raw, rounded);
-        using var shaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
-            @"#version 450
-
-layout(set=0,binding=0) uniform texture2D Input;
-layout(set=0,binding=1) uniform sampler LinearClamp;
-layout(location=0) in vec2 vUv;
-layout(location=0) out vec4 oRaw;
-layout(location=1) out vec4 oRound;
-" + TemporalDetailMath.Glsl + ShaderSources.TemporalDetailStoredResultGlsl + @"
-void main() {
-    vec4 v = texelFetch(sampler2D(Input,LinearClamp),ivec2(gl_FragCoord.xy),0);
-    oRaw = v + vec4(vUv.x * 1.0e-30);
-    oRound = detailStoredResult(v);
-}");
+        using var shaders = f.CreateShaders(TemporalDetailFixturePrograms.Get("result"));
         using var layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
             new GpuResourceLayoutElement("Input", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
             new GpuResourceLayoutElement("LinearClamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));

@@ -5,22 +5,7 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering
 {
-    /// <summary>
-    /// The coarse-grid temporal counts behind <see cref="Scene3D.RequestTemporalCounts"/>: a 32 by 18 RGBA8 target
-    /// the probe program (<see cref="ShaderSources.TemporalProbeFrag"/>) writes once per request, copied into a
-    /// staging texture of the same size, 2.3 KB in all.
-    /// <para>
-    /// ON REQUEST, BECAUSE THE SEAM HAS NO READBACK THAT NEVER STALLS. A read map drains the whole device on Metal
-    /// (<c>MetalGpuDevice.Resources.cs</c> <c>DrainForRead</c>) and on Vulkan (<c>VulkanGpuDevice.Resources.cs</c>
-    /// <c>DrainBeforeRead</c>), so a per-frame readback would serialise the CPU and GPU on two of three backends.
-    /// A request records the probe on the next frame the resolve runs and <see cref="TryHarvest"/> pays one drain at
-    /// the following <c>PrepareFrame</c>. A steady frame records and reads nothing.
-    /// </para>
-    /// <para>
-    /// The probe writes no uniform. It reads the resolve's own uniform buffer through the resolve's set, which the
-    /// resolve writes earlier in the same recording, and the grid copy rides the frame's own list after the draw.
-    /// </para>
-    /// </summary>
+    /// <summary>Draws the bundled 32 by 18 count probe on request for staging readback.</summary>
     internal sealed class TemporalCountProbe : IDisposable
     {
         internal const int GridWidth = 32, GridHeight = 18, SamplesPerCell = 16;
@@ -36,28 +21,34 @@ namespace KhaozEngine.Render3D.Rendering
         bool _recorded;
 
         public TemporalCountProbe(IGpuDevice gd, IGpuResourceLayout resolveLayout, IGpuResourceLayout fullyLitLayout,
-            Func<string, string>? rewrite = null, IGpuResourceLayout? detailLayout = null)
+            IGpuResourceLayout? detailLayout = null,
+            TemporalProgramResolver? programResolver = null, GpuRetireQueue? retired = null)
         {
             _gd = gd;
             IGpuResourceFactory f = gd.Factory;
-            _target = f.CreateTexture(GpuTextureDescription.Texture2D(GridWidth, GridHeight,
-                GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
-            _framebuffer = f.CreateFramebuffer(null, _target);
-            _staging = f.CreateTexture(GpuTextureDescription.Texture2D(GridWidth, GridHeight,
-                GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Staging));
+            using var construction = new ResourceConstruction(gd.WaitForIdle,
+                (resource, canRelease) => ResourceRetirement.Free(resource, canRelease ? null : retired));
+            var outputs = new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm);
             if (detailLayout is null)
-                _programs = new TemporalVisibilityPipelinePair(gd,
-                    ShaderSources.TemporalProbeFragment(TemporalResolvePrecisionPolicy.For(gd)),
-                    [resolveLayout], [fullyLitLayout], _framebuffer.Outputs, rewrite);
+                _programs = construction.Own(new TemporalPrograms(gd, programResolver).CreatePair(
+                    TemporalProgramRole.Probe,
+                    [resolveLayout], [fullyLitLayout], outputs));
             else
             {
-                string source = ShaderSources.TemporalDetailProbeFragment(TemporalResolvePrecisionPolicy.For(gd));
-                _detailShaders = f.CreateShadersFromSpirv(ShaderSources.FullscreenVert,
-                    TemporalVisibilityGatherPolicy.ForBackend(rewrite?.Invoke(source) ?? source, gd.Backend));
-                _detailPipeline = TemporalResolveRenderer.Fullscreen(f, _detailShaders,
-                    [resolveLayout, detailLayout], _framebuffer.Outputs);
+                _detailShaders = construction.Own(new TemporalPrograms(gd, programResolver)
+                    .CreateDetail(TemporalProgramRole.DetailProbe));
+                _detailPipeline = construction.Own(TemporalResolveRenderer.Fullscreen(f, _detailShaders,
+                    [resolveLayout, detailLayout], outputs));
             }
+            _target = construction.Own(f.CreateTexture(GpuTextureDescription.Texture2D(GridWidth, GridHeight,
+                GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled)));
+            _framebuffer = construction.Own(f.CreateFramebuffer(null, _target));
+            _staging = construction.Own(f.CreateTexture(GpuTextureDescription.Texture2D(GridWidth, GridHeight,
+                GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Staging)));
+            construction.Commit();
         }
+
+        internal bool UsesVisibility(bool certified) => _programs?.Select(certified).UsesVisibility ?? true;
 
         /// <summary>How many times the grid has been mapped for reading. For tests.</summary>
         internal int Readbacks { get; private set; }
@@ -68,7 +59,7 @@ namespace KhaozEngine.Render3D.Rendering
             IGpuResourceSet? detailSet = null)
         {
             cl.SetFramebuffer(_framebuffer);
-            cl.SetPipeline(_detailPipeline ?? _programs!.Select(withoutVisibility));
+            cl.SetPipeline(_detailPipeline ?? _programs!.Select(withoutVisibility).Pipeline);
             cl.SetGraphicsResourceSet(0, resolveSet);
             if (detailSet is not null) cl.SetGraphicsResourceSet(1, detailSet);
             cl.Draw(3);

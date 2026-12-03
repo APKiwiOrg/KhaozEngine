@@ -66,8 +66,8 @@ namespace KhaozEngine.Tests.Gpu
                 ["TemporalDebugViewHalf"] = "TemporalResolveRenderer debug view",
                 ["TemporalCountProbeHalf"] = "TemporalResolveRenderer count probe",
                 // The second pass at the display's own size binds exactly as the upscaling one.
-                ["TemporalAccumulateAtDisplaySize"] = "TemporalSplitResolve accumulate",
-                ["TemporalAccumulateAtDisplaySizeHalf"] = "TemporalSplitResolve accumulate",
+                ["TemporalAccumulateAtDisplaySize"] = "TemporalSplitResolve accumulate at display size",
+                ["TemporalAccumulateAtDisplaySizeHalf"] = "TemporalSplitResolve accumulate at display size",
                 // Certified programs omit the visibility resources from their compact layouts.
                 ["TemporalResolveFullyLit"] = "TemporalResolveRenderer fully lit resolve",
                 ["TemporalResolveHalfFullyLit"] = "TemporalResolveRenderer fully lit resolve",
@@ -77,13 +77,13 @@ namespace KhaozEngine.Tests.Gpu
                 ["TemporalCountProbeHalfFullyLit"] = "TemporalResolveRenderer fully lit count probe",
                 ["TemporalAccumulateFullyLit"] = "TemporalSplitResolve fully lit accumulate",
                 ["TemporalAccumulateHalfFullyLit"] = "TemporalSplitResolve fully lit accumulate",
-                ["TemporalAccumulateAtDisplaySizeFullyLit"] = "TemporalSplitResolve fully lit accumulate",
-                ["TemporalAccumulateAtDisplaySizeHalfFullyLit"] = "TemporalSplitResolve fully lit accumulate",
+                ["TemporalAccumulateAtDisplaySizeFullyLit"] = "TemporalSplitResolve fully lit accumulate at display size",
+                ["TemporalAccumulateAtDisplaySizeHalfFullyLit"] = "TemporalSplitResolve fully lit accumulate at display size",
                 // The detail history's programs, both precisions binding alike.
                 ["TemporalDetailClassify"] = "TemporalDetailPass classify",
                 ["TemporalDetailClassifyHalf"] = "TemporalDetailPass classify",
-                ["TemporalDetailClassifyStore"] = "TemporalDetailPass classify",
-                ["TemporalDetailClassifyStoreHalf"] = "TemporalDetailPass classify",
+                ["TemporalDetailClassifyStore"] = "TemporalDetailPass classify and store",
+                ["TemporalDetailClassifyStoreHalf"] = "TemporalDetailPass classify and store",
                 ["TemporalDepthVisibilityStore"] = "TemporalResolveRenderer depth visibility store",
                 ["TemporalDetailResolve"] = "TemporalDetailPass resolve",
                 ["TemporalDetailResolveHalf"] = "TemporalDetailPass resolve",
@@ -95,7 +95,7 @@ namespace KhaozEngine.Tests.Gpu
             };
 
         static readonly IReadOnlyDictionary<string, ShippedGraphicsProgram> GraphicsByName =
-            ShippedShaderPrograms.GraphicsPrograms().ToDictionary(p => p.Name, StringComparer.Ordinal);
+            HistoricalTemporalVisibilityPrograms.GraphicsPrograms().ToDictionary(p => p.Name, StringComparer.Ordinal);
 
         /// <summary>
         /// EVERY DECLARED <c>(set, binding)</c> IS A REAL INDEX PAIR, and the kind at it matches. This is the
@@ -274,6 +274,26 @@ namespace KhaozEngine.Tests.Gpu
             ("KhaozEngine.Render3D", "sky.sky-view", "", "AtmosphereRenderer sky-view"),
             ("KhaozEngine.Render3D", "sky.background", "", "SkyRenderer"),
             ("KhaozEngine.Render3D", "sky.starfield", "", "StarfieldRenderer"),
+            ("KhaozEngine.Render3D", "temporal.accumulate", "checked", "TemporalSplitResolve accumulate"),
+            ("KhaozEngine.Render3D", "temporal.accumulate", "certified", "TemporalSplitResolve fully lit accumulate"),
+            ("KhaozEngine.Render3D", "temporal.accumulate-display", "checked", "TemporalSplitResolve accumulate at display size"),
+            ("KhaozEngine.Render3D", "temporal.accumulate-display", "certified", "TemporalSplitResolve fully lit accumulate at display size"),
+            ("KhaozEngine.Render3D", "temporal.debug", "checked", "TemporalResolveRenderer debug view"),
+            ("KhaozEngine.Render3D", "temporal.debug", "certified", "TemporalResolveRenderer fully lit debug view"),
+            ("KhaozEngine.Render3D", "temporal.depth-store", "", "TemporalResolveRenderer depth store"),
+            ("KhaozEngine.Render3D", "temporal.depth-visibility-store", "", "TemporalResolveRenderer depth visibility store"),
+            ("KhaozEngine.Render3D", "temporal.detail-classify", "", "TemporalDetailPass classify"),
+            ("KhaozEngine.Render3D", "temporal.detail-classify-store", "", "TemporalDetailPass classify and store"),
+            ("KhaozEngine.Render3D", "temporal.detail-resolve", "", "TemporalDetailPass resolve"),
+            ("KhaozEngine.Render3D", "temporal.detail-update", "", "TemporalDetailPass update"),
+            ("KhaozEngine.Render3D", "temporal.detail-debug", "", "TemporalResolveRenderer detail debug view"),
+            ("KhaozEngine.Render3D", "temporal.detail-probe", "", "TemporalResolveRenderer detail count probe"),
+            ("KhaozEngine.Render3D", "temporal.prepare", "", "TemporalSplitResolve prepare"),
+            ("KhaozEngine.Render3D", "temporal.probe", "checked", "TemporalResolveRenderer count probe"),
+            ("KhaozEngine.Render3D", "temporal.probe", "certified", "TemporalResolveRenderer fully lit count probe"),
+            ("KhaozEngine.Render3D", "temporal.resolve", "checked", "TemporalResolveRenderer resolve"),
+            ("KhaozEngine.Render3D", "temporal.resolve", "certified", "TemporalResolveRenderer fully lit resolve"),
+            ("KhaozEngine.Render3D", "temporal.sharpen", "", "TemporalSharpenPass"),
             ("KhaozEngine.Render3D", "ao.horizon", "", "OpaqueAmbientOcclusion horizon"),
             ("KhaozEngine.Render3D", "ao.composite", "", "OpaqueAmbientOcclusion composite"),
             ("KhaozEngine.Render3D", "decal.ground", "", "GroundDecalRenderer"),

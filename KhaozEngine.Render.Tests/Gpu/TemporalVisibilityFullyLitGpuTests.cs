@@ -43,7 +43,8 @@ public sealed class TemporalVisibilityFullyLitGpuTests(ITestOutputHelper output)
                     s.Post.Quality.Shadows.Mode = ShadowMode.Off;
                     s.Post.Outline = scene == 2;
                 });
-                if (i >= 2) TemporalTestResolve.Install(fx, ForceCheck);
+                if (i >= 2 && detail == TemporalHistoryDetail.Display)
+                    TemporalTestResolve.Install(fx, TemporalTestResolve.ForceChecked);
                 fx.Scene.TemporalResolveEntryForTests = i % 2 == 0 ? TemporalResolveEntry.Fused : TemporalResolveEntry.Split;
                 draws[i] = scene == 0 ? TemporalResolveCostPerfGpuTests.BoxesScene(stage)
                     : TemporalResolveCostPerfGpuTests.FieldScene(stage);
@@ -101,10 +102,17 @@ public sealed class TemporalVisibilityFullyLitGpuTests(ITestOutputHelper output)
     {
         var a = new FrontStage(160, 90, 4.5f);
         var b = new FrontStage(160, 90, 4.5f);
+        using var checkedContext = GpuDeviceContext.CreateHeadless();
+        var trace = new TemporalSubmittedPrograms();
         using var selected = new TemporalFixture(160, 90, s => a.Setup(s, AntiAliasing.Temporal, preset));
-        using var checkedFx = new TemporalFixture(160, 90, s => b.Setup(s, AntiAliasing.Temporal, preset));
+        using var checkedFx = new TemporalFixture(160, 90, s => b.Setup(s, AntiAliasing.Temporal, preset),
+            trace.Record(checkedContext.GpuDevice));
         selected.Scene.Post.Temporal.HistoryDetail = checkedFx.Scene.Post.Temporal.HistoryDetail = detail;
-        TemporalTestResolve.Install(checkedFx, ForceCheck);
+        if (detail == TemporalHistoryDetail.Display)
+        {
+            TemporalTestResolve.Install(checkedFx, TemporalTestResolve.ForceChecked);
+            checkedFx.RecordSteps();
+        }
         selected.Scene.TemporalResolveEntryForTests = checkedFx.Scene.TemporalResolveEntryForTests = (TemporalResolveEntry)choice;
         var drawA = TemporalResolveCostPerfGpuTests.FieldScene(a);
         var drawB = TemporalResolveCostPerfGpuTests.FieldScene(b);
@@ -142,6 +150,8 @@ public sealed class TemporalVisibilityFullyLitGpuTests(ITestOutputHelper output)
             else TemporalHistorySample.Exact(frame, "debug image", selectedImage, checkedImage);
             if (frame == last)
             {
+                if (detail == TemporalHistoryDetail.Display)
+                    RequireForcedCheckedDraws(checkedFx, trace, preset, (TemporalResolveEntry)choice);
                 // Two blank Shimmer images would also agree, so both must mark the field's shimmering texels.
                 int selectedTinted = TintedPixels(selectedImage), checkedTinted = TintedPixels(checkedImage);
                 output.WriteLine($"frame {frame} shimmer tinted pixels: selected {selectedTinted}, checked {checkedTinted}");
@@ -171,6 +181,27 @@ public sealed class TemporalVisibilityFullyLitGpuTests(ITestOutputHelper output)
         }
     }
 
+    static void RequireForcedCheckedDraws(TemporalFixture fixture, TemporalSubmittedPrograms trace,
+        TemporalUpscale preset, TemporalResolveEntry entry)
+    {
+        var renderer = fixture.Scene.TemporalResolveRendererForTests!;
+        Assert.True(renderer.LastVisibilityDecisionSkipped);
+        string resolve = entry == TemporalResolveEntry.Fused ? "temporal.resolve"
+            : preset == TemporalUpscale.Native ? "temporal.accumulate-display" : "temporal.accumulate";
+        foreach (string id in new[] { resolve, "temporal.debug", "temporal.probe" })
+        {
+            var bound = trace.RequireDraw(fixture, id, "checked");
+            Assert.Equal(id.StartsWith("temporal.accumulate", StringComparison.Ordinal) ? 15 : 12, bound.Resources.Length);
+            Assert.Same(fixture.Scene.ResolvedVisibilityTarget, bound.Resources[^3]);
+            Assert.Same(renderer.VisibilityHistory.Texture(fixture.Scene.TemporalHistory.ReadIndex), bound.Resources[^2]);
+            Assert.IsAssignableFrom<IGpuBuffer>(bound.Resources[^1]);
+        }
+        if (entry == TemporalResolveEntry.Fused)
+            trace.RequireDraw(fixture, "temporal.depth-store", "");
+        else
+            trace.RequireDraw(fixture, "temporal.prepare", "");
+    }
+
     [GpuTheory]
     [InlineData(0, false)]
     [InlineData(1, false)]
@@ -197,19 +228,6 @@ public sealed class TemporalVisibilityFullyLitGpuTests(ITestOutputHelper output)
             Assert.Equal(fallback && frame > 0, rig.Renderer.LastVisibilityDecisionSkipped);
             rig.History.MarkValidAfterFrame();
         }
-    }
-
-    // Restore the complete ordinary program, including the declarations and helpers the certified source omits.
-    // It is independently compiled through the existing hook with its full resource layout.
-    internal static string ForceCheck(string source)
-    {
-        if (!source.Contains("bool visibilityReleased = false;", StringComparison.Ordinal)) return source;
-        foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
-            if (program.Name.StartsWith("Temporal", StringComparison.Ordinal)
-                && !program.Name.EndsWith("FullyLit", StringComparison.Ordinal)
-                && source == TemporalVisibilityPrograms.WithoutDecision(program.FragmentGlsl))
-                return program.FragmentGlsl;
-        throw new InvalidOperationException("The forced check requires a known certified temporal program.");
     }
 
     TemporalFullyLitHistoryOracle Oracle(IGpuDevice device) => TemporalFullyLitHistoryOracle.For(output, device);

@@ -13,7 +13,7 @@ namespace KhaozEngine.Tests.Gpu
     /// programs shows every rule held rather than one rule hiding behind another. The in-loop head swap and the shared
     /// fast path head are in <see cref="TemporalVisibilityDxbcRealProgramTests"/>. Device-free on every leg.
     /// </summary>
-    public sealed class TemporalVisibilityDxbcRuleMutationTests
+    public sealed partial class TemporalVisibilityDxbcRuleMutationTests
     {
         public static TheoryData<string> Programs => TemporalVisibilityDxbcRealProgramTests.Programs;
 

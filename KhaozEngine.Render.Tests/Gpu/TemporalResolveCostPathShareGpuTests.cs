@@ -32,9 +32,12 @@ public sealed class TemporalResolveCostPathShareGpuTests(ITestOutputHelper outpu
         var entry = (TemporalResolveEntry)choice;
         (int w, int h) = TemporalVisibilityPathShareReadback.DisplaySize();
         var stage = new FrontStage(w, h, 4.5f);
-        using var exporting = new TemporalFixture(w, h, s => stage.Setup(s, AntiAliasing.Temporal, preset));
-        using var production = new TemporalFixture(w, h, s => stage.Setup(s, AntiAliasing.Temporal, preset));
-        TemporalVisibilityPathShareReadback.UseExportingResolve(exporting, TemporalVisibilityFootprintExport.Rewrite);
+        var submitted = new TemporalSubmittedPrograms();
+        using var exporting = new TemporalFixture(w, h, s => stage.Setup(s, AntiAliasing.Temporal, preset),
+            null, submitted, recordProgramSets: true);
+        using var production = new TemporalFixture(w, h, s => stage.Setup(s, AntiAliasing.Temporal, preset),
+            null, submitted, recordProgramSets: true);
+        TemporalVisibilityPathShareReadback.UseExportingResolve(exporting, "footprint");
         using var historyColour = new TemporalVisibilityExportHistory(production.Device, production.Scene.TemporalHistory,
             exporting.Device, exporting.Scene.TemporalHistory);
         Action<Scene3D, int> draw = field ? TemporalResolveCostPerfGpuTests.FieldScene(stage)
@@ -49,9 +52,15 @@ public sealed class TemporalResolveCostPathShareGpuTests(ITestOutputHelper outpu
                 : frame <= 8 ? TemporalResolveEntry.Fused : entry;
             exporting.Scene.TemporalResolveEntryForTests = production.Scene.TemporalResolveEntryForTests = active;
             if (frame == 9) production.Scene.RequestTemporalCounts();
+            bool sample = frame is 9 or 90;
+            if (sample)
+            {
+                exporting.RecordSteps();
+                production.RecordSteps();
+            }
             exporting.Frames(1, draw);
             production.Frames(1, draw);
-            if (frame is not (9 or 90)) continue;
+            if (!sample) continue;
             production.Scene.CollectTemporalCountsForTests();
             output.WriteLine($"  sample scene frame {production.Scene.CurrentFrameView.FrameIndex}, draw frame {frame - 1}, "
                 + $"cost counts frame {production.Scene.LastTemporalDiagnostics.CountsFrameIndex}");
@@ -61,9 +70,23 @@ public sealed class TemporalResolveCostPathShareGpuTests(ITestOutputHelper outpu
                 Assert.Equal(entry, fx.Scene.TemporalResolveRendererForTests!.LastEntry);
             }
             ReportSceneAndSignals(exporting);
+            TemporalVisibilityPathShareReadback.RequireExport(exporting, submitted, entry, preset, "footprint");
+            RequireCertifiedCompanion(production, submitted, active, preset);
+            output.WriteLine("  certified production companion skipped the visibility check");
+            exporting.StopRecordingSteps();
+            production.StopRecordingSteps();
             TemporalVisibilityPathShareReadback.ReportAndAssert(exporting, production, frame, output,
                 colour => TemporalVisibilityFootprintExport.ReportAndDecode(colour, output));
         }
+    }
+
+    static void RequireCertifiedCompanion(TemporalFixture production, TemporalSubmittedPrograms submitted,
+        TemporalResolveEntry entry, TemporalUpscale preset)
+    {
+        string id = entry == TemporalResolveEntry.Fused ? "temporal.resolve"
+            : preset == TemporalUpscale.Native ? "temporal.accumulate-display" : "temporal.accumulate";
+        var history = production.Scene.TemporalHistory;
+        submitted.RequireDraw(production, id, "certified", history.ResolveFramebuffer(history.WriteIndex));
     }
 
     void ReportSceneAndSignals(TemporalFixture fx)

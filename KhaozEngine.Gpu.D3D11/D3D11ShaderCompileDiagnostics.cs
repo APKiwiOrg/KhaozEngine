@@ -12,7 +12,12 @@ namespace KhaozEngine.Gpu.D3D11;
 /// recreate HLSL or invoke FXC. Milliseconds excludes cross-compilation, fingerprinting and cache I/O.</summary>
 internal readonly record struct D3D11ShaderCompileRecord(string SourceKey, string Program, GpuShaderStages Stage,
     int? HlslByteLength, string? HlslSha256, bool CacheHit, double Milliseconds,
-    long? StartedTimestamp = null, long? EndedTimestamp = null);
+    long? StartedTimestamp = null, long? EndedTimestamp = null)
+{
+    internal string? FxcProfile { get; init; }
+    internal uint? FxcFlags { get; init; }
+    internal string? EntryPoint { get; init; }
+}
 
 /// <summary>FXC work summed across workers versus the monotonic span from first start to last completion.</summary>
 internal readonly record struct D3D11ShaderCompileSummary(int PeakConcurrency, double SummedMilliseconds,
@@ -88,10 +93,11 @@ internal sealed class D3D11ShaderCompileDiagnostics
         }
     }
 
-    internal static Measurement MeasureCompile(string key, string program, D3D11ShaderStage stage, string hlsl)
+    internal static Measurement MeasureCompile(string key, string program, D3D11ShaderStage stage, string hlsl,
+        string? profile = null, uint? flags = null, string? entryPoint = null)
     {
         var scope = Volatile.Read(ref current)?.Value;
-        return scope is null ? default : new Measurement(scope.Owner, key, program, stage, hlsl);
+        return scope is null ? default : new Measurement(scope.Owner, key, program, stage, hlsl, profile, flags, entryPoint);
     }
 
     internal static void RecordCacheHit(string key, string program, D3D11ShaderStage stage)
@@ -120,12 +126,17 @@ internal sealed class D3D11ShaderCompileDiagnostics
         readonly long started;
 
         internal Measurement(D3D11ShaderCompileDiagnostics owner, string key, string program,
-            D3D11ShaderStage stage, string hlsl)
+            D3D11ShaderStage stage, string hlsl, string? profile, uint? flags, string? entryPoint)
         {
             this.owner = owner;
             byte[] bytes = Encoding.UTF8.GetBytes(hlsl);
             string hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-            record = new(key, program, ToGpuStage(stage), bytes.Length, hash, false, 0);
+            record = new(key, program, ToGpuStage(stage), bytes.Length, hash, false, 0)
+            {
+                FxcProfile = profile,
+                FxcFlags = flags,
+                EntryPoint = entryPoint,
+            };
             started = owner.Start();
         }
 

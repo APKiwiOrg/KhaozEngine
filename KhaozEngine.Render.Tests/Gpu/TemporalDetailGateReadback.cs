@@ -13,7 +13,8 @@ internal sealed class TemporalDetailGateReadback : IDisposable
     readonly IGpuFramebuffer _target;
     readonly IGpuCommandList _commands;
     readonly IGpuResourceLayout _layout;
-    readonly TemporalVisibilityPipelinePair _programs;
+    readonly IGpuShaderSet _shaders;
+    readonly IGpuPipeline _pipeline;
     readonly IGpuResourceSet[] _sets = new IGpuResourceSet[2];
 
     internal TemporalDetailGateReadback(TemporalFixture fixture)
@@ -28,17 +29,11 @@ internal sealed class TemporalDetailGateReadback : IDisposable
         _layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
             new GpuResourceLayoutElement("DetailColor", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment)));
         var renderer = fixture.Scene.TemporalResolveRendererForTests!;
-        string source = ShaderSources.TemporalDetailClassifyFragment(TemporalResolvePrecisionPolicy.For(fixture.Device));
-        source = source[..source.LastIndexOf("void main()", StringComparison.Ordinal)] + @"
-void main() {
-    temporalResolvePixel(ivec2(gl_FragCoord.xy));
-    oClassification = detailClassification + vec4(vUv.x * 1.0e-30);
-}";
         for (int write = 0; write < 2; write++)
             _sets[write] = factory.CreateResourceSet(new GpuResourceSetDescription(_layout,
                 fixture.Scene.TemporalHistory.DetailStore!.Color(1 - write)));
-        _programs = new TemporalVisibilityPipelinePair(fixture.Device, source,
-            [renderer.ResolveLayout, _layout], [renderer.FullyLitResolveLayout, _layout], _target.Outputs);
+        _shaders = factory.CreateShaders(TemporalDetailFixturePrograms.Get("classify-export"));
+        _pipeline = TemporalResolveRenderer.Fullscreen(factory, _shaders, [renderer.ResolveLayout, _layout], _target.Outputs);
     }
 
     internal float[] Read()
@@ -50,7 +45,7 @@ void main() {
             renderer.PrepareUniforms(_commands, uniforms,
                 new TemporalDepthStoreUniforms { CurrentDepth = uniforms.CurrentDepth });
             _commands.SetFramebuffer(_target);
-            _commands.SetPipeline(_programs.Select(renderer.LastVisibilityDecisionSkipped));
+            _commands.SetPipeline(_pipeline);
             _commands.SetGraphicsResourceSet(0, renderer.CurrentSet!);
             _commands.SetGraphicsResourceSet(1, _sets[_fixture.Scene.TemporalHistory.WriteIndex]);
             _commands.Draw(3);
@@ -63,6 +58,6 @@ void main() {
     public void Dispose()
     {
         foreach (var set in _sets) set.Dispose();
-        _programs.Dispose(); _layout.Dispose(); _commands.Dispose(); _target.Dispose(); _pixels.Dispose();
+        _pipeline.Dispose(); _shaders.Dispose(); _layout.Dispose(); _commands.Dispose(); _target.Dispose(); _pixels.Dispose();
     }
 }

@@ -86,8 +86,9 @@ namespace KhaozEngine.Tests.Gpu
             int programs = 0, vertexBufferEntries = 0, highest = -1;
             string highestProgram = "none";
 
-            foreach (var (name, table) in ShippedTables())
+            foreach (var (name, program) in MetalGraphicsCorpus.CurrentPrograms())
             {
+                MetalShaderIndexTable table = program.Table;
                 IReadOnlyList<int> indices = MetalVertexPlan.VertexStageBufferIndices(table);
                 vertexBufferEntries += indices.Count;
                 programs++;
@@ -120,19 +121,6 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(programs > 30 && vertexBufferEntries > 0,
                 "the shipped-program walk found almost nothing, so the assertion above means nothing:\n" + report);
 
-        }
-
-        static IEnumerable<(string Name, MetalShaderIndexTable Table)> ShippedTables()
-        {
-            foreach (var program in ShippedShaderPrograms.GraphicsPrograms())
-                yield return (program.Name, MetalShaderBuild.Pair(
-                    program.VertexGlsl, program.FragmentGlsl, null, program.Name).Table);
-            foreach (string assembly in ShippedShaderBundles.Names)
-            {
-                var bundle = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assembly));
-                foreach (var program in bundle.Programs)
-                    yield return ($"{assembly}/{program.Id}/{program.Variant}", MetalBundledProgram.Msl(program).Table);
-            }
         }
 
         /// <summary>

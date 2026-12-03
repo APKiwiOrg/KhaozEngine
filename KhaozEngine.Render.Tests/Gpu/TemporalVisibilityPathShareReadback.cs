@@ -19,9 +19,26 @@ internal static class TemporalVisibilityPathShareReadback
             ? (480, 270) : (2560, 1440);
     }
 
-    // Install before the first resolve. The scene owns and disposes the renderer.
-    internal static void UseExportingResolve(TemporalFixture fx, Func<string, string>? rewrite = null)
-        => TemporalTestResolve.Install(fx, rewrite ?? TemporalVisibilityProductionPaths.Rewrite);
+    internal static void UseExportingResolve(TemporalFixture fx, string variant) =>
+        TemporalTestResolve.Install(fx, TemporalDetailFixturePrograms.VisibilityPaths(variant));
+
+    internal static void RequireExport(TemporalFixture fx, TemporalSubmittedPrograms submitted, TemporalResolveEntry entry,
+        TemporalUpscale preset, string variant)
+    {
+        string prefix = TemporalDetailFixturePrograms.Prefix + "paths-";
+        var history = fx.Scene.TemporalHistory;
+        IGpuFramebuffer resolve = history.ResolveFramebuffer(history.WriteIndex);
+        if (entry == TemporalResolveEntry.Fused)
+        {
+            submitted.RequireDraw(fx, prefix + "resolve", variant, resolve);
+            submitted.RequireDraw(fx, "temporal.depth-store", "", history.PreviousDepthFramebuffer(history.WriteIndex));
+        }
+        else
+        {
+            submitted.RequireDraw(fx, "temporal.prepare", "");
+            submitted.RequireDraw(fx, prefix + (preset == TemporalUpscale.Native ? "accumulate-display" : "accumulate"), variant, resolve);
+        }
+    }
 
     internal static string Share(long part, long whole) => whole == 0 ? "n/a"
         : (100.0 * part / whole).ToString("0.00", CultureInfo.InvariantCulture) + "%";
@@ -47,11 +64,11 @@ internal static class TemporalVisibilityPathShareReadback
                 lockDiffers++;
 
         string S(long n) => Share(n, pixels);
-        output.WriteLine($"  frame {frame}, {paths.Pixels} display pixels by visibility path:");
+        output.WriteLine($"  frame {frame}, forced checked export visibility paths over {paths.Pixels} display pixels");
         output.WriteLine($"    not reaching the call site {S(paths.NotReached)}");
         output.WriteLine($"    gated off by a zero lock (R1) {S(paths.GatedByLock)}");
         output.WriteLine($"    gated off otherwise (no history, background, first frame) {S(paths.GatedOtherwise)}");
-        output.WriteLine($"    the check runs {S(paths.FastPath + paths.SlowPath)}: fast {S(paths.FastPath)} "
+        output.WriteLine($"    forced checked export ran the visibility check on {S(paths.FastPath + paths.SlowPath)} of pixels. Fast {S(paths.FastPath)} "
             + $"(range skip {S(paths.RangeSkips)}, change computed {S(paths.FastComputed)}, nothing accepted "
             + $"{S(paths.FastWithoutChange)}), slow {S(paths.SlowPath)} (at an edge {S(paths.SlowEdge)}, "
             + $"on a base deviation {S(paths.SlowDeviation)}, at the border {S(paths.SlowBorder)}, at a binade "

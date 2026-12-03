@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
@@ -16,7 +17,7 @@ namespace KhaozEngine.Tests.Gpu
         /// frames of <see cref="TemporalVisibilityResolveAbGpuTests"/>, their 1104x612 internal frame, 6 by 6 tiles and
         /// Halton order, reach columns 512 and 1024 and row 512 under positive jitter on each axis. One frame set feeds
         /// four rigs: the production fused and split entries, and D prime's fused and split entries
-        /// (<see cref="TemporalVisibilityFrozenD.ToD"/>). After every frame the two production histories must be
+        /// (<see cref="TemporalFrozenOraclePrograms"/>). After every frame the two production histories must be
         /// byte-identical in colour, state, stored R8 and stored depth, and so must D prime's two. Hardware NVIDIA
         /// Direct3D 11 is not excepted, since both entries of one program take the same inputs. On a software Vulkan
         /// device (<see cref="TemporalDeviceClass.IsLavapipe"/>) each pair's colour is held to
@@ -31,10 +32,14 @@ namespace KhaozEngine.Tests.Gpu
         {
             const int iw = TemporalVisibilityResolveAbGpuTests.LargeIw, ih = TemporalVisibilityResolveAbGpuTests.LargeIh;
             int dw = preset == TemporalUpscale.Native ? iw : iw * 3 / 2, dh = preset == TemporalUpscale.Native ? ih : ih * 3 / 2;
-            using var fused = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc);
-            using var split = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc);
-            using var dFused = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, fragmentSource: TemporalVisibilityFrozenD.ToD);
-            using var dSplit = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, fragmentSource: TemporalVisibilityFrozenD.ToD);
+            var submitted = new TemporalSubmittedPrograms();
+            var steps = new List<RecordingGpuCommandList.Step>();
+            using var fused = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, submittedPrograms: submitted);
+            using var split = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, submittedPrograms: submitted);
+            using var dFused = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, programs: TemporalTestResolve.FrozenOrdered,
+                submittedPrograms: submitted);
+            using var dSplit = new TemporalResolveRig(iw, ih, dw, dh, SceneNdc, programs: TemporalTestResolve.FrozenOrdered,
+                submittedPrograms: submitted);
             TemporalResolveRig[] rigs = [fused, split, dFused, dSplit];
             TemporalResolveEntry[] entries = [TemporalResolveEntry.Fused, TemporalResolveEntry.Split,
                 TemporalResolveEntry.Fused, TemporalResolveEntry.Split];
@@ -85,10 +90,13 @@ namespace KhaozEngine.Tests.Gpu
                         rig.FillDepth(f.Ndc);
                         rig.BeginFrame();
                         if (frame > 0) rig.FillHistory(f.HistoryColour, f.HistoryState, (x, y) => f.PreviousDepth[y * iw + x]);
-                        rig.Resolve(uniforms, signals[r]);
+                        steps.Clear();
+                        rig.Resolve(uniforms, signals[r], submittedSteps: steps);
                         Assert.True(uniforms.Equals(rig.Renderer.LastUniforms),
                             $"frame {frame}: the resolve did not receive the shared uniforms");
                         Assert.True(entries[r] == rig.Renderer.LastEntry, $"frame {frame}: the wrong entry resolved");
+                        submitted.RequireEntry(steps, entries[r], preset != TemporalUpscale.Native, rig.Device.Backend,
+                            frozen: r >= 2, certified: false);
                     }
                     TemporalHistorySample pf = TemporalHistorySample.Read(fused), ps = TemporalHistorySample.Read(split);
                     TemporalHistorySample df = TemporalHistorySample.Read(dFused), ds = TemporalHistorySample.Read(dSplit);

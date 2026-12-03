@@ -15,6 +15,7 @@ internal static class SpirvDerivativeOps
     {
         switch (op)
         {
+            case Op.ImageGather when words.Length == 6:
             case Op.ImageSampleExplicitLod or Op.ImageSampleDrefExplicitLod:
             case Op.ImageSampleProjExplicitLod or Op.ImageSampleProjDrefExplicitLod:
             case Op.ImageSparseSampleExplicitLod or Op.ImageSparseSampleDrefExplicitLod:

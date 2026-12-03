@@ -15,8 +15,8 @@ internal sealed class TemporalDetailStore(IGpuDevice gd)
     internal static bool CanFallbackFromCreationFailure(Exception failure) => failure is not OutOfMemoryException;
 
     internal void BindResolve(TemporalHistory history, IGpuResourceLayout layout, IGpuResourceLayout fineLayout,
-        Func<string, string>? fragmentSourceForTests = null, bool writesStores = false) =>
-        _resolve ??= new TemporalDetailPass(gd, history, this, layout, fineLayout, fragmentSourceForTests, writesStores);
+        TemporalPrograms programs, GpuRetireQueue? retired, bool writesStores) =>
+        _resolve ??= new TemporalDetailPass(gd, history, this, layout, fineLayout, programs, retired, writesStores);
 
     /// <summary>Whether the bound validity pass also writes previous depth and the visibility history.</summary>
     internal bool WritesStores => _resolve!.WritesStores;

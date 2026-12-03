@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using KhaozEngine.Gpu.D3D11;
 
 namespace KhaozEngine.Tests.Gpu
@@ -29,14 +31,28 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     internal static class D3D11InteropLoad
     {
+        static readonly ConcurrentDictionary<string, string> FirstLoads = new(StringComparer.Ordinal);
+
+        /// <summary>Records the stack that first loads each interop assembly, so a failure names its loader.</summary>
+        [ModuleInitializer]
+        internal static void RecordInteropLoads() => AppDomain.CurrentDomain.AssemblyLoad += (_, args) =>
+        {
+            string name = args.LoadedAssembly.GetName().Name ?? "";
+            if (!IsInterop(name)) return;
+            string stack;
+            // An exception escaping an AssemblyLoad handler would fail the load it is only meant to observe.
+            try { stack = Environment.StackTrace; }
+            catch (Exception ex) { stack = "stack unavailable: " + ex.GetType().Name; }
+            FirstLoads.TryAdd(name, stack);
+        };
+
         /// <summary>Fail the calling test if the Direct3D interop is in the process, naming what was loaded.
         /// </summary>
         internal static void AssertNotLoaded()
         {
             string[] loaded = AppDomain.CurrentDomain.GetAssemblies()
                 .Select(a => a.GetName().Name ?? "")
-                .Where(n => n.StartsWith("Vortice", StringComparison.Ordinal)
-                    || n.StartsWith("SharpGen", StringComparison.Ordinal))
+                .Where(IsInterop)
                 .Distinct(StringComparer.Ordinal)
                 .OrderBy(n => n, StringComparer.Ordinal)
                 .ToArray();
@@ -47,7 +63,14 @@ namespace KhaozEngine.Tests.Gpu
                 + "KhaozEngineD3D11.IsPlatformSupported, so the JIT resolved those types while compiling a method "
                 + "that runs everywhere, or something in this suite resolved a Vortice type through reflection. "
                 + "See the note on D3D11InteropLoad for why the second one is not a false alarm to be worked "
-                + "around.");
+                + "around." + string.Concat(loaded.Select(LoaderStack)));
         }
+
+        static bool IsInterop(string name)
+            => name.StartsWith("Vortice", StringComparison.Ordinal) || name.StartsWith("SharpGen", StringComparison.Ordinal);
+
+        static string LoaderStack(string name) => FirstLoads.TryGetValue(name, out string? stack)
+            ? $"\nFirst load of {name}:\n{stack}"
+            : $"\n{name} was loaded before the recorder started.";
     }
 }

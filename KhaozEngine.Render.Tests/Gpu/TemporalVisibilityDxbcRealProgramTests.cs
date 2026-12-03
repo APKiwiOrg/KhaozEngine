@@ -25,7 +25,7 @@ namespace KhaozEngine.Tests.Gpu
     /// exactly and checks all six fast-path chains. Mutated copies must still fail each rule on its own
     /// (<see cref="TemporalVisibilityDxbcRuleMutationTests"/>). Device-free on every leg.
     /// </summary>
-    public sealed class TemporalVisibilityDxbcRealProgramTests(ITestOutputHelper output)
+    public sealed partial class TemporalVisibilityDxbcRealProgramTests(ITestOutputHelper output)
     {
         public static TheoryData<string> Programs => new()
         {

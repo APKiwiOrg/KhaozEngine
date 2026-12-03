@@ -35,11 +35,11 @@
 # This file is per-repo and is NOT part of the verbatim template layer.
 
 822 CHANGELOG.md
-263 docs/USING-KHAOZENGINE.md
+260 docs/USING-KHAOZENGINE.md
 26 KhaozEngine.NetWorld/README.md
-21 docs/SECURITY-BASELINE.md
 21 KhaozEngine.Updates/README.md
-18 KhaozEngine.Windowing/README.md
+20 docs/SECURITY-BASELINE.md
+16 KhaozEngine.Windowing/README.md
 16 KhaozEngine.Gui/README.md
 15 KhaozEngine.Render3D/README.md
 15 KhaozEngine.Render3D/README.md
@@ -54,16 +54,16 @@
 6 tools/proxy-authoring/README.md
 6 docs/design/WATER-CLIPMAP-DESIGN-2026-07-27.md
 6 docs/design/NAV-LAYERED-SURFACES-DESIGN.md
-6 KhaozEngine.Render2D/README.md
 5 docs/design/WATER-STYLIZED-OCEAN-DESIGN-2026-07-25.md
 5 docs/design/WATER-SAMPLING-FRAME-DESIGN-2026-07-26.md
 5 docs/design/GPU-COMPUTE-DESIGN-2026-07-26.md
-5 docs/design/FFT-OCEAN-DESIGN-2026-07-26.md
 5 docs/PHYSICS-PIPELINE.md
+5 KhaozEngine.Render2D/README.md
 5 KhaozEngine.Physics/README.md
 5 KhaozEngine.Locomotion/README.md
 5 KhaozEngine.Diagnostics/README.md
 4 docs/design/WATER-SHORE-DESIGN-2026-07-27.md
+4 docs/design/FFT-OCEAN-DESIGN-2026-07-26.md
 4 docs/RENDER-PIPELINE.md
 4 KhaozEngine.Terrain.Render3D/README.md
 4 KhaozEngine.Platform/README.md

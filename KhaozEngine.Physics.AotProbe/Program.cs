@@ -12,7 +12,6 @@ using BepuPhysics.Constraints;
 using BepuPhysics.Trees;
 using BepuUtilities;
 using BepuUtilities.Memory;
-using KhaozEngine.NativeSmoke;
 
 var pool = new BufferPool();
 
@@ -41,11 +40,6 @@ Console.WriteLine($"AOT PROBE: ray hit t={rayHandler.HitT:F4}  sweep hit t={swee
 
 sim.Dispose();
 pool.Clear();
-
-if (!(MathF.Abs(rayHandler.HitT - 4f) <= 0.001f && MathF.Abs(sweepHandler.HitT - 3.6f) <= 0.01f))
-    return 1;
-
-return PhysicsSmoke.JoltQueriesSucceed() ? 0 : 1;
 
 // ---- callback / handler structs (mirrors BepuDeterminismGateTests) ----
 

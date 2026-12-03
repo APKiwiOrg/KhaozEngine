@@ -648,7 +648,7 @@ jobs:
           fi
           export KHAOZ_NATIVE_FEED="$feed" NUGET_PACKAGES="$out/cache"
           dotnet publish KhaozEngine.Physics.AotProbe -c Release -r "$RID" -o "$out/app" \
-            -p:KhaozNativeVersion="$KHAOZ_NATIVE_VERSION" -p:RestoreConfigFile="$PWD/native/smoke/nuget.config" \
+            -p:KhaozPhysicsJoltAot=true -p:KhaozNativeVersion="$KHAOZ_NATIVE_VERSION" -p:RestoreConfigFile="$PWD/native/smoke/nuget.config" \
             --artifacts-path "$out/build"
           mkdir -p "$out/working"
           cd "$out/working"

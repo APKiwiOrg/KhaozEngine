@@ -6,18 +6,20 @@
     <PublishAot Condition="'$(KhaozNativeSmokeAot)' == 'true'">true</PublishAot>
     <ManagePackageVersionsCentrally Condition="'$(KhaozNativeVersion)' != ''">false</ManagePackageVersionsCentrally>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <DefineConstants>$(DefineConstants);KHAOZ_NATIVE_SMOKE_AOT</DefineConstants>
+  </PropertyGroup>
   <ItemGroup Condition="'$(KhaozNativeVersion)' == ''">
     <ProjectReference Include="../KhaozEngine.Native.csproj" />
-    <ProjectReference Include="../../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
+    <ProjectReference Include="../../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj"
+                      Condition="'$(PublishAot)' != 'true'" />
     <ProjectReference Include="../../KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(KhaozNativeVersion)' != ''">
     <PackageReference Include="KhaozEngine.Native" Version="[$(KhaozNativeVersion)]" />
-    <PackageReference Include="KhaozEngine.Physics.Bepu" Version="[$(KhaozNativeVersion)]" />
+    <PackageReference Include="KhaozEngine.Physics.Bepu" Version="[$(KhaozNativeVersion)]"
+                      Condition="'$(PublishAot)' != 'true'" />
     <PackageReference Include="KhaozEngine.Physics.Jolt" Version="[$(KhaozNativeVersion)]" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(PublishAot)' == 'true'">
-    <RdXmlFile Include="../../KhaozEngine.Physics.AotProbe/rd.xml" />
   </ItemGroup>
   <Import Project="../../build/StageNativeAssets.targets" />
   <Import Project="../../KhaozEngine.Physics.AotProbe/PatchedILCompiler.targets" />

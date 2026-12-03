@@ -9,9 +9,6 @@ internal static class PhysicsSmoke
 {
     internal static bool JoltQueriesSucceed()
     {
-        if (Environment.GetEnvironmentVariable("KE_NATIVE_PHYSICS") != "1")
-            return true;
-
         using var jolt = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
         bool passed = StepAndQuery(jolt);
         Console.WriteLine(passed ? "Jolt world query passed." : "Jolt world query failed.");

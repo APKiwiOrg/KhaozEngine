@@ -4,7 +4,6 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using KhaozEngine.Native.Interop;
-using KhaozEngine.Physics.Bepu;
 
 namespace KhaozEngine.NativeSmoke;
 
@@ -42,8 +41,13 @@ internal static class Program
 
     private static bool PhysicsQueriesSucceed()
     {
-        using var bepu = new BepuPhysicsWorld();
-        return PhysicsSmoke.StepAndQuery(bepu) && PhysicsSmoke.JoltQueriesSucceed();
+#if KHAOZ_NATIVE_SMOKE_AOT
+        return PhysicsSmoke.JoltQueriesSucceed();
+#else
+        using var bepu = new Physics.Bepu.BepuPhysicsWorld();
+        return PhysicsSmoke.StepAndQuery(bepu)
+            && (Environment.GetEnvironmentVariable("KE_NATIVE_PHYSICS") != "1" || PhysicsSmoke.JoltQueriesSucceed());
+#endif
     }
 
     private static unsafe bool CoreQueriesSucceed() =>

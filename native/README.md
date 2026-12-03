@@ -597,8 +597,10 @@ published directory that contains its native assets. This includes the publish r
 RID-specific publish and the `runtimes/<rid>/native` directories for a portable publish.
 Keep symbols in the stage artifact. Pack verification uses an isolated feed outside the checkout.
 Product CI packs the physics seam and both backends alongside the native package for package-consumer
-smokes. It runs the Bepu world first and enables Jolt with `KE_NATIVE_PHYSICS=1`. The ordered physics
-recipe restores at tick 32 on each packaged RID. The gate compares the per-tick digest receipts.
+smokes. JIT runs the Bepu world first and adds Jolt with `KE_NATIVE_PHYSICS=1`. NativeAOT smokes
+and the published physics probe use Jolt. The default Bepu probe configuration is compile-only in CI.
+The ordered physics recipe restores at tick 32 on each packaged RID. The gate compares the per-tick
+digest receipts.
 The off-by-default `physics-determinism-trials` manual input runs six replays per RID on the same
 package, with two uninterrupted runs and one restore in each worker mode.
 

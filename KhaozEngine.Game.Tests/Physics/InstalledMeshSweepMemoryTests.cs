@@ -19,17 +19,28 @@ public sealed class InstalledMeshSweepMemoryTests(ITestOutputHelper output)
         const int triangles = 4096;
         TriangleMeshShape shape = SparseMesh(triangles);
         using var world = new BepuPhysicsWorld(Vector3.Zero);
-        StaticHandle warm = world.AddStatic(shape, Pose.Identity);
-        HitContains(Sweep(world), 1.25, 1.25);
-        world.RemoveStatic(warm);
+        StaticHandle warm, installed;
+        CapsuleSweepResult warmed, first;
+        long installation, sweep;
+        using (AllocationRegion.Start("unswept mesh installation and first sweep", 128 * 1024 * 1024))
+        {
+            // Region startup can queue ArrayPool trimming on the finalizer thread.
+            GC.WaitForPendingFinalizers();
+            warm = world.AddStatic(shape, Pose.Identity);
+            warmed = Sweep(world);
+            world.RemoveStatic(warm);
 
-        StaticHandle installed = default;
-        long installation = AllocationMeasurement.Measure("unswept mesh installation",
-            () => installed = world.AddStatic(shape, Pose.Identity), 128 * 1024 * 1024);
-        CapsuleSweepResult first = default;
-        long sweep = AllocationMeasurement.Measure("first mesh sweep", () => first = Sweep(world), 128 * 1024 * 1024);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            installed = world.AddStatic(shape, Pose.Identity);
+            installation = GC.GetAllocatedBytesForCurrentThread() - before;
+            before = GC.GetAllocatedBytesForCurrentThread();
+            first = Sweep(world);
+            sweep = GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+
         double unswept = (double)installation / triangles, swept = (double)(installation + sweep) / triangles;
         output.WriteLine($"triangles={triangles}, unswept={unswept:F3} B/triangle, swept={swept:F3} B/triangle");
+        HitContains(warmed, 1.25, 1.25);
         HitContains(first, 1.25, 1.25);
         SameBits(first, Sweep(world));
         Assert.True(installed.Value > warm.Value);

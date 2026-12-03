@@ -10,6 +10,7 @@
           Condition="'@(ReferencePath->WithMetadataValue('Filename', 'Silk.NET.Core'))' != ''">
     <ItemGroup>
       <Compile Include="$(MSBuildThisFileDirectory)ToolNativeResolver.cs" />
+      <Compile Include="$(MSBuildThisFileDirectory)../native/managed/NativeRuntimeRid.cs" />
     </ItemGroup>
   </Target>
 

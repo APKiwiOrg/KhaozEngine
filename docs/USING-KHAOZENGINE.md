@@ -289,8 +289,9 @@ That is the case a Linux shader tool on `Gpu` alone, or a headless audio tool on
 `Foundation` is not in any of their dependency closures. Taking both a package and an umbrella lands two copies
 of identical targets, which MSBuild treats as a redefinition rather than an error.
 
-The [packaged .NET tools](PACKAGES.md#development) probe the portable Linux RID and load their
-native libraries from `runtimes/<rid>/native`.
+The [packaged .NET tools](PACKAGES.md#development) load their natives from `runtimes/<rid>/native`.
+On glibc Linux they probe the portable RID for their process architecture even when .NET reports a
+distribution-specific RID.
 
 **New game head checklist:** set `<OutputType>WinExe</OutputType>` on the Desktop head (no stray console window;
 the engine attaches the parent console for terminal launches). `CETCompat` and

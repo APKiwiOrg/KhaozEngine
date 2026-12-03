@@ -12,6 +12,7 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
     {
         IndexStorage, LoseSlowAxis, AddFastToSlow, SwapSlowHead, ShareFastHead, LoseFastAxis, DuplicateFastAxis,
         WrongScale, CrossAxes, Imbalance, MarkFast, MarkSlow, SharedPreviousUv,
+        SharedPreviousUvAddress, PreparedSurfaceAddress, NearestMotionAddress,
     }
 
     [Theory]
@@ -28,14 +29,23 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
     [InlineData(ChainMutation.MarkFast)]
     [InlineData(ChainMutation.MarkSlow)]
     [InlineData(ChainMutation.SharedPreviousUv)]
+    [InlineData(ChainMutation.SharedPreviousUvAddress)]
+    [InlineData(ChainMutation.PreparedSurfaceAddress)]
+    [InlineData(ChainMutation.NearestMotionAddress)]
     public void BundledDecisionChecksRejectChangedCoordinateChains(ChainMutation mutation)
     {
         string slow = TemporalDxbcCapture.LoadFragment(TemporalActiveDxbcChains.Slow, "");
         bool slowOnly = mutation is ChainMutation.LoseSlowAxis or ChainMutation.AddFastToSlow;
-        string key = slowOnly ? TemporalActiveDxbcChains.Slow : TemporalActiveDxbcChains.Decision;
-        string listing = TemporalDxbcCapture.LoadFragment(key, "");
-        var program = TemporalDxbcCapture.Program(key, "");
-        Assert.Empty(TemporalActiveDxbcChains.Inspect(program, listing, slow, certified: null));
+        var (key, variant) = mutation switch
+        {
+            ChainMutation.PreparedSurfaceAddress => ("temporal.accumulate", "checked"),
+            ChainMutation.NearestMotionAddress => ("temporal.resolve", "checked"),
+            _ => (slowOnly ? TemporalActiveDxbcChains.Slow : TemporalActiveDxbcChains.Decision, ""),
+        };
+        string listing = TemporalDxbcCapture.LoadFragment(key, variant);
+        string? certified = variant.Length == 0 ? null : TemporalDxbcCapture.LoadFragment(key, "certified");
+        var program = TemporalDxbcCapture.Program(key, variant);
+        Assert.Empty(TemporalActiveDxbcChains.Inspect(program, listing, slow, certified));
         var fast = Ends(listing, inLoop: false);
         var loop = Ends(listing, inLoop: true);
         var (mutant, reason) = mutation switch
@@ -53,18 +63,38 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
             ChainMutation.MarkFast => (MarkHalf(listing, inLoop: false), Failure.Precision),
             ChainMutation.MarkSlow => (MarkHalf(listing, inLoop: true), Failure.Precision),
             ChainMutation.SharedPreviousUv => (ScaleSharedPreviousUv(), Failure.CoordinateOperands),
+            ChainMutation.SharedPreviousUvAddress => (ReadNeighbour(InputLoad("CasePreviousUvX")), Failure.CoordinateOperands),
+            ChainMutation.PreparedSurfaceAddress => (ReadNeighbour(InputLoad("PreparedSurface")), Failure.CoordinateOperands),
+            ChainMutation.NearestMotionAddress => (ReadNeighbour(InputLoad("MotionTex", "r28.xyzw")), Failure.CoordinateOperands),
             _ => throw new ArgumentOutOfRangeException(nameof(mutation)),
         };
         Assert.NotEqual(listing, mutant);
-        Assert.Contains(reason, TemporalActiveDxbcChains.Inspect(program, mutant, slow, certified: null));
+        Assert.Contains(reason, TemporalActiveDxbcChains.Inspect(program, mutant, slow, certified));
 
         string ScaleSharedPreviousUv()
         {
-            string resource = $"t{program.Bindings.Single(binding => binding.Name == "CasePreviousUvX").HlslRegister}.";
-            string load = listing.Split('\n').Single(line => line.StartsWith("ld_indexable", StringComparison.Ordinal)
-                && line.Split(", ")[^1].StartsWith(resource, StringComparison.Ordinal));
+            string load = InputLoad("CasePreviousUvX");
             string destination = load.Split(' ', 2)[1].Split(',')[0];
             string changed = listing.Replace(load, load + $"\nmul {destination}, {destination}, l(2.000000)", StringComparison.Ordinal);
+            Assert.Equal(ChainHeads(listing), ChainHeads(changed));
+            return changed;
+        }
+
+        string InputLoad(string name, string? address = null)
+        {
+            string resource = $"t{program.Bindings.Single(binding => binding.Name == name).HlslRegister}.";
+            return listing.Split('\n').Select(line => line.TrimStart())
+                .Single(line => line.StartsWith("ld_indexable", StringComparison.Ordinal)
+                    && line.Split(", ")[^1].StartsWith(resource, StringComparison.Ordinal)
+                    && (address == null || line.Split(", ")[1] == address));
+        }
+
+        string ReadNeighbour(string load)
+        {
+            var address = TemporalVisibilityDxbc.Operand.Parse(load.Split(", ")[1]);
+            string x = $"{address.Name}.{"xyzw"[address.Component(0)]}";
+            string changed = listing.Replace(load, $"iadd {x}, {x}, l(1)\n{load}\niadd {x}, {x}, l(-1)",
+                StringComparison.Ordinal);
             Assert.Equal(ChainHeads(listing), ChainHeads(changed));
             return changed;
         }

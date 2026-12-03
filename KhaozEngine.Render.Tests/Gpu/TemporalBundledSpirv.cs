@@ -7,7 +7,7 @@ using Silk.NET.SPIRV;
 
 namespace KhaozEngine.Tests.Gpu;
 
-internal static class TemporalBundledSpirv
+internal static partial class TemporalBundledSpirv
 {
     internal enum Failure { GatherFootprint, GatherLoop, FastPointReads, RangeGuard, LockBarriers, LockGuard, LockPrecision }
 
@@ -114,26 +114,17 @@ internal static class TemporalBundledSpirv
             failures.Add(Failure.LockPrecision);
 
         if (barriers.Length == 0) return;
-        var finiteMasks = code.Where(i => i.Op == Op.Constant && i.Words[3] == 0x7f800000)
-            .Select(i => i.Words[2]).ToHashSet();
-        var bits = code.Where(i => i.Op == Op.BitwiseAnd && i.Words.Skip(3).Any(finiteMasks.Contains))
-            .Select(i => i.Words[2]).ToHashSet();
-        var conditions = code.Where(i => i.Op == Op.IEqual && i.Words.Skip(3).Any(bits.Contains))
-            .Select(i => i.Words[2]).ToHashSet();
-        foreach (var value in code)
-        {
-            if (value.Op == Op.LogicalOr && value.Words.Skip(3).Any(conditions.Contains)
-                || value.Op == Op.Phi && value.Words.Skip(3).Where((_, index) => index % 2 == 0).Any(conditions.Contains))
-                conditions.Add(value.Words[2]);
-        }
         var dontFlatten = code.Where(i => i.Op == Op.SelectionMerge && (i.Words[2] & 2) != 0)
             .Select(i => i.Block).ToHashSet();
-        var guardRegions = function.Blocks.Values.Where(b => conditions.Contains(b.Condition) && dontFlatten.Contains(b.Id)
-                && b.Successors.Length == 2
+        var guardRegions = function.Blocks.Values.Where(b => dontFlatten.Contains(b.Id) && b.Successors.Length == 2
                 && b.Merge is { Kind: Op.SelectionMerge })
-            .Select(b => Reach(function, b.Successors[0], b.Merge!.Value.Target)
-                .Except(Reach(function, b.Successors[1], b.Merge.Value.Target)).ToHashSet()).ToArray();
-        if (barriers.Any(barrier => !guardRegions.Any(guard => guard.Contains(barrier.Block))))
+            .Select(b => new LockArm(b.Condition, Reach(function, b.Successors[0], b.Merge!.Value.Target)
+                .Except(Reach(function, b.Successors[1], b.Merge.Value.Target)).ToHashSet()))
+            .OrderBy(arm => arm.Blocks.Count).ToArray();
+        var gate = new SpirvLockGate(function, code, shifts, bitcasts);
+        var arms = barriers.GroupBy(barrier => guardRegions.FirstOrDefault(arm => arm.Blocks.Contains(barrier.Block))).ToArray();
+        if (arms.Length != releases || arms.Any(arm => arm.Key is null || arm.Count() != 12
+                || !gate.Grades(arm.Key, arm.ToArray())))
             failures.Add(Failure.LockGuard);
     }
 

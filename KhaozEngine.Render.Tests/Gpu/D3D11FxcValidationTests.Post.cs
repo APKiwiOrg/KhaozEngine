@@ -103,6 +103,8 @@ public sealed partial class D3D11FxcValidationTests
         Assert.Equal(varyings[..pixelInputCount], pixel.InputParameters.Select(Binding));
         Assert.Equal(Enumerable.Range(0, targetCount).Select(i => ("SV_TARGET", i, i)), pixel.OutputParameters.Select(Binding));
         if (captureRole) TemporalVisibilityDxbcRealProgramTests.RequireActiveShape(program, Disassemble(compiled.FragmentDxbc));
+        if (TemporalArtifactRoles.IsNoBarriers(programId))
+            Assert.Empty(TemporalActiveDxbc.Inspect(program, Disassemble(compiled.FragmentDxbc)));
     }
 
     static (string, int, int) Binding(ShaderParameterDescription parameter)

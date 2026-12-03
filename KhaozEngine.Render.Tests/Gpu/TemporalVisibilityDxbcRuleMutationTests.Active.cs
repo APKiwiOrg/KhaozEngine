@@ -64,7 +64,7 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
         }
     }
 
-    public enum FlowMutation { Gather, PointLoad, Loop, RangeGate, Barrier, Bypass }
+    public enum FlowMutation { Gather, PointLoad, Loop, RangeGate, Barrier, Bypass, UnconditionalLock, WrongLockOperand }
 
     [Theory]
     [InlineData(FlowMutation.Gather)]
@@ -73,6 +73,8 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
     [InlineData(FlowMutation.RangeGate)]
     [InlineData(FlowMutation.Barrier)]
     [InlineData(FlowMutation.Bypass)]
+    [InlineData(FlowMutation.UnconditionalLock)]
+    [InlineData(FlowMutation.WrongLockOperand)]
     public void BundledResolveChecksRejectChangedReadOrLockFlow(FlowMutation mutation)
     {
         const string id = "temporal.resolve", variant = "checked";
@@ -93,6 +95,9 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
             FlowMutation.RangeGate => (range + 1, lines[range + 1].Replace("lt ", "ge ", StringComparison.Ordinal), Failure.DepthRangeGuard),
             FlowMutation.Barrier => (shift + 1, "", Failure.BarrierCount),
             FlowMutation.Bypass => (shift - 1, lines[shift - 1].Replace("if_nz", "if_z", StringComparison.Ordinal), Failure.BarrierGuard),
+            FlowMutation.UnconditionalLock => (shift - 1, "if_nz l(1)", Failure.BarrierGuard),
+            FlowMutation.WrongLockOperand => (shift - 4, lines[shift - 4].Replace("r8.w", "r12.x", StringComparison.Ordinal),
+                Failure.BarrierGuard),
             _ => throw new ArgumentOutOfRangeException(nameof(mutation)),
         };
         Assert.NotEqual(lines[index], replacement);

@@ -105,20 +105,18 @@ internal static class TemporalActiveDxbc
         if (resolve.Name is null) return;
         var sizes = Marshal.OffsetOf<TemporalResolveUniforms>(nameof(TemporalResolveUniforms.Sizes)).ToInt32() / 16;
         string width = $"cb{resolve.HlslRegister}[{sizes}].x";
-        var groups = new Dictionary<int, int>();
+        var groups = new Dictionary<(int Head, bool Then), List<(int Index, string Sign)>>();
         var shifts = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < code.Count; i++)
         {
             Instruction instruction = code[i];
-            if (instruction.Opcode == "or" && shifts.Any(sign => instruction.Sources.Any(source => Reads(source, sign))))
+            if (instruction.Opcode == "or" && shifts.FirstOrDefault(candidate =>
+                    instruction.Sources.Any(source => Reads(source, candidate))) is { } sign)
             {
                 var path = branches[i];
-                int head = path.Length == 0 ? -1 : path[^1].Head;
-                if (head < 0 || !path[^1].Then || code[head].Opcode != "if_nz"
-                    || !code.Take(head).Skip(Math.Max(0, head - 13))
-                        .Any(part => part.Sources.Contains("l(0x7f800000)", StringComparer.Ordinal)))
-                    failures.Add(Failure.BarrierGuard);
-                groups[head] = groups.GetValueOrDefault(head) + instruction.Destinations.Single().Split('.')[1].Length;
+                var arm = path.Length == 0 ? (-1, false) : path[^1];
+                if (!groups.TryGetValue(arm, out var barriers)) groups.Add(arm, barriers = []);
+                barriers.Add((i, sign));
             }
             foreach (string write in instruction.Destinations)
                 shifts.RemoveWhere(sign => Reads(write, sign));
@@ -126,7 +124,11 @@ internal static class TemporalActiveDxbc
                 && instruction.Sources[0] == width && instruction.Sources[1] == "l(31)")
                 shifts.Add(instruction.Destinations.Single());
         }
-        if (groups.Count != releases || groups.Values.Any(count => count != 12))
+        var gate = new TemporalDxbcLockGate(code);
+        foreach (var (arm, barriers) in groups)
+            if (!gate.Grades(arm.Head, arm.Then, barriers)) failures.Add(Failure.BarrierGuard);
+        if (groups.Count != releases || groups.Values.Any(barriers =>
+                barriers.Sum(barrier => Operand.Parse(code[barrier.Index].Destinations.Single()).Mask().Length) != 12))
             failures.Add(Failure.BarrierCount);
     }
 

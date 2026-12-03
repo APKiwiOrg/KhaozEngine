@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed partial class TemporalVisibilityCompiledFormTests
 {
-    public enum VulkanMutation { WrongResource, RangeExit, BarrierInput, LockBranch, LockPrecision }
+    public enum VulkanMutation { WrongResource, RangeExit, BarrierInput, LockBranch, LockPrecision, UnconditionalLock, WrongLockOperand }
 
     [Theory]
     [InlineData(VulkanMutation.WrongResource)]
@@ -17,6 +17,8 @@ public sealed partial class TemporalVisibilityCompiledFormTests
     [InlineData(VulkanMutation.BarrierInput)]
     [InlineData(VulkanMutation.LockBranch)]
     [InlineData(VulkanMutation.LockPrecision)]
+    [InlineData(VulkanMutation.UnconditionalLock)]
+    [InlineData(VulkanMutation.WrongLockOperand)]
     public void ActiveVulkanChecksRejectChangedReadsOrRelease(VulkanMutation mutation)
     {
         var program = TemporalDxbcCapture.Program("temporal.accumulate", "checked");
@@ -33,6 +35,8 @@ public sealed partial class TemporalVisibilityCompiledFormTests
             VulkanMutation.BarrierInput => (ReplaceBarrierSign(), TemporalBundledSpirv.Failure.LockBarriers),
             VulkanMutation.LockBranch => (DropDontFlatten(), TemporalBundledSpirv.Failure.LockGuard),
             VulkanMutation.LockPrecision => (DecorateLockOperation(), TemporalBundledSpirv.Failure.LockPrecision),
+            VulkanMutation.UnconditionalLock => (MakeLockUnconditional(), TemporalBundledSpirv.Failure.LockGuard),
+            VulkanMutation.WrongLockOperand => (RepeatReactiveInput(), TemporalBundledSpirv.Failure.LockGuard),
             _ => throw new ArgumentOutOfRangeException(nameof(mutation)),
         };
         Assert.Contains(reason, TemporalBundledSpirv.Inspect(program, mutant));
@@ -64,11 +68,34 @@ public sealed partial class TemporalVisibilityCompiledFormTests
             return Change(barrier.Words, operand, barrier.Words[7 - operand]);
         }
 
-        byte[] DropDontFlatten()
+        TemporalLockReleaseSpirv.Instruction LockMerge() => instructions.Last(i => i.Op == (int)Op.SelectionMerge
+            && i.Words[2] == 2 && Array.IndexOf(instructions, i) < Array.IndexOf(instructions, barrier));
+
+        byte[] DropDontFlatten() => Change(LockMerge().Words, 2, 0);
+
+        byte[] MakeLockUnconditional()
         {
-            var guard = instructions.Last(i => i.Op == (int)Op.SelectionMerge && i.Words[2] == 2
-                && Array.IndexOf(instructions, i) < Array.IndexOf(instructions, barrier));
-            return Change(guard.Words, 2, 0);
+            var merge = LockMerge();
+            var branch = instructions[Array.IndexOf(instructions, merge) + 1];
+            var truth = instructions.Single(i => i.Op == (int)Op.ConstantTrue);
+            uint[] words = MemoryMarshal.Cast<byte, uint>(original.AsSpan()).ToArray();
+            uint id = words[3]++;
+            words[Offset(branch.Words) + 1] = id;
+            int offset = Offset(merge.Words);
+            uint[] mutated = [.. words.Take(offset), (5u << 16) | (uint)Op.LogicalOr,
+                truth.Words[1], id, branch.Words[1], truth.Words[2], .. words.Skip(offset)];
+            return MemoryMarshal.AsBytes(mutated.AsSpan()).ToArray();
+        }
+
+        byte[] RepeatReactiveInput()
+        {
+            uint mask = instructions.Single(i => i.Op == (int)Op.Constant && i.Words[3] == 0x7f800000).Words[2];
+            var lastTests = instructions.Take(Array.IndexOf(instructions, LockMerge()))
+                .Where(i => i.Op == (int)Op.BitwiseAnd && i.Words[4] == mask).TakeLast(2).ToArray();
+            var bitcasts = lastTests.Select(test => instructions.Single(i => i.Op == (int)Op.Bitcast
+                && i.Words[2] == test.Words[3])).ToArray();
+            Assert.NotEqual(bitcasts[0].Words[3], bitcasts[1].Words[3]);
+            return Change(bitcasts[1].Words, 3, bitcasts[0].Words[3]);
         }
 
         byte[] DecorateLockOperation()

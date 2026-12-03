@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -13,7 +14,6 @@ using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.MapDocCompatibility;
 using KhaozEngine.TileWorld;
@@ -348,7 +348,7 @@ internal static partial class ShippedBuildingComparison
     static void CompareDoorways(ShippedBuildingInputs inputs, MapBuiltWorld world, Evidence evidence)
     {
         var resource = evidence.Resource("Placement", "doorway");
-        using var native = new BepuPhysicsWorld();
+        using var native = PhysicsBackendWorlds.CreateDefault();
         using var registration = MapPhysicsRegistration.Register(world, native);
         var leaves = Array(inputs.Comparison, "leaves").ToDictionary(l => l.GetProperty("sourceId").GetInt64());
         foreach (var door in Array(inputs.Comparison, "doorways"))
@@ -356,7 +356,7 @@ internal static partial class ShippedBuildingComparison
             var ids = Ids(door, "leafIds");
             var shells = ids.Select(id => world.Placements.Single(p => p.PlacementId == Text(leaves[id], "worldId"))).ToArray();
             resource.Check("native-compound-door-shell", shells.Any(p => p.Collider is CompoundShape), new { door, shellIds = shells.Select(p => p.PlacementId) });
-            using var source = new BepuPhysicsWorld();
+            using var source = PhysicsBackendWorlds.CreateDefault();
             var colliders = TileWorldColliders.Build(SourceView(inputs.World, ids), inputs.Catalogs, inputs.CollisionOptions);
             foreach (var c in colliders.Colliders.Where(c => c.Kind is TileColliderKind.Wall or TileColliderKind.Object or TileColliderKind.WalkSurface)) source.AddStatic(c.Shape, c.Pose);
             var capsule = new CapsuleShape(Number(door, "radius"), Number(door, "length"));

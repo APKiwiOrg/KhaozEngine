@@ -1,0 +1,9 @@
+    float current0 = texelFetch(sampler2D(KeyShadowVisibility, LinearClamp), ivec2(at0.x, at0.y), 0).r;
+    float current1 = texelFetch(sampler2D(KeyShadowVisibility, LinearClamp), ivec2(at1.x, at0.y), 0).r;
+    float current2 = texelFetch(sampler2D(KeyShadowVisibility, LinearClamp), ivec2(at2.x, at0.y), 0).r;
+    float current3 = texelFetch(sampler2D(KeyShadowVisibility, LinearClamp), ivec2(at0.x, at1.y), 0).r;
+    float current4 = texelFetch(sampler2D(KeyShadowVisibility, LinearClamp), ivec2(at1.x, at1.y), 0).r;
+    float current5 = texelFetch(sampler2D(KeyShadowVisibility, LinearClamp), ivec2(at2.x, at1.y), 0).r;
+    float current6 = texelFetch(sampler2D(KeyShadowVisibility, LinearClamp), ivec2(at0.x, at2.y), 0).r;
+    float current7 = texelFetch(sampler2D(KeyShadowVisibility, LinearClamp), ivec2(at1.x, at2.y), 0).r;
+    float current8 = texelFetch(sampler2D(KeyShadowVisibility, LinearClamp), ivec2(at2.x, at2.y), 0).r;

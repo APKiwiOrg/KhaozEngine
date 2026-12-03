@@ -54,32 +54,61 @@ public sealed class TemporalDetailTransportTests
         rig.Scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Fine;
         rig.Scene.DebugView = SceneDebugView.Shimmer;
         rig.Scene.RequestTemporalCounts();
-        rig.Frame();
-        string[] recorded = rig.Factory.GraphicsPipelines.Select(p => p.FragmentGlsl).ToArray();
-        var precision = TemporalResolvePrecisionPolicy.For(rig.Device);
-        Assert.Contains(TemporalVisibilityGatherPolicy.ForBackend(
-            ShaderSources.TemporalDetailDebugFragment(precision), rig.Device.Backend), recorded);
-        Assert.Contains(TemporalVisibilityGatherPolicy.ForBackend(
-            ShaderSources.TemporalDetailProbeFragment(precision), rig.Device.Backend), recorded);
+        using var capture = new RecordingGpuCommandList(new NullGpuCommandList()) { Steps = [] };
+        rig.Frame(commands: capture);
+        var debug = Assert.Single(capture.Steps!, step => Program(step)?.Id == "temporal.detail-debug");
+        var probe = Assert.Single(capture.Steps!, step => Program(step)?.Id == "temporal.detail-probe");
+        var history = rig.Scene.TemporalHistory;
+        var readSet = history.DetailStore!.ReadSet(history.WriteIndex);
+        Assert.Same(readSet, debug.Set2);
+        Assert.Same(readSet, probe.Set1);
     }
 
-    [Fact]
-    public void Fine_uses_its_own_programs_without_allocating_unused_split_targets()
+    [Theory]
+    [InlineData(TemporalUpscale.Native, "temporal.detail-classify-store")]
+    [InlineData(TemporalUpscale.Quality, "temporal.detail-classify")]
+    public void Fine_uses_its_own_programs_without_allocating_unused_split_targets(TemporalUpscale upscale, string classify)
     {
         using var rig = new HeadlessSceneRig();
         rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
         rig.Scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Fine;
+        rig.Scene.Post.Temporal.Upscale = upscale;
         rig.Scene.TemporalResolveEntryForTests = TemporalResolveEntry.Split;
         rig.Frame();
+        using var capture = new RecordingGpuCommandList(new NullGpuCommandList()) { Steps = [] };
+        rig.Frame(commands: capture);
         var renderer = rig.Scene.TemporalResolveRendererForTests;
         Assert.NotNull(renderer);
         Assert.False(renderer.SplitTargetsAllocated);
+        Assert.True(renderer.LastCurrentVisibilityFullyLit);
+        Assert.False(renderer.LastVisibilityDecisionSkipped);
         Assert.Equal(TemporalResolveEntry.Fused, renderer.LastEntry);
-        // The rig's grids match, so its validity pass stores depth and no depth draw follows the resolve.
-        string[] fragments = renderer.LastEntryFragmentsForTests();
-        Assert.Equal(2, fragments.Length);
-        Assert.Equal(TemporalVisibilityGatherPolicy.ForBackend(ShaderSources.TemporalDetailClassifyStoreFragment(
-            TemporalResolvePrecisionPolicy.For(rig.Device)), rig.Device.Backend), fragments[0]);
+        string[] expected = upscale == TemporalUpscale.Native
+            ? [classify, "temporal.detail-resolve", "temporal.detail-update"]
+            : [classify, "temporal.detail-resolve", "temporal.depth-visibility-store", "temporal.detail-update"];
+        Assert.Equal(expected, Programs(capture).Select(p => p.Id).Where(id => id.StartsWith("temporal.", StringComparison.Ordinal)
+            && id != "temporal.sharpen"));
+    }
+
+    static GpuShaderProgram? Program(RecordingGpuCommandList.Step step) => (step.Pipeline as FakePipeline)?.Request?.Program;
+
+    static GpuShaderProgram[] Programs(RecordingGpuCommandList capture) => capture.Steps!
+        .Select(Program).OfType<GpuShaderProgram>().ToArray();
+
+    [Fact]
+    public void Optional_transport_uses_the_seventh_attachment_only_on_its_test_program()
+    {
+        using var rig = new HeadlessSceneRig(historyDetail: TemporalHistoryDetail.Fine);
+        rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
+        var history = rig.Scene.TemporalHistory;
+        history.CaptureDetailPathForTests = true;
+        rig.Scene.InstallTemporalResolveForTests(TemporalDetailFixturePrograms.ForGate(TemporalDetailGate.Production));
+        using var capture = new RecordingGpuCommandList(new NullGpuCommandList()) { Steps = [] };
+        rig.Frame(commands: capture);
+        var transport = Assert.Single(capture.Steps!, step => Program(step)?.Id == "temporalDetailFixture.transport");
+        Assert.DoesNotContain(capture.Steps!, step => Program(step)?.Id == "temporal.detail-resolve");
+        Assert.Equal(TemporalDetailMath.ResolveAttachments + 1, transport.Framebuffer!.Outputs.Colour.Length);
+        Assert.Equal(GpuPixelFormat.R32G32B32A32Float, transport.Framebuffer.Outputs.Colour[^1]);
     }
 
     [Fact]

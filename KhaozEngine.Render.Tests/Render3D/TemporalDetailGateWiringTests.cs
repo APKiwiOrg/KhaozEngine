@@ -1,8 +1,5 @@
-using System;
-using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
-using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 
@@ -11,30 +8,34 @@ namespace KhaozEngine.Tests.Render3D;
 public sealed class TemporalDetailGateWiringTests
 {
     [Theory]
-    [InlineData("out vec4 oClassification;")]
-    [InlineData("layout(location=5) out vec4 oChild3;")]
-    [InlineData("ivec2 texel = ivec2(gl_FragCoord.xy), pixel = texel / 2;")]
-    public void Fine_programs_use_the_renderer_source_rewrite(string programMarker)
+    [InlineData(TemporalUpscale.Native, "classify-store", "original")]
+    [InlineData(TemporalUpscale.Quality, "classify", "original")]
+    [InlineData(TemporalUpscale.Native, "resolve", "original")]
+    [InlineData(TemporalUpscale.Native, "update", "copy-up")]
+    [InlineData(TemporalUpscale.Native, "debug", "original")]
+    [InlineData(TemporalUpscale.Native, "probe", "original")]
+    public void Fine_submits_the_program_chosen_for_its_diagnostic_role(TemporalUpscale upscale, string pass, string variant)
     {
-        using var device = new FakeGpuDevice();
-        using var color = Texture(GpuPixelFormat.R16G16B16A16Float);
-        using var opaque = Texture(GpuPixelFormat.R16G16B16A16Float);
-        using var depth = Texture(GpuPixelFormat.R32Float);
-        using var motion = Texture(GpuPixelFormat.R16G16Float);
-        var history = new TemporalHistory();
-        history.EnsureTargets(device, 96, 64, 96, 64, detail: TemporalHistoryDetail.Fine);
-        try
+        using var rig = new HeadlessSceneRig(historyDetail: TemporalHistoryDetail.Fine);
+        rig.Scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
+        rig.Scene.Post.Temporal.Upscale = upscale;
+        if (pass == "debug") rig.Scene.DebugView = SceneDebugView.Shimmer;
+        if (pass == "probe") rig.Scene.RequestTemporalCounts();
+        rig.Scene.InstallTemporalResolveForTests((role, usesVisibility) =>
         {
-            using var renderer = new TemporalResolveRenderer(device, source =>
-                source.Contains(programMarker, StringComparison.Ordinal) ? throw new GateRewriteObserved() : source);
-            var inputs = new TemporalResolveInputs(color, opaque, depth, motion);
-            Assert.Throws<GateRewriteObserved>(() => renderer.BindInputs(inputs, history));
+            if (role == TemporalProgramRole.DetailUpdate && pass == "update")
+                return new TemporalProgramChoice(TemporalDetailFixturePrograms.Get(pass, variant), usesVisibility);
+            return TemporalDetailFixturePrograms.GateChoice(role, usesVisibility, TemporalDetailGate.Original);
+        });
+        using var recorder = new RecordingGpuCommandList(new NullGpuCommandList()) { Steps = [] };
+        rig.Frame(commands: recorder);
+        var draw = Assert.Single(recorder.Steps!, step =>
+            (step.Pipeline as FakePipeline)?.Request?.Program is { } program
+            && program.Id == TemporalDetailFixturePrograms.Prefix + pass && program.Variant == variant);
+        if (pass is "debug" or "probe")
+        {
+            var history = rig.Scene.TemporalHistory;
+            Assert.Same(history.DetailStore!.ReadSet(history.WriteIndex), pass == "debug" ? draw.Set2 : draw.Set1);
         }
-        finally { history.ReleaseTargets(); }
-
-        IGpuTexture Texture(GpuPixelFormat format) => device.Factory.CreateTexture(
-            GpuTextureDescription.Texture2D(96, 64, format, GpuTextureUsage.Sampled));
     }
-
-    sealed class GateRewriteObserved : Exception { }
 }

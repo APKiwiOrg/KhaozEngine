@@ -13,16 +13,16 @@ public sealed class TemporalDetailSceneFixture : IDisposable
         internal readonly FenceScene Fence = new(96, 64);
         internal readonly TemporalFixture Frame;
 
-        public View(Func<string, string>? rewrite = null) : this(rewrite, null) { }
+        public View() : this(null, null) { }
 
-        internal View(Func<string, string>? rewrite, IGpuDevice? device)
+        internal View(TemporalProgramResolver? programs, IGpuDevice? device)
         {
             Frame = new TemporalFixture(96, 64, s =>
             {
                 Fence.Stage.Setup(s, AntiAliasing.Temporal);
                 s.Post.Quality.Shadows.Mode = ShadowMode.Off;
             }, device);
-            if (rewrite is not null) TemporalTestResolve.Install(Frame, rewrite);
+            if (programs is not null) TemporalTestResolve.Install(Frame, programs);
         }
 
         internal byte[] Draw(float pan = 0f) => Frame.Frame((s, _) => Fence.DrawOverWall(s, pan));
@@ -31,7 +31,7 @@ public sealed class TemporalDetailSceneFixture : IDisposable
 
     readonly Lazy<View> _fine = new(() => new View());
     readonly Lazy<View> _display = new(() => new View());
-    readonly Lazy<View> _nearest = new(() => new View(TemporalDetailResultTestSource.Nearest));
+    readonly Lazy<View> _nearest = new(() => new View(TemporalDetailFixturePrograms.Nearest, null));
     internal View Fine => _fine.Value;
     internal View FineFor(bool nearest) => nearest ? _nearest.Value : Fine;
     internal View Display => _display.Value;

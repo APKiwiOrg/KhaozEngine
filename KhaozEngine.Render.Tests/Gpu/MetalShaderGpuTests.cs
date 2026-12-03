@@ -6,6 +6,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -58,28 +59,24 @@ namespace KhaozEngine.Tests.Gpu
             var stopwatch = Stopwatch.StartNew();
             int programs = 0;
 
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (var (assembly, program) in ShippedShaderBundles.GraphicsEntries())
             {
-                using IGpuShaderSet set = device.Factory.CreateShadersFromSpirv(
-                    program.VertexGlsl, program.FragmentGlsl);
-
-                var metal = Assert.IsType<MetalShaderSet>(set);
-                Assert.Equal(2, metal.Stages.Count);
-
-                // Non-nil functions for both stages is the M-S5 claim. A library that compiled with a name the
-                // parse got wrong would give a nil here rather than a compile error.
-                Assert.False(metal.FunctionFor(MetalShaderStage.Vertex).IsNull, program.Name + " vertex");
-                Assert.False(metal.FunctionFor(MetalShaderStage.Fragment).IsNull, program.Name + " fragment");
-
-                // The table came through with the shader set rather than being rebuilt, which is what rows 10, 11
-                // and 13 read.
-                Assert.True(metal.Table.Count > 0, program.Name + " bound nothing at all");
+                using IGpuShaderSet set = device.Factory.CreateShaders(program);
+                RequireFunctions(set, $"{assembly}/{program.Id}/{program.Variant}");
                 programs++;
             }
 
             stopwatch.Stop();
             _output.WriteLine($"{programs} graphics programs compiled in {stopwatch.ElapsedMilliseconds} ms");
             Assert.True(programs > 30, "the shipped-program walk found almost nothing.");
+
+            static void RequireFunctions(IGpuShaderSet set, string name)
+            {
+                var metal = Assert.IsType<MetalShaderSet>(set);
+                Assert.Equal(2, metal.Stages.Count);
+                Assert.False(metal.FunctionFor(MetalShaderStage.Vertex).IsNull, name + " vertex");
+                Assert.False(metal.FunctionFor(MetalShaderStage.Fragment).IsNull, name + " fragment");
+            }
         }
 
         [GpuTheory]
@@ -203,9 +200,8 @@ namespace KhaozEngine.Tests.Gpu
             if (!Available()) return;
 
             using IGpuDevice device = CreateHeadless();
-            ShippedGraphicsProgram program = ShippedShaderPrograms.GraphicsPrograms().First();
-
-            IGpuShaderSet set = device.Factory.CreateShadersFromSpirv(program.VertexGlsl, program.FragmentGlsl);
+            var program = Render3DShaderBundle.Get("temporal.resolve", "checked");
+            IGpuShaderSet set = device.Factory.CreateShaders(program);
             var metal = (MetalShaderSet)set;
 
             set.Dispose();

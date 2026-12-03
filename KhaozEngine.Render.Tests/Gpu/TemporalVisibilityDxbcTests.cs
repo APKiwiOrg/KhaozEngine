@@ -39,6 +39,7 @@ loop
   add r10.xy, r10.xyxx, r4.xyxx
   mad r10.xy, r10.xyxx, cb0[3].xyxx, l(-0.500000, -0.500000, 0.000000, 0.000000)
   round_ni r11.xy, r10.xyxx
+  breakc_nz r11.x
 endloop
 ";
 

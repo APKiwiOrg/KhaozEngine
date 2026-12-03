@@ -72,10 +72,9 @@ namespace KhaozEngine.Render3D
         /// that does not. Internal, for the tests.</summary>
         internal TemporalPostTargets? TemporalPostTargetsForTests => _temporalPost;
 
-        /// <summary>TemporalTestResolve installs rewritten shader sources before the first resolve for paired controls.</summary>
-        internal void InstallTemporalResolveForTests(Func<string, string> rewrite,
+        internal void InstallTemporalResolveForTests(Internal.TemporalProgramResolver resolver,
             TemporalDetailStores detailStores = TemporalDetailStores.Folded) =>
-            _temporalResolve = new TemporalResolveRenderer(_gd, rewrite, detailStores);
+            _temporalResolve = new TemporalResolveRenderer(_gd, detailStores: detailStores, programResolverForTests: resolver);
 
         /// <summary>RendererPerfColdLifecycleTests prepares owned post targets before injecting fake disposal failures.</summary>
         internal void PrepareTemporalPostForTests(int width, int height)

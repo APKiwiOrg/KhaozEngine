@@ -81,7 +81,7 @@ namespace KhaozEngine.Tests.Gpu
                 if (!pinned.TryGetValue(key, out string? want))
                 {
                     problems.Add($"  {key}: not in the table. A program was added to "
-                        + $"{nameof(ShippedShaderPrograms)} without a bake.");
+                        + "the legacy shader corpus without a bake.");
                 }
                 else if (!string.Equals(want, hash, StringComparison.Ordinal))
                 {
@@ -93,7 +93,7 @@ namespace KhaozEngine.Tests.Gpu
                          .OrderBy(k => k, StringComparer.Ordinal))
             {
                 problems.Add($"  {orphan}: in the table but no longer emitted. A program was removed from "
-                    + $"{nameof(ShippedShaderPrograms)} without a bake.");
+                    + "the legacy shader corpus without a bake.");
             }
 
             Assert.True(problems.Count == 0,
@@ -113,7 +113,7 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void TheCatalogCoversEveryShippedProgram()
         {
-            var graphics = ShippedShaderPrograms.GraphicsPrograms().ToArray();
+            var graphics = HistoricalTemporalVisibilityPrograms.GraphicsPrograms().ToArray();
 
             Assert.NotEmpty(graphics);
             Assert.Equal(graphics.Length, graphics.Select(p => p.Name).Distinct(StringComparer.Ordinal).Count());
@@ -129,7 +129,7 @@ namespace KhaozEngine.Tests.Gpu
         static Dictionary<string, string> EmitEverything()
         {
             var emitted = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
             {
                 CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
                     program.VertexGlsl, program.FragmentGlsl, program.Name);
@@ -150,7 +150,7 @@ namespace KhaozEngine.Tests.Gpu
             string name = key.Substring(0, dot);
             string stage = key.Substring(dot + 1);
 
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
             {
                 if (!string.Equals(program.Name, name, StringComparison.Ordinal)) continue;
                 CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(

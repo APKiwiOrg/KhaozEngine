@@ -59,51 +59,26 @@ public sealed class TemporalLockReleaseDxbcTests(ITestOutputHelper output)
         var instructions = TemporalVisibilityDxbc.Parse(listing);
         // FXC may hoist the integer sign shift or keep one per inlined release. Either way every barrier OR reads one
         // of them, and the program carries twelve conditional scalar barriers for each release it compiles.
-        int[] shifts = Enumerable.Range(0, instructions.Count).Where(n => instructions[n].Opcode == "ushr"
+        var shifts = Enumerable.Range(0, instructions.Count).Where(n => instructions[n].Opcode == "ushr"
             && instructions[n].Sources.Length == 2 && instructions[n].Sources[0].StartsWith("cb", StringComparison.Ordinal)
-            && instructions[n].Sources[1] == "l(31)").ToArray();
+            && instructions[n].Sources[1] == "l(31)").ToHashSet();
         int releases = Render3D.TemporalLockReleaseSpirv.Releases(program[..^"Frag".Length]);
-        Assert.Equal(releases > 0, shifts.Length > 0);
+        Assert.Equal(releases > 0, shifts.Count > 0);
         // A program with one release keeps its one shift, as every program did before the detail history.
         if (releases == 1) Assert.Single(shifts);
-        int total = 0;
-        foreach (int shift in shifts)
+        var definitions = new TemporalDxbcReachingDefinitions(instructions);
+        var barriers = TemporalDxbcLockGate.ReadBarriers(instructions, definitions, shifts).ToArray();
+        var sites = barriers.Select(barrier => barrier.Index).ToHashSet();
+        int branches = 0;
+        for (int i = 0; i < instructions.Count; i++)
         {
-            string sign = Assert.Single(instructions[shift].Destinations);
-            int branches = 0, scalarOrs = 0, orInstructions = 0;
-            bool tracking = false;
-            for (int n = 0; n < instructions.Count; n++)
-            {
-                var instruction = instructions[n];
-                if (instruction.Opcode is "if_nz" or "if_z") branches++;
-                if (instruction.Opcode == "endif") branches--;
-                if (n == shift)
-                {
-                    // Every ordered barrier OR after its shift must stay conditional.
-                    tracking = true;
-                    continue;
-                }
-                if (!tracking) continue;
-                if (instruction.Opcode == "or" && instruction.Sources.Any(s => Reads(s, sign)))
-                {
-                    string destination = Assert.Single(instruction.Destinations);
-                    scalarOrs += destination.Length - destination.IndexOf('.', StringComparison.Ordinal) - 1;
-                    orInstructions++;
-                    Assert.True(conditional ? branches > 0 : branches == 0,
-                        $"{program}: barrier OR at conditional depth {branches}");
-                }
-                if (instruction.Destinations.Any(s => Reads(s, sign))) break;
-            }
-            output.WriteLine($"{program} {(conditional ? "shipped" : "D")}: {orInstructions} OR instructions, {scalarOrs} scalar barriers");
-            total += scalarOrs;
+            var instruction = instructions[i];
+            if (instruction.Opcode is "if_nz" or "if_z") branches++;
+            if (instruction.Opcode == "endif") branches--;
+            if (sites.Contains(i))
+                Assert.True(conditional ? branches > 0 : branches == 0, $"{program}: barrier OR at conditional depth {branches}");
         }
-        Assert.Equal(12 * releases, total);
-    }
-
-    static bool Reads(string operand, string scalar)
-    {
-        int dot = operand.IndexOf('.', StringComparison.Ordinal), scalarDot = scalar.IndexOf('.', StringComparison.Ordinal);
-        return dot >= 0 && scalarDot >= 0 && operand[..dot] == scalar[..scalarDot]
-            && operand[(dot + 1)..].Contains(scalar[^1], StringComparison.Ordinal);
+        output.WriteLine($"{program} {(conditional ? "shipped" : "D")}: {sites.Count} OR instructions, {barriers.Length} scalar barriers");
+        Assert.Equal(12 * releases, barriers.Length);
     }
 }

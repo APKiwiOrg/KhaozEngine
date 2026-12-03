@@ -15,9 +15,9 @@ public static class ShaderBundleBuilder
 
     internal static void BuildToFile(
         string manifestPath, ResolvedSlangc slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
-        string bundlePath, string? cacheDirectory)
+        string bundlePath, string? cacheDirectory, bool strictDiagnostics = false)
         => Build(manifestPath, slangc, slangcVersion, environment, diagnostics, RemoveWorkFolder, cacheDirectory,
-            bytes => AtomicFile.WriteReplacing(bundlePath, bytes));
+            bytes => AtomicFile.WriteReplacing(bundlePath, bytes), strictDiagnostics);
 
     internal static byte[] Build(
         string manifestPath, string slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
@@ -27,7 +27,7 @@ public static class ShaderBundleBuilder
 
     private static byte[] Build(
         string manifestPath, ResolvedSlangc slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
-        Action<string> removeWorkFolder, string? cacheDirectory, Action<byte[]>? publish)
+        Action<string> removeWorkFolder, string? cacheDirectory, Action<byte[]>? publish, bool strictDiagnostics = false)
     {
         var manifest = ShaderManifest.Load(manifestPath);
         var degree = ShaderVariantCompiler.GetDegree(environment);
@@ -39,7 +39,7 @@ public static class ShaderBundleBuilder
             using var cache = SlangStageCache.Open(cacheDirectory, sources, slangcVersion, slangc);
             var compiler = new SlangCompiler(slangc.Executable, sources, work, diagnostics, cache);
             var programs = ShaderVariantCompiler.Compile(manifest, degree, diagnostics,
-                (program, variant, buffered) => BuildVariant(compiler, validator, program, variant, buffered));
+                (program, variant, buffered) => BuildVariant(compiler, validator, program, variant, buffered), strictDiagnostics);
             var bundle = BundleWriter.Write(slangcVersion, programs);
             publish?.Invoke(bundle);
             cache?.Prune();
@@ -107,6 +107,14 @@ public static class ShaderBundleBuilder
         if (!vertex.Bindings.SequenceEqual(fragment.Bindings))
             throw new ShaderBuildException(
                 ShaderBuildFailure.ManifestInvalid, "The vertex and fragment reflection give different bindings.");
+        if (variant.FragmentTargetDefines.Values.Any(defines => defines.Count != 0))
+        {
+            FragmentTargetReflection.RequireSameResources(graphics.Fragment, SlangTarget.Spirv, vertex.SpirvReflection, fragment.SpirvReflection);
+            FragmentTargetReflection.RequireSameResources(graphics.Fragment, SlangTarget.Metal, vertex.MetalReflection, fragment.MetalReflection);
+            FragmentTargetReflection.RequireSameResources(graphics.Fragment, SlangTarget.Hlsl, vertex.HlslReflection, fragment.HlslReflection);
+            FragmentCarrierSignature.RequireAgreement(fragment.Code);
+            FragmentTargetReflection.RequireSameVaryings(graphics.Fragment, fragment.SpirvReflection, fragment.MetalReflection, fragment.HlslReflection);
+        }
         D3D11LinkageRules.RequireRegisters(vertex.Bindings);
         return new BundleGraphicsProgram(program.Id, variant.Name, vertex.Bindings, graphics.VertexPreciseMath, vertex.Code, fragment.Code);
     }
@@ -125,9 +133,9 @@ public static class ShaderBundleBuilder
         bool preciseMath, TextWriter diagnostics)
     {
         var source = program.Source;
-        var spirv = compiler.Compile(source, entryPoint, stage, SlangTarget.Spirv, variant.Defines, preciseMath, diagnostics, validator);
-        var metal = compiler.Compile(source, entryPoint, stage, SlangTarget.Metal, variant.Defines, preciseMath, diagnostics);
-        var hlsl = compiler.Compile(source, entryPoint, stage, SlangTarget.Hlsl, variant.Defines, preciseMath, diagnostics);
+        var spirv = compiler.Compile(source, entryPoint, stage, SlangTarget.Spirv, variant, preciseMath, diagnostics, validator);
+        var metal = compiler.Compile(source, entryPoint, stage, SlangTarget.Metal, variant, preciseMath, diagnostics);
+        var hlsl = compiler.Compile(source, entryPoint, stage, SlangTarget.Hlsl, variant, preciseMath, diagnostics);
         if (stage is "vertex" or "fragment")
             D3D11LinkageRules.RequireVaryings(entryPoint, stage, spirv.Reflection);
         var msl = RequireEntryPoint(entryPoint, SlangTarget.Metal, metal.Text);

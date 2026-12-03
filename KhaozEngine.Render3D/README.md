@@ -445,6 +445,7 @@ The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3
   single-sample and never combines with MSAA. Moving draws
   pass a `MotionKey` through `RigidInstanceDraw` or `SkinnedInstanceDraw`, camera jumps call `Scene3D.CameraCut()`,
   and `Scene3D.DebugView`, `Scene3D.RequestTemporalCounts()` and `LastTemporalDiagnostics` show what the resolve did.
+  Resolve, Fine history, debug, probe and sharpen use the embedded [temporal shaders](../docs/SHADERS.md#temporal-resolve).
   `Post.Temporal.HistoryDetail` defaults to `TemporalHistoryDetail.Fine`. It takes effect on resolving frames within
   the limits below. Set `Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display` to use the display-sized history.
   Fine keeps an extra RGBA16F colour pair at twice the display on each axis. Moving pixels can read its four

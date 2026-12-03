@@ -3,19 +3,13 @@ using System.Runtime.InteropServices;
 
 namespace KhaozEngine.Render3D.Internal
 {
-    /// <summary>
-    /// The temporal resolve's uniform block, mirroring <c>Resolve</c> in <c>ShaderSources.TemporalResolveCoreGlsl</c>.
-    /// std140: three mat4 then four vec4, 256 bytes. Built once per frame by <see cref="TemporalResolveMath.BuildUniforms"/>
-    /// and uploaded before any framebuffer is bound. Every matrix is System.Numerics bytes, which the shader applies as
-    /// <c>M * v</c>.
-    /// </summary>
+    /// <summary>The 256-byte Slang resolve block stores three System.Numerics matrices followed by four vectors.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct TemporalResolveUniforms
     {
         public const uint SizeInBytes = 256;
 
-        /// <summary>The block's members in GLSL, in field order, which the resolve shader declares inside its
-        /// <c>Resolve</c> block. <c>TemporalUboLayoutTests</c> holds them to the fields.</summary>
+        /// <summary>The archived GLSL resolve members used by the historical inputs and layout tests.</summary>
         public const string GlslMembers = @"
     mat4 CurrentToPrevious;
     mat4 BackgroundToPrevious;
@@ -44,10 +38,7 @@ namespace KhaozEngine.Render3D.Internal
         /// <see cref="TemporalResolveTuning.MovingSurfaceMotionFraction"/> of that motion, from it is a moving surface,
         /// which skips the depth test. The current projection when history is not readable, so the block stays well defined.</summary>
         public Matrix4x4 PreviousProjection;
-        /// <summary>(internal width, internal height, display width, display height), each at least 1
-        /// (<see cref="TemporalResolveMath.BuildUniforms"/>). x is also the lock release's barrier source
-        /// (<c>ShaderSources.TemporalLockReleaseGlsl</c>): the release ORs x's sign bit into every intermediate, which
-        /// leaves it unchanged only while x is positive.</summary>
+        /// <summary>Internal and display sizes, with the positive internal width supplying the sign bit for the ordered Slang lock release.</summary>
         public Vector4 Sizes;
         /// <summary>(jitter x, jitter y in internal pixels, the larger of the two axes' display over internal ratios,
         /// 1 when history may be read).</summary>
@@ -62,15 +53,13 @@ namespace KhaozEngine.Render3D.Internal
         public Vector4 Params;
     }
 
-    /// <summary>The depth store's uniform block, mirroring <c>DepthStore</c> in
-    /// <c>ShaderSources.TemporalDepthStoreFrag</c>. 16 bytes.</summary>
+    /// <summary>The 16-byte depth parameters uploaded to the bundled depth store.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct TemporalDepthStoreUniforms
     {
         public const uint SizeInBytes = 16;
 
-        /// <summary>The block's members in GLSL, which the depth store shader declares inside its <c>DepthStore</c>
-        /// block. <c>TemporalUboLayoutTests</c> holds them to the field.</summary>
+        /// <summary>The archived GLSL depth-store members used by the historical inputs and layout tests.</summary>
         public const string GlslMembers = @"
     vec4 CurrentDepth;
 ";

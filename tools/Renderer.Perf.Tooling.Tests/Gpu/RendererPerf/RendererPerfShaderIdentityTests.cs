@@ -60,6 +60,22 @@ public sealed class RendererPerfShaderIdentityTests
         Assert.Equal(entry, GpuShaderBundle.Load(stream, key).Get(id).Vertex.EntryPoint);
     }
 
+    [Theory]
+    [InlineData("temporal.resolve", "checked")]
+    [InlineData("temporal.accumulate-display", "certified")]
+    [InlineData("temporal.detail-resolve", "")]
+    public void Hashed_render3d_bundle_contains_temporal_program(string id, string variant)
+    {
+        string key = RendererPerfExecutable.Render3DBundleKey;
+        byte[] bytes = RendererPerfExecutable.ShaderBundlesByName()[key];
+        Assert.Equal(RendererPerfRecipe.Hash(bytes), RendererPerfExecutable.ShaderHashes[key]);
+        using var stream = new MemoryStream(bytes);
+        var program = GpuShaderBundle.Load(stream, key).Get(id, variant);
+        Assert.Equal((id, variant), (program.Id, program.Variant));
+        Assert.DoesNotContain(RendererPerfExecutable.ShaderHashes.Keys, name =>
+            name.StartsWith(typeof(ShaderSources).FullName + ".Temporal", StringComparison.Ordinal));
+    }
+
     static string Hash(string source) => RendererPerfRecipe.Hash(Encoding.UTF8.GetBytes(source));
     static string Digest(IEnumerable<KeyValuePair<string, string>> sources)
         => RendererPerfRecipe.Digest(new SortedDictionary<string, string>(sources.ToDictionary(p => p.Key, p => Hash(p.Value)), StringComparer.Ordinal));

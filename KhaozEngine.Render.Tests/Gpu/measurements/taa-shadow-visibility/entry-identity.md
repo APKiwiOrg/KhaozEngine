@@ -1,5 +1,6 @@
 # Exact temporal entry identity
 
+This record describes the former GLSL implementation. The [Slang temporal bundle](../../../../docs/SHADERS.md#temporal-resolve) is the active path.
 Task 8 local proof for #1501. The implementation and exact Metal entry contract are GREEN.
 The two owner-deferred appearance gates remain RED. Hosted confirmation is still required.
 

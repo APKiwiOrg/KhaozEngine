@@ -1,19 +1,14 @@
-using System.Collections.Generic;
-using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
 
-/// <summary>Names exact shader source pairs with the shipped inventory, including generated visibility variants.</summary>
+/// <summary>Checks the compiled motion target program and its attachment layout.</summary>
 internal static class MotionTargetPrograms
 {
-    static readonly Dictionary<(string Vertex, string Fragment), string> Names =
-        ShippedShaderPrograms.GraphicsPrograms().ToDictionary(p => (p.VertexGlsl, p.FragmentGlsl), p => p.Name);
-
     internal static string Name(FakeGraphicsPipelineRequest request) =>
-        request.ProgramId ?? Names.GetValueOrDefault((request.VertexGlsl, request.FragmentGlsl), "unregistered shader program");
+        request.ProgramId ?? "unregistered shader program";
 
     internal static void AssertLayout(FakeGraphicsPipelineRequest request, int outputs)
     {

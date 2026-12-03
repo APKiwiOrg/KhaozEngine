@@ -72,11 +72,19 @@ records internal accumulation and display reconstruction. Each records two fragm
 same visibility copy, which adds no fullscreen draw (amendment 35). A Fine frame writes its depth and visibility
 stores from draws it already records, as the [fine colour store](#fine-colour-store) describes.
 
-The Display resolve's fused and split entries share the GLSL preparation and accumulation functions. The fused
-resolve and depth store use upper-left `gl_FragCoord` with texel fetches or pixel-centre UVs, preserving the scene
-orientation for the post chain. `TemporalResolveUniforms` and `TemporalDepthStoreUniforms` supply the GLSL block
-members so they stay aligned with the C# uploads. `TemporalResolveTuning` and `TemporalResolveMath` mirror the
-shader constants and helpers for CPU checks.
+The fused and split entries share preparation and accumulation code in the Render3D Slang bundle. The renderer
+selects the bundled pass and its checked or certified role from the frame state. The graphics backend uses the
+stored MSL, SPIR-V or HLSL for that role. The [manifest](../SHADERS.md#temporal-resolve) selects
+target-specific fragment defines at build time and replaces runtime GLSL assembly and rewriting.
+Fullscreen passes use upper-left pixel-centred fragment positions and
+preserve the scene orientation for the post chain. The Slang parameter layouts match the C# uploads from
+`TemporalResolveUniforms` and `TemporalDepthStoreUniforms`. `TemporalResolveTuning` and `TemporalResolveMath`
+mirror the shader constants and helpers for CPU checks.
+
+The bundle's Metal accumulation uses half precision for the selected 3x3 kernel work and range values. Vulkan and
+Direct3D 11 use single precision for that work. The sums, moments, lock arithmetic, clip, depth tests and blend
+stay single precision. Fused and split passes round their prepared values to the same half-float lattice on each
+backend.
 
 Inputs: the internal colour after transparents, the opaque-only colour copy, depth, motion vectors, the previous
 frame's depth and the history, plus current and previous R8 key-shadow visibility and previous internal-pixel
@@ -203,10 +211,9 @@ accumulation runs once. No candidate lock crosses the production pass boundary. 
 bias that preserves the code under truncating and nearest writes. Diagnostic gate variants and
 attribution retain the complete observation replay without changing the production gate.
 
-Display retains its emitted rule text. Fine wraps the literal lock rules in one evaluator shared by
-candidate and final lock checks. The visibility decision remains one source block because program
-specialization and diagnostic rewrites require one complete decision. A scoped shader alias preserves
-the selected visibility result's diagnostic name.
+Display and Fine share the visibility decision and lock-release arithmetic. Fine uses one lock
+evaluator for the candidate and final lock checks. The diagnostic programs export the selected
+visibility result from the same decision.
 
 Fine stores previous depth and visibility without passes of their own. Where the internal and display grids
 match, as at Native, the validity pass writes previous depth and the visibility history as its second and
@@ -271,7 +278,8 @@ round to nearest. The paths can differ in tone by the half-float accumulation st
 [`TemporalFormats`](../../KhaozEngine.Render3D/Internal/TemporalFormats.cs). This consequence is measured rather
 than hidden by another backend guess. The report-only `TemporalDetailResultGpuTests` row records the running
 backend and device's attachment rule over normal and subnormal half boundaries. Replication and moving-mean
-facts also vary the local rule through the test source seam, so neither contract relies on that observation.
+facts also select prebuilt fixture programs with explicit conversion rules, so neither contract relies on
+that observation.
 On 2026-11-16 every device it has run on truncated toward zero on all 4,096 boundary values: Direct3D 11
 WARP, Vulkan llvmpipe (LLVM 20.1.2) and the hosted Apple Paravirtual device in run 43844224166, and an Apple
 M2 Max on MetalNative. No measured device yet shows the nearest-rounding tone difference above.
@@ -536,9 +544,11 @@ Fine resolve, debug and counts run the checked program in every certificate stat
 
 `TemporalDetailExactCostGpuTests` holds every byte the fine history stores and presents to the programs and
 pass structure that came before its cost changes. Frozen copies of the validity, resolve, fine-store and
-depth-store programs (`KhaozEngine.Render.Tests/Fixtures/taa-fine-frozen/`) run through the resolve's test
-rewrite on a second view of the same device, with the separate depth draw and visibility copy
-(`TemporalDetailStores.SeparateForTests`), over the same inputs as the shipped view. Native and Quality, fully
+depth-store programs (`KhaozEngine.Render.Tests/Fixtures/taa-fine-frozen/`) supply the original GLSL that the
+test device wrapper compiles at shader creation. A second reference view selects their prebuilt translations
+by program role and checks the vertex and fragment identities on the submitted draws. Both reference views use
+the separate depth draw and visibility copy (`TemporalDetailStores.SeparateForTests`) over the same inputs as
+the shipped view. Native and Quality, fully
 lit and shadowed, a moving field, a still camera, a pan of 0.08 pixel a frame and one of a third of a pixel
 each run 12 frames with a camera cut, and every frame compares R, state, the presented frame, the fine atlas,
 the four children, the classification, previous depth and the visibility history under the device comparison
@@ -827,8 +837,8 @@ convergence, reset, sub-texel line and blade, follow-line, narrow-crossing and p
 Shadow grain retention, ordinary fast-to-slow shadow tails and moving-object tails against their own
 far region also assert in Fine with the same live image bounds.
 The diagonal and shadow-lag matrices reuse lazy fixture scenes with cold history and aligned jitter,
-and each has an aged-versus-fresh parity fact. A shadow fixture retains one renderer and selects the
-current capture's gate through its source callback. Turning TAA off retires history and fine passes,
+and each has an aged-versus-fresh parity fact. A shadow fixture retains one renderer and selects prebuilt
+programs for the current capture's gate by program role. Turning TAA off retires history and fine passes,
 while retaining that renderer. The moving-shade parity fact crosses a wider gate back to production
 before comparing complete images. Moving-shade assertions and reports use one evaluator.
 Recovery captures return an unsettled result when the window ends, so a Diagnostic row still prints it.
@@ -878,8 +888,7 @@ The gate study compares the original gate (`TemporalDetailGate.Original`: untrus
 followed and band marks, with the lock rule), untrusted-history-only admission (`Narrower`), that admission
 with the lock rule (L, `Production`), that admission with followed/band marks (M, `MarksOnly`), and the
 original gate plus clip, visibility-release and reactive observations (`Wider`). Every variant retains the
-still epsilon. These
-interventions use the renderer's test source seam and expose no production switch.
+still epsilon. The test fixture selects the corresponding prebuilt shader variant for each program role.
 `KE_TEMPORAL_DETAIL_TEST_GATE` selects a gate for asserting test processes, and the `REPORT|` lines name it,
 so the moving protocols' asserting facts run the study one gate a process. `KE_TEMPORAL_DETAIL_REPORT_GATES`
 selects the gate rows of the motion clarity and still detail Diagnostic facts without repeating earlier
@@ -964,8 +973,8 @@ Implementation review established the contract amendments below.
    R11G11B10, which is not a seam format, is not a guaranteed Vulkan render target, and whose mantissa stalls a 1/16
    blend. At a 3456x2234 display on `Quality` the history holds about 275 MB, plus about 155 MB of display-size post
    targets, against risk 2's estimate.
-3. Previous depth is two linear view depth targets written by `TemporalDepthStoreFrag`, or by the Fine validity
-   pass with the same expression at matching grids, not a copy of the depth target.
+3. Previous depth is a pair of linear view depth targets. The dedicated depth pass, split preparation and
+   Fine's folded stores use the same depth expression.
 4. `PixelPostProcess` takes an `IPostChainTargets` interface so the chain runs at display size.
 5. In temporal mode the background draws before the transparents that render into the model target. With temporal off
    the order is unchanged, and its existing sky-over-transparents bug is
@@ -1422,14 +1431,14 @@ Implementation review established the contract amendments below.
     ([#1776](https://github.com/APKiwiOrg/KhaozEngine/issues/1776)).
 
     Every rule above lives once, in shared shader functions, and the resolve has two entry points over them. The
-    per-texel preparation (`TemporalPrepareGlsl`) derives what the resolve needs from one internal texel alone: its
+    per-texel preparation derives what the resolve needs from one internal texel alone: its
     weighted YCoCg and reactive difference, the nearest surface of its 3x3, and the surface every display pixel centred
     on it reprojects by, with steps 1 and 3's tests, the reach, the band, the followed mark and the narrow test. The
-    per-pixel accumulation (`TemporalAccumulateGlsl`) gathers the 3x3 and runs steps 2 and 4 to 8. The fused entry point
-    (`TemporalResolveFrag`) runs once per display pixel, prepares its 3x3 inline and is followed by the depth store. The
-    split entry point runs a first pass once per internal texel (`TemporalPrepareFrag`), which prepares each texel once
+    per-pixel accumulation gathers the 3x3 and runs steps 2 and 4 to 8. The fused entry point
+    (`temporal.resolve`) runs once per display pixel, prepares its 3x3 inline and is followed by the depth store. The
+    split entry point runs a first pass once per internal texel (`temporal.prepare`), which prepares each texel once
     into internal-size targets and writes the history's previous depth itself, so the depth store does not run, and a
-    second pass once per display pixel (`TemporalAccumulateFrag`) that reads those targets. At the upscaling presets a
+    second pass once per display pixel (`temporal.accumulate`) that reads those targets. At the upscaling presets a
     texel lies in the 3x3 of several display pixels, so the split does that work once instead of once per pixel around
     it. At Native there is one texel a pixel, and the split's second pass and targets are pure cost.
 
@@ -1563,15 +1572,13 @@ Implementation review established the contract amendments below.
     the jump keeps its history through amendment 23's disocclusion: two frames after the jump 7 and 9 of the 144 pixels
     of its old place differ from the wall by more than 0.05 at Native and Quality, at most 0.110 and 0.098. Before
     amendment 23 and while its lock clause took any lock whose hold was whole, 8 and 12 did.
-25. The per-pixel 3x3 runs at half precision where the device runs half floats natively. One source compiles to two
+25. The original GLSL implementation measured half precision for the per-pixel 3x3. Its source compiled to two
     variants: a header after `#version` names the types of the 3x3's Lanczos kernels and their products, its colour
     and alpha range, its sample weight, its largest reactive difference and its lumas, and the conversions to and from
-    them (`TemporalFullPrecisionGlsl`, `TemporalHalfPrecisionGlsl`). The full header makes every type a single float
-    and every conversion nothing, so the full programs emit the same HLSL, MSL and SPIR-V as before, byte for byte.
-    The half header makes them half floats through `GL_EXT_shader_explicit_arithmetic_types_float16`, which Metal
-    emits as `half`, Direct3D 11 as `min16float`, and SPIR-V as the `Float16` capability. The fused resolve, the split's
-    second pass, the debug views and the count probe each ship in both variants, and `TemporalResolvePrecisionPolicy`
-    gives every temporal program on a device the same one, so the two entry points agree bit for bit within it.
+    them (`TemporalFullPrecisionGlsl`, `TemporalHalfPrecisionGlsl`). The full header emitted the existing HLSL, MSL
+    and SPIR-V byte for byte. The half header used `GL_EXT_shader_explicit_arithmetic_types_float16`, emitted as
+    `half` in MSL, `min16float` in HLSL and the `Float16` capability in SPIR-V. The benchmark selected the same
+    precision for the fused resolve, the split's second pass, the debug views and the count probe.
 
     The prepared values the 3x3 gathers are half floats already, so its range, its lumas and its largest reactive
     difference are exact at half, and only the kernels and their products round. What runs at half was chosen by the
@@ -1583,7 +1590,7 @@ Implementation review established the contract amendments below.
     single floats as well. The emitted split second pass is 33512 bytes of MSL at half against 33161, the fused resolve
     44292 against 43950.
 
-    Metal takes the half variant. On an Apple M2 Max, measured alternately against the full variant (full, half, half,
+    On an Apple M2 Max, the GLSL half variant was measured alternately against the full variant (full, half, half,
     full, full, half, half, full, load average 6 to 18), medians of four, resolve and sharpen at most, split full
     against half: the boxes at 2560x1440 Quality 1.99 against 1.86 ms, the moving field 2.38 against 2.11, at Native
     2.21 against 2.05 and 2.84 against 2.74, at 3456x2234 Quality 4.18 against 3.73 and 5.17 against 4.66, at Native
@@ -1592,14 +1599,14 @@ Implementation review established the contract amendments below.
     left the display pass. The policy records the split at every size (amendment 23), so the fused pass runs only as
     the attachment fallback or the diagnostic override.
 
-    Direct3D 11 and Vulkan keep the full variant. Hosted run 36567912437 forced the half variant on every backend on a
+    Hosted run 36567912437 forced the GLSL half variant on every backend on a
     Tesla T4. At 3456x2234 Native over the boxes the split cost more at half than at full, by 0.34 ms on Direct3D 11,
     0.66 on Vulkan under Windows and 0.97 under Linux, and the two entry points no longer agreed on any of the three
     (under Windows Vulkan the history colour differed by up to 218 half steps). That GPU runs half floats as scalars,
     so the variant adds conversions without packed arithmetic to pay for them.
 
-    Every temporal fact passes on Metal at half with the acceptance table, each entry point forced. Their printed
-    lines are identical between the two entry points, and 983 of 1873 differ from the full variant's, most by 0 to 2
+    Every temporal fact passed on Metal at half in this comparison, with each entry point forced. The printed
+    lines were identical between the two entry points, and 983 of 1873 differed from the full variant's, most by 0 to 2
     pixels in the counts and in the third decimal of the errors. The still box over the textured wall under a
     sideways camera leaves a trail of 7 pixels at Native against 4 at full precision, and 15 at Quality against 14,
     under bounds of 11 and 16. The Native bound is set by the Tesla T4, where the trail is 10 under Direct3D 11 and
@@ -1653,7 +1660,7 @@ Implementation review established the contract amendments below.
     the checkerboard and the chart keep what Metal keeps within 0.001.
 
     Where the internal size is the display's, the split's second pass is compiled without the rule
-    (`TemporalAccumulateAtDisplaySizeFrag`, one switch after the precision header, so the rule is written once) and
+    (`temporal.accumulate-display`) and
     recorded on every frame whose ratio of display to internal size is not above 1, the test the share makes. The
     upscaling programs emit the same HLSL, MSL and SPIR-V as before, byte for byte. The fused resolve keeps the rule,
     so the identity walk at Native holds the new program to the rule's output bit for bit. Under the default render
@@ -1707,7 +1714,7 @@ Implementation review established the contract amendments below.
     a frame, an excess of 5 against 3 without it under a bound of 4 set on the shorter hold, with the same worst channel
     difference, 0.063. Quality at half and at 1 display pixel a frame leave that hold's bound with or without the rule.
 27. The `History`, `Disocclusion` and `Reactive` debug views and the sampled counts evaluate the resolve's own
-    per-pixel function (`TemporalResolveCoreGlsl`) over the inputs the resolve bound that frame, so they show its
+    per-pixel accumulation over the inputs the resolve bound that frame, so they show its
     decisions rather than a second derivation that could drift. Both entry points write the same history, so the views
     read what either one decided.
 28. Under temporal anti-aliasing the edge outline runs on the internal images ahead of the resolve, so the sharpen,

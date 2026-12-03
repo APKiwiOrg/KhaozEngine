@@ -1,5 +1,6 @@
 # Task 7g.4 visibility gathers
 
+This record describes the former GLSL implementation. The [Slang temporal bundle](../../../../docs/SHADERS.md#temporal-resolve) is the active path.
 The Task 7g.4 candidate `fix/taa-vis-gathers`, based on `cb2a97e9e`, is integrated into
 `fix/taa-shadow-visibility` by Task 7g.5. No bounds, tolerances, frozen D text, package version or goldens change.
 No timing, billed workflow, main merge, tag or release is part of the merge round.

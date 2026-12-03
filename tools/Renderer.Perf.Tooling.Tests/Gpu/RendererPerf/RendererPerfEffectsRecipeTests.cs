@@ -83,8 +83,8 @@ public sealed class RendererPerfEffectsRecipeTests
         Assert.Equal(4, rig.Scene.MeshOutlinePartCount);
         Assert.Equal(1, recipe.Facts.Schedule.Features!.TemporalOutlineDraws);
         Assert.Equal(0, rig.Scene.PointShadowedLights);
-        foreach (string fragment in new[] { ShaderSources.TemporalDepthStoreFrag, ShaderSources.TemporalSharpenFrag })
-            Assert.Contains(rig.Record.CommandTrace!, c => c.Kind == "draw" && (c.Pipeline as FakePipeline)?.Request?.FragmentGlsl == fragment);
+        foreach (string program in new[] { "temporal.depth-store", "temporal.sharpen" })
+            Assert.Contains(rig.Record.CommandTrace!, c => c.Kind == "draw" && (c.Pipeline as FakePipeline)?.Request?.ProgramId == program);
         foreach (var (pass, program) in new[]
         {
             ("effects.particles", "effects.particle"),

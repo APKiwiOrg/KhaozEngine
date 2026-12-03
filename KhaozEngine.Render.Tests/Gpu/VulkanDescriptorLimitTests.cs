@@ -374,9 +374,12 @@ namespace KhaozEngine.Tests.Gpu
             ("TemporalResolveRenderer fully lit debug view", ["Temporal.fullyLitResolve", "Temporal.debugMode"]),
             ("TemporalResolveRenderer fully lit count probe", ["Temporal.fullyLitResolve"]),
             ("TemporalSplitResolve fully lit accumulate", ["Temporal.fullyLitAccumulate"]),
+            ("TemporalSplitResolve accumulate at display size", ["Temporal.accumulate"]),
+            ("TemporalSplitResolve fully lit accumulate at display size", ["Temporal.fullyLitAccumulate"]),
             // The detail history adds its own pass pipelines and reuses the resolve layout at set 0. It has one checked
             // program for every certificate state, so it has no fully lit pipeline.
             ("TemporalDetailPass classify", ["Temporal.resolve", "Temporal.detailClassify"]),
+            ("TemporalDetailPass classify and store", ["Temporal.resolve", "Temporal.detailClassify"]),
             ("TemporalDetailPass resolve", ["Temporal.resolve", "Temporal.detail"]),
             ("TemporalDetailPass update", ["Temporal.detailUpdate"]),
             ("TemporalResolveRenderer depth visibility store", ["Temporal.depthVisibilityStore"]),
@@ -423,7 +426,7 @@ namespace KhaozEngine.Tests.Gpu
         public void EveryShippedPipeline_StaysWithinTheRequiredMinimumDynamicUniformBuffers()
         {
             Assert.Equal(83, ShippedLayouts.Count);
-            Assert.Equal(102, ShippedPipelines.Count);
+            Assert.Equal(105, ShippedPipelines.Count);
             Assert.Equal(ShippedPipelines.Count,
                 ShippedPipelines.Select(p => p.Pipeline).Distinct(StringComparer.Ordinal).Count());
             Assert.Equal(ShippedLayouts.Keys.Order(StringComparer.Ordinal),

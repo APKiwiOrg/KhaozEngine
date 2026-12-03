@@ -12,7 +12,7 @@ namespace KhaozEngine.Tests.Gpu
     /// says nothing of how many pixels hold a lock or run the visibility check, so a yard where few did would read as
     /// cheap without saying why. This fact renders the same scene through the case's own
     /// <see cref="TemporalShadowedFrameCostPerfGpuTests.Yard"/>, outside the timed class, with the scene's resolve
-    /// renderer built over the path export (<see cref="TemporalVisibilityProductionPaths.Rewrite"/>), and reads the
+    /// renderer built over the compiled path export, and reads the
     /// exported history on <see cref="TemporalShadowedFrameCostPerfGpuTests.CoverageFrame"/>. It prints the share of
     /// display pixels gated off by a lock whose bits are zero (R1), gated otherwise (no history, background or the
     /// first frame), skipped by range (R4), computing a change on the fast path, on the fast path with nothing
@@ -37,9 +37,11 @@ namespace KhaozEngine.Tests.Gpu
             var entry = (TemporalResolveEntry)choice;
             (int w, int h) = TemporalVisibilityPathShareReadback.DisplaySize();
             var yard = new TemporalShadowedFrameCostPerfGpuTests.Yard(w, h);
-            using var exporting = new TemporalFixture(w, h, s => yard.Setup(s, preset));
+            var submitted = new TemporalSubmittedPrograms();
+            using var exporting = new TemporalFixture(w, h, s => yard.Setup(s, preset),
+                null, submitted, recordProgramSets: true);
             using var production = new TemporalFixture(w, h, s => yard.Setup(s, preset));
-            TemporalVisibilityPathShareReadback.UseExportingResolve(exporting);
+            TemporalVisibilityPathShareReadback.UseExportingResolve(exporting, "reasons");
             using var historyColour = new TemporalVisibilityExportHistory(production.Device, production.Scene.TemporalHistory,
                 exporting.Device, exporting.Scene.TemporalHistory);
             TemporalResolveRenderer exporter = exporting.Scene.TemporalResolveRendererForTests!;
@@ -51,6 +53,7 @@ namespace KhaozEngine.Tests.Gpu
             for (int frame = 0; frame <= TemporalShadowedFrameCostPerfGpuTests.CoverageFrame; frame++)
             {
                 if (frame > 0) historyColour.CopyPreviousColour();
+                if (frame == TemporalShadowedFrameCostPerfGpuTests.CoverageFrame) exporting.RecordSteps();
                 exporting.Frames(1, yard.Draw);
                 production.Frames(1, yard.Draw);
             }
@@ -62,6 +65,7 @@ namespace KhaozEngine.Tests.Gpu
             }
             Assert.Same(exporter, exporting.Scene.TemporalResolveRendererForTests);
 
+            TemporalVisibilityPathShareReadback.RequireExport(exporting, submitted, entry, preset, "reasons");
             TemporalVisibilityPathShareReadback.ReportAndAssert(exporting, production,
                 TemporalShadowedFrameCostPerfGpuTests.CoverageFrame, output);
         }

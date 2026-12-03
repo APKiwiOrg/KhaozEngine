@@ -7,18 +7,19 @@ namespace KhaozEngine.ShaderBuild;
 internal static class Program
 {
     private const string Usage =
-        "usage: KhaozEngine.ShaderBuild --manifest <programs.json> --out <bundle.json> --pins <slangc.pins.json> [--slangc <path>] [--cache-dir <path>]";
+        "usage: KhaozEngine.ShaderBuild --manifest <programs.json> --out <bundle.json> --pins <slangc.pins.json> [--slangc <path>] [--cache-dir <path>] [--strict-diagnostics true]";
 
     private static int Main(string[] args) => Run(args, Console.Out, Console.Error);
 
-    /// <summary>Exit 0 on success, 1 when slangc or spirv-val rejects a shader, 2 on any other refusal.</summary>
+    /// <summary>Exit 0 on success, 1 for compiler, validator or strict diagnostics failure, 2 on any other refusal.</summary>
     internal static int Run(string[] args, TextWriter output, TextWriter error, Func<string, string?>? environment = null)
     {
         var options = ParseOptions(args);
         if (options is null
             || !options.TryGetValue("--manifest", out var manifest)
             || !options.TryGetValue("--out", out var bundle)
-            || !options.TryGetValue("--pins", out var pinsPath))
+            || !options.TryGetValue("--pins", out var pinsPath)
+            || options.GetValueOrDefault("--strict-diagnostics") is not (null or "true"))
         {
             error.WriteLine(Usage);
             return 2;
@@ -32,14 +33,14 @@ internal static class Program
                 options.GetValueOrDefault("--slangc") ?? environment(SlangcResolver.OverrideVariable),
                 SlangcResolver.DefaultCacheRoot(environment));
             ShaderBundleBuilder.BuildToFile(manifest, slangc, pins.Version, environment, error,
-                bundle, options.GetValueOrDefault("--cache-dir"));
+                bundle, options.GetValueOrDefault("--cache-dir"), options.ContainsKey("--strict-diagnostics"));
             output.WriteLine($"Wrote {bundle}");
             return 0;
         }
         catch (ShaderBuildException refusal)
         {
             error.WriteLine($"error {refusal.Failure}: {refusal.Message}");
-            return refusal.Failure == ShaderBuildFailure.CompileFailed ? 1 : 2;
+            return refusal.Failure is ShaderBuildFailure.CompileFailed or ShaderBuildFailure.StrictDiagnostics ? 1 : 2;
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or InvalidOperationException or KeyNotFoundException)
         {
@@ -54,7 +55,8 @@ internal static class Program
             return null;
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
         for (var i = 0; i < args.Length; i += 2)
-            if (args[i] is not ("--manifest" or "--out" or "--pins" or "--slangc" or "--cache-dir") || !options.TryAdd(args[i], args[i + 1]))
+            if (args[i] is not ("--manifest" or "--out" or "--pins" or "--slangc" or "--cache-dir" or "--strict-diagnostics")
+                || !options.TryAdd(args[i], args[i + 1]))
                 return null;
         return options;
     }

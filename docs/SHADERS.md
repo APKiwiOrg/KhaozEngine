@@ -54,8 +54,8 @@ the outlines as transparent content. Both programs preserve the alpha of each so
 The solid transition blends its uniform fill over the final image. The crossfade samples the frozen previous frame
 with the final blit's vertical flip and uses the transition's cover as its opacity. The motion-vectors view uses
 the same flip to align its motion target with the final image and tests the background sentinel in the U channel.
-Render3D's GLSL fullscreen stage, `ShaderSources.FullscreenVert`, serves the temporal resolve and
-its supporting passes. GLSL graphics programs go through `CreateShadersFromSpirv`.
+The temporal resolve and its supporting passes use the shared bundled fullscreen vertex stage.
+GLSL graphics programs go through `CreateShadersFromSpirv`.
 The GLSL coverage carry kernels use `CreateComputeShaderFromSpirv`.
 
 ### Atmosphere and backgrounds
@@ -369,6 +369,23 @@ sets `Parameter` to the offending path when available. A duplicate id or an id o
 sets both `ProgramId` and `Parameter` to the id. An incomplete or mixed stage shape, `vertexPreciseMath`
 on a compute entry, or any `computePreciseMath` field is invalid.
 
+### Fragment target defines
+
+A graphics variant may set `fragmentTargetDefines`, such as `{"metal":{"USE_HALF":"1"}}`. Its exact target keys
+are `spirv`, `metal` and `hlsl`. Each maps macro identifiers to string values. A macro can appear for several
+targets, but a target macro cannot also appear in the variant's shared defines. The build combines them in
+ordinal macro order for that fragment target only, and uses those arguments for both slangc and the stage
+cache key. Omitted and empty maps preserve the default compile arguments.
+Use target defines for local shader math or sampling while keeping resource layouts and fragment inputs and
+outputs identical. Use a separate variant for a different layout or signature.
+The build checks the emitted color attachment indices and input interpolation as well as reflection.
+
+An invalid `fragmentTargetDefines` map, including any such map on a compute variant, sets `Parameter` to the
+offending property, target or macro name. A fragment signature mismatch across targets names the
+`EntryPoint` and `Varying`.
+If multiple emitted definitions could be the fragment entry, the build raises `AmbiguousFragmentEntryPoint`
+with `ProgramId`, `Variant` and `EntryPoint`.
+
 ## Writing a program
 
 - Every resource carries `[[vk::binding(binding, set)]]` and every user varying `[[vk::location(n)]]`, so a
@@ -387,7 +404,10 @@ on a compute entry, or any `computePreciseMath` field is invalid.
 - Fragment derivatives and implicit-LOD samples execute in uniform control flow before any discard or
   pixel-dependent return. Water measures the footprint and shades reflected sky discs before triangle
   depth and optics rejection, then carries the prepared reflection into surface lighting. The SPIR-V
-  guard checks every bundled ground fragment and every family that discards against this rule.
+  guard checks every bundled ground and temporal fragment and every family that discards. Core Vulkan
+  `OpImageGather` reads the base level without derivatives when its six-word instruction has only the
+  required operands. Gather forms with image operands and other gather opcodes still require uniform
+  control flow.
 - Each discard belongs in the fragment entry and immediately returns a zero-initialized target result.
   A shared helper returns its rejection decision to the entry. Metal can otherwise continue after the
   discard and leave stale attachment data. The emitted MSL guard checks every Render3D fragment variant
@@ -580,12 +600,19 @@ and embeds the existing bundle. The inputs are the root manifest, every `program
 (`KhaozShaderManifestPart`), every `*.slang` file under the same folder (`KhaozShaderSource`, which a project
 can extend), `build/slangc.pins.json` and the tool assembly. The target also depends on a list of those input
 paths in the intermediate directory. MSBuild rewrites the list only when it changes, so adding or removing an
-input reruns the tool even if the remaining input timestamps stay the same. The explicit include and program
-lists determine bundle membership.
+input reruns the tool even if the remaining input timestamps stay the same. The list also records the
+strict diagnostics option. The explicit include and program lists determine bundle membership.
 
 A tool rebuild rebuilds every bundle, and a tool change runs full Product CI. The tool writes the bundle
 through a rename, so MSBuild never sees a half-written output. Design-time builds skip the target, and
 `dotnet clean` removes the bundle, the input list and the stage cache.
+
+Render tests stage their temporal probe manifest and entries with the other test shaders. The staging
+target copies the canonical fullscreen and temporal modules into the test build directory through
+explicit input paths. It normalizes every destination before deleting or copying any file. A shared
+destination, a path outside the staging root or a link in the staging tree fails the build with the
+involved paths. The target escapes literal paths for MSBuild so copying, rewriting and deleting
+files use the same paths the target validated. The production manifest is outside that input set.
 
 When the target reruns, `$(IntermediateOutputPath)khaoz.shader-stages` holds the code, reflection and
 diagnostics from individual entry point and target compiles. The key includes the cache format, the shader tool
@@ -687,9 +714,14 @@ The expanded manifest's build cost is tracked in [#1980](https://github.com/APKi
 
 ### Failures
 
-The tool exits 1 when slangc or spirv-val rejects a shader and 2 on any other refusal, and either fails the
-build. slangc diagnostics use the `file(line,col): error` form, so MSBuild reports them as errors at the
-original source line in an entry file or an imported module.
+The tool exits 1 when slangc or spirv-val rejects a shader or strict diagnostics rejects a successful
+compile. Other refusals exit 2. slangc diagnostics use the `file(line,col): error` form, so MSBuild
+reports them as errors at the original source line in an entry file or an imported module.
+
+`KhaozShaderStrictDiagnostics=true` also makes compiler diagnostics fail the build before the tool
+publishes the bundle. Render tests set this property so warnings from a successful compile, including
+warnings on cached stages, report `StrictDiagnostics` with the original diagnostic, `ProgramId`
+and `Variant`.
 
 ### slangc: the pin, the override and the cache
 
@@ -848,10 +880,10 @@ carries jitter and the flat overlay slot in `float4` fields. Every user field th
 lanes, so none fits in the one spare lane of an earlier register. The fragment reads both values from
 their first lanes. [Direct3D 11 signature parameters](https://learn.microsoft.com/windows/win32/api/d3d11shader/ns-d3d11shader-d3d11_signature_parameter_desc)
 
-The GLSL temporal resolve and depth store read `vUv.x` with a negligible weight of `1e-30`.
-`post.edgeTemporal` gives its interpolated UV the same weight while deriving its sampling coordinate from pixel
-position. These reads keep `TEXCOORD0` live before `SV_Position` in the fragment signature, matching the
-fullscreen vertex stage's register order under FXC.
+`post.edgeTemporal` reads the interpolated UV with a negligible weight of `1e-30` while deriving its
+sampling coordinate from pixel position. This keeps `TEXCOORD0` live before `SV_Position` in the
+fragment signature, matching the fullscreen vertex register order under FXC. The temporal resolve family
+uses vertex-index fullscreen entries and keeps fragment inputs specific to each pass.
 
 FXC runs only on Windows, so the build step checks all four rules on every program and refuses one that breaks
 any of them with `ManifestInvalid`, naming the entry point and the varying. Without the check a program that
@@ -859,6 +891,45 @@ passes on macOS and Linux would fail only on Direct3D 11. The check reads the SP
 slangc's HLSL reflection numbers varyings in declaration order and ignores `vk::location`. slangc gives a
 system-value parameter no binding, so a bindingless `SV_Position` parameter counts as the vertex output or the
 fragment input by stage.
+
+### Temporal resolve
+
+The Render3D v2 bundle includes 20 temporal graphics variants for fused resolve, split prepare and
+accumulate, depth and visibility stores, Fine history, debug views, the count probe and sharpening.
+The renderer selects the pass and its checked or certified variant with the matching resource layout.
+Certified Display passes omit current and previous visibility inputs. Fine resolve uses the checked
+program and keeps those inputs in every certificate state. At matching grids Fine folds depth and
+visibility into classification. Scaled grids use the combined depth and visibility store.
+
+A program's `fragmentTargetDefines` map selects fragment-only defines while building the bundle.
+Metal uses `KHAOZ_TEMPORAL_HALF` for narrow accumulation and `KHAOZ_TEMPORAL_CURRENT_LOADS` for
+the checked decision. Vulkan and Direct3D 11 use single precision and gather the current block.
+Both history blocks use gathers on all three targets. The build checks that target defines preserve
+the entry's resource and stage interfaces. Device creation uses the stored program for the selected
+backend. Temporal rendering no longer rewrites GLSL or invokes shader source or profile callbacks.
+
+The temporal visibility Slang module takes the case, mask and texture handles as parameters. Its generated
+fixed-index block keeps the current 3-by-3 and the two history 4-by-4 reads in the order used by the GLSL
+decision. Run `python3 scripts/generate-temporal-visibility.py --check` to verify the checked-in LF bytes,
+or pass `--update` to regenerate them after an authoring change.
+
+The standalone render test fixture uses the same module. Separate test variants substitute point loads
+for the previous visibility or stored-depth gathers. The frozen GLSL assets record the compiler inputs for
+original D, D-prime, and pre-fold Fine. The renderer selects its temporal programs from the Render3D bundle,
+including test substitutions by role. Test devices can compile an original frozen GLSL input at the factory
+boundary and compare its submitted draw with the translated oracle.
+
+The Windows FXC step compiles both stages of each active temporal capture role with the stored HLSL entry
+points and native optimized SM 5.0 settings. To capture the fragment listings, dispatch `cross-platform-gpu.yml`
+with `legs=direct3d11-native` and `dumpDxbc=true`. The capture fact fails after printing the listings so the
+test runner retains them. On that commit, run `scripts/recapture-taa-dxbc.py <run-id>` to preview the fixture
+changes, then use `--write` after inspecting them. Each active listing has a `.hlsl.sha256` companion for
+the exact fragment HLSL passed to FXC. Ordinary validation grades the bundled Vulkan and Metal stages as
+well as native FXC and the captured listings. Historical GLSL-based listings keep their `.glsl.sha256` companions in
+`KhaozEngine.Render.Tests/Fixtures/taa-visibility-dxbc`.
+
+The raw shader corpus retains its historical temporal GLSL rows. Current temporal stage hashes and binding
+layouts come from the Render3D bundle, which also supplies the renderer performance tooling's temporal identity.
 
 ### Precise vertex math
 

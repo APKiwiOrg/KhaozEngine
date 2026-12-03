@@ -40,7 +40,7 @@ public sealed partial class Scene3D
             TemporalHistoryDetailInEffect);
         if (TemporalHistory.DetailStore is not null)
         {
-            var failure = resolve.TryBindDetail(TemporalHistory);
+            var failure = resolve.TryBindDetail(TemporalHistory, _retired);
             if (failure is null) return created;
             TemporalHistory.DropDetail(failure, _retired);
         }

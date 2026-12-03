@@ -15,7 +15,8 @@ internal sealed class ShaderOverrideGpuDevice(IGpuDevice inner, Func<string, str
     Action<GpuPipelineDescription, IGpuPipeline>? pipelineCreated = null,
     Func<GpuComputeProgram, Exception?>? computeRefusal = null,
     Func<GpuShaderProgram, GpuShaderProgram>? programRewrite = null,
-    Action<GpuShaderProgram, IGpuShaderSet>? shaderCreated = null) : IGpuDevice, IGpuResourceFactory
+    Action<GpuShaderProgram, IGpuShaderSet>? shaderCreated = null,
+    Func<GpuShaderProgram, (string Vertex, string Fragment)?>? originalStages = null) : IGpuDevice, IGpuResourceFactory
 {
     public GpuBackendKind Backend => inner.Backend;
     public GpuCapabilities Capabilities => inner.Capabilities;
@@ -68,12 +69,16 @@ internal sealed class ShaderOverrideGpuDevice(IGpuDevice inner, Func<string, str
         setCreated?.Invoke(description, set);
         return set;
     }
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => inner.Factory.CreateShadersFromSpirv(rewrite(vertex), rewrite(fragment));
+    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) =>
+        inner.Factory.CreateShadersFromSpirv(rewrite(vertex), rewrite(fragment));
+
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
-        GpuShaderProgram compiled = programRewrite?.Invoke(program) ?? program;
-        IGpuShaderSet shaders = inner.Factory.CreateShaders(compiled);
-        shaderCreated?.Invoke(compiled, shaders);
+        var selected = programRewrite?.Invoke(program) ?? program;
+        var shaders = originalStages?.Invoke(selected) is { } original
+            ? inner.Factory.CreateShadersFromSpirv(original.Vertex, original.Fragment)
+            : inner.Factory.CreateShaders(selected);
+        shaderCreated?.Invoke(selected, shaders);
         return shaders;
     }
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => inner.Factory.CreateComputeShaderFromSpirv(rewrite(source));

@@ -80,7 +80,7 @@ void main() {
             new GpuResourceLayoutElement("MotionTex", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
             new GpuResourceLayoutElement("LinearClamp", GpuResourceKind.Sampler, GpuShaderStages.Fragment),
             new GpuResourceLayoutElement("Probe", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment))));
-        IGpuShaderSet shaders = Own(f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, FragmentSource));
+        IGpuShaderSet shaders = Own(f.CreateShaders(TemporalVisibilityProbePrograms.Program("mask")));
         _pipeline = Own(f.CreateGraphicsPipeline(new GpuPipelineDescription
         {
             BlendAttachments = [GpuBlendAttachment.OverrideBlend],

@@ -175,11 +175,14 @@ public sealed partial class D3D11FxcValidationTests
     static IEnumerable<(string Type, string Semantic, bool Flat)> HlslVaryings(string hlsl, string structure)
     {
         Match declaration = ReadHlslStruct(hlsl, structure);
-        return Regex.Matches(declaration.Groups["members"].Value,
-                @"\b(?:(?<flat>nointerpolation)\s+)?(?<type>\w+)\s+\w+\s*:\s*(?<semantic>\w+)\s*;")
+        return HlslFields(declaration.Groups["members"].Value, ";");
+    }
+
+    static IEnumerable<(string Type, string Semantic, bool Flat)> HlslFields(string declarations, string delimiter)
+        => Regex.Matches(declarations,
+                @"\b(?:(?<flat>nointerpolation)\s+)?(?<type>\w+)\s+\w+\s*:\s*(?<semantic>\w+)\s*" + delimiter)
             .Select(field => (field.Groups["type"].Value, field.Groups["semantic"].Value.ToUpperInvariant(),
                 field.Groups["flat"].Success));
-    }
 
     static Match ReadHlslStruct(string hlsl, string structure)
     {
@@ -191,7 +194,7 @@ public sealed partial class D3D11FxcValidationTests
     static Match EntrySignature(GpuShaderStageCode stage)
     {
         var entry = Regex.Match(stage.Hlsl,
-            $@"\b(?<output>\w+)\s+{Regex.Escape(stage.EntryPoint)}\(\s*(?<input>\w+)\s+\w+(?:\s*:\s*(?<semantic>\w+)\s*\))?");
+            $@"\b(?<output>\w+)\s+{Regex.Escape(stage.EntryPoint)}\((?<parameters>\s*(?<input>\w+)\s+\w+(?:\s*:\s*(?<semantic>\w+))?[^)]*)\)");
         Assert.True(entry.Success);
         return entry;
     }

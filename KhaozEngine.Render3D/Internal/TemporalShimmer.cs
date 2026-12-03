@@ -1,9 +1,6 @@
 namespace KhaozEngine.Render3D.Internal;
 
-/// <summary>
-/// The C# mirror of the resolve's shimmer record (<see cref="ShaderSources.TemporalShimmerGlsl"/>), a per-pixel
-/// exponential average of this frame's luma less its reprojected history (drift) and of its size (swing).
-/// </summary>
+/// <summary>Mirrors the bundled shimmer record's per-pixel exponential averages of signed luma drift and absolute swing.</summary>
 internal static class TemporalShimmer
 {
     /// <summary>The rate drift and swing average at for a display <paramref name="displayOverInternal"/> times the

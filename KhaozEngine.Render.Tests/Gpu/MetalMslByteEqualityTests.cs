@@ -89,7 +89,7 @@ namespace KhaozEngine.Tests.Gpu
                 if (!pinned.TryGetValue(key, out string? want))
                 {
                     problems.Add($"  {key}: not in the table. A program was added to "
-                        + $"{nameof(ShippedShaderPrograms)} without a bake.");
+                        + "the legacy shader corpus without a bake.");
                 }
                 else if (!string.Equals(want, hash, StringComparison.Ordinal))
                 {
@@ -101,7 +101,7 @@ namespace KhaozEngine.Tests.Gpu
                          .OrderBy(k => k, StringComparer.Ordinal))
             {
                 problems.Add($"  {orphan}: in the table but no longer emitted. A program was removed from "
-                    + $"{nameof(ShippedShaderPrograms)} without a bake.");
+                    + "the legacy shader corpus without a bake.");
             }
 
             Assert.True(problems.Count == 0,
@@ -158,7 +158,7 @@ namespace KhaozEngine.Tests.Gpu
         static Dictionary<string, string> EmitEverything()
         {
             var emitted = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
             {
                 CrossCompiledPair pair = PairMsl(program);
                 emitted[program.Name + ".vertex"] = Sha256(pair.VertexSource);
@@ -202,7 +202,7 @@ namespace KhaozEngine.Tests.Gpu
             string name = key[..dot];
             string stage = key[(dot + 1)..];
 
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
+            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
             {
                 if (!string.Equals(program.Name, name, StringComparison.Ordinal)) continue;
                 CrossCompiledPair pair = PairMsl(program);

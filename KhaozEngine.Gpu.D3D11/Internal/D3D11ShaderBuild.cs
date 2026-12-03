@@ -151,8 +151,9 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             string key, string label, string entryPoint = D3D11ShaderProfile.EntryPoint)
         {
             byte[] dxbc;
-            using (D3D11ShaderCompileDiagnostics.MeasureCompile(key, label, stage, hlsl))
-                dxbc = D3D11Fxc.Compile(hlsl, D3D11ShaderProfile.For(stage), flags, label, entryPoint);
+            string profile = D3D11ShaderProfile.For(stage);
+            using (D3D11ShaderCompileDiagnostics.MeasureCompile(key, label, stage, hlsl, profile, flags, entryPoint))
+                dxbc = D3D11Fxc.Compile(hlsl, profile, flags, label, entryPoint);
             cache?.TryWrite(key, dxbc);   // best effort by contract: a cache that cannot be written is a slower start
             return dxbc;
         }

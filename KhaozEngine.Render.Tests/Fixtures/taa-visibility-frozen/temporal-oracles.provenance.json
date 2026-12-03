@@ -1,0 +1,285 @@
+{
+  "Compiler": {
+    "Toolchain": "Silk.NET.Shaderc;assembly=2.23.0.0;package=2.23.0\u002B94605142f7b7bd6e69c9201e8e721d245c69eb7e|Silk.NET.SPIRV.Cross;assembly=2.23.0.0;package=2.23.0\u002B94605142f7b7bd6e69c9201e8e721d245c69eb7e",
+    "Runtime": "osx-arm64",
+    "ShadercBinarySha256": "1a4b2d850e6d967346565ae3c5c5a3d60e543eccd5d643543ce7572312e50965",
+    "SpirvCrossBinarySha256": "071c4ef2a38c5fd78ccdda419cb79ec4fded6f85ed3bdeeae5bb09c3401eb093",
+    "SpirvOptions": "shaderc/spirv;debug=0;opt=Performance;env=Vulkan.4194304;spirv=Shaderc10;macros=0;entryPoint=main",
+    "MetalOptions": "spirv-cross/msl;fixClipSpaceZ=0;invertVertexOutputY=0;normalizeResourceNames=0;specializations=0;indices=authored;discard=terminate",
+    "HlslOptions": "spirv-cross/hlsl;fixClipSpaceZ=0;invertVertexOutputY=0;normalizeResourceNames=0;specializations=0;registers=perFile"
+  },
+  "PayloadSha256": "04fbb1de4c827e6eeaac8867446a06c2976382210f8c78b04d7f7bd3fd171cde",
+  "VertexSourceSha256": "200d1a8ddb3dfa81b0ada11cea535a3989f232ba30814a2f37a23454df4f326d",
+  "Fragments": [
+    {
+      "Id": "temporalFrozen.decision",
+      "Variant": "",
+      "SourceSha256": "fc4887991850bd6dd7441b6570e0051fe93c0242ddd836e50d0ca7b061f504af",
+      "MetalSourceSha256": "fc4887991850bd6dd7441b6570e0051fe93c0242ddd836e50d0ca7b061f504af"
+    },
+    {
+      "Id": "temporalFrozen.prepare",
+      "Variant": "",
+      "SourceSha256": "81e0144e8741fafcbe5969c8bfc4d8346280f5a7793bd0a52d048a09aa8b6061",
+      "MetalSourceSha256": "81e0144e8741fafcbe5969c8bfc4d8346280f5a7793bd0a52d048a09aa8b6061"
+    },
+    {
+      "Id": "temporalFrozen.depth-store",
+      "Variant": "",
+      "SourceSha256": "9a6ae3c990f3c3982aa036c679fecd7a078aae2316b8c61f86f5149d7a75969e",
+      "MetalSourceSha256": "9a6ae3c990f3c3982aa036c679fecd7a078aae2316b8c61f86f5149d7a75969e"
+    },
+    {
+      "Id": "temporalFrozen.resolve",
+      "Variant": "d-full",
+      "SourceSha256": "1b9297b40e9897c7882ab9d3359048f934ad461876f1383913f1f074386e7c47",
+      "MetalSourceSha256": "1b9297b40e9897c7882ab9d3359048f934ad461876f1383913f1f074386e7c47"
+    },
+    {
+      "Id": "temporalFrozen.resolve",
+      "Variant": "d-floor-full",
+      "SourceSha256": "225bc12399b20da25558673ebfd9e45e9cde44a75eee96f918566e6e7c968e49",
+      "MetalSourceSha256": "225bc12399b20da25558673ebfd9e45e9cde44a75eee96f918566e6e7c968e49"
+    },
+    {
+      "Id": "temporalFrozen.resolve",
+      "Variant": "d-half",
+      "SourceSha256": "ea014b5ca452bd39af9778e31f1a379958b829a21a0c9d40bff6a187cf5fb64f",
+      "MetalSourceSha256": "ea014b5ca452bd39af9778e31f1a379958b829a21a0c9d40bff6a187cf5fb64f"
+    },
+    {
+      "Id": "temporalFrozen.resolve",
+      "Variant": "d-floor-half",
+      "SourceSha256": "ab80be5bd1d0099989173366d7387d11cebe8a20388ddbb7b6884792d46ad996",
+      "MetalSourceSha256": "ab80be5bd1d0099989173366d7387d11cebe8a20388ddbb7b6884792d46ad996"
+    },
+    {
+      "Id": "temporalFrozen.resolve",
+      "Variant": "d-prime-full",
+      "SourceSha256": "be4bd7dc5343762ade0bb45cc4d0a56ecd2d4be9356a94349f10a2edee3f9768",
+      "MetalSourceSha256": "be4bd7dc5343762ade0bb45cc4d0a56ecd2d4be9356a94349f10a2edee3f9768"
+    },
+    {
+      "Id": "temporalFrozen.resolve",
+      "Variant": "d-prime-floor-full",
+      "SourceSha256": "a1ac67b6ab7279918fac26a031c32a86bdeb6d39efc8c72e18f8f3824a8cd180",
+      "MetalSourceSha256": "a1ac67b6ab7279918fac26a031c32a86bdeb6d39efc8c72e18f8f3824a8cd180"
+    },
+    {
+      "Id": "temporalFrozen.resolve",
+      "Variant": "d-prime-never-release-full",
+      "SourceSha256": "f101a68fadbb875335a172211506dd6a7853196279f1e144a53132fa3fdb6260",
+      "MetalSourceSha256": "f101a68fadbb875335a172211506dd6a7853196279f1e144a53132fa3fdb6260"
+    },
+    {
+      "Id": "temporalFrozen.resolve",
+      "Variant": "d-prime-floor-never-release-full",
+      "SourceSha256": "0fbb8d8f420f286ce2b3af0646d4c36837f0b1228e29c97ca94bd10af24e03d3",
+      "MetalSourceSha256": "0fbb8d8f420f286ce2b3af0646d4c36837f0b1228e29c97ca94bd10af24e03d3"
+    },
+    {
+      "Id": "temporalFrozen.resolve",
+      "Variant": "d-prime-half",
+      "SourceSha256": "b860f7fe3069e98725779093fa02ca2fab1c194a90a9891f295106b5fe72cdeb",
+      "MetalSourceSha256": "b860f7fe3069e98725779093fa02ca2fab1c194a90a9891f295106b5fe72cdeb"
+    },
+    {
+      "Id": "temporalFrozen.resolve",
+      "Variant": "d-prime-floor-half",
+      "SourceSha256": "96df37809a7ce2ca3ff6fdb98f02ea320f545d21976202f9e43fb29884f3f329",
+      "MetalSourceSha256": "96df37809a7ce2ca3ff6fdb98f02ea320f545d21976202f9e43fb29884f3f329"
+    },
+    {
+      "Id": "temporalFrozen.resolve",
+      "Variant": "d-prime-never-release-half",
+      "SourceSha256": "57187370c43e0582864fed517f9164510491c3b9c059fac46aa097f139053b7d",
+      "MetalSourceSha256": "57187370c43e0582864fed517f9164510491c3b9c059fac46aa097f139053b7d"
+    },
+    {
+      "Id": "temporalFrozen.resolve",
+      "Variant": "d-prime-floor-never-release-half",
+      "SourceSha256": "fa4e148796c0e788b1cd7a5b9797eeb7cd85f3a4c10d5eb83f91b3acb1a174d2",
+      "MetalSourceSha256": "fa4e148796c0e788b1cd7a5b9797eeb7cd85f3a4c10d5eb83f91b3acb1a174d2"
+    },
+    {
+      "Id": "temporalFrozen.accumulate",
+      "Variant": "d-full",
+      "SourceSha256": "7faa5e7e995b231ee7756b8e45387306fb8d6dd0a0de3414a02be8b2fadf93f8",
+      "MetalSourceSha256": "7faa5e7e995b231ee7756b8e45387306fb8d6dd0a0de3414a02be8b2fadf93f8"
+    },
+    {
+      "Id": "temporalFrozen.accumulate",
+      "Variant": "d-floor-full",
+      "SourceSha256": "d61a48d23b8eb1b1256e41022d45caf3f05f66ff86c3cff7441c56ba460ac554",
+      "MetalSourceSha256": "d61a48d23b8eb1b1256e41022d45caf3f05f66ff86c3cff7441c56ba460ac554"
+    },
+    {
+      "Id": "temporalFrozen.accumulate",
+      "Variant": "d-half",
+      "SourceSha256": "34d7149f0fb54c85a5dd7aa4147d94e15b3820412c80a4660c15fa96bb87e216",
+      "MetalSourceSha256": "34d7149f0fb54c85a5dd7aa4147d94e15b3820412c80a4660c15fa96bb87e216"
+    },
+    {
+      "Id": "temporalFrozen.accumulate",
+      "Variant": "d-floor-half",
+      "SourceSha256": "2f33c59ff4d66a75b85377e1ee1a13c3faa171502250a2abe4952900207d6e11",
+      "MetalSourceSha256": "2f33c59ff4d66a75b85377e1ee1a13c3faa171502250a2abe4952900207d6e11"
+    },
+    {
+      "Id": "temporalFrozen.accumulate",
+      "Variant": "d-prime-full",
+      "SourceSha256": "452b46f0ca6f4c503bec17b97cae7718b4fb0c736a37113d12a9b1942772c468",
+      "MetalSourceSha256": "452b46f0ca6f4c503bec17b97cae7718b4fb0c736a37113d12a9b1942772c468"
+    },
+    {
+      "Id": "temporalFrozen.accumulate",
+      "Variant": "d-prime-floor-full",
+      "SourceSha256": "82912215733d241fee8db97a71241c8b43d6b2d8838ab26b3e959c33ca2e93fb",
+      "MetalSourceSha256": "82912215733d241fee8db97a71241c8b43d6b2d8838ab26b3e959c33ca2e93fb"
+    },
+    {
+      "Id": "temporalFrozen.accumulate",
+      "Variant": "d-prime-never-release-full",
+      "SourceSha256": "697607925474e389777bc0509d5caccef138dce93ee159fe9b6f2cfd9a1d785e",
+      "MetalSourceSha256": "697607925474e389777bc0509d5caccef138dce93ee159fe9b6f2cfd9a1d785e"
+    },
+    {
+      "Id": "temporalFrozen.accumulate",
+      "Variant": "d-prime-floor-never-release-full",
+      "SourceSha256": "af1e7e250bbf10823b04c341712c3149ce9a0a1cf8f2339f2ad30e60bf58634a",
+      "MetalSourceSha256": "af1e7e250bbf10823b04c341712c3149ce9a0a1cf8f2339f2ad30e60bf58634a"
+    },
+    {
+      "Id": "temporalFrozen.accumulate",
+      "Variant": "d-prime-half",
+      "SourceSha256": "7be431002249c8f76452aff50c5af8254d43e8940b3e84681808395661dbf7b9",
+      "MetalSourceSha256": "7be431002249c8f76452aff50c5af8254d43e8940b3e84681808395661dbf7b9"
+    },
+    {
+      "Id": "temporalFrozen.accumulate",
+      "Variant": "d-prime-floor-half",
+      "SourceSha256": "648f032c9abe8503e4123bbf665ad4390cae783488c100d792e113f2020f4216",
+      "MetalSourceSha256": "648f032c9abe8503e4123bbf665ad4390cae783488c100d792e113f2020f4216"
+    },
+    {
+      "Id": "temporalFrozen.accumulate",
+      "Variant": "d-prime-never-release-half",
+      "SourceSha256": "1871126f254764257934fbaa5f8e723b8318091ec7060f082b1cab6de6ea8508",
+      "MetalSourceSha256": "1871126f254764257934fbaa5f8e723b8318091ec7060f082b1cab6de6ea8508"
+    },
+    {
+      "Id": "temporalFrozen.accumulate",
+      "Variant": "d-prime-floor-never-release-half",
+      "SourceSha256": "94879c6ec06e86d9279192fc686afe2cba1b9306bb94ba319ead93c089560492",
+      "MetalSourceSha256": "94879c6ec06e86d9279192fc686afe2cba1b9306bb94ba319ead93c089560492"
+    },
+    {
+      "Id": "temporalFrozen.accumulate-display",
+      "Variant": "d-full",
+      "SourceSha256": "90c0fb2f522042362ce0d75758fb4edc8ebc2cfc35bdf1888dc2bb9a07bffbfa",
+      "MetalSourceSha256": "90c0fb2f522042362ce0d75758fb4edc8ebc2cfc35bdf1888dc2bb9a07bffbfa"
+    },
+    {
+      "Id": "temporalFrozen.accumulate-display",
+      "Variant": "d-floor-full",
+      "SourceSha256": "9e873789767253d7dc98d77de3b0f429f0b1067f2b072f5bf88e8d93b192e131",
+      "MetalSourceSha256": "9e873789767253d7dc98d77de3b0f429f0b1067f2b072f5bf88e8d93b192e131"
+    },
+    {
+      "Id": "temporalFrozen.accumulate-display",
+      "Variant": "d-half",
+      "SourceSha256": "717433bef068794c7cb6d0c69f02851e9cfafc0d56bb62e7a34956dc510e6fa5",
+      "MetalSourceSha256": "717433bef068794c7cb6d0c69f02851e9cfafc0d56bb62e7a34956dc510e6fa5"
+    },
+    {
+      "Id": "temporalFrozen.accumulate-display",
+      "Variant": "d-floor-half",
+      "SourceSha256": "d1534ce81a96587172247dcb1e1ebef8b91233abd02a6dbdd1c5aa6f51843461",
+      "MetalSourceSha256": "d1534ce81a96587172247dcb1e1ebef8b91233abd02a6dbdd1c5aa6f51843461"
+    },
+    {
+      "Id": "temporalFrozen.accumulate-display",
+      "Variant": "d-prime-full",
+      "SourceSha256": "efb2d9c35b125d55df645c0e51883536f8d0643253194cb5f7eb8ae7ea85748f",
+      "MetalSourceSha256": "efb2d9c35b125d55df645c0e51883536f8d0643253194cb5f7eb8ae7ea85748f"
+    },
+    {
+      "Id": "temporalFrozen.accumulate-display",
+      "Variant": "d-prime-floor-full",
+      "SourceSha256": "96e21adfacd0d701fb32c566f8c7fdf100a311dc2a29997dd15fc45d29ba1618",
+      "MetalSourceSha256": "96e21adfacd0d701fb32c566f8c7fdf100a311dc2a29997dd15fc45d29ba1618"
+    },
+    {
+      "Id": "temporalFrozen.accumulate-display",
+      "Variant": "d-prime-never-release-full",
+      "SourceSha256": "0031028314070429f68d07966001c8495806026272e5e4dbe08955db9cc5d3b5",
+      "MetalSourceSha256": "0031028314070429f68d07966001c8495806026272e5e4dbe08955db9cc5d3b5"
+    },
+    {
+      "Id": "temporalFrozen.accumulate-display",
+      "Variant": "d-prime-floor-never-release-full",
+      "SourceSha256": "8ace3056eb4efef5102eb29be5c8d6d355f26c64646dbf58f013504634cca0be",
+      "MetalSourceSha256": "8ace3056eb4efef5102eb29be5c8d6d355f26c64646dbf58f013504634cca0be"
+    },
+    {
+      "Id": "temporalFrozen.accumulate-display",
+      "Variant": "d-prime-half",
+      "SourceSha256": "62ec783827780f0ed12f1326e0489e58dfcb2a8c40f47adb92e71ff7f33f1fd2",
+      "MetalSourceSha256": "62ec783827780f0ed12f1326e0489e58dfcb2a8c40f47adb92e71ff7f33f1fd2"
+    },
+    {
+      "Id": "temporalFrozen.accumulate-display",
+      "Variant": "d-prime-floor-half",
+      "SourceSha256": "597af67e799de3f44cbe030829235baaf8e30aa3aa050a1da2473d6a352fae20",
+      "MetalSourceSha256": "597af67e799de3f44cbe030829235baaf8e30aa3aa050a1da2473d6a352fae20"
+    },
+    {
+      "Id": "temporalFrozen.accumulate-display",
+      "Variant": "d-prime-never-release-half",
+      "SourceSha256": "4e4a58a2d25c593b22f594d2a4b3afef0ec69dbce670d4d3a6d52331916db373",
+      "MetalSourceSha256": "4e4a58a2d25c593b22f594d2a4b3afef0ec69dbce670d4d3a6d52331916db373"
+    },
+    {
+      "Id": "temporalFrozen.accumulate-display",
+      "Variant": "d-prime-floor-never-release-half",
+      "SourceSha256": "3bf913b900cb63200a5278033f28ce38b3ac66d3ea5c306d76c2af2d8083d5c7",
+      "MetalSourceSha256": "3bf913b900cb63200a5278033f28ce38b3ac66d3ea5c306d76c2af2d8083d5c7"
+    },
+    {
+      "Id": "temporalFrozen.fine-classify",
+      "Variant": "full",
+      "SourceSha256": "5240b7e3c6435e6b45bf685b5b438a1d0193e2e627c23059eb68ac577408c152",
+      "MetalSourceSha256": "b741b8e79546350a3fc3ddb0cac57d93f0600810902b5d418afd9986527631be"
+    },
+    {
+      "Id": "temporalFrozen.fine-classify",
+      "Variant": "half",
+      "SourceSha256": "30fd4288544d2e02d7e575f04b8afa50de4f1ebf3040da3ba0ef06eb41bc7b01",
+      "MetalSourceSha256": "55bcefda5e52b097ff90f9f14c7f18bf245251a5a0d2f4e5a1bb9daf778ab72b"
+    },
+    {
+      "Id": "temporalFrozen.fine-resolve",
+      "Variant": "full",
+      "SourceSha256": "b49c1472bd599a99bf1bffee5c76c417e4d81d3e1864d30948ec65a7d7abb6aa",
+      "MetalSourceSha256": "c29a0f247682d7a669ef6633b8bfaebcfba0b327e6842c540568bbd848f87247"
+    },
+    {
+      "Id": "temporalFrozen.fine-resolve",
+      "Variant": "half",
+      "SourceSha256": "0724a41700a8c82b0931d7e0aa2a0b322d51b4ffa381d147110921b3164687d7",
+      "MetalSourceSha256": "8fc4ba4fc5b82b38c3930e9957b7360ddee8a146d6545d2a38b520acf12e73cd"
+    },
+    {
+      "Id": "temporalFrozen.fine-update",
+      "Variant": "",
+      "SourceSha256": "f00ddf16d3fd5cc40f582170cc643b68962ea95d7973fc91a2420a93587b4586",
+      "MetalSourceSha256": "f00ddf16d3fd5cc40f582170cc643b68962ea95d7973fc91a2420a93587b4586"
+    },
+    {
+      "Id": "temporalFrozen.fine-depth-store",
+      "Variant": "",
+      "SourceSha256": "9a6ae3c990f3c3982aa036c679fecd7a078aae2316b8c61f86f5149d7a75969e",
+      "MetalSourceSha256": "9a6ae3c990f3c3982aa036c679fecd7a078aae2316b8c61f86f5149d7a75969e"
+    }
+  ]
+}

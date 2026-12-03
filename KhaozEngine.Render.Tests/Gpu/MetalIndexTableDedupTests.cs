@@ -5,6 +5,7 @@ using System.Text;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -51,12 +52,10 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void TwoBuildsOfOneProgram_ShareOneTableThroughTheCache()
         {
-            ShippedGraphicsProgram program = ShippedShaderPrograms.GraphicsPrograms().First();
+            var program = Render3DShaderBundle.Get("temporal.resolve", "checked");
 
-            MetalShaderIndexTable first = MetalShaderBuild.Pair(
-                program.VertexGlsl, program.FragmentGlsl, null, program.Name).Table;
-            MetalShaderIndexTable second = MetalShaderBuild.Pair(
-                program.VertexGlsl, program.FragmentGlsl, null, program.Name).Table;
+            MetalShaderIndexTable first = MetalBundledProgram.Msl(program).Table;
+            MetalShaderIndexTable second = MetalBundledProgram.Msl(program).Table;
 
             // WITHOUT THE CACHE THE COMPARISON IS NEVER EQUAL. This is the incumbent's behaviour stated as a
             // measurement rather than as a claim: same program, same emission, two objects.
@@ -266,11 +265,8 @@ namespace KhaozEngine.Tests.Gpu
 
         static IEnumerable<(string Name, MetalShaderIndexTable Table)> ShippedTables()
         {
-            foreach (ShippedGraphicsProgram program in ShippedShaderPrograms.GraphicsPrograms())
-            {
-                yield return (program.Name,
-                    MetalShaderBuild.Pair(program.VertexGlsl, program.FragmentGlsl, null, program.Name).Table);
-            }
+            foreach (var program in MetalGraphicsCorpus.CurrentPrograms())
+                yield return (program.Name, program.Program.Table);
 
             foreach (var (assembly, program) in ShippedShaderBundles.ComputeEntries())
                 yield return ($"{assembly}:{program.Id}:{program.Variant}", MetalBundledProgram.Msl(program).Table);

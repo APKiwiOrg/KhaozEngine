@@ -2087,8 +2087,8 @@ resource wrapper disposed after the device no-ops instead of calling into freed 
 compiled at build time ([SHADERS.md](SHADERS.md)), one family at a time. Bundled programs reach the backend
 through `CreateShaders(GpuShaderProgram)` or `CreateComputeShader(GpuComputeProgram)`. Vulkan loads bundled
 SPIR-V, Metal compiles bundled MSL and Direct3D 11 hands bundled HLSL to FXC. The backends read the
-bundle's binding table and use its validated workgroup dimensions for compute. The managed backends
-apply the bundle's [precise compute policy](SHADERS.md#precise-compute-math) at native compilation.
+bundle's binding table and use its validated workgroup dimensions for compute. Both Vulkan providers,
+Metal and Direct3D 11 apply the bundle's [precise compute policy](SHADERS.md#precise-compute-math) at native compilation.
 The remaining GLSL programs use the runtime toolchain above, including `HlslRegisterRemap` and
 `MslIndexRemap`. When the last family moves, `Silk.NET.Shaderc` and
 `Silk.NET.SPIRV.Cross` leave `KhaozEngine.Gpu` and no backend changes, because none of them ever referenced

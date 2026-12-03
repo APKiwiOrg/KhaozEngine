@@ -795,12 +795,11 @@ validated workgroup dimensions. Factories implement or forward the creation meth
 Inherited factory defaults throw `GpuCompiledShaderUnsupportedException`, derived from
 `NotSupportedException`, with `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`.
 
-- Vulkan hands each stage's effective SPIR-V to `vkCreateShaderModule` through the device's shared module cache,
-  so two programs with the same effective stage bytes share one module. The entry point is `main` because
-  slangc names every SPIR-V entry point `main` unless `-fvk-use-entrypoint-name` is passed, and the build step
-  never passes it.
-  Default compute loads the validated module byte for byte. Managed Vulkan declares float controls before
-  creating a precise compute module. The shader reports the program's X, Y and Z workgroup sizes and the
+- Vulkan hands each stage's effective SPIR-V to `vkCreateShaderModule` through the device's shared module cache.
+  slangc names each SPIR-V entry point `main` unless `-fvk-use-entrypoint-name` is passed, and the build
+  step omits that option.
+  Default compute loads the validated module byte for byte. Both Vulkan providers declare float controls
+  before creating a precise compute module. The shader reports the program's X, Y and Z workgroup sizes and the
   device retains the module until teardown. Compute pipeline creation checks the program's bindings against
   the declared layouts before obtaining the native pipeline layout.
 - Metal compiles each stage's bundled MSL at runtime with `newLibraryWithSource`, under the same pinned options
@@ -979,10 +978,9 @@ A manifest program with `"computePreciseMath": true` compiles its compute stage 
 `GpuComputeProgram.PreciseMath` alongside the reflected workgroup dimensions and binding table.
 An omitted manifest flag keeps the default compile settings.
 
-- Managed Vulkan declares `SignedZeroInfNanPreserve 32` before module creation. It refuses a precise
-  compute program with `GpuShaderPolicyUnsupportedException`, reason `FloatControlsUnavailable` and
-  stage `Compute` when the device lacks binary32 float controls. The C++ Vulkan candidate currently
-  refuses precise compute with the same exception and stage and reason `PreciseMathUnavailable`.
+- Both Vulkan providers declare `SignedZeroInfNanPreserve 32` before module creation. When the selected
+  device lacks binary32 float controls, they refuse a precise compute program with
+  `GpuShaderPolicyUnsupportedException`, reason `FloatControlsUnavailable` and stage `Compute`.
 - Metal compiles the bundled MSL with fast math off for a precise compute stage. It uses the stored
   entry point and canonical Metal binding table, with the workgroup dimensions from the bundle.
 - Direct3D 11 compiles the bundled HLSL at `cs_5_0` with FXC `IeeeStrictness` for a precise compute
@@ -992,10 +990,11 @@ An omitted manifest flag keeps the default compile settings.
 
 The construction identity of a pipeline built from a program records the bundled source in place of GLSL.
 Vulkan records the bundled SPIR-V (`khaozengine.bundle-spirv/1`) as the source, the SPIR-V handed to the
-driver (`spirv.bytes/1`) as the artifact, and the program id and variant in the compiler flags. The
-per-device module cache keys on the bytes passed to the driver, including declared float controls for
-precise compute. A bundled compute pipeline records one `compute` stage with entry point `main` and all
-three workgroup dimensions.
+driver (`spirv.bytes/1`) as the artifact. Managed Vulkan includes the program id and variant in its
+compiler flags. The per-device module cache keys on the bytes passed to the driver, including declared
+float controls for precise compute. The candidate also keys on the entry point and precision flag.
+A bundled compute pipeline records a `compute` stage with entry point `main` and all three workgroup
+dimensions. Its code-generation digest records the applied precision policy.
 
 On Metal each stage's source digest is its bundled MSL (`khaozengine.bundle-msl/1`), the code-generation options
 are `frontend=khaozengine.shader-bundle/1` and the `msl.compile` pin, including the effective fast math

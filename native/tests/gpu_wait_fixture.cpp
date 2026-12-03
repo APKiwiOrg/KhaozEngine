@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <new>
 #include <span>
@@ -174,6 +175,7 @@ struct shader_modes {
     uint32_t precise;
 };
 shader_modes shader_modes_seen{};
+std::vector<uint32_t> compute_shader_words;
 gpu_fixture_pipeline_info last_pipeline{};
 gpu_fixture_depth_rendering last_depth_rendering{};
 gpu_fixture_attachment_initialization last_attachment_initialization{};
@@ -541,6 +543,7 @@ void record_shader_modes(const VkShaderModuleCreateInfo& desc) {
     const std::span words{desc.pCode, desc.codeSize / sizeof(uint32_t)};
     constexpr uint32_t execution_model_vertex = 0;
     constexpr uint32_t execution_model_fragment = 4;
+    constexpr uint32_t execution_model_compute = 5;
     uint32_t entry{};
     uint32_t stage{};
     for (size_t offset = 5; offset < words.size();) {
@@ -555,6 +558,10 @@ void record_shader_modes(const VkShaderModuleCreateInfo& desc) {
                 stage = static_cast<uint32_t>(VK_SHADER_STAGE_VERTEX_BIT);
             else if (model == execution_model_fragment)
                 stage = static_cast<uint32_t>(VK_SHADER_STAGE_FRAGMENT_BIT);
+            else if (model == execution_model_compute) {
+                stage = khaoz::gpu::abi_u32(VK_SHADER_STAGE_COMPUTE_BIT);
+                compute_shader_words.assign(words.begin(), words.end());
+            }
             entry = words[offset + 2];
             shader_modes_seen.observed |= stage;
         }
@@ -1397,6 +1404,7 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::observe_shader_modes:
         shader_modes_seen = {};
+        compute_shader_words.clear();
         observe_shader_modes = true;
         break;
     case gpu_fixture_command::hold_descriptor_allocation:
@@ -1679,6 +1687,14 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_last_buffer_w
 extern "C" __attribute__((visibility("default"))) void gpu_fixture_shader_modes(shader_modes* modes) {
     std::lock_guard lock(control);
     *modes = shader_modes_seen;
+}
+
+extern "C" __attribute__((visibility("default"))) size_t gpu_fixture_compute_module(uint8_t* bytes, size_t capacity) {
+    std::lock_guard lock(control);
+    const size_t size = compute_shader_words.size() * sizeof(uint32_t);
+    if (size != 0 && bytes != nullptr && capacity >= size)
+        std::memcpy(bytes, compute_shader_words.data(), size);
+    return size;
 }
 
 extern "C" __attribute__((visibility("default"))) void gpu_fixture_last_pipeline(gpu_fixture_pipeline_info* info) {

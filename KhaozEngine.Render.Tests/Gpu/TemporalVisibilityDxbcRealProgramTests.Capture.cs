@@ -22,11 +22,29 @@ public sealed partial class TemporalVisibilityDxbcRealProgramTests
         GpuShaderProgram program = TemporalDxbcCapture.Program(programId, variant);
         string path = TemporalDxbcCapture.FragmentPath(programId, variant);
         Assert.True(File.Exists(path + ".dxbc.gz"), path);
-        Assert.Equal(TemporalDxbcCapture.Hash(program.Fragment.Hlsl), File.ReadAllText(path + ".hlsl.sha256").Trim());
         string listing = TemporalDxbcCapture.LoadFragment(programId, variant);
+        Assert.True(TemporalDxbcCapture.MatchesCapture(program, listing), path);
         if (TemporalActiveDxbcChains.Covers(program))
             output.WriteLine($"Unclassified position chains for {programId}/{variant}: {string.Join(", ", TemporalVisibilityDxbc.Unread(listing))}");
         RequireActiveShape(program, listing);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ListingMustBeTheCompleteCaptureEvenWithTheCorrectHlslCompanion(bool substitute)
+    {
+        var program = TemporalDxbcCapture.Program("temporal.depth-visibility-store", "");
+        string listing = TemporalDxbcCapture.LoadFragment(program.Id, program.Variant);
+        string changed = "ps_5_0";
+        if (substitute)
+        {
+            string other = TemporalDxbcCapture.LoadFragment("temporal.depth-store", "");
+            changed = other + new string('\n', listing.Count(c => c == '\n') - other.Count(c => c == '\n'));
+        }
+        Assert.Empty(TemporalActiveDxbc.Inspect(program, changed));
+        Assert.True(TemporalDxbcCapture.MatchesCapture(program, listing));
+        Assert.False(TemporalDxbcCapture.MatchesCapture(program, changed));
     }
 
     internal static void RequireActiveShape(GpuShaderProgram program, string listing)
@@ -48,6 +66,8 @@ public sealed partial class TemporalVisibilityDxbcRealProgramTests
             .Append(("temporalVisibilityProbe.decisionSlow", ""));
         var captured = TemporalDxbcCapture.Roster().ToArray();
         Assert.Equal(expected.Order(), captured.Order());
+        Assert.Equal(captured.Select(key => Path.GetFileName(TemporalDxbcCapture.FragmentPath(key.ProgramId, key.Variant))).Order(),
+            TemporalDxbcCapture.CapturedFragments.Order());
 
         var nativeSignatures = D3D11FxcValidationTests.TemporalSignatures()
             .Select(row => ((string)row[0], (string)row[1])).ToHashSet();

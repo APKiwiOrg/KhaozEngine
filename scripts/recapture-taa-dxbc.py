@@ -31,6 +31,7 @@ END = re.compile(rf"TAADXBCEND\|{KEY}\|(\d+)\|{DIGEST}")
 MARKER = re.compile(r"(?:^|\s)(TAAHLSL|TAADXBC|TAADXBCEND)\|")
 STAGES = {"vertex": ("vs_5_0", "vertexMain"), "fragment": ("ps_5_0", "fragmentMain")}
 OPTIMIZED_FLAGS = "00008000"
+MANIFEST = FIXTURES / "capture.json"
 
 
 def gh(*args):
@@ -130,6 +131,17 @@ def compare(blocks):
     return changed
 
 
+def capture_manifest(blocks):
+    rows = {}
+    for (program, variant, stage), (text, source_hash) in sorted(blocks.items()):
+        stem = f"{program}.{variant if variant != '-' else 'default'}.{stage}"
+        profile, entry = STAGES[stage]
+        rows[stem] = dict(profile=profile, entry=entry, flags=OPTIMIZED_FLAGS,
+                          hlslSha256=source_hash, listingSha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                          lines=text.count("\n") + 1)
+    return json.dumps(rows, indent=2) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("run_id", help="the cross-platform-gpu run that dumped the listings")
@@ -150,6 +162,11 @@ def main():
             ) as compressed:
                 compressed.write(text.encode("utf-8"))
             pin.write_text(digest + "\n", encoding="utf-8", newline="\n")
+    manifest = capture_manifest(blocks)
+    if not MANIFEST.exists() or MANIFEST.read_text(encoding="utf-8") != manifest:
+        print(f"{'writing' if args.write else 'would change'} {MANIFEST.name}")
+        if args.write:
+            MANIFEST.write_text(manifest, encoding="utf-8", newline="\n")
     print(f"{len(blocks)} listings verified, {len(blocks) - len(changed)} unchanged, "
           f"{len(changed)} {'written' if args.write else 'would change'}")
 

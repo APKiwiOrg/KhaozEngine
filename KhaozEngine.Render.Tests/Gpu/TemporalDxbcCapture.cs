@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 
@@ -12,6 +13,12 @@ namespace KhaozEngine.Tests.Gpu;
 
 internal static class TemporalDxbcCapture
 {
+    sealed record Capture(string Profile, string Entry, string Flags, string HlslSha256, string ListingSha256, int Lines);
+
+    static readonly Lazy<Dictionary<string, Capture>> Captures = new(() =>
+        JsonSerializer.Deserialize<Dictionary<string, Capture>>(File.ReadAllText(Path.Combine(DirectoryPath, "capture.json")),
+            JsonSerializerOptions.Web) ?? throw new InvalidDataException("The temporal capture manifest is empty."));
+
     internal static string DirectoryPath => Path.Combine(AppContext.BaseDirectory, "Fixtures", "taa-visibility-dxbc-active");
 
     internal static IEnumerable<(string ProgramId, string Variant)> Roster()
@@ -32,6 +39,20 @@ internal static class TemporalDxbcCapture
 
     internal static string FragmentPath(string programId, string variant)
         => Path.Combine(DirectoryPath, $"{programId}.{(variant.Length == 0 ? "default" : variant)}.fragment");
+
+    internal static IEnumerable<string> CapturedFragments => Captures.Value.Keys;
+
+    internal static bool MatchesCapture(GpuShaderProgram program, string listing)
+    {
+        string path = FragmentPath(program.Id, program.Variant);
+        string source = Hash(program.Fragment.Hlsl);
+        return Captures.Value.TryGetValue(Path.GetFileName(path), out var capture)
+            && capture.HlslSha256 == source && File.ReadAllText(path + ".hlsl.sha256").Trim() == source
+            && capture.Profile == "ps_5_0" && capture.Entry == program.Fragment.EntryPoint
+            && capture.Flags == "00008000"
+            && listing.Count(character => character == '\n') + 1 == capture.Lines
+            && Hash(listing) == capture.ListingSha256;
+    }
 
     internal static string LoadFragment(string programId, string variant)
     {

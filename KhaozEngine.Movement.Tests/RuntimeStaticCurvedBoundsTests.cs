@@ -18,10 +18,10 @@ public class RuntimeStaticCurvedBoundsTests
     {
         float s = MathF.BitDecrement(1f);
         using var scene = new OrdinaryContactScene(extent: new(new(1, -s, -s), new(3, s, s), 0, 0));
-        long generation = scene.Physics.StaticGeometryGeneration;
+        long generation = ((IPhysicsStaticGeometrySource)scene.Physics).StaticGeometryGeneration;
         RuntimeStaticChange change = Change(capsule, compound);
         Assert.Throws<ArgumentException>(() => scene.Registration.ApplyRuntimeStatics([change]));
-        Assert.Equal(generation, scene.Physics.StaticGeometryGeneration);
+        Assert.Equal(generation, ((IPhysicsStaticGeometrySource)scene.Physics).StaticGeometryGeneration);
         Assert.False(scene.Physics.Raycast(new(2, 2, 0), -Vector3.UnitY, 4, out _));
         using var known = scene.Acquire();
     }

@@ -393,7 +393,7 @@ public class ContactNavigationProofReuseTests(ITestOutputHelper output)
             Assert.True(on.FootprintReuseHits > 0);
             using var proof = fixture.Proof();
             using var group = proof.BeginSource(ContactNavigationReuseFixture.Source());
-            using var outer = fixture.Scene.Physics.AcquireQueryReadLease();
+            using var outer = ((IPhysicsQueryLeaseSource)fixture.Scene.Physics).AcquireQueryReadLease();
             Assert.Throws<InvalidOperationException>(() => proof.TryEdge(fixture.From, fixture.To));
         }
         finally { SupportQueryDiagnostics.Exchange(prior); }

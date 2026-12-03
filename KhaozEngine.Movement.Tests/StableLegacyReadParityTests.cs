@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Movement.Fixtures;
 using Xunit;
 using static KhaozEngine.Tests.Movement.StableLegacyReadScopeTests;
@@ -20,7 +20,7 @@ public sealed class StableLegacyReadParityTests
     [InlineData(0.125f, true)]
     public void FlatAndSlopedCapsulesRetainCanonicalBytesAcrossRebase(float slope, bool rebased)
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         Quaternion rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.Atan(slope));
         StaticHandle floor = world.AddStatic(new BoxShape(new(8, 0.1f, 8)), new Pose(new(0, -0.1f, 0), rotation));
         if (rebased) world.Rebase(new(128, 16, -64));
@@ -75,7 +75,7 @@ public sealed class StableLegacyReadParityTests
     [Fact]
     public void MissingAndPaddedColumnsRetainTheirRefusals()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new(0.4f, 0.1f, 1)), Pose.At(new(-1, -0.1f, 0)));
         using var context = new GroundMoveContext((_, _) => 0, physics: world);
         using var capture = PhysicsNavBake.Capture(context, Options with { MaxX = 0.7f }, _ => 1);

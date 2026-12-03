@@ -1,15 +1,15 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
 internal sealed class FlatArrivalScene : IDisposable, IMovementFlatAnalyticSupportSource, IMovementSupportedAnalyticSupportSource
 {
-    internal BepuPhysicsWorld World { get; } = new(Vector3.Zero);
+    internal IPhysicsWorld World { get; } = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
     internal GroundMoveContext Context { get; }
     internal MoveTuning Tuning => DefaultTuning;
     internal static MoveTuning DefaultTuning => new(4, 6, 0.75f, 20f * MathF.PI / 180f,
@@ -25,9 +25,9 @@ internal sealed class FlatArrivalScene : IDisposable, IMovementFlatAnalyticSuppo
     internal FlatArrivalScene(Func<float, float, float>? height = null,
         Func<float, float, Vector3>? normal = null, IMovementWaterField? water = null,
         bool provenance = true, MovementSurfaceFeature? feature = null, Vector3? origin = null,
-        Action<BepuPhysicsWorld, OrdinaryMovementRegistration.Builder>? install = null,
+        Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? install = null,
         MovementBoundary? boundary = null, OrdinaryMovementExtent? extent = null,
-        Func<BepuPhysicsWorld, IPhysicsWorldQueryView>? movementQueries = null,
+        Func<IPhysicsWorld, IPhysicsWorldQueryView>? movementQueries = null,
         Func<float, float, Vector2>? clampXz = null, float? slope = null,
         float? minimumNormalY = null, Vector2? heightBounds = null)
     {
@@ -44,7 +44,7 @@ internal sealed class FlatArrivalScene : IDisposable, IMovementFlatAnalyticSuppo
         install?.Invoke(World, builder);
         if (origin.HasValue) World.Rebase(origin.Value);
         OrdinaryMovementRegistration registration;
-        using (var lease = World.AcquireQueryReadLease()) registration = builder.Build(lease);
+        using (var lease = ((IPhysicsQueryLeaseSource)World).AcquireQueryReadLease()) registration = builder.Build(lease);
         _suppliedView = movementQueries?.Invoke(World);
         Context = new(_height, _normal, World, clampXz, null, _suppliedView, water, registration,
             boundary ?? MovementBoundary.Rectangle(-20, -20, 20, 20));

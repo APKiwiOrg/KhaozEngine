@@ -276,9 +276,10 @@ In this repository:
   above).
 
 Mark both-backend physics theories with `[Trait("Category", "PhysicsParity")]` and use
-`test-shared/PhysicsBackendWorlds.cs` for Bepu and Jolt rows. Set `KE_NATIVE_PHYSICS=1` only with
-the native physics library staged. Default runs exercise Bepu, and native physics CI adds Jolt
-to the registered parity suites. [Native managed-test staging](../native/README.md#native-backed-managed-tests)
+`test-shared/PhysicsBackendWorlds.cs` for Bepu and Jolt rows. Set `KE_NATIVE_PHYSICS=1` after
+the Release build stages native physics. It adds Jolt rows at discovery, and a Jolt test fails with
+a typed loader refusal if loading the library fails. Runs with the flag unset exercise Bepu.
+[Native managed-test staging](../native/README.md#native-backed-managed-tests)
 
 ## Dependencies and package structure
 
@@ -309,8 +310,11 @@ Run from the repository root:
 ```sh
 mkdir -p local-feed
 sh scripts/build-release-tests.sh KhaozEngine.slnx
-dotnet test KhaozEngine.slnx -c Release --no-build --filter "Category!=LiveSocket&Category!=Diagnostic"
+KE_NATIVE_PHYSICS=1 dotnet test KhaozEngine.slnx -c Release --no-build --filter "Category!=LiveSocket&Category!=Diagnostic"
 ```
+
+The Release wrapper resolves the host native library before building. If it reports a staging
+refusal, omit `KE_NATIVE_PHYSICS` for the build's Bepu test run.
 
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a
@@ -412,7 +416,9 @@ validation. Its dependency map selects Release build roots and the corresponding
 Server and water tests. The Linux job runs convention and doc-version guards even on a prose-only
 change. It shares its build with the selected tests. Both the Linux x64 and macOS ARM64 water legs run on
 full runs and changes that reach the water inputs. A change to ignored prose omits both legs. The
-ARM64 differential has its own native build. The script and hook fixtures run on full runs and
+ARM64 differential uses the osx-arm64 native stage. The Linux and ARM64 physics lanes use same-run
+native artifacts or parts verified by Scope, which schedules a native build when retained parts
+are unavailable. The script and hook fixtures run on full runs and
 changes that reach their inputs. `CI passed` reports the verdict. A main push or nightly can reuse
 a recent compatible full pass
 on the exact tree. A manual Product CI run forces full validation.

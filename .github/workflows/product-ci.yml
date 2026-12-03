@@ -36,6 +36,7 @@ jobs:
       reuse: ${{ steps.plan.outputs.reuse }}
       build: ${{ steps.plan.outputs.build }}
       water: ${{ steps.plan.outputs.water }}
+      physics: ${{ steps.plan.outputs.physics }}
       native: ${{ steps.plan.outputs.native }}
       candidate: ${{ steps.plan.outputs.candidate }}
       native-domains: ${{ steps.native-domains.outputs.domains }}
@@ -67,10 +68,15 @@ jobs:
           TESTED_RUN: ${{ steps.tested.outputs.run-url }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           SCOPE_EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          XDG_CACHE_HOME: ${{ runner.temp }}/scope-native-cache
         run: |
           plan=$(python3 -B scripts/ci-product-build.py "$FULL" "$SEGMENTS" --include-candidate-gate \
             --native-base "$PR_BASE" --scope-event "$SCOPE_EVENT" --scope-reason "$SCOPE_REASON")
           echo "$SCOPE_REASON"
+          if [[ "$TESTED" != true || $(jq -r '.valid_rules' <<< "$plan") != true ]]; then
+            plan=$(bash scripts/ci-product-physics-stage.sh "$RUNNER_TEMP/physics-retained" <<< "$plan")
+          fi
           jq . <<< "$plan"
           {
             if [[ "$TESTED" == true ]] && jq -e .valid_rules <<< "$plan" > /dev/null; then
@@ -89,7 +95,22 @@ jobs:
             echo "native=$(jq -r '.native' <<< "$plan")"
             echo "candidate=$(jq -r '.candidate' <<< "$plan")"
             echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")"
+            echo "physics=$(jq -r '.physics_rids | length > 0' <<< "$plan")"
           } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.physics == 'true'
+        with:
+          name: physics-retained-stage-linux-x64
+          path: ${{ runner.temp }}/physics-retained/linux-x64
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'false' && steps.plan.outputs.water == 'true'
+        with:
+          name: physics-retained-stage-osx-arm64
+          path: ${{ runner.temp }}/physics-retained/osx-arm64
+          if-no-files-found: error
+          retention-days: 1
       - id: native-domains
         name: Resolve native build domains
         if: steps.plan.outputs.reuse == 'false' && steps.plan.outputs.native == 'true'
@@ -107,8 +128,10 @@ jobs:
 
   linux:
     name: Linux x64 product
-    needs: scope
-    if: needs.scope.outputs.reuse == 'false'
+    needs: [scope, native-build]
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+          (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 75
     env:
@@ -165,6 +188,7 @@ jobs:
           sh scripts/tests/release-lock.test.sh
           sh scripts/tests/tag-collision-guard.test.sh
           sh scripts/tests/version-push-guard.test.sh
+          python3 -B scripts/tests/resolve-native-host.test.py
           python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/.github/actions/ci-scope/scope.py
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         if: needs.scope.outputs.build == 'true'
@@ -195,6 +219,12 @@ jobs:
             echo "$name=$(jq -r --arg name "KhaozEngine.$name.Tests" \
               '.test_roots | any(startswith($name + "/"))' "$plan")" >> "$GITHUB_OUTPUT"
           done
+      - name: Stage native physics for x64 tests
+        if: needs.scope.outputs.physics == 'true'
+        uses: ./.github/actions/physics-test-stage
+        with:
+          source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+          rid: linux-x64
       - name: Build
         id: build
         if: needs.scope.outputs.build == 'true'
@@ -223,6 +253,9 @@ jobs:
             ${{ runner.temp }}/gpu-render.tar
           if-no-files-found: error
           retention-days: 1
+      - name: 'Test: native physics canary'
+        if: needs.scope.outputs.physics == 'true'
+        run: sh scripts/test-native-physics-stage.sh --no-build --no-restore
       - name: 'Test: product'
         if: steps.plan.outputs.test == 'true'
         run: bash scripts/ci-product-test.sh product
@@ -274,8 +307,11 @@ jobs:
 
   water-arm64:
     name: macOS ARM64 water
-    needs: scope
-    if: needs.scope.outputs.reuse == 'false' && needs.scope.outputs.water == 'true'
+    needs: [scope, native-build]
+    if: >-
+      ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.reuse == 'false' &&
+          needs.scope.outputs.water == 'true' &&
+          (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success') }}
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -287,6 +323,11 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
+      - name: Stage native physics for ARM64 tests
+        uses: ./.github/actions/physics-test-stage
+        with:
+          source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
+          rid: osx-arm64
       - name: Build
         env:
           FULL: ${{ needs.scope.outputs.full }}
@@ -305,6 +346,8 @@ jobs:
             printf 'Unexpected Debug outputs:\n%s\n' "$debug_outputs" >&2
             exit 1
           fi
+      - name: 'Test: native physics canary'
+        run: sh scripts/test-native-physics-stage.sh --no-build --no-restore
       - name: 'Test: water-kernel'
         run: bash scripts/ci-product-test.sh water-kernel
       - name: Collect ARM64 water test results
@@ -761,16 +804,13 @@ jobs:
         with:
           name: native-gpu-managed
           path: ${{ runner.temp }}/gpu-artifacts
-      - name: Resolve unchanged native stage
+      - name: Download the retained Linux native stage
         if: needs.scope.outputs.native == 'false'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          XDG_CACHE_HOME: ${{ runner.temp }}
-        run: |
-          stage=$(python3 -B scripts/resolve-native-stage.py)
-          echo "KHAOZ_GPU_STAGE=$stage" >> "$GITHUB_ENV"
-      - name: Select current native stage
-        if: needs.scope.outputs.native == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: physics-retained-stage-linux-x64
+          path: ${{ runner.temp }}/native-stage
+      - name: Select verified native stage
         run: echo "KHAOZ_GPU_STAGE=$RUNNER_TEMP/native-stage" >> "$GITHUB_ENV"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

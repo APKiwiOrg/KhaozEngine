@@ -195,6 +195,9 @@ jobs:
     name: ${{ matrix.leg }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ inputs.coverage-perf-unit != '' && 30 || 60 }}
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.legs.outputs.matrix) }}
@@ -344,6 +347,8 @@ jobs:
           echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
           VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd" vulkaninfo --summary 2>&1 | grep -E "deviceName|deviceType" || true
 
+      - uses: ./.github/actions/physics-test-stage
+
       - name: Build (Windows)
         if: runner.os == 'Windows'
         shell: powershell
@@ -358,6 +363,10 @@ jobs:
         run: |
           mkdir -p local-feed
           dotnet build KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release
+
+      - name: 'Test: native physics canary'
+        shell: bash
+        run: sh scripts/test-native-physics-stage.sh
 
       - name: Confirm the NVIDIA adapter (Windows)
         if: runner.os == 'Windows'

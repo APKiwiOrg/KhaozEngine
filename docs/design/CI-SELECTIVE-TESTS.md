@@ -169,6 +169,12 @@ and unsupported RID smokes. Each build tests the linked C ABI and the managed lo
 native artifact. The shipping recipe lives under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).
 
+Linux product and macOS water tests that reach a physics backend use a verified part for their
+host RID. Native build jobs upload the current parts. On a selection that can reuse native inputs,
+Scope retains verified matching parts for the test jobs and schedules the native build on a lookup
+miss. Physics, ABI and core runtime inputs select physics-dependent segments even where the
+managed project reference graph has no direct edge to those inputs.
+
 The render segment requires the Linux x64 native Vulkan candidate gate. This includes the scene
 and shader proof tests, shader inputs and both GPU projects. A partial render selection can reuse a
 verified stage when its native inputs match the scope baseline, any Render.Tests changes are in
@@ -188,6 +194,11 @@ partial run creates no new full-pass marker. Manual Product CI dispatch always r
 
 `ci.yml` retains the pre-tag dispatch and tag paths. Its release gate uses an exact-commit dispatch
 as described in Decision 7. The product tree marker has no role in releasing packages.
+The release test lane takes the host part from the full stage used for packing. Its separate water
+and Server jobs use the same host stage resolver as the non-PR GPU, terrain format, physics rebase
+and navigation research jobs. Those jobs fail with a Product CI dispatch hint if the committed
+native tree has no retained verified stage. The GPU, terrain and navigation PR jobs use their
+existing Bepu test paths.
 
 ## Decision 6: cross-platform-gpu.yml touches paths only
 

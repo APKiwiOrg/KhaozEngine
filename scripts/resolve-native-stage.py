@@ -284,7 +284,7 @@ def check_stage(stage, domains, source):
     return stage
 
 
-def immutable_stage_inputs(run, scratch, native_inputs):
+def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None):
     jobs = attempt_jobs(run)
     pack_job = producer(jobs, PACKAGE_JOB)
     rows = rows_for_job(pack_job)
@@ -303,6 +303,8 @@ def immutable_stage_inputs(run, scratch, native_inputs):
     artifacts = {}
     used_ids = {package_artifact[0]}
     for job_name, name in RID_ARTIFACTS.items():
+        if rid is not None and name != f"khaoz-native-stage-{rid}":
+            continue
         job = producer(jobs, job_name)
         artifact = logged_upload(job, rows_for_job(job), name)
         if artifact[0] in used_ids:
@@ -316,7 +318,7 @@ def immutable_stage_inputs(run, scratch, native_inputs):
     return match
 
 
-def named_stage_inputs(run, scratch, native_inputs):
+def named_stage_inputs(run, scratch, native_inputs, *, rid=None):
     run_id = run["databaseId"]
     package = scratch / "package"
     if download(run_id, "--name", PACKAGE_ARTIFACT, package).returncode:
@@ -329,13 +331,21 @@ def named_stage_inputs(run, scratch, native_inputs):
             return None
     except (*INVALID_INVENTORY, subprocess.CalledProcessError):
         return None
-    result = download(run_id, "--pattern", "khaoz-native-stage-*", scratch / "parts")
+    if rid is None:
+        result = download(run_id, "--pattern", "khaoz-native-stage-*", scratch / "parts")
+    else:
+        name = f"khaoz-native-stage-{rid}"
+        parts = scratch / "parts"
+        parts.mkdir()
+        result = download(run_id, "--name", name, parts / name)
     if result.returncode:
+        if rid is not None:
+            return None
         raise StageUnavailable(f"Could not download the matching RID parts: {result.stderr.strip()}")
     return match
 
 
-def hosted_stage(cache, domains, source, *, verify_repository=False):
+def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None):
     for run in successful_runs():
         if not trusted_run(run):
             continue
@@ -347,16 +357,23 @@ def hosted_stage(cache, domains, source, *, verify_repository=False):
             try:
                 immutable = pull_request or verify_repository
                 collect = immutable_stage_inputs if immutable else named_stage_inputs
-                match = collect(run, scratch, source["native_inputs"])
+                match = collect(run, scratch, source["native_inputs"], rid=rid)
                 if match is None:
                     continue
                 inventory, origin = match
-                stage = scratch / "verified"
-                merge = runpy.run_path(str(NATIVE_SCRIPTS / "check-stage.py"))["merge"]
-                merge(scratch / "parts", stage, domains, origin)
-                if read_inventory(stage) != inventory:
+                if rid is None:
+                    stage = scratch / "verified"
+                    merge = runpy.run_path(str(NATIVE_SCRIPTS / "check-stage.py"))["merge"]
+                    merge(scratch / "parts", stage, domains, origin)
+                    expected = inventory
+                else:
+                    stage = scratch / "parts" / f"khaoz-native-stage-{rid}"
+                    validate(stage, domains, {rid}, origin, require_current_commit=True)
+                    expected = {rid: inventory[rid]}
+                if read_inventory(stage) != expected:
                     raise ValueError("RID parts differ from the Product CI package inventory")
-                check_stage(stage, domains, source)
+                if rid is None:
+                    check_stage(stage, domains, source)
             except (*INVALID_INVENTORY, BadZipFile, subprocess.CalledProcessError):
                 if immutable:
                     continue
@@ -367,7 +384,7 @@ def hosted_stage(cache, domains, source, *, verify_repository=False):
             except OSError:
                 if not cache.is_dir():
                     raise
-                check_stage(cache, domains, source)
+                validate(cache, domains, {rid} if rid else set(LIBRARIES), source)
             return cache
     raise StageUnavailable(f"No successful Product CI run has an available stage for {source['native_inputs']}.")
 
@@ -397,13 +414,28 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--hosted-only", action="store_true", help="Resolve a fresh same-repository Product CI stage")
     mode.add_argument("--explicit-only", action="store_true", help="Require KHAOZ_NATIVE_STAGE")
+    mode.add_argument("--host", action="store_true", help="Resolve the verified library directory for one RID")
+    parser.add_argument("--rid", help="Resolve this RID instead of detecting the host")
+    parser.add_argument("--same-run-stage", type=Path, help="Validate an artifact from this build commit")
+    parser.add_argument("--allow-local-build", action="store_true", help="Use a qualified local build on a hosted miss")
     args = parser.parse_args()
+    if (args.rid or args.same_run_stage or args.allow_local_build) and not args.host:
+        parser.error("Host options require --host")
     explicit = os.environ.get("KHAOZ_NATIVE_STAGE")
     if args.explicit_only and not explicit:
         print("native-stage: set KHAOZ_NATIVE_STAGE to a verified four-RID stage.", file=sys.stderr)
         return 20
     try:
-        print(resolve(explicit, hosted_only=args.hosted_only))
+        if args.host:
+            from native_host_stage import HostStageRefusal, resolve_host
+
+            try:
+                print(resolve_host(args, explicit, hosted_stage, StageUnavailable).as_posix())
+            except HostStageRefusal as error:
+                print(f"native-stage: {error}", file=sys.stderr)
+                return error.code
+        else:
+            print(resolve(explicit, hosted_only=args.hosted_only))
     except StageUnavailable as error:
         print(f"native-stage: {error}", file=sys.stderr)
         print(f"Dispatch Product CI ({WORKFLOW}) on the ref to regenerate the four-RID stage.", file=sys.stderr)

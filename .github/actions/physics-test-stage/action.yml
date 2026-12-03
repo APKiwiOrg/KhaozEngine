@@ -1,0 +1,58 @@
+name: Physics test stage
+description: Select and verify a native physics library for the test runner.
+inputs:
+  source:
+    description: Stage supplied by Product CI as current or retained, or looked up as hosted.
+    default: hosted
+  rid:
+    description: Native RID, inferred from the runner when empty.
+    default: ''
+  stage:
+    description: Optional verified stage root already present in this job.
+    default: ''
+outputs:
+  library:
+    description: Verified library directory for MSBuild.
+    value: ${{ steps.resolve.outputs.library }}
+runs:
+  using: composite
+  steps:
+    - if: inputs.source == 'current'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: khaoz-native-stage-${{ inputs.rid }}
+        path: ${{ runner.temp }}/physics-test-stage
+    - if: inputs.source == 'retained'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: physics-retained-stage-${{ inputs.rid }}
+        path: ${{ runner.temp }}/physics-test-stage
+    - id: resolve
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        STAGE_SOURCE: ${{ inputs.source }}
+        STAGE_RID: ${{ inputs.rid }}
+        STAGE_ROOT: ${{ inputs.stage }}
+        STAGE_DOWNLOAD: ${{ runner.temp }}/physics-test-stage
+        XDG_CACHE_HOME: ${{ runner.temp }}/physics-test-cache
+      run: |
+        set -euo pipefail
+        python=python3
+        if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+        args=(--host)
+        if [[ -n "$STAGE_RID" ]]; then args+=(--rid "$STAGE_RID"); fi
+        unset KHAOZ_NATIVE_STAGE
+        case "$STAGE_SOURCE" in
+          current) args+=(--same-run-stage "$STAGE_DOWNLOAD") ;;
+          retained) export KHAOZ_NATIVE_STAGE="$STAGE_DOWNLOAD" ;;
+          hosted) export KHAOZ_NATIVE_STAGE="$STAGE_ROOT" ;;
+          *) echo "::error::Invalid physics stage source '$STAGE_SOURCE'"; exit 2 ;;
+        esac
+        library=$("$python" -B scripts/resolve-native-stage.py "${args[@]}")
+        echo "library=$library" >> "$GITHUB_OUTPUT"
+        {
+          echo "KhaozNativeLibPath=$library"
+          echo "KhaozNativeLibraryOnly=true"
+          echo "KE_NATIVE_PHYSICS=1"
+        } >> "$GITHUB_ENV"

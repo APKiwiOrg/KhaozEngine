@@ -37,6 +37,7 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -52,6 +53,7 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
+      - uses: ./.github/actions/physics-test-stage
       - name: Verify architecture and build the headless water projects
         shell: bash
         run: |
@@ -59,6 +61,9 @@ jobs:
           mkdir -p local-feed
           dotnet build KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj -c Release
           dotnet build KhaozEngine.TileWorld.Physics.FloatingPoint.Tests/KhaozEngine.TileWorld.Physics.FloatingPoint.Tests.csproj -c Release
+      - name: 'Test: native physics canary'
+        shell: bash
+        run: sh scripts/test-native-physics-stage.sh
       # The corpus spans two assemblies, because tests that change floating point controls run in their own process.
       # The TRX guard takes both files of a tiering setting and requires each assembly's classes exactly once.
       - name: Frozen differential corpus under JIT tiering 0 and 1
@@ -231,6 +236,17 @@ jobs:
       # --- Full path: tag pushes (refs/tags/v*) and workflow_dispatch. Gates every release. ---
       # A tag that reuses the hosted gate still restores, builds and packs here, and skips only the
       # full test and the determinism pass, which the reused dispatch ran over the same commit.
+      - name: Resolve verified four-RID native stage
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stage=$(python3 -B scripts/resolve-native-stage.py)
+          echo "KHAOZ_NATIVE_STAGE=$stage" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/physics-test-stage
+        if: (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && env.REUSED_GATE != 'true'
+        with:
+          stage: ${{ env.KHAOZ_NATIVE_STAGE }}
       - name: Restore (full)
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: dotnet restore
@@ -244,6 +260,9 @@ jobs:
       - name: Build projects outside the solution (full)
         if: (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && env.REUSED_GATE != 'true'
         run: python3 scripts/outside-solution-projects.py build
+      - name: 'Test: native physics canary'
+        if: (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && env.REUSED_GATE != 'true'
+        run: sh scripts/test-native-physics-stage.sh --no-build --no-restore
       # Exclude live-socket smokes (real UDP, fixed port) from CI: they are a manual/local smoke, covered
       # headlessly by LoopbackTransport. Run them locally with the full (unfiltered) test command.
       - name: Test (full)
@@ -268,13 +287,6 @@ jobs:
       - name: Reused hosted gate (tags only)
         if: env.REUSED_GATE == 'true'
         run: echo "Full test and determinism pass skipped, both passed in the hosted gate $REUSED_GATE_URL at $GITHUB_SHA"
-      - name: Resolve verified four-RID native stage
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          stage=$(python3 -B scripts/resolve-native-stage.py)
-          echo "KHAOZ_NATIVE_STAGE=$stage" >> "$GITHUB_ENV"
       - name: Pack (full)
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         shell: bash
@@ -318,6 +330,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      actions: read
     services:
       sqlserver:
         image: mcr.microsoft.com/mssql/server:2022-latest
@@ -376,11 +389,16 @@ jobs:
         run: |
           docker exec "${{ job.services.sqlserver.id }}" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa \
             -P 'KhaozEngine_CI_Catalog_41!' -C -b -Q "CREATE DATABASE [khaoz-catalog-test-ci]"
+      - uses: ./.github/actions/physics-test-stage
+        if: steps.affected.outputs.run == 'true'
       - name: Build the server tests
         if: steps.affected.outputs.run == 'true'
         run: |
           mkdir -p local-feed
           dotnet build KhaozEngine.Server.Tests/KhaozEngine.Server.Tests.csproj -c Release
+      - name: 'Test: native physics canary'
+        if: steps.affected.outputs.run == 'true'
+        run: sh scripts/test-native-physics-stage.sh
       # A run that SKIPS is a run that proved nothing, which is the failure this job exists to end. So the
       # step fails unless every fact EXECUTED. The counter to read is executed against total: a skipped
       # xunit fact leaves notExecuted at 0, so that attribute cannot tell a full run from an empty one.
@@ -505,6 +523,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      actions: read
     services:
       sqlserver:
         image: mcr.microsoft.com/mssql/server:2022-latest
@@ -566,11 +585,16 @@ jobs:
             docker exec "${{ job.services.sqlserver.id }}" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa \
               -P 'KhaozEngine_CI_Server_41!' -C -b -Q "CREATE DATABASE [$db]"
           done
+      - uses: ./.github/actions/physics-test-stage
+        if: steps.affected.outputs.run == 'true'
       - name: Build the server tests
         if: steps.affected.outputs.run == 'true'
         run: |
           mkdir -p local-feed
           dotnet build KhaozEngine.Server.Tests/KhaozEngine.Server.Tests.csproj -c Release
+      - name: 'Test: native physics canary'
+        if: steps.affected.outputs.run == 'true'
+        run: sh scripts/test-native-physics-stage.sh
       # A run that SKIPS proved nothing, so the step fails unless every selected fact EXECUTED, read from the
       # executed and total counters as catalog-sqlserver reads them. The filter takes the whole world store
       # namespace rather than a class list, because several journal classes carry SQL Server facts beside

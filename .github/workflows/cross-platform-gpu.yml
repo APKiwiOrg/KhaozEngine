@@ -2087,7 +2087,17 @@ jobs:
             filter=$(python3 scripts/gpu-test-shards.py comparison-filter "$filter")
             sh scripts/vulkan-suite-discover.sh TestResults/vulkan-discovery.jsonl "$filter" || exit $?
           fi
-          dotnet test -c Release --no-build --filter "$filter" --blame --results-directory TestResults --logger "console;verbosity=detailed" "${logger[@]}" 2>&1 | tee TestResults/sync-validation.log
+          blame=(--blame)
+          if [ "$KE_VULKAN_TEST_PROVIDER" = candidate ]; then
+            blame=(--blame-crash --blame-crash-dump-type mini --diag 'TestResults/sync-vstest.log;tracelevel=info')
+            awk '$1 == "oom_kill" { print "oom_kill_before=" $2 }' /proc/vmstat > TestResults/sync-memory.log
+          fi
+          suite_status=0
+          dotnet test -c Release --no-build --filter "$filter" "${blame[@]}" --results-directory TestResults --logger "console;verbosity=detailed" "${logger[@]}" 2>&1 | tee TestResults/sync-validation.log || suite_status=$?
+          if [ "$KE_VULKAN_TEST_PROVIDER" = candidate ]; then
+            awk '$1 == "oom_kill" { print "oom_kill_after=" $2 }' /proc/vmstat >> TestResults/sync-memory.log
+          fi
+          exit "$suite_status"
         shell: bash
 
       - name: Validate the Vulkan suite receipt
@@ -2186,6 +2196,18 @@ jobs:
           name: crash-sequence-vulkan-native-sync${{ matrix.providerSuffix }}
           path: TestResults/**/Sequence_*.xml
           if-no-files-found: ignore
+
+      - name: Upload candidate crash diagnostics
+        if: failure() && matrix.provider == 'candidate'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: vulkan-sync-crash-candidate
+          path: |
+            TestResults/**/*.dmp
+            TestResults/sync-vstest*.log
+            TestResults/sync-memory.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload golden failure evidence
         if: failure()

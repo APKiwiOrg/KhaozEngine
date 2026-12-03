@@ -160,6 +160,22 @@ public sealed record ShaderManifest(IReadOnlyList<ManifestProgram> Programs)
 
     internal static bool IsIdentifier(string value) => Identifier.IsMatch(value);
 
+    internal static bool OptionalBoolean(JsonElement element, string name)
+    {
+        bool? value = null;
+        foreach (var property in element.EnumerateObject())
+        {
+            if (!property.NameEquals(name))
+                continue;
+            if (value.HasValue)
+                throw new FormatException($"'{name}' appears twice");
+            if (property.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new FormatException($"'{name}' must be true or false");
+            value = property.Value.GetBoolean();
+        }
+        return value ?? false;
+    }
+
     private static string RequiredString(JsonElement element, string name)
     {
         var value = Required(element, name, JsonValueKind.String).GetString()!;

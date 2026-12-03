@@ -100,7 +100,7 @@ public sealed class D3D11ComputePipelineLifetimeTests
         var bundle = new JsonObject
         {
             ["format"] = "khaoz-shader-bundle",
-            ["version"] = 2,
+            ["version"] = 3,
             ["slangc"] = "2026.23",
             ["programs"] = new JsonArray(GpuShaderBundleTests.ComputeRecord(id, variant, x, y: y, z: z)),
         };

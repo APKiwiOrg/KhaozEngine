@@ -1,6 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
@@ -15,7 +15,7 @@ public sealed class CoverageSpirvInstructionTests
     public void Pulled_projection_keeps_ordered_uncontracted_multiply_and_add(string id, string variant)
     {
         var program = Render3DShaderBundle.Get(id, variant);
-        Assert.True(HasOrderedProjection(program.Vertex.Spirv.Span, id));
+        Assert.True(new CoverageSpirvProjection(program.Vertex.Spirv.Span, id).HasOrderedOutputs(), $"{id}/{variant} SPIR-V");
     }
 
     [Fact]
@@ -36,57 +36,44 @@ public sealed class CoverageSpirvInstructionTests
             if (opcode == Op.Decorate && decorations[at + 2] == (uint)Decoration.NoContraction)
                 decorations[at + 2] = (uint)Decoration.RelaxedPrecision;
         }
-        Assert.True(HasOrderedProjection(program.Vertex.Spirv.Span, id));
-        Assert.False(HasOrderedProjection(reordered, id));
-        Assert.False(HasOrderedProjection(relaxed, id));
+        Assert.False(new CoverageSpirvProjection(reordered, id).HasOrderedOutputs());
+        Assert.False(new CoverageSpirvProjection(relaxed, id).HasOrderedOutputs());
     }
 
-    static bool HasOrderedProjection(ReadOnlySpan<byte> spirv, string id)
+    [Fact]
+    public void Pulled_projection_check_refuses_a_projected_depth_with_an_unprojected_position()
     {
-        var extracted = new Dictionary<uint, (uint Vector, uint Lane)>();
-        var arithmetic = new Dictionary<uint, (Op Opcode, uint Left, uint Right)>();
-        var precise = new HashSet<uint>();
-        var returns = new Dictionary<uint, uint>();
-        var called = new HashSet<uint>();
-        uint function = 0;
-        var instructions = new SpirvLocalSize.Instructions(spirv, id);
-        while (instructions.MoveNext())
-        {
-            var words = instructions.Current;
-            var op = (Op)instructions.Opcode;
-            switch (op)
-            {
-                case Op.Function: function = words[2]; break;
-                case Op.FunctionCall: called.Add(words[3]); break;
-                case Op.ReturnValue: returns.TryAdd(function, words[1]); break;
-                case Op.Decorate when words[2] == (uint)Decoration.NoContraction: precise.Add(words[1]); break;
-                case Op.CompositeExtract when words.Length == 5: extracted.Add(words[2], (words[3], words[4])); break;
-                case Op.FAdd or Op.FMul: arithmetic.Add(words[2], (op, words[3], words[4])); break;
-            }
-        }
-        foreach (var (callee, result) in returns)
-        {
-            if (!called.Contains(callee) || !Read(result, Op.FAdd, out uint xyz, out uint w)
-                || !Read(xyz, Op.FAdd, out uint xy, out uint z)
-                || !Read(xy, Op.FAdd, out uint x, out uint y)
-                || !Read(x, Op.FMul, out uint left, out uint right)
-                || !extracted.TryGetValue(left, out var row) || !extracted.TryGetValue(right, out var value)
-                || row.Vector == value.Vector || row.Lane != 0 || value.Lane != 0)
-                continue;
-            if (Product(y, 1) && Product(z, 2) && Product(w, 3)) return true;
+        const string id = "coverage.cascade";
+        var spirv = Render3DShaderBundle.Get(id).Vertex.Spirv.Span;
+        var projection = new CoverageSpirvProjection(spirv, id);
+        byte[] bypass = projection.BypassCascadePosition(spirv);
+        Assert.False(new CoverageSpirvProjection(bypass, id).HasOrderedOutputs());
+    }
 
-            bool Product(uint product, uint lane) => Read(product, Op.FMul, out uint a, out uint b)
-                && extracted.TryGetValue(a, out var first) && first == (row.Vector, lane)
-                && extracted.TryGetValue(b, out var second) && second == (value.Vector, lane);
-        }
-        return false;
+    [Theory, MemberData(nameof(CoverageGraphicsProgramTests.Programs), MemberType = typeof(CoverageGraphicsProgramTests))]
+    public void Pulled_projection_keeps_order_in_the_emitted_native_targets(string id, string variant)
+    {
+        var vertex = Render3DShaderBundle.Get(id, variant).Vertex;
+        Assert.True(CoverageEmittedProjection.HasOrderedOutputs(vertex.Hlsl, vertex.EntryPoint, id), $"{id}/{variant} HLSL");
+        Assert.True(CoverageEmittedProjection.HasOrderedOutputs(vertex.Msl, vertex.EntryPoint, id), $"{id}/{variant} MSL");
+    }
 
-        bool Read(uint result, Op opcode, out uint left, out uint right)
-        {
-            var operation = arithmetic.GetValueOrDefault(result);
-            (left, right) = (operation.Left, operation.Right);
-            return operation.Opcode == opcode && precise.Contains(result);
-        }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Native_projection_check_refuses_reassociation_and_position_bypass(bool metal)
+    {
+        const string id = "coverage.cascade";
+        var vertex = Render3DShaderBundle.Get(id).Vertex;
+        string source = metal ? vertex.Msl : vertex.Hlsl;
+        string regrouped = Regex.Replace(source,
+            @"(return \w+\.x \* \w+\.x \+ )(\w+\.y \* \w+\.y \+ \w+\.z \* \w+\.z)( \+ \w+\.w \* \w+\.w;)",
+            "$1($2)$3");
+        string bypass = Regex.Replace(source, @"(position_\d+\s*=\s*)_S\d+;", "${1}float4(0.0f);");
+        Assert.NotEqual(source, regrouped);
+        Assert.NotEqual(source, bypass);
+        Assert.False(CoverageEmittedProjection.HasOrderedOutputs(regrouped, vertex.EntryPoint, id));
+        Assert.False(CoverageEmittedProjection.HasOrderedOutputs(bypass, vertex.EntryPoint, id));
     }
 
     [Theory]

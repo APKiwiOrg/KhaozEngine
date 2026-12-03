@@ -70,25 +70,28 @@ void check_legacy_routes(khaoz_gpu_handle owner, legacy_route expected) {
         CHECK(output.size_bytes == 0);
     };
     constexpr khaoz_gpu_handle child{};
+    const bool verify_lifecycle = expected.reason != KHAOZ_GPU_REASON_UNSUPPORTED;
 
 #define CHECK_LEGACY(name, ...) check(#name, khaoz_gpu_##name(owner, __VA_ARGS__, &refusal))
 
     check_description("device_describe", khaoz_gpu_device_describe);
     check_description("device_describe_v2", khaoz_gpu_device_describe_v2);
     check_description("device_describe_diagnostics", khaoz_gpu_device_describe_diagnostics);
-    for (const auto timeout : {uint64_t{0}, forever}) {
-        CAPTURE(timeout);
-        check_completion("device_wait", khaoz_gpu_device_wait, timeout);
+    if (verify_lifecycle) {
+        for (const auto timeout : {uint64_t{0}, forever}) {
+            CAPTURE(timeout);
+            check_completion("device_wait", khaoz_gpu_device_wait, timeout);
+        }
+        CHECK_LEGACY(resource_destroy, child);
+        check_created("buffer_create", khaoz_gpu_buffer_create, nullptr);
+        CHECK_LEGACY(buffer_update, child, 0, nullptr, 0);
+        int previous{};
+        void* data{&previous};
+        CHECK_LEGACY(buffer_map, child, KHAOZ_GPU_MAP_READ, &data);
+        CHECK(data == nullptr);
+        CHECK_LEGACY(buffer_unmap, child);
+        check_completion("buffer_try_read", khaoz_gpu_buffer_try_read, child, 0, 0, nullptr, 0);
     }
-    CHECK_LEGACY(resource_destroy, child);
-    check_created("buffer_create", khaoz_gpu_buffer_create, nullptr);
-    CHECK_LEGACY(buffer_update, child, 0, nullptr, 0);
-    int previous{};
-    void* data{&previous};
-    CHECK_LEGACY(buffer_map, child, KHAOZ_GPU_MAP_READ, &data);
-    CHECK(data == nullptr);
-    CHECK_LEGACY(buffer_unmap, child);
-    check_completion("buffer_try_read", khaoz_gpu_buffer_try_read, child, 0, 0, nullptr, 0);
     check_created("texture_create", khaoz_gpu_texture_create, nullptr);
     CHECK_LEGACY(texture_update, child, nullptr, nullptr, 0);
     check_mapping(0);
@@ -101,12 +104,14 @@ void check_legacy_routes(khaoz_gpu_handle owner, legacy_route expected) {
     check_created("graphics_pipeline_create", khaoz_gpu_graphics_pipeline_create, nullptr);
     check_created("graphics_pipeline_create_v2", khaoz_gpu_graphics_pipeline_create_v2, nullptr, nullptr);
     check_created("framebuffer_create", khaoz_gpu_framebuffer_create, nullptr);
-    check_created("commands_create", khaoz_gpu_commands_create);
-    CHECK_LEGACY(commands_begin, child);
-    CHECK_LEGACY(commands_end, child);
-    CHECK_LEGACY(commands_require_recording, child);
-    CHECK_LEGACY(commands_update_buffer, child, child, 0, nullptr, 0);
-    CHECK_LEGACY(commands_copy_buffer, child, child, 0, child, 0, 0);
+    if (verify_lifecycle) {
+        check_created("commands_create", khaoz_gpu_commands_create);
+        CHECK_LEGACY(commands_begin, child);
+        CHECK_LEGACY(commands_end, child);
+        CHECK_LEGACY(commands_require_recording, child);
+        CHECK_LEGACY(commands_update_buffer, child, child, 0, nullptr, 0);
+        CHECK_LEGACY(commands_copy_buffer, child, child, 0, child, 0, 0);
+    }
     CHECK_LEGACY(commands_copy_texture, child, child, child, nullptr);
     CHECK_LEGACY(commands_generate_mipmaps, child, child);
     CHECK_LEGACY(commands_set_framebuffer, child, child, nullptr);
@@ -120,10 +125,12 @@ void check_legacy_routes(khaoz_gpu_handle owner, legacy_route expected) {
     CHECK_LEGACY(commands_set_index_buffer, child, child, 0, 0);
     CHECK_LEGACY(commands_draw, child, nullptr);
     CHECK_LEGACY(commands_draw_indexed, child, nullptr);
-    CHECK_LEGACY(submit, child, nullptr, 0);
-    check_created("fence_create", khaoz_gpu_fence_create);
-    check_completion("fence_signaled", khaoz_gpu_fence_signaled, child);
-    CHECK_LEGACY(fence_reset, child);
+    if (verify_lifecycle) {
+        CHECK_LEGACY(submit, child, nullptr, 0);
+        check_created("fence_create", khaoz_gpu_fence_create);
+        check_completion("fence_signaled", khaoz_gpu_fence_signaled, child);
+        CHECK_LEGACY(fence_reset, child);
+    }
 #undef CHECK_LEGACY
 }
 
@@ -206,7 +213,7 @@ TEST_SUITE("GpuMetal") {
         CHECK(info.legacy.max_render_texture_dimension == 0);
         CHECK(info.max_fragment_storage_buffers == 0);
         CHECK(info.max_storage_buffer_range_bytes == 0);
-        CHECK(info.features == 0);
+        CHECK(info.features == abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES));
         CHECK(info.sample_count_mask == 0);
         CHECK(info.timestamp_valid_bits == 0);
         CHECK(info.timestamp_period_bits == 0);

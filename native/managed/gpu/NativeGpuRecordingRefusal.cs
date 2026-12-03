@@ -9,6 +9,13 @@ internal static class NativeGpuRecordingRefusal
     internal static Exception? Translate(in khaoz_gpu_refusal refusal, GpuBackendKind backend, string command, string message)
         => (khaoz_gpu_reason)refusal.reason switch
         {
+            KHAOZ_GPU_REASON_RECORDING => State(GpuRecordingStateRefusal.BeginWhileRecording, backend, command, message),
+            KHAOZ_GPU_REASON_NOT_RECORDING => State(command == nameof(IGpuCommandList.End)
+                ? GpuRecordingStateRefusal.EndWithoutRecording : GpuRecordingStateRefusal.CommandOutsideRecording,
+                backend, command, message),
+            KHAOZ_GPU_REASON_ALREADY_SEALED => State(GpuRecordingStateRefusal.RecordingAlreadySealed, backend, command, message),
+            KHAOZ_GPU_REASON_NOT_SEALED => State(GpuRecordingStateRefusal.SubmissionWithoutSeal, backend, command, message),
+            KHAOZ_GPU_REASON_VALIDATION_REENTRY => State(GpuRecordingStateRefusal.ValidationSinkReentry, backend, command, message),
             KHAOZ_GPU_REASON_COMPUTE_PIPELINE_NOT_BOUND => new GpuRecordingStateException(
                 GpuRecordingStateRefusal.ComputePipelineNotBound, message) { Backend = backend, Command = command },
             KHAOZ_GPU_REASON_DRAW_SET_MISSING => BoundSet(GpuRecordingStateRefusal.ResourceSetNotBound,
@@ -25,6 +32,9 @@ internal static class NativeGpuRecordingRefusal
                 refusal.binding, refusal.invalid_value, message),
             _ => null,
         };
+
+    static GpuRecordingStateException State(GpuRecordingStateRefusal reason, GpuBackendKind backend,
+        string command, string message) => new(reason, message) { Backend = backend, Command = command };
 
     static GpuRecordingStateException BoundSet(GpuRecordingStateRefusal reason, GpuBackendKind backend,
         string command, string message, uint slot)

@@ -12,6 +12,10 @@
     "KhaozEngine.Tests.Gpu.TemporalFollow",
     "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.",
     "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.",
+    "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.",
+    "KhaozEngine.Tests.Gpu.StagingBufferReadbackGpuTests.",
+    "KhaozEngine.Tests.Gpu.FencedReadbackGpuTests.",
+    "KhaozEngine.Tests.Gpu.GpuReadbackRingGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalConditionalTextureOrderGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalFoliagePipelineGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalResourceGpuTests.",
@@ -206,14 +210,6 @@
     },
     {
       "reason": [
-        "RecordingNotImplemented",
-        "BufferTransferNotImplemented"
-      ],
-      "family": "recording-and-buffer-readback",
-      "owner": "T6 S2"
-    },
-    {
-      "reason": [
         "GraphicsResourcesNotImplemented",
         "GraphicsShaderNotImplemented"
       ],
@@ -320,6 +316,9 @@
     ]
   },
   "candidate_methods": [
+    "KhaozEngine.Tests.Gpu.MetalDeviceLifecycleTests.WaitForIdle_Drains_AndIsASafeNoOpAfterTeardown",
+    "KhaozEngine.Tests.Gpu.MetalDeviceLifecycleTests.Dispose_IsIdempotent",
+    "KhaozEngine.Tests.Gpu.MetalDeviceLifecycleTests.ManyDevicesInSequence_CreateAndTearDownCleanly",
     "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.TheVertexStageReadsBothOfItsUniformBuffers",
     "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.AFragmentOnlySecondUniformBufferAtSetOneIsRead",
     "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.ASecondUniformBufferReadByTheFragmentStageAloneIsRead"
@@ -346,9 +345,7 @@
       "(detail: Fine)"
     ],
     "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand": [
-      "(command: \"CreateCommandList\", reason: RecordingNotImplemented)",
-      "(command: \"WaitForIdle\", reason: RecordingNotImplemented)",
-      "(command: \"CreateBuffer\", reason: BufferTransferNotImplemented)",
+      "(command: \"MapForRead\", reason: TextureTransferNotImplemented)",
       "(command: \"Unmap\", reason: TextureTransferNotImplemented)",
       "(command: \"CreateTexture\", reason: GraphicsResourcesNotImplemented)",
       "(command: \"CreateShadersFromSpirv\", reason: GraphicsShaderNotImplemented)",

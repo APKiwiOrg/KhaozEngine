@@ -17,6 +17,7 @@ enum class handle_flag : uint16_t {
     timestamp_batch_ended = 1u << 12u,
     device_lost = 1u << 13u,
     metal_device = 1u << 14u,
+    native_metal_device = 1u << 15u,
 };
 
 inline constexpr uint32_t map_mode_shift = 10;

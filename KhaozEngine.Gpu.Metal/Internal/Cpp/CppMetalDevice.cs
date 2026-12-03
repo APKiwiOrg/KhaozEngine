@@ -3,25 +3,26 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 using KhaozEngine.Native.Interop;
+using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalCall;
 using static KhaozEngine.Gpu.Metal.MetalCandidateOperationRefusal;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_gpu_device_feature;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
-internal sealed unsafe class CppMetalDevice : IGpuDevice
+internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback
 {
     readonly object _lifetime = new();
-    readonly bool _observe;
     ulong _handle;
     GpuDeviceDiagnostics _diagnostics;
 
-    internal CppMetalDevice(ulong handle, bool observe)
+    internal CppMetalDevice(ulong handle)
     {
         _handle = handle;
-        _observe = observe;
-        Check(Describe(out var info), nameof(khaoz_gpu_device_describe_v3));
+        Identity = handle;
+        Check(Describe(out var info, out var refusal), in refusal, nameof(khaoz_gpu_device_describe_v3));
         uint features = info.features;
         bool Has(khaoz_gpu_device_feature feature) => (features & (uint)feature) != 0;
         var facts = info.legacy;
@@ -49,6 +50,16 @@ internal sealed unsafe class CppMetalDevice : IGpuDevice
         Factory = new CppMetalFactory(this);
     }
 
+    internal ulong Identity { get; }
+    internal ulong HandleOrZero => Volatile.Read(ref _handle);
+
+    internal ulong RequireHandle()
+    {
+        ulong handle = HandleOrZero;
+        ObjectDisposedException.ThrowIf(handle == 0, this);
+        return handle;
+    }
+
     internal uint ReportedSampleMask { get; }
     internal uint ReportedColorAttachments { get; }
 
@@ -60,7 +71,7 @@ internal sealed unsafe class CppMetalDevice : IGpuDevice
         {
             lock (_lifetime)
             {
-                if (_observe && _handle != 0) CaptureDiagnostics();
+                if (_handle != 0) CaptureDiagnostics();
                 return _diagnostics;
             }
         }
@@ -75,40 +86,14 @@ internal sealed unsafe class CppMetalDevice : IGpuDevice
 
     public IGpuSampler PointSampler => throw Unsupported(GraphicsResourcesNotImplemented);
     public IGpuSampler LinearSampler => throw Unsupported(GraphicsResourcesNotImplemented);
-    public void WaitForIdle()
-    {
-        lock (_lifetime)
-        {
-            ObjectDisposedException.ThrowIf(_handle == 0, this);
-            khaoz_gpu_refusal refusal;
-            uint completed;
-            int status = khaoz_gpu_device_wait(_handle, ulong.MaxValue, &completed, &refusal);
-            if (NativeGpuApi.IsUnsupported(status, in refusal))
-                throw new MetalCandidateOperationUnsupportedException(RecordingNotImplemented, nameof(WaitForIdle));
-            Check(status, nameof(WaitForIdle));
-        }
-    }
-    public void Submit(IGpuCommandList cl) => throw Unsupported(RecordingNotImplemented);
-    public void Submit(IGpuCommandList cl, IGpuFence fence) => throw Unsupported(RecordingNotImplemented);
-    public void Submit(IGpuCommandList cl, ReadOnlySpan<IGpuFence> completions) => throw Unsupported(RecordingNotImplemented);
-    public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, ReadOnlySpan<T> data) where T : unmanaged
-        => throw Unsupported(BufferTransferNotImplemented);
-    public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, T[] data) where T : unmanaged
-        => throw Unsupported(BufferTransferNotImplemented);
-    public void UpdateBuffer<T>(IGpuBuffer b, uint offsetBytes, in T data) where T : unmanaged
-        => throw Unsupported(BufferTransferNotImplemented);
     public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height)
         => throw Unsupported(TextureTransferNotImplemented);
     public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height,
         uint mipLevel, uint arrayLayer) => throw Unsupported(TextureTransferNotImplemented);
     public MappedData Map(IGpuTexture staging, GpuMapMode mode) => throw Unsupported(TextureTransferNotImplemented);
     public void Unmap(IGpuTexture staging) => throw Unsupported(TextureTransferNotImplemented);
-    public MappedData Map(IGpuBuffer staging, GpuMapMode mode) => throw Unsupported(BufferTransferNotImplemented);
-    public void Unmap(IGpuBuffer staging) => throw Unsupported(BufferTransferNotImplemented);
-    public bool TryReadBuffer(IGpuBuffer staging, IGpuFence completion, uint offsetBytes, Span<byte> destination)
-        => throw Unsupported(BufferTransferNotImplemented);
     public void ResizeSwapchain(uint w, uint h) => throw Unsupported(PresentationNotImplemented);
-    public void Present() => throw Unsupported(RecordingNotImplemented);
+    public void Present() => throw Unsupported(PresentationNotImplemented);
 
     internal MetalCandidateOperationUnsupportedException Unsupported(MetalCandidateOperationRefusal reason,
         [CallerMemberName] string command = "")
@@ -117,10 +102,7 @@ internal sealed unsafe class CppMetalDevice : IGpuDevice
         return new(reason, command);
     }
 
-    internal void RequireLive()
-    {
-        lock (_lifetime) ObjectDisposedException.ThrowIf(_handle == 0, this);
-    }
+    internal void RequireLive() => _ = RequireHandle();
 
     internal IGpuTimestampPool CreateTimestampPool(uint capacity)
     {
@@ -138,12 +120,12 @@ internal sealed unsafe class CppMetalDevice : IGpuDevice
             ulong pool;
             int status = khaoz_gpu_timestamp_pool_create(_handle, &request, &pool, &refusal);
             if (status == 0)
-                Check(khaoz_gpu_resource_destroy(_handle, pool, &refusal), command);
+                Check(khaoz_gpu_resource_destroy(_handle, pool, &refusal), in refusal, command);
             else if (NativeGpuTimestampRefusal.Translate(in refusal, Backend, command,
                          NativeGpuApi.Message(command), nameof(capacity)) is { } translated)
                 throw translated;
             else if (!NativeGpuApi.IsUnsupported(status, in refusal))
-                Check(status, command);
+                Check(status, in refusal, command);
 
             throw NativeGpuTimestampRefusal.Unsupported(Backend, command, "The Metal candidate has no managed timestamp pool.");
         }
@@ -153,38 +135,48 @@ internal sealed unsafe class CppMetalDevice : IGpuDevice
     {
         lock (_lifetime)
         {
-            if (_handle == 0) return;
-            if (_observe) CaptureDiagnostics();
+            ulong handle = Interlocked.Exchange(ref _handle, 0);
+            if (handle == 0) return;
             khaoz_gpu_refusal refusal;
-            Check(khaoz_gpu_device_destroy(_handle, &refusal), nameof(Dispose));
-            _handle = 0;
+            int status = khaoz_gpu_device_destroy(handle, &refusal);
+            if (IsLost(in refusal))
+                _diagnostics = new(_diagnostics.SoftwareAdapter, LossDescription(in refusal));
+            else if (status != 0)
+            {
+                Volatile.Write(ref _handle, handle);
+                Check(status, in refusal, nameof(Dispose));
+            }
         }
     }
 
-    int Describe(out khaoz_gpu_device_info_v3 info)
+    int Describe(out khaoz_gpu_device_info_v3 info, out khaoz_gpu_refusal refusal)
     {
         info = new()
         {
             size = (uint)sizeof(khaoz_gpu_device_info_v3),
             version = KHAOZ_GPU_DESCRIPTOR_VERSION,
         };
-        khaoz_gpu_refusal refusal;
         fixed (khaoz_gpu_device_info_v3* description = &info)
-            return khaoz_gpu_device_describe_v3(_handle, description, &refusal);
+        fixed (khaoz_gpu_refusal* error = &refusal)
+            return khaoz_gpu_device_describe_v3(_handle, description, error);
     }
 
     void CaptureDiagnostics()
     {
-        _diagnostics = Describe(out var info) == 0
-            ? ReadDiagnostics(in info.legacy)
-            : new(_diagnostics.SoftwareAdapter, "Metal device diagnostics unavailable");
+        if (Describe(out var info, out _) != 0) return;
+        if (info.legacy.device_lost == 0) return;
+
+        khaoz_gpu_refusal refusal;
+        uint completed;
+        khaoz_gpu_device_wait(_handle, 0, &completed, &refusal);
+        _diagnostics = new(_diagnostics.SoftwareAdapter, IsLost(in refusal) ? LossDescription(in refusal)
+            : "Metal command buffer failed");
     }
+
+    static string LossDescription(in khaoz_gpu_refusal refusal)
+        => $"Metal command buffer failed with error {refusal.driver_result}";
 
     static GpuDeviceDiagnostics ReadDiagnostics(in khaoz_gpu_device_info info)
         => new(info.software_adapter != 0, info.device_lost != 0 ? "Metal device lost" : null);
 
-    static void Check(int status, string operation)
-    {
-        if (status != 0) throw new InvalidOperationException(NativeGpuApi.Message(operation));
-    }
 }

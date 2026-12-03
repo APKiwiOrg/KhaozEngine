@@ -50,6 +50,7 @@
          Direct3D 11 and Vulkan packages carry the same grant, added by their own ring rows. -->
     <InternalsVisibleTo Include="KhaozEngine.TestSupport.Gpu" />
     <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
+    <Compile Include="../native/managed/gpu/NativeGpuRecordingRefusal.cs" Link="Internal/Cpp/NativeGpuRecordingRefusal.cs" />
     <Compile Include="../native/managed/gpu/NativeGpuTimestampRefusal.cs" Link="Internal/Cpp/NativeGpuTimestampRefusal.cs" />
   </ItemGroup>
   <Target Name="PinNativeAbiPackageVersion" AfterTargets="_GetProjectReferenceVersions">

@@ -1,0 +1,100 @@
+#include "timeline.hpp"
+
+#include <algorithm>
+#include <chrono>
+
+namespace khaoz::metal {
+namespace {
+
+uint64_t steady_ns() noexcept {
+    using namespace std::chrono;
+    return static_cast<uint64_t>(duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count());
+}
+
+} // namespace
+
+completion_signal::completion_signal() : group_(dispatch_group_create()) { dispatch_group_enter(group_); }
+
+completion_signal::~completion_signal() {
+    // A signal allocated before commit can be discarded with the unsubmitted work.
+    if (!ready())
+        dispatch_group_leave(group_);
+    dispatch_release(group_);
+}
+
+void completion_signal::signal() noexcept {
+    ready_.store(true, std::memory_order_release);
+    dispatch_group_leave(group_);
+}
+
+void completion_signal::rearm() noexcept {
+    if (ready_.exchange(false))
+        dispatch_group_enter(group_);
+}
+
+bool completion_signal::wait(dispatch_time_t deadline) const noexcept {
+    if (ready())
+        return true;
+    // An inactive wait observer costs one relaxed load and branch.
+    if (wait_observer_.load(std::memory_order_relaxed) != nullptr)
+        if (const auto observer = wait_observer_.exchange(nullptr))
+            dispatch_semaphore_signal(observer);
+    return dispatch_group_wait(group_, deadline) == 0;
+}
+
+device_activity::lease::lease(device_activity& activity) noexcept : activity_(activity) {
+    auto count = activity_.count_.load();
+    while ((count & closed_bit) == 0) {
+        if (activity_.count_.compare_exchange_weak(count, count + 1)) {
+            entered_ = true;
+            break;
+        }
+    }
+}
+
+device_activity::lease::~lease() {
+    if (entered_ && activity_.count_.fetch_sub(1) == closed_bit + 1)
+        activity_.idle_.signal();
+}
+
+bool device_activity::close() noexcept {
+    const auto previous = count_.fetch_or(closed_bit);
+    if ((previous & closed_bit) != 0)
+        return false;
+    if (previous != 0)
+        static_cast<void>(idle_.wait(DISPATCH_TIME_FOREVER));
+    return true;
+}
+
+void device_activity::cancel_close() noexcept {
+    idle_.rearm();
+    count_.store(0);
+}
+
+void completion_route::publish(int32_t code) noexcept {
+    int32_t expected = 0;
+    code_.compare_exchange_strong(expected, code == 0 ? -1 : code);
+}
+
+void completion_route::require_live() const {
+    if (const auto code = code_.load(); code != 0)
+        gpu::refuse_driver(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST,
+                           "A Metal command buffer failed", code, "MTLCommandBuffer.error");
+}
+
+wait_budget::wait_budget(uint64_t timeout_ns) noexcept : timeout_ns_(timeout_ns), started_(steady_ns()) {}
+
+bool wait_budget::wait(const completion_signal& signal, const completion_route& route) const noexcept {
+    constexpr uint64_t loss_check_interval_ns = 250'000'000;
+    while (!signal.ready() && !route.lost()) {
+        const auto elapsed = steady_ns() - started_;
+        if (bounded() && elapsed >= timeout_ns_)
+            return false;
+        const auto slice = bounded() ? std::min(loss_check_interval_ns, timeout_ns_ - elapsed)
+                                     : loss_check_interval_ns;
+        static_cast<void>(signal.wait(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(slice))));
+    }
+    return signal.ready();
+}
+
+} // namespace khaoz::metal

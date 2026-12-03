@@ -9,14 +9,19 @@ namespace khaoz::gpu {
 
 class backend_device;
 
+enum class legacy_backend : uint8_t { vulkan, metal_unsupported, metal_native };
+
 class handles {
   public:
     khaoz_gpu_handle add_device(const std::shared_ptr<backend_device>& device);
 
-    bool is_metal_device(khaoz_gpu_handle id) const noexcept {
+    legacy_backend legacy_route(khaoz_gpu_handle id) const noexcept {
         const auto record = slots_.inspect(id);
-        return record && record->owner == 0 && record->kind() == abi_u32(KHAOZ_GPU_KIND_DEVICE) &&
-               record->has(handle_flag::metal_device);
+        if (!record || record->owner != 0 || record->kind() != abi_u32(KHAOZ_GPU_KIND_DEVICE))
+            return legacy_backend::vulkan;
+        if (record->has(handle_flag::native_metal_device))
+            return legacy_backend::metal_native;
+        return record->has(handle_flag::metal_device) ? legacy_backend::metal_unsupported : legacy_backend::vulkan;
     }
 
     template <class T> khaoz_gpu_handle add(khaoz_gpu_handle owner, khaoz_gpu_kind kind, std::shared_ptr<T> value) {
@@ -121,12 +126,13 @@ class handles {
         auto& properties = slots_.properties(id);
         auto current = properties.load();
         const auto failure = (uint64_t{update.value} << 32u) | loss | abi_u32(KHAOZ_GPU_KIND_DEVICE);
+        constexpr auto routing_flags = static_cast<uint64_t>(handle_flag::metal_device) |
+                                       static_cast<uint64_t>(handle_flag::native_metal_device);
         do {
             if ((current & static_cast<uint16_t>(handle_flag::device_lost)) != 0 ||
                 (!update.lost && (current >> 32u) != 0))
                 return;
-        } while (!properties.compare_exchange_weak(
-            current, failure | (current & static_cast<uint16_t>(handle_flag::metal_device))));
+        } while (!properties.compare_exchange_weak(current, failure | (current & routing_flags)));
     }
 
     std::shared_ptr<void> remove(khaoz_gpu_handle owner, khaoz_gpu_handle id) {

@@ -4,14 +4,21 @@
 #include "legacy_vulkan.hpp"
 #include "validation_delivery.hpp"
 
+#if defined(__APPLE__)
+#include "metal/legacy.hpp"
+#define KHAOZ_LEGACY_BACKENDS(name) khaoz::vulkan::legacy::name, khaoz::metal::legacy::name
+#else
+#define KHAOZ_LEGACY_BACKENDS(name) khaoz::vulkan::legacy::name
+#endif
+
 using namespace khaoz::gpu;
 
 namespace {
 
-bool selects_metal(khaoz_gpu_handle owner) noexcept {
+legacy_backend legacy_for(khaoz_gpu_handle owner) noexcept {
     // Cold probes leave Vulkan argument admission ahead of registry allocation.
     const auto* published = published_registry();
-    return published != nullptr && published->is_metal_device(owner);
+    return published != nullptr ? published->legacy_route(owner) : legacy_backend::vulkan;
 }
 
 template <class Prepare>
@@ -32,22 +39,31 @@ khaoz_status unsupported_metal_operation(khaoz_gpu_handle owner, khaoz_gpu_refus
     return KHAOZ_ERROR_UNSUPPORTED;
 }
 
-template <auto Vulkan, class... Args>
+template <auto Vulkan, auto Metal = nullptr, class... Args>
 khaoz_status route(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, Args... args) noexcept {
-    if (selects_metal(owner))
-        return unsupported_metal_operation(owner, refusal, [] {});
-    return Vulkan(owner, args..., refusal);
+    const auto backend = legacy_for(owner);
+    if (backend == legacy_backend::vulkan)
+        return Vulkan(owner, args..., refusal);
+    if constexpr (Metal != nullptr) {
+        if (backend == legacy_backend::metal_native)
+            return Metal(owner, args..., refusal);
+    }
+    return unsupported_metal_operation(owner, refusal, [] {});
 }
 
-template <auto Vulkan, class T, class... Args>
+template <auto Vulkan, auto Metal = nullptr, class T, class... Args>
 khaoz_status route_output(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, T* result, Args... args) noexcept {
-    if (selects_metal(owner)) {
-        return unsupported_metal_operation(owner, refusal, [&] {
-            if (result != nullptr)
-                *result = {};
-        });
+    const auto backend = legacy_for(owner);
+    if (backend == legacy_backend::vulkan)
+        return Vulkan(owner, args..., result, refusal);
+    if constexpr (Metal != nullptr) {
+        if (backend == legacy_backend::metal_native)
+            return Metal(owner, args..., result, refusal);
     }
-    return Vulkan(owner, args..., result, refusal);
+    return unsupported_metal_operation(owner, refusal, [&] {
+        if (result != nullptr)
+            *result = {};
+    });
 }
 
 } // namespace
@@ -56,28 +72,28 @@ khaoz_status route_output(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, T*
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle owner, const khaoz_gpu_buffer_desc* desc,
                                                 khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
-    return route_output<khaoz::vulkan::legacy::buffer_create>(owner, refusal, id, desc);
+    return route_output<KHAOZ_LEGACY_BACKENDS(buffer_create)>(owner, refusal, id, desc);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_update(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t offset,
                                                 const void* data, uint32_t length, khaoz_gpu_refusal* refusal) {
-    return route<khaoz::vulkan::legacy::buffer_update>(owner, refusal, id, offset, data, length);
+    return route<KHAOZ_LEGACY_BACKENDS(buffer_update)>(owner, refusal, id, offset, data, length);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_map(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t mode, void** data,
                                              khaoz_gpu_refusal* refusal) {
-    return route_output<khaoz::vulkan::legacy::buffer_map>(owner, refusal, data, id, mode);
+    return route_output<KHAOZ_LEGACY_BACKENDS(buffer_map)>(owner, refusal, data, id, mode);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                khaoz_gpu_refusal* refusal) {
-    return route<khaoz::vulkan::legacy::buffer_unmap>(owner, refusal, id);
+    return route<KHAOZ_LEGACY_BACKENDS(buffer_unmap)>(owner, refusal, id);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_buffer_try_read(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                   khaoz_gpu_handle fence_id, uint32_t offset, void* data,
                                                   uint32_t length, uint32_t* completed, khaoz_gpu_refusal* refusal) {
-    return route_output<khaoz::vulkan::legacy::buffer_try_read>(owner, refusal, completed, id, fence_id, offset, data,
+    return route_output<KHAOZ_LEGACY_BACKENDS(buffer_try_read)>(owner, refusal, completed, id, fence_id, offset, data,
                                                                 length);
 }
 
@@ -116,7 +132,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_framebuffer_create(khaoz_gpu_handle owner, con
 
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                                              khaoz_gpu_refusal* refusal) {
-    return route<khaoz::vulkan::legacy::commands_require_recording>(owner, refusal, commands);
+    return route<KHAOZ_LEGACY_BACKENDS(commands_require_recording)>(owner, refusal, commands);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_framebuffer(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
@@ -167,15 +183,21 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle id, khaoz_
 
 khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle id, uint64_t timeout_ns, uint32_t* completed,
                                               khaoz_gpu_refusal* refusal) {
-    return route_output<khaoz::vulkan::legacy::device_wait>(id, refusal, completed, timeout_ns);
+    return route_output<KHAOZ_LEGACY_BACKENDS(device_wait)>(id, refusal, completed, timeout_ns);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
 #if defined(__APPLE__)
-    if (selects_metal(id)) {
+    const auto backend = legacy_for(id);
+    if (backend != legacy_backend::vulkan) {
         return call(refusal, [&] {
             validation_delivery::require_outside(id);
-            khaoz::metal::destroy_gpu_device(id);
+            if (backend == legacy_backend::metal_native) {
+                khaoz::metal::destroy_gpu_device(id);
+            } else {
+                const auto device = registry().get<backend_device>(0, id, KHAOZ_GPU_KIND_DEVICE);
+                registry().detach_device(id);
+            }
         });
     }
 #endif
@@ -184,7 +206,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle id, khaoz_gpu_
 
 khaoz_status KHAOZ_CALL khaoz_gpu_resource_destroy(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                    khaoz_gpu_refusal* refusal) {
-    return route<khaoz::vulkan::legacy::resource_destroy>(owner, refusal, id);
+    return route<KHAOZ_LEGACY_BACKENDS(resource_destroy)>(owner, refusal, id);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create(khaoz_gpu_handle owner,
@@ -208,50 +230,50 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_diagnostics(khaoz_gpu_handle o
 
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
                                                   khaoz_gpu_refusal* refusal) {
-    return route_output<khaoz::vulkan::legacy::commands_create>(owner, refusal, id);
+    return route_output<KHAOZ_LEGACY_BACKENDS(commands_create)>(owner, refusal, id);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_fence_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
                                                khaoz_gpu_refusal* refusal) {
-    return route_output<khaoz::vulkan::legacy::fence_create>(owner, refusal, id);
+    return route_output<KHAOZ_LEGACY_BACKENDS(fence_create)>(owner, refusal, id);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_begin(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                  khaoz_gpu_refusal* refusal) {
-    return route<khaoz::vulkan::legacy::commands_begin>(owner, refusal, id);
+    return route<KHAOZ_LEGACY_BACKENDS(commands_begin)>(owner, refusal, id);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_end(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                khaoz_gpu_refusal* refusal) {
-    return route<khaoz::vulkan::legacy::commands_end>(owner, refusal, id);
+    return route<KHAOZ_LEGACY_BACKENDS(commands_end)>(owner, refusal, id);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_update_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle list,
                                                          khaoz_gpu_handle id, uint32_t offset, const void* data,
                                                          uint32_t length, khaoz_gpu_refusal* refusal) {
-    return route<khaoz::vulkan::legacy::commands_update_buffer>(owner, refusal, list, id, offset, data, length);
+    return route<KHAOZ_LEGACY_BACKENDS(commands_update_buffer)>(owner, refusal, list, id, offset, data, length);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle list,
                                                        khaoz_gpu_handle source_id, uint32_t source_offset,
                                                        khaoz_gpu_handle target_id, uint32_t target_offset,
                                                        uint32_t length, khaoz_gpu_refusal* refusal) {
-    return route<khaoz::vulkan::legacy::commands_copy_buffer>(owner, refusal, list, source_id, source_offset, target_id,
+    return route<KHAOZ_LEGACY_BACKENDS(commands_copy_buffer)>(owner, refusal, list, source_id, source_offset, target_id,
                                                               target_offset, length);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_submit(khaoz_gpu_handle owner, khaoz_gpu_handle id, const khaoz_gpu_handle* fences,
                                          uint32_t fence_count, khaoz_gpu_refusal* refusal) {
-    return route<khaoz::vulkan::legacy::submit>(owner, refusal, id, fences, fence_count);
+    return route<KHAOZ_LEGACY_BACKENDS(submit)>(owner, refusal, id, fences, fence_count);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_fence_signaled(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t* signaled,
                                                  khaoz_gpu_refusal* refusal) {
-    return route_output<khaoz::vulkan::legacy::fence_signaled>(owner, refusal, signaled, id);
+    return route_output<KHAOZ_LEGACY_BACKENDS(fence_signaled)>(owner, refusal, signaled, id);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_fence_reset(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
-    return route<khaoz::vulkan::legacy::fence_reset>(owner, refusal, id);
+    return route<KHAOZ_LEGACY_BACKENDS(fence_reset)>(owner, refusal, id);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_resource_layout_create(khaoz_gpu_handle owner,

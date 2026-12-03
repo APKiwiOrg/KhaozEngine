@@ -1,0 +1,193 @@
+#include "api.hpp"
+#include "legacy.hpp"
+
+using namespace khaoz::gpu;
+using namespace khaoz::metal;
+
+// The legacy ABI accepts opaque handles and fixed-width offsets in this order.
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
+khaoz_status khaoz::metal::legacy::commands_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
+                                                    khaoz_gpu_refusal* refusal) {
+    clear_if_present(id);
+    return with_device(owner, refusal, [&](auto&) {
+        auto& result = output(id);
+        result = registry().add(owner, KHAOZ_GPU_KIND_COMMANDS, std::make_shared<command_list>());
+    });
+}
+
+khaoz_status khaoz::metal::legacy::commands_begin(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                   khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto& device) {
+        const auto list = list_for(owner, id);
+        if (list->work && !list->work->sealed)
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RECORDING, "The Metal command list is recording", id);
+        list->work.reset();
+        auto next = device.open_recording(id);
+        next->segment = device.claim_segment();
+        list->work = std::move(next);
+    });
+}
+
+khaoz_status khaoz::metal::legacy::commands_end(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                 khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto&) {
+        const auto list = list_for(owner, id);
+        if (list->work && list->work->sealed)
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_ALREADY_SEALED,
+                   "The Metal command list is already sealed", id);
+        list->require_recording(id).sealed = true;
+    });
+}
+
+khaoz_status khaoz::metal::legacy::commands_require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                               khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto&) { list_for(owner, id)->require_recording(id); });
+}
+
+khaoz_status khaoz::metal::legacy::commands_update_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle list_id,
+                                                           khaoz_gpu_handle id, uint32_t offset, const void* data,
+                                                           uint32_t length, khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto& device) {
+        const auto list = list_for(owner, list_id);
+        const auto target = buffer_for(owner, id);
+        auto& work = list->require_recording(list_id);
+        require_data(data, length);
+        if (length == 0)
+            return;
+        require_range(target->logical_size, {offset, length}, id);
+        const buffer_use use{id, target, {uint64_t{target->stride} * work.segment + offset, length}};
+        if (target->stride != 0) {
+            device.write(use, data);
+            return;
+        }
+
+        require_aligned({id, offset});
+        buffer_use transfer = use;
+        transfer.window.length = round_up(length, 4);
+        {
+            std::lock_guard lock(device.state());
+            require_gpu_access(transfer);
+        }
+        auto upload = allocate_shared(device.adapter(), transfer.window.length);
+        auto* destination = static_cast<std::byte*>(upload->contents());
+        if (destination == nullptr)
+            refuse(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "A Metal upload buffer has no CPU address", id);
+        std::memcpy(destination, data, length);
+        std::memset(destination + length, 0, transfer.window.length - length);
+        work.uses.reserve(work.uses.size() + 1);
+        device.route().require_live();
+        work.copy(*upload.get(), 0, *target->storage.get(), transfer.window);
+        work.uses.push_back(std::move(transfer));
+    });
+}
+
+khaoz_status khaoz::metal::legacy::commands_copy_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle list_id,
+                                                         khaoz_gpu_handle source_id, uint32_t source_offset,
+                                                         khaoz_gpu_handle target_id, uint32_t target_offset,
+                                                         uint32_t length, khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto& device) {
+        const auto list = list_for(owner, list_id);
+        const auto source = buffer_for(owner, source_id);
+        const auto target = buffer_for(owner, target_id);
+        auto& work = list->require_recording(list_id);
+        require_range(source->logical_size, {source_offset, length}, source_id);
+        require_range(target->logical_size, {target_offset, length}, target_id);
+        require_aligned({source_id, source_offset});
+        require_aligned({target_id, target_offset});
+        if (length == 0)
+            return;
+        const auto padded = round_up(length, 4);
+        buffer_use read{source_id, source, {uint64_t{source->stride} * work.segment + source_offset, padded}};
+        buffer_use write{target_id, target, {uint64_t{target->stride} * work.segment + target_offset, padded}};
+        if (source == target && overlaps(read.window, write.window))
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_OVERLAP, "The Metal copy windows overlap", source_id);
+        {
+            std::lock_guard lock(device.state());
+            require_gpu_access(read);
+            require_gpu_access(write);
+        }
+        work.uses.reserve(work.uses.size() + 2);
+        device.route().require_live();
+        work.copy(*source->storage.get(), read.window.offset, *target->storage.get(), write.window);
+        work.uses.push_back(std::move(read));
+        work.uses.push_back(std::move(write));
+    });
+}
+
+khaoz_status khaoz::metal::legacy::submit(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                          const khaoz_gpu_handle* fences, uint32_t fence_count,
+                                          khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto& device) {
+        if (fences == nullptr && fence_count != 0)
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Completion fence array is missing");
+        const auto list = list_for(owner, id);
+        list->require_seal(id);
+        device.submit(*list, owner, {fences, fence_count});
+    }, false);
+}
+
+khaoz_status khaoz::metal::legacy::device_wait(khaoz_gpu_handle owner, uint64_t timeout_ns, uint32_t* completed,
+                                                khaoz_gpu_refusal* refusal) {
+    clear_if_present(completed);
+    const wait_budget budget(timeout_ns);
+    if (!budget.bounded())
+        return with_device(owner, refusal, [&](auto& device) { output(completed) = device.drain(budget) ? 1u : 0u; });
+
+    return with_probe(owner, refusal, [&] {
+        auto& result = output(completed);
+        const auto device = try_device_for(owner);
+        if (!device)
+            return;
+        const device_activity::lease active(device->activity());
+        if (active) {
+            const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+            result = device->drain(budget) ? 1u : 0u;
+        }
+    });
+}
+
+khaoz_status khaoz::metal::legacy::fence_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
+                                                 khaoz_gpu_refusal* refusal) {
+    clear_if_present(id);
+    return with_device(owner, refusal, [&](auto&) {
+        auto& result = output(id);
+        result = registry().add(owner, KHAOZ_GPU_KIND_FENCE, std::make_shared<fence>());
+    });
+}
+
+khaoz_status khaoz::metal::legacy::fence_signaled(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t* signaled,
+                                                   khaoz_gpu_refusal* refusal) {
+    clear_if_present(signaled);
+    return with_probe(owner, refusal, [&] {
+        auto& result = output(signaled);
+        registry().inspect(owner, id, KHAOZ_GPU_KIND_FENCE);
+        const auto device = try_device_for(owner);
+        if (!device)
+            return;
+        const device_activity::lease active(device->activity());
+        if (!active || device->route().lost()) {
+            result = 1;
+            return;
+        }
+        const auto completion = registry().try_get<fence>(owner, id, KHAOZ_GPU_KIND_FENCE);
+        if (!completion)
+            return;
+        const std::unique_lock lock(device->state(), std::try_to_lock);
+        if (lock)
+            result = completion->target != 0 && completion->target <= device->completed_value() ? 1u : 0u;
+    });
+}
+
+khaoz_status khaoz::metal::legacy::fence_reset(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto& device) {
+        const auto completion = fence_for(owner, id);
+        const std::lock_guard lock(device.state());
+        completion->target = 0;
+    }, false);
+}
+
+khaoz_status khaoz::metal::legacy::resource_destroy(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                     khaoz_gpu_refusal* refusal) {
+    return with_device(owner, refusal, [&](auto& device) { device.release_child(owner, id); }, false);
+}
+// NOLINTEND(bugprone-easily-swappable-parameters)

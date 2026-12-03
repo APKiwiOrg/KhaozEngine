@@ -185,7 +185,10 @@ enum khaoz_gpu_reason {
     /* invalid_value: selected khaoz_gpu_backend. */
     KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE = 118,
     /* subject: pipeline, binding: khaoz_gpu_diagnostic_budget_field, invalid_value: supplied value, limit: maximum. */
-    KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET = 119
+    KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET = 119,
+    /* invalid_value: requested pixel format, required_usage: requested texture usage. */
+    KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE = 120,
+    KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE = 121
 };
 
 enum khaoz_gpu_loader_entry_point {

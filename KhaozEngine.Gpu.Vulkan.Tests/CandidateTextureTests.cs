@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Tests.Native;
 using Xunit;
 
@@ -133,6 +134,46 @@ public sealed partial class CandidateTests
             device.Unmap(staging);
         }
         AssertValidated(device);
+    }
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Required")]
+    public void DeviceStateIsRefusedAheadOfTextureUsageAndPayload()
+    {
+        using var fixture = new CandidateFixture();
+        using var device = Open();
+        using var sampled = CreateTexture(device, GpuTextureUsage.Sampled);
+        using var completion = device.Factory.CreateFence();
+        using var commands = device.Factory.CreateCommandList();
+        commands.Begin();
+        commands.End();
+        fixture.Invoke(CandidateFixture.Command.LoseNextSubmit);
+        Assert.Equal(VulkanResultRefusal.CandidateDeviceLost,
+            Assert.Throws<VulkanResultException>(() => device.Submit(commands)).Reason);
+
+        var readback = Assert.IsAssignableFrom<IGpuFencedReadback>(device);
+        var calls = new (string Call, Action Act)[]
+        {
+            (nameof(IGpuDevice.Map), () => device.Map(sampled, GpuMapMode.Read)),
+            (nameof(IGpuFencedReadback.MapForRead), () => readback.MapForRead(sampled, completion)),
+            (nameof(IGpuDevice.Unmap), () => device.Unmap(sampled)),
+            (nameof(IGpuDevice.UpdateTexture), () => device.UpdateTexture(sampled, [], 0, 0, sampled.Width, sampled.Height)),
+        };
+        Assert.All(calls, row =>
+        {
+            var loss = Assert.Throws<VulkanResultException>(row.Act);
+            Assert.Equal(VulkanResultRefusal.CandidateDeviceLost, loss.Reason);
+            Assert.Equal(row.Call, loss.Call);
+            Assert.Equal(-4, loss.ResultCode);
+        });
+
+        commands.Dispose();
+        completion.Dispose();
+        sampled.Dispose();
+        device.Dispose();
+        Assert.All(calls, row => Assert.Throws<ObjectDisposedException>(row.Act));
+        Assert.Throws<ObjectDisposedException>(() => device.Map((IGpuTexture)null!, GpuMapMode.Read));
+        Assert.Throws<ObjectDisposedException>(() => device.UpdateTexture(null!, [], 0, 0, 1, 1));
     }
 
     [NativeFact]

@@ -775,18 +775,13 @@ orders `vkQueueSubmit` and a lower value is therefore an earlier submission. The
 Read)`'s drain and, just as importantly, the fact that a WRITE map does not drain: a device that waited on every
 map would be indistinguishable from a correct one on a suite that only checked the read path.
 
-**A staging texture is a `VkBuffer` and its subresource layout is computed in SOFTWARE, reproduced from the
-incumbent byte for byte.** This is the highest-risk parity surface in the backend. Every golden reads back
-through `IGpuDevice.Map(staging, ...)` and consumes `MappedData.RowPitch`, so a different arithmetic garbles all
-36 at once and does it silently. `VulkanStagingLayoutTableTests` carries a checked-in table of 63 rows across
-formats, sizes, mip levels and array layers, produced by a throwaway generator that transcribed the incumbent's
-nine functions independently of the code under test, with each formula's source line cited. Two numbers in it
-look wrong and are not: `D32FloatS8UInt` is FIVE bytes per texel in that layout, and the `arrayPitch` field is
-set equal to the `depthPitch` rather than to the distance between array layers.
+**A staging texture is a `VkBuffer` with a software subresource layout.** A map reports the same
+row pitch used by transfers. D32S8 staging and uploads use four bytes per depth texel.
+The per-subresource array pitch equals its depth pitch. The full mip chain determines the
+distance between array layers.
 
-Setup image uploads align staging offsets to the format's texel block size, with a minimum of four bytes,
-because Vulkan requires texel block alignment for buffer-to-image copies. Depth-stencil uploads use four-byte
-alignment instead of the software staging layout's texel size.
+Setup image uploads align staging offsets to at least four bytes. Color uploads also
+respect their texel block size.
 
 **`Map(staging, Read)` waits on the timeline's last submitted value before returning the pointer**, counted as a
 drain. Direct3D 11's `Map(READ)` blocks by definition, so this is where Vulkan has to be explicit about something
@@ -2018,8 +2013,10 @@ Candidate graphics pipeline creation checks the compiled program's bindings agai
 declared resource layouts before calling native code. The Vulkan pipeline uses dynamic-rendering
 formats from its output description and shares a pipeline layout with the same ordered set layouts.
 
-The candidate reports single-sample color and depth attachment usage combinations under
-`GpuCapabilities.AttachmentUsages`. Its graphics pipelines also require one sample. Texture
+The candidate reports color and depth attachment usage combinations under
+`GpuCapabilities.AttachmentUsages`. Its sparse MSAA mask intersects the render target format
+and usage queries with the adapter's framebuffer sample limits. Pipelines and framebuffer
+attachments use the requested sample count. Texture
 creation queues a transparent black color clear or a zero depth and stencil clear over the
 entire attachment. Framebuffers use mip zero and layer zero of their attachments. Deferred
 clears fold into dynamic-rendering load operations and an open pass clears its attachments
@@ -2035,10 +2032,12 @@ ordering. [Issue #1997](https://github.com/APKiwiOrg/KhaozEngine/issues/1997)
 
 The candidate reads its implemented capabilities and physical storage-buffer byte range
 from the native device. On Vulkan portability-subset adapters, sampler LOD bias is
-available when the device advertises and enables `samplerMipLodBias`. The candidate
-refuses both `ResolveTexture` overloads with `CandidateFeatureUnavailable` and
-provides the feature and device names. Its explicit resolve, shadow map, timestamp
-and pipeline diagnostics capabilities remain unavailable.
+available when the device advertises and enables `samplerMipLodBias`. Both
+`ResolveTexture` overloads end rendering and resolve color mip zero and layer zero,
+keeping the multisampled source for later draws when the pass stores that attachment.
+The destination must be a single-sample image with matching dimensions and format.
+The shadow map capability requires a sampled `R32Float` color attachment and a
+`D32FloatS8UInt` depth attachment.
 
 The candidate's timestamp pool and command methods, including final-on-End, refuse with
 `GpuTimestampUnsupportedException`. The refusal identifies the backend and operation.
@@ -2049,14 +2048,49 @@ Compiler reads on either pipeline kind refuse with `VulkanFeatureException` and 
 `BackendUnavailable`, the device and the pipeline handle. Headless settings freeze the capture
 request before device creation. A refused capture request identifies the requested feature.
 
-The candidate generates mip levels for single-sample, non-array 2D color textures with sampled
-image usage. A partial or full chain can use `Sampled`, `GenerateMipmaps` or both. The adapter
-must support linear blits and the image's sampled and transfer usages. The candidate reports
-`VulkanFeatureException` with `CandidateFeatureUnavailable` for formats without these features,
-array or cube views and multisampled mip requests. Single-level images and staging textures
-use the shared `GpuTextureTransferArgumentException` with `MipChainRequired`.
-`GenerateMipmaps` preserves mip zero, records a linear blit per remaining level and leaves
-the chain ready for sampling or readback.
+Both Vulkan providers enable `imageCubeArray` on adapters that support it. Unsupported
+adapters refuse cube-array images with `TextureFormatUsageUnsupported`. Upload and copy
+indices address the actual layers, including six faces per cube. Framebuffers bind cube faces through a 2D view of
+mip zero and face zero. Storage textures use a separate mip-zero view over all layers. Both providers record the adapter's format and usage limits during device creation.
+A texture request that exceeds a format and usage profile reports
+`VulkanFeatureException` with `TextureFormatUsageUnsupported`, `Format` and `Usage`
+before creating an image or view. A nonsquare cubemap reports the same typed refusal.
+Both factories check device sample support, nonzero dimensions and layer counts, staging usage,
+and format conversion before checking cube geometry, mip limits or cached adapter profiles.
+Unknown usage bits throw `ArgumentOutOfRangeException` with parameter `usage` and the supplied flags.
+Staging requests check the packed byte count before the mip limit. D32S8 uses four bytes per depth texel.
+The candidate also aligns every staging mip to four bytes. If that padding takes the allocation above
+`uint.MaxValue`, it reports `MappingSizeExceeded` with the padded byte count. The control uses the packed size.
+
+A copy between a staging buffer and an image requires a single-sample image. Both providers report
+`MultisampledTransferImage` with the image parameter and both sample counts before recording.
+The staging texture can carry any device-supported sample count. An upload to a multisampled image
+reports the same reason with parameter `texture` and source sample count one.
+Texture copies refuse in one order on both providers. A missing or foreign texture comes first, then a
+whole copy's shape mismatch, a disposed list, a closed recording, a mip level or array layer either side
+lacks and the sample count. A staging side's subresource is named before an image side's. Every refusal
+records nothing and leaves a pending render pass open. An upload checks its subresource, region and
+payload length before the sample count. A resolve reports a shape mismatch before a closed recording.
+Both providers check for an open staging map before testing fence completion. The candidate reads the
+registry without taking the device lock.
+Both providers check device disposal first. After device loss, the candidate can report a staging usage
+refusal first for a released sampled texture or a sampled texture with a foreign or released fence.
+A short upload to a released texture can also outrank the candidate's loss refusal. The managed provider
+checks loss before staging usage and fence ownership on map. It closes open maps after loss and can reject
+a short upload before checking loss during setup. [#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044)
+
+The equal-sample rule applies to a copy between two images. Two staging textures copy as
+one texel stream whatever sample counts they declare. A subresource refusal names the copy side in `Side`.
+The extent caps mip levels at `1 + floor(log2(max(width, height)))`. For an otherwise
+valid description, exceeding that cap throws `ArgumentException` with parameter `d`
+before either provider allocates the image or staging buffer.
+
+`GenerateMipmaps` preserves mip zero and records a linear blit over every layer for each remaining
+level. This requires a single-sample color image and adapter support for linear filtering and
+transfer blits. Single-level images and staging textures report `MipChainRequired`.
+
+Depth upload and copy operate on the depth aspect. Barriers transition both aspects of combined
+depth and stencil formats. Both providers use the transferred depth texel size for staging rows and uploads.
 
 The candidate checks the compiled vertex entry point's input locations and numeric types
 during pipeline creation. SPIR-V vertex input array lengths use the default values of scalar

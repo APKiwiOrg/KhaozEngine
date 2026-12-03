@@ -83,23 +83,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     ///
     /// <para><b>ARITHMETIC IS IN 64 BITS AND THE RESULT IS REFUSED ABOVE 32.</b> The incumbent computed in
     /// <c>uint</c> throughout and wrapped silently on a texture large enough to overflow, which would create a
-    /// staging buffer far too small and corrupt whatever sits after it. Every value this type produces is identical
-    /// to the incumbent's everywhere the incumbent did not wrap, and above that it throws by name. That is a
+    /// staging buffer far too small and corrupt whatever sits after it. The software layout refuses values that
+    /// exceed its public range. That is a
     /// guard rather than a divergence: <see cref="MappedData.SizeInBytes"/> is a <c>uint</c>, so a staging texture
     /// past this bound cannot be described through the seam at all.</para>
     /// </summary>
     internal static class VulkanStagingLayout
     {
-        /// <summary>
-        /// Bytes per texel. <c>FormatSizeHelpers.GetSizeInBytes</c>, restricted to the nine formats the seam has.
-        /// <para>
-        /// <b><see cref="GpuPixelFormat.D32FloatS8UInt"/> IS FIVE BYTES, AND IT IS THE ONE VALUE A READER WILL
-        /// DOUBT.</b> The real <c>VK_FORMAT_D32_SFLOAT_S8_UINT</c> image is eight bytes per texel with the stencil
-        /// in a separate plane, and this number is not about that image. It is the incumbent's SOFTWARE layout for
-        /// the staging buffer that mirrors it, and reproducing it is the whole point of this type: the goldens read
-        /// back through the incumbent's stride, not through the driver's.
-        /// </para>
-        /// </summary>
+        /// <summary>Bytes per transferred texel, using the depth plane for combined depth and stencil formats.</summary>
         internal static uint BytesPerTexel(GpuPixelFormat format) => format switch
         {
             GpuPixelFormat.R8UNorm => 1,
@@ -108,7 +99,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             GpuPixelFormat.R8G8B8A8UNorm => 4,
             GpuPixelFormat.B8G8R8A8UNorm => 4,
             GpuPixelFormat.D24UNormS8UInt => 4,
-            GpuPixelFormat.D32FloatS8UInt => 5,
+            GpuPixelFormat.D32FloatS8UInt => 4,
             GpuPixelFormat.R16G16B16A16Float => 8,
             GpuPixelFormat.R32G32B32A32Float => 16,
             _ => throw new ArgumentOutOfRangeException(nameof(format), format,
@@ -166,9 +157,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         internal static ulong MipOffset(in VulkanStagingShape shape, uint mipLevel)
         {
             ulong offset = 0;
-            for (uint level = 0; level < mipLevel; level++) offset = checked(offset + LevelSize(shape, level));
+            uint shrinkingLevels = (uint)System.Numerics.BitOperations.Log2(Math.Max(shape.Width, shape.Height));
+            uint levels = Math.Min(mipLevel, shrinkingLevels);
+            for (uint level = 0; level < levels; level++) offset = checked(offset + LevelSize(shape, level));
+            if (levels == mipLevel) return offset;
 
-            return offset;
+            return checked(offset + (ulong)(mipLevel - levels) * BytesPerTexel(shape.Format));
         }
 
         /// <summary>
@@ -337,45 +331,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         }
 
         static void RequireSubresource(in VulkanStagingShape shape, uint mipLevel, uint arrayLayer)
-        {
-            // Named by the parameter that was actually out of range (#697). One message for both used to report
-            // mipLevel even when the layer was the bad value, which sends a caller reading the wrong argument.
-            if (mipLevel >= shape.MipLevels)
-            {
-                throw new GpuTextureTransferRangeException(GpuTextureTransferRefusal.SubresourceOutOfRange, nameof(mipLevel), mipLevel,
-                    "Mip level "
-                    + mipLevel.ToString(CultureInfo.InvariantCulture)
-                    + " is outside a native Vulkan staging texture with "
-                    + shape.MipLevels.ToString(CultureInfo.InvariantCulture)
-                    + " mip levels. The offset it would produce lands in whatever follows the buffer.")
-                {
-                    MipLevel = mipLevel,
-                    ArrayLayer = arrayLayer,
-                    MipLevels = shape.MipLevels,
-                    ArrayLayers = shape.ArrayLayers,
-                };
-            }
-
-            if (arrayLayer >= shape.ArrayLayers)
-            {
-                throw new GpuTextureTransferRangeException(GpuTextureTransferRefusal.SubresourceOutOfRange, nameof(arrayLayer), arrayLayer,
-                    "Array layer "
-                    + arrayLayer.ToString(CultureInfo.InvariantCulture)
-                    + " is outside a native Vulkan staging texture with "
-                    + shape.ArrayLayers.ToString(CultureInfo.InvariantCulture)
-                    + " array layers. The offset it would produce lands in whatever follows the buffer.")
-                {
-                    MipLevel = mipLevel,
-                    ArrayLayer = arrayLayer,
-                    MipLevels = shape.MipLevels,
-                    ArrayLayers = shape.ArrayLayers,
-                };
-            }
-        }
+            => VulkanTransferAdmission.RequireSubresource(shape.MipLevels, shape.ArrayLayers, mipLevel, arrayLayer);
 
         // The 32-bit ceiling. See the class note: the arithmetic runs in 64 bits, so a size the seam cannot
         // describe is named here rather than wrapping silently.
-        static ulong Fits(ulong value, in VulkanStagingShape shape, string what)
+        internal static ulong Fits(ulong value, in VulkanStagingShape shape, string what)
         {
             if (value <= uint.MaxValue) return value;
 

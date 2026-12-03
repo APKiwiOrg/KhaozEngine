@@ -14,8 +14,8 @@ internal sealed unsafe partial class CppGpuCommands
         if (!Owner.SupportsExplicitResolve)
             throw Unsupported(operation, Owner.Capabilities.DeviceName);
 
-        var source = Require<CppGpuTexture>(src, nameof(src), operation, "texture");
-        var destination = Require<CppGpuTexture>(dst, nameof(dst), operation, "texture");
+        var source = CppGpuTexture.RequireOperand(src, "a native Vulkan multisample resolve");
+        var destination = CppGpuTexture.RequireOperand(dst, "a native Vulkan multisample resolve");
         var request = new khaoz_gpu_texture_resolve_desc
         {
             size = (uint)sizeof(khaoz_gpu_texture_resolve_desc),
@@ -31,6 +31,7 @@ internal sealed unsafe partial class CppGpuCommands
         if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_RESOLVE_SHAPE)
             throw NativeGpuResolveRefusal.ShapeMismatch(Message(operation),
                 (source, source.Usage), (destination, destination.Usage));
-        Check(status, in refusal, operation, refusal.subject == request.destination ? nameof(dst) : nameof(src), "texture");
+        CheckRendering(status, in refusal, operation, "This command",
+            refusal.subject == request.destination ? nameof(dst) : nameof(src), "texture");
     }
 }

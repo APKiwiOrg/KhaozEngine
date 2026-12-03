@@ -50,8 +50,6 @@ internal sealed unsafe partial class CppGpuFactory
 
         uint sampleCount = spec.SampleCount;
         _ = VulkanFormats.ToSampleCount(sampleCount);
-        if (sampleCount != 1)
-            throw Unsupported("Multisampling");
 
         var identity = VulkanPipelineIdentity.CandidateGraphics(shaders.DiagnosticIdentity, descriptions, spec);
         var construction = CppGpuDiagnosticPipeline.CreateConstructionIdentity(identity);

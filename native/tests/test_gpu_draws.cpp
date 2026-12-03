@@ -20,6 +20,7 @@ constexpr pixel green{0, 255, 0, 255};
 constexpr pixel blue{0, 0, 255, 255};
 constexpr pixel yellow{255, 255, 0, 255};
 enum class uniform_mode : uint8_t { static_uniform, dynamic_uniform, two_dynamic_uniforms };
+enum class target_sampling : uint8_t { single, multisampled };
 constexpr std::array<float, 4> red_uniform{1, 0, 0, 1};
 constexpr std::array<float, 4> green_uniform{0, 1, 0, 1};
 
@@ -74,9 +75,11 @@ struct fullscreen_fixture {
     khaoz_gpu_handle constants{};
     khaoz_gpu_handle set{};
 
-    explicit fullscreen_fixture(uniform_mode mode = uniform_mode::dynamic_uniform) {
+    explicit fullscreen_fixture(uniform_mode mode = uniform_mode::dynamic_uniform,
+                                target_sampling sampling = target_sampling::single) {
         const bool dual = mode == uniform_mode::two_dynamic_uniforms;
-        output = create_target();
+        const auto samples = sampling == target_sampling::multisampled ? multisample_count() : 1u;
+        output = create_target(samples);
 
         const auto layout = uniform_layout(device.id, mode);
         const khaoz_gpu_buffer_desc buffer{sizeof(buffer), KHAOZ_GPU_DESCRIPTOR_VERSION,
@@ -102,13 +105,23 @@ struct fullscreen_fixture {
         graphics.colors = &color;
         graphics.color_count = 1;
         graphics.depth_clip = 1;
-        graphics.sample_count = 1;
+        graphics.sample_count = samples;
         graphics.topology = abi_u32(KHAOZ_GPU_TOPOLOGY_TRIANGLE_LIST);
         graphics.cull = abi_u32(KHAOZ_GPU_CULL_NONE);
         ok(khaoz_gpu_graphics_pipeline_create(device.id, &graphics, &pipeline, nullptr));
     }
 
-    draw_target create_target() const {
+    uint32_t multisample_count() const {
+        khaoz_gpu_device_info_v3 caps{};
+        caps.size = sizeof(caps);
+        caps.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        ok(khaoz_gpu_device_describe_v3(device.id, &caps, nullptr));
+        const auto multisampling = caps.sample_count_mask & ~1u;
+        REQUIRE(multisampling != 0);
+        return multisampling & (0u - multisampling);
+    }
+
+    draw_target create_target(uint32_t samples = 1) const {
         khaoz_gpu_texture_desc image{sizeof(image),
                                      KHAOZ_GPU_DESCRIPTOR_VERSION,
                                      width,
@@ -117,11 +130,12 @@ struct fullscreen_fixture {
                                      1,
                                      rgba,
                                      abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET),
-                                     1,
+                                     samples,
                                      0};
         draw_target target;
         target.texture = device.texture(image);
         image.usage = abi_u32(KHAOZ_GPU_TEXTURE_STAGING);
+        image.sample_count = 1;
         target.staging = device.texture(image);
         const khaoz_gpu_framebuffer_desc frame{sizeof(frame), KHAOZ_GPU_DESCRIPTOR_VERSION, &target.texture, 1, 0};
         ok(khaoz_gpu_framebuffer_create(device.id, &frame, &target.framebuffer, nullptr));
@@ -198,6 +212,33 @@ struct fullscreen_fixture {
 } // namespace
 
 TEST_SUITE("GpuDevice") {
+    TEST_CASE("PreservingResolveSurvivesAPartialDraw") {
+        fullscreen_fixture fixture(uniform_mode::static_uniform, target_sampling::multisampled);
+        const auto early = fixture.create_target();
+        const auto final = fixture.create_target();
+        const auto commands = fixture.begin();
+        const auto owner = fixture.device.id;
+        const khaoz_gpu_color_clear_desc clear{sizeof(clear), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 1, 1};
+        ok(khaoz_gpu_commands_clear_color(owner, commands, &clear, nullptr));
+        khaoz_gpu_texture_resolve_desc resolve{sizeof(resolve), KHAOZ_GPU_DESCRIPTOR_VERSION, fixture.output.texture,
+                                               early.texture, 1};
+        ok(khaoz_gpu_commands_resolve_texture(owner, commands, &resolve, nullptr));
+        const khaoz_gpu_scissor_desc rect{sizeof(rect), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 1, fixture.height};
+        ok(khaoz_gpu_commands_set_scissor(owner, commands, &rect, nullptr));
+        fixture.bind(commands, 0);
+        fixture.draw(commands);
+        resolve.destination = final.texture;
+        resolve.preserve_source = 0;
+        ok(khaoz_gpu_commands_resolve_texture(owner, commands, &resolve, nullptr));
+
+        fixture.copy_to_staging(commands, early);
+        fixture.copy_to_staging(commands, final);
+        fixture.submit_and_wait(commands);
+        fixture.check_pixels(early, std::array{blue, blue, blue, blue, blue, blue});
+        fixture.check_pixels(final, std::array{red, blue, blue, red, blue, blue});
+        fixture.device.verify_and_close();
+    }
+
     TEST_CASE("FullscreenDrawRespectsScissorAndMidpassClear") {
         fullscreen_fixture fixture;
         const auto commands = fixture.begin();

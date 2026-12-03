@@ -44,6 +44,7 @@ struct graphics_pipeline_outputs {
     std::vector<uint32_t> colors;
     std::optional<uint32_t> depth;
     std::vector<vertex_stream> vertex_streams;
+    uint32_t sample_count{1};
 };
 
 class graphics_pipeline {

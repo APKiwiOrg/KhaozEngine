@@ -53,6 +53,15 @@ internal sealed class CandidateFixture : IDisposable
         DisableLegacyDispatch = 58,
         PortabilityBiasOn = 59,
         PortabilityBiasOff = 60,
+        DenySampledStorageCombination = 61,
+        DenyCubeArrays = 62,
+        AllowNullDeviceLookups = 72,
+        PermitSampledStorageQueries = 73,
+        AdvertiseFourSamples = 74,
+        FailNextImageCreation = 75,
+        FailNextBufferCreation = 76,
+        WitnessRecordedCommands = 77,
+        ObserveRecordedCommands = 78,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -95,6 +104,17 @@ internal sealed class CandidateFixture : IDisposable
     delegate int CompleteWork();
 
     internal enum TransferSource : uint { Unobserved, Live, Released }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    delegate uint ReadRecordedCommands();
+
+    /// <summary>Ends the armed witness and returns the commands and the transfers among them that it saw.</summary>
+    internal (uint Commands, uint Transfers) RecordedCommands()
+    {
+        uint packed = Marshal.GetDelegateForFunctionPointer<ReadRecordedCommands>(
+            NativeLibrary.GetExport(_library, "gpu_fixture_recorded_commands"))();
+        return (packed & 0xffff, packed >> 16);
+    }
 
     internal uint TransferSourceState()
         => Marshal.GetDelegateForFunctionPointer<ReadTransferSourceState>(

@@ -394,6 +394,10 @@ public sealed class NativeLoaderTests
             Assert.Equal((uint)khaoz_gpu_pipeline_limit.KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES, native(member++));
             Assert.Equal((uint)khaoz_gpu_pipeline_limit.KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES, native(member++));
             Assert.Equal((uint)sizeof(ulong), native(member++));
+            Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE, native(member++));
+            Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET, native(member++));
+            Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE, native(member++));
+            Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE, native(member++));
             Assert.Equal(0u, native(member));
         }
         finally

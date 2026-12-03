@@ -23,7 +23,10 @@ public sealed partial class TemporalVisibilityDxbcRealProgramTests
         string path = TemporalDxbcCapture.FragmentPath(programId, variant);
         Assert.True(File.Exists(path + ".dxbc.gz"), path);
         Assert.Equal(TemporalDxbcCapture.Hash(program.Fragment.Hlsl), File.ReadAllText(path + ".hlsl.sha256").Trim());
-        RequireActiveShape(program, TemporalDxbcCapture.LoadFragment(programId, variant));
+        string listing = TemporalDxbcCapture.LoadFragment(programId, variant);
+        if (TemporalActiveDxbcChains.Covers(program))
+            output.WriteLine($"Unclassified position chains for {programId}/{variant}: {string.Join(", ", TemporalVisibilityDxbc.Unread(listing))}");
+        RequireActiveShape(program, listing);
     }
 
     internal static void RequireActiveShape(GpuShaderProgram program, string listing)

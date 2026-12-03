@@ -11,7 +11,7 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
     public enum ChainMutation
     {
         IndexStorage, LoseSlowAxis, AddFastToSlow, SwapSlowHead, ShareFastHead, LoseFastAxis, DuplicateFastAxis,
-        WrongScale, CrossAxes, Imbalance, MarkFast, MarkSlow,
+        WrongScale, CrossAxes, Imbalance, MarkFast, MarkSlow, SharedPreviousUv,
     }
 
     [Theory]
@@ -27,6 +27,7 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
     [InlineData(ChainMutation.Imbalance)]
     [InlineData(ChainMutation.MarkFast)]
     [InlineData(ChainMutation.MarkSlow)]
+    [InlineData(ChainMutation.SharedPreviousUv)]
     public void BundledDecisionChecksRejectChangedCoordinateChains(ChainMutation mutation)
     {
         string slow = TemporalDxbcCapture.LoadFragment(TemporalActiveDxbcChains.Slow, "");
@@ -51,10 +52,26 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
             ChainMutation.Imbalance => (Imbalance(listing), Failure.AxisBalance),
             ChainMutation.MarkFast => (MarkHalf(listing, inLoop: false), Failure.Precision),
             ChainMutation.MarkSlow => (MarkHalf(listing, inLoop: true), Failure.Precision),
+            ChainMutation.SharedPreviousUv => (ScaleSharedPreviousUv(), Failure.CoordinateOperands),
             _ => throw new ArgumentOutOfRangeException(nameof(mutation)),
         };
         Assert.NotEqual(listing, mutant);
         Assert.Contains(reason, TemporalActiveDxbcChains.Inspect(program, mutant, slow, certified: null));
+
+        string ScaleSharedPreviousUv()
+        {
+            string resource = $"t{program.Bindings.Single(binding => binding.Name == "CasePreviousUvX").HlslRegister}.";
+            string load = listing.Split('\n').Single(line => line.StartsWith("ld_indexable", StringComparison.Ordinal)
+                && line.Split(", ")[^1].StartsWith(resource, StringComparison.Ordinal));
+            string destination = load.Split(' ', 2)[1].Split(',')[0];
+            string changed = listing.Replace(load, load + $"\nmul {destination}, {destination}, l(2.000000)", StringComparison.Ordinal);
+            Assert.Equal(ChainHeads(listing), ChainHeads(changed));
+            return changed;
+        }
+
+        static (int Depth, TemporalVisibilityDxbc.HeadForm Form, string? Axis)[] ChainHeads(string text) => TemporalVisibilityDxbc.Found(text)
+            .Select(chain => (chain.LoopDepth, TemporalVisibilityDxbc.Form(chain.Signature),
+                TemporalVisibilityDxbc.Jitter(chain.Signature))).ToArray();
 
         string Imbalance(string text)
         {

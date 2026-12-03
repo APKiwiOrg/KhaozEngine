@@ -131,13 +131,15 @@ internal static partial class TemporalVisibilityDxbc
     internal static List<string> Chains(string disassembly) => Found(disassembly).Select(c => c.Signature).ToList();
 
     /// <summary>Every position chain component found, in program order, with the loop depth of its last step.</summary>
-    internal static List<Chain> Found(string disassembly)
+    internal delegate string? CoordinateOperand(List<Instruction> code, int at, Operand operand, int component);
+
+    internal static List<Chain> Found(string disassembly, CoordinateOperand? coordinate = null)
     {
         List<Instruction> code = Parse(disassembly);
         var chains = new List<Chain>();
         for (int i = 0; i < code.Count; i++)
             foreach (int c in PositionComponents(code, i))
-                if (Read(code, i, c) is { } found) chains.Add(new Chain(found, code[i].Depth));
+                if (Read(code, i, c, coordinate) is { } found) chains.Add(new Chain(found, code[i].Depth));
         return chains;
     }
 
@@ -186,25 +188,25 @@ internal static partial class TemporalVisibilityDxbc
     }
 
     // The signature of the chain ending at instruction `at`, component c, or null where it reads as no chain.
-    static string? Read(List<Instruction> code, int at, int c)
+    static string? Read(List<Instruction> code, int at, int c, CoordinateOperand? coordinate = null)
     {
         Instruction last = code[at];
         if (Bare(last) == "mad")
         {
             Operand scale = Operand.Parse(last.Sources[1]), chain = Operand.Parse(last.Sources[0]);
             if (!chain.IsRegister || chain.Negated) return null;
-            string? found = AfterDivision(code, at, chain.Name, chain.Component(c), 4);
+            string? found = AfterDivision(code, at, chain.Name, chain.Component(c), 4, coordinate);
             return found is null ? null : $"{found} > {Op(last, c)} {scale.Kind(c)} l({MinusHalf})";
         }
         if (Scaled(code, at, c) is not { } mul) return null;
-        string? before = AfterDivision(code, mul.Mul, mul.Value.Name, mul.Value.Component(mul.Component), 4);
+        string? before = AfterDivision(code, mul.Mul, mul.Value.Name, mul.Value.Component(mul.Component), 4, coordinate);
         return before is null ? null
             : $"{before} > {Op(code[mul.Mul], mul.Component)} {mul.Scale.Kind(mul.Component)} "
                 + $"> {Op(last, c)} l({MinusHalf})";
     }
 
     // The last write of a register component before `at`, followed back through plain moves.
-    static int Moved(List<Instruction> code, int at, string register, int component, out int destComponent)
+    internal static int Moved(List<Instruction> code, int at, string register, int component, out int destComponent)
     {
         int def = Definition(code, at, register, component, out destComponent);
         while (def >= 0 && Bare(code[def]) == "mov" && code[def].Sources.Length == 1)
@@ -222,7 +224,8 @@ internal static partial class TemporalVisibilityDxbc
 
     // From the chain value read at instruction `at`, back through at most `adds` adds to the division by a constant,
     // then back to the itof. Returns the signature from the itof up to the value, or null where this is no chain.
-    static string? AfterDivision(List<Instruction> code, int at, string register, int component, int adds)
+    static string? AfterDivision(List<Instruction> code, int at, string register, int component, int adds,
+        CoordinateOperand? coordinate)
     {
         int def = Definition(code, at, register, component, out int destComponent);
         if (def < 0) return null;
@@ -232,7 +235,7 @@ internal static partial class TemporalVisibilityDxbc
         {
             Operand moved = Operand.Parse(step.Sources[0]);
             return moved.IsRegister && !moved.Negated && !moved.Absolute
-                ? AfterDivision(code, def, moved.Name, moved.Component(destComponent), adds) : null;
+                ? AfterDivision(code, def, moved.Name, moved.Component(destComponent), adds, coordinate) : null;
         }
         if (op == "div" && step.Sources.Length == 2)
         {
@@ -246,9 +249,10 @@ internal static partial class TemporalVisibilityDxbc
         {
             Operand along = Operand.Parse(step.Sources[s]), beside = Operand.Parse(step.Sources[1 - s]);
             if (!along.IsRegister || along.Negated || along.Absolute) continue;
-            string? before = AfterDivision(code, def, along.Name, along.Component(destComponent), adds - 1);
+            string? before = AfterDivision(code, def, along.Name, along.Component(destComponent), adds - 1, coordinate);
             if (before is not null)
-                return $"{before} > {Op(step, destComponent)} {Beside(code, def, beside, destComponent)}";
+                return $"{before} > {Op(step, destComponent)} {coordinate?.Invoke(code, def, beside, destComponent)
+                    ?? Beside(code, def, beside, destComponent)}";
         }
         return null;
     }

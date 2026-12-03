@@ -20,7 +20,8 @@ internal static class TemporalActiveDxbcChains
     internal static HashSet<Failure> Inspect(GpuShaderProgram program, string listing, string slowWitness, string? certified)
     {
         var failures = new HashSet<Failure>();
-        var chains = Found(listing);
+        var inputs = new TemporalDxbcCoordinateInputs(program, listing);
+        var chains = Found(listing, inputs.Normalize);
         var inside = chains.Where(chain => chain.LoopDepth > 0).Select(chain => chain.Signature).ToArray();
         var outside = chains.Where(chain => chain.LoopDepth == 0).Select(chain => chain.Signature).ToArray();
         string[] expectedIndexable = certified is null ? [] : Declarations(certified).IndexableTemps;
@@ -36,10 +37,13 @@ internal static class TemporalActiveDxbcChains
         if (chains.Any(chain => chain.Signature.Contains("[precise]", StringComparison.Ordinal)))
             failures.Add(Failure.Precision);
 
-        (string sizes, string jitter, string previous) = CoordinateConstants(program);
-        var slowRemainders = inside.Select(Remainder).ToHashSet(StringComparer.Ordinal);
-        if (inside.Concat(outside).Any(chain => Form(chain) != HeadForm.Other && !UsesCoordinateOperands(chain, sizes, jitter, previous))
-            || inside.Length == 2 && outside.Any(chain => !slowRemainders.Contains(Remainder(chain))))
+        var witness = TemporalDxbcCapture.Program(Slow, "");
+        var witnessInputs = new TemporalDxbcCoordinateInputs(witness, slowWitness);
+        var slowRemainders = Found(slowWitness, witnessInputs.Normalize).Where(chain => chain.LoopDepth > 0)
+            .Select(chain => CoordinateTail(chain.Signature, witness)).ToHashSet(StringComparer.Ordinal);
+        if (slowRemainders.Contains(null) || slowRemainders.Count != 2
+            || inside.Concat(outside).Where(chain => Form(chain) != HeadForm.Other)
+                .Select(chain => CoordinateTail(chain, program)).Any(tail => tail == null || !slowRemainders.Contains(tail)))
             failures.Add(Failure.CoordinateOperands);
         if (inside.Length == 2 && !Axes(inside).SequenceEqual(['x', 'y'])
             || outside.Length == 6 && !Axes(outside).SequenceEqual(['x', 'x', 'x', 'y', 'y', 'y']))
@@ -64,18 +68,22 @@ internal static class TemporalActiveDxbcChains
         static int UniformLane(string name) => Marshal.OffsetOf<TemporalResolveUniforms>(name).ToInt32() / 16;
     }
 
-    static bool UsesCoordinateOperands(string chain, string sizes, string jitter, string previousJitter)
+    static string? CoordinateTail(string chain, GpuShaderProgram program)
     {
+        var (sizes, jitter, previousJitter) = CoordinateConstants(program);
         string? shift = Jitter(chain);
-        if (shift is null || shift[^1] is not ('x' or 'y')) return false;
+        if (shift is null || shift[^1] is not ('x' or 'y')) return null;
         char axis = shift[^1];
         string scale = $"{sizes}.{axis}";
         string[] tail = Remainder(chain).Split(" > ", StringSplitOptions.None);
-        return shift == $"-{jitter}.{axis}" && tail.Length == 5
-            && tail[0] == $"div +{scale}"
-            && tail[1].StartsWith("add +r(", StringComparison.Ordinal)
-            && tail[2].StartsWith("add -r(", StringComparison.Ordinal)
-            && tail[3] == $"add +r(div +{previousJitter}.{axis} +{scale})"
-            && tail[4] == $"mad +{scale} l(-0.500000)";
+        if (shift != $"-{jitter}.{axis}" || tail.Length != 5
+            || tail[0] != $"div +{scale}"
+            || tail[1] != $"add +r(previousUv.{axis})"
+            || tail[2] != $"add -r(uv.{axis})"
+            || tail[3] != $"add +r(div +{previousJitter}.{axis} +{scale})"
+            || tail[4] != $"mad +{scale} l(-0.500000)")
+            return null;
+        return Remainder(chain).Replace(previousJitter, "previousJitter", StringComparison.Ordinal)
+            .Replace(sizes, "sizes", StringComparison.Ordinal);
     }
 }

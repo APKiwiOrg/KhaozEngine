@@ -72,11 +72,17 @@ records internal accumulation and display reconstruction. Each records two fragm
 same visibility copy, which adds no fullscreen draw (amendment 35). A Fine frame writes its depth and visibility
 stores from draws it already records, as the [fine colour store](#fine-colour-store) describes.
 
-The Display resolve's fused and split entries share the GLSL preparation and accumulation functions. The fused
-resolve and depth store use upper-left `gl_FragCoord` with texel fetches or pixel-centre UVs, preserving the scene
-orientation for the post chain. `TemporalResolveUniforms` and `TemporalDepthStoreUniforms` supply the GLSL block
-members so they stay aligned with the C# uploads. `TemporalResolveTuning` and `TemporalResolveMath` mirror the
-shader constants and helpers for CPU checks.
+The fused and split entries share preparation and accumulation code in the Render3D Slang bundle. The renderer
+selects the bundled pass and its checked or certified role from the frame state. The graphics backend uses the
+stored MSL, SPIR-V or HLSL for that role. Fullscreen passes use upper-left pixel-centred fragment positions and
+preserve the scene orientation for the post chain. The Slang parameter layouts match the C# uploads from
+`TemporalResolveUniforms` and `TemporalDepthStoreUniforms`. `TemporalResolveTuning` and `TemporalResolveMath`
+mirror the shader constants and helpers for CPU checks.
+
+The bundle's Metal accumulation uses half precision for the selected 3x3 kernel work and range values. Vulkan and
+Direct3D 11 use single precision for that work. The sums, moments, lock arithmetic, clip, depth tests and blend
+stay single precision. Fused and split passes round their prepared values to the same half-float lattice on each
+backend.
 
 Inputs: the internal colour after transparents, the opaque-only colour copy, depth, motion vectors, the previous
 frame's depth and the history, plus current and previous R8 key-shadow visibility and previous internal-pixel
@@ -1563,15 +1569,13 @@ Implementation review established the contract amendments below.
     the jump keeps its history through amendment 23's disocclusion: two frames after the jump 7 and 9 of the 144 pixels
     of its old place differ from the wall by more than 0.05 at Native and Quality, at most 0.110 and 0.098. Before
     amendment 23 and while its lock clause took any lock whose hold was whole, 8 and 12 did.
-25. The per-pixel 3x3 runs at half precision where the device runs half floats natively. One source compiles to two
+25. The original GLSL implementation measured half precision for the per-pixel 3x3. Its source compiled to two
     variants: a header after `#version` names the types of the 3x3's Lanczos kernels and their products, its colour
     and alpha range, its sample weight, its largest reactive difference and its lumas, and the conversions to and from
-    them (`TemporalFullPrecisionGlsl`, `TemporalHalfPrecisionGlsl`). The full header makes every type a single float
-    and every conversion nothing, so the full programs emit the same HLSL, MSL and SPIR-V as before, byte for byte.
-    The half header makes them half floats through `GL_EXT_shader_explicit_arithmetic_types_float16`, which Metal
-    emits as `half`, Direct3D 11 as `min16float`, and SPIR-V as the `Float16` capability. The fused resolve, the split's
-    second pass, the debug views and the count probe each ship in both variants, and `TemporalResolvePrecisionPolicy`
-    gives every temporal program on a device the same one, so the two entry points agree bit for bit within it.
+    them (`TemporalFullPrecisionGlsl`, `TemporalHalfPrecisionGlsl`). The full header emitted the existing HLSL, MSL
+    and SPIR-V byte for byte. The half header used `GL_EXT_shader_explicit_arithmetic_types_float16`, emitted as
+    `half` in MSL, `min16float` in HLSL and the `Float16` capability in SPIR-V. The benchmark selected the same
+    precision for the fused resolve, the split's second pass, the debug views and the count probe.
 
     The prepared values the 3x3 gathers are half floats already, so its range, its lumas and its largest reactive
     difference are exact at half, and only the kernels and their products round. What runs at half was chosen by the
@@ -1583,7 +1587,7 @@ Implementation review established the contract amendments below.
     single floats as well. The emitted split second pass is 33512 bytes of MSL at half against 33161, the fused resolve
     44292 against 43950.
 
-    Metal takes the half variant. On an Apple M2 Max, measured alternately against the full variant (full, half, half,
+    On an Apple M2 Max, the GLSL half variant was measured alternately against the full variant (full, half, half,
     full, full, half, half, full, load average 6 to 18), medians of four, resolve and sharpen at most, split full
     against half: the boxes at 2560x1440 Quality 1.99 against 1.86 ms, the moving field 2.38 against 2.11, at Native
     2.21 against 2.05 and 2.84 against 2.74, at 3456x2234 Quality 4.18 against 3.73 and 5.17 against 4.66, at Native
@@ -1592,14 +1596,14 @@ Implementation review established the contract amendments below.
     left the display pass. The policy records the split at every size (amendment 23), so the fused pass runs only as
     the attachment fallback or the diagnostic override.
 
-    Direct3D 11 and Vulkan keep the full variant. Hosted run 36567912437 forced the half variant on every backend on a
+    Hosted run 36567912437 forced the GLSL half variant on every backend on a
     Tesla T4. At 3456x2234 Native over the boxes the split cost more at half than at full, by 0.34 ms on Direct3D 11,
     0.66 on Vulkan under Windows and 0.97 under Linux, and the two entry points no longer agreed on any of the three
     (under Windows Vulkan the history colour differed by up to 218 half steps). That GPU runs half floats as scalars,
     so the variant adds conversions without packed arithmetic to pay for them.
 
-    Every temporal fact passes on Metal at half with the acceptance table, each entry point forced. Their printed
-    lines are identical between the two entry points, and 983 of 1873 differ from the full variant's, most by 0 to 2
+    Every temporal fact passed on Metal at half in this comparison, with each entry point forced. The printed
+    lines were identical between the two entry points, and 983 of 1873 differed from the full variant's, most by 0 to 2
     pixels in the counts and in the third decimal of the errors. The still box over the textured wall under a
     sideways camera leaves a trail of 7 pixels at Native against 4 at full precision, and 15 at Quality against 14,
     under bounds of 11 and 16. The Native bound is set by the Tesla T4, where the trail is 10 under Direct3D 11 and

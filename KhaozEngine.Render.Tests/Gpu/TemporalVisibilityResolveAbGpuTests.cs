@@ -13,11 +13,9 @@ using D = KhaozEngine.Tests.Gpu.TemporalVisibilityFrozenDClosure;
 namespace KhaozEngine.Tests.Gpu
 {
     /// <summary>
-    /// THE PRODUCTION RESOLVE WRITES D'S HISTORY (plan Task 7f.1, proof 3). Five rigs take the same frames: the
-    /// production renderer, a renderer whose every program is the program D shipped
-    /// (<see cref="TemporalVisibilityFrozenD.ToD"/>, the first pass and the fused entry's 3x3 loop included) through the
-    /// internal fragment source hook, a mutant D that never releases on visibility, and the production programs with
-    /// their path bits exported by the bundled reasons and decision variants. After every frame the production and
+    /// The Slang bundle resolve runs alongside the frozen D and D-prime programs, a frozen no-release mutant,
+    /// and the bundled reasons and decision exports. Qualification compares the frozen GLSL and translated stages
+    /// at the submitted draws. After every frame the production and
     /// D histories must be byte-identical in colour, state, stored visibility and stored depth, except on hardware
     /// NVIDIA Direct3D 11, whose driver compiles unrelated confidence arithmetic differently whenever the visibility
     /// code changes, even on frame 0 where the check does not run. There finite colour, confidence, drift and swing
@@ -25,14 +23,12 @@ namespace KhaozEngine.Tests.Gpu
     /// D's paired entries are diagnostic only. Locks,
     /// R8 and depth stay exact on every device. Both exporting rigs
     /// must write production's locks and the same path words less the slow path's reasons. The mutant must differ,
-    /// which shows the hook reaches the compiled program and the frames exercise the release. The exported paths must
+    /// which shows the frames exercise the release. The exported paths must
     /// reach minimum counts of fast-path and range-skip pixels, so the identity is shown on the production program's
     /// own fast path and skip. This is the one proof that covers the lock gate (R1), the pass-one mask (R3-lite) and
     /// the range skip (R4) at the call site together.
-    /// <para><b>D PRIME AND SHIPPED D (Task 7g.3a).</b> The D rig is D prime (<see cref="TemporalVisibilityFrozenD.ToD"/>),
-    /// D with production's barrier-ordered lock release, and every rule above compares against it. A sixth rig compiles
-    /// the program D shipped (<see cref="TemporalVisibilityFrozenD.ToShippedD"/>), its <c>precise</c> lock release
-    /// included. On Metal, which lowered that helper as the barrier form computes, production's history must equal it
+    /// <para>D prime uses the barrier-ordered lock release. The frozen D rig retains its original <c>precise</c>
+    /// lock release. On Metal, which lowered that helper as the barrier form computes, production's history must equal it
     /// byte for byte every frame. Elsewhere the differences are printed only, since WARP and lavapipe divided by three
     /// where the barrier form multiplies by its rounded reciprocal.</para>
     /// <para>Two frame sets run. Random frames carry random colour with isolated ridges, two surfaces, random motion

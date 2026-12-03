@@ -190,6 +190,13 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
         return draw.Pipeline is null ? null : Pass(Pipelines[draw.Pipeline].ShaderSet);
     }
 
+    internal void AssertBoundProgram(RecordingGpuCommandList.DrawBindings draw, string id, string variant)
+    {
+        var actual = CompiledGraphics[Pipelines[draw.Pipeline!].ShaderSet];
+        Assert.Equal((id, variant), (actual.Id, actual.Variant));
+        Assert.Same(Render3DShaderBundle.Get(id, variant), actual);
+    }
+
     string? Pass(IGpuShaderSet shaders) => CompiledGraphics.GetValueOrDefault(shaders)?.Id switch
     {
         "coverage.model-motion" or "coverage.model-dissolve-motion" => "motion",
@@ -208,7 +215,6 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
         Assert.True(program.VertexPreciseMath);
         Assert.Empty(pipeline.VertexLayouts);
         Assert.Equal(0u, draw.VertexStart);
-        Assert.Same(Render3DShaderBundle.Get(program.Id, program.Variant), program);
         int slot = Array.FindIndex(pipeline.ResourceLayouts.ToArray(), l => Layouts[l].Elements[0].Name == "CoverageCurrent");
         Assert.True(slot >= 0);
         var bound = draw.Sets[(uint)slot];

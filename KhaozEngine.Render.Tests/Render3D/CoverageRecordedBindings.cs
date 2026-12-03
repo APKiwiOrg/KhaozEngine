@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.Render3D;
 internal sealed class CoverageRecordedBindings(CoverageMultiActorFixture fixture)
 {
     internal readonly record struct Output(IGpuBuffer Buffer, uint Base, int Vertices);
-    internal sealed record Draw(string Pass, Matrix4x4 Model, IGpuBuffer Current, IGpuBuffer Previous,
+    internal sealed record Draw(string Pass, (string Id, string Variant) Program, Matrix4x4 Model, IGpuBuffer Current, IGpuBuffer Previous,
         IGpuBuffer Indices, uint CurrentBase, uint PreviousBase, int FirstIndex, uint Count,
         IGpuResourceSet? Material, Vector4 Tint, Vector4 Emissive, Vector4 Specular,
         Matrix4x4 PreviousModel, GpuPipelineDescription Pipeline);
@@ -74,7 +74,7 @@ internal sealed class CoverageRecordedBindings(CoverageMultiActorFixture fixture
             byte[] model = Uniform(draw, modelSet, modelElement);
             bool main = pass is "motion" or "colour-depth";
             IGpuResourceSet? material = main || pass is "full" or "visible" ? draw.Sets[1].Set : null;
-            result.Add(new(pass, MemoryMarshal.Read<Matrix4x4>(model.AsSpan(modelOffset)),
+            result.Add(new(pass, (request.Program.Id, request.Program.Variant), MemoryMarshal.Read<Matrix4x4>(model.AsSpan(modelOffset)),
                 (IGpuBuffer)resources[0], (IGpuBuffer)resources[3], (IGpuBuffer)resources[1],
                 words[0], words[3], (int)words[2], draw.ElementCount, material,
                 main ? MemoryMarshal.Read<Vector4>(model.AsSpan(64)) : default,
@@ -115,6 +115,7 @@ internal sealed class CoverageRecordedBindings(CoverageMultiActorFixture fixture
             Assert.Same(fixture.Scene.SkinnedOutlineMaterialSetAt(actor.Meshes[slice]), draw.Material);
         else
         {
+            Assert.Equal((draw.Pass == "cascade" ? "coverage.cascade" : "coverage.point", ""), draw.Program);
             Assert.Null(draw.Material); // Depth caster programs have no material texture layout.
             Assert.DoesNotContain(draw.Pipeline.ResourceLayouts.SelectMany(l => ((FakeResourceLayout)l).Description.Elements),
                 e => e.Kind == GpuResourceKind.TextureReadOnly);

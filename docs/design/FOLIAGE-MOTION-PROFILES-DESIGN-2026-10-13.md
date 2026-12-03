@@ -152,7 +152,7 @@ Headless unless marked GPU.
   archetypes without a style, split invalidation on a style change, and casting routing.
 - `FoliageAgitation`: rise with speed, decay over the settle time, teleport reset and zero allocation.
 - The CPU displacement oracle (`FoliageWindMirror`) extended with the lean cap, wind scale and shiver, plus the
-  shader parity and corpus checks (`MotionShaderTextTests`, `ShippedShaderPrograms`).
+  bundled foliage shader parity fixtures and payload hashes.
 - GPU: existing goldens unchanged (`Blade` identity). A shrub profile's lean never exceeds `MaxLean`. Shiver moves
   upper vertices and leaves the root fixed. Shiver is zero at zero agitation. Motion vectors for a shivering shrub
   match the oracle. A casting animated shrub's shadow follows its displacement. Non-casting grass adds no depth

@@ -880,10 +880,10 @@ carries jitter and the flat overlay slot in `float4` fields. Every user field th
 lanes, so none fits in the one spare lane of an earlier register. The fragment reads both values from
 their first lanes. [Direct3D 11 signature parameters](https://learn.microsoft.com/windows/win32/api/d3d11shader/ns-d3d11shader-d3d11_signature_parameter_desc)
 
-The temporal resolve and depth store read the interpolated UV with a negligible weight of `1e-30`.
-`post.edgeTemporal` gives its interpolated UV the same weight while deriving its sampling coordinate from pixel
-position. These reads keep `TEXCOORD0` live before `SV_Position` in the fragment signature, matching the
-fullscreen vertex stage's register order under FXC.
+`post.edgeTemporal` reads the interpolated UV with a negligible weight of `1e-30` while deriving its
+sampling coordinate from pixel position. This keeps `TEXCOORD0` live before `SV_Position` in the
+fragment signature, matching the fullscreen vertex register order under FXC. The temporal resolve family
+uses vertex-index fullscreen entries and keeps fragment inputs specific to each pass.
 
 FXC runs only on Windows, so the build step checks all four rules on every program and refuses one that breaks
 any of them with `ManifestInvalid`, naming the entry point and the varying. Without the check a program that
@@ -892,15 +892,28 @@ slangc's HLSL reflection numbers varyings in declaration order and ignores `vk::
 system-value parameter no binding, so a bindingless `SV_Position` parameter counts as the vertex output or the
 fragment input by stage.
 
-### Temporal visibility authoring
+### Temporal resolve
+
+The Render3D v2 bundle includes 20 temporal graphics variants for fused resolve, split prepare and
+accumulate, depth and visibility stores, Fine history, debug views, the count probe and sharpening.
+The renderer selects the pass and its checked or certified variant with the matching resource layout.
+Certified display passes omit current and previous visibility inputs. Fine resolve keeps the checked
+layout and uses its per-frame certificate to bypass work. At matching grids Fine folds depth and
+visibility into classification. Scaled grids use the combined depth and visibility store.
+
+A program's `fragmentTargetDefines` map selects fragment-only defines while building the bundle.
+Metal uses `KHAOZ_TEMPORAL_HALF` for narrow accumulation and `KHAOZ_TEMPORAL_CURRENT_LOADS` for
+the checked decision. Vulkan and Direct3D 11 use single precision and gather the current block.
+Both history blocks use gathers on all three targets. The build checks that target defines preserve
+the entry's resource and stage interfaces. Device creation uses the stored program for the selected
+backend. Temporal rendering no longer rewrites GLSL or invokes shader source or profile callbacks.
 
 The temporal visibility Slang module takes the case, mask and texture handles as parameters. Its generated
 fixed-index block keeps the current 3-by-3 and the two history 4-by-4 reads in the order used by the GLSL
 decision. Run `python3 scripts/generate-temporal-visibility.py --check` to verify the checked-in LF bytes,
 or pass `--update` to regenerate them after an authoring change.
 
-The standalone render test fixture uses the same module. Metal sets `KHAOZ_TEMPORAL_CURRENT_LOADS` for the
-checked decision and `KHAOZ_TEMPORAL_HALF` for narrow accumulation. Separate test variants substitute point loads
+The standalone render test fixture uses the same module. Separate test variants substitute point loads
 for the previous visibility or stored-depth gathers. The frozen GLSL assets record the compiler inputs for
 original D, D-prime, and pre-fold Fine. The renderer selects its temporal programs from the Render3D bundle,
 including test substitutions by role. Test devices can compile an original frozen GLSL input at the factory

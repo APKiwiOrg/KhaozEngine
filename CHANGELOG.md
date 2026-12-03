@@ -6,7 +6,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 ## 24.12.0
 
-2026-12-02
+2026-12-03
 
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
   depth transfers agree with the mapped row pitch and the 32-bit staging limit counts four bytes per texel. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
@@ -90,6 +90,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   foliage keeps the reduced material layout. Cascades follow the animated blades, and prepared point
   shadows reuse their instance stream at rest. Each foliage discard exits the fragment entry immediately,
   which prevents stale attachment writes on Metal. [Foliage shaders](docs/SHADERS.md#foliage-colour)
+- Temporal resolve, Fine history, debug views, count probes and sharpening load compiled Slang shaders.
+  The build selects each target's precision and visibility sampling. The renderer selects checked or
+  certified programs with their matching layouts. [Temporal shaders](docs/SHADERS.md#temporal-resolve)
 - Entity silhouettes and rigid and skinned target outlines load compiled Slang shaders on Vulkan, Metal
   and Direct3D 11. Silhouettes preserve motion and visibility buffers. Both visible masks compute the
   depth slope before discard. Rigid masks pass UV gradients calculated before the interior cut to the alpha

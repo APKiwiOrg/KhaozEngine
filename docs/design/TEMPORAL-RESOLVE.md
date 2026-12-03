@@ -74,7 +74,9 @@ stores from draws it already records, as the [fine colour store](#fine-colour-st
 
 The fused and split entries share preparation and accumulation code in the Render3D Slang bundle. The renderer
 selects the bundled pass and its checked or certified role from the frame state. The graphics backend uses the
-stored MSL, SPIR-V or HLSL for that role. Fullscreen passes use upper-left pixel-centred fragment positions and
+stored MSL, SPIR-V or HLSL for that role. The [manifest](../SHADERS.md#temporal-resolve) selects
+target-specific fragment defines at build time and replaces runtime GLSL assembly and rewriting.
+Fullscreen passes use upper-left pixel-centred fragment positions and
 preserve the scene orientation for the post chain. The Slang parameter layouts match the C# uploads from
 `TemporalResolveUniforms` and `TemporalDepthStoreUniforms`. `TemporalResolveTuning` and `TemporalResolveMath`
 mirror the shader constants and helpers for CPU checks.
@@ -970,8 +972,8 @@ Implementation review established the contract amendments below.
    R11G11B10, which is not a seam format, is not a guaranteed Vulkan render target, and whose mantissa stalls a 1/16
    blend. At a 3456x2234 display on `Quality` the history holds about 275 MB, plus about 155 MB of display-size post
    targets, against risk 2's estimate.
-3. Previous depth is two linear view depth targets written by `TemporalDepthStoreFrag`, or by the Fine validity
-   pass with the same expression at matching grids, not a copy of the depth target.
+3. Previous depth is a pair of linear view depth targets. The dedicated depth pass, split preparation and
+   Fine's folded stores use the same depth expression.
 4. `PixelPostProcess` takes an `IPostChainTargets` interface so the chain runs at display size.
 5. In temporal mode the background draws before the transparents that render into the model target. With temporal off
    the order is unchanged, and its existing sky-over-transparents bug is
@@ -1428,14 +1430,14 @@ Implementation review established the contract amendments below.
     ([#1776](https://github.com/APKiwiOrg/KhaozEngine/issues/1776)).
 
     Every rule above lives once, in shared shader functions, and the resolve has two entry points over them. The
-    per-texel preparation (`TemporalPrepareGlsl`) derives what the resolve needs from one internal texel alone: its
+    per-texel preparation derives what the resolve needs from one internal texel alone: its
     weighted YCoCg and reactive difference, the nearest surface of its 3x3, and the surface every display pixel centred
     on it reprojects by, with steps 1 and 3's tests, the reach, the band, the followed mark and the narrow test. The
-    per-pixel accumulation (`TemporalAccumulateGlsl`) gathers the 3x3 and runs steps 2 and 4 to 8. The fused entry point
-    (`TemporalResolveFrag`) runs once per display pixel, prepares its 3x3 inline and is followed by the depth store. The
-    split entry point runs a first pass once per internal texel (`TemporalPrepareFrag`), which prepares each texel once
+    per-pixel accumulation gathers the 3x3 and runs steps 2 and 4 to 8. The fused entry point
+    (`temporal.resolve`) runs once per display pixel, prepares its 3x3 inline and is followed by the depth store. The
+    split entry point runs a first pass once per internal texel (`temporal.prepare`), which prepares each texel once
     into internal-size targets and writes the history's previous depth itself, so the depth store does not run, and a
-    second pass once per display pixel (`TemporalAccumulateFrag`) that reads those targets. At the upscaling presets a
+    second pass once per display pixel (`temporal.accumulate`) that reads those targets. At the upscaling presets a
     texel lies in the 3x3 of several display pixels, so the split does that work once instead of once per pixel around
     it. At Native there is one texel a pixel, and the split's second pass and targets are pure cost.
 
@@ -1657,7 +1659,7 @@ Implementation review established the contract amendments below.
     the checkerboard and the chart keep what Metal keeps within 0.001.
 
     Where the internal size is the display's, the split's second pass is compiled without the rule
-    (`TemporalAccumulateAtDisplaySizeFrag`, one switch after the precision header, so the rule is written once) and
+    (`temporal.accumulate-display`) and
     recorded on every frame whose ratio of display to internal size is not above 1, the test the share makes. The
     upscaling programs emit the same HLSL, MSL and SPIR-V as before, byte for byte. The fused resolve keeps the rule,
     so the identity walk at Native holds the new program to the rule's output bit for bit. Under the default render
@@ -1711,7 +1713,7 @@ Implementation review established the contract amendments below.
     a frame, an excess of 5 against 3 without it under a bound of 4 set on the shorter hold, with the same worst channel
     difference, 0.063. Quality at half and at 1 display pixel a frame leave that hold's bound with or without the rule.
 27. The `History`, `Disocclusion` and `Reactive` debug views and the sampled counts evaluate the resolve's own
-    per-pixel function (`TemporalResolveCoreGlsl`) over the inputs the resolve bound that frame, so they show its
+    per-pixel accumulation over the inputs the resolve bound that frame, so they show its
     decisions rather than a second derivation that could drift. Both entry points write the same history, so the views
     read what either one decided.
 28. Under temporal anti-aliasing the edge outline runs on the internal images ahead of the resolve, so the sharpen,

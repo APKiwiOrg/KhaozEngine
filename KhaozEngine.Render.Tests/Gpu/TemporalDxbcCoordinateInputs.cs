@@ -27,25 +27,28 @@ internal sealed class TemporalDxbcCoordinateInputs(GpuShaderProgram program, str
         if (!operand.IsRegister || operand.Absolute) return null;
         string sign = operand.Negated ? "-" : "+";
         var value = new Value(at, operand, component);
+        if (Fixture)
+            return TemporalDxbcReachingDefinitions.Agree(Operations(code, value).Select(CaseRole));
         string? actual = operand.Negated ? Expression(code, value, 5, magnitude: true) : null;
-        var caseLoad = Fixture ? Load(Resolve(code, value)) : null;
         foreach (char axis in "xy")
         {
-            if (Fixture)
-            {
-                if (caseLoad is not { } input || !CaseAddress(code, input.Address)) return null;
-                if (MatchesTexture(input, "CaseUv" + char.ToUpperInvariant(axis), 'x'))
-                    return $"{sign}r(uv.{axis})";
-                if (MatchesTexture(input, "CasePreviousUv" + char.ToUpperInvariant(axis), 'x'))
-                    return $"{sign}r(previousUv.{axis})";
-            }
-            else
-            {
-                if (actual == DisplayUv(axis)) return $"{sign}r(uv.{axis})";
-                if (!operand.Negated && IsReprojection(code, value, axis)) return $"{sign}r(previousUv.{axis})";
-            }
+            if (actual == DisplayUv(axis)) return $"{sign}r(uv.{axis})";
+            if (!operand.Negated && IsReprojection(code, value, axis)) return $"{sign}r(previousUv.{axis})";
         }
         return null;
+
+        string? CaseRole(Operation operation)
+        {
+            if (Load(operation) is not { } load || !CaseAddress(code, load.Address)) return null;
+            foreach (char axis in "xy")
+            {
+                if (MatchesTexture(load, "CaseUv" + char.ToUpperInvariant(axis), 'x'))
+                    return $"{sign}r(uv.{axis})";
+                if (MatchesTexture(load, "CasePreviousUv" + char.ToUpperInvariant(axis), 'x'))
+                    return $"{sign}r(previousUv.{axis})";
+            }
+            return null;
+        }
     }
 
     string DisplayUv(char axis)
@@ -90,33 +93,34 @@ internal sealed class TemporalDxbcCoordinateInputs(GpuShaderProgram program, str
 
     bool IsReprojection(List<Instruction> code, Value value, char axis)
     {
-        if (Resolve(code, value) is not { Name: "movc", Inputs: [var background, var projected, var moved] }
-            || Resolve(code, moved) is not { Name: "add", Inputs: [var left, var right] })
-            return false;
-
-        string uv = DisplayUv(axis);
-        Value motion;
-        if (Expression(code, left, 5) == uv) motion = right;
-        else if (Expression(code, right, 5) == uv) motion = left;
-        else return false;
-        if (!motion.Operand.Negated || motion.Operand.Absolute || !IsMotion(code, motion, axis)) return false;
-
         string clip = Clip(axis), w = Clip('w');
         string projection = Expr("movc", Expr("lt", "+l(0.000001)", w),
             Expr("mad", Expr("div", clip, w), axis == 'x' ? "+l(0.500000)" : "+l(-0.500000)", "+l(0.500000)"),
             "+l(-1.000000)");
-        return Expression(code, projected, 12) == projection && IsBackground(code, background);
+        return Every(code, value, op => op is { Name: "movc", Inputs: [var background, var projected, var moved] }
+            && Expression(code, projected, 12) == projection && IsBackground(code, background)
+            && Every(code, moved, ReprojectsMotion));
+
+        bool ReprojectsMotion(Operation step)
+        {
+            if (step is not { Name: "add", Inputs: [var left, var right] }) return false;
+            string uv = DisplayUv(axis);
+            Value motion;
+            if (Expression(code, left, 5) == uv) motion = right;
+            else if (Expression(code, right, 5) == uv) motion = left;
+            else return false;
+            return motion.Operand.Negated && !motion.Operand.Absolute && IsMotion(code, motion, axis);
+        }
     }
 
     bool IsMotion(List<Instruction> code, Value value, char axis)
     {
-        if (!Fused) return IsCentreLoad(code, Resolve(code, value), "PreparedSurface", axis);
-        if (Resolve(code, value) is not { Name: "movc", Inputs: [_, var zero, var surface] }
-            || Expression(code, zero, 1) != "+l(0)"
-            || Resolve(code, surface) is not { Name: "movc", Inputs: [_, var centre, var closest] }
-            || !IsCentreLoad(code, Resolve(code, centre), "MotionTex", axis))
-            return false;
-        return NearestAlternatives(code, closest, "+l(0)", operation => IsNearestLoad(code, operation, axis));
+        if (!Fused) return Every(code, value, step => IsCentreLoad(code, step, "PreparedSurface", axis));
+        return Every(code, value, step => step is { Name: "movc", Inputs: [_, var zero, var surface] }
+            && Expression(code, zero, 1) == "+l(0)"
+            && Every(code, surface, choice => choice is { Name: "movc", Inputs: [_, var centre, var closest] }
+                && Every(code, centre, load => IsCentreLoad(code, load, "MotionTex", axis))
+                && NearestAlternatives(code, closest, "+l(0)", load => IsNearestLoad(code, load, axis))));
     }
 
     bool IsBackground(List<Instruction> code, Value value)
@@ -125,13 +129,12 @@ internal sealed class TemporalDxbcCoordinateInputs(GpuShaderProgram program, str
             return Expression(code, value, 5) == Expr("and", Expr("ftoi",
                 Expr("add", TextureExpression(Register("PreparedSurface", "t"), 'z', CentreTexel('x'), CentreTexel('y'), "+l(0)"),
                     "+l(0.500000)")), "+l(1)");
-        // The fused surface selects centre or closest motion, then clears the background flag when assigned to foreground.
-        return Resolve(code, value) is { Name: "movc", Inputs: [_, var clear, var selected] }
+        return Every(code, value, step => step is { Name: "movc", Inputs: [_, var clear, var selected] }
             && Expression(code, clear, 1) == "+l(0)"
-            && Resolve(code, selected) is { Name: "movc", Inputs: [_, var centre, var closest] }
-            && IsSentinel(code, Resolve(code, centre), load => IsCentreLoad(code, load, "MotionTex", 'x'))
-            && NearestAlternatives(code, closest, "+l(-1)",
-                operation => IsSentinel(code, operation, load => IsNearestLoad(code, load, 'x')));
+            && Every(code, selected, choice => choice is { Name: "movc", Inputs: [_, var centre, var closest] }
+                && Every(code, centre, check => IsSentinel(code, check, load => IsCentreLoad(code, load, "MotionTex", 'x')))
+                && NearestAlternatives(code, closest, "+l(-1)",
+                    check => IsSentinel(code, check, load => IsNearestLoad(code, load, 'x')))));
     }
 
     bool IsCentreLoad(List<Instruction> code, Operation? operation, string name, char axis)
@@ -141,14 +144,14 @@ internal sealed class TemporalDxbcCoordinateInputs(GpuShaderProgram program, str
         => Load(operation) is { } load && MatchesTexture(load, "MotionTex", axis)
             && NearestAddress(code, load.Address);
 
-    static bool IsSentinel(List<Instruction> code, Operation? operation, Func<Operation?, bool> texture)
+    bool IsSentinel(List<Instruction> code, Operation? operation, Func<Operation, bool> texture)
         => operation is { Name: "lt", Inputs: [var limit, var motion] }
             && Expression(code, limit, 1) == "+l(60000.000000)" && motion.Operand.Absolute
-            && !motion.Operand.Negated && texture(Resolve(code, motion));
+            && !motion.Operand.Negated && Every(code, motion, texture);
 
     bool NearestAlternatives(List<Instruction> code, Value value, string fallback, Func<Operation, bool> expected)
     {
-        var choices = Definitions(code, value).Select(definition => OperationAt(code, definition.Index, definition.Component)).ToArray();
+        var choices = Operations(code, value);
         return choices.Any(expected) && choices.All(choice => expected(choice)
             || choice is { Name: "mov", Inputs: [var literal] } && Expression(code, literal, 1) == fallback);
     }
@@ -167,8 +170,8 @@ internal sealed class TemporalDxbcCoordinateInputs(GpuShaderProgram program, str
             if (selected is not [var chosen] || values.Length < 2) return null;
             foreach (var seed in values.Where(value => value != chosen))
             {
-                var destination = Operand.Parse($"{seed.Register}.{"xyzw"[seed.Component]}");
-                if (Expression(code, new Value(seed.Index + 1, destination, 0), 10) != CentreTexel(axis)) return null;
+                if (OperationExpression(code, OperationAt(code, seed.Index, seed.Component), 10) != CentreTexel(axis))
+                    return null;
             }
             return IsNearestSelection(code, chosen, axis) ? chosen.Index : null;
         }
@@ -178,28 +181,31 @@ internal sealed class TemporalDxbcCoordinateInputs(GpuShaderProgram program, str
     {
         var choice = OperationAt(code, selected.Index, selected.Component);
         if (choice.Inputs is not [var condition, var candidate, var previous]
-            || Resolve(code, condition) is not { Name: "lt", Inputs: [var depth, var minimum] })
+            || OperationAt(code, selected.Index, 0).Inputs is not [_, var candidateDepth, var priorDepth])
             return false;
-        var chooseDepth = OperationAt(code, selected.Index, 0);
-        return chooseDepth.Inputs is [_, var candidateDepth, var priorDepth]
-            && Definitions(code, depth).SequenceEqual(Definitions(code, candidateDepth))
-            && Definitions(code, minimum).SequenceEqual(Definitions(code, priorDepth))
+        return Every(code, condition, comparison => comparison is { Name: "lt", Inputs: [var depth, var minimum] }
+                && Definitions(code, depth).SequenceEqual(Definitions(code, candidateDepth))
+                && Definitions(code, minimum).SequenceEqual(Definitions(code, priorDepth)))
             && Definitions(code, previous).Contains(selected)
-            && Definitions(code, candidate) is { Length: > 0 } candidates
-            && candidates.All(site => IsClampedTap(code, site.Index, site.Component, axis));
+            && Every(code, candidate, tap => IsClampedTap(code, tap, axis));
     }
 
-    bool IsClampedTap(List<Instruction> code, int at, int lane, char axis)
-        => OperationAt(code, at, lane) is { Name: "imin", Inputs: [var maximum, var floor] }
+    bool IsClampedTap(List<Instruction> code, Operation tap, char axis)
+        => tap is { Name: "imin", Inputs: [var maximum, var floor] }
             && Expression(code, maximum, 3) == MaxTexel(axis)
-            && Resolve(code, floor) is { Name: "imax", Inputs: [var shifted, var zero] }
-            && Expression(code, zero, 1) == "+l(0)"
-            && Resolve(code, shifted) is { Name: "iadd", Inputs: [var centre, _] }
-            && Expression(code, centre, 10) == CentreTexel(axis);
+            && Every(code, floor, clamp => clamp is { Name: "imax", Inputs: [var shifted, var zero] }
+                && Expression(code, zero, 1) == "+l(0)"
+                && Every(code, shifted, offset => offset is { Name: "iadd", Inputs: [var centre, _] }
+                    && Expression(code, centre, 10) == CentreTexel(axis)));
 
     TemporalDxbcReachingDefinitions.Value[] Definitions(List<Instruction> code, Value value)
-        => (_definitions ??= new TemporalDxbcReachingDefinitions(code))
-            .Read(value.Before, value.Operand.Name, value.Operand.Component(value.Lane));
+        => (_definitions ??= new TemporalDxbcReachingDefinitions(code)).Read(value.Before, value.Operand, value.Lane);
+
+    Operation[] Operations(List<Instruction> code, Value value) => Definitions(code, value)
+        .Select(definition => OperationAt(code, definition.Index, definition.Component)).ToArray();
+
+    bool Every(List<Instruction> code, Value value, Func<Operation, bool> predicate)
+        => Operations(code, value) is { Length: > 0 } steps && steps.All(predicate);
 
     string Clip(char axis)
     {
@@ -223,37 +229,32 @@ internal sealed class TemporalDxbcCoordinateInputs(GpuShaderProgram program, str
         => $"load({register}.{channel}, {x}, {y}, {mip})";
     static int UniformLane(string name) => Marshal.OffsetOf<TemporalResolveUniforms>(name).ToInt32() / 16;
 
-    static Operation? Resolve(List<Instruction> code, Value value)
-    {
-        if (!value.Operand.IsRegister) return null;
-        int at = Moved(code, value.Before, value.Operand.Name, value.Operand.Component(value.Lane), out int lane);
-        return at < 0 ? null : OperationAt(code, at, lane);
-    }
-
     static Operation OperationAt(List<Instruction> code, int at, int lane)
         => new(code[at].Opcode, code[at].Sources.Select(source => new Value(at, Operand.Parse(source), lane)).ToArray());
 
-    static string Expression(List<Instruction> code, Value value, int depth, bool magnitude = false)
+    string Expression(List<Instruction> code, Value value, int depth, bool magnitude = false)
     {
         if (depth < 0) return "?";
-        string result;
         var operand = value.Operand;
         if (!operand.IsRegister)
         {
-            result = operand.Kind(value.Lane);
-            return result.StartsWith('-') && magnitude ? "+" + result[1..] : result;
+            string literal = operand.Kind(value.Lane);
+            return literal.StartsWith('-') && magnitude ? "+" + literal[1..] : literal;
         }
-        if (Resolve(code, value) is not { } op) return "?";
-        if (Load(op) is { } load)
-            result = TextureExpression(load.Register, "xyzw"[load.Component],
-                Expression(code, load.Address with { Lane = 0 }, 10), Expression(code, load.Address with { Lane = 1 }, 10),
-                Expression(code, load.Address with { Lane = 3 }, 3));
-        else if (op.Name == "mov" && op.Inputs is [var source])
-            result = Expression(code, source, depth - 1);
-        else
-            result = Expr(op.Name, op.Inputs.Select(input => Expression(code, input, depth - 1)).ToArray());
+        string result = TemporalDxbcReachingDefinitions.Agree(Operations(code, value)
+            .Select(op => OperationExpression(code, op, depth))) ?? "?";
         if (operand.Absolute) result = $"abs({result})";
         return !magnitude && operand.Negated ? $"-({result})" : result;
+    }
+
+    string OperationExpression(List<Instruction> code, Operation op, int depth)
+    {
+        if (Load(op) is { } load)
+            return TextureExpression(load.Register, "xyzw"[load.Component],
+                Expression(code, load.Address with { Lane = 0 }, 10), Expression(code, load.Address with { Lane = 1 }, 10),
+                Expression(code, load.Address with { Lane = 3 }, 3));
+        return op is { Name: "mov", Inputs: [var source] } ? Expression(code, source, depth - 1)
+            : Expr(op.Name, op.Inputs.Select(input => Expression(code, input, depth - 1)).ToArray());
     }
 
     static string Expr(string op, params string[] parts)

@@ -22,8 +22,9 @@ internal static class TemporalActiveDxbc
         var failures = new HashSet<Failure>();
         var branches = Branches(code);
         (int decisions, int releases) = TemporalArtifactRoles.Work(program);
-        CheckGathers(program, code, branches, decisions, failures);
-        CheckBarriers(program, code, branches, releases, failures);
+        var definitions = new TemporalDxbcReachingDefinitions(code);
+        CheckGathers(program, code, definitions, branches, decisions, failures);
+        CheckBarriers(program, code, definitions, branches, releases, failures);
         if (code.Any(instruction => instruction.Precise.Length > 0)) failures.Add(Failure.Precision);
         return failures;
     }
@@ -45,8 +46,8 @@ internal static class TemporalActiveDxbc
         return branches;
     }
 
-    static void CheckGathers(GpuShaderProgram program, List<Instruction> code, (int Head, bool Then)[][] branches, int decisions,
-        HashSet<Failure> failures)
+    static void CheckGathers(GpuShaderProgram program, List<Instruction> code, TemporalDxbcReachingDefinitions definitions,
+        (int Head, bool Then)[][] branches, int decisions, HashSet<Failure> failures)
     {
         int[] sites = Enumerable.Range(0, code.Count)
             .Where(i => code[i].Opcode.StartsWith("gather", StringComparison.Ordinal)).ToArray();
@@ -65,7 +66,7 @@ internal static class TemporalActiveDxbc
         }
         foreach (int[] group in sites.Chunk(12))
         {
-            var entry = branches[group[0]].LastOrDefault(arm => StartsAfterSlowArm(code, branches, arm));
+            var entry = branches[group[0]].LastOrDefault(arm => StartsAfterSlowArm(code, definitions, branches, arm));
             if (entry.Head == 0 || group.Any(index => !branches[index].Contains(entry)))
             {
                 failures.Add(Failure.GatherFootprint);
@@ -82,78 +83,55 @@ internal static class TemporalActiveDxbc
             var depth = branches[group[8]];
             if (depth.Length != previous.Length + 1 || !depth.Take(previous.Length).SequenceEqual(previous)
                 || group.Skip(8).Any(index => !branches[index].SequenceEqual(depth))
-                || !IsRangeCondition(code, depth[^1]))
+                || !IsRangeCondition(code, definitions, depth[^1]))
                 failures.Add(Failure.DepthRangeGuard);
         }
     }
 
-    static bool StartsAfterSlowArm(List<Instruction> code, (int Head, bool Then)[][] branches, (int Head, bool Then) entry)
+    static bool StartsAfterSlowArm(List<Instruction> code, TemporalDxbcReachingDefinitions definitions,
+        (int Head, bool Then)[][] branches, (int Head, bool Then) entry)
     {
         int prior = entry.Head - 1;
         if (!entry.Then || code[entry.Head].Opcode != "if_z" || prior < 0 || code[prior].Opcode != "endif") return false;
         var previous = branches[prior][^1];
-        return previous.Then && code[previous.Head].Opcode == "if_nz"
-            && code[previous.Head].Sources.SequenceEqual(code[entry.Head].Sources)
+        var beforeSlow = definitions.Read(previous.Head, code[previous.Head].Sources.Single(), 0);
+        return previous.Then && code[previous.Head].Opcode == "if_nz" && beforeSlow.Length > 0
+            && beforeSlow.SequenceEqual(definitions.Read(entry.Head, code[entry.Head].Sources.Single(), 0))
             && code.Skip(previous.Head + 1).Take(prior - previous.Head - 1)
                 .Any(instruction => instruction.Opcode == "loop");
     }
 
-    static bool IsRangeCondition(List<Instruction> code, (int Index, bool Then) arm)
+    static bool IsRangeCondition(List<Instruction> code, TemporalDxbcReachingDefinitions definitions,
+        (int Index, bool Then) arm)
     {
         Instruction branch = code[arm.Index];
-        int comparison = Definition(code, arm.Index, branch.Sources.Single());
-        if (comparison < 0 || (arm.Then == (branch.Opcode == "if_nz") ? "lt" : "ge") != code[comparison].Opcode)
-            return false;
-        int margin = Definition(code, comparison, code[comparison].Sources[0]);
-        return margin >= 0 && code[margin].Opcode == "mul"
-            && code[margin].Sources.Contains("l(0.099878)", StringComparer.Ordinal);
+        string expected = arm.Then == (branch.Opcode == "if_nz") ? "lt" : "ge";
+        var comparisons = definitions.Read(arm.Index, branch.Sources.Single(), 0);
+        return comparisons.Length > 0 && comparisons.All(comparison =>
+        {
+            Instruction compare = code[comparison.Index];
+            if (compare.Opcode != expected) return false;
+            var margins = definitions.Read(comparison.Index, compare.Sources[0], comparison.Component);
+            return margins.Length > 0 && margins.All(margin => code[margin.Index].Opcode == "mul"
+                && code[margin.Index].Sources.Any(source => Operand.Parse(source).Literal(margin.Component) == "0.099878"));
+        });
     }
 
-    static int Definition(List<Instruction> code, int at, string scalar)
-    {
-        for (int i = at - 1; i >= 0; i--)
-            if (code[i].Destinations.Any(dest => Reads(dest, scalar))) return i;
-        return -1;
-    }
-
-    static void CheckBarriers(GpuShaderProgram program, List<Instruction> code, (int Head, bool Then)[][] branches, int releases,
-        HashSet<Failure> failures)
+    static void CheckBarriers(GpuShaderProgram program, List<Instruction> code, TemporalDxbcReachingDefinitions definitions,
+        (int Head, bool Then)[][] branches, int releases, HashSet<Failure> failures)
     {
         var resolve = program.Bindings.FirstOrDefault(binding => binding.Name == "Resolve");
         if (resolve.Name is null) return;
         var sizes = Marshal.OffsetOf<TemporalResolveUniforms>(nameof(TemporalResolveUniforms.Sizes)).ToInt32() / 16;
         string width = $"cb{resolve.HlslRegister}[{sizes}].x";
-        var groups = new Dictionary<(int Head, bool Then), List<(int Index, string Sign)>>();
-        var shifts = new HashSet<string>(StringComparer.Ordinal);
-        for (int i = 0; i < code.Count; i++)
-        {
-            Instruction instruction = code[i];
-            if (instruction.Opcode == "or" && shifts.FirstOrDefault(candidate =>
-                    instruction.Sources.Any(source => Reads(source, candidate))) is { } sign)
-            {
-                var path = branches[i];
-                var arm = path.Length == 0 ? (-1, false) : path[^1];
-                if (!groups.TryGetValue(arm, out var barriers)) groups.Add(arm, barriers = []);
-                barriers.Add((i, sign));
-            }
-            foreach (string write in instruction.Destinations)
-                shifts.RemoveWhere(sign => Reads(write, sign));
-            if (instruction.Opcode == "ushr" && instruction.Sources.Length == 2
-                && instruction.Sources[0] == width && instruction.Sources[1] == "l(31)")
-                shifts.Add(instruction.Destinations.Single());
-        }
-        var gate = new TemporalDxbcLockGate(code);
-        foreach (var (arm, barriers) in groups)
-            if (!gate.Grades(arm.Head, arm.Then, barriers)) failures.Add(Failure.BarrierGuard);
-        if (groups.Count != releases || groups.Values.Any(barriers =>
-                barriers.Sum(barrier => Operand.Parse(code[barrier.Index].Destinations.Single()).Mask().Length) != 12))
+        var shifts = Enumerable.Range(0, code.Count).Where(i => code[i].Opcode == "ushr"
+            && code[i].Sources.SequenceEqual([width, "l(31)"])).ToHashSet();
+        var groups = TemporalDxbcLockGate.ReadBarriers(code, definitions, shifts)
+            .GroupBy(barrier => branches[barrier.Index].LastOrDefault((-1, false))).ToArray();
+        var gate = new TemporalDxbcLockGate(code, definitions);
+        foreach (var group in groups)
+            if (!gate.Grades(group.Key.Item1, group.Key.Item2, group.ToArray())) failures.Add(Failure.BarrierGuard);
+        if (groups.Length != releases || groups.Any(barriers => barriers.Count() != 12))
             failures.Add(Failure.BarrierCount);
-    }
-
-    static bool Reads(string operand, string scalar)
-    {
-        int dot = scalar.IndexOf('.');
-        return operand.StartsWith(scalar[..(dot + 1)], StringComparison.Ordinal)
-            && operand.AsSpan(dot + 1).Contains(scalar[^1]);
     }
 }

@@ -6,33 +6,44 @@ using Value = KhaozEngine.Tests.Gpu.TemporalDxbcReachingDefinitions.Value;
 
 namespace KhaozEngine.Tests.Gpu;
 
-internal sealed class TemporalDxbcLockGate(List<Instruction> code)
+internal sealed class TemporalDxbcLockGate(List<Instruction> code, TemporalDxbcReachingDefinitions definitions)
 {
-    readonly TemporalDxbcReachingDefinitions _definitions = new(code);
+    internal readonly record struct Barrier(int Index, int Lane, string Input);
 
-    internal bool Grades(int head, bool then, IReadOnlyList<(int Index, string Sign)> barriers)
+    internal static IEnumerable<Barrier> ReadBarriers(List<Instruction> code, TemporalDxbcReachingDefinitions definitions,
+        IReadOnlySet<int> shifts)
+    {
+        if (shifts.Count == 0) yield break;
+        for (int i = 0; i < code.Count; i++)
+        {
+            Instruction instruction = code[i];
+            if (instruction.Opcode != "or") continue;
+            foreach (int lane in Operand.Parse(instruction.Destinations.Single()).Mask())
+            {
+                int sign = Array.FindIndex(instruction.Sources, source =>
+                    definitions.Read(i, source, lane) is { Length: > 0 } incoming
+                    && incoming.All(value => shifts.Contains(value.Index)));
+                if (sign >= 0) yield return new(i, lane, instruction.Sources[1 - sign]);
+            }
+        }
+    }
+
+    internal bool Grades(int head, bool then, IReadOnlyList<Barrier> barriers)
     {
         if (head < 0 || !then || code[head].Opcode != "if_nz") return false;
         var roots = new Dictionary<Value, Value[]>();
-        foreach (var (index, sign) in barriers)
+        foreach (var (index, lane, input) in barriers)
         {
-            var step = code[index];
-            var destination = Operand.Parse(step.Destinations.Single());
-            var signOperand = Operand.Parse(sign);
-            foreach (int component in destination.Mask())
-            {
-                string input = Input(step, signOperand, component);
-                var values = _definitions.Read(index, input, component);
-                if (values.Length > 0 && values.All(value => value.Index < head))
-                    roots.Add(new(index, destination.Name, component), values);
-            }
+            var destination = Operand.Parse(code[index].Destinations.Single());
+            var values = definitions.Read(index, input, lane);
+            if (values.Length > 0 && values.All(value => value.Index < head))
+                roots.Add(new(index, destination.Name, lane), values);
         }
         var last = barriers[^1];
-        int lane = Operand.Parse(code[last.Index].Destinations.Single()).Mask().Single();
-        if (_definitions.Read(last.Index, Input(code[last.Index], Operand.Parse(last.Sign), lane), lane) is not [var product]
+        if (definitions.Read(last.Index, last.Input, last.Lane) is not [var product]
             || code[product.Index].Opcode != "mul")
             return false;
-        var lockRoots = code[product.Index].Sources.Select(source => _definitions.Read(product.Index, source, product.Component))
+        var lockRoots = code[product.Index].Sources.Select(source => definitions.Read(product.Index, source, product.Component))
             .Where(values => values is [var value] && roots.ContainsKey(value)).Select(values => values[0]).ToArray();
         if (lockRoots.Length != 1 || roots.Count != 4) return false;
         Value[][] required = [roots[lockRoots[0]], .. roots.Where(pair => pair.Key != lockRoots[0]).Select(pair => pair.Value)];
@@ -40,12 +51,13 @@ internal sealed class TemporalDxbcLockGate(List<Instruction> code)
             if (required.Skip(i + 1).Any(other => other.SequenceEqual(required[i]))) return false;
 
         var cache = new Dictionary<Value, int>();
-        return ReadPredicate(head, code[head].Sources.Single(), 0) == (1 << required.Length) - 1;
+        return ReadPredicate(head, code[head].Sources.Single(), 0) == (1 << required.Length) - 1
+            && MergesRelease(head, last, required[0]);
 
         int ReadPredicate(int before, string input, int component)
         {
             int checks = 0;
-            foreach (var definition in _definitions.Read(before, input, component))
+            foreach (var definition in definitions.Read(before, input, component))
             {
                 int alternative = ReadChecks(definition);
                 if (alternative == 0 || checks != 0 && checks != alternative) return 0;
@@ -77,7 +89,7 @@ internal sealed class TemporalDxbcLockGate(List<Instruction> code)
         int ExponentChecks(Value condition, string exponent)
         {
             int role = -1;
-            foreach (var masked in _definitions.Read(condition.Index, exponent, condition.Component))
+            foreach (var masked in definitions.Read(condition.Index, exponent, condition.Component))
             {
                 if (code[masked.Index].Opcode != "and"
                     || ComparedInput(code[masked.Index], masked.Component, "0x7f800000") is not { } input)
@@ -91,17 +103,23 @@ internal sealed class TemporalDxbcLockGate(List<Instruction> code)
 
         int SourceRole(Value test, string input)
         {
-            var values = _definitions.Read(test.Index, input, test.Component);
+            var values = definitions.Read(test.Index, input, test.Component);
             return Array.FindIndex(required, root => root.SequenceEqual(values));
         }
     }
 
-    static string Input(Instruction step, Operand sign, int component)
-        => step.Sources.Single(source =>
-        {
-            Operand operand = Operand.Parse(source);
-            return operand.Name != sign.Name || operand.Component(component) != sign.Component(0);
-        });
+    bool MergesRelease(int head, Barrier last, Value[] lockRoots)
+    {
+        int merge = definitions.MergeAfter(head);
+        if (merge < 0) return false;
+        string register = Operand.Parse(code[last.Index].Destinations.Single()).Name;
+        var ordered = new Value(last.Index, register, last.Lane);
+        var incoming = definitions.Read(merge, register, last.Lane);
+        return incoming.Length > 1 && incoming.Contains(ordered) && incoming.All(value =>
+            value == ordered || value.Index < head && lockRoots.Contains(value)
+            || code[value.Index].Opcode == "mov" && code[value.Index].Sources is [var source]
+                && Operand.Parse(source).Literal(value.Component) is "0" or "0.000000" or "0x00000000");
+    }
 
     static string? ComparedInput(Instruction step, int component, string literal)
     {

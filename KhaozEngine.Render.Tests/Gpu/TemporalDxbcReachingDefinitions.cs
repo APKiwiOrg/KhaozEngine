@@ -12,20 +12,32 @@ internal sealed class TemporalDxbcReachingDefinitions
     readonly List<Instruction> _code;
     readonly Operand[][] _destinations;
     readonly int[][] _predecessors;
+    readonly Dictionary<int, int> _merges = [];
+    readonly Dictionary<Value, Value[]> _reads = [];
 
     internal TemporalDxbcReachingDefinitions(List<Instruction> code)
     {
         _code = code;
         _destinations = code.Select(step => step.Destinations.Select(Operand.Parse).ToArray()).ToArray();
-        _predecessors = Predecessors(code);
+        _predecessors = Predecessors(code, _merges);
     }
+
+    internal int MergeAfter(int branch) => _merges.GetValueOrDefault(branch, -1);
 
     internal Value[] Read(int before, string source, int component)
     {
-        var operand = Operand.Parse(source);
-        if (!IsPlainRegister(operand)) return [];
+        Operand operand = Operand.Parse(source);
+        return IsPlainRegister(operand) ? Read(before, operand, component) : [];
+    }
+
+    internal Value[] Read(int before, Operand operand, int component)
+        => operand.IsRegister ? ReadRegister(new(before, operand.Name, operand.Component(component))) : [];
+
+    Value[] ReadRegister(Value start)
+    {
+        if (_reads.TryGetValue(start, out var cached)) return cached;
         var pending = new Stack<Value>();
-        pending.Push(new(before, operand.Name, operand.Component(component)));
+        pending.Push(start);
         var seen = new HashSet<Value>();
         var results = new HashSet<Value>();
         while (pending.TryPop(out var use))
@@ -45,13 +57,22 @@ internal sealed class TemporalDxbcReachingDefinitions
                     results.Add(value);
             }
         }
-        return results.Any(value => value.Index < 0) ? [] : results.OrderBy(value => value.Index)
+        return _reads[start] = results.Any(value => value.Index < 0) ? [] : results.OrderBy(value => value.Index)
             .ThenBy(value => value.Register, StringComparer.Ordinal).ThenBy(value => value.Component).ToArray();
+    }
+
+    internal static string? Agree(IEnumerable<string?> values)
+    {
+        using var variants = values.GetEnumerator();
+        if (!variants.MoveNext() || variants.Current is not { } agreed) return null;
+        while (variants.MoveNext())
+            if (!string.Equals(agreed, variants.Current, StringComparison.Ordinal)) return null;
+        return agreed;
     }
 
     static bool IsPlainRegister(Operand operand) => operand.IsRegister && !operand.Negated && !operand.Absolute;
 
-    static int[][] Predecessors(List<Instruction> code)
+    static int[][] Predecessors(List<Instruction> code, Dictionary<int, int> merges)
     {
         int count = code.Count;
         var successors = Enumerable.Range(0, count).Select(i => new[] { i + 1 }).ToArray();
@@ -69,6 +90,7 @@ internal sealed class TemporalDxbcReachingDefinitions
                     break;
                 case "endif":
                     var (head, other) = branches.Pop();
+                    merges.Add(head, i + 1);
                     successors[head] = [head + 1, other < 0 ? i + 1 : other + 1];
                     if (other >= 0) successors[other] = [i + 1];
                     break;
@@ -94,16 +116,15 @@ internal sealed class TemporalDxbcReachingDefinitions
             }
         }
 
-        var prev = Enumerable.Range(0, count).Select(_ => new List<int>()).ToArray();
-        if (count == 0) return [];
+        var prev = Enumerable.Range(0, count + 1).Select(_ => new List<int>()).ToArray();
         prev[0].Add(-1);
         var reached = new HashSet<int>();
         var pending = new Stack<int>();
         pending.Push(0);
         while (pending.TryPop(out int i))
         {
-            if (!reached.Add(i)) continue;
-            foreach (int next in successors[i].Where(next => next < count).Distinct())
+            if (!reached.Add(i) || i == count) continue;
+            foreach (int next in successors[i].Distinct())
             {
                 prev[next].Add(i);
                 pending.Push(next);

@@ -12,7 +12,7 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
     {
         IndexStorage, LoseSlowAxis, AddFastToSlow, SwapSlowHead, ShareFastHead, LoseFastAxis, DuplicateFastAxis,
         WrongScale, CrossAxes, Imbalance, MarkFast, MarkSlow, SharedPreviousUv,
-        SharedPreviousUvAddress, PreparedSurfaceAddress, NearestMotionAddress,
+        SharedPreviousUvAddress, PreparedSurfaceAddress, NearestMotionAddress, BranchMergedNeighbour,
     }
 
     [Theory]
@@ -32,6 +32,7 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
     [InlineData(ChainMutation.SharedPreviousUvAddress)]
     [InlineData(ChainMutation.PreparedSurfaceAddress)]
     [InlineData(ChainMutation.NearestMotionAddress)]
+    [InlineData(ChainMutation.BranchMergedNeighbour)]
     public void BundledDecisionChecksRejectChangedCoordinateChains(ChainMutation mutation)
     {
         string slow = TemporalDxbcCapture.LoadFragment(TemporalActiveDxbcChains.Slow, "");
@@ -66,6 +67,7 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
             ChainMutation.SharedPreviousUvAddress => (ReadNeighbour(InputLoad("CasePreviousUvX")), Failure.CoordinateOperands),
             ChainMutation.PreparedSurfaceAddress => (ReadNeighbour(InputLoad("PreparedSurface")), Failure.CoordinateOperands),
             ChainMutation.NearestMotionAddress => (ReadNeighbour(InputLoad("MotionTex", "r28.xyzw")), Failure.CoordinateOperands),
+            ChainMutation.BranchMergedNeighbour => (ReadNeighbourOnOneArm(), Failure.CoordinateOperands),
             _ => throw new ArgumentOutOfRangeException(nameof(mutation)),
         };
         Assert.NotEqual(listing, mutant);
@@ -99,6 +101,23 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
             return changed;
         }
 
+        string ReadNeighbourOnOneArm()
+        {
+            int temps = TemporalVisibilityDxbc.Declarations(listing).Temps;
+            string load = InputLoad("CasePreviousUvX");
+            string original = load.Split(", ")[1];
+            var address = TemporalVisibilityDxbc.Operand.Parse(original);
+            string x = $"{address.Name}.{"xyzw"[address.Component(0)]}";
+            string merged = $"r{temps}", condition = $"r{temps + 1}.x";
+            string branch = $"mov {merged}.yw, {original}\nilt {condition}, l(0), {x}\nif_nz {condition}\n"
+                + $"  iadd {merged}.x, {x}, l(1)\nelse\n  mov {merged}.x, {x}\nendif\n"
+                + load.Replace(original, merged + ".xyww", StringComparison.Ordinal);
+            string changed = listing.Replace(load, branch, StringComparison.Ordinal)
+                .Replace($"dcl_temps {temps}", $"dcl_temps {temps + 2}", StringComparison.Ordinal);
+            Assert.Equal(ChainHeads(listing), ChainHeads(changed));
+            return changed;
+        }
+
         static (int Depth, TemporalVisibilityDxbc.HeadForm Form, string? Axis)[] ChainHeads(string text) => TemporalVisibilityDxbc.Found(text)
             .Select(chain => (chain.LoopDepth, TemporalVisibilityDxbc.Form(chain.Signature),
                 TemporalVisibilityDxbc.Jitter(chain.Signature))).ToArray();
@@ -114,7 +133,7 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
     public enum FlowMutation
     {
         Gather, PointLoad, Loop, RangeGate, Barrier, Bypass, UnconditionalLock, WrongLockOperand,
-        ReadBeforeGathers, ReadAfterGathers, BranchMergeLock,
+        ReadBeforeGathers, ReadAfterGathers, BranchMergeLock, NonzeroBypass, BranchMergeRange,
     }
 
     [Theory]
@@ -129,6 +148,8 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
     [InlineData(FlowMutation.ReadBeforeGathers)]
     [InlineData(FlowMutation.ReadAfterGathers)]
     [InlineData(FlowMutation.BranchMergeLock)]
+    [InlineData(FlowMutation.NonzeroBypass)]
+    [InlineData(FlowMutation.BranchMergeRange)]
     public void BundledResolveChecksRejectChangedReadOrLockFlow(FlowMutation mutation)
     {
         const string id = "temporal.resolve", variant = "checked";
@@ -144,6 +165,7 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
             && line.EndsWith("l(31)", StringComparison.Ordinal));
         int temps = TemporalVisibilityDxbc.Declarations(listing).Temps;
         string merged = $"r{temps}.x";
+        int bypass = Array.FindIndex(lines, shift, line => line.Trim() == "else") + 1;
         var (index, replacement, reason) = mutation switch
         {
             FlowMutation.Gather => (gather, "", Failure.GatherFootprint),
@@ -158,14 +180,19 @@ public sealed partial class TemporalVisibilityDxbcRuleMutationTests
             FlowMutation.WrongLockOperand => (shift - 4, lines[shift - 4].Replace("r8.w", "r12.x", StringComparison.Ordinal),
                 Failure.BarrierGuard),
             FlowMutation.BranchMergeLock => (shift - 1,
-                $"if_nz l(1)\n  mov {merged}, l(1)\nelse\n  mov {merged}, {lines[shift - 1].Trim().Split(' ')[1]}\nendif\nif_nz {merged}",
+                MergePredicate(lines[shift - 1]), Failure.BarrierGuard),
+            FlowMutation.NonzeroBypass => (bypass, lines[bypass].Replace("l(0)", "l(1.000000)", StringComparison.Ordinal),
                 Failure.BarrierGuard),
+            FlowMutation.BranchMergeRange => (range + 2, MergePredicate(lines[range + 2]), Failure.DepthRangeGuard),
             _ => throw new ArgumentOutOfRangeException(nameof(mutation)),
         };
         Assert.NotEqual(lines[index], replacement);
         lines[index] = replacement;
-        if (mutation == FlowMutation.BranchMergeLock)
+        if (mutation is FlowMutation.BranchMergeLock or FlowMutation.BranchMergeRange)
             lines[Array.IndexOf(lines, $"dcl_temps {temps}")] = $"dcl_temps {temps + 1}";
         Assert.Contains(reason, Inspect(program, string.Join('\n', lines)));
+
+        string MergePredicate(string branch) => $"if_nz l(1)\n  mov {merged}, l(1)\nelse\n"
+            + $"  mov {merged}, {branch.Trim().Split(' ')[1]}\nendif\nif_nz {merged}";
     }
 }

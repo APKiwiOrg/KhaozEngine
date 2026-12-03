@@ -6,14 +6,14 @@ namespace KhaozEngine.Physics.Geometry;
 /// <summary>Reusable storage for capturing and admitting polyhedron leaves, owned by one query scratch and used
 /// by one operation at a time. Arrays are handed out at exact lengths, because admission and its consumers
 /// read lengths, and stay valid until <see cref="Reset"/>. A warm query of the same scene rents the same arrays in
-/// the same order and allocates nothing. The leaves it captures carry faces and normals but no edge or vertex
-/// incidence, which only the feature query reads.</summary>
+/// the same order and allocates nothing.</summary>
 internal sealed class CapsuleFeatureCaptureScratch
 {
     readonly ExactLengthArrays<Vector3> _locals = new();
     readonly ExactLengthArrays<FeaturePoint> _points = new();
     readonly ExactLengthArrays<int> _indices = new();
     readonly ExactLengthArrays<int[]> _faces = new();
+    readonly ExactLengthArrays<CapsuleFeaturePolyhedronEdge> _edgeRows = new();
     readonly List<CapsuleFeaturePolyhedron> _leaves = [];
     int _leavesUsed;
 
@@ -34,6 +34,7 @@ internal sealed class CapsuleFeatureCaptureScratch
         _points.Reset();
         _indices.Reset();
         _faces.Reset();
+        _edgeRows.Reset();
         _leavesUsed = 0;
     }
 
@@ -41,6 +42,7 @@ internal sealed class CapsuleFeatureCaptureScratch
     internal FeaturePoint[] Points(int length) => _points.Rent(length);
     internal int[] Indices(int length) => _indices.Rent(length);
     internal int[][] Faces(int length) => _faces.Rent(length);
+    internal CapsuleFeaturePolyhedronEdge[] EdgeRows(int length) => _edgeRows.Rent(length);
 
     internal CapsuleFeaturePolyhedron Leaf()
     {

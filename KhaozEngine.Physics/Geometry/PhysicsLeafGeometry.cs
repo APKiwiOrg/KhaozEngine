@@ -60,7 +60,7 @@ internal static class PhysicsLeafGeometry
     }
 
     internal static CapsuleFeatureStatus Polyhedron(in AdmittedColliderLeaf leaf, in InstalledPoseOperator map,
-        CapsuleFeatureCaptureScratch? scratch, out CapsuleFeaturePolyhedron? polyhedron)
+        CapsuleFeatureCaptureScratch? scratch, out CapsuleFeaturePolyhedron? polyhedron, bool publishEdges = false)
     {
         if (!SupportReferenceEvaluation.Active && leaf.CachedSolid is { } cached)
         {
@@ -97,7 +97,7 @@ internal static class PhysicsLeafGeometry
         geometry.Reset(leaf.Pose, leaf.LeafId, local, world, faces, map, leaf.OwnedFeatureIds);
         geometry.AuthoredTopology = leaf.HullAddresses;
         geometry.AuthoredHullUnresolved = leaf.Represented is SnapshotHullShape && leaf.HullAddresses is null;
-        status = geometry.Validate(scratch);
+        status = geometry.Validate(scratch, publishEdges: publishEdges);
         if (status == CapsuleFeatureStatus.Complete) polyhedron = geometry;
         return status;
     }

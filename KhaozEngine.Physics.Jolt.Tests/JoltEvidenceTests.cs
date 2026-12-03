@@ -134,6 +134,23 @@ public sealed class JoltEvidenceTests
         Assert.InRange(MathF.Abs(contacts[0].Separation - separation), 0, result.CertifiedErrorMetres);
     }
 
+    [NativeFact]
+    public void ContactOnAnUncachedBoxIncludesTheClosestEdgeInterior()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var box = world.AddStatic(Box, Pose.Identity);
+        var contacts = new CapsuleContact[2];
+        var pose = Pose.At(new(0.625f, 0, 0.625f));
+        var result = world.QueryCapsuleContacts(Probe, pose, 0.01f, contacts);
+
+        Assert.True(result.Complete);
+        var contact = Assert.Single(contacts[..result.Written], row => row.BodyHandle == box.Value);
+        var offset = new Vector3(0.125f, 0, 0.125f);
+        double separation = Math.Sqrt(2) * 0.125 - Probe.Radius;
+        Assert.InRange(Math.Abs(contact.Separation - separation), 0, result.CertifiedErrorMetres);
+        Assert.InRange(Vector3.Distance(Vector3.Normalize(offset), contact.Normal), 0, 0.000001f);
+    }
+
     [NativeTheory]
     [InlineData("missing")]
     [InlineData("inward")]

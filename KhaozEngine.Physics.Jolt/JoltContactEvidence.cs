@@ -87,7 +87,8 @@ internal static class JoltContactEvidence
             return inside;
 
         workspace.Geometry.Reset();
-        if (PhysicsLeafGeometry.Polyhedron(leaf, map, workspace.Geometry, out var solid) != CapsuleFeatureStatus.Complete)
+        if (PhysicsLeafGeometry.Polyhedron(leaf, map, workspace.Geometry, out var solid, publishEdges: true) !=
+            CapsuleFeatureStatus.Complete)
             return false;
         var pairs = workspace.Polyhedra;
         pairs.Reset(lower, upper, reach);

@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
@@ -7,7 +8,6 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -120,7 +120,7 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
         var profiles = new[] { new NavBakeProfile("probe", Tuning(mode), default)
             { MaxDropMetres = maxDrop, AllowTerrainDescents = terrain } };
 
-        using var physics = new BepuPhysicsWorld(Vector3.Zero);
+        using var physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var colliders = TileWorldColliders.Build(document, TileWorldPhysicsTestData.Catalogs(), World);
         using var installed = colliders.AddTo(physics);
         using var context = new GroundMoveContext(colliders.MovementGroundHeight, colliders.MovementGroundNormal, physics,

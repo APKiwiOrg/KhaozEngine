@@ -1,3 +1,5 @@
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
@@ -8,7 +10,6 @@ using System.Text;
 using System.Text.Json;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Movement;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -145,13 +146,13 @@ public class TileInstallationCompatibilityTests
             TileWorldPhysicsTestData.Catalogs(), WorldId);
         string actualColliderHash = Convert.ToHexStringLower(colliders.Hash);
         Assert.Equal("6aa23030d83786938861832e5f220a95614c896da011eb21c14ef31a5e651851", actualColliderHash);
-        using var physics = new BepuPhysicsWorld(Vector3.Zero);
+        using var physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var installed = includeAll ? colliders.AddTo(physics, _ => true) : colliders.AddTo(physics);
         Assert.Equal(actualColliderHash, Convert.ToHexStringLower(colliders.Hash));
         Assert.Equal(Enumerable.Range(0, colliders.Colliders.Count), installed.ColliderIndices);
         var registration = installed.CreateMovementRegistration(WorldId);
         Assert.Equal(colliders.Colliders.Count, installed.Handles.Count);
-        using var lease = physics.AcquireQueryReadLease();
+        using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
         var rows = new List<object>();
         var exclusions = new List<int>();
         for (int index = 0; index < colliders.Colliders.Count; index++)

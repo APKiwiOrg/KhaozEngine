@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -96,7 +96,7 @@ public class TileWorldPhysicsQueryTests
         // x = 0 and z = 0 and cross at (0, 0), where four separately posed meshes meet.
         RegionCoord[] regions = { new(0, 0), new(-1, 0), new(0, -1), new(-1, -1) };
         TileWorldColliders colliders = TileWorldColliders.Build(RoughWorld(regions), Catalogs());
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         using TileColliderRegistration registration = colliders.AddTo(world);
 
         (int cast, int skipped) = AssertDownRaysMatchTheSampler(world, colliders, registration, regions);
@@ -121,7 +121,7 @@ public class TileWorldPhysicsQueryTests
         TileWorldColliders colliders = TileWorldColliders.Build(RoughWorld(region), Catalogs());
 
         // Registered into a world that was already rebased: AddTo subtracts the origin.
-        using (var rebasedFirst = new BepuPhysicsWorld())
+        using (var rebasedFirst = PhysicsBackendWorlds.CreateDefault())
         {
             Assert.True(rebasedFirst.CanRebase);
             rebasedFirst.Rebase(RebasedOrigin);
@@ -133,7 +133,7 @@ public class TileWorldPhysicsQueryTests
 
         // Registered first and rebased after: the backend moves the statics, and AddTo must not have baked anything
         // that the move leaves behind.
-        using (var rebasedAfter = new BepuPhysicsWorld())
+        using (var rebasedAfter = PhysicsBackendWorlds.CreateDefault())
         {
             using TileColliderRegistration registration = colliders.AddTo(rebasedAfter);
             rebasedAfter.Rebase(RebasedOrigin);
@@ -147,7 +147,7 @@ public class TileWorldPhysicsQueryTests
     public void RemoveLeavesNoStatics()
     {
         TileWorldColliders colliders = TileWorldColliders.Build(EveryKindWorld(), Catalogs());
-        using var world = new RecordingWorld(new BepuPhysicsWorld());
+        using var world = new RecordingWorld(PhysicsBackendWorlds.CreateDefault());
         TileColliderRegistration registration = colliders.AddTo(world);
         Assert.Equal(colliders.Colliders.Count, registration.Handles.Count);
         Assert.Equal(registration.Handles.Count, registration.Handles.Distinct().Count());
@@ -185,7 +185,7 @@ public class TileWorldPhysicsQueryTests
     {
         TileWorldColliders colliders = TileWorldColliders.Build(EveryKindWorld(), Catalogs());
         var refused = new InvalidOperationException("the world is full");
-        using var world = new RecordingWorld(new BepuPhysicsWorld()) { FailAddAt = 5, AddFailure = refused };
+        using var world = new RecordingWorld(PhysicsBackendWorlds.CreateDefault()) { FailAddAt = 5, AddFailure = refused };
 
         InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() => colliders.AddTo(world));
 
@@ -200,7 +200,7 @@ public class TileWorldPhysicsQueryTests
     public void OneFailedRemovalIsRethrownAsItWasAndRetriedAlone()
     {
         TileWorldColliders colliders = TileWorldColliders.Build(EveryKindWorld(), Catalogs());
-        using var world = new RecordingWorld(new BepuPhysicsWorld());
+        using var world = new RecordingWorld(PhysicsBackendWorlds.CreateDefault());
         TileColliderRegistration registration = colliders.AddTo(world);
         StaticHandle stuck = registration.Handles[2];
         var refused = new InvalidOperationException("the static is stuck");
@@ -224,7 +224,7 @@ public class TileWorldPhysicsQueryTests
     public void SeveralFailedRemovalsThrowTogetherAfterEveryHandleIsTried()
     {
         TileWorldColliders colliders = TileWorldColliders.Build(EveryKindWorld(), Catalogs());
-        using var world = new RecordingWorld(new BepuPhysicsWorld());
+        using var world = new RecordingWorld(PhysicsBackendWorlds.CreateDefault());
         TileColliderRegistration registration = colliders.AddTo(world);
         StaticHandle first = registration.Handles[1], last = registration.Handles[^1];
         var firstRefused = new InvalidOperationException("the first static is stuck");

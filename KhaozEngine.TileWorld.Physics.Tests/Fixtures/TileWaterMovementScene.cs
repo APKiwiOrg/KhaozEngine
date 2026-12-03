@@ -1,8 +1,9 @@
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using KhaozEngine.Tests.WaterPrismCensus;
@@ -15,7 +16,7 @@ namespace KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 internal sealed class TileWaterMovementScene : IDisposable
 {
     internal const string WorldId = "water-world";
-    readonly BepuPhysicsWorld _world = new(Vector3.Zero);
+    readonly IPhysicsWorld _world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
     readonly TileColliderRegistration _installed;
     internal TileWorldColliders Colliders { get; }
     internal PlayerMoveSimulator Simulator { get; }

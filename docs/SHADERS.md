@@ -897,8 +897,8 @@ fragment input by stage.
 The Render3D v2 bundle includes 20 temporal graphics variants for fused resolve, split prepare and
 accumulate, depth and visibility stores, Fine history, debug views, the count probe and sharpening.
 The renderer selects the pass and its checked or certified variant with the matching resource layout.
-Certified display passes omit current and previous visibility inputs. Fine resolve keeps the checked
-layout and uses its per-frame certificate to bypass work. At matching grids Fine folds depth and
+Certified Display passes omit current and previous visibility inputs. Fine resolve uses the checked
+program and keeps those inputs in every certificate state. At matching grids Fine folds depth and
 visibility into classification. Scaled grids use the combined depth and visibility store.
 
 A program's `fragmentTargetDefines` map selects fragment-only defines while building the bundle.

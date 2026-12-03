@@ -211,10 +211,9 @@ accumulation runs once. No candidate lock crosses the production pass boundary. 
 bias that preserves the code under truncating and nearest writes. Diagnostic gate variants and
 attribution retain the complete observation replay without changing the production gate.
 
-Display retains its emitted rule text. Fine wraps the literal lock rules in one evaluator shared by
-candidate and final lock checks. The visibility decision remains one source block because program
-specialization and diagnostic rewrites require one complete decision. A scoped shader alias preserves
-the selected visibility result's diagnostic name.
+Display and Fine share the visibility decision and lock-release arithmetic. Fine uses one lock
+evaluator for the candidate and final lock checks. The diagnostic programs export the selected
+visibility result from the same decision.
 
 Fine stores previous depth and visibility without passes of their own. Where the internal and display grids
 match, as at Native, the validity pass writes previous depth and the visibility history as its second and
@@ -279,7 +278,8 @@ round to nearest. The paths can differ in tone by the half-float accumulation st
 [`TemporalFormats`](../../KhaozEngine.Render3D/Internal/TemporalFormats.cs). This consequence is measured rather
 than hidden by another backend guess. The report-only `TemporalDetailResultGpuTests` row records the running
 backend and device's attachment rule over normal and subnormal half boundaries. Replication and moving-mean
-facts also vary the local rule through the test source seam, so neither contract relies on that observation.
+facts also select prebuilt fixture programs with explicit conversion rules, so neither contract relies on
+that observation.
 On 2026-11-16 every device it has run on truncated toward zero on all 4,096 boundary values: Direct3D 11
 WARP, Vulkan llvmpipe (LLVM 20.1.2) and the hosted Apple Paravirtual device in run 43844224166, and an Apple
 M2 Max on MetalNative. No measured device yet shows the nearest-rounding tone difference above.
@@ -544,9 +544,11 @@ Fine resolve, debug and counts run the checked program in every certificate stat
 
 `TemporalDetailExactCostGpuTests` holds every byte the fine history stores and presents to the programs and
 pass structure that came before its cost changes. Frozen copies of the validity, resolve, fine-store and
-depth-store programs (`KhaozEngine.Render.Tests/Fixtures/taa-fine-frozen/`) run through the resolve's test
-rewrite on a second view of the same device, with the separate depth draw and visibility copy
-(`TemporalDetailStores.SeparateForTests`), over the same inputs as the shipped view. Native and Quality, fully
+depth-store programs (`KhaozEngine.Render.Tests/Fixtures/taa-fine-frozen/`) supply the original GLSL that the
+test device wrapper compiles at shader creation. A second reference view selects their prebuilt translations
+by program role and checks the vertex and fragment identities on the submitted draws. Both reference views use
+the separate depth draw and visibility copy (`TemporalDetailStores.SeparateForTests`) over the same inputs as
+the shipped view. Native and Quality, fully
 lit and shadowed, a moving field, a still camera, a pan of 0.08 pixel a frame and one of a third of a pixel
 each run 12 frames with a camera cut, and every frame compares R, state, the presented frame, the fine atlas,
 the four children, the classification, previous depth and the visibility history under the device comparison
@@ -835,8 +837,8 @@ convergence, reset, sub-texel line and blade, follow-line, narrow-crossing and p
 Shadow grain retention, ordinary fast-to-slow shadow tails and moving-object tails against their own
 far region also assert in Fine with the same live image bounds.
 The diagonal and shadow-lag matrices reuse lazy fixture scenes with cold history and aligned jitter,
-and each has an aged-versus-fresh parity fact. A shadow fixture retains one renderer and selects the
-current capture's gate through its source callback. Turning TAA off retires history and fine passes,
+and each has an aged-versus-fresh parity fact. A shadow fixture retains one renderer and selects prebuilt
+programs for the current capture's gate by program role. Turning TAA off retires history and fine passes,
 while retaining that renderer. The moving-shade parity fact crosses a wider gate back to production
 before comparing complete images. Moving-shade assertions and reports use one evaluator.
 Recovery captures return an unsettled result when the window ends, so a Diagnostic row still prints it.
@@ -886,8 +888,7 @@ The gate study compares the original gate (`TemporalDetailGate.Original`: untrus
 followed and band marks, with the lock rule), untrusted-history-only admission (`Narrower`), that admission
 with the lock rule (L, `Production`), that admission with followed/band marks (M, `MarksOnly`), and the
 original gate plus clip, visibility-release and reactive observations (`Wider`). Every variant retains the
-still epsilon. These
-interventions use the renderer's test source seam and expose no production switch.
+still epsilon. The test fixture selects the corresponding prebuilt shader variant for each program role.
 `KE_TEMPORAL_DETAIL_TEST_GATE` selects a gate for asserting test processes, and the `REPORT|` lines name it,
 so the moving protocols' asserting facts run the study one gate a process. `KE_TEMPORAL_DETAIL_REPORT_GATES`
 selects the gate rows of the motion clarity and still detail Diagnostic facts without repeating earlier

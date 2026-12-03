@@ -20,6 +20,7 @@ PACKAGES = f"/orgs/{ORG}/packages"
 CATALOG = Path(__file__).resolve().parents[1] / "docs" / "PACKAGES.md"
 CATALOG_ROW = re.compile(r"^\| \[(KhaozEngine\.[A-Za-z0-9.]+)\]\(\.\./")
 CORE_RESERVE = 200
+SERVER_ERRORS = (500, 502, 503, 504)
 BATCH_SIZE = 25
 RUN_SECONDS = 330 * 60
 
@@ -111,6 +112,14 @@ class GitHub:
             else:
                 self.batch_left = min(BATCH_SIZE, remaining - CORE_RESERVE + 1)
 
+    def can_retry(self, retries):
+        return retries < 4 and time.monotonic() + 5 * 2**retries + 20 < self.deadline
+
+    def pause_after_transient(self, retries):
+        self.connection.close()
+        self.batch_left = 0
+        self.wait_for_reset(5 * 2**retries)
+
     def request(self, method, path):
         delete_in_doubt = False
         for retries in range(5):
@@ -126,17 +135,20 @@ class GitHub:
                 sending = True
                 data, headers = self.send(method, path)
             except (HTTPException, OSError):
-                delay = 5 * 2**retries
-                if retries == 4 or time.monotonic() + delay + 20 >= self.deadline:
+                if not self.can_retry(retries):
                     raise
                 delete_in_doubt = delete_in_doubt or (sending and method == "DELETE")
-                self.connection.close()
-                self.batch_left = 0
-                self.wait_for_reset(delay)
+                self.pause_after_transient(retries)
             except ApiError as error:
-                # A delete that reached GitHub before the connection dropped answers its retry with 404.
+                # A delete that reached GitHub before its reply was lost answers its retry with 404.
                 if delete_in_doubt and error.status == 404:
                     return None, error.headers
+                if error.status in SERVER_ERRORS:
+                    if not self.can_retry(retries):
+                        raise
+                    delete_in_doubt = delete_in_doubt or method == "DELETE"
+                    self.pause_after_transient(retries)
+                    continue
                 delay = error.retry_delay(retries)
                 if delay is None:
                     raise

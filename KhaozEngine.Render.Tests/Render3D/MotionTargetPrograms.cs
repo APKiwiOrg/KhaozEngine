@@ -1,4 +1,5 @@
 using KhaozEngine.Gpu;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;

@@ -81,7 +81,7 @@ namespace KhaozEngine.Tests.Gpu
                 if (!pinned.TryGetValue(key, out string? want))
                 {
                     problems.Add($"  {key}: not in the table. A program was added to "
-                        + $"{nameof(ShippedShaderPrograms)} without a bake.");
+                        + "the legacy shader corpus without a bake.");
                 }
                 else if (!string.Equals(want, hash, StringComparison.Ordinal))
                 {
@@ -93,7 +93,7 @@ namespace KhaozEngine.Tests.Gpu
                          .OrderBy(k => k, StringComparer.Ordinal))
             {
                 problems.Add($"  {orphan}: in the table but no longer emitted. A program was removed from "
-                    + $"{nameof(ShippedShaderPrograms)} without a bake.");
+                    + "the legacy shader corpus without a bake.");
             }
 
             Assert.True(problems.Count == 0,

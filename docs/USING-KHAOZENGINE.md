@@ -22668,8 +22668,8 @@ whole copy's shape mismatch, a disposed list, a closed recording, a mip level or
 lacks and the sample count. A staging side's subresource is named before an image side's. Every refusal
 records nothing and leaves a pending render pass open. An upload checks its subresource, region and
 payload length before the sample count. A resolve reports a shape mismatch before a closed recording.
-A fenced map of a texture that is already mapped differs: the control reports unfinished work first,
-and the candidate reports the open map without taking the device lock.
+Both providers check for an open staging map before testing fence completion. The candidate reads the
+registry without taking the device lock.
 Both providers check device disposal first. After device loss, the candidate can report a staging usage
 refusal first for a released sampled texture or a sampled texture with a foreign or released fence.
 A short upload to a released texture can also outrank the candidate's loss refusal. The managed provider

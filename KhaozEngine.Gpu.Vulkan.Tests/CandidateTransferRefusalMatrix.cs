@@ -24,9 +24,9 @@ public sealed partial class CandidateTests
         SingleSampleTransfer,
         ImageSubresource,
         CorrectedDepthStride,
+        OpenMapAdmission,
         CandidateOnlyCheck,
         OperandDisposal,
-        LockFreeMapState,
     }
 
     enum ListState { Open, Unbegun, Sealed, Disposed }
@@ -307,10 +307,11 @@ public sealed partial class CandidateTests
         Assert.NotEmpty(rows);
         Assert.All(rows, row =>
         {
-            // A changed control row recorded a transfer or faulted before S4, or falls under R109.
             Assert.True(row.Control is null ? row.Change == TransferWhy.None : row.Change switch
             {
                 TransferWhy.CorrectedDepthStride => true,
+                TransferWhy.OpenMapAdmission => row.Base.Outcome == TransferOutcome.Refuses &&
+                    row.Control.Outcome == TransferOutcome.Refuses,
                 TransferWhy.RecordingStateFirst => row.Base.Outcome == TransferOutcome.Faults,
                 TransferWhy.SingleSampleTransfer or TransferWhy.ImageSubresource => row.Base.Outcome == TransferOutcome.Records,
                 _ => false,
@@ -318,7 +319,7 @@ public sealed partial class CandidateTests
             var control = row.Control ?? row.Base;
             Assert.True(row.Candidate is null ? row.Difference == TransferWhy.None : row.Difference switch
             {
-                TransferWhy.OperandDisposal or TransferWhy.LockFreeMapState => true,
+                TransferWhy.OperandDisposal => true,
                 TransferWhy.CandidateOnlyCheck => control.Outcome is TransferOutcome.Records or TransferOutcome.Returns,
                 _ => false,
             }, row.Name);

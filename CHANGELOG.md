@@ -25,7 +25,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `CommandOutsideRecording`.
 - The C++ Vulkan candidate reports the control's identifiers for a missing or foreign texture operand
   and a missing copy subresource.
-  A fenced map of an already mapped texture still reports the open map first, without the device lock.
+  Both providers check for an open staging map before testing fence completion. The candidate reads the
+  registry without taking the device lock.
   Both providers check device disposal first. On loss, the candidate can report staging usage first for a
   released sampled texture or a sampled texture with a foreign or released fence, and can reject a short
   upload to a released texture before reporting loss. The managed provider checks loss before staging usage

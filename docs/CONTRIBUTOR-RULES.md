@@ -315,6 +315,7 @@ KE_NATIVE_PHYSICS=1 dotnet test KhaozEngine.slnx -c Release --no-build --filter 
 
 The Release wrapper resolves the host native library before building. If it reports a staging
 refusal, omit `KE_NATIVE_PHYSICS` for the build's Bepu test run.
+Physics-only staging keeps the managed image comparator for ordinary source tests.
 
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a

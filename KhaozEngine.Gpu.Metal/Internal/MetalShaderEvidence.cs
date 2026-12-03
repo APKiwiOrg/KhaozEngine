@@ -25,16 +25,15 @@ internal sealed record MetalShaderEvidence(MetalShaderStage Stage, string EntryP
 
     internal static MetalShaderEvidence Bundled(MetalMslStage stage, GpuShaderProgram program,
         GpuEffectiveDiagnosticConfiguration? effective, GpuShaderCompileOptions options)
-        => Bundled(stage, program.Id, program.Variant, effective, options);
+        => Bundled(stage, program.Id, program.Variant, effective, MslCompilePin.IdentityFor(stage.Stage, options));
 
     internal static MetalShaderEvidence Bundled(MetalMslStage stage, GpuComputeProgram program,
-        GpuEffectiveDiagnosticConfiguration? effective, GpuShaderCompileOptions options)
-        => Bundled(stage, program.Id, program.Variant, effective, options);
+        GpuEffectiveDiagnosticConfiguration? effective, bool fastMathEnabled)
+        => Bundled(stage, program.Id, program.Variant, effective, MslCompilePin.IdentityFor(fastMathEnabled));
 
     static MetalShaderEvidence Bundled(MetalMslStage stage, string id, string variant,
-        GpuEffectiveDiagnosticConfiguration? effective, GpuShaderCompileOptions options)
+        GpuEffectiveDiagnosticConfiguration? effective, string compileIdentity)
     {
-        string compileIdentity = MslCompilePin.IdentityFor(stage.Stage, options);
         string configuration = compileIdentity
             + ";khaozengine.shader-bundle/1,program=" + id + ",variant=" + variant + Observation(effective);
         return new(stage.Stage, stage.EntryPointName, GpuDiagnosticIdentityEncoding.Text(stage.Msl, BundleEncoding).Sha256 ?? "",

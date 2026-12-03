@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.Gpu.Internal;
 
 namespace KhaozEngine.Gpu.Metal.Internal;
@@ -36,8 +37,13 @@ internal static class MetalBundledProgram
     /// <summary>Wrap the compiled kernel with its bundled bindings, workgroup dimensions and source identity.</summary>
     internal static MetalComputeShader ComputeShader(IDeviceLiveness liveness, MetalCompiledStage stage,
         MetalShaderIndexTable table, GpuComputeProgram program, GpuEffectiveDiagnosticConfiguration? effective)
-        => new MetalComputeShader(liveness, stage, table, program.ThreadGroupSizeX, program.ThreadGroupSizeY,
-            program.ThreadGroupSizeZ, MetalShaderEvidence.Bundled(Stage(program), program, effective, Options(program))) { Program = program };
+    {
+        bool fastMathEnabled = stage.NativeFastMathEnabled
+            ?? throw new InvalidOperationException("Bundled compute requires the native Metal fast math option to be recorded.");
+        var evidence = MetalShaderEvidence.Bundled(Stage(program), program, effective, fastMathEnabled);
+        return new MetalComputeShader(liveness, stage, table, program.ThreadGroupSizeX, program.ThreadGroupSizeY,
+            program.ThreadGroupSizeZ, evidence) { Program = program };
+    }
 
     static MetalMslStage Stage(GpuComputeProgram program)
         => new(MetalShaderStage.Compute, program.Compute.EntryPoint, program.Compute.Msl);

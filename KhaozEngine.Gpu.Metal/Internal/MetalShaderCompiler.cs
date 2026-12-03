@@ -186,6 +186,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
         {
             string where = stage.Stage.ToString().ToLowerInvariant() + " stage '" + stage.EntryPointName + "'";
 
+            bool? fastMathEnabled = stage.Stage == MetalShaderStage.Compute && bundleProgramId is not null
+                ? options.GetFastMathEnabled() : null;
             MTLLibrary library = MTLLibrary.NewWithSource(
                 _device, NSString.FromManaged(stage.Msl), options, out NSError error);
 
@@ -224,7 +226,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                     };
                 }
 
-                return new MetalCompiledStage(stage.Stage, library, function);
+                return new MetalCompiledStage(stage.Stage, library, function) { NativeFastMathEnabled = fastMathEnabled };
             }
             catch
             {

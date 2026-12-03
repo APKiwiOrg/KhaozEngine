@@ -14,7 +14,10 @@ namespace KhaozEngine.Gpu.Metal.Internal
     /// <param name="Library">The <c>MTLLibrary</c> this stage's MSL compiled to, at +1.</param>
     /// <param name="Function">The entry-point <c>MTLFunction</c> inside it, at +1.</param>
     internal readonly record struct MetalCompiledStage(
-        MetalShaderStage Stage, MTLLibrary Library, MTLFunction Function);
+        MetalShaderStage Stage, MTLLibrary Library, MTLFunction Function)
+    {
+        internal bool? NativeFastMathEnabled { get; init; }
+    }
 
     /// <summary>
     /// The seam's <see cref="IGpuShaderSet"/>: a vertex and fragment pair as compiled Metal functions, plus the

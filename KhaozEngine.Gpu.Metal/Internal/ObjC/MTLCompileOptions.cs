@@ -60,6 +60,11 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
         internal void SetFastMathEnabled(bool enabled)
             => ObjCMsgSend.SendVoidBool(Handle, ObjCRuntime.Sel("setFastMathEnabled:"), enabled ? (byte)1 : (byte)0);
 
+        [SupportedOSPlatform("macos")]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal bool GetFastMathEnabled()
+            => ObjCMsgSend.SendBool(Handle, ObjCRuntime.Sel("fastMathEnabled")) != 0;
+
         /// <summary><c>-setPreserveInvariance:</c>. Written even though the pinned value equals the default,
         /// because a property set explicitly cannot be moved by an OS whose default changes.</summary>
         [SupportedOSPlatform("macos")]

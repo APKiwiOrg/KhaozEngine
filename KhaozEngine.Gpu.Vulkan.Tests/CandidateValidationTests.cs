@@ -13,6 +13,7 @@ public sealed partial class CandidateTests
     [NativeFact]
     public void ControlTimestampHostWaitSurfacesLatchedStrictValidation()
     {
+        using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedValidationError);
         var provider = new VulkanBackendProvider();
         var settings = Assert.IsType<VulkanHeadlessDiagnosticSettings>(provider.ResolveHeadlessSettings(new(false, false)));
         using var device = Assert.IsType<VulkanGpuDevice>(

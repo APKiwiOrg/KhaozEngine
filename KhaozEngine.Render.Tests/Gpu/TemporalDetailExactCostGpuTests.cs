@@ -7,6 +7,7 @@ using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using Xunit;
 using Xunit.Abstractions;
+using Xunit.Sdk;
 using Role = KhaozEngine.Tests.Gpu.TemporalDetailFrozenPrograms.Role;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -18,6 +19,8 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
     const int Frames = 12, CutFrame = 8;
 
     public enum CameraPath { Moving, Still, SlowPan, ThirdPan }
+
+    static readonly Role[] QualifiedRoles = [Role.Classify, Role.Resolve, Role.DepthStore, Role.Update];
 
     [TemporalProductionGateGpuTheory]
     [InlineData(TemporalUpscale.Native, false, CameraPath.Moving)]
@@ -48,9 +51,9 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
         var comparison = new TemporalStillHistoryComparison(output, device, $"{label} frozen vs shipped");
         var qualification = new TemporalStillHistoryComparison(output, device, $"{label} frozen vs translated");
         var precision = TemporalResolvePrecisionPolicy.For(device);
-        Role[] roles = [Role.Classify, Role.Resolve, Role.DepthStore, Role.Update];
-        var references = roles.Select(role => TemporalFrozenOraclePrograms.Detail(role, precision)).ToArray();
+        var references = QualifiedRoles.Select(role => TemporalFrozenOraclePrograms.Detail(role, precision)).ToArray();
         var translatedRoles = references.Select(input => (input.Id, input.Variant)).ToArray();
+        var translatedStages = references.Select(input => TemporalDecisionDrawIdentity.Bundled(device.Backend, input.Program)).ToArray();
         var rawRoles = references.Select(input => TemporalDecisionDrawIdentity.Legacy(device.Backend,
             TemporalVisibilityFrozenDClosure.FullscreenVertex, input.Source(device.Backend))).ToArray();
         Action<Scene3D, int> shippedPath = Path(shipped.Stage, path), frozenPath = Path(frozen.Stage, path);
@@ -66,11 +69,9 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
             byte[] expected = frozen.Draw(frozenPath, frame), prebuilt = translated.Draw(translatedPath, frame);
             CheckFrame(frozen.Frame, frame, shadowed);
             CheckFrame(translated.Frame, frame, shadowed);
-            var rawDraws = TemporalDetailStoreStructure.DetailSteps(frozen.Recorder).Select(step => step.Pipeline)
-                .OfType<IGpuPipeline>().ToArray();
-            Assert.Equal(rawRoles.Length, rawDraws.Length);
-            for (int i = 0; i < rawRoles.Length; i++) rawRoles[i].RequireStages(device.Backend, rawDraws[i]);
+            RequireStages(device.Backend, frozen.Recorder, rawRoles);
             fixture.Submitted.RequirePasses(TemporalDetailStoreStructure.DetailSteps(translated.Recorder), translatedRoles);
+            RequireStages(device.Backend, translated.Recorder, translatedStages);
             qualification.Frame(frame, TemporalStillHistoryComparison.Side.Of(frozen.Frame),
                 TemporalStillHistoryComparison.Side.Of(translated.Frame), expected, prebuilt);
             CompareStores(device, frame, frozen.Frame, translated.Frame);
@@ -91,6 +92,38 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
         if (shadowed)
             Assert.Contains(TemporalVisibilityHistoryGpuTests.Read(device, shipped.Frame.Scene.ResolvedVisibilityTarget!),
                 value => value < byte.MaxValue);
+    }
+
+    [GpuFact]
+    public void FineQualificationRejectsProductionUpdateUnderTheFrozenKeyAtTheSubmittedDraw()
+    {
+        IGpuDevice device = fixture.Device;
+        var precision = TemporalResolvePrecisionPolicy.For(device);
+        var references = QualifiedRoles.Select(role => TemporalFrozenOraclePrograms.Detail(role, precision)).ToArray();
+        string update = references.Single(input => input.Id == "temporalFrozen.fine-update").Id;
+        var forwarding = new ShaderOverrideGpuDevice(device, source => source,
+            programRewrite: program => program.Id == update ? Render3DShaderBundle.Get("temporal.detail-update") : program);
+        var submitted = new TemporalSubmittedPrograms();
+        using var view = new TemporalDetailExactCostFixture.View(submitted.Record(forwarding, recordSets: false),
+            TemporalDetailFrozenPrograms.Resolve(precision), TemporalDetailStores.SeparateForTests);
+        view.Frame.Scene.Post.Temporal.Upscale = TemporalUpscale.Native;
+        view.Draw(Path(view.Stage, CameraPath.Moving), 0);
+        CheckFrame(view.Frame, 0, shadowed: false);
+        submitted.RequirePasses(TemporalDetailStoreStructure.DetailSteps(view.Recorder),
+            references.Select(input => (input.Id, input.Variant)).ToArray());
+
+        var stages = references.Select(input => TemporalDecisionDrawIdentity.Bundled(device.Backend, input.Program)).ToArray();
+        Assert.ThrowsAny<XunitException>(() => RequireStages(device.Backend, view.Recorder, stages));
+        stages[^1] = TemporalDecisionDrawIdentity.Bundled(device.Backend, Render3DShaderBundle.Get("temporal.detail-update"));
+        RequireStages(device.Backend, view.Recorder, stages);
+    }
+
+    static void RequireStages(GpuBackendKind backend, RecordingGpuCommandList recorder, TemporalDecisionDrawIdentity[] roles)
+    {
+        var draws = TemporalDetailStoreStructure.DetailSteps(recorder).Select(step => step.Pipeline)
+            .OfType<IGpuPipeline>().ToArray();
+        Assert.Equal(roles.Length, draws.Length);
+        for (int i = 0; i < roles.Length; i++) roles[i].RequireStages(backend, draws[i]);
     }
 
     /// <summary>The shared views aged through other cases draw what a fresh view draws from the same phase.</summary>

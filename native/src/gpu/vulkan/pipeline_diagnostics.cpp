@@ -25,13 +25,13 @@ std::vector<T> enumerate_bounded(device& owner, enumeration_limit limit, const T
             owner.queue_check(result, {operation, "Compiler diagnostics encountered device loss"});
         if (result != VK_SUCCESS && result != VK_INCOMPLETE)
             throw diagnostic_read_failure{KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED};
-        if (count > limit.rows) {
-            observation.refused = count;
-            throw diagnostic_read_failure{KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED};
-        }
         if (!fits) {
             observation.refused = count;
             throw diagnostic_read_failure{KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED};
+        }
+        if (count > limit.rows) {
+            observation.refused = count;
+            throw diagnostic_read_failure{KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED};
         }
     };
     for (uint32_t index = 0; index < limit.attempts; ++index) {
@@ -99,15 +99,22 @@ void unavailable_metric(diagnostic_json& json, absent_metric metric) {
     json.append("}");
 }
 
-bool statistic_value(diagnostic_json& json, const VkPipelineExecutableStatisticKHR& statistic) {
+std::optional<uint32_t> statistic_format(const VkPipelineExecutableStatisticKHR& statistic) {
     uint32_t format{};
     static_assert(sizeof(format) == sizeof(statistic.format));
     // A driver-written tag may be outside the C++ enum's representable range.
     std::memcpy(&format, &statistic.format, sizeof(format));
+    if (format > abi_u32(VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR) ||
+        (format == abi_u32(VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR) && !std::isfinite(statistic.value.f64)))
+        return std::nullopt;
+    return format;
+}
+
+void statistic_value(diagnostic_json& json, const VkPipelineExecutableStatisticKHR& statistic, uint32_t format) {
     switch (format) {
     case abi_u32(VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_BOOL32_KHR):
         json.append(statistic.value.b32 == VK_FALSE ? R"({"Type":0,"Boolean":false})" : R"({"Type":0,"Boolean":true})");
-        return true;
+        return;
     case abi_u32(VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_INT64_KHR):
         json.append(R"({"Type":1,"Int64":)");
         json.number(statistic.value.i64);
@@ -117,16 +124,13 @@ bool statistic_value(diagnostic_json& json, const VkPipelineExecutableStatisticK
         json.number(statistic.value.u64);
         break;
     case abi_u32(VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR):
-        if (!std::isfinite(statistic.value.f64))
-            return false;
         json.append(R"({"Type":3,"Float64":)");
         json.number(statistic.value.f64);
         break;
     default:
-        return false;
+        throw diagnostic_read_failure{KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED};
     }
     json.append("}");
-    return true;
 }
 
 bool write_statistic(diagnostic_json& json, const VkPipelineExecutableStatisticKHR& statistic,
@@ -135,12 +139,18 @@ bool write_statistic(diagnostic_json& json, const VkPipelineExecutableStatisticK
     json.quote(driver_text(statistic.name, request.max_text_utf8_bytes));
     json.append(R"(,"Description":)");
     json.quote(driver_text(statistic.description, request.max_text_utf8_bytes));
+    const auto format = statistic_format(statistic);
+    if (!format && !request.include_partial)
+        throw diagnostic_read_failure{KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED};
     json.append(
         R"(,"Metric":{"Unit":"vendor-defined","Source":"vkGetPipelineExecutableStatisticsKHR","Provenance":1,"Value":)");
-    const bool valid = statistic_value(json, statistic);
-    json.append(valid ? R"(,"Status":0}})"
-                      : R"(null,"Status":2,"Reason":"Invalid vendor statistic format or value."}})");
-    return valid;
+    if (format) {
+        statistic_value(json, statistic, *format);
+        json.append(R"(,"Status":0}})");
+    } else {
+        json.append(R"(null,"Status":2,"Reason":"Invalid vendor statistic format or value."}})");
+    }
+    return format.has_value();
 }
 
 void write_executable_header(diagnostic_json& json, const VkPipelineExecutablePropertiesKHR& properties,

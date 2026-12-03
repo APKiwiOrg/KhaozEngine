@@ -53,6 +53,14 @@ class wait_control {
         return read();
     }
 
+    void float_statistic(double value) const {
+        // POSIX defines dlsym conversion to the named function's declared type.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto set = reinterpret_cast<void (*)(double)>(dlsym(module_, "gpu_fixture_compiler_float"));
+        REQUIRE(set != nullptr);
+        set(value);
+    }
+
     void complete_submitted_work() const {
         // POSIX defines dlsym conversion to the named function's declared type.
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)

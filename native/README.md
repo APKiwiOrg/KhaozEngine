@@ -199,8 +199,8 @@ Invalid report with admitted executable and statistic rows. Device loss during e
 the typed device-loss refusal. A malformed or non-finite vendor statistic contributes an
 Invalid metric to the retained count. A successful report fits in exactly its serialized
 byte length. For an incomplete report the result reason remains available even when its
-text does not fit in the JSON. The original read leaves the byte span untouched when
-enumeration fails.
+text does not fit in the JSON. The original read refuses an invalid metric with QueryFailed before serializing
+that metric, and leaves the byte span untouched when enumeration fails.
 
 `khaoz_gpu_graphics_pipeline_create_v2` requires and copies a witness into the compiled
 pipeline. The witness is an opaque compact UTF-8 JSON object of at most 32 KiB with an

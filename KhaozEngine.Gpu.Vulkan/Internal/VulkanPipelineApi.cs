@@ -38,18 +38,15 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             ColorComponentFlags.RBit | ColorComponentFlags.GBit
             | ColorComponentFlags.BBit | ColorComponentFlags.ABit;
 
+        readonly PipelineCreateFlags _nativeCapture;
         readonly Vk _vk;
         readonly Device _device;
         readonly VulkanDeviceLossLatch _loss;
         readonly IDeviceLiveness _liveness;
 
-        /// <param name="vk">The instance's loaded API.</param>
-        /// <param name="device">The device that owns every pipeline made here and outlives them all.</param>
-        /// <param name="loss">The device's loss latch, which every create result is checked against.</param>
-        /// <param name="liveness">The device's liveness token, which gates the destroys.</param>
-        /// <param name="diagnostics">Optional compiler-diagnostic device configuration.</param>
+        /// <summary>Binds the pipeline driver and the capture flags enabled on its logical device.</summary>
         internal VulkanPipelineApi(Vk vk, Device device, VulkanDeviceLossLatch loss,
-            IDeviceLiveness liveness, VulkanPipelineDiagnostics? diagnostics = null)
+            IDeviceLiveness liveness, VulkanPipelineDiagnostics diagnostics, PipelineCreateFlags nativeCapture)
         {
             ArgumentNullException.ThrowIfNull(vk);
             ArgumentNullException.ThrowIfNull(loss);
@@ -60,6 +57,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _loss = loss;
             _liveness = liveness;
             Diagnostics = diagnostics;
+            _nativeCapture = nativeCapture;
         }
 
         public VulkanPipelineDiagnostics? Diagnostics { get; }
@@ -227,7 +225,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
                 var createInfo = new GraphicsPipelineCreateInfo(
                     sType: StructureType.GraphicsPipelineCreateInfo,
-                    flags: Diagnostics?.CaptureFlags ?? 0,
+                    flags: _nativeCapture,
                     pNext: &rendering,
                     stageCount: 2,
                     pStages: stages,
@@ -258,7 +256,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             {
                 var createInfo = new ComputePipelineCreateInfo(
                     sType: StructureType.ComputePipelineCreateInfo,
-                    flags: Diagnostics?.CaptureFlags ?? 0,
+                    flags: _nativeCapture,
                     stage: Stage(ShaderStageFlags.ComputeBit, spec.Module, entry),
                     layout: new PipelineLayout(spec.PipelineLayout));
 

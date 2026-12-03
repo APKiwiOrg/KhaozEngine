@@ -11,8 +11,9 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDeviceDiagnosticConfigur
     public GpuEffectiveDiagnosticConfiguration DiagnosticConfiguration { get; }
     internal VulkanPipelineDiagnostics PipelineEvidence { get; }
 
-    GpuEffectiveDiagnosticConfiguration ReadDiagnosticConfiguration(GpuPipelineDiagnosticRequest diagnostics,
-        VulkanValidationMode mode, bool validationEnabled)
+    internal void RequireCompilerOwner() => DescribeDiagnostics(nameof(IGpuBudgetedPipelineDiagnostics.ReadCompilerReport));
+
+    khaoz_gpu_device_diagnostic_info DescribeDiagnostics(string operation)
     {
         var info = new khaoz_gpu_device_diagnostic_info
         {
@@ -20,8 +21,14 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDeviceDiagnosticConfigur
             version = KHAOZ_GPU_DESCRIPTOR_VERSION,
         };
         khaoz_gpu_refusal refusal;
-        Check(khaoz_gpu_device_describe_diagnostics(Handle, &info, &refusal), in refusal,
-            nameof(ReadDiagnosticConfiguration));
+        Check(khaoz_gpu_device_describe_diagnostics(Handle, &info, &refusal), in refusal, operation);
+        return info;
+    }
+
+    GpuEffectiveDiagnosticConfiguration ReadDiagnosticConfiguration(GpuPipelineDiagnosticRequest diagnostics,
+        VulkanValidationMode mode, bool validationEnabled)
+    {
+        var info = DescribeDiagnostics(nameof(ReadDiagnosticConfiguration));
         ReadOnlySpan<byte> adapter = info.adapter_id;
         var validation = VulkanInstanceValidation.Select(mode, validationEnabled ? [VulkanValidation.LayerName] : []);
         bool capture = info.capture_flags != 0;

@@ -1325,6 +1325,11 @@ extern "C" __attribute__((visibility("default"))) uint64_t gpu_fixture_compiler_
     return std::bit_cast<uint64_t>(executables.captured());
 }
 
+extern "C" __attribute__((visibility("default"))) void
+gpu_fixture_compiler_scenario(khaoz::gpu::test::pipeline_executable_profile::enumeration_case value) {
+    executables.scenario(value);
+}
+
 extern "C" __attribute__((visibility("default"))) void gpu_fixture_compiler_float(double value) {
     executables.float_statistic(value);
 }

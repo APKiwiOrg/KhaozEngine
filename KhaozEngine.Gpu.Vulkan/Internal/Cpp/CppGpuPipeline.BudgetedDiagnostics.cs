@@ -25,13 +25,13 @@ internal sealed partial class CppGpuPipeline
         try
         {
             RefuseIf(VulkanCompilerReadAdmission.RequestRefusal(limits));
-            VulkanCompilerReadAdmission.Check("read-start", checkOperation, cancellation);
+            Check("read-start");
             RefuseIf(VulkanCompilerReadAdmission.WitnessRefusal(ConstructionIdentity, limits));
             RefuseIf(HandleOrZero == 0 ? "The pipeline was disposed." : null);
             var configuration = Owner.DiagnosticConfiguration;
             RefuseIf(configuration.Requested.CompilerMetadata ? null : "Compiler capture was not requested.");
             if (configuration.PipelineStatisticsSupported)
-                VulkanCompilerReadAdmission.Check("vkGetPipelineExecutablePropertiesKHR/count-before", checkOperation, cancellation);
+                Check("vkGetPipelineExecutablePropertiesKHR/count-before");
             var observed = new khaoz_gpu_compiler_read_counts
             {
                 size = (uint)sizeof(khaoz_gpu_compiler_read_counts),
@@ -40,9 +40,9 @@ internal sealed partial class CppGpuPipeline
             report = ReadNativeCompilerReport(limits, &observed, out var nativeReason, out var loss, byteCapacity);
             counts = ObservedCounts(report, observed, nativeReason);
             if (loss is not null) throw loss;
-            if (configuration.PipelineStatisticsSupported)
-                VulkanCompilerReadAdmission.Check("native-read-after", checkOperation, cancellation);
             RefuseIf(report.Status == GpuDiagnosticStatus.Invalid ? report.Reason ?? "Invalid native compiler report." : null);
+            if (configuration.PipelineStatisticsSupported)
+                Check("native-read-after");
             return new(limits, report, true, counts, null, []);
         }
         catch (Exception error)
@@ -53,6 +53,9 @@ internal sealed partial class CppGpuPipeline
             return new(limits, report with { Status = GpuDiagnosticStatus.Invalid, Reason = reason },
                 false, counts, reason, failures.ToImmutable());
         }
+
+        void Check(string operation)
+            => VulkanCompilerReadAdmission.Check(operation, checkOperation, cancellation, Owner.RequireCompilerOwner);
 
         void RefuseIf(string? reason)
         {

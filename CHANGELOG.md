@@ -13,8 +13,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   and Windows x64. Public GPU refusals identify unavailable native assets, candidate feature and
   draw-state limits, driver results and validation sink reentry.
   [Native package](native/README.md)
-- With compiler capture requested, a budgeted Vulkan read reports a disposed or lost device as incomplete
-  and Invalid even when compiler statistics are unavailable. A loss during enumeration retains the observed evidence.
+- With compiler capture requested, a budgeted Vulkan read reports a disposed or lost owner as incomplete and
+  Invalid even when capture support is absent. The managed Vulkan backend also returns Invalid for a simple
+  read on that owner. Both providers check owner liveness before caller checks and retain evidence on device loss.
 - The managed Vulkan diagnostic path enforces the 1.3 floor with a structured refusal.
   Instance-based global entry point resolution avoids a crash on Vulkan 1.0 loaders.
 - Terrain splat, plain tile ground, relief and hex relief load compiled Slang shaders, including their motion,

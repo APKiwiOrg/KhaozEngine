@@ -27,11 +27,13 @@ internal static class VulkanCompilerReadAdmission
         return null;
     }
 
-    internal static void Check(string operation, Action<string> checkOperation, CancellationToken cancellation)
+    internal static void Check(string operation, Action<string> checkOperation, CancellationToken cancellation, Action? requireOwner)
     {
+        requireOwner?.Invoke();
         cancellation.ThrowIfCancellationRequested();
         checkOperation(operation);
         cancellation.ThrowIfCancellationRequested();
+        requireOwner?.Invoke();
     }
 
     internal static string FailureReason(Exception error) => error is OperationCanceledException

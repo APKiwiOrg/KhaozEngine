@@ -11,7 +11,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal;
 /// <summary>One request-frozen native enumeration, retaining prior rows and the current valid prefix on refusal.</summary>
 internal sealed class VulkanCompilerRead(IVulkanPipelineExecutableApi? api, IVulkanCompilerMaterializer materializer,
     ulong pipeline, GpuPipelineConstructionIdentity identity, GpuPipelineCompilerReadRequest request,
-    Action<string> checkOperation, CancellationToken cancellation)
+    Action<string> checkOperation, CancellationToken cancellation, Action? requireOwner)
 {
     readonly ImmutableArray<GpuPipelineExecutableReport>.Builder _rows = ImmutableArray.CreateBuilder<GpuPipelineExecutableReport>();
     readonly ImmutableArray<GpuDiagnosticFailure>.Builder _failures = ImmutableArray.CreateBuilder<GpuDiagnosticFailure>();
@@ -22,7 +22,7 @@ internal sealed class VulkanCompilerRead(IVulkanPipelineExecutableApi? api, IVul
     bool _enumerationRequired = true, _countsComplete, _executableTotalKnown;
     string? _refusal;
 
-    internal unsafe GpuPipelineCompilerReadResult Run(string? invalid, string? absence, Action? requireOwner)
+    internal unsafe GpuPipelineCompilerReadResult Run(string? invalid, string? absence)
     {
         try
         {
@@ -85,6 +85,8 @@ internal sealed class VulkanCompilerRead(IVulkanPipelineExecutableApi? api, IVul
                 }
                 finally { _rows.Add(row with { Statistics = statistics.ToImmutable() }); }
             }
+            _currentIndex = null;
+            Check("native-read-after");
             return Result(_retainedStatistics == 0 ? GpuDiagnosticStatus.Unsupported : GpuDiagnosticStatus.Available,
                 _retainedStatistics == 0 ? "The driver returned no executable statistics." : null, complete: true);
         }
@@ -175,7 +177,7 @@ internal sealed class VulkanCompilerRead(IVulkanPipelineExecutableApi? api, IVul
         return result;
     }
 
-    void Check(string operation) => VulkanCompilerReadAdmission.Check(operation, checkOperation, cancellation);
+    void Check(string operation) => VulkanCompilerReadAdmission.Check(operation, checkOperation, cancellation, requireOwner);
     void Refuse(string reason, uint? index = null, uint? count = null)
     {
         _refusal = reason; _refusedIndex = index ?? _currentIndex; _refusedCount = count;

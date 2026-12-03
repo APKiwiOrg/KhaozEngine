@@ -14,6 +14,16 @@ namespace khaoz::gpu::test {
 
 class pipeline_executable_profile {
   public:
+    enum class enumeration_case : uint8_t {
+        ordinary,
+        two_statistics,
+        empty_properties,
+        retry_loss,
+        excess_fill,
+        retry_statistic_loss,
+        excess_statistic_fill
+    };
+
     enum class statistics_mode : uint8_t { ordinary, empty, malformed };
 
     void request(bool feature) noexcept {
@@ -25,6 +35,7 @@ class pipeline_executable_profile {
         feature_ = std::exchange(next_feature_, false);
         captured_ = VK_NULL_HANDLE;
         capture_enabled_ = false;
+        scenario(enumeration_case::ordinary);
         loss_step_ = 0;
         float_value_.reset();
         mode_ = std::exchange(next_mode_, statistics_mode::ordinary);
@@ -107,12 +118,16 @@ class pipeline_executable_profile {
                              std::span<const VkGraphicsPipelineCreateInfo> infos,
                              const VkAllocationCallbacks* allocator, VkPipeline* result);
     void float_statistic(double value) noexcept { float_value_ = value; }
+    void scenario(enumeration_case value) noexcept {
+        scenario_ = value;
+        retry_ = false;
+    }
     void lose_at(uint32_t step) noexcept { loss_step_ = step; }
     VkPipeline captured() const noexcept { return captured_; }
     bool enabled() const noexcept { return enabled_; }
-    VkResult properties(VkPipeline pipeline, uint32_t* count, VkPipelineExecutablePropertiesKHR* output) const;
+    VkResult properties(VkPipeline pipeline, uint32_t* count, VkPipelineExecutablePropertiesKHR* output);
     VkResult statistics(const VkPipelineExecutableInfoKHR& info, uint32_t* count,
-                        VkPipelineExecutableStatisticKHR* output) const;
+                        VkPipelineExecutableStatisticKHR* output);
 
   private:
     static bool extension(std::string_view name) noexcept {
@@ -124,6 +139,8 @@ class pipeline_executable_profile {
         return reinterpret_cast<const T*>(node);
     }
     std::optional<double> float_value_;
+    enumeration_case scenario_{};
+    bool retry_{};
     uint32_t loss_step_{};
     VkPipeline captured_{};
     bool next_enabled_{};

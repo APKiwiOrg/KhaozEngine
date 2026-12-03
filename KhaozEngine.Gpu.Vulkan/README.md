@@ -2040,7 +2040,12 @@ on the simple read and an incomplete Invalid result on the budgeted read. A comp
 enumeration with zero statistics retains its executable rows. The budgeted read retains
 observed counts and admitted rows alongside a device-loss failure. An invalid vendor
 format or non-finite value retains the named statistic with an Invalid metric. Both
-Vulkan providers check device and pipeline liveness before reporting missing hardware support. The pipeline retains its immutable
+Vulkan providers check device and pipeline liveness before reporting missing hardware support.
+On the managed backend a simple read with capture requested also returns Invalid after device
+disposal or loss. Budgeted reads validate the owner before invoking caller checks and again
+before continuing from a successful check. A failed final `native-read-after` check retains
+the completed enumeration and its counts. An enumeration that has already failed
+returns its original failure before this final check. The pipeline retains its immutable
 construction identity at creation, and an available native
 report carries that capture identity. Vulkan refuses runtime invocation capture with a
 `VulkanFeatureException` that carries the request and diagnostic reason.

@@ -209,7 +209,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 : EffectiveConfiguration(vk, handles[chosen], read, settings, pipelineDiagnostics, instance.ValidationConfiguration,
                     explicitPipelineCache?.Path, explicitSpirvCache?.DirectoryPath);
             pipelineDiagnostics = pipelineDiagnostics.WithConfiguration(effective);
-            Device device = CreateDevice(vk, handles[chosen], read.GraphicsQueueFamily, features, windowed, pipelineDiagnostics);
+            // An injected executable API supplies its own statistics without a driver capture flag.
+            var nativeCapture = pipelineDiagnostics.HasExecutableApi ? 0 : pipelineDiagnostics.CaptureFlags;
+            Device device = CreateDevice(vk, handles[chosen], read.GraphicsQueueFamily, features, windowed, nativeCapture);
             var liveness = profile.Liveness;
             var loss = profile.Loss;
 
@@ -217,7 +219,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             {
                 vk.GetDeviceQueue(device, read.GraphicsQueueFamily, 0, out Queue graphicsQueue);
                 Name(instance, device, graphicsQueue);
-                if (pipelineDiagnostics.CaptureFlags != 0)
+                if (nativeCapture != 0)
                     pipelineDiagnostics.Bind(new VulkanPipelineExecutableApi(vk, instance.Handle, device, liveness, loss));
 
                 // THE ONE TIMELINE (V-F1), created with the device because everything else is created against it:
@@ -263,7 +265,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     // THE PIPELINE SEAM (row 13), a pure driver-call adapter like the four above it: the vertex
                     // input derivation, the blend attachment count, the dynamic state list and the whole disk
                     // cache all sit above it in device-free types.
-                    new VulkanPipelineApi(vk, device, loss, liveness, pipelineDiagnostics),
+                    new VulkanPipelineApi(vk, device, loss, liveness, pipelineDiagnostics, nativeCapture),
                     // THE DISK PIPELINE CACHE, OPENED HERE rather than inside the constructor, and keyed on the
                     // device's own identity off the SAME physical-device read, so the file the cache is seeded
                     // from belongs to the device that was actually selected (V-S7). The open also PRUNES stale
@@ -335,7 +337,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // incumbent's cross-family path is not reproduced because its queue-create loop writes the graphics family
         // index for every entry instead of the loop variable, which is a spec violation validation flags.
         static Device CreateDevice(Vk vk, PhysicalDevice physicalDevice, uint queueFamily,
-            in VulkanFeatureSelection features, bool windowed, VulkanPipelineDiagnostics? diagnostics)
+            in VulkanFeatureSelection features, bool windowed, PipelineCreateFlags nativeCapture)
         {
             float priority = 1.0f;
             var queueInfo = new DeviceQueueCreateInfo(
@@ -344,7 +346,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 queueCount: 1,
                 pQueuePriorities: &priority);
 
-            bool capture = diagnostics is not null && diagnostics.CaptureFlags != 0;
+            bool capture = nativeCapture != 0;
             var executable = new PhysicalDevicePipelineExecutablePropertiesFeaturesKHR(
                 sType: StructureType.PhysicalDevicePipelineExecutablePropertiesFeaturesKhr,
                 pipelineExecutableInfo: capture);

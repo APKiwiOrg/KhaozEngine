@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <span>
 #include <string_view>
 
@@ -368,7 +369,11 @@ TEST_SUITE("GpuDevice") {
 TEST_SUITE("GpuWait") {
     TEST_CASE("MalformedNativeCompilerStatisticLeavesOutputUntouched") {
         const wait_control control;
-        control.invoke(gpu_fixture_command::malformed_executable_statistic);
+        bool non_finite{};
+        SUBCASE("unknown tag") { non_finite = false; }
+        SUBCASE("non-finite value") { non_finite = true; }
+        control.invoke(non_finite ? gpu_fixture_command::advertise_pipeline_executables
+                                  : gpu_fixture_command::malformed_executable_statistic);
         headless device(sync_request(), abi_u32(KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA));
         const auto layout = uniform_layout(device.id, uniform_mode::static_uniform);
         const auto graphics = fullscreen_pipeline(device.id, &layout, false);
@@ -380,25 +385,44 @@ TEST_SUITE("GpuWait") {
         khaoz_gpu_handle pipeline{};
         ok(khaoz_gpu_graphics_pipeline_create_v2(device.id, &graphics, &witness, &pipeline, nullptr));
 
+        if (non_finite)
+            control.float_statistic(std::numeric_limits<double>::quiet_NaN());
         std::array<uint8_t, 4096> output{};
         output.fill(0x71);
-        const khaoz_gpu_diagnostic_read_desc read{sizeof(read),
-                                                  KHAOZ_GPU_DESCRIPTOR_VERSION,
-                                                  abi_u32(KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA),
-                                                  static_cast<uint32_t>(output.size()),
-                                                  output.data(),
-                                                  2,
-                                                  1,
-                                                  2,
-                                                  256,
-                                                  16384,
-                                                  4};
+        khaoz_gpu_diagnostic_read_desc read{sizeof(read),
+                                            KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                            abi_u32(KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA),
+                                            static_cast<uint32_t>(output.size()),
+                                            output.data(),
+                                            2,
+                                            1,
+                                            2,
+                                            256,
+                                            16384,
+                                            4};
         khaoz_gpu_diagnostic_read_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0, 0};
-        ok(khaoz_gpu_pipeline_read_diagnostics(device.id, pipeline, &read, &result, nullptr));
-        CHECK(result.status == abi_u32(KHAOZ_GPU_DIAGNOSTIC_INVALID));
-        CHECK(result.reason == abi_u32(KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED));
-        CHECK(result.written_bytes == 0);
-        CHECK(std::ranges::all_of(output, [](auto byte) { return byte == 0x71; }));
+        khaoz_gpu_compiler_read_counts counts{};
+        counts.size = sizeof(counts);
+        counts.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        ok(khaoz_gpu_pipeline_read_budgeted_diagnostics(device.id, pipeline, &read, &result, &counts, nullptr));
+        REQUIRE(result.status == abi_u32(KHAOZ_GPU_DIAGNOSTIC_AVAILABLE));
+        const auto payload = std::span(output).first(result.written_bytes);
+        constexpr std::string_view invalid_value{R"("Value":null)"};
+        const auto field = std::ranges::search(payload, invalid_value);
+        REQUIRE(!field.empty());
+        constexpr std::string_view status_field{R"(,"Status":0)"};
+        const auto tight =
+            static_cast<uint32_t>(field.end() - payload.begin()) + static_cast<uint32_t>(status_field.size());
+        REQUIRE(tight < result.written_bytes);
+        for (const auto capacity : {static_cast<uint32_t>(output.size()), tight}) {
+            read.byte_capacity = capacity;
+            output.fill(0x71);
+            ok(khaoz_gpu_pipeline_read_diagnostics(device.id, pipeline, &read, &result, nullptr));
+            CHECK(result.status == abi_u32(KHAOZ_GPU_DIAGNOSTIC_INVALID));
+            CHECK(result.reason == abi_u32(KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED));
+            CHECK(result.written_bytes == 0);
+            CHECK(std::ranges::all_of(output, [](auto byte) { return byte == 0x71; }));
+        }
         device.verify_and_close();
     }
 

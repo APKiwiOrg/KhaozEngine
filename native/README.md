@@ -203,6 +203,15 @@ The sized `khaoz_gpu_device_describe_v2` record reports the adapter's
 `maxPerStageDescriptorStorageBuffers` for fragment layouts. Initialize its size and version
 before calling. The legacy describe entry keeps its original output layout.
 
+On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
+system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or
+per-device validation receive typed refusals. Apple API validation is a process launch setting.
+`khaoz_gpu_device_describe_v3` reports the adapter name with rendering, transfer, synchronization,
+compute and diagnostic capabilities clear. Destroying the device revokes its token and releases
+the Metal objects. GPU work on this device receives typed refusals until the operations are implemented.
+The other RIDs report Metal unavailable. Legacy device creation selects Vulkan, and device-scoped
+operations route by the token's owner.
+
 The GPU ABI uses size and shape version fields on input descriptors. Device, buffer, texture,
 sampler, shader program, resource layout, resource set, command list and fence handles are
 opaque 64-bit tokens. They are valid only in the

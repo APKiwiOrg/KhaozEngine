@@ -1,4 +1,5 @@
 #include "dispatch.hpp"
+#include "gpu/legacy_vulkan.hpp"
 #include "shader_program.hpp"
 
 #include <cstring>
@@ -67,9 +68,9 @@ std::shared_ptr<shader_program> create_program(device& owner, const khaoz_gpu_sh
 
 } // namespace
 
-khaoz_status KHAOZ_CALL khaoz_gpu_shader_program_create(khaoz_gpu_handle owner,
-                                                        const khaoz_gpu_shader_program_desc* desc,
-                                                        khaoz_gpu_handle* program, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::shader_program_create(khaoz_gpu_handle owner,
+                                                          const khaoz_gpu_shader_program_desc* desc,
+                                                          khaoz_gpu_handle* program, khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device, auto& lock) {
         output(program) = 0;
         const auto& request = descriptor(desc);

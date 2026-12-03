@@ -11,13 +11,17 @@ class backend_device;
 
 class handles {
   public:
-    khaoz_gpu_handle add_device(std::shared_ptr<backend_device> device, device_counter_values** counters = nullptr) {
-        std::lock_guard lock(mutex_);
-        return slots_.add({0, abi_u32(KHAOZ_GPU_KIND_DEVICE)}, std::move(device), counters);
-    }
+    khaoz_gpu_handle add_device(const std::shared_ptr<backend_device>& device,
+                                device_counter_values** counters = nullptr);
 
     khaoz_gpu_device_counters read_counters(khaoz_gpu_handle device) const {
         return read_counters(device, [] {});
+    }
+
+    bool is_metal_device(khaoz_gpu_handle id) const noexcept {
+        const auto record = slots_.inspect(id);
+        return record && record->owner == 0 && record->kind() == abi_u32(KHAOZ_GPU_KIND_DEVICE) &&
+               record->has(handle_flag::metal_device);
     }
 
     template <class T> khaoz_gpu_handle add(khaoz_gpu_handle owner, khaoz_gpu_kind kind, std::shared_ptr<T> value) {
@@ -137,6 +141,7 @@ class handles {
 
     std::vector<std::shared_ptr<void>> detach_device(khaoz_gpu_handle id) {
         std::lock_guard lock(mutex_);
+        inspect(0, id, KHAOZ_GPU_KIND_DEVICE);
         auto children = slots_.remove_owned(id);
         slots_.remove(id);
         return children;
@@ -158,9 +163,22 @@ class handles {
     handle_slots slots_;
 };
 
+namespace detail {
+inline constinit std::atomic<const handles*> registry_publication{};
+static_assert(decltype(registry_publication)::is_always_lock_free);
+} // namespace detail
+
+inline const handles* published_registry() noexcept {
+    return detail::registry_publication.load(std::memory_order_acquire);
+}
+
 inline handles& registry() {
     // Explicit teardown proves queued work is idle before releasing children.
-    static auto* const value = new handles;
+    static auto* const value = [] {
+        auto* instance = new handles;
+        detail::registry_publication.store(instance, std::memory_order_release);
+        return instance;
+    }();
     return *value;
 }
 

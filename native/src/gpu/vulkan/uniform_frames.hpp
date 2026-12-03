@@ -1,6 +1,6 @@
 #pragma once
 
-#include "device_open.hpp"
+#include "gpu/device_open.hpp"
 
 #include <array>
 #include <atomic>
@@ -80,7 +80,7 @@ class uniform_frames {
     const uint32_t count_;
     std::atomic<frame_cursor> cursor_{};
     std::mutex owners_gate_;
-    std::array<uint64_t, max_frames_in_flight> owners_{};
+    std::array<uint64_t, gpu::max_frames_in_flight> owners_{};
 };
 
 } // namespace khaoz::vulkan

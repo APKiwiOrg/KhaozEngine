@@ -1,4 +1,5 @@
 #include "dispatch.hpp"
+#include "gpu/legacy_vulkan.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -32,22 +33,22 @@ class submission_reservation {
 
 } // namespace
 
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
-                                                  khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
+                                                    khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto&, auto&) {
         output(id) = registry().add(owner, KHAOZ_GPU_KIND_COMMANDS, std::make_shared<khaoz::vulkan::command_list>());
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_gpu_fence_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
-                                               khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::fence_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
+                                                 khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto&, auto&) {
         output(id) = registry().add(owner, KHAOZ_GPU_KIND_FENCE, std::make_shared<khaoz::vulkan::fence>());
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_begin(khaoz_gpu_handle owner, khaoz_gpu_handle id,
-                                                 khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_begin(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                   khaoz_gpu_refusal* refusal) {
     return with_commands({owner, id}, refusal, [&](auto& device, auto& lock) {
         std::shared_ptr<recording> previous;
         {
@@ -67,8 +68,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_begin(khaoz_gpu_handle owner, khaoz_g
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_end(khaoz_gpu_handle owner, khaoz_gpu_handle id,
-                                               khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_end(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                 khaoz_gpu_refusal* refusal) {
     return with_commands({owner, id}, refusal, [&](auto& device, auto& lock) {
         auto list = commands_for(owner, id);
         if (list->sealed) {
@@ -97,9 +98,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_end(khaoz_gpu_handle owner, khaoz_gpu
 
 // The C ABI passes fixed-width handles and checks their kind and owner before use.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_update_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle list,
-                                                         khaoz_gpu_handle id, uint32_t offset, const void* data,
-                                                         uint32_t length, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_update_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle list,
+                                                           khaoz_gpu_handle id, uint32_t offset, const void* data,
+                                                           uint32_t length, khaoz_gpu_refusal* refusal) {
     return with_commands({owner, list}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, list);
         auto target = buffer_for(owner, id);
@@ -113,10 +114,10 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_update_buffer(khaoz_gpu_handle owner,
 
 // The C ABI passes fixed-width handles and checks their kind and owner before use.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle list,
-                                                       khaoz_gpu_handle source_id, uint32_t source_offset,
-                                                       khaoz_gpu_handle target_id, uint32_t target_offset,
-                                                       uint32_t length, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_copy_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle list,
+                                                         khaoz_gpu_handle source_id, uint32_t source_offset,
+                                                         khaoz_gpu_handle target_id, uint32_t target_offset,
+                                                         uint32_t length, khaoz_gpu_refusal* refusal) {
     return with_commands({owner, list}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, list);
         auto source = buffer_for(owner, source_id);
@@ -139,8 +140,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_buffer(khaoz_gpu_handle owner, k
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_gpu_submit(khaoz_gpu_handle owner, khaoz_gpu_handle id, const khaoz_gpu_handle* fences,
-                                         uint32_t fence_count, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::submit(khaoz_gpu_handle owner, khaoz_gpu_handle id, const khaoz_gpu_handle* fences,
+                                           uint32_t fence_count, khaoz_gpu_refusal* refusal) {
     return with_commands({owner, id}, refusal, [&](auto& device, auto& state) {
         std::unique_lock queue(device.submission_gate, std::defer_lock);
         state.unlock();
@@ -198,8 +199,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_submit(khaoz_gpu_handle owner, khaoz_gpu_handl
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_gpu_fence_signaled(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t* signaled,
-                                                 khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::fence_signaled(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t* signaled,
+                                                   khaoz_gpu_refusal* refusal) {
     return with_owner(owner, refusal, [&] {
         output(signaled) = 0;
         registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
@@ -217,7 +218,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_fence_signaled(khaoz_gpu_handle owner, khaoz_g
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_gpu_fence_reset(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::fence_reset(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto&, auto&) {
         auto completion = fence_for(owner, id);
         if (completion->submitting)

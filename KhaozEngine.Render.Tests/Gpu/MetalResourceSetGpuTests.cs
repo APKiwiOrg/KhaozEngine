@@ -285,7 +285,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            using IGpuDevice device = CreateHeadless();
+            using IGpuDevice device = MetalTestProvider.CreateHeadless();
             IGpuResourceFactory factory = device.Factory;
 
             using IGpuResourceLayout layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(

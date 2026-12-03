@@ -21,4 +21,10 @@ public enum MetalBackendCreationRefusal
     EligibleDeviceMissing,
     /// <summary>Refuses a Metal device that cannot create its native command queue.</summary>
     CommandQueueUnavailable,
+    /// <summary>The Metal candidate cannot create a window.</summary>
+    CandidateHeadlessOnly,
+    /// <summary>The Metal candidate can open only the system default adapter.</summary>
+    CandidateDefaultAdapterOnly,
+    /// <summary>The loaded native library does not contain the Metal backend.</summary>
+    CandidateUnavailable,
 }

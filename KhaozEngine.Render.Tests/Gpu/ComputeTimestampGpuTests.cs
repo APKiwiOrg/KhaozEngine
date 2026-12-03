@@ -15,42 +15,24 @@ namespace KhaozEngine.Tests.Gpu
     public sealed class ComputeTimestampGpuTests(ITestOutputHelper output)
     {
         const uint Size = 16;
-        const string Writer = @"#version 450
-layout(local_size_x = 1) in;
-layout(std430, set = 0, binding = 0) buffer WordBuf { uint Words[]; };
-void main() { Words[0] = 17u; }";
+        const string WriterProgram = "compute-timestamp-write";
+        const string DrawProgram = "compute-timestamp-draw";
+        const string ReadPixelProgram = "compute-timestamp-read-pixel";
 
-        const string Vertex = @"#version 450
-layout(std430, set = 0, binding = 0) readonly buffer WordBuf { uint Words[]; };
-layout(location = 0) out vec4 vColour;
-void main() {
-    vec2 corners[3] = vec2[](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
-    gl_Position = vec4(corners[gl_VertexIndex], 0.0, 1.0);
-    vColour = Words[0] == 17u ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
-}";
-
-        const string Fragment = @"#version 450
-layout(location = 0) in vec4 vColour;
-layout(location = 0) out vec4 oColour;
-void main() { oColour = vColour; }";
-
-        // Outside the timestamp interval, collect the actual draw pixel without a synchronous texture map.
-        const string ReadPixel = @"#version 450
-layout(local_size_x = 1) in;
-layout(set = 0, binding = 0) uniform texture2D Source;
-layout(set = 0, binding = 1) uniform sampler Samp;
-layout(std430, set = 0, binding = 2) buffer PixelBuf { uint Pixel[]; };
-void main() {
-    uvec4 pixel = uvec4(round(texelFetch(sampler2D(Source, Samp), ivec2(8, 8), 0) * 255.0));
-    Pixel[0] = pixel.r; Pixel[1] = pixel.g; Pixel[2] = pixel.b; Pixel[3] = pixel.a;
-}";
+        static GpuShaderBundle Programs() => GpuShaderBundle.FromAssembly(typeof(ComputeTimestampGpuTests).Assembly);
 
         [Fact]
-        public void TimestampPassShadersCompileWithoutADevice()
+        public void TimestampPassProgramsExposeTheirBindingsWithoutADevice()
         {
-            ShaderValidation.ValidateCompute(Writer);
-            ShaderValidation.ValidatePair(Vertex, Fragment);
-            ShaderValidation.ValidateCompute(ReadPixel);
+            var programs = Programs();
+            AssertBinding(Assert.Single(programs.GetCompute(WriterProgram).Bindings), 0, GpuResourceKind.StructuredBufferReadWrite);
+            AssertBinding(Assert.Single(programs.Get(DrawProgram).Bindings), 0, GpuResourceKind.StructuredBufferReadOnly);
+            Assert.Collection(programs.GetCompute(ReadPixelProgram).Bindings,
+                texture => AssertBinding(texture, 0, GpuResourceKind.TextureReadOnly),
+                output => AssertBinding(output, 1, GpuResourceKind.StructuredBufferReadWrite));
+
+            static void AssertBinding(GpuShaderBinding binding, int slot, GpuResourceKind kind)
+                => Assert.Equal((0, slot, kind), (binding.Set, binding.Binding, binding.Kind));
         }
 
         [GpuFact]
@@ -145,20 +127,20 @@ void main() {
             using IGpuTexture probeOutputTarget = factory.CreateTexture(GpuTextureDescription.Texture2D(
                 1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
             using IGpuFramebuffer probeFramebuffer = factory.CreateFramebuffer(null, probeOutputTarget);
-            using IGpuComputeShader writer = factory.CreateComputeShaderFromSpirv(Writer);
+            var programs = Programs();
+            using IGpuComputeShader writer = factory.CreateComputeShader(programs.GetCompute(WriterProgram));
             using IGpuResourceLayout computeLayout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("WordBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
             using IGpuResourceSet computeSet = factory.CreateResourceSet(new GpuResourceSetDescription(computeLayout, words));
             using IGpuComputePipeline compute = factory.CreateComputePipeline(new GpuComputePipelineDescription(writer, computeLayout));
-            using IGpuComputeShader pixelReader = factory.CreateComputeShaderFromSpirv(ReadPixel);
+            using IGpuComputeShader pixelReader = factory.CreateComputeShader(programs.GetCompute(ReadPixelProgram));
             using IGpuResourceLayout pixelLayout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Source", GpuResourceKind.TextureReadOnly, GpuShaderStages.Compute),
-                new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Compute),
                 new GpuResourceLayoutElement("PixelBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
             using IGpuResourceSet pixelSet = factory.CreateResourceSet(new GpuResourceSetDescription(
-                pixelLayout, target, device.PointSampler, pixelWords));
+                pixelLayout, target, pixelWords));
             using IGpuComputePipeline readPixel = factory.CreateComputePipeline(new GpuComputePipelineDescription(pixelReader, pixelLayout));
-            using IGpuShaderSet shaders = factory.CreateShadersFromSpirv(Vertex, Fragment);
+            using IGpuShaderSet shaders = factory.CreateShaders(programs.Get(DrawProgram));
             using IGpuResourceLayout drawLayout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("WordBuf", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Vertex)));
             using IGpuResourceSet drawSet = factory.CreateResourceSet(new GpuResourceSetDescription(drawLayout, words));

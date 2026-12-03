@@ -15,6 +15,9 @@
   <ItemGroup>
     <!-- FactAttribute (the base class) only; not a test project, so no test SDK / runner. -->
     <PackageReference Include="xunit" />
+    <ProjectReference Include="../KhaozEngine.Diagnostics/KhaozEngine.Diagnostics.csproj" />
+    <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
+    <Compile Remove="VulkanSuiteTestHost.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- GpuFactAttribute and GpuTheoryAttribute delegate the shared environment and device gate here. -->
@@ -43,5 +46,9 @@
   <ItemGroup>
     <!-- GpuFactSkipReasonTests (Render.Tests) exercises capability-specific internal skip decisions. -->
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Gpu.Vulkan.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.MapEditor.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.TileEdit.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.WorldMap.Gui.Tests" />
   </ItemGroup>
 </Project>

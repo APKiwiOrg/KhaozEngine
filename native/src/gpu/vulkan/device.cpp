@@ -188,18 +188,27 @@ void device::create_device() {
     VkPhysicalDeviceFeatures available{};
     instance_api_.vkGetPhysicalDeviceFeatures(physical.handle, &available);
     sampler_anisotropy = available.samplerAnisotropy != 0;
-    sampler_lod_bias = !physical.portability_subset;
+    sampler_lod_bias = !physical.portability_subset || physical.portability_sampler_lod_bias;
     enabled_features.samplerAnisotropy = available.samplerAnisotropy;
     enabled_features.depthClamp = available.depthClamp;
     enabled_features.fillModeNonSolid = available.fillModeNonSolid;
     enabled_features.independentBlend = available.independentBlend;
+    enabled_features.shaderStorageImageExtendedFormats = available.shaderStorageImageExtendedFormats;
+    enabled_features.shaderStorageImageReadWithoutFormat = available.shaderStorageImageReadWithoutFormat;
+    enabled_features.shaderStorageImageWriteWithoutFormat = available.shaderStorageImageWriteWithoutFormat;
+    enabled_features.fragmentStoresAndAtomics = available.fragmentStoresAndAtomics;
+    enabled_features.vertexPipelineStoresAndAtomics = available.vertexPipelineStoresAndAtomics;
     auto desc = info<VkDeviceCreateInfo>(VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO);
     desc.pNext = &features12;
     desc.pEnabledFeatures = &enabled_features;
     desc.queueCreateInfoCount = 1;
     desc.pQueueCreateInfos = &queue;
     const char* extension = portability_subset_extension;
+    portability_subset_features portability;
     if (physical.portability_subset) {
+        portability.samplerMipLodBias = physical.portability_sampler_lod_bias ? VK_TRUE : VK_FALSE;
+        portability.pNext = &features12;
+        desc.pNext = &portability;
         desc.enabledExtensionCount = 1;
         desc.ppEnabledExtensionNames = &extension;
     }
@@ -263,11 +272,11 @@ khaoz_gpu_device_info device::describe() const {
     return description;
 }
 
-device::device()
-    : descriptors(api, handle, {this, [](void* context, VkResult result) noexcept {
-                                    static_cast<device*>(context)->report_driver_failure("vkFreeDescriptorSets",
-                                                                                         result);
-                                }}) {}
+device::device(uint32_t frames_in_flight)
+    : uniforms(frames_in_flight), descriptors(api, handle, {this, [](void* context, VkResult result) noexcept {
+                                                                static_cast<device*>(context)->report_driver_failure(
+                                                                    "vkFreeDescriptorSets", result);
+                                                            }}) {}
 
 void device::report_driver_failure(const char* operation, VkResult result) noexcept {
     char message[128]{};

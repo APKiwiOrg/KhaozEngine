@@ -31,14 +31,10 @@ namespace KhaozEngine.Tests.Gpu
         const VulkanMemoryTrait Coherent = VulkanMemoryTrait.HostCoherent;
         const VulkanMemoryTrait Cached = VulkanMemoryTrait.HostCached;
 
-        /// <param name="framesInFlight">The device depth every pool ring and uniform ring is cut to.</param>
-        /// <param name="nonCoherentReadback">Make the cached host-visible type NOT coherent, so a readback staging
-        /// resource lands on memory whose reads need an invalidate.</param>
-        /// <param name="windowed">Optional fake surface and swapchain seams for device-level capture checks.</param>
-        /// <param name="liveness">Optional token shared with the injected loss latch.</param>
-        /// <param name="loss">Optional latch for driving the real device-loss map refusal.</param>
+        /// <summary>A fixture device with optional non-coherent readback, windowing, loss and staging maps.</summary>
         internal VulkanDeviceFixture(int framesInFlight = 3, bool nonCoherentReadback = false,
-            VulkanWindowedParts? windowed = null, DeviceLiveness? liveness = null, VulkanDeviceLossLatch? loss = null)
+            VulkanWindowedParts? windowed = null, DeviceLiveness? liveness = null, VulkanDeviceLossLatch? loss = null,
+            VulkanStagingMaps? stagingMaps = null)
         {
             FramesInFlight = framesInFlight;
 
@@ -63,7 +59,8 @@ namespace KhaozEngine.Tests.Gpu
 
             Device = VulkanGpuDevice.CreateOverSeams(
                 Liveness, Timeline, MemoryApi, facts, CommandApi, ResourceApi, SetupSink, DescriptorApi,
-                ShaderApi, PipelineApi, Capabilities, framesInFlight, windowed: windowed, loss: loss);
+                ShaderApi, PipelineApi, Capabilities, framesInFlight, windowed: windowed, loss: loss,
+                stagingMaps: stagingMaps);
         }
 
         /// <summary>The device under test: a real one, wired exactly as the shipped constructor wires it.</summary>
@@ -140,12 +137,18 @@ namespace KhaozEngine.Tests.Gpu
         /// </summary>
         internal VulkanCommandList RecordedList()
         {
+            var list = OpenList();
+            list.End();
+            return list;
+        }
+
+        internal VulkanCommandList OpenList(IVulkanRenderApi? render = null, IVulkanTransferSink? transfers = null)
+        {
             var list = new VulkanCommandList(
                 new VulkanCommandPoolRing(CommandApi, FramesInFlight, Timeline, Device.Backpressure),
-                Device.Retired);
+                Device.Retired, render: render, transfers: transfers);
 
             list.Begin();
-            list.End();
             return list;
         }
 

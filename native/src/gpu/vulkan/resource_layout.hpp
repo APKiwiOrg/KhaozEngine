@@ -13,7 +13,7 @@ namespace khaoz::vulkan {
 inline constexpr std::array descriptor_types{
     VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
     VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-    VK_DESCRIPTOR_TYPE_SAMPLER,
+    VK_DESCRIPTOR_TYPE_SAMPLER,        VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
 };
 
 using descriptor_counts = std::array<uint32_t, descriptor_types.size()>;
@@ -21,6 +21,8 @@ using descriptor_counts = std::array<uint32_t, descriptor_types.size()>;
 struct layout_binding {
     VkDescriptorType type;
     VkShaderStageFlags stages;
+    bool writable{};
+    bool caller_offset{};
 
     auto operator<=>(const layout_binding&) const = default;
 };
@@ -35,6 +37,7 @@ class resource_layout {
     const std::vector<layout_binding> bindings;
     const descriptor_counts counts;
     uint32_t dynamic_uniform_count() const noexcept { return counts[1]; }
+    uint32_t declared_dynamic_count() const noexcept;
     VkDescriptorSetLayout handle{};
 
   private:

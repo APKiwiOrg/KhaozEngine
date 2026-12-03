@@ -6,14 +6,24 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 ## 24.12.0
 
-2026-12-02
+2026-12-03
 
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies binaries for Linux x64 and arm64, macOS arm64
-  and Windows x64, with GPU, audio, image, platform and physics areas. Product CI qualifies the Jolt
-  CPU library with profiling and debug rendering disabled. Public GPU refusals identify unavailable
+  The new `KhaozEngine.Native` package supplies ABI 13 binaries for Linux x64 and arm64, macOS arm64
+  and Windows x64, with GPU, audio, image, platform and physics areas. Public GPU refusals identify unavailable
   native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
   results and validation sink reentry. [Native package](native/README.md)
+- Compute dispatches above a backend's workgroup count limit now report the rejected axis and count
+  before changing the recording. [GPU command lists](KhaozEngine.Gpu/README.md#refusals)
+- The opt-in C++ Vulkan candidate records compute work and reports `SupportsCompute`. It supports dynamic
+  uniform offsets and reports the same descriptor limit refusals as the managed Vulkan provider.
+  [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
+- The opt-in C++ Vulkan candidate reports its implemented device capabilities from the selected adapter,
+  matching the managed provider for those capabilities. Timestamp and pipeline diagnostic requests use the
+  shared contracts and return typed refusals until the candidate implements them.
+  [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
+- Headless frame loops on the opt-in C++ Vulkan candidate retire completed work at `Present()`
+  and report device loss found there through `Diagnostics.IsDeviceLost`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
 - Image decoding uses the native stb_image decoder by default on those four RIDs.
   `KE_RUNTIME_IMAGE_CODEC=managed` selects StbImageSharp instead. A stale native library surfaces as a
   typed compatibility failure through image, glTF and map loads. [Render2D](KhaozEngine.Render2D/README.md)
@@ -30,9 +40,24 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   tile-edit and coverage tools run without it. [Using KhaozEngine](docs/USING-KHAOZENGINE.md)
 - The managed Vulkan diagnostic path enforces the 1.3 floor with a structured refusal.
   Instance-based global entry point resolution avoids a crash on Vulkan 1.0 loaders.
+- Completed staging readback on managed Vulkan, Direct3D 11 and Metal refuses an open write map with
+  `AlreadyMapped` and reports both map modes. A read-only map can share an active transient read on Metal
+  and coherent Vulkan memory. Vulkan waits for the copy before invalidating non-coherent memory. Ordinary
+  managed Vulkan buffer maps refuse disposed buffers and buffers owned by another device. The opt-in Vulkan
+  candidate can reset a fence while its previous submission is pending.
+  [Vulkan](KhaozEngine.Gpu.Vulkan/README.md)
+- A Direct3D 11 staging write map now maps plain `WRITE`. It requested `WRITE_DISCARD`, which Direct3D 11 accepts
+  only on dynamic resources, so every staging write map failed with `D3D11MapResultException`.
+  [Direct3D 11](KhaozEngine.Gpu.D3D11/README.md)
+- Direct3D 11 `UpdateTexture` writes staging texture rows at the mapped pitch so a later readback sees the upload.
+  [Direct3D 11](KhaozEngine.Gpu.D3D11/README.md)
 - Terrain splat, plain tile ground, relief and hex relief load compiled Slang shaders, including their motion,
   shadow visibility and ambient diffuse variants. Relief programs still load on demand.
   [Shader programs](docs/SHADERS.md#lit-ground)
+- Ordinary and prepared foliage load compiled Slang colour, motion and shadow programs. Untextured opaque
+  foliage keeps the reduced material layout. Cascades follow the animated blades, and prepared point
+  shadows reuse their instance stream at rest. Each foliage discard exits the fragment entry immediately,
+  which prevents stale attachment writes on Metal. [Foliage shaders](docs/SHADERS.md#foliage-colour)
 - Entity silhouettes and rigid and skinned target outlines load compiled Slang shaders on Vulkan, Metal
   and Direct3D 11. Silhouettes preserve motion and visibility buffers. Both visible masks compute the
   depth slope before discard. Rigid masks pass UV gradients calculated before the interior cut to the alpha
@@ -71,7 +96,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   so a second physics backend can share them. Bepu query results are unchanged. [Physics pipeline](docs/PHYSICS-PIPELINE.md)
 - Hosts can opt into Jolt for 3D rigid bodies and collision queries. Bepu stays the default.
   An unavailable Jolt runtime raises `PhysicsBackendUnavailableException` with a reason, runtime
-  identifier and ABI details. [Backend selection](docs/USING-KHAOZENGINE.md#choose-a-physics-backend)
+  identifier and ABI details. Product CI qualifies the Jolt CPU library with profiling and debug rendering
+  disabled. [Backend selection](docs/USING-KHAOZENGINE.md#choose-a-physics-backend)
 - Jolt checkpoints restore into a fresh world on the same build. PhysicsTrace compares canonical
   body, contact, query and solver traces for ordered replay. [Checkpoint area](native/README.md#checkpoint-area)
 - Jolt's ordinary capsule sweeps collide with both sides of static meshes by default. Explicit back-face

@@ -6,7 +6,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 public static partial class ShippedShaderPrograms
 {
-    /// <summary>Base programs plus every layout-selected lit or destination-preserving visibility variant.</summary>
+    /// <summary>Shipped GLSL graphics pairs and their layout-selected variants.</summary>
     public static IEnumerable<ShippedGraphicsProgram> GraphicsPrograms()
     {
         foreach (ShippedGraphicsProgram program in BaseGraphicsPrograms())
@@ -16,15 +16,6 @@ public static partial class ShippedShaderPrograms
                 && program.FragmentGlsl.Contains("bool visibilityReleased = ", StringComparison.Ordinal))
                 yield return new(program.Name + "FullyLit", program.VertexGlsl,
                     TemporalVisibilityPrograms.WithoutDecision(program.FragmentGlsl));
-        }
-        foreach (ShippedGraphicsProgram program in BaseGraphicsPrograms())
-        {
-            bool lit = program.Name is "Foliage" or "PreparedFoliage" or "PreparedFoliageMotion" or "PreparedFoliageOpaque" or "PreparedFoliageOpaqueMotion"
-                or "FoliageOpaque" or "FoliageOpaqueMotion" or "FoliageMotion";
-            if (!lit) continue;
-            yield return new(program.Name + "Visibility", program.VertexGlsl,
-                ShadowVisibilityTargets.Fragment(program.FragmentGlsl,
-                    program.Name.Contains("Motion", StringComparison.Ordinal)), program.WaterVolumeBinding);
         }
         foreach (ShippedGraphicsProgram program in TemporalDetailPrograms()) yield return program;
     }

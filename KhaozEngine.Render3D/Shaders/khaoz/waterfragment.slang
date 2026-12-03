@@ -161,14 +161,14 @@ public float4 waterColumnOutput(WaterParameters water, WaterColumnFrame frame, A
         lighting.reflection, lighting.fresnel, lighting.glint, lighting.foam, lighting.shoreFade), 1.0);
 }
 
-public float4 waterSurfaceOutput(WaterParameters water, AtmosphereParameters atmosphere, Texture2D<float4> sky,
-    SamplerState skySampler, float3 world, float bedDepth, WaterSurfaceLighting lighting)
+public bool tryWaterSurfaceOutput(WaterParameters water, AtmosphereParameters atmosphere, Texture2D<float4> sky,
+    SamplerState skySampler, float3 world, float bedDepth, WaterSurfaceLighting lighting, out float4 surface)
 {
-    float4 surface = waterSurfaceComposite(water, bedDepth, lighting.reflection, lighting.fresnel,
+    surface = waterSurfaceComposite(water, bedDepth, lighting.reflection, lighting.fresnel,
         lighting.glint, lighting.foam, lighting.shoreFade);
-    if (surface.a <= 0.001) discard;
+    if (surface.a <= 0.001) return false;
     float3 transmission;
     surface.rgb = shadeAtmosphereFog(atmosphere, sky, skySampler, surface.rgb, world, false,
         water.SkyParams.y > 0.5, transmission);
-    return surface;
+    return true;
 }

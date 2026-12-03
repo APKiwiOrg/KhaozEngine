@@ -8,5 +8,6 @@
     <PackageReference Include="xunit" />
     <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
     <InternalsVisibleTo Include="KhaozEngine.Native.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.TestSupport.Gpu" />
   </ItemGroup>
 </Project>

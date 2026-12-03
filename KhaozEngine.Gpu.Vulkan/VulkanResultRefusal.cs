@@ -5,7 +5,7 @@ public enum VulkanResultRefusal
 {
     /// <summary>Refuses a native call that returns a Vulkan result error.</summary>
     NativeCallFailed,
-    /// <summary>Refuses reuse of a fence that still identifies another submission.</summary>
+    /// <summary>Refuses a submit using a fence that still identifies another submission.</summary>
     CompletionFenceArmed,
     /// <summary>Refuses completion of a drain when the wait was inconclusive.</summary>
     CompletionWaitInconclusive,

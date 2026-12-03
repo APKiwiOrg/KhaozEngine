@@ -56,20 +56,41 @@ float fullMask(
 {
     float2 uvDx = ddx(uv);
     float2 uvDy = ddy(uv);
-    if (rejectedByInteriorCut(worldPosition)) discard;
-    if (!survivesRigidAlpha(uv, uvDx, uvDy)) discard;
+    if (rejectedByInteriorCut(worldPosition))
+    {
+        discard;
+        return 0.0;
+    }
+    if (!survivesRigidAlpha(uv, uvDx, uvDy))
+    {
+        discard;
+        return 0.0;
+    }
     return 1.0;
 }
 
 [shader("fragment")]
 VisibleMaskTargets visibleMask(MaskVaryings input)
 {
+    VisibleMaskTargets rejected = {};
     float depthSlope = fwidth(input.position.z);
     float2 uvDx = ddx(input.uv);
     float2 uvDy = ddy(input.uv);
-    if (rejectedByInteriorCut(input.worldPosition)) discard;
-    if (!survivesRigidAlpha(input.uv, uvDx, uvDy)) discard;
+    if (rejectedByInteriorCut(input.worldPosition))
+    {
+        discard;
+        return rejected;
+    }
+    if (!survivesRigidAlpha(input.uv, uvDx, uvDy))
+    {
+        discard;
+        return rejected;
+    }
     float3 dissolvePosition = Draw.Params.w > 0.5 ? input.worldPosition + Draw.RenderOrigin.xyz : input.worldPosition;
-    if (!survivesOutlineDissolve(Draw.Params.y, Draw.Params.z, dissolvePosition)) discard;
+    if (!survivesOutlineDissolve(Draw.Params.y, Draw.Params.z, dissolvePosition))
+    {
+        discard;
+        return rejected;
+    }
     return visibleMaskTargets(input.position.z, depthSlope);
 }

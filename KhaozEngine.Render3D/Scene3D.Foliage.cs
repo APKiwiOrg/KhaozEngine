@@ -169,12 +169,7 @@ public sealed partial class Scene3D
         LastFoliageStats = new FoliageFrameStats(_foliagePatchTests, 0, 0, uploaded, uniforms);
     }
 
-    /// <summary>FoliageMotionVert's last frame, once the frame's history is known. With valid history
-    /// (<see cref="MotionHistoryValid"/>) each slot keeps the state its submission folded in and takes last frame's
-    /// pixel scale, or this frame's when no foliage uploaded last frame. Without it, or when a batch was submitted before
-    /// temporal rendering turned on this frame, every slot's last frame is its own, including agitation,
-    /// scale included, so the recomputed displacement cancels and the variant writes the motion the other paths write
-    /// with no previous state.</summary>
+    /// <summary>Supplies previous-frame state to the compiled ordinary and prepared foliage motion routes.</summary>
     void PrepareFoliageMotion(Span<ModelRenderer.FoliageUniforms> slots, float metresPerPixel)
     {
         if (_foliageScaleFrame != _frameIndex)
@@ -185,6 +180,7 @@ public sealed partial class Scene3D
             _foliageScaleFrame = _frameIndex;
         }
         bool history = MotionHistoryValid && !_foliageDrawnWithoutMotion;
+        // Without history, repeating the current pose and scale cancels the recomputed displacement.
         if (!history)
             foreach (ref ModelRenderer.FoliageUniforms slot in slots) slot = slot.WithPrevious(slot);
         ModelRenderer.FoliageUniforms.ApplyPixelScale(slots, metresPerPixel,

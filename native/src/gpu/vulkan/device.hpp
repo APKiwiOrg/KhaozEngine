@@ -3,13 +3,15 @@
 #include "descriptor_pools.hpp"
 #include "framebuffer.hpp"
 #include "geometry_bindings.hpp"
-#include "gpu/shader_backend.hpp"
+#include "gpu/backend_device.hpp"
 #include "graphics_draw_state.hpp"
 #include "graphics_pipeline.hpp"
 #include "image_layout_tracker.hpp"
 #include "loader.hpp"
 #include "memory.hpp"
+#include "shader_access_tracker.hpp"
 #include "shader_module_cache.hpp"
+#include "uniform_frames.hpp"
 #include "validation.hpp"
 
 #include <array>
@@ -32,6 +34,7 @@ struct adapter {
     bool llvmpipe{};
     bool moltenvk{};
     bool portability_subset{};
+    bool portability_sampler_lod_bias{};
     uint32_t vertex_stride_alignment{1};
     bool shader_float_controls{};
     std::array<uint8_t, 16> persistent_id{};
@@ -40,6 +43,7 @@ struct adapter {
 
 class device;
 class texture;
+class compute_pipeline;
 struct texture_plane;
 
 class recording {
@@ -57,6 +61,10 @@ class recording {
     void set_full_scissor();
     void set_pipeline(const std::shared_ptr<const graphics_pipeline>& pipeline);
     void set_graphics_resource_set(uint32_t slot, const std::shared_ptr<const resource_set>& set, uint32_t offset);
+    void set_compute_pipeline(const std::shared_ptr<const compute_pipeline>& pipeline);
+    void set_compute_resource_set(uint32_t slot, const std::shared_ptr<const resource_set>& set, uint32_t offset);
+    void require_compute_pipeline(khaoz_gpu_handle subject) const;
+    void dispatch_compute(const gpu::dispatch_groups& groups, uint32_t frame);
     void set_vertex_buffer(uint32_t slot, const std::shared_ptr<buffer>& resource, uint32_t offset);
     void set_index_buffer(const std::shared_ptr<buffer>& resource, VkIndexType format, uint32_t offset);
     void draw(const khaoz_gpu_draw_desc& draw);
@@ -64,6 +72,8 @@ class recording {
     void copy(const std::shared_ptr<buffer>& source, uint32_t source_offset, const std::shared_ptr<buffer>& target,
               uint32_t target_offset, uint32_t length);
     void upload(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data, uint32_t length);
+    void upload_all_uniform_frames(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data,
+                                   uint32_t length);
 
     void initialize(const std::shared_ptr<texture>& target);
     void retain(std::shared_ptr<const void> resource);
@@ -81,6 +91,8 @@ class recording {
 
   private:
     uint32_t stage(std::span<const std::byte> data, uint32_t alignment);
+    void copy_region(const std::shared_ptr<buffer>& source, const std::shared_ptr<buffer>& target,
+                     const VkBufferCopy& range);
     void transfer_barrier();
     const framebuffer& require_framebuffer() const;
     void clear_active_attachment(const VkClearAttachment& clear, VkExtent2D extent);
@@ -90,12 +102,15 @@ class recording {
     void require_geometry(const geometry_draw& draw, const khaoz_gpu_draw_indexed_desc* indexed) const;
     void flush_geometry();
     void finish_rendering();
-    void flush_graphics_sets(uint32_t count);
 
     device& owner_;
     image_layout_tracker layouts_;
     rendering_state rendering_;
     graphics_draw_state draw_;
+    std::shared_ptr<const compute_pipeline> compute_pipeline_;
+    std::array<graphics_set_binding, graphics_draw_state::set_slots> compute_sets_{};
+    std::vector<uint32_t> compute_offsets_;
+    shader_access_tracker shader_access_;
     geometry_bindings geometry_;
     std::vector<std::shared_ptr<buffer>> upload_chunks_;
     std::unordered_set<std::shared_ptr<const void>> retained_resources_;
@@ -105,6 +120,7 @@ class recording {
 
 struct command_list {
     std::shared_ptr<recording> active;
+    const std::shared_ptr<std::mutex> gate = std::make_shared<std::mutex>();
     bool sealed{};
 };
 
@@ -114,16 +130,30 @@ struct fence {
 
 class device final : public gpu::backend_device {
   public:
-    device();
+    explicit device(uint32_t frames_in_flight = 3);
     ~device() override;
     gpu::backend_kind backend() const noexcept override { return gpu::backend_kind::vulkan; }
     void require_call(khaoz_gpu_handle owner) override;
+    void frame_boundary(khaoz_gpu_handle owner) override;
+    void require_compute_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands) override;
+    khaoz_gpu_handle create_shader_program(khaoz_gpu_handle owner, khaoz_gpu_kind kind,
+                                           const gpu::shader_program_request& request) override;
+    khaoz_gpu_handle create_compute_pipeline(khaoz_gpu_handle owner,
+                                             const gpu::compute_pipeline_request& request) override;
+    void set_compute_pipeline(khaoz_gpu_handle owner, khaoz_gpu_handle commands, khaoz_gpu_handle pipeline) override;
+    void set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                  const gpu::resource_set_binding& binding) override;
+    gpu::dispatch_groups compute_dispatch_limits(khaoz_gpu_handle owner, khaoz_gpu_handle commands) override;
+    void dispatch_compute(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                          const gpu::dispatch_groups& groups) override;
     device(const device&) = delete;
     device& operator=(const device&) = delete;
 
     void open(const khaoz_gpu_device_desc& desc);
     void bind_token(khaoz_gpu_handle token) noexcept { token_ = token; }
     khaoz_gpu_device_info describe() const;
+    khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner) override;
+    void require_resolve_recording(gpu::resolve_recording recording) override;
     void require_live() const;
     void require_open() const;
     bool is_closing() const { return closing_.load(); }
@@ -131,6 +161,7 @@ class device final : public gpu::backend_device {
     bool is_lost() const { return fault_.load() == VK_ERROR_DEVICE_LOST; }
     void queue_check(VkResult result, driver_call call);
     uint64_t submit(const std::shared_ptr<recording>& work);
+    uint64_t submit_list(const std::shared_ptr<recording>& work);
     recording& texture_setup();
     void flush_texture_setup();
     void require_image_support(const VkImageCreateInfo& image) const;
@@ -164,6 +195,7 @@ class device final : public gpu::backend_device {
     }
 
     std::mutex mutex;
+    uniform_frames uniforms;
     VolkDeviceTable api{};
     VkDevice handle{};
     shader_module_cache shader_modules{api, handle};
@@ -212,6 +244,7 @@ class device final : public gpu::backend_device {
     };
 
     bool wait_and_release(timeline_wait request);
+    void query_completion(uint64_t cutoff);
     void observe_completion(uint64_t through) noexcept;
     void retire_recordings(uint64_t cutoff) noexcept;
     void publish_fault(VkResult result);
@@ -224,7 +257,7 @@ class device final : public gpu::backend_device {
     validation validation_;
     VkQueue queue_{};
     VkSemaphore timeline_{};
-    uint64_t submitted_{};
+    std::atomic_uint64_t submitted_{};
     std::atomic_uint64_t completed_{};
     std::mutex retirement_mutex_;
     uint64_t retired_{};

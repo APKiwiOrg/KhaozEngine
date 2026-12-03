@@ -71,6 +71,30 @@ TEST_SUITE("GpuAbi") {
         CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
     }
 
+    TEST_CASE("DeviceFrameSettingsValidateTheExtendedDescriptor") {
+        khaoz_gpu_device_desc_v2 desc{};
+        desc.legacy.size = sizeof(desc);
+        desc.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        desc.frames_in_flight = 2;
+        auto reason = KHAOZ_GPU_REASON_INVALID_ARGUMENT;
+        SUBCASE("unknown size") {
+            --desc.legacy.size;
+            reason = KHAOZ_GPU_REASON_DESCRIPTOR;
+        }
+        SUBCASE("unknown version") {
+            ++desc.legacy.version;
+            reason = KHAOZ_GPU_REASON_DESCRIPTOR;
+        }
+        SUBCASE("invalid frame depth") { desc.frames_in_flight = 1; }
+        SUBCASE("nonzero reserved field") { desc.reserved = 1; }
+
+        khaoz_gpu_handle device = 123;
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_device_create(&desc.legacy, &device, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == khaoz::gpu::abi_u32(reason));
+        CHECK(device == 0);
+    }
+
     TEST_CASE("InvalidDevice") {
         khaoz_gpu_device_info info{};
         khaoz_gpu_refusal refusal{};
@@ -93,6 +117,64 @@ TEST_SUITE("GpuAbi") {
 }
 
 TEST_SUITE("GpuDevice") {
+    TEST_CASE("ResolveRequiresAnActiveRecordingBeforeCheckingAvailability") {
+        headless device;
+        const khaoz_gpu_texture_desc texture{sizeof(texture),
+                                             KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                             4,
+                                             4,
+                                             1,
+                                             1,
+                                             KHAOZ_GPU_FORMAT_RGBA8_UNORM,
+                                             KHAOZ_GPU_TEXTURE_RENDER_TARGET,
+                                             1,
+                                             0};
+        const khaoz_gpu_texture_resolve_desc request{sizeof(request), KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                     device.texture(texture), device.texture(texture), 0};
+        khaoz_gpu_handle commands{};
+        ok(khaoz_gpu_commands_create(device.id, &commands, nullptr));
+        const auto require_inactive = [&] {
+            khaoz_gpu_refusal refusal{};
+            CHECK(khaoz_gpu_commands_resolve_texture(device.id, commands, &request, &refusal) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_NOT_RECORDING));
+            CHECK(refusal.subject == commands);
+        };
+        require_inactive();
+        ok(khaoz_gpu_commands_begin(device.id, commands, nullptr));
+        ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
+        require_inactive();
+        device.verify_and_close();
+    }
+
+    TEST_CASE("ResolveReportsUnsupportedForBothStoreActions") {
+        headless device;
+        const khaoz_gpu_texture_desc texture{sizeof(texture),
+                                             KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                             4,
+                                             4,
+                                             1,
+                                             1,
+                                             KHAOZ_GPU_FORMAT_RGBA8_UNORM,
+                                             KHAOZ_GPU_TEXTURE_RENDER_TARGET,
+                                             1,
+                                             0};
+        const auto source = device.texture(texture);
+        const auto destination = device.texture(texture);
+        const auto commands = device.recording();
+        for (const auto preserve : {0u, 1u}) {
+            const khaoz_gpu_texture_resolve_desc request{sizeof(request), KHAOZ_GPU_DESCRIPTOR_VERSION, source,
+                                                         destination, preserve};
+            khaoz_gpu_refusal refusal{};
+            CHECK(khaoz_gpu_commands_resolve_texture(device.id, commands, &request, &refusal) ==
+                  KHAOZ_ERROR_UNSUPPORTED);
+            CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
+            CHECK(refusal.subject == commands);
+        }
+        ok(khaoz_gpu_commands_end(device.id, commands, nullptr));
+        device.verify_and_close();
+    }
+
     TEST_CASE("FramebufferClearsFlushBeforeCopyAndEnd") {
         using khaoz::gpu::abi_u32;
         auto request = headless_request();
@@ -368,7 +450,7 @@ TEST_SUITE("GpuDevice") {
         device.verify_and_close();
     }
 
-    TEST_CASE("GraphicsLayoutRefusesWritableKinds") {
+    TEST_CASE("LayoutAdmitsWritableKindsAndRefusesDynamicStorage") {
         using khaoz::gpu::abi_u32;
         headless device;
         const khaoz_gpu_resource_layout_element sampler{sizeof(sampler), KHAOZ_GPU_DESCRIPTOR_VERSION,
@@ -380,13 +462,9 @@ TEST_SUITE("GpuDevice") {
         for (const auto kind :
              {KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_WRITE, KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE}) {
             elements[1].kind = abi_u32(kind);
-            khaoz_gpu_refusal refusal{};
             khaoz_gpu_handle layout{};
-            CHECK(khaoz_gpu_resource_layout_create(device.id, &desc, &layout, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
-            CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
-            CHECK(refusal.invalid_value == abi_u32(kind));
-            CHECK(refusal.binding == 1);
-            CHECK(layout == 0);
+            ok(khaoz_gpu_resource_layout_create(device.id, &desc, &layout, nullptr));
+            ok(khaoz_gpu_resource_destroy(device.id, layout, nullptr));
         }
         elements[1].kind = abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE);
         elements[1].dynamic_offset = 1;
@@ -404,19 +482,16 @@ TEST_SUITE("GpuDevice") {
         device.verify_and_close();
     }
 
-    TEST_CASE("GraphicsLayoutRefusesComputeVisibility") {
+    TEST_CASE("LayoutAdmitsComputeVisibility") {
         using khaoz::gpu::abi_u32;
         headless device;
         khaoz_gpu_resource_layout_element element{sizeof(element), KHAOZ_GPU_DESCRIPTOR_VERSION,
                                                   abi_u32(KHAOZ_GPU_RESOURCE_SAMPLER),
                                                   abi_u32(KHAOZ_GPU_SHADER_COMPUTE), 0};
         const khaoz_gpu_resource_layout_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, &element, 1};
-        khaoz_gpu_refusal refusal{};
         khaoz_gpu_handle layout{};
-        CHECK(khaoz_gpu_resource_layout_create(device.id, &desc, &layout, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
-        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
-        CHECK(refusal.invalid_value == abi_u32(KHAOZ_GPU_SHADER_COMPUTE));
-        CHECK(layout == 0);
+        ok(khaoz_gpu_resource_layout_create(device.id, &desc, &layout, nullptr));
+        ok(khaoz_gpu_resource_destroy(device.id, layout, nullptr));
 
         element.stages = abi_u32(KHAOZ_GPU_SHADER_FRAGMENT);
         ok(khaoz_gpu_resource_layout_create(device.id, &desc, &layout, nullptr));

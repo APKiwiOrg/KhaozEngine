@@ -89,6 +89,28 @@ class NativeAbiGuardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             guard["compare"]("candidate GPU preflight", manifest, guard["candidate_gpu_exports"](path))
 
+    def test_gpu_dynamic_offset_refusal_wire_layout(self):
+        native = ROOT / "native"
+        gpu_header = self.headers / "khaoz_gpu.h"
+        header = (native / "include/khaoz/khaoz_gpu.h").read_text()
+        write_lf(gpu_header, header)
+        with (self.root / "native/areas.txt").open("a", newline="\n") as manifest:
+            manifest.write("gpu gpu\n")
+        with (self.headers / "khaoz_native.h").open("a", newline="\n") as umbrella:
+            umbrella.write('#include "khaoz_gpu.h"\n')
+        write_lf(self.exports / "gpu.txt", (native / "exports/gpu.txt").read_text())
+        for name in ("KhaozNative.Gpu.g.cs", "NativeGpuApi.cs"):
+            write_lf(self.interop / name, (native / "managed" / name).read_text())
+
+        self.assert_passed(self.run_guard("--source"))
+        fields = "    uint32_t range_offset;\n    uint32_t caller_offset;"
+        self.assertIn(fields, header)
+        for mutation in ("    uint32_t caller_offset;\n    uint32_t range_offset;",
+                         "    uint64_t range_offset;\n    uint32_t caller_offset;"):
+            with self.subTest(mutation=mutation):
+                write_lf(gpu_header, header.replace(fields, mutation, 1))
+                self.assert_rejected(self.run_guard("--source"), "gpu-refusal-layout")
+
     def test_transitive_vendor_header(self):
         with (self.headers / "khaoz_world.h").open("a", newline="\n") as header:
             header.write('#include "khaoz_private_bridge.h"\n')

@@ -13,6 +13,7 @@ using namespace khaoz::gpu::test;
 
 constexpr auto rgba = abi_u32(KHAOZ_GPU_FORMAT_RGBA8_UNORM);
 constexpr uint32_t second_window = 256;
+constexpr uint32_t uniform_segment_stride = 2 * second_window;
 using pixel = std::array<uint8_t, 4>;
 constexpr pixel red{255, 0, 0, 255};
 constexpr pixel green{0, 255, 0, 255};
@@ -267,7 +268,12 @@ TEST_SUITE("GpuDevice") {
             CHECK(refusal.shader_stage == 0u);
             CHECK(refusal.expected_owner == 0u);
             CHECK(refusal.actual_owner == sizeof(red_uniform));
-            CHECK(refusal.subject == second_window + sizeof(red_uniform));
+            CHECK(refusal.subject == uniform_segment_stride);
+            CHECK(refusal.dynamic_offset.ring_base == 0u);
+            CHECK(refusal.dynamic_offset.range_offset == 0u);
+            CHECK(refusal.dynamic_offset.caller_offset == offset);
+            CHECK(refusal.dynamic_offset.range_bytes == sizeof(red_uniform));
+            CHECK(refusal.dynamic_offset.segment_stride == uniform_segment_stride);
             if (reason == KHAOZ_GPU_REASON_DRAW_DYNAMIC_ALIGNMENT)
                 CHECK(refusal.limit == second_window);
         }
@@ -308,7 +314,7 @@ TEST_SUITE("GpuWait") {
         ok(khaoz_gpu_commands_update_buffer(fixture.device.id, second, fixture.constants, second_window,
                                             red_uniform.data(), sizeof(red_uniform), nullptr));
         const auto write = control.buffer_write();
-        CHECK(write.offset == second_window);
+        CHECK(write.offset == uniform_segment_stride + second_window);
         CHECK(write.length == sizeof(red_uniform));
         REQUIRE(write.ordered);
         fixture.bind_target(second, later_output);

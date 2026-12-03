@@ -371,7 +371,7 @@ KhaozEngine.Localization.TestKit -> KhaozEngine.App   (reads StringId.Key to ext
 no umbrella (a runtime build never pulls it) and references `App` only to read `StringId`, so the edge is acyclic
 and carries no weight into shipped game code.
 
-The GPU test kit adds five explicit test-only edges:
+The GPU test kit uses these test-only dependencies:
 
 ```
 KhaozEngine.Gpu.TestKit -> KhaozEngine.Gpu

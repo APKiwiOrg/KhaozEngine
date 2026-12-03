@@ -25,15 +25,15 @@ internal sealed unsafe partial class CppGpuFactory
         GpuShaderBindingCheck.RequireMatches(shaders.Program, descriptions);
 
         var handles = Array.ConvertAll(layouts, layout => layout.Handle);
-        var vertexBindings = VulkanVertexInput.Build(d.VertexLayouts, out var vertexAttributes);
-        var bindings = Array.ConvertAll(vertexBindings, binding => new khaoz_gpu_vertex_binding
+        var spec = VulkanGraphicsPipelineSpec.For(d);
+        var bindings = Array.ConvertAll(spec.VertexBindings, binding => new khaoz_gpu_vertex_binding
         {
             size = (uint)sizeof(khaoz_gpu_vertex_binding),
             version = KHAOZ_GPU_DESCRIPTOR_VERSION,
             stride = binding.Stride,
             per_instance = binding.PerInstance ? 1u : 0u,
         });
-        var attributes = Array.ConvertAll(vertexAttributes, attribute => new khaoz_gpu_vertex_attribute
+        var attributes = Array.ConvertAll(spec.VertexAttributes, attribute => new khaoz_gpu_vertex_attribute
         {
             size = (uint)sizeof(khaoz_gpu_vertex_attribute),
             version = KHAOZ_GPU_DESCRIPTOR_VERSION,
@@ -42,16 +42,19 @@ internal sealed unsafe partial class CppGpuFactory
             format = (uint)attribute.Format,
         });
 
-        var colors = d.Outputs.Colour ?? [];
-        var blends = VulkanGraphicsPipelineSpec.ResolveBlends(d.BlendAttachments, colors.Length);
+        var colors = spec.ColourFormats;
+        var blends = spec.BlendAttachments;
         var attachments = new khaoz_gpu_pipeline_attachment[colors.Length];
         for (int i = 0; i < attachments.Length; i++)
             attachments[i] = DescribeAttachment(colors[i], blends[i]);
 
-        uint sampleCount = (uint)Math.Max(d.Outputs.SampleCount, 1);
+        uint sampleCount = spec.SampleCount;
         _ = VulkanFormats.ToSampleCount(sampleCount);
         if (sampleCount != 1)
             throw Unsupported("Multisampling");
+
+        var identity = VulkanPipelineIdentity.CandidateGraphics(shaders.DiagnosticIdentity, descriptions, spec);
+        var construction = CppGpuDiagnosticPipeline.CreateConstructionIdentity(identity);
 
         fixed (ulong* layoutList = handles)
         fixed (khaoz_gpu_vertex_binding* bindingList = bindings)
@@ -94,7 +97,7 @@ internal sealed unsafe partial class CppGpuFactory
             CheckPipelineDescriptor(in refusal, shaders.Program.Id);
             Check(status, in refusal, nameof(CreateGraphicsPipeline),
                 refusal.subject == desc.program ? "shaders" : refusal.subject != 0 ? "layout" : nameof(d));
-            return new CppGpuPipeline(device, handle);
+            return new CppGpuPipeline(device, handle, construction);
         }
     }
 
@@ -115,6 +118,7 @@ internal sealed unsafe partial class CppGpuFactory
 
     static void CheckPipelineDescriptor(in khaoz_gpu_refusal refusal, string label)
     {
+        CheckPipelineLimits(in refusal, nameof(CreateGraphicsPipeline));
         switch ((khaoz_gpu_reason)refusal.reason)
         {
             case KHAOZ_GPU_REASON_VERTEX_INPUT_MISSING:
@@ -133,19 +137,6 @@ internal sealed unsafe partial class CppGpuFactory
                 throw new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch,
                     Message(nameof(CreateGraphicsPipeline)))
                 { Label = label, Set = (int)refusal.invalid_value, Binding = (int)refusal.binding };
-            case KHAOZ_GPU_REASON_PIPELINE_DYNAMIC_LIMIT:
-                VulkanDescriptorLimits.RequirePipelineWithinLimit((int)Math.Min(refusal.invalid_value, int.MaxValue),
-                    (uint)refusal.limit, (int)refusal.binding);
-                break;
-            case KHAOZ_GPU_REASON_PIPELINE_DESCRIPTOR_LIMIT:
-                throw new VulkanDescriptorLimitException(VulkanDescriptorLimitRefusal.PipelineDescriptorLimitExceeded,
-                    Message(nameof(CreateGraphicsPipeline)))
-                {
-                    LimitName = PipelineLimitName((khaoz_gpu_pipeline_limit)refusal.binding),
-                    RequestedCount = (int)Math.Min(refusal.invalid_value, int.MaxValue),
-                    Limit = (uint)refusal.limit,
-                    Stage = refusal.shader_stage == 0 ? null : (GpuShaderStages)refusal.shader_stage,
-                };
             case KHAOZ_GPU_REASON_PIPELINE_COLOR_BLEND:
                 throw new VulkanFeatureException(VulkanFeatureRefusal.ColorAttachmentBlendUnsupported,
                     Message(nameof(CreateGraphicsPipeline)))
@@ -191,6 +182,26 @@ internal sealed unsafe partial class CppGpuFactory
         _ => value,
     };
 
+    static void CheckPipelineLimits(in khaoz_gpu_refusal refusal, string operation)
+    {
+        switch ((khaoz_gpu_reason)refusal.reason)
+        {
+            case KHAOZ_GPU_REASON_PIPELINE_DYNAMIC_LIMIT:
+                VulkanDescriptorLimits.RequirePipelineWithinLimit((int)Math.Min(refusal.invalid_value, int.MaxValue),
+                    (uint)refusal.limit, (int)refusal.binding);
+                break;
+            case KHAOZ_GPU_REASON_PIPELINE_DESCRIPTOR_LIMIT:
+                throw new VulkanDescriptorLimitException(VulkanDescriptorLimitRefusal.PipelineDescriptorLimitExceeded,
+                    Message(operation))
+                {
+                    LimitName = PipelineLimitName((khaoz_gpu_pipeline_limit)refusal.binding),
+                    RequestedCount = (int)Math.Min(refusal.invalid_value, int.MaxValue),
+                    Limit = (uint)refusal.limit,
+                    Stage = refusal.shader_stage == 0 ? null : (GpuShaderStages)refusal.shader_stage,
+                };
+        }
+    }
+
     static string PipelineLimitName(khaoz_gpu_pipeline_limit limit) => limit switch
     {
         KHAOZ_GPU_PIPELINE_LIMIT_BOUND_SETS => "maxBoundDescriptorSets",
@@ -203,12 +214,14 @@ internal sealed unsafe partial class CppGpuFactory
         KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_UNIFORM_BUFFERS => "maxDescriptorSetUniformBuffers",
         KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_BUFFERS => "maxDescriptorSetStorageBuffers",
         KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_SAMPLED_IMAGES => "maxDescriptorSetSampledImages",
+        KHAOZ_GPU_PIPELINE_LIMIT_STAGE_STORAGE_IMAGES => "maxPerStageDescriptorStorageImages",
+        KHAOZ_GPU_PIPELINE_LIMIT_LAYOUT_STORAGE_IMAGES => "maxDescriptorSetStorageImages",
         _ => throw new ArgumentOutOfRangeException(nameof(limit), limit, "Unknown native pipeline limit."),
     };
 }
 
-internal sealed class CppGpuPipeline(CppGpuDevice owner, ulong handle)
-    : CppGpuResource(owner, handle, "graphics pipeline"), IGpuPipeline
+internal sealed class CppGpuPipeline(CppGpuDevice owner, ulong handle, GpuPipelineConstructionIdentity construction)
+    : CppGpuDiagnosticPipeline(owner, handle, "graphics pipeline", construction), IGpuPipeline
 {
     internal ulong HandleForBinding
     {

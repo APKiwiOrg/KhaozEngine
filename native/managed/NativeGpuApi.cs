@@ -8,7 +8,8 @@ internal static unsafe class NativeGpuApi
     static readonly string[] Required =
     [
         nameof(khaoz_gpu_device_create), nameof(khaoz_gpu_device_describe), nameof(khaoz_gpu_device_describe_v2),
-        nameof(khaoz_gpu_device_wait), nameof(khaoz_gpu_device_destroy),
+        nameof(khaoz_gpu_device_describe_v3),
+        nameof(khaoz_gpu_device_frame_boundary), nameof(khaoz_gpu_device_wait), nameof(khaoz_gpu_device_destroy),
         nameof(khaoz_gpu_buffer_create), nameof(khaoz_gpu_buffer_update),
         nameof(khaoz_gpu_buffer_map), nameof(khaoz_gpu_buffer_unmap), nameof(khaoz_gpu_buffer_try_read),
         nameof(khaoz_gpu_commands_create), nameof(khaoz_gpu_commands_begin), nameof(khaoz_gpu_commands_end),
@@ -17,9 +18,12 @@ internal static unsafe class NativeGpuApi
         nameof(khaoz_gpu_fence_reset), nameof(khaoz_gpu_resource_destroy),
         nameof(khaoz_gpu_texture_create), nameof(khaoz_gpu_texture_update), nameof(khaoz_gpu_texture_try_map),
         nameof(khaoz_gpu_texture_unmap), nameof(khaoz_gpu_commands_copy_texture),
+        nameof(khaoz_gpu_commands_resolve_texture),
         nameof(khaoz_gpu_commands_generate_mipmaps), nameof(khaoz_gpu_sampler_create),
         nameof(khaoz_gpu_shader_program_create), nameof(khaoz_gpu_compute_program_create),
-        nameof(khaoz_gpu_graphics_program_create),
+        nameof(khaoz_gpu_graphics_program_create), nameof(khaoz_gpu_compute_pipeline_create),
+        nameof(khaoz_gpu_commands_set_compute_pipeline), nameof(khaoz_gpu_commands_set_compute_resource_set),
+        nameof(khaoz_gpu_commands_dispatch),
         nameof(khaoz_gpu_resource_layout_create), nameof(khaoz_gpu_resource_set_create),
         nameof(khaoz_gpu_graphics_pipeline_create),
         nameof(khaoz_gpu_framebuffer_create), nameof(khaoz_gpu_commands_require_recording),
@@ -29,6 +33,11 @@ internal static unsafe class NativeGpuApi
         nameof(khaoz_gpu_commands_set_scissor), nameof(khaoz_gpu_commands_set_full_scissor),
         nameof(khaoz_gpu_commands_draw), nameof(khaoz_gpu_commands_draw_indexed),
         nameof(khaoz_gpu_commands_set_vertex_buffer), nameof(khaoz_gpu_commands_set_index_buffer),
+        nameof(khaoz_gpu_device_create_v2),
+        nameof(khaoz_gpu_timestamp_pool_create),
+        nameof(khaoz_gpu_commands_timestamps),
+        nameof(khaoz_gpu_timestamp_try_resolve),
+        nameof(khaoz_gpu_pipeline_read_diagnostics),
     ];
 
     internal static void Require()

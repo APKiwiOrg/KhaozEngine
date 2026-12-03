@@ -465,14 +465,15 @@ class NativeHandoffTests(unittest.TestCase):
 
     @staticmethod
     @contextmanager
-    def pr_checkout_fixture(*, job_attempt=2, checkout_seen=True, head_is_parent=True, fork=False, stage_setup=None):
+    def pr_checkout_fixture(*, job_attempt=2, checkout_seen=True, head_is_parent=True, fork=False, stage_setup=None, event="pull_request"):
         resolver = runpy.run_path(str(SCRIPTS.parents[1] / "scripts/resolve-native-stage.py"))
         verify = resolver["verified_checkout"]
         head, base, merge, tree, native, other, other_tree = (letter * 40 for letter in "abcdef0")
-        source = {"commit": merge, "tree": tree, "native_inputs": native}
+        checkout_sha = merge if event == "pull_request" else head
+        source = {"commit": checkout_sha, "tree": tree, "native_inputs": native}
         newer = {"commit": other, "tree": other_tree, "native_inputs": native}
-        run = {"event": "pull_request", "headSha": head, "databaseId": 12}
-        attempt = {"event": "pull_request", "head_sha": head, "id": 12, "run_attempt": 2,
+        run = {"event": event, "headSha": head, "databaseId": 12}
+        attempt = {"event": event, "head_sha": head, "id": 12, "run_attempt": 2,
                    "path": ".github/workflows/product-ci.yml", "status": "completed", "conclusion": "success",
                    "pull_requests": [{"number": 8, "head": {"sha": head}, "base": {"sha": base}}],
                    "repository": {"id": 7, "full_name": "APKiwiOrg/KhaozEngine"},
@@ -494,11 +495,11 @@ class NativeHandoffTests(unittest.TestCase):
         git_log = "[command]/usr/bin/git log -1 --format=%H"
         log_rows = ["##[group]" + checkout, "##[endgroup]", "Syncing repository: APKiwiOrg/KhaozEngine"]
         if checkout_seen:
-            log_rows.extend((git_log, merge))
+            log_rows.extend((git_log, checkout_sha))
         log_rows.extend(("##[group]" + setup, git_log, other if checkout_seen else merge))
         logs = {"actions/jobs/98/logs": "\n".join("2026-11-30T07:52:04.4712766Z " + row for row in log_rows)}
         parents = [base, head] if head_is_parent else [base, other]
-        identities = {merge: (source, parents), other: (newer, [base, head])}
+        identities = {checkout_sha: (source, parents), other: (newer, [base, head])}
         hooks = {"checkout_identity": identities.__getitem__, "github_object": responses.__getitem__,
                  "github_text": logs.__getitem__}
         if stage_setup:
@@ -518,22 +519,35 @@ class NativeHandoffTests(unittest.TestCase):
     def test_pr_stage_uses_each_exact_producer_archive(self):
         self.check_hosted_pr_stage()
 
-    def check_hosted_pr_stage(self, fault=None):
+    def test_hosted_only_stage_rejects_a_named_upload_from_another_attempt(self):
+        for event in ("push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.check_hosted_pr_stage("previous-attempt", event=event, hosted_only=True)
+
+    def test_hosted_only_stage_uses_exact_producers_for_all_events(self):
+        for event in ("push", "schedule", "workflow_dispatch"):
+            with self.subTest(event=event):
+                self.check_hosted_pr_stage(event=event, hosted_only=True)
+
+    def test_hosted_only_stage_rejects_a_different_head_repository(self):
+        self.check_hosted_pr_stage(event="push", hosted_only=True, fork=True)
+
+    def check_hosted_pr_stage(self, fault=None, *, event="pull_request", hosted_only=False, fork=False):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
 
             def setup(run, source, responses, logs, package_job):
                 return self.stub_pr_stage(root, fault, run, source, responses, logs, package_job)
 
-            with self.pr_checkout_fixture(stage_setup=setup) as (verify, _, source, _):
+            with self.pr_checkout_fixture(stage_setup=setup, event=event, fork=fork) as (verify, _, source, _):
                 resolver = verify.__globals__
                 cache = root / "cache" / "stage"
-                if fault:
+                if fault or fork:
                     with self.assertRaises(resolver["StageUnavailable"]):
-                        resolver["hosted_stage"](cache, [], source)
+                        resolver["hosted_stage"](cache, [], source, verify_repository=hosted_only)
                     self.assertFalse(cache.exists())
                 else:
-                    self.assertEqual(resolver["hosted_stage"](cache, [], source), cache)
+                    self.assertEqual(resolver["hosted_stage"](cache, [], source, verify_repository=hosted_only), cache)
                     self.assertTrue((cache / "inventory.json").is_file())
 
     @staticmethod

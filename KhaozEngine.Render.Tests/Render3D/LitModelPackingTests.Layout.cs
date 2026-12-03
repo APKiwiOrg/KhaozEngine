@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
 using KhaozEngine.Gpu;
@@ -8,7 +9,9 @@ using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
+using FoliageUniforms = KhaozEngine.Render3D.Rendering.ModelRenderer.FoliageUniforms;
 
 namespace KhaozEngine.Tests.Render3D;
 
@@ -17,6 +20,10 @@ public sealed partial class LitModelPackingTests
     [Theory]
     [InlineData("model.rigid", 0, 15, 22)]
     [InlineData("model.skinned", 1, 7, 12)]
+    [InlineData("foliage.lit", 0, 15, 22)]
+    [InlineData("foliage.lit-motion", 0, 15, 22)]
+    [InlineData("foliage.opaque", 0, 10, -1)]
+    [InlineData("foliage.opaque-motion", 0, 10, -1)]
     [InlineData("ground.splat", 1, 6, -1)]
     [InlineData("ground.tile", 1, 6, -1)]
     [InlineData("ground.splat-motion", 1, 6, -1)]
@@ -86,6 +93,72 @@ public sealed partial class LitModelPackingTests
         }
     }
 
+    public static IEnumerable<object[]> FoliageVertexKeys() => BundledFragmentDerivativeTests.FragmentKeys()
+        .Where(row => (string)row[0] is "foliage.lit" or "foliage.lit-motion" or "foliage.opaque" or "foliage.opaque-motion"
+            or "foliage.prepared-lit" or "foliage.prepared-lit-motion" or "foliage.prepared-opaque" or "foliage.prepared-opaque-motion");
+
+    [Theory, MemberData(nameof(FoliageVertexKeys))]
+    public void CompiledFoliageVertexBlocksMatchTheHostPacking(string id, string variant)
+    {
+        var vertex = new SpirvPacking(Render3DShaderBundle.Get(id, variant).Vertex.Spirv.Span);
+        var foliage = vertex.AssertNamedBlock(1, 0,
+        [
+            FoliageMember(nameof(FoliageUniforms.FocusRadius)),
+            FoliageMember(nameof(FoliageUniforms.Density)),
+            FoliageMember(nameof(FoliageUniforms.FadeWind)),
+            FoliageMember(nameof(FoliageUniforms.WindTime)),
+            FoliageMember(nameof(FoliageUniforms.Interactor0), "Interactors"),
+            FoliageMember(nameof(FoliageUniforms.Strengths)),
+            FoliageMember(nameof(FoliageUniforms.WindFade)),
+            FoliageMember(nameof(FoliageUniforms.Agitation)),
+            FoliageMember(nameof(FoliageUniforms.PrevFocus)),
+            FoliageMember(nameof(FoliageUniforms.PrevInteractor0), "PrevInteractors"),
+            FoliageMember(nameof(FoliageUniforms.PrevStrengths)),
+            FoliageMember(nameof(FoliageUniforms.PrevAgitation)),
+        ]);
+        AssertFoliageInteractors(vertex, foliage, 4, nameof(FoliageUniforms.Interactor0),
+            nameof(FoliageUniforms.Interactor1), nameof(FoliageUniforms.Interactor2), nameof(FoliageUniforms.Interactor3));
+        AssertFoliageInteractors(vertex, foliage, 9, nameof(FoliageUniforms.PrevInteractor0),
+            nameof(FoliageUniforms.PrevInteractor1), nameof(FoliageUniforms.PrevInteractor2), nameof(FoliageUniforms.PrevInteractor3));
+        Assert.Equal(FoliageUniforms.SizeInBytes, (uint)Marshal.SizeOf<FoliageUniforms>());
+
+        bool hasMotion = id.EndsWith("-motion", StringComparison.Ordinal);
+        bool prepared = id.StartsWith("foliage.prepared-", StringComparison.Ordinal);
+        if (prepared)
+            vertex.AssertNamedBlock(hasMotion ? 3 : 2, 0, [("Relative", 0), ("Absolute", 16)]);
+
+        if (!hasMotion)
+        {
+            if (!prepared) vertex.AssertNoBinding(2, 0);
+            return;
+        }
+
+        var motion = vertex.AssertNamedBlock(2, 0,
+        [
+            MotionMember(nameof(MotionFrameUbo.CurViewProj)),
+            MotionMember(nameof(MotionFrameUbo.PrevViewProj)),
+            MotionMember(nameof(MotionFrameUbo.Params)),
+        ]);
+        vertex.AssertMatrix(motion[0], 0);
+        vertex.AssertMatrix(motion[0], 1);
+        Assert.Equal(MotionFrameUbo.SizeInBytes, (uint)Marshal.SizeOf<MotionFrameUbo>());
+    }
+
+    static (string Name, uint Offset) FoliageMember(string host, string? shader = null)
+        => (shader ?? host, (uint)Marshal.OffsetOf<FoliageUniforms>(host));
+
+    static (string Name, uint Offset) MotionMember(string host)
+        => (host, (uint)Marshal.OffsetOf<MotionFrameUbo>(host));
+
+    static void AssertFoliageInteractors(SpirvPacking vertex, uint[] block, uint member, params string[] fields)
+    {
+        uint first = FoliageMember(fields[0]).Offset;
+        uint stride = (uint)Marshal.SizeOf<Vector4>();
+        Assert.Equal(fields.Select((_, index) => first + (uint)index * stride),
+            fields.Select(field => FoliageMember(field).Offset));
+        vertex.AssertArray(block, member, (uint)fields.Length, stride);
+    }
+
     [Fact]
     public void CompiledPreviousPaletteHasOneModelMatrixBeforeTheBones()
     {
@@ -137,6 +210,14 @@ public sealed partial class LitModelPackingTests
                 });
             Assert.Equal(expected, members);
             return block;
+        }
+
+        internal void AssertFloat4Member(uint[] block, int member)
+        {
+            const uint typeFloat = 22, typeVector = 23;
+            uint[] vector = Assert.Single(Of(typeVector), words => words[0] == block[member + 1]);
+            Assert.Equal(4u, vector[2]);
+            Assert.Contains(Of(typeFloat), words => words[0] == vector[1] && words[1] == 32);
         }
 
         internal void AssertWordStorage(int set, int binding)

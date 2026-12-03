@@ -22683,6 +22683,13 @@ GPU, which is a synchronous round trip per recording rather than one frame of la
 
 ### Textures, staging and readback on the native Vulkan backend (17.32.0)
 
+For explicit MSAA resolve, use `IGpuCommandList.ResolveTexture` with a multisampled
+color render target and a single-sample texture of the same dimensions and format.
+Pass `preserveSource: true` when later draws need the individual source samples. Use the
+device's `SupportedMsaaSampleCounts` to choose the sample count. The internal native
+Vulkan candidate exposes one sample and refuses both resolve overloads with
+`VulkanFeatureRefusal.CandidateFeatureUnavailable`.
+
 Four things reach you, and only the last two can make `GpuBackendKind.VulkanNative` refuse something the other
 backends accept.
 
@@ -27578,23 +27585,27 @@ Messages for these families are developer prose. Branch on the reason and identi
 `IGpuCommandList.CopyBuffer` wrote into a `GpuBufferUsage.Staging` buffer, once the submission that carried the copy
 has completed. It is a separate path from `GpuReadback` and the synchronous `Map`. A read `Map` drains the device
 on Metal and Vulkan and waits on the resource on Direct3D 11, so every `GpuReadback` call stalls. `TryReadBuffer`
-never drains, flushes, submits or blocks on a lock, on any of the three native backends. Use it when a small GPU
-result can arrive a few frames late.
+never drains, flushes, submits or waits for a submit lock. Map bookkeeping can use a separate lock that holds no
+driver operation. Use it when a small GPU result can arrive a few frames late.
 
 - It answers `false`, with `destination` untouched, while the fence is unsignalled or the backend's native access
   is busy. A fence that was never submitted is unsignalled, so a read before `Submit` answers `false` too. Poll
   again on a later frame.
 - It answers `true` once the bytes are copied, and any native mapping is closed before it returns.
-- The fence comes from `IGpuResourceFactory.CreateFence` on the same device (so `SupportsCompletionFences` must be
-  true) and is handed to `IGpuDevice.Submit(cl, fence)` with the list that recorded the copy.
-- Keep the copy's source, the staging buffer and the fence alive until the read succeeds. Do not `Reset` or
-  resubmit the fence before then. A reset or reused fence is a caller error, not a new completion.
+- `IGpuDevice.Submit(cl, fence)` requires `SupportsCompletionFences` and a fresh or reset fence from the
+  same device. Submit the fence with the list that recorded the copy. It signals when the GPU completes
+  that submission and the earlier work on its queue.
+- A pending fence is unsignaled and still armed. `Reset` detaches its previous completion target.
+  Keep the copy's source, the staging buffer and the fence alive until the read succeeds, and wait until
+  then to reset or resubmit the fence.
 - It refuses, before any poll or native access, a disposed or lost device, a fence or buffer from another device or
   backend, a disposed fence or buffer, a buffer without `GpuBufferUsage.Staging`, an `offsetBytes` that is not a
   multiple of four, and a `destination` that runs past the end of the buffer.
-- Do not hold a synchronous `Map` of the same staging buffer while polling. Direct3D 11 refuses the read with the
-  double-map `GpuStagingMapStateException` with `GpuStagingMapRefusal.AlreadyMapped`, and Metal and Vulkan
-  do not detect it on this polling path.
+- An open map on the staging buffer makes `TryReadBuffer` throw `GpuStagingMapStateException` with
+  `AlreadyMapped`. It sets `Backend` and `ExistingMode`, and reports `Read` in `RequestedMode`. Unmap before reading.
+  Fenced texture mapping carries the same refusal when the staging texture already has an open map.
+- On managed Vulkan and Metal, an active `TryReadBuffer` copy allows an ordinary read-only map of that buffer.
+  On non-coherent Vulkan memory the map waits for the CPU copy before invalidating the mapped range.
 - On Direct3D 11 a `Submit` does not flush the immediate context. The next `Present` or drain hands the work to the
   driver, which in a presenting frame loop is the frame boundary. A headless loop that neither presents nor drains
   can read `false` indefinitely.
@@ -27706,6 +27717,15 @@ overload that forwards zero or one fence and throws `NotSupportedException` for 
 
 ### GPU timestamps without waiting
 
+The internal native Vulkan candidate reports `SupportsTimestamps` false and refuses timestamp
+pool creation and recording with `GpuTimestampRefusal.TimestampUnsupported`. Gate on the device
+capability before allocating pools or arming a final marker. Candidate graphics and compute
+pipelines retain a detached construction identity even with compiler capture disabled. The
+configuration digest stays unavailable until the native ABI exposes the effective settings. Capture
+requests and compiler report reads for either pipeline kind expose
+`GpuDiagnosticAvailabilityReason.BackendUnavailable` through the typed Vulkan feature refusal.
+
+
 Gate timestamp collection on `GpuCapabilities.SupportsTimestamps`. It defaults to false. Native Vulkan
 reports the selected graphics queue's counter support. Direct3D 11 probes both native query kinds on
 the actual device without timing a workload. Metal probes the timestamp counter set, supported sampling
@@ -27760,6 +27780,10 @@ or `Dispatch`). Refusal precedes native commands, recorded operations, encoder o
 of pending clears. Graphics and compute bindings are separate, survive framebuffer changes and pass boundaries,
 and reset at `Begin`, so state from a prior recording cannot silently supply a forgotten pipeline
 ([#1690](https://github.com/APKiwiOrg/KhaozEngine/issues/1690)).
+
+Once the backend admits `Dispatch`, each group count may be zero or any count up to the
+backend limit for that axis. The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals)
+lists the exception fields for the first axis over its limit.
 
 `SetPipeline(null)` and `SetComputePipeline(null)` throw `ArgumentNullException` with `ParamName` equal to `p`
 at the call on Metal, Vulkan and both Direct3D 11 drivers. Null is not an unbind operation. Refusal emits or records
@@ -31756,21 +31780,29 @@ requested configurations. `VulkanFeatureRefusal.RequiredFeatureMissing`
 carries the feature and device. `VulkanResultRefusal.NativeCallFailed` carries the native function name, Vulkan result code and token.
 The candidate reports `CandidateDeviceFaulted` with `Call` for engine state failures and
 `CandidateDeviceLost` with `Call` and `ResultCode` for device loss. `CompletionWaitInconclusive`
-carries `Call` and `CompletionFenceArmed` also carries `FenceHandle`.
+carries `Call`. A candidate submit with an armed fence reports `CompletionFenceArmed` with `Call` and `FenceHandle`.
 `VulkanBackendCreationUnsupportedException` with `NativeLibraryUnavailable` carries
 `RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. A window request
 on the candidate carries `CandidateHeadlessOnly` and `WindowKind`. Unsupported candidate features
 carry `VulkanFeatureRefusal.CandidateFeatureUnavailable` and `FeatureName`.
-For a well-formed compiled compute request, the candidate reports
-`GpuCompiledShaderRefusal.CompiledProgramsUnavailable` with the program ID, variant and
-factory type. Invalid SPIR-V byte lengths carry `SpirvLengthInvalid`, `ByteLength` and `WordBytes`.
+On a headless Vulkan candidate, `Present()` opens the next uniform segment, polls completed work
+and releases retired resources.
+It leaves pending work and queued setup alone. After disposal it throws `ObjectDisposedException`.
+Headless `ResizeSwapchain()` has no effect.
+Create native Vulkan candidate compute shaders from a compiled `GpuComputeProgram`. Invalid
+SPIR-V byte lengths carry `SpirvLengthInvalid`, `ByteLength` and `WordBytes`.
 `WorkgroupDimensionInvalid` carries `Stage`, the zero-based `WorkgroupAxis` and `RejectedValue`
-for a zero dimension or the dimension that makes the product exceed `UInt32.MaxValue`.
+for a zero dimension, a size that disagrees with the entry's local size, or a dimension that
+exceeds the product or adapter limits.
 Shared binding refusals preserve `Set`, `Binding`, `ResourceKind` and visibility in `Stage`.
 SPIR-V uses the logical binding slots and permits repeated Metal indices. For MSL, the shared
 contract also reports `MetalBindingNamespaceMismatch` and `MetalBindingIndexDuplicate` with
 `MetalNamespace` and `MetalIndex`. The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals)
 lists the `ShaderValidationArgumentException` reasons and identifiers.
+Check `SupportsCompute` before requesting compute work. Bind the compute pipeline and sets
+before dispatch. Compute and graphics keep separate bind records. Both Vulkan providers check
+group counts against the device's per-axis limits. For readback, record a copy to staging after
+dispatch and read the completed copy through its fence.
 A validation sink call into its own device on the delivering thread, or a sink's request to destroy
 a device with busy validation delivery, throws `GpuRecordingStateException` with
 `ValidationSinkReentry`, `Backend` and `Command`. Operations called from a sink defer exit delivery

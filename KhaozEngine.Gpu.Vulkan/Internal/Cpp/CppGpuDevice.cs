@@ -22,23 +22,19 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
         _validation = validation;
         var current = Describe();
         var info = current.legacy;
-        string name = Marshal.PtrToStringUTF8((nint)(&info.adapter_name.e0)) ?? string.Empty;
-        Capabilities = new GpuCapabilities(clipSpaceYInverted: true, depthRangeZeroToOne: true, deviceName: name,
-            samplerAnisotropy: info.sampler_anisotropy != 0, samplerLodBias: info.sampler_lod_bias != 0,
-            supportsShadowMaps: false, supportsCompletionFences: true)
-        {
-            MaxFragmentStorageBuffers = (int)Math.Min(current.max_fragment_storage_buffers, int.MaxValue),
-            SupportsShaderFloatControls = info.shader_float_controls != 0,
-            AttachmentUsages = CppAttachmentCapabilities.Read(in info),
-            MaxColorAttachments = (int)info.max_color_attachments,
-            MaxRenderTexture2DDimension = info.max_render_texture_dimension,
-        };
+        Capabilities = CppGpuCapabilityRead.Read(in current);
+        SupportsPipelineDiagnostics = current.diagnostics_available != 0;
+        SupportsExplicitResolve = CppGpuCapabilityRead.Has(in current,
+            khaoz_gpu_device_feature.KHAOZ_GPU_FEATURE_EXPLICIT_RESOLVE);
         var factory = new CppGpuFactory(this);
         Factory = factory;
         PointSampler = factory.CreateSampler(VulkanSharedSamplers.Point, ownsSampler: false);
         LinearSampler = factory.CreateSampler(VulkanSharedSamplers.Linear, ownsSampler: false);
         _softwareAdapter = info.software_adapter != 0;
     }
+
+    internal bool SupportsExplicitResolve { get; }
+    internal bool SupportsPipelineDiagnostics { get; }
 
     internal object Lifetime { get; } = new();
     internal ulong Handle
@@ -83,15 +79,15 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
         }
     }
 
-    khaoz_gpu_device_info_v2 Describe()
+    khaoz_gpu_device_info_v3 Describe()
     {
-        var info = new khaoz_gpu_device_info_v2
+        var info = new khaoz_gpu_device_info_v3
         {
-            size = (uint)sizeof(khaoz_gpu_device_info_v2),
+            size = (uint)sizeof(khaoz_gpu_device_info_v3),
             version = KHAOZ_GPU_DESCRIPTOR_VERSION,
         };
         khaoz_gpu_refusal refusal;
-        Check(khaoz_gpu_device_describe_v2(Handle, &info, &refusal), in refusal, nameof(Describe));
+        Check(khaoz_gpu_device_describe_v3(Handle, &info, &refusal), in refusal, nameof(Describe));
         return info;
     }
 
@@ -269,6 +265,11 @@ internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadba
         return completed != 0;
     }
 
-    public void ResizeSwapchain(uint w, uint h) => throw Unsupported(nameof(ResizeSwapchain));
-    public void Present() => throw Unsupported(nameof(Present));
+    public void ResizeSwapchain(uint w, uint h) { }
+
+    public void Present()
+    {
+        khaoz_gpu_refusal refusal;
+        Check(khaoz_gpu_device_frame_boundary(Handle, &refusal), in refusal, nameof(Present));
+    }
 }

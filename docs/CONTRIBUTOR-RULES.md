@@ -529,8 +529,12 @@ version and creates the canonical annotated message. Do not hand-create a tag. T
 exception is when a consumer is explicitly pinned and waiting on this engine change. In that case the
 dependency is already blocked, so the engine release completes without another prompt.
 
-`local-feed` is a gitignored development convenience. GitHub Packages is the durable release store.
-Prune the local feed only above the lowest version still pinned by a consumer.
+`local-feed` is a gitignored development convenience. Prune it only above the lowest version still pinned by a consumer.
+
+Tagged releases publish to GitHub Packages. Daily retention keeps the newest 10 versions of each private package and all
+versions from the last 14 days, since private storage is billed and games restore from their vendored feeds.
+Use the package name and version ID in the retention log to [restore a version within 30 days](https://docs.github.com/en/rest/packages/packages#restore-package-version-for-an-organization),
+or rebuild it from its `v*` tag.
 
 A release holds the release lock from the moment it fixes its anchor until the tag is pushed or the
 release stops. Run `scripts/release-lock.sh acquire vX.Y.Z` with `KE_RELEASE_LOCK_OWNER` set, and

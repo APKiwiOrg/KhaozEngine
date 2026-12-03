@@ -816,6 +816,11 @@ after every `CopyBuffer` names the HOST stage and `HOST_READ`, because `ALL_COMM
 the queue and a completed timeline value alone does not make a device write visible to a CPU read. A
 `CopyTexture` or `CopyTextureSubresource` into a staging texture takes the same barrier once after its last region,
 so a staging texture read after its fence has the same HOST dependency.
+An ordinary read-only buffer map may open during a transient copy. On coherent memory both can read
+together. On non-coherent memory the map waits for that CPU copy before invalidating its range.
+If device teardown cancels the wait, the map throws `ObjectDisposedException` before invalidating or
+handing back a pointer.
+An open explicit map still refuses `TryReadBuffer` with `AlreadyMapped`.
 
 **Disposal is one TERMINAL retire per resource.** The single held entry destroys a texture's views inline, then
 its image, then its memory, and never re-retires a child. A destroy that retired another destroy that then freed
@@ -1433,6 +1438,10 @@ of pending clears. Graphics and compute bindings are separate, survive framebuff
 and reset at `Begin`, so state from a prior recording cannot silently supply a forgotten pipeline
 ([#1690](https://github.com/APKiwiOrg/KhaozEngine/issues/1690)).
 
+Both providers check dispatch group counts against the selected physical device's
+`maxComputeWorkGroupCount` before dispatch changes recording state.
+See the [shared dispatch refusal](../KhaozEngine.Gpu/README.md#refusals).
+
 `SetPipeline(null)` and `SetComputePipeline(null)` throw `ArgumentNullException` with `ParamName` equal to `p`
 at the call, before any native command, pass change or bound-state change. Null is not an unbind operation,
 and a refused bind preserves the current pipeline
@@ -1960,31 +1969,50 @@ KhaozEngine.Gpu.Vulkan -> Veldrid*                            (never, asserted t
 ```
 
 The internal headless candidate uses the native GPU domain for buffer and texture transfers,
-samplers, compiled graphics shaders, submission and readback. The candidate uses the
+samplers, compiled graphics and compute programs, submission and readback. It uses the same negative-height
+viewport as the managed provider and reports `ClipSpaceYInverted` as false. The candidate uses the
 SPIR-V entry point emitted by the shader build and preserves the managed float-controls
 policy for precise vertex stages. The shared shader request observer sees bundle payloads and
 refused legacy attempts at candidate factory ingress, so the textured scene's bundle-only guard
 covers both Vulkan providers. See [the native package](../native/README.md#gpu-domain)
 for supported texture formats, validation and runtime requirements.
 
+Headless `Present()` advances the uniform segment and releases retired resources once their
+submissions complete. The next recorded uniform write uses the segment opened by `Present()`.
+The candidate leaves queued setup work alone and returns while GPU work is pending.
+Even when idle, `Present()` checks for device loss and reports it through `Diagnostics.IsDeviceLost`.
+`Present()` throws `ObjectDisposedException` after disposal. Headless `ResizeSwapchain()`
+has no effect, including during teardown.
+
 Compiled compute requests reach the shared native shader contract for payload validation.
 Bindings use logical descriptor sets and slots. Distinct SPIR-V slots can share a reflected
 Metal index. Malformed requests report `ShaderValidationArgumentException` with the relevant
 [shader refusal identifiers](../KhaozEngine.Gpu/README.md#refusals).
-The candidate reports `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` for a well-formed
-request, with its program ID, variant and factory type. Compute capability remains disabled.
+The headless candidate reports `SupportsCompute` and checks the compute entry's local size
+against the program and adapter limits.
+Compute pipelines use the same ordered layout cache as graphics. A compute bind ends any open
+rendering scope. Draws and dispatches order conflicting accesses to resources in their active
+sets. Storage images expose a mip-zero view covering all array layers, including for store-only
+textures. The recording transitions the view to general layout before shader access.
+
+Engine test hosts opt into provider selection before discovery with `KE_VULKAN_TEST_PROVIDER=control`
+or `candidate`. Each value runs in its own process, including the textured golden. The published
+TestKit and application registration use the managed provider by default. See [cross-platform testing](../docs/CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml)
+for the hosted selector, stage checks and receipts.
 
 A candidate write map waits for the staging resource's last submitted use before exposing
 host memory. The wait targets that submission and runs outside the device lock.
+Both Vulkan providers refuse fenced readback on an explicitly mapped staging resource with
+`AlreadyMapped`, the active map mode and requested mode `Read`. Resetting a fence detaches its
+previous target even while that work is pending. Submit requires an unarmed fence. Keep the fence
+unreset while an outstanding read depends on it.
 The managed Vulkan write map has no GPU wait, so callers using it must avoid overlapping
 GPU access themselves.
 
-Candidate graphics resource sets create pooled descriptors for direct uniform and read-only
-structured buffer windows, sampled textures and samplers. A uniform layout's per-draw option
-selects a dynamic descriptor. Layout visibility follows
-the declared graphics stages. Both Vulkan providers report the adapter's per-stage storage
-buffer limit through `GpuCapabilities.MaxFragmentStorageBuffers`. Writable descriptors
-require compute support.
+Candidate resource sets allocate pooled descriptors for uniforms, structured buffer windows,
+sampled and storage textures, and samplers. Layout visibility follows the declared shader stages.
+Both providers report the adapter's per-stage storage buffer limit through
+`GpuCapabilities.MaxFragmentStorageBuffers`.
 
 Candidate graphics pipeline creation checks the compiled program's bindings against the
 declared resource layouts before calling native code. The Vulkan pipeline uses dynamic-rendering
@@ -1996,6 +2024,30 @@ creation queues a transparent black color clear or a zero depth and stencil clea
 entire attachment. Framebuffers use mip zero and layer zero of their attachments. Deferred
 clears fold into dynamic-rendering load operations and an open pass clears its attachments
 in command order. Color attachments can be copied to staging for readback.
+
+The candidate retains textures referenced by an open setup recording. Disposing the texture
+revokes its public handle immediately. The setup recording keeps the image alive until
+a release point collects it after completion. Device teardown releases images in setup
+recordings it never submitted. A device-level buffer update submits its own recording
+and retains its destination through completion. Render3D's shared construction rollback
+drains before releasing resources because the managed Vulkan provider still needs that
+ordering. [Issue #1997](https://github.com/APKiwiOrg/KhaozEngine/issues/1997)
+
+The candidate reads its implemented capabilities and physical storage-buffer byte range
+from the native device. On Vulkan portability-subset adapters, sampler LOD bias is
+available when the device advertises and enables `samplerMipLodBias`. The candidate
+refuses both `ResolveTexture` overloads with `CandidateFeatureUnavailable` and
+provides the feature and device names. Its explicit resolve, shadow map, timestamp
+and pipeline diagnostics capabilities remain unavailable.
+
+The candidate's timestamp pool and command methods, including final-on-End, refuse with
+`GpuTimestampUnsupportedException`. The refusal identifies the backend and operation.
+Graphics and compute pipelines retain their immutable construction witnesses at creation. The
+configuration digest is unavailable because the native ABI exposes only part of the effective
+diagnostic configuration.
+Compiler reads on either pipeline kind refuse with `VulkanFeatureException` and identify
+`BackendUnavailable`, the device and the pipeline handle. Headless settings freeze the capture
+request before device creation. A refused capture request identifies the requested feature.
 
 The candidate generates mip levels for single-sample, non-array 2D color textures with sampled
 image usage. A partial or full chain can use `Sampled`, `GenerateMipmaps` or both. The adapter
@@ -2023,11 +2075,11 @@ the bound stream. Indexed vertex values, after applying the signed base vertex, 
 valid elements in every per-vertex stream. The caller supplies valid indices, including
 indices written by the GPU.
 
-The framebuffer supplies the full viewport and default scissor. Resource set binds are
-deferred until the next draw. An ordinary bind passes a zero offset for each dynamic uniform.
-A nonzero byte offset applies to the set's single dynamic uniform. A transfer into a graphics
-buffer orders the written range after earlier draws on the queue. Geometry buffer, pipeline,
-resource set and framebuffer ownership follows the recording through completion.
+The framebuffer supplies the full viewport and default scissor. Resource sets bind at the next
+draw or dispatch. Each uniform offset includes the frame base and window offset. The declared
+dynamic element also includes the caller's offset. The graphics and compute bind points track
+slot changes independently. Transfers order buffer writes against earlier shader use and
+publish compute results to staging. Resources used by the recording stay alive through completion.
 
 
 See [docs/DEPENDENCY-SEAMS.md](../docs/DEPENDENCY-SEAMS.md), "Out-of-package graphics backends", for the
@@ -2090,11 +2142,11 @@ or if the version check succeeds and the loader lacks `vkCreateInstance`,
 | `VulkanResultException`, `VulkanResultRefusal.NativeCallFailed` | Refuses a Vulkan or allocator call returning an error result. | `Call`, `ResultCode`, `ResultToken` |
 | `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceLost` | Refuses a candidate operation after device loss. | `Call`, `ResultCode` |
 | `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceFaulted` | Refuses a candidate operation when the device cannot proceed. | `Call` |
-| `VulkanResultException`, `VulkanResultRefusal.CompletionFenceArmed` | Refuses reuse of a pending candidate fence. | `Call`, `FenceHandle` |
+| `VulkanResultException`, `VulkanResultRefusal.CompletionFenceArmed` | Refuses a candidate submit that uses an armed completion fence. | `Call`, `FenceHandle` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionWaitInconclusive` | Refuses a candidate drain when the wait was inconclusive. | `Call` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.NativeLibraryUnavailable` | Refuses candidate creation when the shared native asset cannot load, fails ABI negotiation or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CandidateHeadlessOnly` | Refuses candidate windowed creation. | `WindowKind` |
-| `VulkanFeatureException`, `VulkanFeatureRefusal.CandidateFeatureUnavailable` | Refuses an operation or feature outside the candidate's supported profiles. | `FeatureName` |
+| `VulkanFeatureException`, `VulkanFeatureRefusal.CandidateFeatureUnavailable` | Refuses an operation or feature outside the candidate's supported profiles. | `FeatureName`, plus `DeviceName` for resolve |
 | `VulkanValidationException`, `VulkanValidationRefusal.StrictErrorLatched` | Refuses continuing a strict Vulkan run after its first validation error. | `Site`, `Diagnostic`, `MessageId`, `MessageIdName` |
 | `VulkanValidationException`, `VulkanValidationRefusal.MessengerUnavailable` | Refuses validation-enabled CI instance creation without a debug-utils messenger. | `Site` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.LoaderUnavailable` | Refuses native instance creation when the Vulkan loader cannot be resolved. | `LoaderExceptionType`, `Probe` |
@@ -2137,8 +2189,9 @@ Resource ownership, layout declarations, resource sets and framebuffer checks us
 diagnostic members. Swapchain copies use `GpuSwapchainCopyArgumentException` and
 `GpuSwapchainCopyStateException` from that same catalog.
 
-Completed buffer reads report `DifferentDevice` with `ParamName = "staging"` for a buffer owned by
-another device. A copyable swapchain request with a valid destination reports
+Managed Vulkan buffer maps and completed buffer reads report `DifferentDevice` with
+`ParamName = "staging"` for a buffer owned by another device. A disposed staging buffer throws
+`ObjectDisposedException`. A copyable swapchain request with a valid destination reports
 `ForeignBackend` with `ParamName = "commands"` for a foreign command list. Pipeline-layout
 null entries report `MissingResource` with the slot's `ResourceIndex`. Command-list uploads report
 `ForeignBackend` for foreign buffers. A seam-built list missing its staging uploader keeps its plain

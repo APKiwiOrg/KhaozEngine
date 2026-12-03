@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using KhaozEngine.Gui;
 using Xunit;
 
@@ -456,10 +455,28 @@ public sealed class SnapStripMotionTests
     }
 
     [Theory]
-    [MemberData(nameof(InvalidConfigurations))]
+    [InlineData(-1f, 100, 40f, 10f, 0.5f)]
+    [InlineData(float.NaN, 100, 40f, 10f, 0.5f)]
+    [InlineData(float.PositiveInfinity, 100, 40f, 10f, 0.5f)]
+    [InlineData(float.NegativeInfinity, 100, 40f, 10f, 0.5f)]
+    [InlineData(200f, -1, 40f, 10f, 0.5f)]
+    [InlineData(200f, 0, 0f, 0f, 0f)]
+    [InlineData(200f, 100, -1f)]
+    [InlineData(200f, 100, float.NaN)]
+    [InlineData(200f, 100, float.PositiveInfinity)]
+    [InlineData(200f, 100, 40f, -1f)]
+    [InlineData(200f, 100, 40f, float.NaN)]
+    [InlineData(200f, 100, 40f, float.PositiveInfinity)]
+    [InlineData(200f, 100, 40f, 10f, -0.1f)]
+    [InlineData(200f, 100, 40f, 10f, 1.1f)]
+    [InlineData(200f, 100, 40f, 10f, float.NaN)]
+    [InlineData(200f, 100, 40f, 10f, float.PositiveInfinity)]
+    [InlineData(200f, 0, float.MaxValue, float.MaxValue)]
+    [InlineData(200f, 2, float.MaxValue)]
     public void Invalid_configuration_preserves_layout_target_and_motion(float viewportWidth, int itemCount,
-        SnapStripMetrics metrics)
+        float width, float spacing = 0f, float anchor = 0.5f)
     {
+        var metrics = new SnapStripMetrics(width, spacing, anchor);
         var motion = Motion();
         motion.CenterOn(50);
         motion.Advance(0.09f);
@@ -472,28 +489,6 @@ public sealed class SnapStripMotionTests
         motion.Advance(0.045f);
         Assert.Equal(2420f, motion.Offset);
         Assert.False(motion.IsAnimating);
-    }
-
-    public static IEnumerable<object[]> InvalidConfigurations()
-    {
-        yield return new object[] { -1f, 100, new SnapStripMetrics(40f, 10f) };
-        yield return new object[] { float.NaN, 100, new SnapStripMetrics(40f, 10f) };
-        yield return new object[] { float.PositiveInfinity, 100, new SnapStripMetrics(40f, 10f) };
-        yield return new object[] { float.NegativeInfinity, 100, new SnapStripMetrics(40f, 10f) };
-        yield return new object[] { 200f, -1, new SnapStripMetrics(40f, 10f) };
-        yield return new object[] { 200f, 0, default(SnapStripMetrics) };
-        yield return new object[] { 200f, 100, new SnapStripMetrics(-1f) };
-        yield return new object[] { 200f, 100, new SnapStripMetrics(float.NaN) };
-        yield return new object[] { 200f, 100, new SnapStripMetrics(float.PositiveInfinity) };
-        yield return new object[] { 200f, 100, new SnapStripMetrics(40f, -1f) };
-        yield return new object[] { 200f, 100, new SnapStripMetrics(40f, float.NaN) };
-        yield return new object[] { 200f, 100, new SnapStripMetrics(40f, float.PositiveInfinity) };
-        yield return new object[] { 200f, 100, new SnapStripMetrics(40f, 10f, -0.1f) };
-        yield return new object[] { 200f, 100, new SnapStripMetrics(40f, 10f, 1.1f) };
-        yield return new object[] { 200f, 100, new SnapStripMetrics(40f, 10f, float.NaN) };
-        yield return new object[] { 200f, 100, new SnapStripMetrics(40f, 10f, float.PositiveInfinity) };
-        yield return new object[] { 200f, 0, new SnapStripMetrics(float.MaxValue, float.MaxValue) };
-        yield return new object[] { 200f, 2, new SnapStripMetrics(float.MaxValue) };
     }
 
     [Fact]

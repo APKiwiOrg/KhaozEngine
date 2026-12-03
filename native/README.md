@@ -153,7 +153,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version, fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (13), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -203,6 +203,9 @@ opaque 64-bit tokens. They are valid only in the
 creating process.
 The refusal record supplies a reason and, for ownership and kind refusals, the offending
 handle and the expected and actual identifiers. Vulkan call failures carry the function name and result.
+Dynamic-offset alignment and range refusals carry the ring base, range offset, caller offset,
+range length and segment stride in `khaoz_gpu_dynamic_offset_refusal`. Alignment bytes ride
+in the refusal limit. The Vulkan draw path also keeps its original unringed fields.
 The core thread-local error buffer also carries a human-readable diagnostic.
 
 The candidate supports buffer and texture upload, copy, staging map and fenced readback.
@@ -220,6 +223,9 @@ of up to 255 bytes excluding the terminator, and a checked precision flag. SPIR-
 before crossing the ABI. The backend consumes or copies these spans before it returns.
 Compute also carries three positive workgroup dimensions whose product fits in `uint32_t`.
 
+The sized `khaoz_gpu_device_desc_v2` input freezes the uniform frame depth when the device opens.
+The original device descriptor uses three segments.
+
 A binding row carries the logical set and slot, resource kind, visibility and reflected Metal
 namespace and index. Sampled textures and storage textures use separate resource kinds.
 Layout elements carry dynamic-offset eligibility and resource-set bindings carry buffer byte
@@ -227,8 +233,74 @@ windows. Shared validation checks record headers before reading payload fields, 
 payload shape, unique logical slots, resource kinds, stage visibility and workgroup dimensions
 before dispatch. Only MSL payloads require a resource-kind-compatible Metal namespace and a
 unique index within that namespace. The refusal reason identifies the failed check, with field
-meanings documented in `khaoz_gpu.h`. The program handle is written on success. Vulkan currently
-refuses the new typed entries after validation and continues using its existing SPIR-V graphics entry.
+meanings documented in `khaoz_gpu.h`. The program handle is written on success. Vulkan uses the
+typed entry for compute and its existing SPIR-V graphics entry for draws. The compute entry
+matches the named SPIR-V entry and declared local size, then checks the adapter's local size and
+invocation limits before creating the shader module.
+
+The compute pipeline descriptor names a compute program and a borrowed layout span in
+logical set order. The ABI checks the descriptor header, the span and the ownership and kinds
+of each token before backend dispatch. Pipeline creation publishes a compute pipeline token on
+success. The compute bind calls address separate pipeline and set state, with a caller byte
+offset for a dynamic binding and a zero set token for clearing a slot. Dispatch has one sized
+record with three unsigned group counts. Once the backend admits dispatch, the shared entry
+checks X, Y and Z in order against their respective backend limits. Zero is valid. An
+over-limit refusal reports the axis, count and limit. The managed bridge throws
+`ArgumentOutOfRangeException` with `ParamName` equal to `groupCountX`, `groupCountY` or
+`groupCountZ` and `ActualValue` equal to the rejected `uint` count.
+
+The Vulkan candidate reads the limits from the selected physical device. Compute recording
+ends rendering before dispatch. Storage writes and read-only buffer accesses are tracked for
+the sets reachable through the current pipeline layout. A conflicting draw or dispatch emits
+one shader dependency barrier. Image layout transitions cover mip zero and every layer for a
+storage view and the complete view for sampling. Storage alone does not add sampled usage.
+
+`khaoz_gpu_device_describe_v3` fills a sized capability record. It retains the four
+single-sample attachment usage masks and reports the implemented sample counts for each
+format and attachment usage combination. The device-wide mask is the set callers can use
+across the engine's render targets. These masks describe admission. Texture creation still
+checks the requested extent and usage against the adapter. Timestamp valid bits, binary64
+period bits, diagnostics availability and storage texture formats are zero while unavailable.
+The Vulkan candidate advertises compute and completion fences in the feature mask.
+
+`khaoz_gpu_commands_resolve_texture` takes a sized record with same-device source and
+destination texture handles. It resolves color mip zero and layer zero from a multisampled
+render target to a single-sample texture of the same dimensions and format. A
+`preserve_source` value of one preserves every source sample. Zero permits discarding them.
+The shared entry checks the handle kinds, ownership, record header and texture shape
+before dispatch. An unsupported backend refuses after handle admission, before texture shape validation.
+Both entries refuse reentry from a validation sink delivering for the same
+device. The Vulkan candidate reports one sample and refuses explicit resolve.
+
+`khaoz_gpu_timestamp_pool_create` uses a sized descriptor and attaches a fixed-capacity pool to
+its device. `khaoz_gpu_commands_timestamps` selects begin, indexed write, end or final-on-End arm
+in an open recording. The shared entry checks the pool and list owner and the batch's recording
+identity, sequence and final index before recording work. Backends record an armed tail after
+ordinary End finalization and before sealing. An armed or submitted pool retires after GPU
+completion or terminal teardown. Failed or abandoned recordings leave unresolved pools quarantined.
+
+`khaoz_gpu_timestamp_try_resolve` accepts a caller-owned tick span and the same-device fence of
+the submission that ended the batch. Keep the fence live and unreset through resolution. Initialize
+both record headers. A short span is refused before polling. Pending and Invalid write no ticks
+and report zero period. Ready copies the ended batch only, with a zero first tick and positive finite
+nanoseconds per tick encoded as IEEE binary64 bits. Terminal data remains stable until the next
+begin. A busy registry can report Pending without waiting. A published device fault takes
+precedence over contention. Backends recheck loss after polling and before reading ticks.
+
+`khaoz_gpu_device_create_v2` freezes the optional compiler metadata and runtime invocation request
+and the uniform frame depth before opening the selected backend. Its sized
+`khaoz_gpu_device_diagnostic_desc` has a nested legacy descriptor with its own required header.
+`khaoz_gpu_pipeline_read_diagnostics` reads graphics or compute pipeline evidence outside measured
+frames. The shared entry admits up to 1 MiB of bytes, 1 to 64 executables, up to 256 statistics
+per executable, a total no greater than the product of those row limits, 1 to 256 UTF-8 bytes
+per text field, 1 to 16,384 UTF-8 bytes for compiler flags and 1 to 4 enumeration attempts.
+Backends enforce those limits before allocating or filling native arrays. Zero byte capacity
+permits a refusal or a known size query without materializing evidence. A suitable backend
+produces a bounded UTF-8 JSON snapshot with the public `GpuPipelineConstructionIdentity` or
+`GpuPipelineCompilerReport` member names, numeric enum values and detached text. The result
+reports the availability reason, written bytes and required bytes when known. Failed calls and
+unavailable results leave the byte span unchanged. Both query families refuse in the Vulkan
+candidate and publish no corresponding capability.
 
 Texture setup batches initial layout transitions and uploads until the next submit, map or drain.
 Mip generation supports partial or full sampled 2D color chains with one layer and one sample.
@@ -238,18 +310,19 @@ blits each level to the next while preserving level zero and retaining the image
 Each recording tracks layouts by image, aspect, mip and layer and restores resting layouts
 when it ends. Upload storage is reused after the
 completion timeline releases it. Samplers support point and linear filters and use
-anisotropy when it is available. LOD bias is disabled on portability-subset adapters.
+anisotropy when it is available. Portability-subset adapters expose sampler LOD bias when
+they advertise and enable `samplerMipLodBias`.
 Compiled graphics programs supply SPIR-V, entry names, precision flags and reflected
 bindings. The device caches modules by the effective words, entry name and precision.
 Precise shaders require the adapter's binary32 signed-zero, infinity and NaN preservation.
 Creation releases the device mutex for module lookup and driver work. Teardown waits for
 active creation before releasing the module cache.
-Resource layouts cache native descriptor set layouts by descriptor type and graphics
-stage visibility in binding order. Resource sets allocate from shared pools with separate
+Resource layouts cache native descriptor set layouts by descriptor type, shader stage visibility,
+writability and caller-offset policy in binding order. Resource sets allocate from shared pools with separate
 budgets for each descriptor type and set slot. A set owns strong references to its layout
 and resources. Its final reference returns the allocation to the pool, so a recording can
-keep the full set alive through submission retirement. The descriptor profile covers plain
-and dynamic uniform buffers, read-only structured buffers, sampled textures and samplers.
+keep the full set alive through submission retirement. Resource sets support frame-backed
+uniforms, read-only and writable structured buffers, sampled and storage textures, and samplers.
 Graphics pipelines compile from the program's shader modules and entry points. Each ordered
 set layout list shares one pipeline layout. Dynamic rendering takes the color and depth formats
 from the pipeline description, and the driver cache lives in memory for the device's lifetime.
@@ -280,14 +353,18 @@ vertex must address valid elements in each per-vertex stream, even for GPU-writt
 
 A framebuffer bind sets a full viewport and scissor. Draw preparation checks output signatures,
 required resource sets and geometry buffers before recording. It refuses sampling a bound
-framebuffer attachment. Deferred resource set binds emit one zero offset per dynamic uniform
-for an ordinary bind. A nonzero byte offset selects a window within the set's single dynamic
-uniform. Buffer transfers order the written range after earlier graphics reads, including
-vertex and index input. Recordings retain geometry buffers, pipelines, sets and attachments
-through submission completion. Eligible color textures support recorded mipmap generation. Depth
-transfers, multisampling, compute, timestamps and presentation are unavailable.
+framebuffer attachment. Sets bind independently at each bind point. Each uniform offset adds
+the current frame segment base to its resource window. The authored dynamic element also adds
+the caller's offset. Device-level uniform uploads update every segment. A recorded uniform
+write advances the segment after a prior writing submission, with queued transfers ordering
+updates against earlier reads. Recorded uploads target the current segment. Public buffer
+copies use the supplied offsets in the underlying allocation. Shader writes are visible to a later
+staging copy. Recordings retain geometry buffers, pipelines, sets and attachments through submission completion.
+Eligible color textures support recorded mipmap generation. Depth transfers, multisampling,
+timestamps and windowed presentation are unavailable.
 
-Submission and recording operations serialize per device. Every drain flushes pending setup,
+Compute recording holds a per-list lock and releases the device mutex before entering Vulkan.
+The same list lock orders other commands that touch the recording. Every drain flushes pending setup,
 snapshots the submitted timeline and releases the device lock before waiting. The timeout
 bounds waiting for GPU completion and lock admission. Successful drains collect recordings
 through their captured timeline value. Driver submission and destruction run as CPU work
@@ -298,6 +375,12 @@ read leaves its destination untouched.
 The published handle slots keep that metadata readable without locks. Fence polls, fenced texture
 maps and buffer readback only observe completion. Submit, ordinary maps, explicit resource
 disposal and successful drains release completed recordings outside the device lock.
+`khaoz_gpu_device_frame_boundary` polls submitted work, advances the uniform segment and releases
+completed recordings' storage and retired resources. The next uniform write uses the segment opened
+by the boundary. Vulkan's boundary leaves incomplete submissions and
+queued setup alone, without taking the submission lock or waiting on the GPU. It queries the live
+timeline even when caught up so an idle device can observe device loss. A lost device retains work
+for teardown.
 A descriptor free defers while its pool is busy. All release points retry these frees for
 already retired work, and subsequent allocation services the pending frees before using pool capacity.
 Recordings retain their resources through observed completion, including a submission that
@@ -309,9 +392,10 @@ or entry to the next untimed drain releases its native token.
 
 Validation can be off, logging, strict or synchronization validation. The driver callback copies
 diagnostics, and the ABI delivers them outside native locks at blocking call boundaries.
-If a sink is already delivering diagnostics, drains and maps leave messages for a later
+If a sink is already delivering diagnostics, frame boundaries, drains and maps leave messages for a later
 call. A validation sink borrows the message ID, name and UTF-8 text for the duration of delivery. The
 ABI refuses calls into the same device on the delivering thread with `KHAOZ_GPU_REASON_VALIDATION_REENTRY`.
+For the frame boundary, this refusal also applies during final delivery after the device token is detached.
 Calls from a sink defer exit delivery to the next blocking boundary or teardown. Teardown from a sink
 uses the same refusal when the target's delivery is busy. The
 managed candidate logs warnings and errors through the shared pump, which reports a strict

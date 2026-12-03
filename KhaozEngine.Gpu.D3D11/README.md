@@ -307,6 +307,11 @@ of pending clears. Graphics and compute bindings are separate, survive framebuff
 and reset at `Begin`, so state from a prior recording cannot silently supply a forgotten pipeline
 ([#1690](https://github.com/APKiwiOrg/KhaozEngine/issues/1690)).
 
+Both drivers check dispatch group counts against the Direct3D 11 maximum of 65,535 per
+axis before emitting or appending the command.
+[Direct3D 11 dispatch](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-dispatch),
+[shared dispatch refusal](../KhaozEngine.Gpu/README.md#refusals).
+
 `SetPipeline(null)` and `SetComputePipeline(null)` throw `ArgumentNullException` with `ParamName` equal to `p`
 at the call on both the immediate and deferred drivers. The shared recorder checks before emitting or appending
 anything and preserves the current binding. Null is not an unbind operation
@@ -1383,7 +1388,8 @@ after every staging `Map` and after replay, and on `DXGI_ERROR_DEVICE_REMOVED` o
 calls `GetDeviceRemovedReason` immediately, records it with the site, flips the liveness token so every later
 release is a no-op, logs an ERROR line saying what the reason means, and hands the session header a stable token
 plus the site as `deviceLossReason`. It latches exactly once: later sites answer "the device is gone" and change
-nothing, because the first site is the only one near the cause.
+nothing, because the first site is the only one near the cause. If the reason query throws, the latch keeps
+the original loss and logs a warning for the failed query.
 
 An ordinary failure is deliberately NOT a device loss. A latch that fired on every failing `HRESULT` would kill
 the device on a plain `DXGI_ERROR_INVALID_CALL`, after which every release is a no-op and nothing anywhere says
@@ -1462,12 +1468,13 @@ its boundary W5.
   exact defect the design deletes. The ring allocator's `UpdateBuffer` is deliberately NOT a third one: it has
   no boundary of its own to be moved outside the lock, so rather than waiting for a busy segment it defers the
   write to a patch the next frame boundary applies, which is what makes a caller holding the lock legal there
-  instead of refused. The exception is the staging map above: `Map(READ)` on the immediate context is DEFINED
-  to wait until the GPU is done with that resource, which is exactly what makes a readback correct without an
-  explicit drain, and the wait is bounded by the work already submitted against that one resource rather than
-  by a frame. The alternative, mapping with `DO_NOT_WAIT` and spinning outside the lock, trades a bounded wait
+  instead of refused. The exception is the staging map above. A blocking map on the immediate context waits
+  for the GPU's submitted use of that resource. This orders ordinary readback and staging uploads without an
+  explicit drain. Mapping with `DO_NOT_WAIT` and spinning outside the lock trades that resource wait
   for a spin that can starve. `TryReadBuffer` is the non-blocking read and the one place that waits on neither:
-  it TRIES the lock with `Monitor.TryEnter`, polls the completion fence inside it and maps with `DO_NOT_WAIT`,
+  it checks for an open map before trying the immediate-context lock. An open map refuses with
+  `AlreadyMapped`, `Backend` and both map modes. It then tries the lock with `Monitor.TryEnter`,
+  polls the completion fence inside it and maps with `DO_NOT_WAIT`,
   answering `false` at any step that would have waited (`DXGI_ERROR_WAS_STILL_DRAWING` included), then copies
   and unmaps before releasing the lock. It never spins, because the caller polls again on a later frame.
 - The process-wide `GpuDeviceContext._lifecycleGate` is unchanged, and still serializes device creation and
@@ -1488,9 +1495,12 @@ nobody can triage. Shipping it properly is https://github.com/APKiwiOrg/KhaozEng
 recording touches device state by construction and one thread records. That arm narrows the contract rather than
 extending it.
 
-**No open ends left in this contract.** Device-level `UpdateTexture` takes the same short lock as
-`UpdateBuffer`, scoped to the write and never to a frame, and the staging clause is `D3D11StagingAccess`'s. Both
-are stated in the contract above rather than promised.
+Device-level `UpdateTexture` uses `UpdateSubresource` under the submit lock for non-staging textures.
+A staging upload holds the same lock from map through the row copy and unmap, so replay and public map
+operations cannot reach the context during the upload. The upload uses the requested subresource's native
+row pitch and keeps its mapping private. An open public map refuses the upload with `AlreadyMapped` and
+both map modes. A failed upload map or ordinary staging map captures device loss under the context lock
+and delivers its notification after releasing the lock.
 
 ## Design
 
@@ -1540,7 +1550,7 @@ and `AlignmentBytes`. Staging contract refusals use the shared types in `KhaozEn
 | `D3D11CompilerEvidenceStateException`, `D3D11CompilerEvidenceRefusal.ReadProfileMismatch` | Refuses a compiler read using a different fixed evidence profile. | `RequestedProfile`, `RequiredProfile` |
 | `D3D11CompilerEvidenceStateException`, `D3D11CompilerEvidenceRefusal.ReflectionNotCaptured` | Refuses a compiler read without captured reflection for every stage. | `MissingStages` |
 | `D3D11ShaderPlatformException`, `D3D11ShaderPlatformRefusal.FxcUnavailableOnPlatform` | Refuses native FXC validation on a platform without d3dcompiler. | `Compiler`, `RequiredOperatingSystem`, `SupportProbe`, `PortableValidator` |
-| `GpuStagingMapStateException`, `GpuStagingMapRefusal.AlreadyMapped` | A second map of an open resource | `Backend`, `ExistingMode`, `RequestedMode` |
+| `GpuStagingMapStateException`, `GpuStagingMapRefusal.AlreadyMapped` | An attempt to map or read an already mapped staging resource | `Backend`, `ExistingMode`, `RequestedMode` |
 | `GpuStagingMapStateException`, `GpuStagingMapRefusal.NotMapped` | An unmap of a resource without an open mapping | `Backend` |
 | `GpuStagingMapStateException`, `GpuStagingMapRefusal.CompletionNotSignaled` | A fenced read map before completion | `Command` |
 | `GpuStagingMapArgumentException`, `GpuStagingMapRefusal.StagingUsageRequired` | A resource without mappable staging usage | `ParamName` where previously supplied, `Backend`, `ResourceKind`, `RequiredBufferUsage` or `RequiredTextureUsage` |

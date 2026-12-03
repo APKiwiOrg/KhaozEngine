@@ -30,9 +30,9 @@ public sealed partial class Scene3D
         _foliageShadowDraws.RemoveRange(kept, _foliageShadowDraws.Count - kept);
     }
 
-    void UploadFoliageShadowCascades(IGpuCommandList cl)
+    FoliageShadowPreparation? UploadFoliageShadowCascades(IGpuCommandList cl)
     {
-        if (_foliageShadowDraws.Count == 0) return;
+        if (_foliageShadowDraws.Count == 0) return null;
         _foliageShadowRenderer ??= new FoliageShadowRenderer(_gd, _model.ShadowMap, _model.FoliageLayout, _retired);
         bool ordinary = false, anchored = false;
         foreach (var draw in _foliageShadowDraws)
@@ -40,11 +40,11 @@ public sealed partial class Scene3D
             if (draw.Batch.AnchorSet is null) ordinary = true;
             else anchored = true;
         }
-        _foliageShadowRenderer.UploadCascades(cl, _cascadeDepthVps.AsSpan(0, _cascadeCount),
+        return _foliageShadowRenderer.UploadCascades(cl, _cascadeDepthVps.AsSpan(0, _cascadeCount),
             _currentFrameView.ViewProjection, _frameOrigin, ordinary, anchored ? _model.PreparedAnchorLayout : null);
     }
 
-    void DrawFoliageShadowCascade(IGpuCommandList cl, int cascade)
+    void DrawFoliageShadowCascade(IGpuCommandList cl, int cascade, FoliageShadowPreparation? preparation)
     {
         using var pass = ProfilePass(cl, "shadow.cascade.foliage", cascade,
             executed: _foliageShadowDraws.Count > 0);
@@ -58,11 +58,11 @@ public sealed partial class Scene3D
             if (draw.Batch.AnchorSet is { } anchor)
                 _foliageShadowRenderer!.DrawPrepared(cl, cascade, mesh.Vb, mesh.Ib, mesh.IndexCount, mesh.IndexFormat,
                     draw.Batch.Buffer, (uint)draw.Patch.Start, (uint)draw.Count, _model.FoliageSet, (uint)draw.UniformSlot,
-                    mesh.CutsOutShadow ? mesh.ShadowCutoutSet : null, anchor, _model.PreparedAnchorLayout);
+                    mesh.CutsOutShadow ? mesh.ShadowCutoutSet : null, anchor, preparation);
             else
                 _foliageShadowRenderer!.Draw(cl, cascade, mesh.Vb, mesh.Ib, mesh.IndexCount, mesh.IndexFormat,
                     draw.Batch.Buffer, (uint)draw.Patch.Start, (uint)draw.Count, _model.FoliageSet, (uint)draw.UniformSlot,
-                    mesh.CutsOutShadow ? mesh.ShadowCutoutSet : null);
+                    mesh.CutsOutShadow ? mesh.ShadowCutoutSet : null, preparation);
             FoliageShadowDrawCalls++;
             CountMeshDraw(mesh.IndexCount, (uint)draw.Count);
         }

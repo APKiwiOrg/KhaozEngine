@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gui;
 using KhaozEngine.Primitives;
@@ -8,9 +10,10 @@ namespace KhaozEngine.Tests.Gui
 {
     public class SnapStripGeometryTests
     {
-        public static TheoryData<float, float, Rect, int, float, Rect, (Vector2 Point, int Index)[]> PlacementCases => new()
+        static readonly Dictionary<string, (float Width, float Spacing, Rect Bounds, int Index, float Offset,
+            Rect ExpectedBounds, (Vector2 Point, int Index)[] Hits)> Placements = new()
         {
-            {
+            ["whole pixels"] = (
                 40f, 10f, new(100f, 200f, 200f, 80f), 50, 2420f, new(180f, 200f, 40f, 80f),
                 [
                     (new(200f, 240f), 50),
@@ -21,18 +24,20 @@ namespace KhaozEngine.Tests.Gui
                     (new(220f, 240f), -1),
                     (new(99f, 240f), -1),
                 ]
-            },
-            {
+            ),
+            ["fractional pixels"] = (
                 0.1f, 0.2f, new(100f, 200f, 10f, 80f), 2, 0f, new(100.6f, 200f, 0.1f, 80f),
                 [(new(100.6f, 240f), 2), (new(100.7f, 240f), -1)]
-            },
+            ),
         };
+
+        public static IEnumerable<object[]> PlacementCases() => Placements.Keys.Select(name => new object[] { name });
 
         [Theory]
         [MemberData(nameof(PlacementCases))]
-        public void Placed_rectangles_preserve_half_open_point_hits(float width, float spacing, Rect bounds,
-            int index, float offset, Rect expectedBounds, (Vector2 Point, int Index)[] hits)
+        public void Placed_rectangles_preserve_half_open_point_hits(string placement)
         {
+            var (width, spacing, bounds, index, offset, expectedBounds, hits) = Placements[placement];
             var metrics = new SnapStripMetrics(width, spacing);
             Assert.Equal(expectedBounds, SnapStripGeometry.ItemBounds(bounds, index, offset, 100, metrics));
             Assert.NotEmpty(hits);

@@ -108,9 +108,7 @@ internal sealed class ModelMotionResources : IDisposable
     /// <summary>ModelCpuSkinnedMotionVert with ModelDissolveMotionFrag.</summary>
     internal IGpuShaderSet CpuSkinnedDissolveShaders => _cpuSkinnedDissolve ??= _gd.Factory.CreateShaders(_modelPrograms.Get("model.cpu-skinned-dissolve-motion"));
 
-    /// <summary>FoliageMotionVert with ModelMotionFrag.</summary>
-    internal IGpuShaderSet FoliageShaders => _foliage ??= _gd.Factory.CreateShadersFromSpirv(
-        ShaderSources.FoliageMotionVert, ShaderSources.ModelMotionFrag);
+    internal IGpuShaderSet FoliageShaders => _foliage ??= _gd.Factory.CreateShaders(_modelPrograms.Get("foliage.lit-motion"));
 
     internal IGpuShaderSet SplatShaders =>
         _splat ??= _gd.Factory.CreateShaders(_modelPrograms.Get("ground.splat-motion"));

@@ -92,7 +92,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_framebuffer_create(khaoz_gpu_handle owner, con
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                                              khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto&, auto&) { require_recording(owner, commands); });
+    return with_commands({owner, commands}, refusal, [&](auto&, auto&) { require_recording(owner, commands); });
 }
 
 // The ABI checks the fixed-width handles against their kinds and owner.
@@ -102,7 +102,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_framebuffer(khaoz_gpu_handle owne
                                                            const khaoz_gpu_attachment_store_desc* stores,
                                                            khaoz_gpu_refusal* refusal) {
     // NOLINTEND(bugprone-easily-swappable-parameters)
-    return with_device(owner, refusal, [&](auto&, auto&) {
+    return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, commands);
         const auto target = registry().get<framebuffer>(owner, id, KHAOZ_GPU_KIND_FRAMEBUFFER);
         attachment_stores actions{};
@@ -122,7 +122,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_framebuffer(khaoz_gpu_handle owne
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_clear_color(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                                        const khaoz_gpu_color_clear_desc* clear,
                                                        khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto&, auto&) {
+    return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, commands);
         work->clear_color(descriptor(clear));
     });
@@ -132,7 +132,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_clear_color(khaoz_gpu_handle owner, k
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_clear_depth(khaoz_gpu_handle owner, khaoz_gpu_handle commands, float depth,
                                                        khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto&, auto&) {
+    return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, commands);
         work->clear_depth(depth);
     });

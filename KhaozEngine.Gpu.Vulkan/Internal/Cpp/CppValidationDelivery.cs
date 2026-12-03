@@ -14,6 +14,7 @@ internal sealed unsafe class CppValidationDelivery : IDisposable
     {
         _pump = new VulkanValidationPump(mode);
         _context = GCHandle.Alloc(_pump);
+        _pump.ObserveForTests(managed: false);
     }
 
     internal void Attach(ref khaoz_gpu_device_desc description)
@@ -24,11 +25,14 @@ internal sealed unsafe class CppValidationDelivery : IDisposable
 
     internal void ThrowIfLatched(string site) => _pump.ThrowIfLatched(site);
 
+    internal VulkanTestAudit.Scope AuditScope() => VulkanTestAudit.WithPump(_pump);
+
     internal int ErrorCount => _pump.ErrorCount;
 
     public void Dispose()
     {
         if (_context.IsAllocated) _context.Free();
+        _pump.CloseForTests();
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

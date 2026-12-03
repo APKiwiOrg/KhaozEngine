@@ -22,7 +22,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_fence_create(khaoz_gpu_handle owner, khaoz_gpu
 
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_begin(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                  khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto& lock) {
+    return with_commands({owner, id}, refusal, [&](auto& device, auto& lock) {
         std::shared_ptr<recording> previous;
         {
             const auto list = commands_for(owner, id);
@@ -40,7 +40,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_begin(khaoz_gpu_handle owner, khaoz_g
 
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_end(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto& lock) {
+    return with_commands({owner, id}, refusal, [&](auto& device, auto& lock) {
         auto list = commands_for(owner, id);
         if (list->sealed) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_ALREADY_SEALED, "The command list is already sealed",
@@ -67,7 +67,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_end(khaoz_gpu_handle owner, khaoz_gpu
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_update_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle list,
                                                          khaoz_gpu_handle id, uint32_t offset, const void* data,
                                                          uint32_t length, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto&, auto&) {
+    return with_commands({owner, list}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, list);
         auto target = buffer_for(owner, id);
         require_data(data, length);
@@ -84,7 +84,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_buffer(khaoz_gpu_handle owner, k
                                                        khaoz_gpu_handle source_id, uint32_t source_offset,
                                                        khaoz_gpu_handle target_id, uint32_t target_offset,
                                                        uint32_t length, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto&, auto&) {
+    return with_commands({owner, list}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, list);
         auto source = buffer_for(owner, source_id);
         auto target = buffer_for(owner, target_id);
@@ -108,7 +108,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_buffer(khaoz_gpu_handle owner, k
 
 khaoz_status KHAOZ_CALL khaoz_gpu_submit(khaoz_gpu_handle owner, khaoz_gpu_handle id, const khaoz_gpu_handle* fences,
                                          uint32_t fence_count, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto& lock) {
+    return with_commands({owner, id}, refusal, [&](auto& device, auto& lock) {
         auto list = commands_for(owner, id);
         if (!list->sealed || list->active == nullptr) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_SEALED, "Submit requires a sealed command list",
@@ -131,7 +131,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_submit(khaoz_gpu_handle owner, khaoz_gpu_handl
             completions.push_back(std::move(completion));
         }
 
-        const uint64_t value = device.submit(list->active);
+        const uint64_t value = device.submit_list(list->active);
         for (const auto& completion : completions)
             completion->completion = value;
         list->active.reset();
@@ -161,11 +161,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_fence_signaled(khaoz_gpu_handle owner, khaoz_g
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_fence_reset(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto&) {
+    return with_device(owner, refusal, [&](auto&, auto&) {
         auto completion = fence_for(owner, id);
-        if (completion->completion != 0 && completion->completion > device.poll()) {
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_FENCE_BUSY, "The fence is still pending", id);
-        }
         completion->completion = 0;
     });
 }

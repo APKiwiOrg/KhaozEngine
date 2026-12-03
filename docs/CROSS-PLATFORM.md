@@ -543,10 +543,48 @@ for the same pull request. A rerun uses its own group, and each main push has a 
 The Sunday 18:00 UTC schedule still runs all backends in full, including both Vulkan validation
 tiers. The matrix reports its own result independently of Product CI.
 
+For Vulkan comparison, set `vulkanImplementation` to `control`, `candidate` or `both`.
+The default is `control`. Pushes, pull requests and the schedule use the managed control.
+Set `legs=vulkan-native` for a control-only dispatch with comparison evidence. An all-leg
+control dispatch keeps the stock setup. Dispatch comparisons pin the same lavapipe packages and adapter in both implementations.
+They run in separate processes against the `vulkan-native` goldens and each gets the strict
+shards and the sync subset. Candidate comparisons require a verified Product CI native stage
+for the committed native inputs. Golden bakes use the control.
+
+The `vulkan-suite-*` artifacts separate the setup probe from the suite. Executed GPU results name
+their test process and must match that process's provider, device and native library proof. The
+audit redirects Vulkan library resolution and preserves Shaderc's normal resolution. It records
+each instance's validation layer and synchronization feature, the device's driver version and
+the active validation messenger's mode and subscription masks. The receipt matches each suite
+pump to its messenger, instance and devices through teardown. The messenger must subscribe to
+error severity and validation message type. Deliberate support probes, pre-device creation
+refusals and validation fixtures are reported separately. A logical device created under a pre-device refusal
+fails the receipt, so that purpose cannot hide a suite device. Callback totals come from the pumps. Console lines remain available
+for diagnosis.
+
+Discovery records each assembly, test method, full xUnit name and VSTest case ID before execution.
+The receipt matches those fields against the TRX and requires distinct execution IDs. Theories
+use serializable discovery arguments, including stable case names for fixtures built during execution.
+The WorldMap GUI consumer tests use stock registration in both arms and the receipt lists them as
+control-only. The comparison roster names required GPU facts and exact assembly, method and
+reason triples for permitted skips, including the candidate's 4x MSAA skips. A filed control
+validation finding is reported against its issue only for the named test and VUID within the recorded
+count limit. An unrecognized skip, a missing host proof, a validation tier mismatch or an incomplete
+census fails the receipt and the shard check. The failed test boundary preserves typed refusals
+through exception wrappers and MapEditor render results. Each candidate failure records its first
+typed refusal and wrapper chain. The roster uses the first producer after skipping declared
+shared shader helpers in the captured caller chain. Ordered rules match the operation, reason,
+feature and producer to a parity family and owner. The receipt counts both and lists failures
+with no match as unattributed. Attribution leaves test and validation outcomes intact.
+
+Comparison discovery and execution omit `VulkanFixture=Required` cases. Their separate fixture
+jobs retain those tests. Only the full candidate dispatch runs the additional fixture-free native contracts. Their discovery
+and results have a separate receipt. A `renderTestFilter` dispatch omits those contracts.
+
 For diagnosis, a dispatch may set `renderTestFilter` to a vstest filter. That targets only
 `KhaozEngine.Render.Tests` on the selected native legs while retaining their compiler and validation steps.
 Filtered dispatches retain detailed output from passing tests on every leg in the
-`filtered-render-measurements-<backend>` artifact, so per-device figures remain available on Windows too.
+`filtered-render-measurements-<backend>` artifact, with the provider suffix on Vulkan comparisons, so per-device figures remain available on Windows too.
 Leave it empty for release verification and the standard full-suite policy. The filter is passed through
 a quoted environment value, never interpolated into shell source.
 
@@ -1299,20 +1337,31 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   dissolve keeps its complement interpolant live before any cutout or interior-cut inputs.
   `D3D11FxcValidationTests` checks the compiled shadow programs' input signatures in HLSL and DXBC.
   [Slang varying rules](SHADERS.md#direct3d-11-varyings) describe the required declaration order.
-- **Opaque foliage FXC fixtures stay tied to current source.** The four `FoliageOpaque` fragment variants
-  retain hosted Windows disassembly and GLSL pins under `Fixtures/foliage-opaque-dxbc`. Dispatch
-  `cross-platform-gpu` on the source branch with `legs=direct3d11-native`, `tier=push`, `bake=false` and
-  `renderTestFilter=FullyQualifiedName~DumpFoliageOpaqueDisassembly` to arm its Windows-only dump.
-  The deliberate dump failure prints numbered `FOLIAGEDXBC` lines and `FOLIAGEDXBCSOURCE` hashes.
-  Import contiguous lines with carriage returns removed and the terminal newline retained, then validate
-  on the final commit with the dump disarmed. Windows compares every frozen listing with current FXC
-  output exactly. Existing temporal DXBC fixtures keep their empty stale-source allowance.
+- **The opaque foliage FXC capture uses the shipped bundle.** Dispatch `cross-platform-gpu` on the
+  source branch with `legs=direct3d11-native`, `tier=push`, `bake=false`, `dumpDxbc=false` and
+  `renderTestFilter=FullyQualifiedName~DumpFoliageOpaqueDisassembly`. The dump deliberately fails
+  after writing the `foliage-dxbc-direct3d11-native` artifact. It includes the actual FXC linkage and
+  pixel costs of all 37 foliage keys, plus full numbered pixel listings for the 16 opaque keys.
+  Require the complete marker, match the entry names and HLSL hashes to the embedded bundle, and
+  import contiguous listing lines with the terminal newline retained. Run
+  `FoliageOpaqueDxbcFixtureTests` on Windows with the dump disarmed to compare the exact listings.
+  The [bundled fixtures](../KhaozEngine.Render.Tests/Fixtures/foliage-opaque-dxbc/bundled/) come from
+  [Windows FXC run 46733168373](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/46733168373)
+  on commit `a7d8a3fac`, captured by FXC 10.1 on `windows-2025-vs2026` image `20261123.321.1`.
+  The [archive](../KhaozEngine.Render.Tests/Fixtures/foliage-opaque-dxbc/archive/) retains the four
+  historical GLSL listings and source pins from
+  [Windows FXC run 42442873750, job 128615660172](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/42442873750/job/128615660172),
+  captured by FXC 10.1 on `windows-2025-vs2026` image `20261103.298.1`.
+  Existing temporal DXBC fixtures keep their empty stale-source allowance.
 - **Emitted MSL ends the fragment at a discard.** GLSL's `discard` terminates the invocation, but SPIRV-Cross
   emits a bare `discard_fragment()`, and the rest of `main0` kept running on the discarded fragment. Once a
   shader grew, discarded pixels held stale memory in every colour attachment on Apple GPUs, with Metal shader
-  validation clean, and the failures moved with unrelated code (issue #1411). `MslDiscardTermination` returns
-  at each discard in the entry point, `MslCrossCompilePin.DiscardHandling` keeps cached emissions apart, and
-  `MslDiscardTerminationTests` pins that no shipped program discards from a helper function, which cannot return.
+  validation clean, and the failures moved with unrelated code (issue #1411). `MslDiscardTermination` adds an
+  entry-point return on the GLSL path, and `MslCrossCompilePin.DiscardHandling` keeps cached emissions apart.
+  Bundled Slang fragments discard in the entry and immediately return zero for every target. Helpers report a
+  rejection to the entry. `MslDiscardTerminationTests` checks every Render3D fragment variant against an
+  independent roster, including routes with zero discards. It also checks that the pulled point shadow shader
+  exits its entry at every discard.
 - **Sampling textures in binding order is retired.** Native Metal authors resource indices through
   `MslIndexRemap`. The higher-binding-first conditional pixel-readback case in
   `MetalConditionalTextureOrderGpuTests` verifies both runtime branches. Samples can be conditional
@@ -1418,9 +1467,8 @@ This release delivers the **verification mechanism**, not a finished cross-platf
    was never verified, and `OpenGL` is a RETIRED `GpuBackendKind` member since `18.0.0`: the token still parses,
    so a script that sets `KE_GRAPHICS_BACKEND=gl` keeps working, and it runs the platform's own default and
    warns. No `.opengl` golden family exists and none ever will.
-   (Clip-space-Y is not a baked Metal assumption: `GpuClip` derives the clip-Y sign
-   from `GpuCapabilities`, identity on Metal / D3D11 and flipped on Vulkan. The Vulkan path is verified in
-   CI against lavapipe (goldens committed) but not yet on real Vulkan hardware.)
+   (Clip-space Y is not a baked Metal assumption. `GpuClip` derives the clip-Y sign from `GpuCapabilities`,
+   and every current backend reports upright clip Y, Vulkan through a negative-height viewport.)
 3. **Deferred port-hardening.** Two items are scoped but not yet built: GPU device-lost / device-removed
    handling (recreate the device + resources on a lost swapchain) and a central `Platform` OS-info seam
    (one place that answers OS / RID / capability questions).

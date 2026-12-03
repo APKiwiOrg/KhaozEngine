@@ -81,10 +81,11 @@ adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate) {
     api.vkGetPhysicalDeviceQueueFamilyProperties(candidate, &count, queues.data());
     queues.resize(count);
     const auto graphics = std::ranges::find_if(queues, [](const auto& family) {
-        return family.queueCount != 0 && (family.queueFlags & gpu::abi_u32(VK_QUEUE_GRAPHICS_BIT)) != 0;
+        constexpr VkQueueFlags required = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+        return family.queueCount != 0 && (family.queueFlags & required) == required;
     });
     if (graphics == queues.end()) {
-        result.rejection = "A graphics queue is required";
+        result.rejection = "A queue supporting graphics and compute is required";
         return result;
     }
     result.queue_family = static_cast<uint32_t>(graphics - queues.begin());
@@ -103,6 +104,12 @@ adapter inspect(const VolkInstanceTable& api, VkPhysicalDevice candidate) {
         extended.pNext = &portability;
         api.vkGetPhysicalDeviceProperties2(candidate, &extended);
         result.vertex_stride_alignment = std::max(portability.min_vertex_input_binding_stride_alignment, 1u);
+
+        portability_subset_features portability_features;
+        auto features = info<VkPhysicalDeviceFeatures2>(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
+        features.pNext = &portability_features;
+        api.vkGetPhysicalDeviceFeatures2(candidate, &features);
+        result.portability_sampler_lod_bias = portability_features.samplerMipLodBias != VK_FALSE;
     }
     return result;
 }

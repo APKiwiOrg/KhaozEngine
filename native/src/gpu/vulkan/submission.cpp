@@ -182,12 +182,7 @@ bool device::drain(submission_admission admission, uint64_t timeout_ns) {
     require_live();
 
     const bool unbounded = timeout_ns == std::numeric_limits<uint64_t>::max();
-    std::shared_lock lifetime(query_and_drain_lifetime_, std::defer_lock);
-    if (unbounded) {
-        lifetime.lock();
-    } else if (!lifetime.try_lock()) {
-        return false;
-    }
+    const active_operation lifetime{*this, admission.state};
     detach_texture_setup();
     admission.state.unlock();
     if (!flush_detached_texture_setup(unbounded ? gate_access::blocking : gate_access::bounded))
@@ -205,7 +200,7 @@ bool device::drain(submission_admission admission, uint64_t timeout_ns) {
 
 void* device::map_staging(submission_admission admission, std::shared_ptr<buffer> target, staging_map_request request) {
     constexpr auto forever = std::numeric_limits<uint64_t>::max();
-    const active_operation active{*this};
+    const active_operation active{*this, admission.state};
     auto lease = std::move(target);
     try {
         require_map_closed(lease->mapping_mode(), {request.id, request.mode});
@@ -270,7 +265,7 @@ void device::observe_completion(uint64_t through) noexcept {
 
 void device::release_completed(device_state_lock& lock, uint64_t cutoff, std::optional<khaoz_gpu_handle> disposed,
                                std::shared_ptr<const void> accepted) {
-    const active_operation active{*this};
+    const active_operation active{*this, lock};
     auto child = disposed ? gpu::registry().remove(token_, *disposed) : std::shared_ptr<void>{};
     lock.unlock();
     retire_recordings(cutoff);

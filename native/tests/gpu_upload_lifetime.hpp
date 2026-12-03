@@ -37,18 +37,25 @@ class upload_lifetime {
         }
     }
 
+    void finish_update() noexcept { submitter_ = {}; }
+
     void destroy_pool(VkCommandPool pool) {
-        if (state.pool_live && pool == pool_) {
+        if (pool == pool_) {
+            ++state.pool_destroys;
             state.pool_live = false;
             state.released_by_submitter = submitter_ == std::this_thread::get_id();
         }
     }
 
     void destroy_buffer(VkBuffer buffer) {
-        if (buffer == staging_)
+        if (buffer == staging_) {
+            ++state.staging_destroys;
             state.staging_live = false;
-        if (buffer == target_)
+        }
+        if (buffer == target_) {
+            ++state.target_destroys;
             state.target_live = false;
+        }
     }
 
     VkResult result{VK_SUCCESS};

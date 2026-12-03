@@ -17,13 +17,17 @@ class wait_control {
     wait_control(const wait_control&) = delete;
     wait_control& operator=(const wait_control&) = delete;
 
-    void invoke(gpu_fixture_command command) const {
+    using command_handler = void (*)(gpu_fixture_command);
+
+    command_handler controller() const {
         // POSIX defines dlsym conversion to the named function's declared type.
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        const auto control = reinterpret_cast<void (*)(gpu_fixture_command)>(dlsym(module_, "gpu_fixture_control"));
+        const auto control = reinterpret_cast<command_handler>(dlsym(module_, "gpu_fixture_control"));
         REQUIRE(control != nullptr);
-        control(command);
+        return control;
     }
+
+    void invoke(gpu_fixture_command command) const { controller()(command); }
 
     gpu_fixture_pipeline_info pipeline_info() const {
         return observe<gpu_fixture_pipeline_info>("gpu_fixture_last_pipeline");

@@ -7,6 +7,9 @@ target_compile_definitions(khaoz_native_gpu_deps PUBLIC
     VK_NO_PROTOTYPES VMA_STATIC_VULKAN_FUNCTIONS=0 VMA_DYNAMIC_VULKAN_FUNCTIONS=1)
 target_link_libraries(khaoz_native_gpu_deps PUBLIC ${CMAKE_DL_LIBS})
 target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
+target_sources(khaoz_native PRIVATE vulkan/device_activity.cpp)
+target_include_directories(khaoz_native PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(khaoz_native PRIVATE khaoz_native_warnings)
 target_sources(khaoz_native_objects PRIVATE
     shader_api.cpp compute_api.cpp frame_boundary_api.cpp capability_api.cpp resolve_api.cpp
     timestamp_api.cpp diagnostics_api.cpp
@@ -25,7 +28,7 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/pipeline_diagnostics.cpp vulkan/pipeline_diagnostic_json.cpp)
 
 if(BUILD_TESTING)
-    target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
+    target_sources(khaoz_native_tests PRIVATE vulkan/device_activity.cpp ../../tests/test_gpu_descriptor_retention.cpp
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp
         ../../tests/test_gpu_frame_boundary.cpp ../../tests/test_gpu_capability_contract.cpp
         ../../tests/test_gpu_query_contract.cpp)
@@ -111,12 +114,16 @@ if(BUILD_TESTING)
     endif()
 
     function(add_gpu_case name group case)
+        set(test_target khaoz_native_gpu_tests)
+        if(ARGC GREATER 3)
+            set(test_target "${ARGV3}")
+        endif()
         set(portable)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT group STREQUAL "Abi")
             set(portable PORTABLE "${portable_ctest}")
         endif()
 
-        khaoz_add_doctest("${name}" 1 TARGET khaoz_native_gpu_tests ${portable}
+        khaoz_add_doctest("${name}" 1 TARGET "${test_target}" ${portable}
             --case-sensitive=true "--test-suite=Gpu${group}" "--test-case=${case}")
         if(group STREQUAL "Abi")
             set_tests_properties("${name}" PROPERTIES ENVIRONMENT
@@ -167,6 +174,11 @@ if(BUILD_TESTING)
         ShaderProgramCreatesModulesAndRetainsDeviceOwnership GraphicsResourceSetWritesBufferImageAndSamplerDescriptors
         GraphicsLayoutRefusesWritableKinds GraphicsLayoutRefusesComputeVisibility)
     if(UNIX)
+        target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_activity.cpp)
+        target_include_directories(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+        target_compile_definitions(khaoz_native_tests PRIVATE KHAOZ_GPU_ACTIVITY_TEST)
+        add_gpu_case(gpu.Wait.BoundedCallsCompleteInsidePeerRelease Wait BoundedCallsCompleteInsidePeerRelease khaoz_native_tests)
+        add_gpu_case(gpu.Wait.TeardownWaitsForRejectedUploadCleanup Wait TeardownWaitsForRejectedUploadCleanup khaoz_native_tests)
         target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp ../../tests/test_gpu_wait_admission.cpp
             ../../tests/test_gpu_submission_rejection.cpp)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
@@ -207,7 +219,6 @@ if(BUILD_TESTING)
             OrdinaryMapReturnsWhileALaterSubmitHoldsTheDevice
             RejectedUploadRetriesReleaseEachRecording
             FiniteRetirementLeavesALaterRejectionToItsSubmitter
-            TeardownWaitsForRejectedUploadCleanup
             FencedTextureMapWinsWhileOrdinaryMapFlushesSetup RevokedTextureMapReleasesItsStagingLeaseOutsideTheDeviceGate
             EarlierCompletionRemainsReadableWhileTheDriverAdmitsAnIndependentSubmit
             TimestampPollDefersPendingValidationDelivery TimestampTailFollowsFinalizationAndHostAvailabilityFollowsDeviceIdle

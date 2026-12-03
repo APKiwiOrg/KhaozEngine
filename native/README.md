@@ -33,6 +33,10 @@ KE_NATIVE_TESTS=1 dotnet test KhaozEngine.Native.Tests -c Release --filter Categ
   -p:KhaozNativeLibPath="$native_build" -p:KhaozNativeFixturePath="$native_build"
 ```
 
+The portable Linux GPU tests use both the shared-library runner and the object-linked
+native test runner. Only the latter compiles the activity scheduling probes used to
+park a release and observe teardown entering its wait.
+
 The `linux-x64-asan` preset enables AddressSanitizer and UndefinedBehaviorSanitizer. Builds use
 vendored sources from the checkout. See [Native third-party dependencies](third_party/README.md)
 for the offline hash check and explicit refresh command. A selected domain can list its manylinux
@@ -290,12 +294,17 @@ Polling or waiting marks accepted values completed only through the published cu
 At retirement admission, the completed cutoff identifies a fixed prefix of accepted values.
 Any release point may remove members of this prefix under the retirement gate. A retry can
 reuse only an unpublished value beyond the cutoff. Retirement releases recordings outside
-the gates under the activity lease. Teardown releases the remainder after quiescing callers
-and establishing idle or device loss. Timestamp polls and drains use shared lifetime
-leases. Only teardown takes exclusive ownership, after closing admission. These leases
-let a bounded call leave without waiting to notify a condition variable. Teardown waits
-on a condition variable for the remaining counted operations. Native wait observation
-uses condition variables to preserve the Windows runtime import floor.
+the gates under the activity lease. A single lock-free word holds the activity count
+and the closing bit.
+Timestamp calls and frame boundaries increment it only while admission is open. Drains
+retain their lease under the state gate at admission. A caller already holding that gate
+can transfer protection to a cleanup lease before unlocking it. Open-device release is
+one atomic decrement. Teardown closes admission and establishes idle or device loss
+before waiting for the count. An inconclusive idle result reopens admission without
+changing the count. Only the last release during close locks the condition variable's
+mutex to wake teardown. The condition variable preserves the Windows runtime import
+floor. Teardown drops the state gate before waiting and rechecks the count under that
+gate before detaching children and releasing the remaining resources.
 
 On MoltenVK an unbounded drain covering timestamp work waits with `vkDeviceWaitIdle` to
 include host query publication. Successful drains collect recordings through their captured

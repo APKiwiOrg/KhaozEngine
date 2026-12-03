@@ -55,7 +55,9 @@ geometry_lifetime_observer geometry_observer;
 khaoz::gpu::test::transfer_source_observer transfer_source;
 khaoz::gpu::test::upload_lifetime upload;
 bool update_returned{};
-bool idle_returned{};
+std::thread::id teardown_thread;
+bool retirement_entered{};
+bool permit_retirement{};
 bool lose_submit{};
 std::atomic_bool lose_counter{};
 bool fail_idle{};
@@ -245,8 +247,6 @@ VKAPI_ATTR VkResult VKAPI_CALL idle(VkDevice device) {
     if (status == VK_SUCCESS) {
         std::lock_guard lock(control);
         timestamps.idle();
-        idle_returned = true;
-        changed.notify_all();
     }
     return status;
 }
@@ -256,6 +256,11 @@ VKAPI_ATTR void VKAPI_CALL destroy(VkDevice device, const VkAllocationCallbacks*
         find<PFN_vkDestroySemaphore>(device, "vkDestroySemaphore")(device, semaphore, nullptr);
     gates.clear();
     find<PFN_vkDestroyDevice>(device, "vkDestroyDevice")(device, allocator);
+    {
+        const std::lock_guard lock(control);
+        ++upload.state.device_destroys;
+        teardown_thread = {};
+    }
     held_device = VK_NULL_HANDLE;
     released = 0;
     last_completion = {};
@@ -762,12 +767,19 @@ VKAPI_ATTR void VKAPI_CALL bind_index_buffer(VkCommandBuffer command, VkBuffer b
 VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, const VkAllocationCallbacks* allocator) {
     {
         std::unique_lock lock(control);
+        if (std::this_thread::get_id() == teardown_thread && !retirement_entered) {
+            retirement_entered = true;
+            upload.state.released_before_retirement = upload.state.pool_destroys == 1 &&
+                                                      upload.state.staging_destroys == 1 &&
+                                                      upload.state.target_destroys == 1;
+            changed.notify_all();
+            changed.wait(lock, [] { return permit_retirement; });
+        }
         if (hold_buffer_destroy && !buffer_destroy_entered) {
             buffer_destroy_entered = true;
             changed.notify_all();
             changed.wait(lock, [] { return !hold_buffer_destroy; });
         }
-        upload.destroy_buffer(buffer);
         transfer_source.destroy(buffer);
         if (buffer == geometry_observer.vertex)
             geometry_observer.lifetime.vertex_live = false;
@@ -775,6 +787,8 @@ VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, cons
             geometry_observer.lifetime.index_live = false;
     }
     find<PFN_vkDestroyBuffer>(device, "vkDestroyBuffer")(device, buffer, allocator);
+    std::lock_guard lock(control);
+    upload.destroy_buffer(buffer);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL create_command_pool(VkDevice device, const VkCommandPoolCreateInfo* desc,
@@ -789,11 +803,9 @@ VKAPI_ATTR VkResult VKAPI_CALL create_command_pool(VkDevice device, const VkComm
 
 VKAPI_ATTR void VKAPI_CALL destroy_command_pool(VkDevice device, VkCommandPool pool,
                                                 const VkAllocationCallbacks* allocator) {
-    {
-        std::lock_guard lock(control);
-        upload.destroy_pool(pool);
-    }
     find<PFN_vkDestroyCommandPool>(device, "vkDestroyCommandPool")(device, pool, allocator);
+    std::lock_guard lock(control);
+    upload.destroy_pool(pool);
 }
 
 void require_fixture_device(VkDevice device) {
@@ -928,11 +940,23 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::fail_next_idle:
         fail_idle = true;
         break;
-    case gpu_fixture_command::await_idle_return:
-        changed.wait(lock, [] { return idle_returned; });
+    case gpu_fixture_command::watch_teardown:
+        teardown_thread = std::this_thread::get_id();
+        retirement_entered = false;
+        permit_retirement = false;
+        break;
+    case gpu_fixture_command::teardown_waiting:
+        upload.state.teardown_waited = true;
+        changed.notify_all();
+        break;
+    case gpu_fixture_command::await_wait_or_retirement:
+        changed.wait(lock, [] { return upload.state.teardown_waited || retirement_entered; });
+        break;
+    case gpu_fixture_command::permit_retirement:
+        permit_retirement = true;
+        changed.notify_all();
         break;
     case gpu_fixture_command::hold_blocking_wait:
-        idle_returned = false;
         hold_wait = true;
         wait_entered = false;
         break;
@@ -979,6 +1003,7 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         upload.arm(VK_ERROR_OUT_OF_DEVICE_MEMORY);
         break;
     case gpu_fixture_command::update_returned:
+        upload.finish_update();
         update_returned = true;
         changed.notify_all();
         break;

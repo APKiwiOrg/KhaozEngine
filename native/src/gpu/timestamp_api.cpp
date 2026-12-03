@@ -12,13 +12,11 @@ namespace {
 
 class timestamp_call {
   public:
-    explicit timestamp_call(backend_device* backend,
-                            timestamp_call_access access = timestamp_call_access::blocking) noexcept
-        : backend_(backend != nullptr && backend->acquire_timestamp_call(access) ? backend : nullptr), access_(access) {
-    }
+    explicit timestamp_call(backend_device* backend) noexcept
+        : backend_(backend != nullptr && backend->acquire_timestamp_call() ? backend : nullptr) {}
     ~timestamp_call() {
         if (backend_ != nullptr)
-            backend_->release_timestamp_call(access_);
+            backend_->release_timestamp_call();
     }
     timestamp_call(const timestamp_call&) = delete;
     timestamp_call& operator=(const timestamp_call&) = delete;
@@ -26,7 +24,6 @@ class timestamp_call {
 
   private:
     backend_device* backend_;
-    timestamp_call_access access_;
 };
 
 void require_timestamp_call(const timestamp_call& admission, khaoz_gpu_handle owner) {
@@ -233,7 +230,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_try_resolve(khaoz_gpu_handle owner, 
         khaoz_gpu_timestamp_resolve_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION,
                                                   KHAOZ_GPU_TIMESTAMP_PENDING, 0, 0};
         const auto backend = registry().try_get<backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE);
-        const timestamp_call admission{backend.get(), timestamp_call_access::bounded};
+        const timestamp_call admission{backend.get()};
         const auto pool =
             admission ? registry().try_get<timestamp_pool>(owner, id, KHAOZ_GPU_KIND_TIMESTAMP_POOL) : nullptr;
         const auto read = pool != nullptr ? backend->try_resolve_timestamps({owner, id, pool, request.fence, count})

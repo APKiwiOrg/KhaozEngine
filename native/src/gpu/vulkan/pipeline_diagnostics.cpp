@@ -308,7 +308,7 @@ gpu::diagnostic_read device::read_pipeline_diagnostics(const gpu::diagnostic_req
     const auto resource = gpu::registry().inspect(request.owner, request.pipeline, static_cast<khaoz_gpu_kind>(0));
     if (resource.kind() != gpu::abi_u32(KHAOZ_GPU_KIND_GRAPHICS_PIPELINE))
         return {KHAOZ_GPU_DIAGNOSTIC_UNSUPPORTED, KHAOZ_GPU_DIAGNOSTIC_BACKEND_UNAVAILABLE};
-    const active_operation active{*this};
+    const active_operation active{*this, lock};
     const auto pipeline =
         gpu::registry().get<graphics_pipeline>(request.owner, request.pipeline, KHAOZ_GPU_KIND_GRAPHICS_PIPELINE);
     lock.unlock();

@@ -291,18 +291,19 @@ void device::report_driver_failure(const char* operation, VkResult result) noexc
     validation_.report(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT, diagnostic);
 }
 
-device::active_operation::active_operation(device& owner) : owner_(owner) { ++owner_.active_operations_; }
-
-device::active_operation::~active_operation() { owner_.release_activity(); }
-
-void device::release_activity() noexcept {
-    if (--active_operations_ == 0 && is_closing()) {
-        std::lock_guard lock(activity_mutex_);
-        activity_finished_.notify_one();
-    }
+device::active_operation::active_operation(device& owner) : owner_(owner) {
+    if (!owner_.activity_.enter())
+        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The GPU device is closing");
 }
 
-device::unlocked_operation::unlocked_operation(device& owner, device_state_lock& lock) : active_(owner), lock_(lock) {
+device::active_operation::active_operation(device& owner, const device_state_lock&) : owner_(owner) {
+    owner_.activity_.retain_under_state();
+}
+
+device::active_operation::~active_operation() { owner_.activity_.leave(); }
+
+device::unlocked_operation::unlocked_operation(device& owner, device_state_lock& lock)
+    : active_(owner, lock), lock_(lock) {
     lock_.unlock();
 }
 
@@ -318,7 +319,7 @@ void device::release_child(device_state_lock& lock, std::shared_ptr<const void> 
 void device::close(device_state_lock& lock) {
     require_open();
     validation_.reserve_teardown(token_);
-    closing_ = true;
+    activity_.close_admission();
     lock.unlock();
     const VkResult result = [&] {
         std::lock_guard queue(submission_gate);
@@ -332,19 +333,7 @@ void device::close(device_state_lock& lock) {
 
     if (result == VK_ERROR_DEVICE_LOST)
         publish_fault(result);
-    lock.unlock();
-    {
-        const std::unique_lock readers(query_and_drain_lifetime_);
-    }
-    lock.lock();
-    while (active_operations_.load() != 0) {
-        lock.unlock();
-        {
-            std::unique_lock activity(activity_mutex_);
-            activity_finished_.wait(activity, [&] { return active_operations_.load() == 0; });
-        }
-        lock.lock();
-    }
+    activity_.quiesce(lock);
 }
 
 device::~device() { release(); }

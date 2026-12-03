@@ -1,6 +1,7 @@
 #pragma once
 
 #include "descriptor_pools.hpp"
+#include "device_activity.hpp"
 #include "framebuffer.hpp"
 #include "geometry_bindings.hpp"
 #include "gpu/backend_device.hpp"
@@ -14,13 +15,11 @@
 
 #include <array>
 #include <atomic>
-#include <condition_variable>
 #include <cstddef>
 #include <list>
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <shared_mutex>
 #include <span>
 #include <unordered_set>
 
@@ -168,12 +167,12 @@ class device final : public gpu::backend_device {
     gpu::timestamp_recording_info inspect_timestamp_recording(gpu::timestamp_recording_target target) override;
     void record_timestamps(const gpu::timestamp_record_request& request) override;
     gpu::timestamp_read try_resolve_timestamps(const gpu::timestamp_poll_request& request) override;
-    bool acquire_timestamp_call(gpu::timestamp_call_access access) noexcept override;
-    void release_timestamp_call(gpu::timestamp_call_access) noexcept override;
+    bool acquire_timestamp_call() noexcept override;
+    void release_timestamp_call() noexcept override;
     void require_resolve_recording(gpu::resolve_recording recording) override;
     void require_live() const;
     void require_open() const;
-    bool is_closing() const { return closing_.load(); }
+    bool is_closing() const { return activity_.closing(); }
     uint64_t completed() const { return completed_.load(); }
     bool is_lost() const { return fault() == VK_ERROR_DEVICE_LOST; }
     void queue_check(VkResult result, driver_call call);
@@ -196,7 +195,7 @@ class device final : public gpu::backend_device {
     void close(device_state_lock& lock);
     void cancel_close() {
         validation_.cancel_teardown();
-        closing_ = false;
+        activity_.reopen();
     }
     void release() noexcept;
     void release_child(device_state_lock& lock, std::shared_ptr<const void> child);
@@ -228,6 +227,7 @@ class device final : public gpu::backend_device {
     class active_operation {
       public:
         explicit active_operation(device& owner);
+        active_operation(device& owner, const device_state_lock&);
         ~active_operation();
         active_operation(const active_operation&) = delete;
         active_operation& operator=(const active_operation&) = delete;
@@ -248,7 +248,6 @@ class device final : public gpu::backend_device {
         device_state_lock& lock_;
     };
 
-    void release_activity() noexcept;
     void create_instance(uint32_t validation_mode);
     void select_adapter(const khaoz_gpu_device_desc& request);
     void create_device();
@@ -303,11 +302,7 @@ class device final : public gpu::backend_device {
     bool timestamp_host_work_{};
     std::array<std::shared_ptr<buffer>, 4> free_uploads_{};
     size_t free_upload_count_{};
-    std::shared_mutex query_and_drain_lifetime_;
-    std::mutex activity_mutex_;
-    std::condition_variable activity_finished_;
-    std::atomic_size_t active_operations_{};
-    std::atomic_bool closing_{};
+    device_activity activity_;
     khaoz_gpu_handle token_{};
     bool compiler_metadata_{};
 };

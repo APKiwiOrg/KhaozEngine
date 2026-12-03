@@ -1,36 +1,7 @@
-#include "gpu_wait_control.hpp"
-
-#include <future>
-
-namespace {
+#include "gpu_upload_scene.hpp"
 
 using namespace khaoz::gpu::test;
 using command = gpu_fixture_command;
-
-struct upload_scene {
-    wait_control control;
-    headless device;
-    khaoz_gpu_handle target = device.buffer(KHAOZ_GPU_BUFFER_VERTEX);
-
-    khaoz_status update(khaoz_gpu_handle destination) const {
-        const uint32_t value = 17;
-        return khaoz_gpu_buffer_update(device.id, destination, 0, &value, sizeof(value), nullptr);
-    }
-
-    auto park_rejection(command rejection) {
-        control.invoke(rejection);
-        control.invoke(command::hold_submit);
-        auto pending = std::async(std::launch::async, [this] {
-            const auto status = update(target);
-            control.invoke(command::update_returned);
-            return status;
-        });
-        control.invoke(command::await_submit);
-        return pending;
-    }
-};
-
-} // namespace
 
 TEST_SUITE("GpuWait") {
     TEST_CASE("RejectedUploadRetriesReleaseEachRecording") {
@@ -83,32 +54,5 @@ TEST_SUITE("GpuWait") {
         CHECK_FALSE(released.pool_live);
         CHECK(released.released_by_submitter);
         scene.device.verify_and_close();
-    }
-
-    TEST_CASE("TeardownWaitsForRejectedUploadCleanup") {
-        upload_scene scene;
-        auto pending = scene.park_rejection(command::reject_device_oom);
-        const auto revoked = khaoz_gpu_resource_destroy(scene.device.id, scene.target, nullptr);
-        scene.control.invoke(command::hold_buffer_destroy);
-        scene.control.invoke(command::release_submit);
-        scene.control.invoke(command::await_cleanup_or_return);
-        scene.control.invoke(command::hold_blocking_wait);
-        auto close = std::async(std::launch::async, [&] { return khaoz_gpu_device_destroy(scene.device.id, nullptr); });
-        scene.control.invoke(command::await_blocking_wait);
-        const auto parked = scene.control.upload_state();
-        scene.control.invoke(command::release_blocking_wait);
-        scene.control.invoke(command::await_idle_return);
-        scene.control.invoke(command::release_buffer_destroy);
-        const auto rejected = pending.get();
-        ok(close.get());
-        scene.device.id = 0;
-        ok(revoked);
-        CHECK(rejected == KHAOZ_ERROR_OUT_OF_MEMORY);
-        CHECK_FALSE(parked.pool_live);
-        const auto after = scene.control.upload_state();
-        CHECK(after.released_by_submitter);
-        CHECK_FALSE(after.staging_live);
-        CHECK_FALSE(after.target_live);
-        CHECK(scene.device.validation_errors.load() == 0);
     }
 }

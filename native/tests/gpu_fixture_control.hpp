@@ -57,6 +57,12 @@ struct gpu_fixture_upload_state {
     bool staging_live;
     bool target_live;
     bool released_by_submitter;
+    uint32_t pool_destroys;
+    uint32_t staging_destroys;
+    uint32_t target_destroys;
+    uint32_t device_destroys;
+    bool teardown_waited;
+    bool released_before_retirement;
 };
 
 enum class gpu_fixture_command : uint8_t {
@@ -130,5 +136,8 @@ enum class gpu_fixture_command : uint8_t {
     reject_device_oom,
     update_returned,
     await_cleanup_or_return,
-    await_idle_return,
+    watch_teardown,
+    teardown_waiting,
+    await_wait_or_retirement,
+    permit_retirement,
 };

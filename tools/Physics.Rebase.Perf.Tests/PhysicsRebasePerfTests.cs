@@ -2,7 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Numerics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -60,7 +60,7 @@ public sealed class PhysicsRebasePerfTests
         Assert.Equal("physics-rebase-perf", Environment.GetEnvironmentVariable("GITHUB_WORKFLOW"));
         string summaryPath = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY") ?? "";
         Assert.False(string.IsNullOrWhiteSpace(summaryPath));
-        using BepuPhysicsWorld world = PhysicsRebaseResidentWorld.CreateWarmed();
+        using IPhysicsWorld world = PhysicsRebaseResidentWorld.CreateWarmed();
         var steps = new double[5];
         var rebases = new double[5];
         for (int i = 0; i < steps.Length; i++)

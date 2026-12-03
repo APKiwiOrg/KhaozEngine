@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
@@ -7,7 +8,6 @@ using KhaozEngine.MapDoc.Editing;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.MapDoc.Prefabs;
 using Xunit;
 
@@ -37,7 +37,7 @@ public class MapPrefabSupportTests
     {
         var f = PrefabFixtures.Create("support-resource");
         var world = PrefabPhysicsFixtures.Build(f);
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var registration = MapPhysicsRegistration.Register(world, physics);
         Assert.True(physics.Raycast(new(2, 2, -2), -Vector3.UnitY, 4, out var hit));
         Assert.NotNull(hit.Body);
@@ -208,7 +208,7 @@ public class MapPrefabSupportTests
         f.Document.Prefabs = new(1, 1, new[] { instance }, []);
         PrefabFixtures.AuthorWorldParent(f, instance.Transform);
         var world = PrefabPhysicsFixtures.Build(f);
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         physics.Rebase(new(30000, -450, -30000));
         using var registration = MapPhysicsRegistration.Register(world, physics);
         var pose = world.Document.EffectiveResources!.Transforms["Surface:" + PrefabFixtures.SupportFloorId];

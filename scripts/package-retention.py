@@ -89,7 +89,7 @@ class GitHub:
     def wait_for_reset(self, delay):
         if time.monotonic() + delay + 20 >= self.deadline:
             raise StopRun("GitHub rate-limit reset is beyond the script time budget", rate_limited=True)
-        print(f"Waiting {delay:.0f}s for the GitHub rate limit", flush=True)
+        print(f"Waiting {delay:.0f}s before the next GitHub request", flush=True)
         self.connection.close()
         time.sleep(delay)
 
@@ -110,8 +110,9 @@ class GitHub:
                 self.batch_left = min(BATCH_SIZE, remaining - CORE_RESERVE + 1)
 
     def request(self, method, path):
-        transport_retried = False
+        delete_in_doubt = False
         for retries in range(5):
+            sending = False
             try:
                 self.check_budget()
                 if method == "DELETE":
@@ -120,17 +121,19 @@ class GitHub:
                     time.sleep(max(0, self.next_delete_at - time.monotonic()))
                     self.next_delete_at = time.monotonic() + 1
                 self.batch_left -= 1
+                sending = True
                 data, headers = self.send(method, path)
             except (HTTPException, OSError):
-                if retries == 4:
+                delay = 5 * 2**retries
+                if retries == 4 or time.monotonic() + delay + 20 >= self.deadline:
                     raise
-                transport_retried = True
+                delete_in_doubt = delete_in_doubt or (sending and method == "DELETE")
                 self.connection.close()
                 self.batch_left = 0
-                self.wait_for_reset(5 * 2**retries)
+                self.wait_for_reset(delay)
             except ApiError as error:
                 # A delete that reached GitHub before the connection dropped answers its retry with 404.
-                if method == "DELETE" and transport_retried and error.status == 404:
+                if delete_in_doubt and error.status == 404:
                     return None, error.headers
                 delay = error.retry_delay(retries)
                 if delay is None:
@@ -204,16 +207,18 @@ def versions_path(package):
     return f"{PACKAGES}/nuget/{quote(package, safe='')}/versions"
 
 
-def linked_package_names(packages):
+def prunable_package_names(packages):
     repository = REPOSITORY.casefold()
     return [row["name"] for row in packages
-            if ((row.get("repository") or {}).get("full_name") or "").casefold() == repository]
+            if row.get("visibility") == "private"
+            and ((row.get("repository") or {}).get("full_name") or "").casefold() == repository]
 
 
 def scan(api, args, stats):
-    packages = linked_package_names(api.pages(f"{PACKAGES}?package_type=nuget&per_page=100"))
+    packages = prunable_package_names(
+        api.pages(f"{PACKAGES}?package_type=nuget&visibility=private&per_page=100"))
     if not packages:
-        raise ValueError(f"No NuGet packages linked to {REPOSITORY} were visible to this token")
+        raise ValueError(f"No private NuGet packages linked to {REPOSITORY} were visible to this token")
     if len(set(packages)) != len(packages):
         raise ValueError("GitHub returned duplicate packages during pagination")
     missing = set(args.show_versions) - set(packages)

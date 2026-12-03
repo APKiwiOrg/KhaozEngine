@@ -8,37 +8,46 @@ using namespace khaoz::gpu;
 
 namespace {
 
-[[noreturn]] void unsupported_metal_operation(khaoz_gpu_handle owner) {
-    refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "This Metal operation is unavailable", owner);
-}
-
-template <class Vulkan, class Metal>
-khaoz_status route_by_owner(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, Vulkan vulkan, Metal metal) noexcept {
+bool selects_metal(khaoz_gpu_handle owner) noexcept {
     // Cold probes leave Vulkan argument admission ahead of registry allocation.
     const auto* published = published_registry();
-    if (published == nullptr || !published->is_metal_device(owner))
-        return vulkan();
-    return call(refusal, [&] {
+    return published != nullptr && published->is_metal_device(owner);
+}
+
+template <class Prepare>
+khaoz_status unsupported_metal_operation(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, Prepare prepare) noexcept {
+    const auto status = call(refusal, [&] {
         validation_delivery::require_outside(owner);
-        metal();
+        prepare();
     });
+    if (status != KHAOZ_OK)
+        return status;
+    if (refusal != nullptr) {
+        khaoz_gpu_refusal details{};
+        details.reason = abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED);
+        details.subject = owner;
+        *refusal = details;
+    }
+    khaoz::abi::set_last_error("This Metal operation is unavailable");
+    return KHAOZ_ERROR_UNSUPPORTED;
 }
 
 template <auto Vulkan, class... Args>
 khaoz_status route(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, Args... args) noexcept {
-    return route_by_owner(
-        owner, refusal, [&] { return Vulkan(owner, args..., refusal); }, [&] { unsupported_metal_operation(owner); });
+    if (selects_metal(owner))
+        return unsupported_metal_operation(owner, refusal, [] {});
+    return Vulkan(owner, args..., refusal);
 }
 
 template <auto Vulkan, class T, class... Args>
 khaoz_status route_output(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, T* result, Args... args) noexcept {
-    return route_by_owner(
-        owner, refusal, [&] { return Vulkan(owner, args..., result, refusal); },
-        [&] {
+    if (selects_metal(owner)) {
+        return unsupported_metal_operation(owner, refusal, [&] {
             if (result != nullptr)
                 *result = {};
-            unsupported_metal_operation(owner);
         });
+    }
+    return Vulkan(owner, args..., result, refusal);
 }
 
 } // namespace
@@ -163,12 +172,14 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle id, uint64_t time
 
 khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
 #if defined(__APPLE__)
-    return route_by_owner(
-        id, refusal, [&] { return khaoz::vulkan::legacy::device_destroy(id, refusal); },
-        [&] { khaoz::metal::destroy_gpu_device(id); });
-#else
-    return khaoz::vulkan::legacy::device_destroy(id, refusal);
+    if (selects_metal(id)) {
+        return call(refusal, [&] {
+            validation_delivery::require_outside(id);
+            khaoz::metal::destroy_gpu_device(id);
+        });
+    }
 #endif
+    return khaoz::vulkan::legacy::device_destroy(id, refusal);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_resource_destroy(khaoz_gpu_handle owner, khaoz_gpu_handle id,

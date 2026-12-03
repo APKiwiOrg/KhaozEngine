@@ -34,7 +34,7 @@ device_creation creation_request(const khaoz_gpu_device_desc* input) {
 
 khaoz_gpu_handle khaoz::gpu::unavailable_metal_device(const khaoz_gpu_device_desc&, device_open_options) {
     khaoz_gpu_refusal details{};
-    details.reason = KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE;
+    details.reason = abi_u32(KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE);
     details.invalid_value = abi_u32(KHAOZ_GPU_BACKEND_METAL);
     throw refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, "The selected GPU backend is unavailable"};
 }

@@ -6,17 +6,7 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering
 {
-    /// <summary>
-    /// The temporal sharpen: one RCAS fullscreen pass (<see cref="ShaderSources.TemporalSharpenFrag"/>) that
-    /// <see cref="PixelPostProcess"/> runs after the tonemap while temporal anti-aliasing is on with a sharpness
-    /// above zero. The post chain builds it lazily on the first frame that needs it, so a scene that never sharpens
-    /// creates none of its shaders, pipeline, sampler or buffer.
-    /// <para>
-    /// Resource sets are cached per source texture rather than per named ping, so the pass follows whichever
-    /// texture the chain hands it. <see cref="ReleaseSets"/> drops them whenever the chain's targets are rebuilt,
-    /// and a steady frame only looks one up.
-    /// </para>
-    /// </summary>
+    /// <summary>Lazily draws the bundled RCAS program on tonemapped colour and caches the sets by source texture.</summary>
     internal sealed class TemporalSharpenPass : IDisposable
     {
         internal struct SharpenUbo { public Vector4 Params; }   // .xy = 1/source size, .z = sharpness, .w reserved

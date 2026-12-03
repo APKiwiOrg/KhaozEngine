@@ -5,22 +5,7 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering
 {
-    /// <summary>
-    /// The coarse-grid temporal counts behind <see cref="Scene3D.RequestTemporalCounts"/>: a 32 by 18 RGBA8 target
-    /// the probe program (<see cref="ShaderSources.TemporalProbeFrag"/>) writes once per request, copied into a
-    /// staging texture of the same size, 2.3 KB in all.
-    /// <para>
-    /// ON REQUEST, BECAUSE THE SEAM HAS NO READBACK THAT NEVER STALLS. A read map drains the whole device on Metal
-    /// (<c>MetalGpuDevice.Resources.cs</c> <c>DrainForRead</c>) and on Vulkan (<c>VulkanGpuDevice.Resources.cs</c>
-    /// <c>DrainBeforeRead</c>), so a per-frame readback would serialise the CPU and GPU on two of three backends.
-    /// A request records the probe on the next frame the resolve runs and <see cref="TryHarvest"/> pays one drain at
-    /// the following <c>PrepareFrame</c>. A steady frame records and reads nothing.
-    /// </para>
-    /// <para>
-    /// The probe writes no uniform. It reads the resolve's own uniform buffer through the resolve's set, which the
-    /// resolve writes earlier in the same recording, and the grid copy rides the frame's own list after the draw.
-    /// </para>
-    /// </summary>
+    /// <summary>Draws the bundled 32 by 18 count probe on request for staging readback.</summary>
     internal sealed class TemporalCountProbe : IDisposable
     {
         internal const int GridWidth = 32, GridHeight = 18, SamplesPerCell = 16;

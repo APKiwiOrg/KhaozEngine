@@ -13,26 +13,7 @@ namespace KhaozEngine.Render3D.Rendering
     internal readonly record struct TemporalResolveInputs(IGpuTexture SceneColor, IGpuTexture OpaqueColor,
         IGpuTexture SceneDepth, IGpuTexture Motion, IGpuTexture? KeyShadowVisibility = null);
 
-    /// <summary>
-    /// THE TEMPORAL RESOLVE (TEMPORAL-RESOLVE section 3): one fullscreen fragment pass at the display
-    /// resolution that reconstructs the jittered internal frame, reprojects and clips the history and accumulates into
-    /// <see cref="TemporalHistory"/>'s write pair, then one internal-resolution pass that stores this frame's linear view
-    /// depth for the next frame's disocclusion test. Fragment rather than compute, because the GPU seam has no compute
-    /// barrier and the handoff to graphics would have to stay inside one command list.
-    /// <para><b>ITS OWN CLAMP SAMPLER.</b> The device's shared samplers wrap (<see cref="IGpuDevice.PointSampler"/>), and
-    /// a history tap past the edge must not read the other side of the screen. <see cref="GpuSamplerDescription.Linear"/>
-    /// clamps on every axis.</para>
-    /// <para><b>TWO RESOURCE SETS, ONE PER READ INDEX.</b> The history pair alternates every frame, so both sets are built
-    /// once per set of input textures and history target generation, and <see cref="Run"/> picks one, which keeps a
-    /// steady frame from building or allocating anything. They are keyed on the textures themselves, so a change
-    /// elsewhere in the scene's targets, such as the distortion field coming or going, rebuilds nothing.</para>
-    /// <para>The scene creates it on the first frame the resolve runs. On the first frame the resolve does not run it lets
-    /// go of the sets (<see cref="ReleaseSets"/>), which name the released history targets, and keeps the pipelines for the
-    /// next time. A scene that never selects temporal anti-aliasing owns none of its objects.
-    /// <see cref="ResolveLayout"/> and <see cref="CurrentSet"/> are exposed for the passes that re-evaluate the
-    /// resolve through <c>ShaderSources.TemporalResolveCoreGlsl</c> over the set it bound, such as the debug views
-    /// (TemporalResolveRenderer.Finish.cs).</para>
-    /// </summary>
+    /// <summary>Records bundled temporal passes and shares the current resolve resources with the bundled diagnostic passes.</summary>
     internal sealed partial class TemporalResolveRenderer : IDisposable
     {
         internal RenderPassProfiling? Profiling { get; set; }

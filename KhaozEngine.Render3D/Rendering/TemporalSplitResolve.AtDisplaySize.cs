@@ -3,10 +3,7 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering
 {
-    /// <summary>The second pass compiled for the display's own size
-    /// (<see cref="ShaderSources.TemporalAccumulateAtDisplaySizeFrag"/>), without the display-sized reconstruction no
-    /// pixel takes there. Built on the first frame that records it, with the upscaling pass's layout and outputs, and
-    /// kept beside it, so a change of preset switches between two built pipelines.</summary>
+    /// <summary>Selects the bundled accumulation specialized for matching internal and display grids.</summary>
     internal sealed partial class TemporalSplitResolve
     {
         TemporalVisibilityPipelinePair? _atDisplaySizePrograms;

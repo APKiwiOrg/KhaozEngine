@@ -19,19 +19,7 @@ namespace KhaozEngine.Render3D.Rendering
         Accumulate,
     }
 
-    /// <summary>
-    /// The split entry point's objects (<see cref="ShaderSources.TemporalPrepareFrag"/> and
-    /// <see cref="ShaderSources.TemporalAccumulateFrag"/>): the first pass over the internal texels into
-    /// <see cref="TemporalSplitFormats"/>'s targets and the history's previous depth, then the second pass over the
-    /// display pixels into the history pair's write targets. <see cref="TemporalResolveRenderer"/> owns it, builds it
-    /// the first time the split is chosen, and shares its clamp sampler and uniform buffer with it.
-    /// <para><b>ITS TARGETS EXIST ONLY WHILE THE SPLIT RUNS.</b> They follow the history's internal size and are made
-    /// on the first frame that records the split. A frame that records the fused entry point, or no resolve, retires
-    /// them (<see cref="ReleaseTargets"/>), so a device that falls back to the fused entry point, or a process forced
-    /// to it, holds none of them. The pipelines stay for the next time.</para>
-    /// <para>The sets and framebuffers name the scene's inputs and the history targets, so they are rebuilt with a new
-    /// input texture or history generation and let go with the renderer's own sets.</para>
-    /// </summary>
+    /// <summary>Owns the bundled prepare and accumulation passes and retires their transient targets when the split is idle.</summary>
     internal sealed partial class TemporalSplitResolve : IDisposable
     {
         readonly IGpuDevice _gd;

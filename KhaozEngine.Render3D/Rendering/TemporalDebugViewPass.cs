@@ -5,14 +5,7 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D.Rendering
 {
-    /// <summary>
-    /// The History, Disocclusion, Reactive and Shimmer debug views (<see cref="ShaderSources.TemporalDebugFrag"/>): one
-    /// fullscreen pass over the final target, bound to the set the resolve used this frame plus an immutable mode
-    /// block per view. The mode blocks are written once at construction through the device-level
-    /// <c>IGpuDevice.UpdateBuffer</c>, which reaches every copy of a ring-backed uniform buffer, so drawing a view
-    /// uploads nothing and needs no pass closed for it. The only other uniform buffer it reads is the resolve's own, written earlier in the same
-    /// recording.
-    /// </summary>
+    /// <summary>Draws the bundled temporal debug view using the current resolve resources and an immutable view selector.</summary>
     internal sealed class TemporalDebugViewPass : IDisposable
     {
         internal struct DebugViewUbo { public Vector4 Mode; }   // .x = the SceneDebugView value

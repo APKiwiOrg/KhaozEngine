@@ -13,7 +13,7 @@ struct device_open_options {
 
 using device_creator = khaoz_gpu_handle (*)(const khaoz_gpu_device_desc&, device_open_options);
 
-[[noreturn]] khaoz_gpu_handle unavailable_metal_device(const khaoz_gpu_device_desc&, device_open_options);
+khaoz_gpu_handle unavailable_metal_device(const khaoz_gpu_device_desc&, device_open_options);
 
 khaoz_status create_device_v2(const khaoz_gpu_device_diagnostic_desc* input, khaoz_gpu_handle* id,
                               khaoz_gpu_refusal* refusal, device_creator open_metal) noexcept;

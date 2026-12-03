@@ -57,7 +57,7 @@ class device final : public gpu::backend_device {
             gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open the Metal command queue",
                                0, "newCommandQueue");
 
-        info_.size = sizeof(info_);
+        info_.size = static_cast<uint32_t>(sizeof(info_));
         info_.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
         std::ranges::copy(name.substr(0, sizeof(info_.legacy.adapter_name) - 1), info_.legacy.adapter_name);
     }

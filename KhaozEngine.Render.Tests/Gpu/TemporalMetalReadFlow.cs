@@ -26,6 +26,8 @@ internal sealed partial class TemporalMetalReadFlow
     {
         _source = Regex.Replace(source, @"//[^\n]*|/\*[\s\S]*?\*/", match =>
             Regex.Replace(match.Value, @"[^\r\n]", " "));
+        foreach (Match type in Regex.Matches(_source, @"\bstruct\s+(\w+)"))
+            _types.Add(type.Groups[1].Value);
         Scope? scope = null;
         foreach (Match brace in Regex.Matches(_source, "[{}]"))
         {
@@ -71,7 +73,7 @@ internal sealed partial class TemporalMetalReadFlow
         if (start >= _source.Length) return _source.Length;
         if (_source[start] == '{')
             return (_scopes.Find(scope => scope.Start == start)?.End ?? _source.Length - 1) + 1;
-        Match control = Regex.Match(_source[start..], @"^(?:(?<if>if)|for|while)\s*\(");
+        Match control = Regex.Match(_source[start..], @"^(?:(?<if>if)|switch|for|while)\s*\(");
         if (control.Success)
         {
             int end = StatementEnd(SkipSpace(MatchingParenthesis(start + control.Length - 1)));
@@ -82,10 +84,12 @@ internal sealed partial class TemporalMetalReadFlow
         if (WordAt(start, "do"))
         {
             int condition = SkipSpace(StatementEnd(SkipSpace(start + 2)));
-            start = SkipSpace(MatchingParenthesis(SkipSpace(condition + 5)));
+            if (!WordAt(condition, "while")) throw new UnmodeledStatementException(condition);
+            int semicolon = SkipSpace(ConditionEnd(SkipSpace(condition + 5)));
+            if (semicolon >= _source.Length || _source[semicolon] != ';') throw new UnmodeledStatementException(semicolon);
+            return semicolon + 1;
         }
-        int semicolon = _source.IndexOf(';', start);
-        return semicolon < 0 ? _source.Length : semicolon + 1;
+        return SimpleStatement(start).End;
     }
 
     int MatchingParenthesis(int opening)
@@ -146,10 +150,11 @@ internal sealed partial class TemporalMetalReadFlow
         if (_loops.Any(loop => Covers(loop, call.Index) && (loop.Body == null || !SinglePass(loop.Body))))
             return false;
 
-        var helper = _helpers[call.Groups["reader"].Value];
-        var paths = Footprints(helper);
+        var paths = ReadPaths(call);
         return paths.Length > 0 && paths.All(path => path == new ReadCount(reads, gathers, 0, false));
     }
+
+    internal ReadCount[] ReadPaths(Match call) => Footprints(_helpers[call.Groups["reader"].Value]);
 
     internal bool HasFastFootprint(Match previous, Match depth)
     {

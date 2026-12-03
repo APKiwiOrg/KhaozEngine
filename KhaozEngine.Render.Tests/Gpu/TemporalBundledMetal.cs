@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 internal static class TemporalBundledMetal
 {
-    internal enum Failure { CurrentLoads, HistoryGathers, FastFootprint, RangeGuard }
+    internal enum Failure { CurrentLoads, HistoryGathers, FastFootprint, RangeGuard, UnmodeledControlFlow }
 
     internal static HashSet<Failure> Inspect(GpuShaderProgram program, string source)
     {
@@ -21,7 +21,19 @@ internal static class TemporalBundledMetal
             return failures;
         }
 
-        var flow = new TemporalMetalReadFlow(source);
+        try
+        {
+            InspectReads(new TemporalMetalReadFlow(source), failures);
+        }
+        catch (TemporalMetalReadFlow.UnmodeledStatementException)
+        {
+            failures.Add(Failure.UnmodeledControlFlow);
+        }
+        return failures;
+    }
+
+    static void InspectReads(TemporalMetalReadFlow flow, HashSet<Failure> failures)
+    {
         Match[] current = flow.Calls(@"(?:KeyShadowVisibility|inputs_currentVisibility)_\d+");
         if (current.Length == 0 || current.Any(call => !flow.HasFootprint(call, reads: 9, gathers: 0)))
             failures.Add(Failure.CurrentLoads);
@@ -46,7 +58,6 @@ internal static class TemporalBundledMetal
                 }
             }
         }
-        return failures;
     }
 
     static bool HasRangeMargin(string condition)

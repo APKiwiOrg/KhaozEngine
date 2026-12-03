@@ -70,7 +70,7 @@ internal sealed partial class TemporalMetalReadFlow
         foreach (var (open, close) in groups)
         {
             reads = Add(reads, ExpressionReads(open + 1, close - 1));
-            if (_source[open] == '(') reads = Add(reads, InvocationReads(open));
+            if (_source[open] == '(' && open > start) reads = Add(reads, InvocationReads(start, open));
         }
         return reads;
     }
@@ -89,12 +89,12 @@ internal sealed partial class TemporalMetalReadFlow
         return limit;
     }
 
-    ReadCount[] InvocationReads(int open)
+    ReadCount[] InvocationReads(int lowerBound, int open)
     {
         int end = open;
-        while (end > 0 && char.IsWhiteSpace(_source[end - 1])) end--;
+        while (end > lowerBound && char.IsWhiteSpace(_source[end - 1])) end--;
         int start = end;
-        while (start > 0 && (char.IsLetterOrDigit(_source[start - 1]) || _source[start - 1] == '_')) start--;
+        while (start > lowerBound && (char.IsLetterOrDigit(_source[start - 1]) || _source[start - 1] == '_')) start--;
         if (start == end) return [default];
 
         string name = _source[start..end];
@@ -106,8 +106,13 @@ internal sealed partial class TemporalMetalReadFlow
                 "read" => [new(1, 0, 0, false)],
                 "gather" => [new(0, 1, 0, false)],
                 "sample" or "gather_compare" or "sample_compare" => [new(0, 0, 1, false)],
-                _ => [default],
+                "get_width" or "get_height" => [default],
+                _ => throw new UnmodeledStatementException(start),
             };
-        return _helpers.TryGetValue(name, out var helper) ? Footprints(helper) : [default];
+        if (_helpers.TryGetValue(name, out var helper)) return Footprints(helper);
+        if (BuiltinType.IsMatch(name) || _types.Contains(name) || name is "abs" or "all" or "any" or "ceil"
+            or "clamp" or "component" or "dot" or "floor" or "fma" or "fmod" or "length" or "level" or "max"
+            or "min" or "mix" or "round" or "sign" or "sin" or "sqrt" or "step" or "trunc") return [default];
+        throw new UnmodeledStatementException(start);
     }
 }

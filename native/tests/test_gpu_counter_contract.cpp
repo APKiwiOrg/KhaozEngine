@@ -31,7 +31,7 @@ class counter_slot {
             backend = std::make_shared<khaoz::vulkan::device>();
         else
             backend = std::make_shared<counter_backend>();
-        token = registry().add_device(std::move(backend), &values);
+        token = registry().add_device(backend, &values);
     }
     ~counter_slot() {
         call(nullptr, [&] { revoke(); });

@@ -23,7 +23,7 @@ public sealed class VulkanSuiteFramework(IMessageSink diagnostic) : XunitTestFra
 
     internal static IEnumerable<IXunitTestCase> Capture(string assembly, IEnumerable<IXunitTestCase> cases)
     {
-        bool metal = MetalEvidence && MetalSuiteObservation.UsesSelectedProvider(assembly);
+        bool metal = MetalEvidence && MetalSuiteObservation.Observes(assembly);
         if (!metal && !VulkanEvidence) return cases;
         if (VulkanEvidence) VulkanSuiteObservation.ObserveExecution(assembly);
         if (metal) MetalSuiteObservation.ObserveExecution(assembly);
@@ -113,6 +113,7 @@ public sealed class VulkanSuiteFramework(IMessageSink diagnostic) : XunitTestFra
         {
             string? previous = VulkanTestAudit.TestMethod;
             VulkanTestAudit.TestMethod = $"{TestClass.FullName}.{TestMethod.Name}";
+            using var metal = MetalEvidence ? new MetalSuiteObservation.Case() : null;
             try
             {
                 var result = await base.InvokeTestAsync(aggregator);
@@ -120,6 +121,7 @@ public sealed class VulkanSuiteFramework(IMessageSink diagnostic) : XunitTestFra
                 string prefix = MetalEvidence ? "KE_METAL" : "KE_VULKAN";
                 string output = result.Item2 + $"\n{prefix}_TEST_HOST {Environment.ProcessId}\n";
                 if (receipt is not null) output += $"{prefix}_FAILURE {receipt}\n";
+                if (metal is not null) output += $"KE_METAL_CASE_EVIDENCE {metal.Encode()}\n";
                 return Tuple.Create(result.Item1, output);
             }
             finally

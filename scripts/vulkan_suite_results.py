@@ -38,11 +38,16 @@ def result_rows(paths, *, prefix="KE_VULKAN"):
             stdout = output.findtext(TRX + "StdOut", "")
             payloads = [line.strip().removeprefix(failure_prefix) for line in stdout.splitlines()
                         if line.strip().startswith(failure_prefix)]
+            evidence = {}
+            if prefix == "KE_METAL":
+                case_marker = "KE_METAL_CASE_EVIDENCE "
+                evidence["case_evidence"] = [json.loads(line.strip().removeprefix(case_marker))
+                                             for line in stdout.splitlines() if line.strip().startswith(case_marker)]
             yield {"assembly": assembly, "test": result.attrib["testName"], "method": identity,
                    "case_id": result.attrib["testId"], "codebase": method.attrib["codeBase"],
                    "outcome": result.attrib["outcome"], "reason": message or stdout.strip(),
                    "boundary": payloads, "execution": result.get("executionId"),
-                   "hosts": re.findall(host_pattern, stdout, re.MULTILINE)}
+                   "hosts": re.findall(host_pattern, stdout, re.MULTILINE), **evidence}
 
 
 def reconcile(expected, rows):

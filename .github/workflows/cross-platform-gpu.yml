@@ -1485,7 +1485,8 @@ jobs:
               if [ "$KE_METAL_TEST_PROVIDER" = candidate ]; then
                 filter=$(python3 -B scripts/metal-suite-evidence.py filter "$filter") || return
               fi
-              sh scripts/vulkan-suite-discover.sh TestResults/metal-discovery.jsonl "$filter" "$@" "${build_args[@]}" || return
+              KE_METAL_SUITE_EVIDENCE='' sh scripts/vulkan-suite-discover.sh \
+                TestResults/metal-discovery.jsonl "$filter" "$@" "${build_args[@]}" || return
             fi
             dotnet test "$@" -c Release --no-build "${build_args[@]}" --filter "$filter" --blame --results-directory "$PWD/TestResults" "${logger_args[@]}" "${extra_args[@]}" 2>&1 | tee -a TestResults/suite-output.log
           }

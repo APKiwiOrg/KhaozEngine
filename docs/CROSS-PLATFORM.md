@@ -559,12 +559,14 @@ The candidate reports failures at the operations it still refuses.
 The stage job selects a successful same-repository Product CI producer and attempt for the same native
 inputs. Before candidate test processes start, CI stages its verified `osx-arm64` library in the host output.
 The receipt matches the loaded image's path, RID, ABI and digest to the qualified asset. It reconciles discovery
-with the TRX, records device capabilities, and identifies the slice that owns a typed refusal. A refusal
+with the TRX and checks independently declared oracle rows. It records the selected device and the
+diagnostic sink for each required live case. Device-free assertions are identified separately. The receipt
+identifies the slice that owns a typed refusal. A refusal
 remains a failed case even when the device evidence corroborates the unsupported capability.
 
 The launch tier still controls the instrument. `push` arms the API debug layer, `deep` adds shader
 validation, and `capture` records a capture device instead. The receipt records the observed Metal class
-and checks it against the tier.
+on the devices used in the test cases and checks it against the tier.
 
 ### Vulkan provider comparison
 

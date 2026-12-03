@@ -16,7 +16,6 @@
     "KhaozEngine.Tests.Gpu.MetalFoliagePipelineGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalResourceGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalResourceSetGpuTests.DisposingASet_ReleasesNothingItNamed",
-    "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.",
     "KhaozEngine.Tests.Gpu.RecordTimeUniformRewriteGpuTests.",
     "KhaozEngine.Tests.TileEdit.RenderServiceTests."
   ],
@@ -34,7 +33,8 @@
       "MetalShaderGpuTests",
       "MetalResourceGpuTests.EightDeviceLevelTextureUploads_ShareOneSetupCommandBuffer",
       "MetalResourceGpuTests.MapFlushesThePendingSetupBatchBeforeItDrains",
-      "MetalResourceGpuTests.Samplers_OfEveryDescriptionTheEngineBuilds_AreAccepted"
+      "MetalResourceGpuTests.Samplers_OfEveryDescriptionTheEngineBuilds_AreAccepted",
+      "MetalTwoUniformBufferGpuTests.TheSplitStageProgramNowAgreesWithTheCount_BecauseTheIndexIsAuthored"
     ]
   },
   "positive": [
@@ -52,6 +52,10 @@
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.GoldenSnapshotShaderTraceTests.Golden3D_TexturedMeshUsesOnlyBundledShaders"
       ]
     ],
     "render-1": [
@@ -72,6 +76,22 @@
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.MetalResourceGpuTests.ABufferWrittenAtAnOffset_ReadsBackThroughMap"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.GoldenSnapshotShaderTraceTests.Golden3D_TexturedMeshUsesOnlyBundledShaders"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.RegistrationSelectsOnlyAnExplicitCandidate"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.ProviderSelectionComesFromOneExplicitValue"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.TestProcessCannotSelectBothProviders"
       ]
     ],
     "rest": [
@@ -255,6 +275,14 @@
     [
       "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampRefusalUsesTheSharedContract"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.LiveCompiledFactoryRefusesWithProgramAndOperationIdentity"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission"
     ]
   ],
   "control_required": {
@@ -280,7 +308,65 @@
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampRefusalUsesTheSharedContract"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.LiveCompiledFactoryRefusesWithProgramAndOperationIdentity"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission"
       ]
+    ]
+  },
+  "candidate_methods": [
+    "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.TheVertexStageReadsBothOfItsUniformBuffers",
+    "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.AFragmentOnlySecondUniformBufferAtSetOneIsRead",
+    "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.ASecondUniformBufferReadByTheFragmentStageAloneIsRead"
+  ],
+  "device_free_cases": {
+    "KhaozEngine.Render.Tests": [
+      "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.RegistrationSelectsOnlyAnExplicitCandidate",
+      "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.ProviderSelectionComesFromOneExplicitValue",
+      "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.TestProcessCannotSelectBothProviders",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateCannotCreateACocoaDevice",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DiagnosticSettingsRefuseWithTheirOwnReason",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ForeignDiagnosticSettingsUseTheBackendArgumentContract"
+    ],
+    "KhaozEngine.TileEdit.Tests": [
+      "KhaozEngine.Tests.TileEdit.RenderServiceTests.RenderTopDown_RefusesAnUnknownOverlayBeforeAnyGpuWork",
+      "KhaozEngine.Tests.TileEdit.RenderServiceTests.RenderView_RefusesAZeroLookDirection",
+      "KhaozEngine.Tests.TileEdit.RenderServiceTests.RenderWithoutAWorld_ThrowsNamingTheOpeningVerbs"
+    ]
+  },
+  "required_theory_rows": {
+    "KhaozEngine.Tests.Gpu.TemporalFollowLinesGpuTests.A_still_line_keeps_its_energy_beside_a_box_the_orthographic_camera_follows": [
+      "(detail: Display)",
+      "(detail: Fine)"
+    ],
+    "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand": [
+      "(command: \"CreateCommandList\", reason: RecordingNotImplemented)",
+      "(command: \"WaitForIdle\", reason: RecordingNotImplemented)",
+      "(command: \"CreateBuffer\", reason: BufferTransferNotImplemented)",
+      "(command: \"Unmap\", reason: TextureTransferNotImplemented)",
+      "(command: \"CreateTexture\", reason: GraphicsResourcesNotImplemented)",
+      "(command: \"CreateShadersFromSpirv\", reason: GraphicsShaderNotImplemented)",
+      "(command: \"CreateComputeShaderFromSpirv\", reason: ComputeNotImplemented)",
+      "(command: \"ResizeSwapchain\", reason: PresentationNotImplemented)"
+    ],
+    "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.LiveCompiledFactoryRefusesWithProgramAndOperationIdentity": [
+      "(compute: False)",
+      "(compute: True)"
+    ],
+    "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission": [
+      "(compute: False)",
+      "(compute: True)"
+    ],
+    "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.ProviderSelectionComesFromOneExplicitValue": [
+      "(input: null, expected: null)",
+      "(input: \"\", expected: null)",
+      "(input: \"control\", expected: \"control\")",
+      "(input: \"candidate\", expected: \"candidate\")"
     ]
   }
 }

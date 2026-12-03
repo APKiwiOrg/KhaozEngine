@@ -79,6 +79,7 @@ namespace KhaozEngine.Gpu.TestKit
 
         static KhaozEngine.Gpu.GpuBackendKind CreateHeadlessBackend()
         {
+            using var suppressObservation = GpuTestRegistration.SuppressProbeObservation?.Invoke();
             using KhaozEngine.Gpu.GpuDeviceContext context =
                 KhaozEngine.Gpu.GpuDeviceContext.CreateHeadless();
             return context.GpuDevice.Backend;

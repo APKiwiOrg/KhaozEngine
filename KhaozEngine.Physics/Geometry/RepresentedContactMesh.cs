@@ -7,6 +7,7 @@ internal sealed class RepresentedContactMesh
     private CapsuleFeatureStatus _status;
     private CapsuleFeatureMesh? _mesh;
 
+    /// <summary>The world read gate keeps the returned placement stable while any reader uses it.</summary>
     internal CapsuleFeatureStatus Get(in AdmittedColliderLeaf leaf, SnapshotMeshShape source,
         in InstalledPoseOperator map, out CapsuleFeatureMesh? mesh)
     {
@@ -14,10 +15,12 @@ internal sealed class RepresentedContactMesh
         {
             if (_version != leaf.PlacementVersion)
             {
-                _status = PhysicsLeafGeometry.Mesh(leaf, source, map, out _mesh);
+                _status = _mesh is null
+                    ? PhysicsLeafGeometry.Mesh(leaf, source, map, out _mesh)
+                    : _mesh.RefreshPlacement(map);
                 _version = leaf.PlacementVersion;
             }
-            mesh = _mesh;
+            mesh = _status == CapsuleFeatureStatus.Complete ? _mesh : null;
             return _status;
         }
     }

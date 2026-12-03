@@ -19,4 +19,5 @@ and NativeAOT support. See the [native physics contract](../native/README.md#phy
 query behavior, installation limits and same-build checkpoint tooling.
 
 Contact evidence reuses the world's query workspace on each reader thread. Warm reads
-reuse contact samples, capture scratch and closest-feature storage.
+reuse contact samples, capture scratch and closest-feature storage. Moving kinematic meshes
+reuse their placed vertex and normal buffers after topology has been captured.

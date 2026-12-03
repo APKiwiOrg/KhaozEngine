@@ -15,33 +15,51 @@ public sealed class JoltDependentQueryAllocationTests
 {
     [NativeTheory]
     [Trait("Issue", "2031")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void WarmContactEvidenceDoesNotAllocate(bool mesh)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void WarmContactEvidenceDoesNotAllocate(bool mesh, bool moving)
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
         PhysicsShape floor = mesh
             ? new TriangleMeshShape([new(-2, 0, -2), new(0, 0, 2), new(2, 0, -2)], [0, 2, 1])
             : new BoxShape(new(1, 0.5f, 1));
-        var body = world.AddStatic(floor, Pose.At(mesh ? Vector3.Zero : new(0, -0.5f, 0)));
-        using var reader = world.AcquireQueryReadLease();
+        int body;
+        DynamicBodyHandle kinematic = default;
+        if (moving)
+        {
+            kinematic = world.AddDynamic(floor, Pose.Identity, new DynamicBodyDescription(0) { LinearVelocity = Vector3.UnitY });
+            body = kinematic.Value;
+        }
+        else body = world.AddStatic(floor, Pose.At(mesh ? Vector3.Zero : new(0, -0.5f, 0))).Value;
+        QueryFilter filter = moving ? QueryFilter.DynamicsOnly : QueryFilter.StaticsOnly;
         var probe = new CapsuleShape(0.25f, 0.5f);
         var pose = Pose.At(new(0, 0.5078125f, 0));
         var contacts = new CapsuleContact[8];
         CapsuleContactResult result = default;
 
         ReadContacts();
-        AssertContact();
-        AllocationMeasurement.NoPerCallAllocation(nameof(WarmContactEvidenceDoesNotAllocate), ReadContacts);
-        AssertContact();
+        AssertContact(0);
+        float height = 0;
+        if (moving)
+        {
+            world.Step(0.0625f);
+            height = world.GetDynamicPose(kinematic).Position.Y;
+            Assert.True(height > 0);
+        }
+        using (world.AcquireQueryReadLease())
+            AllocationMeasurement.NoPerCallAllocation(nameof(WarmContactEvidenceDoesNotAllocate), ReadContacts);
+        AssertContact(height);
 
         void ReadContacts() =>
-            result = world.QueryCapsuleContacts(probe, pose, 0.01f, contacts, QueryFilter.StaticsOnly);
+            result = world.QueryCapsuleContacts(probe, pose, 0.01f, contacts, filter);
 
-        void AssertContact()
+        void AssertContact(float height)
         {
             Assert.True(result.Complete);
-            Assert.Contains(contacts[..result.Written], contact => contact.BodyHandle == body.Value);
+            var contact = Assert.Single(contacts[..result.Written], contact => contact.BodyHandle == body);
+            float separation = pose.Position.Y - probe.Length * 0.5f - probe.Radius - height;
+            Assert.InRange(MathF.Abs(separation - contact.Separation), 0, result.CertifiedErrorMetres);
         }
     }
 

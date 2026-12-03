@@ -195,31 +195,60 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void ARecorderWriteFailureInvalidatesLaterAcknowledgments(bool failWrite)
+        [InlineData(RecorderFailure.None)]
+        [InlineData(RecorderFailure.Write)]
+        [InlineData(RecorderFailure.Flush)]
+        [InlineData(RecorderFailure.Close)]
+        public void RecorderCompletionReportsFailuresAtEachWriterBoundary(RecorderFailure failure)
         {
-            using var writer = new DiagnosticWriter();
+            var writer = new DiagnosticWriter();
             using var recording = new MetalValidationRecording(writer, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             using var manager = new LogManager(BuildMetalOptions(recording));
             using var scope = Log.Use(manager);
 
-            writer.FailWrites = failWrite;
+            writer.Failure = failure == RecorderFailure.Write ? RecorderFailure.Write : RecorderFailure.None;
             Log.Get("MetalGpuDevice").Info("Device open");
-            writer.FailWrites = false;
+            writer.Failure = RecorderFailure.None;
             string? acknowledgment = recording.Record("case", new { Device = true });
 
-            Assert.Equal(!failWrite, acknowledgment is not null);
+            Assert.Equal(failure != RecorderFailure.Write, acknowledgment is not null);
+
+            writer.Failure = failure is RecorderFailure.Flush or RecorderFailure.Close ? failure : RecorderFailure.None;
+            string statusPath = Path.GetTempFileName();
+            try
+            {
+                recording.Complete(statusPath, acknowledgment);
+                using var status = JsonDocument.Parse(File.ReadAllText(statusPath));
+                Assert.Equal(failure != RecorderFailure.None, status.RootElement.GetProperty("writeFailed").GetBoolean());
+            }
+            finally
+            {
+                File.Delete(statusPath);
+            }
         }
+
+        public enum RecorderFailure { None, Write, Flush, Close }
 
         sealed class DiagnosticWriter : StringWriter
         {
-            internal bool FailWrites { get; set; }
+            internal RecorderFailure Failure { get; set; }
 
             public override void WriteLine(string? value)
             {
-                if (FailWrites) throw new IOException();
+                if (Failure == RecorderFailure.Write) throw new IOException();
                 base.WriteLine(value);
+            }
+
+            public override void Flush()
+            {
+                if (Failure == RecorderFailure.Flush) throw new IOException();
+                base.Flush();
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing && Failure == RecorderFailure.Close) throw new IOException();
+                base.Dispose(disposing);
             }
         }
 

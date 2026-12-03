@@ -9,21 +9,28 @@ namespace KhaozEngine.Tests.Gpu;
 
 internal static class TemporalBundledMetal
 {
-    internal enum Failure { CurrentLoads, HistoryGathers, FastFootprint, RangeGuard, UnmodeledControlFlow }
+    internal enum Failure
+    {
+        CurrentLoads, HistoryGathers, FastFootprint, RangeGuard, ReleaseArithmetic, ReleaseGate, UnmodeledControlFlow,
+    }
 
     internal static HashSet<Failure> Inspect(GpuShaderProgram program, string source)
     {
         var failures = new HashSet<Failure>();
-        var (decisions, _) = TemporalArtifactRoles.Work(program);
-        if (decisions == 0)
-        {
-            if (source.Contains(".gather(", StringComparison.Ordinal)) failures.Add(Failure.HistoryGathers);
-            return failures;
-        }
+        var (decisions, releases) = TemporalArtifactRoles.Work(program);
+        bool production = program.Id.StartsWith("temporal.", StringComparison.Ordinal);
+        if (decisions == 0 && source.Contains(".gather(", StringComparison.Ordinal))
+            failures.Add(Failure.HistoryGathers);
 
         try
         {
-            InspectReads(new TemporalMetalReadFlow(source), failures);
+            if (production || decisions != 0)
+            {
+                var flow = new TemporalMetalReadFlow(source);
+                if (production && flow.InspectLockRelease(program.Fragment.EntryPoint, releases) is { } failure)
+                    failures.Add(failure);
+                if (decisions != 0) InspectReads(flow, failures);
+            }
         }
         catch (TemporalMetalReadFlow.UnmodeledStatementException)
         {

@@ -36,7 +36,7 @@ internal sealed partial class TemporalMetalReadFlow
                 string header = Header(_source, brace.Index);
                 scope = new Scope(brace.Index, header, scope);
                 _scopes.Add(scope);
-                var function = Regex.Match(header, @"^(?:\w+\s+)+(?<name>\w+)\(");
+                var function = Regex.Match(header, @"^(?:\[\[fragment\]\]\s+)?(?:\w+\s+)+(?<name>\w+)\(");
                 if (scope.Parent == null && function.Success)
                     _helpers.Add(function.Groups["name"].Value, scope);
             }

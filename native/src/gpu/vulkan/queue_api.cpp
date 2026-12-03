@@ -114,8 +114,11 @@ khaoz_status KHAOZ_CALL khaoz_gpu_submit(khaoz_gpu_handle owner, khaoz_gpu_handl
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_SEALED, "Submit requires a sealed command list",
                    id);
         }
-        for (const auto& resource : list->active->buffers)
-            require_unmapped(*resource, id);
+        const auto require_unmapped_resources = [&] {
+            for (const auto& resource : list->active->buffers)
+                require_unmapped(*resource, id);
+        };
+        require_unmapped_resources();
         if (fences == nullptr && fence_count != 0) {
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "A nonempty fence span needs data");
         }
@@ -131,7 +134,15 @@ khaoz_status KHAOZ_CALL khaoz_gpu_submit(khaoz_gpu_handle owner, khaoz_gpu_handl
             completions.push_back(std::move(completion));
         }
 
-        const uint64_t value = device.submit_list(list->active);
+        const uint64_t value = device.submit(lock, list->active, [&] {
+            require_unmapped_resources();
+            for (const auto handle : std::span{fences, fence_count}) {
+                if (fence_for(owner, handle)->completion != 0)
+                    refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_FENCE_BUSY,
+                           "Submit requires an unsignaled fence", handle);
+            }
+        });
+        device.uniforms.submitted();
         for (const auto& completion : completions)
             completion->completion = value;
         list->active.reset();

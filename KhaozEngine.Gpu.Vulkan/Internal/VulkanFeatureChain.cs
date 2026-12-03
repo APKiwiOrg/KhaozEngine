@@ -8,7 +8,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// the selection below is decided from values a test writes by hand. The same split
     /// <see cref="VulkanDeviceFacts"/> takes for the probe.
     /// <para>
-    /// The three groups are deliberately visible in the ordering: the three REQUIRED bits first, then the four
+    /// The three groups are deliberately visible in the ordering: the three REQUIRED bits first, then the five
     /// this backend ENABLES when they are there, then the five it only REPORTS.
     /// </para>
     /// </summary>
@@ -25,6 +25,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// <param name="MultiViewport">READ only, never enabled: the viewport is one, set dynamically.</param>
     /// <param name="DrawIndirectFirstInstance">READ only, never enabled.</param>
     /// <param name="ShaderFloat64">READ only, never enabled: no shipped shader takes a double.</param>
+    /// <param name="ImageCubeArray">Enabled when present. Sampled cube array views.</param>
     internal readonly record struct VulkanFeatureSupport(
         bool DynamicRendering,
         bool Synchronization2,
@@ -37,11 +38,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         bool TessellationShader,
         bool MultiViewport,
         bool DrawIndirectFirstInstance,
-        bool ShaderFloat64);
+        bool ShaderFloat64,
+        bool ImageCubeArray = false);
 
     /// <summary>
     /// What <see cref="VulkanFeatureChain.Select"/> decided: which bits <c>vkCreateDevice</c> is asked for, and
-    /// the ones that were only read. The four optional bits carry the DEVICE's answer, so a device without
+    /// the ones that were only read. The optional bits carry the DEVICE's answer, so a device without
     /// <c>samplerAnisotropy</c> produces a selection that does not ask for it and a
     /// <c>GpuCapabilities.SamplerAnisotropy</c> of false, rather than a failed device creation.
     /// </summary>
@@ -65,6 +67,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
         /// <summary>Whether <c>independentBlend</c> is enabled on the created device.</summary>
         internal bool IndependentBlend => Support.IndependentBlend;
+
+        /// <summary>Whether cube array sampling is enabled on the created device.</summary>
+        internal bool ImageCubeArray => Support.ImageCubeArray;
     }
 
     /// <summary>
@@ -78,10 +83,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// device creation with <see cref="VulkanFeatureException.FeatureName"/>.
     /// </para>
     /// <para>
-    /// THREE ARE REQUIRED AND FOUR ARE OPTIONAL, and the difference is what a missing bit costs. The three
+    /// THREE ARE REQUIRED AND FIVE ARE OPTIONAL, and the difference is what a missing bit costs. The three
     /// required ones are the backend's architecture (there is no <c>VkRenderPass</c> to fall back to, no
     /// <c>vkCmdPipelineBarrier</c> path beside the barrier-2 one, and no per-submit fence beside the timeline), so
-    /// a device without one cannot run this backend at all and says so by name. The four optional ones each
+    /// a device without one cannot run this backend at all and says so by name. The optional features each
     /// degrade something a renderer can live without, so a device without one gets a device that does not ask for
     /// it and a capability that reads false. All three required bits are MANDATORY on a conformant 1.3 device, so
     /// on real hardware this check is a formality that fires on a 1.2 machine rather than a gate anything trips.
@@ -123,6 +128,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <summary><c>VkPhysicalDeviceFeatures.independentBlend</c>.</summary>
         internal const string IndependentBlend = "independentBlend";
 
+        /// <summary><c>VkPhysicalDeviceFeatures.imageCubeArray</c>.</summary>
+        internal const string ImageCubeArray = "imageCubeArray";
+
         /// <summary>
         /// The features to ask <c>vkCreateDevice</c> for, given what <paramref name="support"/> says the device
         /// reported.
@@ -151,7 +159,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             // The order here is the order the design lists them, and it is the order the INFO line prints, so a
             // session log and the design read the same way. Required first, because a reader scanning the line
             // for what a device is missing is looking for one of those three.
-            var enabled = new List<string>(7)
+            var enabled = new List<string>(8)
             {
                 DynamicRendering, Synchronization2, TimelineSemaphore,
             };
@@ -159,6 +167,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             if (support.FillModeNonSolid) enabled.Add(FillModeNonSolid);
             if (support.DepthClamp) enabled.Add(DepthClamp);
             if (support.IndependentBlend) enabled.Add(IndependentBlend);
+            if (support.ImageCubeArray) enabled.Add(ImageCubeArray);
 
             return new VulkanFeatureSelection(support, enabled);
         }
@@ -168,11 +177,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// somewhere a session log can be read for them.</summary>
         internal static string Describe(in VulkanFeatureSelection selection)
         {
-            var absent = new List<string>(4);
+            var absent = new List<string>(5);
             if (!selection.Support.SamplerAnisotropy) absent.Add(SamplerAnisotropy);
             if (!selection.Support.FillModeNonSolid) absent.Add(FillModeNonSolid);
             if (!selection.Support.DepthClamp) absent.Add(DepthClamp);
             if (!selection.Support.IndependentBlend) absent.Add(IndependentBlend);
+            if (!selection.Support.ImageCubeArray) absent.Add(ImageCubeArray);
 
             string line = "Vulkan device features enabled by name: "
                 + string.Join(", ", selection.EnabledFeatureNames) + ".";

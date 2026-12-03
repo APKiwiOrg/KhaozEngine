@@ -10,15 +10,50 @@ internal sealed class CppGpuTexture(CppGpuDevice owner, ulong handle, GpuTexture
     public GpuPixelFormat Format => description.Format;
     internal GpuTextureUsage Usage => description.Usage;
 
-    internal uint Layers => (description.Usage & GpuTextureUsage.Cubemap) != 0 ? 6u : description.ArrayLayers;
+    internal uint Layers => (description.Usage & GpuTextureUsage.Cubemap) != 0 ? checked(6u * description.ArrayLayers) : description.ArrayLayers;
 
-    internal void RequirePlane(uint mip, uint layer, string side)
+    internal VulkanTransferAdmission.Side Side(uint mipLevel, uint arrayLayer)
+        => new(Usage == GpuTextureUsage.Staging, MipLevels, Layers, SampleCount, mipLevel, arrayLayer);
+
+    /// <summary>The texture as the candidate's own, refused with the control's identifiers.</summary>
+    internal static CppGpuTexture RequireOperand(IGpuTexture? texture, string context)
     {
-        if (mip < MipLevels && layer < Layers) return;
-        throw new GpuTextureTransferRangeException(GpuTextureTransferRefusal.SubresourceOutOfRange,
-            mip >= MipLevels ? nameof(mip) : nameof(layer), mip >= MipLevels ? mip : layer,
-            "The copy names a texture subresource that does not exist.")
-        { Side = side, MipLevel = mip, MipLevels = MipLevels, ArrayLayer = layer, ArrayLayers = Layers };
+        if (texture is null)
+            throw new GpuResourceOwnershipArgumentException(GpuResourceOwnershipRefusal.MissingResource,
+                "The operation requires a native Vulkan texture.", nameof(texture))
+            {
+                ExpectedBackend = GpuBackendKind.VulkanNative,
+                ExpectedType = typeof(CppGpuTexture),
+                ResourceKind = "texture",
+                Context = context,
+            };
+        return Require<CppGpuTexture>(texture, nameof(texture), context, "texture");
+    }
+
+    /// <summary>The texture as the candidate's own for a device call, refused with the control's identifiers.</summary>
+    internal static CppGpuTexture RequireAccess(IGpuTexture texture)
+        => Require<CppGpuTexture>(texture, nameof(texture), "texture access", "texture");
+
+    /// <summary>The native handle for a map call, with the usage refusal ahead of a released handle's.</summary>
+    internal ulong MapHandle
+    {
+        get
+        {
+            if (IsReleased) RequireStagingUsage();
+            return Handle;
+        }
+    }
+
+    internal void RequireStagingUsage()
+    {
+        if (Usage == GpuTextureUsage.Staging) return;
+        throw new GpuStagingMapArgumentException(GpuStagingMapRefusal.StagingUsageRequired,
+            "The texture requires staging usage.", "staging")
+        {
+            Backend = GpuBackendKind.VulkanNative,
+            ResourceKind = "texture",
+            RequiredTextureUsage = GpuTextureUsage.Staging,
+        };
     }
 
     internal void RequireSameShape(CppGpuTexture destination)

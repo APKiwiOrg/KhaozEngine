@@ -50,7 +50,8 @@ video, events, joystick and gamepad support with HIDAPI, including offscreen and
 drivers. It retains Vulkan surface and macOS Metal view support for the engine's render backends.
 The SDL audio, render, GPU, camera, dialog, tray, haptic, sensor, process and storage backends are
 disabled. SDL's dynamic API is disabled. The platform registers its headless CTest cases through
-`khaoz_native_tests`. Hosted macOS CI runs the regression check for SDL's deferred Cocoa warp with
+`khaoz_native_tests` in the build root, where the desktop CI steps and portable GPU archive also find it.
+Hosted macOS CI runs the regression check for SDL's deferred Cocoa warp with
 `KE_NATIVE_COCOA_WARP_TESTS=1`. A separate C executable isolates SDL for runtime dependency inspection.
 
 The [platform ABI](include/khaoz/khaoz_platform.h) creates hidden windows and starts video and
@@ -153,7 +154,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (12), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (13), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -209,11 +210,29 @@ in the refusal limit. The Vulkan draw path also keeps its original unringed fiel
 The core thread-local error buffer also carries a human-readable diagnostic.
 
 The candidate supports buffer and texture upload, copy, staging map and fenced readback.
-Textures can be single-sample 2D images, arrays, single cubemaps or CPU-mappable staging
-resources. Supported formats are RGBA8, BGRA8 and R8 UNorm, R32, RG16, RGBA16 and RGBA32
-float, subject to the adapter's format and shape limits. Texture transfers select mip levels
-and array layers. Regional copies accept color formats with the same texel size. Staging maps
-expose mip 0 and layer 0. An ordinary map reserves its staging resource before waiting,
+Textures can be 2D images, arrays, cubemaps, cube arrays or CPU-mappable staging resources.
+The device records the adapter's image format and usage profiles at startup. Texture creation
+checks the format, usage and shape against these profiles. `KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE`
+identifies the requested format and usage before image allocation. Attachment sample
+counts follow those same limits. A cube array requires the adapter's cube array feature.
+Each cube contributes six consecutive image layers. Framebuffer attachments select mip zero and
+face or layer zero through a 2D view. The storage view selects mip zero over all layers.
+
+Buffer/image copies and image uploads refuse a multisampled image with
+`KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE` and its handle. A copy checks its recording, both
+handles, the named subresources and the sample counts, in that order, before a mapped staging side,
+the depth pairing and the region. Staging subresources are checked before image subresources.
+Two images must share a sample count, and two staging textures may declare different ones.
+An upload checks its region and payload length before the sample count. Texture creation refuses
+unknown usage flags as an invalid argument carrying the flags, after the nonzero shape, staging mix
+and format checks and before cube geometry. Staging textures use a buffer
+regardless of their declared sample count. The candidate aligns each mip to four bytes and limits
+the padded buffer to `UINT32_MAX` bytes.
+
+Texture transfers select mip levels and actual array layers. Regional color copies accept
+formats with the same texel size. Depth transfers copy the depth aspect and transition both
+aspects of combined formats. D32S8 uploads and staging rows use four bytes per depth texel. Staging maps expose mip zero
+and layer zero. An ordinary map reserves its staging resource before waiting,
 flushes setup, and drains for read modes.
 A write map waits only through the staging resource's last submitted use before exposing
 host memory. A fenced texture map checks the fence and last submitted use without draining.
@@ -266,11 +285,13 @@ The Vulkan candidate advertises compute and completion fences in the feature mas
 `khaoz_gpu_commands_resolve_texture` takes a sized record with same-device source and
 destination texture handles. It resolves color mip zero and layer zero from a multisampled
 render target to a single-sample texture of the same dimensions and format. A
-`preserve_source` value of one preserves every source sample. Zero permits discarding them.
+`preserve_source` value of one requires preservation of the stored source samples. Zero permits discarding them.
 The shared entry checks the handle kinds, ownership, record header and texture shape
-before dispatch. An unsupported backend refuses after handle admission, before texture shape validation.
+before dispatch, and reports a shape mismatch before a closed recording. An unsupported backend refuses after handle admission, before texture shape validation.
 Both entries refuse reentry from a validation sink delivering for the same
-device. The Vulkan candidate reports one sample and refuses explicit resolve.
+device. The Vulkan candidate ends rendering before recording the resolve and retains both textures
+through submission. Both settings keep source samples when the render pass stores the source attachment. The command list serializes
+recording while the resolve driver calls run outside the shared device lock.
 
 `khaoz_gpu_timestamp_pool_create` uses a sized descriptor and attaches a fixed-capacity pool to
 its device. `khaoz_gpu_commands_timestamps` selects begin, indexed write, end or final-on-End arm
@@ -327,10 +348,11 @@ Graphics pipelines compile from the program's shader modules and entry points. E
 set layout list shares one pipeline layout. Dynamic rendering takes the color and depth formats
 from the pipeline description, and the driver cache lives in memory for the device's lifetime.
 The pipeline and its layout stay alive through any recording that retains them.
-Color and depth attachments and graphics pipelines are single-sampled. The C device description
-reports separate format masks for attachment-only and sampled attachment use. Pipeline admission
-uses the same attachment usage flags as texture creation and capability reporting, including
-the transfer destination needed for the initial clear. Attachment creation queues a clear to
+Color and depth attachments and graphics pipelines share the framebuffer's sample count. The device
+description reports separate masks for attachment-only and sampled attachment use. The common sample
+mask intersects the engine's render target formats and color, depth and stencil framebuffer limits.
+Pipeline admission uses the same attachment usage flags as texture creation, including the transfer
+destination needed for the initial clear. Attachment creation queues a clear to
 transparent black or zero depth and stencil in the device's setup recording.
 The clear covers every mip and layer and returns the image to its resting layout. Framebuffers
 retain their textures and use mip zero and layer zero. Rendering opens on the first draw and flushes
@@ -360,8 +382,9 @@ write advances the segment after a prior writing submission, with queued transfe
 updates against earlier reads. Recorded uploads target the current segment. Public buffer
 copies use the supplied offsets in the underlying allocation. Shader writes are visible to a later
 staging copy. Recordings retain geometry buffers, pipelines, sets and attachments through submission completion.
-Eligible color textures support recorded mipmap generation. Depth transfers, multisampling,
-timestamps and windowed presentation are unavailable.
+Eligible color textures support recorded mipmap generation. Depth uploads and copies use the depth
+aspect, and multisampled color attachments support explicit resolve. Timestamps and windowed presentation
+remain unavailable.
 
 Compute recording holds a per-list lock and releases the device mutex before entering Vulkan.
 The same list lock orders other commands that touch the recording. Every drain flushes pending setup,

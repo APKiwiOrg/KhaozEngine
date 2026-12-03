@@ -8,8 +8,35 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-02
 
+- Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
+  depth transfers agree with the mapped row pitch and the 32-bit staging limit counts four bytes per texel. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
+- Vulkan enables cube-array sampling when the adapter supports it. Unsupported adapters refuse the texture
+  before creating its image or view. [#2029](https://github.com/APKiwiOrg/KhaozEngine/issues/2029)
+- Vulkan staging copies and uploads require single-sample images. Both providers identify the multisampled
+  image and its sample count before recording a transfer. A closed recording, a missing subresource
+  and a short upload payload keep their earlier refusals ahead of it.
+- Both Vulkan providers refuse unknown texture usage flags with `ArgumentOutOfRangeException` naming `usage`.
+  The C++ candidate pads each staging mip to four bytes and reports `MappingSizeExceeded` when the
+  padded size passes the 32-bit mapping limit, where the control sizes the packed bytes.
+- Vulkan texture copies refuse a mip level or array layer the image side lacks with `SubresourceOutOfRange`,
+  as they did for a staging side, and every copy refusal now leaves the pending render pass open.
+  The refusal names the copy side in `Side`, including on a staging side, which used to leave it unset.
+  A texture copy, buffer copy, resolve or mip generation on a list that never began reports
+  `CommandOutsideRecording`.
+- The C++ Vulkan candidate reports the control's identifiers for a missing or foreign texture operand
+  and a missing copy subresource.
+  Both providers check for an open staging map before testing fence completion. The candidate reads the
+  registry without taking the device lock.
+  Both providers check device disposal first. On loss, the candidate can report staging usage first for a
+  released sampled texture or a sampled texture with a foreign or released fence, and can reject a short
+  upload to a released texture before reporting loss. The managed provider checks loss before staging usage
+  and fence ownership on map, closes open maps after loss, and can reject a short upload before checking
+  loss during setup. [#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044)
+  Two staging textures copy as one texel stream whatever sample counts they declare.
+- Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
+  An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 12 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 13 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image and platform areas. Public GPU refusals identify unavailable
   native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
   results and validation sink reentry. [Native package](native/README.md)

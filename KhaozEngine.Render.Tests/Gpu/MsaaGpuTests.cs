@@ -28,13 +28,6 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(max, caps.HighestSupportedMsaaSampleCountAtMost(int.MaxValue));
         }
 
-        // Trivial fullscreen-triangle shaders (one solid colour), so the test exercises the real DRAW -> resolve path
-        // (a clear-only MSAA pass can be optimised away on Metal; the scene always draws).
-        const string Vert = @"#version 450
-void main() { vec2 p = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }";
-        const string Frag = @"#version 450
-layout(location=0) out vec4 o; void main() { o = vec4(0.1, 0.6, 0.7, 1.0); }";
-
         [GpuFact]
         public void Multisampled_target_draws_and_resolves_to_single_sample()
         {
@@ -57,7 +50,8 @@ layout(location=0) out vec4 o; void main() { o = vec4(0.1, 0.6, 0.7, 1.0); }";
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             Assert.Equal(1u, resolved.SampleCount);
 
-            using IGpuShaderSet shaders = f.CreateShadersFromSpirv(Vert, Frag);
+            var programs = GpuShaderBundle.FromAssembly(typeof(MsaaGpuTests).Assembly);
+            using IGpuShaderSet shaders = f.CreateShaders(programs.Get("msaa-solid"));
             using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription());
             using IGpuPipeline pipe = f.CreateGraphicsPipeline(new GpuPipelineDescription
             {

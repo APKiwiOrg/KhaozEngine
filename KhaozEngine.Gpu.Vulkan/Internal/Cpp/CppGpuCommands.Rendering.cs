@@ -61,7 +61,7 @@ internal sealed unsafe partial class CppGpuCommands
     }
 
     static void CheckRendering(int status, in khaoz_gpu_refusal refusal, string command, string recordingContext,
-        string? parameter = null)
+        string? parameter = null, string kind = "buffer")
     {
         var reason = (khaoz_gpu_reason)refusal.reason;
         if (reason is KHAOZ_GPU_REASON_FRAMEBUFFER_NOT_BOUND or KHAOZ_GPU_REASON_DEPTH_ATTACHMENT_MISSING)
@@ -70,6 +70,6 @@ internal sealed unsafe partial class CppGpuCommands
                 Message(command))
             { Command = command };
 
-        Check(status, in refusal, reason == KHAOZ_GPU_REASON_NOT_RECORDING ? recordingContext : command, parameter);
+        Check(status, in refusal, reason == KHAOZ_GPU_REASON_NOT_RECORDING ? recordingContext : command, parameter, kind);
     }
 }

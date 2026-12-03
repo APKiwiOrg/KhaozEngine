@@ -22648,10 +22648,49 @@ GPU, which is a synchronous round trip per recording rather than one frame of la
 
 For explicit MSAA resolve, use `IGpuCommandList.ResolveTexture` with a multisampled
 color render target and a single-sample texture of the same dimensions and format.
-Pass `preserveSource: true` when later draws need the individual source samples. Use the
-device's `SupportedMsaaSampleCounts` to choose the sample count. The internal native
-Vulkan candidate exposes one sample and refuses both resolve overloads with
-`VulkanFeatureRefusal.CandidateFeatureUnavailable`.
+Pass `preserveSource: true` and store the source attachment when later draws need the
+individual source samples. Use the device's `SupportedMsaaSampleCounts` to choose the sample
+count. Both Vulkan providers resolve mip zero and layer zero outside rendering and preserve
+stored source samples for either overload.
+
+Both Vulkan providers enable cube arrays when the adapter supports `imageCubeArray`.
+Texture admission checks the adapter's format and usage profiles before resource creation.
+`VulkanFeatureException` with `TextureFormatUsageUnsupported` carries the requested format
+and usage, including when the cube faces are nonsquare. Both factories check device sample support, nonzero dimensions and layer counts, staging usage,
+and format conversion before checking cube geometry, mip limits or cached adapter profiles.
+Unknown usage bits throw `ArgumentOutOfRangeException` with parameter `usage` and the supplied flags.
+Staging requests check the packed byte count before the mip limit. D32S8 uses four bytes per depth texel.
+The candidate also aligns every staging mip to four bytes. If that padding takes the allocation above
+`uint.MaxValue`, it reports `MappingSizeExceeded` with the padded byte count. The control uses the packed size.
+
+A copy between a staging buffer and an image requires a single-sample image. Both providers report
+`MultisampledTransferImage` with the image parameter and both sample counts before recording.
+The staging texture can carry any device-supported sample count. An upload to a multisampled image
+reports the same reason with parameter `texture` and source sample count one.
+Texture copies refuse in one order on both providers. A missing or foreign texture comes first, then a
+whole copy's shape mismatch, a disposed list, a closed recording, a mip level or array layer either side
+lacks and the sample count. A staging side's subresource is named before an image side's. Every refusal
+records nothing and leaves a pending render pass open. An upload checks its subresource, region and
+payload length before the sample count. A resolve reports a shape mismatch before a closed recording.
+Both providers check for an open staging map before testing fence completion. The candidate reads the
+registry without taking the device lock.
+Both providers check device disposal first. After device loss, the candidate can report a staging usage
+refusal first for a released sampled texture or a sampled texture with a foreign or released fence.
+A short upload to a released texture can also outrank the candidate's loss refusal. The managed provider
+checks loss before staging usage and fence ownership on map. It closes open maps after loss and can reject
+a short upload before checking loss during setup. [#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044)
+
+The equal-sample rule applies to a copy between two images. Two staging textures copy as
+one texel stream whatever sample counts they declare. A subresource refusal names the copy side in `Side`.
+The extent caps mip levels at
+`1 + floor(log2(max(width, height)))`. For an otherwise valid description, exceeding that
+cap throws `ArgumentException` with parameter `d` before allocating the image or staging buffer.
+
+Cube transfers use face indices, with six consecutive array layers per cube. A cube attachment
+binds mip zero and face zero. Mipmap generation blits all
+layers of a supported single-sample color image. Depth uploads and copies address the
+depth plane, with a coupled layout transition for combined depth and stencil formats.
+D32S8 rows use four bytes per depth texel.
 
 Four things reach you, and only the last two can make `GpuBackendKind.VulkanNative` refuse something the other
 backends accept.
@@ -22929,7 +22968,7 @@ and `PipelineKind`. Backend admission differences remain as documented by each b
 
 Texture copy, mip generation and resolve checks use the portable `GpuTextureTransferArgumentException`
 and `GpuTextureTransferRangeException`. Their required `GpuTextureTransferRefusal` reason distinguishes
-`TextureShapeMismatch`, `MipChainRequired`, `ResolveShapeMismatch` and `SubresourceOutOfRange`.
+`TextureShapeMismatch`, `MultisampledTransferImage`, `MipChainRequired`, `ResolveShapeMismatch` and `SubresourceOutOfRange`.
 The last reason also covers existing staging-layout and upload mip/layer guards on all three backends.
 Their `GpuTextureTransferRangeException` carries the mip, layer and texture counts available at the guard,
 plus the original `ParamName` and `ActualValue`. A copy guard also carries `Side`.

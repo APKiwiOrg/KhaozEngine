@@ -23,13 +23,17 @@ struct attachment_ref {
 std::shared_ptr<const texture> require_attachment(khaoz_gpu_handle owner, framebuffer& result,
                                                   attachment_ref attachment) {
     const auto image = registry().get<texture>(owner, attachment.id, KHAOZ_GPU_KIND_TEXTURE);
-    if (result.extent.width == 0)
+    if (result.extent.width == 0) {
         result.extent = image->extent(0);
+        result.sample_count = image->desc.sample_count;
+    }
     khaoz_gpu_refusal details{};
     details.subject = attachment.id;
     details.binding = attachment.index;
-    if (image->desc.width != result.extent.width || image->desc.height != result.extent.height) {
-        refuse_attachment(KHAOZ_GPU_REASON_FRAMEBUFFER_SHAPE, details, "Framebuffer attachments must share a size");
+    if (image->desc.width != result.extent.width || image->desc.height != result.extent.height ||
+        image->desc.sample_count != result.sample_count) {
+        refuse_attachment(KHAOZ_GPU_REASON_FRAMEBUFFER_SHAPE, details,
+                          "Framebuffer attachments must share a size and sample count");
     }
     if (image->attachment_view == VK_NULL_HANDLE || (image->desc.usage & attachment.usage) == 0) {
         details.invalid_value = image->desc.usage;

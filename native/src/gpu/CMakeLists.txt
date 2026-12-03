@@ -22,13 +22,14 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/pipeline_descriptor_limits.cpp
     vulkan/resource_descriptor_api.cpp vulkan/resource_layout.cpp vulkan/resource_set.cpp vulkan/descriptor_pools.cpp
     vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp
-    vulkan/texture_mipmaps.cpp)
+    vulkan/texture_mipmaps.cpp vulkan/texture_resolve.cpp vulkan/texture_support.cpp)
 
 if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp
         ../../tests/test_gpu_frame_boundary.cpp ../../tests/test_gpu_capability_contract.cpp
-        ../../tests/test_gpu_query_contract.cpp)
+        ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_resolve_lifetime.cpp
+        ../../tests/test_gpu_staging_cleanup.cpp)
     foreach(case FrameBoundaryRoutesToTheOwningBackend FrameBoundaryRejectsAStaleDevice
         FrameBoundaryRejectsAResourceHandle)
         khaoz_add_doctest("gpu.Abi.${case}" 1
@@ -95,9 +96,10 @@ if(BUILD_TESTING)
             --case-sensitive=true --test-suite=GpuDescriptorRetirement "--test-case=${case}")
     endforeach()
 
-    add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
+    add_executable(khaoz_native_gpu_tests ../../tests/doctest_main.cpp ../../tests/test_gpu.cpp
+        ../../tests/test_gpu_multisampling.cpp ../../tests/test_gpu_draws.cpp ../../tests/test_gpu_geometry.cpp
         ../../tests/test_gpu_compute.cpp ../../tests/test_gpu_shader_access.cpp
-        ../../tests/test_gpu_mipmaps.cpp ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp ../../tests/test_gpu_vertex_reflection.cpp
+        ../../tests/test_gpu_mipmaps.cpp ../../tests/test_gpu_texture_parity.cpp ../../tests/test_gpu_image_layout.cpp ../../tests/test_gpu_shader_module_cache.cpp ../../tests/test_gpu_vertex_reflection.cpp
         ../../tests/test_gpu_descriptor_pools.cpp vulkan/descriptor_pools.cpp vulkan/resource_layout.cpp
         vulkan/image_layout_tracker.cpp vulkan/shader_module_cache.cpp
         vulkan/vertex_shader_inputs.cpp vulkan/spirv_vertex_specialization.cpp vulkan/shader_access_tracker.cpp)
@@ -109,6 +111,16 @@ if(BUILD_TESTING)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         file(WRITE "${portable_ctest}" "")
     endif()
+
+    set(wait_portable)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set(wait_portable PORTABLE "${portable_ctest}")
+    endif()
+    foreach(case TeardownReleasesMipTextureWhileResolveGateWaiterIsParked StagingUpdateRetainsItsReservationUntilCleanup)
+        khaoz_add_doctest("gpu.Wait.${case}" 1 ${wait_portable}
+            --case-sensitive=true --test-suite=GpuWait "--test-case=${case}")
+        set_tests_properties("gpu.Wait.${case}" PROPERTIES LABELS gpu-driver)
+    endforeach()
 
     function(add_gpu_case name group case)
         set(portable)
@@ -153,8 +165,10 @@ if(BUILD_TESTING)
     set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
     add_gpu_suite(Device HeadlessDevice BufferTransfer WrongOwner StaleHandle RecordedBufferSurvivesDisposal
-        ResolveRequiresAnActiveRecordingBeforeCheckingAvailability
-        ResolveReportsUnsupportedForBothStoreActions FramebufferClearsFlushBeforeCopyAndEnd FullscreenDrawRespectsScissorAndMidpassClear
+        ResolveRejectsInactiveRecordingForMatchingTextures
+        ResolveRejectsSingleSampleSourceForBothStoreActions MultisampleColorAndDepthResolvePreservesTheSource
+        MultisampledTextureArraysAreRefusedAtAdmission PreservingResolveSurvivesAPartialDraw
+        FramebufferClearsFlushBeforeCopyAndEnd FullscreenDrawRespectsScissorAndMidpassClear
         DrawSelectsDifferentDynamicUniformWindows DrawRefusesInvalidDynamicOffsets
         OrdinarySetBindSuppliesZeroForEveryDynamicUniform IndexedGeometryReadsBothIndexWidths GeometryDepthTestKeepsNearDrawInEitherOrder
         GeometryAdmissionChecksComponentAlignment VertexBufferBindRequiresComponentAlignment
@@ -163,7 +177,8 @@ if(BUILD_TESTING)
         NativeIndexBindChecksAlignmentAndEndOffset NativeIndexedDrawChecksTheBoundIndexWindow NativeIndexedDrawChecksDescriptorHeader
         SelectorCanCreateAnotherDevice TextureSubresourceTransfer TextureCopyAllowsSizeCompatibleFormats SamplerCreation
         MipBlitsLeaveBaseAndFilterEveryScale
-        MipAdmissionChecksLayerCountWithoutArrayViewFlag
+        DepthTransfersPreserveTheUploadedDepthPayload LayeredMipsBlitTheLastLayer
+        CubeAttachmentUsesA2DViewOfFaceZero TextureAdmissionQueriesCombinedStorageAndSampledUsage
         ShaderProgramCreatesModulesAndRetainsDeviceOwnership GraphicsResourceSetWritesBufferImageAndSamplerDescriptors
         LayoutAdmitsWritableKindsAndRefusesDynamicStorage LayoutAdmitsComputeVisibility
         ComputeProgramRequiresTheNamedComputeEntry ComputeProgramChecksTheDeclaredLocalSizeAgainstSpirv
@@ -171,7 +186,7 @@ if(BUILD_TESTING)
         ComputeWritableBufferCanAlsoBindReadOnly ComputeDynamicWindowChecksTheRotatedFrameSegment)
     if(UNIX)
         target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp
-            ../../tests/test_gpu_setup_retention.cpp)
+            ../../tests/test_gpu_setup_retention.cpp ../../tests/test_gpu_staging_lifetime.cpp)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
         add_library(khaoz_gpu_partial_fixture SHARED ../../tests/gpu_partial_fixture.c)
         set(gpu_exports "${PROJECT_SOURCE_DIR}/exports/gpu.txt")
@@ -195,7 +210,8 @@ if(BUILD_TESTING)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
         add_gpu_suite(Wait GraphicsPipelinesSharePipelineLayoutBySetList GraphicsPipelineUsesCompiledStagesAndRenderingFormats
             DepthStencilClearKeepsSeparateStoreActions AttachmentInitializationClearsAllMipsAndLayers
-            GraphicsPipelineRefusesMultisamplingOnCapableAdapter
+            GraphicsPipelineUsesSupportedMultisampling ShadowMapsRequireTheWorkingDepthAttachment
+            RevokedStagingTextureReleasesItsBufferOutsideDeviceLock DepthStagingUpdateKeepsFenceAndMapAdmissionAvailable
             GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
             FiniteDrainFlushesQueuedTextureSetup InconclusiveWait LaterSubmissionCannotOverwriteAnEarlierDrawUniform
             LaterGeometryWritesPreserveAnEarlierIndexedDraw ReplacedGeometryBuffersRetireWithTheirDraw

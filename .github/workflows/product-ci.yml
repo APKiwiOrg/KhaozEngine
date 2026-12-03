@@ -394,7 +394,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb xauth weston libwayland-egl1
-          python3 -B native/scripts/test-platform-linux.py "$BUILD_DIR/tests/khaoz_native_tests"
+          python3 -B native/scripts/test-platform-linux.py "$BUILD_DIR/khaoz_native_tests"
       - name: Build and test macOS
         if: runner.os == 'macOS'
         shell: bash
@@ -411,13 +411,13 @@ jobs:
           python3 -B native/scripts/check-required-tests.py "$BUILD_DIR/ctest.xml" --suite ctest "--domains=$DOMAINS"
           if [[ ";$DOMAINS;" == *";platform;"* ]]; then
             (cd "$build/source/native" && "$CTEST_EXE" --preset "$PRESET" --test-dir "$build" -R '^platform\.CocoaDeferredWarp$' --no-tests=error --output-junit "$build/ctest-cocoa.xml")
-            KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/tests/khaoz_native_tests" \
+            KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/khaoz_native_tests" \
               --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiDesktopDriver
-            KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/tests/khaoz_native_tests" \
+            KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/khaoz_native_tests" \
               --khaoz-expect-cases=1 --test-suite=platform --test-case=CocoaInputPreferences
-            KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa KE_NATIVE_COCOA_EXISTING_APP=1 "$build/tests/khaoz_native_tests" \
+            KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa KE_NATIVE_COCOA_EXISTING_APP=1 "$build/khaoz_native_tests" \
               --khaoz-expect-cases=1 --test-suite=platform --test-case=CocoaInputPreferences
-            KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/tests/khaoz_native_tests" \
+            KE_NATIVE_DESKTOP_TEST_DRIVER=cocoa "$build/khaoz_native_tests" \
               --khaoz-expect-cases=1 --test-suite=platform --test-case=CocoaGestureDelivery
             otool -L "$build/src/platform/tests/khaoz_native_sdl_dependency_probe"
             "$NINJA_EXE" -C "$build" -t commands khaoz_native_sdl_dependency_probe | tail -1
@@ -451,9 +451,9 @@ jobs:
 
           if (($env:DOMAINS -split ';') -contains 'platform') {
             $env:KE_NATIVE_DESKTOP_TEST_DRIVER = 'windows'
-            & (Join-Path $build "tests/khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiDesktopDriver
-            & (Join-Path $build "tests/khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiWin32IconPair
-            & (Join-Path $build "tests/khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiWin32ClipboardContention
+            & (Join-Path $build "khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiDesktopDriver
+            & (Join-Path $build "khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiWin32IconPair
+            & (Join-Path $build "khaoz_native_tests.exe") --khaoz-expect-cases=1 --test-suite=platform --test-case=WindowAbiWin32ClipboardContention
             dumpbin /NOLOGO /DEPENDENTS (Join-Path $build "src/platform/tests/khaoz_native_sdl_dependency_probe.exe")
             & $env:NINJA_EXE -C $build -t commands khaoz_native_sdl_dependency_probe | Select-Object -Last 1
           }
@@ -469,7 +469,7 @@ jobs:
         shell: bash
         run: |
           tar -C "$BUILD_DIR" -cf "$RUNNER_TEMP/gpu-native.tar" \
-            khaoz_native_gpu_tests libkhaoz_gpu_wait_fixture.so gpu-ctest/CTestTestfile.cmake \
+            khaoz_native_gpu_tests khaoz_native_tests libkhaoz_gpu_wait_fixture.so gpu-ctest/CTestTestfile.cmake \
             libkhaoz_gpu_partial_fixture.so libkhaoz_native_stale_abi_fixture.so
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: matrix.rid == 'linux-x64'

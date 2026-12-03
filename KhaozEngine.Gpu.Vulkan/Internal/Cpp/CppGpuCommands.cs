@@ -53,6 +53,7 @@ internal sealed unsafe partial class CppGpuCommands(CppGpuDevice owner, ulong ha
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_commands_copy_buffer(Owner.Handle, Handle, source.Handle, srcOffsetBytes,
             target.Handle, dstOffsetBytes, sizeInBytes, &refusal);
-        Check(status, in refusal, nameof(CopyBuffer), refusal.subject == target.Handle ? nameof(dst) : nameof(src));
+        CheckRendering(status, in refusal, nameof(CopyBuffer), "This command",
+            refusal.subject == target.Handle ? nameof(dst) : nameof(src));
     }
 }

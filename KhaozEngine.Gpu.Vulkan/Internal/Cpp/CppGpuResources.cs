@@ -12,6 +12,7 @@ internal abstract unsafe class CppGpuResource(CppGpuDevice owner, ulong handle, 
 
     protected CppGpuDevice Owner { get; } = owner;
     protected ulong HandleOrZero => Volatile.Read(ref _handle);
+    internal bool IsReleased => HandleOrZero == 0;
     internal ulong Handle
     {
         get

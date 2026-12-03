@@ -11,4 +11,6 @@ public enum GpuTextureTransferRefusal
     SubresourceOutOfRange,
     /// <summary>Refuses a whole-texture copy between incompatible shapes.</summary>
     TextureShapeMismatch,
+    /// <summary>A staging transfer requires a single-sample image.</summary>
+    MultisampledTransferImage,
 }

@@ -11,4 +11,6 @@ public enum VulkanFeatureRefusal
     ColorAttachmentBlendUnsupported,
     /// <summary>Refuses a SPIR-V vertex input array that needs an unsupported specialization construct.</summary>
     VertexInputSpecializationUnsupported,
+    /// <summary>Refuses a texture format and usage combination unsupported by the Vulkan device.</summary>
+    TextureFormatUsageUnsupported,
 }

@@ -193,19 +193,6 @@ TEST_SUITE("GpuDevice") {
         check_plane(gpu, texture, {1, 1}, last_level);
         gpu.verify_and_close();
     }
-
-    TEST_CASE("MipAdmissionChecksLayerCountWithoutArrayViewFlag") {
-        headless gpu;
-        auto desc = image(base, mip_usage, last_level + 1);
-        desc.array_layers = 2;
-        khaoz_gpu_handle texture{};
-        khaoz_gpu_refusal refusal{};
-        CHECK(khaoz_gpu_texture_create(gpu.id, &desc, &texture, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
-        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
-        desc.array_layers = 1;
-        CHECK(gpu.texture(desc) != 0);
-        gpu.verify_and_close();
-    }
 }
 
 #if !defined(_WIN32)

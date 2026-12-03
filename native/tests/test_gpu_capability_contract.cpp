@@ -228,5 +228,9 @@ TEST_SUITE("GpuCapabilityContract") {
         CHECK(live.resolve() == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_RESOLVE_SHAPE));
         CHECK(live.refusal.subject == live.request.destination);
+
+        live.backend->recording = false;
+        CHECK(live.resolve() == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_RESOLVE_SHAPE));
     }
 }

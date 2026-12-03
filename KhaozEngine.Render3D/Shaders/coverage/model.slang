@@ -122,7 +122,6 @@ ModelVaryings vertexMain(uint vertexId : SV_VertexID)
 [shader("fragment")]
 ModelTargets fragmentMain(ModelVaryings input)
 {
-    float3 normal = normalize(input.normal);
     LitMaterialSample material = sampleLitMaterial(input.uv, materialGradScale(U), Albedo, Samp, NormalMap,
         NormalSamp, RoughnessMap, RoughnessSamp, EmissiveMap, EmissiveSamp);
     ModelTargets rejected = {};
@@ -132,10 +131,6 @@ ModelTargets fragmentMain(ModelVaryings input)
         return rejected;
     }
 
-    LitSurface surface = lightModelSurface(U, material, input.worldPos, input.position.xy, normal, input.tangent,
-        input.colour.rgb, input.tint.rgb, input.specParams, PointLights, PointLightClusters, WaterVolumes,
-        CausticMap, CausticSampler, ShadowMap, PointShadowMap, PointShadowTransientMap, ShadowSamp);
-    float3 lit = surface.lit;
 #ifdef KHAOZ_DISSOLVE
     float threshold = saturate(input.dissolve.x);
     float mask = dissolveMask(input.worldPos + U.RenderOrigin.xyz);
@@ -144,6 +139,14 @@ ModelTargets fragmentMain(ModelVaryings input)
         discard;
         return rejected;
     }
+#endif
+
+    float3 normal = normalize(input.normal);
+    LitSurface surface = lightModelSurface(U, material, input.worldPos, input.position.xy, normal, input.tangent,
+        input.colour.rgb, input.tint.rgb, input.specParams, PointLights, PointLightClusters, WaterVolumes,
+        CausticMap, CausticSampler, ShadowMap, PointShadowMap, PointShadowTransientMap, ShadowSamp);
+    float3 lit = surface.lit;
+#ifdef KHAOZ_DISSOLVE
     lit += input.emissive.rgb * dissolveEdge(mask, threshold, input.dissolve.y) * step(0.001, threshold);
 #else
     lit += input.emissive.rgb;

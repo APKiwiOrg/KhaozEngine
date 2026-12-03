@@ -249,6 +249,8 @@ coverage surface in the model, cascade, point and outline passes. The model rout
 and motion and use the [model framebuffer output variants](#model-framebuffer-outputs). The cascade
 and point routes each have plain, dissolve and inverted dissolve programs. The full and visible
 outline masks have separate entries. Only the plain cascade fragment has no discard.
+The model samples material textures in uniform control flow, then applies alpha and dissolve rejection
+before clustered lighting. Surviving pixels use the saved dissolve mask and threshold for the emissive edge.
 
 All routes use [precise vertex math](#precise-vertex-math) for ordered projection and use default
 fragment math. They have no vertex streams. The vertex ID starts at zero and the shader adds the

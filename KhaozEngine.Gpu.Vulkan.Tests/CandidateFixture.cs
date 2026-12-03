@@ -4,7 +4,7 @@ using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
-internal sealed class CandidateFixture : IDisposable
+internal sealed partial class CandidateFixture : IDisposable
 {
     internal enum Command : byte
     {

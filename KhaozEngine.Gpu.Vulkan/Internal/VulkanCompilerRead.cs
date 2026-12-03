@@ -22,7 +22,7 @@ internal sealed class VulkanCompilerRead(IVulkanPipelineExecutableApi? api, IVul
     bool _enumerationRequired = true, _countsComplete, _executableTotalKnown;
     string? _refusal;
 
-    internal unsafe GpuPipelineCompilerReadResult Run(string? invalid, string? absence)
+    internal unsafe GpuPipelineCompilerReadResult Run(string? invalid, string? absence, Action? requireOwner)
     {
         try
         {
@@ -30,6 +30,7 @@ internal sealed class VulkanCompilerRead(IVulkanPipelineExecutableApi? api, IVul
             Check("read-start");
             if (VulkanCompilerReadAdmission.WitnessRefusal(identity, request) is { } invalidWitness) Refuse(invalidWitness);
             if (invalid is not null) Refuse(invalid);
+            requireOwner?.Invoke();
             if (absence is not null)
             {
                 _enumerationRequired = false; _countsComplete = true;
@@ -154,6 +155,7 @@ internal sealed class VulkanCompilerRead(IVulkanPipelineExecutableApi? api, IVul
 
     void Require(Silk.NET.Vulkan.Result result, string operation)
     {
+        if (result == Silk.NET.Vulkan.Result.ErrorDeviceLost) VulkanResultCodes.Require(result, operation);
         if (result != Silk.NET.Vulkan.Result.Success && result != Silk.NET.Vulkan.Result.Incomplete)
             Refuse($"{operation} failed with {result} ({(int)result}).");
     }

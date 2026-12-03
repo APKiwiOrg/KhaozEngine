@@ -28,8 +28,8 @@ public sealed partial class CandidateTests
         var witness = pipeline.ConstructionIdentity;
         var limits = new GpuPipelineCompilerReadRequest(scenario == "executables" ? 1 : 2, 1,
             scenario == "statistics" || scenario == "executables" ? 1 : 2, 256, 16384, 4);
-        var control = new VulkanPipelineDiagnostics(true, true, true, new ExecutableEvidenceApi(), "off");
-        var expected = control.Read(73, control.CaptureFlags, new("", "", "", "", ""), limits, _ => { }, default, witness);
+        var control = new VulkanPipelineDiagnostics(true, true, true, fixture, "off");
+        var expected = control.Read(fixture.CompilerPipeline, control.CaptureFlags, new("", "", "", "", ""), limits, _ => { }, default, witness);
         var callbackFailure = new FormatException();
         var actual = pipeline.ReadCompilerReport(limits, operation =>
         {
@@ -60,53 +60,82 @@ public sealed partial class CandidateTests
 
     [NativeTheory]
     [Trait("VulkanFixture", "Required")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void BudgetedReadRejectsDeadOwnerBeforeCapabilityAbsence(bool disposed)
+    [InlineData("live")]
+    [InlineData("disposed")]
+    [InlineData("faulted")]
+    [InlineData("faulted-disposed")]
+    [InlineData("pipeline-disposed")]
+    public void BudgetedReadRejectsDeadOwnerBeforeCapabilityAbsence(string state)
     {
         using var fixture = new CandidateFixture();
-        using var device = OpenWithExecutableFixture(fixture, CandidateFixture.Command.OmitPipelineExecutableFeature);
-        using var shaders = device.Factory.CreateShaders(LoadCompiledProgram());
-        using var layout = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
-        using var pipeline = Assert.IsType<CppGpuPipeline>(device.Factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout)));
-        var witness = pipeline.ConstructionIdentity;
-        var request = VulkanPipelineDiagnostics.MaximumRequest;
-        var control = new VulkanPipelineDiagnostics(true, !disposed, !disposed, new ExecutableEvidenceApi(lost: true), "off");
-        var expected = control.Read(disposed ? 0ul : 73ul, control.CaptureFlags, new("", "", "", "", ""),
-            request, _ => { }, default, witness);
+        using var candidate = OpenWithExecutableFixture(fixture, CandidateFixture.Command.OmitPipelineExecutableFeature);
+        var profile = new VulkanDiagnosticDeviceProfile(new(true, true, false, null, "feature omitted"));
+        var settings = VulkanHeadlessDiagnosticSettings.Resolve(new(true, false), _ => null);
+        using var control = VulkanGpuDevice.CreateHeadless(settings, profile).Device;
+        var expected = Read(control);
+        var actual = Read(candidate);
+        CompareCompilerEvidence(expected.Result, actual.Result, expected.Witness, actual.Witness);
+        Assert.Equal(state == "live", expected.Result.Complete);
+        if (state is "disposed" or "faulted-disposed")
+            Assert.IsType<ObjectDisposedException>(Assert.Single(actual.Result.Failures).Error);
+        if (state == "faulted")
+            Assert.Equal(VulkanResultRefusal.CandidateDeviceLost,
+                Assert.IsType<VulkanResultException>(Assert.Single(actual.Result.Failures).Error).Reason);
 
-        if (disposed)
+        (GpuPipelineCompilerReadResult Result, GpuPipelineConstructionIdentity Witness) Read(IGpuDevice device)
         {
-            device.Dispose();
+            var configuration = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(device).DiagnosticConfiguration;
+            Assert.True(configuration.Requested.CompilerMetadata);
+            Assert.False(configuration.PipelineStatisticsSupported);
+            using var shaders = device.Factory.CreateShaders(LoadCompiledProgram());
+            using var layout = PipelineLayout(device.Factory, GpuResourceKind.TextureReadOnly);
+            var description = PipelineDescription(shaders, layout);
+            description.Rasterizer = new(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, true, true);
+            using var pipeline = device.Factory.CreateGraphicsPipeline(description);
+            var witness = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline).ConstructionIdentity;
+            bool fault = state is "faulted" or "faulted-disposed";
+            if (fault && device == control)
+            {
+                Assert.True(profile.Loss.Check(Result.ErrorDeviceLost, "vkQueueSubmit2"));
+                Assert.NotNull(device.Diagnostics.DeviceLossReason);
+            }
+            else if (fault)
+            {
+                using var commands = device.Factory.CreateCommandList();
+                commands.Begin();
+                commands.End();
+                fixture.Invoke(CandidateFixture.Command.LoseNextSubmit);
+                Assert.Throws<VulkanResultException>(() => device.Submit(commands));
+            }
+            if (state is "disposed" or "faulted-disposed") device.Dispose();
+            if (state == "pipeline-disposed") pipeline.Dispose();
+            return (Assert.IsAssignableFrom<IGpuBudgetedPipelineDiagnostics>(pipeline)
+                .ReadCompilerReport(VulkanPipelineDiagnostics.MaximumRequest, _ => { }, default), witness);
         }
-        else
-        {
-            using var commands = device.Factory.CreateCommandList();
-            commands.Begin();
-            commands.End();
-            fixture.Invoke(CandidateFixture.Command.LoseNextSubmit);
-            Assert.Throws<VulkanResultException>(() => device.Submit(commands));
-        }
-
-        var actual = pipeline.ReadCompilerReport(request, _ => { }, default);
-        Assert.False(expected.Complete);
-        Assert.False(actual.Complete);
-        Assert.Equal(expected.Report.Status, actual.Report.Status);
-        Assert.Equal(expected.Counts, actual.Counts);
-        Assert.Empty(actual.Report.Executables);
-        Assert.Same(witness, actual.Report.Identity);
-        var failure = Assert.Single(actual.Failures);
-        if (disposed)
-            Assert.IsType<ObjectDisposedException>(failure.Error);
-        else
-            Assert.Equal(VulkanResultRefusal.CandidateDeviceLost, Assert.IsType<VulkanResultException>(failure.Error).Reason);
     }
 
-    static unsafe void AssertRawBudgetRefusalLeavesOutputUntouched(CppGpuDevice device, CppGpuPipeline pipeline,
+    static void AssertRawBudgetRefusalLeavesOutputUntouched(CppGpuDevice device, CppGpuPipeline pipeline,
         GpuPipelineCompilerReadRequest limits)
     {
         var bytes = new byte[16384];
         Array.Fill(bytes, (byte)0x71);
+        var result = ReadRawReport(device, pipeline, limits, bytes);
+        Assert.Equal((uint)GpuDiagnosticStatus.Invalid, result.status);
+        Assert.Equal((uint)GpuDiagnosticAvailabilityReason.LimitExceeded, result.reason);
+        Assert.Equal(0u, result.written_bytes);
+        Assert.Equal(-1, bytes.AsSpan().IndexOfAnyExcept((byte)0x71));
+    }
+
+    static int SuccessfulRawLength(CppGpuDevice device, CppGpuPipeline pipeline, GpuPipelineCompilerReadRequest limits)
+    {
+        var result = ReadRawReport(device, pipeline, limits, new byte[16384]);
+        Assert.Equal((uint)GpuDiagnosticStatus.Available, result.status);
+        return checked((int)result.written_bytes);
+    }
+
+    static unsafe khaoz_gpu_diagnostic_read_result ReadRawReport(CppGpuDevice device, CppGpuPipeline pipeline,
+        GpuPipelineCompilerReadRequest limits, byte[] bytes)
+    {
         var result = new khaoz_gpu_diagnostic_read_result
         {
             size = (uint)sizeof(khaoz_gpu_diagnostic_read_result),
@@ -124,47 +153,12 @@ public sealed partial class CandidateTests
                 max_executables = (uint)limits.MaximumExecutables,
                 max_statistics_per_executable = (uint)limits.MaximumStatisticsPerExecutable,
                 max_total_statistics = (uint)limits.MaximumTotalStatistics,
-                max_text_utf8_bytes = 256,
-                max_compiler_flags_utf8_bytes = 16384,
-                max_enumeration_attempts = 4,
+                max_text_utf8_bytes = (uint)limits.MaximumTextUtf8Bytes,
+                max_compiler_flags_utf8_bytes = (uint)limits.MaximumCompilerFlagsUtf8Bytes,
+                max_enumeration_attempts = (uint)limits.MaximumEnumerationAttempts,
             };
             Assert.Equal(0, KhaozNative.khaoz_gpu_pipeline_read_diagnostics(device.Handle, pipeline.Handle, &request, &result, null));
         }
-        Assert.Equal((uint)GpuDiagnosticStatus.Invalid, result.status);
-        Assert.Equal((uint)GpuDiagnosticAvailabilityReason.LimitExceeded, result.reason);
-        Assert.Equal(0u, result.written_bytes);
-        Assert.Equal(-1, bytes.AsSpan().IndexOfAnyExcept((byte)0x71));
-    }
-
-    sealed class ExecutableEvidenceApi(bool lost = false) : IVulkanPipelineExecutableApi
-    {
-        public unsafe Result Properties(ulong pipeline, ref uint count, Span<PipelineExecutablePropertiesKHR> values)
-        {
-            if (lost) return Result.ErrorDeviceLost;
-            count = 2;
-            if (values.IsEmpty) return Result.Success;
-            values[0].Stages = ShaderStageFlags.VertexBit;
-            values[1].Stages = ShaderStageFlags.FragmentBit;
-            fixed (byte* vertex = values[0].Name, fragment = values[1].Name)
-            {
-                "vertex executable"u8.CopyTo(new Span<byte>(vertex, 256));
-                "fragment executable"u8.CopyTo(new Span<byte>(fragment, 256));
-            }
-            return Result.Success;
-        }
-
-        public unsafe Result Statistics(ulong pipeline, uint executable, ref uint count, Span<PipelineExecutableStatisticKHR> values)
-        {
-            count = 1;
-            if (values.IsEmpty) return Result.Success;
-            values[0].Format = PipelineExecutableStatisticFormatKHR.Uint64Khr;
-            values[0].Value.U64 = 9007199254740993ul;
-            fixed (byte* name = values[0].Name, description = values[0].Description)
-            {
-                "raw \"counter\""u8.CopyTo(new Span<byte>(name, 256));
-                "driver\nvalue"u8.CopyTo(new Span<byte>(description, 256));
-            }
-            return Result.Success;
-        }
+        return result;
     }
 }

@@ -50,6 +50,8 @@ VkResult pipeline_executable_profile::properties(VkPipeline pipeline, uint32_t* 
                                                  VkPipelineExecutablePropertiesKHR* output) const {
     if (pipeline != captured_ || captured_ == VK_NULL_HANDLE)
         return VK_ERROR_UNKNOWN;
+    if (loss_step_ == (output == nullptr ? 1u : 2u))
+        return VK_ERROR_DEVICE_LOST;
     if (output == nullptr) {
         *count = 2;
         return VK_SUCCESS;
@@ -68,6 +70,8 @@ VkResult pipeline_executable_profile::statistics(const VkPipelineExecutableInfoK
                                                  VkPipelineExecutableStatisticKHR* output) const {
     if (info.pipeline != captured_ || captured_ == VK_NULL_HANDLE || info.executableIndex >= 2)
         return VK_ERROR_UNKNOWN;
+    if (loss_step_ == 3u + 2u * info.executableIndex + (output == nullptr ? 0u : 1u))
+        return VK_ERROR_DEVICE_LOST;
     if (mode_ == statistics_mode::empty) {
         *count = 0;
         return VK_SUCCESS;
@@ -82,6 +86,10 @@ VkResult pipeline_executable_profile::statistics(const VkPipelineExecutableInfoK
     write_text(output->description, "driver\nvalue");
     output->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
     output->value.u64 = 9007199254740993u;
+    if (float_value_) {
+        output->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR;
+        output->value.f64 = *float_value_;
+    }
     if (mode_ == statistics_mode::malformed) {
         constexpr auto invalid = std::numeric_limits<uint32_t>::max();
         static_assert(sizeof(invalid) == sizeof(output->format));

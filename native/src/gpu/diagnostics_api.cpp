@@ -156,6 +156,8 @@ khaoz_status read_diagnostics(pipeline_target target, const khaoz_gpu_diagnostic
             observed.size = sizeof(observed);
             observed.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
             **counts = observed;
+            if (read.driver_failure)
+                std::rethrow_exception(read.driver_failure);
         }
     });
 }

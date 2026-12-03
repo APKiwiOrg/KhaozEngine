@@ -99,7 +99,7 @@ void unavailable_metric(diagnostic_json& json, absent_metric metric) {
     json.append("}");
 }
 
-void statistic_value(diagnostic_json& json, const VkPipelineExecutableStatisticKHR& statistic) {
+bool statistic_value(diagnostic_json& json, const VkPipelineExecutableStatisticKHR& statistic) {
     uint32_t format{};
     static_assert(sizeof(format) == sizeof(statistic.format));
     // A driver-written tag may be outside the C++ enum's representable range.
@@ -107,7 +107,7 @@ void statistic_value(diagnostic_json& json, const VkPipelineExecutableStatisticK
     switch (format) {
     case abi_u32(VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_BOOL32_KHR):
         json.append(statistic.value.b32 == VK_FALSE ? R"({"Type":0,"Boolean":false})" : R"({"Type":0,"Boolean":true})");
-        return;
+        return true;
     case abi_u32(VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_INT64_KHR):
         json.append(R"({"Type":1,"Int64":)");
         json.number(statistic.value.i64);
@@ -118,26 +118,29 @@ void statistic_value(diagnostic_json& json, const VkPipelineExecutableStatisticK
         break;
     case abi_u32(VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR):
         if (!std::isfinite(statistic.value.f64))
-            throw diagnostic_read_failure{KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED};
+            return false;
         json.append(R"({"Type":3,"Float64":)");
         json.number(statistic.value.f64);
         break;
     default:
-        throw diagnostic_read_failure{KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED};
+        return false;
     }
     json.append("}");
+    return true;
 }
 
-void write_statistic(diagnostic_json& json, const VkPipelineExecutableStatisticKHR& statistic,
+bool write_statistic(diagnostic_json& json, const VkPipelineExecutableStatisticKHR& statistic,
                      const diagnostic_request& request) {
     json.append(R"({"Name":)");
     json.quote(driver_text(statistic.name, request.max_text_utf8_bytes));
     json.append(R"(,"Description":)");
     json.quote(driver_text(statistic.description, request.max_text_utf8_bytes));
-    json.append(R"(,"Metric":{"Unit":"vendor-defined","Source":"vkGetPipelineExecutableStatisticsKHR","Status":0,)"
-                R"("Provenance":1,"Value":)");
-    statistic_value(json, statistic);
-    json.append("}}");
+    json.append(
+        R"(,"Metric":{"Unit":"vendor-defined","Source":"vkGetPipelineExecutableStatisticsKHR","Provenance":1,"Value":)");
+    const bool valid = statistic_value(json, statistic);
+    json.append(valid ? R"(,"Status":0}})"
+                      : R"(null,"Status":2,"Reason":"Invalid vendor statistic format or value."}})");
+    return valid;
 }
 
 void write_executable_header(diagnostic_json& json, const VkPipelineExecutablePropertiesKHR& properties,
@@ -173,14 +176,15 @@ diagnostic_read compiler_report(device& owner, const graphics_pipeline& pipeline
         return {KHAOZ_GPU_DIAGNOSTIC_INVALID, KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED};
 
     diagnostic_json json{request.byte_capacity};
-    // Keep space to close a budgeted snapshot after a row or statistic is refused.
-    const size_t report_suffix = request.include_partial ? 96u : 0u;
+    constexpr std::string_view trailer = R"(],"Status":0})";
+    const size_t report_suffix = request.include_partial ? trailer.size() : 0u;
     json.reserve_suffix(report_suffix);
     json.append(R"({"Identity":)");
     json.append(pipeline.witness.json);
     json.append(R"(,"Executables":[)");
     compiler_read_progress progress;
     std::optional<khaoz_gpu_diagnostic_reason> failure;
+    std::exception_ptr driver_failure;
     uint32_t retained{};
     bool executable_open{};
     try {
@@ -222,15 +226,18 @@ diagnostic_read compiler_report(device& owner, const graphics_pipeline& pipeline
                 "vkGetPipelineExecutableStatisticsKHR", progress.statistics);
             for (size_t statistic = 0; statistic < statistics.size(); ++statistic) {
                 const auto checkpoint = json.size();
+                bool valid{};
                 try {
                     if (statistic != 0)
                         json.append(",");
-                    write_statistic(json, statistics[statistic], request);
+                    valid = write_statistic(json, statistics[statistic], request);
                 } catch (const diagnostic_read_failure&) {
                     json.rewind(checkpoint);
                     throw;
                 }
                 ++retained;
+                if (!valid)
+                    throw diagnostic_read_failure{KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED};
             }
             json.reserve_suffix(report_suffix);
             json.append("]}");
@@ -240,27 +247,44 @@ diagnostic_read compiler_report(device& owner, const graphics_pipeline& pipeline
         if (!request.include_partial)
             return {KHAOZ_GPU_DIAGNOSTIC_INVALID, error.reason};
         failure = error.reason;
+    } catch (const gpu::refusal_error& error) {
+        if (!request.include_partial || error.details.reason != abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST))
+            throw;
+        failure = KHAOZ_GPU_DIAGNOSTIC_QUERY_FAILED;
+        driver_failure = std::current_exception();
     }
 
     json.reserve_suffix(0);
     if (executable_open)
         json.append("]}");
     json.append(R"(],"Status":)");
+    constexpr std::string_view empty_reason = R"(,"Reason":"The driver returned no executable statistics.")";
+    if (!failure && retained == 0 && empty_reason.size() + 2 > json.available()) {
+        if (!request.include_partial)
+            return {KHAOZ_GPU_DIAGNOSTIC_INVALID, KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED};
+        failure = KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED;
+    }
     if (failure) {
         json.number(abi_u32(KHAOZ_GPU_DIAGNOSTIC_INVALID));
-        json.append(*failure == KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED ? R"(,"Reason":"LimitExceeded")"
-                                                                    : R"(,"Reason":"QueryFailed")");
+        const std::string_view reason = *failure == KHAOZ_GPU_DIAGNOSTIC_LIMIT_EXCEEDED ? R"(,"Reason":"LimitExceeded")"
+                                                                                        : R"(,"Reason":"QueryFailed")";
+        if (reason.size() + 1 <= json.available())
+            json.append(reason);
     } else if (retained == 0) {
         json.number(abi_u32(KHAOZ_GPU_DIAGNOSTIC_UNSUPPORTED));
-        json.append(R"(,"Reason":"The driver returned no executable statistics.")");
+        json.append(empty_reason);
     } else {
         json.number(abi_u32(KHAOZ_GPU_DIAGNOSTIC_AVAILABLE));
     }
     json.append("}");
     auto bytes = json.take();
     const auto size = static_cast<uint32_t>(bytes.size());
-    return {KHAOZ_GPU_DIAGNOSTIC_AVAILABLE, KHAOZ_GPU_DIAGNOSTIC_NONE, std::move(bytes), size,
-            progress.counts(failure.has_value())};
+    return {KHAOZ_GPU_DIAGNOSTIC_AVAILABLE,
+            failure.value_or(KHAOZ_GPU_DIAGNOSTIC_NONE),
+            std::move(bytes),
+            size,
+            progress.counts(failure.has_value()),
+            std::move(driver_failure)};
 }
 
 } // namespace

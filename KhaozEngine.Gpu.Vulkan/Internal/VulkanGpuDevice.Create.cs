@@ -28,8 +28,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             return Acquire(key, window: null);
         }
 
-        internal static GpuProviderDevice CreateHeadless(VulkanHeadlessDiagnosticSettings settings)
-            => Acquire(new VulkanInstanceKey(false, default, settings.Validation), null, settings);
+        internal static GpuProviderDevice CreateHeadless(VulkanHeadlessDiagnosticSettings settings, VulkanDiagnosticDeviceProfile? profile = null)
+            => Acquire(new VulkanInstanceKey(false, default, settings.Validation), null, settings, profile);
 
         /// <summary>
         /// Create a WINDOWED device: a surface from the window, the presenting-family check V-N5 makes against it,
@@ -71,13 +71,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // over, and a throw anywhere below would otherwise hold the process instance alive for the rest of the
         // run. Ownership transfers on a SUCCESSFUL construction only, which is the same rule
         // GpuDeviceContext.Adopt applies one level up.
-        static GpuProviderDevice Acquire(in VulkanInstanceKey key, VulkanWindowRequest? window, VulkanHeadlessDiagnosticSettings? settings = null)
+        static GpuProviderDevice Acquire(in VulkanInstanceKey key, VulkanWindowRequest? window,
+            VulkanHeadlessDiagnosticSettings? settings = null, VulkanDiagnosticDeviceProfile? profile = null)
         {
             VulkanInstanceLease<VulkanInstance> lease = VulkanInstance.Acquire(key);
 
             try
             {
-                return Create(lease, window, settings);
+                return Create(lease, window, settings, profile);
             }
             catch (Exception error) when (settings is not null)
             {
@@ -98,7 +99,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             return validation;
         }
 
-        static GpuProviderDevice Create(VulkanInstanceLease<VulkanInstance> lease, VulkanWindowRequest? window, VulkanHeadlessDiagnosticSettings? settings = null)
+        static GpuProviderDevice Create(VulkanInstanceLease<VulkanInstance> lease, VulkanWindowRequest? window,
+            VulkanHeadlessDiagnosticSettings? settings, VulkanDiagnosticDeviceProfile? profile)
         {
             VulkanInstance instance = lease.Value;
             Vk vk = instance.Api;
@@ -116,7 +118,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             try
             {
-                return CreateOn(lease, vk, instance, surfaces, surface, window, settings);
+                return CreateOn(lease, vk, instance, surfaces, surface, window, settings, profile);
             }
             catch (Exception error) when (settings is not null)
             {
@@ -133,7 +135,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         }
 
         static GpuProviderDevice CreateOn(VulkanInstanceLease<VulkanInstance> lease, Vk vk, VulkanInstance instance,
-            VulkanSurfaceApi? surfaces, ulong surface, VulkanWindowRequest? window, VulkanHeadlessDiagnosticSettings? settings = null)
+            VulkanSurfaceApi? surfaces, ulong surface, VulkanWindowRequest? window, VulkanHeadlessDiagnosticSettings? settings,
+            VulkanDiagnosticDeviceProfile? profile)
         {
             bool windowed = window is not null;
 
@@ -197,23 +200,24 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             // candidate it last asked about.
             surfaces?.BindPhysicalDevice(handles[chosen]);
 
-            VulkanPipelineDiagnostics? pipelineDiagnostics = VulkanPipelineExecutableApi.Discover(
-                vk, handles[chosen], instance.ValidationConfiguration, settings?.Diagnostics.CompilerMetadata);
+            profile ??= new(VulkanPipelineExecutableApi.Discover(
+                vk, handles[chosen], instance.ValidationConfiguration, settings?.Diagnostics.CompilerMetadata));
+            VulkanPipelineDiagnostics pipelineDiagnostics = profile.Diagnostics;
             var explicitPipelineCache = settings is null ? null : VulkanPipelineCacheFile.Open(settings.PipelineCache, read.PipelineCacheIdentity);
             var explicitSpirvCache = settings is null ? null : SpirvBytesCache.Open(settings.SpirvCache);
             GpuEffectiveDiagnosticConfiguration? effective = settings is null ? null
-                : EffectiveConfiguration(vk, handles[chosen], read, settings, pipelineDiagnostics!, instance.ValidationConfiguration,
+                : EffectiveConfiguration(vk, handles[chosen], read, settings, pipelineDiagnostics, instance.ValidationConfiguration,
                     explicitPipelineCache?.Path, explicitSpirvCache?.DirectoryPath);
-            pipelineDiagnostics = pipelineDiagnostics?.WithConfiguration(effective);
+            pipelineDiagnostics = pipelineDiagnostics.WithConfiguration(effective);
             Device device = CreateDevice(vk, handles[chosen], read.GraphicsQueueFamily, features, windowed, pipelineDiagnostics);
-            var liveness = new DeviceLiveness();
-            var loss = new VulkanDeviceLossLatch(liveness);
+            var liveness = profile.Liveness;
+            var loss = profile.Loss;
 
             try
             {
                 vk.GetDeviceQueue(device, read.GraphicsQueueFamily, 0, out Queue graphicsQueue);
                 Name(instance, device, graphicsQueue);
-                if (pipelineDiagnostics is not null && pipelineDiagnostics.CaptureFlags != 0)
+                if (pipelineDiagnostics.CaptureFlags != 0)
                     pipelineDiagnostics.Bind(new VulkanPipelineExecutableApi(vk, instance.Handle, device, liveness, loss));
 
                 // THE ONE TIMELINE (V-F1), created with the device because everything else is created against it:
@@ -292,6 +296,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     timestamps: new VulkanTimestampSupport(read.TimestampValidBits, read.TimestampPeriodNanoseconds),
                     compileCache: settings is null ? null : new SpirvCompileCache(settings.CompileCache, SpirvCompileCache.DefaultCapacity));
 
+                pipelineDiagnostics.BindOwner(created.RequireCompilerOwner);
                 created.DiagnosticAdapterIdentity = read.PipelineCacheIdentity;
                 created.DiagnosticValidationRequest = instance.Validation;
                 created._diagnosticConfiguration = effective;

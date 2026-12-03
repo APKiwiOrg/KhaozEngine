@@ -12,8 +12,12 @@ internal sealed partial class CppGpuPipeline
 {
     static readonly GpuPipelineCompilerReadCounts UnstartedCounts = new(true, null, null, 0, 0, null, null, false, null, null);
 
-    public unsafe GpuPipelineCompilerReadResult ReadCompilerReport(GpuPipelineCompilerReadRequest limits,
+    public GpuPipelineCompilerReadResult ReadCompilerReport(GpuPipelineCompilerReadRequest limits,
         Action<string> checkOperation, CancellationToken cancellation)
+        => ReadCompilerReport(limits, checkOperation, cancellation, (int)KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES);
+
+    internal unsafe GpuPipelineCompilerReadResult ReadCompilerReport(GpuPipelineCompilerReadRequest limits,
+        Action<string> checkOperation, CancellationToken cancellation, int byteCapacity)
     {
         string? refusal = null;
         var report = new GpuPipelineCompilerReport(ConstructionIdentity, GpuDiagnosticStatus.Invalid, null, []);
@@ -33,8 +37,9 @@ internal sealed partial class CppGpuPipeline
                 size = (uint)sizeof(khaoz_gpu_compiler_read_counts),
                 version = KHAOZ_GPU_DESCRIPTOR_VERSION,
             };
-            report = ReadNativeCompilerReport(limits, &observed, out var nativeReason);
+            report = ReadNativeCompilerReport(limits, &observed, out var nativeReason, out var loss, byteCapacity);
             counts = ObservedCounts(report, observed, nativeReason);
+            if (loss is not null) throw loss;
             if (configuration.PipelineStatisticsSupported)
                 VulkanCompilerReadAdmission.Check("native-read-after", checkOperation, cancellation);
             RefuseIf(report.Status == GpuDiagnosticStatus.Invalid ? report.Reason ?? "Invalid native compiler report." : null);

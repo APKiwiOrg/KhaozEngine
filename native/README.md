@@ -182,7 +182,7 @@ permits a refusal or a known size query without materializing evidence. Compiler
 the public `GpuPipelineCompilerReport` member names, numeric enum values and detached text.
 The ABI's Available status means a snapshot was published. A complete enumeration with zero
 statistics publishes an Unsupported compiler report that retains its executable rows. The result
-reports the availability reason, written bytes and required bytes when known. Failed calls and
+reports the availability reason, written bytes and required bytes when known. On this raw read, failed calls and
 unavailable results leave the byte span unchanged. The Vulkan candidate reports support in
 `diagnostics_available` when the selected adapter advertises the executable extension and
 feature. `khaoz_gpu_device_describe_diagnostics` reports the adapter UUID, driver version and
@@ -191,8 +191,12 @@ actual capture flags. Compiler capture must be requested before opening the devi
 `khaoz_gpu_pipeline_read_budgeted_diagnostics` uses the same report format with a separate
 counts record. The count flags identify observed totals, whether the executable total is
 definitive, and any refused index or count. Its Available result may carry an incomplete
-Invalid report with admitted executable and statistic rows. The original read leaves the
-byte span untouched when enumeration fails.
+Invalid report with admitted executable and statistic rows. Device loss during enumeration publishes this snapshot and its counts before returning
+the typed device-loss refusal. A malformed or non-finite vendor statistic contributes an
+Invalid metric to the retained count. A successful report fits in exactly its serialized
+byte length. For an incomplete report the result reason remains available even when its
+text does not fit in the JSON. The original read leaves the byte span untouched when
+enumeration fails.
 
 `khaoz_gpu_graphics_pipeline_create_v2` requires and copies a witness into the compiled
 pipeline. The witness is an opaque compact UTF-8 JSON object of at most 32 KiB with an

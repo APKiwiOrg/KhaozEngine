@@ -26,6 +26,7 @@ class diagnostic_json {
     void append(std::string_view value);
     void quote(std::string_view value);
     size_t size() const noexcept { return bytes_.size(); }
+    size_t available() const noexcept { return capacity_ - bytes_.size(); }
     void rewind(size_t checkpoint) { bytes_.resize(checkpoint); }
     void reserve_suffix(size_t length) noexcept { suffix_ = length; }
     template <class T> void number(T value) {

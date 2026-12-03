@@ -2,6 +2,7 @@
 
 #include "khaoz/khaoz_gpu.h"
 
+#include <exception>
 #include <memory>
 #include <span>
 #include <vector>
@@ -90,6 +91,7 @@ struct diagnostic_read {
     std::vector<uint8_t> bytes{};
     uint32_t required_bytes{};
     khaoz_gpu_compiler_read_counts counts{};
+    std::exception_ptr driver_failure{};
 };
 
 } // namespace khaoz::gpu

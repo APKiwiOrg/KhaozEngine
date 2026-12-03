@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -24,6 +25,8 @@ class pipeline_executable_profile {
         feature_ = std::exchange(next_feature_, false);
         captured_ = VK_NULL_HANDLE;
         capture_enabled_ = false;
+        loss_step_ = 0;
+        float_value_.reset();
         mode_ = std::exchange(next_mode_, statistics_mode::ordinary);
     }
     void request_statistics(statistics_mode mode) noexcept {
@@ -103,6 +106,9 @@ class pipeline_executable_profile {
     VkResult create_graphics(PFN_vkCreateGraphicsPipelines create, VkDevice device, VkPipelineCache cache,
                              std::span<const VkGraphicsPipelineCreateInfo> infos,
                              const VkAllocationCallbacks* allocator, VkPipeline* result);
+    void float_statistic(double value) noexcept { float_value_ = value; }
+    void lose_at(uint32_t step) noexcept { loss_step_ = step; }
+    VkPipeline captured() const noexcept { return captured_; }
     bool enabled() const noexcept { return enabled_; }
     VkResult properties(VkPipeline pipeline, uint32_t* count, VkPipelineExecutablePropertiesKHR* output) const;
     VkResult statistics(const VkPipelineExecutableInfoKHR& info, uint32_t* count,
@@ -117,6 +123,8 @@ class pipeline_executable_profile {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
         return reinterpret_cast<const T*>(node);
     }
+    std::optional<double> float_value_;
+    uint32_t loss_step_{};
     VkPipeline captured_{};
     bool next_enabled_{};
     bool next_feature_{};

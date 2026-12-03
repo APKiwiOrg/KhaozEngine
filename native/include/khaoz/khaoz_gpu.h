@@ -1162,7 +1162,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_
                                                                       khaoz_gpu_diagnostic_read_result* result,
                                                                       khaoz_gpu_refusal* refusal);
 /* Budgeted compiler read. Initialize all three headers and select PIPELINE_METADATA. */
-/* Available may publish an incomplete report with its retained rows and observed counts. */
+/* Device loss during enumeration returns its refusal after publishing the partial snapshot and counts. */
+/* An Available snapshot can contain an Invalid report. The result reason survives a tight byte budget. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_budgeted_diagnostics(
     khaoz_gpu_handle device, khaoz_gpu_handle pipeline, const khaoz_gpu_diagnostic_read_desc* request,
     khaoz_gpu_diagnostic_read_result* result, khaoz_gpu_compiler_read_counts* counts, khaoz_gpu_refusal* refusal);

@@ -1295,3 +1295,28 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_upload_state_
     std::lock_guard lock(control);
     *out = upload.state;
 }
+
+extern "C" __attribute__((visibility("default"))) uint64_t gpu_fixture_compiler_pipeline() {
+    return std::bit_cast<uint64_t>(executables.captured());
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_compiler_float(double value) {
+    executables.float_statistic(value);
+}
+
+extern "C" __attribute__((visibility("default"))) void gpu_fixture_compiler_loss(uint32_t step) {
+    executables.lose_at(step);
+}
+
+extern "C" __attribute__((visibility("default"))) VkResult
+gpu_fixture_compiler_properties(VkPipeline pipeline, uint32_t* count, VkPipelineExecutablePropertiesKHR* rows) {
+    return executables.properties(pipeline, count, rows);
+}
+
+extern "C" __attribute__((visibility("default"))) VkResult gpu_fixture_compiler_statistics(
+    VkPipeline pipeline, uint32_t executable, uint32_t* count, VkPipelineExecutableStatisticKHR* rows) {
+    VkPipelineExecutableInfoKHR info{};
+    info.pipeline = pipeline;
+    info.executableIndex = executable;
+    return executables.statistics(info, count, rows);
+}

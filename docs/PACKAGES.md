@@ -190,6 +190,10 @@ Sign-in, accounts, wallets, social presence, bug reports and updates.
 
 Analyzers, test kits, the Debug-only automation endpoint and author-time command-line tools.
 
+Each .NET tool ships as one package and installs from the engine feed with its existing package ID.
+Tools with native dependencies ship native binaries for macOS arm64, Linux x64 and arm64, and
+Windows x64. The updater and SFX tools are managed-only.
+
 | Package | What it gives you | Depends on | Carried by |
 |---|---|---|---|
 | [KhaozEngine.Automation](../KhaozEngine.Automation/README.md) | Debug-only playtest endpoint for injected input, frame stepping, state inspection and game-defined commands. | Windowing | Opt-in |

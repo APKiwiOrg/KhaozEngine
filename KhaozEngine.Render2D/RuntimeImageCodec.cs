@@ -1,6 +1,6 @@
 using System;
-using System.Runtime.InteropServices;
 using KhaozEngine.Imaging;
+using KhaozEngine.Native.Interop;
 using StbImageSharp;
 
 namespace KhaozEngine.Render2D;
@@ -12,7 +12,7 @@ internal static class RuntimeImageCodec
         {
             "native" => true,
             "managed" => false,
-            _ => RuntimeInformation.RuntimeIdentifier is "osx-arm64" or "win-x64" or "linux-x64" or "linux-arm64",
+            _ => NativeLibraryGate.IsCurrentRuntimeSupported,
         });
 
     internal static bool IsNative => NativeSelection.Value;

@@ -5,9 +5,11 @@ fixture=$(mktemp -d "${TMPDIR:-/tmp}/pack-packages.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT
 mkdir -p "$fixture/bin"
 export PACK_COMMANDS="$fixture/commands"
+export PACK_STAGES="$fixture/stages"
 cat > "$fixture/bin/dotnet" <<'STUB'
 #!/bin/sh
 printf '%s\n' "$*" >> "$PACK_COMMANDS"
+printf '%s\n' "$KHAOZ_NATIVE_STAGE" >> "$PACK_STAGES"
 exit "${PACK_FAIL:-0}"
 STUB
 chmod +x "$fixture/bin/dotnet"
@@ -16,6 +18,7 @@ export PATH="$fixture/bin:$PATH"
 failures=0
 pack() {
   : > "$PACK_COMMANDS"
+  : > "$PACK_STAGES"
   code=0
   stage_arg=$1
   shift
@@ -25,7 +28,9 @@ pack() {
 stage="$fixture/verified stage"
 python3 -B "$root/scripts/tests/pack-stage-fixture.py" stage "$root" "$stage"
 stage=$(cd "$stage" && pwd -P)
-pack "$stage"
+# Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2042
+relative_stage=$(python3 -c 'import os, sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$stage" "$root")
+pack "$relative_stage"
 expected_domains=$(awk '$2 != "core" { print $2 }' "$root/native/areas.txt" | LC_ALL=C sort -u | paste -sd ';' -)
 expected_domains=$(printf '%s' "$expected_domains" | sed 's/;/%3B/g')
 cat > "$fixture/expected" <<EOF
@@ -35,6 +40,11 @@ pack native/KhaozEngine.Native.csproj -c Release -o artifact-output --no-build -
 EOF
 if [ "$code" != 0 ] || ! cmp "$fixture/expected" "$PACK_COMMANDS"; then
   echo "FAIL: complete stage, expected the full pack inventory (exit $code)"
+  failures=$((failures + 1))
+fi
+printf '%s\n' "$stage" "$stage" "$stage" > "$fixture/expected-stages"
+if ! cmp "$fixture/expected-stages" "$PACK_STAGES"; then
+  echo 'FAIL: each pack must receive the verified absolute native stage'
   failures=$((failures + 1))
 fi
 

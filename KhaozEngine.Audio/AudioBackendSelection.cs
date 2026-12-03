@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.InteropServices;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Native.Interop;
 
@@ -12,7 +11,7 @@ internal static class AudioBackendSelection
         {
             "native" => true,
             "openal" => false,
-            _ => NativeLibraryGate.IsSupportedRid(RuntimeInformation.RuntimeIdentifier),
+            _ => NativeLibraryGate.IsCurrentRuntimeSupported,
         });
 
     internal static bool UseNative => NativeProvider.Value;

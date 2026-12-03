@@ -336,4 +336,29 @@ public sealed partial class TemporalVisibilityCompiledFormTests
         Assert.NotEqual(source, changed);
         Assert.Equal([TemporalBundledMetal.Failure.CurrentLoads], TemporalBundledMetal.Inspect(program, changed));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ActiveMetalFootprintRequiresEveryHistoryTapOnBothPaths(bool expression)
+    {
+        var program = TemporalVisibilityProbePrograms.Program("decision");
+        string source = program.Fragment.Msl;
+        Assert.Empty(TemporalBundledMetal.Inspect(program, source));
+        var first = Regex.Match(source, @"(?m)^[ \t]*float4 (?<tap>gather00_\d+) = (?<call>temporalVisibilityGather_\d+\([^\n]+);");
+        Assert.True(first.Success);
+        string tap = first.Groups["tap"].Value;
+        string call = first.Groups["call"].Value;
+        string origin = Regex.Match(call, @"\b(origin_\d+)\b").Groups[1].Value;
+        Assert.NotEmpty(origin);
+        string both = source.Replace(first.Value, WithFallback(call), StringComparison.Ordinal);
+        string skipped = source.Replace(first.Value, WithFallback("float4(0)"), StringComparison.Ordinal);
+        Assert.Empty(TemporalBundledMetal.Inspect(program, both));
+        Assert.Contains(TemporalBundledMetal.Failure.HistoryGathers, TemporalBundledMetal.Inspect(program, skipped));
+
+        string WithFallback(string fallback) => expression
+            ? $"    float4 {tap} = ({origin}.x > int(0)) ? {call} : {fallback};"
+            : $"    float4 {tap};\n    if({origin}.x > int(0))\n"
+                + $"    {{\n        {tap} = {call};\n    }}\n    else\n    {{\n        {tap} = {fallback};\n    }}";
+    }
 }

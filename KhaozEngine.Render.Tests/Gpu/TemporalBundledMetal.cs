@@ -33,7 +33,7 @@ internal static class TemporalBundledMetal
             failures.Add(Failure.HistoryGathers);
         else
         {
-            if (previous.Any(call => !flow.HasFastFootprint(call)))
+            if (previous.Zip(depth).Any(pair => !flow.HasFastFootprint(pair.First, pair.Second)))
                 failures.Add(Failure.FastFootprint);
             if (current.Length != previous.Length)
                 failures.Add(Failure.CurrentLoads);

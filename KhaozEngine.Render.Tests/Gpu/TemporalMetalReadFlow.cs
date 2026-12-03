@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace KhaozEngine.Tests.Gpu;
 
-internal sealed class TemporalMetalReadFlow
+internal sealed partial class TemporalMetalReadFlow
 {
     sealed class Scope(int start, string header, Scope? parent)
     {
@@ -16,7 +16,6 @@ internal sealed class TemporalMetalReadFlow
     }
 
     readonly record struct Loop(int Start, int End, Scope? Body);
-    enum Access { Read, Gather, Other }
 
     readonly string _source;
     readonly List<Scope> _scopes = [];
@@ -140,7 +139,7 @@ internal sealed class TemporalMetalReadFlow
         => Regex.Matches(_source, @"(?m)^[ \t]*(?:\w+\s+)?\w+\s*=\s*(?<reader>\w+)\(\s*(?:\(&\w+\)->)?"
                 + resource + @"\s*,[^\n]*;")
             .Where(call => _helpers.TryGetValue(call.Groups["reader"].Value, out var helper)
-                && ReadSites(helper.Start, helper.End).Any()).ToArray();
+                && Footprints(helper).Any(reads => reads != default)).ToArray();
 
     internal bool HasFootprint(Match call, int reads, int gathers)
     {
@@ -148,13 +147,11 @@ internal sealed class TemporalMetalReadFlow
             return false;
 
         var helper = _helpers[call.Groups["reader"].Value];
-        var sites = ReadSites(helper.Start, helper.End).ToArray();
-        return sites.All(site => !site.InLoop)
-            && sites.Count(site => site.Access == Access.Read) == reads
-            && sites.Count(site => site.Access == Access.Gather) == gathers && sites.Length == reads + gathers;
+        var paths = Footprints(helper);
+        return paths.Length > 0 && paths.All(path => path == new ReadCount(reads, gathers, 0, false));
     }
 
-    internal bool HasFastFootprint(Match previous)
+    internal bool HasFastFootprint(Match previous, Match depth)
     {
         Scope? decision = Ancestors(At(previous.Index)).FirstOrDefault(SinglePass);
         if (decision == null) return false;
@@ -162,29 +159,13 @@ internal sealed class TemporalMetalReadFlow
             && EndsWithBreak(scope) && _loops.Any(loop => loop.Start >= scope.Start && loop.End <= scope.End
                 && (loop.Body == null || !SinglePass(loop.Body)))).ToArray();
         if (alternatives is not [var slow]) return false;
-        var sites = ReadSites(decision.Start, slow.Start, decision)
-            .Concat(ReadSites(slow.End + 1, decision.End, decision)).ToArray();
-        return sites.All(site => !site.InLoop) && sites.Length == 17
-            && sites.Count(site => site.Access == Access.Read) == 9
-            && sites.Count(site => site.Access == Access.Gather) == 8;
+        Path[] paths = Walk(decision.Start + 1, decision.End, slow);
+        return paths.Any(path => ReachedDepth(path, depth.Index))
+            && paths.All(path => path.Exit is Exit.Break or Exit.Next
+                && path.Reads == new ReadCount(9, ReachedDepth(path, depth.Index) ? 8 : 4, 0, false));
     }
 
-    IEnumerable<(Access Access, bool InLoop)> ReadSites(int start, int end, Scope? decision = null)
-    {
-        foreach (Match site in Regex.Matches(_source[start..end],
-                     @"\.\s*(?<access>read|gather|sample|gather_compare|sample_compare)\s*\(|\b(?<callee>\w+)\s*\("))
-        {
-            bool inLoop = _loops.Any(loop => Covers(loop, start + site.Index)
-                && (loop.Body == null || loop.Body != decision));
-            if (site.Groups["access"].Success)
-                yield return (site.Groups["access"].Value switch { "read" => Access.Read, "gather" => Access.Gather, _ => Access.Other }, inLoop);
-            else if (_helpers.TryGetValue(site.Groups["callee"].Value, out var callee))
-            {
-                foreach (var read in ReadSites(callee.Start, callee.End))
-                    yield return (read.Access, inLoop || read.InLoop);
-            }
-        }
-    }
+    static bool ReachedDepth(Path path, int depth) => path.Exit == Exit.Next || path.ExitAt >= depth;
 
     internal bool HasRangeExit(Match current, Match previous, Match depth, Func<string, bool> hasMargin)
     {

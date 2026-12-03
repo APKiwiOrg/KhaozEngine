@@ -33,7 +33,7 @@ namespace KhaozEngine.Tests.Gpu
             }
 
             using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
-            uint[] actual = RunCompute(gpu.GpuDevice, Program(precise: true), words);
+            uint[] actual = RunCompute(gpu.GpuDevice, Program(precise: true), words, expectedPrecise: true);
             for (int i = 0; i < PreciseMathShaders.IeeeRows.Length; i++)
             {
                 uint? expected = PreciseMathShaders.IeeeRows[i].Result;
@@ -61,7 +61,7 @@ namespace KhaozEngine.Tests.Gpu
             words[5] = 0x3f800001u;
             words[6] = 0x3f7ffffeu;
             words[7] = 0xbf800000u;
-            uint[] actual = RunCompute(gpu.GpuDevice, Program(precise), words);
+            uint[] actual = RunCompute(gpu.GpuDevice, Program(precise), words, expectedPrecise: precise);
             Assert.Equal(0x422c0000u, actual[0]);
             Assert.True(precise ? actual[1] == 0u : actual[1] is 0u or 0xa8800000u,
                 $"Runtime multiply-add produced {actual[1]:x8} for PreciseMath={precise}.");
@@ -69,8 +69,9 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.Equal(0x422c0000u, actual[i]);
         }
 
-        static uint[] RunCompute(IGpuDevice device, GpuComputeProgram program, uint[] words)
+        static uint[] RunCompute(IGpuDevice device, GpuComputeProgram program, uint[] words, bool expectedPrecise)
         {
+            Assert.Equal(expectedPrecise, program.PreciseMath);
             IGpuResourceFactory factory = device.Factory;
             var poison = new uint[words.Length / 4];
             Array.Fill(poison, Poison);
@@ -86,7 +87,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(((uint)GroupWidth, 1u, 1u), (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
             using IGpuComputePipeline pipeline = factory.CreateComputePipeline(new GpuComputePipelineDescription(shader, layout));
             var identity = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline).ConstructionIdentity;
-            AssertEffectivePolicy(device.Backend, identity, program.PreciseMath);
+            AssertEffectivePolicy(device.Backend, identity, expectedPrecise);
             using IGpuCommandList commands = factory.CreateCommandList();
             commands.Begin();
             commands.SetComputePipeline(pipeline);

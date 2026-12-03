@@ -192,6 +192,7 @@ jobs:
           sh scripts/tests/build-release-tests.test.sh
           python3 scripts/tests/renderer-tooling-selection.test.py
           python3 scripts/tests/outside-solution-projects.test.py
+          python3 -B scripts/tests/package-retention.test.py
           sh scripts/tests/gpu-test-shards.test.sh
           sh scripts/tests/hooks-file-change-guard.test.sh
           sh scripts/tests/hooks-filesize-guard.test.sh

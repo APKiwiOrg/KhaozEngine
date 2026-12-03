@@ -110,6 +110,7 @@ class GitHub:
                 self.batch_left = min(BATCH_SIZE, remaining - CORE_RESERVE + 1)
 
     def request(self, method, path):
+        transport_retried = False
         for retries in range(5):
             try:
                 self.check_budget()
@@ -120,7 +121,17 @@ class GitHub:
                     self.next_delete_at = time.monotonic() + 1
                 self.batch_left -= 1
                 data, headers = self.send(method, path)
+            except (HTTPException, OSError):
+                if retries == 4:
+                    raise
+                transport_retried = True
+                self.connection.close()
+                self.batch_left = 0
+                self.wait_for_reset(5 * 2**retries)
             except ApiError as error:
+                # A delete that reached GitHub before the connection dropped answers its retry with 404.
+                if method == "DELETE" and transport_retried and error.status == 404:
+                    return None, error.headers
                 delay = error.retry_delay(retries)
                 if delay is None:
                     raise
@@ -256,12 +267,19 @@ def nonnegative_int(value):
     return number
 
 
+def positive_int(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("expected a positive integer")
+    return number
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="report eligible versions (default)")
     mode.add_argument("--apply", action="store_true", help="delete eligible versions")
-    parser.add_argument("--keep-count", type=nonnegative_int, default=10)
+    parser.add_argument("--keep-count", type=positive_int, default=10)
     parser.add_argument("--keep-days", type=nonnegative_int, default=14)
     parser.add_argument("--max-deletes", type=nonnegative_int, default=4000)
     parser.add_argument("--show-versions", action="append", default=[], metavar="PACKAGE",

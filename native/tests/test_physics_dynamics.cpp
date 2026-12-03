@@ -178,7 +178,6 @@ TEST_SUITE("physics_dynamics") {
         CHECK(allocations == 0);
     }
 
-    // Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2054
     TEST_CASE("WarmExcludedRayAndCapsuleSweepDoNotAllocate") {
         DynamicsWorld world;
         world.add_static(1, 3);
@@ -204,7 +203,7 @@ TEST_SUITE("physics_dynamics") {
             }
         }
 
-        excluded = {2, 2, 42};
+        excluded = {42, 2, 2};
         khaoz_counts counts{};
         khaoz_query_result hit{};
         REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);

@@ -14,7 +14,8 @@ internal static class NativeLibraryGate
         DllImportSearchPath.SafeDirectories | DllImportSearchPath.AssemblyDirectory;
     private static readonly Lazy<(NativeProbeResult Result, nint Handle, string? AssetPath)> Library = new(Load);
 
-    internal static bool IsSupportedRid(string rid) => LibraryFileForRid(rid) is not null;
+    internal static bool IsCurrentRuntimeSupported =>
+        NativeRuntimeRid.CurrentAssetRid is string rid && LibraryFileForRid(rid) is not null;
 
     internal static NativeProbeResult Probe() => Library.Value.Result;
 
@@ -73,15 +74,22 @@ internal static class NativeLibraryGate
             _ => null,
         };
 
+    private static string? ExistingAsset(string rid, string file)
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "runtimes", rid, "native", file);
+        return File.Exists(path) ? path : null;
+    }
+
     private static unsafe (NativeProbeResult Result, nint Handle, string? AssetPath) Load()
     {
         string rid = RuntimeInformation.RuntimeIdentifier;
-        string? file = LibraryFileForRid(rid);
-        if (file is null)
+        string? assetRid = NativeRuntimeRid.CurrentAssetRid;
+        if (assetRid is null || LibraryFileForRid(assetRid) is not string file)
             return (new(NativeProbeStatus.UnsupportedRid, rid, ExpectedAbi, null), 0, null);
 
-        string ridAsset = Path.Combine(AppContext.BaseDirectory, "runtimes", rid, "native", file);
-        string? assetPath = File.Exists(ridAsset) ? ridAsset : null;
+        string? assetPath = ExistingAsset(rid, file);
+        if (assetPath is null && assetRid != rid)
+            assetPath = ExistingAsset(assetRid, file);
         if (!TryLoad(assetPath, out nint handle))
             return (new(NativeProbeStatus.LoadFailed, rid, ExpectedAbi, null), 0, null);
 

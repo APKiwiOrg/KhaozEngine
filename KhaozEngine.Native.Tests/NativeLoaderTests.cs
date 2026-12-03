@@ -13,6 +13,18 @@ namespace KhaozEngine.Tests.Native;
 
 public sealed class NativeLoaderTests
 {
+    [Theory]
+    [Trait("Issue", "2042")]
+    [InlineData("ubuntu.26.04-x64", Architecture.X64, true, "linux-x64")]
+    [InlineData("ubuntu.26.04-x64", Architecture.Arm64, true, "linux-arm64")]
+    [InlineData("linux-musl-x64", Architecture.X64, true, null)]
+    [InlineData("alpine.3.24-arm64", Architecture.Arm64, true, null)]
+    [InlineData("linux-x64", Architecture.X64, false, null)]
+    [InlineData("linux-x86", Architecture.X86, true, null)]
+    public void LinuxAssetsUseThePortableGlibcRid(string runtimeIdentifier, Architecture architecture,
+        bool glibcAvailable, string? expected)
+        => Assert.Equal(expected, NativeRuntimeRid.GetLinuxAssetRid(runtimeIdentifier, architecture, glibcAvailable));
+
     [NativeFact]
     public Task LoaderRefusesUninstalledLibrary() => RunProbe("absent");
 

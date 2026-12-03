@@ -60,11 +60,16 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A stock `AudioSystem` plays through the native mixer and output follower on the four RIDs, keeping music
   position and loops when the default output changes. `KE_AUDIO_PROVIDER=openal` selects OpenAL instead.
   [Audio](KhaozEngine.Audio/README.md)
+- On glibc Linux, `KhaozEngine.Native` finds the packaged binaries by process architecture when .NET
+  reports a distro-specific RID. Audio and image decoding use the native providers by default on those hosts.
 - `KE_WINDOW_PROVIDER=native` opts into the SDL3 window and input provider, with trackpad gestures,
   clipboard text, window icons and fullscreen tracking. GLFW stays the default. [Windowing](KhaozEngine.Windowing/README.md)
 - A game that repins needs the matching `KhaozEngine.Native` nupkg with its four RID payloads in its
   vendored feed. Source launches stage the host library with `-p:KhaozNativeLibPath`, and the snapshot,
   tile-edit and coverage tools run without it. [Using KhaozEngine](docs/USING-KHAOZENGINE.md)
+- .NET tool packages ship native libraries for macOS arm64, Linux x64 and arm64, and Windows x64.
+  Tool installs use the same package IDs and carry one copy of each native library per RID, with
+  XML documentation omitted. [Packages](docs/PACKAGES.md#development)
 - The managed Vulkan diagnostic path enforces the 1.3 floor with a structured refusal.
   Instance-based global entry point resolution avoids a crash on Vulkan 1.0 loaders.
 - Completed staging readback on managed Vulkan, Direct3D 11 and Metal refuses an open write map with

@@ -22,9 +22,9 @@ enum khaoz_checkpoint_failure_reason {
 /* Copies an exact-build checkpoint between steps. A short span is untouched and counts.required is in bytes. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_checkpoint_read(khaoz_token world, uint8_t* dst, uint32_t cap,
                                                                 khaoz_counts* counts);
-/* Restore only trusted snapshots emitted by this build. Keep untrusted network, content and save data out.
- * Build and checksum checks detect incompatibility and corruption. Callers establish provenance.
- * Failure leaves restored_world zero. */
+/* Restore only trusted snapshots emitted by this build. Keep untrusted network, content and save data out. */
+/* Build and checksum checks detect incompatibility and corruption. Callers establish provenance. */
+/* Failure leaves restored_world zero. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_physics_checkpoint_restore(const uint8_t* data, uint32_t len,
                                                                    khaoz_token* restored_world);
 /* Structured reason from the calling thread's most recent checkpoint read, restore or rebind. */

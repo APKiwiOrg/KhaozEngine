@@ -13,7 +13,7 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
     {
         try
         {
-            using var device = CreateHeadless().Device;
+            using var device = OpenHeadless(observe: false).Device;
             return true;
         }
         catch (Exception)
@@ -43,10 +43,14 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
             MetalCandidateOperationRefusal.DiagnosticsNotImplemented, nameof(CreateHeadless));
     }
 
-    public GpuProviderDevice CreateHeadless()
-        => Open(MetalDeviceSelection.FromEnvironment(), MetalFramesInFlight.FromEnvironment(out _));
+    public GpuProviderDevice CreateHeadless() => OpenHeadless(observe: true);
 
-    static GpuProviderDevice Open(MetalDeviceRequest selection, int framesInFlight)
+    static GpuProviderDevice OpenHeadless(bool observe)
+        => Open(MetalDeviceSelection.FromEnvironment(), MetalFramesInFlight.FromEnvironment(out _),
+            observe ? MetalDeviceObservation.Current : null);
+
+    static GpuProviderDevice Open(MetalDeviceRequest selection, int framesInFlight,
+        Action<IGpuDevice, MetalDeviceIdentity>? observer)
     {
         if (!OperatingSystem.IsMacOS()) throw MetalBackendProvider.PlatformRefusalForTests("headless");
         if (selection.Kind != MetalDeviceRequestKind.Default)
@@ -72,12 +76,14 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
         };
         ulong handle = 0;
         khaoz_gpu_refusal refusal;
-        int status = khaoz_gpu_device_create_v2(&request, &handle, &refusal);
+        int status = CppMetalIdentity.Open(in request, &handle, &refusal, observer is not null, out var identity);
         if (status != 0) throw CreationRefusal(in refusal);
 
         try
         {
-            return new(new CppMetalDevice(handle), null, null);
+            var device = new CppMetalDevice(handle, observer is not null);
+            observer?.Invoke(device, identity);
+            return new(device, null, null);
         }
         catch
         {

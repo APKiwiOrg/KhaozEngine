@@ -13,18 +13,15 @@ namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 internal sealed unsafe class CppMetalDevice : IGpuDevice
 {
     readonly object _lifetime = new();
+    readonly bool _observe;
     ulong _handle;
+    GpuDeviceDiagnostics _diagnostics;
 
-    internal CppMetalDevice(ulong handle)
+    internal CppMetalDevice(ulong handle, bool observe)
     {
         _handle = handle;
-        var info = new khaoz_gpu_device_info_v3
-        {
-            size = (uint)sizeof(khaoz_gpu_device_info_v3),
-            version = KHAOZ_GPU_DESCRIPTOR_VERSION,
-        };
-        khaoz_gpu_refusal refusal;
-        Check(khaoz_gpu_device_describe_v3(handle, &info, &refusal), nameof(khaoz_gpu_device_describe_v3));
+        _observe = observe;
+        Check(Describe(out var info), nameof(khaoz_gpu_device_describe_v3));
         uint features = info.features;
         bool Has(khaoz_gpu_device_feature feature) => (features & (uint)feature) != 0;
         var facts = info.legacy;
@@ -43,10 +40,12 @@ internal sealed unsafe class CppMetalDevice : IGpuDevice
             MaxFragmentStorageBuffers = (int)info.max_fragment_storage_buffers,
             MaxStorageBufferRangeBytes = info.max_storage_buffer_range_bytes,
             MaxColorAttachments = (int)facts.max_color_attachments,
+            ReportsNoColorAttachments = facts.max_color_attachments == 0,
+            ReportsNoAttachmentSampleCounts = info.sample_count_mask == 0,
             MaxRenderTexture2DDimension = facts.max_render_texture_dimension,
             AttachmentUsages = ImmutableDictionary<GpuPixelFormat, IReadOnlyList<GpuTextureUsage>>.Empty,
         };
-        Diagnostics = new(facts.software_adapter != 0, facts.device_lost != 0 ? "Metal device lost" : null);
+        _diagnostics = ReadDiagnostics(in facts);
         Factory = new CppMetalFactory(this);
     }
 
@@ -55,7 +54,17 @@ internal sealed unsafe class CppMetalDevice : IGpuDevice
 
     public GpuBackendKind Backend => GpuBackendKind.MetalNative;
     public GpuCapabilities Capabilities { get; }
-    public GpuDeviceDiagnostics Diagnostics { get; }
+    public GpuDeviceDiagnostics Diagnostics
+    {
+        get
+        {
+            lock (_lifetime)
+            {
+                if (_observe && _handle != 0) CaptureDiagnostics();
+                return _diagnostics;
+            }
+        }
+    }
     public IGpuResourceFactory Factory { get; }
     public IGpuFramebuffer? SwapchainFramebuffer => null;
     public bool SyncToVerticalBlank
@@ -104,8 +113,13 @@ internal sealed unsafe class CppMetalDevice : IGpuDevice
     internal MetalCandidateOperationUnsupportedException Unsupported(MetalCandidateOperationRefusal reason,
         [CallerMemberName] string command = "")
     {
-        lock (_lifetime) ObjectDisposedException.ThrowIf(_handle == 0, this);
+        RequireLive();
         return new(reason, command);
+    }
+
+    internal void RequireLive()
+    {
+        lock (_lifetime) ObjectDisposedException.ThrowIf(_handle == 0, this);
     }
 
     internal IGpuTimestampPool CreateTimestampPool(uint capacity)
@@ -140,11 +154,34 @@ internal sealed unsafe class CppMetalDevice : IGpuDevice
         lock (_lifetime)
         {
             if (_handle == 0) return;
+            if (_observe) CaptureDiagnostics();
             khaoz_gpu_refusal refusal;
             Check(khaoz_gpu_device_destroy(_handle, &refusal), nameof(Dispose));
             _handle = 0;
         }
     }
+
+    int Describe(out khaoz_gpu_device_info_v3 info)
+    {
+        info = new()
+        {
+            size = (uint)sizeof(khaoz_gpu_device_info_v3),
+            version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+        };
+        khaoz_gpu_refusal refusal;
+        fixed (khaoz_gpu_device_info_v3* description = &info)
+            return khaoz_gpu_device_describe_v3(_handle, description, &refusal);
+    }
+
+    void CaptureDiagnostics()
+    {
+        _diagnostics = Describe(out var info) == 0
+            ? ReadDiagnostics(in info.legacy)
+            : new(_diagnostics.SoftwareAdapter, "Metal device diagnostics unavailable");
+    }
+
+    static GpuDeviceDiagnostics ReadDiagnostics(in khaoz_gpu_device_info info)
+        => new(info.software_adapter != 0, info.device_lost != 0 ? "Metal device lost" : null);
 
     static void Check(int status, string operation)
     {

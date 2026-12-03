@@ -170,14 +170,14 @@ namespace KhaozEngine.Gpu
         {
             ArgumentNullException.ThrowIfNull(program);
             throw new GpuCompiledShaderUnsupportedException(GpuCompiledShaderRefusal.CompiledProgramsUnavailable,
-                program.Id, program.Variant, GetType());
+                program.Id, program.Variant, GetType()) { Command = nameof(CreateShaders) };
         }
         /// <summary>Create a backend compute shader from a compiled program, such as one read from a <see cref="GpuShaderBundle"/>.</summary>
         IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
         {
             ArgumentNullException.ThrowIfNull(program);
             throw new GpuCompiledShaderUnsupportedException(GpuCompiledShaderRefusal.CompiledProgramsUnavailable,
-                program.Id, program.Variant, GetType());
+                program.Id, program.Variant, GetType()) { Command = nameof(CreateComputeShader) };
         }
         /// <summary>Cross-compile a GLSL 450 SPIR-V COMPUTE source (entry point <c>main</c>) into a backend compute
         /// shader, by the same front end and cross-compile path as the graphics pair. The workgroup size is read

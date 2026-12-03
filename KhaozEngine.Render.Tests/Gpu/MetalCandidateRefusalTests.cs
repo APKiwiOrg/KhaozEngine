@@ -1,5 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.TestKit;
 using Xunit;
@@ -55,6 +56,44 @@ public sealed class MetalCandidateRefusalTests
         IGpuResourceFactory factory = device.Factory;
         device.Dispose();
         Assert.Throws<ObjectDisposedException>(() => factory.CreateFence());
+    }
+
+    [MetalCandidateTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LiveCompiledFactoryRefusesWithProgramAndOperationIdentity(bool compute)
+    {
+        using IGpuDevice device = MetalTestProvider.CreateHeadless();
+        var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(CompiledRequest(device.Factory, compute));
+        Assert.Equal(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, refusal.Reason);
+        Assert.Equal(compute ? "ocean.row" : "post.blit", refusal.ProgramId);
+        Assert.Equal(compute ? "n32" : "", refusal.Variant);
+        Assert.Equal(device.Factory.GetType(), refusal.FactoryType);
+        Assert.Equal(compute ? nameof(IGpuResourceFactory.CreateComputeShader) : nameof(IGpuResourceFactory.CreateShaders), refusal.Command);
+        Assert.Equal(GpuBackendKind.MetalNative, refusal.Backend);
+    }
+
+    [MetalCandidateTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DisposedCompiledFactoryRevokesAdmission(bool compute)
+    {
+        using IGpuDevice device = MetalTestProvider.CreateHeadless();
+        Action create = CompiledRequest(device.Factory, compute);
+        device.Dispose();
+        Assert.Throws<ObjectDisposedException>(create);
+    }
+
+    static Action CompiledRequest(IGpuResourceFactory factory, bool compute)
+    {
+        if (compute)
+        {
+            var program = Render3DShaderBundle.GetCompute("ocean.row", "n32");
+            return () => factory.CreateComputeShader(program);
+        }
+
+        var graphics = Render3DShaderBundle.Get("post.blit");
+        return () => factory.CreateShaders(graphics);
     }
 
     [MetalCandidateFact]

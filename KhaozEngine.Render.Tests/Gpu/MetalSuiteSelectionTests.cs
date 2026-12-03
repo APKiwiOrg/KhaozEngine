@@ -1,6 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Metal;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -48,7 +48,14 @@ public sealed class MetalSuiteSelectionTests
         Assert.False(device.Capabilities.SupportsCompletionFences);
         Assert.False(device.Capabilities.SupportsTimestamps);
         Assert.False(device.Capabilities.SupportsShadowMaps);
-        Assert.Equal(GpuSampleCounts.One, device.Capabilities.SupportedMsaaSampleCounts);
+        var native = Assert.IsType<CppMetalDevice>(device);
+        Assert.Equal(0u, native.ReportedColorAttachments);
+        Assert.Equal(0u, native.ReportedSampleMask);
+        Assert.Equal(0, device.Capabilities.MaxColorAttachments);
+        Assert.Equal(GpuSampleCounts.None, device.Capabilities.SupportedMsaaSampleCounts);
+        Assert.Equal(0, device.Capabilities.MaxMsaaSampleCount);
+        Assert.Equal(0, device.Capabilities.HighestSupportedMsaaSampleCountAtMost(4));
+        Assert.False(device.Capabilities.SupportsMsaaSampleCount(1));
         Assert.Equal(0u, device.Capabilities.MaxRenderTexture2DDimension);
         Assert.Equal(0, device.Capabilities.MaxFragmentStorageBuffers);
         var attachments = device.Capabilities.GetAttachmentUsages(GpuPixelFormat.R8G8B8A8UNorm);

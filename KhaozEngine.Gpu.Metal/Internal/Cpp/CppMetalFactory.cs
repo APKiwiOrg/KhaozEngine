@@ -18,6 +18,27 @@ internal sealed class CppMetalFactory(CppMetalDevice device) : IGpuResourceFacto
         => throw device.Unsupported(GraphicsShaderNotImplemented);
     public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions vertexOptions)
         => throw device.Unsupported(GraphicsShaderNotImplemented);
+    public IGpuShaderSet CreateShaders(GpuShaderProgram program)
+    {
+        device.RequireLive();
+        ArgumentNullException.ThrowIfNull(program);
+        throw CompiledProgramUnavailable(program.Id, program.Variant, nameof(CreateShaders));
+    }
+
+    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
+    {
+        device.RequireLive();
+        ArgumentNullException.ThrowIfNull(program);
+        throw CompiledProgramUnavailable(program.Id, program.Variant, nameof(CreateComputeShader));
+    }
+
+    GpuCompiledShaderUnsupportedException CompiledProgramUnavailable(string id, string variant, string command)
+        => new(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, id, variant, GetType())
+        {
+            Backend = device.Backend,
+            Command = command,
+        };
+
     public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
         => throw device.Unsupported(ComputeNotImplemented);
     public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl, GpuShaderCompileOptions options)

@@ -745,6 +745,7 @@ variant keys. A custom source that inherits the `GetCompute` default throws `Not
 validated workgroup dimensions. Factories implement or forward the creation method for each kind they serve.
 Inherited factory defaults throw `GpuCompiledShaderUnsupportedException`, derived from
 `NotSupportedException`, with `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`.
+Backend factories can also supply `Backend` and `Command`.
 
 - Vulkan hands each stage's SPIR-V to `vkCreateShaderModule` through the device's shared module cache, so two
   programs with the same stage bytes share one module. The entry point is `main` because slangc names every

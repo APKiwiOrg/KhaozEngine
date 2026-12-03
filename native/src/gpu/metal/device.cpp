@@ -4,6 +4,7 @@
 
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>
+#include <objc/runtime.h>
 
 #include <algorithm>
 #include <string_view>
@@ -62,6 +63,24 @@ class device final : public gpu::backend_device {
         std::ranges::copy(name.substr(0, sizeof(info_.legacy.adapter_name) - 1), info_.legacy.adapter_name);
     }
 
+    void report_identity(khaoz_gpu_handle owner, const khaoz_gpu_device_desc& request) const {
+        if (request.validation_sink == nullptr)
+            return;
+
+        const gpu::validation_delivery delivery{owner};
+        const auto* name = object_getClassName(reinterpret_cast<id>(device_.get()));
+        request.validation_sink(request.validation_context, 0, 0, "MetalDeviceClass", name);
+        char family[] = {'0', '\0'};
+        for (unsigned value = 9; value > 0; --value) {
+            const auto feature = static_cast<MTL::GPUFamily>(MTL::GPUFamilyApple1 + value - 1);
+            if (device_->supportsFamily(feature)) {
+                family[0] = static_cast<char>('0' + value);
+                break;
+            }
+        }
+        request.validation_sink(request.validation_context, 0, 0, "MetalDeviceAppleFamily", family);
+    }
+
   private:
     [[maybe_unused]] const uint32_t frames_in_flight_;
     NS::SharedPtr<MTL::Device> device_;
@@ -76,7 +95,14 @@ khaoz_gpu_handle open_gpu_device(const khaoz_gpu_device_desc& request, gpu::devi
     auto candidate = std::make_shared<device>(options.frames_in_flight);
     candidate->freeze_pipeline_diagnostics(options.diagnostic_features);
     candidate->open(request);
-    return gpu::registry().add_device(std::move(candidate));
+    const auto handle = gpu::registry().add_device(candidate);
+    try {
+        candidate->report_identity(handle, request);
+    } catch (...) {
+        gpu::registry().detach_device(handle);
+        throw;
+    }
+    return handle;
 }
 
 void destroy_gpu_device(khaoz_gpu_handle owner) {

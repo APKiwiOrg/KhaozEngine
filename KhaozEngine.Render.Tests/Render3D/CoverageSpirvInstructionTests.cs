@@ -107,6 +107,23 @@ public sealed class CoverageSpirvInstructionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Native_projection_check_refuses_an_unknown_call_on_a_traced_field(bool metal)
+    {
+        const string id = "coverage.model-motion";
+        var vertex = Render3DShaderBundle.Get(id).Vertex;
+        string source = metal ? vertex.Msl : vertex.Hlsl;
+        var assignment = Regex.Match(source, @"(?<target>(?:\(&\w+\)->|\w+\.)currentClip_\d+) = coverageTransform_\d+\([^;]+;");
+        Assert.True(assignment.Success);
+        string field = assignment.Groups["target"].Value;
+        string argument = metal ? $"&({field})" : field;
+        string mutant = source.Insert(assignment.Index + assignment.Length, $" applyDepth({argument});");
+        Assert.True(CoverageEmittedProjection.HasOrderedOutputs(source, vertex.EntryPoint, id, metal));
+        Assert.False(CoverageEmittedProjection.HasOrderedOutputs(mutant, vertex.EntryPoint, id, metal));
+    }
+
+    [Theory]
     [InlineData(182u, 0x7fc00000u, 0x3f800000u, 0u)]
     [InlineData(183u, 0x7fc00000u, 0x3f800000u, 1u)]
     [InlineData(182u, 0x3f800000u, 0x40000000u, 1u)]

@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Render3D;
 internal sealed class CoverageSpirvProjection
 {
     readonly record struct Instruction(Op Opcode, uint[] Words, uint Function, int Offset);
-    readonly record struct Address(uint Root, uint[] Path);
+    readonly record struct Address(uint Root, uint[]? Path);
     readonly record struct Projection(uint Call, bool Clamped);
 
     readonly Dictionary<uint, Instruction> values = [];
@@ -17,6 +17,8 @@ internal sealed class CoverageSpirvProjection
     readonly Dictionary<uint, List<uint>> parameters = [];
     readonly Dictionary<uint, List<uint>> returns = [];
     readonly List<Instruction> stores = [];
+    readonly List<Instruction> functionInstructions = [];
+    readonly Dictionary<uint, Address?> addresses = [];
     readonly HashSet<uint> precise = [];
     readonly Dictionary<uint, BuiltIn> builtIns = [];
     readonly Dictionary<uint, uint> locations = [];
@@ -38,6 +40,7 @@ internal sealed class CoverageSpirvProjection
             uint[] words = instructions.Current.ToArray();
             var op = (Op)instructions.Opcode;
             var item = new Instruction(op, words, function, offset);
+            if (function != 0) functionInstructions.Add(item);
             switch (op)
             {
                 case Op.EntryPoint when words[1] == (uint)ExecutionModel.Vertex:
@@ -68,13 +71,16 @@ internal sealed class CoverageSpirvProjection
                     parameters[function].Add(words[2]);
                     values.Add(words[2], item);
                     break;
+                case Op.FunctionEnd:
+                    function = 0;
+                    break;
                 case Op.ReturnValue:
                     returns[function].Add(words[1]);
                     break;
                 case Op.Store:
                     stores.Add(item);
                     break;
-                case Op.Variable or Op.AccessChain or Op.Load or Op.CompositeExtract or Op.CompositeConstruct
+                case Op.Variable or Op.AccessChain or Op.InBoundsAccessChain or Op.Load or Op.CompositeExtract or Op.CompositeConstruct
                     or Op.FunctionCall or Op.FMul or Op.FAdd or Op.Phi or Op.Select or Op.ExtInst or Op.CopyObject:
                     values.Add(words[2], item);
                     break;
@@ -140,7 +146,8 @@ internal sealed class CoverageSpirvProjection
     {
         calls = [];
         var output = stores.Where(store => store.Function == entry && store.Words[1] == destination).ToArray();
-        if (output.Length != 1) return false;
+        if (output.Length != 1 || !HasModeledMemoryUses(new(destination, []), entry, int.MaxValue, output: true, clamp: false))
+            return false;
         for (uint lane = 0; lane < 4; lane++)
         {
             var roots = Trace(output[0].Words[2], [lane], null, cascade && lane == 2);
@@ -178,9 +185,7 @@ internal sealed class CoverageSpirvProjection
             case Op.FunctionCall when cascade && arguments is null && TryReturn(words[3], out uint returned)
                 && parameters[words[3]].Count == words.Length - 4:
                 return Trace(returned, path, parameters[words[3]].Zip(words[4..]).ToDictionary(pair => pair.First, pair => pair.Second), mayClamp);
-            case Op.ExtInst when mayClamp && path.Length == 0 && words.Length == 7
-                && glslImports.Contains(words[3]) && words[4] is 40 or 80
-                && constants.TryGetValue(words[6], out uint zero) && zero == 0:
+            case Op.ExtInst when mayClamp && path.Length == 0 && IsDepthClamp(id):
                 return Trace(words[5], path, arguments, false)?.Select(root => root with { Clamped = true }).ToArray();
             case Op.Phi when motion && words.Length == 7:
                 return Alternatives(words[3], words[5]);
@@ -200,31 +205,70 @@ internal sealed class CoverageSpirvProjection
 
     Projection[]? ReadLocal(Instruction load, uint[] path, IReadOnlyDictionary<uint, uint>? arguments, bool mayClamp)
     {
-        if (FindAddress(load.Words[3]) is not { } address) return null;
-        uint[] member = [.. address.Path, .. path];
+        if (FindAddress(load.Words[3]) is not { Path: { } loadPath } address) return null;
+        uint[] member = [.. loadPath, .. path];
+        uint[] projection = member.Length == 0 ? [] : member[..^1];
+        if (!HasModeledMemoryUses(new(address.Root, projection), load.Function, load.Offset,
+            output: false, clamp: arguments is not null)) return null;
         var writes = new List<(Instruction Store, int Fields)>();
         foreach (var store in stores)
         {
             if (store.Function != load.Function || store.Offset >= load.Offset
-                || FindAddress(store.Words[1]) is not { } target || target.Root != address.Root
-                || !member.AsSpan().StartsWith(target.Path)) continue;
-            if (writes.Any(previous => previous.Fields == target.Path.Length)) return null;
-            writes.Add((store, target.Path.Length));
+                || FindAddress(store.Words[1]) is not { Path: { } storePath } target || target.Root != address.Root
+                || !member.AsSpan().StartsWith(storePath)) continue;
+            if (writes.Any(previous => previous.Fields == storePath.Length)) return null;
+            writes.Add((store, storePath.Length));
         }
         if (writes.Count == 0) return null;
         var (write, fields) = writes[^1];
         return Trace(write.Words[2], member[fields..], arguments, mayClamp);
     }
 
+    bool HasModeledMemoryUses(Address address, uint function, int before, bool output, bool clamp)
+    {
+        var path = address.Path!;
+        foreach (var instruction in functionInstructions)
+        {
+            if (instruction.Offset >= before || (!output && instruction.Function != function)) continue;
+            var words = instruction.Words;
+            for (int operand = 1; operand < words.Length; operand++)
+            {
+                if (FindAddress(words[operand]) is not { } pointer || pointer.Root != address.Root) continue;
+                if (pointer.Path is { } part && !part.AsSpan().StartsWith(path) && !path.AsSpan().StartsWith(part)) continue;
+                if (instruction.Opcode == Op.Variable && operand == 2) continue;
+                if (instruction.Opcode is Op.AccessChain or Op.InBoundsAccessChain && operand is 2 or 3) continue;
+                if (instruction.Opcode == Op.Load && operand == 3 && pointer.Path is not null) continue;
+                if (instruction.Opcode == Op.Store && operand == 1 && instruction.Function == function
+                    && pointer.Path is { } target && (path.AsSpan().StartsWith(target)
+                        || (clamp && path.Length == 0 && target is [2] && IsDepthClamp(words[2])))) continue;
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool IsDepthClamp(uint id) => Read(id, Op.ExtInst, out var words) && words.Length == 7
+        && glslImports.Contains(words[3]) && words[4] is 40 or 80
+        && constants.TryGetValue(words[6], out uint zero) && zero == 0;
+
     Address? FindAddress(uint id)
     {
+        if (!addresses.TryGetValue(id, out var address))
+            addresses[id] = address = ReadAddress(id);
+        return address;
+    }
+
+    Address? ReadAddress(uint id)
+    {
         if (!values.TryGetValue(id, out var value)) return null;
-        if (value.Opcode == Op.Variable && value.Words[3] == (uint)StorageClass.Function)
+        if (value.Opcode == Op.Variable && value.Words[3] is (uint)StorageClass.Function or (uint)StorageClass.Output)
             return new(id, []);
-        if (value.Opcode != Op.AccessChain || FindAddress(value.Words[3]) is not { } parent) return null;
+        if (value.Opcode is not (Op.AccessChain or Op.InBoundsAccessChain) || FindAddress(value.Words[3]) is not { } parent)
+            return null;
+        if (parent.Path is null) return parent;
         var indices = value.Words[4..];
         for (int i = 0; i < indices.Length; i++)
-            if (!constants.TryGetValue(indices[i], out indices[i])) return null;
+            if (!constants.TryGetValue(indices[i], out indices[i])) return new(parent.Root, null);
         return new(parent.Root, [.. parent.Path, .. indices]);
     }
 

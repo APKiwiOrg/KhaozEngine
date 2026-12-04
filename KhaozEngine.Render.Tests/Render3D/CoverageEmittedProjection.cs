@@ -32,7 +32,7 @@ internal static class CoverageEmittedProjection
         string body = source[(start + 1)..EndOf(source, start, '{', '}')];
         body = Regex.Replace(body, @"\(\s*&\s*(?<owner>\w+)\s*\)\s*->\s*", "${owner}.");
         var returned = Regex.Match(body, @"\breturn\s+(?<value>\w+)\s*;\s*\z");
-        if (!returned.Success) return false;
+        if (!returned.Success || Regex.Matches(body, @"\breturn\b").Count != 1) return false;
 
         var trace = new CoverageProjectionOutputTrace(body);
         string resultVariable = returned.Groups["value"].Value;
@@ -86,14 +86,15 @@ internal static class CoverageEmittedProjection
         var call = Regex.Match(value, @"\A(?<name>\w+)\(\s*");
         if (!call.Success || !value.AsSpan(call.Length).StartsWith(transform + "(", StringComparison.Ordinal)) return false;
         int projectedEnd = EndOf(value, call.Length + transform.Length, '(', ')');
-        if (projectedEnd >= value.Length || !value[(projectedEnd + 1)..].TrimStart().StartsWith(',')) return false;
+        if (projectedEnd >= value.Length
+            || !Regex.IsMatch(value[(projectedEnd + 1)..], @"\A\s*,\s*&?\w+(?:\.\w+)+\s*\)\z")) return false;
         string clamp = Regex.Escape(call.Groups["name"].Value);
-        var helper = Regex.Match(source, $@"\bfloat4\s+{clamp}\(float4\s+(?<clip>\w+),[^{{}}]+\)\s*\{{(?<body>[^{{}}]+)\}}");
+        var helper = Regex.Match(source, $@"\bfloat4\s+{clamp}\(float4\s+(?<clip>\w+),\s*(?:out float|float thread\*)\s*(?<out>\w+)\)\s*\{{(?<body>[^{{}}]+)\}}");
         if (!helper.Success) return false;
 
-        string clip = Regex.Escape(helper.Groups["clip"].Value);
+        string clip = Regex.Escape(helper.Groups["clip"].Value), depthOut = Regex.Escape(helper.Groups["out"].Value);
         return Regex.IsMatch(Compact(helper.Groups["body"].Value),
-            $@"\A(?:thread)?float4(?<copy>\w+)={clip};float(?<depth>\w+)={clip}\.z;[^;]+;\k<copy>(?:\.z|\[2L?\])=max\(\k<depth>,0\.0f\);return\k<copy>;\z");
+            $@"\A(?:thread)?float4(?<copy>\w+)={clip};float(?<depth>\w+)={clip}\.z;\*?{depthOut}=\k<depth>/{clip}\.w;\k<copy>(?:\.z|\[2L?\])=max\(\k<depth>,0\.0f\);return\k<copy>;\z");
     }
 
     static bool IsCall(string value, string name) => value.StartsWith(name + "(", StringComparison.Ordinal)

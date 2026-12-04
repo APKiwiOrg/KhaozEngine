@@ -255,15 +255,17 @@ public sealed class InstalledShapeQueryTests
     public void RemovingOwnedShapeRetiresItsNativeEvidenceAcrossReinstall(bool mesh)
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { BodyCapacity = 1 });
-        PhysicsShape shape = mesh
-            ? new TriangleMeshShape([new(-2, 0, -2), new(0, 0, 2), new(2, 0, -2)], [0, 2, 1])
-            : new CompoundShape([new(new BoxShape(Vector3.One), Pose.At(new(0, -1, 0)))]);
+        var meshShape = new TriangleMeshShape([new(-2, 0, -2), new(0, 0, 2), new(2, 0, -2)], [0, 2, 1]);
+        var box = new CompoundChild(new BoxShape(Vector3.One), Pose.At(new(0, -1, 0)));
+        var sphere = new SphereShape(0.5f);
+        PhysicsShape firstShape = mesh ? meshShape : new CompoundShape([box, new(sphere, Pose.At(new(-4, 0, 0)))]);
+        PhysicsShape replacementShape = mesh ? meshShape : new CompoundShape([box, new(sphere, Pose.At(new(4, 0, 0)))]);
         using var writer = world.AcquireStaticMutationLease();
         Vector3 ray = new(0, 3, 0);
-        var first = world.AddStatic(shape, Pose.Identity);
+        var first = world.AddStatic(firstShape, Pose.Identity);
         using var excluded = world.CreateQueryViewExcludingStatics([first]);
         Assert.False(excluded.Raycast(ray, -Vector3.UnitY, 5, out _));
-        ulong oldToken = Assert.Single(world.CopyLiveLeafBounds()).shape;
+        ulong oldToken = AssertLeafRoster(first, -4);
         Assert.NotEmpty(world.CopyShapeManifest(oldToken));
         Assert.True(world.Raycast(ray, -Vector3.UnitY, 5, out RayHit hit));
         Assert.Equal(first, hit.Body);
@@ -274,11 +276,9 @@ public sealed class InstalledShapeQueryTests
             Assert.Throws<PhysicsWorldException>(() => world.CopyShapeManifest(oldToken)).Reason);
         Assert.False(world.Raycast(ray, -Vector3.UnitY, 5, out _));
 
-        var replacement = world.AddStatic(shape, Pose.Identity);
+        var replacement = world.AddStatic(replacementShape, Pose.Identity);
         Assert.NotEqual(first, replacement);
-        var actual = Assert.Single(world.CopyLiveLeafBounds());
-        Assert.NotEqual(oldToken, actual.shape);
-        Assert.Equal((ulong)replacement.Value, actual.logical_id);
+        Assert.NotEqual(oldToken, AssertLeafRoster(replacement, 4));
         Assert.Equal(PhysicsWorldFailureReason.StaleHandle,
             Assert.Throws<PhysicsWorldException>(() => world.CopyShapeManifest(oldToken)).Reason);
         Assert.True(world.Raycast(ray, -Vector3.UnitY, 5, out hit));
@@ -287,6 +287,29 @@ public sealed class InstalledShapeQueryTests
         Assert.True(excluded.Raycast(ray, -Vector3.UnitY, 5, out var throughOldView));
         Assert.Equal(replacement, throughOldView.Body);
         writer.AssertCurrent();
+
+        ulong AssertLeafRoster(StaticHandle owner, float sphereX)
+        {
+            var bounds = world.CopyLiveLeafBounds();
+            uint[] ids = mesh ? [0] : [0, 1];
+            Assert.Equal(ids, bounds.Select(bound => bound.leaf_id).Order());
+            ulong token = bounds[0].shape;
+            Assert.All(bounds, bound =>
+            {
+                Assert.Equal((ulong)owner.Value, bound.logical_id);
+                Assert.Equal(token, bound.shape);
+            });
+
+            (uint, khaoz_shape_kind, Vector3)[] expected = mesh
+                ? [(0, khaoz_shape_kind.KHAOZ_SHAPE_MESH, Vector3.Zero)]
+                : [(0, khaoz_shape_kind.KHAOZ_SHAPE_BOX, new(0, -1, 0)),
+                    (1, khaoz_shape_kind.KHAOZ_SHAPE_SPHERE, new(sphereX, 0, 0))];
+            var roster = world.CopyShapeLeaves(token).OrderBy(leaf => leaf.leaf_id).Select(leaf =>
+                (leaf.leaf_id, (khaoz_shape_kind)leaf.kind,
+                    new Vector3(leaf.pose.position.x, leaf.pose.position.y, leaf.pose.position.z)));
+            Assert.Equal(expected, roster);
+            return token;
+        }
     }
 
     [NativeFact]

@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Tests.Native;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
 using P = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Point;
+using Proof = KhaozEngine.Tests.Physics.SupportFootprintCurvedProofOracle;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
 
 namespace KhaozEngine.Tests.Physics;
@@ -71,6 +73,52 @@ public partial class SupportFootprintTests
         var clear = Capability(scene.World).QuerySupportFootprint(lease, Request(x: 10), members, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, clear.Status);
         Assert.True(refused.RootCapacityRefused || refused.AdmissionCapacityRefused);
+    }
+
+    [NativeFact]
+    [Trait("Category", "PhysicsParity")]
+    public void InvertedCompoundUsesTheLocalBottomCapForItsCrest()
+    {
+        using var scene = new SupportFootprintScene(candidate: true);
+        var cylinder = new CylinderShape(0.25f, 0.5f);
+        var child = new Pose(new(0.125f, 0.25f, -0.25f),
+            Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6));
+        var compound = new CompoundShape([
+            new(cylinder, child),
+            new(new BoxShape(Vector3.One), Pose.At(new(8, 0, 0))),
+        ]);
+        var parent = new Pose(new(-0.375f, 0.5f, 0.25f), new Quaternion(1, 0, 0, 0));
+        StaticHandle owner = scene.Physics.AddStatic(compound, parent);
+        var parts = Proof.CapturedParts(scene.Physics, owner, compound, parent);
+        var upward = parts.Single(part => part.Tangent.Surface == OracleSurface.CylinderBottom);
+        var downward = parts.Single(part => part.Tangent.Surface == OracleSurface.CylinderTop);
+        Assert.True(upward.Axis.Y.Upper < R.Zero);
+
+        var cap = upward.Tangent.Centre - upward.Tangent.Axis * upward.Tangent.HalfLength;
+        var request = Request(x: (float)cap.X, z: (float)cap.Z, radius: 0.5f, cosine: 0.4f, lower: -2, upper: 2);
+        var crest = Proof.Crest(upward, request);
+        B dx = crest.Witness.X - (B)R.From(request.Axis.X), dz = crest.Witness.Z - (B)R.From(request.Axis.Y);
+        Assert.True((dx * dx + dz * dz).Upper < R.From(request.Radius).Square());
+        Assert.True(crest.Normal.Y.Lower >= R.From(request.CosMaxSlope));
+
+        using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
+        var members = new SupportFootprintMember[256];
+        var joins = new ulong[1024];
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
+        Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+        var capMembers = members.Take(result.Members).Where(member => member.Static == owner).ToArray();
+        var bottom = Assert.Single(capMembers, member => member.ElementId == upward.Tangent.ElementId);
+        var top = Assert.Single(capMembers, member => member.ElementId == downward.Tangent.ElementId);
+        Assert.Equal(0, top.WitnessCount);
+        Assert.Equal(SupportElementKind.Tangent, bottom.Kind);
+        Assert.True(bottom.HasDiscMaximum);
+        ContainsCurvedBounds(bottom.DiscHeightLower, bottom.DiscHeightUpper, crest.Witness.Y);
+        Assert.InRange(bottom.WitnessCount, 1, 2);
+        var witness = bottom.First.Role == SupportWitnessRole.Footprint ? bottom.First : bottom.Second;
+        Assert.Equal(SupportWitnessRole.Footprint, witness.Role);
+        ContainsCurvedVector(witness.Position, witness.PositionErrorMetres, crest.Witness);
+        ContainsCurvedVector(witness.Normal, witness.NormalError, crest.Normal);
+        lease.AssertCurrent();
     }
 
     public static IEnumerable<object[]> TiltedStrata() => PhysicsBackendWorlds.WithBackends(

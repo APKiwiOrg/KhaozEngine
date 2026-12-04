@@ -129,13 +129,21 @@ public partial class CertifiedCapsuleSweepTests
     }
 
     [Theory, MemberData(nameof(SweepBackends)), Trait("Category", "PhysicsParity")]
-    public void NoOpRebaseStillCompletesItsGenerationTransition(bool jolt)
+    public void RebasingToTheSameOriginPreservesTheCertifiedHit(bool jolt)
     {
         using var world = CreateSweepWorld(jolt);
         world.AddStatic(Box, Pose.Identity);
+        var leases = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world);
         Contains(Read(world), 1.25);
+        long before;
+        using (var lease = leases.AcquireQueryReadLease())
+            before = lease.GeometryGeneration;
+
         world.Rebase(world.Origin);
         Contains(Read(world), 1.25);
+        using var after = leases.AcquireQueryReadLease();
+        Assert.Equal(jolt ? before : before + 1, after.GeometryGeneration);
+        after.AssertCurrent();
     }
 
     [Trait("Category", "PhysicsParity")]

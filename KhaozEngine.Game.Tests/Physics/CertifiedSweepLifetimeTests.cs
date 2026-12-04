@@ -59,11 +59,14 @@ public sealed class CertifiedSweepLifetimeTests
             });
             Assert.False(world.IsAwake(body));
         }
+        else StepUntilSleeping(world, body);
+        Pose sleeping = world.GetDynamicPose(body);
         HitContains(Read(world, new(38, 0, 0), Delta, filter: QueryFilter.DynamicsOnly), 1.625, 1.625);
         world.SetDynamicVelocity(body, Vector3.UnitX, Vector3.Zero);
         Assert.True(world.IsAwake(body));
         world.Step(1f / 30);
         Pose current = world.GetDynamicPose(body);
+        Assert.True(current.Position.X > sleeping.Position.X);
         Vector3 start = current.Position - new Vector3(2, 0, 0);
         HitContains(Read(world, start, Delta, filter: QueryFilter.DynamicsOnly), 1.625, 1.625);
         ConstraintDescription description = ConstraintDescription.HingeJoint(ConstraintAttachment.OnBody(body),

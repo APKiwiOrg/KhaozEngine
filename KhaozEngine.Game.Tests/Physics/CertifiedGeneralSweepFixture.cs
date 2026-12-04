@@ -60,6 +60,14 @@ internal static partial class CertifiedGeneralSweepFixture
         Assert.InRange(result.CertifiedErrorMetres, 0f, 0.001f);
     }
 
+    internal static void StepUntilSleeping(IPhysicsWorld world, DynamicBodyHandle body)
+    {
+        const float step = 1f / 60f;
+        for (int tick = 0; tick < 120 && world.IsAwake(body); tick++)
+            world.Step(step);
+        Assert.False(world.IsAwake(body));
+    }
+
     internal static void Refused(CapsuleSweepResult result) => Assert.Equal(default(CapsuleSweepResult), result);
 
     internal static void SameBits(CapsuleSweepResult expected, CapsuleSweepResult actual)

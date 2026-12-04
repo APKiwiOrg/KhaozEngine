@@ -206,12 +206,15 @@ public sealed class CertifiedCurvedSweepLifetimeTests
             Mutate(bepu, sim => { var reference = sim.Bodies[entries[body.Value].Handle]; reference.Awake = false; });
             Assert.False(world.IsAwake(body));
         }
+        else StepUntilSleeping(world, body);
+        Pose sleeping = world.GetDynamicPose(body);
         HitContains(Read(world, new(38, 0, 0), new(4, 0, 0), length: 0, filter: QueryFilter.DynamicsOnly), 1.5, 1.5);
         Clear(Read(world, new(38, 0, 0), new(4, 0, 0), length: 0, filter: QueryFilter.StaticsOnly), 4);
         world.SetDynamicVelocity(body, Vector3.UnitX, Vector3.Zero);
         Assert.True(world.IsAwake(body));
         world.Step(1f / 30);
         Pose pose = world.GetDynamicPose(body);
+        Assert.True(pose.Position.X > sleeping.Position.X);
         Vector3 centre = pose.Position + (family == "cylinder" ? Vector3.Transform(new(0, 0.5f, 0), pose.Orientation) : Vector3.Zero);
         HitContains(Read(world, centre + new Vector3(-2, 0, 0), new(4, 0, 0), length: 0, filter: QueryFilter.DynamicsOnly), 1.5, 1.5);
         world.RemoveDynamic(body);

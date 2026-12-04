@@ -675,6 +675,9 @@ the RID and the ABI values. Bepu remains the default. A Jolt read lease belongs 
 thread, admits concurrent readers and keeps the owner alive until it releases. A selected query view retains
 the exact source world, copies the requested logical static exclusions and rejects mutations. Removing
 an excluded static leaves a later replacement visible to the view.
+The view sorts its copied exclusions once. The native filter searches that list directly and uses
+per-thread sorting storage for unsorted C ABI input. Warm singleton rays and sweeps allocate no
+native memory for exclusions.
 
 Certified capsule sweeps, complete contacts, feature incidence, neighborhoods, footprints and static evidence
 read represented leaves. The independent native manifest gives each leaf's feature and vertex-entry counts.
@@ -682,11 +685,15 @@ Before publication, the adapter verifies complete identity and placement against
 conservative outward bounds. The owner and exact selected view authenticate the read, including when another
 world or view has the same generation. A lease acquired through a Jolt view authenticates that view for
 proof queries. An owner-issued lease can authenticate its views. Contact samples retain the admitted snapshot
-and selection that produced them. The sweep coordinate limits apply to every selected leaf. Candidate pruning
-uses the engine's bounds index with a closed aperture.
+and selection that produced them. Contact proof scratch is private to each reader. Mesh contacts retain the source
+topology decision for the life of the installed shape. Admitted meshes update vertices and normals in place and
+recheck the placement when the mesh moves. Readers of the same placement share the validated capture. The sweep
+coordinate limits apply to every selected leaf. Candidate pruning uses the engine's bounds index with a closed aperture.
 A prepared step or rebase stages the matching evidence before publishing the new generation. Footprint reads
 materialize support forms for selected placements on demand, so a warmed rebase can republish validated
 bounds without rebuilding every static's support geometry.
+The transient footprint read keeps its acquisition token alongside the public result. Continuity evidence
+retains both so a later lease over the same generation cannot authenticate an earlier read.
 
 Certified sweeps keep the 1 mm cap. Jolt footprint proposals include exact identity-box endpoint contact. Authored
 addresses are available to internal grading queries through a parallel output, with a separate selected

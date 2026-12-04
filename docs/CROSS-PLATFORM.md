@@ -563,6 +563,8 @@ with the TRX and checks independently declared oracle rows. Each Metal test host
 a JSON Lines transcript. The receipt matches the host and each required live device to events written by
 that sink, including a native or Objective-C provider's device-open diagnostic for each observed device.
 It checks fault entries and requires the recorder's completion status to report successful writes.
+The test host configures its armed logging once per process, so a copy of the test assembly loaded into
+another load context cannot replace the logger and close the recorder.
 Device-free assertions are identified separately.
 The receipt identifies the slice that owns a typed refusal. A refusal
 remains a failed case even when the device evidence corroborates the unsupported capability.

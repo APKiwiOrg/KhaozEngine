@@ -132,6 +132,81 @@ public sealed class JoltFootprintSeamTests
         Assert.Equal(SupportCurvedWorkFailure.WorkLimit, completed.CurvedWork.Failure);
     }
 
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ObservationOmitsAFormTheQueryDidNotAcquire(bool reference)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var cylinder = world.AddStatic(new CylinderShape(0.3f, 2), new(new(0, -0.25f, 0),
+            Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
+        world.AddStatic(new BoxShape(new(1, .25f, 1)), Pose.At(new(10, -.25f, 0)));
+        using var lease = world.AcquireQueryReadLease();
+        var members = new SupportFootprintMember[256];
+        var joins = new ulong[1024];
+        JoltFootprintCompletion? completed = null;
+        world.ObserveFootprintForTests = new((_, entering, snapshot) =>
+        {
+            if (!entering) completed = snapshot;
+        }, cylinder);
+
+        Assert.Equal(CapsuleFeatureStatus.Complete, world.QuerySupportFootprint(lease, Request(0, .1f), members, joins).Status);
+        Assert.NotNull(Assert.IsType<JoltFootprintCompletion>(completed).Publication);
+
+        using var evaluation = reference ? SupportReferenceEvaluation.Begin() : SupportReferenceEvaluation.Suspend();
+        var result = world.QuerySupportFootprint(lease, reference ? Request(0, .1f) : Request(10, 0), members, joins);
+
+        Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+        Assert.True(result.Members > 0);
+        Assert.Null(Assert.IsType<JoltFootprintCompletion>(completed).Publication);
+    }
+
+    [NativeFact]
+    public void NestedCaptureKeepsTheFirstPublishedFormForBothQueries()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var box = world.AddStatic(new BoxShape(new(1, .25f, 1)), Pose.At(new(0, -.25f, 0)));
+        using var lease = world.AcquireQueryReadLease();
+        var request = Request(0, 0);
+        var outerMembers = new SupportFootprintMember[256];
+        var outerJoins = new ulong[1024];
+        var nestedMembers = new SupportFootprintMember[256];
+        var nestedJoins = new ulong[1024];
+        JoltFootprintCompletion? outer = null, nested = null;
+        bool nesting = false;
+        world.ObserveFootprintForTests = new((_, entering, snapshot) =>
+        {
+            if (entering) return;
+            if (nesting) nested = snapshot;
+            else outer = snapshot;
+        }, box);
+        var prior = ContactAllocationDiagnostics.Exchange((phase, entering) =>
+        {
+            if (!entering || phase != ContactAllocationPhase.RepresentedSupportCapture || nesting || nested.HasValue)
+                return;
+            nesting = true;
+            try
+            {
+                Assert.Equal(CapsuleFeatureStatus.Complete,
+                    world.QuerySupportFootprint(lease, request, nestedMembers, nestedJoins).Status);
+            }
+            finally { nesting = false; }
+        });
+
+        try
+        {
+            Assert.Equal(CapsuleFeatureStatus.Complete,
+                world.QuerySupportFootprint(lease, request, outerMembers, outerJoins).Status);
+        }
+        finally { ContactAllocationDiagnostics.Exchange(prior); }
+
+        var first = Assert.IsType<JoltFootprintPublication>(Assert.IsType<JoltFootprintCompletion>(nested).Publication);
+        var second = Assert.IsType<JoltFootprintPublication>(Assert.IsType<JoltFootprintCompletion>(outer).Publication);
+        Assert.Equal(lease.GeometryGeneration, first.Generation);
+        Assert.Equal(first.PlacementVersion, second.PlacementVersion);
+        Assert.Same(first.Form, second.Form);
+    }
+
     internal static SupportFootprintRequest Request(float x, float z)
     {
         const float upper = 2, lower = -2, radius = 0.2f;

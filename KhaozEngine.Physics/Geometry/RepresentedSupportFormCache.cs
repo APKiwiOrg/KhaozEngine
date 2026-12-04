@@ -12,17 +12,17 @@ internal sealed class RepresentedSupportFormCache
         {
             if (_form is not null && _version == leaf.PlacementVersion) return _form;
             var captured = RepresentedSupportForm.Capture(leaf);
+            // The capture observer can publish the same placement in a nested read.
+            if (_form is not null && _version == leaf.PlacementVersion) return _form;
             _version = leaf.PlacementVersion;
             _form = captured;
             return captured;
         }
     }
 
-    internal RepresentedSupportForm? Read(ulong version)
+    internal CapsuleFeaturePolyhedron? ReadSolid(ulong version)
     {
         lock (_gate)
-            return _version == version ? _form : null;
+            return _version == version ? _form?.Solid : null;
     }
-
-    internal CapsuleFeaturePolyhedron? ReadSolid(ulong version) => Read(version)?.Solid;
 }

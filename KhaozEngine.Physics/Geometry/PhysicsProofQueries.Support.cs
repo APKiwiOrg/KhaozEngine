@@ -147,7 +147,8 @@ internal static partial class PhysicsProofQueries
     }
 
     static RepresentedSupportForm? StreamedFootprintForm(in AdmittedColliderLeaf leaf, SupportFootprintProof scratch) =>
-        scratch.RepresentedWalk.ReusesGeometry || SupportReferenceEvaluation.Active ? null : leaf.SupportForm;
+        scratch.RepresentedWalk.ReusesGeometry || SupportReferenceEvaluation.Active
+            ? null : scratch.RepresentedWalk.AcquireForm(leaf);
 
     static bool StreamsUncachedFaces(in AdmittedColliderLeaf leaf, SupportFootprintProof scratch) =>
         !scratch.RepresentedWalk.ReusesGeometry && !SupportReferenceEvaluation.Active &&
@@ -165,8 +166,10 @@ internal static partial class PhysicsProofQueries
         using var source = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedSourceWalk);
         geometry.Reset();
         int before = work;
-        var status = CaptureSupport(leaf, geometry, scratch.PolygonPool, scratch.Polygons, scratch.Curves,
-            low, high, 0, footprint: true, ref work);
+        var status = !SupportReferenceEvaluation.Active && walk.AcquireForm(leaf) is { } form
+            ? form.Collect(new(leaf.LogicalBodyId), scratch.PolygonPool, scratch.Polygons, scratch.Curves, low, high, ref work)
+            : CaptureSupport(leaf, geometry, scratch.PolygonPool, scratch.Polygons, scratch.Curves,
+                low, high, 0, footprint: true, ref work);
         if (status == CapsuleFeatureStatus.Complete && walk.ReusesGeometry)
             walk.Store(index, scratch.Polygons, scratch.Curves, work - before);
         return status;
@@ -177,8 +180,6 @@ internal static partial class PhysicsProofQueries
         ReadOnlySpan<double> low, ReadOnlySpan<double> high, double reach, bool footprint, ref int work)
     {
         StaticHandle owner = new(leaf.LogicalBodyId);
-        if (footprint && !SupportReferenceEvaluation.Active && leaf.SupportForm is { } form)
-            return form.Collect(owner, pool, polygons, curves, low, high, ref work);
         if (leaf.ErrorMetres != 0 || !PhysicsLeafGeometry.TryMap(leaf, out var map)) return CapsuleFeatureStatus.Unresolved;
         using var capture = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedSupportCapture);
         if (PhysicsLeafGeometry.TryCurved(leaf.Represented, out var kind, out float radius, out float half))

@@ -200,8 +200,14 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         var workspace = supplied ?? _footprintWorkspaces.Rent();
         var observer = ObserveFootprintForTests;
         JoltFootprintCompletion? observed = null;
+        RepresentedFootprintWalk? observedWalk = null;
         try
         {
+            if (observer is { Target: { } target })
+            {
+                observedWalk = workspace.Proof.RepresentedWalk;
+                observedWalk.BeginObservation(target, observer.LeafId);
+            }
             observer?.Observe(workspace, true, null);
             var status = PhysicsProofQueries.CollectSupportFootprint(input, request, members, joins, candidates,
                 workspace.Proof, workspace.Geometry);
@@ -211,7 +217,10 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
             SupportQueryDiagnostics.Refusal(result.Status);
             if (supplied is not null || observer is not null)
             {
-                completion = CopyFootprintCompletion(input, workspace.Proof, result.Status, lease.GeometryGeneration, observer);
+                var publication = observedWalk?.Acquisition is { } acquired
+                    ? new JoltFootprintPublication(lease.GeometryGeneration, acquired.PlacementVersion, acquired.Form)
+                    : (JoltFootprintPublication?)null;
+                completion = CopyFootprintCompletion(input.IsAvailable, workspace.Proof, result.Status, publication);
                 observed = completion;
             }
             return result;
@@ -221,30 +230,20 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
             try { observer?.Observe(workspace, false, observed); }
             finally
             {
+                observedWalk?.EndObservation();
                 if (supplied is null) _footprintWorkspaces.Return(workspace);
             }
         }
     }
 
-    private static JoltFootprintCompletion CopyFootprintCompletion(scoped in PhysicsProofInput input,
-        SupportFootprintProof proof, CapsuleFeatureStatus status, long generation, JoltFootprintObserver? observer)
+    private static JoltFootprintCompletion CopyFootprintCompletion(bool available,
+        SupportFootprintProof proof, CapsuleFeatureStatus status, JoltFootprintPublication? publication)
     {
-        if (!input.IsAvailable)
+        if (!available)
             return new(default, default(SupportCurvedWorkObservation) with
             {
                 Limit = proof.CurvedWork.Limit, FootprintStatus = status,
             }, 0, null);
-        JoltFootprintPublication? publication = null;
-        if (observer is { Target: { } target })
-            foreach (ref readonly var leaf in input.Leaves)
-            {
-                if (leaf.Dynamic || leaf.LogicalBodyId != target.Value || leaf.LeafId != observer.LeafId ||
-                    !input.Allows(leaf)) continue;
-                if (leaf.SupportFormCache?.Read(leaf.PlacementVersion) is { } form)
-                    publication = new(generation, leaf.PlacementVersion, form);
-                break;
-            }
-
         return new(proof.TiltedObservationForTests, proof.CurvedWork with { FootprintStatus = status },
             Math.Min(proof.MemberCount, SupportFootprintResult.MaximumElements), publication);
     }

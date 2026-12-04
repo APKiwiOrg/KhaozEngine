@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Stage a qualified Metal binary and validate one provider's evidence."""
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+
+from gpu_suite_stage import check_qualification, stage_hosts
+from metal_suite_receipt import PROVIDERS, candidate_filter, receipt
+from native_source import pack_source_identity
+
+RID = "osx-arm64"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    stage = commands.add_parser("stage")
+    stage.add_argument("library", type=Path)
+    stage.add_argument("qualification", type=Path)
+    stage.add_argument("--checkout", type=Path, default=Path.cwd())
+    filters = commands.add_parser("filter")
+    filters.add_argument("selection")
+    check = commands.add_parser("check")
+    check.add_argument("provider", choices=PROVIDERS)
+    check.add_argument("directory", type=Path)
+    check.add_argument("results", type=Path)
+    check.add_argument("output", type=Path)
+    check.add_argument("--discovery", type=Path, required=True)
+    check.add_argument("--tier", choices=["push", "deep", "capture"], required=True)
+    check.add_argument("--scope", required=True)
+    check.add_argument("--qualification", type=Path)
+    check.add_argument("--library", type=Path)
+    args = parser.parse_args()
+    if args.command == "filter":
+        print(candidate_filter(args.selection))
+        return 0
+
+    qualified = json.loads(args.qualification.read_text()) if args.qualification else None
+    if args.command == "stage":
+        check_qualification(qualified, pack_source_identity(), args.library, RID)
+        stage_hosts(args.library, args.checkout, RID)
+        return 0
+
+    if bool(args.qualification) != bool(args.library) or (args.provider == "candidate") != bool(args.qualification):
+        parser.error("The candidate requires a qualified library and stage record")
+    if qualified:
+        check_qualification(qualified, pack_source_identity(), args.library, RID)
+    result = receipt(args.provider, args.directory, args.results, args.discovery, args.tier, args.scope, qualified)
+    args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+    print(f"Metal {args.provider} {args.tier}: {result['outcomes']}, expected {result['expected']}")
+    print(f"Failure owners: {dict(Counter(row['owner'] for row in result['case_failures']))}")
+    for problem in result["problems"]:
+        print(f"::error::{problem}")
+    return bool(result["problems"])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

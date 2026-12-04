@@ -46,6 +46,8 @@ namespace KhaozEngine.Tests.Gpu
         /// that backend's name.</summary>
         internal const string FacadeCategory = "RenderTestsHost";
 
+        const string InitializedKey = "KhaozEngine.Tests.Gpu.ValidationConsoleLogging.Initialized";
+
         /// <summary>
         /// THE MODULE INITIALIZER, and the only one in this assembly that touches the facade. It runs before any
         /// test does, which is what puts the configuration in place ahead of the <c>static readonly</c> logger
@@ -60,6 +62,10 @@ namespace KhaozEngine.Tests.Gpu
         internal static void Initialize()
         {
             if (RendererPerfAssemblyAccess.OfflineVerifier) return;
+            // A copy of this assembly in another load context shares the facade, and a second Configure would shut
+            // down the live manager with every sink on it, the Metal suite's validation recording included.
+            if (AppContext.GetData(InitializedKey) is not null) return;
+            AppContext.SetData(InitializedKey, true);
             string? vulkanLever = Environment.GetEnvironmentVariable(
                 KhaozEngine.Gpu.Vulkan.Internal.VulkanValidation.EnvVarName);
             bool vulkanArmed = VulkanValidationConsoleLogging.IsArmed(vulkanLever);

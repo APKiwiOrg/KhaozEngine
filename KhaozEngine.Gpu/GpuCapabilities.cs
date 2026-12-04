@@ -41,9 +41,9 @@ namespace KhaozEngine.Gpu
         public bool SamplerLodBias { get; }
 
         /// <summary>The largest member of <see cref="SupportedMsaaSampleCounts"/>. Kept for source compatibility
-        /// and quick diagnostics. A menu or allocator must consult the full set because a backend may have holes.
+        /// and quick diagnostics. A backend that reports no attachment samples returns zero.
         /// </summary>
-        public int MaxMsaaSampleCount => _maxMsaaSampleCount < 1 ? 1 : _maxMsaaSampleCount;
+        public int MaxMsaaSampleCount => ReportsNoAttachmentSampleCounts ? 0 : Math.Max(1, _maxMsaaSampleCount);
         readonly int _maxMsaaSampleCount;
 
         /// <summary>
@@ -51,9 +51,11 @@ namespace KhaozEngine.Gpu
         /// this preserves holes in a backend's support mask.
         /// </summary>
         public GpuSampleCounts SupportedMsaaSampleCounts =>
-            GpuSampleCountSet.Normalize(_supportedMsaaSampleCounts);
+            ReportsNoAttachmentSampleCounts ? GpuSampleCounts.None : GpuSampleCountSet.Normalize(_supportedMsaaSampleCounts);
         readonly GpuSampleCounts _supportedMsaaSampleCounts;
         readonly int _maxColorAttachments;
+        internal bool ReportsNoAttachmentSampleCounts { get; init; }
+        internal bool ReportsNoColorAttachments { get; init; }
 
         /// <summary>True if the device can drive the directional shadow-map path: it can render depth into an
         /// R32_Float target and SAMPLE that target in a shader (the manual-PCF depth-compare the shadow map uses).
@@ -120,18 +122,13 @@ namespace KhaozEngine.Gpu
         /// <see cref="IGpuDevice.WaitForIdle"/>).</para></summary>
         public bool SupportsCompletionFences { get; }
 
-        /// <summary>The least <see cref="MaxColorAttachments"/> any backend guarantees: Vulkan requires a device to
-        /// allow at least 4, and Direct3D 11 and Metal allow 8.</summary>
+        /// <summary>The fallback color attachment count for a capability producer that omits its limit.</summary>
         public const int MinimumColorAttachments = 4;
 
-        /// <summary>How many colour attachments one framebuffer and one pipeline may write at once. Direct3D 11 and
-        /// Metal allow 8 on every device, and Vulkan reports the smaller of the device's own <c>maxColorAttachments</c>
-        /// and <c>maxFragmentOutputAttachments</c>. A capability built without it reports
-        /// <see cref="MinimumColorAttachments"/>, so a pass that needs more degrades rather than failing at pipeline
-        /// creation.</summary>
+        /// <summary>How many color attachments one pipeline may write at once, or zero when explicitly unsupported.</summary>
         public int MaxColorAttachments
         {
-            get => _maxColorAttachments < MinimumColorAttachments ? MinimumColorAttachments : _maxColorAttachments;
+            get => ReportsNoColorAttachments ? 0 : Math.Max(MinimumColorAttachments, _maxColorAttachments);
             init => _maxColorAttachments = value;
         }
 
@@ -197,10 +194,10 @@ namespace KhaozEngine.Gpu
 
         /// <summary>Whether <paramref name="sampleCount"/> is one of the device's supported counts.</summary>
         public bool SupportsMsaaSampleCount(int sampleCount)
-            => GpuSampleCountSet.Contains(SupportedMsaaSampleCounts, sampleCount);
+            => !ReportsNoAttachmentSampleCounts && GpuSampleCountSet.Contains(SupportedMsaaSampleCounts, sampleCount);
 
-        /// <summary>The largest supported count no greater than <paramref name="maximum"/>, with 1 as the floor.</summary>
+        /// <summary>The largest supported count no greater than <paramref name="maximum"/>, or zero when the device reports no attachment samples.</summary>
         public int HighestSupportedMsaaSampleCountAtMost(int maximum)
-            => GpuSampleCountSet.HighestAtMost(SupportedMsaaSampleCounts, maximum);
+            => ReportsNoAttachmentSampleCounts ? 0 : GpuSampleCountSet.HighestAtMost(SupportedMsaaSampleCounts, maximum);
     }
 }

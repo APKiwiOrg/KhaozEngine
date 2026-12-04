@@ -13,15 +13,20 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class VulkanSuiteFramework(IMessageSink diagnostic) : XunitTestFramework(diagnostic)
 {
+    static bool MetalEvidence => !string.IsNullOrEmpty(MetalSuiteObservation.EvidenceDirectory);
+    static bool VulkanEvidence => !string.IsNullOrEmpty(VulkanSuiteObservation.EvidenceDirectory);
+
     protected override ITestFrameworkExecutor CreateExecutor(AssemblyName assemblyName)
-        => string.IsNullOrEmpty(VulkanSuiteObservation.EvidenceDirectory)
+        => !MetalEvidence && !VulkanEvidence
             ? base.CreateExecutor(assemblyName)
             : new EvidenceExecutor(assemblyName, SourceInformationProvider, DiagnosticMessageSink);
 
     internal static IEnumerable<IXunitTestCase> Capture(string assembly, IEnumerable<IXunitTestCase> cases)
     {
-        if (string.IsNullOrEmpty(VulkanSuiteObservation.EvidenceDirectory)) return cases;
-        VulkanSuiteObservation.ObserveExecution(assembly);
+        bool metal = MetalEvidence && MetalSuiteObservation.Observes(assembly);
+        if (!metal && !VulkanEvidence) return cases;
+        if (VulkanEvidence) VulkanSuiteObservation.ObserveExecution(assembly);
+        if (metal) MetalSuiteObservation.ObserveExecution(assembly);
         return cases.Select(test => new EvidenceCase(test));
     }
 
@@ -33,9 +38,20 @@ public sealed class VulkanSuiteFramework(IMessageSink diagnostic) : XunitTestFra
         protected override async void RunTestCases(IEnumerable<IXunitTestCase> testCases, IMessageSink sink,
             ITestFrameworkExecutionOptions options)
         {
-            using var runner = new XunitTestAssemblyRunner(TestAssembly, Capture(_assemblyName, testCases),
+            using var runner = new EvidenceAssemblyRunner(TestAssembly, Capture(_assemblyName, testCases),
                 DiagnosticMessageSink, sink, options);
             await runner.RunAsync();
+        }
+    }
+
+    internal class EvidenceAssemblyRunner(ITestAssembly assembly, IEnumerable<IXunitTestCase> cases,
+        IMessageSink diagnostic, IMessageSink execution, ITestFrameworkExecutionOptions options)
+        : XunitTestAssemblyRunner(assembly, cases, diagnostic, execution, options)
+    {
+        protected override async Task BeforeTestAssemblyFinishedAsync()
+        {
+            await base.BeforeTestAssemblyFinishedAsync();
+            MetalSuiteObservation.CompleteExecution();
         }
     }
 
@@ -108,12 +124,15 @@ public sealed class VulkanSuiteFramework(IMessageSink diagnostic) : XunitTestFra
         {
             string? previous = VulkanTestAudit.TestMethod;
             VulkanTestAudit.TestMethod = $"{TestClass.FullName}.{TestMethod.Name}";
+            using var metal = MetalEvidence ? new MetalSuiteObservation.Case() : null;
             try
             {
                 var result = await base.InvokeTestAsync(aggregator);
                 string? receipt = VulkanSuiteRefusals.Describe(aggregator.ToException());
-                string output = result.Item2 + $"\nKE_VULKAN_TEST_HOST {Environment.ProcessId}\n";
-                if (receipt is not null) output += "KE_VULKAN_FAILURE " + receipt + "\n";
+                string prefix = MetalEvidence ? "KE_METAL" : "KE_VULKAN";
+                string output = result.Item2 + $"\n{prefix}_TEST_HOST {Environment.ProcessId}\n";
+                if (receipt is not null) output += $"{prefix}_FAILURE {receipt}\n";
+                if (metal is not null) output += $"KE_METAL_CASE_EVIDENCE {metal.Encode()}\n";
                 return Tuple.Create(result.Item1, output);
             }
             finally

@@ -16,6 +16,11 @@ internal static class VulkanSuiteTestHost
     {
         // Direct child probes exercise the same library wiring as an external process.
         if (Assembly.GetEntryAssembly() != typeof(VulkanSuiteTestHost).Assembly)
+        {
             VulkanTestProvider.Prepare();
+            if (MetalSuiteObservation.UsesSelectedProvider(typeof(VulkanSuiteTestHost).Assembly.GetName().Name)
+                && MetalTestProvider.ExplicitMode is not null)
+                MetalTestProvider.Prepare();
+        }
     }
 }

@@ -54,7 +54,7 @@ class ReceiptTests(unittest.TestCase):
     def replay(self, scope, cases, *, provider="candidate", sink=True, case_devices=True, case_tier="Debug", case_type=None,
                case_sink=True, device_free=False, case_class="MTLDebugDevice", diagnostic_recording="full",
                tier="push", recorded_fault=False, provider_diagnostics=True, recording_failed=False,
-               outcome="Passed", contract=None, sample_mask=1):
+               outcome="Passed", contract=None, sample_mask=1, boundary=None):
         provider_name, default_case_type, device_category = {
             "candidate": ("CppMetalProvider", "CppMetalDevice", "MetalCandidateDevice"),
             "control": ("MetalBackendProvider", "MetalGpuDevice", "MetalGpuDevice"),
@@ -108,7 +108,8 @@ class ReceiptTests(unittest.TestCase):
                 ET.SubElement(output, TRX + "StdOut").text = (
                     "KE_METAL_TEST_HOST 12\n"
                     f"KE_METAL_CASE_EVIDENCE {json.dumps(marker)}\n"
-                    + (f"KE_METAL_CONTRACT {json.dumps(contract)}\n" if contract else ""))
+                    + (f"KE_METAL_CONTRACT {json.dumps(contract)}\n" if contract else "")
+                    + (f"KE_METAL_FAILURE {json.dumps(boundary)}\n" if boundary else ""))
             discovery.write_text("".join(json.dumps(row) + "\n" for row in records))
             ET.ElementTree(trx).write(results / "cases.trx")
             if recorded_fault:
@@ -162,9 +163,6 @@ class ReceiptTests(unittest.TestCase):
     def test_known_control_rewrite_failure_does_not_accept_a_candidate_failure(self):
         case = ("RecordTimeUniformRewriteGpuTests.ARepeatedUniformWriteFollowsTheSelectedProvidersRecordingContract", "")
         known = {"kind": "known-failure", "issue": 2079}
-        result = self.replay("focused", [case], provider="control", outcome="Failed", contract=known)
-        self.assertEqual([], result["problems"])
-        self.assertEqual(2079, result["known_control_failures"][0]["issue"])
         result = self.replay("focused", [case], provider="control", contract=known)
         self.assertEqual([], result["problems"])
         self.assertEqual({"KnownFailure": 1}, result["outcomes"])
@@ -181,6 +179,23 @@ class ReceiptTests(unittest.TestCase):
                 result = self.replay("focused", [case], **kwargs)
                 self.assertIn("METAL_CASE_FAILED", result["problems"])
                 self.assertEqual([], result["known_control_failures"])
+
+    # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2079
+    def test_known_control_marker_cannot_hide_a_cleanup_failure(self):
+        case = ("RecordTimeUniformRewriteGpuTests.ARepeatedUniformWriteFollowsTheSelectedProvidersRecordingContract", "")
+        known = {"kind": "known-failure", "issue": 2079}
+        cleanup = [{"type": "KhaozEngine.Gpu.GpuDiagnosticFailureException"}]
+        for outcome, boundary in (("Failed", cleanup), ("Failed", None), ("Passed", cleanup)):
+            with self.subTest(outcome=outcome, boundary=boundary):
+                result = self.replay("focused", [case], provider="control", outcome=outcome,
+                                     contract=known, boundary=boundary)
+                self.assertIn("METAL_KNOWN_FAILURE_UNPROVEN", result["problems"])
+                self.assertEqual({outcome: 1}, result["outcomes"])
+                self.assertEqual([], result["known_control_failures"])
+                if outcome == "Failed":
+                    self.assertIn("METAL_CASE_FAILED", result["problems"])
+                    self.assertEqual("unattributed", result["case_failures"][0]["owner"])
+                    self.assertEqual("Failed", result["case_failures"][0]["outcome"])
 
     def test_candidate_cannot_use_a_control_device(self):
         self.assertIn("PROVIDER_SUBSTITUTION",

@@ -6,12 +6,10 @@ def classify_contracts(provider, roster, rows, failures, proofs, verified):
         return row["assembly"], row["case_id"]
 
     by_case = {key(row): row for row in rows}
-    accepted, invalid = known_control_cases(provider, roster, rows, failures, verified)
+    accepted, invalid = known_control_cases(provider, roster, rows, verified)
     unresolved = []
     for failure in failures:
         case = key(failure)
-        if case in accepted:
-            continue
         evidence = by_case[case].get("metal_contracts", [])
         if provider == "candidate" and case in verified and len(evidence) == 1 and failure["first_refusal"] is None:
             rule = roster["sample_profile_cases"].get(failure["method"])
@@ -29,8 +27,7 @@ def classify_contracts(provider, roster, rows, failures, proofs, verified):
     return unresolved, list(accepted.values()), invalid
 
 
-def known_control_cases(provider, roster, rows, failures, verified):
-    typed = {(row["assembly"], row["case_id"]) for row in failures if row["first_refusal"] is not None}
+def known_control_cases(provider, roster, rows, verified):
     accepted, invalid = {}, []
     for row in rows:
         evidence = row.get("metal_contracts", [])
@@ -38,9 +35,9 @@ def known_control_cases(provider, roster, rows, failures, verified):
             continue
         case = row["assembly"], row["case_id"]
         rule = roster["known_control_failures"].get(row["method"])
-        if (provider == "control" and case in verified and case not in typed and rule
+        if (provider == "control" and case in verified and rule
                 and row["assembly"] == rule["assembly"] and evidence == [{"kind": "known-failure", "issue": rule["issue"]}]
-                and row["outcome"] in {"Passed", "Failed"}):
+                and row["outcome"] == "Passed" and not row["boundary"]):
             accepted[case] = {**{field: row[field] for field in ("assembly", "test", "case_id")},
                               "issue": rule["issue"], "transport_outcome": row["outcome"]}
         else:

@@ -25,25 +25,30 @@ namespace KhaozEngine.Tests.Gpu
         public RecordTimeUniformRewriteGpuTests(ITestOutputHelper output) => _out = output;
 
         [GpuFact]
+        [Trait("Issue", "2079")]
         public void ARepeatedUniformWriteFollowsTheSelectedProvidersRecordingContract()
         {
             if (!MetalDormancy.NativeDeviceAvailable(_out)) return;
 
-            using GpuDeviceContext native = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
-            Assert.Equal(GpuBackendKind.MetalNative, native.Backend);
-
-            (Color first, Color second) = Measure(native.GpuDevice);
-            _out.WriteLine($"native Metal ({native.Capabilities.DeviceName}): {Describe(first, second)}");
-
-            try
+            bool knownFailure = false;
+            using (GpuDeviceContext native = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative))
             {
-                Assert.Equal(Red, first);
+                Assert.Equal(GpuBackendKind.MetalNative, native.Backend);
+                (Color first, Color second) = Measure(native.GpuDevice);
+                _out.WriteLine($"native Metal ({native.Capabilities.DeviceName}): {Describe(first, second)}");
+
+                try
+                {
+                    Assert.Equal(Red, first);
+                }
+                catch (EqualException) when (!MetalTestProvider.IsCandidate && first == Blue && second == Blue)
+                {
+                    knownFailure = true;
+                }
+                Assert.Equal(Blue, second);
             }
-            catch (EqualException) when (!MetalTestProvider.IsCandidate && first == Blue && second == Blue)
-            {
+            if (knownFailure)
                 _out.WriteLine("KE_METAL_CONTRACT {\"kind\":\"known-failure\",\"issue\":2079}");
-            }
-            Assert.Equal(Blue, second);
         }
 
         /// <summary>

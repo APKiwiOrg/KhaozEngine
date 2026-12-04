@@ -12,43 +12,60 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    [Fact]
-    public void RepresentedVertexDiscKeepsClosedBoundaryAndAdjacentRadii()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void RepresentedVertexDiscKeepsClosedBoundaryAndAdjacentRadii(bool candidate)
     {
         Quaternion rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.65f);
         M represented = InstalledPoseOracle.Represented(rotation);
-        float radius = represented.X.X.AsSingle();
-        Assert.Equal(0.7960838079452515, (double)radius);
-        Assert.True(BepuInstalledPose.TryCreate(new RigidPose(Vector3.Zero, rotation), out var old));
-        // Evaluate the old transformed-vertex enclosure's endpoints as rationals. The coefficient box
-        // reaches equality, while its affine arithmetic enclosure straddles membership independently.
-        R radiusSquared = R.From(radius).Square();
-        Assert.True(R.From(old.X.X.Bounds.Lower).Square() - radiusSquared < R.Zero);
-        Assert.Equal(R.Zero, R.From(old.X.X.Bounds.Upper).Square() - radiusSquared);
-        FeaturePoint oldVertex = old.Point(Vector3.UnitX, exactZeroProducts: true);
-        Assert.True(R.From(oldVertex.X.Bounds.Lower).Square() - radiusSquared < R.Zero);
-        Assert.True(R.From(oldVertex.X.Bounds.Upper).Square() - radiusSquared > R.Zero);
-        using var scene = new SupportFootprintScene();
-        Vector3[] local = [new(1, 0, 0), new(1.125f, 0, 0.125f), new(1.125f, 0, -0.125f)];
-        scene.Install(new TriangleMeshShape(local, [0, 2, 1]), new(Vector3.Zero, rotation));
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var scene = new SupportFootprintScene(candidate);
+        Vector3[] local = candidate
+            ? [new(1, 0, 0), new(1.125f, 0, 0.125f), new(1.125f, 0, 0)]
+            : [new(1, 0, 0), new(1.125f, 0, 0.125f), new(1.125f, 0, -0.125f)];
+        var mesh = new TriangleMeshShape(local, [0, 2, 1]);
+        var pose = new Pose(Vector3.Zero, rotation);
+        V vertex = represented.Apply(V.From(local[0]));
+        if (candidate)
+        {
+            SupportFootprintSourceFixture.InstallPolyhedron(scene, mesh, pose);
+            vertex = Assert.Single(scene.Faces).ExactVertices!.Aggregate((nearest, point) => point.X < nearest.X ? point : nearest);
+        }
+        else
+        {
+            scene.Install(mesh, pose);
+            Assert.Equal(0.7960838079452515, (double)represented.X.X.AsSingle());
+            Assert.True(BepuInstalledPose.TryCreate(new RigidPose(Vector3.Zero, rotation), out var old));
+            // The dual transform enclosure straddles the exact closed vertex.
+            R square = vertex.X.Square();
+            Assert.True(R.From(old.X.X.Bounds.Lower).Square() - square < R.Zero);
+            Assert.Equal(R.Zero, R.From(old.X.X.Bounds.Upper).Square() - square);
+            FeaturePoint oldVertex = old.Point(Vector3.UnitX, exactZeroProducts: true);
+            Assert.True(R.From(oldVertex.X.Bounds.Lower).Square() - square < R.Zero);
+            Assert.True(R.From(oldVertex.X.Bounds.Upper).Square() - square > R.Zero);
+        }
+        float radius = vertex.X.AsSingle();
+        Assert.Equal(R.From(radius), vertex.X);
+        Assert.Equal(R.Zero, vertex.Z);
+        using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
         float[] radii = [radius, MathF.BitDecrement(radius), MathF.BitIncrement(radius)];
         var membership = new GeometrySign[3];
         for (int i = 0; i < radii.Length; i++)
         {
             float r = radii[i];
             var request = Request(radius: r, upper: 1);
-            SupportPolygon polygon = Assert.Single(CapturedMesh(scene, request));
-            GeometrySign actual = polygon.SourcePredicates.VertexDisc(polygon, 0, FeaturePoint.Exact(Vector3.Zero), FeatureNumber.Exact(r));
-            V vertex = represented.Apply(V.From(local[0]));
             R exactMembership = vertex.X.Square() + vertex.Z.Square() - R.From(r).Square();
             GeometrySign exactSign = exactMembership == R.Zero ? GeometrySign.Zero : exactMembership > R.Zero ? GeometrySign.Positive : GeometrySign.Negative;
-            Assert.Equal(exactSign, actual);
-            membership[i] = actual;
+            if (!candidate)
+            {
+                SupportPolygon polygon = Assert.Single(CapturedMesh(scene, request));
+                Assert.Equal(exactSign, polygon.SourcePredicates.VertexDisc(polygon, 0,
+                    FeaturePoint.Exact(Vector3.Zero), FeatureNumber.Exact(r)));
+            }
+            membership[i] = exactSign;
             var members = MemberSentinels(256);
             var joins = Enumerable.Repeat(73UL, 1024).ToArray();
             var before = (SupportFootprintMember[])members.Clone();
-            var result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+            var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
             Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
             var member = Assert.Single(members.Take(result.Members));
             Assert.Equal(r >= radius, member.HasDiscMaximum);

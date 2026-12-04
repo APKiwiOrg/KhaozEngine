@@ -140,28 +140,34 @@ internal static partial class SupportFootprintCurvedProofOracle
     }
 
     internal static IReadOnlyList<InstalledPart> CapturedParts(IPhysicsWorld world, StaticHandle owner,
-        PhysicsShape shape, Pose pose)
+        PhysicsShape shape, Pose pose, int leaf = 0)
     {
         if (shape is CompoundShape compound)
         {
-            var child = Assert.Single(compound.Children);
+            var child = compound.Children[leaf];
             shape = child.Shape;
             pose = InstalledPoseOracle.Composed(child.Local, pose);
         }
         var authoredBasis = InstalledPoseOracle.JoltRepresented(pose.Orientation);
         Pose centre = SupportFootprintSourceFixture.PrimitiveCentre(shape, pose, authoredBasis);
-        var authored = Parts(owner, shape, centre, authoredBasis.Y);
-        var kind = shape is CylinderShape ? PhysicsEvidenceKind.Cylinder : PhysicsEvidenceKind.Capsule;
+        var authored = Parts(owner, shape, centre, authoredBasis.Y, leaf);
+        var kind = shape switch
+        {
+            SphereShape => PhysicsEvidenceKind.Sphere,
+            CapsuleShape => PhysicsEvidenceKind.Capsule,
+            CylinderShape => PhysicsEvidenceKind.Cylinder,
+            _ => throw new ArgumentException("A curved fixture leaf is required.", nameof(shape)),
+        };
         var captured = new List<PhysicsEvidenceFace>();
         using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world).AcquireQueryReadLease();
         var evidence = Assert.IsAssignableFrom<IPhysicsStaticEvidence>(world);
         Assert.Equal(PhysicsEvidenceStatus.Complete,
-            evidence.CaptureStaticEvidence(lease, new(-16), new(16), 2, Visit));
+            evidence.CaptureStaticEvidence(lease, new(-16), new(16), 32, Visit));
         var face = Assert.Single(captured);
         Assert.Equal(owner, face.Static);
-        Assert.Equal(0, face.Leaf);
+        Assert.Equal(leaf, face.Leaf);
         Assert.Equal(kind, face.Kind);
-        var represented = Parts(owner, shape, face.Pose, InstalledPoseOracle.JoltRepresented(face.Pose.Orientation).Y);
+        var represented = Parts(owner, shape, face.Pose, InstalledPoseOracle.JoltRepresented(face.Pose.Orientation).Y, leaf);
         Assert.NotEmpty(represented);
         for (int i = 0; i < represented.Count; i++)
         {
@@ -174,8 +180,11 @@ internal static partial class SupportFootprintCurvedProofOracle
 
         bool Visit(in PhysicsEvidenceFace value, ReadOnlySpan<PhysicsEvidencePoint> vertices)
         {
-            Assert.True(vertices.IsEmpty);
-            captured.Add(value);
+            if (value.Static == owner && value.Leaf == leaf)
+            {
+                Assert.True(vertices.IsEmpty);
+                captured.Add(value);
+            }
             return true;
         }
     }

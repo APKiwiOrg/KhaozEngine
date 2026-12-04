@@ -4,6 +4,10 @@
     <RootNamespace>KhaozEngine.Tests.Physics</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../test-shared/StaticMutationLeaseChecks.cs" Link="Fixtures/StaticMutationLeaseChecks.cs" />
+    <Compile Include="../test-shared/LeaseTestThread.cs" Link="Fixtures/LeaseTestThread.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />

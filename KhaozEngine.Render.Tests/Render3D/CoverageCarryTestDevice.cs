@@ -21,9 +21,10 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
     internal bool RefuseDrain;
     internal Action<IGpuBuffer>? FinishUpload;
     internal Action<GpuComputeProgram>? FinishCompilation;
+    internal Func<GpuBufferDescription, IGpuBuffer>? AllocateBuffer;
+    internal Func<GpuResourceSetDescription, Set>? AllocateSet;
     internal readonly List<GpuComputeProgram> ComputePrograms = new();
     internal readonly List<StageResource> StageResources = new();
-    internal int ResourceSetFailureAfter = -1;
     internal readonly Dictionary<IGpuBuffer, uint[]> Memory = new();
     internal readonly List<IGpuBuffer> Buffers = new();
     internal readonly List<Pipeline> Pipelines = new();
@@ -61,7 +62,7 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
 
     public IGpuBuffer CreateBuffer(in GpuBufferDescription description)
     {
-        var buffer = inner.Factory.CreateBuffer(description);
+        var buffer = AllocateBuffer?.Invoke(description) ?? inner.Factory.CreateBuffer(description);
         Buffers.Add(buffer);
         Memory.Add(buffer, new uint[buffer.SizeInBytes / 4]);
         return buffer;
@@ -72,9 +73,7 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
     public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription description) => Track(new Layout(description));
     public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription description)
     {
-        if (ResourceSetFailureAfter == 0) { ResourceSetFailureAfter = -1; throw new InvalidOperationException(); }
-        if (ResourceSetFailureAfter > 0) ResourceSetFailureAfter--;
-        return new Set(description);
+        return AllocateSet?.Invoke(description) ?? new Set(description);
     }
     public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => throw new NotSupportedException();
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => CreateRawShader(default);
@@ -130,10 +129,15 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
     {
         internal GpuResourceLayoutDescription Description { get; } = description;
     }
-    internal sealed class Set(GpuResourceSetDescription description) : IGpuResourceSet
+    internal sealed class Set(GpuResourceSetDescription description, Action? beforeDispose = null) : IGpuResourceSet
     {
         internal GpuResourceSetDescription Description { get; } = description;
-        public void Dispose() { }
+        internal bool Disposed { get; private set; }
+        public void Dispose()
+        {
+            beforeDispose?.Invoke();
+            Disposed = true;
+        }
     }
     internal sealed class Pipeline(GpuComputePipelineDescription description) : StageResource, IGpuComputePipeline
     {

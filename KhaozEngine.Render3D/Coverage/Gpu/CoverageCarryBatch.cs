@@ -129,8 +129,8 @@ internal sealed class CoverageCarryBatch : IDisposable, IGpuFrameCompletionConsu
         var leases = new CoverageCarryHistoryLease[actors.Count];
         var resets = new uint[checked(ac * 8)];
         using var construction = new ResourceConstruction(device.WaitForIdle, ConstructionRollback.ReleaseThrough(retired));
-        var fresh = unsupported ? null : construction.Own(new CoverageCarrySurface(device, SlotsPerActor, ac, sc, vc, tc));
-        for (int i = 0; i < groups.Count; i++) bindings[i] = construction.Own(groups[i].Allocate(ac, fresh!, layouts));
+        var fresh = unsupported ? null : new CoverageCarrySurface(device, construction, SlotsPerActor, ac, sc, vc, tc);
+        for (int i = 0; i < groups.Count; i++) bindings[i] = groups[i].Allocate(ac, fresh!, layouts, construction);
         for (int i = 0; i < actors.Count; i++)
         {
             device.UpdateBuffer(fresh!.Work, CoverageCarryLayout.Bytes(actors[i].WorkBase), actors[i].WorkHeader);
@@ -384,28 +384,31 @@ internal sealed class CoverageCarryBatch : IDisposable, IGpuFrameCompletionConsu
             if (ReferenceEquals(candidate.Table, owner.Binding.Table) && candidate.Bones == owner.InverseBind.Length) { group = candidate; break; }
         using var construction = group is null
             ? new ResourceConstruction(device.WaitForIdle, ConstructionRollback.ReleaseThrough(retired)) : null;
+        CoverageCarryGroupResources? groupResources = null;
         if (group is null)
         {
-            group = construction!.Own(new CoverageCarryGroup(device, owner, retired));
-            group.Reserve(actorCapacity, storage!, layouts, retired);
+            group = new(device, owner, construction!);
+            groupResources = group.Allocate(actorCapacity, storage!, layouts, construction!);
+            groups.EnsureCapacity(groups.Count + 1);
         }
-        if (reusable >= 0)
+        var old = reusable >= 0 ? actors[reusable] : null;
+        actor = new(owner, group, SlotsPerActor, old?.WorkBase ?? (uint)workWords,
+            old?.SurfaceBase ?? checked((uint)vertices * (uint)SlotsPerActor * 16),
+            old?.ResultBase ?? (uint)actors.Count * 8, storage!, retired);
+        device.UpdateBuffer(storage!.Work, CoverageCarryLayout.Bytes(actor.WorkBase), actor.WorkHeader);
+        construction?.Commit();
+        if (groupResources is not null)
         {
-            var old = actors[reusable];
-            actor = new(owner, group, SlotsPerActor, old.WorkBase, old.SurfaceBase, old.ResultBase, storage!, retired);
-            device.UpdateBuffer(storage!.Work, CoverageCarryLayout.Bytes(actor.WorkBase), actor.WorkHeader);
-            if (construction is not null) groups.Add(group);
-            construction?.Commit();
+            group.Adopt(groupResources, retired);
+            groups.Add(group);
+        }
+        if (old is not null)
+        {
             actors[reusable] = actor;
             if (!ReferenceEquals(old.Group, group) && !actors.Exists(a => ReferenceEquals(a.Group, old.Group)))
             { groups.Remove(old.Group); retired.Retire(old.Group); }
             failure = default; return true;
         }
-        actor = new(owner, group, SlotsPerActor, (uint)workWords, checked((uint)vertices * (uint)SlotsPerActor * 16),
-            (uint)actors.Count * 8, storage!, retired);
-        device.UpdateBuffer(storage!.Work, CoverageCarryLayout.Bytes(actor.WorkBase), actor.WorkHeader);
-        if (construction is not null) groups.Add(group);
-        construction?.Commit();
         actors.Add(actor);
         sources += t.SourceVertexCount; vertices += t.VertexCount; triangles += t.TriangleCount;
         workWords = checked(workWords + CoverageCarryLayout.WorkWords(1, t.SourceVertexCount, t.VertexCount, t.TriangleCount));

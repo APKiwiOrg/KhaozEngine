@@ -66,8 +66,17 @@ def trusted_run(run, native=NATIVE):
     return refs.returncode == 0 and bool(refs.stdout.strip())
 
 
+def github_api(path, *options, stdout=subprocess.PIPE, text=False):
+    endpoint = f"repos/{REPO}/{path}"
+    try:
+        return subprocess.run(["gh", "api", *options, endpoint], stdout=stdout, text=text, check=True).stdout
+    except subprocess.CalledProcessError as error:
+        print(f"native-stage: GitHub API request failed (exit {error.returncode}): {endpoint}", file=sys.stderr)
+        raise
+
+
 def github_object(path):
-    return json.loads(subprocess.check_output(["gh", "api", f"repos/{REPO}/{path}"], text=True))
+    return json.loads(github_api(path, text=True))
 
 
 def checkout_identity(commit, native=NATIVE):
@@ -91,7 +100,7 @@ def checkout_identity(commit, native=NATIVE):
 
 def github_text(path):
     # Job logs contain runner escape sequences. They are parsed without displaying them.
-    return subprocess.check_output(["gh", "api", "--allow-escape-sequences", f"repos/{REPO}/{path}"], text=True)
+    return github_api(path, "--allow-escape-sequences", text=True)
 
 
 def job_log_rows(log):
@@ -240,8 +249,7 @@ def logged_upload(job, rows, name):
 
 def github_archive(artifact_id, path):
     with path.open("wb") as stream:
-        subprocess.run(["gh", "api", "--allow-escape-sequences", f"repos/{REPO}/actions/artifacts/{artifact_id}/zip"],
-                       stdout=stream, check=True)
+        github_api(f"actions/artifacts/{artifact_id}/zip", "--allow-escape-sequences", stdout=stream)
 
 
 def download_verified(artifact, destination):

@@ -70,6 +70,9 @@ if args[:2] == ['run', 'list']:
                      if os.environ.get('FIXTURE_HOSTED') == 'true' else []))
 elif args[:1] == ['api']:
     endpoint = args[-1].removeprefix('repos/APKiwiOrg/KhaozEngine/')
+    if endpoint == os.environ.get('FIXTURE_FAILED_ENDPOINT'):
+        print('gh: Server Error (HTTP 502)', file=sys.stderr)
+        sys.exit(1)
     sys.stdout.buffer.write((host / endpoint.replace('/', '_')).read_bytes())
 elif args[:2] == ['run', 'download'] and os.environ.get('FIXTURE_NAMED') == 'true':
     name, destination = args[-3], Path(args[-1])
@@ -142,6 +145,7 @@ else:
                 with ZipFile(archive, "a") as zip_file:
                     zip_file.comment = b"Replacement archive with identical inventory and library bytes"
         api(attempt + "/jobs?per_page=100").write_text(json.dumps(dict(total_count=len(jobs), jobs=jobs)))
+        return {job["name"]: job["id"] for job in jobs}
 
     def install_fake_build(self):
         scripts = self.repo / "native/scripts"
@@ -185,7 +189,7 @@ receipt = dict(rid=rid, domains=['physics'], source=source_identity(),
         self.assertEqual(result.returncode, code, result.stderr)
         if code:
             self.assertEqual(result.stdout, "")
-            return None
+            return result.stderr
         return Path(result.stdout.strip())
 
     def toolchain(self):
@@ -216,6 +220,13 @@ receipt = dict(rid=rid, domains=['physics'], source=source_identity(),
     def test_hosted_lookup_refuses_an_unbound_archive_even_with_matching_named_artifacts(self):
         self.publish(substituted=True)
         self.resolve(FIXTURE_HOSTED="true", FIXTURE_NAMED="true", code=22)
+
+    def test_hosted_lookup_reports_the_failed_github_endpoint(self):
+        rid = "osx-arm64"
+        job = self.publish()[f"Build: native-{rid}"]
+        endpoint = f"actions/jobs/{job}/logs"
+        diagnostic = self.resolve(rid=rid, code=22, FIXTURE_HOSTED="true", FIXTURE_FAILED_ENDPOINT=endpoint)
+        self.assertIn(f"repos/APKiwiOrg/KhaozEngine/{endpoint}", diagnostic)
 
     def test_release_stage_exercises_immutable_lookup(self):
         self.publish()

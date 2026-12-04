@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D.Internal;
@@ -15,31 +16,74 @@ public sealed class CoverageProjectionGpuTests
 {
     const float A = 1f + 1f / 4096f;
     const float Rounded = 1f + 1f / 2048f;
+    const float BottomY = 1f - 1f / 8388608f;
     static readonly Matrix4x4 Projection = new(
         1, 0, 0, 0,
-        0, 4, -Rounded / 4, 0,
+        0, 16777216, -Rounded / 4, 0,
         0, 0, A / 4, 0,
-        0, -3, 0, 1);
+        0, -16777215, 0, 1);
 
-    [GpuTheory]
-    [InlineData("coverage.cascade", "cascade")]
-    [InlineData("coverage.model-motion", "motion")]
-    public void Bundled_projection_rounds_each_product_before_cancellation(string programId, string probeVariant)
+    static readonly (string Id, CoverageProjectionRoute Route)[] Programs =
+    [
+        ("coverage.cascade", CoverageProjectionRoute.Cascade),
+        ("coverage.cascade-dissolve", CoverageProjectionRoute.CascadeDissolve),
+        ("coverage.model", CoverageProjectionRoute.Model),
+        ("coverage.model-motion", CoverageProjectionRoute.Motion),
+        ("coverage.outline-full", CoverageProjectionRoute.Outline),
+        ("coverage.point", CoverageProjectionRoute.Point),
+        ("coverage.point-dissolve", CoverageProjectionRoute.PointDissolve),
+    ];
+
+    public static IEnumerable<object[]> ProgramIds => Programs.Select(program => new object[] { program.Id });
+
+    [Fact]
+    public void Readback_rows_cover_each_distinct_shipped_pulled_vertex_on_every_target()
+    {
+        var shipped = ((GpuShaderBundle)Render3DShaderBundle.Source).Programs
+            .Where(program => program.Id.StartsWith("coverage.", StringComparison.Ordinal))
+            .Select(program => program.Vertex).ToArray();
+        var probes = Programs.Select(program => Render3DShaderBundle.Get(program.Id).Vertex).ToArray();
+        Check(stage => Convert.ToHexString(SHA256.HashData(stage.Spirv.Span)));
+        Check(stage => stage.Hlsl);
+        Check(stage => stage.Msl);
+
+        void Check(Func<GpuShaderStageCode, string> payload)
+        {
+            var tested = probes.Select(payload).Order(StringComparer.Ordinal);
+            Assert.Equal(shipped.Select(payload).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), tested);
+        }
+    }
+
+    [GpuTheory, MemberData(nameof(ProgramIds))]
+    public void Bundled_projection_rounds_each_product_before_cancellation(string programId)
     {
         using var gpu = GpuDeviceContext.CreateHeadless();
         var vertex = Render3DShaderBundle.Get(programId);
-        var fragment = GpuShaderBundle.FromAssembly(typeof(CoverageProjectionGpuTests).Assembly)
-            .Get("coverageProjectionProbe.readback", probeVariant).Fragment;
+        var route = Programs.Single(item => item.Id == programId).Route;
+        var fragment = CoverageProjectionReadback.Fragment(route);
         var program = new GpuShaderProgram(vertex.Id, vertex.Variant, vertex.VertexPreciseMath,
             vertex.Vertex, fragment, vertex.Bindings);
-        float[] actual = ReadProjection(gpu.GpuDevice, program, probeVariant == "motion");
-        float roundedProduct = (float)((double)A * (A / 4));
-        float depth = (float)((double)roundedProduct - Rounded / 4);
-        float[] expected = probeVariant == "motion" ? [depth, depth, -.5f, 1f] : [depth, 0, 0, 1f];
+        float[] actual = ReadProjection(gpu.GpuDevice, program, route);
+        float top = RoundedDepth(1), bottom = RoundedDepth(BottomY);
+        // The centre pixel is halfway between the two clip-space Y edges.
+        float clip = (float)(((double)top + bottom) / 2);
+        float[] expected = route switch
+        {
+            CoverageProjectionRoute.Cascade or CoverageProjectionRoute.CascadeDissolve => [clip, top, 0, 1],
+            CoverageProjectionRoute.Motion => [clip, top, top, -.5f],
+            _ => [clip, 0, 0, 1],
+        };
         Assert.Equal(expected, actual);
     }
 
-    static float[] ReadProjection(IGpuDevice device, GpuShaderProgram program, bool motion)
+    static float RoundedDepth(float y)
+    {
+        float yProduct = (float)((double)y * (-Rounded / 4));
+        float zProduct = (float)((double)A * (A / 4));
+        return (float)((double)yProduct + zProduct);
+    }
+
+    static float[] ReadProjection(IGpuDevice device, GpuShaderProgram program, CoverageProjectionRoute route)
     {
         var factory = device.Factory;
         using var output = factory.CreateTexture(GpuTextureDescription.Texture2D(
@@ -103,10 +147,14 @@ public sealed class CoverageProjectionGpuTests
 
         IGpuBuffer Uniform(string name)
         {
+            bool cascade = route is CoverageProjectionRoute.Cascade or CoverageProjectionRoute.CascadeDissolve;
+            bool point = route is CoverageProjectionRoute.Point or CoverageProjectionRoute.PointDissolve;
             float[] words = new float[name switch
             {
-                "U" => (int)ModelRenderer.UboBytes / sizeof(float),
-                "VBlock" => motion ? 32 : 40,
+                "U" => point ? 36 : (int)ModelRenderer.UboBytes / sizeof(float),
+                "VBlock" => cascade ? 40 : 32,
+                "Draw" => 40,
+                "Caster" => 20,
                 "MotionFrame" => 36,
                 "CoverageDraw" => 20,
                 _ => 4,
@@ -114,11 +162,18 @@ public sealed class CoverageProjectionGpuTests
             switch (name)
             {
                 case "U":
-                    WriteMatrix(words, 0, new Matrix4x4(
-                        1, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, -3, .5f, 1));
+                    WriteMatrix(words, 0, Projection);
                     break;
                 case "VBlock":
-                    WriteMatrix(words, 0, motion ? Matrix4x4.Identity : Projection);
+                    WriteMatrix(words, 0, cascade ? Projection : Matrix4x4.Identity);
+                    if (cascade) WriteMatrix(words, 16, Matrix4x4.Identity);
+                    break;
+                case "Draw":
+                    WriteMatrix(words, 0, Projection);
+                    WriteMatrix(words, 16, Matrix4x4.Identity);
+                    break;
+                case "Caster":
+                    WriteMatrix(words, 0, Matrix4x4.Identity);
                     break;
                 case "MotionFrame":
                     WriteMatrix(words, 0, Projection);
@@ -151,13 +206,14 @@ public sealed class CoverageProjectionGpuTests
     }
 
     static bool UsesVertexBinding(string name) =>
-        name is "U" or "VBlock" or "CoverageDraw" or "CoverageStatic" or "CoverageCurrent" or "CoveragePrevious" or "MotionFrame";
+        name is "U" or "VBlock" or "Draw" or "Caster" or "CoverageDraw" or "CoverageStatic" or "CoverageCurrent"
+            or "CoveragePrevious" or "MotionFrame";
 
     static uint[] Vertices(float offsetX)
     {
         var vertices = new uint[3 * 16];
         var floats = MemoryMarshal.Cast<uint, float>(vertices.AsSpan());
-        ReadOnlySpan<Vector2> triangle = [new(-1, 1), new(3, 1), new(-1, 0)];
+        ReadOnlySpan<Vector2> triangle = [new(-1, 1), new(3, 1), new(-1, BottomY)];
         for (int vertex = 0; vertex < triangle.Length; vertex++)
         {
             int start = vertex * 16;

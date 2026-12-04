@@ -14,32 +14,51 @@ namespace KhaozEngine.Gpu.Internal
             ReadOnlySpan<byte> bytes = spirv;
             SpirvValidation.RequireLength(bytes.Length);
             ReadOnlySpan<uint> words = MemoryMarshal.Cast<byte, uint>(bytes);
+            const string label = "SPIR-V";
+            var instructions = new SpirvLocalSize.Instructions(bytes, label);
             var entries = new List<uint>();
             int capabilityEnd = SpirvValidation.HeaderWords, extensionEnd = capabilityEnd, modeEnd = capabilityEnd;
             bool hasCapability = false, hasExtension = false;
             var declared = new HashSet<uint>();
-            for (int offset = SpirvValidation.HeaderWords; offset < words.Length;)
+            int offset = SpirvValidation.HeaderWords;
+            while (instructions.MoveNext())
             {
-                int length = (int)(words[offset] >> 16);
-                uint opcode = words[offset] & 0xffffu;
-                if (length == 0 || offset + length > words.Length)
-                    throw new ShaderValidationException(ShaderValidationRefusal.SpirvInstructionMalformed, "Malformed SPIR-V while declaring precise float controls.") { Target = "SPIR-V" };
+                var instruction = instructions.Current;
+                int length = instruction.Length;
+                uint opcode = instructions.Opcode;
+                int minimumLength = opcode switch
+                {
+                    10 or 17 => 2,
+                    15 => 4,
+                    16 when length >= 3 && instruction[2] == 4461u => 4,
+                    16 => 3,
+                    _ => 1,
+                };
+                if (length < minimumLength)
+                    throw new ShaderValidationException(ShaderValidationRefusal.SpirvInstructionMalformed,
+                        $"{label}: incomplete SPIR-V instruction while declaring precise float controls.")
+                    {
+                        Label = label,
+                        WordOffset = offset,
+                        WordCount = length,
+                        ModuleWordCount = words.Length,
+                    };
                 if (opcode == 17)
                 {
                     capabilityEnd = offset + length;
                     extensionEnd = capabilityEnd;
-                    hasCapability |= words[offset + 1] == 4466u;
+                    hasCapability |= instruction[1] == 4466u;
                 }
                 if (opcode == 10)
                 {
                     extensionEnd = offset + length;
-                    hasExtension |= Encoding.UTF8.GetString(MemoryMarshal.AsBytes(words.Slice(offset + 1, length - 1)))
+                    hasExtension |= Encoding.UTF8.GetString(MemoryMarshal.AsBytes(instruction[1..]))
                         .TrimEnd('\0') == "SPV_KHR_float_controls";
                 }
                 if (opcode is 17 or 10 or 11 or 14 or 15 or 16 or 331) modeEnd = offset + length;
-                if (opcode == 15) entries.Add(words[offset + 2]);
-                if (opcode == 16 && length == 4 && words[offset + 2] == 4461u && words[offset + 3] == 32u)
-                    declared.Add(words[offset + 1]);
+                if (opcode == 15) entries.Add(instruction[2]);
+                if (opcode == 16 && length == 4 && instruction[2] == 4461u && instruction[3] == 32u)
+                    declared.Add(instruction[1]);
                 offset += length;
             }
             var output = new List<uint>(words.ToArray());

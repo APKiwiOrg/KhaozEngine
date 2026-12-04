@@ -87,6 +87,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         var workspace = _contactWorkspaces.Rent();
         try
         {
+            using var contacts = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.SupportContacts);
             return JoltContactEvidence.Query(input, capsule, pose, maxSeparationMetres, destination, workspace);
         }
         finally { _contactWorkspaces.Return(workspace); }

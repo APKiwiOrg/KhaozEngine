@@ -1,5 +1,4 @@
 using System;
-using System.Threading;
 using KhaozEngine.Physics.Geometry;
 
 namespace KhaozEngine.Physics.Jolt;
@@ -12,22 +11,17 @@ internal sealed class JoltFootprintWorkspace
 
 internal sealed class JoltFootprintWorkspacePool : IDisposable
 {
-    private readonly ThreadLocal<JoltFootprintWorkspace?> _available = new();
+    private readonly JoltProofWorkspacePool<JoltFootprintWorkspace> _pool = new(static () => new());
 
-    internal int RetainedPolygons => _available.Value?.Proof.PolygonPool.RetainedCount ?? 0;
+    internal int RetainedPolygons => _pool.FirstRetained?.Proof.PolygonPool.RetainedCount ?? 0;
 
-    internal JoltFootprintWorkspace Rent()
-    {
-        var workspace = _available.Value;
-        _available.Value = null;
-        return workspace ?? new();
-    }
+    internal JoltFootprintWorkspace Rent() => _pool.Rent();
 
     internal void Return(JoltFootprintWorkspace workspace)
     {
-        workspace.Proof.TrimOversizedGeometry();
-        _available.Value = workspace;
+        try { workspace.Proof.TrimOversizedGeometry(); }
+        finally { _pool.Return(workspace); }
     }
 
-    public void Dispose() => _available.Dispose();
+    public void Dispose() => _pool.Dispose();
 }

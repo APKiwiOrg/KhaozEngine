@@ -500,6 +500,8 @@ class NativeHandoffTests(unittest.TestCase):
         logs = {"actions/jobs/98/logs": "\n".join("2026-11-30T07:52:04.4712766Z " + row for row in log_rows)}
         parents = [base, head] if head_is_parent else [base, other]
         identities = {checkout_sha: (source, parents), other: (newer, [base, head])}
+        if event == "pull_request":
+            identities[head] = ({**source, "commit": head}, [base])
         hooks = {"checkout_identity": lambda commit, _native=None: identities[commit],
                  "github_object": responses.__getitem__,
                  "github_text": logs.__getitem__}

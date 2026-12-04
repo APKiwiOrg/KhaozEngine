@@ -78,8 +78,9 @@ if endpoint == os.environ.get('FIXTURE_FAILED_ENDPOINT'):
         print('gh: ' + error, file=sys.stderr)
         sys.exit(1)
 if args[:2] == ['run', 'list']:
+    heads = json.loads(os.environ.get('FIXTURE_HEADS', '{{}}'))
     print(json.dumps([dict(databaseId=run, createdAt='2026-01-01T00:00:00Z', event='push',
-                           headSha=os.environ['FIXTURE_COMMIT']) for run in
+                           headSha=heads.get(str(run), os.environ['FIXTURE_COMMIT'])) for run in
                       json.loads(os.environ.get('FIXTURE_RUNS', '[42]'))]
                      if os.environ.get('FIXTURE_HOSTED') == 'true' else []))
 elif args[:1] == ['api']:
@@ -113,11 +114,12 @@ else:
         self.delays = self.temp / "sleeps"
         self.delays.touch()
 
-    def publish(self, *, substituted=False, run_id=42):
+    def publish(self, *, substituted=False, run_id=42, commit=None, package_inventory=None):
         def api(path):
             return self.hosted / path.replace("/", "_")
 
-        identity = dict(id=run_id, head_sha=self.commit, event="push", path=".github/workflows/product-ci.yml",
+        commit = commit or self.commit
+        identity = dict(id=run_id, head_sha=commit, event="push", path=".github/workflows/product-ci.yml",
                         status="completed", conclusion="success", run_attempt=1,
                         repository=dict(id=9, full_name="APKiwiOrg/KhaozEngine"), head_repository=dict(id=9))
         run = f"actions/runs/{run_id}"
@@ -131,13 +133,13 @@ else:
         for job_id, (job, name) in enumerate(names.items(), start=100 + (42 - run_id) * 10):
             steps = [dict(number=i, name=step, status="completed", conclusion="success")
                      for i, step in enumerate((CHECKOUT, SETUP, UPLOAD), start=2)]
-            jobs.append(dict(id=job_id, name=job, run_id=run_id, run_attempt=1, head_sha=self.commit,
+            jobs.append(dict(id=job_id, name=job, run_id=run_id, run_attempt=1, head_sha=commit,
                              status="completed", conclusion="success", steps=steps))
             artifact_id = job_id + 100
             archive = api(f"actions/artifacts/{artifact_id}/zip")
             with ZipFile(archive, "w") as zip_file:
                 if job == "Package: native":
-                    zip_file.write(self.hosted / "inventory.json", "inventory.json")
+                    zip_file.write(package_inventory or self.hosted / "inventory.json", "inventory.json")
                 else:
                     root = self.hosted / name
                     for asset in sorted(root.rglob("*")):
@@ -145,7 +147,7 @@ else:
                             zip_file.write(asset, asset.relative_to(root))
             rows = [
                 f"##[group]{CHECKOUT}", "Syncing repository: APKiwiOrg/KhaozEngine",
-                "[command]/usr/bin/git log -1 --format=%H", self.commit, f"##[group]{SETUP}",
+                "[command]/usr/bin/git log -1 --format=%H", commit, f"##[group]{SETUP}",
                 f"##[group]{UPLOAD}", f"  name: {name}", "##[endgroup]",
                 f"SHA256 digest of uploaded artifact is {sha256(archive)}",
                 f"Artifact {name} has been successfully uploaded! Final size is "
@@ -191,7 +193,7 @@ receipt = dict(rid=rid, domains=['physics'], source=source_identity(),
             cwd=self.repo, text=True,
         ).strip()
 
-    def resolve(self, *args, code=0, rid=RID, **environment):
+    def resolve(self, *args, code=0, rid=RID, hosted_only=False, **environment):
         environment.setdefault("FIXTURE_LIB", str(self.stage / library_path(rid)) if rid in LIBRARIES else "")
         environment.setdefault("FIXTURE_PRESET", RID)
         environment["FIXTURE_SLEEP_LOG"] = str(self.delays)
@@ -206,8 +208,9 @@ main = runpy.run_path(sys.argv[0])['main']
 main.__globals__['sleep'] = fake_sleep
 sys.exit(main())
 """
+        mode = ("--hosted-only",) if hosted_only else ("--host", "--rid", rid)
         result = subprocess.run(
-            [sys.executable, "-B", "-c", entrypoint, "scripts/resolve-native-stage.py", "--host", "--rid", rid, *args],
+            [sys.executable, "-B", "-c", entrypoint, "scripts/resolve-native-stage.py", *mode, *args],
             cwd=self.repo, text=True, capture_output=True, env={**self.env, **environment},
         )
         self.assertEqual(result.returncode, code, result.stderr)
@@ -240,6 +243,48 @@ sys.exit(main())
         self.assertEqual(path, self.resolve())
         self.assertEqual((path / "libkhaoz_native.so").read_bytes(), (self.stage / library_path(RID)).read_bytes())
         self.assertFalse((self.temp / "cache/khaozengine/native-host").exists())
+
+    def publish_other_native_tree(self, *runs):
+        (self.repo / "native/input.txt").write_text("Different committed native inputs")
+        self.git("add", "native/input.txt")
+        self.git("commit", "-qm", "Change native inputs")
+        head = self.git("rev-parse", "HEAD")
+        other_stage = self.temp / "other stage"
+        fixtures["write_stage"](self.repo, other_stage)
+        self.git("switch", "--detach", "-q", self.commit)
+        jobs = {job for run in runs for job in self.publish(
+            run_id=run, commit=head, package_inventory=other_stage / "inventory.json").values()}
+        return {str(run): head for run in runs}, jobs
+
+    def test_hosted_lookup_skips_newer_runs_with_a_different_native_tree(self):
+        heads, jobs = self.publish_other_native_tree(43, 44, 45)
+        self.publish()
+        skipped_endpoints = tuple(f"actions/runs/{run}" for run in heads) + tuple(
+            endpoint for job in jobs for endpoint in (f"actions/jobs/{job}/", f"actions/artifacts/{job + 100}/")
+        )
+        request_log = self.hosted / "requests"
+        for hosted_only in (False, True):
+            with self.subTest(hosted_only=hosted_only):
+                request_log.write_text("")
+                path = self.resolve(hosted_only=hosted_only, FIXTURE_HOSTED="true", FIXTURE_RUNS="[42,43,44,45]",
+                                    FIXTURE_HEADS=json.dumps(heads))
+                library = path / (library_path(RID) if hosted_only else LIBRARIES[RID])
+                self.assertEqual(library.read_bytes(), (self.stage / library_path(RID)).read_bytes())
+                requests = request_log.read_text().splitlines()
+                self.assertIn("actions/runs/42", requests)
+                self.assertEqual([endpoint for endpoint in requests if endpoint.startswith(skipped_endpoints)], [])
+
+    def test_hosted_miss_requests_no_producers_for_other_native_trees(self):
+        heads, _ = self.publish_other_native_tree(43, 44, 45)
+        request_log = self.hosted / "requests"
+        for hosted_only in (False, True):
+            with self.subTest(hosted_only=hosted_only):
+                request_log.write_text("")
+                self.resolve(hosted_only=hosted_only, code=22, FIXTURE_HOSTED="true", FIXTURE_RUNS="[43,44,45]",
+                             FIXTURE_HEADS=json.dumps(heads))
+                requests = request_log.read_text().splitlines()
+                self.assertIn("run list", requests)
+                self.assertEqual([endpoint for endpoint in requests if endpoint.startswith("actions/")], [])
 
     def test_hosted_lookup_refuses_an_unbound_archive_even_with_matching_named_artifacts(self):
         self.publish(substituted=True)

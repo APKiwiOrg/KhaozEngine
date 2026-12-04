@@ -196,6 +196,9 @@ partial run creates no new full-pass marker. Manual Product CI dispatch always r
 as described in Decision 7. The product tree marker has no role in releasing packages.
 The release test lane takes the host part from the full stage used for packing. A fresh hosted
 lookup binds the archives to the producing Product CI attempt's logged artifact IDs and digests.
+Before requesting producer evidence, hosted lookups compare each run's head native tree with the
+consumer's committed native tree. An unpushed merge whose tree matches only the producer's PR merge
+can use the qualified local build where enabled.
 Host-part lookups use the same binding. The separate water and Server jobs use the same resolver
 as the non-PR GPU, terrain format, physics rebase and navigation research jobs. Each resolver
 invocation reserves up to three minutes for retrying GitHub rate limits, server errors and dropped

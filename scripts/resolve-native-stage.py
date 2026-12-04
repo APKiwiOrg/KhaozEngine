@@ -165,6 +165,17 @@ def checkout_identity(commit, native=NATIVE):
     return {"commit": commit, "tree": tree, "native_inputs": native_inputs}, parents
 
 
+def matching_head_tree(run, native_inputs, native):
+    head = run.get("headSha", "")
+    if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
+        return False
+    try:
+        identity, _ = checkout_identity(head, native)
+        return identity["native_inputs"] == native_inputs
+    except (*INVALID_INVENTORY, subprocess.CalledProcessError):
+        return False
+
+
 def github_text(path):
     # Job logs contain runner escape sequences. They are parsed without displaying them.
     return github_api(path, "--allow-escape-sequences", text=True)
@@ -427,6 +438,9 @@ def named_stage_inputs(run, scratch, native_inputs):
 def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, native=NATIVE, gpu_suite=None):
     for run in successful_runs():
         if not trusted_run(run, native):
+            continue
+        # An unpushed local merge may match a PR producer's merge tree despite a different head. It uses the local build.
+        if not matching_head_tree(run, source["native_inputs"], native):
             continue
         run_id = run["databaseId"]
         pull_request = run["event"] == "pull_request"

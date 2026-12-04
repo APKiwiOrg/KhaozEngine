@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -7,10 +6,6 @@ namespace KhaozEngine.Tests.Render3D;
 
 internal static class CoverageEmittedProjection
 {
-    static readonly Regex Assignment = new(
-        @"(?m)^\s*(?:\w+[ \t]+)?(?<target>\w+(?:\.\w+)?)\s*=\s*(?<value>[^;\r\n]+);");
-    static readonly Regex Reference = new(@"\A\w+(?:\.\w+)?\z");
-
     internal static bool HasOrderedOutputs(string source, string entryPoint, string id, bool metal)
     {
         source = Regex.Replace(source, @"//[^\r\n]*|/\*[\s\S]*?\*/", " ");
@@ -35,11 +30,11 @@ internal static class CoverageEmittedProjection
         if (!result.Success) return false;
         int start = entry.Index + entry.Length - 1;
         string body = source[(start + 1)..EndOf(source, start, '{', '}')];
-        body = Regex.Replace(body, @"\(&(?<owner>\w+)\)->", "${owner}.");
+        body = Regex.Replace(body, @"\(\s*&\s*(?<owner>\w+)\s*\)\s*->\s*", "${owner}.");
         var returned = Regex.Match(body, @"\breturn\s+(?<value>\w+)\s*;\s*\z");
         if (!returned.Success) return false;
 
-        var assignments = Assignment.Matches(body).ToArray();
+        var trace = new CoverageProjectionOutputTrace(body);
         string resultVariable = returned.Groups["value"].Value;
         bool cascade = id.StartsWith("coverage.cascade", StringComparison.Ordinal);
         int[] clip = Output(@"(?:\:\s*SV_Position|\[\[position\]\])", cascade);
@@ -55,32 +50,9 @@ internal static class CoverageEmittedProjection
         {
             var field = Regex.Match(result.Groups["fields"].Value, $@"\bfloat4\s+(?<name>\w+)\s*{semantic}\s*;");
             return field.Success
-                ? Trace(resultVariable + "." + field.Groups["name"].Value, returned.Index, allowClamp)?.Distinct().ToArray() ?? []
+                ? trace.Origins(resultVariable + "." + field.Groups["name"].Value, returned.Index,
+                    value => allowClamp ? IsClampedProjection(source, value, function) : IsCall(value, function))
                 : [];
-        }
-
-        int[]? Trace(string reference, int before, bool allowClamp)
-        {
-            var writes = assignments.Where(match => match.Index < before && match.Groups["target"].Value == reference).ToArray();
-            int separator = reference.IndexOf('.');
-            if (writes.Length == 0 && separator > 0)
-            {
-                var alias = assignments.LastOrDefault(match => match.Index < before
-                    && match.Groups["target"].Value == reference[..separator]);
-                if (alias is not null && Reference.IsMatch(alias.Groups["value"].Value.Trim()))
-                    return Trace(alias.Groups["value"].Value.Trim() + reference[separator..], alias.Index, allowClamp);
-            }
-            if (writes.Length is < 1 or > 2) return null;
-            var seen = new List<int>();
-            foreach (var write in writes)
-            {
-                string value = write.Groups["value"].Value.Trim();
-                if (!allowClamp && IsCall(value, function)) seen.Add(write.Index);
-                else if (allowClamp && IsClampedProjection(source, value, function)) seen.Add(write.Index);
-                else if (Reference.IsMatch(value) && Trace(value, write.Index, allowClamp) is { } nested) seen.AddRange(nested);
-                else return null;
-            }
-            return seen.ToArray();
         }
     }
 

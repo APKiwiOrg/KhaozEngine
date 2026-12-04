@@ -86,6 +86,27 @@ public sealed class CoverageSpirvInstructionTests
     }
 
     [Theory]
+    [InlineData("coverage.model-motion", "currentClip", "[2L] = 0.25f", false)]
+    [InlineData("coverage.model-motion", "currentClip", ".z = 0.25f", true)]
+    [InlineData("coverage.model", "position", ".zw = float2(0.25f, 0.5f)", false)]
+    [InlineData("coverage.model", "position", "[int(2)] = 0.25f", true)]
+    [InlineData("coverage.model-motion", "currentClip", "[2] += 0.25f", false)]
+    [InlineData("coverage.model-motion", "currentClip", " += float4(0.25f)", true)]
+    public void Native_projection_check_refuses_a_write_over_an_ordered_projection(
+        string id, string field, string overwrite, bool metal)
+    {
+        var vertex = Render3DShaderBundle.Get(id).Vertex;
+        string source = metal ? vertex.Msl : vertex.Hlsl;
+        var projection = Regex.Match(source,
+            $@"(?<target>(?:\(&\w+\)->|\w+\.){field}_\d+) = coverageTransform_\d+\([^;]+;");
+        Assert.True(projection.Success);
+        string mutant = source.Insert(projection.Index + projection.Length,
+            $" {projection.Groups["target"].Value}{overwrite};");
+        Assert.True(CoverageEmittedProjection.HasOrderedOutputs(source, vertex.EntryPoint, id, metal));
+        Assert.False(CoverageEmittedProjection.HasOrderedOutputs(mutant, vertex.EntryPoint, id, metal));
+    }
+
+    [Theory]
     [InlineData(182u, 0x7fc00000u, 0x3f800000u, 0u)]
     [InlineData(183u, 0x7fc00000u, 0x3f800000u, 1u)]
     [InlineData(182u, 0x3f800000u, 0x40000000u, 1u)]

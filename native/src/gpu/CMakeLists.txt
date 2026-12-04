@@ -41,12 +41,17 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp
         ../../tests/test_gpu_frame_boundary.cpp ../../tests/test_gpu_capability_contract.cpp
-        ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_resolve_lifetime.cpp
+        ../../tests/test_gpu_counter_contract.cpp ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_resolve_lifetime.cpp
         ../../tests/test_gpu_staging_cleanup.cpp)
     foreach(case FrameBoundaryRoutesToTheOwningBackend FrameBoundaryRejectsAStaleDevice
         FrameBoundaryRejectsAResourceHandle)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuFrameBoundary "--test-case=${case}")
+    endforeach()
+    foreach(case CounterReadDoesNotTakeTheRegistryGate CounterReadPreservesRefusedOutput CounterReadRejectsAnOldGeneration
+        CounterReadDoesNotTakeTheDeviceGates CounterReadPreservesHistoryAcrossFaultAndLoss)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuCounterContract "--test-case=${case}")
     endforeach()
     foreach(case CapabilityDescriptionRoutesToTheOwner CapabilityDescriptionReportsDefaultBackendRefusal
         CapabilityDescriptionRejectsValidationReentry CapabilityDescriptionRejectsStaleDevice
@@ -217,10 +222,12 @@ if(BUILD_TESTING)
         ComputeDispatchRequiresPipelineAndUsesTheDeviceLimit ComputeSetRequiresAStorageViewForAStorageImage
         ComputeWritableBufferCanAlsoBindReadOnly ComputeDynamicWindowChecksTheRotatedFrameSegment)
     if(UNIX)
-        target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_activity.cpp)
+        target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_activity.cpp ../../tests/test_gpu_timestamp_drain.cpp)
+        add_gpu_case(gpu.Wait.TimestampDrainDoesNotConsumeALaterSubmission Wait
+            TimestampDrainDoesNotConsumeALaterSubmission khaoz_native_tests)
         add_gpu_case(gpu.Wait.BoundedCallsCompleteInsidePeerRelease Wait BoundedCallsCompleteInsidePeerRelease khaoz_native_tests)
         add_gpu_case(gpu.Wait.TeardownWaitsForRejectedUploadCleanup Wait TeardownWaitsForRejectedUploadCleanup khaoz_native_tests)
-        target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp ../../tests/test_gpu_wait_admission.cpp
+        target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp ../../tests/test_gpu_wait_admission.cpp ../../tests/test_gpu_counters.cpp
             ../../tests/test_gpu_submission_rejection.cpp ../../tests/test_gpu_setup_retention.cpp ../../tests/test_gpu_staging_lifetime.cpp)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
         add_library(khaoz_gpu_partial_fixture SHARED ../../tests/gpu_partial_fixture.c)
@@ -244,7 +251,9 @@ if(BUILD_TESTING)
         target_include_directories(khaoz_gpu_wait_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
         target_link_libraries(khaoz_gpu_wait_fixture PRIVATE khaoz_native_gpu_deps khaoz_native_warnings Threads::Threads)
         set_target_properties(khaoz_gpu_wait_fixture PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
-        add_gpu_suite(Wait GraphicsPipelinesSharePipelineLayoutBySetList GraphicsPipelineUsesCompiledStagesAndRenderingFormats
+        add_gpu_suite(Wait CountersCountOnlyDrainsThatWait CountersCountOnlyBusyUniformRingBoundaries
+            CountersTrackOnlyDeferredDeviceUniformWritesUntilRetirement CountersCountOrdinaryReadMapsAndExcludeWritesAndFenceProbes
+            GraphicsPipelinesSharePipelineLayoutBySetList GraphicsPipelineUsesCompiledStagesAndRenderingFormats
             DepthStencilClearKeepsSeparateStoreActions AttachmentInitializationClearsAllMipsAndLayers
             GraphicsPipelineUsesSupportedMultisampling ShadowMapsRequireTheWorkingDepthAttachment
             RevokedStagingTextureReleasesItsBufferOutsideDeviceLock DepthStagingUpdateKeepsFenceAndMapAdmissionAvailable

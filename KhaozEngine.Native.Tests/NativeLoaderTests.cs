@@ -427,6 +427,18 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_pipeline_witness_desc.version),
                  nameof(khaoz_gpu_pipeline_witness_desc.json),
                  nameof(khaoz_gpu_pipeline_witness_desc.json_bytes)]);
+            CheckGpuLayout<khaoz_gpu_device_counters>(native, ref member,
+                [nameof(khaoz_gpu_device_counters.size),
+                 nameof(khaoz_gpu_device_counters.version),
+                 nameof(khaoz_gpu_device_counters.frames_begun),
+                 nameof(khaoz_gpu_device_counters.drain_count),
+                 nameof(khaoz_gpu_device_counters.drain_ns),
+                 nameof(khaoz_gpu_device_counters.backpressure_stall_count),
+                 nameof(khaoz_gpu_device_counters.backpressure_stall_ns),
+                 nameof(khaoz_gpu_device_counters.off_timeline_deferred),
+                 nameof(khaoz_gpu_device_counters.off_timeline_outstanding),
+                 nameof(khaoz_gpu_device_counters.acquire_wait_count),
+                 nameof(khaoz_gpu_device_counters.acquire_wait_ns)]);
             Assert.Equal(0u, native(member));
         }
         finally

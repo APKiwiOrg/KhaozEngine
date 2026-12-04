@@ -183,13 +183,12 @@ What it owns today:
   device keeps about itself, cumulative since creation and read LIVE, on `IGpuDevice.Counters`,
   `GpuDeviceContext.Counters` and `AppWindow.Counters`. `FramesBegun`, `DrainCount` / `DrainMs`,
   `BackpressureStallCount` / `BackpressureStallMs`, `OffTimelineDeferred` / `OffTimelineOutstanding`, and
-  `AcquireWaitCount` / `AcquireWaitMs`. All three native backends fill it, and they are the only backends since
-  18.0.0.
+  `AcquireWaitCount` / `AcquireWaitMs`. Direct3D 11, both Vulkan providers and Metal populate all nine readings.
   - **The acquire pair has backend-specific recording rules.** `AcquireWaitCount` counts recorded acquisition
     entries, and `AcquireWaitMs` sums their full durations. Metal records every current-frame drawable-resolution
     API attempt, including nonblocking and nil attempts, at the first swapchain framebuffer bind or on demand for
     a present-only call. Repeated binds reuse the resolved frame, including nil. Its `FramesBegun` still counts
-    present boundaries. Construction and `Present` do not pre-acquire the next frame. Vulkan's semaphore path
+    present boundaries. Construction and `Present` do not pre-acquire the next frame. Managed Vulkan's semaphore path
     probes with a zero timeout and records only the subsequent blocking call when the probe reports not ready.
     Its explicit CPU-stall path records each stalling acquire. The recorded durations include API work and are
     not isolated blocking time. Direct3D 11 has no acquire step and reports zero for the pair. A headless device
@@ -204,11 +203,10 @@ What it owns today:
     to land on. Subtract the first sampled row from the last and the window's stalls are exact, and the per-frame
     drain cost is that difference over `FramesBegun`'s. The backend keeps its own per-frame rolls for the overlay.
   - **The two backpressure readings are separate members and must stay separate.**
-    `BackpressureStallCount` is a frame boundary that BLOCKED on a ring segment the GPU was still reading, which
-    is a statement about pipeline depth. `OffTimelineDeferred` is a device-level `UpdateBuffer` that met an
-    in-flight segment and queued its bytes for that segment's next reopen, which blocks nobody and usually
-    happens at load time. Non-zero off-timeline beside zero stalls is a specific diagnosis, namely that the
-    segment count is fine and a caller is writing off-timeline against work still in flight.
+    `BackpressureStallCount` includes frame boundaries that blocked on a busy ring segment. Managed Vulkan also
+    counts command-list pool stalls. `OffTimelineDeferred` counts device-level `UpdateBuffer` writes queued
+    against busy segments. `OffTimelineOutstanding` is the remaining gauge. See the
+    [Vulkan counter rules](../KhaozEngine.Gpu.Vulkan/README.md#capabilities-zero-permitted-differences-the-counter-fill-and-the-two-header-fields).
 - **`GpuTelemetryChannels`** (17.32.0, two channels added 17.34.0) - the projection from `GpuDeviceCounters` onto
   the named numeric channels a `TelemetryRecorder` SAMPLE row carries, with the channel names as constants
   (`gpuFramesBegun`, `gpuDrainCount`, `gpuDrainMs`, `gpuBackpressureStalls`, `gpuBackpressureStallMs`,

@@ -1325,6 +1325,11 @@ PASSED:
   artifact instead, kept a week ([#1461](https://github.com/APKiwiOrg/KhaozEngine/issues/1461)). Retention is three days. Explicit dumps use the same directory and can be read
   with `dotnet-dump analyze`, `threadpool` and `clrstack -all`.
 
+The Vulkan candidate sync leg retains `vulkan-sync-crash-candidate` for seven days on failure. It
+contains VSTest process diagnostics, any mini crash dumps, and the host's OOM-kill counter before
+and after the suite. A kernel kill can leave no dump, so use the VSTest exit code and the counter
+alongside the existing blame sequence to investigate a missing test host.
+
 [Product CI](../.github/workflows/product-ci.yml) is the inner-loop check for dependency-selected builds and
 headless tests. The native GPU matrix runs in its own workflow.
 

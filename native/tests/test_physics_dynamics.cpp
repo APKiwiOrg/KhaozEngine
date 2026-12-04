@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "khaoz/khaoz_dynamics.h"
+#include "khaoz/khaoz_shapes.h"
 #include "physics/world/world.hpp"
 
 #include <array>
@@ -53,6 +54,17 @@ class DynamicsWorld {
         khaoz_installed_shape installed{};
         khaoz_operation_error error{};
         REQUIRE(khaoz_physics_install_dynamic(token, &shape, &body, &motion, &installed, &error) == KHAOZ_OK);
+        return installed;
+    }
+
+    khaoz_installed_shape add_static(uint64_t id, float height) const {
+        constexpr khaoz_pose identity{{0, 0, 0}, {0, 0, 0, 1}};
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, identity, {1, 1, 1}};
+        const khaoz_shape_desc shape{&leaf, nullptr, nullptr, 1, 0, 0};
+        const khaoz_body_install body{id, {{0, height, 0}, identity.orientation}, KHAOZ_MOBILITY_STATIC, 1, 1, 0, 0};
+        khaoz_installed_shape installed{};
+        khaoz_operation_error error{};
+        REQUIRE(khaoz_physics_install_shape(token, &shape, &body, &installed, &error) == KHAOZ_OK);
         return installed;
     }
 
@@ -164,6 +176,38 @@ TEST_SUITE("physics_dynamics") {
 
         CHECK(status == KHAOZ_OK);
         CHECK(allocations == 0);
+    }
+
+    TEST_CASE("WarmExcludedRayAndCapsuleSweepDoNotAllocate") {
+        DynamicsWorld world;
+        world.add_static(1, 3);
+        const auto floor = world.add_static(2, 0);
+        std::array<uint64_t, 3> excluded{42, 1, 1};
+        const khaoz_selection selection{excluded.data(), floor.generation, uint32_t(excluded.size()),
+                                        KHAOZ_MOBILITY_STATIC, 0};
+        constexpr khaoz_pose start{{0, 6, 0}, {0, 0, 0, 1}};
+        constexpr khaoz_query sweep{KHAOZ_QUERY_CAPSULE_SWEEP, 0, start, {0, -1, 0}, 8, 0.25f, 0.5f};
+        constexpr khaoz_query ray{KHAOZ_QUERY_RAY, 0, start, {0, -1, 0}, 8, 0, 0};
+        for (const auto& query : {sweep, ray}) {
+            khaoz_counts counts{};
+            khaoz_query_result hit{};
+            REQUIRE(khaoz_physics_query(world.token, &selection, &query, 1, &hit, 1, &counts) == KHAOZ_OK);
+            REQUIRE(hit.logical_id == 2);
+            for (int i = 0; i < 3; ++i) {
+                const auto before = scalar_allocations;
+                const auto status = khaoz_physics_query(world.token, &selection, &query, 1, &hit, 1, &counts);
+                const auto allocations = scalar_allocations - before;
+                CHECK(status == KHAOZ_OK);
+                CHECK(hit.logical_id == 2);
+                CHECK(allocations == 0);
+            }
+        }
+
+        excluded = {42, 2, 2};
+        khaoz_counts counts{};
+        khaoz_query_result hit{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+        CHECK(hit.logical_id == 1);
     }
 
     TEST_CASE("RebaseRefusesNonfiniteTargetAndKeepsValidBodyToken") {

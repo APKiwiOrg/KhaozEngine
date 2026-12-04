@@ -14,11 +14,12 @@
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <optional>
 #include <tuple>
-#include <unordered_set>
+#include <vector>
 
 namespace khaoz::physics {
 namespace {
@@ -28,13 +29,22 @@ constexpr uint32_t all_mobilities =
 constexpr uint32_t base_hit_fields =
     uint32_t{KHAOZ_HIT_IDENTITY} | uint32_t{KHAOZ_HIT_DISTANCE} | uint32_t{KHAOZ_HIT_WITNESS};
 
+std::span<const uint64_t> sorted_exclusions(const khaoz_selection& selection) {
+    const std::span<const uint64_t> ids{selection.excluded_ids, selection.excluded_count};
+    if (std::ranges::is_sorted(ids))
+        return ids;
+
+    // Native callers can supply IDs in any order and reuse the same input address with new contents.
+    thread_local std::vector<uint64_t> scratch;
+    scratch.assign(ids.begin(), ids.end());
+    std::ranges::sort(scratch);
+    return scratch;
+}
+
 template <class FindBody> class SelectionFilter final : public JPH::BodyFilter {
   public:
     SelectionFilter(const khaoz_selection& selection, const FindBody& find_body)
-        : selection_(selection), find_body_(find_body) {
-        if (selection.excluded_count != 0)
-            exclusions_.insert(selection.excluded_ids, selection.excluded_ids + selection.excluded_count);
-    }
+        : selection_(selection), find_body_(find_body), exclusions_(sorted_exclusions(selection)) {}
 
     void only_statics(bool value) { only_statics_ = value; }
 
@@ -47,7 +57,7 @@ template <class FindBody> class SelectionFilter final : public JPH::BodyFilter {
         const uint32_t motion = mobility(body);
         return (!only_statics_ || motion == KHAOZ_MOBILITY_STATIC) &&
                (selection_.mobility_mask == 0 || (selection_.mobility_mask & motion) != 0) &&
-               !exclusions_.contains(entry.logical_id) &&
+               !std::ranges::binary_search(exclusions_, entry.logical_id) &&
                (selection_.layer_mask == 0 || (entry.layer_mask & selection_.layer_mask) != 0);
     }
 
@@ -62,7 +72,7 @@ template <class FindBody> class SelectionFilter final : public JPH::BodyFilter {
   private:
     const khaoz_selection& selection_;
     const FindBody& find_body_;
-    std::unordered_set<uint64_t> exclusions_;
+    std::span<const uint64_t> exclusions_;
     bool only_statics_ = false;
     JPH::AABox bounds_;
 };

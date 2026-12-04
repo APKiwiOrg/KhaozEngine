@@ -41,6 +41,17 @@ public sealed partial class JoltPhysicsWorld
         {
             _sources.Remove(shape);
             _shapes.Remove(shape);
+            InvalidateLiveCapture();
+        }
+
+        internal void InvalidateCaptureForTests()
+        {
+            _shapes.Clear();
+            InvalidateLiveCapture();
+        }
+
+        private void InvalidateLiveCapture()
+        {
             _liveAvailable = false;
             _liveGeneration = -1;
             _liveSnapshot.Stage(0, 0);
@@ -168,12 +179,12 @@ public sealed partial class JoltPhysicsWorld
                 return true;
             if (!PhysicsEvidenceSnapshot.TryAdmitPlacement(ToLeaf(installed.Key, row, feature, installed.Root), feature.Admitted, out leaf))
                 return false;
-            if (!leaf.Dynamic)
-                leaf = leaf with
-                {
-                    SupportFormCache = feature.Admitted.SupportFormCache ?? new(),
-                    PlacementVersion = checked(feature.Admitted.PlacementVersion + 1),
-                };
+            leaf = leaf with
+            {
+                SupportFormCache = leaf.Dynamic ? null : feature.Admitted.SupportFormCache ?? new(),
+                ContactMesh = leaf.Represented is SnapshotMeshShape ? feature.Admitted.ContactMesh ?? new() : null,
+                PlacementVersion = checked(feature.Admitted.PlacementVersion + 1),
+            };
             feature.Admitted = leaf;
             feature.Placement = row;
             return true;

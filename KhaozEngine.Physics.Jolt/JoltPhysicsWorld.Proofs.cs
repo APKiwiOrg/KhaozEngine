@@ -9,6 +9,8 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
     IPhysicsSupportNeighborhood, IPhysicsSupportFootprint, IPhysicsStaticGeometrySource,
     IPhysicsStaticEvidence, IPhysicsStaticEvidenceRaycast
 {
+    internal Action<object, bool>? ObserveSweepScratchForTests { get; set; }
+
     public CapsuleSweepResult SweepCapsuleCertified(CapsuleShape capsule, Pose pose, Vector3 displacement,
         QueryFilter filter = default) => SweepCapsuleCertified(Dimensions(capsule), pose, displacement, filter);
 
@@ -23,8 +25,17 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         var input = _proofEvidence.ReadLive(Selection(view, filter));
         if (!input.IsAvailable || !SweepDomain(input, capsule, pose, displacement)) return default;
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
-        return PhysicsProofQueries.SweepCapsuleCertified(input, capsule,
-            pose, displacement, candidates, new());
+        var scratch = new CapsuleSweepProofScratch();
+        var observer = ObserveSweepScratchForTests;
+        try
+        {
+            observer?.Invoke(scratch, true);
+            return PhysicsProofQueries.SweepCapsuleCertified(input, capsule, pose, displacement, candidates, scratch);
+        }
+        finally
+        {
+            observer?.Invoke(scratch, false);
+        }
     }
 
     private static bool SweepDomain(scoped in PhysicsProofInput input,
@@ -72,7 +83,12 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
             throw new PhysicsContactCapabilityException(filter.Layers);
         if (!ProofFilter(filter)) throw new ArgumentOutOfRangeException(nameof(filter));
         var input = _proofEvidence.ReadLive(Selection(view, filter));
-        return JoltContactEvidence.Query(input, capsule, pose, maxSeparationMetres, destination);
+        var workspace = _contactWorkspaces.Rent();
+        try
+        {
+            return JoltContactEvidence.Query(input, capsule, pose, maxSeparationMetres, destination, workspace);
+        }
+        finally { _contactWorkspaces.Return(workspace); }
     }
 
     public CapsuleFeatureResult QueryCapsuleFeature(IPhysicsQueryLease lease, StaticHandle target,
@@ -311,7 +327,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
     }
 
     private PhysicsSelection Selection(JoltQueryView? view, QueryFilter filter) =>
-        new(_geometryGeneration, filter, view?.ProofExclusions ?? default, SourceWorld: this);
+        new(_geometryGeneration, filter, view?.ProofExclusions ?? default, SourceWorld: this, ExclusionsAreSorted: true);
 
     private IPhysicsWorld Receiver(JoltQueryView? view) => view is null ? this : view;
 

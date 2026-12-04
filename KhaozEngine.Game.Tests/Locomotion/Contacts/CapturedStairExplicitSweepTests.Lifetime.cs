@@ -108,6 +108,7 @@ public sealed partial class CapturedStairExplicitSweepTests
     public static IEnumerable<object[]> WarmAcquisitionLayouts() => PhysicsBackendWorlds.WithBackends([[false], [true]]);
 
     [Theory, MemberData(nameof(WarmAcquisitionLayouts)), Trait("Category", "PhysicsParity")]
+    [Trait("Issue", "2086")]
     public void CapturedStairWarmAcquisitionRetainsOnlyNamedTokenBytes(bool compound, bool candidate)
     {
         var tokens = ContactLifetimeAllocationTests.Inventory(candidate);

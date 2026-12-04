@@ -9,6 +9,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Movement;
 
 [Collection("AllocSensitive")]
+[Trait("Issue", "2086")]
 public sealed class ArrivalGroundRangeAllocationTests
 {
     [JoltArrivalFact]

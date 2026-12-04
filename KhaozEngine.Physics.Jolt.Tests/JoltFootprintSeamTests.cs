@@ -9,6 +9,7 @@ using FootprintLoanIdentity = KhaozEngine.Physics.Jolt.JoltPhysicsWorld.Footprin
 namespace KhaozEngine.Tests.Physics.Jolt;
 
 [Collection("AllocSensitive")]
+[Trait("Issue", "2086")]
 public sealed class JoltFootprintSeamTests
 {
     [NativeFact]

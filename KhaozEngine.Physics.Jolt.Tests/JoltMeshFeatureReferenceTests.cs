@@ -7,6 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics.Jolt;
 
+[Trait("Issue", "2086")]
 public sealed class JoltMeshFeatureReferenceTests
 {
     [NativeFact]

@@ -78,6 +78,7 @@ public partial class SupportFootprintTests
 
     [Theory, MemberData(nameof(TiltedStrata))]
     [Trait("Category", "PhysicsParity")]
+    [Trait("Issue", "2086")]
     public void CurvedTiltedQueryEnclosesEveryIndependentPart(string stratum, bool candidate)
     {
         using var scene = new SupportFootprintScene(candidate);

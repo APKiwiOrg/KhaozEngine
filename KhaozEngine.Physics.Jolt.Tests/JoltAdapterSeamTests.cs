@@ -72,6 +72,7 @@ public sealed class JoltAdapterSeamTests
     }
 
     [NativeFact]
+    [Trait("Issue", "2086")]
     public void ReentrantSweepUsesPrivateScratchAndReturnsItsWarmLoan()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
@@ -137,6 +138,7 @@ public sealed class JoltAdapterSeamTests
     }
 
     [NativeFact]
+    [Trait("Issue", "2086")]
     public async Task ConcurrentWorldAndViewSweepsHavePrivateScratch()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);

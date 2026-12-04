@@ -12,6 +12,7 @@ namespace KhaozEngine.Tests.Physics;
 public sealed class JoltSurvivorScratchTests
 {
     [NativeFact]
+    [Trait("Issue", "2086")]
     public void SelectedCompoundSweepSurvivesReentryAndReturnsEveryLoanAfterAnException()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });

@@ -9,6 +9,7 @@ using Xunit;
 namespace KhaozEngine.Tests.Physics.Jolt;
 
 [Collection("AllocSensitive")]
+[Trait("Issue", "2086")]
 public sealed class JoltStaticEvidenceAllocationTests
 {
     [NativeTheory]

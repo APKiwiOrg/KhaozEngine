@@ -69,7 +69,7 @@ public sealed class JoltAdapterSeamTests
     }
 
     [NativeFact]
-    public void ReentrantSweepUsesPrivateScratchAndTheOuterFailureReturnsItsLoan()
+    public void ReentrantSweepUsesPrivateScratchAndReleasesEachCallScopedLoan()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
         world.AddStatic(new BoxShape(new(0.5f)), Pose.Identity);
@@ -88,7 +88,7 @@ public sealed class JoltAdapterSeamTests
                 return;
             }
             Assert.True(active.Add(loan));
-            if (recovering) Assert.Same(outer, loan);
+            if (recovering) Assert.NotSame(outer, loan);
             else if (outer is null)
             {
                 outer = loan;

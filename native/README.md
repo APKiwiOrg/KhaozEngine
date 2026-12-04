@@ -685,13 +685,15 @@ Before publication, the adapter verifies complete identity and placement against
 conservative outward bounds. The owner and exact selected view authenticate the read, including when another
 world or view has the same generation. A lease acquired through a Jolt view authenticates that view for
 proof queries. An owner-issued lease can authenticate its views. Contact samples retain the admitted snapshot
-and selection that produced them. Sweep and contact proof scratch is private to each reader. Axis-aligned contact faces
-keep their exact plane coordinate when projecting a witness. Mesh contacts retain the source
+and selection that produced them. Each sweep owns its proof scratch for the call. Contact scratch is private to
+each reader. Axis-aligned contact faces keep their exact plane coordinate when projecting a witness.
+Mesh contacts retain the source
 topology decision for the life of the installed shape. Admitted meshes update vertices and normals in place and
 recheck the placement when the mesh moves. Readers of the same placement share the validated capture. The sweep
-coordinate limits apply to every selected leaf. The prepared bounds index authenticates the entire selection.
-Its closed aperture charges the 4,096-leaf work limit only for intersecting selected leaves. The fallback
-without a prepared index caps the inventory it scans.
+coordinate limits apply to every selected leaf. The prepared bounds index checks unproved registrations against
+the selection within a separate examination ceiling. Its closed aperture prunes before leaf filtering. Node
+visits and intersecting leaf callbacks are capped independently of the 4,096 selected candidates. Inventory
+scans, including unbounded queries, refuse when they exceed their scan budget.
 A prepared step or rebase stages the matching evidence before publishing the new generation. Footprint reads
 materialize support forms for selected placements on demand, so a warmed rebase can republish validated
 bounds without rebuilding every static's support geometry.

@@ -1,6 +1,5 @@
 using System;
 using System.Numerics;
-using System.Threading;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Physics.Geometry;
 
@@ -10,7 +9,6 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
     IPhysicsSupportNeighborhood, IPhysicsSupportFootprint, IPhysicsStaticGeometrySource,
     IPhysicsStaticEvidence, IPhysicsStaticEvidenceRaycast
 {
-    private readonly ThreadLocal<CapsuleSweepProofScratch?> _sweepScratch = new();
     internal Action<object, bool>? ObserveSweepScratchForTests { get; set; }
 
     public CapsuleSweepResult SweepCapsuleCertified(CapsuleShape capsule, Pose pose, Vector3 displacement,
@@ -27,8 +25,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         var input = _proofEvidence.ReadLive(Selection(view, filter));
         if (!input.IsAvailable || !SweepDomain(input, capsule, pose, displacement)) return default;
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
-        var scratch = _sweepScratch.Value ?? new CapsuleSweepProofScratch();
-        _sweepScratch.Value = null;
+        var scratch = new CapsuleSweepProofScratch();
         var observer = ObserveSweepScratchForTests;
         try
         {
@@ -37,7 +34,6 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         }
         finally
         {
-            _sweepScratch.Value = scratch;
             observer?.Invoke(scratch, false);
         }
     }
@@ -331,7 +327,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
     }
 
     private PhysicsSelection Selection(JoltQueryView? view, QueryFilter filter) =>
-        new(_geometryGeneration, filter, view?.ProofExclusions ?? default, SourceWorld: this);
+        new(_geometryGeneration, filter, view?.ProofExclusions ?? default, SourceWorld: this, ExclusionsAreSorted: true);
 
     private IPhysicsWorld Receiver(JoltQueryView? view) => view is null ? this : view;
 

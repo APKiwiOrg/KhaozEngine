@@ -15,6 +15,12 @@ internal sealed class PhysicsLeafBoundsTree
     private readonly record struct Entry(int Leaf, Vector3 Centre);
     private readonly record struct Node(int Leaf, int Right, PhysicsAabb Bounds);
 
+    private struct TraversalWork
+    {
+        internal int Nodes;
+        internal int Callbacks;
+    }
+
     private static readonly Comparison<Entry> CompareX = static (a, b) => Compare(a.Centre.X, b.Centre.X, a.Leaf, b.Leaf);
     private static readonly Comparison<Entry> CompareY = static (a, b) => Compare(a.Centre.Y, b.Centre.Y, a.Leaf, b.Leaf);
     private static readonly Comparison<Entry> CompareZ = static (a, b) => Compare(a.Centre.Z, b.Centre.Z, a.Leaf, b.Leaf);
@@ -76,38 +82,43 @@ internal sealed class PhysicsLeafBoundsTree
 
     internal bool Admits(ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsSelection selection)
     {
+        if (_inadmissibleCount > CapsuleGeneralSweepPolicy.MaximumUnproved) return false;
         foreach (int index in _inadmissible.AsSpan(0, _inadmissibleCount))
             if (selection.Allows(leaves[index])) return false;
         return true;
     }
 
-    internal int Select(ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsAabb bounds, in PhysicsSelection selection,
-        Span<int> candidates, int limit)
+    internal bool TrySelect(ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsAabb bounds, in PhysicsSelection selection,
+        Span<int> candidates, int limit, out int count)
     {
-        int count = 0;
-        if (_staticRoot >= 0 && selection.Filter.Mobility != QueryMobility.Dynamics)
-            Visit(_staticRoot, leaves, bounds, selection, candidates, limit, ref count);
-        if (count <= limit && _dynamicRoot >= 0 && selection.Filter.Mobility != QueryMobility.Statics && selection.StaticTarget is null)
-            Visit(_dynamicRoot, leaves, bounds, selection, candidates, limit, ref count);
-        return count;
+        count = 0;
+        TraversalWork work = default;
+        if (_staticRoot >= 0 && selection.Filter.Mobility != QueryMobility.Dynamics &&
+            !Visit(_staticRoot, leaves, bounds, selection, candidates, limit, ref count, ref work))
+            return false;
+
+        work.Nodes = 0;
+        return _dynamicRoot < 0 || selection.Filter.Mobility == QueryMobility.Statics || selection.StaticTarget is not null ||
+            Visit(_dynamicRoot, leaves, bounds, selection, candidates, limit, ref count, ref work);
     }
 
-    private void Visit(int index, ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsAabb bounds,
-        in PhysicsSelection selection, Span<int> candidates, int limit, ref int count)
+    private bool Visit(int index, ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsAabb bounds,
+        in PhysicsSelection selection, Span<int> candidates, int limit, ref int count, ref TraversalWork work)
     {
+        if (++work.Nodes > CapsuleGeneralSweepPolicy.MaximumNodes) return false;
         ref readonly var node = ref _nodes[index];
+        if (!node.Bounds.Intersects(bounds)) return true;
         if (node.Leaf >= 0)
         {
-            if (node.Bounds.Intersects(bounds) && selection.Allows(leaves[node.Leaf]))
-            {
-                if (count < candidates.Length) candidates[count] = node.Leaf;
-                count++;
-            }
-            return;
+            if (++work.Callbacks > CapsuleGeneralSweepPolicy.MaximumCallbacks) return false;
+            if (!selection.Allows(leaves[node.Leaf])) return true;
+            if (count == limit) return false;
+            if (count < candidates.Length) candidates[count] = node.Leaf;
+            count++;
+            return true;
         }
-        if (!node.Bounds.Intersects(bounds)) return;
-        Visit(index + 1, leaves, bounds, selection, candidates, limit, ref count);
-        if (count <= limit) Visit(node.Right, leaves, bounds, selection, candidates, limit, ref count);
+        return Visit(index + 1, leaves, bounds, selection, candidates, limit, ref count, ref work) &&
+            Visit(node.Right, leaves, bounds, selection, candidates, limit, ref count, ref work);
     }
 
     private bool Matches(ReadOnlySpan<AdmittedColliderLeaf> leaves)

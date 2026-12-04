@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Text.Json;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
@@ -190,6 +192,64 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.True(Log.IsConfigured);
             Assert.True(Log.For<MetalDeviceLossLatch>().IsEnabled(LogLevel.Error));
+        }
+
+        [Theory]
+        [InlineData(RecorderFailure.None)]
+        [InlineData(RecorderFailure.Write)]
+        [InlineData(RecorderFailure.Flush)]
+        [InlineData(RecorderFailure.Close)]
+        public void RecorderCompletionReportsFailuresAtEachWriterBoundary(RecorderFailure failure)
+        {
+            var writer = new DiagnosticWriter();
+            using var recording = new MetalValidationRecording(writer, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            using var manager = new LogManager(BuildMetalOptions(recording));
+            using var scope = Log.Use(manager);
+
+            writer.Failure = failure == RecorderFailure.Write ? RecorderFailure.Write : RecorderFailure.None;
+            Log.Get("MetalGpuDevice").Info("Device open");
+            writer.Failure = RecorderFailure.None;
+            string? acknowledgment = recording.Record("case", new { Device = true });
+
+            Assert.Equal(failure != RecorderFailure.Write, acknowledgment is not null);
+
+            writer.Failure = failure is RecorderFailure.Flush or RecorderFailure.Close ? failure : RecorderFailure.None;
+            string statusPath = Path.GetTempFileName();
+            try
+            {
+                recording.Complete(statusPath, acknowledgment);
+                using var status = JsonDocument.Parse(File.ReadAllText(statusPath));
+                Assert.Equal(failure != RecorderFailure.None, status.RootElement.GetProperty("writeFailed").GetBoolean());
+            }
+            finally
+            {
+                File.Delete(statusPath);
+            }
+        }
+
+        public enum RecorderFailure { None, Write, Flush, Close }
+
+        sealed class DiagnosticWriter : StringWriter
+        {
+            internal RecorderFailure Failure { get; set; }
+
+            public override void WriteLine(string? value)
+            {
+                if (Failure == RecorderFailure.Write) throw new IOException();
+                base.WriteLine(value);
+            }
+
+            public override void Flush()
+            {
+                if (Failure == RecorderFailure.Flush) throw new IOException();
+                base.Flush();
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing && Failure == RecorderFailure.Close) throw new IOException();
+                base.Dispose(disposing);
+            }
         }
 
         static LoggerOptions BuildMetalOptions(ILogSink destination)

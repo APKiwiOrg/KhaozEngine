@@ -26,4 +26,8 @@ public sealed class GpuCompiledShaderUnsupportedException : NotSupportedExceptio
     /// <summary>The program variant, empty for the default variant.</summary>
     public string Variant { get; }
     public Type FactoryType { get; }
+    /// <summary>The backend that refused the program, when known by the factory.</summary>
+    public GpuBackendKind? Backend { get; init; }
+    /// <summary>The factory operation that refused the program, when known.</summary>
+    public string? Command { get; init; }
 }

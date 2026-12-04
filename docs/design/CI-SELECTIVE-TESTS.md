@@ -216,6 +216,10 @@ Vulkan one-device-at-a-time serialization is now per-assembly only, so Render.Te
 MapEditor.Tests device work can overlap on the full path. The first full dispatch over the split
 (run 29636574022) passed all three legs, so the overlap is tolerated so far, tracked as lead #218.
 
+Manual Metal runs on `macos-26` can select `control`, `candidate` or `both` with
+`metalImplementation`. The candidate receipt requires a verified Product CI `osx-arm64` asset.
+See [Metal provider comparison](../CROSS-PLATFORM.md#metal-provider-comparison).
+
 Manual Vulkan runs can also select `control`, `candidate` or `both` with `vulkanImplementation`.
 The provider tag partitions the strict shards, sync subset and artifacts. Candidate rows stage
 a native library from a verified same-repository Product CI stage whose recipe and native

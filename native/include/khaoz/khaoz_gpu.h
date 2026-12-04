@@ -192,8 +192,8 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE = 120,
     KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE = 121,
     /* Metal library rejection identifies the stage in shader_stage and the native operation in driver_call. */
-    /* invalid_value is one when the native error is present and zero otherwise. driver_result is that error code or
-       zero. */
+    /* invalid_value is one when the native error is present and zero otherwise. */
+    /* driver_result is the native error code when present and zero otherwise. */
     KHAOZ_GPU_REASON_METAL_LIBRARY_REJECTED = 122,
     /* Missing Metal function: shader_stage identifies the stage and driver_call names the lookup operation. */
     /* The lookup provides no native error. invalid_value and driver_result are zero. */

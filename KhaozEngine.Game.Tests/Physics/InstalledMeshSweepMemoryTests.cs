@@ -1,4 +1,3 @@
-using System;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,17 +18,21 @@ public sealed class InstalledMeshSweepMemoryTests(ITestOutputHelper output)
         const int triangles = 4096;
         TriangleMeshShape shape = SparseMesh(triangles);
         using var world = new BepuPhysicsWorld(Vector3.Zero);
-        StaticHandle warm = world.AddStatic(shape, Pose.Identity);
-        HitContains(Sweep(world), 1.25, 1.25);
-        world.RemoveStatic(warm);
+        StaticHandle warm = default, installed = default;
+        CapsuleSweepResult warmed = default, first = default;
+        void Warm()
+        {
+            warm = world.AddStatic(shape, Pose.Identity);
+            warmed = Sweep(world);
+            world.RemoveStatic(warm);
+        }
 
-        StaticHandle installed = default;
-        long installation = AllocationMeasurement.Measure("unswept mesh installation",
-            () => installed = world.AddStatic(shape, Pose.Identity), 128 * 1024 * 1024);
-        CapsuleSweepResult first = default;
-        long sweep = AllocationMeasurement.Measure("first mesh sweep", () => first = Sweep(world), 128 * 1024 * 1024);
+        long[] allocated = AllocationMeasurement.Measure("unswept mesh installation and first sweep", Warm,
+            [() => installed = world.AddStatic(shape, Pose.Identity), () => first = Sweep(world)], 128 * 1024 * 1024);
+        long installation = allocated[0], sweep = allocated[1];
         double unswept = (double)installation / triangles, swept = (double)(installation + sweep) / triangles;
         output.WriteLine($"triangles={triangles}, unswept={unswept:F3} B/triangle, swept={swept:F3} B/triangle");
+        HitContains(warmed, 1.25, 1.25);
         HitContains(first, 1.25, 1.25);
         SameBits(first, Sweep(world));
         Assert.True(installed.Value > warm.Value);

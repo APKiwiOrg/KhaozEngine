@@ -2,11 +2,12 @@ using System;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
-public partial class BepuCertifiedCapsuleSweepTests
+public partial class CertifiedCapsuleSweepTests
 {
     [Trait("Category", "PhysicsParity")]
     [Theory]
@@ -22,10 +23,10 @@ public partial class BepuCertifiedCapsuleSweepTests
         Contains(Read(view), 1.25);
     }
 
-    [Fact]
-    public void StaticsFilterCanExcludeUnprovedDynamicGeometry()
+    [Theory, MemberData(nameof(SweepBackends)), Trait("Category", "PhysicsParity")]
+    public void StaticsFilterCanExcludeUnprovedDynamicGeometry(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         // A 257-face hull stays unsupported under GS-3 as more leaf families are admitted.
         world.AddDynamic(CertifiedGeneralSweepFixture.OverFaceCapHull(), Pose.At(new(100, 0, 0)), new DynamicBodyDescription(0));
         world.AddStatic(Box, Pose.Identity);
@@ -33,12 +34,12 @@ public partial class BepuCertifiedCapsuleSweepTests
         Contains(Read(world, filter: QueryFilter.StaticsOnly), 1.25);
     }
 
-    [Fact]
-    public void DynamicsFilterCanExcludeUnprovedStaticGeometry()
+    [Theory, MemberData(nameof(SweepBackends)), Trait("Category", "PhysicsParity")]
+    public void DynamicsFilterCanExcludeUnprovedStaticGeometry(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         // A 257-face hull stays unsupported under GS-3 as more leaf families are admitted.
-        CertifiedGeneralSweepFixture.AddOverFaceCapHull(world, Pose.At(new(100, 0, 0)));
+        InstallOverFaceCapHull(world, Pose.At(new(100, 0, 0)));
         world.AddDynamic(Box, Pose.Identity, new DynamicBodyDescription(0));
         Refused(Read(world));
         Contains(Read(world, filter: QueryFilter.DynamicsOnly), 1.25);
@@ -84,10 +85,10 @@ public partial class BepuCertifiedCapsuleSweepTests
         Clear(Read(view), 4);
     }
 
-    [Fact]
-    public void ASteppedKinematicUsesItsCurrentInstalledPose()
+    [Theory, MemberData(nameof(SweepBackends)), Trait("Category", "PhysicsParity")]
+    public void ASteppedKinematicUsesItsCurrentInstalledPose(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         DynamicBodyHandle body = world.AddDynamic(Box, Pose.Identity,
             new DynamicBodyDescription(0) { LinearVelocity = Vector3.UnitX });
         Contains(Read(world), 1.25);
@@ -98,10 +99,10 @@ public partial class BepuCertifiedCapsuleSweepTests
         Contains(Read(world, pose: Pose.At(queryCentre)), (double)pose.Position.X - 0.75 - queryCentre.X);
     }
 
-    [Fact]
-    public void VelocityMutationAndBodyRemovalKeepTheQueryCurrent()
+    [Theory, MemberData(nameof(SweepBackends)), Trait("Category", "PhysicsParity")]
+    public void VelocityMutationAndBodyRemovalKeepTheQueryCurrent(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         DynamicBodyHandle body = world.AddDynamic(Box, Pose.Identity, new DynamicBodyDescription(0));
         Contains(Read(world), 1.25);
         world.SetDynamicVelocity(body, Vector3.UnitX, Vector3.Zero);
@@ -115,10 +116,10 @@ public partial class BepuCertifiedCapsuleSweepTests
         Clear(Read(world), 4);
     }
 
-    [Fact]
-    public void RebaseRechecksTheActualTranslatedBounds()
+    [Theory, MemberData(nameof(SweepBackends)), Trait("Category", "PhysicsParity")]
+    public void RebaseRechecksTheActualTranslatedBounds(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         world.AddStatic(Box, Pose.At(new(54, 1.5f, -98)));
         using var view = world.CreateQueryViewExcludingStatics([]);
         Contains(Read(view, pose: Pose.At(new(52, 1.5f, -98))), 1.25);
@@ -127,10 +128,10 @@ public partial class BepuCertifiedCapsuleSweepTests
         Contains(Read(view), 1.25);
     }
 
-    [Fact]
-    public void NoOpRebaseStillCompletesItsGenerationTransition()
+    [Theory, MemberData(nameof(SweepBackends)), Trait("Category", "PhysicsParity")]
+    public void NoOpRebaseStillCompletesItsGenerationTransition(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         world.AddStatic(Box, Pose.Identity);
         Contains(Read(world), 1.25);
         world.Rebase(world.Origin);
@@ -189,10 +190,10 @@ public partial class BepuCertifiedCapsuleSweepTests
         Refused(Read(world));
     }
 
-    [Fact]
-    public void ConstraintTargetAndRemovalKeepCompleteRecords()
+    [Theory, MemberData(nameof(SweepBackends)), Trait("Category", "PhysicsParity")]
+    public void ConstraintTargetAndRemovalKeepCompleteRecords(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = CreateSweepWorld(jolt);
         world.AddStatic(Box, Pose.Identity);
         DynamicBodyHandle body = world.AddDynamic(Box, Pose.At(new(20, 0, 0)), new DynamicBodyDescription(1));
         Contains(Read(world, filter: QueryFilter.StaticsOnly), 1.25);
@@ -225,23 +226,37 @@ public partial class BepuCertifiedCapsuleSweepTests
         Clear(Read(world), 4);
     }
 
-    [Fact]
-    public void FiniteOverBudgetTreeCannotPublishAPrefix()
+    [Theory, MemberData(nameof(SweepBackends)), Trait("Category", "PhysicsParity")]
+    public void FiniteOverBudgetTreeCannotPublishAPrefix(bool jolt)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld world = jolt
+            ? JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero, BodyCapacity = 4100 })
+            : CreateSweepWorld(jolt);
         var sweep = Assert.IsAssignableFrom<IPhysicsCapsuleSweep>(world);
         var small = new BoxShape(new Vector3(0.03125f));
+        StaticHandle last = default;
         for (int i = 0; i < 4097; i++)
-            world.AddStatic(small, Pose.At(new Vector3(i % 17, i / 17 % 17, i / 289) * 0.5f));
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
-        var simulation = Simulation(world);
-        Assert.Equal(4097, simulation.BroadPhase.StaticTree.LeafCount);
+            last = world.AddStatic(small, Pose.At(new Vector3(i % 17, i / 17 % 17, i / 289) * 0.5f));
         Vector3 centre = new(-1), delta = new(10);
-        Assert.True(CapsuleSweepAperture.TryCreate(centre, 0.25f, 0.5f, delta, out Vector3 min, out Vector3 max));
-        Assert.False(CapsuleTreePreflight.TryValidate(in simulation.BroadPhase.StaticTree, min, max,
-            8192, 4096, 128, out _, out _, out _));
-        // Never call the raw overlap enumerator on this tree after the bounded preflight refused.
-        Refused(sweep.SweepCapsuleCertified(Capsule, Pose.At(centre), delta));
-        lease.AssertCurrent();
+        using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
+        {
+            if (world is BepuPhysicsWorld bepu)
+            {
+                var simulation = Simulation(bepu);
+                Assert.Equal(4097, simulation.BroadPhase.StaticTree.LeafCount);
+                Assert.True(CapsuleSweepAperture.TryCreate(centre, 0.25f, 0.5f, delta, out Vector3 min, out Vector3 max));
+                Assert.False(CapsuleTreePreflight.TryValidate(in simulation.BroadPhase.StaticTree, min, max,
+                    8192, 4096, 128, out _, out _, out _));
+            }
+            Refused(sweep.SweepCapsuleCertified(Capsule, Pose.At(centre), delta));
+            lease.AssertCurrent();
+        }
+        if (jolt)
+        {
+            world.RemoveStatic(last);
+            var result = Read(world, Pose.At(centre), delta);
+            Assert.Equal(CapsuleSweepStatus.Hit, result.Status);
+            Assert.NotNull(result.ImpactDistance);
+        }
     }
 }

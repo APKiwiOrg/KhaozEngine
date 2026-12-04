@@ -74,11 +74,11 @@ public class CharacterMovementStepTowardsTests
     }
 
     [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    [MemberData(nameof(CertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(CertifiedCapsuleSweepTests))]
     public void RestingAgentSettlesPositiveOverlapWithPartitionedHull(bool jolt)
     {
-        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
-        BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
+        using var world = CertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        CertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
         var tuning = Tuning with { CapsuleRadius = 0.25f, CapsuleHalfHeight = 0.5f };
         var embedded = new MoveState { Position = new(1.125f, 0, 0), Grounded = true };
 

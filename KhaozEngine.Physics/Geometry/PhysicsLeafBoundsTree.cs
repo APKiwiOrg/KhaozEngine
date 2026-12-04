@@ -21,10 +21,11 @@ internal sealed class PhysicsLeafBoundsTree
 
     internal bool Ready => _leafCount >= 0;
     internal int Capacity => _keys.Length;
+    private static int MaximumLeaves => (Array.MaxLength + 1) / 2;
 
     internal void Reserve(int count)
     {
-        if (count > PhysicsCandidateIndex.MaximumWork || _keys.Length >= count) return;
+        if (count > MaximumLeaves || _keys.Length >= count) return;
         Array.Resize(ref _keys, count);
         Array.Resize(ref _entries, count);
         Array.Resize(ref _inadmissible, count);
@@ -33,7 +34,7 @@ internal sealed class PhysicsLeafBoundsTree
 
     internal void Prepare(ReadOnlySpan<AdmittedColliderLeaf> leaves, PhysicsLeafBoundsTree? prior)
     {
-        if (leaves.Length > PhysicsCandidateIndex.MaximumWork)
+        if (leaves.Length > MaximumLeaves)
         {
             _leafCount = -1;
             return;
@@ -81,18 +82,18 @@ internal sealed class PhysicsLeafBoundsTree
     }
 
     internal int Select(ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsAabb bounds, in PhysicsSelection selection,
-        Span<int> candidates)
+        Span<int> candidates, int limit)
     {
         int count = 0;
         if (_staticRoot >= 0 && selection.Filter.Mobility != QueryMobility.Dynamics)
-            Visit(_staticRoot, leaves, bounds, selection, candidates, ref count);
-        if (_dynamicRoot >= 0 && selection.Filter.Mobility != QueryMobility.Statics && selection.StaticTarget is null)
-            Visit(_dynamicRoot, leaves, bounds, selection, candidates, ref count);
+            Visit(_staticRoot, leaves, bounds, selection, candidates, limit, ref count);
+        if (count <= limit && _dynamicRoot >= 0 && selection.Filter.Mobility != QueryMobility.Statics && selection.StaticTarget is null)
+            Visit(_dynamicRoot, leaves, bounds, selection, candidates, limit, ref count);
         return count;
     }
 
     private void Visit(int index, ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsAabb bounds,
-        in PhysicsSelection selection, Span<int> candidates, ref int count)
+        in PhysicsSelection selection, Span<int> candidates, int limit, ref int count)
     {
         ref readonly var node = ref _nodes[index];
         if (node.Leaf >= 0)
@@ -105,8 +106,8 @@ internal sealed class PhysicsLeafBoundsTree
             return;
         }
         if (!node.Bounds.Intersects(bounds)) return;
-        Visit(index + 1, leaves, bounds, selection, candidates, ref count);
-        Visit(node.Right, leaves, bounds, selection, candidates, ref count);
+        Visit(index + 1, leaves, bounds, selection, candidates, limit, ref count);
+        if (count <= limit) Visit(node.Right, leaves, bounds, selection, candidates, limit, ref count);
     }
 
     private bool Matches(ReadOnlySpan<AdmittedColliderLeaf> leaves)

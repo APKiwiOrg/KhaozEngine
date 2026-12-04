@@ -84,7 +84,7 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot)
         var status = Collect(queryBounds, selection, leaves, out required, indexed);
         if (t_audit is { } audit)
         {
-            Span<int> linear = stackalloc int[Math.Min(snapshot.Leaves.Length, leaves.Length)];
+            Span<int> linear = stackalloc int[Math.Min(snapshot.Leaves.Length, Math.Min(leaves.Length, MaximumWork))];
             var expected = CollectLinear(queryBounds, selection, linear, out int linearRequired);
             audit(snapshot.Leaves, indexed,
                 new(status, required, leaves[..(status == PhysicsEvidenceStatus.Complete ? required : 0)]),
@@ -105,14 +105,16 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot)
         if (selection.Filter.Layers != 0 || selection.Filter.Mobility is < QueryMobility.All or > QueryMobility.Dynamics)
             return PhysicsEvidenceStatus.Unsupported;
         var installed = snapshot.Leaves;
-        if (selection.MaximumWork < installed.Length || installed.Length > MaximumWork) return PhysicsEvidenceStatus.Unresolved;
+        int limit = Math.Min(selection.MaximumWork, MaximumWork);
+        // Without a prepared index the fallback must examine every installed row.
+        if (limit < 0 || (!IsIndexed && installed.Length > limit)) return PhysicsEvidenceStatus.Unresolved;
 
-        Span<int> selected = stackalloc int[Math.Min(installed.Length, leaves.Length)];
+        Span<int> selected = stackalloc int[Math.Min(installed.Length, Math.Min(leaves.Length, limit))];
         int count;
         if (indexed)
         {
             if (!_tree!.Admits(installed, selection)) return PhysicsEvidenceStatus.Unresolved;
-            count = _tree.Select(installed, queryBounds, selection, selected);
+            count = _tree.Select(installed, queryBounds, selection, selected, limit);
         }
         else
         {
@@ -124,10 +126,11 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot)
                 if (!IsAdmissible(leaf)) return PhysicsEvidenceStatus.Unresolved;
                 if (!queryBounds.Intersects(leaf.Bounds)) continue;
                 if (count < selected.Length) selected[count] = i;
-                count++;
+                if (++count > limit) return PhysicsEvidenceStatus.Unresolved;
             }
         }
 
+        if (count > limit) return PhysicsEvidenceStatus.Unresolved;
         required = count;
         if (leaves.Length < count) return PhysicsEvidenceStatus.CapacityExceeded;
         var result = selected[..count];

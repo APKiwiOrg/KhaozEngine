@@ -12,7 +12,7 @@ internal sealed class JoltContactWorkspace
     internal CapsuleContactSampleAccumulator Accumulator { get; } = new();
     internal CapsuleFeatureCaptureScratch Geometry { get; } = new();
     internal CapsuleFeatureMeshClosest Mesh { get; } = new(retainIncidence: false);
-    internal CapsuleFeaturePolyhedraClosest Polyhedra { get; } = new(retainIncidence: false);
+    internal CapsuleFeaturePolyhedraClosest Polyhedra { get; } = new(retainIncidence: false, exactAxialProjection: true);
 
     internal List<PhysicsContactSample> Samples(int leaf)
     {

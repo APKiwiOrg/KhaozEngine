@@ -11,7 +11,7 @@ internal readonly record struct CapsuleFeaturePolyhedronCandidate(CapsuleFeature
 /// <summary>Complete finite boundary enumeration for a segment and an admitted convex solid.
 /// Interior face, interior edge and vertex candidates are disjoint strata. Endpoints and stationary
 /// segment/edge pairs cover their constrained minima. Parallel continua retain competing witnesses.</summary>
-internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence)
+internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence, bool exactAxialProjection = false)
 {
     internal const int MaximumCandidates = 128;
     internal List<CapsuleFeaturePolyhedronCandidate> Candidates { get; } = [];
@@ -134,12 +134,27 @@ internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence)
     void FaceEndpoint(CapsuleFeaturePolyhedron leaf, int id, FeaturePoint origin, FeaturePoint normal,
         FeatureNumber squared, FeaturePoint axis)
     {
-        FeatureNumber scale = FeaturePoint.Dot(FeaturePoint.Subtract(axis, origin), normal).Divide(squared);
-        FeaturePoint geometry = FeaturePoint.Subtract(axis, FeaturePoint.Scale(normal, scale));
+        FeaturePoint geometry = ProjectToPlane(axis, origin, normal, squared);
         GeometrySign membership = leaf.FaceInterior(id, geometry);
         if (membership == GeometrySign.Unresolved) { _status = CapsuleFeatureStatus.Unresolved; return; }
         if (membership == GeometrySign.Positive)
             Admit(leaf, id, CapsuleFeatureKind.FaceInterior, axis, geometry, retainIncidence ? [id] : []);
+    }
+
+    private FeaturePoint ProjectToPlane(FeaturePoint axis, FeaturePoint origin, FeaturePoint normal,
+        FeatureNumber squared)
+    {
+        if (exactAxialProjection)
+        {
+            // Dividing by an unnormalized axial normal loses the exact plane coordinate on thin faces.
+            if (ExactZero(normal.Y) && ExactZero(normal.Z)) return axis with { X = origin.X };
+            if (ExactZero(normal.X) && ExactZero(normal.Z)) return axis with { Y = origin.Y };
+            if (ExactZero(normal.X) && ExactZero(normal.Y)) return axis with { Z = origin.Z };
+        }
+        FeatureNumber scale = FeaturePoint.Dot(FeaturePoint.Subtract(axis, origin), normal).Divide(squared);
+        return FeaturePoint.Subtract(axis, FeaturePoint.Scale(normal, scale));
+
+        static bool ExactZero(FeatureNumber value) => value.IsExact && value.Value == 0;
     }
 
     bool Clamp(FeatureNumber parameter, out FeatureNumber result)

@@ -74,7 +74,9 @@ public sealed partial class MovementQueryLease
         }
         if (!Witness.Scope.ContainsBounds(lower, upper)) return false;
         if (!FlatRangeRoundoff.Fits(lower, upper, Frame.PhysicsOrigin, tuning)) return false;
-        bool unobstructed = Workspace.GroundRangeUnobstructed(evidence, _physics, lower, upper);
+        bool unobstructed;
+        using (ContactAllocationDiagnostics.Begin(ContactAllocationPhase.GroundRangeEvidence))
+            unobstructed = Workspace.GroundRangeUnobstructed(evidence, _physics, lower, upper);
         AssertCurrent();
         if (!unobstructed) return false;
 

@@ -27344,7 +27344,8 @@ The returned shader reports the workgroup dimensions.
   disabled. A factory serving the FFT ocean or equipment carry must implement or forward
   `CreateComputeShader(GpuComputeProgram)`. Either inherited factory default throws
   `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`, with reason
-  `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`.
+  `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`. A factory that can
+  identify its backend and the operation includes `Backend` and `Command`.
 - Custom GLSL continues through `CreateShadersFromSpirv` or `CreateComputeShaderFromSpirv`.
 
 [docs/SHADERS.md](SHADERS.md) covers authoring, the manifest, the build step and per-backend loading.

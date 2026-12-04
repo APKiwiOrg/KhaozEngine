@@ -379,14 +379,25 @@ def cmd_expand(_args):
         fail("The C++ candidate compares against the checked-in Vulkan golden family")
     compare = event == "workflow_dispatch" and not bake and (
         selection != "control" or os.environ.get("WANT") == "vulkan-native")
+    metal_selection = os.environ.get("METAL_IMPLEMENTATION", "control") if event == "workflow_dispatch" else "control"
+    if metal_selection not in ("control", "candidate", "both"):
+        fail(f"unsupported Metal implementation: {metal_selection}")
+    if bake and metal_selection != "control":
+        fail("The Metal candidate compares against the checked-in Metal golden family")
+    metal_compare = event == "workflow_dispatch" and not bake and (
+        metal_selection != "control" or os.environ.get("WANT") == "metal-native")
     entries, summaries, sync = [], [], []
     for leg in legs:
         vulkan = leg["backend"] == "vulkan-native"
-        providers = (["control", "candidate"] if selection == "both" else [selection]) if vulkan else [""]
+        metal = leg["backend"] == "metal-native" and leg.get("runner") == "macos-26"
+        mode = selection if vulkan else metal_selection if metal else ""
+        providers = ["control", "candidate"] if mode == "both" else [mode]
         for provider in providers:
             evidence = vulkan and compare
-            row = dict(leg, provider=provider, vulkanEvidence=evidence,
-                       providerSuffix=f"-{provider}" if evidence else "")
+            metal_evidence = metal and metal_compare
+            metal_candidate = metal_evidence and provider == "candidate"
+            row = dict(leg, provider=provider, vulkanEvidence=evidence, metalEvidence=metal_evidence,
+                       providerSuffix=f"-{provider}" if evidence or metal_evidence else "")
             if vulkan and event in SHARD_EVENTS and not bake:
                 sync.append(row)
             sharded = (leg["backend"] in RENDER_SLICES and full_suite_trigger(leg, event)
@@ -394,15 +405,20 @@ def cmd_expand(_args):
             if not sharded:
                 entries.append(dict(row, shard="", primary="1", nativeContracts=False))
                 continue
-            summaries.append({key: row[key] for key in ("os", "backend", "providerSuffix")})
+            summaries.append({key: row[key] for key in ("os", "backend", "providerSuffix")} |
+                             {"metalCandidate": metal_candidate})
             for shard in shards(leg["backend"]):
+                if metal_candidate and shard.startswith("projects-"):
+                    continue
                 entries.append(dict(row, shard=shard, primary="1" if shard == REST else "",
-                                    nativeContracts=provider == "candidate" and shard == REST))
+                                    nativeContracts=vulkan and provider == "candidate" and shard == REST))
     print(f"matrix={json.dumps({'include': entries}, separators=(',', ':'))}")
     print(f"sharded={json.dumps(summaries, separators=(',', ':'))}")
     print(f"sync={json.dumps(sync, separators=(',', ':'))}")
-    candidate = any(entry["provider"] == "candidate" for entry in entries)
+    candidate = any(entry["provider"] == "candidate" and entry["vulkanEvidence"] for entry in entries)
     print(f"candidate={'true' if candidate else 'false'}")
+    metal_candidate = any(entry["provider"] == "candidate" and entry["metalEvidence"] for entry in entries)
+    print(f"metal_candidate={'true' if metal_candidate else 'false'}")
     for entry in entries:
         label = entry["backend"] + (f" / {entry['shard']}" if entry["shard"] else "")
         print(f"  job: {entry['os']} / {label}", file=sys.stderr)
@@ -533,8 +549,11 @@ def solution_test_projects(solution):
 
 
 def cmd_summarize(args):
-    backend, reports_dir, solution = args
-    expected_shards = shards(backend)
+    backend, reports_dir, solution, *options = args
+    metal_candidate = options == ["--metal-candidate"] and backend == "metal-native"
+    if options and not metal_candidate:
+        fail("Only the Metal candidate can use the headless comparison shard census")
+    expected_shards = [name for name in shards(backend) if not metal_candidate or not name.startswith("projects-")]
     reports = {}
     for path in sorted(Path(reports_dir).rglob("*.json")):
         report = json.loads(path.read_text())
@@ -553,6 +572,8 @@ def cmd_summarize(args):
             errors.append(f"report for unknown shard {shard}")
 
     projects = solution_test_projects(solution)
+    if metal_candidate:
+        projects = {name: projects[name] for name in (RENDER_ASSEMBLY, "KhaozEngine.TileEdit.Tests")}
     expected = sorted(projects)
     # TRX names an assembly by its dll path, which arrives lower-cased from Windows.
     canonical = {name.casefold(): name for name in expected}

@@ -357,7 +357,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            using IGpuDevice device = CreateHeadless();
+            using IGpuDevice device = new MetalBackendProvider().CreateHeadless().Device;
             var metal = (MetalGpuDevice)device;
 
             using IGpuTexture target = device.Factory.CreateTexture(
@@ -406,7 +406,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            using IGpuDevice device = CreateHeadless();
+            using IGpuDevice device = new MetalBackendProvider().CreateHeadless().Device;
             var metal = (MetalGpuDevice)device;
 
             using IGpuTexture target = device.Factory.CreateTexture(
@@ -464,7 +464,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            using IGpuDevice device = CreateHeadless();
+            using IGpuDevice device = new MetalBackendProvider().CreateHeadless().Device;
             var metal = (MetalGpuDevice)device;
 
             var bordered = new GpuSamplerDescription(GpuSamplerFilter.MinLinearMagLinearMipLinear,
@@ -707,7 +707,7 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
-        static IGpuDevice CreateHeadless() => new MetalBackendProvider().CreateHeadless().Device;
+        static IGpuDevice CreateHeadless() => MetalTestProvider.CreateHeadless();
 
         static string Refusal(Func<object> call) => Assert.ThrowsAny<Exception>(() => call()).Message;
 

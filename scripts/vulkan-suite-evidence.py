@@ -6,11 +6,11 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gpu_suite_stage import stage_hosts as stage_gpu_hosts
 from vulkan_suite_findings import validation_findings
 from vulkan_suite_lifecycle import SUITE, check_lifecycle
 from vulkan_suite_attribution import classify
@@ -25,15 +25,7 @@ ROSTER = Path(__file__).with_name("vulkan-suite-roster.json")
 
 
 def stage_hosts(source, checkout):
-    hosts = sorted({path.parent for path in checkout.glob("**/bin/Release/**/testhost.dll")})
-    if not hosts:
-        raise ValueError("No Release test hosts to stage")
-    for host in hosts:
-        if not (host / "KhaozEngine.Gpu.Vulkan.dll").exists() and not (host / "KhaozEngine.Native.dll").exists():
-            continue
-        runtime = host / "runtimes/linux-x64/native"
-        runtime.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, runtime / source.name)
+    stage_gpu_hosts(source, checkout, "linux-x64")
 
 
 def observations(directory, provider, digest, validation, hosts, problems):

@@ -8,6 +8,17 @@ anything. It was opt-in and in no umbrella while the deleted Veldrid incumbent s
 the past tense, because what it did is the behaviour this backend was built to reproduce or to diverge from,
 and that reasoning is what makes the code readable. Nothing selects it any more.
 
+The public `KhaozEngineMetal.Register()` entry point selects the Objective-C implementation described below.
+The package also contains an internal C++ adapter for headless engine tests on Apple silicon. It opens the
+default adapter and its queue through the shared native ABI. Its capability record advertises no implemented
+render, compute, timestamp or completion-fence work. It reports zero color attachments and no attachment
+sample counts. Calls for unfinished operations carry typed refusals.
+The managed test support selects it only with `KE_METAL_TEST_PROVIDER=candidate`.
+
+The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the
+`osx-arm64` runtime asset. See [the Metal comparison workflow](../docs/CROSS-PLATFORM.md#metal-provider-comparison)
+for qualified library staging and test receipts.
+
 > **Status: it creates a device, HEADLESS OR WINDOWED, with a TIMELINE and REAL RESOURCES that RECORDS AND
 > SUBMITS, IT DRAWS, and IT PRESENTS.** Rows 1 to 7 of the work breakdown are done:
 > the assembly and its guard rows, the three phase-4 verification spikes, `KhaozEngineMetal.Register()` with the

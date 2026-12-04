@@ -49,5 +49,15 @@
          IsPackable=false and ships nothing, so 2.8's no-shared-PRODUCTION-home ruling is untouched. The
          Direct3D 11 and Vulkan packages carry the same grant, added by their own ring rows. -->
     <InternalsVisibleTo Include="KhaozEngine.TestSupport.Gpu" />
+    <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
+    <Compile Include="../native/managed/gpu/NativeGpuTimestampRefusal.cs" Link="Internal/Cpp/NativeGpuTimestampRefusal.cs" />
   </ItemGroup>
+  <Target Name="PinNativeAbiPackageVersion" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Update="@(_ProjectReferencesWithVersions)"
+                                      Condition="'%(_ProjectReferencesWithVersions.Filename)' == 'KhaozEngine.Native'">
+        <ProjectVersion>[$(KhaozEngineVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
 </Project>

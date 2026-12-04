@@ -8,6 +8,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-04
 
+- The Metal package includes an internal headless C++ candidate backed by the exact-version
+  `KhaozEngine.Native` package. The candidate opens the default Apple device and reports typed refusals
+  for operations it has yet to implement. Game and tool registration continues to select Objective-C Metal.
+- Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
+  executed case census. Candidate refusals stay failed and carry the owning implementation slice.
+
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
   depth transfers agree with the mapped row pitch and the 32-bit staging limit counts four bytes per texel. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
 - Vulkan enables cube-array sampling when the adapter supports it. Unsupported adapters refuse the texture

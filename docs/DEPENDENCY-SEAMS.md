@@ -1915,7 +1915,8 @@ is measured against.
 ```
 KhaozEngine.Gpu.Metal -> KhaozEngine.Gpu           (the only direction, for the third time)
 KhaozEngine.Gpu.Metal -> KhaozEngine.Diagnostics   (the probe's log lines, same as both siblings)
-KhaozEngine.Gpu.Metal -> (no third-party package at all)
+KhaozEngine.Gpu.Metal -> KhaozEngine.Native        (exact engine-version reference for the C++ candidate)
+KhaozEngine.Gpu.Metal -> (no direct third-party package)
 ```
 
 **That last line is the difference worth knowing, and it is a decision rather than an omission** (M-P3 of

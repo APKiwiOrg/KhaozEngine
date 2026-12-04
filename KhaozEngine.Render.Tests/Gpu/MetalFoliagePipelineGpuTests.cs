@@ -17,7 +17,7 @@ public sealed class MetalFoliagePipelineGpuTests(ITestOutputHelper output)
     {
         if (!MetalDormancy.NativeDeviceAvailable(output)) return;
 
-        using IGpuDevice device = new MetalBackendProvider().CreateHeadless().Device;
+        using IGpuDevice device = MetalTestProvider.CreateHeadless();
         using var preview = new Render3DPreview(device, 240, 160);
         Scene3D scene = preview.Scene;
         GltfMesh mesh = MeshPrimitives.Tile(.2f, 2f);

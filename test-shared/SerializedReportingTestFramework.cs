@@ -41,7 +41,11 @@ public sealed class SerializedReportingTestFramework : XunitTestFramework
         }
     }
 
+#if KE_VULKAN_SUITE_SERIALIZED_REPORTING
+    sealed class Runner : Gpu.VulkanSuiteFramework.EvidenceAssemblyRunner
+#else
     sealed class Runner : XunitTestAssemblyRunner
+#endif
     {
         internal Runner(ITestAssembly testAssembly, IEnumerable<IXunitTestCase> testCases, IMessageSink diagnosticMessageSink,
             IMessageSink executionMessageSink, ITestFrameworkExecutionOptions executionOptions)

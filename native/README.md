@@ -206,6 +206,11 @@ before calling. The legacy describe entry keeps its original output layout.
 On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
 system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or
 per-device validation receive typed refusals. Apple API validation is a process launch setting.
+When a caller supplies a validation sink, the Metal creator delivers the actual device's
+Objective-C class and highest Apple GPU family as informational observations during successful
+creation. The family number is decimal. The diagnostic names are `MetalDeviceClass` and
+`MetalDeviceAppleFamily`. The strings
+are borrowed for each callback, and callback delivery happens outside the device registry lock.
 `khaoz_gpu_device_describe_v3` reports the adapter name with rendering, transfer, synchronization,
 compute and diagnostic capabilities clear. Destroying the device revokes its token and releases
 the Metal objects. GPU work on this device receives typed refusals until the operations are implemented.

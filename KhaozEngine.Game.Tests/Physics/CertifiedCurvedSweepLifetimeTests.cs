@@ -194,17 +194,18 @@ public sealed class CertifiedCurvedSweepLifetimeTests
         Refused(measured);
     }
 
-    [Theory]
-    [InlineData("sphere")]
-    [InlineData("capsule")]
-    [InlineData("cylinder")]
-    public void CurvedDynamicSleepWakeAndMutationUseTheLeasePose(string family)
+    [Theory, MemberData(nameof(CertifiedCurvedSweepTests.TangentFamilies), MemberType = typeof(CertifiedCurvedSweepTests))]
+    [Trait("Category", "PhysicsParity")]
+    public void CurvedDynamicSleepWakeAndMutationUseTheLeasePose(string family, bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         var body = world.AddDynamic(Shape(family, 0.25f), Centred(family, 1, Turn(1), new(40, 0, 0)), new DynamicBodyDescription(1));
-        var entries = world.DynamicHandlesForTests;
-        Mutate(world, sim => { var reference = sim.Bodies[entries[body.Value].Handle]; reference.Awake = false; });
-        Assert.False(world.IsAwake(body));
+        if (world is BepuPhysicsWorld bepu)
+        {
+            var entries = bepu.DynamicHandlesForTests;
+            Mutate(bepu, sim => { var reference = sim.Bodies[entries[body.Value].Handle]; reference.Awake = false; });
+            Assert.False(world.IsAwake(body));
+        }
         HitContains(Read(world, new(38, 0, 0), new(4, 0, 0), length: 0, filter: QueryFilter.DynamicsOnly), 1.5, 1.5);
         Clear(Read(world, new(38, 0, 0), new(4, 0, 0), length: 0, filter: QueryFilter.StaticsOnly), 4);
         world.SetDynamicVelocity(body, Vector3.UnitX, Vector3.Zero);

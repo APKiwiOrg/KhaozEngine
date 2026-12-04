@@ -45,24 +45,26 @@ public sealed class CertifiedQueryTimePruningTests(ITestOutputHelper output)
         PhysicsShape shape = hull ? new ConvexHullShape([new(-0.25f, -0.5f, -0.125f), new(-0.25f, -0.5f, 0.125f),
             new(-0.25f, 0.5f, -0.125f), new(-0.25f, 0.5f, 0.125f), new(0.25f, -0.5f, -0.125f),
             new(0.25f, -0.5f, 0.125f), new(0.25f, 0.5f, -0.125f), new(0.25f, 0.5f, 0.125f)]) : new BoxShape(new(0.25f, 0.5f, 0.125f));
-        var handle = world.AddStatic(shape, new(new(0.5f, 0.25f, 0.125f), new(0.5f, 0.5f, 0.5f, 0.5f)));
+        var authored = new Pose(new(0.5f, 0.25f, 0.125f), new(0.5f, 0.5f, 0.5f, 0.5f));
+        var handle = world.AddStatic(shape, authored);
         var geometry = CertifiedCompoundSweepTests.Geometry(world, handle);
         var native = Static(world, handle);
         Sim(world).Statics.GetDescription(native.Handle, out var installed);
         Assert.True(geometry.TryComposePose(installed.Pose, out var pose));
-        Assert.True(BepuInstalledPose.TryCreate(pose, out var map));
+        Assert.True(BepuInstalledPose.TryCreate(pose, out _));
         Vector3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
-        // Independently retain Task 1's affine and rounded-forward construction. The
-        // owning repair must not add a query-domain pad to this exact enclosure.
-        for (int i = 0; i < geometry.VertexCount; i++)
+        for (int i = 0; i < 8; i++)
         {
-            Vector3 point = geometry.Vertex(i);
-            var affine = map.Point(point, exactZeroProducts: true);
-            var rounded = RepresentedGeometryTransforms.PosePoint(new Pose(pose.Position, pose.Orientation), point);
-            min = Vector3.Min(min, new(InstalledSweepBounds.Down(Math.Min(affine.X.Bounds.Lower, rounded.X.Lower)),
-                InstalledSweepBounds.Down(Math.Min(affine.Y.Bounds.Lower, rounded.Y.Lower)), InstalledSweepBounds.Down(Math.Min(affine.Z.Bounds.Lower, rounded.Z.Lower))));
-            max = Vector3.Max(max, new(InstalledSweepBounds.Up(Math.Max(affine.X.Bounds.Upper, rounded.X.Upper)),
-                InstalledSweepBounds.Up(Math.Max(affine.Y.Bounds.Upper, rounded.Y.Upper)), InstalledSweepBounds.Up(Math.Max(affine.Z.Bounds.Upper, rounded.Z.Upper))));
+            var point = new Vector3((i & 1) == 0 ? -0.25f : 0.25f,
+                (i & 2) == 0 ? -0.5f : 0.5f, (i & 4) == 0 ? -0.125f : 0.125f);
+            Vector3 exact = authored.Position + new Vector3(point.Z, point.X, point.Y);
+            var rounded = RepresentedGeometryTransforms.PosePoint(authored, point);
+            min = Vector3.Min(min, new(InstalledSweepBounds.Down(Math.Min(exact.X, rounded.X.Lower)),
+                InstalledSweepBounds.Down(Math.Min(exact.Y, rounded.Y.Lower)),
+                InstalledSweepBounds.Down(Math.Min(exact.Z, rounded.Z.Lower))));
+            max = Vector3.Max(max, new(InstalledSweepBounds.Up(Math.Max(exact.X, rounded.X.Upper)),
+                InstalledSweepBounds.Up(Math.Max(exact.Y, rounded.Y.Upper)),
+                InstalledSweepBounds.Up(Math.Max(exact.Z, rounded.Z.Upper))));
         }
         Mutate(world, sim => sim.BroadPhase.UpdateStaticBounds(
             sim.Statics[sim.Statics.HandleToIndex[native.Handle.Value]].BroadPhaseIndex, min, max), handle.Value);

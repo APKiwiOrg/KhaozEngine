@@ -13,7 +13,7 @@ public sealed class CertifiedMeshSweepCoverageTests
 {
     [Trait("Category", "PhysicsParity")]
     [Theory]
-    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     public void SelectedMeshRetainsTheExactFirstTriangleEvent(bool jolt)
     {
         var mesh = CertifiedMeshSweepTests.Quad();
@@ -23,7 +23,7 @@ public sealed class CertifiedMeshSweepCoverageTests
             mesh.Vertices[mesh.Indices[1]], mesh.Vertices[mesh.Indices[2]], Pose.Identity, start, 0.25f, 0.5f, delta);
         Assert.InRange(1.25, expected.Lower, expected.Upper);
 
-        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        using var world = PhysicsBackendWorlds.Create(jolt, Vector3.Zero);
         StaticHandle far = world.AddStatic(mesh, Pose.At(new(100, 0, 0)));
         world.AddStatic(mesh, Pose.Identity);
         HitContains(Read(world, start, delta, exclusions: [far]), 1.25, 1.25);
@@ -35,15 +35,20 @@ public sealed class CertifiedMeshSweepCoverageTests
         foreach (Quaternion rotation in new[] { new Quaternion(0.5f, 0.5f, 0.5f, 0.5f), new Quaternion(0, 0, 0.5f, 0.8660254f) })
         {
             using var world = new BepuPhysicsWorld(Vector3.Zero);
-            StaticHandle handle = world.AddStatic(CertifiedMeshSweepTests.Quad(), new Pose(new(3, 2, -4), rotation));
-            SetScale(world, handle, new(2, 0.5f, 1.5f));
+            var mesh = CertifiedMeshSweepTests.Quad();
+            var pose = new Pose(new(3, 2, -4), rotation);
+            StaticHandle handle = world.AddStatic(mesh, pose);
+            var scale = new Vector3(2, 0.5f, 1.5f);
+            SetScale(world, handle, scale);
             Vector3 start = new Vector3(3, 2, -4) + Vector3.Transform(new Vector3(-0.5f, 0, -1.5f), rotation) + new Vector3(0, 0, -2);
             Vector3 delta = new(0, 0, 4);
             // Select a ray perpendicular to the cyclic image, or along the unchanged Z edge
             // for the rounded Z rotation. The independent installed oracle supplies the event.
             if (rotation.W != 0.5f)
             { start = new Vector3(3, 2, -4) + Vector3.Transform(new Vector3(-1, 2, -0.5f), rotation); delta = new(2, 0, 0); }
-            var expected = CertifiedSweepExactOracle.TriangleEntry(world, handle, 0, start, 0.25f, 0.5f, delta);
+            var expected = CertifiedSweepExactOracle.TriangleEntry(mesh.Vertices[mesh.Indices[0]] * scale,
+                mesh.Vertices[mesh.Indices[1]] * scale, mesh.Vertices[mesh.Indices[2]] * scale,
+                pose, start, 0.25f, 0.5f, delta);
             HitContains(Read(world, start, delta), expected.Lower, expected.Upper);
         }
         using (var closed = new BepuPhysicsWorld(Vector3.Zero))
@@ -229,10 +234,11 @@ public sealed class CertifiedMeshSweepCoverageTests
         else Assert.Equal(default(CapsuleSweepResult), result);
     }
 
-    [Fact]
-    public void MeshExactly4096RelevantTrianglesComplete()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void MeshExactly4096RelevantTrianglesComplete(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         world.AddStatic(RepeatedTriangles(4096), Pose.Identity);
         HitContains(Read(world, new(-0.5f, 0.75f, -0.25f), Vector3.Zero), 0, 0);
     }

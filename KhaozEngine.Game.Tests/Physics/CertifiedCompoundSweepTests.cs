@@ -19,12 +19,13 @@ public sealed class CertifiedCompoundSweepTests
     internal static InstalledSweepGeometry Geometry(BepuPhysicsWorld world, StaticHandle handle) =>
         world.InstalledSweepStaticsForTests[handle.Value]!;
 
-    [Fact]
-    public void CompoundDescendantsMatchSplitInstalledGeometry()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void CompoundDescendantsMatchSplitInstalledGeometry(bool candidate)
     {
-        using var split = new BepuPhysicsWorld(Vector3.Zero);
-        using var compound = new BepuPhysicsWorld(Vector3.Zero);
-        using var reversed = new BepuPhysicsWorld(Vector3.Zero);
+        using var split = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var compound = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var reversed = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         var children = Pair();
         foreach (var child in children) split.AddStatic(child.Shape, child.Local);
         compound.AddStatic(new CompoundShape(children), Pose.Identity);
@@ -36,10 +37,11 @@ public sealed class CertifiedCompoundSweepTests
         SameBits(expected, Read(reversed, new(-2, 0, 0), new(8, 0, 0)));
     }
 
-    [Fact]
-    public void SupportedHullAndBoxCompoundAtRemoteRootCertifiesCompleteHit()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void SupportedHullAndBoxCompoundAtRemoteRootCertifiesCompleteHit(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         world.AddStatic(CertifiedHullSweepTests.Tetrahedron(), Pose.Identity);
         Vector3 start = new(-2, 0.75f, 0.25f), delta = new(4, 0, 0);
         var expected = Read(world, start, delta);
@@ -56,7 +58,6 @@ public sealed class CertifiedCompoundSweepTests
     public void NestedSeamCompoundUsesActualFlattenedChildPoses(bool rigid)
     {
         using var world = new BepuPhysicsWorld(Vector3.Zero);
-        using var split = new BepuPhysicsWorld(Vector3.Zero);
         Pose parent = new(new(3, 2, -4), Cyclic);
         Pose local = new(new(0.25f, 0.5f, -0.125f), rigid ? Cyclic : new(0, 0, 0.5f, 0.8660254f));
         var inner = new CompoundShape([new(Box, Pose.Identity),
@@ -73,10 +74,8 @@ public sealed class CertifiedCompoundSweepTests
         Assert.Equal(expectedHullOffset, installed.Children[1].LocalPose.Position);
         Assert.Equal(hullLocal.Orientation, installed.Children[1].LocalPose.Orientation);
         Pose boxWorld = parent.Compose(local);
-        StaticHandle box = split.AddStatic(Box, boxWorld);
-        split.AddStatic(CertifiedHullSweepTests.Tetrahedron(), parent.Compose(hullLocal));
         Vector3 start = boxWorld.Position + new Vector3(-2, 0, 0), delta = new(4, 0, 0);
-        var oracle = CertifiedSweepExactOracle.BoxEntry(split, box, start, 0.25f, 0, delta);
+        var oracle = CertifiedSweepExactOracle.BoxEntry(Box.HalfExtents, boxWorld, start, 0.25f, 0, delta);
         var result = Read(world, start, delta, length: 0);
         if (rigid)
         {
@@ -193,12 +192,13 @@ public sealed class CertifiedCompoundSweepTests
         Refused(Read(world, new(98, 0, 0), new(4, 0, 0)));
     }
 
-    [Fact]
-    public void CompoundClosedStationaryAndTangentialEventsMatchSplitLeaves()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void CompoundClosedStationaryAndTangentialEventsMatchSplitLeaves(bool candidate)
     {
         foreach (int representation in new[] { 0, 1, 2 })
         {
-            using var world = new BepuPhysicsWorld(Vector3.Zero);
+            using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
             var children = Pair();
             children[1] = children[1] with { Local = Pose.At(new(100, 0, 0)) };
             if (representation == 0) foreach (var child in children) world.AddStatic(child.Shape, child.Local);

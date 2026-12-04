@@ -99,6 +99,20 @@ public class InstalledPoseFeatureTests
         scene.AssertComplete(proposal, real, represented);
     }
 
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void AuthoredHullAfterHalfTurnKeepsItsFiniteDownwardFace(bool candidate)
+    {
+        var shape = new ConvexHullShape(HullVertices());
+        var rotation = new Quaternion(1, 0, 0, 0);
+        var proposal = new Vector3(0, -2.25f, 0);
+        Face expected = BoxTop(Real(rotation), V.Zero, proposal, R.Zero, new R(2, 1));
+        using var scene = new InstalledPoseScene(PhysicsBackendWorlds.Create(candidate, Vector3.Zero),
+            shape, new Pose(Vector3.Zero, rotation));
+        scene.CheckTargetRay(proposal, Vector3.UnitY);
+        scene.AssertComplete(proposal, expected);
+    }
+
     [Fact]
     public void InstalledCompoundUsesTheRepresentedComposedLeafPoseInsteadOfIdealMatrixComposition()
     {

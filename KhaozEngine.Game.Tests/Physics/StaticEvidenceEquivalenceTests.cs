@@ -174,24 +174,75 @@ public class StaticEvidenceEquivalenceTests
         }
     }
 
-    [Fact]
-    public void NestedCaptureCannotOverwriteTheOuterCandidateOrTriangleScratch()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void NestedCaptureCannotOverwriteTheOuterCandidateOrTriangleScratch(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        world.AddStatic(StaticEvidenceSpatialTests.Strip(32), Pose.Identity);
-        using var lease = world.AcquireQueryReadLease();
-        var expected = Capture(world, world, lease, new(-1), new(100), 100, int.MaxValue, [], true);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        TriangleMeshShape shape = candidate ? EndpointMesh() : StaticEvidenceSpatialTests.Strip(32);
+        StaticHandle owner = world.AddStatic(shape, Pose.Identity);
+        using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
+        var evidence = Assert.IsAssignableFrom<IPhysicsStaticEvidence>(world);
         int faces = 0;
-        var actual = world.CaptureStaticEvidence(lease, new(-1), new(100), 100, Visit);
-        Assert.Equal(expected.Status, actual);
+        var actual = evidence.CaptureStaticEvidence(lease, new(-1), new(100), 100, Visit);
+        Assert.Equal(PhysicsEvidenceStatus.Complete, actual);
         Assert.Equal(32, faces);
         bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
         {
-            var nested = Capture(world, world, lease, new(-1), new(100), 100, int.MaxValue, [], false);
-            Assert.Equal(expected.Bits, nested.Bits);
             Assert.Equal(faces++, face.Feature);
+            int nestedFaces = 0;
+            var nested = evidence.CaptureStaticEvidence(lease, new(-1), new(100), 100, VerifyNested);
+            Assert.Equal(PhysicsEvidenceStatus.Complete, nested);
+            Assert.Equal(shape.Indices.Length / 3, nestedFaces);
+            AssertTriangle(face, points);
             return true;
+
+            bool VerifyNested(in PhysicsEvidenceFace child, ReadOnlySpan<PhysicsEvidencePoint> vertices)
+            {
+                Assert.Equal(nestedFaces++, child.Feature);
+                AssertTriangle(child, vertices);
+                return true;
+            }
         }
+
+        void AssertTriangle(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
+        {
+            Assert.Equal(owner, face.Static);
+            Assert.Equal(PhysicsEvidenceKind.Triangle, face.Kind);
+            Assert.Equal(3, points.Length);
+            int index = face.Feature * 3;
+            var a = Point(index);
+            var b = Point(index + 1);
+            var c = Point(index + 2);
+            var actual = (points[0], points[1], points[2]);
+            Assert.True(actual == (a, b, c) || actual == (b, c, a) || actual == (c, a, b));
+        }
+
+        PhysicsEvidencePoint Point(int index)
+        {
+            var vertex = shape.Vertices[shape.Indices[index]];
+            return new(vertex.X, vertex.Y, vertex.Z);
+        }
+    }
+
+    // Both triangle patterns use compression-grid endpoints so every authored coordinate is exact on Jolt.
+    static TriangleMeshShape EndpointMesh()
+    {
+        var vertices = new Vector3[32 * 3];
+        var indices = new int[vertices.Length];
+        Vector3 a = new(-1, 0, -1), b = new(1, 0, -1), c = new(-1, 0, 1), d = new(1, 0, 1);
+        for (int triangle = 0; triangle < 32; triangle++)
+        {
+            int i = triangle * 3;
+            bool first = triangle % 2 == 0;
+            vertices[i] = first ? a : b;
+            vertices[i + 1] = first ? b : d;
+            vertices[i + 2] = c;
+            indices[i] = i;
+            indices[i + 1] = i + 1;
+            indices[i + 2] = i + 2;
+        }
+        return new(vertices, indices);
     }
 
     static void Compare(BepuPhysicsWorld world, IPhysicsStaticEvidence selected, IPhysicsQueryLease lease,

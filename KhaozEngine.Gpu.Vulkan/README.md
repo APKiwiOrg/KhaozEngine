@@ -1784,10 +1784,12 @@ answer, since `VeldridMap.SupportsShadowMaps` asked `GetPixelFormatSupport` for 
 `AntiAliasing.ResolveFor` chooses the largest supported member no greater than the request, while a direct texture
 request for a missing member throws before image creation.
 
-**The counter fill is nine READINGS.** The drain pair comes off the timeline, the backpressure pair off the one
-accumulator both the command lists and the uniform ring stall into, the off-timeline pair off the ring's pending
-patches, and `FramesBegun` with the acquire pair off the present boundary. A headless device reports zero for
-those last three because it has no swapchain and opens no frame at this seam, which is literally true of such a
+**Both providers report nine device readings.** On managed Vulkan, the drain pair comes from the timeline,
+the backpressure pair includes command-list and uniform-ring stalls, and the off-timeline pair measures pending
+ring patches. `FramesBegun` and the acquire pair come from the swapchain boundary. On C++ Vulkan, the timeline
+records drain and ring waits, and queued uploads track the deferred writes to busy uniform segments through
+retirement. [Native counter ABI](../native/README.md#gpu-domain) A headless device reports zero for
+frames begun and both acquire fields because it has no swapchain and opens no frame at this seam, which is literally true of such a
 device rather than a placeholder, and `HasValue` is true throughout so a capture carries columns rather than
 nothing. The row against a real device asserts the channel NAMES the projection carries and not their count,
 since once `HasValue` is true the count is a property of `GpuTelemetryChannels.For` rather than of this
@@ -1974,7 +1976,7 @@ for supported texture formats, validation and runtime requirements.
 
 Headless `Present()` advances the uniform segment and releases retired resources once their
 submissions complete. The next recorded uniform write uses the segment opened by `Present()`.
-The candidate leaves queued setup work alone and returns while GPU work is pending.
+The candidate leaves queued setup work alone and waits only if the next uniform segment is busy.
 Even when idle, `Present()` checks for device loss and reports it through `Diagnostics.IsDeviceLost`.
 `Present()` throws `ObjectDisposedException` after disposal. Headless `ResizeSwapchain()`
 has no effect, including during teardown.

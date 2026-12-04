@@ -101,20 +101,21 @@ class backend_device {
     backend_device& operator=(const backend_device&) = delete;
 };
 
-inline khaoz_gpu_handle handles::add_device(const std::shared_ptr<backend_device>& device) {
+inline khaoz_gpu_handle handles::add_device(const std::shared_ptr<backend_device>& device,
+                                            device_counter_values** counters) {
     uint32_t backend_flag{};
     switch (device->legacy_route()) {
     case legacy_backend::vulkan:
         break;
     case legacy_backend::metal_unsupported:
-        backend_flag = static_cast<uint16_t>(handle_flag::metal_device);
+        backend_flag = static_cast<uint32_t>(handle_flag::metal_device);
         break;
     case legacy_backend::metal_native:
-        backend_flag = static_cast<uint16_t>(handle_flag::native_metal_device);
+        backend_flag = static_cast<uint32_t>(handle_flag::native_metal_device);
         break;
     }
     std::lock_guard lock(mutex_);
-    return slots_.add({0, abi_u32(KHAOZ_GPU_KIND_DEVICE) | backend_flag}, device);
+    return slots_.add({0, abi_u32(KHAOZ_GPU_KIND_DEVICE) | backend_flag}, device, counters);
 }
 
 inline auto backend_for(khaoz_gpu_handle owner) {

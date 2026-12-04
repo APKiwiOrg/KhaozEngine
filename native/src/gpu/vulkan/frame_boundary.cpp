@@ -1,6 +1,20 @@
 #include "dispatch.hpp"
 
+#include <limits>
+
 namespace khaoz::vulkan {
+
+void device::advance_uniform_frame() {
+    for (;;) {
+        require_live();
+        const auto cutoff = uniforms.try_begin_frame(completed());
+        if (cutoff == 0)
+            return;
+        query_completion(cutoff);
+        wait_for_timeline({cutoff, std::numeric_limits<uint64_t>::max()},
+                          counters_ != nullptr ? &counters_->stalls : nullptr);
+    }
+}
 
 void device::frame_boundary(khaoz_gpu_handle) {
     const deliver_validation_on_exit delivery{*this, true};
@@ -13,7 +27,7 @@ void device::frame_boundary(khaoz_gpu_handle) {
         require_live();
         query_completion(submitted_.load());
         if (!is_lost()) {
-            uniforms.begin_frame();
+            advance_uniform_frame();
             retire_recordings(completed());
             descriptors.retry_pending();
         }

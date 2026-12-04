@@ -159,7 +159,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (15), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (16), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -243,6 +243,18 @@ Dynamic-offset alignment and range refusals carry the ring base, range offset, c
 range length and segment stride in `khaoz_gpu_dynamic_offset_refusal`. Alignment bytes ride
 in the refusal limit. The Vulkan draw path also keeps its original unringed fields.
 The core thread-local error buffer also carries a human-readable diagnostic.
+
+`khaoz_gpu_device_read_counters` samples the headless Vulkan device from any thread without a
+registry or device lock or a driver call. Initialize the output size and version before the call.
+It reports cumulative drain and ring-stall counts and nanoseconds while the device token is live,
+including after a fault or device loss. Explicit drains and ordinary read maps poll the submitted
+cutoff and count waits for work still outstanding. Write-only maps and fenced probes leave the
+drain pair unchanged. A frame boundary waits outside the device
+and submission gates when the next uniform segment is busy. A device-level uniform update
+counts each busy inactive segment whose write the GPU queue orders after earlier work. The
+outstanding gauge falls when the upload submission retires. Each atomic reading is whole.
+Frames begun and swapchain acquisition readings are zero on this headless provider.
+A live Metal token returns the typed unsupported refusal and clears a correctly sized output record.
 
 The candidate supports buffer and texture upload, copy, staging map and fenced readback.
 Textures can be 2D images, arrays, cubemaps, cube arrays or CPU-mappable staging resources.
@@ -485,9 +497,9 @@ mutex to wake teardown. The condition variable preserves the Windows runtime imp
 floor. Teardown drops the state gate before waiting and rechecks the count under that
 gate before detaching children and releasing the remaining resources.
 
-On MoltenVK an unbounded drain covering timestamp work waits with `vkDeviceWaitIdle` to
-include host query publication. Successful drains collect recordings through their captured
-timeline value. Driver submission and destruction run as CPU work outside the wait budget.
+On MoltenVK an unbounded drain covering timestamp work holds queue admission from the cutoff
+probe through `vkDeviceWaitIdle` for host query publication. Successful drains collect recordings
+through their captured timeline value. Driver submission and destruction run as CPU work outside the wait budget.
 Finite drains leave validation delivery for a blocking call. Fence polls and fenced buffer readback
 return not-ready if the registry or device is busy. Buffer readback validates token generations,
 ownership, the staging window and device fault status before trying either lock. A busy buffer
@@ -497,11 +509,11 @@ maps and buffer readback only observe completion. Ordinary maps recheck ownershi
 flushing setup, and a rejected staging lease is released outside the device lock.
 Submit, ordinary maps, explicit resource
 disposal and successful drains release completed recordings outside the device lock.
-`khaoz_gpu_device_frame_boundary` polls submitted work, advances the uniform segment and releases
+`khaoz_gpu_device_frame_boundary` polls submitted work, waits if the next uniform segment is busy and releases
 completed recordings' storage and retired resources. The next uniform write uses the segment opened
-by the boundary. Vulkan's boundary leaves incomplete submissions and
-queued setup alone, without taking the submission lock or waiting on the GPU. It queries the live
-timeline even when caught up so an idle device can observe device loss. A lost device retains work
+by the boundary. Vulkan waits on the busy segment's timeline value outside its gates and leaves
+queued setup alone. It queries the live timeline even when caught up so an idle device can
+observe device loss. A lost device retains work
 for teardown.
 A descriptor free defers while its pool is busy. All release points retry these frees for
 already retired work, and subsequent allocation services the pending frees before using pool capacity.

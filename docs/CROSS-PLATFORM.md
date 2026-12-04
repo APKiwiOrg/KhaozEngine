@@ -563,6 +563,8 @@ with the TRX and checks independently declared oracle rows. Each Metal test host
 a JSON Lines transcript. The receipt matches the host and each required live device to events written by
 that sink, including a native or Objective-C provider's device-open diagnostic for each observed device.
 It checks fault entries and requires the recorder's completion status to report successful writes.
+The test host configures its armed logging once per process, so a copy of the test assembly loaded into
+another load context cannot replace the logger and close the recorder.
 Device-free assertions are identified separately.
 The receipt identifies the slice that owns a typed refusal. A refusal
 remains a failed case even when the device evidence corroborates the unsupported capability.
@@ -1324,6 +1326,11 @@ PASSED:
   artifact carries those files from both passes. A shard's are in its `shard-trx-direct3d11-native-<shard>`
   artifact instead, kept a week ([#1461](https://github.com/APKiwiOrg/KhaozEngine/issues/1461)). Retention is three days. Explicit dumps use the same directory and can be read
   with `dotnet-dump analyze`, `threadpool` and `clrstack -all`.
+
+The Vulkan candidate sync leg retains `vulkan-sync-crash-candidate` for seven days on failure. It
+contains VSTest process diagnostics, any mini crash dumps, and the host's OOM-kill counter before
+and after the suite. A kernel kill can leave no dump, so use the VSTest exit code and the counter
+alongside the existing blame sequence to investigate a missing test host.
 
 [Product CI](../.github/workflows/product-ci.yml) is the inner-loop check for dependency-selected builds and
 headless tests. The native GPU matrix runs in its own workflow.

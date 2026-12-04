@@ -1,6 +1,7 @@
 #pragma once
 
 #include "abi.hpp"
+#include "device_counter_values.hpp"
 
 #include <array>
 #include <atomic>
@@ -11,13 +12,14 @@
 
 namespace khaoz::gpu {
 
-enum class handle_flag : uint16_t {
+enum class handle_flag : uint32_t {
     staging = 1u << 8u,
     mapped = 1u << 9u,
     timestamp_batch_ended = 1u << 12u,
     device_lost = 1u << 13u,
     metal_device = 1u << 14u,
-    native_metal_device = 1u << 15u,
+    counters = 1u << 15u,
+    native_metal_device = 1u << 16u,
 };
 
 inline constexpr uint32_t map_mode_shift = 10;
@@ -29,7 +31,7 @@ struct handle_record {
 
     uint32_t kind() const noexcept { return static_cast<uint32_t>(properties & 0xffu); }
     uint32_t payload() const noexcept { return static_cast<uint32_t>(properties >> 32u); }
-    bool has(handle_flag flag) const noexcept { return (properties & static_cast<uint16_t>(flag)) != 0; }
+    bool has(handle_flag flag) const noexcept { return (properties & static_cast<uint32_t>(flag)) != 0; }
     std::optional<uint32_t> map_mode() const noexcept {
         if (!has(handle_flag::mapped))
             return std::nullopt;
@@ -39,12 +41,21 @@ struct handle_record {
 
 class handle_slots {
   public:
-    khaoz_gpu_handle add(const handle_record& record, std::shared_ptr<void> value) {
+    khaoz_gpu_handle add(const handle_record& record, std::shared_ptr<void> value,
+                         device_counter_values** counters = nullptr) {
+        auto storage = counters != nullptr ? std::make_unique<device_counter_values>() : nullptr;
         const auto index = take_index();
         auto& entry = at(index);
         const auto token = prefix | (uint64_t{++entry.generation} << index_bits) | index;
+        if (counters != nullptr) {
+            if (entry.counters == nullptr)
+                entry.counters = std::move(storage);
+            *counters = entry.counters.get();
+            (*counters)->reset();
+        }
         entry.owner.store(record.owner);
-        entry.properties.store(record.properties);
+        entry.properties.store(record.properties |
+                               (counters != nullptr ? static_cast<uint32_t>(handle_flag::counters) : 0u));
         entry.value = std::move(value);
         entry.token.store(token);
         return token;
@@ -60,12 +71,20 @@ class handle_slots {
         return entry->token.load() == id ? std::optional{record} : std::nullopt;
     }
 
+    std::optional<khaoz_gpu_device_counters> read_counters(khaoz_gpu_handle id) const noexcept {
+        const auto& entry = at(index_of(id));
+        auto result = entry.counters->read();
+        // A reset read synchronizes with slot reuse before the generation check.
+        std::atomic_thread_fence(std::memory_order_acquire);
+        return entry.token.load() == id ? std::optional{result} : std::nullopt;
+    }
+
     std::shared_ptr<void> get(khaoz_gpu_handle id) const { return at(index_of(id)).value; }
 
     std::shared_ptr<void> remove(khaoz_gpu_handle id) noexcept { return recycle(index_of(id)); }
 
     void set_map(khaoz_gpu_handle id, std::optional<uint32_t> mode) noexcept {
-        constexpr auto mapped = static_cast<uint16_t>(handle_flag::mapped);
+        constexpr auto mapped = static_cast<uint32_t>(handle_flag::mapped);
         auto& bits = at(index_of(id)).properties;
         const auto map_bits = mode ? mapped | (uint64_t{*mode} << map_mode_shift) : 0;
         bits.store((bits.load() & ~(map_mode_mask | mapped)) | map_bits);
@@ -100,6 +119,7 @@ class handle_slots {
         std::atomic_uint64_t owner{};
         std::atomic_uint64_t properties{};
         std::shared_ptr<void> value;
+        std::unique_ptr<device_counter_values> counters;
         uint32_t generation{};
         uint32_t next_free{};
     };

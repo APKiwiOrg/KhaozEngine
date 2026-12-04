@@ -3,6 +3,7 @@ khaoz_gpu_device_describe
 khaoz_gpu_device_describe_v2
 khaoz_gpu_device_describe_v3
 khaoz_gpu_device_frame_boundary
+khaoz_gpu_device_read_counters
 khaoz_gpu_device_wait
 khaoz_gpu_device_destroy
 khaoz_gpu_buffer_create

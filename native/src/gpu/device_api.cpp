@@ -7,8 +7,6 @@ using namespace khaoz::gpu;
 
 namespace {
 
-constexpr bool valid_frames_in_flight(uint32_t count) noexcept { return count >= 2 && count <= 16; }
-
 struct device_creation {
     const khaoz_gpu_device_desc& desc;
     uint32_t frames_in_flight;

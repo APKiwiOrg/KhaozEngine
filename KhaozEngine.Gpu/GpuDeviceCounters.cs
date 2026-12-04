@@ -20,20 +20,17 @@ namespace KhaozEngine.Gpu
     /// ABSENT IS NOT ZERO, and <see cref="HasValue"/> is the whole reason this is not a bag of nullable longs.
     /// Zero stalls IS the passing result, so a backend that keeps no counters must not report the same numbers as
     /// a backend that kept them and never stalled. The default value answers false and is what every incumbent
-    /// Veldrid path gave, Veldrid Metal included. The three native backends give a true value instead: D3D11
-    /// every field except the acquire pair, which it passes as zero because a Direct3D 11 present has no acquire
-    /// to wait on, and Vulkan and Metal every field including that pair, using the backend-specific recording
-    /// rules documented below.
+    /// Veldrid path gave, Veldrid Metal included. Native Direct3D 11, both Vulkan providers and Metal report
+    /// populated snapshots. Direct3D 11 reports zero for acquisition because its present has no acquire step.
+    /// Headless Vulkan devices report zero for swapchain acquisitions and frames begun.
     /// </para>
     /// <para>
     /// THE TWO BACKPRESSURE READINGS ARE SEPARATE MEMBERS AND MUST STAY SEPARATE
     /// (https://github.com/APKiwiOrg/KhaozEngine/issues/499). <see cref="BackpressureStallCount"/> is the wait
-    /// that BLOCKED: the CPU reached a ring segment the GPU was still reading, or on the native Vulkan backend a
-    /// command list's own oldest buffer slot still executing, which is one statement about pipeline depth whose
-    /// lever either way is the frames-in-flight count.
+    /// that blocked when the CPU reached a busy ring segment. The managed Vulkan provider also counts waits
+    /// for a command list's oldest pool slot. The frames-in-flight count sizes both rings on that provider.
     /// <see cref="OffTimelineDeferred"/> is a device-level buffer write that met a segment an earlier frame was
-    /// still reading and queued its bytes for that segment's next acquire, which blocks nobody and usually happens
-    /// at load time before any frame exists. A non-zero off-timeline count beside a zero stall count is a specific
+    /// still using and queued its bytes behind that work. A non-zero off-timeline count beside a zero stall count is a specific
     /// diagnosis, namely that the segment count is fine and a caller is writing off-timeline against in-flight
     /// work. Folding them would destroy that reading and make the zero-stall criterion unreachable for a reason
     /// that has nothing to do with pipeline depth.
@@ -124,23 +121,8 @@ namespace KhaozEngine.Gpu
         /// not move across a whole capture window. A non-zero reading says the pipeline is deeper than the
         /// frames-in-flight count allows on that machine, which is a tuning fact rather than a fault.
         /// <para>
-        /// TWO KINDS OF WAIT LAND ON THIS ONE ACCUMULATOR, and the fold is deliberate rather than a widening
-        /// nobody wrote down. The first is the FRAME BOUNDARY meeting a uniform ring segment the GPU had not
-        /// finished reading, which is every backend that keeps a ring. The second is a COMMAND LIST'S <c>Begin</c>
-        /// meeting its own oldest command-buffer slot still executing, which is the native Vulkan backend, where
-        /// one number sizes both the ring segments and each list's pool ring. They are the same statement about
-        /// the same lever, so a consumer reading a non-zero count reaches for the same knob either way and does
-        /// not have to know which half moved. What the fold costs is the ability to tell them apart from here, and
-        /// the backend keeps that breakdown internally for its own tests.
-        /// </para>
-        /// <para>
-        /// THE SECOND MEANING IS VULKAN'S, NOT UNIVERSAL, AND THAT MAKES THE NUMBER SHARPER ELSEWHERE. The native
-        /// Metal backend has no command-buffer pool to wait on at all: an <c>MTLCommandQueue</c> owns that
-        /// allocation and hands out a fresh buffer per recording, so there is no pool to reset and nothing for a
-        /// <c>Begin</c> to meet. Every unit on this counter there is the ring's segment acquire alone, which makes
-        /// a non-zero reading on Metal unambiguously a statement about <c>KE_METAL_FRAMES_IN_FLIGHT</c>, where the
-        /// same number on Vulkan folds two sources and has to be split by that backend's own breakdown before it
-        /// can be read as one.
+        /// The managed Vulkan provider also counts command-list <c>Begin</c> waits for a busy pool slot.
+        /// The C++ Vulkan provider and Metal allocate a command buffer for each recording and count ring stalls here.
         /// </para>
         /// </summary>
         public long BackpressureStallCount { get; }
@@ -151,19 +133,16 @@ namespace KhaozEngine.Gpu
         public double BackpressureStallMs { get; }
 
         /// <summary>
-        /// Device-level buffer writes that met a ring segment an earlier frame was still reading and were QUEUED
-        /// for that segment's next reopen, since device creation. NOT a stall and not part of
-        /// <see cref="BackpressureStallCount"/>: nothing blocks on this path, and the writes it counts are usually
-        /// load-time, before any frame has begun. It carries no duration for the same reason, since a millisecond
-        /// field here would read as "the waits are cheap" rather than as "there are none".
+        /// Device-level buffer writes queued against busy ring segments since device creation, counted per segment.
+        /// The C++ Vulkan provider orders the upload behind earlier GPU work on the queue. That deferral does
+        /// not contribute to <see cref="BackpressureStallCount"/>.
         /// </summary>
         public long OffTimelineDeferred { get; }
 
         /// <summary>
-        /// How many of those queued writes are STILL waiting for their segment to be reopened. A number that keeps
-        /// climbing rather than settling means writes are being queued for a segment nothing ever acquires, which
-        /// on a running device means frames stopped. The backend's own breakdown of how each queued write left the
-        /// queue stays internal to it, because this pair is what a soak acts on.
+        /// Deferred writes still outstanding. The C++ Vulkan provider removes them from the gauge when it
+        /// retires their upload submissions. The managed Vulkan provider removes patches when it applies,
+        /// coalesces or drops them.
         /// </summary>
         public long OffTimelineOutstanding { get; }
 
@@ -174,7 +153,7 @@ namespace KhaozEngine.Gpu
         /// Construction and Present do not pre-acquire the next frame. Metal's <see cref="FramesBegun"/>
         /// separately counts present boundaries, including skipped presents.
         /// <para>
-        /// Vulkan's semaphore path probes with a zero timeout and records only the subsequent blocking call
+        /// Managed Vulkan's semaphore path probes with a zero timeout and records only the subsequent blocking call
         /// when the probe reports not ready. Its explicit CPU-stall path records each stalling acquire.
         /// </para>
         /// <para>

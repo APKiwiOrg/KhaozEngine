@@ -25,16 +25,18 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         var input = _proofEvidence.ReadLive(Selection(view, filter));
         if (!input.IsAvailable || !SweepDomain(input, capsule, pose, displacement)) return default;
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
-        var scratch = new CapsuleSweepProofScratch();
         var observer = ObserveSweepScratchForTests;
+        if (observer is null)
+            return PhysicsProofQueries.SweepCapsuleCertified(input, capsule, pose, displacement, candidates, scratch: null);
+        var scratch = new CapsuleSweepProofScratch();
         try
         {
-            observer?.Invoke(scratch, true);
+            observer(scratch, true);
             return PhysicsProofQueries.SweepCapsuleCertified(input, capsule, pose, displacement, candidates, scratch);
         }
         finally
         {
-            observer?.Invoke(scratch, false);
+            observer(scratch, false);
         }
     }
 

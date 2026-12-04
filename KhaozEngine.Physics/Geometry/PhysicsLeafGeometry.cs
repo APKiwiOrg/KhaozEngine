@@ -35,12 +35,12 @@ internal static class PhysicsLeafGeometry
     }
 
     internal static bool TryTopology(in AdmittedColliderLeaf leaf, in InstalledPoseOperator map,
-        out RepresentedSweepTopology topology)
+        CapsuleSweepProofScratch scratch, out RepresentedSweepTopology topology)
     {
         if (leaf.Represented is BoxShape box &&
             InstalledPoseOperator.Within(box.HalfExtents, RepresentedGeometryTransforms.MaximumLocalMagnitude))
         {
-            topology = new(box.HalfExtents);
+            topology = scratch.PrepareBox(box.HalfExtents);
             return true;
         }
         if (TryCurved(leaf.Represented, out var kind, out float radius, out float half) && radius <= 64f && half <= 64f)

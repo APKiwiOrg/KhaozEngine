@@ -19,7 +19,7 @@ internal sealed class RepresentedSweepTopology
     internal float Radius { get; }
     internal float HalfLength { get; }
     internal bool IsRound => Curved is SupportCurvedShape.Sphere or SupportCurvedShape.Capsule;
-    internal Vector3 Half { get; }
+    internal Vector3 Half { get; private set; }
     internal int VertexCount => _vertices.Length;
     internal int FaceCount => _faces.Length;
     internal int SurfaceCount => _faces.Length;
@@ -28,6 +28,12 @@ internal sealed class RepresentedSweepTopology
 
     internal RepresentedSweepTopology(Vector3 half) : this(CapsuleFeatureTopology.BoxVertices(half), BoxFaces, BoxEdges)
         => Half = half;
+
+    internal void SetBox(Vector3 half)
+    {
+        Half = half;
+        CapsuleFeatureTopology.WriteBoxVertices(half, _vertices);
+    }
 
     internal RepresentedSweepTopology(Vector3[] vertices, int[][] faces, (int A, int B)[] edges, bool isHull = false)
     {

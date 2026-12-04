@@ -7,7 +7,7 @@ internal static partial class PhysicsProofQueries
 {
     internal static CapsuleSweepResult SweepCapsuleCertified(scoped in PhysicsProofInput input,
         in CapsuleQueryDimensions capsule, Pose pose, Vector3 displacement,
-        Span<int> candidates, CapsuleSweepProofScratch scratch)
+        Span<int> candidates, CapsuleSweepProofScratch? scratch)
     {
         if (!input.IsAvailable || !float.IsFinite(capsule.Radius) || capsule.Radius <= 0 ||
             !float.IsFinite(capsule.Length) || capsule.Length < 0 || pose.Orientation != Quaternion.Identity ||
@@ -25,7 +25,7 @@ internal static partial class PhysicsProofQueries
         foreach (int index in candidates[..count])
         {
             ref readonly AdmittedColliderLeaf leaf = ref input.Leaves[index];
-            if (!result.Add(SweepLeaf(leaf, capsule, pose.Position, displacement, input.Filter, ref work, scratch)))
+            if (!result.Add(SweepLeaf(leaf, capsule, pose.Position, displacement, input.Filter, ref work, ref scratch)))
                 return default;
         }
         return result.Publish();
@@ -45,7 +45,7 @@ internal static partial class PhysicsProofQueries
         leaf.Basis is null && leaf.ExactMap is null && leaf.ErrorMetres == 0;
 
     static CapsuleSweepResult SweepLeaf(in AdmittedColliderLeaf leaf, in CapsuleQueryDimensions capsule,
-        Vector3 centre, Vector3 delta, QueryFilter filter, ref CapsuleSweepWork work, CapsuleSweepProofScratch scratch)
+        Vector3 centre, Vector3 delta, QueryFilter filter, ref CapsuleSweepWork work, ref CapsuleSweepProofScratch? scratch)
     {
         float half = capsule.Length * 0.5f;
         const float maximum = CapsuleGeneralSweepPolicy.MaximumErrorMetres;
@@ -53,6 +53,7 @@ internal static partial class PhysicsProofQueries
             return work.Primitive() ? CapsuleBoxSweepProof.Sweep(leaf.Pose.Position, box.HalfExtents, centre,
                 capsule.Radius, half, delta, maximum, CapsuleBoxFractionSweepProof.MaximumCells) : default;
         if (!PhysicsLeafGeometry.TryMap(leaf, out var map)) return default;
+        scratch ??= new CapsuleSweepProofScratch();
         if (leaf.Represented is SnapshotMeshShape mesh)
         {
             var result = new CapsuleSweepProofResult(CapsuleSweepProofResult.Length(delta));
@@ -66,7 +67,7 @@ internal static partial class PhysicsProofQueries
             }
             return result.Publish();
         }
-        if (!PhysicsLeafGeometry.TryTopology(leaf, map, out var solid)) return default;
+        if (!PhysicsLeafGeometry.TryTopology(leaf, map, scratch, out var solid)) return default;
         var represented = new InstalledSweepLeaf(solid, leaf.Pose, map, leaf.Pose, Pose.Identity, leaf.SweepSample, leaf.SweepError, leaf.ErrorMetres);
         return CapsuleLeafSweepProof.SweepLeaf(represented, capsule, centre, delta, ref work, scratch);
     }

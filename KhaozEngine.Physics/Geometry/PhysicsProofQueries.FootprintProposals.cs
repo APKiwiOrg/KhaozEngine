@@ -102,12 +102,12 @@ internal static partial class PhysicsProofQueries
             var dimensions = new CapsuleQueryDimensions(_proposal.Probe.Radius, _proposal.Probe.Length);
             var pose = _proposal.Start.Position;
             var filter = QueryFilter.StaticsOnly with { CullBackFaces = true };
-            var sweep = scratch.ProposalSweep;
-            var stationary = SweepLeaf(leaf, dimensions, pose, Vector3.Zero, filter, ref work, sweep);
+            CapsuleSweepProofScratch? sweep = scratch.ProposalSweep;
+            var stationary = SweepLeaf(leaf, dimensions, pose, Vector3.Zero, filter, ref work, ref sweep);
             if (stationary.Status == CapsuleSweepStatus.Clear) return true;
             if (stationary.Status == CapsuleSweepStatus.Unresolved) return false;
             var inner = new CapsuleQueryDimensions(FloatUlp.Down(dimensions.Radius), dimensions.Length);
-            _invalidStart |= SweepLeaf(leaf, inner, pose, Vector3.Zero, filter, ref work, sweep).Status == CapsuleSweepStatus.Hit;
+            _invalidStart |= SweepLeaf(leaf, inner, pose, Vector3.Zero, filter, ref work, ref sweep).Status == CapsuleSweepStatus.Hit;
             // A same-radius hit alone can only establish closed contact. The forward strata must prove its endpoint.
             needsInitialContact = !_invalidStart;
             return true;

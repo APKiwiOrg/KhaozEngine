@@ -685,8 +685,10 @@ Before publication, the adapter verifies complete identity and placement against
 conservative outward bounds. The owner and exact selected view authenticate the read, including when another
 world or view has the same generation. A lease acquired through a Jolt view authenticates that view for
 proof queries. An owner-issued lease can authenticate its views. Contact samples retain the admitted snapshot
-and selection that produced them. Each sweep owns its proof scratch for the call. Contact scratch is private to
-each reader. Axis-aligned contact faces keep their exact plane coordinate when projecting a witness.
+and selection that produced them. A sweep creates call-scoped scratch when it reaches a candidate that uses the
+general proof. Footprint proposal checks reuse one box topology inside their loaned workspace, updating the
+extents and vertices for each box. Contact scratch is private to each reader.
+Axis-aligned contact faces keep their exact plane coordinate when projecting a witness.
 Mesh contacts retain the source
 topology decision for the life of the installed shape. Admitted meshes update vertices and normals in place and
 recheck the placement when the mesh moves. Readers of the same placement share the validated capture. The sweep

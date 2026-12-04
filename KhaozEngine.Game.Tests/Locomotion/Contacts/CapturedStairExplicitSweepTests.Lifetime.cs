@@ -105,14 +105,14 @@ public sealed partial class CapturedStairExplicitSweepTests
         Assert.Null(result.State.Selection);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CapturedStairWarmAcquisitionRetainsOnlyNamedTokenBytes(bool compound)
+    public static IEnumerable<object[]> WarmAcquisitionLayouts() => PhysicsBackendWorlds.WithBackends([[false], [true]]);
+
+    [Theory, MemberData(nameof(WarmAcquisitionLayouts)), Trait("Category", "PhysicsParity")]
+    public void CapturedStairWarmAcquisitionRetainsOnlyNamedTokenBytes(bool compound, bool candidate)
     {
-        var tokens = ContactLifetimeAllocationTests.Inventory();
+        var tokens = ContactLifetimeAllocationTests.Inventory(candidate);
         long ceiling = tokens.Movement + tokens.Physics + tokens.Pin;
-        using var fixture = Fixture(compound);
+        using var fixture = Fixture(compound, candidate: candidate);
         var input = fixture.StateAtFeet(new(0, 0.5f, -0.25f));
         var cold = fixture.StepTowards(input, Vector2.UnitY, Dt);
         var prime = fixture.StepTowards(input, Vector2.UnitY, Dt);
@@ -128,7 +128,6 @@ public sealed partial class CapturedStairExplicitSweepTests
         Assert.Equal(measured, checkedResult);
         Assert.True(fixture.Producer.Disposed);
         Assert.True(capture.Counts.GroundSubsteps > 0);
-        Assert.Equal(ceiling, bytes);
 
         fixture.RecordBindings = false;
         var acquired = fixture.Producer.Acquire();
@@ -142,8 +141,8 @@ public sealed partial class CapturedStairExplicitSweepTests
         Assert.Equal(borrowedCold, borrowedPrime);
         Assert.Equal(borrowedPrime, borrowed);
         Assert.Equal(measured, borrowed);
-        Assert.Equal(0, borrowedBytes);
         output.WriteLine($"Compound {compound}. Movement/release {tokens.Movement} B, physics {tokens.Physics} B, " +
             $"producer pin {tokens.Pin} B, acquired {bytes} B, borrowed {borrowedBytes} B.");
+        Assert.Equal((ceiling, 0L), (bytes, borrowedBytes));
     }
 }

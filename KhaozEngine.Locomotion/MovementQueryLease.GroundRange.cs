@@ -74,17 +74,9 @@ public sealed partial class MovementQueryLease
         }
         if (!Witness.Scope.ContainsBounds(lower, upper)) return false;
         if (!FlatRangeRoundoff.Fits(lower, upper, Frame.PhysicsOrigin, tuning)) return false;
-        bool obstruction = false;
-        var captured = evidence.CaptureStaticEvidence(_physics, lower, upper, SupportFootprintResult.MaximumElements,
-            (in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> vertices) =>
-            {
-                // Only the selected receiver can certify its own exclusions. Registration metadata alone
-                // cannot establish which faces a caller-supplied view actually selected.
-                obstruction = true;
-                return false;
-            });
+        bool unobstructed = Workspace.GroundRangeUnobstructed(evidence, _physics, lower, upper);
         AssertCurrent();
-        if (captured != PhysicsEvidenceStatus.Complete || obstruction) return false;
+        if (!unobstructed) return false;
 
         // A stationary capsule expanded by the whole horizontal travel and lift encloses every physical body
         // path. Prove strictly dry coverage, including tangency. Wet, uncertain and refused results fall back.

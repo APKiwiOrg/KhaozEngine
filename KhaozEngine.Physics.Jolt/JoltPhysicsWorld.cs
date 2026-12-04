@@ -29,6 +29,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsWorld, IDisposable, IPhys
     private readonly JoltProofWorkspacePool<CapsuleSweepProofScratch> _sweepWorkspaces = new(static () => new());
     private readonly JoltProofWorkspacePool<CapsuleFeatureWorkspace> _featureWorkspaces = new(static () => new());
     private readonly JoltProofWorkspacePool<JoltNeighborhoodWorkspace> _neighborhoodWorkspaces = new(static () => new());
+    private readonly JoltProofWorkspacePool<JoltStaticEvidence> _evidenceWorkspaces = new(static () => new());
 
     private readonly JoltWorldGate _gate = new();
     private bool _disposed;
@@ -195,6 +196,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsWorld, IDisposable, IPhys
         _sweepWorkspaces.Dispose();
         _featureWorkspaces.Dispose();
         _neighborhoodWorkspaces.Dispose();
+        _evidenceWorkspaces.Dispose();
         _statics.Clear();
         _dynamics.Clear();
         _constraints.Clear();

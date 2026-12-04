@@ -686,7 +686,8 @@ conservative outward bounds. The owner and exact selected view authenticate the 
 world or view has the same generation. A lease acquired through a Jolt view authenticates that view for
 proof queries. An owner-issued lease can authenticate its views. Contact samples retain the admitted snapshot
 and selection that produced them. Certified sweeps, contacts, features, neighborhoods and footprints
-borrow private scratch from the owning world for the duration of the query. Each reader thread retains
+borrow private scratch from the owning world for the duration of the query. Static evidence also stages
+its complete payload in borrowed scratch before visiting any faces. Each reader thread retains
 one workspace per nesting depth, up to four per query family. Deeper calls use temporary storage.
 Nested and simultaneous calls have separate loans. When a sweep first needs general
 geometry, its workspace provisions the topology and exact predicate buffers it uses. Footprint proposal

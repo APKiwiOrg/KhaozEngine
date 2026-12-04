@@ -222,9 +222,23 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
         var status = input.Collect(bounds, candidates, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return status;
-        status = JoltStaticEvidence.Capture(input.Leaves, candidates[..count], bounds, maximumFeatures, visitor);
-        lease.AssertCurrent();
-        return status;
+        if (count == 0)
+        {
+            lease.AssertCurrent();
+            return status;
+        }
+        var workspace = _evidenceWorkspaces.Rent();
+        try
+        {
+            status = workspace.Capture(input.Leaves, candidates[..count], bounds, maximumFeatures, visitor);
+            lease.AssertCurrent();
+            return status;
+        }
+        finally
+        {
+            try { workspace.Clear(); }
+            finally { _evidenceWorkspaces.Return(workspace); }
+        }
     }
 
     public PhysicsEvidenceStatus RaycastStaticEvidence(IPhysicsQueryLease lease, Vector3 origin, Vector3 direction,

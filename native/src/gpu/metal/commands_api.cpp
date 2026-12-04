@@ -55,15 +55,12 @@ khaoz_status khaoz::metal::legacy::commands_update_buffer(khaoz_gpu_handle owner
         if (length == 0)
             return;
         require_range(target->logical_size, {offset, length}, id);
-        const buffer_use use{id, target, {uint64_t{target->stride} * work.segment + offset, length}};
-        if (target->stride != 0) {
-            device.write(use, data);
-            return;
+        buffer_use transfer{id, target, {uint64_t{target->stride} * work.segment + offset, length}};
+        const bool partial_uniform = target->stride != 0 && (offset % 4 != 0 || length % 4 != 0);
+        if (target->stride == 0) {
+            require_aligned({id, offset});
+            transfer.window.length = round_up(length, 4);
         }
-
-        require_aligned({id, offset});
-        buffer_use transfer = use;
-        transfer.window.length = round_up(length, 4);
         {
             std::lock_guard lock(device.state());
             require_gpu_access(transfer);
@@ -76,7 +73,10 @@ khaoz_status khaoz::metal::legacy::commands_update_buffer(khaoz_gpu_handle owner
         std::memset(destination + length, 0, transfer.window.length - length);
         work.uses.reserve(work.uses.size() + 1);
         device.route().require_live();
-        work.copy(*upload.get(), 0, *target->storage.get(), transfer.window);
+        if (partial_uniform)
+            device.partial_uniform_upload().encode(device, work, *upload.get(), transfer);
+        else
+            work.copy(*upload.get(), 0, *target->storage.get(), transfer.window);
         work.uses.push_back(std::move(transfer));
     });
 }
@@ -165,10 +165,12 @@ khaoz_status khaoz::metal::legacy::fence_signaled(khaoz_gpu_handle owner, khaoz_
         if (!device)
             return;
         const device_activity::lease active(device->activity());
-        if (!active || device->route().lost()) {
+        if (device->route().lost() || !device->route().enabled()) {
             result = 1;
             return;
         }
+        if (!active)
+            return;
         const auto completion = registry().try_get<fence>(owner, id, KHAOZ_GPU_KIND_FENCE);
         if (!completion)
             return;

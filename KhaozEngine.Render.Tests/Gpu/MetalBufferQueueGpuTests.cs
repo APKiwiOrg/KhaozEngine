@@ -1,7 +1,9 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -77,6 +79,37 @@ public sealed class MetalBufferQueueGpuTests
         Assert.Equal((57UL, (uint)sizeof(uint)), (tag, written));
         Assert.Equal(0x867023acu, MemoryMarshal.Read<uint>(result));
         Assert.Equal(0xa5a5a5a5u, MemoryMarshal.Read<uint>(result.AsSpan(sizeof(uint))));
+    }
+
+    [MetalCandidateFact]
+    public async Task A_fence_stays_pending_during_healthy_device_disposal()
+    {
+        using var context = GpuDeviceContext.CreateHeadless();
+        var device = Assert.IsType<CppMetalDevice>(context.GpuDevice);
+        using var fence = device.Factory.CreateFence();
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closing = Task.Run(() => device.Dispose(() =>
+        {
+            entered.SetResult();
+            release.Wait();
+        }));
+
+        bool duringTeardown;
+        try
+        {
+            await await Task.WhenAny(entered.Task, closing);
+            Assert.Throws<ObjectDisposedException>(() => device.Factory.CreateFence());
+            duringTeardown = fence.Signaled;
+        }
+        finally
+        {
+            release.Set();
+            await closing;
+        }
+
+        Assert.False(duringTeardown);
+        Assert.True(fence.Signaled);
     }
 
     [GpuFact]

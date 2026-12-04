@@ -68,7 +68,7 @@ void device::submit(command_list& list, khaoz_gpu_handle owner, std::span<const 
         pending_.push_back(item);
         work = std::move(list.work);
         item->uses = std::move(work->uses);
-        segment_owner_[work->segment] = item;
+        segment_owner_[work->segment] = item->value;
     }
 
     const auto cancel_on_loss = [&] {
@@ -76,7 +76,7 @@ void device::submit(command_list& list, khaoz_gpu_handle owner, std::span<const 
             return false;
         const std::lock_guard lock(state_);
         pending_.pop_back();
-        segment_owner_[work->segment].reset();
+        segment_owner_[work->segment] = 0;
         return true;
     };
     if (cancel_on_loss())
@@ -156,7 +156,13 @@ uint32_t device::claim_segment() {
     std::unique_lock lock(state_);
     const auto segment = next_segment_;
     next_segment_ = (next_segment_ + 1) % frames_in_flight_;
-    while ((previous = segment_owner_[segment].lock()) && !previous->completion->ready()) {
+    // Segment admission and patch replay share the contiguous completion cutoff.
+    while (segment_owner_[segment] > completed_value()) {
+        if (segment_owner_[segment] > submitted_) {
+            submit_available_.wait(lock, [this] { return !submitting_; });
+            continue;
+        }
+        previous = *std::ranges::find_if(pending_, [this](const auto& item) { return item->value > completed_; });
         lock.unlock();
         wait_for(previous);
         previous.reset();

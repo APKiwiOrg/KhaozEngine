@@ -3,6 +3,7 @@
 #include "gpu/backend_device.hpp"
 #include "recording.hpp"
 #include "timeline.hpp"
+#include "uniform_upload.hpp"
 
 #include <condition_variable>
 #include <list>
@@ -37,6 +38,7 @@ class device final : public gpu::backend_device {
     device_activity& activity() noexcept { return activity_; }
     completion_route& route() const noexcept { return *completion_; }
     std::mutex& state() noexcept { return state_; }
+    uniform_upload& partial_uniform_upload() noexcept { return uniform_upload_; }
 
     uint32_t claim_segment();
     uint32_t current_segment() const noexcept { return current_segment_; }
@@ -47,6 +49,7 @@ class device final : public gpu::backend_device {
     void submit(command_list& list, khaoz_gpu_handle owner, std::span<const khaoz_gpu_handle> fence_ids);
     void write(const buffer_use& use, const void* data);
     void write_all(khaoz_gpu_handle owner, const buffer_use& use, const void* data);
+    void unmap_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle id);
     void release_child(khaoz_gpu_handle owner, khaoz_gpu_handle id);
 
   private:
@@ -73,6 +76,7 @@ class device final : public gpu::backend_device {
     const uint32_t frames_in_flight_;
     NS::SharedPtr<MTL::Device> device_;
     NS::SharedPtr<MTL::CommandQueue> queue_;
+    uniform_upload uniform_upload_;
     std::shared_ptr<command_slots> slots_ = std::make_shared<command_slots>();
     khaoz_gpu_device_info_v3 info_{};
 
@@ -86,7 +90,7 @@ class device final : public gpu::backend_device {
     uint64_t completed_{};
     uint32_t next_segment_{1 % frames_in_flight_};
     uint32_t current_segment_{};
-    std::array<std::weak_ptr<submission>, max_segments> segment_owner_{};
+    std::array<uint64_t, max_segments> segment_owner_{};
     std::list<uniform_patch> patches_;
 };
 

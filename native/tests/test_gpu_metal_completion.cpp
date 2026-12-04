@@ -27,13 +27,14 @@ namespace {
 
 class metal_completion_fixture {
   public:
-    metal_completion_fixture() {
+    explicit metal_completion_fixture(uint32_t depth = 0) {
         khaoz_gpu_device_diagnostic_desc request{};
         request.size = sizeof(request);
         request.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
         request.legacy.size = sizeof(request.legacy);
         request.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
         request.backend = abi_u32(KHAOZ_GPU_BACKEND_METAL);
+        request.frames_in_flight = depth;
         ok(khaoz_gpu_device_create_v2(&request, &owner, nullptr));
         ok(khaoz_gpu_commands_create(owner, &commands, nullptr));
         ok(khaoz_gpu_fence_create(owner, &fence, nullptr));
@@ -194,17 +195,177 @@ TEST_SUITE("GpuMetal") {
         });
         dispatch_semaphore_wait(entered_or_closed, DISPATCH_TIME_FOREVER);
         const bool waited_for_the_gpu = completion_wait_test_access::was_observed(*submitted->completion);
+        uint32_t signaled{1};
+        const auto poll = khaoz_gpu_fence_signaled(owner, device.fence, &signaled, nullptr);
         gate.release();
         const auto status = closing.get();
         dispatch_release(entered_or_closed);
         ok(status);
         REQUIRE(waited_for_the_gpu);
+        ok(poll);
+        CHECK(signaled == 0);
         uint32_t actual{};
         std::memcpy(&actual, storage->contents, sizeof(actual));
         CHECK(actual == payload);
         khaoz_gpu_refusal refusal{};
         CHECK(khaoz_gpu_resource_destroy(owner, staging, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
         CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_STALE));
+    }
+
+    TEST_CASE("MetalWrappedUniformReplaysDeferredWritesAfterUnmap") {
+        const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+        metal_completion_fixture device(2);
+        const auto owner = device.owner;
+        const auto candidate = device_for(owner);
+        shared_event_gate gate(candidate->adapter());
+        constexpr uint32_t initial = 0xd753a620;
+        constexpr uint32_t updated = 0x7a08f125;
+        khaoz_gpu_handle uniform{};
+        khaoz_gpu_handle staging{};
+        khaoz_gpu_handle wrap{};
+        const khaoz_gpu_buffer_desc uniform_desc{sizeof(uniform_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, sizeof(initial),
+                                                 abi_u32(KHAOZ_GPU_BUFFER_UNIFORM)};
+        const khaoz_gpu_buffer_desc staging_desc{sizeof(staging_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, sizeof(initial),
+                                                 abi_u32(KHAOZ_GPU_BUFFER_STAGING)};
+        ok(khaoz_gpu_buffer_create(owner, &uniform_desc, &uniform, nullptr));
+        ok(khaoz_gpu_buffer_create(owner, &staging_desc, &staging, nullptr));
+        ok(khaoz_gpu_commands_create(owner, &wrap, nullptr));
+        const auto buffer = buffer_for(owner, uniform);
+        ok(khaoz_gpu_buffer_update(owner, uniform, 0, &initial, sizeof(initial), nullptr));
+
+        device.begin();
+        const auto list = list_for(owner, device.commands);
+        list->work->commands->encodeWait(gate.event.get(), 1);
+        const byte_range held_window{buffer->stride, sizeof(initial)};
+        ok(khaoz_gpu_commands_copy_buffer(owner, device.commands, uniform, 0, staging, 0, sizeof(initial), nullptr));
+        device.end();
+        device.submit();
+
+        std::shared_ptr<submission> submitted;
+        {
+            const std::lock_guard lock(candidate->state());
+            submitted = candidate->conflicting_work({uniform, buffer, held_window});
+        }
+        REQUIRE(submitted != nullptr);
+        auto entered_or_mapped = dispatch_semaphore_create(0);
+        completion_wait_test_access::observe(*submitted->completion, entered_or_mapped);
+        void* mapped{};
+        auto mapping = std::async(std::launch::async, [&] {
+            const auto status = khaoz_gpu_buffer_map(owner, uniform, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, nullptr);
+            dispatch_semaphore_signal(entered_or_mapped);
+            return status;
+        });
+        dispatch_semaphore_wait(entered_or_mapped, DISPATCH_TIME_FOREVER);
+        const bool reserved_before_waiting = completion_wait_test_access::was_observed(*submitted->completion);
+        const auto rotate = khaoz_gpu_commands_begin(owner, wrap, nullptr);
+        const auto update = khaoz_gpu_buffer_update(owner, uniform, 0, &updated, sizeof(updated), nullptr);
+        gate.release();
+        const auto map_status = mapping.get();
+        dispatch_release(entered_or_mapped);
+        REQUIRE(reserved_before_waiting);
+        ok(rotate);
+        ok(update);
+        ok(map_status);
+        REQUIRE(mapped != nullptr);
+        ok(khaoz_gpu_commands_end(owner, wrap, nullptr));
+        ok(khaoz_gpu_commands_begin(owner, wrap, nullptr));
+
+        CHECK(*static_cast<const uint32_t*>(mapped) == initial);
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_commands_copy_buffer(owner, wrap, uniform, 0, staging, 0, sizeof(initial), &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_USED_WHILE_MAPPED));
+        CHECK(refusal.subject == uniform);
+        ok(khaoz_gpu_buffer_unmap(owner, uniform, nullptr));
+        ok(khaoz_gpu_commands_copy_buffer(owner, wrap, uniform, 0, staging, 0, sizeof(updated), nullptr));
+        ok(khaoz_gpu_commands_end(owner, wrap, nullptr));
+        ok(khaoz_gpu_fence_reset(owner, device.fence, nullptr));
+        ok(khaoz_gpu_submit(owner, wrap, &device.fence, 1, nullptr));
+        uint32_t complete{};
+        ok(khaoz_gpu_device_wait(owner, forever, &complete, nullptr));
+        REQUIRE(complete == 1);
+        uint32_t actual{};
+        ok(khaoz_gpu_buffer_try_read(owner, staging, device.fence, 0, &actual, sizeof(actual), &complete, nullptr));
+        REQUIRE(complete == 1);
+        CHECK(actual == updated);
+    }
+
+    TEST_CASE("MetalWrappedUniformWaitsForAnEarlierCompletionReceipt") {
+        const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+        metal_completion_fixture device(2);
+        const auto owner = device.owner;
+        const auto candidate = device_for(owner);
+        shared_event_gate gate(candidate->adapter());
+        khaoz_gpu_handle uniform{};
+        khaoz_gpu_handle staging{};
+        khaoz_gpu_handle copy{};
+        khaoz_gpu_handle wrap{};
+        const khaoz_gpu_buffer_desc uniform_desc{sizeof(uniform_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 4,
+                                                 abi_u32(KHAOZ_GPU_BUFFER_UNIFORM)};
+        const khaoz_gpu_buffer_desc staging_desc{sizeof(staging_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 8,
+                                                 abi_u32(KHAOZ_GPU_BUFFER_STAGING)};
+        ok(khaoz_gpu_buffer_create(owner, &uniform_desc, &uniform, nullptr));
+        ok(khaoz_gpu_buffer_create(owner, &staging_desc, &staging, nullptr));
+        ok(khaoz_gpu_commands_create(owner, &copy, nullptr));
+        ok(khaoz_gpu_commands_create(owner, &wrap, nullptr));
+        const auto bytes = buffer_for(owner, staging);
+        constexpr uint32_t initial = 0x72fa731a;
+        constexpr uint32_t updated = 0x5fb805ec;
+        ok(khaoz_gpu_buffer_update(owner, uniform, 0, &initial, sizeof(initial), nullptr));
+
+        device.begin();
+        list_for(owner, device.commands)->work->commands->encodeWait(gate.event.get(), 1);
+        ok(khaoz_gpu_commands_update_buffer(owner, device.commands, staging, 0, &initial, sizeof(initial), nullptr));
+        device.end();
+        ok(khaoz_gpu_commands_begin(owner, copy, nullptr));
+        ok(khaoz_gpu_commands_copy_buffer(owner, copy, uniform, 0, staging, 4, 4, nullptr));
+        ok(khaoz_gpu_commands_end(owner, copy, nullptr));
+        ok(khaoz_gpu_commands_begin(owner, wrap, nullptr));
+        ok(khaoz_gpu_commands_end(owner, wrap, nullptr));
+        device.submit();
+        ok(khaoz_gpu_submit(owner, copy, nullptr, 0, nullptr));
+
+        auto delayed = std::make_shared<completion_signal>();
+        std::shared_ptr<completion_signal> later;
+        {
+            const std::lock_guard lock(candidate->state());
+            const auto predecessor = candidate->conflicting_work({staging, bytes, {0, 4}});
+            const auto successor = candidate->conflicting_work({staging, bytes, {4, 4}});
+            REQUIRE(predecessor != nullptr);
+            REQUIRE(successor != nullptr);
+            predecessor->completion = delayed;
+            later = successor->completion;
+        }
+        const auto update = khaoz_gpu_buffer_update(owner, uniform, 0, &updated, sizeof(updated), nullptr);
+        gate.release();
+        const bool successor_completed = later->wait(DISPATCH_TIME_FOREVER);
+
+        auto entered_or_claimed = dispatch_semaphore_create(0);
+        completion_wait_test_access::observe(*delayed, entered_or_claimed);
+        auto claim = std::async(std::launch::async, [&] {
+            const auto status = khaoz_gpu_commands_begin(owner, wrap, nullptr);
+            dispatch_semaphore_signal(entered_or_claimed);
+            return status;
+        });
+        dispatch_semaphore_wait(entered_or_claimed, DISPATCH_TIME_FOREVER);
+        delayed->signal();
+        const auto claim_status = claim.get();
+        dispatch_release(entered_or_claimed);
+        ok(update);
+        REQUIRE(successor_completed);
+        ok(claim_status);
+
+        ok(khaoz_gpu_commands_copy_buffer(owner, wrap, uniform, 0, staging, 0, 4, nullptr));
+        ok(khaoz_gpu_commands_end(owner, wrap, nullptr));
+        ok(khaoz_gpu_fence_reset(owner, device.fence, nullptr));
+        ok(khaoz_gpu_submit(owner, wrap, &device.fence, 1, nullptr));
+        uint32_t complete{};
+        ok(khaoz_gpu_device_wait(owner, forever, &complete, nullptr));
+        REQUIRE(complete == 1);
+        uint32_t actual{};
+        ok(khaoz_gpu_buffer_try_read(owner, staging, device.fence, 0, &actual, sizeof(actual), &complete, nullptr));
+        REQUIRE(complete == 1);
+        CHECK(actual == updated);
     }
 
     TEST_CASE("MetalLossLatchesTheFirstFaultAndRevokesSubmission") {

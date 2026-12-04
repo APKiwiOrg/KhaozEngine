@@ -16,6 +16,7 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
 {
     readonly object _lifetime = new();
     ulong _handle;
+    bool _fencePollTerminal;
     GpuDeviceDiagnostics _diagnostics;
 
     internal CppMetalDevice(ulong handle)
@@ -52,6 +53,7 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
 
     internal ulong Identity { get; }
     internal ulong HandleOrZero => Volatile.Read(ref _handle);
+    internal bool FencePollTerminal => Volatile.Read(ref _fencePollTerminal);
 
     internal ulong RequireHandle()
     {
@@ -131,20 +133,28 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
         }
     }
 
-    public void Dispose()
+    public void Dispose() => Dispose(null);
+
+    internal void Dispose(Action? beforeDestroy)
     {
         lock (_lifetime)
         {
             ulong handle = Interlocked.Exchange(ref _handle, 0);
             if (handle == 0) return;
-            khaoz_gpu_refusal refusal;
-            int status = khaoz_gpu_device_destroy(handle, &refusal);
-            if (IsLost(in refusal))
-                _diagnostics = new(_diagnostics.SoftwareAdapter, LossDescription(in refusal));
-            else if (status != 0)
+            try
             {
-                Volatile.Write(ref _handle, handle);
-                Check(status, in refusal, nameof(Dispose));
+                beforeDestroy?.Invoke();
+                khaoz_gpu_refusal refusal;
+                int status = khaoz_gpu_device_destroy(handle, &refusal);
+                bool lost = IsLost(in refusal);
+                if (!lost) Check(status, in refusal, nameof(Dispose));
+                Volatile.Write(ref _fencePollTerminal, true);
+                if (lost) _diagnostics = new(_diagnostics.SoftwareAdapter, LossDescription(in refusal));
+            }
+            catch
+            {
+                if (!FencePollTerminal) Volatile.Write(ref _handle, handle);
+                throw;
             }
         }
     }

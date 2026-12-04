@@ -192,13 +192,14 @@ if(BUILD_TESTING)
         target_include_directories(khaoz_native_tests SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalHeldCopyDoesNotBlockCompletionProbesOrFenceReset
             MetalCompletionProbesDeclineAnOccupiedStateGate MetalLossLatchesTheFirstFaultAndRevokesSubmission
-            MetalTeardownDrainsTheHeldCommitBeforeRevokingChildren)
+            MetalTeardownDrainsTheHeldCommitBeforeRevokingChildren MetalWrappedUniformReplaysDeferredWritesAfterUnmap
+            MetalWrappedUniformWaitsForAnEarlierCompletionReceipt)
             khaoz_add_doctest("gpu.Metal.${case}" 1
                 --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")
         endforeach()
         foreach(case MetalBufferBlitReadsBackInSubmitOrder MetalRecordingAndFenceRefusals
             MetalStagingLeaseAndReadAdmission MetalDrainAndLateChildRelease MetalUniformCopiesUseCapturedSegments
-            MetalQueueCapacityRefusesAnotherUnsubmittedBuffer
+            MetalQueueCapacityRefusesAnotherUnsubmittedBuffer MetalUniformUpdatesAndCopiesFollowListOrder
             MetalDeviceOpensHeadlesslyWithOnlyImplementedCapabilities MetalLegacyRoutesRefuseUnsupportedOperations
             MetalDeviceRefusesFrozenDiagnosticRequests MetalDeviceRefusesPerDeviceValidation
             MetalDeviceRefusesAnAdapterSelectorWithoutCallingIt)

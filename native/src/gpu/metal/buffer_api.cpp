@@ -118,15 +118,7 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
 }
 
 khaoz_status khaoz::metal::legacy::buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device) {
-        const auto target = buffer_for(owner, id);
-        const std::lock_guard lock(device.state());
-        registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER);
-        if (target->map) {
-            target->map.reset();
-            registry().set_map(id, std::nullopt);
-        }
-    }, false);
+    return with_device(owner, refusal, [&](auto& device) { device.unmap_buffer(owner, id); }, false);
 }
 
 khaoz_status khaoz::metal::legacy::buffer_try_read(khaoz_gpu_handle owner, khaoz_gpu_handle id,
@@ -266,6 +258,21 @@ void device::apply_patches(uint32_t segment, std::list<uniform_patch>& applied) 
         std::memcpy(use.target->contents + use.window.offset, it->bytes.data(), it->bytes.size());
         applied.splice(applied.end(), patches_, it++);
     }
+}
+
+void device::unmap_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
+    const auto target = buffer_for(owner, id);
+    std::list<uniform_patch> applied;
+    const std::lock_guard lock(state_);
+    gpu::registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER);
+    if (!target->map)
+        return;
+
+    const auto offset = target->map->window.offset;
+    target->map.reset();
+    gpu::registry().set_map(id, std::nullopt);
+    if (target->stride != 0 && !route().lost())
+        apply_patches(static_cast<uint32_t>(offset / target->stride), applied);
 }
 
 void device::release_child(khaoz_gpu_handle owner, khaoz_gpu_handle id) {

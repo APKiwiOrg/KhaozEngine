@@ -129,6 +129,7 @@ void device::close(khaoz_gpu_handle owner) {
     children.clear();
     patches_.clear();
     pending_.clear();
+    uniform_upload_.reset();
     queue_.reset();
     device_.reset();
     route().require_live();

@@ -3,6 +3,7 @@ using System.Threading;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalCall;
 using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
@@ -83,13 +84,14 @@ internal sealed unsafe class CppMetalFence(CppMetalDevice owner, ulong handle)
     {
         get
         {
-            ulong device = Owner.HandleOrZero;
             ulong fence = HandleOrZero;
-            if (device == 0 || fence == 0) return true;
+            if (Owner.FencePollTerminal || fence == 0) return true;
             khaoz_gpu_refusal refusal;
             uint signaled;
-            int status = khaoz_gpu_fence_signaled(device, fence, &signaled, &refusal);
-            if (Owner.HandleOrZero == 0) return true;
+            int status = khaoz_gpu_fence_signaled(Owner.Identity, fence, &signaled, &refusal);
+            if (Owner.FencePollTerminal) return true;
+            // Native tokens can be revoked before Dispose publishes the terminal state.
+            if (Owner.HandleOrZero == 0 && refusal.reason == (uint)KHAOZ_GPU_REASON_STALE) return false;
             Check(status, in refusal, nameof(Signaled), kind: "fence");
             return signaled != 0;
         }

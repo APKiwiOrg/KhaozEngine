@@ -213,12 +213,17 @@ creation. The family number is decimal. The diagnostic names are `MetalDeviceCla
 are borrowed for each callback, and callback delivery happens outside the device registry lock.
 `khaoz_gpu_device_describe_v3` reports the adapter name and completion-fence support.
 Command lists open fresh command buffers, record Shared-buffer copies and uploads, and commit in submission
-order. Begin refuses when the queue's command-buffer slots are occupied so an unsubmitted recording
-cannot keep another Begin parked in Metal during teardown. Each fence targets one commit on the queue. Reset clears the target while the earlier work can still
-complete. A finite idle wait caps GPU waiting and declines admission when the queue or registry gate is busy.
-Ordinary read maps drain submitted work. Fenced buffer reads copy only after completion, keeping the destination
-unchanged when the fence or the source window is busy. Close drains committed work and revokes the device and
-child tokens. A command-buffer error latches device loss and stops admission of further driver work.
+order. Recorded uniform uploads snapshot the caller's bytes and write the list's captured segment in command
+order. Aligned writes use a blit, and partial words use a private byte-copy kernel. Begin refuses when the
+queue's command-buffer slots are occupied so an unsubmitted recording cannot keep another Begin parked in
+Metal during teardown. Each fence targets one commit on the queue. Reset clears the target while the earlier
+work can still complete. A finite idle wait caps GPU waiting and declines admission when the queue or registry
+gate is busy.
+Ordinary read maps drain submitted work. A uniform segment claim waits through the last submission using the
+segment before replaying deferred device writes. Replay skips mapped bytes and resumes when that map closes.
+Fenced buffer reads copy only after completion, keeping the destination unchanged when the fence or the source
+window is busy. Close keeps probes pending during a healthy drain, then revokes the device and child tokens.
+A command-buffer error latches device loss and stops admission of further driver work.
 Texture, graphics, compute, timestamp and pipeline diagnostic operations return typed refusals.
 The other RIDs report Metal unavailable. Legacy device creation selects Vulkan, and device-scoped
 operations route by the token's owner.

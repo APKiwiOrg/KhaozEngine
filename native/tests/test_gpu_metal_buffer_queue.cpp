@@ -1,6 +1,7 @@
 #include "gpu_test_device.hpp"
 
 #include <array>
+#include <bit>
 #include <future>
 
 using namespace khaoz::gpu;
@@ -135,6 +136,47 @@ TEST_SUITE("GpuMetal") {
         REQUIRE(complete == 1);
         CHECK(actual[0] == first_value);
         CHECK(actual[1] == second_value);
+    }
+
+    TEST_CASE("MetalUniformUpdatesAndCopiesFollowListOrder") {
+        metal_queue_fixture device;
+        const auto owner = device.owner;
+        const auto uniform = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_UNIFORM));
+        const auto staging = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STAGING));
+        const auto commands = device.list();
+        const auto fence = device.fence();
+        const std::array<uint8_t, 4> initial{0x93, 0x24, 0xe7, 0x1b};
+        std::array<uint8_t, 4> first{0xc1, 0x9a, 0x7e, 0x45};
+        std::array<uint8_t, 4> second{0x5a, 0xf1, 0x13, 0x60};
+        uint32_t offset = 0;
+        uint32_t length = 4;
+        SUBCASE("Whole words") {}
+        SUBCASE("Unaligned bytes preserve their neighbors") {
+            offset = 1;
+            length = 2;
+            first.front() = second.front() = initial.front();
+            first.back() = second.back() = initial.back();
+        }
+
+        ok(khaoz_gpu_buffer_update(owner, uniform, 0, initial.data(), initial.size(), nullptr));
+        ok(khaoz_gpu_commands_begin(owner, commands, nullptr));
+        auto data = first;
+        ok(khaoz_gpu_commands_update_buffer(owner, commands, uniform, offset, data.data() + offset, length, nullptr));
+        ok(khaoz_gpu_commands_copy_buffer(owner, commands, uniform, 0, staging, 0, first.size(), nullptr));
+        data = second;
+        ok(khaoz_gpu_commands_update_buffer(owner, commands, uniform, offset, data.data() + offset, length, nullptr));
+        ok(khaoz_gpu_commands_copy_buffer(owner, commands, uniform, 0, staging, first.size(), second.size(), nullptr));
+        data.fill(0xff);
+        ok(khaoz_gpu_commands_end(owner, commands, nullptr));
+        ok(khaoz_gpu_submit(owner, commands, &fence, 1, nullptr));
+        device.wait();
+
+        std::array<std::array<uint8_t, 4>, 2> actual{};
+        uint32_t complete{};
+        ok(khaoz_gpu_buffer_try_read(owner, staging, fence, 0, actual.data(), sizeof(actual), &complete, nullptr));
+        REQUIRE(complete == 1);
+        CHECK(std::bit_cast<uint32_t>(actual[0]) == std::bit_cast<uint32_t>(first));
+        CHECK(std::bit_cast<uint32_t>(actual[1]) == std::bit_cast<uint32_t>(second));
     }
 
     TEST_CASE("MetalQueueCapacityRefusesAnotherUnsubmittedBuffer") {

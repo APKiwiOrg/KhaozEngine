@@ -1,4 +1,5 @@
 #include "dispatch.hpp"
+#include "gpu/legacy_vulkan.hpp"
 #include "pipeline_diagnostic_json.hpp"
 
 #include <optional>
@@ -88,15 +89,16 @@ khaoz_status create_pipeline(khaoz_gpu_handle owner, const khaoz_gpu_graphics_pi
 
 } // namespace
 
-khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create(khaoz_gpu_handle owner,
-                                                           const khaoz_gpu_graphics_pipeline_desc* desc,
-                                                           khaoz_gpu_handle* pipeline, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::graphics_pipeline_create(khaoz_gpu_handle owner,
+                                                             const khaoz_gpu_graphics_pipeline_desc* desc,
+                                                             khaoz_gpu_handle* pipeline, khaoz_gpu_refusal* refusal) {
     return create_pipeline(owner, desc, std::nullopt, pipeline, refusal);
 }
 
-khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create_v2(khaoz_gpu_handle owner,
-                                                              const khaoz_gpu_graphics_pipeline_desc* desc,
-                                                              const khaoz_gpu_pipeline_witness_desc* witness,
-                                                              khaoz_gpu_handle* pipeline, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::graphics_pipeline_create_v2(khaoz_gpu_handle owner,
+                                                                const khaoz_gpu_graphics_pipeline_desc* desc,
+                                                                const khaoz_gpu_pipeline_witness_desc* witness,
+                                                                khaoz_gpu_handle* pipeline,
+                                                                khaoz_gpu_refusal* refusal) {
     return create_pipeline(owner, desc, std::optional{witness}, pipeline, refusal);
 }

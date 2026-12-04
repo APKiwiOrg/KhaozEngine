@@ -98,6 +98,14 @@ class backend_device {
     backend_device& operator=(const backend_device&) = delete;
 };
 
+inline khaoz_gpu_handle handles::add_device(const std::shared_ptr<backend_device>& device,
+                                            device_counter_values** counters) {
+    const auto backend_flag =
+        device->backend() == backend_kind::metal ? static_cast<uint16_t>(handle_flag::metal_device) : 0u;
+    std::lock_guard lock(mutex_);
+    return slots_.add({0, abi_u32(KHAOZ_GPU_KIND_DEVICE) | backend_flag}, device, counters);
+}
+
 inline auto backend_for(khaoz_gpu_handle owner) {
     auto backend = registry().get<backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE);
     backend->require_call(owner);

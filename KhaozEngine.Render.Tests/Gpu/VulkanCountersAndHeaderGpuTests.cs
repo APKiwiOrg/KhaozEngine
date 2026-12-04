@@ -15,10 +15,10 @@ namespace KhaozEngine.Tests.Gpu
     /// (https://github.com/APKiwiOrg/KhaozEngine/issues/528).
     ///
     /// <para><b>THE FILL WAS BUILT BY THE ROWS THAT OWN THE SUBSYSTEMS, AND THIS IS WHERE IT IS CHECKED.</b> Each
-    /// field is a reading taken off the subsystem that owns it: the drain pair off the timeline (row 5), the
-    /// backpressure pair off the accumulator both the command lists and the uniform ring stall into (rows 7 and
-    /// 8), the off-timeline pair off the ring's pending patches (row 8), and <c>FramesBegun</c> with the acquire
-    /// pair off the present boundary (row 17). Each of those rows tests its own accumulator where it can provoke
+    /// field comes from its owning subsystem. Both providers measure timeline drains and uniform-ring stalls.
+    /// The managed provider also counts command-list pool stalls. Managed Vulkan tracks pending ring patches
+    /// and C++ Vulkan tracks deferred queue uploads. The swapchain boundary provides <c>FramesBegun</c> and the
+    /// acquire pair. The subsystem tests exercise each accumulator where they can provoke
     /// the wait deterministically, so what this row adds is narrower and worth stating exactly rather than
     /// generously: <c>HasValue</c> is true on a real device, the three present-boundary fields read zero,
     /// deferred bounds outstanding, nothing is negative, the projection carries the nine expected channel NAMES,

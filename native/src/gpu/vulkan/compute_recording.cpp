@@ -60,14 +60,17 @@ void recording::dispatch_compute(const gpu::dispatch_groups& groups, uint32_t fr
     const auto active = std::span(compute_sets_).first(count);
     const auto alignment = owner_.physical.properties.limits.minUniformBufferOffsetAlignment;
     size_t total_offsets{};
+    bool uses_uniforms{};
     for (uint32_t slot = 0; slot < count; ++slot) {
         const auto& bound = active[slot];
         const auto& expected = *layout.sets[slot];
         if (bound.set == nullptr && expected.bindings.empty())
             continue;
         require_set_layout(bound, expected, slot);
+        const auto uniforms = expected.dynamic_uniform_count();
+        uses_uniforms = uses_uniforms || uniforms != 0;
         if (needs_bind(bound, frame))
-            total_offsets += expected.dynamic_uniform_count();
+            total_offsets += uniforms;
         for (uint32_t index = 0; index < bound.set->resources.size(); ++index) {
             if (expected.bindings[index].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC) {
                 (void)compose_offset(alignment, bound, slot, index, frame);
@@ -90,6 +93,8 @@ void recording::dispatch_compute(const gpu::dispatch_groups& groups, uint32_t fr
     if (shader_access_.needs_barrier(active, VK_PIPELINE_BIND_POINT_COMPUTE))
         shader_access_.order(owner_.api, commands);
 
+    if (uses_uniforms)
+        note_uniform_segment(frame);
     flush_resource_sets(owner_.api, {commands, VK_PIPELINE_BIND_POINT_COMPUTE, layout.handle, alignment, frame}, active,
                         compute_offsets_);
     owner_.api.vkCmdDispatch(commands, groups[0], groups[1], groups[2]);

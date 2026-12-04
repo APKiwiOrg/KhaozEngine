@@ -28,8 +28,8 @@ buffer::buffer(MTL::Device& device, const khaoz_gpu_buffer_desc& request, uint32
       storage(allocate_shared(device, stride == 0 ? round_up(logical_size, 4) : uint64_t{stride} * segments)),
       contents(static_cast<std::byte*>(storage->contents())) {
     if (contents == nullptr)
-        gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER,
-                           "A Shared Metal buffer has no CPU address", 0, "MTLBuffer.contents");
+        gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "A Shared Metal buffer has no CPU address", 0,
+                           "MTLBuffer.contents");
 }
 
 buffer::~buffer() {
@@ -38,8 +38,7 @@ buffer::~buffer() {
 }
 
 bool overlaps(byte_range left, byte_range right) noexcept {
-    return left.length != 0 && right.length != 0 &&
-           left.offset < right.offset + right.length &&
+    return left.length != 0 && right.length != 0 && left.offset < right.offset + right.length &&
            right.offset < left.offset + left.length;
 }
 
@@ -67,7 +66,8 @@ void require_gpu_access(const buffer_use& use) {
 
 void require_aligned(buffer_address address) {
     if (address.offset % 4 != 0)
-        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_ALIGNMENT, "The Metal copy offset is unaligned", address.id);
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_ALIGNMENT, "The Metal copy offset is unaligned",
+                    address.id);
 }
 
 } // namespace khaoz::metal

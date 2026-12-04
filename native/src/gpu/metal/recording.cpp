@@ -30,16 +30,16 @@ void command_slot::release() noexcept {
 recording::recording(MTL::CommandQueue& queue, const std::shared_ptr<command_slots>& slots, khaoz_gpu_handle list)
     : slot(std::make_shared<command_slot>(slots, list)), commands(NS::RetainPtr(queue.commandBuffer())) {
     if (!commands)
-        gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER,
-                           "Could not allocate a Metal command buffer", 0, "commandBuffer");
+        gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not allocate a Metal command buffer",
+                           0, "commandBuffer");
 }
 
 NS::SharedPtr<MTL::BlitCommandEncoder> recording::open_blit() {
     end_render();
     const auto encoder = NS::RetainPtr(commands->blitCommandEncoder());
     if (!encoder)
-        gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER,
-                           "Could not open a Metal blit encoder", 0, "blitCommandEncoder");
+        gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open a Metal blit encoder", 0,
+                           "blitCommandEncoder");
     return encoder;
 }
 

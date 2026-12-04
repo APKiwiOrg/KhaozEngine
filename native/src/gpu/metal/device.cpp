@@ -47,8 +47,8 @@ void device::open(const khaoz_gpu_device_desc& request) {
 
     queue_ = NS::TransferPtr(device_->newCommandQueue(command_slots::limit));
     if (!queue_)
-        gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open the Metal command queue",
-                           0, "newCommandQueue");
+        gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open the Metal command queue", 0,
+                           "newCommandQueue");
 
     info_.features = gpu::abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES) | gpu::abi_u32(KHAOZ_GPU_FEATURE_SHADOW_MAPS);
     info_.legacy.sampler_anisotropy = 1;
@@ -56,7 +56,8 @@ void device::open(const khaoz_gpu_device_desc& request) {
     info_.legacy.max_render_texture_dimension = texture_extent_limit;
     info_.max_fragment_storage_buffers = buffer_argument_limit;
     info_.sample_count_mask = device_->supportsTextureSampleCount(1) ? 1u : 0u;
-    uniform_alignment_ = static_cast<uint32_t>(device_->minimumLinearTextureAlignmentForPixelFormat(MTL::PixelFormatBGRA8Unorm));
+    uniform_alignment_ =
+        static_cast<uint32_t>(device_->minimumLinearTextureAlignmentForPixelFormat(MTL::PixelFormatBGRA8Unorm));
     if (uniform_alignment_ == 0)
         uniform_alignment_ = 16;
     info_.size = static_cast<uint32_t>(sizeof(info_));
@@ -100,16 +101,15 @@ khaoz_gpu_handle open_gpu_device(const khaoz_gpu_device_desc& request, gpu::devi
     return handle;
 }
 
-void destroy_gpu_device(khaoz_gpu_handle owner) {
-    device_for(owner)->close(owner);
-}
+void destroy_gpu_device(khaoz_gpu_handle owner) { device_for(owner)->close(owner); }
 
 std::shared_ptr<device> device_for(khaoz_gpu_handle owner) {
     return std::static_pointer_cast<device>(gpu::registry().get<gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE));
 }
 
 std::shared_ptr<device> try_device_for(khaoz_gpu_handle owner) {
-    return std::static_pointer_cast<device>(gpu::registry().try_get<gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE));
+    return std::static_pointer_cast<device>(
+        gpu::registry().try_get<gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE));
 }
 
 std::unique_ptr<recording> device::open_recording(khaoz_gpu_handle list) {

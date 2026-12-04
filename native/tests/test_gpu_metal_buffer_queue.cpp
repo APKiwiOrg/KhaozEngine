@@ -65,7 +65,8 @@ TEST_SUITE("GpuMetal") {
         ok(khaoz_gpu_commands_update_buffer(owner, first, uniform, 0, &first_value, sizeof(first_value), nullptr));
         ok(khaoz_gpu_commands_update_buffer(owner, second, uniform, 0, &second_value, sizeof(second_value), nullptr));
         ok(khaoz_gpu_commands_copy_buffer(owner, first, uniform, 0, staging, 0, sizeof(first_value), nullptr));
-        ok(khaoz_gpu_commands_copy_buffer(owner, second, uniform, 0, staging, sizeof(first_value), sizeof(second_value), nullptr));
+        ok(khaoz_gpu_commands_copy_buffer(owner, second, uniform, 0, staging, sizeof(first_value), sizeof(second_value),
+                                          nullptr));
         ok(khaoz_gpu_commands_end(owner, first, nullptr));
         ok(khaoz_gpu_commands_end(owner, second, nullptr));
         ok(khaoz_gpu_submit(owner, second, nullptr, 0, nullptr));
@@ -224,7 +225,8 @@ TEST_SUITE("GpuMetal") {
         ok(khaoz_gpu_commands_update_buffer(owner, list, staging, 0, &discarded, sizeof(discarded), nullptr));
         ok(khaoz_gpu_commands_end(owner, list, nullptr));
         ok(khaoz_gpu_commands_begin(owner, list, nullptr));
-        ok(khaoz_gpu_commands_update_buffer(owner, list, staging, sizeof(submitted), &submitted, sizeof(submitted), nullptr));
+        ok(khaoz_gpu_commands_update_buffer(owner, list, staging, sizeof(submitted), &submitted, sizeof(submitted),
+                                            nullptr));
         ok(khaoz_gpu_commands_end(owner, list, nullptr));
         ok(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr));
         device.wait();

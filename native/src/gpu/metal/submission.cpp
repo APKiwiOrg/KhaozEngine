@@ -90,13 +90,13 @@ void device::submit(command_list& list, khaoz_gpu_handle owner, std::span<const 
     const auto signal = item->completion;
     const auto slot = work->slot;
     work->commands->addCompletedHandler(^(MTL::CommandBuffer* finished) {
-        if (route->enabled() && finished->status() == MTL::CommandBufferStatusError) {
-            const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-            const auto* error = finished->error();
-            route->publish(error == nullptr ? -1 : static_cast<int32_t>(error->code()));
-        }
-        slot->release();
-        signal->signal();
+      if (route->enabled() && finished->status() == MTL::CommandBufferStatusError) {
+          const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+          const auto* error = finished->error();
+          route->publish(error == nullptr ? -1 : static_cast<int32_t>(error->code()));
+      }
+      slot->release();
+      signal->signal();
     });
     if (cancel_on_loss())
         return;

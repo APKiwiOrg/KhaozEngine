@@ -78,8 +78,8 @@ void completion_route::publish(int32_t code) noexcept {
 
 void completion_route::require_live() const {
     if (const auto code = code_.load(); code != 0)
-        gpu::refuse_driver(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST,
-                           "A Metal command buffer failed", code, "MTLCommandBuffer.error");
+        gpu::refuse_driver(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST, "A Metal command buffer failed", code,
+                           "MTLCommandBuffer.error");
 }
 
 wait_budget::wait_budget(uint64_t timeout_ns) noexcept : timeout_ns_(timeout_ns), started_(steady_ns()) {}
@@ -90,8 +90,7 @@ bool wait_budget::wait(const completion_signal& signal, const completion_route& 
         const auto elapsed = steady_ns() - started_;
         if (bounded() && elapsed >= timeout_ns_)
             return false;
-        const auto slice = bounded() ? std::min(loss_check_interval_ns, timeout_ns_ - elapsed)
-                                     : loss_check_interval_ns;
+        const auto slice = bounded() ? std::min(loss_check_interval_ns, timeout_ns_ - elapsed) : loss_check_interval_ns;
         static_cast<void>(signal.wait(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(slice))));
     }
     return signal.ready();

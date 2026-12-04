@@ -43,13 +43,14 @@ struct copy_lease {
 // The legacy ABI accepts opaque handles and fixed-width offsets in this order.
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)
 khaoz_status khaoz::metal::legacy::buffer_create(khaoz_gpu_handle owner, const khaoz_gpu_buffer_desc* desc,
-                                                  khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
+                                                 khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
     clear_if_present(id);
     return with_device(owner, refusal, [&](auto& device) {
         auto& result = output(id);
         const auto& request = descriptor(desc);
         if (request.size_bytes == 0 || (request.usage & ~uint32_t{255}) != 0)
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Invalid Metal buffer size or usage");
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
+                   "Invalid Metal buffer size or usage");
         const auto structured = abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_READ) | abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE);
         if ((request.usage & abi_u32(KHAOZ_GPU_BUFFER_UNIFORM)) != 0 && (request.usage & structured) != 0)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
@@ -60,7 +61,7 @@ khaoz_status khaoz::metal::legacy::buffer_create(khaoz_gpu_handle owner, const k
 }
 
 khaoz_status khaoz::metal::legacy::buffer_update(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t offset,
-                                                  const void* data, uint32_t length, khaoz_gpu_refusal* refusal) {
+                                                 const void* data, uint32_t length, khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device) {
         auto target = buffer_for(owner, id);
         require_data(data, length);
@@ -71,7 +72,7 @@ khaoz_status khaoz::metal::legacy::buffer_update(khaoz_gpu_handle owner, khaoz_g
 }
 
 khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t mode, void** data,
-                                               khaoz_gpu_refusal* refusal) {
+                                              khaoz_gpu_refusal* refusal) {
     clear_if_present(data);
     return with_device(owner, refusal, [&](auto& device) {
         auto& result = output(data);
@@ -117,13 +118,14 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
     });
 }
 
-khaoz_status khaoz::metal::legacy::buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::metal::legacy::buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device) { device.unmap_buffer(owner, id); }, false);
 }
 
 khaoz_status khaoz::metal::legacy::buffer_try_read(khaoz_gpu_handle owner, khaoz_gpu_handle id,
-                                                    khaoz_gpu_handle fence_id, uint32_t offset, void* data,
-                                                    uint32_t length, uint32_t* completed, khaoz_gpu_refusal* refusal) {
+                                                   khaoz_gpu_handle fence_id, uint32_t offset, void* data,
+                                                   uint32_t length, uint32_t* completed, khaoz_gpu_refusal* refusal) {
     clear_if_present(completed);
     return with_probe(owner, refusal, [&] {
         auto& result = output(completed);

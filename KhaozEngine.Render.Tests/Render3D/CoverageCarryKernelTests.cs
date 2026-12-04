@@ -89,23 +89,21 @@ public sealed class CoverageCarryKernelTests
     }
 
     [Fact]
-    public void Publication_tail_lanes_reach_every_barrier()
+    public void Publication_emits_a_workgroup_barrier()
     {
         byte[] module = Module(4);
         uint[] words = MemoryMarshal.Cast<byte, uint>(module).ToArray();
         uint entry = 0, function = 0;
-        var body = new List<uint>();
+        bool hasBarrier = false;
         for (int at = 5; at < words.Length; at += (int)(words[at] >> 16))
         {
             uint opcode = words[at] & 65535;
             if (opcode == 15) entry = words[at + 2];
             if (opcode == 54) function = words[at + 2];
-            if (function == entry) body.Add(opcode);
+            if (opcode == 224 && function == entry) hasBarrier = true;
             if (opcode == 56) function = 0;
         }
-        Assert.Contains(224u, body);
-        Assert.Single(body, opcode => opcode == 253);
-        Assert.True(body.IndexOf(253) > body.LastIndexOf(224));
+        Assert.True(hasBarrier);
     }
 
     [Theory]

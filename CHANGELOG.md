@@ -149,9 +149,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   allocate, including meshes whose contact proof refuses. Jolt capsule contacts on an uncached box include its
   closest edge interior. [#2031](https://github.com/APKiwiOrg/KhaozEngine/issues/2031)
   [#2054](https://github.com/APKiwiOrg/KhaozEngine/issues/2054)
-- Release test builds and every CI lane that runs physics tests stage the verified native library for their
-  host, so the Jolt rows run wherever physics tests run. A lane asked for Jolt with no library fails with the
-  loader's typed refusal. [Native-backed managed tests](native/README.md#native-backed-managed-tests)
+- Product CI, release, GPU dispatch and schedule, terrain, navigation and rebase lanes stage the verified native
+  library for their host, so their Jolt rows run beside Bepu. Release test builds stage it when they can and
+  otherwise build without it. A lane asked for Jolt with no library fails with the loader's typed refusal.
+  [Native-backed managed tests](native/README.md#native-backed-managed-tests)
 - The SQLite account store reports `AccountDataRefusal.UpdateReturnedNoRow` when an adopted table discards a
   whitelist change, ban or unban for an existing account. It rolls back trigger writes and returns `null` for a
   missing account. [#1718](https://github.com/APKiwiOrg/KhaozEngine/issues/1718)

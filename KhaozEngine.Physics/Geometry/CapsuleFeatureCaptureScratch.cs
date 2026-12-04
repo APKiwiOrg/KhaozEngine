@@ -3,10 +3,7 @@ using System.Numerics;
 
 namespace KhaozEngine.Physics.Geometry;
 
-/// <summary>Reusable storage for capturing and admitting polyhedron leaves, owned by one query scratch and used
-/// by one operation at a time. Arrays are handed out at exact lengths, because admission and its consumers
-/// read lengths, and stay valid until <see cref="Reset"/>. A warm query of the same scene rents the same arrays in
-/// the same order and allocates nothing.</summary>
+/// <summary>Exact-length polyhedron capture arrays reused by one query scratch and valid until <see cref="Reset"/>.</summary>
 internal sealed class CapsuleFeatureCaptureScratch
 {
     readonly ExactLengthArrays<Vector3> _locals = new();

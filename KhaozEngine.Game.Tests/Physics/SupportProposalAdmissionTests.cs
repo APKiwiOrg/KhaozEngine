@@ -60,7 +60,8 @@ public sealed partial class SupportProposalAdmissionTests : IDisposable
     public void InvalidAndUnprovenRotationsKeepTheOriginalPath()
     {
         Quaternion[] rotations = [default, new(0, 0, 0, 2), new(0, 0, 0, -1),
-            new(0, 1, 0, 0), new(0.5f, 0.5f, 0.5f, 0.5f), new(0, 0.70710677f, 0, 0.70710677f)];
+            new(0, 1, 0, 0), new(0.5f, 0.5f, 0.5f, 0.5f), new(0, 0.70710677f, 0, 0.70710677f),
+            new(1, 1f / 1024, 0, 0), new(1, MathF.BitIncrement(1f / 1024), 0, 0)];
         using var capture = new SupportProposalAdmissionCapture();
         foreach (var q in rotations) Check(new(new(2, -4, 8), q));
         foreach (float value in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })

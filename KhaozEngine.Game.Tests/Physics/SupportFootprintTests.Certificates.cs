@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using Xunit.Abstractions;
@@ -38,19 +39,24 @@ public partial class SupportFootprintTests
         Assert.Equal(GeometrySign.Negative, SupportFootprintProposalGeometry.Lowest(down, proposal, out _));
     }
 
-    [Theory]
-    [InlineData(0.125f, 0.125, SupportProposalStatus.Contact)]
-    [InlineData(0.1255f, 0.125, SupportProposalStatus.Contact)]
-    [InlineData(0.25f, 0.125, SupportProposalStatus.InvalidStart)]
-    public void RoofRaisedStartAndEqualityKeepSeparateVerdicts(float height, double upper, SupportProposalStatus status)
+    public static IEnumerable<object[]> RoofVerdicts() => PhysicsBackendWorlds.WithBackends(
+        [[0.125f, 0.125, SupportProposalStatus.Contact], [0.1255f, 0.125, SupportProposalStatus.Contact],
+         [0.25f, 0.125, SupportProposalStatus.InvalidStart]]);
+
+    [Theory, MemberData(nameof(RoofVerdicts))]
+    [Trait("Category", "PhysicsParity")]
+    public void RoofRaisedStartAndEqualityKeepSeparateVerdicts(float height, double upper, SupportProposalStatus status, bool candidate)
     {
-        using var scene = new SupportFootprintScene();
-        scene.Install(new BoxShape(new(2, 1, 2)), Pose.At(new(0, height - 1, 0)));
+        using var scene = new SupportFootprintScene(candidate);
+        var shape = new BoxShape(new(2, 1, 2));
+        var pose = Pose.At(new(0, height - 1, 0));
+        if (candidate) SupportFootprintSourceFixture.InstallPolyhedron(scene, shape, pose);
+        else scene.Install(shape, pose);
         var request = Request(upper: upper);
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        var result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         Assert.Equal(status, result.AxisVerdict.Status);
         Assert.Equal(status, result.FootVerdict.Status);
@@ -65,18 +71,21 @@ public partial class SupportFootprintTests
         }
     }
 
-    [Fact]
-    public void UncertainContactBandSignRefusesBothSpans()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void UncertainContactBandSignRefusesBothSpans(bool candidate)
     {
-        using var scene = new SupportFootprintScene();
-        scene.Install(new TriangleMeshShape([new(-1, -1, -1), new(1, 1, -1), new(1, 1, 1), new(-1, -1, 1)],
-            [0, 1, 2, 0, 2, 3]), Pose.Identity);
+        using var scene = new SupportFootprintScene(candidate);
+        var shape = new TriangleMeshShape([new(-1, -1, -1), new(1, 1, -1), new(1, 1, 1), new(-1, -1, 1)],
+            [0, 1, 2, 0, 2, 3]);
+        if (candidate) SupportFootprintSourceFixture.InstallPolyhedron(scene, shape, Pose.Identity);
+        else scene.Install(shape, Pose.Identity);
         var request = Request(radius: 0.25f, upper: (Math.Sqrt(2) - 1) / 4);
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
         var members = MemberSentinels(256);
         var before = (SupportFootprintMember[])members.Clone();
         var joins = Enumerable.Repeat(77UL, 1024).ToArray();
-        var result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
         Assert.Equal(CapsuleFeatureStatus.Unsupported, result.Status);
         Assert.Equal(before, members);
         Assert.All(joins, word => Assert.Equal(77UL, word));
@@ -145,25 +154,34 @@ public partial class SupportFootprintTests
         Assert.All(joins, word => Assert.Equal(17UL, word));
     }
 
-    [Fact]
-    public void CorruptedResultMetadataAndForeignSourcesAreRejected()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void CorruptedResultMetadataAndForeignSourcesAreRejected(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        using var other = new BepuPhysicsWorld(Vector3.Zero);
-        using var lease = world.AcquireQueryReadLease();
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var other = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world).AcquireQueryReadLease();
         var capability = Capability(world);
         var result = capability.QuerySupportFootprint(lease, Request(), [], []);
-        foreach (SupportFootprintResult corrupt in new[]
-        {
-            result.WithCapturedMetadataForTests(other, result.Origin, result.GeometryGeneration),
-            result.WithCapturedMetadataForTests(result.SourceWorld, Vector3.One, result.GeometryGeneration),
-            result.WithCapturedMetadataForTests(result.SourceWorld, result.Origin, result.GeometryGeneration + 1),
-        })
-            Assert.Throws<InvalidOperationException>(() => capability.AssertFootprintCurrent(corrupt, lease));
-        using var foreign = other.AcquireQueryReadLease();
+        Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+        capability.AssertFootprintCurrent(result, lease);
+        Check(result.WithCapturedMetadataForTests(other, result.Origin, result.GeometryGeneration),
+            PhysicsEvidenceCurrentnessFailure.WrongSource);
+        Check(result.WithCapturedMetadataForTests(result.SourceWorld, Vector3.One, result.GeometryGeneration),
+            PhysicsEvidenceCurrentnessFailure.WrongOrigin);
+        Check(result.WithCapturedMetadataForTests(result.SourceWorld, result.Origin, result.GeometryGeneration + 1),
+            PhysicsEvidenceCurrentnessFailure.WrongGeneration);
+        using var foreign = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(other).AcquireQueryReadLease();
         var members = MemberSentinels(1);
         Assert.Throws<ArgumentException>(() => capability.QuerySupportFootprint(foreign, Request(), members, new ulong[1]));
         Assert.Equal(new StaticHandle(987), members[0].Static);
+
+        void Check(SupportFootprintResult corrupt, PhysicsEvidenceCurrentnessFailure reason)
+        {
+            if (candidate) Assert.Equal(reason,
+                Assert.Throws<PhysicsEvidenceCurrentnessException>(() => capability.AssertFootprintCurrent(corrupt, lease)).Reason);
+            else Assert.Throws<InvalidOperationException>(() => capability.AssertFootprintCurrent(corrupt, lease));
+        }
     }
 
     [Theory]

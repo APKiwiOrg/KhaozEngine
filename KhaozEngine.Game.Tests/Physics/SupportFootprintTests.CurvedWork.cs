@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
@@ -246,31 +247,31 @@ public partial class SupportFootprintTests
     }
 
 
-    [Theory]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
-    public void CurvedWorkStorageFailureDiscardsARetainedPrefix(int failure)
+    public static IEnumerable<object[]> CurvedStorageFailures() => PhysicsBackendWorlds.WithBackends([[2], [3], [4]]);
+
+    [Theory, MemberData(nameof(CurvedStorageFailures))]
+    [Trait("Category", "PhysicsParity")]
+    public void CurvedWorkStorageFailureDiscardsARetainedPrefix(int failure, bool candidate)
     {
         var reason = (SupportCurvedWorkFailure)failure;
-        using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
-        using var lease = scene.World.AcquireQueryReadLease();
-        var collector = new SupportFootprintCollector();
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        var shape = new SphereShape(0.25f);
+        var pose = Pose.At(new(0, -0.25f, 0));
+        StaticHandle owner = world.AddStatic(shape, pose);
+        using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world).AcquireQueryReadLease();
+        var collector = new SupportFootprintProof();
         Assert.True(collector.Begin(Request()));
-        var simulation = scene.World.SimulationForTests;
-        var candidates = collector.Candidates(simulation,
-            scene.World.ReverseStaticHandlesForTests, null);
-        simulation.Statics.GetDescription(Assert.Single(candidates).Installed, out var description);
+        var map = SupportFootprintSourceFixture.Map(pose);
         Assert.Equal(CapsuleFeatureStatus.Complete,
-            collector.Collect(simulation, owner, description, new InstalledSupportGeometryCache(), 0));
+            SupportCurvedGeometry.Leaf(SupportCurvedShape.Sphere, shape.Radius, 0, pose.Position, 0, map, collector.Curves));
+        Assert.Equal(CapsuleFeatureStatus.Complete, collector.CollectSource(owner));
         Assert.Equal(1, collector.MemberCountForTests);
         var work = collector.CurvedWorkForTests;
         work.Fail(reason);
         var members = MemberSentinels(260);
         var before = (SupportFootprintMember[])members.Clone();
         var joins = Enumerable.Repeat(73UL, 1300).ToArray();
-        var result = collector.Commit(scene.World, lease, members, joins, false);
+        var result = collector.Commit(world, lease, members, joins, false);
         Assert.Equal(CapsuleFeatureStatus.Unsupported, result.Status);
         Assert.Equal(0, result.Members);
         Assert.Equal(0, result.Witnesses);

@@ -85,7 +85,7 @@ public partial class SupportFootprintTests
         var singular = InstalledPoseOperator.CreateForTests(FeaturePoint.Exact(Vector3.Zero), y, z, Vector3.Zero, x, y, z);
         Assert.False(singular.IsResolved);
         Assert.Throws<InvalidOperationException>(() => polygon.BeginSource(singular));
-        Assert.True(BepuInstalledPose.TryCreateSupport(pose, out var map));
+        var map = SupportFootprintSourceFixture.Map(new(pose.Position, pose.Orientation));
         polygon.BeginSource(map);
         Vector3[] local = [new(-1, 0, -1), new(-1, 0, 1), new(1, 0, 1)];
         for (int i = 0; i < 3; i++)

@@ -41,30 +41,35 @@ public partial class SupportFootprintTests
         Assert.Equal(GeometrySign.Zero, mixed.Sign);
     }
 
-    [Theory]
-    [InlineData(FootprintPartition.Boxes)]
-    [InlineData(FootprintPartition.Hulls)]
-    public void RotatedPolyhedronFootprintMatchesExactOracle(FootprintPartition partition)
+    public static IEnumerable<object[]> RotatedPolyhedra() => PhysicsBackendWorlds.WithBackends(
+        [[FootprintPartition.Boxes], [FootprintPartition.Hulls]]);
+
+    [Theory, MemberData(nameof(RotatedPolyhedra))]
+    [Trait("Category", "PhysicsParity")]
+    public void RotatedPolyhedronFootprintMatchesExactOracle(FootprintPartition partition, bool candidate)
     {
         using var diagnostics = new SourceDiagnosticScope();
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate);
         Vector3 half = new(2, 0.125f, 2);
         PhysicsShape shape = partition == FootprintPartition.Boxes ? new BoxShape(half) :
             new ConvexHullShape([new(-2, -0.125f, -2), new(2, -0.125f, -2), new(-2, 0.125f, -2), new(2, 0.125f, -2),
                 new(-2, -0.125f, 2), new(2, -0.125f, 2), new(-2, 0.125f, 2), new(2, 0.125f, 2)]);
-        scene.Install(shape, new(new(0, 0.125f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.65f)));
-        using var lease = scene.World.AcquireQueryReadLease();
+        var pose = new Pose(new(0, 0.125f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.65f));
+        if (candidate) SupportFootprintSourceFixture.InstallPolyhedron(scene, shape, pose);
+        else scene.Install(shape, pose);
+        using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
         var request = Request();
-        foreach (SupportPolygon polygon in CapturedPolygons(scene, request))
-        {
-            double y = scene.Faces.Single(f => f.ElementId == polygon.ElementId).Normal.Y;
-            Assert.Equal(y > 0 ? GeometrySign.Positive : y < 0 ? GeometrySign.Negative : GeometrySign.Zero,
-                polygon.SourcePredicates.NormalComponent(polygon, 1));
-        }
-        CheckQueryOracle(scene, request, Capability(scene.World).QuerySupportFootprint(lease, request, members, joins), members, joins);
-        AssertSourceFallbacks();
+        if (!candidate)
+            foreach (SupportPolygon polygon in CapturedPolygons(scene, request))
+            {
+                double y = scene.Faces.Single(f => f.ElementId == polygon.ElementId).Normal.Y;
+                Assert.Equal(y > 0 ? GeometrySign.Positive : y < 0 ? GeometrySign.Negative : GeometrySign.Zero,
+                    polygon.SourcePredicates.NormalComponent(polygon, 1));
+            }
+        CheckQueryOracle(scene, request, Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins), members, joins);
+        if (!candidate) AssertSourceFallbacks();
     }
 
     [Theory]

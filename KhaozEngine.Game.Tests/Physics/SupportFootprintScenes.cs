@@ -34,12 +34,7 @@ internal sealed partial class SupportFootprintScene(bool candidate = false) : ID
         if (shape is CompoundShape)
             throw new NotSupportedException("The authored fixture supports one leaf.");
 
-        Pose centeredPose = pose;
-        if (shape is CylinderShape cylinder)
-        {
-            var localCentre = V.From(new(0, cylinder.Length * 0.5f, 0));
-            centeredPose = pose with { Position = RoundedPoint(basis, V.From(pose.Position), localCentre).AsSingle() };
-        }
+        Pose centeredPose = SupportFootprintSourceFixture.PrimitiveCentre(shape, pose, basis);
 
         StaticHandle owner = Physics.AddStatic(shape, pose);
         Faces.AddRange(SupportNeighborhoodOracle.FixtureFaces(owner, shape, pose, basis));
@@ -72,7 +67,15 @@ internal static partial class SupportFootprintScenes
             var children = new CompoundChild[3];
             for (int i = 0; i < order.Length; i++)
                 children[i] = new(shapes[order[i]].Shape, shapes[order[i]].Pose);
+            var authored = new List<OracleFace>();
+            if (candidate)
+                foreach (int index in order)
+                {
+                    var (shape, pose) = shapes[index];
+                    authored.AddRange(SupportNeighborhoodOracle.FixtureFaces(default, shape, pose, Real(pose.Orientation)));
+                }
             scene.Crate = scene.Install(new CompoundShape(children), Pose.Identity);
+            if (candidate) SupportFootprintSourceFixture.AssertInstalledFaces(scene, scene.Crate, authored);
             return scene;
         }
         foreach (int i in order)
@@ -97,7 +100,8 @@ internal static partial class SupportFootprintScenes
                 shape = new TriangleMeshShape(quad, [0, 1, 2, 1, 3, 2]);
                 pose = Pose.Identity;
             }
-            StaticHandle handle = scene.Install(shape, pose);
+            StaticHandle handle = candidate ? SupportFootprintSourceFixture.InstallPolyhedron(scene, shape, pose)
+                : scene.Install(shape, pose);
             if (i == 1) scene.Crate = handle;
         }
         return scene;

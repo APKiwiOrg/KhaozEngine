@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
@@ -72,16 +73,14 @@ public partial class SupportFootprintTests
         Assert.True(refused.RootCapacityRefused || refused.AdmissionCapacityRefused);
     }
 
-    [Theory]
-    [InlineData("capsule")]
-    [InlineData("finite-end")]
-    [InlineData("cap-boundary")]
-    [InlineData("hidden")]
-    [InlineData("compound")]
-    [InlineData("inverted")]
-    public void CurvedTiltedQueryEnclosesEveryIndependentPart(string stratum)
+    public static IEnumerable<object[]> TiltedStrata() => PhysicsBackendWorlds.WithBackends(
+        [["capsule"], ["finite-end"], ["cap-boundary"], ["hidden"], ["compound"], ["inverted"]]);
+
+    [Theory, MemberData(nameof(TiltedStrata))]
+    [Trait("Category", "PhysicsParity")]
+    public void CurvedTiltedQueryEnclosesEveryIndependentPart(string stratum, bool candidate)
     {
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate);
         Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6);
         PhysicsShape shape = stratum == "capsule" ? new CapsuleShape(0.3f, 2) : new CylinderShape(0.3f, 2);
         Pose pose = new(new(0, -0.25f, 0), tilt);
@@ -91,8 +90,9 @@ public partial class SupportFootprintTests
             shape = new CompoundShape([new(shape, pose)]);
             pose = new(new(0.1f, 0, -0.1f), Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.4f));
         }
-        StaticHandle owner = scene.Install(shape, pose);
-        var parts = SupportFootprintCurvedProofOracle.Installed(scene.World, owner).ToArray();
+        StaticHandle owner = candidate ? scene.Physics.AddStatic(shape, pose) : scene.Install(shape, pose);
+        var parts = candidate ? SupportFootprintCurvedProofOracle.CapturedParts(scene.Physics, owner, shape, pose)
+            : SupportFootprintCurvedProofOracle.Installed(scene.World, owner);
         var request = Request(z: 0.1f, lower: -2, upper: 2, cosine: 0.4f);
         if (stratum is "finite-end" or "cap-boundary")
         {
@@ -108,19 +108,19 @@ public partial class SupportFootprintTests
         {
             var wedge = scene.Install(new BoxShape(new(0.4f, 0.1f, 0.4f)),
                 new(new(0, 2.2f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 3)));
-            Assert.True(scene.World.SweepCapsule(request.FootProposal.Probe, request.FootProposal.Start,
+            Assert.True(scene.Physics.SweepCapsule(request.FootProposal.Probe, request.FootProposal.Start,
                 -Vector3.UnitY, request.FootProposal.Distance, out SweepHit hit));
             Assert.Equal(wedge, hit.Body);
         }
         var expected = parts.Select(p => SupportFootprintOracle.Curved(p.Tangent, request))
             .OfType<FootprintOracleMember>().OrderBy(m => m.ElementId).ToArray();
         Assert.NotEmpty(expected);
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
         var members = new SupportFootprintMember[256]; var joins = new ulong[1024];
-        var capability = Capability(scene.World);
+        var capability = Capability(scene.Physics);
         var result = capability.QuerySupportFootprint(lease, request, members, joins);
         var actual = members.Take(result.Members).Where(m => m.Static == owner).ToArray();
-        string coldStatistics = TiltedStatistics(scene.World);
+        string coldStatistics = candidate ? "" : TiltedStatistics(scene.World);
         SupportFootprintResult warm = default;
         long bytes = AllocationMeasurement.Measure($"{nameof(CurvedTiltedQueryEnclosesEveryIndependentPart)} {stratum}", () =>
             warm = capability.QuerySupportFootprint(lease, request, members, joins));
@@ -141,7 +141,9 @@ public partial class SupportFootprintTests
         }
         _output.WriteLine($"{stratum} {coldStatistics}");
         Assert.Equal(CapsuleFeatureStatus.Complete, warm.Status);
-        Assert.Equal(0, bytes);
+        if (candidate)
+            Assert.Equal(actual, members.Take(warm.Members).Where(member => member.Static == owner));
+        else Assert.Equal(0, bytes);
     }
 
     static void CheckTiltedMember(SupportFootprintMember member, FootprintOracleMember reference,

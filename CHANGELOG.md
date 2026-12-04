@@ -108,7 +108,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   five precise carry kernels. Capability refusals, compiled Metal pipeline rejections and empty FXC
   output latch ordinary-skin fallback. Shader source and layout failures roll back and propagate with
   their original diagnostics, and the next frame can retry. [Equipment coverage](docs/EQUIPMENT-COVERAGE.md#runtime-carry-refusal-and-history)
-- Precise SPIR-V setup reports bad magic with `SpirvMagicMismatch`, `Label`, `ActualMagic` and
+- Precise SPIR-V setup reports bad magic with `SpirvMagicInvalid`, `Label`, `ActualMagic` and
   `ExpectedMagic`. Truncated or incomplete instructions report `SpirvInstructionMalformed`,
   `Label`, `WordOffset`, `WordCount` and `ModuleWordCount` on `ShaderValidationException`.
   [Shader validation](docs/SHADERS.md#precise-compute-math)

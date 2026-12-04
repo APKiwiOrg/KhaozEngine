@@ -1019,7 +1019,7 @@ An omitted manifest flag keeps the default compile settings.
   stage. The effective flags partition both in-flight compilation and the DXBC cache.
 
 When the precise SPIR-V path encounters an invalid magic word, `ShaderValidationException` reports
-`SpirvMagicMismatch` with `Label`, `ActualMagic` and `ExpectedMagic`. An instruction that overruns the
+`SpirvMagicInvalid` with `Label`, `ActualMagic` and `ExpectedMagic`. An instruction that overruns the
 module or lacks required operands reports `SpirvInstructionMalformed` with `Label`, `WordOffset`,
 `WordCount` and `ModuleWordCount`.
 

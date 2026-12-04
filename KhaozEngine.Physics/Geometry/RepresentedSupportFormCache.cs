@@ -18,9 +18,11 @@ internal sealed class RepresentedSupportFormCache
         }
     }
 
-    internal CapsuleFeaturePolyhedron? ReadSolid(ulong version)
+    internal RepresentedSupportForm? Read(ulong version)
     {
         lock (_gate)
-            return _version == version ? _form?.Solid : null;
+            return _version == version ? _form : null;
     }
+
+    internal CapsuleFeaturePolyhedron? ReadSolid(ulong version) => Read(version)?.Solid;
 }

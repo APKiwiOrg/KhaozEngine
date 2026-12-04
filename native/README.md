@@ -702,8 +702,8 @@ coordinate limits apply to every selected leaf. The prepared bounds index checks
 the selection within a separate examination ceiling. Its closed aperture prunes before leaf filtering. Node
 visits and intersecting leaf callbacks are capped independently of the 4,096 selected candidates. Inventory
 scans, including unbounded queries, refuse when they exceed their scan budget.
-A prepared step or rebase stages the matching evidence before publishing the new generation. Footprint reads
-materialize support forms for selected placements on demand, so a warmed rebase can republish validated
+A prepared step or rebase stages the matching evidence before publishing the new generation. A live
+generation mismatch makes represented evidence unavailable. Footprint reads materialize support forms for selected placements on demand, so a warmed rebase can republish validated
 bounds without rebuilding every static's support geometry.
 The transient footprint read keeps its acquisition token alongside the public result. Continuity evidence
 retains both so a later lease over the same generation cannot authenticate an earlier read.

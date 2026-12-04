@@ -9,6 +9,14 @@ internal static partial class PhysicsProofQueries
         in CapsuleQueryDimensions capsule, Pose pose, Vector3 displacement,
         Span<int> candidates, CapsuleSweepProofScratch scratch)
     {
+        var work = new CapsuleSweepWork();
+        return SweepCapsuleCertified(input, capsule, pose, displacement, candidates, scratch, ref work);
+    }
+
+    internal static CapsuleSweepResult SweepCapsuleCertified(scoped in PhysicsProofInput input,
+        in CapsuleQueryDimensions capsule, Pose pose, Vector3 displacement,
+        Span<int> candidates, CapsuleSweepProofScratch scratch, ref CapsuleSweepWork work)
+    {
         if (!input.IsAvailable || !float.IsFinite(capsule.Radius) || capsule.Radius <= 0 ||
             !float.IsFinite(capsule.Length) || capsule.Length < 0 || pose.Orientation != Quaternion.Identity ||
             !CapsuleSweepAperture.TryCreate(pose.Position, capsule.Radius, capsule.Length * 0.5f, displacement,
@@ -21,7 +29,6 @@ internal static partial class PhysicsProofQueries
         foreach (ref readonly var leaf in input.Leaves)
             if (input.Allows(leaf) && !SupportsSweep(leaf, capsule, pose.Position, displacement))
                 return default;
-        var work = new CapsuleSweepWork();
         foreach (int index in candidates[..count])
         {
             ref readonly AdmittedColliderLeaf leaf = ref input.Leaves[index];

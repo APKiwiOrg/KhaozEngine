@@ -20,6 +20,13 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
     internal CapsuleSweepResult SweepProof(JoltQueryView? view, in CapsuleQueryDimensions capsule,
         Pose pose, Vector3 displacement, QueryFilter filter)
     {
+        var work = new CapsuleSweepWork();
+        return SweepProof(view, capsule, pose, displacement, filter, ref work);
+    }
+
+    private CapsuleSweepResult SweepProof(JoltQueryView? view, in CapsuleQueryDimensions capsule,
+        Pose pose, Vector3 displacement, QueryFilter filter, ref CapsuleSweepWork work)
+    {
         using var read = EnterQuery(view);
         if (!ProofFilter(filter)) return default;
         var input = _proofEvidence.ReadLive(Selection(view, filter));
@@ -30,7 +37,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         try
         {
             observer?.Invoke(scratch, true);
-            return PhysicsProofQueries.SweepCapsuleCertified(input, capsule, pose, displacement, candidates, scratch);
+            return PhysicsProofQueries.SweepCapsuleCertified(input, capsule, pose, displacement, candidates, scratch, ref work);
         }
         finally
         {
@@ -177,25 +184,69 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
 
     internal SupportFootprintResult FootprintProof(JoltQueryView? view, IPhysicsQueryLease lease,
         in SupportFootprintRequest request, Span<SupportFootprintMember> members, Span<ulong> joins, QueryFilter filter,
-        AuthoredSupportOutput authored = default)
+        AuthoredSupportOutput authored = default) =>
+        FootprintProof(view, lease, request, members, joins, filter, authored, null, out _);
+
+    private SupportFootprintResult FootprintProof(JoltQueryView? view, IPhysicsQueryLease lease,
+        in SupportFootprintRequest request, Span<SupportFootprintMember> members, Span<ulong> joins, QueryFilter filter,
+        AuthoredSupportOutput authored, JoltFootprintWorkspace? supplied, out JoltFootprintCompletion completion)
     {
+        completion = default;
         bool certificationJoins = SupportCertificationJoins.Take();
         using var read = EnterProof(view, lease);
         ValidateProofFilter(filter);
         var input = _proofEvidence.ReadLive(Selection(view, filter));
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
-        var workspace = _footprintWorkspaces.Rent();
+        var workspace = supplied ?? _footprintWorkspaces.Rent();
+        var observer = ObserveFootprintForTests;
+        JoltFootprintCompletion? observed = null;
         try
         {
+            observer?.Observe(workspace, true, null);
             var status = PhysicsProofQueries.CollectSupportFootprint(input, request, members, joins, candidates,
                 workspace.Proof, workspace.Geometry);
             var result = status == CapsuleFeatureStatus.Complete
                 ? workspace.Proof.Commit(Receiver(view), lease, members, joins, certificationJoins, authored)
                 : workspace.Proof.Refused(status);
             SupportQueryDiagnostics.Refusal(result.Status);
+            if (supplied is not null || observer is not null)
+            {
+                completion = CopyFootprintCompletion(input, workspace.Proof, result.Status, lease.GeometryGeneration, observer);
+                observed = completion;
+            }
             return result;
         }
-        finally { _footprintWorkspaces.Return(workspace); }
+        finally
+        {
+            try { observer?.Observe(workspace, false, observed); }
+            finally
+            {
+                if (supplied is null) _footprintWorkspaces.Return(workspace);
+            }
+        }
+    }
+
+    private static JoltFootprintCompletion CopyFootprintCompletion(scoped in PhysicsProofInput input,
+        SupportFootprintProof proof, CapsuleFeatureStatus status, long generation, JoltFootprintObserver? observer)
+    {
+        if (!input.IsAvailable)
+            return new(default, default(SupportCurvedWorkObservation) with
+            {
+                Limit = proof.CurvedWork.Limit, FootprintStatus = status,
+            }, 0, null);
+        JoltFootprintPublication? publication = null;
+        if (observer is { Target: { } target })
+            foreach (ref readonly var leaf in input.Leaves)
+            {
+                if (leaf.Dynamic || leaf.LogicalBodyId != target.Value || leaf.LeafId != observer.LeafId ||
+                    !input.Allows(leaf)) continue;
+                if (leaf.SupportFormCache?.Read(leaf.PlacementVersion) is { } form)
+                    publication = new(generation, leaf.PlacementVersion, form);
+                break;
+            }
+
+        return new(proof.TiltedObservationForTests, proof.CurvedWork with { FootprintStatus = status },
+            Math.Min(proof.MemberCount, SupportFootprintResult.MaximumElements), publication);
     }
 
     public void AssertFootprintCurrent(in SupportFootprintResult result, IPhysicsQueryLease lease) =>

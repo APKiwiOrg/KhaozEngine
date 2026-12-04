@@ -7,7 +7,7 @@ using namespace khaoz::metal;
 // The legacy ABI accepts opaque handles and fixed-width offsets in this order.
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)
 khaoz_status khaoz::metal::legacy::commands_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
-                                                    khaoz_gpu_refusal* refusal) {
+                                                   khaoz_gpu_refusal* refusal) {
     clear_if_present(id);
     return with_device(owner, refusal, [&](auto&) {
         auto& result = output(id);
@@ -16,7 +16,7 @@ khaoz_status khaoz::metal::legacy::commands_create(khaoz_gpu_handle owner, khaoz
 }
 
 khaoz_status khaoz::metal::legacy::commands_begin(khaoz_gpu_handle owner, khaoz_gpu_handle id,
-                                                   khaoz_gpu_refusal* refusal) {
+                                                  khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device) {
         const auto list = list_for(owner, id);
         if (list->work && !list->work->sealed)
@@ -29,7 +29,7 @@ khaoz_status khaoz::metal::legacy::commands_begin(khaoz_gpu_handle owner, khaoz_
 }
 
 khaoz_status khaoz::metal::legacy::commands_end(khaoz_gpu_handle owner, khaoz_gpu_handle id,
-                                                 khaoz_gpu_refusal* refusal) {
+                                                khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto&) {
         const auto list = list_for(owner, id);
         if (list->work && list->work->sealed)
@@ -40,13 +40,13 @@ khaoz_status khaoz::metal::legacy::commands_end(khaoz_gpu_handle owner, khaoz_gp
 }
 
 khaoz_status khaoz::metal::legacy::commands_require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle id,
-                                                               khaoz_gpu_refusal* refusal) {
+                                                              khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto&) { list_for(owner, id)->require_recording(id); });
 }
 
 khaoz_status khaoz::metal::legacy::commands_update_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle list_id,
-                                                           khaoz_gpu_handle id, uint32_t offset, const void* data,
-                                                           uint32_t length, khaoz_gpu_refusal* refusal) {
+                                                          khaoz_gpu_handle id, uint32_t offset, const void* data,
+                                                          uint32_t length, khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device) {
         const auto list = list_for(owner, list_id);
         const auto target = buffer_for(owner, id);
@@ -82,9 +82,9 @@ khaoz_status khaoz::metal::legacy::commands_update_buffer(khaoz_gpu_handle owner
 }
 
 khaoz_status khaoz::metal::legacy::commands_copy_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle list_id,
-                                                         khaoz_gpu_handle source_id, uint32_t source_offset,
-                                                         khaoz_gpu_handle target_id, uint32_t target_offset,
-                                                         uint32_t length, khaoz_gpu_refusal* refusal) {
+                                                        khaoz_gpu_handle source_id, uint32_t source_offset,
+                                                        khaoz_gpu_handle target_id, uint32_t target_offset,
+                                                        uint32_t length, khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device) {
         const auto list = list_for(owner, list_id);
         const auto source = buffer_for(owner, source_id);
@@ -114,20 +114,23 @@ khaoz_status khaoz::metal::legacy::commands_copy_buffer(khaoz_gpu_handle owner, 
     });
 }
 
-khaoz_status khaoz::metal::legacy::submit(khaoz_gpu_handle owner, khaoz_gpu_handle id,
-                                          const khaoz_gpu_handle* fences, uint32_t fence_count,
-                                          khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device) {
-        if (fences == nullptr && fence_count != 0)
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Completion fence array is missing");
-        const auto list = list_for(owner, id);
-        list->require_seal(id);
-        device.submit(*list, owner, {fences, fence_count});
-    }, false);
+khaoz_status khaoz::metal::legacy::submit(khaoz_gpu_handle owner, khaoz_gpu_handle id, const khaoz_gpu_handle* fences,
+                                          uint32_t fence_count, khaoz_gpu_refusal* refusal) {
+    return with_device(
+        owner, refusal,
+        [&](auto& device) {
+            if (fences == nullptr && fence_count != 0)
+                refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
+                       "Completion fence array is missing");
+            const auto list = list_for(owner, id);
+            list->require_seal(id);
+            device.submit(*list, owner, {fences, fence_count});
+        },
+        false);
 }
 
 khaoz_status khaoz::metal::legacy::device_wait(khaoz_gpu_handle owner, uint64_t timeout_ns, uint32_t* completed,
-                                                khaoz_gpu_refusal* refusal) {
+                                               khaoz_gpu_refusal* refusal) {
     clear_if_present(completed);
     const wait_budget budget(timeout_ns);
     if (!budget.bounded())
@@ -147,7 +150,7 @@ khaoz_status khaoz::metal::legacy::device_wait(khaoz_gpu_handle owner, uint64_t 
 }
 
 khaoz_status khaoz::metal::legacy::fence_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,
-                                                 khaoz_gpu_refusal* refusal) {
+                                                khaoz_gpu_refusal* refusal) {
     clear_if_present(id);
     return with_device(owner, refusal, [&](auto&) {
         auto& result = output(id);
@@ -156,7 +159,7 @@ khaoz_status khaoz::metal::legacy::fence_create(khaoz_gpu_handle owner, khaoz_gp
 }
 
 khaoz_status khaoz::metal::legacy::fence_signaled(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t* signaled,
-                                                   khaoz_gpu_refusal* refusal) {
+                                                  khaoz_gpu_refusal* refusal) {
     clear_if_present(signaled);
     return with_probe(owner, refusal, [&] {
         auto& result = output(signaled);
@@ -182,16 +185,20 @@ khaoz_status khaoz::metal::legacy::fence_signaled(khaoz_gpu_handle owner, khaoz_
     });
 }
 
-khaoz_status khaoz::metal::legacy::fence_reset(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device) {
-        const auto completion = fence_for(owner, id);
-        const std::lock_guard lock(device.state());
-        completion->target = 0;
-    }, false);
+khaoz_status khaoz::metal::legacy::fence_reset(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                               khaoz_gpu_refusal* refusal) {
+    return with_device(
+        owner, refusal,
+        [&](auto& device) {
+            const auto completion = fence_for(owner, id);
+            const std::lock_guard lock(device.state());
+            completion->target = 0;
+        },
+        false);
 }
 
 khaoz_status khaoz::metal::legacy::resource_destroy(khaoz_gpu_handle owner, khaoz_gpu_handle id,
-                                                     khaoz_gpu_refusal* refusal) {
+                                                    khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device) { device.release_child(owner, id); }, false);
 }
 // NOLINTEND(bugprone-easily-swappable-parameters)

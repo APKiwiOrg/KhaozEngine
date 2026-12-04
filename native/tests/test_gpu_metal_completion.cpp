@@ -46,9 +46,7 @@ class completion_wait_test_access {
         signal.wait_observer_.store(entered);
     }
 
-    static bool was_observed(const completion_signal& signal) {
-        return signal.wait_observer_.load() == nullptr;
-    }
+    static bool was_observed(const completion_signal& signal) { return signal.wait_observer_.load() == nullptr; }
 };
 
 } // namespace khaoz::metal
@@ -121,7 +119,8 @@ TEST_SUITE("GpuMetal") {
         const auto list = list_for(device.owner, device.commands);
         list->work->commands->encodeWait(gate.event.get(), 1);
         const uint32_t payload = 0x527c9b20;
-        ok(khaoz_gpu_commands_update_buffer(device.owner, device.commands, staging, 0, &payload, sizeof(payload), nullptr));
+        ok(khaoz_gpu_commands_update_buffer(device.owner, device.commands, staging, 0, &payload, sizeof(payload),
+                                            nullptr));
         device.end();
         device.submit();
 
@@ -139,7 +138,8 @@ TEST_SUITE("GpuMetal") {
         }
 
         khaoz_gpu_refusal refusal{};
-        CHECK(khaoz_gpu_buffer_update(device.owner, staging, 0, &payload, sizeof(payload), &refusal) == KHAOZ_ERROR_FAULTED);
+        CHECK(khaoz_gpu_buffer_update(device.owner, staging, 0, &payload, sizeof(payload), &refusal) ==
+              KHAOZ_ERROR_FAULTED);
         CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_STATE));
         CHECK(refusal.subject == staging);
         CHECK(refusal.invalid_value == sizeof(payload));
@@ -176,17 +176,23 @@ TEST_SUITE("GpuMetal") {
 
         const std::lock_guard lock(candidate->state());
         const auto observed = std::async(std::launch::async, [&] {
-            uint32_t signaled{1};
-            uint32_t ready{1};
-            uint32_t drained{1};
-            uint32_t bytes{0xa5a5a5a5};
-            const auto poll = khaoz_gpu_fence_signaled(device.owner, device.fence, &signaled, nullptr);
-            const auto read = khaoz_gpu_buffer_try_read(device.owner, staging, device.fence,
-                                                        0, &bytes, sizeof(bytes), &ready, nullptr);
-            const auto wait = khaoz_gpu_device_wait(device.owner, 1'000'000, &drained, nullptr);
-            return std::array{static_cast<uint32_t>(poll), signaled, static_cast<uint32_t>(read), ready,
-                              static_cast<uint32_t>(wait), drained, bytes};
-        }).get();
+                                  uint32_t signaled{1};
+                                  uint32_t ready{1};
+                                  uint32_t drained{1};
+                                  uint32_t bytes{0xa5a5a5a5};
+                                  const auto poll =
+                                      khaoz_gpu_fence_signaled(device.owner, device.fence, &signaled, nullptr);
+                                  const auto read = khaoz_gpu_buffer_try_read(device.owner, staging, device.fence, 0,
+                                                                              &bytes, sizeof(bytes), &ready, nullptr);
+                                  const auto wait = khaoz_gpu_device_wait(device.owner, 1'000'000, &drained, nullptr);
+                                  return std::array{static_cast<uint32_t>(poll),
+                                                    signaled,
+                                                    static_cast<uint32_t>(read),
+                                                    ready,
+                                                    static_cast<uint32_t>(wait),
+                                                    drained,
+                                                    bytes};
+                              }).get();
         constexpr std::array<uint32_t, 7> expected{0, 0, 0, 0, 0, 0, 0xa5a5a5a5};
         CHECK(observed == expected);
     }
@@ -207,7 +213,8 @@ TEST_SUITE("GpuMetal") {
         const auto list = list_for(device.owner, device.commands);
         list->work->commands->encodeWait(gate.event.get(), 1);
         constexpr uint32_t payload = 0xa61bf031;
-        ok(khaoz_gpu_commands_update_buffer(device.owner, device.commands, staging, 0, &payload, sizeof(payload), nullptr));
+        ok(khaoz_gpu_commands_update_buffer(device.owner, device.commands, staging, 0, &payload, sizeof(payload),
+                                            nullptr));
         device.end();
         device.submit();
 
@@ -231,9 +238,8 @@ TEST_SUITE("GpuMetal") {
         const auto poll = khaoz_gpu_fence_signaled(owner, device.fence, &signaled, nullptr);
         completion_checkpoint_test_gate denied(candidate->test_checkpoints().denied_fence_poll);
         uint32_t racing_signaled{1};
-        auto racing_poll = std::async(std::launch::async, [&] {
-            return khaoz_gpu_fence_signaled(owner, unarmed, &racing_signaled, nullptr);
-        });
+        auto racing_poll = std::async(
+            std::launch::async, [&] { return khaoz_gpu_fence_signaled(owner, unarmed, &racing_signaled, nullptr); });
         const bool borrowed_during_drain = denied.entered();
         gate.release();
         const auto status = closing.get();
@@ -381,7 +387,8 @@ TEST_SUITE("GpuMetal") {
         completion_checkpoint_test_gate before_publication(checkpoints.before_publication);
         completion_checkpoint_test_gate after_publication(checkpoints.after_publication);
         completion_checkpoint_test_gate waiting_for_publication(checkpoints.waiting_for_publication);
-        auto submitting = std::async(std::launch::async, [&] { return khaoz_gpu_submit(owner, copy, nullptr, 0, nullptr); });
+        auto submitting =
+            std::async(std::launch::async, [&] { return khaoz_gpu_submit(owner, copy, nullptr, 0, nullptr); });
         const bool held_before_publication = before_publication.entered();
         std::shared_ptr<submission> successor;
         {
@@ -401,11 +408,13 @@ TEST_SUITE("GpuMetal") {
         const bool held_after_publication = after_publication.entered();
         gate.release();
         const auto guard_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(schedule_guard).count();
-        const bool successor_completed = successor && successor->completion->wait(dispatch_time(DISPATCH_TIME_NOW, guard_ns));
+        const bool successor_completed =
+            successor && successor->completion->wait(dispatch_time(DISPATCH_TIME_NOW, guard_ns));
         const bool reached_prefix =
             dispatch_semaphore_wait(entered_or_claimed, dispatch_time(DISPATCH_TIME_NOW, guard_ns)) == 0;
         delayed->signal();
-        const bool claimed_during_submit = reached_prefix && claim.wait_for(schedule_guard) == std::future_status::ready;
+        const bool claimed_during_submit =
+            reached_prefix && claim.wait_for(schedule_guard) == std::future_status::ready;
         after_publication.release();
         const auto submit_status = submitting.get();
         const auto claim_status = claim.get();

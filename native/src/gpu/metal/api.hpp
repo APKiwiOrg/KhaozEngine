@@ -6,7 +6,8 @@
 namespace khaoz::metal {
 
 template <class F>
-khaoz_status with_device(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body, bool require_live = true) noexcept {
+khaoz_status with_device(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body,
+                         bool require_live = true) noexcept {
     return gpu::call(refusal, [&] {
         gpu::validation_delivery::require_outside(owner);
         const auto device = device_for(owner);
@@ -20,8 +21,7 @@ khaoz_status with_device(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F b
     });
 }
 
-template <class F>
-khaoz_status with_probe(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body) noexcept {
+template <class F> khaoz_status with_probe(khaoz_gpu_handle owner, khaoz_gpu_refusal* refusal, F body) noexcept {
     return gpu::call(refusal, [&] {
         gpu::validation_delivery::require_outside(owner);
         gpu::registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);

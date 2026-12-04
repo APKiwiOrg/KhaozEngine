@@ -18,21 +18,23 @@ kernel void copy_uniform_bytes(const device uchar* source [[buffer(0)]],
 
 NS::SharedPtr<MTL::ComputePipelineState> compile_pipeline(MTL::Device& adapter) {
     NS::Error* error{};
-    const auto library = NS::TransferPtr(
-        adapter.newLibrary(NS::String::string(copy_source, NS::UTF8StringEncoding), nullptr, &error));
+    const auto library =
+        NS::TransferPtr(adapter.newLibrary(NS::String::string(copy_source, NS::UTF8StringEncoding), nullptr, &error));
     if (!library)
-        gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not compile the Metal byte-copy library",
+        gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER,
+                           "Could not compile the Metal byte-copy library",
                            error == nullptr ? 0 : static_cast<int32_t>(error->code()), "newLibrary");
 
-    const auto function = NS::TransferPtr(library->newFunction(NS::String::string("copy_uniform_bytes",
-                                                                                NS::UTF8StringEncoding)));
+    const auto function =
+        NS::TransferPtr(library->newFunction(NS::String::string("copy_uniform_bytes", NS::UTF8StringEncoding)));
     if (!function)
         gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not find the Metal byte-copy kernel",
                            0, "newFunction");
     error = nullptr;
     auto pipeline = NS::TransferPtr(adapter.newComputePipelineState(function.get(), &error));
     if (!pipeline)
-        gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not create the Metal byte-copy pipeline",
+        gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER,
+                           "Could not create the Metal byte-copy pipeline",
                            error == nullptr ? 0 : static_cast<int32_t>(error->code()), "newComputePipelineState");
     return pipeline;
 }

@@ -189,6 +189,28 @@ internal static partial class SupportFootprintCurvedProofOracle
         }
     }
 
+    internal static IReadOnlyList<InstalledPart> AuthoredParts(PhysicsShape shape, Pose pose, StaticHandle owner)
+    {
+        if (shape is CompoundShape compound)
+        {
+            var parts = new List<InstalledPart>();
+            for (int leaf = 0; leaf < compound.Children.Length; leaf++)
+            {
+                var child = compound.Children[leaf];
+                if (child.Shape is CompoundShape)
+                    throw new NotSupportedException("The curved fixture expects flattened children.");
+                Pose local = SupportFootprintSourceFixture.PrimitiveCentre(child.Shape, child.Local,
+                    InstalledPoseOracle.Represented(child.Local.Orientation));
+                Pose composed = InstalledPoseOracle.Composed(local, pose);
+                parts.AddRange(Parts(owner, child.Shape, composed, InstalledPoseOracle.Represented(composed.Orientation).Y, leaf));
+            }
+            return parts;
+        }
+        if (shape is CylinderShape cylinder)
+            pose = InstalledPoseOracle.Composed(Pose.At(new(0, cylinder.Length * 0.5f, 0)), pose);
+        return Parts(owner, shape, pose, InstalledPoseOracle.Represented(pose.Orientation).Y);
+    }
+
     internal static IReadOnlyList<InstalledPart> Parts(StaticHandle owner, PhysicsShape shape, Pose centeredPose,
         V axisColumn, int leaf = 0)
     {

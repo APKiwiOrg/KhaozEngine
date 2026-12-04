@@ -61,7 +61,7 @@ internal static class ContactFollowupScenes
 
     /// <summary>The oracle's support for <paramref name="query"/> over an identical log installation.</summary>
     internal static FootprintOracleSupport LogSupport(bool capsule, float radius, bool aboutX, in FootSupportQuery query) =>
-        Oracle(LogInstalls(capsule, radius, aboutX), query, curvedFromInstalledParts: true);
+        Oracle(LogInstalls(capsule, radius, aboutX), query);
 
     internal static FootprintOracleSupport CapsuleLogSupport(StaticHandle owner, float radius, bool aboutX,
         in FootSupportQuery query)
@@ -103,23 +103,15 @@ internal static class ContactFollowupScenes
             (log, new(capsule ? centre : centre - Vector3.Transform(new Vector3(0, 0.5f, 0), rotation), rotation))];
     }
 
-    // A log's parts are read from its installed float pose, including the composed centre, as
-    // SupportFootprintTests.LyingLogCrest does, rather than from a double recomposition of the authored pose.
-    static FootprintOracleSupport Oracle((PhysicsShape Shape, Pose Pose)[] installs, in FootSupportQuery query,
-        bool curvedFromInstalledParts = false)
+    static FootprintOracleSupport Oracle((PhysicsShape Shape, Pose Pose)[] installs, in FootSupportQuery query)
     {
         using var twin = new SupportFootprintScene();
-        StaticHandle last = default;
-        foreach (var (shape, pose) in installs) last = twin.Install(shape, pose);
-        SupportFootprintRequest request = FootSupport.DescribeFootprint(query);
-        var members = SupportFootprintTests.Members(twin, request);
-        if (curvedFromInstalledParts)
+        foreach (var (shape, pose) in installs)
         {
-            members = members.Where(m => m.Static != last).ToList();
-            foreach (var part in SupportFootprintCurvedProofOracle.Installed(twin.World, last))
-                if (SupportFootprintOracle.Curved(part.Tangent, request) is { } member) members.Add(member);
-            members = members.OrderBy(m => m.Static.Value).ThenBy(m => m.ElementId).ToList();
+            if (shape is CapsuleShape or CylinderShape) twin.InstallCurvedFixture(shape, pose);
+            else twin.Install(shape, pose);
         }
-        return SupportFootprintOracle.Select(members, request);
+        var request = FootSupport.DescribeFootprint(query);
+        return SupportFootprintOracle.Select(SupportFootprintTests.Members(twin, request), request);
     }
 }

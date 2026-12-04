@@ -17,9 +17,9 @@ public partial class SupportFootprintTests
     public void CurvedTiltedUncertifiedSourceFamilyRefusesAtomicallyAtCellBound()
     {
         using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(new CylinderShape(0.25f, 1),
+        StaticHandle owner = scene.InstallCurvedFixture(new CylinderShape(0.25f, 1),
             new(new(0.08349365f, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
-        var source = SupportFootprintCurvedProofOracle.Installed(scene.World, owner)[0];
+        var source = scene.CurvedParts(owner)[0];
         var part = source.Tangent;
         double u = Math.Sqrt(part.Axis.X * part.Axis.X + part.Axis.Z * part.Axis.Z);
         var cap = part.Centre + part.Axis * part.HalfLength;
@@ -90,9 +90,9 @@ public partial class SupportFootprintTests
             shape = new CompoundShape([new(shape, pose)]);
             pose = new(new(0.1f, 0, -0.1f), Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.4f));
         }
-        StaticHandle owner = candidate ? scene.Physics.AddStatic(shape, pose) : scene.Install(shape, pose);
+        StaticHandle owner = candidate ? scene.Physics.AddStatic(shape, pose) : scene.InstallCurvedFixture(shape, pose);
         var parts = candidate ? SupportFootprintCurvedProofOracle.CapturedParts(scene.Physics, owner, shape, pose)
-            : SupportFootprintCurvedProofOracle.Installed(scene.World, owner);
+            : scene.CurvedParts(owner);
         var request = Request(z: 0.1f, lower: -2, upper: 2, cosine: 0.4f);
         if (stratum is "finite-end" or "cap-boundary")
         {

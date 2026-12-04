@@ -26,7 +26,7 @@ public partial class SupportFootprintTests
         float angle = inverted ? MathF.BitIncrement(MathF.PI / 2) : MathF.PI / 2;
         StaticHandle owner = InstallLyingLog(scene, true, 0.3f,
             Quaternion.CreateFromAxisAngle(aboutX ? Vector3.UnitX : Vector3.UnitZ, angle));
-        var part = Assert.Single(Proof.Installed(scene.World, owner));
+        var part = Assert.Single(scene.CurvedParts(owner));
         int highEnd = part.Axis.Y.Lower > R.Zero ? 1 : -1;
         Assert.True(highEnd > 0 ? part.Axis.Y.Lower > R.Zero : part.Axis.Y.Upper < R.Zero);
         B end = (B)new R(highEnd, 1) * (B)part.Half;

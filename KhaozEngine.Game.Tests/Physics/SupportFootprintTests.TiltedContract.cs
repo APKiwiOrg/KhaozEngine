@@ -19,9 +19,9 @@ public partial class SupportFootprintTests
     public void CurvedTiltedThirtyDegreeFootprintPublishesProvedRoles(bool capsule)
     {
         using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(capsule ? new CapsuleShape(0.3f, 2) : new CylinderShape(0.3f, 2),
+        StaticHandle owner = scene.InstallCurvedFixture(capsule ? new CapsuleShape(0.3f, 2) : new CylinderShape(0.3f, 2),
             new(new(0, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
-        Proof.InstalledPart[] parts = Proof.Installed(scene.World, owner).ToArray();
+        Proof.InstalledPart[] parts = scene.CurvedParts(owner).ToArray();
         var request = Request(x: (float)parts[0].Tangent.Centre.X,
             z: (float)parts[0].Tangent.Centre.Z + 0.1f, lower: -2, upper: 2);
         FootprintOracleMember[] expected = parts.Select(p => SupportFootprintOracle.Curved(p.Tangent, request))
@@ -48,9 +48,9 @@ public partial class SupportFootprintTests
     public void CurvedTiltedExactBoundaryCarriesRequestCosine()
     {
         using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(new CapsuleShape(0.25f, 1),
+        StaticHandle owner = scene.InstallCurvedFixture(new CapsuleShape(0.25f, 1),
             new(Vector3.Zero, new Quaternion(0, 0, 0.5f, MathF.Sqrt(3) / 2)));
-        Proof.InstalledPart capsule = Assert.Single(Proof.Installed(scene.World, owner));
+        Proof.InstalledPart capsule = Assert.Single(scene.CurvedParts(owner));
         Proof.InstalledPart side = capsule with { Tangent = capsule.Tangent with { Surface = OracleSurface.CylinderSide } };
         var request = Request(z: 0.29f, cosine: 0.8f);
         Proof.Boundary exact = Proof.WalkableBoundary(side, request);

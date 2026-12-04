@@ -165,7 +165,7 @@ public partial class SupportFootprintTests
         // The engine cylinder is placed at its base.
         Vector3 position = cylinder ? centre - Vector3.Transform(new Vector3(0, 0.5f, 0), rotation) : centre;
         using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(shape, new(position, rotation));
+        StaticHandle owner = scene.InstallCurvedFixture(shape, new(position, rotation));
         SupportCurvedLeaf leaf = CheckRepresentedCapture(scene, owner, 0);
         bool tilted = row.StartsWith("tilt", StringComparison.Ordinal);
         bool boundary = row.StartsWith("boundary", StringComparison.Ordinal);
@@ -212,7 +212,7 @@ public partial class SupportFootprintTests
         Vector3 centre = new(0, -0.25f, 0);
         BepuCompound.GetWorldPose(new(new Vector3(0, 0.5f, 0), Quaternion.Identity), new(Vector3.Zero, orientation),
             out RigidPose lift);
-        StaticHandle owner = scene.Install(capsule ? new CapsuleShape(0.25f, 1) : new CylinderShape(0.25f, 1),
+        StaticHandle owner = scene.InstallCurvedFixture(capsule ? new CapsuleShape(0.25f, 1) : new CylinderShape(0.25f, 1),
             new(capsule ? centre : centre - lift.Position, orientation));
         SupportCurvedLeaf leaf = CheckRepresentedCapture(scene, owner, 0);
         Assert.Equal(0, BitConverter.SingleToInt32Bits(leaf.SourceColumn.Y));
@@ -328,7 +328,7 @@ public partial class SupportFootprintTests
         Vector3 root = capsule ? centre : centre - Vector3.Transform(new Vector3(0, 0.5f, 0), rotation);
         PhysicsShape log = capsule ? new CapsuleShape(radius, 1) : new CylinderShape(radius, 1);
         var pose = new Pose(root, rotation);
-        return scene.Install(LyingLogCompound(log, pose, reversed, centre), pose);
+        return scene.InstallCurvedFixture(LyingLogCompound(log, pose, reversed, centre), pose);
     }
 
     static CompoundShape LyingLogCompound(PhysicsShape log, Pose pose, bool reversed, Vector3 centre)

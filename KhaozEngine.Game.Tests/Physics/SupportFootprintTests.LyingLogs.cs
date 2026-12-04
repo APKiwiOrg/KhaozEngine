@@ -34,7 +34,7 @@ public partial class SupportFootprintTests
             StaticHandle owner = InstallLyingLog(scene, capsule, radius, rotation);
             var query = LyingLogQuery(radius, aboutX, sign * 0.25f);
             var request = FootSupport.DescribeFootprint(query);
-            var source = Proof.Installed(scene.World, owner)[0];
+            var source = scene.CurvedParts(owner)[0];
             Assert.NotEqual(R.Zero, source.Axis.Y.Lower);
             Assert.InRange(Math.Abs(source.Tangent.Axis.Y), 0, 1e-6);
             var expected = SupportFootprintOracle.Select(Members(scene, request), request);
@@ -69,7 +69,7 @@ public partial class SupportFootprintTests
     public void LyingLogExactHorizontalAndSphereControls(int shape)
     {
         using var scene = new SupportFootprintScene();
-        StaticHandle owner = shape == 2 ? scene.Install(new SphereShape(0.15f), Pose.At(new(0, 0.15f, 0))) :
+        StaticHandle owner = shape == 2 ? scene.InstallCurvedFixture(new SphereShape(0.15f), Pose.At(new(0, 0.15f, 0))) :
             InstallLyingLog(scene, shape == 1, 0.15f, new Quaternion(0.5f, 0.5f, 0.5f, 0.5f));
         var query = LyingLogQuery(0.15f, true, 0.25f);
         var request = FootSupport.DescribeFootprint(query);
@@ -108,7 +108,7 @@ public partial class SupportFootprintTests
                 Assert.True(geometry.Begin(Assert.Single(leaves), query.Axis.X, query.Axis.Y, 0.2f));
                 Assert.Equal(GeometrySign.Positive, geometry.Side(query.CosMaxSlope, out _, out var maximum));
                 Assert.True(maximum.IsResolved && double.IsFinite(maximum.Lower) && double.IsFinite(maximum.Upper));
-                var source = Proof.Installed(scene.World, owner)[0];
+                var source = scene.CurvedParts(owner)[0];
                 var reference = SupportFootprintOracle.Curved(source.Tangent, request)!;
                 var reading = SupportFootprintTiltedOracle.Enclose(source, reference.GeometricMaximum!.Value, request, false);
                 ContainsCurvedBounds(maximum.Lower, maximum.Upper, reading.Position.Y);
@@ -237,9 +237,9 @@ public partial class SupportFootprintTests
     {
         using var scene = new SupportFootprintScene();
         scene.Install(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, -0.1f, 0)));
-        StaticHandle owner = scene.Install(new CylinderShape(0.25f, 1),
+        StaticHandle owner = scene.InstallCurvedFixture(new CylinderShape(0.25f, 1),
             new(new(0.08349365f, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
-        var source = Proof.Installed(scene.World, owner)[0];
+        var source = scene.CurvedParts(owner)[0];
         var crest = SupportFootprintTiltedOracle.Crest(source, false).Position;
         var query = new FootSupportQuery(new((float)(crest.X.Middle + 0.2f), 0), 0, 0.2f, 2, 2, 0.4f);
         var request = FootSupport.DescribeFootprint(query);
@@ -259,7 +259,7 @@ public partial class SupportFootprintTests
     static StaticHandle InstallLyingLog(SupportFootprintScene scene, bool capsule, float radius, Quaternion rotation)
     {
         Vector3 centre = new(0, radius, 0);
-        return scene.Install(capsule ? new CapsuleShape(radius, 1) : new CylinderShape(radius, 1),
+        return scene.InstallCurvedFixture(capsule ? new CapsuleShape(radius, 1) : new CylinderShape(radius, 1),
             new(capsule ? centre : centre - Vector3.Transform(new Vector3(0, 0.5f, 0), rotation), rotation));
     }
 
@@ -270,7 +270,7 @@ public partial class SupportFootprintTests
     void CheckLyingLogParts(SupportFootprintScene scene, StaticHandle owner,
         SupportFootprintRequest request, bool horizontal = false, IPhysicsQueryLease? lease = null)
     {
-        var parts = Proof.Installed(scene.World, owner);
+        var parts = scene.CurvedParts(owner);
         var expected = parts.Select(p => SupportFootprintOracle.Curved(p.Tangent, request))
             .OfType<FootprintOracleMember>().OrderBy(m => m.ElementId).ToArray();
         using var ownedLease = lease is null ? scene.World.AcquireQueryReadLease() : null;

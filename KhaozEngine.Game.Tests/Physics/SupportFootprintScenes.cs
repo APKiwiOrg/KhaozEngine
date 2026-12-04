@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
 using Xunit;
@@ -28,6 +29,24 @@ internal sealed partial class SupportFootprintScene(bool candidate = false) : ID
         Capture(handle);
         return handle;
     }
+
+    readonly Dictionary<StaticHandle, IReadOnlyList<SupportFootprintCurvedProofOracle.InstalledPart>> authoredCurves = [];
+
+    internal StaticHandle InstallCurvedFixture(PhysicsShape shape, Pose pose)
+    {
+        var parts = SupportFootprintCurvedProofOracle.AuthoredParts(shape, pose, default);
+        Assert.NotEmpty(parts);
+        StaticHandle owner = Install(shape, pose);
+        var owned = parts.Select(part => part with { Tangent = part.Tangent with { Static = owner } }).ToArray();
+        Assert.Equal(SupportFootprintCurvedProofOracle.Installed(World, owner), owned);
+        authoredCurves.Add(owner, owned);
+        Curves.RemoveAll(part => part.Static == owner);
+        Curves.AddRange(owned.Select(part => part.Tangent));
+        return owner;
+    }
+
+    internal IReadOnlyList<SupportFootprintCurvedProofOracle.InstalledPart> CurvedParts(StaticHandle owner) =>
+        authoredCurves[owner];
 
     internal StaticHandle InstallFixture(PhysicsShape shape, Pose pose, M basis)
     {

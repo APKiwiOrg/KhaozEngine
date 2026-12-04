@@ -147,7 +147,7 @@ public partial class SupportFootprintTests
         float angle = inverted ? MathF.BitIncrement(MathF.PI / 2) : MathF.PI / 2;
         StaticHandle owner = InstallLyingLog(scene, false, 0.3f,
             Quaternion.CreateFromAxisAngle(aboutX ? Vector3.UnitX : Vector3.UnitZ, angle));
-        var part = SupportFootprintCurvedProofOracle.Installed(scene.World, owner)[0];
+        var part = scene.CurvedParts(owner)[0];
         int ySign = inverted ? -1 : 1;
         Assert.True(ySign > 0 ? part.Axis.Y.Lower > R.Zero : part.Axis.Y.Upper < R.Zero);
         B along = aboutX ? part.Axis.Z : part.Axis.X;

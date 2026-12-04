@@ -52,8 +52,8 @@ public partial class SupportFootprintTests
     {
         using var scene = new SupportFootprintScene();
         (PhysicsShape shape, Pose pose, SupportFootprintRequest request) = CurvedQueryRow(stratum);
-        StaticHandle owner = scene.Install(shape, pose);
-        Proof.InstalledPart[] parts = Proof.Installed(scene.World, owner).ToArray();
+        StaticHandle owner = scene.InstallCurvedFixture(shape, pose);
+        Proof.InstalledPart[] parts = scene.CurvedParts(owner).ToArray();
         FootprintOracleMember[] expected = parts.Select(p => SupportFootprintOracle.Curved(p.Tangent, request))
             .OfType<FootprintOracleMember>().OrderBy(p => p.ElementId).ToArray();
         Assert.NotEmpty(expected);

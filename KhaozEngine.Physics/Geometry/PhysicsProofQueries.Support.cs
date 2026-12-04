@@ -127,6 +127,14 @@ internal static partial class PhysicsProofQueries
                 if (streamed != CapsuleFeatureStatus.Complete) return streamed;
                 continue;
             }
+            if (StreamsUncachedFaces(leaf, scratch))
+            {
+                var admitted = UncachedFootprintFaces.Prepare(leaf, scratch, geometry, low, high, ref work, out var faces);
+                if (admitted != CapsuleFeatureStatus.Complete) return admitted;
+                var streamed = scratch.CollectUncachedFaces(faces);
+                if (streamed != CapsuleFeatureStatus.Complete) return streamed;
+                continue;
+            }
             int firstPolygon = scratch.PolygonPool.RentedCount;
             int firstMember = scratch.MemberCount;
             var captured = ReadFootprintSource(i, leaf, scratch, geometry, low, high, ref work);
@@ -140,6 +148,10 @@ internal static partial class PhysicsProofQueries
 
     static RepresentedSupportForm? StreamedFootprintForm(in AdmittedColliderLeaf leaf, SupportFootprintProof scratch) =>
         scratch.RepresentedWalk.ReusesGeometry || SupportReferenceEvaluation.Active ? null : leaf.SupportForm;
+
+    static bool StreamsUncachedFaces(in AdmittedColliderLeaf leaf, SupportFootprintProof scratch) =>
+        !scratch.RepresentedWalk.ReusesGeometry && !SupportReferenceEvaluation.Active &&
+        !PhysicsLeafGeometry.TryCurved(leaf.Represented, out _, out _, out _);
 
     static CapsuleFeatureStatus ReadFootprintSource(int index, in AdmittedColliderLeaf leaf,
         SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry,

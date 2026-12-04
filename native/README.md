@@ -690,8 +690,8 @@ borrow private scratch from the owning world for the duration of the query. Each
 workspace for reuse. Nested and simultaneous calls have separate loans. When a sweep first needs general
 geometry, its workspace provisions the topology and exact predicate buffers it uses. Footprint proposal
 checks reuse a box topology in their workspace, updating the extents and vertices for each box. When the
-source faces exceed the footprint workspace's member limit, the proof visits validated faces using one
-temporary polygon and retains storage only for admitted members.
+source faces exceed the footprint workspace's member limit or have no cached world form, the proof
+visits validated faces using one temporary polygon and retains storage only for admitted members.
 Axis-aligned contact faces keep their exact plane coordinate when projecting a witness.
 Mesh contacts retain the source topology decision for the life of the installed shape. Admitted meshes
 update vertices and normals in place and recheck the placement when the mesh moves. Contact and feature

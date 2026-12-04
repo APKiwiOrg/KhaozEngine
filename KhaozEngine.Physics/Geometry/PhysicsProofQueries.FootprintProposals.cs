@@ -26,13 +26,20 @@ internal static partial class PhysicsProofQueries
             bool footRelevant = foot.CanReach(leaf.Bounds);
             if (!axisRelevant && !footRelevant) continue;
             var form = StreamedFootprintForm(leaf, scratch);
-            if (form is null && !scratch.RepresentedWalk.ReusesGeometry) scratch.PolygonPool.Reset();
-            var captured = form is null
-                ? ReadFootprintSource(i, leaf, scratch, geometry, low, high, ref work)
-                : form.Charge(ref work);
+            bool uncached = form is null && StreamsUncachedFaces(leaf, scratch);
+            UncachedFootprintFaces faces = default;
+            CapsuleFeatureStatus captured;
+            if (form is not null) captured = form.Charge(ref work);
+            else if (uncached)
+                captured = UncachedFootprintFaces.Prepare(leaf, scratch, geometry, low, high, ref work, out faces);
+            else
+            {
+                if (!scratch.RepresentedWalk.ReusesGeometry) scratch.PolygonPool.Reset();
+                captured = ReadFootprintSource(i, leaf, scratch, geometry, low, high, ref work);
+            }
             if (captured != CapsuleFeatureStatus.Complete) return false;
-            if ((axisRelevant && !axis.Collect(0, leaf, scratch, ref sweepWork, form, low, high)) ||
-                (footRelevant && !foot.Collect(1, leaf, scratch, ref sweepWork, form, low, high))) return false;
+            if ((axisRelevant && !axis.Collect(0, leaf, scratch, ref sweepWork, form, low, high, uncached, faces)) ||
+                (footRelevant && !foot.Collect(1, leaf, scratch, ref sweepWork, form, low, high, uncached, faces))) return false;
         }
 
         return axis.Finish(0, scratch) && foot.Finish(1, scratch);
@@ -71,14 +78,25 @@ internal static partial class PhysicsProofQueries
         }
 
         internal bool Collect(int index, in AdmittedColliderLeaf leaf, SupportFootprintProof scratch,
-            ref CapsuleSweepWork work, RepresentedSupportForm? form, ReadOnlySpan<double> low, ReadOnlySpan<double> high)
+            ref CapsuleSweepWork work, RepresentedSupportForm? form, ReadOnlySpan<double> low, ReadOnlySpan<double> high,
+            bool uncached, scoped in UncachedFootprintFaces faces)
         {
             bool identityBox = leaf.Represented is BoxShape && IdentityBox(leaf);
             bool needsInitialContact = false, exactLeafStart = false, earlierLeafContact = false;
             if (_initial.Intersects(leaf.Bounds) &&
                 !ClassifyStart(leaf, identityBox, scratch, ref work, out needsInitialContact)) return false;
             if (_invalidStart) return true;
-            if (form is null)
+            if (uncached)
+            {
+                var polygon = scratch.PolygonPool.Probe;
+                for (int i = 0; i < faces.Count; i++)
+                {
+                    faces.Read(i, polygon);
+                    var sign = SupportFootprintProof.ProposalHeight(polygon, _proposal, sourceHeight: true, out var height);
+                    if (!Include(sign, height, ref exactLeafStart, ref earlierLeafContact)) return false;
+                }
+            }
+            else if (form is null)
             {
                 foreach (var polygon in scratch.Polygons)
                 {
@@ -98,7 +116,8 @@ internal static partial class PhysicsProofQueries
                     if (!Include(sign, height, ref exactLeafStart, ref earlierLeafContact)) return false;
                 }
             }
-            ReadOnlySpan<SupportCurvedLeaf> curves = form is null ? CollectionsMarshal.AsSpan(scratch.Curves) : form.Curves;
+            ReadOnlySpan<SupportCurvedLeaf> curves = uncached ? [] :
+                form is null ? CollectionsMarshal.AsSpan(scratch.Curves) : form.Curves;
             foreach (ref readonly var curved in curves)
                 for (int part = 0; part < curved.Parts; part++)
                 {

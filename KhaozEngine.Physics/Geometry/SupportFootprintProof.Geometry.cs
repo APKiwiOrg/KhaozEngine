@@ -37,6 +37,23 @@ internal partial class SupportFootprintProof
         return CollectCurves(owner, form.Curves);
     }
 
+    internal CapsuleFeatureStatus CollectUncachedFaces(scoped in UncachedFootprintFaces faces)
+    {
+        for (int i = 0; i < faces.Count; i++)
+        {
+            var polygon = PolygonPool.Probe;
+            faces.Read(i, polygon);
+            int first = _count;
+            var status = CollectPolygon(polygon);
+            if (status != CapsuleFeatureStatus.Complete) return status;
+            if (_count == first) continue;
+            var retained = PolygonPool.Rent();
+            faces.Read(i, retained);
+            _members[first] = _members[first] with { Polygon = retained };
+        }
+        return CapsuleFeatureStatus.Complete;
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private CapsuleFeatureStatus CollectPolygon(SupportPolygon polygon)
     {

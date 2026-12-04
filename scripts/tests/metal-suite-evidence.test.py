@@ -53,7 +53,8 @@ class ReceiptTests(unittest.TestCase):
 
     def replay(self, scope, cases, *, provider="candidate", sink=True, case_devices=True, case_tier="Debug", case_type=None,
                case_sink=True, device_free=False, case_class="MTLDebugDevice", diagnostic_recording="full",
-               tier="push", recorded_fault=False, provider_diagnostics=True, recording_failed=False):
+               tier="push", recorded_fault=False, provider_diagnostics=True, recording_failed=False,
+               outcome="Passed", contract=None, sample_mask=1):
         provider_name, default_case_type, device_category = {
             "candidate": ("CppMetalProvider", "CppMetalDevice", "MetalCandidateDevice"),
             "control": ("MetalBackendProvider", "MetalGpuDevice", "MetalGpuDevice"),
@@ -93,10 +94,10 @@ class ReceiptTests(unittest.TestCase):
                 ET.SubElement(unit, TRX + "TestMethod", className=class_name, name=name,
                               codeBase=str(results / f"{self.assembly}.dll"))
                 result = ET.SubElement(trx, TRX + "UnitTestResult", testId=case_id, testName=case,
-                                       executionId=f"execution-{number}", outcome="Passed")
+                                       executionId=f"execution-{number}", outcome=outcome)
                 output = ET.SubElement(result, TRX + "Output")
                 open_id = f"open-{number}"
-                devices = [{**proof, "openEvent": open_id, "openFault": None}] if case_devices and not device_free else []
+                devices = [{**proof, "openEvent": open_id, "openFault": None, "sampleMask": sample_mask}] if case_devices and not device_free else []
                 marker = {"sink": case_sink, "validationEvent": f"case-{number}", "devices": devices}
                 if devices:
                     if provider_diagnostics:
@@ -106,7 +107,8 @@ class ReceiptTests(unittest.TestCase):
                     recorded.append(log_event(marker["validationEvent"], "case", devices))
                 ET.SubElement(output, TRX + "StdOut").text = (
                     "KE_METAL_TEST_HOST 12\n"
-                    f"KE_METAL_CASE_EVIDENCE {json.dumps(marker)}\n")
+                    f"KE_METAL_CASE_EVIDENCE {json.dumps(marker)}\n"
+                    + (f"KE_METAL_CONTRACT {json.dumps(contract)}\n" if contract else ""))
             discovery.write_text("".join(json.dumps(row) + "\n" for row in records))
             ET.ElementTree(trx).write(results / "cases.trx")
             if recorded_fault:
@@ -141,6 +143,44 @@ class ReceiptTests(unittest.TestCase):
                         {"tier": "capture", "case_class": "CaptureMTLDevice", "case_tier": "Capture"}):
             with self.subTest(options=options):
                 self.assertEqual([], self.replay("focused", [(self.live, "")], **options)["problems"])
+
+    def test_msaa_failure_is_attributed_only_with_a_rendered_profile_and_incapable_device(self):
+        case = ("GoldenSnapshotTests.Golden3D_HdrMsaa", "")
+        profile = {"kind": "sample-profile", "requested": 4, "samples": 1}
+        result = self.replay("focused", [case], outcome="Failed", contract=profile)
+        self.assertEqual("T6 S4", result["case_failures"][0]["owner"])
+        self.assertIsNone(result["case_failures"][0]["first_refusal"])
+        self.assertIn("METAL_CASE_FAILED", result["problems"])
+
+        for options in ({"sample_mask": 5}, {"provider_diagnostics": False}, {"case_devices": False},
+                        {"contract": None}, {"contract": {**profile, "samples": 4}}):
+            with self.subTest(options=options):
+                kwargs = {"outcome": "Failed", "contract": profile, **options}
+                result = self.replay("focused", [case], **kwargs)
+                self.assertEqual("unattributed", result["case_failures"][0]["owner"])
+
+    def test_known_control_rewrite_failure_does_not_accept_a_candidate_failure(self):
+        case = ("RecordTimeUniformRewriteGpuTests.ARepeatedUniformWriteFollowsTheSelectedProvidersRecordingContract", "")
+        known = {"kind": "known-failure", "issue": 2079}
+        result = self.replay("focused", [case], provider="control", outcome="Failed", contract=known)
+        self.assertEqual([], result["problems"])
+        self.assertEqual(2079, result["known_control_failures"][0]["issue"])
+        result = self.replay("focused", [case], provider="control", contract=known)
+        self.assertEqual([], result["problems"])
+        self.assertEqual({"KnownFailure": 1}, result["outcomes"])
+        result = self.replay("focused", [case], provider="control", contract=known, case_devices=False)
+        self.assertIn("METAL_KNOWN_FAILURE_UNPROVEN", result["problems"])
+        result = self.replay("focused", [case], provider="control")
+        self.assertEqual([], result["problems"])
+        self.assertEqual([], result["known_control_failures"])
+
+        for options in ({"provider": "candidate"}, {"provider": "control", "case_devices": False},
+                        {"provider": "control", "contract": {"kind": "known-failure", "issue": 42}}):
+            with self.subTest(options=options):
+                kwargs = {"outcome": "Failed", "contract": known, **options}
+                result = self.replay("focused", [case], **kwargs)
+                self.assertIn("METAL_CASE_FAILED", result["problems"])
+                self.assertEqual([], result["known_control_failures"])
 
     def test_candidate_cannot_use_a_control_device(self):
         self.assertIn("PROVIDER_SUBSTITUTION",

@@ -5,6 +5,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using Xunit;
 using Xunit.Abstractions;
+using Xunit.Sdk;
 
 namespace KhaozEngine.Tests.Gpu
 {
@@ -34,8 +35,15 @@ namespace KhaozEngine.Tests.Gpu
             (Color first, Color second) = Measure(native.GpuDevice);
             _out.WriteLine($"native Metal ({native.Capabilities.DeviceName}): {Describe(first, second)}");
 
+            try
+            {
+                Assert.Equal(Red, first);
+            }
+            catch (EqualException) when (!MetalTestProvider.IsCandidate && first == Blue && second == Blue)
+            {
+                _out.WriteLine("KE_METAL_CONTRACT {\"kind\":\"known-failure\",\"issue\":2079}");
+            }
             Assert.Equal(Blue, second);
-            Assert.Equal(MetalTestProvider.IsCandidate ? Red : Blue, first);
         }
 
         /// <summary>

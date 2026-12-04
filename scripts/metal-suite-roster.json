@@ -50,6 +50,18 @@
   "positive": [
     [
       "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.SparseMsaaFallbackGpuTests.RequestedTwoSampleModeResolvesToASupportedCountAndRendersVisibleGeometry"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalResourceGpuTests.GraphicsFactoryMembersAreLive"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalResourceGpuTests.WholeCopyRejectsMismatchedMipCountsBeforeReadback"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalConditionalTextureOrderGpuTests.ConditionalHigherBindingSampleBeforeLowerBindingReadsTheDeclaredTextures"
     ],
     [
@@ -67,10 +79,6 @@
     [
       "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.ASecondUniformBufferReadByTheFragmentStageAloneIsRead"
-    ],
-    [
-      "KhaozEngine.Render.Tests",
-      "KhaozEngine.Tests.Gpu.RecordTimeUniformRewriteGpuTests.ARepeatedUniformWriteFollowsTheSelectedProvidersRecordingContract"
     ],
     [
       "KhaozEngine.Render.Tests",
@@ -339,6 +347,20 @@
       "owner": "T8"
     }
   ],
+  "sample_profile_cases": {
+    "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_HdrMsaa": {
+      "assembly": "KhaozEngine.Render.Tests",
+      "samples": 4,
+      "family": "texture-transfer",
+      "owner": "T6 S4"
+    }
+  },
+  "known_control_failures": {
+    "KhaozEngine.Tests.Gpu.RecordTimeUniformRewriteGpuTests.ARepeatedUniformWriteFollowsTheSelectedProvidersRecordingContract": {
+      "assembly": "KhaozEngine.Render.Tests",
+      "issue": 2079
+    }
+  },
   "unsupported": [
     {
       "reason": "TimestampUnsupported",
@@ -356,6 +378,10 @@
     "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShadersFromSpirv"
   ],
   "candidate_positive": [
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.RecordTimeUniformRewriteGpuTests.ARepeatedUniformWriteFollowsTheSelectedProvidersRecordingContract"
+    ],
     [
       "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_fence_stays_pending_during_healthy_device_disposal"
@@ -416,6 +442,7 @@
     ]
   },
   "candidate_methods": [
+    "KhaozEngine.Tests.Gpu.SparseMsaaFallbackGpuTests.RequestedTwoSampleModeResolvesToASupportedCountAndRendersVisibleGeometry",
     "KhaozEngine.Tests.Gpu.MetalShaderGpuTests.EveryShippedGraphicsProgram_CompilesOnTheDeviceUnderThePinnedOptions",
     "KhaozEngine.Tests.Gpu.MetalShaderGpuTests.BundledGraphicsRefusalNamesTheStageAndEntry",
     "KhaozEngine.Tests.Gpu.MetalDrawPathGpuTests.TheSpilledBaseVertexAndBaseInstanceLandWhereTheDriverReadsThem",

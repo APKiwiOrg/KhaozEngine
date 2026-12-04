@@ -610,6 +610,8 @@ and opaque tokens.
 The build flag audit keeps Jolt settings out of shared sources and allows the JPEG thumbnail
 decoder's source-local rounding option.
 The dynamics and checkpoint CTest executables isolate their process-wide allocation replacements.
+The `physics.ShapeStorage` CTest checks that removal releases owned mesh and compound storage.
+It verifies that reinstall restores a single live owner.
 
 World creation accepts a scratch arena from 1 byte through 256 MiB. A size outside that range
 returns `KHAOZ_ERROR_INVALID_ARGUMENT`. Failure to allocate the initial arena returns

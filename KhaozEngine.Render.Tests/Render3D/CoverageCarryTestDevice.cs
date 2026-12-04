@@ -16,6 +16,7 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
     internal CoverageCarryTestDevice(bool compute = true, bool completion = true)
         => inner = new(GpuBackendKind.VulkanNative, capabilityOverride: new GpuCapabilities(false, true, "carry-test", supportsCompute: compute, supportsCompletionFences: completion));
     internal bool RefusePipeline;
+    internal ShaderValidationException? PipelineRejection;
     internal bool RefusePrecise;
     internal bool RejectRawCompute;
     internal bool RefuseDrain;
@@ -113,6 +114,7 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
         if (description.Shader is Shader { Program: { } program })
             GpuShaderBindingCheck.RequireMatches(program, Array.ConvertAll(description.ResourceLayouts,
                 static layout => ((Layout)layout).Description));
+        if (PipelineRejection is { } rejection) throw rejection;
         var pipeline = Track(new Pipeline(description));
         Pipelines.Add(pipeline);
         return pipeline;

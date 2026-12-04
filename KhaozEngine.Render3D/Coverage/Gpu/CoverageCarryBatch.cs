@@ -426,11 +426,7 @@ internal sealed class CoverageCarryBatch : IDisposable, IGpuFrameCompletionConsu
             BuildPipelines(programs);
             pipelinesReady = true; return true;
         }
-        catch (Exception error) when (error is NotSupportedException
-            or ShaderValidationException { Reason: ShaderValidationRefusal.D3D11FxcRejected
-                or ShaderValidationRefusal.D3D11FxcOutputEmpty
-                or ShaderValidationRefusal.MetalLibraryRejected
-                or ShaderValidationRefusal.MetalComputePipelineRejected })
+        catch (Exception error) when (CoverageAdapterRefusal.CanFallback(error))
         {
             unsupported = true; return false;
         }

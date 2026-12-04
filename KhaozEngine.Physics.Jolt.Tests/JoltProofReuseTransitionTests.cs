@@ -158,21 +158,25 @@ public sealed class JoltProofReuseTransitionTests
         using var meshLease = coldMesh.AcquireQueryReadLease();
         using var boxesLease = coldBoxes.AcquireQueryReadLease();
 
-        var mesh = Request(-3);
+        var bothTriangles = Request(-3);
+        var oneTriangle = Request(-2.5f);
         var boxes = Request(3);
-        var refused = warm.QuerySupportFootprint(warmLease, mesh, [], [], QueryFilter.DynamicsOnly);
+        var refused = warm.QuerySupportFootprint(warmLease, bothTriangles, [], [], QueryFilter.DynamicsOnly);
         Assert.Equal(CapsuleFeatureStatus.CapacityExceeded, refused.Status);
         Assert.True(refused.RequiredElements > 1);
 
-        Compare(Read(coldBoxes, boxesLease, boxes), Read(warm, warmLease, boxes));
-        Compare(Read(coldMesh, meshLease, mesh), Read(warm, warmLease, mesh));
+        Compare(Read(coldBoxes, boxesLease, boxes), Read(warm, warmLease, boxes), joined: true);
+        var smaller = Read(warm, warmLease, oneTriangle);
+        Assert.Equal(1, smaller.Result.Members);
+        Assert.True(smaller.Result.Members < refused.RequiredElements);
+        Compare(Read(coldMesh, meshLease, oneTriangle), smaller, joined: false);
 
         static void Compare((SupportFootprintResult Result, SupportFootprintMember[] Members, ulong[] Joins) cold,
-            (SupportFootprintResult Result, SupportFootprintMember[] Members, ulong[] Joins) warm)
+            (SupportFootprintResult Result, SupportFootprintMember[] Members, ulong[] Joins) warm, bool joined)
         {
             Assert.Equal(CapsuleFeatureStatus.Complete, cold.Result.Status);
             Assert.True(cold.Result.Witnesses > 0);
-            Assert.NotEqual(0UL, cold.Joins[0] & 2UL);
+            Assert.Equal(joined, (cold.Joins[0] & 2UL) != 0);
             Assert.Equal((cold.Result.Status, cold.Result.Members, cold.Result.Witnesses, cold.Result.AxisVerdict, cold.Result.FootVerdict),
                 (warm.Result.Status, warm.Result.Members, warm.Result.Witnesses, warm.Result.AxisVerdict, warm.Result.FootVerdict));
             Assert.Equal(cold.Members, warm.Members);
@@ -183,7 +187,7 @@ public sealed class JoltProofReuseTransitionTests
         {
             var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
             var fixedMotion = new DynamicBodyDescription(0);
-            var mesh = new TriangleMeshShape([new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1), new(1, 0, 1)],
+            var mesh = new TriangleMeshShape([new(-1, 0, 0), new(0, 0, -1), new(0, 0, 1), new(1, 0, 0)],
                 [0, 1, 2, 1, 3, 2]);
             world.AddDynamic(mesh, Pose.At(new(-3, 0, 0)), fixedMotion);
             var box = new BoxShape(new(.5f, .25f, .75f));

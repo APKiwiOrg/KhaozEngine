@@ -123,7 +123,8 @@ public sealed class SupportFootprintStairStratumTests
         try
         {
             SupportFootprintResult result = SupportFootprintEquivalence.AssertMatchesReference(capability, lease, request);
-            if (!candidate) Assert.True(SupportQueryDiagnostics.Snapshot().StairStratum >= 2 * (count - 1));
+            long certificates = SupportQueryDiagnostics.Snapshot().StairStratum;
+            Assert.True(certificates >= 2 * (count - 1), $"Stair certificates: {certificates} for {count - 1} rectangles.");
             Assert.Equal(count == 256 ? CapsuleFeatureStatus.Complete : CapsuleFeatureStatus.CapacityExceeded,
                 result.Status);
             Assert.Equal(count == 256 ? count : 0, result.Members);

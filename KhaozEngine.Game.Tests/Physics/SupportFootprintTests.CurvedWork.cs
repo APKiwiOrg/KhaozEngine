@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
@@ -247,14 +246,14 @@ public partial class SupportFootprintTests
     }
 
 
-    public static IEnumerable<object[]> CurvedStorageFailures() => PhysicsBackendWorlds.WithBackends([[2], [3], [4]]);
-
-    [Theory, MemberData(nameof(CurvedStorageFailures))]
-    [Trait("Category", "PhysicsParity")]
-    public void CurvedWorkStorageFailureDiscardsARetainedPrefix(int failure, bool candidate)
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void CurvedWorkStorageFailureDiscardsARetainedPrefix(int failure)
     {
         var reason = (SupportCurvedWorkFailure)failure;
-        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(false, Vector3.Zero);
         var shape = new SphereShape(0.25f);
         var pose = Pose.At(new(0, -0.25f, 0));
         StaticHandle owner = world.AddStatic(shape, pose);

@@ -82,10 +82,16 @@ public partial class SupportFootprintTests
         else scene.Install(shape, Pose.Identity);
         var request = Request(radius: 0.25f, upper: (Math.Sqrt(2) - 1) / 4);
         using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
+        var capability = Capability(scene.Physics);
+        SupportFootprintRequest separated = request with { BandUpper = request.BandUpper + 0.03125 };
+        var classifiable = capability.QuerySupportFootprint(lease, separated, new SupportFootprintMember[256], new ulong[1024]);
+        Assert.Equal(CapsuleFeatureStatus.Complete, classifiable.Status);
+        Assert.Equal(SupportProposalStatus.Contact, classifiable.FootVerdict.Status);
+        Assert.True(classifiable.FootVerdict.LowestUpper < separated.BandUpper);
         var members = MemberSentinels(256);
         var before = (SupportFootprintMember[])members.Clone();
         var joins = Enumerable.Repeat(77UL, 1024).ToArray();
-        var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
+        var result = capability.QuerySupportFootprint(lease, request, members, joins);
         Assert.Equal(CapsuleFeatureStatus.Unsupported, result.Status);
         Assert.Equal(before, members);
         Assert.All(joins, word => Assert.Equal(77UL, word));

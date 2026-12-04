@@ -32,7 +32,7 @@ internal static partial class PhysicsProofQueries
                 return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.Unresolved);
             if (leaf.Represented is SnapshotMeshShape mesh && count == 1)
             {
-                var capture = leaf.ContactMesh is { } cache
+                var capture = !SupportReferenceEvaluation.Active && leaf.ContactMesh is { } cache
                     ? cache.GetFeature(leaf, mesh, map, out var installed)
                     : PhysicsLeafGeometry.Mesh(leaf, mesh, map, out installed);
                 return capture == CapsuleFeatureStatus.Complete

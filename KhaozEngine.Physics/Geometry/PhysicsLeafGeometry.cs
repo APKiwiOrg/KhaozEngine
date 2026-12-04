@@ -98,6 +98,7 @@ internal static class PhysicsLeafGeometry
     internal static CapsuleFeatureStatus Mesh(in AdmittedColliderLeaf leaf, SnapshotMeshShape source,
         in InstalledPoseOperator map, out CapsuleFeatureMesh? mesh, bool topologyOnly = false)
     {
+        using var capture = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedSupportCapture);
         return CapsuleFeatureMeshCapture.Capture(source.Indices.Length / 3, i =>
         {
             var indices = source.Indices.Slice(i * 3, 3);

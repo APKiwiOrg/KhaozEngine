@@ -26,6 +26,7 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_NOT_SEALED = 11,
     KHAOZ_GPU_REASON_ALREADY_SEALED = 12,
     KHAOZ_GPU_REASON_FENCE_BUSY = 13,
+    /* A Metal whole-copy shape mismatch identifies the destination in subject and the source in expected_owner. */
     KHAOZ_GPU_REASON_RANGE = 14,
     KHAOZ_GPU_REASON_ALIGNMENT = 15,
     KHAOZ_GPU_REASON_OVERLAP = 16,
@@ -154,6 +155,7 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_MSL_SOURCE = 96,
     /* shader_stage: owning stage, invalid_value: payload kind, expected_kind: required payload kind. */
     KHAOZ_GPU_REASON_SHADER_PAYLOAD_MISMATCH = 97,
+    /* Metal pipeline admission uses shader_stage for required stages and invalid_value for declared stages. */
     KHAOZ_GPU_REASON_SHADER_BINDING_VISIBILITY = 98,
     KHAOZ_GPU_REASON_SHADER_BINDING_DUPLICATE = 99,
     /* Metal binding refusals also carry expected_kind: supplied namespace, invalid_value: argument index. */
@@ -189,9 +191,14 @@ enum khaoz_gpu_reason {
     /* invalid_value: requested pixel format, required_usage: requested texture usage. */
     KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE = 120,
     KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE = 121,
-    /* Apple compile and pipeline rejection carry diagnostic presence in invalid_value. */
+    /* Metal library rejection identifies the stage in shader_stage and the native operation in driver_call. */
+    /* invalid_value is one when the native error is present and zero otherwise. driver_result is that error code or zero. */
     KHAOZ_GPU_REASON_METAL_LIBRARY_REJECTED = 122,
+    /* Missing Metal function: shader_stage identifies the stage and driver_call names the lookup operation. */
+    /* The lookup provides no native error. invalid_value and driver_result are zero. */
     KHAOZ_GPU_REASON_METAL_FUNCTION_MISSING = 123,
+    /* Metal pipeline rejection uses the same operation, diagnostic presence and error fields as library rejection. */
+    /* shader_stage is zero for the whole pipeline. */
     KHAOZ_GPU_REASON_METAL_RENDER_PIPELINE_REJECTED = 124
 };
 

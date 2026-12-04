@@ -191,10 +191,10 @@ MTL::RenderCommandEncoder* render_recording::prepare(device& device, recording& 
                                                      std::optional<buffer_use> indices) {
     const auto& target = pass.require_target();
     require_outputs(*pipeline_, target);
+    auto buffers = prepare_buffers(work.segment, instances, vertices, indexed);
     const auto scissor = pass.scissor();
     if (scissor.width == 0 || scissor.height == 0)
         return nullptr;
-    auto buffers = prepare_buffers(work.segment, instances, vertices, indexed);
     if (indices)
         buffers.push_back(std::move(*indices));
     {

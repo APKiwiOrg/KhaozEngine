@@ -92,9 +92,21 @@ khaoz_status khaoz::metal::legacy::commands_copy_texture(khaoz_gpu_handle owner,
         auto& work = list->require_recording(commands);
         const auto source = texture_for(owner, source_id);
         const auto target = texture_for(owner, target_id);
-        if (region != nullptr || !source->image || !target->readback || source->format.depth ||
-            source->desc.format != target->desc.format || source->desc.width != target->desc.width ||
-            source->desc.height != target->desc.height)
+        if (region == nullptr) {
+            const auto& src = source->desc;
+            const auto& dst = target->desc;
+            if (src.width != dst.width || src.height != dst.height || src.mip_levels != dst.mip_levels ||
+                src.array_layers != dst.array_layers || src.sample_count != dst.sample_count ||
+                src.format != dst.format) {
+                khaoz_gpu_refusal details{};
+                details.reason = abi_u32(KHAOZ_GPU_REASON_RANGE);
+                details.subject = target_id;
+                details.expected_owner = source_id;
+                throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details,
+                                    "The Metal whole-texture copy requires matching shapes"};
+            }
+        }
+        if (region != nullptr || !source->image || !target->readback || source->format.depth)
             refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "This Metal copy needs the transfer slice");
         const auto use = staging_use(target_id, *target);
         {

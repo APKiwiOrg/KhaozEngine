@@ -106,10 +106,8 @@ std::shared_ptr<const resource_set> set_for(khaoz_gpu_handle owner, khaoz_gpu_ha
     return registry().get<resource_set>(owner, id, KHAOZ_GPU_KIND_RESOURCE_SET);
 }
 
-graphics_arguments plan_arguments(std::span<const khaoz_gpu_shader_binding_v2> reflection,
-                                  std::span<const std::shared_ptr<const resource_layout>> layouts,
-                                  uint32_t vertex_count) {
-    graphics_arguments plan;
+void require_graphics_layout_shape(std::span<const khaoz_gpu_shader_binding_v2> reflection,
+                                   std::span<const std::shared_ptr<const resource_layout>> layouts) {
     std::size_t next{};
     for (uint32_t set = 0; set < layouts.size(); ++set) {
         const auto& elements = layouts[set]->elements;
@@ -119,21 +117,42 @@ graphics_arguments plan_arguments(std::span<const khaoz_gpu_shader_binding_v2> r
             const auto& row = reflection[next++];
             if (row.set != set || row.binding != binding || row.kind != elements[binding].kind)
                 refuse_plan({.set = set, .binding = binding}, "The layout disagrees with the reflected Metal binding");
-            const auto stages = row.stages & elements[binding].stages;
-            if ((stages & abi_u32(KHAOZ_GPU_SHADER_VERTEX)) != 0) {
-                if (row.metal_namespace == abi_u32(KHAOZ_GPU_METAL_NAMESPACE_BUFFER) &&
-                    row.metal_index >= buffer_argument_limit - vertex_count)
-                    refuse_plan({.set = set, .binding = binding},
-                                "The Metal vertex stream overlaps a reflected buffer");
-                append_argument(plan.stages[0], row);
-            }
-            if ((stages & abi_u32(KHAOZ_GPU_SHADER_FRAGMENT)) != 0)
-                append_argument(plan.stages[1], row);
         }
     }
     if (next != reflection.size())
         refuse_plan({.set = reflection[next].set, .binding = reflection[next].binding},
                     "A reflected Metal binding has no matching layout");
+}
+
+void require_binding_visibility(const khaoz_gpu_shader_binding_v2& binding, uint32_t declared_stages) {
+    if ((binding.stages & ~declared_stages) == 0)
+        return;
+    khaoz_gpu_refusal details{};
+    details.reason = abi_u32(KHAOZ_GPU_REASON_SHADER_BINDING_VISIBILITY);
+    details.expected_owner = binding.set;
+    details.binding = binding.binding;
+    details.actual_kind = binding.kind;
+    details.shader_stage = binding.stages;
+    details.invalid_value = declared_stages;
+    throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "A declared Metal binding omits a stage that uses it"};
+}
+
+graphics_arguments plan_arguments(std::span<const khaoz_gpu_shader_binding_v2> reflection,
+                                  std::span<const std::shared_ptr<const resource_layout>> layouts,
+                                  uint32_t vertex_count) {
+    graphics_arguments plan;
+    for (const auto& row : reflection) {
+        require_binding_visibility(row, layouts[row.set]->elements[row.binding].stages);
+        if ((row.stages & abi_u32(KHAOZ_GPU_SHADER_VERTEX)) != 0) {
+            if (row.metal_namespace == abi_u32(KHAOZ_GPU_METAL_NAMESPACE_BUFFER) &&
+                row.metal_index >= buffer_argument_limit - vertex_count)
+                refuse_plan({.set = row.set, .binding = row.binding},
+                            "The Metal vertex stream overlaps a reflected buffer");
+            append_argument(plan.stages[0], row);
+        }
+        if ((row.stages & abi_u32(KHAOZ_GPU_SHADER_FRAGMENT)) != 0)
+            append_argument(plan.stages[1], row);
+    }
     for (auto& stage : plan.stages) {
         std::ranges::sort(stage.buffers, {}, &argument_slot::index);
         std::ranges::sort(stage.textures, {}, &argument_slot::index);

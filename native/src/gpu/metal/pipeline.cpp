@@ -2,6 +2,7 @@
 #include "api.hpp"
 #include "driver_refusal.hpp"
 #include "legacy.hpp"
+#include "pipeline_reflection.hpp"
 
 #include <algorithm>
 
@@ -124,7 +125,7 @@ graphics_pipeline::graphics_pipeline(MTL::Device& adapter, khaoz_gpu_handle owne
     const auto program = registry().get<shader_program>(owner, desc.program, KHAOZ_GPU_KIND_SHADER_PROGRAM);
     for (uint32_t slot = 0; slot < desc.layout_count; ++slot)
         layouts.push_back(layout_for(owner, desc.layouts[slot]));
-    arguments = plan_arguments(program->bindings, layouts, desc.vertex_binding_count);
+    require_graphics_layout_shape(program->bindings, layouts);
     topology = select(desc.topology, KHAOZ_GPU_PIPELINE_FIELD_TOPOLOGY, topologies);
     cull = select(desc.cull, KHAOZ_GPU_PIPELINE_FIELD_CULL, culls);
     fill = select(desc.fill, KHAOZ_GPU_PIPELINE_FIELD_FILL, fills);
@@ -161,9 +162,13 @@ graphics_pipeline::graphics_pipeline(MTL::Device& adapter, khaoz_gpu_handle owne
     }
 
     NS::Error* error{};
-    render = NS::TransferPtr(adapter.newRenderPipelineState(settings.get(), &error));
-    if (!render)
+    MTL::AutoreleasedRenderPipelineReflection reflection{};
+    render = NS::TransferPtr(
+        adapter.newRenderPipelineState(settings.get(), MTL::PipelineOptionBindingInfo, &reflection, &error));
+    if (!render || reflection == nullptr)
         refuse_apple(KHAOZ_GPU_REASON_METAL_RENDER_PIPELINE_REJECTED, error, "newRenderPipelineState");
+    const auto bindings = reflected_graphics_bindings(*reflection, program->bindings);
+    arguments = plan_arguments(bindings, layouts, desc.vertex_binding_count);
 }
 
 } // namespace khaoz::metal

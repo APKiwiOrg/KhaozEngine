@@ -53,6 +53,9 @@ inline constexpr uint32_t set_limit = 16;
 
 std::shared_ptr<const resource_layout> layout_for(khaoz_gpu_handle owner, khaoz_gpu_handle id);
 std::shared_ptr<const resource_set> set_for(khaoz_gpu_handle owner, khaoz_gpu_handle id);
+void require_graphics_layout_shape(std::span<const khaoz_gpu_shader_binding_v2> reflection,
+                                   std::span<const std::shared_ptr<const resource_layout>> layouts);
+void require_binding_visibility(const khaoz_gpu_shader_binding_v2& binding, uint32_t declared_stages);
 graphics_arguments plan_arguments(std::span<const khaoz_gpu_shader_binding_v2> reflection,
                                   std::span<const std::shared_ptr<const resource_layout>> layouts,
                                   uint32_t vertex_count);

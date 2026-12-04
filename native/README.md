@@ -233,7 +233,8 @@ stops admission of further driver work.
 The Metal graphics entry compiles the bundled MSL stages with the pinned Apple options and resolves
 the supplied Slang entry names. A per-device cache shares successful stages by source, entry, stage
 and options. Programs retain their own reflected binding rows. A pipeline checks the declared
-layouts before creating its native state. Command lists emit contiguous argument runs in each
+layout shape before native pipeline creation. Pipeline reflection checks that the layout covers the
+stages using each binding before the pipeline can be used. Command lists emit contiguous argument runs in each
 stage and namespace and use the list's captured uniform segment for buffer offsets.
 
 Color and depth targets open lazily. Clear-only passes flush before rebinding, blitting or ending

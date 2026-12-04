@@ -15,6 +15,7 @@ internal sealed unsafe partial class CppMetalFactory
         ArgumentNullException.ThrowIfNull(program);
         GpuShaderRequestObservation.Observe(device.Backend, program);
         MetalShaderIndexTable table = MetalShaderIndexTable.FromEntries(program.Bindings, program.Id);
+        // Bundles declare logical slots. Metal pipeline reflection resolves their active stages.
         var bindings = new khaoz_gpu_shader_binding_v2[program.Bindings.Count];
         for (int i = 0; i < bindings.Length; i++)
         {

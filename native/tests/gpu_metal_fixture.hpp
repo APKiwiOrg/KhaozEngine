@@ -13,10 +13,11 @@ template <class T> T record() {
 
 class metal_fixture {
   public:
-    metal_fixture() {
+    explicit metal_fixture(uint32_t depth = 0) {
         auto request = record<khaoz_gpu_device_diagnostic_desc>();
         request.legacy = record<khaoz_gpu_device_desc>();
         request.backend = abi_u32(KHAOZ_GPU_BACKEND_METAL);
+        request.frames_in_flight = depth;
         ok(khaoz_gpu_device_create_v2(&request, &owner, nullptr));
     }
 

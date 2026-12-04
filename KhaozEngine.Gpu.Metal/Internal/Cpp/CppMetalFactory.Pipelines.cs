@@ -93,8 +93,8 @@ internal sealed unsafe partial class CppMetalFactory
             khaoz_gpu_refusal refusal;
             ulong result;
             int status = khaoz_gpu_graphics_pipeline_create(owner, &desc, &result, &refusal);
-            if (status != 0 && NativeGpuShaderRefusal.TranslateMetalGraphics(in refusal,
-                    NativeGpuApi.Message(command), shaders.Program) is { } apple)
+            if (status != 0 && NativeGpuShaderRefusal.TranslateMetalPipeline(in refusal,
+                    NativeGpuApi.Message(command), shaders.Program, nameof(d)) is { } apple)
                 throw apple;
             CppMetalCall.Check(status, in refusal, command, nameof(d), "graphics pipeline");
             return new CppMetalPipeline(device, result, d.Rasterizer.ScissorTestEnabled);

@@ -13,10 +13,30 @@ internal sealed unsafe partial class CppMetalCommands
         const string command = nameof(CopyTexture);
         ulong device = Owner.RequireHandle();
         ulong list = RequireRecording(command, device);
-        ulong source = Resource<CppMetalTexture>(src, nameof(src), "texture", command);
-        ulong destination = Resource<CppMetalTexture>(dst, nameof(dst), "texture", command);
+        var sourceTexture = RequireResource<CppMetalTexture>(src, nameof(src), "texture", command);
+        ulong source = sourceTexture.RequireOwner(Owner, command, nameof(src));
+        var destinationTexture = RequireResource<CppMetalTexture>(dst, nameof(dst), "texture", command);
+        ulong destination = destinationTexture.RequireOwner(Owner, command, nameof(dst));
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_commands_copy_texture(device, list, source, destination, null, &refusal);
+        if ((khaoz_gpu_reason)refusal.reason == KHAOZ_GPU_REASON_RANGE
+            && refusal.subject == destination && refusal.expected_owner == source)
+            throw new GpuTextureTransferArgumentException(GpuTextureTransferRefusal.TextureShapeMismatch,
+                NativeGpuApi.Message(command), nameof(destination))
+            {
+                SourceWidth = src.Width,
+                SourceHeight = src.Height,
+                SourceSampleCount = src.SampleCount,
+                SourceFormat = src.Format,
+                SourceMipLevels = src.MipLevels,
+                SourceArrayLayers = sourceTexture.ArrayLayers,
+                DestinationWidth = dst.Width,
+                DestinationHeight = dst.Height,
+                DestinationSampleCount = dst.SampleCount,
+                DestinationFormat = dst.Format,
+                DestinationMipLevels = dst.MipLevels,
+                DestinationArrayLayers = destinationTexture.ArrayLayers,
+            };
         if (NativeGpuApi.IsUnsupported(status, in refusal))
             throw Unsupported(TextureTransferNotImplemented, command);
         Check(status, in refusal, command, refusal.subject == destination ? nameof(dst) : nameof(src), "texture");

@@ -324,8 +324,9 @@ graphics owners have queued their programs. The deferred graphics preparation le
 to the consuming boundary. Output variants use the same refusal transaction and join after the scene
 queues all programs for the output rebuild.
 Legacy parameterless preparation and settings changed after preparation can introduce a variant at render
-target sizing. That refusal is propagated before caster collection and draw classification, cancelling the
-pending surfaces before any coverage command is recorded.
+target sizing. A coverage error from sizing or from the deferred join cancels pending surfaces before the
+scene records carry, including when every submission fence is occupied. A failed synchronous output
+replacement restores the previous model pipelines and leaves the requested outputs pending for retry.
 
 The carry batch queues every compute shader, joins CPU compilation with `EnsureCompilationReady` and
 realizes each shader with `EnsureDeviceReady` before committing the pipeline candidate. Coverage

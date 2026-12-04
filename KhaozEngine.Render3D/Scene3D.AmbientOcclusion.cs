@@ -38,12 +38,13 @@ public sealed partial class Scene3D
     (int Width, int Height, int ColorAttachments) AmbientOcclusionLayout() =>
         (_res.Width, _res.Height, _res.ModelFB.Outputs.Colour.Length);
 
-    void ConfigureAmbientOcclusion()
+    void ConfigureAmbientOcclusion(out bool coverageFailed)
     {
+        coverageFailed = false;
         AmbientOcclusionStatus requested = RequestedAmbientOcclusion();
         if (requested != AmbientOcclusionStatus.Active)
         {
-            RestoreOrdinaryOpaqueOutput();
+            RestoreOrdinaryOpaqueOutput(out coverageFailed);
             _failedAoLayout = null;
             AmbientOcclusionFailure = null;
             EffectiveAmbientOcclusion = requested;
@@ -57,7 +58,6 @@ public sealed partial class Scene3D
         }
 
         OpaqueAmbientOcclusion? candidate = null;
-        bool coverageFailed = false;
         try
         {
             candidate = new OpaqueAmbientOcclusion(_gd, _res);
@@ -77,13 +77,13 @@ public sealed partial class Scene3D
                 _decalRenderer.ReleaseAmbientBlobPipeline();
                 throw;
             }
-            RefuseAmbientOcclusion(failure);
+            RefuseAmbientOcclusion(failure, out coverageFailed);
         }
     }
 
-    void RefuseAmbientOcclusion(Exception failure)
+    void RefuseAmbientOcclusion(Exception failure, out bool coverageFailed)
     {
-        RestoreOrdinaryOpaqueOutput();
+        RestoreOrdinaryOpaqueOutput(out coverageFailed);
         _failedAoLayout = AmbientOcclusionLayout();
         AmbientOcclusionFailure = failure;
         EffectiveAmbientOcclusion = AmbientOcclusionStatus.ResourceUnavailable;
@@ -97,11 +97,13 @@ public sealed partial class Scene3D
         }
     }
 
-    void RestoreOrdinaryOpaqueOutput()
+    void RestoreOrdinaryOpaqueOutput(out bool coverageFailed)
     {
+        coverageFailed = false;
         // Publish ordinary pipelines before freeing any AO target. If a required replacement throws,
         // the previous pipeline and framebuffer still match, and the request can be retried.
-        if (_model.AmbientOutputActive) _model.ReplaceAmbientOutput(_res.ModelFB.Outputs, enabled: false);
+        if (_model.AmbientOutputActive)
+            _model.ReplaceAmbientOutput(_res.ModelFB.Outputs, enabled: false, out coverageFailed);
         _res.ReleaseAmbientOcclusion(_retired);
         _decalRenderer.ReleaseAmbientBlobPipeline();
     }

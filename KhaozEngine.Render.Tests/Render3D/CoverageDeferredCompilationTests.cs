@@ -147,6 +147,63 @@ public sealed class CoverageDeferredCompilationTests
         Assert.All(refused, program => Assert.True(program.Disposed));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Late_output_refusal_preserves_carry_capacity_under_backpressure(bool synchronous)
+    {
+        using var fixture = new CoveragePublicationFixture(deferred: true);
+        fixture.Device.AutoComplete = false;
+        int framesInFlight = GpuRetireQueue.FramesInFlightFor(fixture.Device);
+        for (int frame = 0; frame <= framesInFlight; frame++)
+        {
+            fixture.Begin(); fixture.Queue(); fixture.Record();
+            Assert.NotEmpty(fixture.Evidence);
+            fixture.Submit();
+        }
+
+        const string programId = "coverage.model-motion";
+        const ShaderValidationRefusal reason = ShaderValidationRefusal.BundleLayoutMismatch;
+        const GpuShaderStages stage = GpuShaderStages.Vertex;
+        var error = CompilationDefect(reason, programId, stage);
+        ShaderValidationException? Reject(GpuShaderProgram program) => program.Id == programId ? error : null;
+        if (synchronous) fixture.Device.RejectGraphicsPipeline = Reject;
+        else fixture.Device.FailDeferredGraphicsCompilation = Reject;
+
+        var history = fixture.History;
+        Assert.NotNull(history.SurfaceToken);
+        fixture.Begin(); fixture.Queue();
+        fixture.Scene.PrepareFrame(128, 96);
+        using var retentionProbe = GpuRetireQueue.CreateFrameCounted(fixture.Device, framesInFlight);
+        Assert.False(fixture.Submission.TryRetain(retentionProbe, out _));
+        fixture.Scene.ForceTemporalForTests = true;
+        fixture.Commands.Begin();
+        try
+        {
+            var failure = Assert.Throws<ShaderValidationException>(
+                () => fixture.Scene.RenderInternal(fixture.Commands, 128, 96, fixture.Target));
+            Assert.Same(error, failure);
+            Assert.Equal(reason, failure.Reason);
+            Assert.Equal(programId, failure.Label);
+            Assert.Equal(stage, failure.Stage);
+            Assert.Equal(0, failure.Set);
+            Assert.Equal(2, failure.Binding);
+        }
+        finally { fixture.Commands.End(); }
+        Assert.Empty(fixture.Evidence);
+        fixture.Submission.Abandon();
+        Assert.Equal(history, fixture.History);
+
+        fixture.Device.RejectGraphicsPipeline = null;
+        fixture.Device.FailDeferredGraphicsCompilation = null;
+        fixture.Begin(); fixture.Queue(); fixture.Record();
+        Assert.Equal(CoverageFailureCode.None, fixture.Scene.CoverageFailureFor(fixture.Host.Actor).Code);
+        Assert.Contains(fixture.Evidence, entry => entry.Pass == "motion" && ReferenceEquals(entry.Previous, history.SurfaceToken));
+        Assert.Equal(history, fixture.History);
+        fixture.Submit();
+        Assert.NotSame(history.SurfaceToken, fixture.History.SurfaceToken);
+    }
+
     static GpuShaderPolicyUnsupportedException CapabilityRefusal(GpuShaderStages stage) =>
         new(GpuShaderPolicyRefusal.PreciseMathUnavailable, stage);
 

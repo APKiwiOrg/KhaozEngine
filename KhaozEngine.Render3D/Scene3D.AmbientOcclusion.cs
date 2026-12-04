@@ -57,11 +57,13 @@ public sealed partial class Scene3D
         }
 
         OpaqueAmbientOcclusion? candidate = null;
+        bool coverageFailed = false;
         try
         {
             candidate = new OpaqueAmbientOcclusion(_gd, _res);
             _decalRenderer.EnsureAmbientBlobPipeline(candidate.BlobFramebuffer.Outputs);
-            if (!_model.AmbientOutputActive) _model.ReplaceAmbientOutput(candidate.ModelFramebuffer.Outputs, enabled: true);
+            if (!_model.AmbientOutputActive)
+                _model.ReplaceAmbientOutput(candidate.ModelFramebuffer.Outputs, enabled: true, out coverageFailed);
             _res.AmbientOcclusion = candidate;
             _failedAoLayout = null;
             AmbientOcclusionFailure = null;
@@ -70,6 +72,11 @@ public sealed partial class Scene3D
         catch (Exception failure)
         {
             if (candidate is not null) ResourceConstruction.TryRelease(candidate.Dispose);
+            if (coverageFailed && !CoverageAdapterRefusal.CanFallback(failure))
+            {
+                _decalRenderer.ReleaseAmbientBlobPipeline();
+                throw;
+            }
             RefuseAmbientOcclusion(failure);
         }
     }

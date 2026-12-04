@@ -19,8 +19,9 @@ internal sealed class CoveragePublicationDevice : IGpuDevice, IGpuResourceFactor
     internal bool AutoComplete = true, RefusePrecise, FailSubmission;
     internal Func<GpuShaderProgram, bool>? RefuseVertex;
     internal bool DeferCoverageCompilation;
-    internal Func<GpuComputeProgram, bool>? FailDeferredCompilation;
-    internal Func<GpuShaderProgram, bool>? FailDeferredGraphicsCompilation;
+    internal Func<GpuComputeProgram, Exception?>? FailDeferredCompilation;
+    internal Func<GpuShaderProgram, Exception?>? FailDeferredGraphicsCompilation;
+    internal Func<GpuShaderProgram, ShaderValidationException?>? RejectGraphicsPipeline;
     internal Action? BeforeDeferredGraphicsJoin;
     internal readonly List<CoverageDeferredCompilation> DeferredPrograms = [];
     internal readonly List<FakeResourceLayout> Layouts = [];
@@ -79,7 +80,7 @@ internal sealed class CoveragePublicationDevice : IGpuDevice, IGpuResourceFactor
         }
         var shaders = Resources.CreateShaders(program);
         if (!DeferCoverageCompilation || !program.VertexPreciseMath) return shaders;
-        var deferred = new CoverageDeferredShaderSet(shaders, FailDeferredGraphicsCompilation?.Invoke(program) == true,
+        var deferred = new CoverageDeferredShaderSet(shaders, FailDeferredGraphicsCompilation?.Invoke(program),
             () => BeforeDeferredGraphicsJoin?.Invoke());
         DeferredPrograms.Add(deferred);
         return deferred;
@@ -95,7 +96,7 @@ internal sealed class CoveragePublicationDevice : IGpuDevice, IGpuResourceFactor
         if (program.PreciseMath) RequirePrecise(GpuShaderStages.Compute);
         var shader = new ComputeShader(program);
         if (!DeferCoverageCompilation || !program.PreciseMath) return shader;
-        var deferred = new CoverageDeferredComputeShader(shader, FailDeferredCompilation?.Invoke(program) == true);
+        var deferred = new CoverageDeferredComputeShader(shader, FailDeferredCompilation?.Invoke(program));
         DeferredPrograms.Add(deferred);
         return deferred;
     }
@@ -103,7 +104,10 @@ internal sealed class CoveragePublicationDevice : IGpuDevice, IGpuResourceFactor
     { if (RefusePrecise) throw new GpuShaderPolicyUnsupportedException(GpuShaderPolicyRefusal.PreciseMathUnavailable, stage); }
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
     {
-        if (d.ShaderSet is not CoverageDeferredShaderSet deferred) return Resources.CreateGraphicsPipeline(d);
+        var deferred = d.ShaderSet as CoverageDeferredShaderSet;
+        if ((deferred?.Inner ?? d.ShaderSet) is FakeShaderSet { Program: { } program }
+            && RejectGraphicsPipeline?.Invoke(program) is { } rejection) throw rejection;
+        if (deferred is null) return Resources.CreateGraphicsPipeline(d);
         var description = d;
         description.ShaderSet = deferred.Inner;
         return new CoverageDeferredGraphicsPipeline(Resources.CreateGraphicsPipeline(description), deferred);

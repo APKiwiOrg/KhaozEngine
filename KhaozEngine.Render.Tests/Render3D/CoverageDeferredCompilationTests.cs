@@ -21,7 +21,7 @@ public sealed class CoverageDeferredCompilationTests
     [InlineData("variant")]
     [InlineData("variant-legacy")]
     [InlineData("variant-late")]
-    public void Deferred_compilation_refuses_inside_the_optional_transaction_before_binding(string owner)
+    public void Deferred_capability_refusal_falls_back_before_binding(string owner)
     {
         bool Refuse(GpuShaderProgram program) => owner switch
         {
@@ -34,7 +34,9 @@ public sealed class CoverageDeferredCompilationTests
         };
         bool variant = owner.StartsWith("variant", StringComparison.Ordinal);
         using var fixture = new CoveragePublicationFixture(deferred: true,
-            deferredFailure: owner == "compute" ? static program => program.Id == "coverage.carry-basis" : null);
+            deferredFailure: owner == "compute"
+                ? static program => program.Id == "coverage.carry-basis" ? CapabilityRefusal(GpuShaderStages.Compute) : null
+                : null);
         fixture.Scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
         fixture.Begin(); fixture.Scene.AddLight(Vector3.UnitY, Color.White, 10, 1, LightShadow.Dynamic);
         fixture.Record(); fixture.Submit();
@@ -45,7 +47,8 @@ public sealed class CoverageDeferredCompilationTests
             fixture.Scene.ForceTemporalForTests = owner != "variant-late";
         }
         var history = fixture.History;
-        if (owner != "compute") fixture.Device.FailDeferredGraphicsCompilation = Refuse;
+        if (owner != "compute") fixture.Device.FailDeferredGraphicsCompilation = program =>
+            Refuse(program) ? CapabilityRefusal(GpuShaderStages.Vertex) : null;
         fixture.Begin(); fixture.Queue(outlines: true);
         fixture.Scene.AddLight(Vector3.UnitY, Color.White, 10, 1, LightShadow.Dynamic);
         if (owner == "variant-late") fixture.Record(false, () => fixture.Scene.ForceTemporalForTests = true);
@@ -73,13 +76,96 @@ public sealed class CoverageDeferredCompilationTests
     }
 
     [Theory]
+    [InlineData("compute", ShaderValidationRefusal.D3D11FxcRejected)]
+    [InlineData("compute", ShaderValidationRefusal.BundleLayoutMismatch)]
+    [InlineData("outline", ShaderValidationRefusal.MetalLibraryRejected)]
+    [InlineData("outline", ShaderValidationRefusal.BundleLayoutMismatch)]
+    [InlineData("variant-late", ShaderValidationRefusal.D3D11FxcRejected)]
+    [InlineData("variant-late", ShaderValidationRefusal.BundleLayoutMismatch)]
+    [InlineData("variant-build", ShaderValidationRefusal.BundleLayoutMismatch)]
+    [InlineData("first-ao", ShaderValidationRefusal.D3D11FxcRejected)]
+    [InlineData("strict-ao", ShaderValidationRefusal.MetalLibraryRejected)]
+    public void Bundled_coverage_failure_preserves_diagnostics_and_retries_next_frame(string owner, ShaderValidationRefusal reason)
+    {
+        bool compute = owner == "compute";
+        using var fixture = new CoveragePublicationFixture(deferred: true, reserveBinding: !compute);
+        bool variant = owner.StartsWith("variant", StringComparison.Ordinal);
+        bool ambient = owner is "first-ao" or "strict-ao";
+        if (variant || owner == "strict-ao")
+        {
+            fixture.Begin(); fixture.Queue(outlines: true); fixture.Record(); fixture.Submit();
+            Assert.NotEmpty(fixture.Evidence);
+        }
+
+        string id = owner switch
+        {
+            "compute" => "coverage.carry-basis",
+            "outline" => "coverage.outline-full",
+            "first-ao" or "strict-ao" => "coverage.model",
+            _ => "coverage.model-motion",
+        };
+        var stage = compute ? GpuShaderStages.Compute : GpuShaderStages.Vertex;
+        var error = CompilationDefect(reason, id, stage);
+        bool Select(GpuShaderProgram program) => program.Id == id
+            && (!ambient || program.Variant.Contains("ambient", StringComparison.Ordinal));
+        if (compute)
+            fixture.Device.FailDeferredCompilation = program => program.Id == id ? error : null;
+        else if (owner == "variant-build")
+            fixture.Device.RejectGraphicsPipeline = program => Select(program) ? error : null;
+        else
+            fixture.Device.FailDeferredGraphicsCompilation = program => Select(program) ? error : null;
+
+        var history = fixture.History;
+        fixture.Scene.ForceTemporalForTests = owner == "variant-build";
+        fixture.Scene.Post.AmbientOcclusion.Enabled = ambient;
+        fixture.Begin();
+        var failure = Assert.Throws<ShaderValidationException>(() =>
+        {
+            if (compute) fixture.ReserveBinding();
+            fixture.Queue(outlines: true);
+            fixture.Record(false, owner == "variant-late" ? () => fixture.Scene.ForceTemporalForTests = true : null);
+        });
+        Assert.Same(error, failure);
+        Assert.Equal(reason, failure.Reason);
+        Assert.Equal(id, failure.Label);
+        Assert.Equal(stage, failure.Stage);
+        Assert.NotEqual(CoverageFailureCode.UnsupportedAdapter, fixture.Scene.CoverageFailureFor(fixture.Host.Actor).Code);
+        Assert.Empty(fixture.Evidence);
+        Assert.Equal(history, fixture.History);
+
+        fixture.Submission.Abandon();
+        fixture.Device.FailDeferredCompilation = null;
+        fixture.Device.FailDeferredGraphicsCompilation = null;
+        fixture.Device.RejectGraphicsPipeline = null;
+        if (compute) fixture.ReserveBinding();
+        fixture.Begin(); fixture.Queue(outlines: true); fixture.Record(); fixture.Submit();
+        Assert.NotEmpty(fixture.Evidence);
+        if (ambient) Assert.Equal(AmbientOcclusionStatus.Active, fixture.Scene.EffectiveAmbientOcclusion);
+        var refused = fixture.Device.DeferredPrograms.Where(program => ReferenceEquals(program.Failure, error)).ToArray();
+        if (owner != "variant-build") Assert.NotEmpty(refused);
+        fixture.Scene.Dispose();
+        Assert.All(refused, program => Assert.True(program.Disposed));
+    }
+
+    static GpuShaderPolicyUnsupportedException CapabilityRefusal(GpuShaderStages stage) =>
+        new(GpuShaderPolicyRefusal.PreciseMathUnavailable, stage);
+
+    static ShaderValidationException CompilationDefect(ShaderValidationRefusal reason, string id, GpuShaderStages stage) =>
+        new(reason, "Synthetic bundled shader failure.")
+        {
+            Label = id, Stage = stage,
+            Set = reason == ShaderValidationRefusal.BundleLayoutMismatch ? 0 : null,
+            Binding = reason == ShaderValidationRefusal.BundleLayoutMismatch ? 2 : null,
+        };
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void FirstUseAoVariantRefusalKeepsOrdinaryCoveredDraws(bool refuseDisposal)
     {
         using var fixture = new CoveragePublicationFixture(deferred: true);
         fixture.Device.FailDeferredGraphicsCompilation = program => program.Id == "coverage.model"
-            && program.Variant.Contains("ambient", StringComparison.Ordinal);
+            && program.Variant.Contains("ambient", StringComparison.Ordinal) ? CapabilityRefusal(GpuShaderStages.Vertex) : null;
         if (refuseDisposal)
             fixture.Device.BeforeDeferredGraphicsJoin = () =>
             {
@@ -93,7 +179,9 @@ public sealed class CoverageDeferredCompilationTests
         Assert.NotEmpty(fixture.Evidence);
         Assert.Equal(AmbientOcclusionStatus.ResourceUnavailable, fixture.Scene.EffectiveAmbientOcclusion);
         var failedShader = Assert.Single(fixture.Device.DeferredPrograms.OfType<CoverageDeferredShaderSet>(), shader => shader.Fails);
-        Assert.Same(failedShader.Failure, Assert.IsType<ShaderValidationException>(fixture.Scene.AmbientOcclusionFailure));
+        var failure = Assert.IsType<GpuShaderPolicyUnsupportedException>(fixture.Scene.AmbientOcclusionFailure);
+        Assert.Same(failedShader.Failure, failure);
+        Assert.Equal(GpuShaderPolicyRefusal.PreciseMathUnavailable, failure.Reason);
         Assert.Equal(0, fixture.Scene.AmbientOcclusionTextureBytes);
 
         fixture.Begin(); fixture.Queue(); fixture.Record(); fixture.Submit();
@@ -116,7 +204,8 @@ public sealed class CoverageDeferredCompilationTests
             [.. ModelTargets.Temporal.Colour, GpuPixelFormat.R16G16B16A16Float]);
         var device = fixture.Device;
         device.FailDeferredGraphicsCompilation = program => program.Id == "coverage.model-motion"
-            && (program.Variant == "ambient4" || !refuseDisposal && program.Variant == "");
+            && (program.Variant == "ambient4" || !refuseDisposal && program.Variant == "")
+            ? CompilationDefect(ShaderValidationRefusal.D3D11FxcRejected, program.Id, GpuShaderStages.Vertex) : null;
         CoverageDeferredShaderSet? failedCleanup = null;
         if (refuseDisposal)
         {

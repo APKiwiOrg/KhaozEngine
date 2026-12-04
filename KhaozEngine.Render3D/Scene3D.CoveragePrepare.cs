@@ -145,14 +145,39 @@ public sealed partial class Scene3D
             }
             ReserveCoverageOutlineSurfaces();
         }
-        catch (Exception error) when (error is NotSupportedException or ShaderValidationException)
+        catch (Exception error) when (CoverageAdapterRefusal.CanFallback(error))
         { RefuseCoverageDevice(); }
+        catch
+        {
+            RollbackCoverageGraphics();
+            throw;
+        }
     }
 
     void ValidateCoverageDeviceReadiness()
     {
-        _model.CompleteCoverageOutputRebuild();
+        try { _model.CompleteCoverageOutputRebuild(); }
+        catch
+        {
+            RollbackCoverageGraphics();
+            throw;
+        }
         if (_model.CoverageRefused && _coverageBatch is { DeviceRefused: false }) RefuseCoverageDevice();
+    }
+
+    void RollbackCoverageGraphics()
+    {
+        _coverageBatch?.AbandonRecording();
+        _model.ReleaseCoveragePulling();
+        _targetOutlines.DisposeCoveragePulling(_retired);
+        _pointShadows?.DisposeCoverage(_retired);
+        foreach (var host in _coverageHosts)
+        {
+            var p = host.Request;
+            p.Published = false;
+            p.OutputSlot = p.PreviousSlot = p.BindingStart = -1;
+            p.Surface = default;
+        }
     }
 
     void RefuseCoverageDevice()

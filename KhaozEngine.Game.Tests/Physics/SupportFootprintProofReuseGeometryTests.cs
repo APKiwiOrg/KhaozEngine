@@ -25,7 +25,7 @@ public sealed class SupportFootprintProofReuseGeometryTests
     public void CurvedMeshAndCompoundPayloadsRemainBitExact(string scenario)
     {
         using var scene = SupportFootprintProofReuseFixture.Geometry(scenario, out var request);
-        Check(scene.World, request, scenario == "independent-roof");
+        Check(scene.Physics, request, scenario == "independent-roof");
     }
 
     [Theory]
@@ -38,7 +38,7 @@ public sealed class SupportFootprintProofReuseGeometryTests
         using var fixture = new CapturedStairSweepFixture(compound, Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2),
             rebase ? new(1024, 2, -1024) : Vector3.Zero);
         Vector3 point = fixture.Rotate(new(0, 0.5f, -0.25f)) - fixture.World.Origin;
-        Check(fixture.Scene.World, SupportFootprintTests.Request(point.X, point.Z, 0.15f, 0.70710677f,
+        Check(fixture.Scene.Physics, SupportFootprintTests.Request(point.X, point.Z, 0.15f, 0.70710677f,
             0.1 - fixture.World.Origin.Y, 0.9 - fixture.World.Origin.Y));
     }
 
@@ -116,16 +116,16 @@ public sealed class SupportFootprintProofReuseGeometryTests
         IPhysicsSupportFootprintReuseSession? session = null;
         try
         {
-            var world = scene.World;
+            var world = scene.Physics;
             long[] expected;
             SupportSample old;
-            using (var lease = world.AcquireQueryReadLease())
+            using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
             {
                 expected = Cross(lease, out old);
                 session = SupportFootprintProofReuseFixture.Open(world, lease);
                 Assert.Equal(expected, Cross(lease, out _));
             }
-            using (var lease = world.AcquireQueryReadLease()) Assert.Equal(expected, Cross(lease, out _));
+            using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease()) Assert.Equal(expected, Cross(lease, out _));
             Assert.True(SupportQueryDiagnostics.Snapshot().FootprintReuseHits > 0);
             Assert.Throws<InvalidOperationException>(() => old.Joined.Count);
         }
@@ -140,7 +140,7 @@ public sealed class SupportFootprintProofReuseGeometryTests
         long[] Cross(IPhysicsQueryLease lease, out SupportSample start)
         {
             var tuning = MoveTuning.Default with { StepHeight = 0.4f };
-            using var interval = new MemoInterval(scene.World, lease, tuning);
+            using var interval = new MemoInterval(scene.Physics, lease, tuning);
             Vector2 from = new(0.18f, -0.125f), to = new(0.18f, -0.025f);
             float height = (float)JoinedEdgeContinuityTests.Oracle(scene, partition, from).Height;
             float cosine = MathF.Cos(MathF.PI / 4);

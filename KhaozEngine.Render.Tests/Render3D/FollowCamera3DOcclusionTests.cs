@@ -6,13 +6,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
 {
-    /// <summary>
-    /// The follow camera's opt-in occlusion spring-arm (<see cref="FollowCamera3D.Occlusion"/>): a sweep against a
-    /// real <see cref="IPhysicsWorld"/> pulls the eye in along the boom when a wall sits between the target and
-    /// the geometric eye, so a roofed room or a tight corridor never lets the camera clip through geometry. Mirrors
-    /// the existing GroundHeight opt-in test style (see <see cref="FollowCamera3DTests"/>): the default null leaves
-    /// the eye byte-identical to the pre-occlusion behaviour.
-    /// </summary>
+    /// <summary>Covers the default camera eye and the boom sweep used when occlusion is enabled.</summary>
     public class FollowCamera3DOcclusionTests
     {
         [Fact]

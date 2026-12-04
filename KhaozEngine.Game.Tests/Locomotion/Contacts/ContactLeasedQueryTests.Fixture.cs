@@ -26,7 +26,7 @@ public partial class ContactLeasedQueryTests
         public QueryScene(FootSupportScene? geometry, Func<float, float>? height = null, Vector3? normal = null,
             Vector3? scopeMax = null, float maxRise = 20, float maxDrop = 20, Vector3? scopeMin = null)
         {
-            IPhysicsWorld world = geometry?.World ?? (ownedWorld = PhysicsBackendWorlds.CreateDefault(Vector3.Zero));
+            IPhysicsWorld world = geometry?.Physics ?? (ownedWorld = PhysicsBackendWorlds.CreateDefault(Vector3.Zero));
             View = new(world.CreateQueryViewExcludingStatics([]));
             var identity = new MovementQueryIdentity("closure", 1, "scope");
             var frame = new MovementFrameDescriptor(WorldFrame.Origin, Vector3.Zero, 1);

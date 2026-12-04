@@ -183,7 +183,7 @@ public class FootSupportBoundaryTests
     {
         using FootSupportScene zero = Lip(variant);
         using FootSupportScene shifted = Lip(variant, new Vector3(256, 0, -256));
-        Assert.Equal(new Vector3(256, 0, -256), shifted.World.Origin);
+        Assert.Equal(new Vector3(256, 0, -256), shifted.Physics.Origin);
         SupportSample expected = Find(zero, Query(-0.1f));
         AssertStatus(SupportStatus.Walkable, expected);
         Assert.Equal(expected, Find(shifted, Query(-0.1f)));

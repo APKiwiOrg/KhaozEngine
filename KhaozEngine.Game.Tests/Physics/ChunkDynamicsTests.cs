@@ -7,10 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
-/// <summary>Headless tests for the mechanism-only per-chunk dynamic-body lifecycle: an
-/// <see cref="IChunkDynamicsSource"/> yields <see cref="DynamicSpawn"/>s per chunk, which the physics world
-/// registers on load and removes on unload. Exercised against the real <see cref="IPhysicsWorld"/> so the
-/// add/remove churn is verified against a live backend (no leak/throw across many chunk cycles).</summary>
+/// <summary>Verifies that chunk streaming registers and removes headless dynamic bodies across load cycles.</summary>
 public class ChunkDynamicsTests
 {
     // A source that spawns N falling boxes for every chunk, positioned by the chunk coordinate so the test can

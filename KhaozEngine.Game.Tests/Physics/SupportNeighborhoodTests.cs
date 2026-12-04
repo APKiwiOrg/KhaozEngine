@@ -61,7 +61,7 @@ public class SupportNeighborhoodTests
         Assert.InRange(Radius - inside, 2e-7, 2.2e-7);
         // The rim touches the nosing edge (riser, 0.5) from above.
         Pose pose = Lowest(axis, 0.5 + Math.Sqrt(Radius * Radius - inside * inside), 0);
-        using var view = stairs.World.CreateQueryViewExcludingStatics([]);
+        using var view = stairs.Physics.CreateQueryViewExcludingStatics([]);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         Query query = Query.Run(view, lease, pose);
 
@@ -118,7 +118,7 @@ public class SupportNeighborhoodTests
         // The probe sits in the valley, tangent to both planes: radius above the floor, radius from the ramp.
         double a = angle, meet = sink / Math.Tan(a);
         Pose pose = Lowest(meet - Radius * Math.Tan(a / 2), Radius, 0);
-        using var view = scene.World.CreateQueryViewExcludingStatics([]);
+        using var view = scene.Physics.CreateQueryViewExcludingStatics([]);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         Query query = Query.Run(view, lease, pose);
 
@@ -404,7 +404,7 @@ public class SupportNeighborhoodTests
     static Query RidgeQuery(FootSupportScene ridge, float x)
     {
         // The probe's lowest point is one radius straight above the ridge line, which both tops reach at an edge.
-        using IPhysicsWorldQueryView view = ridge.World.CreateQueryViewExcludingStatics([]);
+        using IPhysicsWorldQueryView view = ridge.Physics.CreateQueryViewExcludingStatics([]);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         Query query = Query.Run(view, lease, Lowest(x, 0.5 + Math.Sqrt(Radius * Radius - (double)x * x), 0));
         Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
@@ -445,7 +445,7 @@ public class SupportNeighborhoodTests
         using FootSupportScene scene = new FootSupportScene(SceneVariant.Box)
             .Flat("floor", -2, 0, -2, 2, 0)
             .Slab("slab", down * (halfLength - shift), -angle, halfLength, 2);
-        using IPhysicsWorldQueryView view = scene.World.CreateQueryViewExcludingStatics([]);
+        using IPhysicsWorldQueryView view = scene.Physics.CreateQueryViewExcludingStatics([]);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         double a = angle;
         Query query = Query.Run(view, lease, Lowest(Radius * Math.Sin(a), Radius * Math.Cos(a), 0));

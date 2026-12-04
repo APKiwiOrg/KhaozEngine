@@ -53,9 +53,9 @@ public sealed class CertifiedStoredEnclosureTests
             using (scene)
             {
                 Vector2 start = ContactFollowupScenes.PlateCentre - 0.75f * direction;
-                StaticHandle[]? exclusions = view ? [scene.World.AddStatic(new BoxShape(new(0.25f)), Pose.At(new(0, 100, 0)))] : null;
+                StaticHandle[]? exclusions = view ? [scene.Physics.AddStatic(new BoxShape(new(0.25f)), Pose.At(new(0, 100, 0)))] : null;
                 foreach (var pair in new CapsuleQueryDimensions[] { new(0.4f, 0.59999996f), new(0.40000007f, 0.6000001f) })
-                    Clear(Read(scene.World, new(start.X, 1.1010001f, start.Y), new(0, 0.4f, 0),
+                    Clear(Read(scene.Physics, new(start.X, 1.1010001f, start.Y), new(0, 0.4f, 0),
                         radius: pair.Radius, length: pair.Length, useDimensions: dimensions, exclusions: exclusions), 0.4f);
             }
         }

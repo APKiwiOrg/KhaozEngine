@@ -33,6 +33,7 @@ internal sealed class FootSupportScene : IDisposable
     }
 
     internal IPhysicsWorld Physics { get; }
+    /// <summary>Exposes the installed Bepu world to geometry oracles.</summary>
     internal BepuPhysicsWorld World => (BepuPhysicsWorld)Physics;
 
     /// <summary>The scene's read lease, acquired on first use and released with the scene.</summary>

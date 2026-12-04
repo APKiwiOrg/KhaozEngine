@@ -182,7 +182,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
     internal static bool? RawJoin(FootSupportScene scene, IPhysicsQueryLease lease, in FootSupportQuery query,
         in SupportSample a, in SupportSample b)
     {
-        RawFootprint raw = RawFootprint.Query(scene.World, lease, query);
+        RawFootprint raw = RawFootprint.Query(scene.Physics, lease, query);
         Assert.Equal(CapsuleFeatureStatus.Complete, raw.Result.Status);
         int i = raw.IndexOf(a), j = raw.IndexOf(b);
         if (i < 0 || j < 0) return null;
@@ -219,7 +219,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
             Queries = new DryContactQueryContext(null, null, world, lease, tuning ?? Tuning, null, Memo);
         }
 
-        internal OpenInterval(FootSupportScene scene) : this(scene.World, scene.Lease) { }
+        internal OpenInterval(FootSupportScene scene) : this(scene.Physics, scene.Lease) { }
 
         internal SupportRequestMemo Memo { get; } = new();
         internal ContactQueryContext Queries { get; }
@@ -313,7 +313,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         using var interval = new OpenInterval(scene);
         var (start, seat, startFeetY) = Cross(interval.Queries, scene, partition, from, to);
         FootSupportQuery target = GroundSeat.Query(to, start, startFeetY, FootRadius, Tuning, CosMaxSlope);
-        RawFootprint raw = RawFootprint.Query(scene.World, scene.Lease, target);
+        RawFootprint raw = RawFootprint.Query(scene.Physics, scene.Lease, target);
         int a = raw.IndexOf(start), c = raw.IndexOf(seat.Support);
         Assert.True(a >= 0 && c >= 0 && a != c, $"members {a} and {c}");
         Assert.False(raw.Joined(a, c) || raw.Joined(c, a));
@@ -403,7 +403,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
     public void JoinedEdgeGradeExcessAndDropsKeepTheClimbBudget(string partition, bool reverse)
     {
         using FootSupportScene scene = Partition(partition);
-        SupportSample installed = Find(DryQueries.For(null, null, scene.World, scene.Lease, Tuning),
+        SupportSample installed = Find(DryQueries.For(null, null, scene.Physics, scene.Lease, Tuning),
             new(0.18f, -0.125f), (float)Oracle(scene, partition, new(0.18f, -0.125f)).Height);
         SupportSample Flat(float height, float error) => new(SupportStatus.Walkable, height, error, Vector3.UnitY,
             installed.Static, installed.FeatureId, new(0, height, 0));
@@ -495,7 +495,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
     public void JoinedEdgeEvidenceSurvivesScratchButNotItsInterval()
     {
         using FootSupportScene scene = Partition("one-mesh");
-        IPhysicsWorld world = scene.World;
+        IPhysicsWorld world = scene.Physics;
         Vector2 from = new(0.18f, -0.125f), to = new(0.18f, -0.025f);
         float feet = (float)Oracle(scene, "one-mesh", from).Height;
         FootSupportQuery startQuery = Query(from, feet);
@@ -659,8 +659,8 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         using (FootSupportScene full = Fan(SupportFootprintResult.MaximumElements))
         {
             using var interval = new OpenInterval(full);
-            SupportSample sample = FootSupport.Find(null, full.World, full.Lease, query, null, interval.Memo);
-            RawFootprint raw = RawFootprint.Query(full.World, full.Lease, query);
+            SupportSample sample = FootSupport.Find(null, full.Physics, full.Lease, query, null, interval.Memo);
+            RawFootprint raw = RawFootprint.Query(full.Physics, full.Lease, query);
             Assert.Equal(SupportStatus.Walkable, sample.Status);
             Assert.Equal(SupportFootprintResult.MaximumElements, raw.Result.Members);
             int selected = raw.IndexOf(sample);
@@ -672,11 +672,11 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         }
         using FootSupportScene over = Fan(SupportFootprintResult.MaximumElements + 1);
         using var refusing = new OpenInterval(over);
-        SupportSample refused = FootSupport.Find(null, over.World, over.Lease, query, null, refusing.Memo);
+        SupportSample refused = FootSupport.Find(null, over.Physics, over.Lease, query, null, refusing.Memo);
         Assert.Equal(SupportStatus.Refused, refused.Status);
         Assert.True(refused.Continuity.IsEmpty);
         Assert.Equal(0, refusing.Memo.Arena.Count);
-        RawFootprint capacity = RawFootprint.Query(over.World, over.Lease, query);
+        RawFootprint capacity = RawFootprint.Query(over.Physics, over.Lease, query);
         Assert.Equal(CapsuleFeatureStatus.CapacityExceeded, capacity.Result.Status);
         Assert.Equal(SupportFootprintResult.MaximumElements + 1, capacity.Result.RequiredElements);
         Assert.All(capacity.Joins, word => Assert.Equal(0UL, word));
@@ -704,18 +704,18 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
             SupportNeighborhoodJoins.Joined(west, unresolved, request.ContactBand, new()));
 
         using var installed = new SupportFootprintScene();
-        using IPhysicsQueryLease lease = installed.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)installed.Physics).AcquireQueryReadLease();
         var collector = new SupportFootprintCollector();
         Assert.True(collector.Begin(request));
         collector.SeedMembersForTests([(west, westValue), (unresolved, eastValue)]);
         var raw = new RawFootprint();
-        raw.Result = collector.Commit(installed.World, lease,
+        raw.Result = collector.Commit(installed.Physics, lease,
             raw.Members, raw.Joins, true);
         Assert.Equal(CapsuleFeatureStatus.Unsupported, raw.Result.Status);
         Assert.Equal(0, raw.Result.Members);
         Assert.All(raw.Members, member => Assert.Equal(default, member));
         Assert.All(raw.Joins, word => Assert.Equal(0UL, word));
-        Assert.Equal(-1, SupportCertification.CertifyFootprint((IPhysicsSupportFootprint)installed.World, lease,
+        Assert.Equal(-1, SupportCertification.CertifyFootprint((IPhysicsSupportFootprint)installed.Physics, lease,
             raw.Result, raw.Members, raw.Joins, request.Axis, request.CosMaxSlope,
             new FootprintContribution[2 * SupportFootprintResult.MaximumElements]));
         FootSupportQuery query = Query(request.Axis, 0);

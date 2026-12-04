@@ -59,7 +59,7 @@ public class SupportNeighborhoodMeshTests
         Assert.InRange((double)axis - nosing, 1e-7, 3e-7);
         var probe = new CapsuleShape(radius, 0.01f);
         Pose pose = Lowest(axis, tread + (double)radius, 0);
-        Query query = Query.Run(stairs.World, stairs.Lease, pose, probe: probe);
+        Query query = Query.Run(stairs.Physics, stairs.Lease, pose, probe: probe);
 
         Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
         StaticHandle mesh = stairs["stairs"];

@@ -7,14 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
-/// <summary>
-/// <see cref="PhysicsColumnProbe"/> against the REAL <see cref="IPhysicsWorld"/> (headless, no GPU),
-/// the case the scripted fake world in <c>PhysicsColumnProbeTests</c> cannot exhibit: a downward ray whose
-/// origin lies inside a solid convex. Bepu reports an inside-origin hit at t == 0 on the cast origin, so
-/// the old sweep re-hit the same solid every centimetre and stacked a run of phantom surfaces through its
-/// interior (issue #273). These pin the fixed contract - one standable surface per exposed top face, real
-/// headrooms, no phantom stack - across box, stacked boxes, a solid deck over ground, and a tall solid.
-/// </summary>
+/// <summary>Verifies standable surfaces and headroom when downward physics queries start inside solid geometry.</summary>
 public class PhysicsColumnProbeSolidTests
 {
     static IPhysicsWorld SettledWorld()

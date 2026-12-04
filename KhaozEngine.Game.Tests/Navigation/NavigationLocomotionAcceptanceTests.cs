@@ -8,14 +8,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Navigation;
 
-/// <summary>
-/// The feature-level acceptance bar: the "wolf behind the rock" scenario, end to end. A
-/// <see cref="PathFollower"/> planning over a real <see cref="NavGrid"/> feeds its per-tick
-/// <see cref="PathFollowOutput.WorldDir"/> into the REAL <see cref="CharacterMovement.StepTowards(in MoveState, Vector2, bool, float, Func{float, float, float}, in MoveTuning, Func{float, float, Vector3}?, IPhysicsWorld?, Func{float, float, Vector2}?, Func{float, float, float, MovementMedium}?)"/>,
-/// resolved against a REAL <see cref="IPhysicsWorld"/> holding a rock cylinder between the agent and
-/// its goal. Straight-line steering pins the agent on the rock (the control below), so the whole
-/// navigation stack (grid bake, clearance, A*, follower) has to earn the detour that gets it around.
-/// </summary>
+/// <summary>Exercises navigation and character movement together by routing around a rock that blocks straight-line steering.</summary>
 public class NavigationLocomotionAcceptanceTests
 {
     // Nav grid: 40x40 cells of 0.5 m anchored at (-2, -10), so it covers X in [-2, 18], Z in [-10, 10].

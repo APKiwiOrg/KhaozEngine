@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using Xunit;
+using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
@@ -1556,6 +1557,16 @@ namespace KhaozEngine.Tests.Gpu
         [GpuFact]
         public void Golden3D_HdrMsaa()
         {
+            if (MetalTestProvider.IsCandidate)
+            {
+                using IGpuDevice device = MetalTestProvider.CreateHeadless();
+                if (!device.Capabilities.SupportsMsaaSampleCount(4))
+                {
+                    using IGpuTexture admission = device.Factory.CreateTexture(new GpuTextureDescription(
+                        4, 4, GpuPixelFormat.R16G16B16A16Float, GpuTextureUsage.RenderTarget, sampleCount: 4));
+                }
+            }
+
             MeshHandle cube = default, sphere = default;
 
             byte[] rgba = Render3DSnapshot.Capture(W, H,

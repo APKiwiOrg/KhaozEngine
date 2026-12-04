@@ -107,10 +107,10 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            using MetalGpuDevice device = CreateHeadless();
+            using IGpuDevice device = MetalTestProvider.CreateHeadless();
             using DrawFixture fixture = new(device);
 
-            using (MetalCommandList list = device.CreateCommandList())
+            using (IGpuCommandList list = device.Factory.CreateCommandList())
             {
                 list.Begin();
                 list.SetFramebuffer(fixture.Framebuffer);
@@ -159,10 +159,10 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            using MetalGpuDevice device = CreateHeadless();
+            using IGpuDevice device = MetalTestProvider.CreateHeadless();
             using DrawFixture fixture = new(device);
 
-            using (MetalCommandList list = device.CreateCommandList())
+            using (IGpuCommandList list = device.Factory.CreateCommandList())
             {
                 list.Begin();
                 list.SetFramebuffer(fixture.Framebuffer);
@@ -205,10 +205,10 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            using MetalGpuDevice device = CreateHeadless();
+            using IGpuDevice device = MetalTestProvider.CreateHeadless();
             using DrawFixture fixture = new(device);
 
-            using (MetalCommandList list = device.CreateCommandList())
+            using (IGpuCommandList list = device.Factory.CreateCommandList())
             {
                 list.Begin();
                 list.SetFramebuffer(fixture.Framebuffer);
@@ -434,13 +434,13 @@ namespace KhaozEngine.Tests.Gpu
         /// would be checking a draw with the copy family taken out.
         /// </summary>
         [SupportedOSPlatform("macos")]
-        static Color ReadFirstTexel(MetalGpuDevice device, IGpuTexture texture)
+        static Color ReadFirstTexel(IGpuDevice device, IGpuTexture texture)
         {
             using IGpuTexture staging = device.Factory.CreateTexture(
                 GpuTextureDescription.Texture2D(Size, Size, GpuPixelFormat.B8G8R8A8UNorm,
                     GpuTextureUsage.Staging));
 
-            using (MetalCommandList list = device.CreateCommandList())
+            using (IGpuCommandList list = device.Factory.CreateCommandList())
             {
                 list.Begin();
                 list.CopyTexture(texture, staging);
@@ -525,29 +525,20 @@ void main() { Values[gl_GlobalInvocationID.x] = Values[gl_GlobalInvocationID.x] 
             /// whole group.</summary>
             internal const uint InstanceTints = 7;
 
-            readonly List<IGpuResourceLayout> _layouts = new();
-
-            internal DrawFixture(MetalGpuDevice device)
+            internal DrawFixture(IGpuDevice device)
             {
                 IGpuResourceFactory factory = device.Factory;
 
-                Shaders = factory.CreateShadersFromSpirv(TintVert, TintFrag);
+                var program = GpuShaderBundle.FromAssembly(typeof(MetalDrawPathGpuTests).Assembly).Get("instanced-tint");
+                Shaders = factory.CreateShaders(program);
                 Target = factory.CreateTexture(GpuTextureDescription.Texture2D(Size, Size,
                     GpuPixelFormat.B8G8R8A8UNorm, GpuTextureUsage.RenderTarget));
                 Framebuffer = factory.CreateFramebuffer(null, Target);
 
-                // THE LAYOUT ARRAY COMES OFF THE REFLECTION rather than being hand-declared as empty, which is
-                // the shape MetalPipelineGpuTests already settled on: 2.2b's shape check compares the DECLARED
-                // array against what the emission reflected, and a fixture that hand-wrote the array would be
-                // asserting agreement with itself. These shaders read no resource at all, so what comes back is
-                // whatever the emission still declares, and the point is that the pipeline is built from it.
-                foreach (GpuResourceLayoutDescription reflected in ((MetalShaderSet)Shaders).Table.Layouts)
-                    _layouts.Add(factory.CreateResourceLayout(reflected));
-
                 Pipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
                 {
                     ShaderSet = Shaders,
-                    ResourceLayouts = _layouts.ToArray(),
+                    ResourceLayouts = [],
                     BlendAttachments = [GpuBlendAttachment.OverrideBlend],
                     DepthStencil = GpuDepthStencilState.Disabled,
                     Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid,
@@ -594,7 +585,6 @@ void main() { Values[gl_GlobalInvocationID.x] = Values[gl_GlobalInvocationID.x] 
                 Instances.Dispose();
                 Vertices.Dispose();
                 Pipeline.Dispose();
-                foreach (IGpuResourceLayout layout in _layouts) layout.Dispose();
                 Framebuffer.Dispose();
                 Target.Dispose();
                 Shaders.Dispose();
@@ -647,22 +637,6 @@ void main() { Values[gl_GlobalInvocationID.x] = Values[gl_GlobalInvocationID.x] 
                     0f, 0f, 0f, 1f,
                     0f, 0f, 1f, 1f,
                 ];
-
-            const string TintVert = @"#version 450
-layout(location=0) in vec2 Position;
-layout(location=1) in vec4 VertexTint;
-layout(location=2) in vec4 InstanceTint;
-layout(location=0) out vec4 vTint;
-void main()
-{
-    gl_Position = vec4(Position, 0.0, 1.0);
-    vTint = vec4(VertexTint.r, VertexTint.g, InstanceTint.b, 1.0);
-}";
-
-            const string TintFrag = @"#version 450
-layout(location=0) in vec4 vTint;
-layout(location=0) out vec4 Colour;
-void main() { Colour = vTint; }";
         }
     }
 }

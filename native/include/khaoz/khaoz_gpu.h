@@ -188,7 +188,11 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET = 119,
     /* invalid_value: requested pixel format, required_usage: requested texture usage. */
     KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE = 120,
-    KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE = 121
+    KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE = 121,
+    /* Apple compile and pipeline rejection carry diagnostic presence in invalid_value. */
+    KHAOZ_GPU_REASON_METAL_LIBRARY_REJECTED = 122,
+    KHAOZ_GPU_REASON_METAL_FUNCTION_MISSING = 123,
+    KHAOZ_GPU_REASON_METAL_RENDER_PIPELINE_REJECTED = 124
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -712,6 +716,7 @@ typedef struct khaoz_gpu_vertex_binding {
     uint32_t size;
     uint32_t version;
     uint32_t stride;
+    /* Zero steps per vertex. Metal uses the given instance step rate. Vulkan admits one. */
     uint32_t per_instance;
 } khaoz_gpu_vertex_binding;
 

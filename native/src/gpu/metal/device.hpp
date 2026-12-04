@@ -2,6 +2,7 @@
 
 #include "gpu/backend_device.hpp"
 #include "recording.hpp"
+#include "shader_program.hpp"
 #include "test_checkpoint.hpp"
 #include "timeline.hpp"
 #include "uniform_upload.hpp"
@@ -29,6 +30,9 @@ class device final : public gpu::backend_device {
     void require_call(khaoz_gpu_handle owner) override;
     khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner) override;
 
+    khaoz_gpu_handle create_shader_program(khaoz_gpu_handle owner, khaoz_gpu_kind kind,
+                                           const gpu::shader_program_request& request) override;
+
     void open(const khaoz_gpu_device_desc& request);
     void report_identity(khaoz_gpu_handle owner, const khaoz_gpu_device_desc& request) const;
     void close(khaoz_gpu_handle owner);
@@ -36,6 +40,7 @@ class device final : public gpu::backend_device {
     MTL::Device& adapter() const noexcept { return *device_.get(); }
     std::unique_ptr<recording> open_recording(khaoz_gpu_handle list);
     uint32_t frame_count() const noexcept { return frames_in_flight_; }
+    uint32_t uniform_alignment() const noexcept { return uniform_alignment_; }
     device_activity& activity() noexcept { return activity_; }
     completion_route& route() const noexcept { return *completion_; }
     std::mutex& state() noexcept { return state_; }
@@ -76,9 +81,11 @@ class device final : public gpu::backend_device {
     void apply_patches(uint32_t segment, std::list<uniform_patch>& applied);
 
     const uint32_t frames_in_flight_;
+    uint32_t uniform_alignment_{16};
     NS::SharedPtr<MTL::Device> device_;
     NS::SharedPtr<MTL::CommandQueue> queue_;
     uniform_upload uniform_upload_;
+    shader_cache programs_;
     std::shared_ptr<command_slots> slots_ = std::make_shared<command_slots>();
     khaoz_gpu_device_info_v3 info_{};
 

@@ -68,7 +68,8 @@ void device::submit(command_list& list, khaoz_gpu_handle owner, std::span<const 
         pending_.push_back(item);
         work = std::move(list.work);
         item->uses = std::move(work->uses);
-        segment_owner_[work->segment] = item->value;
+        if (work->tracks_segment)
+            segment_owner_[work->segment] = item->value;
     }
 
     const auto cancel_on_loss = [&] {
@@ -77,7 +78,8 @@ void device::submit(command_list& list, khaoz_gpu_handle owner, std::span<const 
         {
             const std::lock_guard lock(state_);
             pending_.pop_back();
-            segment_owner_[work->segment] = 0;
+            if (work->tracks_segment)
+                segment_owner_[work->segment] = 0;
         }
         publication_changed_.notify_all();
         return true;

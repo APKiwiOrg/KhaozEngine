@@ -159,7 +159,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (15), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (17), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -211,7 +211,8 @@ Objective-C class and highest Apple GPU family as informational observations dur
 creation. The family number is decimal. The diagnostic names are `MetalDeviceClass` and
 `MetalDeviceAppleFamily`. The strings
 are borrowed for each callback, and callback delivery happens outside the device registry lock.
-`khaoz_gpu_device_describe_v3` reports the adapter name and completion-fence support.
+`khaoz_gpu_device_describe_v3` reports the adapter name, completion fences, sampler anisotropy,
+single-sample attachments, shadow maps and Metal color, extent and fragment storage-buffer limits.
 Command lists open fresh command buffers, record Shared-buffer copies and uploads, and commit in submission
 order. Recorded uniform uploads snapshot the caller's bytes and write the list's captured segment in command
 order. Aligned writes use a blit, and partial words use a private byte-copy kernel. Begin refuses when the
@@ -229,7 +230,19 @@ already borrowed the device and was denied an activity lease reports pending acr
 observes latched loss. Fresh polls after revocation receive a stale-handle refusal. The managed adapter
 publishes terminal fence state after native close returns. A command-buffer error latches device loss and
 stops admission of further driver work.
-Texture, graphics, compute, timestamp and pipeline diagnostic operations return typed refusals.
+The Metal graphics entry compiles the bundled MSL stages with the pinned Apple options and resolves
+the supplied Slang entry names. A per-device cache shares successful stages by source, entry, stage
+and options. Programs retain their own reflected binding rows. A pipeline checks the declared
+layouts before creating its native state. Command lists emit contiguous argument runs in each
+stage and namespace and use the list's captured uniform segment for buffer offsets.
+
+Color and depth targets open lazily. Clear-only passes flush before rebinding, blitting or ending
+the list. The render route draws vertices and both index widths, with stream offsets and instancing.
+Private single-sample 2D textures support uploads, mip generation and sampling. A whole color image
+can copy into a matching Shared staging texture for an ordinary read map. The ordinary map reserves
+its backing storage before draining.
+Extended attachment shapes, fenced texture maps, other texture transfers, compute, timestamps and
+pipeline diagnostics return typed refusals.
 The other RIDs report Metal unavailable. Legacy device creation selects Vulkan, and device-scoped
 operations route by the token's owner.
 

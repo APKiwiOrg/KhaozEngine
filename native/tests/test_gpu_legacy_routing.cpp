@@ -202,19 +202,19 @@ TEST_SUITE("GpuMetal") {
         CHECK(info.legacy.validation_armed == 0);
         CHECK(info.legacy.validation_errors == 0);
         CHECK(info.legacy.device_lost == 0);
-        CHECK(info.legacy.sampler_anisotropy == 0);
+        CHECK(info.legacy.sampler_anisotropy == 1);
         CHECK(info.legacy.sampler_lod_bias == 0);
         CHECK(info.legacy.shader_float_controls == 0);
         CHECK(info.legacy.color_attachment_formats == 0);
         CHECK(info.legacy.sampled_color_attachment_formats == 0);
         CHECK(info.legacy.depth_attachment_formats == 0);
         CHECK(info.legacy.sampled_depth_attachment_formats == 0);
-        CHECK(info.legacy.max_color_attachments == 0);
-        CHECK(info.legacy.max_render_texture_dimension == 0);
-        CHECK(info.max_fragment_storage_buffers == 0);
+        CHECK(info.legacy.max_color_attachments >= 1);
+        CHECK(info.legacy.max_render_texture_dimension >= 4);
+        CHECK(info.max_fragment_storage_buffers >= 3);
         CHECK(info.max_storage_buffer_range_bytes == 0);
-        CHECK(info.features == abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES));
-        CHECK(info.sample_count_mask == 0);
+        CHECK(info.features == (abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES) | abi_u32(KHAOZ_GPU_FEATURE_SHADOW_MAPS)));
+        CHECK(info.sample_count_mask == 1);
         CHECK(info.timestamp_valid_bits == 0);
         CHECK(info.timestamp_period_bits == 0);
         CHECK(info.diagnostics_available == 0);
@@ -236,7 +236,12 @@ TEST_SUITE("GpuMetal") {
 
     TEST_CASE("MetalLegacyRoutesRefuseUnsupportedOperations") {
         metal_device device(metal_request());
-        check_legacy_routes(device.id, {KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, device.id});
+        khaoz_gpu_handle output{123};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_shader_program_create(device.id, nullptr, &output, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
+        CHECK(refusal.subject == device.id);
+        CHECK(output == 0);
         device.close();
     }
 

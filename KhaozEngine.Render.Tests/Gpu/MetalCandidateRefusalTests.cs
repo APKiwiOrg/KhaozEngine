@@ -13,8 +13,7 @@ public sealed class MetalCandidateRefusalTests
 {
     [MetalCandidateTheory]
     [InlineData(nameof(IGpuFencedReadback.MapForRead), TextureTransferNotImplemented)]
-    [InlineData(nameof(IGpuDevice.Unmap), TextureTransferNotImplemented)]
-    [InlineData(nameof(IGpuResourceFactory.CreateTexture), GraphicsResourcesNotImplemented)]
+    [InlineData(nameof(IGpuResourceFactory.CreateTexture), TextureTransferNotImplemented)]
     [InlineData(nameof(IGpuResourceFactory.CreateShadersFromSpirv), GraphicsShaderNotImplemented)]
     [InlineData(nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv), ComputeNotImplemented)]
     [InlineData(nameof(IGpuDevice.ResizeSwapchain), PresentationNotImplemented)]
@@ -24,8 +23,8 @@ public sealed class MetalCandidateRefusalTests
         Action operation = command switch
         {
             nameof(IGpuFencedReadback.MapForRead) => () => ((IGpuFencedReadback)device).MapForRead(null!, null!),
-            nameof(IGpuDevice.Unmap) => () => device.Unmap((IGpuTexture)null!),
-            nameof(IGpuResourceFactory.CreateTexture) => () => device.Factory.CreateTexture(default),
+            nameof(IGpuResourceFactory.CreateTexture) => () => device.Factory.CreateTexture(
+                GpuTextureDescription.Texture2DArray(8, 8, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled, 2, 1)),
             nameof(IGpuResourceFactory.CreateShadersFromSpirv) => () => device.Factory.CreateShadersFromSpirv("", ""),
             nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv) => () => device.Factory.CreateComputeShaderFromSpirv(""),
             nameof(IGpuDevice.ResizeSwapchain) => () => device.ResizeSwapchain(8, 8),
@@ -54,18 +53,16 @@ public sealed class MetalCandidateRefusalTests
         Assert.Throws<ObjectDisposedException>(() => factory.CreateFence());
     }
 
-    [MetalCandidateTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void LiveCompiledFactoryRefusesWithProgramAndOperationIdentity(bool compute)
+    [MetalCandidateFact]
+    public void LiveCompiledComputeFactoryRefusesWithProgramAndOperationIdentity()
     {
         using IGpuDevice device = MetalTestProvider.CreateHeadless();
-        var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(CompiledRequest(device.Factory, compute));
+        var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(CompiledRequest(device.Factory, compute: true));
         Assert.Equal(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, refusal.Reason);
-        Assert.Equal(compute ? "ocean.row" : "post.blit", refusal.ProgramId);
-        Assert.Equal(compute ? "n32" : "", refusal.Variant);
+        Assert.Equal("ocean.row", refusal.ProgramId);
+        Assert.Equal("n32", refusal.Variant);
         Assert.Equal(device.Factory.GetType(), refusal.FactoryType);
-        Assert.Equal(compute ? nameof(IGpuResourceFactory.CreateComputeShader) : nameof(IGpuResourceFactory.CreateShaders), refusal.Command);
+        Assert.Equal(nameof(IGpuResourceFactory.CreateComputeShader), refusal.Command);
         Assert.Equal(GpuBackendKind.MetalNative, refusal.Backend);
     }
 

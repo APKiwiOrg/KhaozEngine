@@ -677,6 +677,8 @@ namespace KhaozEngine.Tests.Gpu
             // framebuffer with no attachment at all has no render area to derive.
             var missingGraphics = Assert.Throws<GpuResourceOwnershipArgumentException>(
                 () => factory.CreateGraphicsPipeline(default));
+            if (MetalTestProvider.IsCandidate && !device.Capabilities.SupportsCompute)
+                factory.CreateComputePipeline(default).Dispose();
             var missingCompute = Assert.Throws<GpuResourceOwnershipArgumentException>(
                 () => factory.CreateComputePipeline(default));
             var noAttachments = Assert.Throws<GpuFramebufferException>(() => factory.CreateFramebuffer(null));

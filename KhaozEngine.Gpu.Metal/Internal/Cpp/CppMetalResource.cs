@@ -51,7 +51,22 @@ internal abstract class CppMetalResource(CppMetalDevice owner, ulong handle, str
         };
     }
 
-    public void Dispose()
+    internal static T RequireResource<T>(object? resource, string parameter, string kind, string command)
+        where T : CppMetalResource
+    {
+        if (resource is null)
+            throw new GpuResourceOwnershipArgumentException(GpuResourceOwnershipRefusal.MissingResource,
+                "The Metal operation needs a resource.", parameter)
+            {
+                ExpectedBackend = GpuBackendKind.MetalNative,
+                ExpectedType = typeof(T),
+                ResourceKind = kind,
+                Context = command,
+            };
+        return Require<T>(resource, parameter, kind, command);
+    }
+
+    public virtual void Dispose()
     {
         ulong value = Interlocked.Exchange(ref _handle, 0);
         if (value != 0) Owner.ReleaseChild(value);

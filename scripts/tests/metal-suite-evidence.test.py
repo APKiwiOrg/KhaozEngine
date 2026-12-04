@@ -191,8 +191,8 @@ class ReceiptTests(unittest.TestCase):
     def test_dropping_the_candidate_fenced_map_refusal_row_fails_the_receipt(self):
         method = "MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand"
         cases = [(method, f'(command: "{command}", reason: {reason})') for command, reason in (
-            ("MapForRead", "TextureTransferNotImplemented"), ("Unmap", "TextureTransferNotImplemented"),
-            ("CreateTexture", "GraphicsResourcesNotImplemented"), ("CreateShadersFromSpirv", "GraphicsShaderNotImplemented"),
+            ("MapForRead", "TextureTransferNotImplemented"),
+            ("CreateTexture", "TextureTransferNotImplemented"), ("CreateShadersFromSpirv", "GraphicsShaderNotImplemented"),
             ("CreateComputeShaderFromSpirv", "ComputeNotImplemented"), ("ResizeSwapchain", "PresentationNotImplemented"))]
         self.assertEqual([], self.replay("focused", cases)["problems"])
         without_fenced_map = [case for case in cases if '"MapForRead"' not in case[1]]

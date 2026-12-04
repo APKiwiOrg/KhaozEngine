@@ -16,9 +16,17 @@ Recorded uniform uploads snapshot the input and apply byte ranges in list order.
 replay once the segment's completion prefix and any overlapping CPU map have cleared.
 A pending fence stays pending while healthy device teardown drains. It becomes terminal on loss or when
 disposal completes.
-It reports zero color attachments and no attachment sample counts. Texture maps, rendering, compute,
-timestamps and pipeline diagnostics have typed refusals. `MetalQueueException` identifies the refused command
-and carries the relevant fence, command-list capacity or driver error details.
+The candidate loads bundled graphics programs through the shared native ABI. It compiles and caches
+successful MSL stages by source, entry name, stage and Apple compile options. Reflected resource
+indices drive each stage's buffer, texture and sampler batches. The recording captures the uniform
+segment, preserves draw order and keeps encoded resources alive through completion.
+
+It renders single-sample color and depth passes with load and store actions, vertex and index streams,
+instancing and scissor. Private 2D textures support sampling and mips. Full color-image copies into
+matching Shared staging textures support ordinary readback. Extended attachment shapes, fenced texture
+maps, other transfers, raw GLSL, compute, timestamps and pipeline diagnostics have typed refusals.
+`MetalQueueException` identifies the refused command and carries the relevant fence, command-list
+capacity or driver error details.
 The managed test support selects it only with `KE_METAL_TEST_PROVIDER=candidate`.
 
 The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the

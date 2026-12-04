@@ -18,23 +18,6 @@ namespace KhaozEngine.Tests.Gpu
     {
         const uint Size = 4;
 
-        const string ConditionalOutOfOrderFrag = @"#version 450
-layout(set = 0, binding = 0) uniform texture2D LowerTexture;
-layout(set = 0, binding = 1) uniform sampler LowerSampler;
-layout(set = 0, binding = 2) uniform texture2D HigherTexture;
-layout(set = 0, binding = 3) uniform sampler HigherSampler;
-layout(location = 0) out vec4 oColor;
-
-void main() {
-    vec4 higher = vec4(0.0);
-    if (gl_FragCoord.x >= 2.0) {
-        higher = textureLod(sampler2D(HigherTexture, HigherSampler), vec2(0.5), 0.0);
-    }
-    vec4 lower = textureLod(sampler2D(LowerTexture, LowerSampler), vec2(0.5), 0.0);
-    oColor = vec4(lower.r, higher.g, lower.b + higher.b, 1.0);
-}
-";
-
         readonly ITestOutputHelper _out;
 
         public MetalConditionalTextureOrderGpuTests(ITestOutputHelper output) => _out = output;
@@ -70,8 +53,9 @@ void main() {
                     GpuShaderStages.Fragment)));
             using IGpuResourceSet set = factory.CreateResourceSet(new GpuResourceSetDescription(
                 layout, lower, device.PointSampler, higher, device.PointSampler));
-            using IGpuShaderSet shaders = factory.CreateShadersFromSpirv(
-                ShaderSources.FullscreenVert, ConditionalOutOfOrderFrag);
+            var program = GpuShaderBundle.FromAssembly(typeof(MetalConditionalTextureOrderGpuTests).Assembly)
+                .Get("conditional-texture-order");
+            using IGpuShaderSet shaders = factory.CreateShaders(program);
             using IGpuPipeline pipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendFactor = Vector4.Zero,

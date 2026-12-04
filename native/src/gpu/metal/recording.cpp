@@ -34,11 +34,17 @@ recording::recording(MTL::CommandQueue& queue, const std::shared_ptr<command_slo
                            "Could not allocate a Metal command buffer", 0, "commandBuffer");
 }
 
-void recording::copy(MTL::Buffer& source, uint64_t source_offset, MTL::Buffer& target, byte_range window) {
+NS::SharedPtr<MTL::BlitCommandEncoder> recording::open_blit() {
+    end_render();
     const auto encoder = NS::RetainPtr(commands->blitCommandEncoder());
     if (!encoder)
         gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER,
                            "Could not open a Metal blit encoder", 0, "blitCommandEncoder");
+    return encoder;
+}
+
+void recording::copy(MTL::Buffer& source, uint64_t source_offset, MTL::Buffer& target, byte_range window) {
+    const auto encoder = open_blit();
     encoder->copyFromBuffer(&source, source_offset, &target, window.offset, window.length);
     encoder->endEncoding();
 }

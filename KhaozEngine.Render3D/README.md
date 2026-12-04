@@ -2295,11 +2295,12 @@ reservations can be reused by compatible cold replacements without growing surfa
 Cold coverage preparation queues each complete compiler batch before an explicit CPU-only readiness join.
 The graphics owners are all constructed before their joins, including shadows and outlines. Only then are
 readiness and host publication advertised. New output variants follow the same transaction, after the
-scene has queued every renderer for that output rebuild. Deferred compiler refusals latch `UnsupportedAdapter` and preserve ordinary current skin. Failed or replaced owners
-are disposed before use or retired behind completion when an earlier frame may reference them. No native
-realization or GPU wait is added by the join, and ready warm frames do not join again.
-When legacy preparation or later settings defer target changes until rendering, a sizing-time refusal
-cancels coverage before caster collection and skinned classification. Ordinary current skin still draws.
+scene has queued every renderer for that output rebuild. For carry, the batch also realizes each
+compute shader before committing its candidate. Failed or replaced owners are disposed before use
+or retired behind completion when an earlier frame may reference them. Ready warm frames reuse their programs.
+Graphics and carry use the same [coverage refusal policy](../docs/EQUIPMENT-COVERAGE.md#runtime-carry-refusal-and-history).
+Capability and native pipeline refusals take the ordinary-skin route. Bundled source and layout
+failures propagate with their diagnostics, including when deferred target sizing joins a variant.
 
 Missing compute, completion fences or precise pipeline support returns `UnsupportedAdapter`. Exhausted
 reservations or output slots return `CapacityExceeded` with counts and limits. Both select ordinary current

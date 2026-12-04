@@ -322,19 +322,23 @@ when ordinary temporal, HDR or MSAA outputs change. See the
 For deferred coverage graphics, `IGpuShaderSet.EnsureCompilationReady` joins CPU compilation after all
 graphics owners have queued their programs. The deferred graphics preparation leaves native realization
 to the consuming boundary. Output variants use the same refusal transaction and join after the scene
-queues all programs for the output rebuild. A compiler failure latches `UnsupportedAdapter` and draws
-ordinary current skin.
+queues all programs for the output rebuild.
 Legacy parameterless preparation and settings changed after preparation can introduce a variant at render
 target sizing. That refusal is propagated before caster collection and draw classification, cancelling the
 pending surfaces before any coverage command is recorded.
 
 The carry batch queues every compute shader, joins CPU compilation with `EnsureCompilationReady` and
-realizes each shader with `EnsureDeviceReady` before committing the pipeline candidate. A capability
-refusal, an FXC or Metal library compilation failure, or a rejected Metal compute pipeline draws ordinary
-current skin. A bundle layout failure propagates with its diagnostics after the candidate rolls back.
-Coverage publishes a host surface only after its required joins
-succeed. Warm frames reuse ready programs without a join. The joins add no compiler work or
+realizes each shader with `EnsureDeviceReady` before committing the pipeline candidate. Coverage
+publishes a host surface only after its required joins succeed. Warm frames reuse ready programs
+without a join. The joins add no compiler work or
 inter-dispatch GPU wait. Cold-frame latency has not been measured here.
+
+The engine validates bundled coverage programs offline and tests them on every backend. A runtime
+source compilation or layout failure exposes a program defect. It propagates with its original
+diagnostics after rollback, so a later frame can retry. Graphics and carry latch `UnsupportedAdapter`
+for capability refusals, rejection of a compiled Metal pipeline, and successful FXC compilation
+that yields no bytecode. Those outcomes prevent the adapter from running the coverage program, so
+the scene draws ordinary current skin.
 
 Output storage reserves `K = D + 2` equal slots per actor, where `D` is the resolved frames-in-flight
 depth. These cover in-flight surfaces, their predecessor and a pending write. Pending output never

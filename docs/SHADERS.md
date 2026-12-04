@@ -277,9 +277,9 @@ slot from its emitted code and keeps the original indices of the remaining argum
 binding and Publish uses `u2`.
 
 The carry owner resolves all five bundle keys, creates layouts, shaders and pipelines, and joins
-deferred shader creation before making any pipeline available to recording. A capability refusal
-uses ordinary skinning. A failed candidate releases through the scene's retirement queue if setup
-cannot be drained.
+deferred shader creation before making any pipeline available to recording. Carry and pulled
+graphics use the [coverage refusal policy](EQUIPMENT-COVERAGE.md#runtime-carry-refusal-and-history).
+A failed candidate releases through the scene's retirement queue if setup cannot be drained.
 
 Gather records position failures with an integer OR. Publish selects one complete surface per actor
 and reduces its ordered unsigned bound words. The workgroup barriers include tail lanes. Native

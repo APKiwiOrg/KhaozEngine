@@ -307,9 +307,14 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
         return boundary ? GeometrySign.Zero : GeometrySign.Positive;
     }
 
-    internal CapsuleFeatureStatus ProveIncidence(FeaturePoint witness, int[] expected)
+    internal CapsuleFeatureStatus ProveIncidence(FeaturePoint witness, int[] expected, HashSet<int>? scratch = null)
     {
-        var known = new HashSet<int>(expected);
+        var known = scratch ?? new HashSet<int>(expected);
+        if (scratch is not null)
+        {
+            known.Clear();
+            foreach (int id in expected) known.Add(id);
+        }
         for (int id = 0; id < Faces.Length; id++)
         {
             if (known.Contains(id)) continue; // This candidate's construction proves its own strata.

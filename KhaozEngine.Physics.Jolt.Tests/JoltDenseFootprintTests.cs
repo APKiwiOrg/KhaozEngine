@@ -7,6 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics.Jolt;
 
+[Collection("AllocSensitive")]
 public sealed class JoltDenseFootprintTests
 {
     [NativeFact]
@@ -27,7 +28,12 @@ public sealed class JoltDenseFootprintTests
         var joins = new ulong[members.Length * SupportFootprintResult.JoinWordsFor(members.Length)];
         Array.Fill(members, sentinel);
         Array.Fill(joins, ulong.MaxValue);
-        var result = world.QuerySupportFootprint(lease, request, members, joins, QueryFilter.StaticsOnly);
+        var prime = world.QuerySupportFootprint(lease, request, members, joins, QueryFilter.StaticsOnly);
+        Assert.Equal(CapsuleFeatureStatus.CapacityExceeded, prime.Status);
+        Assert.InRange(world.RetainedFootprintPolygons, 0, SupportFootprintResult.MaximumElements);
+        SupportFootprintResult result = default;
+        AllocationMeasurement.NoPerCallAllocation("Dense footprint refusal", () =>
+            result = world.QuerySupportFootprint(lease, request, members, joins, QueryFilter.StaticsOnly));
 
         Assert.Equal(CapsuleFeatureStatus.CapacityExceeded, result.Status);
         Assert.Equal(members.Length + 1, result.RequiredElements);

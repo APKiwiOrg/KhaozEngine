@@ -9,7 +9,7 @@ internal readonly record struct CapsuleFeatureMeshCandidate(int FeatureId, Capsu
 
 /// <summary>Complete segment/finite-triangle minimum cases over the admitted mesh's disjoint
 /// face, edge and vertex strata. Internal coplanar seams retain raw incidence as one finite patch.</summary>
-internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence)
+internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence, ExactLengthArrays<int>? incidenceRows = null)
 {
     internal const int MaximumCandidates = 128;
     internal List<CapsuleFeatureMeshCandidate> Candidates { get; } = [];
@@ -17,9 +17,6 @@ internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence)
     FeaturePoint _lower, _upper, _direction;
     FeatureNumber _axisSquared, _bandRadius, _bandSquared;
     CapsuleFeatureStatus _status = CapsuleFeatureStatus.Complete;
-
-    internal CapsuleFeatureMeshClosest(CapsuleFeatureMesh mesh, FeaturePoint lower, FeaturePoint upper,
-        FeatureNumber bandRadius) : this(retainIncidence: true) => Reset(mesh, lower, upper, bandRadius);
 
     internal void Reset(CapsuleFeatureMesh mesh, FeaturePoint lower, FeaturePoint upper, FeatureNumber bandRadius)
     {
@@ -172,7 +169,8 @@ internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence)
         if (!front || back || uncertain || squared.Sign != GeometrySign.Positive)
         { _status = CapsuleFeatureStatus.Unresolved; return; }
         if (Candidates.Count == MaximumCandidates) { _status = CapsuleFeatureStatus.CapacityExceeded; return; }
-        Candidates.Add(new(featureId, kind, axis, geometry, squared, retainIncidence ? ownedFaces ?? faces.ToArray() : []));
+        var incidence = retainIncidence ? ownedFaces ?? incidenceRows?.Copy(faces) ?? faces.ToArray() : [];
+        Candidates.Add(new(featureId, kind, axis, geometry, squared, incidence));
     }
 
     bool Clamp(FeatureNumber parameter, out FeatureNumber result)

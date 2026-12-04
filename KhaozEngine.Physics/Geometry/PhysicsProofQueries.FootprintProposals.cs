@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using KhaozEngine.Physics.FloatSteps;
 
 namespace KhaozEngine.Physics.Geometry;
@@ -24,11 +25,14 @@ internal static partial class PhysicsProofQueries
             bool axisRelevant = axis.CanReach(leaf.Bounds);
             bool footRelevant = foot.CanReach(leaf.Bounds);
             if (!axisRelevant && !footRelevant) continue;
-            if (!scratch.RepresentedWalk.ReusesGeometry) scratch.PolygonPool.Reset();
-            if (ReadFootprintSource(i, leaf, scratch, geometry, low, high, ref work) != CapsuleFeatureStatus.Complete)
-                return false;
-            if ((axisRelevant && !axis.Collect(0, leaf, scratch, ref sweepWork)) ||
-                (footRelevant && !foot.Collect(1, leaf, scratch, ref sweepWork))) return false;
+            var form = StreamedFootprintForm(leaf, scratch);
+            if (form is null && !scratch.RepresentedWalk.ReusesGeometry) scratch.PolygonPool.Reset();
+            var captured = form is null
+                ? ReadFootprintSource(i, leaf, scratch, geometry, low, high, ref work)
+                : form.Charge(ref work);
+            if (captured != CapsuleFeatureStatus.Complete) return false;
+            if ((axisRelevant && !axis.Collect(0, leaf, scratch, ref sweepWork, form, low, high)) ||
+                (footRelevant && !foot.Collect(1, leaf, scratch, ref sweepWork, form, low, high))) return false;
         }
 
         return axis.Finish(0, scratch) && foot.Finish(1, scratch);
@@ -66,20 +70,36 @@ internal static partial class PhysicsProofQueries
                 dx.Square().Add(dz.Square()).Lower <= _radiusSquared;
         }
 
-        internal bool Collect(int index, in AdmittedColliderLeaf leaf, SupportFootprintProof scratch, ref CapsuleSweepWork work)
+        internal bool Collect(int index, in AdmittedColliderLeaf leaf, SupportFootprintProof scratch,
+            ref CapsuleSweepWork work, RepresentedSupportForm? form, ReadOnlySpan<double> low, ReadOnlySpan<double> high)
         {
             bool identityBox = leaf.Represented is BoxShape && IdentityBox(leaf);
             bool needsInitialContact = false, exactLeafStart = false, earlierLeafContact = false;
             if (_initial.Intersects(leaf.Bounds) &&
                 !ClassifyStart(leaf, identityBox, scratch, ref work, out needsInitialContact)) return false;
             if (_invalidStart) return true;
-            foreach (var polygon in scratch.Polygons)
+            if (form is null)
             {
-                var sign = SupportFootprintProof.ProposalHeight(polygon, _proposal, sourceHeight: true, out var height);
-                if (!SupportReferenceEvaluation.Active) polygon.RememberProposalHeight(index, sign, height);
-                if (!Include(sign, height, ref exactLeafStart, ref earlierLeafContact)) return false;
+                foreach (var polygon in scratch.Polygons)
+                {
+                    var sign = SupportFootprintProof.ProposalHeight(polygon, _proposal, sourceHeight: true, out var height);
+                    if (!SupportReferenceEvaluation.Active) polygon.RememberProposalHeight(index, sign, height);
+                    if (!Include(sign, height, ref exactLeafStart, ref earlierLeafContact)) return false;
+                }
             }
-            foreach (var curved in scratch.Curves)
+            else
+            {
+                var owner = new StaticHandle(leaf.LogicalBodyId);
+                foreach (var face in form.FacesIn(low, high))
+                {
+                    var polygon = scratch.PolygonPool.Probe;
+                    polygon.BindRepresented(owner, face);
+                    var sign = SupportFootprintProof.ProposalHeight(polygon, _proposal, sourceHeight: true, out var height);
+                    if (!Include(sign, height, ref exactLeafStart, ref earlierLeafContact)) return false;
+                }
+            }
+            ReadOnlySpan<SupportCurvedLeaf> curves = form is null ? CollectionsMarshal.AsSpan(scratch.Curves) : form.Curves;
+            foreach (ref readonly var curved in curves)
                 for (int part = 0; part < curved.Parts; part++)
                 {
                     var sign = scratch.CurvedProposalHeight(curved, part, _proposal, out var height);
@@ -102,12 +122,12 @@ internal static partial class PhysicsProofQueries
             var dimensions = new CapsuleQueryDimensions(_proposal.Probe.Radius, _proposal.Probe.Length);
             var pose = _proposal.Start.Position;
             var filter = QueryFilter.StaticsOnly with { CullBackFaces = true };
-            CapsuleSweepProofScratch? sweep = scratch.ProposalSweep;
-            var stationary = SweepLeaf(leaf, dimensions, pose, Vector3.Zero, filter, ref work, ref sweep);
+            var sweep = scratch.ProposalSweep;
+            var stationary = SweepLeaf(leaf, dimensions, pose, Vector3.Zero, filter, ref work, sweep);
             if (stationary.Status == CapsuleSweepStatus.Clear) return true;
             if (stationary.Status == CapsuleSweepStatus.Unresolved) return false;
             var inner = new CapsuleQueryDimensions(FloatUlp.Down(dimensions.Radius), dimensions.Length);
-            _invalidStart |= SweepLeaf(leaf, inner, pose, Vector3.Zero, filter, ref work, ref sweep).Status == CapsuleSweepStatus.Hit;
+            _invalidStart |= SweepLeaf(leaf, inner, pose, Vector3.Zero, filter, ref work, sweep).Status == CapsuleSweepStatus.Hit;
             // A same-radius hit alone can only establish closed contact. The forward strata must prove its endpoint.
             needsInitialContact = !_invalidStart;
             return true;

@@ -4,20 +4,20 @@ namespace KhaozEngine.Physics.Geometry;
 
 internal sealed class RepresentedSweepTopology
 {
-    readonly Vector3[] _vertices;
+    Vector3[] _vertices;
     static readonly int[][] BoxFaces = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4],
         [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
     static readonly int[][] TriangleFaces = [[0, 1, 2]];
     static readonly (int A, int B)[] BoxEdges = [(0, 1), (0, 2), (0, 4), (1, 3), (1, 5), (2, 3),
         (2, 6), (3, 7), (4, 5), (4, 6), (5, 7), (6, 7)];
     static readonly (int A, int B)[] TriangleEdges = [(0, 1), (1, 2), (2, 0)];
-    readonly int[][] _faces;
-    readonly (int A, int B)[] _edges;
+    int[][] _faces;
+    (int A, int B)[] _edges;
     internal bool IsTriangle { get; }
     internal bool IsHull { get; }
-    internal SupportCurvedShape? Curved { get; }
-    internal float Radius { get; }
-    internal float HalfLength { get; }
+    internal SupportCurvedShape? Curved { get; private set; }
+    internal float Radius { get; private set; }
+    internal float HalfLength { get; private set; }
     internal bool IsRound => Curved is SupportCurvedShape.Sphere or SupportCurvedShape.Capsule;
     internal Vector3 Half { get; private set; }
     internal int VertexCount => _vertices.Length;
@@ -44,12 +44,27 @@ internal sealed class RepresentedSweepTopology
     }
 
     internal RepresentedSweepTopology(SupportCurvedShape kind, float radius, float halfLength)
-        : this(halfLength == 0 ? [Vector3.Zero] : [new(0, -halfLength, 0), new(0, halfLength, 0)], [],
+        : this(new Vector3[halfLength == 0 ? 1 : 2], [],
             halfLength == 0 ? [] : [(0, 1)])
+    {
+        SetCurved(kind, radius, halfLength);
+    }
+
+    internal void SetCurved(SupportCurvedShape kind, float radius, float halfLength)
     {
         Curved = kind;
         Radius = radius;
         HalfLength = halfLength;
+        if (_vertices.Length == 1) return;
+        _vertices[0] = new(0, -halfLength, 0);
+        _vertices[1] = new(0, halfLength, 0);
+    }
+
+    internal void SetHull(Vector3[] vertices, int[][] faces, (int A, int B)[] edges)
+    {
+        _vertices = vertices;
+        _faces = faces;
+        _edges = edges;
     }
 
     internal RepresentedSweepTopology(Vector3 a, Vector3 b, Vector3 c)

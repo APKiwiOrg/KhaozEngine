@@ -9,7 +9,7 @@ internal static partial class PhysicsProofQueries
     internal static CapsuleFeatureEvaluation QueryCapsuleFeature(scoped in PhysicsProofInput input,
         StaticHandle target, CapsuleShape capsule,
         Pose pose, float maximumSeparationMetres, int faceCapacity, Span<int> candidates,
-        AuthoredSupportOutput authored = default)
+        AuthoredSupportOutput authored = default, CapsuleFeatureWorkspace? workspace = null)
     {
         if (!input.IsAvailable)
             return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.Unresolved);
@@ -23,7 +23,8 @@ internal static partial class PhysicsProofQueries
         if (count > CapsuleFeatureTopology.MaximumLeaves)
             return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.CapacityExceeded);
 
-        var leaves = new CapsuleFeaturePolyhedron[count];
+        var leaves = workspace?.Leaves ?? new CapsuleFeaturePolyhedron[count];
+        workspace?.Geometry.Reset();
         for (int i = 0; i < count; i++)
         {
             ref readonly var leaf = ref input.Leaves[candidates[i]];
@@ -31,18 +32,21 @@ internal static partial class PhysicsProofQueries
                 return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.Unresolved);
             if (leaf.Represented is SnapshotMeshShape mesh && count == 1)
             {
-                var capture = PhysicsLeafGeometry.Mesh(leaf, mesh, map, out var installed);
+                var capture = leaf.ContactMesh is { } cache
+                    ? cache.GetFeature(leaf, mesh, map, out var installed)
+                    : PhysicsLeafGeometry.Mesh(leaf, mesh, map, out installed);
                 return capture == CapsuleFeatureStatus.Complete
                     ? CapsuleFeatureMeshQuery.Evaluate(installed!, target, capsule, pose, maximumSeparationMetres,
-                        faceCapacity, authored)
+                        faceCapacity, authored, workspace)
                     : CapsuleFeatureEvaluation.Refused(capture);
             }
-            var captured = PhysicsLeafGeometry.Polyhedron(leaf, map, null, out var polyhedron);
+            var captured = PhysicsLeafGeometry.Polyhedron(leaf, map, workspace?.Geometry, out var polyhedron,
+                publishIncidence: true);
             if (captured != CapsuleFeatureStatus.Complete) return CapsuleFeatureEvaluation.Refused(captured);
             leaves[i] = polyhedron!;
         }
-        return CapsuleFeatureGeometryQuery.Evaluate(leaves, target, capsule, pose, maximumSeparationMetres,
-            faceCapacity, authored);
+        return CapsuleFeatureGeometryQuery.Evaluate(leaves.AsSpan(0, count), target, capsule, pose,
+            maximumSeparationMetres, faceCapacity, authored, workspace);
     }
 
     internal static SupportNeighborhoodResult QuerySupportNeighborhood(scoped in PhysicsProofInput input,
@@ -60,13 +64,13 @@ internal static partial class PhysicsProofQueries
         PhysicsAabb bounds = SupportNeighborhoodProof.CandidateBounds(probe, pose, bandMetres);
         var status = input.ForStaticSupport().Collect(bounds, candidates, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return SupportNeighborhoodResult.Refused(FeatureStatus(status));
-        geometry.Reset();
         int work = count;
         foreach (int candidate in candidates[..count])
         {
             ref readonly var leaf = ref input.Leaves[candidate];
             scratch.Polygons.Clear();
             scratch.Curves.Clear();
+            geometry.Reset();
             var captured = CaptureSupport(leaf, geometry, scratch.PolygonPool, scratch.Polygons, scratch.Curves,
                 scratch.Low, scratch.High, scratch.Reach.Upper, footprint: false, ref work);
             if (captured != CapsuleFeatureStatus.Complete) return SupportNeighborhoodResult.Refused(captured);
@@ -114,16 +118,28 @@ internal static partial class PhysicsProofQueries
         {
             ref readonly var leaf = ref leaves[candidates[i]];
             if (scratch.WorkFailed) return CapsuleFeatureStatus.Unsupported;
+            var owner = new StaticHandle(leaf.LogicalBodyId);
+            if (StreamedFootprintForm(leaf, scratch) is { } form)
+            {
+                var admitted = form.Charge(ref work);
+                if (admitted != CapsuleFeatureStatus.Complete) return admitted;
+                var streamed = scratch.CollectRepresentedSource(owner, form, low, high);
+                if (streamed != CapsuleFeatureStatus.Complete) return streamed;
+                continue;
+            }
             int firstPolygon = scratch.PolygonPool.RentedCount;
             int firstMember = scratch.MemberCount;
             var captured = ReadFootprintSource(i, leaf, scratch, geometry, low, high, ref work);
             if (captured != CapsuleFeatureStatus.Complete) return captured;
-            var collected = scratch.CollectSource(new(leaf.LogicalBodyId));
+            var collected = scratch.CollectSource(owner);
             if (collected != CapsuleFeatureStatus.Complete) return collected;
             if (!scratch.RepresentedWalk.ReusesGeometry) scratch.KeepMemberPolygons(firstPolygon, firstMember);
         }
         return CapsuleFeatureStatus.Complete;
     }
+
+    static RepresentedSupportForm? StreamedFootprintForm(in AdmittedColliderLeaf leaf, SupportFootprintProof scratch) =>
+        scratch.RepresentedWalk.ReusesGeometry || SupportReferenceEvaluation.Active ? null : leaf.SupportForm;
 
     static CapsuleFeatureStatus ReadFootprintSource(int index, in AdmittedColliderLeaf leaf,
         SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry,
@@ -155,7 +171,7 @@ internal static partial class PhysicsProofQueries
         using var capture = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.RepresentedSupportCapture);
         if (PhysicsLeafGeometry.TryCurved(leaf.Represented, out var kind, out float radius, out float half))
             return radius <= 64f && half <= 64f
-                ? SupportCurvedGeometry.Leaf(kind, radius, half, leaf.Pose.Position, leaf.LeafId, map, curves, leaf.AuthoredFeatureIds.ToArray())
+                ? SupportCurvedGeometry.Leaf(kind, radius, half, leaf.Pose.Position, leaf.LeafId, map, curves, leaf.OwnedFeatureIds)
                 : CapsuleFeatureStatus.Unsupported;
         if (leaf.Represented is not SnapshotMeshShape mesh)
         {

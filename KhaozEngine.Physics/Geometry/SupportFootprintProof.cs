@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using KhaozEngine.Physics;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
 
@@ -247,7 +248,7 @@ internal partial class SupportFootprintProof
     internal CapsuleFeatureStatus CollectSource(StaticHandle owner)
     {
         CapsuleFeatureStatus polygons = CollectPolygons();
-        return polygons != CapsuleFeatureStatus.Complete ? polygons : CollectCurves(owner);
+        return polygons != CapsuleFeatureStatus.Complete ? polygons : CollectCurves(owner, CollectionsMarshal.AsSpan(Curves));
     }
 
     internal SupportFootprintResult Refused(CapsuleFeatureStatus status) =>

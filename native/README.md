@@ -685,13 +685,17 @@ Before publication, the adapter verifies complete identity and placement against
 conservative outward bounds. The owner and exact selected view authenticate the read, including when another
 world or view has the same generation. A lease acquired through a Jolt view authenticates that view for
 proof queries. An owner-issued lease can authenticate its views. Contact samples retain the admitted snapshot
-and selection that produced them. A sweep creates call-scoped scratch when it reaches a candidate that uses the
-general proof. Footprint proposal checks reuse one box topology inside their loaned workspace, updating the
-extents and vertices for each box. Contact scratch is private to each reader.
+and selection that produced them. Certified sweeps, contacts, features, neighborhoods and footprints
+borrow private scratch from the owning world for the duration of the query. Each reader thread retains a
+workspace for reuse. Nested and simultaneous calls have separate loans. When a sweep first needs general
+geometry, its workspace provisions the topology and exact predicate buffers it uses. Footprint proposal
+checks reuse a box topology in their workspace, updating the extents and vertices for each box. When the
+source faces exceed the footprint workspace's member limit, the proof visits validated faces using one
+temporary polygon and retains storage only for admitted members.
 Axis-aligned contact faces keep their exact plane coordinate when projecting a witness.
-Mesh contacts retain the source
-topology decision for the life of the installed shape. Admitted meshes update vertices and normals in place and
-recheck the placement when the mesh moves. Readers of the same placement share the validated capture. The sweep
+Mesh contacts retain the source topology decision for the life of the installed shape. Admitted meshes
+update vertices and normals in place and recheck the placement when the mesh moves. Contact and feature
+readers of the same placement share the validated capture. The sweep
 coordinate limits apply to every selected leaf. The prepared bounds index checks unproved registrations against
 the selection within a separate examination ceiling. Its closed aperture prunes before leaf filtering. Node
 visits and intersecting leaf callbacks are capped independently of the 4,096 selected candidates. Inventory

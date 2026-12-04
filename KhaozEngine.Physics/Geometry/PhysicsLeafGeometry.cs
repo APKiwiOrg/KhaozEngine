@@ -45,22 +45,15 @@ internal static class PhysicsLeafGeometry
         }
         if (TryCurved(leaf.Represented, out var kind, out float radius, out float half) && radius <= 64f && half <= 64f)
         {
-            topology = new(kind, radius, half);
+            topology = scratch.PrepareCurved(kind, radius, half);
             return true;
         }
-        if (Polyhedron(leaf, map, null, out var polyhedron) == CapsuleFeatureStatus.Complete)
-        {
-            var edges = new (int, int)[polyhedron!.Edges.Length];
-            for (int i = 0; i < edges.Length; i++) edges[i] = (polyhedron.Edges[i].A, polyhedron.Edges[i].B);
-            topology = new(polyhedron.LocalVertices, polyhedron.Faces, edges, isHull: true);
-            return true;
-        }
-        topology = null!;
-        return false;
+        return scratch.TryPrepareHull(leaf, map, out topology);
     }
 
     internal static CapsuleFeatureStatus Polyhedron(in AdmittedColliderLeaf leaf, in InstalledPoseOperator map,
-        CapsuleFeatureCaptureScratch? scratch, out CapsuleFeaturePolyhedron? polyhedron, bool publishEdges = false)
+        CapsuleFeatureCaptureScratch? scratch, out CapsuleFeaturePolyhedron? polyhedron,
+        bool publishEdges = false, bool publishIncidence = false)
     {
         if (!SupportReferenceEvaluation.Active && leaf.CachedSolid is { } cached)
         {
@@ -97,7 +90,7 @@ internal static class PhysicsLeafGeometry
         geometry.Reset(leaf.Pose, leaf.LeafId, local, world, faces, map, leaf.OwnedFeatureIds);
         geometry.AuthoredTopology = leaf.HullAddresses;
         geometry.AuthoredHullUnresolved = leaf.Represented is SnapshotHullShape && leaf.HullAddresses is null;
-        status = geometry.Validate(scratch, publishEdges: publishEdges);
+        status = geometry.Validate(scratch, publishEdges: publishEdges, publishIncidence: publishIncidence);
         if (status == CapsuleFeatureStatus.Complete) polyhedron = geometry;
         return status;
     }

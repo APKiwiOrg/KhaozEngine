@@ -25,18 +25,17 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         var input = _proofEvidence.ReadLive(Selection(view, filter));
         if (!input.IsAvailable || !SweepDomain(input, capsule, pose, displacement)) return default;
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
+        var scratch = _sweepWorkspaces.Rent();
         var observer = ObserveSweepScratchForTests;
-        if (observer is null)
-            return PhysicsProofQueries.SweepCapsuleCertified(input, capsule, pose, displacement, candidates, scratch: null);
-        var scratch = new CapsuleSweepProofScratch();
         try
         {
-            observer(scratch, true);
+            observer?.Invoke(scratch, true);
             return PhysicsProofQueries.SweepCapsuleCertified(input, capsule, pose, displacement, candidates, scratch);
         }
         finally
         {
-            observer(scratch, false);
+            try { observer?.Invoke(scratch, false); }
+            finally { _sweepWorkspaces.Return(scratch); }
         }
     }
 
@@ -106,16 +105,25 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         var input = _proofEvidence.ReadLive(Selection(view, filter));
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
         authoredFeature = -1;
-        var evaluation = PhysicsProofQueries.QueryCapsuleFeature(input, target, capsule, pose, separation,
-            faces.Length, candidates, authored);
-        var payload = evaluation.Result;
-        if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
-        var result = CapsuleFeatureResult.Completed(Receiver(view), lease, payload.Target, payload.LeafId,
-            payload.FeatureId, payload.Kind, payload.AxisPoint, payload.GeometryPoint, payload.SeparationNormal,
-            payload.SeparationLower, payload.SeparationUpper, payload.PositionErrorMetres, payload.NormalError,
-            evaluation.Faces);
-        evaluation.CopyTo(faces, out authoredFeature, authored);
-        return result;
+        var workspace = _featureWorkspaces.Rent();
+        try
+        {
+            var evaluation = PhysicsProofQueries.QueryCapsuleFeature(input, target, capsule, pose, separation,
+                faces.Length, candidates, authored, workspace);
+            var payload = evaluation.Result;
+            if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
+            var result = CapsuleFeatureResult.Completed(Receiver(view), lease, payload.Target, payload.LeafId,
+                payload.FeatureId, payload.Kind, payload.AxisPoint, payload.GeometryPoint, payload.SeparationNormal,
+                payload.SeparationLower, payload.SeparationUpper, payload.PositionErrorMetres, payload.NormalError,
+                evaluation.Faces);
+            evaluation.CopyTo(faces, out authoredFeature, authored);
+            return result;
+        }
+        finally
+        {
+            workspace.Clear();
+            _featureWorkspaces.Return(workspace);
+        }
     }
 
     public void AssertFeatureCurrent(in CapsuleFeatureResult result, IPhysicsQueryLease lease) =>
@@ -137,13 +145,22 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         ValidateProbe(probe, pose, band, filter);
         var input = _proofEvidence.ReadLive(Selection(view, filter));
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
-        var proof = new SupportNeighborhoodProof();
-        var payload = PhysicsProofQueries.QuerySupportNeighborhood(input, probe, pose, band, elements, joins,
-            candidates, proof, new(), authored);
-        if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
-        var result = SupportNeighborhoodResult.Completed(Receiver(view), lease, payload.Elements);
-        proof.CopyTo(elements, joins, authored);
-        return result;
+        var workspace = _neighborhoodWorkspaces.Rent();
+        try
+        {
+            var proof = workspace.Proof;
+            var payload = PhysicsProofQueries.QuerySupportNeighborhood(input, probe, pose, band, elements, joins,
+                candidates, proof, workspace.Geometry, authored);
+            if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
+            var result = SupportNeighborhoodResult.Completed(Receiver(view), lease, payload.Elements);
+            proof.CopyTo(elements, joins, authored);
+            return result;
+        }
+        finally
+        {
+            workspace.Proof.Clear();
+            _neighborhoodWorkspaces.Return(workspace);
+        }
     }
 
     public void AssertNeighborhoodCurrent(in SupportNeighborhoodResult result, IPhysicsQueryLease lease) =>

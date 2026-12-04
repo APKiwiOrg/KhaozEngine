@@ -179,7 +179,12 @@ public class StaticEvidenceEquivalenceTests
     public void NestedCaptureCannotOverwriteTheOuterCandidateOrTriangleScratch(bool candidate)
     {
         using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
-        TriangleMeshShape shape = candidate ? EndpointMesh() : StaticEvidenceSpatialTests.Strip(32);
+        if (world is BepuPhysicsWorld bepu)
+        {
+            AssertBepuNestedCapture(bepu);
+            return;
+        }
+        TriangleMeshShape shape = EndpointMesh();
         StaticHandle owner = world.AddStatic(shape, Pose.Identity);
         using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         var evidence = Assert.IsAssignableFrom<IPhysicsStaticEvidence>(world);
@@ -222,6 +227,24 @@ public class StaticEvidenceEquivalenceTests
         {
             var vertex = shape.Vertices[shape.Indices[index]];
             return new(vertex.X, vertex.Y, vertex.Z);
+        }
+    }
+
+    static void AssertBepuNestedCapture(BepuPhysicsWorld world)
+    {
+        world.AddStatic(StaticEvidenceSpatialTests.Strip(32), Pose.Identity);
+        using var lease = world.AcquireQueryReadLease();
+        var expected = Capture(world, world, lease, new(-1), new(100), 100, int.MaxValue, [], true);
+        int faces = 0;
+        var actual = world.CaptureStaticEvidence(lease, new(-1), new(100), 100, Visit);
+        Assert.Equal(expected.Status, actual);
+        Assert.Equal(32, faces);
+        bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
+        {
+            var nested = Capture(world, world, lease, new(-1), new(100), 100, int.MaxValue, [], false);
+            Assert.Equal(expected.Bits, nested.Bits);
+            Assert.Equal(faces++, face.Feature);
+            return true;
         }
     }
 

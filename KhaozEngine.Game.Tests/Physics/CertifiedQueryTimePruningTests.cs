@@ -52,20 +52,11 @@ public sealed class CertifiedQueryTimePruningTests(ITestOutputHelper output)
         Sim(world).Statics.GetDescription(native.Handle, out var installed);
         Assert.True(geometry.TryComposePose(installed.Pose, out var pose));
         Assert.True(BepuInstalledPose.TryCreate(pose, out _));
-        Vector3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
-        for (int i = 0; i < 8; i++)
-        {
-            var point = new Vector3((i & 1) == 0 ? -0.25f : 0.25f,
-                (i & 2) == 0 ? -0.5f : 0.5f, (i & 4) == 0 ? -0.125f : 0.125f);
-            Vector3 exact = authored.Position + new Vector3(point.Z, point.X, point.Y);
-            var rounded = RepresentedGeometryTransforms.PosePoint(authored, point);
-            min = Vector3.Min(min, new(InstalledSweepBounds.Down(Math.Min(exact.X, rounded.X.Lower)),
-                InstalledSweepBounds.Down(Math.Min(exact.Y, rounded.Y.Lower)),
-                InstalledSweepBounds.Down(Math.Min(exact.Z, rounded.Z.Lower))));
-            max = Vector3.Max(max, new(InstalledSweepBounds.Up(Math.Max(exact.X, rounded.X.Upper)),
-                InstalledSweepBounds.Up(Math.Max(exact.Y, rounded.Y.Upper)),
-                InstalledSweepBounds.Up(Math.Max(exact.Z, rounded.Z.Upper))));
-        }
+        // Binary32 outward endpoints of the pinned forward enclosure for this cyclic pose.
+        var min = new Vector3(BitConverter.UInt32BitsToSingle(0x3EBFFFF7), BitConverter.UInt32BitsToSingle(0xB4C00001),
+            BitConverter.UInt32BitsToSingle(0xBEC00011));
+        var max = new Vector3(BitConverter.UInt32BitsToSingle(0x3F200005), BitConverter.UInt32BitsToSingle(0x3F000007),
+            BitConverter.UInt32BitsToSingle(0x3F200009));
         Mutate(world, sim => sim.BroadPhase.UpdateStaticBounds(
             sim.Statics[sim.Statics.HandleToIndex[native.Handle.Value]].BroadPhaseIndex, min, max), handle.Value);
         var tree = Sim(world).BroadPhase.StaticTree;

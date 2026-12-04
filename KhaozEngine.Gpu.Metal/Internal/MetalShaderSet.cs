@@ -35,7 +35,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
     /// re-reads the MSL.
     /// </para>
     /// </summary>
-    internal sealed class MetalShaderSet : IGpuShaderSet, IMetalOwnedResource
+    internal sealed class MetalShaderSet : IGpuShaderSetProgram, IMetalOwnedResource
     {
         readonly IDeviceLiveness _liveness;
         readonly MetalCompiledStage[] _stages;
@@ -60,6 +60,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
 
         /// <summary>The compiled program this set was loaded from, or null for a GLSL pair.</summary>
         internal GpuShaderProgram? Program { get; init; }
+        GpuShaderProgram? IGpuShaderSetProgram.Program => Program;
 
         /// <summary>Every compiled stage, for the pipeline descriptor. Empty after disposal.</summary>
         internal ImmutableArray<MetalShaderEvidence> Evidence { get; }

@@ -74,9 +74,10 @@ internal sealed unsafe partial class CppGpuFactory
 }
 
 internal sealed class CppGpuShaderSet(CppGpuDevice owner, ulong handle, GpuShaderProgram program, VulkanShaderIdentity identity)
-    : CppGpuResource(owner, handle, "shader program"), IGpuShaderSet
+    : CppGpuResource(owner, handle, "shader program"), IGpuShaderSetProgram
 {
     internal GpuShaderProgram Program { get; } = program;
+    GpuShaderProgram? IGpuShaderSetProgram.Program => Program;
     internal VulkanShaderIdentity DiagnosticIdentity { get; } = identity;
 
     internal static CppGpuShaderSet RequirePipelineShaders(IGpuShaderSet? shaders, string context)

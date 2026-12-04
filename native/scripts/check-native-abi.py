@@ -406,6 +406,11 @@ def check_gpu_call_layouts(include_root, target):
             "required_bytes": 20,
         }),
         "khaoz_gpu_attachment_sample_counts": (16, {"color": 0, "sampled_color": 4, "depth": 8, "sampled_depth": 12}),
+        "khaoz_gpu_device_counters": (80, {
+            "size": 0, "version": 4, "frames_begun": 8, "drain_count": 16, "drain_ns": 24,
+            "backpressure_stall_count": 32, "backpressure_stall_ns": 40, "off_timeline_deferred": 48,
+            "off_timeline_outstanding": 56, "acquire_wait_count": 64, "acquire_wait_ns": 72,
+        }),
         "khaoz_gpu_device_info_v3": (864, {
             "size": 0, "version": 4, "legacy": 8, "max_fragment_storage_buffers": 316,
             "max_storage_buffer_range_bytes": 320, "features": 324, "sample_count_mask": 328,
@@ -436,6 +441,9 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(_Generic(&khaoz_gpu_device_frame_boundary, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-frame-boundary-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_device_read_counters, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_device_counters*, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-device-read-counters-signature");',
         '_Static_assert(_Generic(&khaoz_gpu_device_describe_v3, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_device_info_v3*, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-describe-v3-signature");',

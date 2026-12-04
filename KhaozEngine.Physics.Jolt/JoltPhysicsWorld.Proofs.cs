@@ -208,7 +208,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
                 observedWalk = workspace.Proof.RepresentedWalk;
                 observedWalk.BeginObservation(target, observer.LeafId);
             }
-            observer?.Observe(workspace, true, null);
+            observer?.Observe(workspace.Identity, true, null);
             var status = PhysicsProofQueries.CollectSupportFootprint(input, request, members, joins, candidates,
                 workspace.Proof, workspace.Geometry);
             var result = status == CapsuleFeatureStatus.Complete
@@ -227,7 +227,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         }
         finally
         {
-            try { observer?.Observe(workspace, false, observed); }
+            try { observer?.Observe(workspace.Identity, false, observed); }
             finally
             {
                 observedWalk?.EndObservation();

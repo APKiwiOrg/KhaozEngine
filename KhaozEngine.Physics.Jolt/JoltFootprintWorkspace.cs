@@ -1,36 +1,23 @@
 using System;
-using System.Threading;
 using KhaozEngine.Physics.Geometry;
 
 namespace KhaozEngine.Physics.Jolt;
 
 internal sealed class JoltFootprintWorkspace
 {
-    private readonly bool _canSupply;
-    private int _suppliedLoan;
+    private JoltPhysicsWorld.FootprintLoanIdentity? _identity;
 
     internal JoltFootprintWorkspace() => Proof = new();
 
-    internal JoltFootprintWorkspace(int curvedWorkLimit)
+    internal JoltFootprintWorkspace(int curvedWorkLimit, JoltPhysicsWorld.FootprintLoanIdentity identity)
     {
         Proof = new(curvedWorkLimit);
-        _canSupply = true;
+        _identity = identity;
     }
 
     internal SupportFootprintProof Proof { get; }
     internal CapsuleFeatureCaptureScratch Geometry { get; } = new();
-
-    internal void EnterSuppliedLoan()
-    {
-        if (!_canSupply || Interlocked.CompareExchange(ref _suppliedLoan, 1, 0) != 0)
-            throw new InvalidOperationException("A supplied footprint workspace must be provisioned for testing and have no active loan.");
-    }
-
-    internal void ExitSuppliedLoan()
-    {
-        try { Proof.TrimOversizedGeometry(); }
-        finally { Volatile.Write(ref _suppliedLoan, 0); }
-    }
+    internal JoltPhysicsWorld.FootprintLoanIdentity Identity => _identity ??= new();
 }
 
 internal sealed class JoltFootprintWorkspacePool : IDisposable

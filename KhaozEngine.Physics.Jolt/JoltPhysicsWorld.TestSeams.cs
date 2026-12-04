@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Threading;
 using KhaozEngine.Physics.Geometry;
 
 namespace KhaozEngine.Physics.Jolt;
@@ -12,12 +13,35 @@ public sealed partial class JoltPhysicsWorld
 
     internal SupportFootprintResult QueryFootprintWithWorkspaceForTests(JoltQueryView? view, IPhysicsQueryLease lease,
         in SupportFootprintRequest request, Span<SupportFootprintMember> members, Span<ulong> joins,
-        QueryFilter filter, JoltFootprintWorkspace workspace, out JoltFootprintCompletion completion)
+        QueryFilter filter, FootprintLoanIdentity loan, out JoltFootprintCompletion completion)
     {
-        ArgumentNullException.ThrowIfNull(workspace);
-        workspace.EnterSuppliedLoan();
-        try { return FootprintProof(view, lease, request, members, joins, filter, default, workspace, out completion); }
-        finally { workspace.ExitSuppliedLoan(); }
+        ArgumentNullException.ThrowIfNull(loan);
+        return loan.Query(this, view, lease, request, members, joins, filter, out completion);
+    }
+
+    internal sealed class FootprintLoanIdentity
+    {
+        private readonly JoltFootprintWorkspace? _supplied;
+        private int _active;
+
+        internal FootprintLoanIdentity() { }
+
+        internal FootprintLoanIdentity(int curvedWorkLimit) => _supplied = new(curvedWorkLimit, this);
+
+        internal SupportFootprintResult Query(JoltPhysicsWorld owner, JoltQueryView? view, IPhysicsQueryLease lease,
+            in SupportFootprintRequest request, Span<SupportFootprintMember> members, Span<ulong> joins,
+            QueryFilter filter, out JoltFootprintCompletion completion)
+        {
+            var workspace = _supplied ?? throw new JoltFootprintLoanException(JoltFootprintLoanRefusal.PooledWorkspace);
+            if (Interlocked.CompareExchange(ref _active, 1, 0) != 0)
+                throw new JoltFootprintLoanException(JoltFootprintLoanRefusal.AlreadyBorrowed);
+            try { return owner.FootprintProof(view, lease, request, members, joins, filter, default, workspace, out completion); }
+            finally
+            {
+                try { workspace.Proof.TrimOversizedGeometry(); }
+                finally { Volatile.Write(ref _active, 0); }
+            }
+        }
     }
 
     internal CapsuleSweepResult SweepWithBudgetForTests(JoltQueryView? view, in CapsuleQueryDimensions capsule,

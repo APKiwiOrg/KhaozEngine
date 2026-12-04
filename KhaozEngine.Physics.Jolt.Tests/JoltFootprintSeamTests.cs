@@ -4,6 +4,7 @@ using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Native;
 using Xunit;
+using FootprintLoanIdentity = KhaozEngine.Physics.Jolt.JoltPhysicsWorld.FootprintLoanIdentity;
 
 namespace KhaozEngine.Tests.Physics.Jolt;
 
@@ -23,12 +24,13 @@ public sealed class JoltFootprintSeamTests
         var joins = new ulong[1024];
         var innerMembers = new SupportFootprintMember[256];
         var innerJoins = new ulong[1024];
-        JoltFootprintWorkspace? outer = null, inner = null;
+        FootprintLoanIdentity? outer = null, inner = null;
         JoltFootprintCompletion? outerCopy = null, innerCopy = null;
         world.ObserveFootprintForTests = new(Observe, owner);
 
         Assert.Equal(CapsuleFeatureStatus.Complete, Read().Status);
         Assert.NotNull(outer);
+        Assert.IsNotType<JoltFootprintWorkspace>(outer);
         Assert.NotNull(inner);
         Assert.NotSame(outer, inner);
         var completed = Assert.IsType<JoltFootprintCompletion>(outerCopy);
@@ -40,7 +42,7 @@ public sealed class JoltFootprintSeamTests
         Assert.True(completed.CurvedWork.Consumed > 0);
         Assert.True(completed.Tilted.RootCellCount > 0 || completed.Tilted.AdmissionTotalCells > 0);
 
-        JoltFootprintWorkspace? warmLoan = null, warmInner = null;
+        FootprintLoanIdentity? warmLoan = null, warmInner = null;
         JoltFootprintCompletion? warmCopy = null;
         SupportFootprintResult nestedWarm = default;
         bool innerActive = false;
@@ -70,7 +72,7 @@ public sealed class JoltFootprintSeamTests
         Assert.Same(inner, warmInner);
         Assert.Equal(completed, warmCopy);
 
-        void Observe(JoltFootprintWorkspace loan, bool entering, JoltFootprintCompletion? snapshot)
+        void Observe(FootprintLoanIdentity loan, bool entering, JoltFootprintCompletion? snapshot)
         {
             lease.AssertCurrent();
             if (!entering)
@@ -110,7 +112,7 @@ public sealed class JoltFootprintSeamTests
         Array.Fill(members, sentinel);
         Array.Fill(joins, ulong.MaxValue);
         const int limit = 16;
-        var workspace = new JoltFootprintWorkspace(limit);
+        var workspace = new FootprintLoanIdentity(limit);
 
         var result = world.QueryFootprintWithWorkspaceForTests(null, lease, request, members, joins,
             QueryFilter.StaticsOnly, workspace, out var completed);
@@ -205,6 +207,39 @@ public sealed class JoltFootprintSeamTests
         Assert.Equal(lease.GeometryGeneration, first.Generation);
         Assert.Equal(first.PlacementVersion, second.PlacementVersion);
         Assert.Same(first.Form, second.Form);
+    }
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BorrowingAnIneligibleFootprintLoanReportsItsReason(bool supplied)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        world.AddStatic(new BoxShape(new(1, .25f, 1)), Pose.At(new(0, -.25f, 0)));
+        using var lease = world.AcquireQueryReadLease();
+        var request = Request(0, 0);
+        var members = new SupportFootprintMember[16];
+        var joins = new ulong[16];
+        var suppliedLoan = new FootprintLoanIdentity(16);
+        Exception? error = null;
+        bool attempted = false;
+        world.ObserveFootprintForTests = new((loan, entering, snapshot) =>
+        {
+            if (!entering || attempted) return;
+            attempted = true;
+            error = Record.Exception(() => world.QueryFootprintWithWorkspaceForTests(null, lease, request,
+                members, joins, QueryFilter.StaticsOnly, loan, out _));
+        });
+
+        var result = supplied
+            ? world.QueryFootprintWithWorkspaceForTests(null, lease, request, members, joins,
+                QueryFilter.StaticsOnly, suppliedLoan, out _)
+            : world.QuerySupportFootprint(lease, request, members, joins);
+
+        Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+        var refusal = Assert.IsType<JoltFootprintLoanException>(error);
+        Assert.Equal(supplied ? JoltFootprintLoanRefusal.AlreadyBorrowed : JoltFootprintLoanRefusal.PooledWorkspace,
+            refusal.Reason);
     }
 
     internal static SupportFootprintRequest Request(float x, float z)

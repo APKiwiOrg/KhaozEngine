@@ -319,16 +319,22 @@ after its deferred shader work completes. A sticky graphics refusal suppresses c
 when ordinary temporal, HDR or MSAA outputs change. See the
 [GPU precision contract](USING-KHAOZENGINE.md#precise-compute-and-vertex-arithmetic) for backend behavior.
 
-Deferred backends expose the CPU-only join through `IGpuShaderSet.EnsureCompilationReady` and its compute
-sibling. Coverage queues each cold batch first. All graphics owners are constructed before joining their
-programs, and no host surface is published until every required join succeeds. Output variants use the
-same refusal transaction, and join only after the scene has queued every renderer's programs for that
-output rebuild. A compiler failure latches `UnsupportedAdapter` and draws ordinary current skin.
+For deferred coverage graphics, `IGpuShaderSet.EnsureCompilationReady` joins CPU compilation after all
+graphics owners have queued their programs. The deferred graphics preparation leaves native realization
+to the consuming boundary. Output variants use the same refusal transaction and join after the scene
+queues all programs for the output rebuild. A compiler failure latches `UnsupportedAdapter` and draws
+ordinary current skin.
 Legacy parameterless preparation and settings changed after preparation can introduce a variant at render
 target sizing. That refusal is propagated before caster collection and draw classification, cancelling the
 pending surfaces before any coverage command is recorded.
-Native realization remains at the deferred backend's consuming boundary. Ready warm frames never rejoin,
-and the join adds no GPU wait or new compiler work. Cold-frame latency has not been measured here.
+
+The carry batch queues every compute shader, joins CPU compilation with `EnsureCompilationReady` and
+realizes each shader with `EnsureDeviceReady` before committing the pipeline candidate. A capability
+refusal, an FXC or Metal library compilation failure, or a rejected Metal compute pipeline draws ordinary
+current skin. A bundle layout failure propagates with its diagnostics after the candidate rolls back.
+Coverage publishes a host surface only after its required joins
+succeed. Warm frames reuse ready programs without a join. The joins add no compiler work or
+inter-dispatch GPU wait. Cold-frame latency has not been measured here.
 
 Output storage reserves `K = D + 2` equal slots per actor, where `D` is the resolved frames-in-flight
 depth. These cover in-flight surfaces, their predecessor and a pending write. Pending output never

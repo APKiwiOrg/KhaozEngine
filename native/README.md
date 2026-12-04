@@ -219,11 +219,16 @@ queue's command-buffer slots are occupied so an unsubmitted recording cannot kee
 Metal during teardown. Each fence targets one commit on the queue. Reset clears the target while the earlier
 work can still complete. A finite idle wait caps GPU waiting and declines admission when the queue or registry
 gate is busy.
-Ordinary read maps drain submitted work. A uniform segment claim waits through the last submission using the
-segment before replaying deferred device writes. Replay skips mapped bytes and resumes when that map closes.
+Ordinary read maps drain submitted work. A uniform segment claim waits for its owner's receipt to publish
+or be canceled on loss. Once published, the claim waits through the contiguous completion prefix for that
+receipt before replaying deferred device writes. Receipt publication wakes the claim even while the submit
+turn is held. Replay skips mapped bytes and resumes when that map closes.
 Fenced buffer reads copy only after completion, keeping the destination unchanged when the fence or the source
-window is busy. Close keeps probes pending during a healthy drain, then revokes the device and child tokens.
-A command-buffer error latches device loss and stops admission of further driver work.
+window is busy. Healthy close drains the queue and revokes the device and child tokens. A fence poll that
+already borrowed the device and was denied an activity lease reports pending across revocation unless it
+observes latched loss. Fresh polls after revocation receive a stale-handle refusal. The managed adapter
+publishes terminal fence state after native close returns. A command-buffer error latches device loss and
+stops admission of further driver work.
 Texture, graphics, compute, timestamp and pipeline diagnostic operations return typed refusals.
 The other RIDs report Metal unavailable. Legacy device creation selects Vulkan, and device-scoped
 operations route by the token's owner.

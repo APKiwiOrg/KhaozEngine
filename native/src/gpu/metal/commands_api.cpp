@@ -165,7 +165,9 @@ khaoz_status khaoz::metal::legacy::fence_signaled(khaoz_gpu_handle owner, khaoz_
         if (!device)
             return;
         const device_activity::lease active(device->activity());
-        if (device->route().lost() || !device->route().enabled()) {
+        if (!active)
+            device->test_checkpoints().denied_fence_poll.pause();
+        if (device->route().lost()) {
             result = 1;
             return;
         }

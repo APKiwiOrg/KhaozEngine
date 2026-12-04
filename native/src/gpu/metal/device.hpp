@@ -2,6 +2,7 @@
 
 #include "gpu/backend_device.hpp"
 #include "recording.hpp"
+#include "test_checkpoint.hpp"
 #include "timeline.hpp"
 #include "uniform_upload.hpp"
 
@@ -39,6 +40,7 @@ class device final : public gpu::backend_device {
     completion_route& route() const noexcept { return *completion_; }
     std::mutex& state() noexcept { return state_; }
     uniform_upload& partial_uniform_upload() noexcept { return uniform_upload_; }
+    completion_test_checkpoints& test_checkpoints() noexcept { return test_checkpoints_; }
 
     uint32_t claim_segment();
     uint32_t current_segment() const noexcept { return current_segment_; }
@@ -82,8 +84,10 @@ class device final : public gpu::backend_device {
 
     device_activity activity_;
     std::shared_ptr<completion_route> completion_ = std::make_shared<completion_route>();
+    completion_test_checkpoints test_checkpoints_;
     std::mutex state_;
     std::condition_variable submit_available_;
+    std::condition_variable publication_changed_;
     bool submitting_{};
     submissions pending_;
     uint64_t submitted_{};

@@ -74,9 +74,12 @@ void device::submit(command_list& list, khaoz_gpu_handle owner, std::span<const 
     const auto cancel_on_loss = [&] {
         if (!route().lost())
             return false;
-        const std::lock_guard lock(state_);
-        pending_.pop_back();
-        segment_owner_[work->segment] = 0;
+        {
+            const std::lock_guard lock(state_);
+            pending_.pop_back();
+            segment_owner_[work->segment] = 0;
+        }
+        publication_changed_.notify_all();
         return true;
     };
     if (cancel_on_loss())
@@ -97,6 +100,7 @@ void device::submit(command_list& list, khaoz_gpu_handle owner, std::span<const 
         return;
     work->commands->commit();
 
+    test_checkpoints_.before_publication.pause();
     {
         std::lock_guard lock(state_);
         item->published = true;
@@ -104,6 +108,8 @@ void device::submit(command_list& list, khaoz_gpu_handle owner, std::span<const 
         for (const auto& completion : fences)
             completion->target = item->value;
     }
+    publication_changed_.notify_all();
+    test_checkpoints_.after_publication.pause();
 }
 
 bool device::drain(const wait_budget& budget) {
@@ -159,7 +165,8 @@ uint32_t device::claim_segment() {
     // Segment admission and patch replay share the contiguous completion cutoff.
     while (segment_owner_[segment] > completed_value()) {
         if (segment_owner_[segment] > submitted_) {
-            submit_available_.wait(lock, [this] { return !submitting_; });
+            test_checkpoints_.waiting_for_publication.signal();
+            publication_changed_.wait(lock, [this, segment] { return segment_owner_[segment] <= submitted_; });
             continue;
         }
         previous = *std::ranges::find_if(pending_, [this](const auto& item) { return item->value > completed_; });

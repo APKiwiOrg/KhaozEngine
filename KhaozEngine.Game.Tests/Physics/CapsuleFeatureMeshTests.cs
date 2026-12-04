@@ -22,6 +22,10 @@ public class CapsuleFeatureMeshTests
     static TriangleMeshShape Rectangle() =>
         new([new(0, 0, -2), new(2, 0, -2), new(0, 0, 2), new(2, 0, 2)], [0, 1, 2, 1, 3, 2]);
 
+    // The Jolt mesh codec has 21-bit coordinates. A dyadic scale keeps every fixture grid point exact.
+    static float EncodedMaximum(float minimum, int fractionBits) =>
+        minimum + MathF.ScaleB((1 << 21) - 1, -fractionBits);
+
     [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     [Trait("Category", "PhysicsParity")]
     public void SingleFaceReturnsTheIsolatedLowerEndpointAndRetainsSelection(bool candidate)
@@ -81,14 +85,16 @@ public class CapsuleFeatureMeshTests
         AssertRefused(capacity, shortFaces, original, CapsuleFeatureStatus.CapacityExceeded, requiredCapacity: 2);
     }
 
-    [Fact]
-    public void DisconnectedCoplanarEqualMinimaAreAmbiguous()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void DisconnectedCoplanarEqualMinimaAreAmbiguous(bool candidate)
     {
         // Catches joining disjoint triangles merely because the plane and certified distance agree.
+        float upper = candidate ? EncodedMaximum(-2, 19) : 2;
         var mesh = new TriangleMeshShape(
             [new(-2, 0, -2), new(-3f / 32, 0, -2), new(-3f / 32, 0, 2),
-             new(3f / 32, 0, -2), new(2, 0, -2), new(3f / 32, 0, 2)], [0, 1, 2, 3, 4, 5]);
-        using var scene = new Scene(mesh, Pose.Identity, Up(-0.5f, -1), Up(0.5f, -1));
+             new(3f / 32, 0, -2), new(upper, 0, -2), new(3f / 32, 0, 2)], [0, 1, 2, 3, 4, 5]);
+        using var scene = new Scene(candidate, mesh, Pose.Identity, Up(-0.5f, -1), Up(0.5f, -1));
         AssertTangency(Point(0, 1.0 / 8, 0), Point(-3.0 / 32, 0, 0), Direction(3, 4, 0, 5), 5f / 32);
         AssertTangency(Point(0, 1.0 / 8, 0), Point(3.0 / 32, 0, 0), Direction(-3, 4, 0, 5), 5f / 32);
         AssertRefusal(scene, new CapsuleShape(5f / 32, 0.5f), Pose.At(new Vector3(0, 3f / 8, 0)),
@@ -129,42 +135,53 @@ public class CapsuleFeatureMeshTests
             Point(0.5, -0.25, -1), Point(0.5, 0, -1), Direction(0, -1, 0), [Direction(0, -1, 0)]);
     }
 
-    [Fact]
-    public void SignedZeroVerticesJoinTheExactCoplanarSeam()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void SignedZeroVerticesJoinTheExactCoplanarSeam(bool candidate)
     {
         // Catches using raw sign-bit equality instead of represented geometric equality for adjacency.
         float negativeZero = BitConverter.Int32BitsToSingle(int.MinValue);
-        var mesh = new TriangleMeshShape(
-            [new(0, 0, -1), new(1, 0, -1), new(0, 0, 1),
-             new(negativeZero, negativeZero, -1), new(negativeZero, negativeZero, 1), new(-1, 0, -1)],
-            [0, 1, 2, 3, 4, 5]);
-        Assert.Equal(int.MinValue, BitConverter.SingleToInt32Bits(mesh.Vertices[3].X));
-        Assert.Equal(int.MinValue, BitConverter.SingleToInt32Bits(mesh.Vertices[4].Y));
-        using var scene = new Scene(mesh, Pose.Identity, Up(0.25f, -0.5f), Up(-0.25f, -0.5f));
+        TriangleMeshShape mesh = candidate
+            ? new([new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
+                   new(1, negativeZero, -1), new(1, 0, 1), new(-1, negativeZero, 1)], [0, 1, 2, 3, 4, 5])
+            : new([new(0, 0, -1), new(1, 0, -1), new(0, 0, 1),
+                   new(negativeZero, negativeZero, -1), new(negativeZero, negativeZero, 1), new(-1, 0, -1)], [0, 1, 2, 3, 4, 5]);
+        if (!candidate) Assert.Equal(int.MinValue, BitConverter.SingleToInt32Bits(mesh.Vertices[3].X));
+        Assert.Equal(int.MinValue, BitConverter.SingleToInt32Bits(mesh.Vertices[3].Y));
+        Assert.Equal(int.MinValue, BitConverter.SingleToInt32Bits(mesh.Vertices[candidate ? 5 : 4].Y));
+        var first = candidate ? Up(-0.5f, -0.5f) : Up(0.25f, -0.5f);
+        var second = candidate ? Up(0.5f, 0.5f) : Up(-0.25f, -0.5f);
+        using var scene = new Scene(candidate, mesh, Pose.Identity, first, second);
         AssertContact(scene, Capsule(), Pose.At(new Vector3(0, 0.5f, 0)), CapsuleFeatureKind.FaceInterior,
             Point(0, 0.25, 0), Point(0, 0, 0), Direction(0, 1, 0), [Direction(0, 1, 0), Direction(0, 1, 0)]);
     }
 
-    [Fact]
-    public void OneRepresentableValueCrackNeverBecomesAnInternalSeam()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void OneRepresentableValueCrackNeverBecomesAnInternalSeam(bool candidate)
     {
         // Exact squared minima differ by 2^-46. A proof may refuse ordering, never epsilon-weld it.
-        float next = MathF.BitIncrement(1f);
+        float lower = candidate ? 1 : -1;
+        float edge = candidate ? 1.0625f : 1;
+        float next = MathF.BitIncrement(edge);
+        float upper = candidate ? EncodedMaximum(lower, 23) : 3;
         var mesh = new TriangleMeshShape(
-            [new(-1, 0, -1), new(1, 0, -1), new(1, 0, 1),
-             new(next, 0, -1), new(3, 0, -1), new(next, 0, 1)], [0, 1, 2, 3, 4, 5]);
-        Rational crack = Rational.From(next) - Rational.From(1f);
+            [new(lower, 0, -1), new(edge, 0, -1), new(edge, 0, 1),
+             new(next, 0, -1), new(upper, 0, -1), new(next, 0, 1)], [0, 1, 2, 3, 4, 5]);
+        Rational crack = Rational.From(next) - Rational.From(edge);
         Assert.Equal(new Rational(1, BigInteger.One << 23), crack);
         Assert.True(new Rational(1, 16) + crack * crack > new Rational(1, 16));
-        using var scene = new Scene(mesh, Pose.Identity, Up(0.5f, -0.5f), Up(1.5f, -0.5f));
+        float leftRay = candidate ? 1.03125f : 0.5f;
+        float rightRay = candidate ? 1.09375f : 1.5f;
+        using var scene = new Scene(candidate, mesh, Pose.Identity, Up(leftRay, -0.5f), Up(rightRay, -0.5f));
         CapsuleIncidentFace[] faces = Sentinels(), original = (CapsuleIncidentFace[])faces.Clone();
-        Pose pose = Pose.At(new Vector3(1, 0.5f, 0));
+        Pose pose = Pose.At(new Vector3(edge, 0.5f, 0));
         CapsuleFeatureResult result = scene.Query(Capsule(), pose, faces);
         if (result.Status == CapsuleFeatureStatus.Unresolved)
             AssertRefused(result, faces, original, CapsuleFeatureStatus.Unresolved);
         else
             AssertComplete(scene, result, faces, original, Capsule(), pose, CapsuleFeatureKind.OpenBoundary,
-                Point(1, 0.25, 0), Point(1, 0, 0), Direction(0, 1, 0), [Direction(0, 1, 0)]);
+                Point(edge, 0.25, 0), Point(edge, 0, 0), Direction(0, 1, 0), [Direction(0, 1, 0)]);
     }
 
     [Fact]

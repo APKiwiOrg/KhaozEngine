@@ -1,9 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
 using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
@@ -64,23 +65,16 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
         Assert.True(critical.Work.Consumed <= 10L * Math.Min(left.Work.Consumed, right.Work.Consumed));
     }
 
-    [Theory]
-    [InlineData(false, -1, true)]
-    [InlineData(false, 1, true)]
-    [InlineData(true, -1, true)]
-    [InlineData(true, 1, true)]
-    [InlineData(false, -1, false)]
-    [InlineData(false, 1, false)]
-    [InlineData(true, -1, false)]
-    [InlineData(true, 1, false)]
-    public void RepresentedCapsuleRoundedEndTraversalKeepsTheMillimetreBall(bool aboutX, int sign, bool along)
+    public static IEnumerable<object[]> RoundedEnds() => PhysicsBackendWorlds.WithBackends(
+        [[false, -1, true], [false, 1, true], [true, -1, true], [true, 1, true],
+         [false, -1, false], [false, 1, false], [true, -1, false], [true, 1, false]]);
+
+    [Theory, MemberData(nameof(RoundedEnds))]
+    [Trait("Category", "PhysicsParity")]
+    public void RepresentedCapsuleRoundedEndTraversalKeepsTheMillimetreBall(bool aboutX, int sign, bool along, bool candidate)
     {
-        var left = Observe(true, MathF.BitIncrement(-0.7f));
-        var right = Observe(true, MathF.BitDecrement(-0.7f));
-        AssertComplete(left);
-        AssertComplete(right);
-        long maximumWork = 10L * Math.Max(left.Work.Consumed, right.Work.Consumed);
-        var (scene, obstacle, across) = ContactFollowupScenes.Log(true, 0.3f, aboutX);
+        long? maximumWork = candidate ? null : BepuWorkBound();
+        var (scene, obstacle, across) = ContactFollowupScenes.Log(true, 0.3f, aboutX, candidate);
         using (scene)
         {
             int observations = 0;
@@ -88,25 +82,29 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
             var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
             try
             {
-                SupportQueryDiagnostics.SetCurvedWorkObserver(work =>
-                {
-                    observations++;
-                    highWater = Math.Max(highWater, work.Consumed);
-                    Assert.True(work.Failure == SupportCurvedWorkFailure.None, $"Find {observations}: {work}");
-                    Assert.True(work.Consumed <= maximumWork, $"Find {observations}, bound {maximumWork}: {work}");
-                });
+                if (maximumWork is long bound)
+                    SupportQueryDiagnostics.SetCurvedWorkObserver(work =>
+                    {
+                        observations++;
+                        highWater = Math.Max(highWater, work.Consumed);
+                        Assert.True(work.Failure == SupportCurvedWorkFailure.None, $"Find {observations}: {work}");
+                        Assert.True(work.Consumed <= bound, $"Find {observations}, bound {bound}: {work}");
+                    });
                 var tuning = ContactFollowupTraversalTests.Tuning;
                 FootSupportQuery query = new(Vector2.Zero, 0.6f, ContactFollowupTraversalTests.FootRadius,
                     tuning.StepHeight, tuning.StepHeight, ContactFollowupTraversalTests.CosMaxSlope);
                 SupportSample seat;
-                using (var lease = scene.World.AcquireQueryReadLease())
-                    seat = FootSupport.Find(null, scene.World, lease, query);
+                using (var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease())
+                    seat = FootSupport.Find(null, scene.Physics, lease, query);
                 Assert.Equal(SupportStatus.Walkable, seat.Status);
                 Assert.Equal(obstacle, seat.Static);
                 // Start on the crest, then cross the rounded-end seam or descend the walkable flank.
                 Vector2 axis = aboutX ? Vector2.UnitY : Vector2.UnitX;
                 Vector2 target = sign * (along ? 0.75f * axis : 0.3f * across);
-                var expected = ContactFollowupScenes.LogSupport(true, 0.3f, aboutX, query with { Axis = target });
+                var targetQuery = query with { Axis = target };
+                var expected = candidate
+                    ? ContactFollowupScenes.CapsuleLogSupport(obstacle, 0.3f, aboutX, targetQuery)
+                    : ContactFollowupScenes.LogSupport(true, 0.3f, aboutX, targetQuery);
                 Assert.Equal(SupportStatus.Walkable, expected.Status);
                 var expectedTarget = new Vector3(target.X, (float)expected.Height, target.Y);
                 var feet = new Vector3(0, seat.Height, 0);
@@ -116,7 +114,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
                 for (; ticks < ContactFollowupTraversalTests.MaxTicks; ticks++)
                 {
                     var move = ContactFollowupTraversalTests.Command(feet, target);
-                    result = DryTick(scene.World, feet, move, stepping);
+                    result = DryTick(scene.Physics, feet, move, stepping);
                     Assert.Equal(GroundFooting.Walkable, result.Footing);
                     Assert.Equal(obstacle, result.Support.Static);
                     Assert.Equal(0, result.Support.FeatureId);
@@ -128,7 +126,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
                 }
                 output.WriteLine($"traversal aboutX={aboutX} sign={sign} along={along} ticks={ticks + 1} " +
                     $"feet={feet} expected={expectedTarget} Finds={observations} maximumWork={highWater} bound={maximumWork}");
-                Assert.True(observations > 0);
+                if (maximumWork.HasValue) Assert.True(observations > 0);
                 Assert.True(arrived, $"Did not enter the 0.001 m Euclidean arrival ball in 240 ticks: {feet}, {expectedTarget}");
                 Assert.False(result.Blocked);
                 Assert.True(Vector3.Distance(feet, expectedTarget) <= 0.001f);
@@ -141,9 +139,18 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
         }
     }
 
-    static GroundStepResult DryTick(BepuPhysicsWorld world, Vector3 feet, Vector2 move, bool stepping)
+    static long BepuWorkBound()
     {
-        using var lease = world.AcquireQueryReadLease();
+        var left = Observe(true, MathF.BitIncrement(-0.7f));
+        var right = Observe(true, MathF.BitDecrement(-0.7f));
+        AssertComplete(left);
+        AssertComplete(right);
+        return 10L * Math.Max(left.Work.Consumed, right.Work.Consumed);
+    }
+
+    static GroundStepResult DryTick(IPhysicsWorld world, Vector3 feet, Vector2 move, bool stepping)
+    {
+        using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         var memo = SupportRequestMemo.OpenDry(lease);
         Assert.NotNull(memo);
         try

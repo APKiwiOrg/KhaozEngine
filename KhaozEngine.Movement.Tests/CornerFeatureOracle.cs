@@ -160,6 +160,14 @@ internal static partial class CornerFeatureOracle
         Assert.Equal(0f, result.NormalError);
     }
 
+    internal static void AssertInstalledTriangleFront(IPhysicsWorld view, StaticHandle owner, Vector3 interior)
+    {
+        Assert.True(view.Raycast(interior + Vector3.UnitY, -Vector3.UnitY, 2, out RayHit hit, QueryFilter.StaticsOnly));
+        Assert.Equal(owner, hit.Body);
+        AssertVectorWithin(hit.Point, Point(interior), PositionCeiling, "ordinary installed interior");
+        AssertVectorWithin(hit.Normal, V(0, 1, 0), NormalCeiling, "ordinary upward front");
+    }
+
     internal static void AssertInstalledMesh(IPhysicsWorld world, IPhysicsQueryLease lease, StaticHandle owner,
         IReadOnlyList<Triangle> expected, Vector3 minimum, Vector3 maximum)
     {

@@ -40,6 +40,11 @@ TEST_CASE("ColdLegacyCallsPreserveAdmissionBeforeRegistryAllocation") {
     CHECK(describe == KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
 
+    const auto counters =
+        with_registry_allocation_refused([&] { return khaoz_gpu_device_read_counters(0, nullptr, &refusal); });
+    CHECK(counters == KHAOZ_ERROR_INVALID_ARGUMENT);
+    CHECK(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
+
     uint32_t signaled{1};
     const auto poll =
         with_registry_allocation_refused([&] { return khaoz_gpu_fence_signaled(0, 0, &signaled, &refusal); });

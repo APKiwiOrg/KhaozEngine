@@ -5,6 +5,11 @@ _Static_assert(_Generic(&khaoz_gpu_device_frame_boundary,
                    default: 0),
                "frame boundary signature");
 
+_Static_assert(_Generic(&khaoz_gpu_device_read_counters,
+                   khaoz_status(KHAOZ_CALL*)(khaoz_gpu_handle, khaoz_gpu_device_counters*, khaoz_gpu_refusal*): 1,
+                   default: 0),
+               "device counters signature");
+
 #include <stddef.h>
 
 typedef struct fixture_record {
@@ -416,6 +421,18 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_gpu_abi_layout(uint32_t member) {
         offsetof(khaoz_gpu_pipeline_witness_desc, version),
         offsetof(khaoz_gpu_pipeline_witness_desc, json),
         offsetof(khaoz_gpu_pipeline_witness_desc, json_bytes),
+        sizeof(khaoz_gpu_device_counters),
+        offsetof(khaoz_gpu_device_counters, size),
+        offsetof(khaoz_gpu_device_counters, version),
+        offsetof(khaoz_gpu_device_counters, frames_begun),
+        offsetof(khaoz_gpu_device_counters, drain_count),
+        offsetof(khaoz_gpu_device_counters, drain_ns),
+        offsetof(khaoz_gpu_device_counters, backpressure_stall_count),
+        offsetof(khaoz_gpu_device_counters, backpressure_stall_ns),
+        offsetof(khaoz_gpu_device_counters, off_timeline_deferred),
+        offsetof(khaoz_gpu_device_counters, off_timeline_outstanding),
+        offsetof(khaoz_gpu_device_counters, acquire_wait_count),
+        offsetof(khaoz_gpu_device_counters, acquire_wait_ns),
     };
     return member < sizeof(layout) / sizeof(layout[0]) ? layout[member] : 0;
 }

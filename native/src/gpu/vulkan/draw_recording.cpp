@@ -105,14 +105,17 @@ void recording::prepare_draw(const geometry_draw& draw, const khaoz_gpu_draw_ind
     const auto alignment = owner_.physical.properties.limits.minUniformBufferOffsetAlignment;
     const auto frame = owner_.uniforms.current();
     size_t offset_count{};
+    bool uses_uniforms{};
     for (uint32_t slot = 0; slot < count; ++slot) {
         const auto& binding = draw_.sets[slot];
         const auto& expected = *pipeline.layout->sets[slot];
         if (binding.set == nullptr && expected.bindings.empty())
             continue;
         require_set_layout(binding, expected, slot);
+        const auto uniforms = expected.dynamic_uniform_count();
+        uses_uniforms = uses_uniforms || uniforms != 0;
         if (needs_bind(binding, frame))
-            offset_count += expected.dynamic_uniform_count();
+            offset_count += uniforms;
         for (uint32_t i = 0; i < binding.set->resources.size(); ++i) {
             const auto& resource = binding.set->resources[i];
             if (expected.bindings[i].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
@@ -143,6 +146,8 @@ void recording::prepare_draw(const geometry_draw& draw, const khaoz_gpu_draw_ind
         transition_texture(*use.image, use.range, {use.layout});
     prepare_rendering();
     flush_geometry();
+    if (uses_uniforms)
+        note_uniform_segment(frame);
     flush_resource_sets(owner_.api,
                         {commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout->handle, alignment, frame}, active,
                         draw_.offsets);

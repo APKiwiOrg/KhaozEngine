@@ -360,6 +360,7 @@ public sealed partial class CandidateTests
     [InlineData(true, true)]
     public void PipelineWitnessReflectsEffectiveConfiguration(bool compute, bool validationArmed)
     {
+        using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.ValidationFixture);
         var provider = new CppVulkanProvider();
         var settings = Assert.IsType<CppVulkanDiagnosticSettings>(provider.ResolveHeadlessSettings(new(false, false)));
         var validation = validationArmed ? VulkanValidationMode.On : VulkanValidationMode.Off;
@@ -463,7 +464,9 @@ public sealed partial class CandidateTests
         var baseline = provider.ResolveHeadlessSettings(new(false, false));
         var fromResolve = Assert.Throws<VulkanFeatureException>(() => provider.ResolveHeadlessSettings(request));
         var frozen = baseline.WithDiagnostics(request);
-        var fromOpen = Assert.Throws<VulkanFeatureException>(() => provider.CreateHeadless(frozen));
+        VulkanFeatureException fromOpen;
+        using (VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal))
+            fromOpen = Assert.Throws<VulkanFeatureException>(() => provider.CreateHeadless(frozen));
         const string feature = nameof(GpuPipelineDiagnosticRequest.RuntimeInvocations);
         Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, fromResolve.Reason);
         Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, fromOpen.Reason);

@@ -542,25 +542,7 @@ namespace KhaozEngine.Gpu
         /// </summary>
         GpuDeviceDiagnostics Diagnostics => default;
 
-        /// <summary>
-        /// The soak counters this device keeps about itself, cumulative since creation and read LIVE: how much it
-        /// waited for the GPU to go idle, how often a frame boundary blocked on a busy uniform ring segment, and
-        /// how many device-level writes were queued against a segment still in flight. Sampled into a telemetry
-        /// session's rows through <see cref="GpuTelemetryChannels"/>.
-        /// <para>
-        /// DEFAULT-IMPLEMENTED, and the default is the honest one: a device that counts none of this leaves
-        /// <see cref="GpuDeviceCounters.HasValue"/> false, which is a DIFFERENT fact from counting and finding
-        /// zero. The native Metal backend takes the default. The other two
-        /// native backends report what their subsystems count, D3D11 all seven fields, Vulkan the drain pair
-        /// until its remaining subsystems land.
-        /// </para>
-        /// <para>
-        /// SAMPLE IT FROM ANY THREAD. The values are monotone cumulative and every one of them is read whole, so a
-        /// sampler does not have to be the frame thread and does not have to synchronise with it. The one thing a
-        /// concurrent sample can do is straddle a wait that is in progress, reporting a count and a duration one
-        /// entry apart, which is noise over a capture window and never a torn number.
-        /// </para>
-        /// </summary>
+        /// <summary>Read the device's cumulative soak counters and outstanding-write gauge from any thread.</summary>
         GpuDeviceCounters Counters => default;
 
         /// <summary>Submit a finished command list for execution.</summary>

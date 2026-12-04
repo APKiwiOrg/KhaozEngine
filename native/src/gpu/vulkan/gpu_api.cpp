@@ -24,8 +24,9 @@ khaoz_gpu_handle khaoz::vulkan::open_gpu_device(const khaoz_gpu_device_desc& req
     device->open(request);
     device->deliver_validation();
     std::lock_guard lock(device->mutex);
-    const auto token = registry().add_device(device);
-    device->bind_token(token);
+    device_counter_values* counters{};
+    const auto token = registry().add_device(device, &counters);
+    device->bind_token(token, counters);
     return token;
 }
 
@@ -35,6 +36,14 @@ khaoz_status khaoz::vulkan::legacy::device_describe(khaoz_gpu_handle id, khaoz_g
         const auto device = device_for(id);
         std::lock_guard lock(device->mutex);
         output(info) = device->describe();
+    });
+}
+
+khaoz_status khaoz::vulkan::legacy::device_read_counters(khaoz_gpu_handle id, khaoz_gpu_device_counters* counters,
+                                                         khaoz_gpu_refusal* refusal) {
+    return with_owner(id, refusal, [&] {
+        static_cast<void>(descriptor(counters));
+        *counters = registry().read_counters(id);
     });
 }
 

@@ -66,7 +66,11 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_PIPELINE_ENUM = 48,
     /* binding: khaoz_gpu_pipeline_field, invalid_value: requested count for the sample count field. */
     KHAOZ_GPU_REASON_PIPELINE_FEATURE = 49,
-    KHAOZ_GPU_REASON_PIPELINE_BINDINGS = 50, /* invalid_value: set index, binding: binding index. */
+    /* Logical layout mismatch uses invalid_value for set and binding for the binding index. */
+    /* A missing Metal argument sets shader_stage to vertex or fragment. binding and expected_owner are zero. */
+    /* For that case expected_kind is khaoz_gpu_metal_namespace or UINT32_MAX outside those namespaces. */
+    /* invalid_value is the physical argument index for a missing Metal argument. */
+    KHAOZ_GPU_REASON_PIPELINE_BINDINGS = 50,
     /* binding: khaoz_gpu_pipeline_limit, invalid_value: requested count. */
     /* limit: maximum, shader_stage: khaoz_gpu_shader_stage or zero for a whole-layout limit. */
     KHAOZ_GPU_REASON_PIPELINE_DESCRIPTOR_LIMIT = 51,

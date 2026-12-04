@@ -77,6 +77,44 @@ public sealed class MetalCandidateRefusalTests
         Assert.Throws<ObjectDisposedException>(create);
     }
 
+    [MetalCandidateFact]
+    public void UndeclaredFragmentTextureReportsItsMetalArgument()
+    {
+        using IGpuDevice device = MetalTestProvider.CreateHeadless();
+        var program = new GpuShaderProgram("undeclared-fragment-texture", "", false,
+            new GpuShaderStageCode("triangle", ReadOnlyMemory<byte>.Empty, """
+                #include <metal_stdlib>
+                using namespace metal;
+                vertex float4 triangle() { return float4(0, 0, 0, 1); }
+                """, ""),
+            new GpuShaderStageCode("shade", ReadOnlyMemory<byte>.Empty, """
+                #include <metal_stdlib>
+                using namespace metal;
+                fragment float4 shade(texture2d<float> color [[texture(5)]]) { return color.read(uint2(0)); }
+                """, ""), []);
+        using IGpuShaderSet shaders = device.Factory.CreateShaders(program);
+        var description = new GpuPipelineDescription
+        {
+            ShaderSet = shaders,
+            Topology = GpuPrimitiveTopology.TriangleList,
+            Rasterizer = new(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise,
+                depthClipEnabled: true, scissorTestEnabled: false),
+            DepthStencil = GpuDepthStencilState.Disabled,
+            BlendAttachments = [GpuBlendAttachment.OverrideBlend],
+            ResourceLayouts = [],
+            VertexLayouts = [],
+            Outputs = new(null, GpuPixelFormat.R8G8B8A8UNorm),
+        };
+
+        var refusal = Assert.Throws<ShaderValidationArgumentException>(() => device.Factory.CreateGraphicsPipeline(description));
+        Assert.Equal(ShaderValidationRefusal.MetalBindingIndexInvalid, refusal.Reason);
+        Assert.Equal(GpuShaderStages.Fragment, refusal.Stage);
+        Assert.Equal(1u, refusal.MetalNamespace);
+        Assert.Equal(5u, refusal.MetalIndex);
+        Assert.Null(refusal.Set);
+        Assert.Null(refusal.Binding);
+    }
+
     static Action CompiledRequest(IGpuResourceFactory factory, bool compute)
     {
         if (compute)

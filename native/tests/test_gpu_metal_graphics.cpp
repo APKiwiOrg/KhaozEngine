@@ -168,6 +168,28 @@ TEST_SUITE("GpuMetal") {
         ok(program(device.owner, id, refusal));
     }
 
+    TEST_CASE("MetalUndeclaredFragmentTextureReportsItsArgumentIdentity") {
+        const metal_fixture device;
+        constexpr std::string_view fragment = R"(
+#include <metal_stdlib>
+using namespace metal;
+fragment float4 shade(texture2d<float> color [[texture(5)]]) { return color.read(uint2(0)); }
+)";
+        khaoz_gpu_handle shader{};
+        khaoz_gpu_refusal refusal{};
+        ok(program(device.owner, shader, refusal, {.fragment_source = fragment}));
+
+        khaoz_gpu_handle rejected{};
+        CHECK(create_pipeline(device.owner, {.shader = shader}, rejected, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(rejected == 0);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_PIPELINE_BINDINGS));
+        CHECK(refusal.shader_stage == abi_u32(KHAOZ_GPU_SHADER_FRAGMENT));
+        CHECK(refusal.expected_kind == abi_u32(KHAOZ_GPU_METAL_NAMESPACE_TEXTURE));
+        CHECK(refusal.invalid_value == 5);
+        CHECK(refusal.binding == 0);
+        CHECK(refusal.expected_owner == 0);
+    }
+
     TEST_CASE("MetalReflectedArgumentsSampleMipsWithTheRecordedUniformSegment") {
         const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
         metal_fixture device(2);

@@ -19,8 +19,10 @@ disposal completes.
 The candidate loads bundled graphics programs through the shared native ABI. It compiles and caches
 successful MSL stages by source, entry name, stage and Apple compile options. Bundled indices drive each
 stage's buffer, texture and sampler batches. Metal pipeline reflection identifies the stages that use
-each binding, and pipeline creation refuses a layout that omits a required stage. The recording captures the uniform
-segment, preserves draw order and keeps encoded resources alive through completion.
+each binding, and pipeline creation refuses a layout that omits a required stage or a bundle that omits an active
+argument. The missing argument has a [structured refusal](../KhaozEngine.Gpu/README.md#refusals) with its
+stage, Metal namespace and physical index. The recording captures the uniform segment, preserves draw order
+and keeps encoded resources alive through completion.
 
 It renders single-sample color and depth passes with load and store actions, vertex and index streams,
 instancing and scissor. The device-owned point and linear samplers wrap on all axes. Private 2D

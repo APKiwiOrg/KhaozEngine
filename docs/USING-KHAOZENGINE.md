@@ -31800,6 +31800,9 @@ See the [D3D11 refusal table](../KhaozEngine.Gpu.D3D11/README.md#refusals) for t
 `MetalBackendCreationRefusal` identifies platform, machine, Cocoa handle and native-layer failures.
 `MetalEncoderRefusal` identifies a missing render descriptor, a missing recording or an encoder still open.
 `MetalBindRecordsRefusal` identifies a missing pipeline table, nil encoder or argument-space mismatch.
+Candidate pipeline reflection reports an active argument missing from its bundle as
+`ShaderValidationArgumentException` with `MetalBindingIndexInvalid`. The
+[GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists the physical argument identifiers.
 `MetalRingLayoutRefusal` carries frame-depth bounds. `GpuDynamicBindingRangeException` identifies
 `OffsetMisaligned` or `WindowOutsideSegment` through `GpuDynamicBindingRefusal` on Metal and Vulkan.
 It carries `ComposedOffset`, `AlignmentBytes`, `RingBase`, `RangeOffset`, `DynamicOffset`, `RangeBytes`

@@ -48,7 +48,7 @@ public enum ShaderValidationRefusal
     /// <summary>Refuses front-end compilation that returns no native result.</summary>
     FrontEndResultMissing,
 
-    /// <summary>Refuses an emitted resource use naming an undeclared binding.</summary>
+    /// <summary>Refuses a Metal shader resource use with no declared binding.</summary>
     MetalBindingIndexInvalid,
 
     /// <summary>Refuses a Metal resource argument whose index disagrees with authored binding order.</summary>

@@ -32,9 +32,9 @@ void collect_stage(std::span<khaoz_gpu_shader_binding_v2> rows, const NS::Array&
         if (row == rows.end()) {
             khaoz_gpu_refusal details{};
             details.reason = abi_u32(KHAOZ_GPU_REASON_PIPELINE_BINDINGS);
-            details.invalid_value = UINT32_MAX;
-            details.binding = static_cast<uint32_t>(index);
             details.shader_stage = stage;
+            details.expected_kind = space.value_or(UINT32_MAX);
+            details.invalid_value = static_cast<uint32_t>(index);
             throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details,
                                 "An active Metal shader argument has no logical binding"};
         }

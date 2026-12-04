@@ -229,7 +229,7 @@ public sealed class CertifiedCurvedSweepLifetimeTests
     {
         var (scene, obstacle, direction) = ContactFollowupScenes.Log(capsule, radius, aboutX);
         using (scene)
-        using (IPhysicsWorldQueryView view = scene.World.CreateQueryViewExcludingStatics([]))
+        using (IPhysicsWorldQueryView view = scene.Physics.CreateQueryViewExcludingStatics([]))
         {
             Vector2 along = sign * direction;
             Vector2 target = stopOnProp ? Vector2.Zero : 0.75f * along;

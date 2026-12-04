@@ -21,7 +21,7 @@ public class FootSupportNeighborhoodTests
         new(new Vector2(x, z), feetY, footRadius, 0.4f, 0.4f, CosMaxSlope);
 
     static SupportSample Find(FootSupportScene scene, FootSupportQuery query) =>
-        FootSupport.Find(null, null, scene.World, scene.Lease, query);
+        FootSupport.Find(null, null, scene.Physics, scene.Lease, query);
 
     static void AssertSupport(SupportStatus status, double expected, StaticHandle? support, SupportSample sample)
     {

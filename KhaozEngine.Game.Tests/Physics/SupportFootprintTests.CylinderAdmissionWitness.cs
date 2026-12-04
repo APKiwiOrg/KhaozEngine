@@ -210,16 +210,16 @@ public partial class SupportFootprintTests
         {
             var query = new FootSupportQuery(new(-0.25f, 0), 0.3f, 0.2f, 0.4f, 0.4f,
                 ContactFollowupTraversalTests.CosMaxSlope);
-            using (var clear = scene.World.AcquireQueryReadLease())
+            using (var clear = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease())
             {
-                var sample = FootSupport.Find(null, scene.World, clear, query);
+                var sample = FootSupport.Find(null, scene.Physics, clear, query);
                 Assert.Equal(SupportStatus.Walkable, sample.Status);
                 Assert.Equal(obstacle, sample.Static);
             }
             scene.Add("roof", new BoxShape(new(0.5f, 0.125f, 0.5f)), Pose.At(new(-0.25f, 0.75f, 0)));
-            using var lease = scene.World.AcquireQueryReadLease();
+            using var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
             var request = FootSupport.DescribeFootprint(query);
-            var capability = (IPhysicsSupportFootprint)scene.World;
+            var capability = (IPhysicsSupportFootprint)scene.Physics;
             var result = SupportFootprintEquivalence.AssertMatchesReference(capability, lease, request);
             var members = new SupportFootprintMember[256];
             result = capability.QuerySupportFootprint(lease, request, members, new ulong[1024]);
@@ -228,7 +228,7 @@ public partial class SupportFootprintTests
             Assert.Equal(SupportProposalStatus.InvalidStart, result.FootVerdict.Status);
             Assert.Contains(members.Take(result.Members), member => member.Static == scene["floor"] && member.HasDiscMaximum);
             Assert.Equal(SupportStatus.Refused, SupportFootprintEquivalence.AssertMatchesReference(() =>
-                FootSupport.Find(null, scene.World, lease, query)).Status);
+                FootSupport.Find(null, scene.Physics, lease, query)).Status);
         }
     }
 }

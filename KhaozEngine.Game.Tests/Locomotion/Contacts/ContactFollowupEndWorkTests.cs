@@ -170,7 +170,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
     {
         var (scene, _, _) = ContactFollowupScenes.Log(capsule, radius: 0.3f, aboutX: false);
         using (scene)
-        using (var lease = scene.World.AcquireQueryReadLease())
+        using (var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease())
         {
             SupportCurvedWorkObservation work = default;
             int observations = 0;
@@ -180,7 +180,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
                 SupportQueryDiagnostics.SetCurvedWorkObserver(observation => { work = observation; observations++; });
                 FootSupportQuery query = new(new Vector2(x, 0), 0.6f, 0.2f, 0.4f, 0.4f,
                     ContactFollowupTraversalTests.CosMaxSlope);
-                SupportSample sample = FootSupport.Find(null, scene.World, lease, query);
+                SupportSample sample = FootSupport.Find(null, scene.Physics, lease, query);
                 var counts = SupportQueryDiagnostics.Snapshot();
                 Assert.Equal(1, counts.Find);
                 Assert.Equal(2, counts.Proposals);

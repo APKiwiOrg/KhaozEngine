@@ -194,7 +194,7 @@ jobs:
     if: inputs.renderer-perf-unit == '' && inputs.renderer-perf-manifest-sha256 == '' && inputs.renderer-perf-workload-sha == '' && (inputs.coverage-perf-unit == '' || github.run_attempt == 1)
     name: ${{ matrix.leg }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ inputs.coverage-perf-unit != '' && 30 || 60 }}
+    timeout-minutes: ${{ inputs.coverage-perf-unit != '' && 33 || 63 }}
     permissions:
       contents: read
       actions: read

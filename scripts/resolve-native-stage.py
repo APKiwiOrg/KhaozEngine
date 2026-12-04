@@ -8,10 +8,12 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+from time import monotonic, sleep
 from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,21 +29,86 @@ PACKAGE_JOB = "Package: native"
 PACKAGE_ARTIFACT = "khaoz-native-package"
 RID_ARTIFACTS = {f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIES}
 INVALID_INVENTORY = (OSError, ValueError, TypeError, KeyError, AttributeError)
+GITHUB_REQUEST_SECONDS = 60
+GITHUB_RETRY_SECONDS = 180
+GITHUB_RETRY_DELAYS = (2, 4, 8)
 
 
 class StageUnavailable(Exception):
     pass
 
 
+class GitHubTransientFailure(RuntimeError):
+    pass
+
+
+def transient_github_error(detail):
+    status = re.search(r"\bHTTP(?:/\d(?:\.\d)?)?\s+([1-5]\d{2})\b", detail)
+    if status:
+        code = int(status[1])
+        return status[0] if code == 429 or 500 <= code <= 599 else None
+    dropped = re.search(
+        r"\b(?:connection (?:reset|refused|aborted|(?:was )?(?:forcibly )?closed)"
+        r"|server closed idle connection|client connection lost|broken pipe|(?:unexpected )?EOF"
+        r"|TLS handshake timeout|i/o timeout|Client\.Timeout exceeded)\b",
+        detail, re.IGNORECASE,
+    )
+    return dropped[0] if dropped else None
+
+
+class GitHubRequests:
+    def __init__(self):
+        self.retry_seconds = GITHUB_RETRY_SECONDS
+
+    def run(self, command, endpoint, *, stdout=subprocess.PIPE, text=False, reset=None):
+        timeout = GITHUB_REQUEST_SECONDS
+        for attempt, delay in enumerate((*GITHUB_RETRY_DELAYS, None)):
+            started = monotonic()
+            try:
+                result = subprocess.run(command, stdout=stdout, stderr=subprocess.PIPE, text=text, timeout=timeout)
+                if result.returncode == 0:
+                    return result
+                detail = result.stderr if text else result.stderr.decode(errors="replace")
+                reason = transient_github_error(detail)
+                if reason is None:
+                    if detail:
+                        print(detail.rstrip(), file=sys.stderr)
+                    print(f"native-stage: GitHub request failed (exit {result.returncode}): {endpoint}",
+                          file=sys.stderr)
+                    return result
+            except subprocess.TimeoutExpired:
+                reason = f"request timed out after {timeout:g}s"
+            finally:
+                if attempt:
+                    self.retry_seconds -= monotonic() - started
+
+            failure = GitHubTransientFailure(f"GitHub retries exhausted for {endpoint}: {reason}")
+            if delay is None or self.retry_seconds <= delay:
+                raise failure
+            print(f"native-stage: retrying {endpoint} in {delay}s: {reason}", file=sys.stderr)
+            started = monotonic()
+            sleep(delay)
+            if reset:
+                reset()
+            self.retry_seconds -= max(delay, monotonic() - started)
+            if self.retry_seconds <= 0:
+                raise failure
+            timeout = min(GITHUB_REQUEST_SECONDS, self.retry_seconds)
+
+
+GITHUB = GitHubRequests()
+
+
 def successful_runs():
     # Product CI retains the stage for seven days. Include a day for the run to finish.
     since = datetime.now(timezone.utc).date() - timedelta(days=8)
     try:
-        raw = subprocess.check_output([
+        response = GITHUB.run([
             "gh", "run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--status", "success",
             "--created", f">={since}", "--limit", "1000", "--json", "databaseId,createdAt,event,headSha",
-        ], text=True)
-        return sorted(json.loads(raw), key=lambda run: (run["createdAt"], run["databaseId"]), reverse=True)
+        ], f"gh run list {REPO}/{WORKFLOW}", text=True)
+        response.check_returncode()
+        return sorted(json.loads(response.stdout), key=lambda run: (run["createdAt"], run["databaseId"]), reverse=True)
     except (*INVALID_INVENTORY, subprocess.CalledProcessError) as error:
         raise StageUnavailable(f"Could not list successful Product CI runs: {error}") from error
 
@@ -66,13 +133,11 @@ def trusted_run(run, native=NATIVE):
     return refs.returncode == 0 and bool(refs.stdout.strip())
 
 
-def github_api(path, *options, stdout=subprocess.PIPE, text=False):
+def github_api(path, *options, stdout=subprocess.PIPE, text=False, reset=None):
     endpoint = f"repos/{REPO}/{path}"
-    try:
-        return subprocess.run(["gh", "api", *options, endpoint], stdout=stdout, text=text, check=True).stdout
-    except subprocess.CalledProcessError as error:
-        print(f"native-stage: GitHub API request failed (exit {error.returncode}): {endpoint}", file=sys.stderr)
-        raise
+    response = GITHUB.run(["gh", "api", *options, endpoint], endpoint, stdout=stdout, text=text, reset=reset)
+    response.check_returncode()
+    return response.stdout
 
 
 def github_object(path):
@@ -249,7 +314,11 @@ def logged_upload(job, rows, name):
 
 def github_archive(artifact_id, path):
     with path.open("wb") as stream:
-        github_api(f"actions/artifacts/{artifact_id}/zip", "--allow-escape-sequences", stdout=stream)
+        def reset():
+            stream.seek(0)
+            stream.truncate()
+
+        github_api(f"actions/artifacts/{artifact_id}/zip", "--allow-escape-sequences", stdout=stream, reset=reset)
 
 
 def download_verified(artifact, destination):
@@ -271,10 +340,15 @@ def download_verified(artifact, destination):
 
 def download(run_id, selector, artifact, destination):
     destination.mkdir()
-    return subprocess.run([
+
+    def reset():
+        shutil.rmtree(destination)
+        destination.mkdir()
+
+    return GITHUB.run([
         "gh", "run", "download", str(run_id), "--repo", REPO,
         selector, artifact, "--dir", str(destination),
-    ], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    ], f"gh run download {REPO} run {run_id} {artifact}", stdout=subprocess.DEVNULL, text=True, reset=reset)
 
 
 def matching_inventory(package, native_inputs):
@@ -439,6 +513,9 @@ def main():
                 return error.code
         else:
             print(resolve(explicit, hosted_only=args.hosted_only))
+    except GitHubTransientFailure as error:
+        print(f"native-stage: {error}", file=sys.stderr)
+        return 26
     except StageUnavailable as error:
         print(f"native-stage: {error}", file=sys.stderr)
         print(f"Dispatch Product CI ({WORKFLOW}) on the ref to regenerate the four-RID stage.", file=sys.stderr)

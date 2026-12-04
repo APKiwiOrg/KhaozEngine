@@ -55,7 +55,7 @@ jobs:
       matrix:
         os: [ubuntu-26.04, macos-26, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 23
     permissions:
       contents: read
       actions: read

@@ -23,6 +23,7 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
     internal Action<GpuComputeProgram>? FinishCompilation;
     internal Func<GpuBufferDescription, IGpuBuffer>? AllocateBuffer;
     internal Func<GpuResourceSetDescription, Set>? AllocateSet;
+    internal Func<GpuResourceLayoutDescription, GpuResourceLayoutDescription>? DescribeLayout;
     internal readonly List<GpuComputeProgram> ComputePrograms = new();
     internal readonly List<StageResource> StageResources = new();
     internal readonly Dictionary<IGpuBuffer, uint[]> Memory = new();
@@ -70,7 +71,8 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
     public IGpuTexture CreateTexture(in GpuTextureDescription description) => throw new NotSupportedException();
     public IGpuFramebuffer CreateFramebuffer(IGpuTexture? depth, params IGpuTexture[] colour) => throw new NotSupportedException();
     public IGpuSampler CreateSampler(in GpuSamplerDescription description) => throw new NotSupportedException();
-    public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription description) => Track(new Layout(description));
+    public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription description)
+        => Track(new Layout(DescribeLayout?.Invoke(description) ?? description));
     public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription description)
     {
         return AllocateSet?.Invoke(description) ?? new Set(description);
@@ -108,6 +110,9 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
     public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription description)
     {
         if (RefusePipeline) throw new NotSupportedException();
+        if (description.Shader is Shader { Program: { } program })
+            GpuShaderBindingCheck.RequireMatches(program, Array.ConvertAll(description.ResourceLayouts,
+                static layout => ((Layout)layout).Description));
         var pipeline = Track(new Pipeline(description));
         Pipelines.Add(pipeline);
         return pipeline;
@@ -153,6 +158,7 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
 
     sealed class Shader(GpuComputeProgram? program, Action<GpuComputeProgram>? finish) : StageResource, IGpuComputeShader
     {
+        internal GpuComputeProgram? Program => program;
         public uint ThreadGroupSizeX => program?.ThreadGroupSizeX ?? 64;
         public uint ThreadGroupSizeY => program?.ThreadGroupSizeY ?? 1;
         public uint ThreadGroupSizeZ => program?.ThreadGroupSizeZ ?? 1;

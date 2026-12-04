@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using KhaozEngine.Gpu;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 
@@ -7,6 +8,30 @@ namespace KhaozEngine.Tests.Render3D;
 
 public sealed class CoverageCarryFailureTests
 {
+    [Fact]
+    public void Pipeline_layout_failure_preserves_binding_diagnostics_and_allows_retry()
+    {
+        using var fixture = new CoverageCarryGpuFixture();
+        fixture.Device.DescribeLayout = layout => layout.Elements[^1].Name == "CovCurrentBuf"
+            ? new GpuResourceLayoutDescription(layout.Elements[..^1])
+            : layout;
+
+        var failure = Assert.Throws<ShaderValidationException>(
+            () => fixture.Batch.TryAcquireOutput(fixture.Actor, out _, out _));
+        Assert.Equal(ShaderValidationRefusal.BundleLayoutMismatch, failure.Reason);
+        Assert.Equal("coverage.carry-publish", failure.Label);
+        Assert.Equal(GpuShaderStages.Compute, failure.Stage);
+        Assert.Equal(0, failure.Set);
+        Assert.Equal(4, failure.Binding);
+        Assert.False(fixture.Batch.DeviceRefused);
+        var candidate = fixture.Device.StageResources.ToArray();
+        Assert.NotEmpty(candidate);
+        Assert.All(candidate, resource => Assert.True(resource.Disposed));
+
+        fixture.Device.DescribeLayout = null;
+        fixture.Stage();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

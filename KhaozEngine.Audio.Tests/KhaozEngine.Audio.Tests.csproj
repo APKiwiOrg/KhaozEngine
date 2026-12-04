@@ -28,7 +28,8 @@
           Link="AudioFixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
-  <Target Name="StageAudioTestFixtures" AfterTargets="StageNativeAssets">
+  <Target Name="StageAudioTestFixtures" AfterTargets="StageNativeAssets"
+          Condition="'$(KhaozNativeLibraryOnly)' != 'true'">
     <PropertyGroup>
       <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
     </PropertyGroup>

@@ -453,6 +453,9 @@ jobs:
     if: needs.select.outputs.nav == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select.outputs.nav-matrix) }}
@@ -466,11 +469,50 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
+      - id: nav-physics
+        name: Identify navigation staging support
+        if: github.event_name != 'pull_request' || inputs.trusted-ref != ''
+        shell: bash
+        run: |
+          project=tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj
+          test -f "$project"
+          stage=false
+          canary=false
+          if grep -Fq StageNativeTestAssets.targets "$project"; then stage=true; fi
+          if git grep -Fq 'Trait("NativePhysicsStageCanary", "true")' -- KhaozEngine.Physics.Jolt.Tests; then canary=true; fi
+          if [[ "$stage" != "$canary" ]]; then
+            echo "::error::Navigation native staging and its canary must be available together."
+            exit 1
+          fi
+          if [[ "$stage" == false ]]; then
+            echo "Navigation native staging does not apply to this revision. Running its legacy navigation facts."
+          fi
+          echo "required=$stage" >> "$GITHUB_OUTPUT"
+      - name: Check out navigation staging tooling
+        if: steps.nav-physics.outputs.required == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: nav-stage-tools
+          sparse-checkout: |
+            /.github/actions/physics-test-stage/
+            /native/scripts/
+            /scripts/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: ./nav-stage-tools/.github/actions/physics-test-stage
+        if: steps.nav-physics.outputs.required == 'true'
+        with:
+          checkout: ${{ github.workspace }}
       - name: Build
         shell: bash
         run: |
           mkdir -p local-feed
           sh scripts/build-release-tests.sh tools/NavCapture.Research.Tests/NavCapture.Research.Tests.csproj
+      - name: 'Test: native physics canary'
+        if: steps.nav-physics.outputs.required == 'true'
+        shell: bash
+        run: sh nav-stage-tools/scripts/test-native-physics-stage.sh
       - name: 'Test: nav'
         shell: pwsh
         run: |

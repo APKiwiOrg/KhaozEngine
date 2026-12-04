@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NATIVE_SCRIPTS = ROOT / "native/scripts"
 sys.path.insert(0, str(NATIVE_SCRIPTS))
 from native_archive import canonical_entries
-from native_source import git_command, pack_source_identity
+from native_source import NATIVE, git_command, pack_source_identity
 from native_stage import LIBRARIES, domain_set, read_inventory, sha256, validate
 
 REPO = "APKiwiOrg/KhaozEngine"
@@ -46,7 +46,7 @@ def successful_runs():
         raise StageUnavailable(f"Could not list successful Product CI runs: {error}") from error
 
 
-def trusted_run(run):
+def trusted_run(run, native=NATIVE):
     if run["event"] in {"push", "schedule", "workflow_dispatch"}:
         return True
     head = run.get("headSha", "")
@@ -54,7 +54,7 @@ def trusted_run(run):
         return False
 
     # A public pull request can change the workflow that produces its artifacts.
-    git = git_command(ROOT / "native")
+    git = git_command(native)
     if subprocess.run([*git, "merge-base", "--is-ancestor", head, "HEAD"], stderr=subprocess.DEVNULL).returncode == 0:
         return True
     origin = subprocess.run([*git, "config", "--get", "remote.origin.url"], capture_output=True, text=True)
@@ -70,13 +70,13 @@ def github_object(path):
     return json.loads(subprocess.check_output(["gh", "api", f"repos/{REPO}/{path}"], text=True))
 
 
-def checkout_identity(commit):
-    git = git_command(ROOT / "native")
+def checkout_identity(commit, native=NATIVE):
+    git = git_command(native)
     local = subprocess.run([*git, "rev-parse", "--verify", f"{commit}^{{tree}}"],
                            capture_output=True, text=True)
     if local.returncode == 0:
         tree = local.stdout.strip()
-        native = subprocess.check_output([*git, "rev-parse", "--verify", f"{commit}:native"], text=True).strip()
+        native_inputs = subprocess.check_output([*git, "rev-parse", "--verify", f"{commit}:native"], text=True).strip()
         parents = subprocess.check_output([*git, "show", "-s", "--format=%P", commit], text=True).split()
     else:
         entry = github_object(f"git/commits/{commit}")
@@ -85,8 +85,8 @@ def checkout_identity(commit):
         tree = entry["tree"]["sha"]
         parents = [parent["sha"] for parent in entry["parents"]]
         children = github_object(f"git/trees/{tree}")["tree"]
-        native, = [item["sha"] for item in children if item["path"] == "native" and item["type"] == "tree"]
-    return {"commit": commit, "tree": tree, "native_inputs": native}, parents
+        native_inputs, = [item["sha"] for item in children if item["path"] == "native" and item["type"] == "tree"]
+    return {"commit": commit, "tree": tree, "native_inputs": native_inputs}, parents
 
 
 def github_text(path):
@@ -190,7 +190,7 @@ def pull_request_checkout(run):
     return checkout_from_job(job, rows_for_job(job))
 
 
-def verified_checkout(run, origin, *, observed_checkout=None):
+def verified_checkout(run, origin, *, observed_checkout=None, native=NATIVE):
     commit = origin["commit"]
     head = run.get("headSha", "")
     if not all(re.fullmatch(r"[0-9a-f]{40}", value) for value in (commit, head)):
@@ -199,7 +199,7 @@ def verified_checkout(run, origin, *, observed_checkout=None):
     expected = (observed_checkout or pull_request_checkout(run)) if pull_request else head
     if commit != expected or (observed_checkout is not None and observed_checkout != expected):
         return False
-    actual, parents = checkout_identity(commit)
+    actual, parents = checkout_identity(commit, native)
     return origin == actual and (not pull_request or (len(parents) == 2 and head in parents))
 
 
@@ -284,7 +284,7 @@ def check_stage(stage, domains, source):
     return stage
 
 
-def immutable_stage_inputs(run, scratch, native_inputs):
+def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATIVE):
     jobs = attempt_jobs(run)
     pack_job = producer(jobs, PACKAGE_JOB)
     rows = rows_for_job(pack_job)
@@ -295,7 +295,7 @@ def immutable_stage_inputs(run, scratch, native_inputs):
     package = scratch / "package"
     download_verified(package_artifact, package)
     match = matching_inventory(package, native_inputs)
-    if match is None or not verified_checkout(run, match[1], observed_checkout=checkout):
+    if match is None or not verified_checkout(run, match[1], observed_checkout=checkout, native=native):
         return None
 
     parts = scratch / "parts"
@@ -303,6 +303,8 @@ def immutable_stage_inputs(run, scratch, native_inputs):
     artifacts = {}
     used_ids = {package_artifact[0]}
     for job_name, name in RID_ARTIFACTS.items():
+        if rid is not None and name != f"khaoz-native-stage-{rid}":
+            continue
         job = producer(jobs, job_name)
         artifact = logged_upload(job, rows_for_job(job), name)
         if artifact[0] in used_ids:
@@ -335,9 +337,9 @@ def named_stage_inputs(run, scratch, native_inputs):
     return match
 
 
-def hosted_stage(cache, domains, source, *, verify_repository=False):
+def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, native=NATIVE):
     for run in successful_runs():
-        if not trusted_run(run):
+        if not trusted_run(run, native):
             continue
         run_id = run["databaseId"]
         pull_request = run["event"] == "pull_request"
@@ -345,18 +347,27 @@ def hosted_stage(cache, domains, source, *, verify_repository=False):
         with tempfile.TemporaryDirectory(prefix=".stage-", dir=cache.parent) as temp:
             scratch = Path(temp)
             try:
-                immutable = pull_request or verify_repository
-                collect = immutable_stage_inputs if immutable else named_stage_inputs
-                match = collect(run, scratch, source["native_inputs"])
+                immutable = rid is not None or pull_request or verify_repository
+                if immutable:
+                    match = immutable_stage_inputs(run, scratch, source["native_inputs"], rid=rid, native=native)
+                else:
+                    match = named_stage_inputs(run, scratch, source["native_inputs"])
                 if match is None:
                     continue
                 inventory, origin = match
-                stage = scratch / "verified"
-                merge = runpy.run_path(str(NATIVE_SCRIPTS / "check-stage.py"))["merge"]
-                merge(scratch / "parts", stage, domains, origin)
-                if read_inventory(stage) != inventory:
+                if rid is None:
+                    stage = scratch / "verified"
+                    merge = runpy.run_path(str(NATIVE_SCRIPTS / "check-stage.py"))["merge"]
+                    merge(scratch / "parts", stage, domains, origin)
+                    expected = inventory
+                else:
+                    stage = scratch / "parts" / f"khaoz-native-stage-{rid}"
+                    validate(stage, domains, {rid}, origin, require_current_commit=True, native=native)
+                    expected = {rid: inventory[rid]}
+                if read_inventory(stage) != expected:
                     raise ValueError("RID parts differ from the Product CI package inventory")
-                check_stage(stage, domains, source)
+                if rid is None:
+                    check_stage(stage, domains, source)
             except (*INVALID_INVENTORY, BadZipFile, subprocess.CalledProcessError):
                 if immutable:
                     continue
@@ -367,7 +378,7 @@ def hosted_stage(cache, domains, source, *, verify_repository=False):
             except OSError:
                 if not cache.is_dir():
                     raise
-                check_stage(cache, domains, source)
+                validate(cache, domains, {rid} if rid else set(LIBRARIES), source, native=native)
             return cache
     raise StageUnavailable(f"No successful Product CI run has an available stage for {source['native_inputs']}.")
 
@@ -397,13 +408,29 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--hosted-only", action="store_true", help="Resolve a fresh same-repository Product CI stage")
     mode.add_argument("--explicit-only", action="store_true", help="Require KHAOZ_NATIVE_STAGE")
+    mode.add_argument("--host", action="store_true", help="Resolve the verified library directory for one RID")
+    parser.add_argument("--rid", help="Resolve this RID instead of detecting the host")
+    parser.add_argument("--checkout", type=Path, help="Verify the stage against this checkout's committed native inputs")
+    parser.add_argument("--same-run-stage", type=Path, help="Validate an artifact from this build commit")
+    parser.add_argument("--allow-local-build", action="store_true", help="Use a qualified local build on a hosted miss")
     args = parser.parse_args()
+    if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build) and not args.host:
+        parser.error("Host options require --host")
     explicit = os.environ.get("KHAOZ_NATIVE_STAGE")
     if args.explicit_only and not explicit:
         print("native-stage: set KHAOZ_NATIVE_STAGE to a verified four-RID stage.", file=sys.stderr)
         return 20
     try:
-        print(resolve(explicit, hosted_only=args.hosted_only))
+        if args.host:
+            from native_host_stage import HostStageRefusal, resolve_host
+
+            try:
+                print(resolve_host(args, explicit, hosted_stage, StageUnavailable).as_posix())
+            except HostStageRefusal as error:
+                print(f"native-stage: {error}", file=sys.stderr)
+                return error.code
+        else:
+            print(resolve(explicit, hosted_only=args.hosted_only))
     except StageUnavailable as error:
         print(f"native-stage: {error}", file=sys.stderr)
         print(f"Dispatch Product CI ({WORKFLOW}) on the ref to regenerate the four-RID stage.", file=sys.stderr)

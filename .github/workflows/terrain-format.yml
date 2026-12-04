@@ -56,16 +56,25 @@ jobs:
         os: [ubuntu-26.04, macos-26, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
+      - uses: ./.github/actions/physics-test-stage
+        if: github.event_name != 'pull_request'
       - name: Build
         shell: bash
         run: |
           mkdir -p local-feed
           dotnet build KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj -c Release
+      - name: 'Test: native physics canary'
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: sh scripts/test-native-physics-stage.sh
 
       - name: 'Test: terrain-format'
         shell: bash

@@ -421,6 +421,7 @@ jobs:
       matrix: ${{ steps.pick.outputs.matrix }}
       vulkan_sync: ${{ steps.pick.outputs.sync }}
       vulkan_candidate: ${{ steps.pick.outputs.candidate }}
+      physics_rids: ${{ steps.pick.outputs.physics-rids }}
       # The legs whose full suite this run shards, as [{os, backend}], read by the per-backend `full suite`
       # job. `[]` on every run that shards nothing (push, pull_request, bake, renderTestFilter).
       sharded: ${{ steps.pick.outputs.sharded }}
@@ -546,11 +547,14 @@ jobs:
           # one entry per leg that runs the once-per-leg steps). Every other leg stays one entry with an empty
           # `shard` and `primary: 1`, which is exactly the shape it had before.
           python3 scripts/gpu-test-shards.py expand <<<"$picked" >> "$GITHUB_OUTPUT"
+          echo "physics-rids=$(jq -c '[.[].backend | { "metal-native": "osx-arm64", "direct3d11-native": "win-x64", "vulkan-native": "linux-x64" }[.]]' <<<"$picked")" >> "$GITHUB_OUTPUT"
 
   vulkan-stage:
-    name: Verify native stage for the Vulkan candidate
+    name: 'Build: Linux x64 native stage'
     needs: legs
-    if: needs.legs.outputs.selected == 'true' && needs.legs.outputs.vulkan_candidate == 'true'
+    if: >-
+      needs.legs.outputs.selected == 'true' && github.event_name != 'pull_request' &&
+      contains(fromJSON(needs.legs.outputs.physics_rids), 'linux-x64')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -569,19 +573,90 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          stage=$(python3 -B scripts/resolve-native-stage.py --hosted-only)
-          library="$stage/lib/linux-x64/libkhaoz_native.so"
+          libdir=$(python3 -B scripts/resolve-native-stage.py --host --rid linux-x64)
+          library="$libdir/libkhaoz_native.so"
+          echo "stage=${libdir%/lib/linux-x64}" >> "$GITHUB_OUTPUT"
           echo "library=$library" >> "$GITHUB_OUTPUT"
           digest=$(sha256sum "$library")
           echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: needs.legs.outputs.vulkan_candidate == 'true'
         with:
           name: vulkan-suite-native-linux-x64
           path: ${{ steps.stage.outputs.library }}
           if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: vulkan-physics-stage-linux-x64
+          path: ${{ steps.stage.outputs.stage }}
+          if-no-files-found: error
+          retention-days: 1
+
+  metal-stage:
+    name: 'Build: macOS ARM64 native stage'
+    needs: legs
+    if: >-
+      needs.legs.outputs.selected == 'true' && github.event_name != 'pull_request' &&
+      contains(fromJSON(needs.legs.outputs.physics_rids), 'osx-arm64')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve the matching Product CI stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          libdir=$(python3 -B scripts/resolve-native-stage.py --host --rid osx-arm64)
+          evidence="$RUNNER_TEMP/metal-suite-native"
+          mkdir -p "$evidence"
+          cp -R "${libdir%/lib/osx-arm64}" "$evidence/physics-stage"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: metal-suite-native-osx-arm64
+          path: ${{ runner.temp }}/metal-suite-native/
+          if-no-files-found: error
+          retention-days: 1
+
+  windows-physics-stage:
+    name: 'Build: Windows x64 native stage'
+    needs: legs
+    if: >-
+      needs.legs.outputs.selected == 'true' && github.event_name != 'pull_request' &&
+      contains(fromJSON(needs.legs.outputs.physics_rids), 'win-x64')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve the matching Product CI stage
+        id: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          libdir=$(python3 -B scripts/resolve-native-stage.py --host --rid win-x64)
+          echo "stage=${libdir%/lib/win-x64}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-physics-stage-win-x64
+          path: ${{ steps.stage.outputs.stage }}
+          if-no-files-found: error
+          retention-days: 1
 
   gpu-golden:
-    needs: [legs, vulkan-stage]
+    needs: [legs, vulkan-stage, metal-stage, windows-physics-stage]
     if: always() && needs.legs.result == 'success' && needs.legs.outputs.selected == 'true'
     # An unsharded leg keeps its historical name, so every push-path check reads as it did before #1438, Metal's
     # `macos-26 / metal-native` included (#1460). A shard appends its own name. The
@@ -613,6 +688,7 @@ jobs:
       # full suite (#1438) is one combination per shard of the same leg, identical but for those two.
       matrix: ${{ fromJSON(needs.legs.outputs.matrix) }}
     env:
+      PHYSICS_STAGE_REQUIRED: ${{ github.event_name != 'pull_request' && (matrix.shard != 'projects-1' || matrix.backend == 'vulkan-native') }}
       # Appended to every per-run artifact name, so the shards of one leg cannot collide. Empty on an
       # unsharded run, which keeps every artifact name that run had before #1438.
       SHARD_SUFFIX: ${{ matrix.shard != '' && format('-{0}', matrix.shard) || '' }}
@@ -900,6 +976,16 @@ jobs:
             !~/.nuget/packages/khaozengine.*
           key: ${{ steps.nuget-cache.outputs.cache-primary-key }}
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.PHYSICS_STAGE_REQUIRED == 'true'
+        with:
+          name: ${{ matrix.backend == 'metal-native' && 'metal-suite-native-osx-arm64' || matrix.backend == 'direct3d11-native' && 'windows-physics-stage-win-x64' || 'vulkan-physics-stage-linux-x64' }}
+          path: ${{ runner.temp }}/suite-physics-stage
+      - uses: ./.github/actions/physics-test-stage
+        if: env.PHYSICS_STAGE_REQUIRED == 'true'
+        with:
+          stage: ${{ format('{0}/suite-physics-stage{1}', runner.temp, matrix.backend == 'metal-native' && '/physics-stage' || '') }}
+
       # Build the shard's test roots and their references, never another shard's test projects (#1472).
       - name: Build the shard in Release
         run: |
@@ -912,6 +998,11 @@ jobs:
         env:
           BUILD_TARGET: ${{ steps.build-inputs.outputs.target }}
           SHARD: ${{ matrix.shard }}
+
+      - name: 'Test: native physics canary'
+        if: env.PHYSICS_STAGE_REQUIRED == 'true'
+        shell: bash
+        run: sh scripts/test-native-physics-stage.sh
 
       # TRIPWIRE for the Linux native load path. Silk.NET resolves its natives through its OWN path resolver,
       # which on Linux asks for the distro rid (ubuntu.24.04-x64) and so never looks under runtimes/linux-x64,
@@ -1987,7 +2078,17 @@ jobs:
       # No NuGet cache on Linux: restoring it measured slower than restoring from nuget.org (see the matrix job).
       - run: dotnet restore
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vulkan-physics-stage-linux-x64
+          path: ${{ runner.temp }}/suite-physics-stage
+      - uses: ./.github/actions/physics-test-stage
+        with:
+          stage: ${{ runner.temp }}/suite-physics-stage
       - run: sh scripts/build-release-tests.sh KhaozEngine.slnx --no-restore
+
+      - name: 'Test: native physics canary'
+        run: sh scripts/test-native-physics-stage.sh
 
       - name: Prepare Vulkan provider evidence
         if: matrix.vulkanEvidence

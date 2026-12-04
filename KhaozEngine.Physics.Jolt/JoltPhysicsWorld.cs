@@ -186,6 +186,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsWorld, IDisposable, IPhys
         _disposed = true;
         _native.Dispose();
         _proofEvidence.Clear();
+        _sweepScratch.Dispose();
         _footprintWorkspaces.Dispose();
         _contactWorkspaces.Dispose();
         _statics.Clear();

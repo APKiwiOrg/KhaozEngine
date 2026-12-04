@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Threading;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Physics.Geometry;
 
@@ -9,6 +10,9 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
     IPhysicsSupportNeighborhood, IPhysicsSupportFootprint, IPhysicsStaticGeometrySource,
     IPhysicsStaticEvidence, IPhysicsStaticEvidenceRaycast
 {
+    private readonly ThreadLocal<CapsuleSweepProofScratch?> _sweepScratch = new();
+    internal Action<object, bool>? ObserveSweepScratchForTests { get; set; }
+
     public CapsuleSweepResult SweepCapsuleCertified(CapsuleShape capsule, Pose pose, Vector3 displacement,
         QueryFilter filter = default) => SweepCapsuleCertified(Dimensions(capsule), pose, displacement, filter);
 
@@ -23,8 +27,19 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         var input = _proofEvidence.ReadLive(Selection(view, filter));
         if (!input.IsAvailable || !SweepDomain(input, capsule, pose, displacement)) return default;
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
-        return PhysicsProofQueries.SweepCapsuleCertified(input, capsule,
-            pose, displacement, candidates, new());
+        var scratch = _sweepScratch.Value ?? new CapsuleSweepProofScratch();
+        _sweepScratch.Value = null;
+        var observer = ObserveSweepScratchForTests;
+        try
+        {
+            observer?.Invoke(scratch, true);
+            return PhysicsProofQueries.SweepCapsuleCertified(input, capsule, pose, displacement, candidates, scratch);
+        }
+        finally
+        {
+            _sweepScratch.Value = scratch;
+            observer?.Invoke(scratch, false);
+        }
     }
 
     private static bool SweepDomain(scoped in PhysicsProofInput input,

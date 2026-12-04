@@ -41,6 +41,17 @@ public sealed partial class JoltPhysicsWorld
         {
             _sources.Remove(shape);
             _shapes.Remove(shape);
+            InvalidateLiveCapture();
+        }
+
+        internal void InvalidateCaptureForTests()
+        {
+            _shapes.Clear();
+            InvalidateLiveCapture();
+        }
+
+        private void InvalidateLiveCapture()
+        {
             _liveAvailable = false;
             _liveGeneration = -1;
             _liveSnapshot.Stage(0, 0);

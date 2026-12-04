@@ -9,6 +9,13 @@ public sealed partial class JoltPhysicsWorld
     internal unsafe delegate int EvidenceReadInterceptor(bool shape, uint kind, void* payload,
         int status, ref khaoz_counts counts);
 
+    internal void InvalidateProofCaptureForTests()
+    {
+        using var write = _gate.EnterWrite();
+        RequireLive();
+        _proofEvidence.InvalidateCaptureForTests();
+    }
+
     internal ReadOnlySpan<khaoz_leaf_bounds> CopyPendingLeafBounds(ulong tick, ref khaoz_leaf_bounds[] records) =>
         CopyTick(tick, (khaoz_record_kind)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_BOUNDS, ref records).Span;
 

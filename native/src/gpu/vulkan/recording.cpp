@@ -65,6 +65,8 @@ void recording::seal() {
 void recording::copy(const std::shared_ptr<buffer>& source, uint32_t source_offset,
                      const std::shared_ptr<buffer>& target, uint32_t target_offset, uint32_t length) {
     copy_region(source, target, {source_offset, target_offset, length});
+    if (source->uniform_stride != 0 || target->uniform_stride != 0)
+        note_uniform_segment(0);
 }
 
 void recording::copy_region(const std::shared_ptr<buffer>& source, const std::shared_ptr<buffer>& target,
@@ -147,12 +149,15 @@ void recording::upload(const std::shared_ptr<buffer>& target, uint32_t offset, c
     const auto frame = target->uniform_stride == 0 ? 0u : owner_.uniforms.before_write();
     const auto base = target->frame_base(frame);
     copy_region(upload_chunks_.back(), target, {start, base + offset, length});
+    if (target->uniform_stride != 0)
+        note_uniform_segment(frame);
 }
 
 void recording::upload_all_uniform_frames(const std::shared_ptr<buffer>& target, uint32_t offset, const void* data,
                                           uint32_t length) {
     const auto start = stage({static_cast<const std::byte*>(data), length}, 4);
-    const auto count = target->uniform_stride == 0 ? 1u : owner_.uniforms.count();
+    updates_all_uniform_frames_ = target->uniform_stride != 0;
+    const auto count = updates_all_uniform_frames_ ? owner_.uniforms.count() : 1u;
     for (uint32_t frame = 0; frame < count; ++frame)
         copy_region(upload_chunks_.back(), target, {start, target->frame_base(frame) + offset, length});
 }

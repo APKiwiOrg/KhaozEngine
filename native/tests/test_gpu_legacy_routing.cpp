@@ -30,7 +30,8 @@ void check_legacy_routes(khaoz_gpu_handle owner, legacy_route expected) {
         CHECK(refusal.subject == expected.subject);
     };
     const auto check_description =
-        [&]<class T>(const char* name, khaoz_status(KHAOZ_CALL* invoke)(khaoz_gpu_handle, T*, khaoz_gpu_refusal*)) {
+        [&]<class T>(const char* name, khaoz_status(KHAOZ_CALL* invoke)(khaoz_gpu_handle, T*, khaoz_gpu_refusal*),
+                     bool clear_on_unsupported = false) {
             CAPTURE(name);
             T output{};
             std::memset(&output, 0xa5, sizeof(output));
@@ -41,11 +42,12 @@ void check_legacy_routes(khaoz_gpu_handle owner, legacy_route expected) {
                 output.size = sizeof(output);
                 output.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
             }
-            std::array<unsigned char, sizeof(output)> before{};
-            std::memcpy(before.data(), &output, sizeof(output));
+            std::array<unsigned char, sizeof(output)> expected_output{};
+            if (!clear_on_unsupported || expected.reason != KHAOZ_GPU_REASON_UNSUPPORTED)
+                std::memcpy(expected_output.data(), &output, sizeof(output));
             check(name, invoke(owner, &output, &refusal));
-            const bool unchanged = std::memcmp(&output, before.data(), sizeof(output)) == 0;
-            CHECK(unchanged);
+            const bool matches = std::memcmp(&output, expected_output.data(), sizeof(output)) == 0;
+            CHECK(matches);
         };
     const auto check_created = [&](const char* name, auto invoke, auto... inputs) {
         CAPTURE(name);
@@ -76,6 +78,7 @@ void check_legacy_routes(khaoz_gpu_handle owner, legacy_route expected) {
     check_description("device_describe", khaoz_gpu_device_describe);
     check_description("device_describe_v2", khaoz_gpu_device_describe_v2);
     check_description("device_describe_diagnostics", khaoz_gpu_device_describe_diagnostics);
+    check_description("device_read_counters", khaoz_gpu_device_read_counters, true);
     for (const auto timeout : {uint64_t{0}, forever}) {
         CAPTURE(timeout);
         check_completion("device_wait", khaoz_gpu_device_wait, timeout);
@@ -230,6 +233,16 @@ TEST_SUITE("GpuMetal") {
     TEST_CASE("MetalLegacyRoutesRefuseUnsupportedOperations") {
         metal_device device(metal_request());
         check_legacy_routes(device.id, {KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, device.id});
+
+        auto short_output = record<khaoz_gpu_device_counters>();
+        short_output.size = sizeof(uint32_t);
+        short_output.drain_count = 17;
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_device_read_counters(device.id, &short_output, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
+        CHECK(refusal.subject == device.id);
+        CHECK(short_output.size == sizeof(uint32_t));
+        CHECK(short_output.drain_count == 17);
         device.close();
     }
 

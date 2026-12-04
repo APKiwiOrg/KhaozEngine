@@ -23,7 +23,7 @@ class render_recording {
   public:
     render_pass pass;
     void bind_pipeline(std::shared_ptr<const graphics_pipeline> pipeline);
-    void bind_set(uint32_t slot, set_binding set, uint32_t segment, uint32_t alignment);
+    void bind_set(uint32_t slot, set_binding set, uniform_segment segment);
     void bind_vertex(uint32_t slot, geometry_binding buffer);
     void bind_index(index_binding index);
     void draw(device& device, recording& work, const khaoz_gpu_draw_desc& request);

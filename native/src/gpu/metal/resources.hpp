@@ -56,6 +56,11 @@ std::shared_ptr<const resource_set> set_for(khaoz_gpu_handle owner, khaoz_gpu_ha
 graphics_arguments plan_arguments(std::span<const khaoz_gpu_shader_binding_v2> reflection,
                                   std::span<const std::shared_ptr<const resource_layout>> layouts,
                                   uint32_t vertex_count);
-void validate_dynamic_binding(const set_binding& binding, uint32_t slot, uint32_t segment, uint32_t alignment);
+struct uniform_segment {
+    uint32_t index;
+    uint32_t alignment;
+};
+
+void validate_dynamic_binding(const set_binding& binding, uint32_t slot, uniform_segment segment);
 
 } // namespace khaoz::metal

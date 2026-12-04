@@ -9,14 +9,20 @@ namespace khaoz::metal {
 using namespace gpu;
 namespace {
 
-[[noreturn]] void refuse_attachment(khaoz_gpu_reason reason, khaoz_gpu_handle id, uint32_t index, uint32_t actual,
-                                    uint32_t required) {
+struct attachment_refusal {
+    khaoz_gpu_handle id{};
+    uint32_t index{};
+    uint32_t actual{};
+    uint32_t required{};
+};
+
+[[noreturn]] void refuse_attachment(khaoz_gpu_reason reason, attachment_refusal attachment) {
     khaoz_gpu_refusal details{};
     details.reason = abi_u32(reason);
-    details.subject = id;
-    details.binding = index;
-    details.invalid_value = actual;
-    details.required_usage = required;
+    details.subject = attachment.id;
+    details.binding = attachment.index;
+    details.invalid_value = attachment.actual;
+    details.required_usage = attachment.required;
     throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The Metal framebuffer attachment does not match"};
 }
 
@@ -24,13 +30,15 @@ std::shared_ptr<texture> attachment(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                     uint32_t usage) {
     const auto image = texture_for(owner, id);
     if (!image->image || (image->desc.usage & usage) == 0)
-        refuse_attachment(KHAOZ_GPU_REASON_FRAMEBUFFER_VIEW, id, index, image->desc.usage, usage);
+        refuse_attachment(KHAOZ_GPU_REASON_FRAMEBUFFER_VIEW,
+                          {.id = id, .index = index, .actual = image->desc.usage, .required = usage});
     if (result.width == 0) {
         result.width = image->desc.width;
         result.height = image->desc.height;
     }
     if (result.width != image->desc.width || result.height != image->desc.height)
-        refuse_attachment(KHAOZ_GPU_REASON_FRAMEBUFFER_SHAPE, id, index, image->desc.width, result.width);
+        refuse_attachment(KHAOZ_GPU_REASON_FRAMEBUFFER_SHAPE,
+                          {.id = id, .index = index, .actual = image->desc.width, .required = result.width});
     return image;
 }
 
@@ -59,7 +67,7 @@ void render_pass::bind(MTL::CommandBuffer& commands, std::shared_ptr<const frame
 
 void render_pass::clear_color(const khaoz_gpu_color_clear_desc& clear) {
     if (clear.index >= require_target().colors.size())
-        refuse_attachment(KHAOZ_GPU_REASON_COLOR_ATTACHMENT_INDEX, 0, clear.index, clear.index, 0);
+        refuse_attachment(KHAOZ_GPU_REASON_COLOR_ATTACHMENT_INDEX, {.index = clear.index, .actual = clear.index});
     close();
     colors_[clear.index] = MTL::ClearColor{clear.red, clear.green, clear.blue, clear.alpha};
 }
@@ -74,7 +82,7 @@ void render_pass::clear_depth(float depth) {
 
 void render_pass::set_scissor(const khaoz_gpu_scissor_desc& rect) {
     if (rect.index != 0)
-        refuse_attachment(KHAOZ_GPU_REASON_SCISSOR_INDEX, 0, rect.index, rect.index, 0);
+        refuse_attachment(KHAOZ_GPU_REASON_SCISSOR_INDEX, {.index = rect.index, .actual = rect.index});
     scissor_ = rect;
 }
 
@@ -100,9 +108,10 @@ MTL::RenderCommandEncoder& render_pass::prepare(MTL::CommandBuffer& commands) {
         auto* color = desc->colorAttachments()->object(index);
         color->setTexture(target.colors[index]->image.get());
         color->setStoreAction(store((stores_.discard_color_mask & (uint64_t{1} << index)) != 0));
-        color->setLoadAction(colors_[index] ? MTL::LoadActionClear : MTL::LoadActionLoad);
-        if (colors_[index])
-            color->setClearColor(*colors_[index]);
+        const auto& clear = colors_[index];
+        color->setLoadAction(clear ? MTL::LoadActionClear : MTL::LoadActionLoad);
+        if (clear)
+            color->setClearColor(*clear);
     }
     if (target.depth) {
         const auto load = depth_ ? MTL::LoadActionClear : MTL::LoadActionLoad;
@@ -172,7 +181,7 @@ khaoz_status khaoz::metal::legacy::framebuffer_create(khaoz_gpu_handle owner, co
         for (uint32_t index = 0; index < desc.color_count; ++index) {
             const auto token = desc.colors[index];
             if (!used.insert(token).second)
-                refuse_attachment(KHAOZ_GPU_REASON_FRAMEBUFFER_DUPLICATE_ATTACHMENT, token, index, 0, 0);
+                refuse_attachment(KHAOZ_GPU_REASON_FRAMEBUFFER_DUPLICATE_ATTACHMENT, {.id = token, .index = index});
             target->colors.push_back(
                 attachment(owner, token, index, *target, abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET)));
         }

@@ -6,29 +6,35 @@ namespace khaoz::metal {
 using namespace gpu;
 namespace {
 
-[[noreturn]] void refuse_draw(khaoz_gpu_reason reason, uint32_t slot, const char* message, uint32_t actual = 0,
-                              uint32_t required = 0) {
+struct compared_values {
+    uint32_t actual{};
+    uint32_t required{};
+};
+
+[[noreturn]] void refuse_draw(khaoz_gpu_reason reason, uint32_t slot, const char* message,
+                              compared_values values = {}) {
     khaoz_gpu_refusal details{};
     details.reason = abi_u32(reason);
     details.binding = slot;
-    details.invalid_value = actual;
-    details.required_usage = required;
+    details.invalid_value = values.actual;
+    details.required_usage = values.required;
     throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, message};
 }
 
 void require_outputs(const graphics_pipeline& pipeline, const framebuffer& target) {
     if (pipeline.colors.size() != target.colors.size())
         refuse_draw(KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER, UINT32_MAX - 1, "The Metal color counts differ",
-                    static_cast<uint32_t>(target.colors.size()), static_cast<uint32_t>(pipeline.colors.size()));
+                    {.actual = static_cast<uint32_t>(target.colors.size()),
+                     .required = static_cast<uint32_t>(pipeline.colors.size())});
     for (uint32_t index = 0; index < target.colors.size(); ++index) {
         if (pipeline.colors[index] != target.colors[index]->desc.format)
             refuse_draw(KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER, index, "The Metal color formats differ",
-                        target.colors[index]->desc.format, pipeline.colors[index]);
+                        {.actual = target.colors[index]->desc.format, .required = pipeline.colors[index]});
     }
     const auto depth = target.depth ? target.depth->desc.format : UINT32_MAX;
     if (pipeline.depth_format.value_or(UINT32_MAX) != depth)
-        refuse_draw(KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER, UINT32_MAX, "The Metal depth formats differ", depth,
-                    pipeline.depth_format.value_or(UINT32_MAX));
+        refuse_draw(KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER, UINT32_MAX, "The Metal depth formats differ",
+                    {.actual = depth, .required = pipeline.depth_format.value_or(UINT32_MAX)});
 }
 
 template <class Emit> void contiguous_runs(std::span<const argument_slot> slots, Emit emit) {
@@ -50,18 +56,18 @@ void render_recording::bind_pipeline(std::shared_ptr<const graphics_pipeline> pi
     pipeline_dirty_ = arguments_dirty_ = vertices_dirty_ = true;
 }
 
-void render_recording::bind_set(uint32_t slot, set_binding set, uint32_t segment, uint32_t alignment) {
+void render_recording::bind_set(uint32_t slot, set_binding set, uniform_segment segment) {
     if (slot >= sets_.size())
-        refuse_draw(KHAOZ_GPU_REASON_DRAW_SET_SLOT, slot, "The Metal set slot is outside its table", slot);
+        refuse_draw(KHAOZ_GPU_REASON_DRAW_SET_SLOT, slot, "The Metal set slot is outside its table", {.actual = slot});
     if (set.set)
-        validate_dynamic_binding(set, slot, segment, alignment);
+        validate_dynamic_binding(set, slot, segment);
     sets_[slot] = std::move(set);
     arguments_dirty_ = true;
 }
 
 void render_recording::bind_vertex(uint32_t slot, geometry_binding buffer) {
     if (slot >= vertices_.size())
-        refuse_draw(KHAOZ_GPU_REASON_VERTEX_SLOT, slot, "The Metal vertex slot is outside its table", slot);
+        refuse_draw(KHAOZ_GPU_REASON_VERTEX_SLOT, slot, "The Metal vertex slot is outside its table", {.actual = slot});
     vertices_[slot] = std::move(buffer);
     vertices_dirty_ = true;
 }
@@ -205,10 +211,9 @@ MTL::RenderCommandEncoder* render_recording::prepare(device& device, recording& 
         apply_arguments(encoder, work.segment);
     if (changed || vertices_dirty_) {
         for (uint32_t slot = 0; slot < pipeline_->streams.size(); ++slot) {
-            if (pipeline_->streams[slot].attribute_end != 0) {
-                const auto& bound = *vertices_[slot];
-                encoder.setVertexBuffer(bound.data->storage.get(), bound.offset, buffer_argument_limit - 1 - slot);
-            }
+            const auto& bound = vertices_[slot];
+            if (bound && pipeline_->streams[slot].attribute_end != 0)
+                encoder.setVertexBuffer(bound->data->storage.get(), bound->offset, buffer_argument_limit - 1 - slot);
         }
     }
     encoder.setScissorRect(scissor);
@@ -244,7 +249,7 @@ void render_recording::draw_indexed(device& device, recording& work, const khaoz
     const auto bytes = uint64_t{request.index_count} * indices.width;
     if (offset + bytes > indices.buffer.data->logical_size)
         refuse_draw(KHAOZ_GPU_REASON_DRAW_INDEX_RANGE, request.first_index, "The Metal index window exceeds its buffer",
-                    request.index_count);
+                    {.actual = request.index_count});
     const buffer_use index_use{indices.buffer.handle, indices.buffer.data, {offset, bytes}};
     auto* encoder = prepare(device, work, {request.instance_count, request.first_instance}, 0, true, index_use);
     if (encoder)

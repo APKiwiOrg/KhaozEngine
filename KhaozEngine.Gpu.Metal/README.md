@@ -22,7 +22,8 @@ indices drive each stage's buffer, texture and sampler batches. The recording ca
 segment, preserves draw order and keeps encoded resources alive through completion.
 
 It renders single-sample color and depth passes with load and store actions, vertex and index streams,
-instancing and scissor. Private 2D textures support sampling and mips. Full color-image copies into
+instancing and scissor. The device-owned point and linear samplers wrap on all axes. Private 2D
+textures support sampling and mips. Full color-image copies into
 matching Shared staging textures support ordinary readback. Extended attachment shapes, fenced texture
 maps, other transfers, raw GLSL, compute, timestamps and pipeline diagnostics have typed refusals.
 `MetalQueueException` identifies the refused command and carries the relevant fence, command-list

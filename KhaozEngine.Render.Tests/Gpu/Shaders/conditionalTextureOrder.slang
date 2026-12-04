@@ -16,7 +16,7 @@ float4 fragmentMain(float4 position : SV_Position) : SV_Target0
 {
     float4 higher = 0.0;
     if (position.x >= 2.0)
-        higher = HigherTexture.SampleLevel(HigherSampler, float2(0.5, 0.5), 0.0);
-    float4 lower = LowerTexture.SampleLevel(LowerSampler, float2(0.5, 0.5), 0.0);
+        higher = HigherTexture.SampleLevel(HigherSampler, float2(1.25, 0.5), 0.0);
+    float4 lower = LowerTexture.SampleLevel(LowerSampler, float2(1.25, 0.5), 0.0);
     return float4(lower.r, higher.g, lower.b + higher.b, 1.0);
 }

@@ -33,11 +33,11 @@ namespace KhaozEngine.Tests.Gpu
             IGpuDevice device = native.GpuDevice;
             IGpuResourceFactory factory = device.Factory;
             using IGpuTexture lower = factory.CreateTexture(GpuTextureDescription.Texture2D(
-                1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
+                2, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
             using IGpuTexture higher = factory.CreateTexture(GpuTextureDescription.Texture2D(
-                1, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
-            device.UpdateTexture(lower, [255, 0, 0, 255], 0, 0, 1, 1);
-            device.UpdateTexture(higher, [0, 255, 0, 255], 0, 0, 1, 1);
+                2, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled));
+            device.UpdateTexture(lower, [255, 0, 0, 255, 0, 0, 255, 255], 0, 0, 2, 1);
+            device.UpdateTexture(higher, [0, 255, 0, 255, 255, 0, 255, 255], 0, 0, 2, 1);
 
             using IGpuTexture target = factory.CreateTexture(GpuTextureDescription.Texture2D(
                 Size, Size, GpuPixelFormat.R8G8B8A8UNorm,

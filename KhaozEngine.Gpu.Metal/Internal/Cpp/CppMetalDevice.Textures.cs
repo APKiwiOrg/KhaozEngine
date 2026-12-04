@@ -14,8 +14,8 @@ internal sealed unsafe partial class CppMetalDevice
     CppMetalSampler? _pointSampler;
     CppMetalSampler? _linearSampler;
 
-    public IGpuSampler PointSampler => SharedSampler(ref _pointSampler, GpuSamplerDescription.Point);
-    public IGpuSampler LinearSampler => SharedSampler(ref _linearSampler, GpuSamplerDescription.Linear);
+    public IGpuSampler PointSampler => SharedSampler(ref _pointSampler, MetalSharedSamplers.Point);
+    public IGpuSampler LinearSampler => SharedSampler(ref _linearSampler, MetalSharedSamplers.Linear);
 
     CppMetalSampler SharedSampler(ref CppMetalSampler? slot, in GpuSamplerDescription description)
     {

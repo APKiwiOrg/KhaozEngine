@@ -14,7 +14,7 @@ struct image_format {
     bool stencil{};
 };
 
-image_format pixel_format(khaoz_gpu_pixel_format format, bool depth_usage = false);
+image_format pixel_format(uint32_t format, bool depth_usage = false);
 uint32_t mip_extent(uint32_t size, uint32_t level) noexcept;
 
 struct texture {

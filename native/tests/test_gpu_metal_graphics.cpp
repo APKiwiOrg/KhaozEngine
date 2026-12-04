@@ -30,59 +30,79 @@ khaoz_gpu_shader_payload stage(khaoz_gpu_shader_stage kind, std::string_view ent
     return payload;
 }
 
+struct program_sources {
+    std::string_view vertex_entry = "triangle";
+    std::string_view vertex_source = source;
+    std::string_view fragment_source = source;
+    std::span<const khaoz_gpu_shader_binding_v2> bindings{};
+};
+
 khaoz_status program(khaoz_gpu_handle owner, khaoz_gpu_handle& id, khaoz_gpu_refusal& refusal,
-                     std::string_view vertex_entry = "triangle", std::string_view vertex_source = source,
-                     std::string_view fragment_source = source,
-                     std::span<const khaoz_gpu_shader_binding_v2> bindings = {}) {
-    const auto vertex = stage(KHAOZ_GPU_SHADER_VERTEX, vertex_entry, vertex_source);
-    const auto fragment = stage(KHAOZ_GPU_SHADER_FRAGMENT, "shade", fragment_source);
+                     const program_sources& inputs = {}) {
+    const auto vertex = stage(KHAOZ_GPU_SHADER_VERTEX, inputs.vertex_entry, inputs.vertex_source);
+    const auto fragment = stage(KHAOZ_GPU_SHADER_FRAGMENT, "shade", inputs.fragment_source);
     auto desc = record<khaoz_gpu_graphics_program_desc>();
     desc.vertex = &vertex;
     desc.fragment = &fragment;
-    desc.bindings = bindings.data();
-    desc.binding_count = static_cast<uint32_t>(bindings.size());
+    desc.bindings = inputs.bindings.data();
+    desc.binding_count = static_cast<uint32_t>(inputs.bindings.size());
     return khaoz_gpu_graphics_program_create(owner, &desc, &id, &refusal);
 }
 
-khaoz_gpu_handle image(khaoz_gpu_handle owner, uint32_t usage, uint32_t mips = 1,
-                       khaoz_gpu_pixel_format format = KHAOZ_GPU_FORMAT_RGBA8_UNORM) {
+struct image_profile {
+    uint32_t usage;
+    uint32_t mips = 1;
+    khaoz_gpu_pixel_format format = KHAOZ_GPU_FORMAT_RGBA8_UNORM;
+};
+
+khaoz_gpu_handle image(khaoz_gpu_handle owner, image_profile profile) {
     auto desc = record<khaoz_gpu_texture_desc>();
     desc.width = desc.height = 4;
     desc.array_layers = desc.sample_count = 1;
-    desc.mip_levels = mips;
-    desc.format = abi_u32(format);
-    desc.usage = usage;
+    desc.mip_levels = profile.mips;
+    desc.format = abi_u32(profile.format);
+    desc.usage = profile.usage;
     khaoz_gpu_handle id{};
     ok(khaoz_gpu_texture_create(owner, &desc, &id, nullptr));
     return id;
 }
 
-khaoz_gpu_handle framebuffer(khaoz_gpu_handle owner, khaoz_gpu_handle color, khaoz_gpu_handle depth = 0) {
+struct attachments {
+    khaoz_gpu_handle color;
+    khaoz_gpu_handle depth{};
+};
+
+khaoz_gpu_handle framebuffer(khaoz_gpu_handle owner, const attachments& images) {
     auto desc = record<khaoz_gpu_framebuffer_desc>();
-    desc.colors = &color;
+    desc.colors = &images.color;
     desc.color_count = 1;
-    desc.depth = depth;
+    desc.depth = images.depth;
     khaoz_gpu_handle id{};
     ok(khaoz_gpu_framebuffer_create(owner, &desc, &id, nullptr));
     return id;
 }
 
-khaoz_gpu_handle pipeline(khaoz_gpu_handle owner, khaoz_gpu_handle shader, khaoz_gpu_handle layout = 0,
-                          bool depth = false) {
+struct pipeline_inputs {
+    khaoz_gpu_handle shader;
+    khaoz_gpu_handle layout{};
+    bool use_depth{};
+};
+
+khaoz_gpu_handle pipeline(khaoz_gpu_handle owner, const pipeline_inputs& inputs) {
     auto attachment = record<khaoz_gpu_pipeline_attachment>();
     attachment.format = abi_u32(KHAOZ_GPU_FORMAT_RGBA8_UNORM);
     auto desc = record<khaoz_gpu_graphics_pipeline_desc>();
-    desc.program = shader;
+    desc.program = inputs.shader;
     desc.colors = &attachment;
     desc.color_count = desc.sample_count = desc.depth_clip = 1;
     desc.cull = abi_u32(KHAOZ_GPU_CULL_NONE);
-    if (depth) {
+    if (inputs.use_depth) {
         desc.has_depth = desc.depth_test = desc.depth_write = 1;
         desc.depth_format = abi_u32(KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT);
         desc.depth_compare = abi_u32(KHAOZ_GPU_COMPARE_LESS);
     }
-    if (layout != 0) {
-        desc.layouts = &layout;
+    if (inputs.layout != 0) {
+        desc.layouts = &inputs.layout;
         desc.layout_count = 1;
     }
     khaoz_gpu_handle id{};
@@ -122,18 +142,18 @@ TEST_SUITE("GpuMetal") {
         ok(khaoz_gpu_resource_destroy(device.owner, id, nullptr));
         const auto previous = id;
 
-        CHECK(program(device.owner, id, refusal, "triangle", "not valid MSL") != KHAOZ_OK);
+        CHECK(program(device.owner, id, refusal, {.vertex_source = "not valid MSL"}) != KHAOZ_OK);
         CHECK(id == previous);
         CHECK(refusal.shader_stage == abi_u32(KHAOZ_GPU_SHADER_VERTEX));
         CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_METAL_LIBRARY_REJECTED));
         CHECK(refusal.invalid_value == 1);
 
-        CHECK(program(device.owner, id, refusal, "absent") != KHAOZ_OK);
+        CHECK(program(device.owner, id, refusal, {.vertex_entry = "absent"}) != KHAOZ_OK);
         CHECK(id == previous);
         CHECK(refusal.shader_stage == abi_u32(KHAOZ_GPU_SHADER_VERTEX));
         CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_METAL_FUNCTION_MISSING));
 
-        CHECK(program(device.owner, id, refusal, "shade") != KHAOZ_OK);
+        CHECK(program(device.owner, id, refusal, {.vertex_entry = "shade"}) != KHAOZ_OK);
         CHECK(id == previous);
         CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_SHADER_STAGE));
         CHECK(refusal.shader_stage == abi_u32(KHAOZ_GPU_SHADER_FRAGMENT));
@@ -170,7 +190,8 @@ TEST_SUITE("GpuMetal") {
         khaoz_gpu_handle sampler{};
         ok(khaoz_gpu_sampler_create(owner, &sampler_desc, &sampler, nullptr));
         const auto sampled =
-            image(owner, abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED) | abi_u32(KHAOZ_GPU_TEXTURE_GENERATE_MIPMAPS), 3);
+            image(owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED) | abi_u32(KHAOZ_GPU_TEXTURE_GENERATE_MIPMAPS),
+                          .mips = 3});
         auto uniform_desc = record<khaoz_gpu_buffer_desc>();
         uniform_desc.usage = abi_u32(KHAOZ_GPU_BUFFER_UNIFORM);
         constexpr uint32_t dynamic_offset = 256;
@@ -232,11 +253,11 @@ fragment float4 shade(constant float4& tint [[buffer(3)]], texture2d<float> colo
         }
         khaoz_gpu_handle shader{};
         khaoz_gpu_refusal refusal{};
-        ok(program(owner, shader, refusal, "triangle", source, fragment, reflected));
-        const auto pso = pipeline(owner, shader, layout);
-        const auto target = image(owner, abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET));
-        const auto staging = image(owner, abi_u32(KHAOZ_GPU_TEXTURE_STAGING));
-        const auto fb = framebuffer(owner, target);
+        ok(program(owner, shader, refusal, {.fragment_source = fragment, .bindings = reflected}));
+        const auto pso = pipeline(owner, {.shader = shader, .layout = layout});
+        const auto target = image(owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET)});
+        const auto staging = image(owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_STAGING)});
+        const auto fb = framebuffer(owner, {.color = target});
 
         const auto list = device.list();
         ok(khaoz_gpu_commands_begin(owner, list, nullptr));
@@ -260,11 +281,11 @@ fragment float4 shade(constant float4& tint [[buffer(3)]], texture2d<float> colo
     TEST_CASE("MetalClearOnlyPassStoresBeforeChangingTheAttachment") {
         metal_fixture device;
         const auto owner = device.owner;
-        const auto first = image(owner, abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET));
-        const auto second = image(owner, abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET));
-        const auto staging = image(owner, abi_u32(KHAOZ_GPU_TEXTURE_STAGING));
-        const auto first_fb = framebuffer(owner, first);
-        const auto second_fb = framebuffer(owner, second);
+        const auto first = image(owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET)});
+        const auto second = image(owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET)});
+        const auto staging = image(owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_STAGING)});
+        const auto first_fb = framebuffer(owner, {.color = first});
+        const auto second_fb = framebuffer(owner, {.color = second});
         const auto list = device.list();
         ok(khaoz_gpu_commands_begin(owner, list, nullptr));
         ok(khaoz_gpu_commands_set_framebuffer(owner, list, first_fb, nullptr, nullptr));
@@ -287,10 +308,10 @@ fragment float4 shade(constant float4& tint [[buffer(3)]], texture2d<float> colo
         khaoz_gpu_handle shader{};
         khaoz_gpu_refusal refusal{};
         ok(program(owner, shader, refusal));
-        const auto target = image(owner, abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET));
-        const auto staging = image(owner, abi_u32(KHAOZ_GPU_TEXTURE_STAGING));
-        const auto fb = framebuffer(owner, target);
-        const auto pso = pipeline(owner, shader);
+        const auto target = image(owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET)});
+        const auto staging = image(owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_STAGING)});
+        const auto fb = framebuffer(owner, {.color = target});
+        const auto pso = pipeline(owner, {.shader = shader});
         ok(khaoz_gpu_resource_destroy(owner, shader, nullptr));
 
         const auto list = device.list();
@@ -313,15 +334,15 @@ fragment float4 shade(constant float4& tint [[buffer(3)]], texture2d<float> colo
     TEST_CASE("MetalDepthClearControlsAnOffscreenDraw") {
         metal_fixture device;
         const auto owner = device.owner;
-        const auto target = image(owner, abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET));
-        const auto depth =
-            image(owner, abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL), 1, KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT);
-        const auto staging = image(owner, abi_u32(KHAOZ_GPU_TEXTURE_STAGING));
-        const auto fb = framebuffer(owner, target, depth);
+        const auto target = image(owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET)});
+        const auto depth = image(
+            owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL), .format = KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT});
+        const auto staging = image(owner, {.usage = abi_u32(KHAOZ_GPU_TEXTURE_STAGING)});
+        const auto fb = framebuffer(owner, {.color = target, .depth = depth});
         khaoz_gpu_handle shader{};
         khaoz_gpu_refusal refusal{};
         ok(program(owner, shader, refusal));
-        const auto pso = pipeline(owner, shader, 0, true);
+        const auto pso = pipeline(owner, {.shader = shader, .use_depth = true});
         const auto commands = device.list();
         float depth_clear{};
         std::array<uint8_t, 4> expected{};

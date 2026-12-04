@@ -50,6 +50,30 @@
   "positive": [
     [
       "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalConditionalTextureOrderGpuTests.ConditionalHigherBindingSampleBeforeLowerBindingReadsTheDeclaredTextures"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalResourceSetGpuTests.DisposingASet_ReleasesNothingItNamed"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.TheVertexStageReadsBothOfItsUniformBuffers"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.AFragmentOnlySecondUniformBufferAtSetOneIsRead"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.ASecondUniformBufferReadByTheFragmentStageAloneIsRead"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.RecordTimeUniformRewriteGpuTests.ARepeatedUniformWriteFollowsTheSelectedProvidersRecordingContract"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalShaderGpuTests.EveryShippedGraphicsProgram_CompilesOnTheDeviceUnderThePinnedOptions"
     ],
     [

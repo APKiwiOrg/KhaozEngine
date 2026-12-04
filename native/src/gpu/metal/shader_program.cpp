@@ -7,14 +7,6 @@ namespace khaoz::metal {
 namespace {
 using namespace gpu;
 
-[[noreturn]] void refuse_stage(khaoz_gpu_reason reason, uint32_t actual, uint32_t expected, const char* message) {
-    khaoz_gpu_refusal details{};
-    details.reason = abi_u32(reason);
-    details.shader_stage = actual;
-    details.expected_kind = expected;
-    throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, message};
-}
-
 uint32_t actual_graphics_stage(MTL::FunctionType kind) {
     switch (kind) {
     case MTL::FunctionTypeVertex:
@@ -81,8 +73,13 @@ std::shared_ptr<const compiled_stage> shader_cache::compile(MTL::Device& adapter
     if (!function)
         refuse_apple(KHAOZ_GPU_REASON_METAL_FUNCTION_MISSING, nullptr, "newFunctionWithName", key.stage);
     const auto actual = actual_graphics_stage(function->functionType());
-    if (actual != key.stage)
-        refuse_stage(KHAOZ_GPU_REASON_SHADER_STAGE, actual, key.stage, "The Metal entry has a different function type");
+    if (actual != key.stage) {
+        khaoz_gpu_refusal details{};
+        details.reason = abi_u32(KHAOZ_GPU_REASON_SHADER_STAGE);
+        details.shader_stage = actual;
+        details.expected_kind = key.stage;
+        throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The Metal entry has a different function type"};
+    }
     return std::make_shared<const compiled_stage>(compiled_stage{std::move(library), std::move(function)});
 }
 

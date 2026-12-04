@@ -54,7 +54,7 @@ constexpr std::array compare{MTL::CompareFunctionNever,        MTL::CompareFunct
                              MTL::CompareFunctionGreaterEqual, MTL::CompareFunctionAlways};
 
 image_format checked_format(uint32_t raw, bool depth) {
-    const auto mapped = pixel_format(static_cast<khaoz_gpu_pixel_format>(raw), depth);
+    const auto mapped = pixel_format(raw, depth);
     if (mapped.metal == MTL::PixelFormatInvalid || mapped.depth != depth)
         refuse_enum(KHAOZ_GPU_PIPELINE_FIELD_PIXEL_FORMAT, raw);
     return mapped;

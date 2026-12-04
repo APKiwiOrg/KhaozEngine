@@ -46,34 +46,35 @@ bool can_sample_border(MTL::Device& adapter) {
 
 } // namespace
 
-image_format pixel_format(khaoz_gpu_pixel_format format, bool depth_usage) {
+image_format pixel_format(uint32_t format, bool depth_usage) {
     switch (format) {
-    case KHAOZ_GPU_FORMAT_RGBA8_UNORM:
+    case abi_u32(KHAOZ_GPU_FORMAT_RGBA8_UNORM):
         return {MTL::PixelFormatRGBA8Unorm, 4, false};
-    case KHAOZ_GPU_FORMAT_R32_FLOAT:
+    case abi_u32(KHAOZ_GPU_FORMAT_R32_FLOAT):
         return {depth_usage ? MTL::PixelFormatDepth32Float : MTL::PixelFormatR32Float, 4, depth_usage};
-    case KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT:
+    case abi_u32(KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT):
         return {MTL::PixelFormatDepth32Float_Stencil8, 8, true, true};
-    case KHAOZ_GPU_FORMAT_D24_UNORM_S8_UINT:
+    case abi_u32(KHAOZ_GPU_FORMAT_D24_UNORM_S8_UINT):
         return {MTL::PixelFormatDepth24Unorm_Stencil8, 4, true, true};
-    case KHAOZ_GPU_FORMAT_R8_UNORM:
+    case abi_u32(KHAOZ_GPU_FORMAT_R8_UNORM):
         return {MTL::PixelFormatR8Unorm, 1, false};
-    case KHAOZ_GPU_FORMAT_BGRA8_UNORM:
+    case abi_u32(KHAOZ_GPU_FORMAT_BGRA8_UNORM):
         return {MTL::PixelFormatBGRA8Unorm, 4, false};
-    case KHAOZ_GPU_FORMAT_RGBA16_FLOAT:
+    case abi_u32(KHAOZ_GPU_FORMAT_RGBA16_FLOAT):
         return {MTL::PixelFormatRGBA16Float, 8, false};
-    case KHAOZ_GPU_FORMAT_RG16_FLOAT:
+    case abi_u32(KHAOZ_GPU_FORMAT_RG16_FLOAT):
         return {MTL::PixelFormatRG16Float, 4, false};
-    case KHAOZ_GPU_FORMAT_RGBA32_FLOAT:
+    case abi_u32(KHAOZ_GPU_FORMAT_RGBA32_FLOAT):
         return {MTL::PixelFormatRGBA32Float, 16, false};
+    default:
+        return {};
     }
-    return {};
 }
 
 uint32_t mip_extent(uint32_t size, uint32_t level) noexcept { return std::max(1u, size >> level); }
 
 texture::texture(MTL::Device& adapter, const khaoz_gpu_texture_desc& request)
-    : desc(request), format(pixel_format(static_cast<khaoz_gpu_pixel_format>(desc.format), (desc.usage & depth) != 0)) {
+    : desc(request), format(pixel_format(desc.format, (desc.usage & depth) != 0)) {
     if (desc.width == 0 || desc.height == 0 || desc.width > texture_extent_limit ||
         desc.height > texture_extent_limit || desc.mip_levels == 0 ||
         desc.mip_levels > static_cast<uint32_t>(std::bit_width(std::max(desc.width, desc.height))))

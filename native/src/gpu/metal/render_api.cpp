@@ -15,18 +15,23 @@ khaoz_status with_render(khaoz_gpu_handle owner, khaoz_gpu_handle commands, khao
     });
 }
 
-geometry_binding geometry(khaoz_gpu_handle owner, khaoz_gpu_handle handle, uint32_t offset, uint32_t usage,
-                          uint32_t alignment) {
+struct geometry_requirements {
+    uint32_t usage;
+    uint32_t alignment;
+};
+
+geometry_binding geometry(khaoz_gpu_handle owner, khaoz_gpu_handle handle, uint32_t offset,
+                          geometry_requirements required) {
     auto buffer = buffer_for(owner, handle);
-    if ((buffer->usage & usage) == 0) {
+    if ((buffer->usage & required.usage) == 0) {
         khaoz_gpu_refusal details{};
         details.reason = abi_u32(KHAOZ_GPU_REASON_GEOMETRY_BUFFER_USAGE);
         details.subject = handle;
         details.invalid_value = buffer->usage;
-        details.required_usage = usage;
+        details.required_usage = required.usage;
         throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The Metal geometry buffer is missing its usage"};
     }
-    if (offset >= buffer->logical_size || offset % alignment != 0) {
+    if (offset >= buffer->logical_size || offset % required.alignment != 0) {
         khaoz_gpu_refusal details{};
         details.reason = abi_u32(KHAOZ_GPU_REASON_GEOMETRY_OFFSET);
         details.subject = handle;
@@ -74,8 +79,8 @@ khaoz_status khaoz::metal::legacy::commands_set_graphics_resource_set(khaoz_gpu_
                                                                       khaoz_gpu_handle id, uint32_t slot,
                                                                       uint32_t offset, khaoz_gpu_refusal* refusal) {
     return with_render(owner, commands, refusal, [&](auto& device, auto& work) {
-        work.render.bind_set(slot, {id == 0 ? nullptr : set_for(owner, id), offset}, work.segment,
-                             device.uniform_alignment());
+        work.render.bind_set(slot, {id == 0 ? nullptr : set_for(owner, id), offset},
+                             {.index = work.segment, .alignment = device.uniform_alignment()});
     });
 }
 
@@ -83,7 +88,8 @@ khaoz_status khaoz::metal::legacy::commands_set_vertex_buffer(khaoz_gpu_handle o
                                                               khaoz_gpu_handle id, uint32_t slot, uint32_t offset,
                                                               khaoz_gpu_refusal* refusal) {
     return with_render(owner, commands, refusal, [&](auto&, auto& work) {
-        work.render.bind_vertex(slot, geometry(owner, id, offset, abi_u32(KHAOZ_GPU_BUFFER_VERTEX), 4));
+        work.render.bind_vertex(
+            slot, geometry(owner, id, offset, {.usage = abi_u32(KHAOZ_GPU_BUFFER_VERTEX), .alignment = 4}));
     });
 }
 
@@ -95,7 +101,8 @@ khaoz_status khaoz::metal::legacy::commands_set_index_buffer(khaoz_gpu_handle ow
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INDEX_FORMAT, "Unknown Metal index element format",
                    id);
         const auto width = format == abi_u32(KHAOZ_GPU_INDEX_UINT16) ? 2u : 4u;
-        work.render.bind_index({geometry(owner, id, offset, abi_u32(KHAOZ_GPU_BUFFER_INDEX), width), width});
+        work.render.bind_index(
+            {geometry(owner, id, offset, {.usage = abi_u32(KHAOZ_GPU_BUFFER_INDEX), .alignment = width}), width});
     });
 }
 

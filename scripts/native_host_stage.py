@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 from native_binary_identity import check_binary_identity
+from native_build_recipe import read_recipe
 from native_source import NATIVE, pack_source_identity
 from native_stage import LIBRARIES, abi_version, domain_set, library_path, read_inventory, sha256, validate
 
@@ -28,11 +29,11 @@ def host_rid():
     return f"{system or platform.system()}-{arch or machine}"
 
 
-def shipping_library(stage, rid, domains, source, *, same_run=False):
+def shipping_library(stage, rid, domains, source, native, *, same_run=False):
     stage = stage.resolve(strict=True)
     rids = set(read_inventory(stage))
     expected = {rid} if same_run or rids != set(LIBRARIES) else set(LIBRARIES)
-    validate(stage, domains, expected, source, require_current_commit=same_run)
+    validate(stage, domains, expected, source, require_current_commit=same_run, native=native)
     return (stage / library_path(rid)).parent
 
 
@@ -67,7 +68,10 @@ def build_local_library(destination, rid, source):
         with tempfile.TemporaryDirectory(prefix=".build-", dir=destination.parent) as directory:
             work = Path(directory)
             build = work / "build"
-            preset = "macos-arm64" if rid == "osx-arm64" else rid
+            preset = read_recipe()["shipping"][rid]["preset"]
+            configure = json.loads((NATIVE / "CMakePresets.json").read_text(encoding="utf-8"))["configurePresets"]
+            if not any(entry["name"] == preset and not entry.get("hidden", False) for entry in configure):
+                raise ValueError(f"No configure preset {preset} for {rid}")
             subprocess.run([sys.executable, "-B", str(NATIVE / "scripts/build-qualified.py"),
                             rid, preset, str(build), "--domains=physics"], stdout=sys.stderr, check=True)
             receipt = json.loads((build / "qualified-build.json").read_text(encoding="utf-8"))
@@ -96,30 +100,33 @@ def resolve_host(args, explicit, hosted_stage, stage_unavailable):
     rid = args.rid or host_rid()
     if rid not in LIBRARIES:
         raise HostStageRefusal(23, f"unsupported host RID {rid}")
-    source = pack_source_identity()
+    native = args.checkout.resolve(strict=True) / "native" if args.checkout else NATIVE
+    if args.allow_local_build and native != NATIVE:
+        raise ValueError("The local physics build requires the resolver's own checkout")
+    source = pack_source_identity(native)
     domains = domain_set(subprocess.check_output(
-        [sys.executable, "-B", str(NATIVE / "scripts/check-native-abi.py"), "--list-domains"], text=True,
+        [sys.executable, "-B", str(NATIVE / "scripts/check-native-abi.py"), "--root", str(native.parent),
+         "--list-domains"], text=True,
     ).strip())
     if "physics" not in domains:
         raise ValueError("The native manifest does not provide the physics domain")
     if args.same_run_stage:
-        return shipping_library(args.same_run_stage, rid, domains, source, same_run=True)
+        return shipping_library(args.same_run_stage, rid, domains, source, native, same_run=True)
     if explicit:
-        return shipping_library(Path(explicit), rid, domains, source)
+        return shipping_library(Path(explicit), rid, domains, source, native)
 
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache").resolve() / "khaozengine"
     native_inputs = source["native_inputs"]
-    part = cache / "native-stage-parts" / native_inputs / rid
+    part = cache / "verified-native-stage-parts" / native_inputs / rid
     for stage in (part, cache / "native-stage" / native_inputs):
         if stage.exists() or stage.is_symlink():
-            return shipping_library(stage, rid, domains, source)
-    hosted_runner = os.environ.get("GITHUB_ACTIONS") == "true"
-    allow_local = args.allow_local_build and not hosted_runner
+            return shipping_library(stage, rid, domains, source, native)
+    allow_local = args.allow_local_build and os.environ.get("GITHUB_ACTIONS") != "true"
     local = cache / "native-host" / native_inputs / rid
     if allow_local and local.exists():
         return local_library(local, rid, source)
     try:
-        stage = hosted_stage(part, domains, source, rid=rid, verify_repository=hosted_runner)
+        stage = hosted_stage(part, domains, source, rid=rid, native=native)
     except stage_unavailable as error:
         if not allow_local:
             raise

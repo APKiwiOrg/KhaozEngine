@@ -194,7 +194,9 @@ partial run creates no new full-pass marker. Manual Product CI dispatch always r
 
 `ci.yml` retains the pre-tag dispatch and tag paths. Its release gate uses an exact-commit dispatch
 as described in Decision 7. The product tree marker has no role in releasing packages.
-The release test lane takes the host part from the full stage used for packing. Its separate water
+The release test lane takes the host part from the full stage used for packing. A fresh hosted
+lookup binds the archives to the producing Product CI attempt's logged artifact IDs and digests.
+Host-part lookups use the same binding. The separate water
 and Server jobs use the same host stage resolver as the non-PR GPU, terrain format, physics rebase
 and navigation research jobs. Those jobs fail with a Product CI dispatch hint if the committed
 native tree has no retained verified stage. The GPU, terrain and navigation PR jobs use their
@@ -364,7 +366,10 @@ AssemblyInfo, any `KhaozEngine.Movement/PhysicsNav*.cs` source, shared build/pac
 or the tooling workflow change. The PhysicsNav sources are watched because the snapshot restore
 reflects over `PhysicsNavBake`'s private constructor and reads the capture types. Manual dispatch
 also accepts `nav`. All three named Release facts must pass with zero skips before a separately
-approved capture or restoration campaign. The seven SupportQueryCapture methods and both enabled
+approved capture or restoration campaign. Reusable validation tests both requested revisions. The
+workflow loads staging tooling from its own revision and verifies the native tree of each checkout
+that supports staging. Earlier revisions run their navigation facts without staging. The seven
+SupportQueryCapture methods and both enabled
 and disabled theory rows stay in Movement.Tests and default engine CI. Other production Movement
 edits retain their ordinary engine tests without automatically selecting the research suite.
 

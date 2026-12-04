@@ -10,6 +10,9 @@ inputs:
   stage:
     description: Optional verified stage root already present in this job.
     default: ''
+  checkout:
+    description: Checkout to verify when this action comes from a separate tooling revision.
+    default: ''
 outputs:
   library:
     description: Verified library directory for MSBuild.
@@ -34,6 +37,7 @@ runs:
         STAGE_SOURCE: ${{ inputs.source }}
         STAGE_RID: ${{ inputs.rid }}
         STAGE_ROOT: ${{ inputs.stage }}
+        STAGE_CHECKOUT: ${{ inputs.checkout }}
         STAGE_DOWNLOAD: ${{ runner.temp }}/physics-test-stage
         XDG_CACHE_HOME: ${{ runner.temp }}/physics-test-cache
       run: |
@@ -41,6 +45,11 @@ runs:
         python=python3
         if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
         args=(--host)
+        resolver=scripts/resolve-native-stage.py
+        if [[ -n "$STAGE_CHECKOUT" ]]; then
+          resolver="$GITHUB_ACTION_PATH/../../../scripts/resolve-native-stage.py"
+          args+=(--checkout "$STAGE_CHECKOUT")
+        fi
         if [[ -n "$STAGE_RID" ]]; then args+=(--rid "$STAGE_RID"); fi
         unset KHAOZ_NATIVE_STAGE
         case "$STAGE_SOURCE" in
@@ -49,7 +58,7 @@ runs:
           hosted) export KHAOZ_NATIVE_STAGE="$STAGE_ROOT" ;;
           *) echo "::error::Invalid physics stage source '$STAGE_SOURCE'"; exit 2 ;;
         esac
-        library=$("$python" -B scripts/resolve-native-stage.py "${args[@]}")
+        library=$("$python" -B "$resolver" "${args[@]}")
         echo "library=$library" >> "$GITHUB_OUTPUT"
         {
           echo "KhaozNativeLibPath=$library"

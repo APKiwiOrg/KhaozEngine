@@ -11,15 +11,13 @@ internal static class CoverageEmittedProjection
         @"(?m)^\s*(?:\w+[ \t]+)?(?<target>\w+(?:\.\w+)?)\s*=\s*(?<value>[^;\r\n]+);");
     static readonly Regex Reference = new(@"\A\w+(?:\.\w+)?\z");
 
-    internal static bool HasOrderedOutputs(string source, string entryPoint, string id)
+    internal static bool HasOrderedOutputs(string source, string entryPoint, string id, bool metal)
     {
         source = Regex.Replace(source, @"//[^\r\n]*|/\*[\s\S]*?\*/", " ");
         var reducer = Regex.Match(source,
             @"\bfloat\s+(?<name>\w+)\(float4\s+(?<row>\w+),\s*float4\s+(?<vector>\w+)\)\s*\{\s*return\s+(?<sum>[^;]+);\s*\}");
         if (!reducer.Success) return false;
-        string row = reducer.Groups["row"].Value, vector = reducer.Groups["vector"].Value;
-        if (Compact(reducer.Groups["sum"].Value) != string.Join("+", "xyzw".Select(lane => $"{row}.{lane}*{vector}.{lane}")))
-            return false;
+        if (!HasOrderedReducer(source, reducer, metal)) return false;
 
         const string namedVector = @"(?<name>\w+)\s*\([^{};\r\n]+\)\s*\{";
         string dot = Regex.Escape(reducer.Groups["name"].Value);
@@ -84,6 +82,31 @@ internal static class CoverageEmittedProjection
             }
             return seen.ToArray();
         }
+    }
+
+    static bool HasOrderedReducer(string source, Match reducer, bool metal)
+    {
+        string row = reducer.Groups["row"].Value, vector = reducer.Groups["vector"].Value;
+        string Product(char lane, string multiply) => $@"{multiply}\({row}\.{lane},{vector}\.{lane}\)";
+        string first = Product('x', @"(?<multiply>\w+)");
+        string second = Product('y', @"\k<multiply>");
+        string third = Product('z', @"\k<multiply>");
+        string last = Product('w', @"\k<multiply>");
+        var sum = Regex.Match(Compact(reducer.Groups["sum"].Value),
+            $@"\A(?<add>\w+)\(\k<add>\(\k<add>\({first},{second}\),{third}\),{last}\)\z");
+        return sum.Success && IsRoundedOperation(source, sum.Groups["multiply"].Value, '*', metal)
+            && IsRoundedOperation(source, sum.Groups["add"].Value, '+', metal);
+    }
+
+    static bool IsRoundedOperation(string source, string name, char operation, bool metal)
+    {
+        var helper = Regex.Match(source, $@"\bfloat\s+{name}\(float\s+(?<a>\w+),\s*float\s+(?<b>\w+)\)\s*\{{(?<body>[^{{}}]+)\}}");
+        if (!helper.Success) return false;
+        string a = helper.Groups["a"].Value, b = helper.Groups["b"].Value;
+        string body = Compact(helper.Groups["body"].Value);
+        if (metal)
+            return body == (operation == '*' ? $"returnfma({a},{b},-0.0f);" : $"return{a}+{b};");
+        return Regex.IsMatch(body, $@"\Aprecisefloat(?<result>\w+)={a}{Regex.Escape(operation.ToString())}{b};return\k<result>;\z");
     }
 
     static bool IsClampedProjection(string source, string value, string transform)

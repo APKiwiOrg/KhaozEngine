@@ -1,5 +1,7 @@
 module "coverage.pulling";
 
+import khaoz.coverageCarryArithmetic;
+
 public struct CoverageDrawParameters
 {
     public uint4 Header;
@@ -39,28 +41,11 @@ public CoverageVertex coverageVertex(ByteAddressBuffer vertices, uint baseWord, 
 
 float coverageDot4(float4 row, float4 value)
 {
-    __target_switch
-    {
-    case spirv:
-        // Slang can reassociate before SPIR-V emission even when the precise stage disables optimization.
-        precise float x = row.x * value.x;
-        precise float y = row.y * value.y;
-        precise float z = row.z * value.z;
-        precise float w = row.w * value.w;
-        precise float xy = x + y;
-        precise float xyz = xy + z;
-        precise float xyzw = xyz + w;
-        return xyzw;
-    default:
-        // Each product and addition rounds separately with the vertex stage's native precise policy.
-        float x = row.x * value.x;
-        float y = row.y * value.y;
-        float z = row.z * value.z;
-        float w = row.w * value.w;
-        float xy = x + y;
-        float xyz = xy + z;
-        return xyz + w;
-    }
+    float x = covNativeMul(row.x, value.x);
+    float y = covNativeMul(row.y, value.y);
+    float z = covNativeMul(row.z, value.z);
+    float w = covNativeMul(row.w, value.w);
+    return covNativeAdd(covNativeAdd(covNativeAdd(x, y), z), w);
 }
 
 public float4 coverageTransform(float4x4 matrix, float4 value)

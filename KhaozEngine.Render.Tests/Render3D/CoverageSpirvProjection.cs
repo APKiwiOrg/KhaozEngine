@@ -112,6 +112,21 @@ internal sealed class CoverageSpirvProjection
         return mutant;
     }
 
+    internal byte[] SwapDotLanes(ReadOnlySpan<byte> bytes)
+    {
+        var projected = values.Values.First(value => value.Function == entry && value.Opcode == Op.FunctionCall
+            && IsTransform(value.Words[2]));
+        uint transform = projected.Words[3];
+        uint vector = returns[transform].Single();
+        uint reducer = values[values[vector].Words[3]].Words[3];
+        byte[] mutant = bytes.ToArray();
+        foreach (var extract in values.Values.Where(value => value.Function == reducer
+            && value.Opcode == Op.CompositeExtract && value.Words[4] < 2))
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(
+                mutant.AsSpan((extract.Offset + 4) * sizeof(uint)), 1 - extract.Words[4]);
+        return mutant;
+    }
+
     uint FindPosition() => builtIns.Where(pair => pair.Value == BuiltIn.Position && IsOutput(pair.Key))
         .Select(pair => pair.Key).SingleOrDefault();
 
@@ -249,8 +264,16 @@ internal sealed class CoverageSpirvProjection
     bool Arithmetic(uint id, Op operation, out uint left, out uint right)
     {
         left = right = 0;
-        if (!precise.Contains(id) || !Read(id, operation, out var words)) return false;
-        (left, right) = (words[3], words[4]);
+        if (precise.Contains(id) && Read(id, operation, out var direct))
+        {
+            (left, right) = (direct[3], direct[4]);
+            return true;
+        }
+        if (!Read(id, Op.FunctionCall, out var call) || call.Length != 6
+            || parameters[call[3]] is not [uint a, uint b] || !TryReturn(call[3], out uint result)
+            || !precise.Contains(result) || !Read(result, operation, out var helper)
+            || helper[3] != a || helper[4] != b) return false;
+        (left, right) = (call[4], call[5]);
         return true;
     }
 

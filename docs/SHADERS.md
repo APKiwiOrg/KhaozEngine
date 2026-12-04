@@ -251,8 +251,11 @@ outline masks have separate entries. Only the plain cascade fragment has no disc
 The model samples material textures in uniform control flow, then applies alpha and dissolve rejection
 before clustered lighting. Surviving pixels use the saved dissolve mask and threshold for the emissive edge.
 
-All routes use [precise vertex math](#precise-vertex-math) for ordered projection and use default
-fragment math. They have no vertex streams. The vertex ID starts at zero and the shader adds the
+All routes use [precise vertex math](#precise-vertex-math) and share the carry's binary32 arithmetic
+helpers for projection. The reducer rounds each product, then sums x, y, z and w in order. Metal
+can contract within an expression even with fast math off. Its product helper rounds with FMA and
+negative zero. Direct3D 11 uses `precise` for both products and sums. Fragments use default math.
+These routes have no vertex streams. The vertex ID starts at zero and the shader adds the
 draw's first corner to find the index. Pull set 1 on cascades and set 2 elsewhere carry the current
 records, static indices, dynamic draw uniform and previous records in order. Vulkan allocates three
 storage descriptors and one dynamic uniform descriptor for that set, even when a variant leaves a
@@ -998,9 +1001,11 @@ A manifest program with `"vertexPreciseMath": true` gets the same precise policy
 - A Vulkan device without float controls refuses the program with `GpuShaderPolicyUnsupportedException` and
   reason `FloatControlsUnavailable`.
 - Metal compiles the precise vertex stage with fast math off, as it does a precise GLSL vertex stage.
-  Its fragment stage keeps fast math on.
+  Metal can still contract operations within an expression. Pulled coverage uses FMA with negative
+  zero to round each product before its ordered additions. The fragment stage keeps fast math on.
 - Direct3D 11 compiles the precise vertex stage with the FXC `IeeeStrictness` flag, as it does a precise GLSL
-  vertex stage. The flag is part of that stage's cache key.
+  vertex stage. Pulled coverage also marks each product and sum `precise` so FXC preserves its
+  operation boundaries. The flag is part of that stage's cache key.
 
 ### Precise compute math
 

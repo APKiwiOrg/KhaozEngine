@@ -25,7 +25,8 @@ describes the checks and update procedure.
 The Render3D coverage table pins 24 pulled graphics keys and all five precise carry kernels. The test
 bundle's `compute-precision` child pairs default and precise variants from one source. Its
 `coverageCarryProbe` child exercises the carry arithmetic using the same shared modules as the
-production kernels.
+production kernels. The `coverageProjectionProbe` child supplies readback fragments for the shipped
+cascade and motion vertices.
 
 The comparison had to happen this way. Section 2.3 result 4 of
 `docs/design/VELDRID-REMOVAL-DESIGN-2026-08-22.md` measured that the two libraries corrupt each other

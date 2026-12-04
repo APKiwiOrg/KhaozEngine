@@ -64,12 +64,25 @@ from pathlib import Path
 
 args = sys.argv[1:]
 host = Path(os.environ['FIXTURE_HOST'])
+endpoint = args[-1].removeprefix('repos/APKiwiOrg/KhaozEngine/') if args[:1] == ['api'] else ' '.join(args[:2])
+with (host / 'requests').open('a') as stream:
+    print(endpoint, file=stream)
+if endpoint == os.environ.get('FIXTURE_FAILED_ENDPOINT'):
+    failures = os.environ.get('FIXTURE_FAILURES', 'Server Error (HTTP 502)').split('|')
+    progress = host / 'failures'
+    index = int(progress.read_text()) if progress.exists() else 0
+    progress.write_text(str(index + 1))
+    if error := failures[min(index, len(failures) - 1)]:
+        if endpoint.endswith('/zip'):
+            sys.stdout.buffer.write(b'partial archive download')
+        print('gh: ' + error, file=sys.stderr)
+        sys.exit(1)
 if args[:2] == ['run', 'list']:
-    print(json.dumps([dict(databaseId=42, createdAt='2026-01-01T00:00:00Z', event='push',
-                           headSha=os.environ['FIXTURE_COMMIT'])]
+    print(json.dumps([dict(databaseId=run, createdAt='2026-01-01T00:00:00Z', event='push',
+                           headSha=os.environ['FIXTURE_COMMIT']) for run in
+                      json.loads(os.environ.get('FIXTURE_RUNS', '[42]'))]
                      if os.environ.get('FIXTURE_HOSTED') == 'true' else []))
 elif args[:1] == ['api']:
-    endpoint = args[-1].removeprefix('repos/APKiwiOrg/KhaozEngine/')
     sys.stdout.buffer.write((host / endpoint.replace('/', '_')).read_bytes())
 elif args[:2] == ['run', 'download'] and os.environ.get('FIXTURE_NAMED') == 'true':
     name, destination = args[-3], Path(args[-1])
@@ -97,15 +110,17 @@ else:
             "FIXTURE_LIB": str(self.stage / library_path(RID)),
         }
         self.binary = binary
+        self.delays = self.temp / "sleeps"
+        self.delays.touch()
 
-    def publish(self, *, substituted=False):
+    def publish(self, *, substituted=False, run_id=42):
         def api(path):
             return self.hosted / path.replace("/", "_")
 
-        identity = dict(id=42, head_sha=self.commit, event="push", path=".github/workflows/product-ci.yml",
+        identity = dict(id=run_id, head_sha=self.commit, event="push", path=".github/workflows/product-ci.yml",
                         status="completed", conclusion="success", run_attempt=1,
                         repository=dict(id=9, full_name="APKiwiOrg/KhaozEngine"), head_repository=dict(id=9))
-        run = "actions/runs/42"
+        run = f"actions/runs/{run_id}"
         attempt = run + "/attempts/1"
         for endpoint in (run, attempt):
             api(endpoint).write_text(json.dumps(identity))
@@ -113,10 +128,10 @@ else:
         names = {"Package: native": "khaoz-native-package",
                  **{f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIES}}
         jobs = []
-        for job_id, (job, name) in enumerate(names.items(), start=100):
+        for job_id, (job, name) in enumerate(names.items(), start=100 + (42 - run_id) * 10):
             steps = [dict(number=i, name=step, status="completed", conclusion="success")
                      for i, step in enumerate((CHECKOUT, SETUP, UPLOAD), start=2)]
-            jobs.append(dict(id=job_id, name=job, run_id=42, run_attempt=1, head_sha=self.commit,
+            jobs.append(dict(id=job_id, name=job, run_id=run_id, run_attempt=1, head_sha=self.commit,
                              status="completed", conclusion="success", steps=steps))
             artifact_id = job_id + 100
             archive = api(f"actions/artifacts/{artifact_id}/zip")
@@ -142,6 +157,7 @@ else:
                 with ZipFile(archive, "a") as zip_file:
                     zip_file.comment = b"Replacement archive with identical inventory and library bytes"
         api(attempt + "/jobs?per_page=100").write_text(json.dumps(dict(total_count=len(jobs), jobs=jobs)))
+        return {job["name"]: job["id"] for job in jobs}
 
     def install_fake_build(self):
         scripts = self.repo / "native/scripts"
@@ -178,14 +194,26 @@ receipt = dict(rid=rid, domains=['physics'], source=source_identity(),
     def resolve(self, *args, code=0, rid=RID, **environment):
         environment.setdefault("FIXTURE_LIB", str(self.stage / library_path(rid)) if rid in LIBRARIES else "")
         environment.setdefault("FIXTURE_PRESET", RID)
+        environment["FIXTURE_SLEEP_LOG"] = str(self.delays)
+        entrypoint = """import os, runpy, sys
+from pathlib import Path
+def fake_sleep(seconds):
+    with Path(os.environ['FIXTURE_SLEEP_LOG']).open('a') as stream:
+        print(seconds, file=stream)
+sys.argv = sys.argv[1:]
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+main = runpy.run_path(sys.argv[0])['main']
+main.__globals__['sleep'] = fake_sleep
+sys.exit(main())
+"""
         result = subprocess.run(
-            [sys.executable, "-B", "scripts/resolve-native-stage.py", "--host", "--rid", rid, *args],
+            [sys.executable, "-B", "-c", entrypoint, "scripts/resolve-native-stage.py", "--host", "--rid", rid, *args],
             cwd=self.repo, text=True, capture_output=True, env={**self.env, **environment},
         )
         self.assertEqual(result.returncode, code, result.stderr)
         if code:
             self.assertEqual(result.stdout, "")
-            return None
+            return result.stderr
         return Path(result.stdout.strip())
 
     def toolchain(self):
@@ -216,6 +244,41 @@ receipt = dict(rid=rid, domains=['physics'], source=source_identity(),
     def test_hosted_lookup_refuses_an_unbound_archive_even_with_matching_named_artifacts(self):
         self.publish(substituted=True)
         self.resolve(FIXTURE_HOSTED="true", FIXTURE_NAMED="true", code=22)
+
+    def test_hosted_lookup_stops_after_persistent_transient_error(self):
+        rid = "osx-arm64"
+        job = self.publish()[f"Build: native-{rid}"]
+        self.publish(run_id=41)
+        endpoint = f"actions/jobs/{job}/logs"
+        diagnostic = self.resolve(rid=rid, code=26, FIXTURE_HOSTED="true", FIXTURE_RUNS="[42,41]",
+                                  FIXTURE_FAILED_ENDPOINT=endpoint)
+        self.assertIn(f"repos/APKiwiOrg/KhaozEngine/{endpoint}", diagnostic)
+        self.assertEqual(self.delays.read_text().splitlines(), ["2", "4", "8"])
+        self.assertNotIn("actions/runs/41", (self.hosted / "requests").read_text().splitlines())
+
+    def test_hosted_lookup_retries_the_same_archive_after_two_502s(self):
+        job = self.publish()[f"Build: native-{RID}"]
+        self.publish(run_id=41)
+        endpoint = f"actions/artifacts/{job + 100}/zip"
+        path = self.resolve(FIXTURE_HOSTED="true", FIXTURE_RUNS="[42,41]", FIXTURE_FAILED_ENDPOINT=endpoint,
+                            FIXTURE_FAILURES="Server Error (HTTP 502)|Server Error (HTTP 502)|")
+        self.assertEqual((path / LIBRARIES[RID]).read_bytes(), (self.stage / library_path(RID)).read_bytes())
+        self.assertEqual(self.delays.read_text().splitlines(), ["2", "4"])
+        self.assertNotIn("actions/runs/41", (self.hosted / "requests").read_text().splitlines())
+
+    def test_hosted_lookup_stops_retrying_at_the_first_definite_answer(self):
+        job = self.publish()[f"Build: native-{RID}"]
+        endpoint = f"actions/jobs/{job}/logs"
+        self.resolve(code=22, FIXTURE_HOSTED="true", FIXTURE_FAILED_ENDPOINT=endpoint,
+                     FIXTURE_FAILURES="Server Error (HTTP 502)|Not Found (HTTP 404)|")
+        self.assertEqual(self.delays.read_text().splitlines(), ["2"])
+
+    def test_run_listing_recovers_from_rate_limiting_and_a_dropped_connection(self):
+        self.publish()
+        path = self.resolve(FIXTURE_HOSTED="true", FIXTURE_FAILED_ENDPOINT="run list",
+                            FIXTURE_FAILURES="Rate limit exceeded (HTTP 429)|read: connection reset by peer|")
+        self.assertEqual((path / LIBRARIES[RID]).read_bytes(), (self.stage / library_path(RID)).read_bytes())
+        self.assertEqual(self.delays.read_text().splitlines(), ["2", "4"])
 
     def test_release_stage_exercises_immutable_lookup(self):
         self.publish()

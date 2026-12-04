@@ -196,11 +196,12 @@ partial run creates no new full-pass marker. Manual Product CI dispatch always r
 as described in Decision 7. The product tree marker has no role in releasing packages.
 The release test lane takes the host part from the full stage used for packing. A fresh hosted
 lookup binds the archives to the producing Product CI attempt's logged artifact IDs and digests.
-Host-part lookups use the same binding. The separate water
-and Server jobs use the same host stage resolver as the non-PR GPU, terrain format, physics rebase
-and navigation research jobs. Those jobs fail with a Product CI dispatch hint if the committed
-native tree has no retained verified stage. The GPU, terrain and navigation PR jobs use their
-existing Bepu test paths.
+Host-part lookups use the same binding. The separate water and Server jobs use the same resolver
+as the non-PR GPU, terrain format, physics rebase and navigation research jobs. Each resolver
+invocation reserves up to three minutes for retrying GitHub rate limits, server errors and dropped
+connections. Exhausting retries fails at the affected endpoint. A verified-stage miss gives the
+Product CI dispatch hint. The GPU, terrain and navigation PR jobs use their existing Bepu test
+paths.
 
 ## Decision 6: cross-platform-gpu.yml touches paths only
 

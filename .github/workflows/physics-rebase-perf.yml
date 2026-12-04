@@ -14,7 +14,7 @@ permissions:
 jobs:
   rebase-performance:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 18
     steps:
       # Checkout takes no explicit ref. The run measures the commit its event selected, so a dispatch measures the ref it was started on
       # and a schedule measures main, and the summary always describes the run's own commit.

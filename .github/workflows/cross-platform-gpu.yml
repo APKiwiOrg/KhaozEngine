@@ -556,7 +556,7 @@ jobs:
       needs.legs.outputs.selected == 'true' && github.event_name != 'pull_request' &&
       contains(fromJSON(needs.legs.outputs.physics_rids), 'linux-x64')
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 13
     permissions:
       contents: read
       actions: read
@@ -599,7 +599,7 @@ jobs:
       needs.legs.outputs.selected == 'true' && github.event_name != 'pull_request' &&
       contains(fromJSON(needs.legs.outputs.physics_rids), 'osx-arm64')
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 13
     permissions:
       contents: read
       actions: read
@@ -631,7 +631,7 @@ jobs:
       needs.legs.outputs.selected == 'true' && github.event_name != 'pull_request' &&
       contains(fromJSON(needs.legs.outputs.physics_rids), 'win-x64')
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 13
     permissions:
       contents: read
       actions: read

@@ -27341,8 +27341,8 @@ The returned shader reports the workgroup dimensions.
   The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists the identifiers.
 - A factory serving `SpriteBatch`, `GpuScaledCopy`, `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
   must implement or forward `CreateShaders(GpuShaderProgram)`, including when optional post effects are
-  disabled. A factory serving the FFT ocean must implement or forward `CreateComputeShader(GpuComputeProgram)`.
-  Either inherited factory default throws
+  disabled. A factory serving the FFT ocean or equipment carry must implement or forward
+  `CreateComputeShader(GpuComputeProgram)`. Either inherited factory default throws
   `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`, with reason
   `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`.
 - Custom GLSL continues through `CreateShadersFromSpirv` or `CreateComputeShaderFromSpirv`.

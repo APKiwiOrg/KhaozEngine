@@ -108,13 +108,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   five precise carry kernels. Capability refusals, compiled Metal pipeline rejections and empty FXC
   output latch ordinary-skin fallback. Shader source and layout failures roll back and propagate with
   their original diagnostics, and the next frame can retry. [Equipment coverage](docs/EQUIPMENT-COVERAGE.md#runtime-carry-refusal-and-history)
-- Shader bundles now require format v3. Rebuild v1 and v2 resources, which throw
-  `ShaderValidationException` with `BundleFormatUnsupported`, the bundle `Label` and `FormatVersion`.
-  Every v3 compute entry records its policy as `GpuComputeProgram.PreciseMath`. For precise compute,
-  managed Vulkan requires float controls, Metal disables fast math and Direct3D 11 enables IEEE
-  strictness. Managed Vulkan without float controls and the opt-in C++ Vulkan candidate report
-  `GpuShaderPolicyUnsupportedException` with stage `Compute` and reason `FloatControlsUnavailable`
-  and `PreciseMathUnavailable`, respectively. [Compute precision](docs/SHADERS.md#precise-compute-math)
 - Precise SPIR-V setup reports bad magic with `SpirvMagicMismatch`, `Label`, `ActualMagic` and
   `ExpectedMagic`. Truncated or incomplete instructions report `SpirvInstructionMalformed`,
   `Label`, `WordOffset`, `WordCount` and `ModuleWordCount` on `ShaderValidationException`.
@@ -223,19 +216,24 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   structured buffer declarations. The column pass writes the same displacement and derivative layers for water
   to sample. A replacement bake prepares both native shaders and primes its row pass before it replaces the working bake.
   [Ocean FFT](docs/SHADERS.md#ocean-fft)
-- Shader bundles now use format v2 with typed graphics and compute entries. Compute entries carry their
-  validated workgroup dimensions. Rebuild assemblies that embed v1 bundles before loading them with this
-  reader.
+- Shader bundles now require format v3 with typed graphics and compute entries. Rebuild assemblies
+  that embed v1 or v2. Compute entries carry validated workgroup dimensions and expose their arithmetic
+  policy as `GpuComputeProgram.PreciseMath`. For precise compute, managed Vulkan requires float controls,
+  Metal disables fast math and Direct3D 11 enables IEEE strictness. Managed Vulkan without float controls
+  reports `GpuShaderPolicyUnsupportedException` with stage `Compute` and reason `FloatControlsUnavailable`.
+  The opt-in C++ Vulkan candidate uses the same exception and stage with reason `PreciseMathUnavailable`.
+  [Compute precision](docs/SHADERS.md#precise-compute-math)
 - Factories serving `SpriteBatch`, `GpuScaledCopy`, `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
-  must implement or forward `CreateShaders(GpuShaderProgram)`. Factories serving the FFT ocean must implement
-  or forward `CreateComputeShader(GpuComputeProgram)`. Either interface default refuses with
+  must implement or forward `CreateShaders(GpuShaderProgram)`. Factories serving the FFT ocean or equipment
+  carry must implement or forward `CreateComputeShader(GpuComputeProgram)`. Either interface default refuses with
   `GpuCompiledShaderUnsupportedException`, a `NotSupportedException` with a reason, program id, variant
   and factory type. Scene construction requires compiled programs even with optional post effects disabled.
 - A pipeline built from a compiled program refuses resource layouts that do not match its bindings one to one
   with `ShaderValidationRefusal.BundleLayoutMismatch`, and Direct3D 11 refuses bundled HLSL registers that
   differ from its layout rule with `D3D11RegisterMismatch`. A missing, stale or malformed bundle refuses at load
-  with `BundleMissing`, `BundleFormatUnsupported` or `BundleCorrupt`, and `ShaderValidationException.FormatVersion`
-  names the version it read. An unknown program or variant refuses with `BundleProgramUnknown` or
+  with `BundleMissing`, `BundleFormatUnsupported` or `BundleCorrupt`. For unsupported formats,
+  `ShaderValidationException` carries the bundle origin in `Label` and the version it read in `FormatVersion`.
+  An unknown program or variant refuses with `BundleProgramUnknown` or
   `BundleVariantUnknown`.
 - The renderer performance shader identity hashes the Render2D and Render3D bundles in place of the
   SpriteBatch and ocean FFT GLSL. Performance authorizations recorded before this release no longer match.

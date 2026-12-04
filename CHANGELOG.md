@@ -6,7 +6,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 ## 24.12.0
 
-2026-12-03
+2026-12-04
 
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
   depth transfers agree with the mapped row pitch and the 32-bit staging limit counts four bytes per texel. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
@@ -104,6 +104,21 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   depth slope before discard. Rigid masks pass UV gradients calculated before the interior cut to the alpha
   sample after the cut. Skinned masks sample alpha in uniform flow before discard.
   [Shader programs](docs/SHADERS.md#silhouettes-and-target-outlines)
+- Equipment coverage loads compiled Slang for pulled colour, motion, shadows and outlines and for all
+  five precise carry kernels. Capability refusals, compiled Metal pipeline rejections and empty FXC
+  output latch ordinary-skin fallback. Shader source and layout failures roll back and propagate with
+  their original diagnostics, and the next frame can retry. [Equipment coverage](docs/EQUIPMENT-COVERAGE.md#runtime-carry-refusal-and-history)
+- Shader bundles now require format v3. Rebuild v1 and v2 resources, which throw
+  `ShaderValidationException` with `BundleFormatUnsupported`, the bundle `Label` and `FormatVersion`.
+  Every v3 compute entry records its policy as `GpuComputeProgram.PreciseMath`. For precise compute,
+  managed Vulkan requires float controls, Metal disables fast math and Direct3D 11 enables IEEE
+  strictness. Managed Vulkan without float controls and the opt-in C++ Vulkan candidate report
+  `GpuShaderPolicyUnsupportedException` with stage `Compute` and reason `FloatControlsUnavailable`
+  and `PreciseMathUnavailable`, respectively. [Compute precision](docs/SHADERS.md#precise-compute-math)
+- Precise SPIR-V setup reports bad magic with `SpirvMagicMismatch`, `Label`, `ActualMagic` and
+  `ExpectedMagic`. Truncated or incomplete instructions report `SpirvInstructionMalformed`,
+  `Label`, `WordOffset`, `WordCount` and `ModuleWordCount` on `ShaderValidationException`.
+  [Shader validation](docs/SHADERS.md#precise-compute-math)
 - Beams, overlay meshes, textured billboards and trails retain shader sets for GPU retirement if a later
   shader acquisition fails and the immediate rollback release throws.
 - Water, the ocean FFT, models and particles keep resources that may still have pending GPU setup when a

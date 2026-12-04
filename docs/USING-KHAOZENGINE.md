@@ -27390,8 +27390,8 @@ separate multiply and add operations:
 
 ```csharp
 var precise = new GpuShaderCompileOptions(PreciseMath: true);
-ShaderValidation.ValidateCompute(computeGlsl, precise, "coverage kernel");
-ShaderValidation.ValidatePair(vertexGlsl, fragmentGlsl, precise, "coverage pair");
+ShaderValidation.ValidateCompute(computeGlsl, precise, "simulation kernel");
+ShaderValidation.ValidatePair(vertexGlsl, fragmentGlsl, precise, "precise vertex pair");
 using IGpuComputeShader compute = factory.CreateComputeShaderFromSpirv(computeGlsl, precise);
 using IGpuShaderSet pair = factory.CreateShadersFromSpirv(vertexGlsl, fragmentGlsl, precise);
 ```
@@ -27422,14 +27422,14 @@ while retaining MSL language 3.2 and the existing preserve-invariance policy. Gr
 with their default options. The process memo and SPIR-V, DXBC and MSL disk caches keep the two policies separate,
 including the whole paired-program identity where stages are emitted together.
 
-The default overloads retain optimized compilation. The option does not insert GLSL qualifiers or establish
-identical transcendental or denormal behavior across devices. Coverage kernels must opt in and author their
-position arithmetic as `precise`. External factories that have not implemented precision reject a precise
-request with `NotSupportedException` rather than silently ignoring it.
+The default overloads retain optimized compilation. Author the GLSL qualifiers wherever the algorithm
+requires separate operations. Transcendental and denormal behavior varies by device. External factories
+that support only default compilation refuse a precise request with `NotSupportedException`.
 
 Slang programs can opt in to [precise compute math](SHADERS.md#precise-compute-math) or
 [precise vertex math](SHADERS.md#precise-vertex-math) in the manifest. Pass the loaded program to
 `CreateComputeShader(program)` or `CreateShaders(program)` to apply its per-stage policy.
+Equipment coverage uses both policies in its compiled [carry and pulled graphics programs](SHADERS.md#pulled-coverage).
 
 ### A shader source is compiled to SPIR-V once per process (17.37.0)
 

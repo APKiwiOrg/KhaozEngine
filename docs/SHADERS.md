@@ -254,9 +254,11 @@ before clustered lighting. Surviving pixels use the saved dissolve mask and thre
 All routes use [precise vertex math](#precise-vertex-math) for ordered projection and use default
 fragment math. They have no vertex streams. The vertex ID starts at zero and the shader adds the
 draw's first corner to find the index. Pull set 1 on cascades and set 2 elsewhere carry the current
-records, static indices, dynamic draw uniform and previous records in order. Uniform slots are 256
-bytes apart with an 80-byte bound range. Model motion reads the preceding submitted records using
-the previous base and matrix, or uses the current matrix when seeding correspondence.
+records, static indices, dynamic draw uniform and previous records in order. Vulkan allocates three
+storage descriptors and one dynamic uniform descriptor for that set, even when a variant leaves a
+binding unread. Uniform slots are 256 bytes apart with an 80-byte bound range. Model motion reads
+the preceding submitted records using the previous base and matrix, or uses the current matrix when
+seeding correspondence.
 
 ### Coverage carry
 
@@ -272,9 +274,11 @@ along X. The frame header supplies the stride in 32-bit words.
 | Publish | `coverage.carry-publish` | 3 | CovCurrent at 4, read-write |
 
 Set 0 holds CovStatic and CovFrame at slots 0 and 1, read-only, and CovWork and CovResults at slots 2
-and 3, read-write. The reflected layout includes every declared slot. An entry can omit an unused
-slot from its emitted code and keeps the original indices of the remaining arguments. The shaders declare byte-address storage, so Transport uses `t2` for its additional
-binding and Publish uses `u2`.
+and 3, read-write. Vulkan allocates four storage descriptors each for Skin, Basis and Gather and five
+each for Transport and Publish. The reflected layout includes every declared slot. An entry can omit
+an unused slot from its emitted code and keeps the original indices of the remaining arguments. The
+shaders declare byte-address storage, so Transport uses `t2` for its additional binding and Publish
+uses `u2`.
 
 The carry owner resolves all five bundle keys, creates layouts, shaders and pipelines, and joins
 deferred shader creation before making any pipeline available to recording. Carry and pulled
@@ -1013,6 +1017,11 @@ An omitted manifest flag keeps the default compile settings.
   entry point and canonical Metal binding table, with the workgroup dimensions from the bundle.
 - Direct3D 11 compiles the bundled HLSL at `cs_5_0` with FXC `IeeeStrictness` for a precise compute
   stage. The effective flags partition both in-flight compilation and the DXBC cache.
+
+When the precise SPIR-V path encounters an invalid magic word, `ShaderValidationException` reports
+`SpirvMagicMismatch` with `Label`, `ActualMagic` and `ExpectedMagic`. An instruction that overruns the
+module or lacks required operands reports `SpirvInstructionMalformed` with `Label`, `WordOffset`,
+`WordCount` and `ModuleWordCount`.
 
 ### Construction identity
 

@@ -139,7 +139,6 @@ public class CapsuleFeatureMeshTests
     [Trait("Category", "PhysicsParity")]
     public void SignedZeroVerticesJoinTheExactCoplanarSeam(bool candidate)
     {
-        // Catches using raw sign-bit equality instead of represented geometric equality for adjacency.
         float negativeZero = BitConverter.Int32BitsToSingle(int.MinValue);
         TriangleMeshShape mesh = candidate
             ? new([new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
@@ -152,6 +151,7 @@ public class CapsuleFeatureMeshTests
         var first = candidate ? Up(-0.5f, -0.5f) : Up(0.25f, -0.5f);
         var second = candidate ? Up(0.5f, 0.5f) : Up(-0.25f, -0.5f);
         using var scene = new Scene(candidate, mesh, Pose.Identity, first, second);
+        if (candidate) scene.AssertJoltDecodedZeroPlane();
         AssertContact(scene, Capsule(), Pose.At(new Vector3(0, 0.5f, 0)), CapsuleFeatureKind.FaceInterior,
             Point(0, 0.25, 0), Point(0, 0, 0), Direction(0, 1, 0), [Direction(0, 1, 0), Direction(0, 1, 0)]);
     }
@@ -576,6 +576,23 @@ public class CapsuleFeatureMeshTests
                 matched[match] = true;
             }
             Assert.All(matched, value => Assert.True(value));
+            Lease.AssertCurrent();
+        }
+
+        internal void AssertJoltDecodedZeroPlane()
+        {
+            Lease.AssertCurrent();
+            var jolt = Assert.IsType<JoltPhysicsWorld>(World);
+            ulong shape = jolt.InstalledStatics[_installed.Value].shape;
+            var triangles = jolt.CopyShapeTriangles(shape);
+            Assert.Equal(_triangles.Length, triangles.Length);
+            // The codec stores a single integer Y coordinate for both signed zeros on this plane.
+            foreach (var triangle in triangles)
+            {
+                Assert.Equal(0, BitConverter.SingleToInt32Bits(triangle.a.y));
+                Assert.Equal(0, BitConverter.SingleToInt32Bits(triangle.b.y));
+                Assert.Equal(0, BitConverter.SingleToInt32Bits(triangle.c.y));
+            }
             Lease.AssertCurrent();
         }
 

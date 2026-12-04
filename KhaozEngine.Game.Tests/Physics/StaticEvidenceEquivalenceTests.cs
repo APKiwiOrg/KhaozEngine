@@ -235,15 +235,20 @@ public class StaticEvidenceEquivalenceTests
         world.AddStatic(StaticEvidenceSpatialTests.Strip(32), Pose.Identity);
         using var lease = world.AcquireQueryReadLease();
         var expected = Capture(world, world, lease, new(-1), new(100), 100, int.MaxValue, [], true);
+        Assert.Equal(PhysicsEvidenceStatus.Complete, expected.Status);
+        var outerBits = new List<long>();
         int faces = 0;
         var actual = world.CaptureStaticEvidence(lease, new(-1), new(100), 100, Visit);
         Assert.Equal(expected.Status, actual);
         Assert.Equal(32, faces);
+        Assert.Equal(expected.Bits, outerBits.ToArray());
         bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
         {
             var nested = Capture(world, world, lease, new(-1), new(100), 100, int.MaxValue, [], false);
+            Assert.Equal(expected.Status, nested.Status);
             Assert.Equal(expected.Bits, nested.Bits);
             Assert.Equal(faces++, face.Feature);
+            AppendFace(outerBits, face, points);
             return true;
         }
     }
@@ -289,17 +294,22 @@ public class StaticEvidenceEquivalenceTests
         bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
         {
             if (excluded.Contains(face.Static)) return true;
-            bits.AddRange([face.Static.Value, face.Leaf, face.Feature, (long)face.Kind, points.Length]);
-            Add(face.Pose.Position.X); Add(face.Pose.Position.Y); Add(face.Pose.Position.Z);
-            Add(face.Pose.Orientation.X); Add(face.Pose.Orientation.Y); Add(face.Pose.Orientation.Z); Add(face.Pose.Orientation.W);
-            Add(face.Radius); Add(face.HalfLength);
-            foreach (var point in points)
-            {
-                bits.Add(BitConverter.DoubleToInt64Bits(point.X));
-                bits.Add(BitConverter.DoubleToInt64Bits(point.Y));
-                bits.Add(BitConverter.DoubleToInt64Bits(point.Z));
-            }
+            AppendFace(bits, face, points);
             return ++faces < stop;
+        }
+    }
+
+    static void AppendFace(List<long> bits, in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
+    {
+        bits.AddRange([face.Static.Value, face.Leaf, face.Feature, (long)face.Kind, points.Length]);
+        Add(face.Pose.Position.X); Add(face.Pose.Position.Y); Add(face.Pose.Position.Z);
+        Add(face.Pose.Orientation.X); Add(face.Pose.Orientation.Y); Add(face.Pose.Orientation.Z); Add(face.Pose.Orientation.W);
+        Add(face.Radius); Add(face.HalfLength);
+        foreach (var point in points)
+        {
+            bits.Add(BitConverter.DoubleToInt64Bits(point.X));
+            bits.Add(BitConverter.DoubleToInt64Bits(point.Y));
+            bits.Add(BitConverter.DoubleToInt64Bits(point.Z));
         }
         void Add(float value) => bits.Add(BitConverter.SingleToInt32Bits(value));
     }

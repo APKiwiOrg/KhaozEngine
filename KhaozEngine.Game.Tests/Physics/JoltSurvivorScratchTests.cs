@@ -44,9 +44,12 @@ public sealed class JoltSurvivorScratchTests
         Assert.NotNull(child);
         Assert.NotSame(priorParent, parent);
         Assert.Empty(active);
+        object aborted = parent;
 
         (parent, child, fail) = (null, null, false);
         HitContains(Read(included), 1, 1);
+        Assert.NotNull(parent);
+        Assert.NotSame(aborted, parent);
         Assert.NotNull(child);
         Assert.Empty(active);
 

@@ -439,16 +439,20 @@ public partial class SupportFootprintTests
         foreach (string kind in new[] { "box", "hull", "mesh" })
         {
             using var first = SupportGateCostScenes.AuthoredFlat(kind, true);
-            var cold = Read(first.Physics, 0);
-            Read(raised.Physics, 0.25);
-            var warm = Read(first.Physics, 0);
+            var cold = Read(first, 0);
+            Read(raised, 0.25);
+            var warm = Read(first, 0);
             using var rebuilt = SupportGateCostScenes.AuthoredFlat(kind, true);
-            SupportFootprintEquivalence.AssertSame(cold, warm, kind);
-            SupportFootprintEquivalence.AssertSame(cold, Read(rebuilt.Physics, 0), kind);
+            var replay = Read(rebuilt, 0);
+            SupportFootprintEquivalence.AssertSame(cold.Sample, warm.Sample, kind);
+            SupportFootprintEquivalence.AssertSame(cold.Sample, replay.Sample, kind);
+            Assert.Equal(cold.Raw, warm.Raw);
+            Assert.Equal(cold.Raw, replay.Raw);
         }
 
-        static SupportSample Read(IPhysicsWorld world, double authoredTop)
+        static (SupportSample Sample, SupportFootprintMember[] Raw) Read(SupportFootprintScene scene, double authoredTop)
         {
+            IPhysicsWorld world = scene.Physics;
             using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world).AcquireQueryReadLease();
             var query = new FootSupportQuery(Vector2.Zero, 0, 0.2f, 0.4f, 0.4f, MathF.Cos(MathF.PI / 4));
             var request = FootSupport.DescribeFootprint(query);
@@ -459,10 +463,13 @@ public partial class SupportFootprintTests
             var support = SupportFootprintEquivalence.AssertMatchesReference(() => FootSupport.Find(null, world, lease, query));
             Assert.Equal(SupportStatus.Walkable, support.Status);
             Assert.Equal(authoredTop, support.Height);
-            Assert.All(members.Take(raw.Members).Where(member => member.HasDiscMaximum),
-                member => Assert.Equal(authoredTop, member.DiscHeightUpper));
+            var expected = Members(scene, request).Where(member => member.HasDiscMaximum).ToArray();
+            Assert.NotEmpty(expected);
+            var attained = members.Take(raw.Members).Where(member => member.HasDiscMaximum).ToArray();
+            Assert.Equal(expected.Select(member => (member.Static, member.ElementId)), attained.Select(member => (member.Static, member.ElementId)));
+            Assert.All(attained, member => Assert.Equal(authoredTop, member.DiscHeightUpper));
             SupportFootprintEquivalence.AssertMatchesReference(capability, lease, request);
-            return support;
+            return (support, members[..raw.Members]);
         }
     }
 

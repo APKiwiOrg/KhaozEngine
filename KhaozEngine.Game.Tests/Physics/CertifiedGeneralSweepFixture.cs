@@ -63,6 +63,7 @@ internal static partial class CertifiedGeneralSweepFixture
     internal static void StepUntilSleeping(IPhysicsWorld world, DynamicBodyHandle body)
     {
         const float step = 1f / 60f;
+        Assert.True(world.IsAwake(body));
         for (int tick = 0; tick < 120 && world.IsAwake(body); tick++)
             world.Step(step);
         Assert.False(world.IsAwake(body));

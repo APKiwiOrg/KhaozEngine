@@ -15,8 +15,11 @@ public sealed class CoverageCarryFailureGpuTests
     [GpuFact]
     public void Late_gather_direction_failure_remains_local() => Run(transport: false);
 
-    [GpuFact]
-    public void Position_failure_still_publishes_the_complete_uncovered_actor() => Run(transport: false, positionFailure: true);
+    [GpuTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Position_failures_combine_and_publish_the_complete_uncovered_actor(bool includeOriginalMismatch)
+        => Run(transport: false, positionFailure: true, includeOriginalMismatch);
 
     [GpuFact]
     public void Skin_rounds_products_before_publishing_an_ill_conditioned_normal()
@@ -28,17 +31,18 @@ public sealed class CoverageCarryFailureGpuTests
         Assert.Equal(0u, fixture.Errors[6]);
     }
 
-    static void Run(bool transport, bool positionFailure = false)
+    static void Run(bool transport, bool positionFailure = false, bool includeOriginalMismatch = false)
     {
         var fixture = new CoverageCarryFailureFixture();
         if (transport) fixture.CancellingTransport(execute: false);
         else fixture.FailingGather(fail: !positionFailure);
-        if (positionFailure) fixture.Work[CoverageCarryFailureFixture.After + 18] = CoverageCarryFailureFixture.Poison;
+        if (positionFailure) fixture.InjectPositionFailures(includeOriginalMismatch);
         Execute(fixture, transport ? [1, 3, 4] : [3, 4]);
         if (positionFailure) fixture.AssertUncovered(); else fixture.AssertCoveredDirections();
         uint z = positionFailure ? 0x80000000u : 0x417fffffu;
         uint maxX = transport ? 0xbf800000u : 0xc0000000u;
-        Assert.Equal(new[] { 0x80000000u, 0x80000000u, z, maxX, 0x80000000u, z, positionFailure ? 4u : 0u, 7u },
+        uint status = includeOriginalMismatch ? 12u : positionFailure ? 4u : 0u;
+        Assert.Equal(new[] { 0x80000000u, 0x80000000u, z, maxX, 0x80000000u, z, status, 7u },
             fixture.Errors);
     }
 

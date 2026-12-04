@@ -104,6 +104,13 @@ internal sealed class CoverageCarryFailureFixture
         }
     }
 
+    internal void InjectPositionFailures(bool includeOriginalMismatch)
+    {
+        if (includeOriginalMismatch)
+            Static[144] = 1; // Vertex zero's canonical recipe points at the other finite source.
+        Work[After + 18] = Poison; // Vertex one reports the separate nonfinite position.
+    }
+
     internal void RawHole(bool illConditioned = false, uint handedness = 0, uint publishedHandedness = 0, bool execute = true)
     {
         FailingGather(fail: false);

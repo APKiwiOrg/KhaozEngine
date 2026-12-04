@@ -301,7 +301,7 @@ id is `KhaozEngine.Sharding`, not `KhaozEngine.World`, because a World package s
 ## Build and CI
 
 Held task and integration PRs carry `ci/product-only` until their landing gate. Product CI runs
-normally while the [five guarded workflows](design/CI-SELECTIVE-TESTS.md#held-pull-requests) skip
+normally while the [held validation lanes](design/CI-SELECTIVE-TESTS.md#held-pull-requests) skip
 their PR jobs. M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches GPU
 validation separately. Landing and milestone gates carry neither label and run every leg.
 
@@ -513,7 +513,7 @@ admit the bundled glibc files only on glibc hosts.
 The local-feed wrapper validates an explicit `KHAOZ_NATIVE_STAGE`. When unset, it looks in
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/`, keyed by the Git
 tree ID of `native/`. On a cache miss it uses `gh` to download and validate artifacts from the
-newest successful Product CI run with the matching inventory, then caches the verified stage.
+newest Product CI attempt with a passing `CI passed` job and matching inventory, then caches the verified stage.
 A pull request artifact is eligible only if its head is reachable from the packing commit or a
 fetched ref from the canonical origin.
 `--dry-run` resolves and reports the stage and feed. If the stage is unavailable, dispatch

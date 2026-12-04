@@ -2,6 +2,7 @@
 """Exercise the product inventory and replay tracked paths with the pinned shared matcher."""
 import argparse
 from contextlib import redirect_stdout
+from hashlib import sha256
 from io import StringIO
 import importlib.util
 import json
@@ -80,26 +81,86 @@ def check_physics_stage_routing(matcher, rules, scratch):
         '#!/bin/sh\n'
         'case "$*" in\n'
         '    "--host --rid linux-x64") ;;\n'
+        '    "--host --rid win-x64 --physics-qualification "*) printf "{}\\n" > "$5" ;;\n'
         '    *) exit 2 ;;\n'
         'esac\n'
         'if [ "$FIXTURE_RETAINED" = no ]; then exit 22; fi\n'
-        'printf "%s\\n" "$FIXTURE_STAGE/lib/linux-x64"\n'
+        'printf "%s\\n" "$FIXTURE_STAGE/lib/$3"\n'
     )
     fake.chmod(0o755)
     stage = scratch / 'verified-stage'
     (stage / 'lib/linux-x64').mkdir(parents=True)
+    (stage / 'lib/win-x64').mkdir(parents=True)
     (stage / 'inventory.json').touch()
-    for retained in ('yes', 'no'):
-        destination = scratch / f'retained-{retained}'
+    for rid, stage_plan, retained in (
+        ('linux-x64', linux, 'yes'),
+        ('linux-x64', linux, 'no'),
+        ('win-x64', {**linux, 'physics_rids': [], 'pr_physics_rids': ['win-x64']}, 'yes'),
+    ):
+        destination = scratch / f'retained-{rid}-{retained}'
         result = subprocess.run(
             ['bash', 'scripts/ci-product-physics-stage.sh', str(destination)],
-            input=json.dumps(linux), text=True, capture_output=True, cwd=ROOT,
+            input=json.dumps(stage_plan), text=True, capture_output=True, cwd=ROOT,
             env={**os.environ, 'KE_NATIVE_STAGE_RESOLVER': str(fake),
                  'FIXTURE_STAGE': str(stage), 'FIXTURE_RETAINED': retained},
         )
         assert result.returncode == 0, result.stderr
         assert json.loads(result.stdout)['native'] == (retained == 'no')
-        assert (destination / 'linux-x64/inventory.json').is_file() == (retained == 'yes')
+        assert (destination / rid / 'inventory.json').is_file() == (retained == 'yes')
+        assert (destination / 'qualification' / f'{rid}.json').is_file() == (rid == 'win-x64')
+
+
+def check_pr_physics_routes():
+    route_path = ROOT / 'scripts/ci_product_pr_routes.py'
+    assert route_path.is_file(), 'Product Scope needs a PR route planner'
+    select = runpy.run_path(str(route_path))['select']
+    nav_path = 'KhaozEngine.Movement/PhysicsNavBake.cs'
+    items_path = 'tools/Items.Benchmark.Tests/ItemsBenchmarkAcceptanceTests.cs'
+    for kind, labels, removed, full, segments, paths, expected in (
+        ('synchronize', [], '', False, ['render'], [], {'gpu'}),
+        ('synchronize', [], '', False, ['tile-world-physics'], [], {'terrain'}),
+        ('synchronize', [], '', False, [], [nav_path], {'nav'}),
+        ('synchronize', [], '', False, [], [items_path], {'tooling'}),
+        ('synchronize', [], '', True, [], [], {'gpu', 'terrain'}),
+        ('synchronize', [], '', True, [], None, {'gpu', 'terrain', 'nav', 'tooling'}),
+        ('synchronize', ['ci/product-only'], '', True, [], None, set()),
+        ('synchronize', ['ci/gpu-by-dispatch'], '', True, [], None, {'terrain', 'nav', 'tooling'}),
+        ('unlabeled', [], 'ci/gpu-by-dispatch', True, [], None, {'gpu'}),
+        ('unlabeled', [], 'ci/product-only', True, [], None, {'gpu', 'terrain', 'nav', 'tooling'}),
+        ('unlabeled', ['ci/gpu-by-dispatch'], 'ci/product-only', True, [], None,
+         {'terrain', 'nav', 'tooling'}),
+        ('unlabeled', [], 'unrelated', True, [], None, set()),
+    ):
+        selected = select(full, segments, paths, kind, labels, removed)
+        assert {name for name, reason in selected.items() if reason == 'selected'} == expected, selected
+
+
+def check_physics_load_attestation(scratch):
+    path = ROOT / 'scripts/native_physics_attestation.py'
+    assert path.is_file(), 'A native physics load receipt verifier is required'
+    with patch.object(sys, 'path', [str(path.parent), *sys.path]):
+        verify = runpy.run_path(str(path))['verify_load']
+    host = scratch / 'test-host'
+    loaded = host / 'runtimes/linux-x64/native/libkhaoz_native.so'
+    loaded.parent.mkdir(parents=True)
+    loaded.write_bytes(b'the actual native image')
+    producer = {'repository': 'APKiwiOrg/KhaozEngine', 'workflow': 'product-ci.yml',
+                'run': 42, 'attempt': 2, 'job': 100, 'artifact': 201, 'archive_sha256': 'c' * 64}
+    digest = sha256(loaded.read_bytes()).hexdigest()
+    receipt = {'rid': 'linux-x64', 'sha256': digest, 'abi': 1, 'producer': producer}
+    observation = {'rid': 'linux-x64', 'sha256': digest, 'abi': 1, 'path': str(loaded)}
+    assert not verify(receipt, observation, host, expected_run=42)
+    for proof, expected_run, reason in (
+        (observation, 43, 'NATIVE_PRODUCER_MISMATCH'),
+        ({**observation, 'rid': 'win-x64'}, 42, 'NATIVE_RID_MISMATCH'),
+        ({**observation, 'sha256': 'b' * 64}, 42, 'NATIVE_DIGEST_MISMATCH'),
+        ({**observation, 'abi': 2}, 42, 'NATIVE_ABI_MISMATCH'),
+        ({**observation, 'path': str(host / loaded.name)}, 42, 'NATIVE_LOADED_PATH_MISMATCH'),
+        (None, 42, 'NATIVE_LOAD_PROOF_MISSING'),
+    ):
+        assert verify(receipt, proof, host, expected_run=expected_run) == [reason], (proof, expected_run)
+    loaded.write_bytes(b'a replacement native image')
+    assert verify(receipt, observation, host, expected_run=42) == ['NATIVE_DIGEST_MISMATCH']
 
 
 def check_bench_physics_staging(workflow, graph):
@@ -485,7 +546,7 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
     gate, matrix_steps = golden.split('    steps:\n', 1)
     matrix_steps = matrix_steps.split('\n  gpu-full-suite:', 1)[0]
     assert re.findall(r'^    if: (.+)$', gate, re.M) == [
-        "always() && needs.legs.result == 'success' && needs.legs.outputs.selected == 'true'"]
+        "${{ !cancelled() && needs.legs.result == 'success' && needs.legs.outputs.selected == 'true' }}"]
     assert "selected: ${{ steps.scope.outputs.selected || 'true' }}" in selector
     assert 'matrix.skip' not in matrix_steps and 'Report the GPU skip' not in matrix_steps
 
@@ -554,7 +615,15 @@ def main():
     parser.add_argument('--matcher', required=True, type=Path)
     parser.add_argument('--replay', action='store_true')
     parser.add_argument('--candidate-scope-only', action='store_true')
+    parser.add_argument('--pr-physics-only', choices=('routes', 'load'))
     args = parser.parse_args()
+    if args.pr_physics_only:
+        with tempfile.TemporaryDirectory() as directory:
+            if args.pr_physics_only == 'routes':
+                check_pr_physics_routes()
+            else:
+                check_physics_load_attestation(Path(directory))
+        return
     matcher = load_matcher(args.matcher.resolve())
     rules = matcher.parse_rules((ROOT / '.github/ci-scope.txt').read_text())
     assert not rules.error, rules.error
@@ -590,6 +659,8 @@ def main():
         check_native_call_sites(matcher, rules, manifest, scratch)
         check_registered_native_roots(scratch)
         check_physics_stage_routing(matcher, rules, scratch)
+        check_pr_physics_routes()
+        check_physics_load_attestation(scratch)
         check_candidate_native_plans(matcher, rules, scratch)
         full = plan(True, [], scratch)
         roots = projects(scratch / 'product.slnx')

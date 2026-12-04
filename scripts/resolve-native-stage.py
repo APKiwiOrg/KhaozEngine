@@ -29,6 +29,7 @@ REPO = "APKiwiOrg/KhaozEngine"
 WORKFLOW = "product-ci.yml"
 PACKAGE_JOB = "Package: native"
 PACKAGE_ARTIFACT = "khaoz-native-package"
+PRODUCT_GATE = "CI passed"
 RID_ARTIFACTS = {f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIES}
 INVALID_INVENTORY = (OSError, ValueError, TypeError, KeyError, AttributeError)
 GITHUB_REQUEST_SECONDS = 60
@@ -101,18 +102,18 @@ class GitHubRequests:
 GITHUB = GitHubRequests()
 
 
-def successful_runs():
+def completed_runs():
     # Product CI retains the stage for seven days. Include a day for the run to finish.
     since = datetime.now(timezone.utc).date() - timedelta(days=8)
     try:
         response = GITHUB.run([
-            "gh", "run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--status", "success",
+            "gh", "run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--status", "completed",
             "--created", f">={since}", "--limit", "1000", "--json", "databaseId,createdAt,event,headSha",
         ], f"gh run list {REPO}/{WORKFLOW}", text=True)
         response.check_returncode()
         return sorted(json.loads(response.stdout), key=lambda run: (run["createdAt"], run["databaseId"]), reverse=True)
     except (*INVALID_INVENTORY, subprocess.CalledProcessError) as error:
-        raise StageUnavailable(f"Could not list successful Product CI runs: {error}") from error
+        raise StageUnavailable(f"Could not list completed Product CI runs: {error}") from error
 
 
 def trusted_run(run, native=NATIVE):
@@ -206,7 +207,7 @@ def same_repository(metadata):
 
 def matches_run(metadata, run):
     expected = {"id": run["databaseId"], "head_sha": run["headSha"], "event": run["event"],
-                "path": f".github/workflows/{WORKFLOW}", "status": "completed", "conclusion": "success"}
+                "path": f".github/workflows/{WORKFLOW}", "status": "completed"}
     return all(metadata.get(key) == value for key, value in expected.items()) and same_repository(metadata)
 
 
@@ -224,14 +225,26 @@ def attempt_jobs(run):
     selected = github_object(attempt_path)
     if not matches_run(selected, run) or selected.get("run_attempt") != attempt:
         return None
-    listing = github_object(f"{attempt_path}/jobs?per_page=100")
-    if listing["total_count"] != len(listing["jobs"]):
+    jobs = jobs_in_attempt(run_id, attempt, run["headSha"])
+    aggregate = [job for job in jobs if job["name"] == PRODUCT_GATE]
+    if len(aggregate) != 1 or not successful_job(aggregate[0]):
         return None
-    expected = {"run_id": run_id, "run_attempt": attempt, "head_sha": run["headSha"],
-                "status": "completed", "conclusion": "success"}
-    return [job for job in listing["jobs"]
-            if all(job.get(key) == value for key, value in expected.items())
-            and type(job.get("id")) is int and job["id"] > 0]
+    return [job for job in jobs if successful_job(job)]
+
+
+def jobs_in_attempt(run_id, attempt, head_sha):
+    listing = github_object(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")
+    if listing["total_count"] != len(listing["jobs"]):
+        raise ValueError("Product CI job listing is incomplete")
+    expected = {"run_id": run_id, "run_attempt": attempt, "head_sha": head_sha}
+    if any(not all(job.get(key) == value for key, value in expected.items())
+           or type(job.get("id")) is not int or job["id"] <= 0 for job in listing["jobs"]):
+        raise ValueError("Product CI jobs do not belong to the selected run attempt")
+    return listing["jobs"]
+
+
+def successful_job(job):
+    return job.get("status") == "completed" and job.get("conclusion") == "success"
 
 
 def producer(jobs, name):
@@ -340,6 +353,44 @@ def download_verified(artifact, destination):
             archive.extractall(destination, entries)
 
 
+def current_rid_job(run_id, attempt, head_sha, name):
+    for number in range(attempt, 0, -1):
+        matching = [job for job in jobs_in_attempt(run_id, number, head_sha) if job["name"] == name]
+        if matching:
+            job = producer(matching, name)
+            if not successful_job(job):
+                raise ValueError(f"The most recent {name} producer did not succeed")
+            return job
+    raise ValueError(f"No {name} producer in this run")
+
+
+def current_physics_stage(stage, rid, receipt):
+    from native_host_stage import shipping_library
+
+    run_id = int(os.environ["GITHUB_RUN_ID"])
+    attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
+    run = github_object(f"actions/runs/{run_id}/attempts/{attempt}")
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    expected = {"id": run_id, "run_attempt": attempt, "head_sha": event["pull_request"]["head"]["sha"],
+                "path": f".github/workflows/{WORKFLOW}", "event": "pull_request"}
+    if not all(run.get(key) == value for key, value in expected.items()) or run["repository"]["full_name"] != REPO:
+        raise ValueError("Native producer does not belong to the consuming Product CI run")
+    name = f"Build: native-{rid}"
+    job = current_rid_job(run_id, attempt, run["head_sha"], name)
+    artifact = logged_upload(job, rows_for_job(job), RID_ARTIFACTS[name])
+    download_verified(artifact, stage)
+    source = pack_source_identity(NATIVE)
+    domains = domain_set(subprocess.check_output(
+        [sys.executable, "-B", str(NATIVE_SCRIPTS / "check-native-abi.py"), "--list-domains"], text=True,
+    ).strip())
+    path = shipping_library(stage, rid, domains, source, NATIVE, same_run=True)
+    provenance = dict(repository=REPO, workflow=WORKFLOW, run=run_id, attempt=job["run_attempt"],
+                      job=job["id"], artifact=artifact[0], archive_sha256=artifact[1])
+    proof = qualification(rid, read_inventory(stage)[rid], source, provenance)
+    receipt.write_text(json.dumps(proof, indent=2) + "\n")
+    return path
+
+
 def download(run_id, selector, artifact, destination):
     destination.mkdir()
 
@@ -368,8 +419,7 @@ def check_stage(stage, domains, source):
     return stage
 
 
-def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATIVE, provenance=None):
-    jobs = attempt_jobs(run)
+def immutable_stage_inputs(run, jobs, scratch, native_inputs, *, rid=None, native=NATIVE, provenance=None):
     pack_job = producer(jobs, PACKAGE_JOB)
     rows = rows_for_job(pack_job)
     checkout = checkout_from_job(pack_job, rows)
@@ -395,6 +445,8 @@ def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATI
             raise ValueError("The same artifact ID names multiple native stage uploads")
         used_ids.add(artifact[0])
         artifacts[name] = artifact
+        if rid is not None and provenance is not None:
+            provenance.update(job=job["id"], artifact=artifact[0], archive_sha256=artifact[1])
     for name, artifact in artifacts.items():
         download_verified(artifact, parts / name)
     print(f"native-stage: verified attempt {pack_job['run_attempt']} package {package_artifact} RID parts {artifacts}",
@@ -424,12 +476,19 @@ def named_stage_inputs(run, scratch, native_inputs):
     return match
 
 
-def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, native=NATIVE, gpu_suite=None):
-    for run in successful_runs():
+def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, native=NATIVE, gpu_suite=None,
+                 physics_qualification=None):
+    for run in completed_runs():
         if not trusted_run(run, native):
             continue
         run_id = run["databaseId"]
         pull_request = run["event"] == "pull_request"
+        try:
+            jobs = attempt_jobs(run)
+        except (*INVALID_INVENTORY, subprocess.CalledProcessError):
+            continue
+        if jobs is None:
+            continue
         cache.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".stage-", dir=cache.parent) as temp:
             scratch = Path(temp)
@@ -437,7 +496,7 @@ def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, n
                 immutable = rid is not None or pull_request or verify_repository
                 provenance = {}
                 if immutable:
-                    match = immutable_stage_inputs(run, scratch, source["native_inputs"], rid=rid, native=native,
+                    match = immutable_stage_inputs(run, jobs, scratch, source["native_inputs"], rid=rid, native=native,
                                                    provenance=provenance)
                 else:
                     match = named_stage_inputs(run, scratch, source["native_inputs"])
@@ -472,8 +531,11 @@ def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, n
                 suite_rid, output = gpu_suite
                 receipt = qualification(suite_rid, inventory[suite_rid], source, provenance)
                 output.write_text(json.dumps(receipt, indent=2) + "\n")
+            if physics_qualification:
+                receipt = qualification(rid, inventory[rid], source, provenance)
+                physics_qualification.write_text(json.dumps(receipt, indent=2) + "\n")
             return cache
-    raise StageUnavailable(f"No successful Product CI run has an available stage for {source['native_inputs']}.")
+    raise StageUnavailable(f"No passing Product CI aggregate has an available stage for {source['native_inputs']}.")
 
 
 def resolve(explicit, *, hosted_only=False, gpu_suite=None):
@@ -505,16 +567,25 @@ def main():
     parser.add_argument("--rid", help="Resolve this RID instead of detecting the host")
     parser.add_argument("--checkout", type=Path, help="Verify the stage against this checkout's committed native inputs")
     parser.add_argument("--same-run-stage", type=Path, help="Validate an artifact from this build commit")
+    parser.add_argument("--current-physics-stage", type=Path, help="Download the bound stage for this Product CI run")
+    parser.add_argument("--physics-qualification", type=Path, help="Write the producer qualification for a host stage")
     parser.add_argument("--allow-local-build", action="store_true", help="Use a qualified local build on a hosted miss")
     parser.add_argument("--gpu-suite-rid", choices=LIBRARIES)
     parser.add_argument("--gpu-suite-qualification", type=Path)
     args = parser.parse_args()
-    if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build) and not args.host:
+    if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build or args.physics_qualification
+            or args.current_physics_stage) and not args.host:
         parser.error("Host options require --host")
+    if args.physics_qualification and (not args.rid or args.checkout or args.same_run_stage):
+        parser.error("Physics qualification requires the consumer checkout and its explicit RID")
+    if args.current_physics_stage and not args.physics_qualification:
+        parser.error("The current Product CI physics stage requires a qualification output")
     if bool(args.gpu_suite_rid) != bool(args.gpu_suite_qualification) or args.gpu_suite_rid and not args.hosted_only:
         parser.error("GPU suite qualification requires its RID, output path and --hosted-only")
     gpu_suite = (args.gpu_suite_rid, args.gpu_suite_qualification) if args.gpu_suite_rid else None
     explicit = os.environ.get("KHAOZ_NATIVE_STAGE")
+    if args.physics_qualification and (explicit or args.allow_local_build):
+        parser.error("Physics qualification requires a Product CI stage")
     if args.explicit_only and not explicit:
         print("native-stage: set KHAOZ_NATIVE_STAGE to a verified four-RID stage.", file=sys.stderr)
         return 20
@@ -523,7 +594,9 @@ def main():
             from native_host_stage import HostStageRefusal, resolve_host
 
             try:
-                print(resolve_host(args, explicit, hosted_stage, StageUnavailable).as_posix())
+                library = (current_physics_stage(args.current_physics_stage, args.rid, args.physics_qualification)
+                           if args.current_physics_stage else resolve_host(args, explicit, hosted_stage, StageUnavailable))
+                print(library.as_posix())
             except HostStageRefusal as error:
                 print(f"native-stage: {error}", file=sys.stderr)
                 return error.code

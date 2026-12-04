@@ -114,8 +114,9 @@ package and stays one.
 ## Decision 4: project dependency scope
 
 Product CI runs on main pushes, pull requests targeting main, the nightly schedule at 03:17 UTC and
-manual dispatch. A newer run cancels its pull request's previous run. Pushes and other events each
-have their own concurrency group. The pull request checks out GitHub's test merge commit.
+manual dispatch. A new pull request commit cancels the previous run and its reusable jobs. Pushes,
+label removals and retries have separate concurrency groups. The pull request checks out GitHub's
+test merge commit.
 
 Scope compares a pull request with its base and a main push with the last passing run of this workflow
 on an ancestor. It considers both paths of a rename. The rules in `.github/ci-scope.txt` follow the
@@ -141,6 +142,19 @@ their own base. On a main push, Scope reads workflow history with a read-only to
 last passing ancestor. For GPU, only a passing push or schedule can be the comparison base,
 since a dispatch can test a narrower scope. The Scope summary explains a skip before the test
 jobs get runners. Weekly full and manual paths run independently of Product CI.
+
+On pull requests targeting main, Product CI calls the scoped GPU, terrain and navigation workflows
+after resolving the native stages. The calls run after Scope and any required native build.
+The other tooling suites use a separate call after Scope. Pull requests targeting other branches
+omit these jobs. The primary matrices and test filters are the same as on the previous standalone
+pull request paths. GPU, terrain, navigation and the other tooling results contribute to the
+workflow conclusion independently of the `CI passed` aggregate.
+
+Scope resolves the Linux x64, macOS ARM64 and Windows x64 parts needed by the calls. If the run
+builds the native matrix, the calls consume its RID artifacts. Otherwise they use qualified retained
+parts for the same native tree, and a missing part selects the full native matrix. A hosted producer
+qualifies only when `CI passed` succeeded in the selected attempt. Each moved lane verifies the
+producer upload and records its existing Jolt canary's loaded image path, RID, hash and ABI.
 
 ## Decision 5: product and release validation
 
@@ -286,21 +300,21 @@ workflow or repository, API error, pagination gap, malformed responses, report-o
 ## Held pull requests
 
 Held task and integration PRs carry `ci/product-only` until their landing gate. Their PR runs
-skip all jobs in `cross-platform-gpu`, `tooling-validation`, `foliage-conformance`, Terrain format
-portability and Windows console regression. Product CI runs normally.
+skip Product CI's GPU, terrain, navigation and other tooling calls, as well as the standalone
+foliage and Windows console workflows. The ordinary Product CI jobs run normally.
 
 M0 landing drafts may carry `ci/gpu-by-dispatch` when their gate dispatches `cross-platform-gpu`
-separately. This label skips only the GPU workflow's PR jobs. A dispatch or scheduled run keeps
+separately. This label skips only Product CI's GPU call. A dispatch or scheduled run keeps
 its usual coverage. Landing and milestone gates carry neither label and run every leg.
 
 GitHub attaches labels given at PR creation after the `opened` event, so that first run still starts
 every workflow. Label a new held PR before pushing the commit that should skip, or reopen it once
 labelled.
 
-Removing a skip label lets the workflows it guards run against the current PR diff, subject to
-normal scope and any remaining skip label. Adding a label starts no run. Removing an unrelated
-label starts no jobs. Label removals use a separate concurrency group for each run so they cannot
-cancel a normal PR run or each other.
+Removing a skip label lets the lanes it guards run against the current PR diff, subject to normal
+scope and any remaining skip label. Adding a label starts no run. Removing an unrelated label
+starts no jobs. Label removals use separate concurrency groups and run only the released lanes
+and their prerequisites.
 
 ## As implemented
 
@@ -345,9 +359,9 @@ process prerequisite. Other solution files acquire that prerequisite only when t
 include this checkout's actual tooling project. Product CI includes the verifier as a compile-only
 root without calling that setup script. `tooling-validation.yml` owns test execution for the renderer
 tooling suite. Its `select` job is bounded at five minutes, and its Scope step selects suites
-independently from the changed paths. The automatic push and pull request filters are exactly the
-selector's inputs, including sources linked by `RendererPerfShared.props`, and the selector fixture
-fails when a filter misses an input or lists a path no suite reads. A base commit that is missing
+independently from the changed paths. The standalone push filters are exactly the selector's
+inputs, including sources linked by `RendererPerfShared.props`. Product CI uses the same inputs
+to route its pull request tooling calls. A base commit that is missing
 from the checkout selects every tooling suite. General scripts and hooks select Product CI's tooling
 stage. Changes to the tooling workflow itself select every tooling suite. Manual dispatch and the
 reusable prerequisite validate the requested suite. A new commit on a pull request supersedes older

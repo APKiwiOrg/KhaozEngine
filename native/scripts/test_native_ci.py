@@ -489,7 +489,10 @@ class NativeHandoffTests(unittest.TestCase):
         responses = {
             "actions/runs/12": attempt,
             "actions/runs/12/attempts/2": attempt,
-            "actions/runs/12/attempts/2/jobs?per_page=100": {"total_count": 1, "jobs": [job]},
+            "actions/runs/12/attempts/2/jobs?per_page=100": {
+                "total_count": 2,
+                "jobs": [job, {**job, "id": 99, "run_attempt": 2, "name": "CI passed", "steps": []}],
+            },
             "git/ref/pull/8/merge": {"object": {"type": "commit", "sha": other}},
         }
         git_log = "[command]/usr/bin/git log -1 --format=%H"
@@ -623,7 +626,7 @@ class NativeHandoffTests(unittest.TestCase):
         def download_by_id(artifact_id, destination):
             destination.write_bytes(archive_bytes[artifact_id])
 
-        return {"successful_runs": lambda: [run], "trusted_run": lambda _run, _native=None: True,
+        return {"completed_runs": lambda: [run], "trusted_run": lambda _run, _native=None: True,
                 "download": download_by_name, "github_archive": download_by_id}
 
     def test_receipt_binds_package_bytes_and_checkout_identity(self):

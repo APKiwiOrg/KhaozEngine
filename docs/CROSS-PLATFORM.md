@@ -525,7 +525,8 @@ a paid pilot.
 
 ## CI matrix (`.github/workflows/cross-platform-gpu.yml`)
 
-Pull requests and pushes to `main` run a hosted scope check. Changes to any canonical-solution
+Pull requests targeting `main` use Product CI Scope. Main pushes use the standalone hosted scope
+check. Changes to any canonical-solution
 test project that holds a device-gated test select the GPU matrix through that project's
 reference closure. The workflow also selects shared assets, project definitions, its build and
 shard scripts, and every full or unknown case. The Product CI tooling fixture derives the
@@ -540,8 +541,14 @@ why the matrix was selected or skipped. An off-scope change skips the matrix bef
 expands it, so no GPU runner starts. A new first attempt cancels the previous first attempt
 for the same pull request. A rerun uses its own group, and each main push has a distinct group.
 
+Product CI calls the PR matrix after Scope and any needed native build. The GPU jobs remain
+independent of ordinary Product CI test outcomes. They use the current run's RID parts when it
+builds them and verified retained parts when Scope finds them. Each leg attests the image loaded by
+its Jolt canary, including the producer attempt and upload digest. Standalone paths keep their
+hosted resolution and provider comparison receipts.
+
 The Sunday 18:00 UTC schedule still runs all backends in full, including both Vulkan validation
-tiers. The matrix reports its own result independently of Product CI.
+tiers. The PR matrix reports its own results outside the Product CI aggregate.
 
 ### Metal provider comparison
 

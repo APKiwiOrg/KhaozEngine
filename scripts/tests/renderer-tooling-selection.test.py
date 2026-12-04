@@ -135,25 +135,38 @@ class SelectionTests(unittest.TestCase):
         commands = '\n'.join(line[10:] for line in body.splitlines() if line.startswith('          '))
         with tempfile.TemporaryDirectory() as directory:
             output = pathlib.Path(directory) / 'output'
-            for event, suite in [('workflow_dispatch', 'items'), ('workflow_dispatch', 'nav'),
-                                 ('workflow_dispatch', 'coverage'), ('workflow_call', 'coverage'),
-                                 ('workflow_dispatch', 'physics-trace'), ('workflow_call', 'physics-trace'),
-                                 ('workflow_dispatch', 'renderer'), ('workflow_call', 'renderer')]:
+            for event, suite, route, source in (
+                ('workflow_dispatch', 'items', '', ''),
+                ('workflow_dispatch', 'nav', '', ''),
+                ('workflow_dispatch', 'coverage', '', ''),
+                ('workflow_call', 'coverage', '', ''),
+                ('workflow_dispatch', 'physics-trace', '', ''),
+                ('workflow_call', 'physics-trace', '', ''),
+                ('workflow_dispatch', 'renderer', '', ''),
+                ('workflow_call', 'renderer', '', ''),
+                ('workflow_dispatch', 'nav', 'nav', 'current'),
+                ('pull_request', 'renderer', 'other', ''),
+            ):
                 output.write_text('')
                 result = subprocess.run(['bash', '-c', commands], cwd=ROOT, capture_output=True, text=True,
                                         env=dict(os.environ, SELECTION_EVENT=event, SUITE=suite,
-                                                 REQUESTED_SHA=A, CALL_SHA=B,
-                                                 TRUSTED_SHA=A if event == 'workflow_call' else '',
+                                                 CALLER_EVENT='pull_request' if route else event,
+                                                 PR_ROUTE=route, PR_STAGE_SOURCE=source, BASE_SHA='',
+                                                 REQUESTED_SHA=A, CALL_SHA=A if route else B,
+                                                 TRUSTED_SHA=A if route or event == 'workflow_call' else '',
                                                  GITHUB_OUTPUT=str(output)), check=False)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 fields = dict(line.split('=', 1) for line in output.read_text().splitlines())
-                self.assertEqual(fields[suite], 'true')
-                for other in {'renderer', 'items', 'nav', 'coverage', 'physics-trace'} - {suite}:
+                roster = {'renderer', 'items', 'nav', 'coverage', 'physics-trace'}
+                selected = roster - {'nav'} if route == 'other' else {suite}
+                self.assertEqual({key for key in roster if fields[key] == 'true'}, selected)
+                for other in roster - selected:
                     self.assertEqual(fields[other], 'false')
                     other_matrix = 'matrix' if other == 'renderer' else other + '-matrix'
                     self.assertEqual(json.loads(fields[other_matrix]), {'include': []})
             result = subprocess.run(['bash', '-c', commands], cwd=ROOT, capture_output=True, text=True,
                                     env=dict(os.environ, SELECTION_EVENT='workflow_call', SUITE='unknown',
+                                             PR_ROUTE='', PR_STAGE_SOURCE='',
                                              REQUESTED_SHA=A, CALL_SHA=B, TRUSTED_SHA=A,
                                              GITHUB_OUTPUT=str(output)), check=False)
             self.assertNotEqual(result.returncode, 0)
@@ -187,22 +200,19 @@ class SelectionTests(unittest.TestCase):
                                         cwd=directory, capture_output=True, text=True, check=False)
                 self.assertEqual(result.returncode == 0, success, result.stderr)
 
-    def test_workflow_push_and_pr_filters_are_exactly_the_selector_inputs(self):
+    def test_standalone_push_filters_are_exactly_the_selector_inputs(self):
         spec = importlib.util.spec_from_file_location('selector', SCRIPT)
         selector = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(selector)
         workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
-        push = workflow.split('  push:\n', 1)[1].split('  pull_request:\n', 1)[0]
-        pr = workflow.split('  pull_request:\n', 1)[1].split('  workflow_dispatch:\n', 1)[0]
+        push = workflow.split('  push:\n', 1)[1].split('  workflow_dispatch:\n', 1)[0]
         inputs = set()
         for suite in ['renderer', 'items', 'nav', 'coverage', 'physics-trace']:
             watched = set(selector.watched_paths(suite))
             self.assertTrue(watched, suite)
             inputs |= watched
-        # A missing path leaves a suite untriggered. An extra one starts a run that selects nothing.
-        for event, block in [('push', push), ('pull_request', pr)]:
-            paths = re.findall(r"^      - '(.+)'$", block, flags=re.M)
-            self.assertEqual(sorted(paths), sorted(inputs), event)
+        paths = re.findall(r"^      - '(.+)'$", push, flags=re.M)
+        self.assertEqual(sorted(paths), sorted(inputs))
 
     def test_coverage_selects_headless_tools_and_runtime_dependencies_only(self):
         for path in ['build/FloatUlp.cs', 'build/FloatUlp.targets',

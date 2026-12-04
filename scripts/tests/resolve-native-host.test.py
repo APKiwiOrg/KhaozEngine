@@ -113,12 +113,12 @@ else:
         self.delays = self.temp / "sleeps"
         self.delays.touch()
 
-    def publish(self, *, substituted=False, run_id=42):
+    def publish(self, *, substituted=False, run_id=42, aggregate="success", conclusion="success"):
         def api(path):
             return self.hosted / path.replace("/", "_")
 
         identity = dict(id=run_id, head_sha=self.commit, event="push", path=".github/workflows/product-ci.yml",
-                        status="completed", conclusion="success", run_attempt=1,
+                        status="completed", conclusion=conclusion, run_attempt=1,
                         repository=dict(id=9, full_name="APKiwiOrg/KhaozEngine"), head_repository=dict(id=9))
         run = f"actions/runs/{run_id}"
         attempt = run + "/attempts/1"
@@ -156,6 +156,9 @@ else:
             if substituted and name == f"khaoz-native-stage-{RID}":
                 with ZipFile(archive, "a") as zip_file:
                     zip_file.comment = b"Replacement archive with identical inventory and library bytes"
+        if aggregate is not None:
+            jobs.append(dict(id=900 + run_id, name="CI passed", run_id=run_id, run_attempt=1,
+                             head_sha=self.commit, status="completed", conclusion=aggregate, steps=[]))
         api(attempt + "/jobs?per_page=100").write_text(json.dumps(dict(total_count=len(jobs), jobs=jobs)))
         return {job["name"]: job["id"] for job in jobs}
 
@@ -245,6 +248,55 @@ sys.exit(main())
         self.publish(substituted=True)
         self.resolve(FIXTURE_HOSTED="true", FIXTURE_NAMED="true", code=22)
 
+    def test_retained_receipt_names_the_verified_rid_upload(self):
+        job = self.publish()[f"Build: native-{RID}"]
+        artifact = job + 100
+        receipt = self.temp / "qualification.json"
+        path = self.resolve("--physics-qualification", str(receipt), FIXTURE_HOSTED="true")
+        qualification = json.loads(receipt.read_text())
+        self.assertEqual(qualification["sha256"], sha256(path / LIBRARIES[RID]))
+        self.assertEqual(qualification["producer"], dict(
+            repository="APKiwiOrg/KhaozEngine", workflow="product-ci.yml", run=42, attempt=1,
+            job=job, artifact=artifact, archive_sha256=sha256(self.hosted / f"actions_artifacts_{artifact}_zip"),
+        ))
+
+    def test_independent_job_failure_keeps_a_green_product_aggregate_eligible(self):
+        self.publish(conclusion="failure")
+        path = self.resolve(FIXTURE_HOSTED="true")
+        self.assertEqual(sha256(path / LIBRARIES[RID]), sha256(self.stage / library_path(RID)))
+
+    def test_failed_or_missing_product_aggregate_disqualifies_the_producer(self):
+        for aggregate in ("failure", None):
+            with self.subTest(aggregate=aggregate):
+                self.publish(aggregate=aggregate)
+                self.resolve(FIXTURE_HOSTED="true", code=22)
+
+    def test_partial_retry_uses_only_the_same_runs_latest_rid_producer(self):
+        job_id = self.publish()[f"Build: native-{RID}"]
+        original = json.loads((self.hosted / "actions_runs_42_attempts_1").read_text())
+        retry = {**original, "run_attempt": 2, "event": "pull_request", "status": "in_progress"}
+        (self.hosted / "actions_runs_42_attempts_2").write_text(json.dumps(retry))
+        event = self.temp / "event.json"
+        event.write_text(json.dumps({"pull_request": {"head": {"sha": self.commit}}}))
+        job = dict(id=job_id + 1, run_id=42, run_attempt=2, head_sha=self.commit,
+                   name=f"Build: native-{RID}", status="completed", conclusion="failure")
+        listing = self.hosted / "actions_runs_42_attempts_2_jobs?per_page=100"
+        for case, jobs, status in (
+            ("inherited", [], 0),
+            ("replacement failed", [job], 21),
+            ("foreign run", [{**job, "run_id": 43, "conclusion": "success"}], 21),
+        ):
+            with self.subTest(case=case):
+                listing.write_text(json.dumps(dict(total_count=len(jobs), jobs=jobs)))
+                stage = self.temp / case
+                receipt = stage.with_suffix(".json")
+                self.resolve("--current-physics-stage", str(stage), "--physics-qualification", str(receipt),
+                             GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="2", GITHUB_EVENT_PATH=str(event), code=status)
+                if status == 0:
+                    self.assertEqual(json.loads(receipt.read_text())["producer"]["attempt"], 1)
+                else:
+                    self.assertFalse(receipt.exists())
+
     def test_hosted_lookup_stops_after_persistent_transient_error(self):
         rid = "osx-arm64"
         job = self.publish()[f"Build: native-{rid}"]
@@ -302,6 +354,7 @@ sys.exit(main())
         return output
 
     def test_legacy_full_lookup_can_still_use_named_artifacts(self):
+        self.publish()
         result = subprocess.run([sys.executable, "-B", "scripts/resolve-native-stage.py"], cwd=self.repo,
                                 env={**self.env, "FIXTURE_HOSTED": "true", "FIXTURE_NAMED": "true"},
                                 capture_output=True, text=True)

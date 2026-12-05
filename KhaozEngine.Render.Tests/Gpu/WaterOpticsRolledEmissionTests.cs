@@ -11,6 +11,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
+using SpirvLoop = KhaozEngine.Tests.Gpu.WaterOpticsStreamedEmissionContract.SpirvLoop;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -23,12 +24,13 @@ public sealed class WaterOpticsRolledEmissionTests
     {
         var program = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For("KhaozEngine.Render3D")).Get(id);
         uint[] expectedBounds = [2, 3, 4, 6, 6, 6, 18, 23, 27, 32];
-        Assert.Equal(expectedBounds, SpirvRetainedBounds(program.Fragment.Spirv.Span, id));
+        var loops = SpirvRetainedLoops(program.Fragment.Spirv.Span, id);
+        Assert.Equal(expectedBounds, loops.Select(loop => loop.Bound).Order());
+        WaterOpticsStreamedEmissionContract.VerifyBundled(program.Fragment.Spirv.Span, loops);
         string hlsl = program.Fragment.Hlsl;
         Loop[] retained = HlslLoops(hlsl).Where(loop => loop.Retained).ToArray();
         Assert.Equal(expectedBounds.Select(bound => (int?)bound), retained.Select(loop => loop.Bound).Order());
-        Assert.DoesNotMatch(@"\buint\s+\w+\[(16|18)[LUlu]*\]", hlsl);
-        Assert.DoesNotMatch(@"\buint\s+\w+\[(16|18)[LUlu]*\]", program.Fragment.Msl);
+        AssertBundledOpticsVectorAccess(hlsl);
 
         Loop interpolation = Assert.Single(retained, loop => loop.Bound == 23);
         Loop quotient = Assert.Single(retained, loop => loop.Bound == 27);
@@ -36,17 +38,57 @@ public sealed class WaterOpticsRolledEmissionTests
         Assert.Matches(@"\buint\s+opticsDiv_\w*\([^{}]*\)\s*\{[\s\S]*?\[loop\]\s*for\(;;\)\s*\{\s*if\s*\(\w+\s*<\s*27L\)",
             hlsl[..quotient.End]);
         string msl = program.Fragment.Msl;
+        AssertBundledOpticsVectorAccess(msl);
         Assert.Matches(@"\buint\s+opticsDiv_\w*\([^{}]*\)\s*\{[\s\S]*?for\(;;\)\s*\{\s*if\s*\(\w+\s*<\s*int\(27\)\)", msl);
         Loop mslInterpolation = Assert.Single(HlslLoops(msl), loop => loop.Bound == 23);
         Assert.Matches(@"\bopticsDiv_\w*\(", msl[mslInterpolation.Start..mslInterpolation.End]);
     }
 
-    static uint[] SpirvRetainedBounds(ReadOnlySpan<byte> code, string label)
+    static void AssertBundledOpticsVectorAccess(string source)
+    {
+        string text = Regex.Replace(source, @"\bint\((\d+)\)|(\d+)[LUlu]+\b", "$1$2");
+        Assert.DoesNotMatch(@"\buint\s+\w+\s*\[\s*(16|18)\s*\]|\barray\s*<\s*uint\s*,\s*(16|18)\s*>", text);
+
+        Loop[] loops = HlslLoops(text);
+        var origin = Assert.Single(loops, loop => loop.Bound == 2 &&
+            text[loop.Start..loop.End].Contains("opticsAdd_", StringComparison.Ordinal));
+        string body = text[origin.Start..origin.End];
+        Assert.DoesNotMatch(@"\b\w+\s*\[\s*(?!\s*[01]\s*\])", body);
+        Match writes = Assert.Single(Regex.Matches(body, """
+            (?x)if\s*\(\s*(?<axisZero>\w+)\s*\)\s*\{\s*
+                (?<origin>localBits_\w+)(?:\[0\]|\.x)\s*=\s*(?<result>\w+)\s*;\s*
+            \}\s*else\s*\{\s*\k<origin>(?:\[1\]|\.y)\s*=\s*\k<result>\s*;\s*\}
+            """));
+        string axis = Assert.Single(Regex.Matches(body, @"\bif\s*\(\s*(\w+)\s*<\s*2\s*\)")).Groups[1].Value;
+        Assert.Matches($@"\bbool\s+{Regex.Escape(writes.Groups["axisZero"].Value)}\s*=\s*{Regex.Escape(axis)}\s*==\s*0;", body);
+        Assert.Matches(@"\bwaterRelative_\w+\.x\b[\s\S]*\bwaterRelative_\w+\.z\b", body);
+        Assert.Matches(@"\brectangle_\w+\.x\b[\s\S]*\brectangle_\w+\.y\b", body);
+
+        Match bank = Assert.Single(Regex.Matches(text,
+            @"\b(?:uint4\s+(?<name>\w+)\s*\[6\]|array\s*<\s*uint4\s*,\s*6\s*>\s+(?<name>\w+))\s*;"));
+        string productBank = Regex.Escape(bank.Groups["name"].Value);
+        string bankBody = text.Remove(bank.Index, bank.Length);
+        Assert.DoesNotMatch($@"\b{productBank}\b(?!\s*\[)", bankBody);
+        Assert.Single(Regex.Matches(bankBody, $@"\b{productBank}\s*\[\w+\]\s*=\s*uint4\("));
+
+        var scan = Assert.Single(loops, loop => loop.Bound == 18);
+        var contribution = Assert.Single(loops, loop => loop.Bound == 6 && loop.Start > scan.Start && loop.End < scan.End);
+        string visits = text[contribution.Start..contribution.End];
+        Match record = Assert.Single(Regex.Matches(visits,
+            $@"\buint4\s+(?<name>\w+)\s*=\s*{productBank}\[(?<term>\w+)\];"));
+        string product = Regex.Escape(record.Groups["name"].Value);
+        Assert.Equal(new[] { "x", "y", "z" }, Regex.Matches(visits, $@"\b{product}\.([xyz])\b")
+            .Select(match => match.Groups[1].Value).Order(StringComparer.Ordinal));
+        Assert.DoesNotMatch($@"\b{product}\s*\[|\b{productBank}\[[^\]]+\]\s*\[", visits);
+        Assert.Matches($@"\b{productBank}\[{Regex.Escape(record.Groups["term"].Value)}\]\.w\b", visits);
+    }
+
+    static SpirvLoop[] SpirvRetainedLoops(ReadOnlySpan<byte> code, string label)
     {
         const uint DontUnroll = 2;
         const SpirvOpcode unsignedLessThan = (SpirvOpcode)176;
         var constants = new Dictionary<uint, uint>();
-        var comparisons = new Dictionary<uint, uint>();
+        var comparisons = new Dictionary<uint, (uint Counter, uint Bound)>();
         var branches = new Dictionary<uint, uint>();
         var conditions = new Dictionary<uint, (uint Test, uint Exit)>();
         var loops = new Dictionary<uint, uint>();
@@ -68,7 +110,7 @@ public sealed class WaterOpticsRolledEmissionTests
                     constants.Add(words[2], words[3]);
                     break;
                 case unsignedLessThan or SpirvOpcode.SLessThan:
-                    comparisons.Add(words[2], words[4]);
+                    comparisons.Add(words[2], (words[3], words[4]));
                     break;
                 case SpirvOpcode.Label:
                     block = words[1];
@@ -92,8 +134,9 @@ public sealed class WaterOpticsRolledEmissionTests
         {
             var guard = conditions[FollowBranches(loop.Key)];
             Assert.Equal(loop.Value, FollowBranches(guard.Exit, loop.Value));
-            return constants[comparisons[guard.Test]];
-        }).Order().ToArray();
+            var (counter, bound) = comparisons[guard.Test];
+            return new SpirvLoop(constants[bound], loop.Key, loop.Value, counter);
+        }).ToArray();
 
         uint FollowBranches(uint blockId, uint stop = 0)
         {

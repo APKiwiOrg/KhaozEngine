@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal;
@@ -69,14 +70,83 @@ public sealed class AtmosphereRendererTests
 
         var vertexSlots = new SpirvStageLayout(program.Vertex.Spirv.Span).ActiveBindings();
         var fragmentSlots = new SpirvStageLayout(program.Fragment.Spirv.Span).ActiveBindings();
+        int[] active = Enumerable.Range(prefix, setLength - prefix)
+            .Where(slot => !waterSurface || slot is not (11 or 16)).ToArray();
         Assert.DoesNotContain(vertexSlots, slot => slot.Set == 0 && slot.Binding >= prefix);
-        Assert.Equal(Enumerable.Range(prefix, setLength - prefix)
-            .Where(slot => !waterSurface || slot is not (11 or 16)).Select(slot => (0u, (uint)slot)),
+        Assert.Equal(active.Select(slot => (0u, (uint)slot)),
             fragmentSlots.Where(slot => slot.Set == 0 && slot.Binding >= prefix));
 
-        var layouts = program.Bindings.GroupBy(b => b.Set).Select(set => new GpuResourceLayoutDescription(set.Select(b =>
-            new GpuResourceLayoutElement(b.Name, b.Kind, GpuShaderStages.Fragment)).ToArray())).ToArray();
-        MetalBundledProgram.Msl(program).Table.RequireLayoutShape(layouts, id);
+        var layout = ConsumerFrameLayout(id);
+        Assert.Equal(layout.Elements.Select(element => element.Kind), frame.Select(binding => binding.Kind));
+        Assert.All(layout.Elements.Skip(prefix), element => Assert.Equal(GpuShaderStages.Fragment, element.Stages));
+        AssertMetalSuffix(program, layout.Elements, prefix, active,
+            waterSurface ? ["Atmosphere", "AtmoSkyView", "AtmoSkySampler"] : ["Atmo", "SkyView", "SkySampler"]);
+    }
+
+    static GpuResourceLayoutDescription ConsumerFrameLayout(string id)
+    {
+        using var device = new FakeGpuDevice();
+        var factory = (FakeGpuResourceFactory)device.Factory;
+        if (id.StartsWith("water.", StringComparison.Ordinal))
+        {
+            using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+            if (id == "water.clipmap")
+            {
+                scene.Post.Water.GridMode = WaterGridMode.Clipmap;
+                scene.Begin();
+                scene.DrawWater(new WaterPlane(0, 0, 0, 5, look: new WaterLook { SwellAmplitude = .01f }));
+                scene.PrepareFrame(96, 64);
+            }
+            return FrameLayout(factory, id);
+        }
+
+        using var model = new ModelRenderer(device, ModelTargets.Base, 64, 1);
+        if (id == "foliage.opaque")
+        {
+            model.EnsurePreparedFoliagePipeline(opaqueMaterial: true);
+            return FrameLayout(factory, "foliage.prepared-opaque");
+        }
+        return FrameLayout(factory, id);
+
+        static GpuResourceLayoutDescription FrameLayout(FakeGpuResourceFactory factory, string programId)
+        {
+            var request = Assert.Single(factory.GraphicsPipelines,
+                candidate => candidate.Program is { Variant: "" } program && program.Id == programId);
+            return Assert.IsType<FakeResourceLayout>(request.Description.ResourceLayouts[0]).Description;
+        }
+    }
+
+    static void AssertMetalSuffix(GpuShaderProgram program, GpuResourceLayoutElement[] layout, int prefix,
+        int[] active, string[] atmosphereNames)
+    {
+        var table = MetalBundledProgram.Msl(program).Table;
+        var vertex = MetalArguments(program.Vertex, "vertex");
+        var fragment = MetalArguments(program.Fragment, "fragment");
+        for (int binding = prefix; binding < layout.Length; binding++)
+        {
+            var space = MetalIndexSpaces.For(layout[binding].Kind);
+            int rank = layout.Take(binding).Count(element => MetalIndexSpaces.For(element.Kind) == space);
+            Assert.True(table.TryGetIndex(0, binding, MetalShaderStage.Fragment, out var slot));
+            Assert.Equal(new MetalIndexTableEntry(space, rank), slot);
+
+            int suffix = binding - prefix;
+            string name = suffix < atmosphereNames.Length ? atmosphereNames[suffix] : layout[binding].Name;
+            Assert.DoesNotContain(vertex, argument => argument.Name == name);
+            if (active.Contains(binding))
+                Assert.Equal(new EmittedArgument(space.Word(), rank, name),
+                    Assert.Single(fragment, argument => argument.Name == name));
+            else
+                Assert.DoesNotContain(fragment, argument => argument.Name == name);
+        }
+
+        static EmittedArgument[] MetalArguments(GpuShaderStageCode stage, string keyword)
+        {
+            var entry = Regex.Match(stage.Msl,
+                $@"(?m)^[ \t]*(?:\[\[\s*{keyword}\s*\]\]|{keyword})\s+\w+\s+{Regex.Escape(stage.EntryPoint)}\s*\(");
+            Assert.True(entry.Success);
+            return MslEntryPointArguments.Parse(stage.Msl, entry.Value)
+                .Select(argument => argument with { Name = Regex.Replace(argument.Name, @"_\d+$", "") }).ToArray();
+        }
     }
 
     [Fact]
@@ -352,7 +422,8 @@ public sealed class AtmosphereRendererTests
         Assert.Equal(Enumerable.Range(0, count + 3).Select(i => (0u, (uint)i)),
             new SpirvStageLayout(program.Fragment.Spirv.Span).ActiveBindings());
         GpuShaderBindingCheck.RequireMatches(program, layouts);
-        MetalBundledProgram.Msl(program).Table.RequireLayoutShape(layouts, program.Id);
+        AssertMetalSuffix(program, layout, count, Enumerable.Range(count, 3).ToArray(),
+            ["Atmosphere", "AtmoSkyView", "AtmoSkySampler"]);
     }
 
     [Fact]

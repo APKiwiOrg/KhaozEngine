@@ -58,17 +58,30 @@ public sealed class WaterPipelineEmissionTests
 
         var columnDepth = Function(hlsl, "float waterColumnDepth_");
         const string modeLane = @"\.OpticsParams_\w+\.y\b";
-        Assert.Single(Regex.Matches(columnDepth, modeLane));
-        Assert.Matches(modeLane + @"\)\s*<\s*0\.5f", columnDepth);
-        Assert.Contains("isnan(", columnDepth);
-        Assert.Contains("isinf(", columnDepth);
-        Assert.Matches(@"\b(?<depth>\w+)\s*<\s*0\.0f[\s\S]*?\b\k<depth>\s*>=\s*1\.0f", columnDepth);
-        Assert.Matches(@"return\s+min\(max\([^;]*,\s*0\.0f\),\s*\w+\);", columnDepth);
-        Assert.Matches(@"return\s+max\([^;]*,\s*0\.0f\);", columnDepth);
+        AssertColumnDepthCap(columnDepth);
         Assert.DoesNotMatch(modeLane, hlsl.Replace(columnDepth, "", StringComparison.Ordinal));
 
         AssertTriangleUniformLayout(program.Vertex);
         AssertTriangleUniformLayout(program.Fragment);
+    }
+
+    static void AssertColumnDepthCap(string function)
+    {
+        Assert.Matches("""
+            (?x)^floatwaterColumnDepth_\w+\(float(?<raw>\w+),float(?<bed>\w+)\)\{
+                float(?<cap>\w+)=8\.0f\*\(3\.0f/\(\(
+                    (?<water>Water_\w+)\.(?<extinction>ColumnExtinction_\w+)\.x\+
+                    \k<water>\.\k<extinction>\.y\+\k<water>\.\k<extinction>\.z\)/3\.0f\)\);
+                bool(?<invalid>\w+);
+                if\(\(\k<water>\.OpticsParams_\w+\.y\)<0\.5f\)\{
+                    if\(isnan\(\k<raw>\)\)\{\k<invalid>=true;\}else\{\k<invalid>=isinf\(\k<raw>\);\}
+                    if\(\k<invalid>\)\{\k<invalid>=true;\}else\{\k<invalid>=\k<raw><0\.0f;\}
+                    if\(\k<invalid>\)\{\k<invalid>=true;\}else\{\k<invalid>=\k<raw>>=1\.0f;\}
+                \}else\{\k<invalid>=false;\}
+                if\(\k<invalid>\)\{returnmin\(max\(\k<bed>,0\.0f\),\k<cap>\);\}
+                returnmax\(\k<bed>,0\.0f\);
+            \}$
+            """, Regex.Replace(function, @"\s+", ""));
     }
 
     static void AssertTriangleUniformLayout(GpuShaderStageCode stage)
@@ -82,7 +95,8 @@ public sealed class WaterPipelineEmissionTests
             uint member = (uint)members[name];
             Assert.Equal((uint)Marshal.OffsetOf<WaterRenderer.WaterUbo>(name).ToInt32(), layout.MemberOffset(block, member));
             var shape = layout.MemberLayout(block, member, types[member], unwrapArray: arrayLength > 0);
-            Assert.Equal((32u, 4u, arrayLength), (shape.FloatBits, shape.Components, shape.ArrayLength));
+            Assert.Equal((32u, 4u, 1u, arrayLength, 0u),
+                (shape.FloatBits, shape.Components, shape.Columns, shape.ArrayLength, shape.MatrixStride));
             if (arrayLength > 0) Assert.Equal(16u, shape.ArrayStride);
         }
     }

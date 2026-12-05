@@ -189,6 +189,7 @@ public partial class SupportFootprintTests
                 if (observePasses) ContactAllocationDiagnostics.SetObserver(priorPhase);
                 SupportQueryDiagnostics.Exchange(prior);
             }
+            if (row == "below-band") CheckBoundedBelowBandRead(world, lease, request);
 
             void Install(PhysicsShape shape, Pose pose)
             {
@@ -197,6 +198,61 @@ public partial class SupportFootprintTests
             }
         }
         _output.WriteLine($"curved-work totals New={totals[0]} Sign={totals[1]} Split={totals[2]} Compile={totals[3]} RootCell={totals[4]} Refine={totals[5]} AdmissionCell={totals[6]} maximum={maximum} row={maximumRow}");
+    }
+
+    void CheckBoundedBelowBandRead(IPhysicsWorld world, IPhysicsQueryLease lease, SupportFootprintRequest request)
+    {
+        // Limits leave 32 events below the 1c86fe00b Release receipts in r312-final-Game.trx.
+        int limit = world is JoltPhysicsWorld ? 352 : 272;
+        var members = MemberSentinels(SupportFootprintResult.MaximumElements);
+        var expectedMembers = members.ToArray();
+        var joins = Enumerable.Repeat(73UL, members.Length * SupportFootprintResult.JoinWordsFor(members.Length)).ToArray();
+        var expectedJoins = joins.ToArray();
+        int curvedPasses = 0;
+        bool publishing = false;
+        var prior = ContactAllocationDiagnostics.Exchange((phase, entering) =>
+        {
+            if (!entering) return;
+            if (phase == ContactAllocationPhase.SupportCurved) curvedPasses++;
+            if (phase == ContactAllocationPhase.SupportJoins) publishing = true;
+        });
+
+        SupportFootprintResult result;
+        SupportCurvedWorkObservation work;
+        try
+        {
+            if (world is JoltPhysicsWorld jolt)
+            {
+                var loan = new JoltPhysicsWorld.FootprintLoanIdentity(limit);
+                result = jolt.QueryFootprintWithWorkspaceForTests(null, lease, request, members, joins,
+                    QueryFilter.StaticsOnly, loan, out var completed);
+                work = completed.CurvedWork;
+            }
+            else
+            {
+                var bepu = Assert.IsType<BepuPhysicsWorld>(world);
+                var scratch = Assert.Single(ConcurrentReadGateTests.Gate(bepu).ScratchPool.Constructed());
+                var previous = scratch.Footprints.Idle;
+                var bounded = new SupportFootprintCollector(limit);
+                scratch.Footprints.Idle = bounded;
+                try { result = bepu.QuerySupportFootprint(lease, request, members, joins, QueryFilter.StaticsOnly); }
+                finally { scratch.Footprints.Idle = previous; }
+                work = bounded.CurvedWork;
+            }
+        }
+        finally { ContactAllocationDiagnostics.SetObserver(prior); }
+
+        _output.WriteLine($"below-band bounded passes={curvedPasses} publishing={publishing} status={result.Status} {work}");
+        Assert.Equal(2, curvedPasses);
+        Assert.Equal(CapsuleFeatureStatus.Unsupported, result.Status);
+        Assert.False(publishing);
+        Assert.Equal(SupportCurvedWorkFailure.WorkLimit, work.Failure);
+        Assert.Equal(limit, work.Limit);
+        Assert.Equal(limit, work.Consumed);
+        Assert.Equal(0, result.Members);
+        Assert.Equal(0, result.Witnesses);
+        Assert.Equal(expectedMembers, members);
+        Assert.Equal(expectedJoins, joins);
     }
 
     [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]

@@ -28,6 +28,9 @@ class device final : public gpu::backend_device {
     gpu::backend_kind backend() const noexcept override { return gpu::backend_kind::metal; }
     gpu::legacy_backend legacy_route() const noexcept override { return gpu::legacy_backend::metal_native; }
     void require_call(khaoz_gpu_handle owner) override;
+    gpu::resolve_textures inspect_resolve(gpu::resolve_recording recording,
+                                          const khaoz_gpu_texture_resolve_desc& request) override;
+    void resolve(gpu::resolve_recording recording, const khaoz_gpu_texture_resolve_desc& request) override;
     khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner) override;
 
     khaoz_gpu_handle create_shader_program(khaoz_gpu_handle owner, khaoz_gpu_kind kind,
@@ -54,21 +57,28 @@ class device final : public gpu::backend_device {
     void wait_for(const std::shared_ptr<submission>& item) const;
     bool drain(const wait_budget& budget);
     void submit(command_list& list, khaoz_gpu_handle owner, std::span<const khaoz_gpu_handle> fence_ids);
+    void queue_texture_upload(khaoz_gpu_handle id, std::shared_ptr<texture> target,
+                              const khaoz_gpu_texture_region& region, MTL::Buffer& upload, uint64_t pitch);
+    void flush_texture_setup();
     void write(const buffer_use& use, const void* data);
     void write_all(khaoz_gpu_handle owner, const buffer_use& use, const void* data);
     void unmap_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle id);
     void release_child(khaoz_gpu_handle owner, khaoz_gpu_handle id);
 
   private:
+    friend class texture_setup_test_access;
+
     class submission_turn {
       public:
-        explicit submission_turn(device& owner);
+        explicit submission_turn(device& owner, bool bounded = false);
+        explicit operator bool() const noexcept { return entered_; }
         ~submission_turn();
         submission_turn(const submission_turn&) = delete;
         submission_turn& operator=(const submission_turn&) = delete;
 
       private:
         device& owner_;
+        bool entered_{};
     };
 
     struct uniform_patch {
@@ -77,6 +87,9 @@ class device final : public gpu::backend_device {
     };
 
     using submissions = std::list<std::shared_ptr<submission>>;
+    void flush_setup_under_turn();
+    void commit(command_list& list, std::span<const khaoz_gpu_handle> fence_ids,
+                std::span<const std::shared_ptr<fence>> fences);
     void retire_completed(submissions& retired) noexcept;
     void apply_patches(uint32_t segment, std::list<uniform_patch>& applied);
 
@@ -97,6 +110,9 @@ class device final : public gpu::backend_device {
     std::condition_variable publication_changed_;
     bool submitting_{};
     submissions pending_;
+    command_list setup_;
+    uint64_t setup_bytes_{};
+    std::atomic_bool setup_pending_{};
     uint64_t submitted_{};
     uint64_t completed_{};
     uint32_t next_segment_{1 % frames_in_flight_};

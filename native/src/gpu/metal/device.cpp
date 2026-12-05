@@ -55,7 +55,7 @@ void device::open(const khaoz_gpu_device_desc& request) {
     info_.legacy.max_color_attachments = color_attachment_limit;
     info_.legacy.max_render_texture_dimension = texture_extent_limit;
     info_.max_fragment_storage_buffers = buffer_argument_limit;
-    info_.sample_count_mask = device_->supportsTextureSampleCount(1) ? 1u : 0u;
+    info_.sample_count_mask = sample_count_mask(*device_.get());
     uniform_alignment_ =
         static_cast<uint32_t>(device_->minimumLinearTextureAlignmentForPixelFormat(MTL::PixelFormatBGRA8Unorm));
     if (uniform_alignment_ == 0)
@@ -121,6 +121,7 @@ void device::close(khaoz_gpu_handle owner) {
     if (!activity_.close())
         return;
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    setup_.work.reset();
     for (const auto& item : pending_) {
         if (!wait_budget(infinite_wait).wait(*item->completion, route()))
             break;

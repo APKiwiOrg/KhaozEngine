@@ -24,11 +24,20 @@ argument. The missing argument has a [structured refusal](../KhaozEngine.Gpu/REA
 stage, Metal namespace and physical index. The recording captures the uniform segment, preserves draw order
 and keeps encoded resources alive through completion.
 
-It renders single-sample color and depth passes with load and store actions, vertex and index streams,
-instancing and scissor. The device-owned point and linear samplers wrap on all axes. Private 2D
-textures support sampling and mips. Full color-image copies into
-matching Shared staging textures support ordinary readback. Extended attachment shapes, fenced texture
-maps, other transfers, raw GLSL, compute, timestamps and pipeline diagnostics have typed refusals.
+It renders color and depth passes at the selected device's supported sample counts. A color resolve
+closes the active encoder and uses a standalone pass. A pending clear stays deferred until a draw,
+blit, framebuffer change or recording end. Preserving resolve stores the original samples for later draws.
+The device-owned point and linear samplers wrap on all axes.
+
+Private textures can be 2D images, arrays, cubes or cube arrays. Whole copies visit every mip and slice,
+and subresource copies use the selected mip and layer on each side. Shared staging keeps packed rows and
+mip offsets, including five bytes per texel for D32FloatS8UInt. Private texture uploads join the setup batch
+that commits before the consuming recording or an ordinary drain. A direct staging upload is visible to
+the next map without a GPU submission. A fenced read reserves the texture after its fence and the
+texture's outstanding uses complete. An ordinary write map waits for that staging texture's own last use.
+
+Raw GLSL, compute, timestamps and pipeline diagnostics have typed refusals. Combined depth and
+stencil transfers between a Private image and a staging buffer require a separate plane path.
 `MetalQueueException` identifies the refused command and carries the relevant fence, command-list
 capacity or driver error details.
 `MetalResourceUnsupportedException` derives from `NotSupportedException` and identifies

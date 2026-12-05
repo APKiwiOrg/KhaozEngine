@@ -21,6 +21,7 @@ struct graphics_pipeline {
     graphics_arguments arguments;
     std::vector<uint32_t> colors;
     std::optional<uint32_t> depth_format;
+    uint32_t samples;
     std::array<float, 4> blend{};
     MTL::PrimitiveType topology{};
     MTL::CullMode cull{};

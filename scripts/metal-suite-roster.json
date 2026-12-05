@@ -18,6 +18,9 @@
     "KhaozEngine.Tests.Gpu.GpuReadbackRingGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalConditionalTextureOrderGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalFoliagePipelineGpuTests.",
+    "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.",
+    "KhaozEngine.Tests.Gpu.PreservingResolveGoldenTests.",
+    "KhaozEngine.Tests.Gpu.StagingTextureAdmissionGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalResourceGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalResourceSetGpuTests.DisposingASet_ReleasesNothingItNamed",
     "KhaozEngine.Tests.Gpu.RecordTimeUniformRewriteGpuTests.",
@@ -48,6 +51,54 @@
     ]
   },
   "positive": [
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.GeneratingAMipChainFillsLevelOneAndTheSubresourceCopyReadsIt"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.AMultisampledTargetResolvesIntoItsSingleSampleDestination"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.AResolveIssuedWithThePassStillOpenStillReachesTheDestination"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.AWholeTextureCopyMovesEveryMipLevel"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.APrivateTextureUploadLandsAtItsNonZeroSubresourceAndOrigin"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.EveryTextureShapeRefusalCarriesItsReason"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.StagingAndPrivateCopiesKeepBothPackedRows"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.PreservingResolveGoldenTests.GoldenMsaaPreservingResolveSurvivesFurtherDrawingAndTheFinalResolve"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.StagingTextureAdmissionGpuTests.FencedReadRefusesAnOpenWriteMap"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.StagingTextureAdmissionGpuTests.WriteMapRefusesAnOpenFencedRead"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.FencedReadbackGpuTests.A_direct_staging_upload_is_visible_to_a_fenced_read"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.GpuReadbackRingGpuTests.Three_slots_cycle_through_six_frames_without_a_device_wait"
+    ],
     [
       "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.SparseMsaaFallbackGpuTests.RequestedTwoSampleModeResolvesToASupportedCountAndRendersVisibleGeometry"
@@ -144,6 +195,54 @@
       ]
     ],
     "render-2": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.GeneratingAMipChainFillsLevelOneAndTheSubresourceCopyReadsIt"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.AMultisampledTargetResolvesIntoItsSingleSampleDestination"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.AResolveIssuedWithThePassStillOpenStillReachesTheDestination"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.AWholeTextureCopyMovesEveryMipLevel"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.APrivateTextureUploadLandsAtItsNonZeroSubresourceAndOrigin"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.EveryTextureShapeRefusalCarriesItsReason"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.StagingAndPrivateCopiesKeepBothPackedRows"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.PreservingResolveGoldenTests.GoldenMsaaPreservingResolveSurvivesFurtherDrawingAndTheFinalResolve"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.StagingTextureAdmissionGpuTests.FencedReadRefusesAnOpenWriteMap"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.StagingTextureAdmissionGpuTests.WriteMapRefusesAnOpenFencedRead"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.FencedReadbackGpuTests.A_direct_staging_upload_is_visible_to_a_fenced_read"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.GpuReadbackRingGpuTests.Three_slots_cycle_through_six_frames_without_a_device_wait"
+      ],
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_later_begin_can_submit_first_and_a_reused_fence_covers_the_new_copy"
@@ -486,8 +585,7 @@
       "(detail: Fine)"
     ],
     "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand": [
-      "(command: \"MapForRead\", reason: TextureTransferNotImplemented)",
-      "(command: \"CreateTexture\", reason: TextureTransferNotImplemented)",
+      "(command: \"CreateTexture\", reason: ComputeNotImplemented)",
       "(command: \"CreateShadersFromSpirv\", reason: GraphicsShaderNotImplemented)",
       "(command: \"CreateComputeShaderFromSpirv\", reason: ComputeNotImplemented)",
       "(command: \"ResizeSwapchain\", reason: PresentationNotImplemented)"

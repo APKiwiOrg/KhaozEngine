@@ -147,6 +147,9 @@ internal sealed unsafe partial class CppMetalCommands
                 { Command = command };
             case KHAOZ_GPU_REASON_COLOR_ATTACHMENT_INDEX:
                 throw new ArgumentOutOfRangeException("index", refusal.invalid_value, message);
+            case KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER when refusal.binding == uint.MaxValue - 2:
+                throw new GpuBoundFramebufferException(GpuBoundFramebufferRefusal.PipelineOutputsIncompatible, message)
+                { Command = command };
             case KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER:
                 bool count = refusal.binding == uint.MaxValue - 1;
                 throw new GpuBoundFramebufferException(GpuBoundFramebufferRefusal.PipelineOutputsIncompatible, message)

@@ -22150,6 +22150,12 @@ it does NOT force out a pass that collected clears and saw no draw, so clearing 
 nothing drawn resolves its pre-clear contents. Both reproduce the deleted Veldrid Metal backend's behaviour rather
 than smoothing it, and the package README carries the whole of it.
 
+For a preserving resolve, pass `preserveSource: true` when subsequent draws need the multisampled
+contents. The headless C++ Metal candidate uses the same standalone color resolve. Its staging texture
+maps expose packed mip-zero rows. Call `IGpuFencedReadback.MapForRead` with a completion fence covering
+the staging copy, then call `Unmap` when CPU access ends. Device-level Private image uploads are ordered
+with the next submission or idle drain.
+
 **A resource-set bind RECORDS and the next draw emits it**, which is worth knowing only because of what it
 means for a per-draw dynamic offset. Re-binding the same set with the same offset costs nothing at all, so a
 renderer that binds its sets on every draw pays for the first one and nothing after it. Moving only the offset

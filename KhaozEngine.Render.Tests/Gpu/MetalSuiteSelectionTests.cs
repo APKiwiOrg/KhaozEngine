@@ -63,11 +63,9 @@ public sealed class MetalSuiteSelectionTests
         Assert.True(device.Capabilities.SupportsShadowMaps);
         var native = Assert.IsType<CppMetalDevice>(device);
         Assert.True(native.ReportedColorAttachments > 0);
-        Assert.Equal(1u, native.ReportedSampleMask);
         Assert.Equal(native.ReportedColorAttachments, (uint)device.Capabilities.MaxColorAttachments);
-        Assert.Equal(GpuSampleCounts.One, device.Capabilities.SupportedMsaaSampleCounts);
-        Assert.Equal(1, device.Capabilities.MaxMsaaSampleCount);
-        Assert.Equal(1, device.Capabilities.HighestSupportedMsaaSampleCountAtMost(4));
+        Assert.Equal(native.ReportedSampleMask, (uint)device.Capabilities.SupportedMsaaSampleCounts);
+        Assert.Equal(4, device.Capabilities.HighestSupportedMsaaSampleCountAtMost(4));
         Assert.True(device.Capabilities.SupportsMsaaSampleCount(1));
         Assert.True(device.Capabilities.MaxRenderTexture2DDimension > 0);
         Assert.True(device.Capabilities.MaxFragmentStorageBuffers >= 3);

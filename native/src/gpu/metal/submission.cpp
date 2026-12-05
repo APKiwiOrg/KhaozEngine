@@ -4,13 +4,21 @@
 
 namespace khaoz::metal {
 
-device::submission_turn::submission_turn(device& owner) : owner_(owner) {
-    std::unique_lock lock(owner_.state_);
-    owner_.submit_available_.wait(lock, [&] { return !owner_.submitting_; });
-    owner_.submitting_ = true;
+device::submission_turn::submission_turn(device& owner, bool bounded) : owner_(owner) {
+    std::unique_lock lock(owner_.state_, std::defer_lock);
+    if (bounded) {
+        if (!lock.try_lock() || owner_.submitting_)
+            return;
+    } else {
+        lock.lock();
+        owner_.submit_available_.wait(lock, [&] { return !owner_.submitting_; });
+    }
+    entered_ = owner_.submitting_ = true;
 }
 
 device::submission_turn::~submission_turn() {
+    if (!entered_)
+        return;
     {
         std::lock_guard lock(owner_.state_);
         owner_.submitting_ = false;
@@ -40,9 +48,16 @@ void device::submit(command_list& list, khaoz_gpu_handle owner, std::span<const 
         fences.push_back(gpu::registry().get<fence>(owner, id, KHAOZ_GPU_KIND_FENCE));
 
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    const submission_turn turn(*this);
+    if (!route().lost())
+        flush_setup_under_turn();
+    commit(list, fence_ids, fences);
+}
+
+void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_ids,
+                    std::span<const std::shared_ptr<fence>> fences) {
     std::unique_ptr<recording> work;
     submissions retired;
-    const submission_turn turn(*this);
     if (route().lost()) {
         work = std::move(list.work);
         return;
@@ -116,7 +131,7 @@ void device::submit(command_list& list, khaoz_gpu_handle owner, std::span<const 
 
 bool device::drain(const wait_budget& budget) {
     std::vector<std::shared_ptr<submission>> prefix;
-    {
+    while (true) {
         std::unique_lock lock(state_, std::defer_lock);
         if (budget.bounded()) {
             if (!lock.try_lock() || submitting_)
@@ -126,11 +141,20 @@ bool device::drain(const wait_budget& budget) {
             submit_available_.wait(lock, [&] { return !submitting_; });
         }
 
+        if (setup_pending_.load()) {
+            lock.unlock();
+            const submission_turn turn(*this, budget.bounded());
+            if (!turn)
+                return false;
+            flush_setup_under_turn();
+            continue;
+        }
         route().require_live();
         const auto through = completed_value();
         for (const auto& item : pending_)
             if (item->value > through)
                 prefix.push_back(item);
+        break;
     }
     for (const auto& item : prefix) {
         if (!budget.wait(*item->completion, route())) {

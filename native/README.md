@@ -212,7 +212,7 @@ creation. The family number is decimal. The diagnostic names are `MetalDeviceCla
 `MetalDeviceAppleFamily`. The strings
 are borrowed for each callback, and callback delivery happens outside the device registry lock.
 `khaoz_gpu_device_describe_v3` reports the adapter name, completion fences, sampler anisotropy,
-single-sample attachments, shadow maps and Metal color, extent and fragment storage-buffer limits.
+supported attachment sample counts, shadow maps and Metal color, extent and fragment storage-buffer limits.
 Command lists open fresh command buffers, record Shared-buffer copies and uploads, and commit in submission
 order. Recorded uniform uploads snapshot the caller's bytes and write the list's captured segment in command
 order. Aligned writes use a blit, and partial words use a private byte-copy kernel. Begin refuses when the
@@ -239,10 +239,17 @@ stage and namespace and use the list's captured uniform segment for buffer offse
 
 Color and depth targets open lazily. Clear-only passes flush before rebinding, blitting or ending
 the list. The render route draws vertices and both index widths, with stream offsets and instancing.
-Private single-sample 2D textures support uploads, mip generation and sampling. A whole color image
-can copy into a matching Shared staging texture for an ordinary read map. The ordinary map reserves
-its backing storage before draining.
-Extended attachment shapes, fenced texture maps, other texture transfers, compute, timestamps and
+Private images support array and cube slices, mips, sampling and color and depth attachments. A standalone
+multisample color resolve optionally stores the source samples. Whole and subresource copies use the
+named mips and slices and the tightly packed software pitches of Shared staging buffers. Combined depth
+and stencil uses packed staging layouts. A transfer between those staging layouts and a Private image
+requires separate native planes.
+
+Private image uploads accumulate in the device setup batch. A submission commits setup in front of
+its own work, and a drain includes setup in the completion prefix. Healthy teardown abandons setup
+that never committed and waits for the submitted prefix. Direct staging uploads write Shared memory.
+Ordinary maps reserve the staging allocation before waiting. Fenced maps use the supplied completion
+target and staging use history, and return a null pointer while either is pending. Compute, timestamps and
 pipeline diagnostics return typed refusals.
 The other RIDs report Metal unavailable. Legacy device creation selects Vulkan, and device-scoped
 operations route by the token's owner.

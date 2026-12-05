@@ -39,6 +39,7 @@ struct recording {
     std::shared_ptr<command_slot> slot;
     NS::SharedPtr<MTL::CommandBuffer> commands;
     std::vector<buffer_use> uses;
+    std::vector<std::shared_ptr<texture>> upload_targets;
     render_recording render;
     uint32_t segment{};
     bool tracks_segment{true};
@@ -52,7 +53,7 @@ struct command_list {
 };
 
 struct fence {
-    uint64_t target{};
+    std::atomic_uint64_t target{};
 };
 
 } // namespace khaoz::metal

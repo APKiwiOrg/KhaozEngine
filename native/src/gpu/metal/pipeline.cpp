@@ -111,8 +111,9 @@ NS::SharedPtr<MTL::VertexDescriptor> configure_vertices(std::vector<vertex_strea
 } // namespace
 
 graphics_pipeline::graphics_pipeline(MTL::Device& adapter, khaoz_gpu_handle owner,
-                                     const khaoz_gpu_graphics_pipeline_desc& desc) {
-    if (desc.sample_count != 1)
+                                     const khaoz_gpu_graphics_pipeline_desc& desc)
+    : samples(desc.sample_count) {
+    if (!valid_sample_count(adapter, samples))
         refuse_enum(KHAOZ_GPU_PIPELINE_FIELD_SAMPLE_COUNT, desc.sample_count);
     if (desc.color_count > color_attachment_limit || desc.layout_count > set_limit ||
         desc.vertex_binding_count > buffer_argument_limit || desc.vertex_attribute_count > 31)
@@ -134,6 +135,7 @@ graphics_pipeline::graphics_pipeline(MTL::Device& adapter, khaoz_gpu_handle owne
     std::ranges::copy(desc.blend_constant, blend.begin());
 
     const auto settings = NS::TransferPtr(MTL::RenderPipelineDescriptor::alloc()->init());
+    settings->setRasterSampleCount(samples);
     settings->setVertexFunction(program->stages[0]->function.get());
     settings->setFragmentFunction(program->stages[1]->function.get());
     settings->setInputPrimitiveTopology(topology_classes[desc.topology]);

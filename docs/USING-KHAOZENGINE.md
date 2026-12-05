@@ -22184,17 +22184,19 @@ native error data, and `NativeDiagnosticMissing` distinguishes a nil native erro
 retaining `Stage` and `ResourceKind`. Native descriptor or state creation failures use
 `ShaderValidationStateException`, preserving `InvalidOperationException` catches and carrying `NativeClass`.
 
-A Metal resource combination that the selected device cannot create raises
-`MetalResourceUnsupportedException`, derived from `NotSupportedException`.
+The headless C++ Metal candidate reports unsupported texture format and usage pairs and sampler border
+colors through `MetalResourceUnsupportedException`, derived from `NotSupportedException`.
 `Backend` identifies Metal. `MetalResourceUnsupportedRefusal.TextureFormatUsage` carries the
 requested `Format` and `Usage`. `SamplerBorderColor` carries the requested description in `Sampler`.
 
 The Objective-C Metal provider relies on macOS for compiled-library caching.
-`KE_METAL_MSL_CACHE` controls that provider's emission cache. The internal C++ candidate keeps a
-device-owned cache of compiled stages keyed by source, entry name, stage and effective compile
-options. The Objective-C emission cache stores the engine's
-own half of the work, GLSL to SPIR-V and then SPIR-V to MSL, which nothing else caches and which cost 3,443 ms
-across the shipped set of 42 programs when measured. One file per program lands under
+`KE_METAL_MSL_CACHE` controls that provider's emission cache. The internal C++ candidate draws with Slang
+v3 graphics programs and keeps a device-owned cache of compiled stages keyed by source, entry name,
+stage and effective compile options. It refuses compiled compute programs with
+`CompiledProgramsUnavailable`. See the [Metal package README](../KhaozEngine.Gpu.Metal/README.md)
+for its rendering and readback limits. The Objective-C emission cache stores the engine's GLSL to SPIR-V
+and SPIR-V to MSL work, which cost 3,443 ms across the shipped set of 42 programs when measured.
+One file per program lands under
 `<local-app-data>/KhaozEngine/metal-msl/<engine version>/`, keyed on the shader sources, the pinned compile
 options, the engine version, the `Silk.NET.Shaderc` and `Silk.NET.SPIRV.Cross` versions that emitted the MSL
 and the module version ids of the two engine assemblies that produce the payload, and holds every stage's

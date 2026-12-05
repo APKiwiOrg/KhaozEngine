@@ -549,7 +549,10 @@ What it owns today:
   carry a binding table, validated workgroup dimensions and the stored `PreciseMath` flag. Either inherited factory default throws
   `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`.
   Pipeline creation requires the program's bindings and the pipeline's layouts to match one to one, refused with
-  `BundleLayoutMismatch`. [docs/SHADERS.md](../docs/SHADERS.md) owns the authoring, build and loading rules.
+  `BundleLayoutMismatch`. Objective-C Metal loads both program kinds. The headless C++ Metal candidate
+  loads graphics programs and refuses compiled compute programs with `CompiledProgramsUnavailable`.
+  See the [Metal package README](../KhaozEngine.Gpu.Metal/README.md) for graphics and readback limits.
+  [docs/SHADERS.md](../docs/SHADERS.md) owns the authoring, build and loading rules.
 - **Runtime GLSL compilation is memoized across devices** (since 17.37.0,
   [#640](https://github.com/APKiwiOrg/KhaozEngine/issues/640)). `CreateShadersFromSpirv` and
   `CreateComputeShaderFromSpirv` use a process-wide memo in front of glslang, keyed by source, stage

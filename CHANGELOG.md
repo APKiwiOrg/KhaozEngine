@@ -9,12 +9,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 2026-12-04
 
 - The Metal package includes an internal headless C++ candidate backed by the exact-version
-  `KhaozEngine.Native` package. The candidate opens the default Apple device, renders bundled graphics
-  with reflected bindings, and passes the two-frame textured-mesh checker with ordinary staging readback.
+  `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3
+  bundles with reflected bindings, and passes the two-frame textured-mesh checker with ordinary staging readback.
   Game and tool registration continues to select Objective-C Metal.
 - Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
-
 - Vulkan D32S8 uploads and staging maps use the depth plane's four-byte texel stride, so multirow
   depth transfers agree with the mapped row pitch and the 32-bit staging limit counts four bytes per texel. [#2028](https://github.com/APKiwiOrg/KhaozEngine/issues/2028)
 - Vulkan enables cube-array sampling when the adapter supports it. Unsupported adapters refuse the texture
@@ -58,8 +57,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
 - Headless frame loops on the opt-in C++ Vulkan candidate retire completed work at `Present()`
   and report device loss found there through `Diagnostics.IsDeviceLost`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
-- The headless C++ Vulkan candidate exposes all nine device counter readings. Native ABI 16 adds a
-  lock-free snapshot of drains, uniform-ring stalls and deferred uniform writes. The three swapchain
+- The headless C++ Vulkan candidate exposes all nine device counter readings. A lock-free snapshot
+  supplies the drain, uniform-ring stall and deferred uniform write readings. The three swapchain
   readings are zero in headless mode. [Native package](native/README.md#gpu-domain)
 - Image decoding uses the native stb_image decoder by default on those four RIDs.
   `KE_RUNTIME_IMAGE_CODEC=managed` selects StbImageSharp instead. A stale native library surfaces as a
@@ -234,9 +233,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Shader bundles now require format v3 with typed graphics and compute entries. Rebuild assemblies
   that embed v1 or v2. Compute entries carry validated workgroup dimensions and expose their arithmetic
   policy as `GpuComputeProgram.PreciseMath`. For precise compute, managed Vulkan requires float controls,
-  Metal disables fast math and Direct3D 11 enables IEEE strictness. Managed Vulkan without float controls
-  reports `GpuShaderPolicyUnsupportedException` with stage `Compute` and reason `FloatControlsUnavailable`.
-  The opt-in C++ Vulkan candidate uses the same exception and stage with reason `PreciseMathUnavailable`.
+  Objective-C Metal disables fast math and Direct3D 11 enables IEEE strictness. Managed Vulkan without
+  float controls reports `GpuShaderPolicyUnsupportedException` with stage `Compute` and reason
+  `FloatControlsUnavailable`. The opt-in C++ Vulkan candidate uses the same exception and stage with
+  reason `PreciseMathUnavailable`. The headless C++ Metal candidate refuses compiled compute programs
+  with `CompiledProgramsUnavailable`.
   [Compute precision](docs/SHADERS.md#precise-compute-math)
 - Factories serving `SpriteBatch`, `GpuScaledCopy`, `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
   must implement or forward `CreateShaders(GpuShaderProgram)`. Factories serving the FFT ocean or equipment

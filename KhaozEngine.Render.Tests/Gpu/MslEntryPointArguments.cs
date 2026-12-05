@@ -21,6 +21,10 @@ namespace KhaozEngine.Tests.Gpu
         static readonly Regex ResourceAttribute = new(
             @"\[\s*\[\s*(?<space>buffer|texture|sampler)\s*\(\s*(?<index>[0-9]+)\s*\)\s*\]\s*\]");
 
+        // Counts any attribute group holding a binding, so a form the parser does not read fails the census.
+        static readonly Regex AnyResourceBinding = new(
+            @"\[\s*\[[^\]]*?\b(?:buffer|texture|sampler)\s*\(\s*[0-9]+\s*\)[^\]]*\]\s*\]");
+
         internal static EmittedArgument[] ParseBundled(GpuShaderStageCode code, string keyword)
         {
             string signature = $@"(?m)^\s*(?:\[\[\s*{keyword}\s*\]\]|{keyword})\s+\w+\s+{Regex.Escape(code.EntryPoint)}\s*\(";
@@ -28,7 +32,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(entryPoint.Success, $"Missing MSL {keyword} entry point {code.EntryPoint}.");
 
             var arguments = Parse(code.Msl, entryPoint.Value);
-            Assert.Equal(ResourceAttribute.Matches(code.Msl).Count, arguments.Count);
+            Assert.Equal(AnyResourceBinding.Matches(code.Msl).Count, arguments.Count);
             return arguments.Select(argument => argument with { Name = Regex.Replace(argument.Name, @"_\d+$", "") })
                 .OrderBy(argument => argument.Name, StringComparer.Ordinal).ToArray();
         }

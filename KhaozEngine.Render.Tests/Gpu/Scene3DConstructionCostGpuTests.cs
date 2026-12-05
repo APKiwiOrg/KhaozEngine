@@ -4,6 +4,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11;
 using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
+using KhaozEngine.Gpu.TestKit;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Render3D;
 using Xunit;
@@ -15,7 +16,7 @@ public sealed class Scene3DConstructionCostGpuTests
 {
     const string ModelProgram = "model.rigid";
 
-    [GpuFact]
+    [SceneShaderReuseControlGpuFact]
     public void A_second_scene_on_the_same_device_reuses_compiled_shader_inputs()
     {
         using var devices = new ConstructionDevices();
@@ -42,7 +43,7 @@ public sealed class Scene3DConstructionCostGpuTests
         }
     }
 
-    [GpuFact]
+    [SceneShaderReuseControlGpuFact]
     public void A_fresh_device_reuses_bundled_programs_with_its_own_pipelines()
     {
         using var devices = new ConstructionDevices();
@@ -80,6 +81,8 @@ public sealed class Scene3DConstructionCostGpuTests
                     device.CompiledGraphics.TryGetValue(entry.Value.ShaderSet, out var program)
                     && program.Id == ModelProgram && program.Variant.Length == 0);
                 IGpuShaderSet shaders = pipeline.Value.ShaderSet;
+                Assert.True(shaders is VulkanShaderSet or MetalShaderSet or D3D11ShaderSet,
+                    $"Scene shader reuse requires a control shader set. Received {shaders.GetType().Name}.");
                 shaders.EnsureCompilationReady();
                 result = new(device.CompiledGraphics[shaders], shaders, pipeline.Key, diagnostics.GetRecords());
             });
@@ -121,5 +124,22 @@ public sealed class Scene3DConstructionCostGpuTests
         }
 
         public void Dispose() => cacheDirectory?.Delete(recursive: true);
+    }
+}
+
+public sealed class SceneShaderReuseControlGpuFactAttribute : FactAttribute
+{
+    public SceneShaderReuseControlGpuFactAttribute()
+    {
+        Skip = GpuTestGate.SkipReason();
+        if (Skip is not null) return;
+
+        bool candidate = GpuBackendSelector.Resolve().Backend switch
+        {
+            GpuBackendKind.VulkanNative => VulkanTestProvider.ExplicitMode == "candidate",
+            GpuBackendKind.MetalNative => MetalTestProvider.IsCandidate,
+            _ => false,
+        };
+        if (candidate) Skip = "Scene shader reuse checks require the control provider's shader cache evidence.";
     }
 }

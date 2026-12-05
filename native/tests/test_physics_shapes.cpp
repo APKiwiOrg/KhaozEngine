@@ -521,9 +521,9 @@ ShapeOwners watch_shape(World& world, khaoz_token body_token) {
     return owners;
 }
 
-khaoz_status remove_shape(khaoz_token world, khaoz_token token, uint64_t logical_id) {
+khaoz_status remove_shape(khaoz_token world, const khaoz_installed_shape& installed, uint64_t logical_id) {
     const khaoz_operation operation{KHAOZ_OP_REMOVE_STATIC, 0, sizeof(khaoz_remove_static)};
-    const khaoz_remove_static payload{{token, 0, 0}, logical_id};
+    const khaoz_remove_static payload{{installed.body, 0, 0}, logical_id};
     khaoz_operation_result result{};
     const khaoz_batch_view batch{&operation, &payload, &result, 1, sizeof(payload), 1};
     khaoz_operation_error error{};
@@ -553,14 +553,14 @@ void check_shape_storage_release(const khaoz_shape_desc& shape, bool mesh) {
     auto old = watch_shape(*owner, first.body);
     CHECK(old.geometry.use_count() == 1);
 
-    REQUIRE(remove_shape(world.token, first.body, install.logical_id) == KHAOZ_OK);
+    REQUIRE(remove_shape(world.token, first, install.logical_id) == KHAOZ_OK);
     CHECK(shape_storage(*owner) == baseline);
     old.check_released();
 
     khaoz_counts counts{};
     CHECK(khaoz_physics_shape_geometry(world.token, first.shape, KHAOZ_GEOMETRY_MANIFEST, nullptr, 0, &counts) ==
           KHAOZ_ERROR_STALE_HANDLE);
-    CHECK(remove_shape(world.token, first.body, install.logical_id) == KHAOZ_ERROR_STALE_HANDLE);
+    CHECK(remove_shape(world.token, first, install.logical_id) == KHAOZ_ERROR_STALE_HANDLE);
     CHECK(shape_storage(*owner) == baseline);
 
     khaoz_installed_shape replacement{};
@@ -570,7 +570,7 @@ void check_shape_storage_release(const khaoz_shape_desc& shape, bool mesh) {
     auto current = watch_shape(*owner, replacement.body);
     CHECK(current.geometry.use_count() == 1);
 
-    REQUIRE(remove_shape(world.token, replacement.body, install.logical_id) == KHAOZ_OK);
+    REQUIRE(remove_shape(world.token, replacement, install.logical_id) == KHAOZ_OK);
     CHECK(shape_storage(*owner) == baseline);
     current.check_released();
 }

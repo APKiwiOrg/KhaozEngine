@@ -213,6 +213,7 @@ if(BUILD_TESTING)
             MetalStagingTextureExcludesMapsCopiesAndSubmission MetalFencedTextureMapsDeclineAnOccupiedGateAndResetTarget
             MetalTextureWriteMapDoesNotWaitForUnrelatedGpuWork MetalSetupDrainDoesNotWaitForTheStateGateDuringPublication
             MetalHeldTextureCopyProtectsOnlyItsStagingRows MetalSetupRetainsRevokedNativeTextureUntilRetirement
+            MetalSetupOnlyFlushRetiresThePreviousCompletedUpload
             MetalAbandonsPendingTextureSetupOnDeviceDisposal MetalPendingTextureUploadSurvivesLateResourceRelease)
             khaoz_add_doctest("gpu.Metal.${case}" 1
                 --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")

@@ -31,7 +31,8 @@ The device-owned point and linear samplers wrap on all axes.
 
 Private textures can be 2D images, arrays, cubes or cube arrays. Whole copies visit every mip and physical
 slice. A cube contributes six consecutive slices, and a cube readback can use a matching staging array.
-Private-to-Private copies require matching native pixel formats. Shared staging keeps packed rows and
+Private-to-Private copies require matching native pixel formats. Mixed Private and staging copies require
+equal packed bytes per texel. Shared staging keeps packed rows and
 mip offsets, including five bytes per texel for D32FloatS8UInt. Private texture uploads join the setup batch
 that commits before the consuming recording or an ordinary drain. A direct staging upload is visible to
 the next map without a GPU submission. A fenced read reserves the texture after its fence and the

@@ -73,6 +73,21 @@ khaoz_gpu_texture_region first_texel() {
     return region;
 }
 
+std::shared_ptr<completion_signal> observe_setup_completion(MTL::CommandBuffer& commands) {
+    auto completed = std::make_shared<completion_signal>();
+    commands.addCompletedHandler(^(MTL::CommandBuffer*) {
+      completed->signal();
+    });
+    return completed;
+}
+
+void require_setup_completed(MTL::CommandBuffer& commands, const completion_signal& completed) {
+    const auto timeout = std::chrono::duration_cast<std::chrono::nanoseconds>(schedule_guard).count();
+    REQUIRE(completed.wait(dispatch_time(DISPATCH_TIME_NOW, timeout)));
+    commands.waitUntilCompleted();
+    REQUIRE(commands.status() == MTL::CommandBufferStatusCompleted);
+}
+
 uint32_t first_word(const void* data) {
     uint32_t value{};
     std::memcpy(&value, data, sizeof(value));
@@ -268,9 +283,33 @@ TEST_SUITE("GpuMetal") {
         ok(khaoz_gpu_commands_end(device.owner, list, nullptr));
         ok(khaoz_gpu_submit(device.owner, list, &fence, 1, nullptr));
 
+        const auto backing = texture_for(device.owner, staging)->readback;
+        const auto held = [&] {
+            const std::lock_guard lock(candidate->state());
+            return candidate->conflicting_work({staging, backing, {0, backing->logical_size}});
+        }();
+        REQUIRE(held != nullptr);
+        auto finished_or_waiting = dispatch_semaphore_create(0);
+        completion_wait_test_access::observe(*held->completion, finished_or_waiting);
+
         khaoz_gpu_texture_mapping mapped{};
-        ok(khaoz_gpu_texture_try_map(device.owner, staging, fence, read_mode, &mapped, nullptr));
-        CHECK(mapped.data == nullptr);
+        auto pending_map = std::async(std::launch::async, [&] {
+            const auto status = khaoz_gpu_texture_try_map(device.owner, staging, fence, read_mode, &mapped, nullptr);
+            dispatch_semaphore_signal(finished_or_waiting);
+            return status;
+        });
+        const auto timeout = std::chrono::duration_cast<std::chrono::nanoseconds>(schedule_guard).count();
+        const bool awakened =
+            dispatch_semaphore_wait(finished_or_waiting, dispatch_time(DISPATCH_TIME_NOW, timeout)) == 0;
+        const bool returned_without_waiting = awakened && !completion_wait_test_access::was_observed(*held->completion);
+        if (!returned_without_waiting)
+            gate.release();
+        const auto map_status = pending_map.get();
+        completion_wait_test_access::observe(*held->completion, nullptr);
+        dispatch_release(finished_or_waiting);
+        REQUIRE(returned_without_waiting);
+        ok(map_status);
+        REQUIRE(mapped.data == nullptr);
         ok(khaoz_gpu_fence_reset(device.owner, fence, nullptr));
         gate.release();
         device.wait();
@@ -428,6 +467,7 @@ TEST_SUITE("GpuMetal") {
         ok(khaoz_gpu_texture_update(device.owner, target, &region, &pixel, sizeof(pixel), nullptr));
         auto setup_commands = texture_setup_test_access::pending_commands(*adapter);
         REQUIRE(setup_commands.get() != nullptr);
+        const auto setup_completed = observe_setup_completion(*setup_commands.get());
         ok(khaoz_gpu_resource_destroy(device.owner, target, nullptr));
         CHECK(native.live());
         CHECK_FALSE(explicit_owner.expired());
@@ -438,9 +478,47 @@ TEST_SUITE("GpuMetal") {
         CHECK_FALSE(explicit_owner.expired());
 
         gate.release();
-        setup_commands->waitUntilCompleted();
+        require_setup_completed(*setup_commands.get(), *setup_completed);
         setup_commands.reset();
         device.wait();
+        CHECK(explicit_owner.expired());
+        CHECK_FALSE(native.live());
+    }
+
+    TEST_CASE("MetalSetupOnlyFlushRetiresThePreviousCompletedUpload") {
+        const metal_fixture device;
+        const auto target = image(device, sampled_usage);
+        const auto next = image(device, sampled_usage);
+        const auto staging = image(device, staging_usage);
+        const auto adapter = device_for(device.owner);
+        const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+        const auto region = first_texel();
+        auto image_handle = texture_for(device.owner, target);
+        weak_texture native(*image_handle->image.get());
+        const std::weak_ptr<texture> explicit_owner = image_handle;
+        image_handle.reset();
+
+        ok(khaoz_gpu_texture_update(device.owner, target, &region, &pixel, sizeof(pixel), nullptr));
+        auto first_commands = texture_setup_test_access::pending_commands(*adapter);
+        REQUIRE(first_commands.get() != nullptr);
+        const auto first_completed = observe_setup_completion(*first_commands.get());
+        ok(khaoz_gpu_resource_destroy(device.owner, target, nullptr));
+        CHECK(native.live());
+
+        khaoz_gpu_texture_mapping mapped{};
+        ok(khaoz_gpu_texture_try_map(device.owner, staging, 0, write_mode, &mapped, nullptr));
+        REQUIRE(mapped.data != nullptr);
+        ok(khaoz_gpu_texture_unmap(device.owner, staging, nullptr));
+        require_setup_completed(*first_commands.get(), *first_completed);
+        first_commands.reset();
+
+        ok(khaoz_gpu_texture_update(device.owner, next, &region, &pixel, sizeof(pixel), nullptr));
+        const auto next_commands = texture_setup_test_access::pending_commands(*adapter);
+        REQUIRE(next_commands.get() != nullptr);
+        ok(khaoz_gpu_texture_try_map(device.owner, staging, 0, write_mode, &mapped, nullptr));
+        REQUIRE(mapped.data != nullptr);
+        ok(khaoz_gpu_texture_unmap(device.owner, staging, nullptr));
+        CHECK(next_commands->status() >= MTL::CommandBufferStatusCommitted);
         CHECK(explicit_owner.expired());
         CHECK_FALSE(native.live());
     }

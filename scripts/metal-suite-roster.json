@@ -73,6 +73,10 @@
     ],
     [
       "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalAttachmentParityGpuTests.MixedRegionCopiesRequireEqualPackedTexelWidths"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalAttachmentParityGpuTests.HeadlessPresentationKeepsVsyncWithoutCreatingADrawable"
     ],
     [
@@ -247,6 +251,10 @@
       ]
     ],
     "render-2": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalAttachmentParityGpuTests.MixedRegionCopiesRequireEqualPackedTexelWidths"
+      ],
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.MetalAttachmentParityGpuTests.HeadlessPresentationKeepsVsyncWithoutCreatingADrawable"

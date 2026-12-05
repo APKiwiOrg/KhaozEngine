@@ -105,7 +105,7 @@ class device final : public gpu::backend_device {
 
     using submissions = std::list<std::shared_ptr<submission>>;
     void flush_setup_under_turn();
-    setup_commit reserve_setup();
+    setup_commit reserve_setup(submissions& retired);
     void commit_setup(setup_commit setup);
     std::shared_ptr<submission> next_submission() const;
     bool schedule(recording& work, const std::shared_ptr<submission>& item);

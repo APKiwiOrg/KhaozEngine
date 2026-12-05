@@ -67,6 +67,48 @@ public sealed class MetalAttachmentParityGpuTests
         finally { device.Unmap(staging); }
     }
 
+    [GpuFact]
+    public void MixedRegionCopiesRequireEqualPackedTexelWidths()
+    {
+        if (Environment.GetEnvironmentVariable("KE_GRAPHICS_BACKEND") != "metal-native") return;
+        using IGpuDevice device = MetalTestProvider.CreateHeadless();
+        var factory = device.Factory;
+        const uint width = 4, height = 2;
+        const GpuPixelFormat rgba = GpuPixelFormat.R8G8B8A8UNorm;
+        const GpuPixelFormat bgra = GpuPixelFormat.B8G8R8A8UNorm;
+        const GpuPixelFormat r8 = GpuPixelFormat.R8UNorm;
+        var staging = GpuTextureDescription.Texture2D(width, height, rgba, GpuTextureUsage.Staging);
+        using var upload = factory.CreateTexture(staging);
+        using var readback = factory.CreateTexture(staging);
+        using var compatible = factory.CreateTexture(
+            GpuTextureDescription.Texture2D(width, height, bgra, GpuTextureUsage.Sampled));
+        using var incompatible = factory.CreateTexture(
+            GpuTextureDescription.Texture2D(width, height, r8, GpuTextureUsage.Sampled));
+        using var commands = factory.CreateCommandList();
+        byte[] expected = [44, 9, 182, 255, 80, 4, 16, 255, 21, 71, 70, 255, 61, 27, 93, 255,
+                           12, 17, 190, 255, 8, 49, 61, 255, 41, 73, 107, 255, 87, 11, 36, 255];
+        device.UpdateTexture(upload, expected, 0, 0, width, height);
+
+        commands.Begin();
+        RequirePackingRefusal(incompatible, readback);
+        RequirePackingRefusal(upload, incompatible);
+        commands.CopyTextureSubresource(upload, 0, 0, compatible, width, height);
+        commands.CopyTextureSubresource(compatible, 0, 0, readback, width, height);
+        commands.End();
+        device.Submit(commands);
+        AssertPackedReadback(device, readback, expected);
+
+        void RequirePackingRefusal(IGpuTexture source, IGpuTexture destination)
+        {
+            var refusal = Assert.Throws<GpuTextureTransferArgumentException>(
+                () => commands.CopyTextureSubresource(source, 0, 0, destination, width, height));
+            Assert.Equal(GpuTextureTransferRefusal.TextureShapeMismatch, refusal.Reason);
+            Assert.Equal("destination", refusal.ParamName);
+            Assert.Equal(source.Format, refusal.SourceFormat);
+            Assert.Equal(destination.Format, refusal.DestinationFormat);
+        }
+    }
+
     [GpuTheory]
     [InlineData(1u)]
     [InlineData(2u)]

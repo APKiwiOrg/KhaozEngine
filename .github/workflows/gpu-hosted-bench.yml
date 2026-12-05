@@ -215,12 +215,12 @@ jobs:
       KE_COVERAGE_PERF_LEG: ${{ matrix.leg }}
       DEVICE_REPORT: FullyQualifiedName~GpuCapabilitiesDiagTests.LiveDeviceReportsNameAndSamplerFeatures
     steps:
-      # A coverage dispatch checks out the authorization commit, whose single parent is the measured workload
-      # commit. Depth 2 makes that parent present. An empty unit keeps the default depth 1.
+      # The coverage authorization commit's parent is the measured workload revision.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
+          filter: blob:none
           ref: ${{ inputs.ref }}
-          fetch-depth: ${{ inputs.coverage-perf-unit != '' && 2 || 1 }}
 
       # The partner GPU images ship no PowerShell 7, which every coverage step uses. Measurement mode installs one
       # pinned release, checks its published SHA-256 and puts it first on PATH. Ordinary benches skip both steps.

@@ -196,18 +196,24 @@ partial run creates no new full-pass marker. Manual Product CI dispatch always r
 as described in Decision 7. The product tree marker has no role in releasing packages.
 The release test lane takes the host part from the full stage used for packing. A fresh hosted
 lookup binds the archives to the producing Product CI attempt's logged artifact IDs and digests.
-Before requesting producer evidence, hosted lookups drop runs whose package cannot carry the
-consumer's committed native tree. A push, schedule or dispatch run packages its head, so its head
-native tree must match. A pull request run packages GitHub's merge commit, which can carry a
-different native tree than its head when the base moved. It stays a candidate when its head tree
-matches or when a merge in the consumer's history from the run window merged that head and carries
-the wanted tree, as for the push that merges the pull request into main.
-Host-part lookups use the same binding. The separate water and Server jobs use the same resolver
-as the non-PR GPU, terrain format, physics rebase and navigation research jobs. Each resolver
-invocation reserves up to three minutes for retrying GitHub rate limits, server errors and dropped
-connections. Exhausting retries fails at the affected endpoint. A verified-stage miss gives the
-Product CI dispatch hint. The GPU, terrain and navigation PR jobs use their existing Bepu test
-paths.
+Before requesting producer evidence, hosted lookups filter by the consumer's committed native
+tree. Push, schedule and dispatch runs package their head, so that tree must match. A pull request
+run packages GitHub's merge into main. Its head tree, a recent local merge with that head as a
+parent, or the predicted merge with main's first-parent tip at run creation can qualify it as a
+candidate. An unavailable prediction keeps the producer evidence path. The logged checkout,
+producer attempt and upload digests still determine acceptance.
+
+Hosted consumers use a full, blobless checkout. A pull request head must appear in the checkout's
+ancestry or in a fetched repository branch, and reconciliation uses that history to predict the
+merge. Host-part lookups use the same binding. The separate water and Server jobs use the same
+resolver as the non-PR GPU, terrain format, physics rebase and navigation research jobs.
+
+Each resolver invocation reserves up to three minutes for retrying GitHub rate limits, server
+errors and dropped connections. For rate-limited 403 and 429 responses, the resolver honors
+`Retry-After` or the primary rate-limit reset when available. Without either, it waits at least a
+minute before retrying. A wait that exceeds the remaining budget fails immediately with exit 26
+and names the endpoint and wait. A verified-stage miss gives the Product CI dispatch hint. The GPU,
+terrain and navigation PR jobs use their existing Bepu test paths.
 
 ## Decision 6: cross-platform-gpu.yml touches paths only
 

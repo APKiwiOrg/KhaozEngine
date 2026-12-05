@@ -50,6 +50,9 @@ jobs:
       GITHUB_PACKAGES_PAT: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
@@ -153,6 +156,7 @@ jobs:
         # too but do not use the diff, and a missing base just falls the script back to a FULL run.
         with:
           fetch-depth: 0
+          filter: blob:none
       # The whole-tree convention guards, run unconditionally: every event, both paths, before the
       # dotnet setup below and outside ci-selective-test.sh's docs-only skip (a docs-only push is exactly
       # when the dash and prose guards matter most). They are seconds-fast text sweeps over tracked files,
@@ -352,6 +356,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
       - name: Decide whether the catalog is affected
         id: affected
         env:
@@ -546,6 +551,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
       - name: Decide whether the world store or commerce is affected
         id: affected
         env:

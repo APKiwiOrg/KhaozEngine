@@ -37,8 +37,8 @@ internal sealed class JoltStaticEvidence
 
     private PhysicsEvidenceStatus Collect(in AdmittedColliderLeaf leaf, in PhysicsAabb bounds, int limit, ref int work)
     {
-        var widened = Expand(bounds, leaf.AuthoredDriftMetres);
-        if (!widened.Intersects(leaf.Bounds)) return PhysicsEvidenceStatus.Complete;
+        if (!Touches(bounds, Point(leaf.Bounds.Lower), Point(leaf.Bounds.Upper), leaf.AuthoredDriftMetres))
+            return PhysicsEvidenceStatus.Complete;
         if (!PhysicsLeafGeometry.TryMap(leaf, out var map)) return PhysicsEvidenceStatus.Unsupported;
         var owner = new StaticHandle(leaf.LogicalBodyId);
         if (PhysicsLeafGeometry.TryCurved(leaf.Represented, out var curved, out float radius, out float half))
@@ -64,7 +64,7 @@ internal sealed class JoltStaticEvidence
                 for (int i = 0; i < 3; i++)
                     if (!PhysicsEvidenceGeometry.TryPoint(map, mesh.Vertices[mesh.Indices[face * 3 + i]], out points[i]))
                         return PhysicsEvidenceStatus.Unresolved;
-                if (!PhysicsEvidenceGeometry.Touches(points, widened.Lower, widened.Upper)) continue;
+                if (!Touches(bounds, points, leaf.AuthoredDriftMetres)) continue;
                 if (_pending.Count == limit) return PhysicsEvidenceStatus.CapacityExceeded;
                 int id = leaf.AuthoredFeatureIds.IsEmpty ? face : leaf.AuthoredFeatureIds[face];
                 _pending.Add(new(new(owner, leaf.LeafId, id, PhysicsEvidenceKind.Triangle, default, 0, 0)
@@ -96,6 +96,28 @@ internal sealed class JoltStaticEvidence
         }
         return PhysicsEvidenceStatus.Complete;
     }
+
+    private static PhysicsEvidencePoint Point(Vector3 point) => new(point.X, point.Y, point.Z);
+
+    private static bool Touches(in PhysicsAabb bounds, ReadOnlySpan<PhysicsEvidencePoint> points, float drift)
+    {
+        var minimum = points[0];
+        var maximum = points[0];
+        foreach (var point in points[1..])
+        {
+            minimum = new(Math.Min(minimum.X, point.X), Math.Min(minimum.Y, point.Y), Math.Min(minimum.Z, point.Z));
+            maximum = new(Math.Max(maximum.X, point.X), Math.Max(maximum.Y, point.Y), Math.Max(maximum.Z, point.Z));
+        }
+        return Touches(bounds, minimum, maximum, drift);
+    }
+
+    private static bool Touches(in PhysicsAabb bounds, PhysicsEvidencePoint minimum, PhysicsEvidencePoint maximum, float drift) =>
+        WithinGap(minimum.X, bounds.Upper.X, drift) && WithinGap(bounds.Lower.X, maximum.X, drift) &&
+        WithinGap(minimum.Y, bounds.Upper.Y, drift) && WithinGap(bounds.Lower.Y, maximum.Y, drift) &&
+        WithinGap(minimum.Z, bounds.Upper.Z, drift) && WithinGap(bounds.Lower.Z, maximum.Z, drift);
+
+    private static bool WithinGap(double lower, double upper, float drift) => lower <= upper ||
+        drift > 0 && BoundedGeometryArithmetic.CompareSquaredDistances([lower], [upper], [drift], [0d]) is not GeometrySign.Positive;
 
     internal static PhysicsAabb Expand(in PhysicsAabb bounds, float drift) => new(
         new(RoundDown((double)bounds.Lower.X - drift), RoundDown((double)bounds.Lower.Y - drift),

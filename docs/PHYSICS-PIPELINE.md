@@ -68,7 +68,8 @@ value is therefore compared against a proof interval widened by the audited erro
 against its own trees and preserves exact authored containment where its representation is exact.
 
 Static evidence publishes the authored-to-represented installation drift as `PhysicsEvidenceFace.AuthoredDriftMetres`.
-Its aperture includes possible authored boundary touches within that drift. The published coordinates still
+Its aperture includes possible authored boundary touches within that drift. Jolt rounds the broad search outward
+and filters represented triangle bounds using the leaf's audited gap. The published coordinates still
 describe the actual collider, and the represented-to-collider error keeps its independent meaning.
 
 Only the owning `JoltPhysicsWorld` can create its evidence publisher or read its live rows. Inside an

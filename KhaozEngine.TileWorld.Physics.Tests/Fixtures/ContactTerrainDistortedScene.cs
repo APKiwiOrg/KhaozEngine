@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
@@ -12,6 +13,7 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
 {
     internal static readonly MovementSupportKey Owner = new("probe-world", "authored-terrain");
     readonly MovementSurfaceFeature[] _authored;
+    readonly Dictionary<MovementSupportKey, int> _leafParts = [];
     readonly bool _joined;
     readonly bool _authoritative;
     readonly Func<int, int, bool>? _adjacency;
@@ -22,22 +24,40 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
     readonly IPhysicsStaticEvidence _evidence;
 
     internal ContactTerrainDistortedScene(MovementSurfaceFeature[] authored, Vector3[] represented, float drift,
-        bool joined = true, bool authoritative = false, bool originalInterfaceOnly = false, Func<int, int, bool>? adjacency = null)
+        bool joined = true, bool authoritative = false, bool originalInterfaceOnly = false, Func<int, int, bool>? adjacency = null,
+        Vector2? mismatchedAxis = null, float[]? leafDrifts = null)
     {
         _authored = authored;
         _joined = joined;
         _authoritative = authoritative;
         _adjacency = adjacency;
-        var mesh = new TriangleMeshShape(represented, Enumerable.Range(0, represented.Length).ToArray());
-        var handle = _world.AddStatic(mesh, Pose.Identity);
         var builder = OrdinaryMovementRegistration.CreateBuilder(Owner.WorldId, _world,
             new(new(-8, -8, -8), new(8, 8, 8), -8, 8))
-            .Add(handle, 0, authored.Length - 1, Owner, new(-2), new(2)).Exclude(handle)
-            .WithAnalyticSupport(originalInterfaceOnly ? new OriginalSource(this) : this);
+            .WithAnalyticSupport(originalInterfaceOnly ? new OriginalSource(this, mismatchedAxis) : this);
+        Dictionary<StaticHandle, float>? audits = null;
+        if (leafDrifts is null)
+        {
+            var mesh = new TriangleMeshShape(represented, Enumerable.Range(0, represented.Length).ToArray());
+            var handle = _world.AddStatic(mesh, Pose.Identity);
+            builder.Add(handle, 0, authored.Length - 1, Owner, new(-2), new(2)).Exclude(handle);
+        }
+        else
+        {
+            audits = [];
+            for (int i = 0; i < leafDrifts.Length; i++)
+            {
+                var mesh = new TriangleMeshShape(represented.AsSpan(3 * i, 3).ToArray(), [0, 1, 2]);
+                var handle = _world.AddStatic(mesh, Pose.Identity);
+                var owner = new MovementSupportKey(Owner.WorldId, $"leaf/{i}");
+                builder.Add(handle, 0, 0, owner, new(-2), new(2)).Exclude(handle);
+                _leafParts.Add(owner, i);
+                audits.Add(handle, leafDrifts[i]);
+            }
+        }
         OrdinaryMovementRegistration registration;
         using (var lease = ((IPhysicsQueryLeaseSource)_world).AcquireQueryReadLease()) registration = builder.Build(lease);
         _context = new(_height, _normal, _world, null, null, null, null, registration, null);
-        _evidence = new DriftEvidence((IPhysicsStaticEvidence)_world, drift);
+        _evidence = new DriftEvidence((IPhysicsStaticEvidence)_world, drift, audits);
     }
 
     internal static MovementSurfaceFeature Feature(int part, Vector3 a, Vector3 b, Vector3 c) =>
@@ -89,7 +109,8 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
     public MovementAvailability VisitCaptureCandidates(MovementSupportKey installedOwner, int feature,
         MovementAnalyticSupportCandidateVisitor visitor)
     {
-        if (installedOwner != Owner || (uint)feature >= _authored.Length) return MovementAvailability.Unresolved;
+        if (_leafParts.TryGetValue(installedOwner, out int part) && feature == 0) feature = part;
+        else if (installedOwner != Owner || (uint)feature >= _authored.Length) return MovementAvailability.Unresolved;
         if (_authoritative) return visitor(_authored[feature].Key) ? MovementAvailability.Known : MovementAvailability.CapacityExceeded;
         foreach (var authored in _authored)
             if (!visitor(authored.Key)) return MovementAvailability.CapacityExceeded;
@@ -98,12 +119,17 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
 
     public void Dispose() { _context.Dispose(); _world.Dispose(); }
 
-    private sealed class OriginalSource(IMovementAnalyticSupportSource source) : IMovementAnalyticSupportSource
+    private sealed class OriginalSource(IMovementAnalyticSupportSource source, Vector2? mismatchedAxis) : IMovementAnalyticSupportSource
     {
         public bool Matches(Func<float, float, float> height, Func<float, float, Vector3>? normal, OrdinaryGroundSpace space) =>
             source.Matches(height, normal, space);
 
-        public MovementAvailability Describe(Vector2 axis, out MovementSurfaceFeature feature) => source.Describe(axis, out feature);
+        public MovementAvailability Describe(Vector2 axis, out MovementSurfaceFeature feature)
+        {
+            var status = source.Describe(axis, out feature);
+            if (axis == mismatchedAxis) feature = feature with { A = feature.A + Vector3.UnitX };
+            return status;
+        }
 
         public MovementAvailability GetFeature(MovementSurfaceFeatureKey key, out MovementSurfaceFeature feature) =>
             source.GetFeature(key, out feature);
@@ -112,12 +138,26 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
             source.AreAdjacent(first, second);
     }
 
-    private sealed class DriftEvidence(IPhysicsStaticEvidence source, float drift) : IPhysicsStaticEvidence
+    private sealed class DriftEvidence(IPhysicsStaticEvidence source, float drift, Dictionary<StaticHandle, float>? leafDrifts) : IPhysicsStaticEvidence
     {
         public PhysicsEvidenceStatus CaptureStaticEvidence(IPhysicsQueryLease lease, Vector3 minimum, Vector3 maximum,
             int maximumFeatures, PhysicsEvidenceVisitor visitor)
         {
-            return source.CaptureStaticEvidence(lease, minimum, maximum, maximumFeatures, Visit);
+            if (leafDrifts is null)
+                return source.CaptureStaticEvidence(lease, minimum, maximum, maximumFeatures, Visit);
+            var margin = new Vector3(leafDrifts.Values.Max());
+            int admitted = 0;
+            return source.CaptureStaticEvidence(lease, minimum - margin, maximum + margin, int.MaxValue, Admit);
+
+            bool Admit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> vertices)
+            {
+                float audit = leafDrifts[face.Static];
+                var points = vertices.ToArray();
+                if (points.Max(p => p.X) < (double)minimum.X - audit || points.Min(p => p.X) > (double)maximum.X + audit ||
+                    points.Max(p => p.Z) < (double)minimum.Z - audit || points.Min(p => p.Z) > (double)maximum.Z + audit)
+                    return true;
+                return ++admitted <= maximumFeatures && visitor(face with { AuthoredDriftMetres = audit }, vertices);
+            }
 
             bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> vertices) =>
                 visitor(face with { AuthoredDriftMetres = drift }, vertices);

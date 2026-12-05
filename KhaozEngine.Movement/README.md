@@ -1631,14 +1631,19 @@ primitive identity without a fabricated plane or a slope-normal filter. Curved g
 still refuses certification conservatively, while an unrelated curved prop does not abort capture.
 Analytic faces retain both the installed mesh owner and the canonical field owner. Selected support must match
 the latter and the captured canonical feature geometry, while physical installation provenance remains intact.
-An analytic triangle authenticates through a unique vertex correspondence within the installation drift supplied by
-`IPhysicsStaticEvidence`. Zero drift requires exact equality. The evidence retains represented coordinates and
+With positive installation drift, an analytic triangle authenticates through a unique vertex correspondence
+within the bound supplied by `IPhysicsStaticEvidence`. At zero drift, the source selects the triangle at
+its centroid and each represented vertex must be an exact member of that triangle. The evidence retains represented coordinates and
 can include faces whose authored bounds touch the capture aperture within the audited drift.
 At a raw ray point shared by analytic triangles, capture collects every containing face at the exact selected
 height. Candidate bounds, containment and canonical selection use the returned ray point reconstructed in
 absolute coordinates, since a float rebase round trip can shift it from the requested anchor. When installation
 drift displaces an edge or vertex, capture proves the represented hit first. It maps that point through
 its authenticated vertex correspondence and follows the bounded authored path back to the ray axis.
+When the witness cannot certify the endpoint directly, a second static query on the same lease covers
+the witness's drift in XZ and all finite heights. Each candidate's own audit governs admission.
+These additional faces participate only in the path proof. Across a bake, the path queries can visit
+at most `MaxLayerCells` features before capture refuses with `CapacityExceeded`.
 Every crossing requires a certified local fan. The raw binding retains an actual represented witness,
 with a separate canonical key for a different authored member during capture. Format four stores the
 represented face ordinal. The faces in a fan must form one incident component through source-certified

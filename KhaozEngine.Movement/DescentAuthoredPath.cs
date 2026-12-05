@@ -10,17 +10,15 @@ internal static class DescentAuthoredPath
 {
     private readonly record struct PathFace(int Index, DescentNumber Start, DescentNumber End);
 
-    internal static bool Reaches(DescentFace[] faces, PhysicsEvidencePoint[]?[] authored, ReadOnlySpan<int> candidates,
-        IMovementAnalyticSupportSource source, DescentPoint axis, int witness, int canonical)
+    internal static bool Reaches(DescentFace[] faces, PhysicsEvidencePoint[]?[] authored, IMovementAnalyticSupportSource source,
+        DescentPoint start, DescentPoint axis, int witness, int canonical)
     {
         var origin = faces[witness];
-        if (authored[witness] is not { } correspondence ||
-            !TryMap(origin.Points, correspondence, axis, origin.AuthoredDriftMetres, out var start)) return false;
 
         var intervals = new List<PathFace>();
         var times = new List<DescentNumber>();
         int seed = -1;
-        foreach (int index in candidates)
+        for (int index = 0; index < faces.Length; index++)
         {
             var face = faces[index];
             if (!face.Analytic || face.Normal.Y <= 0 || face.CanonicalOwner != origin.CanonicalOwner ||
@@ -67,7 +65,7 @@ internal static class DescentAuthoredPath
         return fan.Contains(canonical);
     }
 
-    private static bool TryMap(ReadOnlySpan<PhysicsEvidencePoint> represented, ReadOnlySpan<PhysicsEvidencePoint> authored,
+    internal static bool TryMap(ReadOnlySpan<PhysicsEvidencePoint> represented, ReadOnlySpan<PhysicsEvidencePoint> authored,
         DescentPoint axis, float drift, out DescentPoint mapped)
     {
         mapped = default;

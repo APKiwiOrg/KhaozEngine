@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Movement;
 using KhaozEngine.Tests.TileWorld.Physics.Fixtures;
@@ -51,7 +52,9 @@ public sealed class ContactTerrainRepresentedWitnessTests
         Assert.Equal(2, witness.Key.Part);
         Assert.Equal(canonical, raw.CanonicalKey?.Part);
         Assert.True(DescentGeometry.Contains(witness.Points, x, z));
-        Assert.False(DescentGeometry.Contains(capture.Face(canonical).Points, x, z));
+        var canonicalFace = Assert.Single(Enumerable.Range(0, capture.FaceCount).Select(capture.Face),
+            face => face.Key == raw.CanonicalKey);
+        Assert.False(DescentGeometry.Contains(canonicalFace.Points, x, z));
     }
 
     [Theory]
@@ -65,6 +68,39 @@ public sealed class ContactTerrainRepresentedWitnessTests
 
         static bool Pair(int a, int b, int first, int second) =>
             a == first && b == second || a == second && b == first;
+    }
+
+    [Theory]
+    [InlineData(true, 3, null)]
+    [InlineData(false, 3, PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous)]
+    [InlineData(true, 2, PhysicsNavDescentEvidenceReason.CapacityExceeded)]
+    public void NarrowApertureRequiresACertifiedPathOutsideItsRepresentedCoverage(bool joined, int budget,
+        PhysicsNavDescentEvidenceReason? refusal)
+    {
+        var u = new Vector3(-Drift / 2, 0, -1);
+        var v = u with { Z = 1 };
+        var q = u with { X = -Drift / 8 };
+        var witness = ContactTerrainDistortedScene.Feature(0, u, new(-3 * Drift, 0, 0), v);
+        var middle = ContactTerrainDistortedScene.Feature(1, u, v, q);
+        var canonical = ContactTerrainDistortedScene.Feature(2, v, new(2 * Drift, 0, 0), q);
+        var shift = new Vector3(Drift, 0, 0);
+        using var scene = new ContactTerrainDistortedScene([witness, middle, canonical],
+            [.. ContactTerrainDistortedScene.Represented(witness, shift), .. ContactTerrainDistortedScene.Represented(middle, Vector3.Zero),
+                .. ContactTerrainDistortedScene.Represented(canonical, shift)], Drift, authoritative: true,
+            adjacency: (a, b) => a + b == 1 || joined && a + b == 3, leafDrifts: [Drift, 0, Drift]);
+        const float half = Drift / 32;
+        var options = new PhysicsNavBakeOptions(-half, -half, half, half, 2 * half, 2, 4, 0.75f, 1, budget);
+        if (refusal is { } reason)
+        {
+            var error = Assert.Throws<PhysicsNavDescentEvidenceException>(() => scene.Capture(options));
+            Assert.Equal(reason, error.Reason);
+            return;
+        }
+        var capture = scene.Capture(options);
+        var raw = Assert.Single(capture.RawBindings.ToArray());
+        Assert.Equal(witness.Key, capture.Face(raw.Face).Key);
+        Assert.Equal(canonical.Key, raw.CanonicalKey);
+        Assert.DoesNotContain(Enumerable.Range(0, capture.FaceCount).Select(capture.Face), f => f.Key == middle.Key);
     }
 
     private static ContactTerrainDistortedScene Diamond(System.Func<int, int, bool>? adjacency = null)

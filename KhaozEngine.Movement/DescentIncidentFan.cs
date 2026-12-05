@@ -10,34 +10,32 @@ namespace KhaozEngine.Movement;
 /// <summary>Certifies one non-overlapping incident surface before the analytic field selects its member.</summary>
 internal static class DescentIncidentFan
 {
-    internal static int SelectAuthored(DescentFace[] faces, List<int> incident, IMovementAnalyticSupportSource source,
-        Vector2 axis, ReadOnlySpan<int> candidates, PhysicsEvidencePoint[]?[] authored, List<int> authoredIncident)
+    internal static int SelectEndpoint(DescentFace[] faces, DescentFaceIndex? index,
+        PhysicsEvidencePoint[]?[] authored, IMovementAnalyticSupportSource source,
+        Vector2 axis, MovementSurfaceFeature named, DescentNumber height, List<int> incident, double drift = 0)
     {
-        Validate(faces, incident, source, axis, null);
-        if (source.Describe(axis, out var named) != MovementAvailability.Known || !named.IsValid) throw Refuse();
-        var namedPoints = DescentAnalyticIdentity.AuthoredPoints(named);
-        if (!DescentGeometry.Contains(namedPoints, axis.X, axis.Y)) throw Refuse();
         var at = new DescentPoint(axis.X, axis.Y);
-        var height = DescentGeometry.Height(namedPoints, at);
-        authoredIncident.Clear();
-        foreach (int index in candidates)
+        incident.Clear();
+        if (index is null)
         {
-            if (!faces[index].Analytic || faces[index].Normal.Y <= 0) continue;
-            var points = Points(faces, authored, index);
+            for (int f = 0; f < faces.Length; f++) Add(f);
+        }
+        else
+        {
+            var candidates = index.Query(Math.BitDecrement(axis.X - drift), Math.BitDecrement(axis.Y - drift),
+                Math.BitIncrement(axis.X + drift), Math.BitIncrement(axis.Y + drift));
+            foreach (int f in candidates) Add(f);
+        }
+        Validate(faces, incident, source, axis, authored);
+        return FindCanonical(faces, incident, named);
+
+        void Add(int f)
+        {
+            if (!faces[f].Analytic || faces[f].Normal.Y <= 0) return;
+            var points = Points(faces, authored, f);
             if (DescentGeometry.Contains(points, axis.X, axis.Y) && DescentGeometry.Height(points, at).Equals(height))
-                authoredIncident.Add(index);
+                incident.Add(f);
         }
-        Validate(faces, authoredIncident, source, axis, authored);
-        int canonical = FindCanonical(faces, authoredIncident, named);
-        foreach (int witness in incident)
-        {
-            var face = faces[witness];
-            if (face.CanonicalOwner != named.Owner) continue;
-            if (authoredIncident.Contains(witness)) return canonical;
-            if (DescentAuthoredPath.Reaches(faces, authored, candidates, source, at, witness, canonical))
-                return canonical;
-        }
-        throw Refuse();
     }
 
     internal static int Select(DescentFace[] faces, List<int> incident, IMovementAnalyticSupportSource source, Vector2 axis)
@@ -55,10 +53,10 @@ internal static class DescentIncidentFan
         {
             var face = faces[f];
             if (face.Key != named.Key || face.CanonicalOwner != named.Owner) continue;
-            if (!DescentAnalyticIdentity.Matches(face.Points, named, face.AuthoredDriftMetres))
+            if (DescentAnalyticIdentity.Matches(face.Points, named, face.AuthoredDriftMetres)) return f;
+            if (face.AuthoredDriftMetres > 0)
                 throw new PhysicsNavDescentEvidenceException(PhysicsNavDescentEvidenceReason.IdentityUnavailable,
                     PhysicsEvidenceStatus.Unavailable);
-            return f;
         }
         throw Refuse();
     }

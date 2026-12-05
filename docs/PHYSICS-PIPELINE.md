@@ -71,6 +71,9 @@ Static evidence publishes the authored-to-represented installation drift as `Phy
 Its aperture includes possible authored boundary touches within that drift. Jolt rounds the broad search outward
 and filters represented triangle bounds using the leaf's audited gap. The published coordinates still
 describe the actual collider, and the represented-to-collider error keeps its independent meaning.
+Descent capture uses a separate same-lease query when it needs intermediate authored faces between a
+represented ray witness and the canonical surface. The witness audit bounds the horizontal search.
+Only the original bake aperture supplies represented coverage.
 
 Only the owning `JoltPhysicsWorld` can create its evidence publisher or read its live rows. Inside an
 authenticated operation, the world checks the lease and selected view, then attaches the receiver, source,

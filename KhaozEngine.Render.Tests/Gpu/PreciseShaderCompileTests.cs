@@ -301,8 +301,19 @@ namespace KhaozEngine.Tests.Gpu
 
         void AssertSeparateOperations(byte[] spirv)
         {
-            ReadOnlySpan<uint> words = MemoryMarshal.Cast<byte, uint>(spirv);
             HashSet<uint> decorated = NoContractionResults(spirv);
+            foreach ((uint opcode, uint result) in RequireMultiplyAndAdd(spirv))
+            {
+                Assert.Contains(result, decorated);
+                _output.WriteLine($"OpDecorate %{result} NoContraction (42), arithmetic opcode {opcode}");
+            }
+        }
+
+        static List<(uint Opcode, uint Result)> RequireMultiplyAndAdd(byte[] spirv)
+        {
+            ReadOnlySpan<uint> words = MemoryMarshal.Cast<byte, uint>(spirv);
+            Assert.True(words.Length >= 5);
+            Assert.Equal(0x07230203u, words[0]);
             var arithmetic = new List<(uint Opcode, uint Result)>();
             for (int offset = 5; offset < words.Length;)
             {
@@ -315,11 +326,7 @@ namespace KhaozEngine.Tests.Gpu
             }
             Assert.Single(arithmetic, op => op.Opcode == 129u);
             Assert.Single(arithmetic, op => op.Opcode == 133u);
-            foreach ((uint opcode, uint result) in arithmetic)
-            {
-                Assert.Contains(result, decorated);
-                _output.WriteLine($"OpDecorate %{result} NoContraction (42), arithmetic opcode {opcode}");
-            }
+            return arithmetic;
         }
 
         static byte[] FragmentSpirv() => SpirvFrontEnd.ToSpirv(PreciseMathShaders.Fragment, GpuShaderStages.Fragment);

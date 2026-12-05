@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
@@ -6,11 +7,13 @@ using System.Security.Cryptography;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11;
 using KhaozEngine.Gpu.D3D11.Internal;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
 
+[Collection("NativeDeviceLifecycle")]
 public sealed partial class PreciseShaderCompileTests
 {
     [Fact]
@@ -65,6 +68,8 @@ public sealed partial class PreciseShaderCompileTests
             using var pair = fixture.Factory.CreateShaders(graphicsRequest);
             byte[] computeModule = DriverModule(fixture, kernel);
             byte[] vertexModule = DriverModule(fixture, pair, "vertex");
+            RequireMultiplyAndAdd(computeModule);
+            RequireMultiplyAndAdd(vertexModule);
             Assert.Empty(NoContractionResults(computeModule));
             Assert.Empty(NoContractionResults(vertexModule));
             Assert.Equal(precise, SignedZeroDeclaration(computeModule).Mode);
@@ -78,25 +83,41 @@ public sealed partial class PreciseShaderCompileTests
     {
         var bundle = GpuShaderBundle.FromAssembly(typeof(PreciseShaderCompileTests).Assembly);
         var fixture = new VulkanResourceFixture(shaderFloatControls: true);
-        (ulong Compute, ulong Vertex, ulong Fragment) Open(bool precise)
+        var defaultKeys = (Compute: "landing12Compute.scalar-default", Graphics: "landing12Compute.vertex-default");
+        var preciseKeys = (Compute: "landing12Compute.scalar-precise", Graphics: "landing12Compute.vertex-precise");
+        (ulong Compute, ulong Vertex, ulong Fragment) Open(bool precise, (string Compute, string Graphics) expected)
         {
             var compute = bundle.GetCompute(precise ? "landing12Compute.scalar-precise" : "landing12Compute.scalar-default");
             var graphics = bundle.Get(precise ? "landing12Compute.vertex-precise" : "landing12Compute.vertex-default");
-            using var kernel = (VulkanComputeShader)fixture.Factory.CreateComputeShader(compute);
-            using var pair = (VulkanShaderSet)fixture.Factory.CreateShaders(graphics);
-            return (kernel.Module, pair.VertexModule, pair.FragmentModule);
+            var requests = new List<GpuShaderRequest>();
+            Action<GpuShaderRequest>? previous = GpuShaderRequestObservation.Observer;
+            GpuShaderRequestObservation.Observer = requests.Add;
+            (ulong Compute, ulong Vertex, ulong Fragment) modules;
+            try
+            {
+                using var kernel = (VulkanComputeShader)fixture.Factory.CreateComputeShader(compute);
+                using var pair = (VulkanShaderSet)fixture.Factory.CreateShaders(graphics);
+                modules = (kernel.Module, pair.VertexModule, pair.FragmentModule);
+            }
+            finally { GpuShaderRequestObservation.Observer = previous; }
+
+            var computeRequest = Assert.Single(requests, request => request.Stages.Any(stage => stage.Stage == GpuShaderStages.Compute));
+            var graphicsRequest = Assert.Single(requests, request => request.Stages.Any(stage => stage.Stage == GpuShaderStages.Vertex));
+            Assert.Equal((expected.Compute, ""), (computeRequest.ProgramId, computeRequest.Variant));
+            Assert.Equal((expected.Graphics, ""), (graphicsRequest.ProgramId, graphicsRequest.Variant));
+            return modules;
         }
 
         (ulong Compute, ulong Vertex, ulong Fragment) ordinary, strict;
         try
         {
-            ordinary = Open(precise: false);
-            strict = Open(precise: true);
+            ordinary = Open(precise: false, defaultKeys);
+            strict = Open(precise: true, preciseKeys);
             Assert.NotEqual(ordinary.Compute, strict.Compute);
             Assert.NotEqual(ordinary.Vertex, strict.Vertex);
             Assert.Equal(ordinary.Fragment, strict.Fragment);
-            Assert.Equal(ordinary, Open(precise: false));
-            Assert.Equal(strict, Open(precise: true));
+            Assert.Equal(ordinary, Open(precise: false, defaultKeys));
+            Assert.Equal(strict, Open(precise: true, preciseKeys));
             Assert.Empty(fixture.ShaderApi.Destroyed);
         }
         finally { fixture.Modules.DestroyAll(); }

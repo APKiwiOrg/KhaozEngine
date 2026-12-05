@@ -64,6 +64,8 @@ Varyings vertexMain(uint vertexId : SV_VertexID)
 [shader("fragment")]
 float4 fragmentMain(FragmentInput input) : SV_Target0
 {
+    if (input.Result == 0x80000000u)
+        return float4(0, 0, 1, 1);
     return input.Result == 0u ? float4(0, 1, 0, 1) : float4(1, 0, 0, 1);
 }
 #endif

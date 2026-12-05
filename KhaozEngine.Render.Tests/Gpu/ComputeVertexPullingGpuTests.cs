@@ -7,18 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// VERTEX PULLING FROM A STORAGE BUFFER BY VERTEX INDEX: a draw with no vertex layout and no vertex buffer
-    /// whose vertex stage fetches its own entry from a read-only structured buffer at
-    /// <c>Base + vertex index</c>, then the same draws after a dispatch in the same list rewrites the entries.
-    /// <para>
-    /// THE BASE IS A UNIFORM AND BOTH DRAWS START AT ZERO. A pulled draw is issued with first vertex 0 and base
-    /// vertex 0, and any storage base is an explicit per-draw value the shader adds, because Direct3D 11's
-    /// <c>SV_VertexID</c> leaves out the draw's bases while Vulkan's <c>VertexIndex</c> includes them.
-    /// <see cref="VertexIndexOnDirect3D11LeavesOutTheDrawBases"/> pins that
-    /// reason on every leg, the same way <c>VertexStageBufferSeamGpuTests</c> pins it for the instance index.
-    /// </para>
-    /// </summary>
+    /// <summary>Checks vertex pulling from an explicit storage base before and after a compute dispatch rewrites the colours.</summary>
     public sealed class ComputeVertexPullingGpuTests
     {
         const int Size = 16;

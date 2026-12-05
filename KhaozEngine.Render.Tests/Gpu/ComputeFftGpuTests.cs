@@ -6,28 +6,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// Proof test (c) for the compute seam: a 2D radix-2 Stockham FFT on the GPU, checked three ways.
-    ///
-    /// This one is deliberate rather than incidental. The FFT ocean program that consumes this seam is built on
-    /// exactly this kernel, so validating it here means the algorithm is proved on Metal, Direct3D11 and Vulkan
-    /// before any ocean code exists, and a later failure can be attributed to the ocean rather than to the transform
-    /// or the compute plumbing under it. The test dispatches the bundled Stockham stage.
-    ///
-    /// The three checks build on each other:
-    /// <list type="number">
-    ///   <item>A CPU reference implementation of the same Stockham butterfly transforms an impulse into a flat
-    ///   spectrum, the textbook pair. That is what makes the reference trustworthy (a plain <c>[Fact]</c>, so it runs
-    ///   in the fast GPU-free lane too).</item>
-    ///   <item>The GPU forward transform of a deterministic pseudo-random grid matches that reference elementwise.</item>
-    ///   <item>Forward then inverse returns the original grid, which catches a sign or normalization error that a
-    ///   self-consistent forward pass alone would not.</item>
-    /// </list>
-    ///
-    /// Every stage uses its own submit + drain, exercising explicit cross-list ordering. Dependent storage-buffer
-    /// dispatches in one command list are also ordered by <see cref="IGpuCommandList"/>, without an intermediate
-    /// drain. N stays at 64 (12 dispatches per 2D transform) to keep the native software-rasterizer proof small.
-    /// </summary>
+    /// <summary>Checks the bundled Stockham compute seam used by the shipped ocean.row and ocean.column programs against an independent CPU oracle.</summary>
     public sealed class ComputeFftGpuTests
     {
         const int N = 64;                     // transform size per axis; 64x64 complex grid

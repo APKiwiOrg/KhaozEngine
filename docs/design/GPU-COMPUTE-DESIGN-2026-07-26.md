@@ -154,11 +154,9 @@ reference values on Metal, Direct3D11/WARP and Vulkan/lavapipe.
    GPU forward transform matches that reference elementwise. Forward-then-inverse returns the original grid,
    which catches a sign or normalization error a self-consistent forward pass would not.
 
-Test 3 is deliberate rather than incidental. It is the seam between this program and the ocean: the exact
-algorithm the ocean is built on is validated on every backend before any ocean code exists, so a later ocean
-failure can be attributed to the ocean rather than to the transform or the compute plumbing under it. Stockham
-autosort was chosen over Cooley-Tukey for the same reason the ocean will want it, no bit-reversal pass and a
-clean ping-pong between two buffers.
+The standalone GPU FFT independently checks the Stockham compute seam used by the shipped `ocean.row`
+and `ocean.column` programs. Stockham autosort lets each axis ping-pong between two buffers without
+a separate bit-reversal pass.
 
 ## Deferred, deliberately
 

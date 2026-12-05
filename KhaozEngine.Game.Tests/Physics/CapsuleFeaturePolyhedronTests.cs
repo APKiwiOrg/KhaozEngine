@@ -17,10 +17,11 @@ public class CapsuleFeaturePolyhedronTests
     static readonly Rational SeparationWidthCeiling = new(1, 10000);
     static readonly Rational NormalCeiling = new(1, 100000);
 
-    [Fact]
-    public void BoxTopFaceReturnsTheIsolatedLowerAxisEndpoint()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void BoxTopFaceReturnsTheIsolatedLowerAxisEndpoint(bool candidate)
     {
-        using var scene = new Scene(UnitBox(), Pose.Identity,
+        using var scene = new Scene(candidate, UnitBox(), Pose.Identity,
             new Vector3(0, 2, 0), -Vector3.UnitY, Point(0, 0.5, 0), Direction(0, 1, 0));
 
         AssertContact(scene, new CapsuleShape(0.25f, 1), Pose.At(new Vector3(0, 1.25f, 0)),
@@ -28,10 +29,11 @@ public class CapsuleFeaturePolyhedronTests
             [Direction(0, 1, 0)]);
     }
 
-    [Fact]
-    public void BoxTopWestEdgeReturnsBothFiniteIncidentFaces()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void BoxTopWestEdgeReturnsBothFiniteIncidentFaces(bool candidate)
     {
-        using var scene = new Scene(UnitBox(), Pose.Identity,
+        using var scene = new Scene(candidate, UnitBox(), Pose.Identity,
             new Vector3(0, 2, 0), -Vector3.UnitY, Point(0, 0.5, 0), Direction(0, 1, 0));
         scene.CheckTargetRay(new Vector3(-2, 0, 0), Vector3.UnitX,
             Point(-0.5, 0, 0), Direction(-1, 0, 0));
@@ -42,10 +44,11 @@ public class CapsuleFeaturePolyhedronTests
             [Direction(0, 1, 0), Direction(-1, 0, 0)]);
     }
 
-    [Fact]
-    public void BoxTopWestNorthVertexReturnsAllThreeIncidentFaces()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void BoxTopWestNorthVertexReturnsAllThreeIncidentFaces(bool candidate)
     {
-        using var scene = new Scene(UnitBox(), Pose.Identity,
+        using var scene = new Scene(candidate, UnitBox(), Pose.Identity,
             new Vector3(0, 2, 0), -Vector3.UnitY, Point(0, 0.5, 0), Direction(0, 1, 0));
         scene.CheckTargetRay(new Vector3(-2, 0, 0), Vector3.UnitX,
             Point(-0.5, 0, 0), Direction(-1, 0, 0));
@@ -58,10 +61,11 @@ public class CapsuleFeaturePolyhedronTests
             [Direction(0, 1, 0), Direction(-1, 0, 0), Direction(0, 0, -1)]);
     }
 
-    [Fact]
-    public void TranslatedBoxUsesInstalledTargetPositionInTheQueryFrame()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void TranslatedBoxUsesInstalledTargetPositionInTheQueryFrame(bool candidate)
     {
-        using var scene = new Scene(UnitBox(), Pose.At(new Vector3(54, 1.5f, -98)),
+        using var scene = new Scene(candidate, UnitBox(), Pose.At(new Vector3(54, 1.5f, -98)),
             new Vector3(54, 4, -98), -Vector3.UnitY, Point(54, 2, -98), Direction(0, 1, 0));
 
         AssertContact(scene, new CapsuleShape(0.25f, 1), Pose.At(new Vector3(54, 2.75f, -98)),
@@ -69,14 +73,15 @@ public class CapsuleFeaturePolyhedronTests
             [Direction(0, 1, 0)]);
     }
 
-    [Fact]
-    public void ExactQuaternionCycleRotatesTheAsymmetricBoxExtents()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void ExactQuaternionCycleRotatesTheAsymmetricBoxExtents(bool candidate)
     {
         Quaternion cycle = new(0.5f, 0.5f, 0.5f, 0.5f);
         Rational x = Rational.From(cycle.X), y = Rational.From(cycle.Y);
         Rational z = Rational.From(cycle.Z), w = Rational.From(cycle.W);
         Assert.Equal(new Rational(1, 1), x * x + y * y + z * z + w * w);
-        using var scene = new Scene(new BoxShape(new Vector3(1, 0.5f, 0.25f)),
+        using var scene = new Scene(candidate, new BoxShape(new Vector3(1, 0.5f, 0.25f)),
             new Pose(Vector3.Zero, cycle), new Vector3(0, 2, 0), -Vector3.UnitY,
             Point(0, 1, 0), Direction(0, 1, 0));
         scene.CheckTargetRay(new Vector3(2, 0, 0), -Vector3.UnitX,
@@ -113,15 +118,16 @@ public class CapsuleFeaturePolyhedronTests
             [Direction(0, 1, 0)]);
     }
 
-    [Fact]
-    public void CompoundChildTranslationDoesNotIncludeAnUnrelatedFarLeaf()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void CompoundChildTranslationDoesNotIncludeAnUnrelatedFarLeaf(bool candidate)
     {
         var compound = new CompoundShape(
         [
             new(UnitBox(), Pose.At(new Vector3(0, 3, 0))),
             new(UnitBox(), Pose.At(new Vector3(10, 0, 0))),
         ]);
-        using var scene = new Scene(compound, Pose.Identity,
+        using var scene = new Scene(candidate, compound, Pose.Identity,
             new Vector3(0, 5, 0), -Vector3.UnitY, Point(0, 3.5, 0), Direction(0, 1, 0));
         scene.CheckTargetRay(new Vector3(10, 2, 0), -Vector3.UnitY,
             Point(10, 0.5, 0), Direction(0, 1, 0));
@@ -131,15 +137,16 @@ public class CapsuleFeaturePolyhedronTests
             [Direction(0, 1, 0)]);
     }
 
-    [Fact]
-    public void DisconnectedCompoundEdgesWithEqualMinimaAreAmbiguous()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void DisconnectedCompoundEdgesWithEqualMinimaAreAmbiguous(bool candidate)
     {
         var compound = new CompoundShape(
         [
             new(UnitBox(), Pose.At(new Vector3(-0.875f, 0, 0))),
             new(UnitBox(), Pose.At(new Vector3(0.875f, 0, 0))),
         ]);
-        using var scene = new Scene(compound, Pose.Identity,
+        using var scene = new Scene(candidate, compound, Pose.Identity,
             new Vector3(-0.875f, 2, 0), -Vector3.UnitY, Point(-0.875, 0.5, 0), Direction(0, 1, 0));
         scene.CheckTargetRay(new Vector3(0.875f, 2, 0), -Vector3.UnitY,
             Point(0.875, 0.5, 0), Direction(0, 1, 0));
@@ -150,10 +157,11 @@ public class CapsuleFeaturePolyhedronTests
         AssertRefusal(scene, capsule, Pose.At(new Vector3(0, 1.5f, 0)), CapsuleFeatureStatus.Ambiguous);
     }
 
-    [Fact]
-    public void ZeroLengthCapsuleHasAnIsolatedWestWallFaceWitness()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void ZeroLengthCapsuleHasAnIsolatedWestWallFaceWitness(bool candidate)
     {
-        using var scene = new Scene(UnitBox(), Pose.Identity,
+        using var scene = new Scene(candidate, UnitBox(), Pose.Identity,
             new Vector3(-2, 0, 0), Vector3.UnitX, Point(-0.5, 0, 0), Direction(-1, 0, 0));
 
         AssertContact(scene, new CapsuleShape(0.25f, 0), Pose.At(new Vector3(-0.75f, 0, 0)),
@@ -161,10 +169,11 @@ public class CapsuleFeaturePolyhedronTests
             [Direction(-1, 0, 0)]);
     }
 
-    [Fact]
-    public void BoxUndersideUsesTheUpperAxisEndpointAndDownwardFace()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void BoxUndersideUsesTheUpperAxisEndpointAndDownwardFace(bool candidate)
     {
-        using var scene = new Scene(UnitBox(), Pose.Identity,
+        using var scene = new Scene(candidate, UnitBox(), Pose.Identity,
             new Vector3(0, -2, 0), Vector3.UnitY, Point(0, -0.5, 0), Direction(0, -1, 0));
 
         AssertContact(scene, new CapsuleShape(0.25f, 1), Pose.At(new Vector3(0, -1.25f, 0)),
@@ -172,30 +181,33 @@ public class CapsuleFeaturePolyhedronTests
             [Direction(0, -1, 0)]);
     }
 
-    [Fact]
-    public void AxisStrictlyInsideTheSolidReturnsUnresolvedWithoutOutput()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void AxisStrictlyInsideTheSolidReturnsUnresolvedWithoutOutput(bool candidate)
     {
-        using var scene = new Scene(UnitBox(), Pose.Identity,
+        using var scene = new Scene(candidate, UnitBox(), Pose.Identity,
             new Vector3(0, 2, 0), -Vector3.UnitY, Point(0, 0.5, 0), Direction(0, 1, 0));
 
         // Length 1/2 puts both endpoints at Y = +/-1/4, strictly inside all six faces.
         AssertRefusal(scene, new CapsuleShape(0.25f, 0.5f), Pose.Identity, CapsuleFeatureStatus.Unresolved);
     }
 
-    [Fact]
-    public void CurvedSphereTargetReturnsUnsupportedWithoutOutput()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void CurvedSphereTargetReturnsUnsupportedWithoutOutput(bool candidate)
     {
-        using var scene = new Scene(new SphereShape(0.5f), Pose.Identity,
+        using var scene = new Scene(candidate, new SphereShape(0.5f), Pose.Identity,
             new Vector3(0, 2, 0), -Vector3.UnitY, Point(0, 0.5, 0), Direction(0, 1, 0));
 
         AssertRefusal(scene, new CapsuleShape(0.25f, 1), Pose.At(new Vector3(0, 1.25f, 0)),
             CapsuleFeatureStatus.Unsupported);
     }
 
-    [Fact]
-    public void ZeroFaceCapacityReportsOneRequiredFaceWithoutAnyWrite()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void ZeroFaceCapacityReportsOneRequiredFaceWithoutAnyWrite(bool candidate)
     {
-        using var scene = new Scene(UnitBox(), Pose.Identity,
+        using var scene = new Scene(candidate, UnitBox(), Pose.Identity,
             new Vector3(0, 2, 0), -Vector3.UnitY, Point(0, 0.5, 0), Direction(0, 1, 0));
         var capsule = new CapsuleShape(0.25f, 1);
         AssertExactTangency(Point(0, 0.75, 0), Point(0, 0.5, 0), Direction(0, 1, 0), capsule.Radius);
@@ -270,7 +282,7 @@ public class CapsuleFeaturePolyhedronTests
         // This reads only the test's owned registry under its actual lease. It does not call a solver
         // or construct an expected witness from query output. Any rounding mismatch is setup failure.
         scene.Lease.AssertCurrent();
-        BepuSim simulation = scene.World.SimulationForTests;
+        BepuSim simulation = Assert.IsType<BepuPhysicsWorld>(scene.World).SimulationForTests;
         Assert.Equal(2, simulation.Statics.Count); // The excluded floor and this one target.
         int target = -1;
         for (int i = 0; i < simulation.Statics.Count; i++)
@@ -451,7 +463,7 @@ public class CapsuleFeaturePolyhedronTests
 
     sealed class Scene : IDisposable
     {
-        internal BepuPhysicsWorld World { get; } = new(Vector3.Zero);
+        internal IPhysicsWorld World { get; }
         internal IPhysicsWorldQueryView View { get; private set; } = null!;
         internal IPhysicsQueryLease Lease { get; private set; } = null!;
         internal IPhysicsCapsuleFeatures Features { get; private set; } = null!;
@@ -459,7 +471,12 @@ public class CapsuleFeaturePolyhedronTests
 
         internal Scene(PhysicsShape shape, Pose targetPose, Vector3 rayOrigin, Vector3 rayDirection,
             ExactVector expectedPoint, ExactVector expectedNormal)
+            : this(false, shape, targetPose, rayOrigin, rayDirection, expectedPoint, expectedNormal) { }
+
+        internal Scene(bool candidate, PhysicsShape shape, Pose targetPose, Vector3 rayOrigin, Vector3 rayDirection,
+            ExactVector expectedPoint, ExactVector expectedNormal)
         {
+            World = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
             try
             {
                 StaticHandle floor = World.AddStatic(new BoxShape(new Vector3(64, 0.5f, 64)),

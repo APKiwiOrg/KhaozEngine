@@ -49,14 +49,17 @@ internal sealed class SupportCostExecution : IDisposable
     internal long ScratchPayloadBytes => SupportCostScratch.PayloadBytes(scene.World);
 
     internal SupportCostExecution(SupportCostRow row, string operation)
+        : this(row, operation, SupportGateCostScenes.Build(row)) { }
+
+    internal SupportCostExecution(SupportCostRow row, string operation, SupportFootprintScene scene)
     {
         this.row = row;
         this.operation = operation;
-        scene = SupportGateCostScenes.Build(row);
+        this.scene = scene;
         expected = operation == "LegacyTreadDownPass"
             ? SupportGateCostScenes.Expected(scene, row, row.Query with { Axis = new(0.175f, 0), FeetY = 0 }, guarded: false)
             : SupportGateCostScenes.Expected(scene, row, guarded: !operation.StartsWith("Legacy", StringComparison.Ordinal));
-        inner = scene.World.CreateQueryViewExcludingStatics([]);
+        inner = scene.Physics.CreateQueryViewExcludingStatics([]);
         View = new(inner);
         capsule = CharacterMovement.CapsuleFor(SupportGateCostScenes.Tuning);
         if (operation is "Find" or "GroundTickBorrowed" or "LegacyDownPass" or "LegacyTreadDownPass")

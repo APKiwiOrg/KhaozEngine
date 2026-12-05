@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Text.Json;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
@@ -22,19 +23,39 @@ public sealed partial class CapturedStairExplicitSweepTests
         AssertCandidateBoundary(fixture, request);
     }
 
-    static SupportFootprintRequest FrozenAcquiredBoundary(bool compound, Vector2 command, TickCapture candidate)
+    static readonly Lazy<FrozenBoundary[]> FrozenBoundaries =
+        new(() => BepuCutoverBaseline.Read<FrozenBoundary[]>(BepuCutoverBaseline.Stair));
+
+    static SupportFootprintRequest ReadAcquiredBoundary(bool compound)
     {
-        using var control = Fixture(compound, rotated: true);
-        var expected = new TickCapture(control);
-        _ = expected.Step(control.StateAtFeet(control.Rotate(new(0, 0.5f, -0.25f))), command);
-        var edge = new CapturedStairEdgeOracle(control);
-        var anchor = expected.Footprints.First(f => edge.HasMapDisagreement(f.Request));
+        var entries = FrozenBoundaries.Value;
+        Assert.Equal([false, true], entries.Select(row => row.Compound));
+        return entries.Single(row => row.Compound == compound).Request;
+    }
+
+    static SupportFootprintRequest FrozenAcquiredBoundary(bool compound, TickCapture candidate)
+    {
+        var anchor = ReadAcquiredBoundary(compound);
         Assert.Contains(candidate.Footprints, row =>
-            SameBits(row.Request.Axis.X, anchor.Request.Axis.X) && SameBits(row.Request.Axis.Y, anchor.Request.Axis.Y) &&
-            SameBits(row.Request.Radius, anchor.Request.Radius));
-        return anchor.Request;
+            SameBits(row.Request.Axis.X, anchor.Axis.X) && SameBits(row.Request.Axis.Y, anchor.Axis.Y) &&
+            SameBits(row.Request.Radius, anchor.Radius));
+        return anchor;
 
         static bool SameBits(float a, float b) => BitConverter.SingleToInt32Bits(a) == BitConverter.SingleToInt32Bits(b);
+    }
+
+    static void AssertRecordedBoundary(bool compound, SupportFootprintRequest observed) =>
+        Assert.Equal(JsonSerializer.Serialize(ReadAcquiredBoundary(compound), BepuCutoverBaseline.Options),
+            JsonSerializer.Serialize(observed, BepuCutoverBaseline.Options));
+
+    static SupportFootprintRequest CaptureBepuAcquiredBoundary(bool compound)
+    {
+        using var control = Fixture(compound, rotated: true);
+        var capture = new TickCapture(control);
+        Vector3 along = control.Rotate(Vector3.UnitZ);
+        _ = capture.Step(control.StateAtFeet(control.Rotate(new(0, 0.5f, -0.25f))), new(along.X, along.Z));
+        var edge = new CapturedStairEdgeOracle(control);
+        return capture.Footprints.First(f => edge.HasMapDisagreement(f.Request)).Request;
     }
 
     static void AssertCandidateBoundary(CapturedStairSweepFixture fixture, SupportFootprintRequest request)

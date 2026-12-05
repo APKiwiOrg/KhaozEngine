@@ -1,11 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using BepuPhysics;
-using BepuPhysics.Collidables;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Tests.Locomotion.Contacts;
+using Xunit;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
 using V = KhaozEngine.Tests.Physics.InstalledPoseOracle.V;
 using Bounds = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
@@ -16,7 +15,7 @@ namespace KhaozEngine.Tests.Physics;
 
 /// <summary>Closed-form proof strata over exact installed sources. Root bounds use the independent integer
 /// square root owner. Production capture, extrema, intervals and source predicates are never called.</summary>
-internal static class SupportFootprintCurvedProofOracle
+internal static partial class SupportFootprintCurvedProofOracle
 {
     internal readonly record struct Reading(Point Witness, Point Normal, Bounds Contribution, Bounds PerPoint,
         SupportStatus Status, bool? HasAxis);
@@ -140,52 +139,101 @@ internal static class SupportFootprintCurvedProofOracle
         return lower;
     }
 
-    internal static IReadOnlyList<InstalledPart> Installed(BepuPhysicsWorld world, StaticHandle owner)
+    internal static IReadOnlyList<InstalledPart> CapturedParts(IPhysicsWorld world, StaticHandle owner,
+        PhysicsShape shape, Pose pose, int leaf = 0)
     {
-        var sim = world.SimulationForTests;
-        var handles = world.StaticHandlesForTests;
-        sim.Statics.GetDescription(handles[owner.Value].Handle, out StaticDescription description);
-        var result = new List<InstalledPart>();
-        Pose parent = new(description.Pose.Position, description.Pose.Orientation);
-        void Add(TypedIndex index, Pose pose, int leaf)
+        if (shape is CompoundShape compound)
         {
-            Point centre = Point.Exact(V.From(pose.Position));
-            // The represented Y column of the actual installed leaf pose, independently rounded per operation.
-            V source = InstalledPoseOracle.Represented(pose.Orientation).Y;
-            Bounds length = Bounds.Root(source.LengthSquared);
-            var axis = new Point((Bounds)source.X / length, (Bounds)source.Y / length, (Bounds)source.Z / length);
-            int id = leaf * SupportNeighborhoodOracle.TangentLeafStride;
-            void Part(OracleSurface surface, float radius, float half, int part) => result.Add(new(
-                new OracleTangent(owner, id + part, surface, centre.Middle, axis.Middle, radius, half)
-                { ExactAxis = axis }, centre, axis,
-                R.From(radius), R.From(half)));
-            if (index.Type == default(Sphere).TypeId)
-                Part(OracleSurface.Round, sim.Shapes.GetShape<Sphere>(index.Index).Radius, 0, 0);
-            else if (index.Type == default(Capsule).TypeId)
-            {
-                ref Capsule capsule = ref sim.Shapes.GetShape<Capsule>(index.Index);
-                Part(OracleSurface.Round, capsule.Radius, capsule.HalfLength, 0);
-            }
-            else if (index.Type == default(Cylinder).TypeId)
-            {
-                ref Cylinder cylinder = ref sim.Shapes.GetShape<Cylinder>(index.Index);
-                Part(OracleSurface.CylinderSide, cylinder.Radius, cylinder.HalfLength, 0);
-                Part(OracleSurface.CylinderTop, cylinder.Radius, cylinder.HalfLength, 1);
-                Part(OracleSurface.CylinderBottom, cylinder.Radius, cylinder.HalfLength, 2);
-            }
+            var child = compound.Children[leaf];
+            shape = child.Shape;
+            pose = InstalledPoseOracle.Composed(child.Local, pose);
         }
-        if (description.Shape.Type == default(Compound).TypeId)
+        var authoredBasis = InstalledPoseOracle.JoltRepresented(pose.Orientation);
+        Pose centre = SupportFootprintSourceFixture.PrimitiveCentre(shape, pose, authoredBasis);
+        var authored = Parts(owner, shape, centre, authoredBasis.Y, leaf);
+        var kind = shape switch
         {
-            ref Compound compound = ref sim.Shapes.GetShape<Compound>(description.Shape.Index);
+            SphereShape => PhysicsEvidenceKind.Sphere,
+            CapsuleShape => PhysicsEvidenceKind.Capsule,
+            CylinderShape => PhysicsEvidenceKind.Cylinder,
+            _ => throw new ArgumentException("A curved fixture leaf is required.", nameof(shape)),
+        };
+        var captured = new List<PhysicsEvidenceFace>();
+        using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world).AcquireQueryReadLease();
+        var evidence = Assert.IsAssignableFrom<IPhysicsStaticEvidence>(world);
+        Assert.Equal(PhysicsEvidenceStatus.Complete,
+            evidence.CaptureStaticEvidence(lease, new(-16), new(16), 32, Visit));
+        var face = Assert.Single(captured);
+        Assert.Equal(owner, face.Static);
+        Assert.Equal(leaf, face.Leaf);
+        Assert.Equal(kind, face.Kind);
+        var represented = Parts(owner, shape, face.Pose, InstalledPoseOracle.JoltRepresented(face.Pose.Orientation).Y, leaf);
+        Assert.NotEmpty(represented);
+        for (int i = 0; i < represented.Count; i++)
+        {
+            Assert.Equal(represented[i].Radius, R.From(face.Radius));
+            Assert.Equal(represented[i].Half, R.From(face.HalfLength));
+            Assert.Single(AuthoredGeometryMatch.Tangents(represented[i].Tangent, [authored[i].Tangent]));
+        }
+        lease.AssertCurrent();
+        return represented;
+
+        bool Visit(in PhysicsEvidenceFace value, ReadOnlySpan<PhysicsEvidencePoint> vertices)
+        {
+            if (value.Static == owner && value.Leaf == leaf)
+            {
+                Assert.True(vertices.IsEmpty);
+                captured.Add(value);
+            }
+            return true;
+        }
+    }
+
+    internal static IReadOnlyList<InstalledPart> AuthoredParts(PhysicsShape shape, Pose pose, StaticHandle owner)
+    {
+        if (shape is CompoundShape compound)
+        {
+            var parts = new List<InstalledPart>();
             for (int leaf = 0; leaf < compound.Children.Length; leaf++)
             {
                 var child = compound.Children[leaf];
-                Add(child.ShapeIndex, InstalledPoseOracle.Composed(new(child.LocalPose.Position,
-                    child.LocalPose.Orientation), parent), leaf);
+                if (child.Shape is CompoundShape)
+                    throw new NotSupportedException("The curved fixture expects flattened children.");
+                Pose local = SupportFootprintSourceFixture.PrimitiveCentre(child.Shape, child.Local,
+                    InstalledPoseOracle.Represented(child.Local.Orientation));
+                Pose composed = InstalledPoseOracle.Composed(local, pose);
+                parts.AddRange(Parts(owner, child.Shape, composed, InstalledPoseOracle.Represented(composed.Orientation).Y, leaf));
             }
+            return parts;
         }
-        else Add(description.Shape, parent, 0);
-        return result;
+        if (shape is CylinderShape cylinder)
+            pose = InstalledPoseOracle.Composed(Pose.At(new(0, cylinder.Length * 0.5f, 0)), pose);
+        return Parts(owner, shape, pose, InstalledPoseOracle.Represented(pose.Orientation).Y);
+    }
+
+    internal static IReadOnlyList<InstalledPart> Parts(StaticHandle owner, PhysicsShape shape, Pose centeredPose,
+        V axisColumn, int leaf = 0)
+    {
+        Point centre = Point.Exact(V.From(centeredPose.Position));
+        Bounds length = Bounds.Root(axisColumn.LengthSquared);
+        var axis = new Point((Bounds)axisColumn.X / length, (Bounds)axisColumn.Y / length, (Bounds)axisColumn.Z / length);
+        int id = leaf * SupportNeighborhoodOracle.TangentLeafStride;
+        return shape switch
+        {
+            SphereShape sphere => [Part(OracleSurface.Round, sphere.Radius, 0, 0)],
+            CapsuleShape capsule => [Part(OracleSurface.Round, capsule.Radius, capsule.Length / 2, 0)],
+            CylinderShape cylinder =>
+            [
+                Part(OracleSurface.CylinderSide, cylinder.Radius, cylinder.Length / 2, 0),
+                Part(OracleSurface.CylinderTop, cylinder.Radius, cylinder.Length / 2, 1),
+                Part(OracleSurface.CylinderBottom, cylinder.Radius, cylinder.Length / 2, 2),
+            ],
+            _ => [],
+        };
+
+        InstalledPart Part(OracleSurface surface, float radius, float half, int offset) => new(
+            new OracleTangent(owner, id + offset, surface, centre.Middle, axis.Middle, radius, half)
+            { ExactAxis = axis }, centre, axis, R.From(radius), R.From(half));
     }
 
     // The row admits the whole crest. A global height bound independently certifies the per-point supremum

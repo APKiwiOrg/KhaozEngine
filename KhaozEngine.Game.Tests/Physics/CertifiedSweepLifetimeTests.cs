@@ -17,10 +17,11 @@ public sealed class CertifiedSweepLifetimeTests
     static readonly Vector3 Start = new(-2, 0, 0), Delta = new(4, 0, 0);
     static readonly CapsuleShape Capsule = new(0.25f, 1);
 
-    [Fact]
-    public void RotatedBoxMutationAndFrameEvidenceStayCurrent()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void RotatedBoxMutationAndFrameEvidenceStayCurrent(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         StaticHandle original = world.AddStatic(Box, new Pose(Vector3.Zero, Cyclic));
         using var excluded = world.CreateQueryViewExcludingStatics([original]);
         using var included = world.CreateQueryViewExcludingStatics([]);
@@ -31,7 +32,7 @@ public sealed class CertifiedSweepLifetimeTests
             HitContains(Query(included), 1.625, 1.625);
             lease.AssertCurrent();
         }
-        IPhysicsQueryLease disposed = world.AcquireQueryReadLease();
+        IPhysicsQueryLease disposed = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         disposed.Dispose();
         Assert.Throws<ObjectDisposedException>(() => disposed.AssertCurrent());
         HitContains(Read(world, Start, Delta), 1.625, 1.625);
@@ -48,18 +49,24 @@ public sealed class CertifiedSweepLifetimeTests
         Assert.Equal(translated, Read(world, Start - world.Origin, Delta));
 
         DynamicBodyHandle body = world.AddDynamic(Box, new Pose(new(40, 0, 0), Cyclic), new DynamicBodyDescription(1));
-        var dynamics = world.DynamicHandlesForTests;
-        Mutate(world, simulation =>
+        if (world is BepuPhysicsWorld bepu)
         {
-            var reference = simulation.Bodies[dynamics[body.Value].Handle];
-            reference.Awake = false;
-        });
-        Assert.False(world.IsAwake(body));
+            var dynamics = bepu.DynamicHandlesForTests;
+            Mutate(bepu, simulation =>
+            {
+                var reference = simulation.Bodies[dynamics[body.Value].Handle];
+                reference.Awake = false;
+            });
+            Assert.False(world.IsAwake(body));
+        }
+        else StepUntilSleeping(world, body);
+        Pose sleeping = world.GetDynamicPose(body);
         HitContains(Read(world, new(38, 0, 0), Delta, filter: QueryFilter.DynamicsOnly), 1.625, 1.625);
         world.SetDynamicVelocity(body, Vector3.UnitX, Vector3.Zero);
         Assert.True(world.IsAwake(body));
         world.Step(1f / 30);
         Pose current = world.GetDynamicPose(body);
+        Assert.True(current.Position.X > sleeping.Position.X);
         Vector3 start = current.Position - new Vector3(2, 0, 0);
         HitContains(Read(world, start, Delta, filter: QueryFilter.DynamicsOnly), 1.625, 1.625);
         ConstraintDescription description = ConstraintDescription.HingeJoint(ConstraintAttachment.OnBody(body),

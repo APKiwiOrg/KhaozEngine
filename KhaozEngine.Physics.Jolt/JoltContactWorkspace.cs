@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using KhaozEngine.Physics.Geometry;
 
 namespace KhaozEngine.Physics.Jolt;
@@ -12,7 +11,7 @@ internal sealed class JoltContactWorkspace
     internal CapsuleContactSampleAccumulator Accumulator { get; } = new();
     internal CapsuleFeatureCaptureScratch Geometry { get; } = new();
     internal CapsuleFeatureMeshClosest Mesh { get; } = new(retainIncidence: false);
-    internal CapsuleFeaturePolyhedraClosest Polyhedra { get; } = new(retainIncidence: false);
+    internal CapsuleFeaturePolyhedraClosest Polyhedra { get; } = new(retainIncidence: false, exactAxialProjection: true);
 
     internal List<PhysicsContactSample> Samples(int leaf)
     {
@@ -32,20 +31,15 @@ internal sealed class JoltContactWorkspace
 
 internal sealed class JoltContactWorkspacePool : IDisposable
 {
-    private readonly ThreadLocal<JoltContactWorkspace?> _available = new();
+    private readonly JoltProofWorkspacePool<JoltContactWorkspace> _pool = new(static () => new());
 
-    internal JoltContactWorkspace Rent()
-    {
-        var workspace = _available.Value;
-        _available.Value = null;
-        return workspace ?? new();
-    }
+    internal JoltContactWorkspace Rent() => _pool.Rent();
 
     internal void Return(JoltContactWorkspace workspace)
     {
-        workspace.Clear();
-        _available.Value = workspace;
+        try { workspace.Clear(); }
+        finally { _pool.Return(workspace); }
     }
 
-    public void Dispose() => _available.Dispose();
+    public void Dispose() => _pool.Dispose();
 }

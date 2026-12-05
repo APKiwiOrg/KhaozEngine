@@ -12,6 +12,7 @@
     <ProjectReference Include="../native/KhaozEngine.Native.csproj" />
     <InternalsVisibleTo Include="KhaozEngine.Physics.Jolt.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />
+    <InternalsVisibleTo Include="KhaozEngine.Movement.Tests" />
     <InternalsVisibleTo Include="PhysicsTrace" />
     <None Include="README.md" Pack="true" PackagePath="" />
   </ItemGroup>

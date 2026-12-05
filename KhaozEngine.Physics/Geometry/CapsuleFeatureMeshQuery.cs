@@ -24,7 +24,8 @@ internal static class CapsuleFeatureMeshQuery
     }
 
     internal static CapsuleFeatureEvaluation Evaluate(CapsuleFeatureMesh mesh, StaticHandle target,
-        CapsuleShape capsule, Pose pose, float maximumSeparationMetres, int faceCapacity, AuthoredSupportOutput authored)
+        CapsuleShape capsule, Pose pose, float maximumSeparationMetres, int faceCapacity, AuthoredSupportOutput authored,
+        CapsuleFeatureWorkspace? workspace = null)
     {
         FeaturePoint center = FeaturePoint.Exact(pose.Position);
         FeatureNumber half = FeatureNumber.Exact(capsule.Length).Multiply(FeatureNumber.Exact(0.5));
@@ -34,7 +35,8 @@ internal static class CapsuleFeatureMeshQuery
             return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.Unresolved);
         FeatureNumber radius = FeatureNumber.Exact(capsule.Radius);
         FeatureNumber band = FeatureNumber.Exact(maximumSeparationMetres);
-        var closest = new CapsuleFeatureMeshClosest(mesh, lower, upper, radius.Add(band));
+        var closest = workspace?.Mesh ?? new CapsuleFeatureMeshClosest(retainIncidence: true);
+        closest.Reset(mesh, lower, upper, radius.Add(band));
         CapsuleFeatureStatus enumerated = closest.Enumerate();
         if (enumerated != CapsuleFeatureStatus.Complete) return CapsuleFeatureEvaluation.Refused(enumerated);
         if (closest.Candidates.Count == 0) return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.NoFeature);
@@ -67,7 +69,7 @@ internal static class CapsuleFeatureMeshQuery
         if (selected.FeatureId >= mesh.Faces.Length + mesh.Edges.Length &&
             selected.IncidentFaces.Length > 2 && selected.Kind == CapsuleFeatureKind.Vertex)
             return CapsuleFeatureEvaluation.Refused(CapsuleFeatureStatus.Unresolved);
-        CapsuleFeatureStatus incidence = mesh.ProveIncidence(selected.Geometry, selected.IncidentFaces);
+        CapsuleFeatureStatus incidence = mesh.ProveIncidence(selected.Geometry, selected.IncidentFaces, workspace?.MeshIncidence);
         if (incidence != CapsuleFeatureStatus.Complete) return CapsuleFeatureEvaluation.Refused(incidence);
         FeatureNumber minimumRadius = radius.Subtract(band);
         GeometrySign lowerBand = minimumRadius.IsExact
@@ -81,6 +83,6 @@ internal static class CapsuleFeatureMeshQuery
             ? mesh.FaceId(selected.FeatureId) : selected.FeatureId, selected.Kind, selected.Axis,
             selected.Geometry, selected.SquaredDistance, selected.IncidentFaces, mesh.Normals,
             CapsuleFeatureMesh.MaximumTriangles, target, radius, faceCapacity, authored,
-            mesh.AuthoredFaces.Span, selectedAddress: mesh.AuthoredFeatureId(selected.FeatureId));
+            mesh.AuthoredFaces.Span, selectedAddress: mesh.AuthoredFeatureId(selected.FeatureId), workspace: workspace);
     }
 }

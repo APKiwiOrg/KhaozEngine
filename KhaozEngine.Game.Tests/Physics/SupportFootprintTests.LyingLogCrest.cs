@@ -69,7 +69,7 @@ public partial class SupportFootprintTests
     static B InstalledLyingLogContribution(SupportFootprintScene scene, StaticHandle owner,
         SupportFootprintRequest request, FootprintOracleSupport expected)
     {
-        var part = Proof.Installed(scene.World, owner).Single(p => p.Tangent.ElementId == expected.ElementId);
+        var part = scene.CurvedParts(owner).Single(p => p.Tangent.ElementId == expected.ElementId);
         var locator = SupportFootprintOracle.Curved(part.Tangent, request)!.Witnesses.First(w => w.Position == expected.Witness);
         var certificate = SupportFootprintTiltedOracle.Enclose(part, locator, request);
         P position = certificate.Position, normal = certificate.Normal;
@@ -85,7 +85,7 @@ public partial class SupportFootprintTests
         SupportFootprintRequest request)
     {
         var members = Members(scene, request).Where(m => m.Static != owner).ToList();
-        foreach (var part in Proof.Installed(scene.World, owner))
+        foreach (var part in scene.CurvedParts(owner))
             if (SupportFootprintOracle.Curved(part.Tangent, request) is { } member) members.Add(member);
         return SupportFootprintOracle.Select(members.OrderBy(m => m.Static.Value).ThenBy(m => m.ElementId).ToList(),
             request);

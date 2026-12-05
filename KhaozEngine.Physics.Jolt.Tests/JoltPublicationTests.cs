@@ -172,6 +172,15 @@ public sealed class JoltPublicationTests
         Assert.Empty(world.ReadCompletedLeafBounds().ToArray());
         var stopped = Assert.Throws<PhysicsWorldException>(() => world.Raycast(Vector3.UnitY, -Vector3.UnitY, 2, out _));
         Assert.Equal(PhysicsWorldFailureReason.Faulted, stopped.Reason);
+        var replacementPose = Pose.At(new(8, 0, 0));
+        var replacementShape = new BoxShape(Vector3.One);
+        var armed = Assert.Throws<PhysicsWorldException>(() => world.AddStatic(replacementShape, replacementPose));
+        Assert.Equal(PhysicsWorldFailureReason.Faulted, armed.Reason);
+        inject = false;
+        var disarmed = Assert.Throws<PhysicsWorldException>(() => world.AddStatic(replacementShape, replacementPose));
+        Assert.Equal(PhysicsWorldFailureReason.Faulted, disarmed.Reason);
+        Assert.Equal(completed, world.CompletedTick);
+        Assert.Empty(world.ReadCompletedLeafBounds().ToArray());
     }
 
     [NativeTheory]

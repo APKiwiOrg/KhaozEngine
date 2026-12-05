@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Geometry;
 using Xunit;
 using BepuSim = BepuPhysics.Simulation;
 
@@ -94,8 +95,13 @@ public class CapsuleBoxSweepTests
         PhysicsShape? shape = null, float error = 0.001f, int maximumCells = 256)
     {
         Pose sourcePose = pose ?? Pose.Identity;
+        PhysicsShape authored = shape ?? new BoxShape(new Vector3(0.5f));
+        if (authored is BoxShape box && sourcePose.Orientation == Quaternion.Identity)
+            return CapsuleBoxSweepProof.Sweep(sourcePose.Position, box.HalfExtents,
+                centre, 0.25f, 0.5f, delta, error, maximumCells);
+
         using var world = new BepuPhysicsWorld(Vector3.Zero);
-        world.AddStatic(shape ?? new BoxShape(new Vector3(0.5f)), sourcePose);
+        world.AddStatic(authored, sourcePose);
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([]);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         lease.AssertCurrent();

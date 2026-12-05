@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -12,7 +11,7 @@ public partial class SupportFootprintTests
     public void SourcePredicatesReuseOnlyTheUnchangedCoefficientMap()
     {
         SupportPolygon polygon = Polygon([new(-1, 0, -1), new(1, 0, -1), new(1, 0, 1)], out _);
-        Assert.True(BepuInstalledPose.TryCreateSupport(new BepuPhysics.RigidPose(Vector3.Zero, Quaternion.Identity), out var map));
+        var map = SupportFootprintSourceFixture.Map(Pose.Identity);
         polygon.BeginSource(map);
         for (int i = 0; i < polygon.SourceVertices.Length; i++)
             polygon.SetSource(i, new((float)polygon.Vertices[i].X.Value, 0, (float)polygon.Vertices[i].Z.Value));
@@ -32,8 +31,8 @@ public partial class SupportFootprintTests
             Assert.Equal(GeometryInterval.Exact(0), height);
             Assert.Equal(0, setups);
 
-            Assert.True(BepuInstalledPose.TryCreateSupport(new BepuPhysics.RigidPose(Vector3.Zero,
-                Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.65f)), out var rotated));
+            var rotated = SupportFootprintSourceFixture.Map(new Pose(Vector3.Zero,
+                Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.65f)));
             polygon.BeginSource(rotated);
             Assert.Equal(new SupportFootprintSourcePredicates().NormalComponent(polygon, 0), shared.NormalComponent(polygon, 0));
             Assert.Equal(new SupportFootprintSourcePredicates().NormalSquared(polygon), shared.NormalSquared(polygon));

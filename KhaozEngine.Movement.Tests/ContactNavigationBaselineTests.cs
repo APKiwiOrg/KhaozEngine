@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Security.Cryptography;
@@ -7,6 +8,7 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Tests.Movement.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;
@@ -26,11 +28,15 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
         { "multi-layer-row-bands", "d85b4cfe97c054cc7861df903986a3132d17293087bd91da0577b6d22e42a7d8" },
     };
 
-    [Theory]
-    [MemberData(nameof(Baselines))]
-    public void SerialBakeMatchesNormalizedFullFileBaseline(string fixture, string sha256)
+    public static IEnumerable<object[]> BackendBaselines =>
+        PhysicsBackendWorlds.WithBackends(Baselines.Select(row => row.ToArray()));
+
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(BackendBaselines))]
+    public void SerialBakeMatchesNormalizedFullFileBaseline(string fixture, string sha256, bool candidate)
     {
-        BaselineBake first = BuildFixture(fixture), second = BuildFixture(fixture);
+        BaselineBake first = BuildFixture(fixture, candidate: candidate);
+        BaselineBake second = BuildFixture(fixture, candidate ? new NavBakeExecution(3) : null, candidate);
         Assert.Equal(first.Bake.ProfileNames, second.Bake.ProfileNames);
         foreach (string name in first.Bake.ProfileNames)
             SameGraphBits(first.Bake.GetProfile(name), second.Bake.GetProfile(name));
@@ -38,21 +44,31 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
         Assert.Equal(firstFile, secondFile);
         AssertFixture(fixture, first);
         string actualHash = Convert.ToHexStringLower(SHA256.HashData(firstFile));
-        output.WriteLine($"{fixture}: {actualHash}");
-        Assert.Equal(sha256, actualHash);
+        output.WriteLine($"{fixture} {(candidate ? PhysicsBackend.Jolt : PhysicsBackend.Bepu)}: {actualHash}");
+        if (!candidate) Assert.Equal(sha256, actualHash);
+        else
+        {
+            byte[] serialized = ContactBakeFile.Write(first.Bake);
+            GroundNavigationBake loaded = ContactBakeFile.Load(serialized, first.Expectation);
+            Assert.Equal(serialized, ContactBakeFile.Write(loaded));
+            foreach (string name in first.Bake.ProfileNames)
+                SameGraphBits(first.Bake.GetProfile(name), loaded.GetProfile(name));
+            AssertFixture(fixture, new(loaded, first.Expectation));
+        }
     }
 
     internal sealed record BaselineBake(GroundNavigationBake Bake, NavBakeExpectation Expectation);
 
-    internal static BaselineBake BuildFixture(string fixture, NavBakeExecution? execution = null) => fixture switch
+    internal static BaselineBake BuildFixture(string fixture, NavBakeExecution? execution = null,
+        bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) => fixture switch
     {
-        "low-lip-bank" => LowLipBank(execution),
-        "deck-over-ground" => DeckOverGround(execution),
-        "wade-only-pool" => WadeOnlyPool(execution),
-        "rebased-origin" => RebasedOrigin(execution),
-        "mixed-legacy-contact" => MixedLegacyContact(execution),
-        "stair-accepted-refused" => Stair(extended: true, execution),
-        "multi-layer-row-bands" => Stair(extended: false, execution),
+        "low-lip-bank" => LowLipBank(execution, candidate),
+        "deck-over-ground" => DeckOverGround(execution, candidate),
+        "wade-only-pool" => WadeOnlyPool(execution, candidate),
+        "rebased-origin" => RebasedOrigin(execution, candidate),
+        "mixed-legacy-contact" => MixedLegacyContact(execution, candidate),
+        "stair-accepted-refused" => Stair(extended: true, execution, candidate),
+        "multi-layer-row-bands" => Stair(extended: false, execution, candidate),
         _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
     };
 
@@ -77,16 +93,16 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
         return new(GroundNavigationBake.Create(capture, expected.Sources, profiles, execution), expected);
     }
 
-    static BaselineBake LowLipBank(NavBakeExecution? execution)
+    static BaselineBake LowLipBank(NavBakeExecution? execution, bool candidate)
     {
-        using var world = LowLipTraversalTests.LipWorld();
+        using var world = LowLipTraversalTests.LipWorld(PhysicsBackendWorlds.Create(candidate));
         using var context = Context(world);
         return Bake(context, Options, execution, new NavBakeProfile("player", Tuning with { CapsuleRadius = 0.3f }, default));
     }
 
-    static BaselineBake DeckOverGround(NavBakeExecution? execution)
+    static BaselineBake DeckOverGround(NavBakeExecution? execution, bool candidate)
     {
-        using var scene = new OrdinaryContactScene(Tuning, install: (world, builder) =>
+        using var scene = new OrdinaryContactScene(Tuning, candidate: candidate, install: (world, builder) =>
         {
             Box(world, builder, "floor", new(-8, -0.2f, -8), new(8, 0, 8));
             Box(world, builder, "deck", new(-2, 2, -2), new(2, 2.1f, 2));
@@ -95,18 +111,18 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
         return Bake(context, Options, execution, new NavBakeProfile("player", Tuning, default));
     }
 
-    static BaselineBake WadeOnlyPool(NavBakeExecution? execution)
+    static BaselineBake WadeOnlyPool(NavBakeExecution? execution, bool candidate)
     {
-        using var world = SwimTraversalProbeTests.PoolWorld();
+        using var world = SwimTraversalProbeTests.PoolWorld(PhysicsBackendWorlds.Create(candidate));
         using var context = Context(world, ContactNavigationWaterTests.PoolHeight, MovementWaterField.Level("world", 0, -4));
         return Bake(context, ContactNavigationWaterTests.PoolOptions, execution,
             new NavBakeProfile("player", Tuning with { Water = new(WaterTraversalMode.WadeOnly) }, default));
     }
 
-    static BaselineBake RebasedOrigin(NavBakeExecution? execution)
+    static BaselineBake RebasedOrigin(NavBakeExecution? execution, bool candidate)
     {
         MoveTuning tuning = Tuning with { CapsuleRadius = 0.3f };
-        using var scene = new OrdinaryContactScene(tuning, origin: new(8, 2, -4), install: (world, builder) =>
+        using var scene = new OrdinaryContactScene(tuning, origin: new(8, 2, -4), candidate: candidate, install: (world, builder) =>
         {
             Box(world, builder, "floor", new(-8, -0.25f, -8), new(8, 0, 8));
             Box(world, builder, "lip", new(0, 0, -2), new(2, 0.03125f, 2));
@@ -115,9 +131,9 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
         return Bake(context, Options with { MinX = -1.5f, MaxX = 1.5f }, execution, new NavBakeProfile("player", tuning, default));
     }
 
-    static BaselineBake MixedLegacyContact(NavBakeExecution? execution)
+    static BaselineBake MixedLegacyContact(NavBakeExecution? execution, bool candidate)
     {
-        using var world = GroundTraversalProbeTests.FlatWorld();
+        using var world = GroundTraversalProbeTests.FlatWorld(PhysicsBackendWorlds.Create(candidate));
         var water = MovementWaterField.Level("world", 0.1f, -4);
         using var context = Context(world, water: water, medium: (_, _, _) => new MovementMedium(0.1f, true, 1));
         return Bake(context, Options with { SampleWater = true }, execution,
@@ -125,11 +141,12 @@ public class ContactNavigationBaselineTests(ITestOutputHelper output)
             new("z-contact", Tuning with { Water = new(WaterTraversalMode.WadeOnly) }, default));
     }
 
-    static BaselineBake Stair(bool extended, NavBakeExecution? execution)
+    static BaselineBake Stair(bool extended, NavBakeExecution? execution, bool candidate)
     {
         MoveTuning tuning = Tuning with
         { CapsuleRadius = 0.04f, CapsuleHalfHeight = 0.15625f, StepHeight = 0.21f, MaxStepClimbSpeed = 0 };
         using var scene = new OrdinaryContactScene(tuning, origin: extended ? Vector3.Zero : new(8, 2, -4),
+            candidate: candidate,
             install: (world, builder) =>
             {
                 Box(world, builder, "floor", new(-8, -0.2f, -8), new(8, 0, 8));

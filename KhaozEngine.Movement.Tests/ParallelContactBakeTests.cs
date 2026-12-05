@@ -7,6 +7,7 @@ using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Movement.Fixtures;
 using Xunit;
 using static KhaozEngine.Tests.Movement.ContactNavigationBaselineTests;
@@ -25,18 +26,18 @@ public class ParallelContactBakeTests
     [MemberData(nameof(Fixtures))]
     public void EveryDegreeMatchesTheSerialBaseline(string fixture)
     {
-        BaselineBake serial = BuildFixture(fixture);
+        BaselineBake serial = BuildFixture(fixture, candidate: false);
         foreach (int degree in new[] { 1, 2, 3, 8 })
-            AssertMatchesBaseline(fixture, serial, BuildFixture(fixture, new NavBakeExecution(degree)));
+            AssertMatchesBaseline(fixture, serial, BuildFixture(fixture, new NavBakeExecution(degree), candidate: false));
     }
 
     [Fact]
     public void DegreeAboveTheRowCountMatchesTheBaseline()
     {
         const string fixture = "multi-layer-row-bands";
-        BaselineBake serial = BuildFixture(fixture);
+        BaselineBake serial = BuildFixture(fixture, candidate: false);
         Assert.True(serial.Bake.GetProfile("player").Space.Layers[0].Height < 16);
-        AssertMatchesBaseline(fixture, serial, BuildFixture(fixture, new NavBakeExecution(16)));
+        AssertMatchesBaseline(fixture, serial, BuildFixture(fixture, new NavBakeExecution(16), candidate: false));
     }
 
     static void AssertMatchesBaseline(string fixture, BaselineBake serial, BaselineBake parallel)
@@ -75,9 +76,8 @@ public class ParallelContactBakeTests
 
             int workers = serial.Space.Layers[0].Height;
             Assert.Equal(workers, workerRecorders.Count(recorder => recorder is not null));
-            // Every proof counts the same. Each extra worker adds one first pin. The workers bind the world forms
-            // the serial build published, since no static changed between the builds.
-            Assert.True(serialCounts.WorldFormBuilds > 0);
+            if (scene.Physics is BepuPhysicsWorld) Assert.True(serialCounts.WorldFormBuilds > 0);
+            else Assert.Equal(0, serialCounts.WorldFormBuilds);
             Assert.Equal(0, parallelCounts.WorldFormBuilds);
             Assert.Equal(serialCounts with { PhysicsLeases = 0, MovementLeases = 0, ProducerPins = 0, WorldFormBuilds = 0 },
                 parallelCounts with { PhysicsLeases = 0, MovementLeases = 0, ProducerPins = 0 });

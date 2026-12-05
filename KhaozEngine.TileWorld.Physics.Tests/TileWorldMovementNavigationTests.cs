@@ -299,13 +299,14 @@ public class TileWorldMovementNavigationTests(ITestOutputHelper output)
             """, "movement-bridge-tests");
         private readonly TileColliderRegistration _registration;
         private readonly IPhysicsWorldQueryView _movementQueries;
-        public IPhysicsWorld World { get; } = PhysicsBackendWorlds.CreateDefault();
+        public IPhysicsWorld World { get; }
         public TileWorldColliders Colliders { get; }
         public GroundMoveContext Context { get; }
 
         public Scene(TileWorldDocument doc, Vector3 origin = default, bool afterRegistration = false,
-            Func<TileCollider, bool>? include = null)
+            Func<TileCollider, bool>? include = null, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
         {
+            World = PhysicsBackendWorlds.Create(candidate);
             TileColliderRegistration? registration = null;
             IPhysicsWorldQueryView? movementQueries = null;
             try

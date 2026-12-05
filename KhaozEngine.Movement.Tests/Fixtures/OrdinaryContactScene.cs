@@ -2,7 +2,6 @@ using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Physics;
 using Xunit;
@@ -12,7 +11,7 @@ namespace KhaozEngine.Tests.Movement.Fixtures;
 internal sealed class OrdinaryContactScene : IDisposable
 {
     internal IPhysicsWorld World { get; }
-    internal BepuPhysicsWorld Physics => (BepuPhysicsWorld)World;
+    internal IPhysicsWorld Physics => World;
     internal MoveTuning Tuning { get; }
     internal OrdinaryMovementRegistration Registration { get; }
     internal EffectiveMovementBinding Binding { get; }

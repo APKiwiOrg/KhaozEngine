@@ -2,6 +2,7 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics.Geometry;
 using KhaozEngine.Tests.NetWorld.Fixtures;
+using KhaozEngine.Tests.Physics;
 using KhaozEngine.Tests.WaterPrismCensus;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -68,7 +69,9 @@ public partial class PlayerColdPlacementTests
                 KhaozEngine.Tests.Locomotion.Contacts.LocomotionStateBits.Policy.IncludeContinuityHandle);
         }
         output.WriteLine($"certificate: proposal-hits={proposals.Hits}, result-hits={TileWaterQueryWork.ResultHits}");
-        Assert.True(proposals.Hits > 0);
+        bool usesProposalMemo = PhysicsBackendWorlds.Default == PhysicsBackend.Bepu;
+        if (usesProposalMemo) Assert.True(proposals.Hits > 0);
+        else Assert.Equal(0, proposals.Hits);
         Assert.True(TileWaterQueryWork.ResultHits > 0);
     }
 }

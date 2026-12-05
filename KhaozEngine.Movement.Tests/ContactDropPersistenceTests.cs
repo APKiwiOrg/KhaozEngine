@@ -8,6 +8,7 @@ using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
 using KhaozEngine.Tests.Movement.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactBakeFile;
@@ -16,17 +17,27 @@ namespace KhaozEngine.Tests.Movement;
 
 public class ContactDropPersistenceTests(ITestOutputHelper output)
 {
-    [Fact]
-    public void FormatThreeFullFileMatchesGolden()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void FormatThreeFullFileMatchesGolden(bool candidate)
     {
-        using var fixture = new ContactDropFixture();
+        using var fixture = new ContactDropFixture(candidate: candidate);
         var profile = ContactDropIdentityTests.Profile();
         var expected = new NavBakeExpectation(ContactDropFixture.Options, Sources(), [profile]);
         var bake = GroundNavigationBake.Create(fixture.Capture, Sources(), [profile]);
         byte[] normalized = ContactNavigationBaselineTests.NormalizeFile(new(bake, expected));
         string hash = Convert.ToHexStringLower(SHA256.HashData(normalized));
-        output.WriteLine(hash);
-        Assert.Equal("fb146348c01b5e09631228d72de835f47a4b5aab3406eaf1637f552b48287112", hash);
+        output.WriteLine($"{(candidate ? PhysicsBackend.Jolt : PhysicsBackend.Bepu)} drop bake: {hash}");
+        if (!candidate) Assert.Equal("fb146348c01b5e09631228d72de835f47a4b5aab3406eaf1637f552b48287112", hash);
+        else
+        {
+            byte[] file = Write(bake);
+            var parallel = GroundNavigationBake.Create(fixture.Capture, expected.Sources, [profile], new NavBakeExecution(3));
+            var loaded = Load(file, expected);
+            Assert.Equal(file, Write(parallel));
+            Assert.Equal(file, Write(loaded));
+            Assert.Contains(loaded.GetProfile("player").Graph.Links, link => link.Kind == NavLinkKind.Drop);
+        }
     }
 
     [Fact]

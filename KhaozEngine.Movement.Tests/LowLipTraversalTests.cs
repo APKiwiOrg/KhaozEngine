@@ -135,7 +135,7 @@ public class LowLipTraversalTests
 
     internal static IPhysicsWorld LipWorld(float lip = DeckTop) => LipWorld(PhysicsBackendWorlds.CreateDefault(), lip);
 
-    private static T LipWorld<T>(T world, float lip = DeckTop) where T : IPhysicsWorld
+    internal static T LipWorld<T>(T world, float lip = DeckTop) where T : IPhysicsWorld
     {
         GroundTraversalProbeTests.FlatWorld(world);
         world.AddStatic(new BoxShape(new Vector3(1f, lip / 2f, 2f)), Pose.At(new Vector3(1f, lip / 2f, 0f)));

@@ -202,9 +202,10 @@ public class SwimTraversalProbeTests
         new((x, z) => InPit(x, z) ? -2f : 0f, physics: world, medium: PoolMedium);
 
     /// <summary>A flat floor with its top at 0 around a 3 m square pit whose bed is at -2.</summary>
-    internal static IPhysicsWorld PoolWorld()
+    internal static IPhysicsWorld PoolWorld() => PoolWorld(PhysicsBackendWorlds.CreateDefault());
+
+    internal static IPhysicsWorld PoolWorld(IPhysicsWorld world)
     {
-        var world = PhysicsBackendWorlds.CreateDefault();
         float side = (8f - PitHalf) / 2f, centre = PitHalf + side;
         world.AddStatic(new BoxShape(new Vector3(side, 0.1f, 8f)), Pose.At(new Vector3(-centre, -0.1f, 0f)));
         world.AddStatic(new BoxShape(new Vector3(side, 0.1f, 8f)), Pose.At(new Vector3(centre, -0.1f, 0f)));

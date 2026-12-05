@@ -149,9 +149,13 @@ public class GroundTraversalProbeTests
 
     internal static IPhysicsWorld FlatWorld() => FlatWorld(PhysicsBackendWorlds.CreateDefault());
 
-    internal static T FlatWorld<T>(T world) where T : IPhysicsWorld
+    internal static IPhysicsWorld FlatWorld(out StaticHandle floor) => FlatWorld(PhysicsBackendWorlds.CreateDefault(), out floor);
+
+    internal static T FlatWorld<T>(T world) where T : IPhysicsWorld => FlatWorld(world, out _);
+
+    static T FlatWorld<T>(T world, out StaticHandle floor) where T : IPhysicsWorld
     {
-        world.AddStatic(new BoxShape(new Vector3(8f, 0.1f, 8f)), Pose.At(new Vector3(0f, -0.1f, 0f)));
+        floor = world.AddStatic(new BoxShape(new Vector3(8f, 0.1f, 8f)), Pose.At(new Vector3(0f, -0.1f, 0f)));
         return world;
     }
 

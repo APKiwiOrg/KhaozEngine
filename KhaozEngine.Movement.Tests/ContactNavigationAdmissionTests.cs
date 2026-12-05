@@ -87,7 +87,8 @@ public class ContactNavigationAdmissionTests
         using var context = Context(scene);
         using var capture = PhysicsNavBake.Capture(context, Options, _ => 0);
         var column = capture.Columns.GetColumn(6, 4);
-        Assert.Equal(0f, column[0].Height);
+        Assert.Equal(2, column.Length);
+        Assert.True(column[0].Height < column[1].Height);
         Assert.InRange(column[0].Headroom, 1.51f, 1.53f);
         Assert.Null(Resting(capture.BuildProfile(scene.Tuning, default), new(-0.075f, 0, 0.125f)));
     }

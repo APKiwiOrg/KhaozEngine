@@ -67,6 +67,6 @@ public class ContactTerrainVertexFanTests
         using var control = new ContactVertexFanScene(origin: origin);
         using var capture = PhysicsNavBake.CaptureDescent(control.Context, options, _ => 0);
         var raw = Assert.Single(capture.DescentEvidence!.RawBindings.ToArray());
-        Assert.Equal(4, capture.DescentEvidence.Face(raw.Face).Key.Part);
+        Assert.Equal(4, (raw.CanonicalKey ?? capture.DescentEvidence.Face(raw.Face).Key).Part);
     }
 }

@@ -79,6 +79,8 @@ lattice fingerprint. It uses the same drawn-triangle selector as the field. Shar
 original integer half-tile lattice, including partial edge joins at corner cuts. It does not join faces by height.
 Keys survive a rebase and are independent of local handles. Editing the source document cannot mutate the captured
 identity. Rebuilding edited geometry produces new provenance. No authored file format changes are needed.
+The installer retains ground-region provenance so terrain capture resolves the mesh feature index in the same
+triangle order used to build the collider.
 
 Holes, clamped exterior samples, unknown keys and a partial installation that omits any ground collider supply no
 analytic identity. Ordinary movement and its existing fallback sampling remain unchanged. Only an identity consumer

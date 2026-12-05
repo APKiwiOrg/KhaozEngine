@@ -8,7 +8,10 @@ namespace KhaozEngine.Movement;
 
 internal enum DescentCoverage : byte { Unavailable, Complete, KnownEmpty, OutOfBounds, Excluded }
 internal readonly record struct DescentColumnFace(int Face, uint Areas);
-internal readonly record struct DescentRawBinding(int X, int Z, int Ordinal, int HeightBits, int Face);
+internal readonly record struct DescentRawBinding(int X, int Z, int Ordinal, int HeightBits, int Face)
+{
+    internal MovementSurfaceFeatureKey? CanonicalKey { get; init; }
+}
 
 internal sealed class DescentFace(MovementSurfaceFeatureKey key, MovementSupportKey owner, bool analytic,
     PhysicsEvidenceKind kind, PhysicsEvidencePoint[] points, Pose pose, float radius, float halfLength,
@@ -19,6 +22,7 @@ internal sealed class DescentFace(MovementSurfaceFeatureKey key, MovementSupport
     internal MovementSupportKey Owner { get; } = owner;
     internal MovementSupportKey CanonicalOwner { get; } = canonicalOwner ?? owner;
     internal bool Analytic { get; } = analytic;
+    internal float AuthoredDriftMetres { get; init; }
     internal PhysicsEvidenceKind Kind { get; } = kind;
     internal ReadOnlySpan<PhysicsEvidencePoint> Points
     { get { ContactTerrainEvidenceReads.ReadPoints(this); return _points; } }

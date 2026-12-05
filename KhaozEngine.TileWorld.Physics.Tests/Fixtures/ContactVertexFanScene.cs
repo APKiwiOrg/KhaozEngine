@@ -27,16 +27,27 @@ internal sealed class ContactVertexFanScene : IDisposable
         using (var lease = ((IPhysicsQueryLeaseSource)_world).AcquireQueryReadLease()) registration = builder.Build(lease);
         Context = new(source.Height, source.Normal, _world, null, null, null, null, registration, null);
         _world.Rebase(origin);
+        using var read = ((IPhysicsQueryLeaseSource)_world).AcquireQueryReadLease();
+        var status = ((IPhysicsStaticEvidence)_world).CaptureStaticEvidence(read,
+            new Vector3(0, -2, -4) - read.Origin, new Vector3(0.25f, 2, -3.75f) - read.Origin, Options.MaxLayerCells,
+            (in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> _) =>
+            {
+                source.AuthoredDriftMetres = Math.Max(source.AuthoredDriftMetres, face.AuthoredDriftMetres);
+                return true;
+            });
+        if (status != PhysicsEvidenceStatus.Complete)
+            throw new PhysicsNavDescentEvidenceException(PhysicsNavDescentEvidenceReason.BackendRefused, status);
     }
 
     public void Dispose() { Context.Dispose(); _world.Dispose(); }
 
-    sealed class FanSource : IMovementAnalyticSupportSource
+    sealed class FanSource : IMovementAnalyticSupportSource, IMovementAnalyticCaptureSource
     {
         static readonly Vector2 Axis = new(0.125f, -3.875f);
         readonly MovementSurfaceFeature[] _features;
         readonly string? _fault;
         internal MovementSurfaceFeature[] Installed { get; }
+        internal float AuthoredDriftMetres { get; set; }
         internal readonly Func<float, float, float> Height = (_, _) => 0;
         internal readonly Func<float, float, Vector3> Normal = (_, _) => Vector3.UnitY;
 
@@ -75,10 +86,16 @@ internal sealed class ContactVertexFanScene : IDisposable
                 feature = _features[_fault == "disconnected" ? 2 : 4];
                 return MovementAvailability.Known;
             }
+            bool found = false;
             foreach (var f in _features)
-                if (axis == new Vector2((f.A.X + f.B.X + f.C.X) / 3, (f.A.Z + f.B.Z + f.C.Z) / 3))
-                { feature = f; return MovementAvailability.Known; }
-            return MovementAvailability.Unresolved;
+            {
+                var centroid = new Vector2((f.A.X + f.B.X + f.C.X) / 3, (f.A.Z + f.B.Z + f.C.Z) / 3);
+                if (double.Hypot((double)axis.X - centroid.X, (double)axis.Y - centroid.Y) > AuthoredDriftMetres) continue;
+                if (found) return MovementAvailability.Unresolved;
+                feature = f;
+                found = true;
+            }
+            return found ? MovementAvailability.Known : MovementAvailability.Unresolved;
         }
         public MovementAvailability GetFeature(MovementSurfaceFeatureKey key, out MovementSurfaceFeature feature)
         {
@@ -92,6 +109,14 @@ internal sealed class ContactVertexFanScene : IDisposable
             if (GetFeature(a, out var x) != MovementAvailability.Known || GetFeature(b, out var y) != MovementAvailability.Known) return false;
             Vector3[] first = [x.A, x.B, x.C], second = [y.A, y.B, y.C];
             return first.Count(p => second.Contains(p)) >= 2;
+        }
+
+        public MovementAvailability VisitCaptureCandidates(MovementSupportKey installedOwner, int feature,
+            MovementAnalyticSupportCandidateVisitor visitor)
+        {
+            if (installedOwner != new MovementSupportKey("world", "ground") || (uint)feature >= Installed.Length)
+                return MovementAvailability.Unresolved;
+            return visitor(Installed[feature].Key) ? MovementAvailability.Known : MovementAvailability.CapacityExceeded;
         }
     }
 }

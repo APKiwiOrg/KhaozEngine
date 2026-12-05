@@ -14,10 +14,13 @@ internal static class PhysicsNavDescentCapture
     sealed record Observed(StaticHandle Static, PhysicsEvidenceFace Address, PhysicsEvidencePoint[] Points,
         MovementSupportKey Owner, bool Analytic);
 
-    internal static PhysicsNavDescentEvidence Capture(PhysicsNavBake bake)
+    internal static PhysicsNavDescentEvidence Capture(PhysicsNavBake bake) =>
+        Capture(bake, bake.Context.Physics as IPhysicsStaticEvidence);
+
+    internal static PhysicsNavDescentEvidence Capture(PhysicsNavBake bake, IPhysicsStaticEvidence? provider)
     {
         var context = bake.Context;
-        if (context.Physics is not IPhysicsStaticEvidence provider || context.Physics is not IPhysicsQueryLeaseSource leases ||
+        if (provider is null || context.Physics is not IPhysicsQueryLeaseSource leases ||
             context.MovementRegistration is not { } registration || registration.AnalyticSupport is not { } source ||
             !source.Matches(context.GroundHeight, context.GroundNormal, OrdinaryGroundSpace.World))
             throw Refuse(PhysicsNavDescentEvidenceReason.CapabilityUnavailable);
@@ -27,49 +30,62 @@ internal static class PhysicsNavDescentCapture
         if (lease.Origin != bake.Origin) throw Refuse(PhysicsNavDescentEvidenceReason.BackendRefused);
         var options = bake.Options;
         var observed = new List<Observed>();
-        var status = provider.CaptureStaticEvidence(lease,
-            new Vector3(options.MinX, options.ProbeHeight - options.ProbeRange, options.MinZ) - lease.Origin,
-            new Vector3(options.MaxX, options.ProbeHeight, options.MaxZ) - lease.Origin,
-            options.MaxLayerCells, Visit);
-        if (status != PhysicsEvidenceStatus.Complete)
-            throw new PhysicsNavDescentEvidenceException(status == PhysicsEvidenceStatus.CapacityExceeded ?
-                PhysicsNavDescentEvidenceReason.CapacityExceeded : PhysicsNavDescentEvidenceReason.BackendRefused, status);
+        bool mixed = false;
+        var minimum = new Vector3(options.MinX, options.ProbeHeight - options.ProbeRange, options.MinZ) - lease.Origin;
+        var maximum = new Vector3(options.MaxX, options.ProbeHeight, options.MaxZ) - lease.Origin;
+        var status = provider.CaptureStaticEvidence(lease, minimum, maximum, options.MaxLayerCells, Visit);
+        RequireComplete(status);
         var hooks = ContactTerrainCaptureHooks.Current;
         hooks?.Progress?.Invoke(ContactTerrainCaptureStage.Geometry, observed.Count, observed.Count);
         bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> vertices)
         {
             if (registration.BindCapturedFeature(lease, face.Static, face.Feature, out var owner, out bool analytic) != MovementAvailability.Known)
                 throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
-            var points = vertices.ToArray();
-            for (int i = 0; i < points.Length; i++) points[i] = new(points[i].X + lease.Origin.X,
-                points[i].Y + lease.Origin.Y, points[i].Z + lease.Origin.Z);
-            if (face.Kind == PhysicsEvidenceKind.Triangle) Array.Reverse(points);
+            mixed |= analytic && face.AuthoredDriftMetres > 0;
+            var points = WorldPoints(face.Kind, vertices, lease.Origin);
             observed.Add(new(face.Static, face with { Pose = face.Pose with { Position = face.Pose.Position + lease.Origin } }, points, owner, analytic));
             return true;
         }
+        var budget = new DescentCaptureIndexBudget();
         var faces = new DescentFace[observed.Count];
+        DescentAuthoredFace[]? authored = null;
+        if (mixed)
+        {
+            budget.Reserve(faces.Length, System.Runtime.CompilerServices.Unsafe.SizeOf<DescentAuthoredFace>());
+            authored = new DescentAuthoredFace[faces.Length];
+        }
+        double maximumAudit = 0;
         var owners = observed.GroupBy(o => o.Static).ToDictionary(g => g.Key, g => Digest(g));
         for (int i = 0; i < faces.Length; i++)
         {
             var input = observed[i];
             MovementSurfaceFeatureKey key;
             MovementSupportKey canonicalOwner = input.Owner;
-            if (input.Analytic)
+            if (!input.Analytic)
+                key = new("installed/" + registration.CaptureProvenance + "/" + input.Owner.LocalId + "/" + owners[input.Static],
+                    input.Address.Leaf, input.Address.Feature);
+            else if (authored is null)
             {
-                if (input.Points.Length != 3) throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
-                var centre = new Vector2((float)input.Points.Average(p => p.X), (float)input.Points.Average(p => p.Z));
-                if (source.Describe(centre, out var feature) != MovementAvailability.Known || !SameTriangle(input.Points, feature))
+                if (input.Address.AuthoredDriftMetres != 0 ||
+                    !DescentAnalyticIdentity.TryDescribeExact(source, input.Points, out var feature))
                     throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
                 key = feature.Key;
                 canonicalOwner = feature.Owner;
             }
-            else key = new("installed/" + registration.CaptureProvenance + "/" + input.Owner.LocalId + "/" + owners[input.Static],
-                input.Address.Leaf, input.Address.Feature);
+            else
+            {
+                if (!DescentAnalyticIdentity.TryResolve(source, input.Owner, input.Address.Feature,
+                    input.Points, input.Address.AuthoredDriftMetres, out authored[i], budget))
+                    throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
+                key = authored[i].Key;
+                canonicalOwner = authored[i].Owner;
+                maximumAudit = Math.Max(maximumAudit, input.Address.AuthoredDriftMetres);
+            }
             faces[i] = new(key, input.Owner, input.Analytic, input.Address.Kind, input.Points,
-                input.Address.Pose, input.Address.Radius, input.Address.HalfLength, canonicalOwner);
+                input.Address.Pose, input.Address.Radius, input.Address.HalfLength, canonicalOwner)
+            { AuthoredDriftMetres = input.Address.AuthoredDriftMetres };
         }
         int width = bake.Columns.Width, height = bake.Columns.Height;
-        var budget = new DescentCaptureIndexBudget();
         var index = new DescentFaceIndex(faces, budget);
         var primitives = new Dictionary<(StaticHandle Static, int Leaf), int>();
         budget.Reserve(faces.Length, 160);
@@ -83,6 +99,8 @@ internal static class PhysicsNavDescentCapture
         var refs = new List<DescentColumnFace>();
         var raw = new List<DescentRawBinding>();
         var incident = new List<int>();
+        var paths = authored is null ? null : new DescentPathCandidateCapture(provider, lease, registration, source,
+            minimum, maximum, options.MaxLayerCells, i => observed[i].Address);
         var observer = new PhysicsColumnEvidenceProbe(context.Physics, lease);
         var probe = new PhysicsColumnProbe(observer)
         {
@@ -181,8 +199,16 @@ internal static class PhysicsNavDescentCapture
                         if (sameHeight.CompareTo(highest) != 0) continue;
                         incident.Add(f);
                     }
-                    selected = DescentIncidentFan.Select(faces, incident, source, axis);
-                    raw.Add(new(x, z, ordinal, bits, selected));
+                    MovementSurfaceFeatureKey? canonicalKey = null;
+                    if (paths is not null && faces[selected].Analytic)
+                    {
+                        var (key, address) = paths.Select(faces, authored!, incident, axis, index, maximumAudit);
+                        int canonical = incident.FindIndex(f => DescentPathCandidateCapture.SameAddress(observed[f].Address, address));
+                        if (canonical >= 0) selected = incident[canonical];
+                        else canonicalKey = key;
+                    }
+                    else selected = DescentIncidentFan.Select(faces, incident, source, axis);
+                    raw.Add(new(x, z, ordinal, bits, selected) { CanonicalKey = canonicalKey });
                 }
             }
             hooks?.Progress?.Invoke(ContactTerrainCaptureStage.Columns, z + 1, height);
@@ -196,11 +222,22 @@ internal static class PhysicsNavDescentCapture
         return evidence;
     }
 
-    static bool SameTriangle(PhysicsEvidencePoint[] points, MovementSurfaceFeature feature)
+    internal static PhysicsEvidencePoint[] WorldPoints(PhysicsEvidenceKind kind, ReadOnlySpan<PhysicsEvidencePoint> vertices, Vector3 origin)
     {
-        Vector3[] expected = [feature.A, feature.B, feature.C];
-        return points.All(p => expected.Any(v => p.X == v.X && p.Y == v.Y && p.Z == v.Z));
+        var points = vertices.ToArray();
+        for (int i = 0; i < points.Length; i++)
+            points[i] = new(points[i].X + origin.X, points[i].Y + origin.Y, points[i].Z + origin.Z);
+        if (kind == PhysicsEvidenceKind.Triangle) Array.Reverse(points);
+        return points;
     }
+
+    internal static void RequireComplete(PhysicsEvidenceStatus status)
+    {
+        if (status != PhysicsEvidenceStatus.Complete)
+            throw new PhysicsNavDescentEvidenceException(status == PhysicsEvidenceStatus.CapacityExceeded ?
+                PhysicsNavDescentEvidenceReason.CapacityExceeded : PhysicsNavDescentEvidenceReason.BackendRefused, status);
+    }
+
     static string Digest(IEnumerable<Observed> rows)
     {
         using var bytes = new MemoryStream();

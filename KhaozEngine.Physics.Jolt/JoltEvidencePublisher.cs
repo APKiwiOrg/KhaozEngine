@@ -33,6 +33,7 @@ public sealed partial class JoltPhysicsWorld
         {
             internal AdmittedColliderLeaf Admitted;
             internal khaoz_leaf_bounds Placement;
+            internal float AuthoredDriftMetres;
         }
         internal void RegisterSource(ulong shape, JoltAuthoredSource[] source)
         {
@@ -327,6 +328,7 @@ public sealed partial class JoltPhysicsWorld
                     triangles = [];
                 }
                 else return false;
+                features[i].AuthoredDriftMetres = row.max_vertex_error;
             }
 
             if (!faces.IsEmpty || !vertices.IsEmpty || !triangles.IsEmpty) return false;
@@ -430,6 +432,7 @@ public sealed partial class JoltPhysicsWorld
                 lower, upper, 0, certified)
             {
                 Dynamic = key.Dynamic,
+                AuthoredDriftMetres = feature.AuthoredDriftMetres,
                 Basis = basis,
                 HullFaces = feature.Faces,
                 HullAddresses = feature.HullAddresses,

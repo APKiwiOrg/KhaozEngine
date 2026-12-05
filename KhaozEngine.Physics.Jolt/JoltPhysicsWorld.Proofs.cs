@@ -270,7 +270,8 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumFeatures);
         var input = _proofEvidence.ReadLive(Selection(view, QueryFilter.StaticsOnly));
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
-        var status = input.Collect(bounds, candidates, out int count);
+        var broadBounds = JoltStaticEvidence.Expand(bounds, PhysicsCandidateIndex.MaximumError);
+        var status = input.Collect(broadBounds, candidates, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return status;
         if (count == 0)
         {

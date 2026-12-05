@@ -123,6 +123,14 @@ triangle geometry and its canonical owner. `AreAdjacent` authenticates both keys
 never height similarity. An unknown address or a field without provenance returns unavailable evidence.
 `IMovementAnalyticSupportPin` provides the same facts within an authenticated movement read.
 
+`IMovementAnalyticCaptureSource` supplies the authoritative key or the complete candidate set for an installed
+owner and face address. A terrain capture with any drifted analytic triangle resolves every analytic triangle
+against exactly one of those keys. That includes triangles with a zero audit, which need exact vertices, and
+intermediate faces acquired to certify a displaced ray's path. The fixed analytic exclusion
+set selects handles for these supplemental lookups. An authored face's certified normal determines its
+support direction, independent of how an installed triangle orders its vertices. A capture with no drift uses
+the original analytic field selector and exact vertex membership.
+
 `IMovementAnalyticSupportCandidates` optionally accelerates source-topology lookup. A Known visitation must include
 every key that `AreAdjacent` could accept. It supplies candidates, never adjacency permission. Consumers still call
 the unchanged exact predicate and fall back to all pairs when no complete candidate capability is available.

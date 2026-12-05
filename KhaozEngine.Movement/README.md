@@ -1631,14 +1631,80 @@ primitive identity without a fabricated plane or a slope-normal filter. Curved g
 still refuses certification conservatively, while an unrelated curved prop does not abort capture.
 Analytic faces retain both the installed mesh owner and the canonical field owner. Selected support must match
 the latter and the captured canonical feature geometry, while physical installation provenance remains intact.
-At a raw ray point shared by analytic triangles, capture collects every containing face at the exact selected
-height. Candidate bounds, containment and canonical selection use the returned ray point reconstructed in
-absolute coordinates, since a float rebase round trip can shift it from the requested anchor. The faces must
-form one incident component through source-certified positive shared edges, with no
-duplicate identities or positive-area overlaps between any pair. Point-only neighbours can join through other
-members of the fan, but a shared point alone never certifies an edge. Capture then binds the field's canonical
-`Describe` member within that component. Missing canonical identity, disconnected owners and gaps separating
-the incident component still refuse. These predicates use exact rational arithmetic over captured coordinates.
+The evidence retains represented coordinates and can include faces whose authored bounds touch the capture
+aperture within the audited drift. Candidate bounds, containment and canonical selection use the returned ray
+point reconstructed in absolute coordinates, since a float rebase round trip can shift it from the requested
+anchor. Every predicate below uses exact rational arithmetic over captured coordinates.
+
+A capture with no drift is exact. The source selects each analytic triangle at its float centroid and every
+represented vertex must be an exact member of that triangle. At a raw ray point shared by analytic triangles,
+capture collects every upward containing face at the exact selected height. Those faces must form one incident
+component through source-certified positive shared edges, with no duplicate identities or positive-area
+overlaps between any pair. Point-only neighbours can join through other members of the fan, but a shared point
+alone never certifies an edge. Capture then binds the field's canonical `Describe` member within that
+component. Missing canonical identity, disconnected owners and gaps separating the incident component refuse.
+
+A capture is mixed when any analytic triangle in the bake aperture reports positive installation drift. A mixed
+capture keeps two frames apart, and each gate reads one of them.
+
+- Physical gates read represented geometry only. They are cell clipping, classification and coverage, the
+  observed ray with its primitive or triangle witness, the raw fan of upward represented triangles at the
+  returned point and exact height, and the published face ordinals.
+- Authored gates read authenticated authored features only. They are the field's canonical selection at the
+  ray axis, the endpoint fan, the path intervals and every path event.
+
+Independently packed leaves are the reason. Each leaf displaces a shared edge or vertex by its own amount, so
+represented neighbours can overlap or part by up to their audits where the authored surface is continuous, and
+a represented triangle can turn vertical or reverse while its authored face still supports. An authored
+property decided from represented or rounded coordinates refuses valid captures. A physical property decided
+from authored coordinates accepts a hit that never happened.
+
+Two steps cross the boundary, and both go through the authenticated vertex correspondence.
+
+- Identity is one step for every analytic triangle of a mixed capture, whether retained or acquired for a
+  path. The installed owner and feature address select candidate keys through `IMovementAnalyticCaptureSource`.
+  Every candidate must resolve to a valid feature, and exactly one key must match the represented vertices
+  through one vertex correspondence within that leaf's audit. A zero audit therefore requires exact vertices,
+  in any installed order. The field selector is never asked for identity here, because a float centroid can
+  round onto an edge shared with a neighbour.
+- The barycentric map carries the represented ray point onto its witness's authored triangle. The mapped
+  point lies within the witness audit of the ray axis in XZ.
+
+In a mixed capture the raw fan must hold analytic triangles of one canonical owner with distinct keys. It need
+not be edge connected or free of overlap, because those are authored properties. The ray can have observed any
+member of the tie, so no member is skipped. Every member must have an authored face that can support and must
+reach the canonical face on its own. Coincident represented leaves therefore bind only when each belongs to
+the same continuous authored surface. An authored face can support when it has an upward source-certified
+normal and nonzero exact XZ area. A member whose authored face cannot support refuses the capture with
+`RawAssociationAmbiguous`, even when another member at the same point could bind. The published ordinal moves
+from the observed triangle to the canonical member only when that member is in the raw fan and every member
+has reached it. A represented vertical face can still connect an authored path, because path faces are
+authored and never observed by the ray.
+
+The field's `Describe` result decides nothing until it is confirmed. The inventory must resolve its key to a
+valid feature with the same key, owner, certified normal and vertices, in any vertex order. Any difference, or
+a key the inventory cannot resolve, refuses with `IdentityUnavailable`. Only the confirmed feature then
+decides whether the endpoint can support, whether it contains the ray axis, and the endpoint height. The
+endpoint fan holds every supporting authored face that contains the ray axis at that height. An installed row
+that carries the confirmed key is compared with the confirmed feature before any of those tests can drop it,
+and a different owner, normal or triangle refuses with `IdentityUnavailable` whatever the row's audit. The fan
+must certify as one incident component under the exact-capture rules and contain that row.
+
+A member reaches the canonical face directly when the endpoint lies inside the bake aperture and its authored
+triangle contains the ray axis at the endpoint height. Otherwise capture follows the straight authored segment
+from the member's mapped point to the ray axis. A second static query on the same lease covers the member's
+audit in XZ and all finite heights, and each candidate's own audit governs admission. The member's triangle
+must return exactly once, with the same represented coordinates and winding from any starting vertex and the
+same authenticated feature. Each crossing along the segment requires a certified authored fan of the member's
+canonical owner, and the last fan must contain the canonical face.
+
+These additional faces participate only in the path proof. Across a bake, the path queries can visit
+at most `MaxLayerCells` features before capture refuses with `CapacityExceeded`.
+Every callback consumes one path visit, including triangles outside the registration's fixed analytic
+selection. Only selected triangles bind to installed feature addresses in this query. Rows on other handles
+and rows that are not triangles cannot be authored faces of the field, so they never enter an authored fan.
+The raw binding retains the observed represented triangle with a separate canonical key, or the canonical
+member itself when it is in the raw fan. Format four stores the represented face ordinal.
 `ContactTerrainProfileEvidence` associates admitted original layer/cell addresses with those raw sources, without
 looking up a layer by resting-height proximity. Missing capability, source identity, ambiguous raw support or
 capacity has a structured `PhysicsNavDescentEvidenceException` reason. No partial evidence is published.
@@ -1647,7 +1713,8 @@ Capture uses inclusive projected bounds to narrow cell candidates and processes 
 order. Boundary-only touches, vertical faces and zero-area projections remain candidates. The original exact
 clip, overlap and source adjacency predicates decide retention. A source may provide a complete adjacency-key
 candidate visitation, otherwise capture keeps the all-pairs path. For inputs the original capture already accepted,
-the test-only all-face/all-pairs oracle checks every output field. The oracle remains frozen in the test project.
+the test-only all-face/all-pairs oracle uses the same installation authentication rule and scans independently
+for the represented witness and canonical key.
 Index arrays and conservative bookkeeping share a checked aggregate byte budget bounded
 by `Array.MaxLength`. `IndexStorageExceeded` reports requested and maximum bytes before unsupported storage is
 allocated. Existing feature, reference, sweep and proof budgets are unchanged.

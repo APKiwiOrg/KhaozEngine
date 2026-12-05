@@ -133,6 +133,10 @@ Hosted timing, allocation and world-bake acceptance gates still require their se
 lease. The caller supplies an aperture, a feature cap and a callback. `Complete` certifies the whole aperture,
 not a callback prefix. `Unavailable`, `Unsupported`, `Unresolved` and `CapacityExceeded` refuse it explicitly.
 The callback receives exact represented polygon coordinates or the installed curved primitive definition.
+`PhysicsEvidenceFace.AuthoredDriftMetres` gives the audited distance from authored to represented geometry,
+with zero for exact installations. The aperture uses authored bounds. Jolt's possible-touch set compares
+the combined gap between represented triangle bounds and the aperture with the audited drift. Float expansion is
+confined to the broad search.
 Local static addresses and callback spans stay inside the interval and never become portable source identity.
 Navigation binds them to its installer's canonical provenance before retaining data.
 

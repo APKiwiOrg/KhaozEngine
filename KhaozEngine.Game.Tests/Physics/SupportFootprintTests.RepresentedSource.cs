@@ -4,6 +4,8 @@ using System.Numerics;
 using BepuPhysics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Geometry;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
@@ -138,9 +140,16 @@ public partial class SupportFootprintTests
         Assert.Equal(new[] { first, second }, members.Take(result.Members).Select(m => m.Static));
     }
 
-    [Fact]
-    public void RepresentedMeshPoseMissUsesItsActualInverse()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void RepresentedMeshPoseMissUsesItsActualInverse(bool candidate)
     {
+        if (candidate)
+        {
+            JoltRepresentedMeshPoseMissUsesItsPosedTriangles();
+            return;
+        }
+
         using var counters = new WorldFormCounters();
         using var scene = new SupportFootprintScene();
         var pose = new Pose(new(0, 0.125f, 0), Quaternion.CreateFromYawPitchRoll(0.37f, 0.1f, -0.05f));
@@ -207,5 +216,36 @@ public partial class SupportFootprintTests
             InstalledSupportPoseTests.Raw(r, scene.World, r.Lease!) + " " +
             string.Join(" ", m.Take(r.Members).Select(v => InstalledSupportPoseTests.Raw(v, scene.World, r.Lease!))) + " " +
             string.Join(" ", j.Take(r.Members * r.JoinWordsPerRow));
+    }
+
+    static void JoltRepresentedMeshPoseMissUsesItsPosedTriangles()
+    {
+        using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.Create(true, Vector3.Zero);
+        Vector3[] vertices = [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1)];
+        var owner = world.AddStatic(new TriangleMeshShape(vertices, [0, 1, 2]), Pose.Identity);
+        var request = Request(x: -0.25f, z: -0.25f, radius: 0.125f);
+        var before = ReadJoltForm(world, owner, request);
+        AssertJoltAxisHeight(before, 0);
+
+        var moved = new Pose(new(0.03125f, 0.125f, -0.03125f),
+            Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.125f));
+        Assert.True(world.ReplaceProofPlacementForTests(owner, 0, moved, new(new(-2), new(2))));
+        var current = ReadJoltForm(world, owner, request);
+        var basis = JoltRepresented(moved.Orientation);
+        R crestX = R.From(request.Axis.X) + R.From(request.Radius);
+        var relativeX = crestX - R.From(moved.Position.X);
+        var height = R.From(moved.Position.Y) + relativeX * basis.X.Y / basis.X.X;
+        var point = new V(crestX, height, R.From(request.Axis.Y));
+        var relative = point - V.From(moved.Position);
+        var local = basis.Inverse(relative);
+        Assert.Equal(R.Zero, local.Y);
+        Assert.NotEqual(local, basis.Transpose.Apply(relative));
+        Assert.True(local.X > -R.One && local.Z > -R.One && local.X + local.Z < R.Zero);
+        Assert.Equal(SupportProposalStatus.Contact, current.Result.AxisVerdict.Status);
+        var member = Assert.Single(current.Members, row => row.Static == owner && row.HasDiscMaximum);
+        Assert.Equal(0, member.ElementId);
+        ContainsCurvedBounds(member.DiscHeightLower, member.DiscHeightUpper, height);
+        AssertReplacedJoltForm(before, current);
+        Assert.Equal(current.Publication, ReadJoltForm(world, owner, request).Publication);
     }
 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using BepuPhysics.Collidables;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Physics.Bepu;
 using Xunit;
 using CompoundChild = KhaozEngine.Physics.CompoundChild;
@@ -102,9 +103,34 @@ public sealed class CertifiedCompoundSweepTests
         Assert.NotNull(Geometry(world, handle));
     }
 
-    [Fact]
-    public void CompoundHitZeroCannotHideARefusedDescendant()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void CompoundHitZeroCannotHideARefusedDescendant(bool candidate)
     {
+        if (candidate)
+        {
+            using var jolt = (JoltPhysicsWorld)PhysicsBackendWorlds.Create(true, Vector3.Zero);
+            jolt.AddStatic(new CompoundShape([
+                new(Box, new(Vector3.Zero, Cyclic)),
+                new(new SphereShape(0.5f), Pose.At(new(3, 0, 0))),
+            ]), Pose.Identity);
+            using var view = (JoltQueryView)jolt.CreateQueryViewExcludingStatics([]);
+            var capsule = new CapsuleQueryDimensions(0.25f, 0);
+            var filter = QueryFilter.StaticsOnly;
+            var span = 4 * Vector3.UnitX;
+            HitContains(view.SweepCapsuleCertified(capsule, Pose.Identity, span, filter), 0, 0);
+            var first = jolt.SweepWithBudgetForTests(view, capsule, Pose.Identity, Vector3.UnitX,
+                filter, 1, out var firstWork);
+            HitContains(first, 0, 0);
+            Assert.Equal(1, firstWork.Descendants);
+            Assert.False(firstWork.Exhausted);
+            var exhausted = jolt.SweepWithBudgetForTests(view, capsule, Pose.Identity, span, filter, 1, out var allWork);
+            Refused(exhausted);
+            Assert.Equal(1, allWork.Descendants);
+            Assert.True(allWork.Exhausted);
+            return;
+        }
+
         using var world = new BepuPhysicsWorld(Vector3.Zero);
         var supported = new CompoundShape([new(Box, new(Vector3.Zero, Cyclic)), new(new SphereShape(0.5f), Pose.At(new(100, 0, 0)))]);
         var handle = world.AddStatic(supported, Pose.Identity);

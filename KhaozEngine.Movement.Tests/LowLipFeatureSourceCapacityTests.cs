@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Movement.CornerFeatureOracle;
@@ -59,8 +60,16 @@ public class LowLipFeatureSourceCapacityTests
         Assert.Equal(Vector3.Zero, lease.Origin);
         Assert.Equal(Vector3.Zero, view.Origin);
 
+        JoltRepresentedMeshCount? representedBefore = null;
         if (world is BepuPhysicsWorld bepu)
             AssertInstalledCapacityMesh(bepu, shape, triangleCount);
+        if (world is JoltPhysicsWorld jolt)
+        {
+            representedBefore = jolt.ReadRepresentedMeshCountForTests(lease, installed, (JoltQueryView)view);
+            Assert.NotNull(representedBefore);
+            Assert.NotEqual(0UL, representedBefore.Value.ShapeToken);
+            Assert.Equal(triangleCount, representedBefore.Value.TriangleCount);
+        }
 
         Vector3 interior = new(side / 4, 0, side / 4);
         Assert.True(R.From(interior.X) > R.Zero && R.From(interior.Z) > R.Zero);
@@ -80,6 +89,13 @@ public class LowLipFeatureSourceCapacityTests
         AssertRefused(result, faces, original, CapsuleFeatureStatus.CapacityExceeded);
         if (world is BepuPhysicsWorld afterQuery)
             AssertInstalledCapacityMesh(afterQuery, shape, triangleCount);
+        if (world is JoltPhysicsWorld afterJolt)
+        {
+            var representedAfter = afterJolt.ReadRepresentedMeshCountForTests(lease, installed, (JoltQueryView)view);
+            Assert.NotNull(representedAfter);
+            Assert.Equal(representedBefore!.Value.ShapeToken, representedAfter.Value.ShapeToken);
+            Assert.Equal(triangleCount, representedAfter.Value.TriangleCount);
+        }
         lease.AssertCurrent();
     }
 }

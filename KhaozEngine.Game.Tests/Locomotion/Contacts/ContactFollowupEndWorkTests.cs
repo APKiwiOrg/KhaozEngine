@@ -4,6 +4,7 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using Xunit.Abstractions;
@@ -19,29 +20,33 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
     /// A fixed reference keeps the interior row and the seam bound from moving with the change under test.</summary>
     internal const long PreAdmissionWitnessInteriorConsumed = 762;
 
-    [Fact]
-    public void RepresentedEndTangencyCounterGate()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void RepresentedEndTangencyCounterGate(bool candidate)
     {
         Assert.Equal(unchecked((int)0xbf333333), BitConverter.SingleToInt32Bits(-0.7f));
         foreach (bool capsule in new[] { true, false })
         {
-            var left = Observe(capsule, MathF.BitIncrement(-0.7f));
-            var critical = Observe(capsule, -0.7f);
-            var right = Observe(capsule, MathF.BitDecrement(-0.7f));
+            var left = Observe(capsule, MathF.BitIncrement(-0.7f), candidate);
+            var critical = Observe(capsule, -0.7f, candidate);
+            var right = Observe(capsule, MathF.BitDecrement(-0.7f), candidate);
             Write(capsule, MathF.BitIncrement(-0.7f), left);
             Write(capsule, -0.7f, critical);
             Write(capsule, MathF.BitDecrement(-0.7f), right);
-            AssertComplete(left, capsule ? SupportStatus.Walkable : CylinderEndStatus(MathF.BitIncrement(-0.7f)));
-            AssertComplete(critical, capsule ? SupportStatus.Walkable : CylinderEndStatus(-0.7f));
-            AssertComplete(right, capsule ? SupportStatus.Walkable : CylinderEndStatus(MathF.BitDecrement(-0.7f)));
+            AssertComplete(left, capsule ? SupportStatus.Walkable : EndStatus(MathF.BitIncrement(-0.7f), candidate));
+            AssertComplete(critical, capsule ? SupportStatus.Walkable : EndStatus(-0.7f, candidate));
+            AssertComplete(right, capsule ? SupportStatus.Walkable : EndStatus(MathF.BitDecrement(-0.7f), candidate));
             if (capsule)
                 Assert.True(critical.Work.Consumed <= 10L * Math.Min(left.Work.Consumed, right.Work.Consumed));
             else
             {
-                var interior = Observe(false, -0.25f);
-                AssertComplete(interior);
-                Write(false, -0.25f, interior);
-                Assert.InRange(interior.Work.Consumed, 1, PreAdmissionWitnessInteriorConsumed);
+                if (!candidate)
+                {
+                    var interior = Observe(false, -0.25f);
+                    AssertComplete(interior);
+                    Write(false, -0.25f, interior);
+                    Assert.InRange(interior.Work.Consumed, 1, PreAdmissionWitnessInteriorConsumed);
+                }
                 long bound = 10L * PreAdmissionWitnessInteriorConsumed;
                 Assert.InRange(left.Work.Consumed, 1, bound);
                 Assert.InRange(critical.Work.Consumed, 1, bound);
@@ -50,12 +55,13 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
         }
     }
 
-    [Fact]
-    public void CapsuleCrownCounterGate()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void CapsuleCrownCounterGate(bool candidate)
     {
-        var left = Observe(true, MathF.BitIncrement(-0.7f));
-        var critical = Observe(true, -0.7f);
-        var right = Observe(true, MathF.BitDecrement(-0.7f));
+        var left = Observe(true, MathF.BitIncrement(-0.7f), candidate);
+        var critical = Observe(true, -0.7f, candidate);
+        var right = Observe(true, MathF.BitDecrement(-0.7f), candidate);
         Write(true, MathF.BitIncrement(-0.7f), left);
         Write(true, -0.7f, critical);
         Write(true, MathF.BitDecrement(-0.7f), right);
@@ -73,7 +79,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
     [Trait("Category", "PhysicsParity")]
     public void RepresentedCapsuleRoundedEndTraversalKeepsTheMillimetreBall(bool aboutX, int sign, bool along, bool candidate)
     {
-        long? maximumWork = candidate ? null : BepuWorkBound();
+        long maximumWork = TraversalWorkBound(candidate);
         var (scene, obstacle, across) = ContactFollowupScenes.Log(true, 0.3f, aboutX, candidate);
         using (scene)
         {
@@ -82,14 +88,13 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
             var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
             try
             {
-                if (maximumWork is long bound)
-                    SupportQueryDiagnostics.SetCurvedWorkObserver(work =>
-                    {
-                        observations++;
-                        highWater = Math.Max(highWater, work.Consumed);
-                        Assert.True(work.Failure == SupportCurvedWorkFailure.None, $"Find {observations}: {work}");
-                        Assert.True(work.Consumed <= bound, $"Find {observations}, bound {bound}: {work}");
-                    });
+                ObserveWork(scene.Physics, work =>
+                {
+                    observations++;
+                    highWater = Math.Max(highWater, work.Consumed);
+                    Assert.True(work.Failure == SupportCurvedWorkFailure.None, $"Find {observations}: {work}");
+                    Assert.True(work.Consumed <= maximumWork, $"Find {observations}, bound {maximumWork}: {work}");
+                });
                 var tuning = ContactFollowupTraversalTests.Tuning;
                 FootSupportQuery query = new(Vector2.Zero, 0.6f, ContactFollowupTraversalTests.FootRadius,
                     tuning.StepHeight, tuning.StepHeight, ContactFollowupTraversalTests.CosMaxSlope);
@@ -126,7 +131,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
                 }
                 output.WriteLine($"traversal aboutX={aboutX} sign={sign} along={along} ticks={ticks + 1} " +
                     $"feet={feet} expected={expectedTarget} Finds={observations} maximumWork={highWater} bound={maximumWork}");
-                if (maximumWork.HasValue) Assert.True(observations > 0);
+                Assert.True(observations > 0);
                 Assert.True(arrived, $"Did not enter the 0.001 m Euclidean arrival ball in 240 ticks: {feet}, {expectedTarget}");
                 Assert.False(result.Blocked);
                 Assert.True(Vector3.Distance(feet, expectedTarget) <= 0.001f);
@@ -139,10 +144,10 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
         }
     }
 
-    static long BepuWorkBound()
+    static long TraversalWorkBound(bool candidate)
     {
-        var left = Observe(true, MathF.BitIncrement(-0.7f));
-        var right = Observe(true, MathF.BitDecrement(-0.7f));
+        var left = Observe(true, MathF.BitIncrement(-0.7f), candidate);
+        var right = Observe(true, MathF.BitDecrement(-0.7f), candidate);
         AssertComplete(left);
         AssertComplete(right);
         return 10L * Math.Max(left.Work.Consumed, right.Work.Consumed);
@@ -166,9 +171,9 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
         finally { memo!.Close(); }
     }
 
-    internal static (SupportSample Sample, SupportCurvedWorkObservation Work) Observe(bool capsule, float x)
+    internal static (SupportSample Sample, SupportCurvedWorkObservation Work) Observe(bool capsule, float x, bool candidate = false)
     {
-        var (scene, _, _) = ContactFollowupScenes.Log(capsule, radius: 0.3f, aboutX: false);
+        var (scene, _, _) = ContactFollowupScenes.Log(capsule, radius: 0.3f, aboutX: false, candidate);
         using (scene)
         using (var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease())
         {
@@ -177,7 +182,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
             var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
             try
             {
-                SupportQueryDiagnostics.SetCurvedWorkObserver(observation => { work = observation; observations++; });
+                ObserveWork(scene.Physics, observation => { work = observation; observations++; });
                 FootSupportQuery query = new(new Vector2(x, 0), 0.6f, 0.2f, 0.4f, 0.4f,
                     ContactFollowupTraversalTests.CosMaxSlope);
                 SupportSample sample = FootSupport.Find(null, scene.Physics, lease, query);
@@ -196,6 +201,20 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
             finally { SupportQueryDiagnostics.Exchange(prior); }
         }
     }
+
+    static void ObserveWork(IPhysicsWorld world, Action<SupportCurvedWorkObservation> observe)
+    {
+        if (world is JoltPhysicsWorld jolt)
+            jolt.ObserveFootprintForTests = new((_, entering, completion) =>
+            {
+                if (!entering) observe(completion!.Value.CurvedWork);
+            });
+        else SupportQueryDiagnostics.SetCurvedWorkObserver(observe);
+    }
+
+    static SupportStatus EndStatus(float x, bool candidate) => candidate
+        ? R.From(x) + R.From(0.2f) >= new R(-1, 2) ? SupportStatus.Walkable : SupportStatus.None
+        : CylinderEndStatus(x);
 
     // Independent exact construction from the represented dyadics, not production predicates.
     // F(v) is concave on the upward barrel, so only its two endpoints can minimize disc distance.

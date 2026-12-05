@@ -186,9 +186,24 @@ public partial class CertifiedCapsuleSweepTests
         Refused(Read(world));
     }
 
-    [Fact]
-    public void UnhandledGenerationCannotBeHealedByLaterRegistration()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void UnhandledGenerationCannotBeHealedByLaterRegistration(bool candidate)
     {
+        if (candidate)
+        {
+            using var jolt = (JoltPhysicsWorld)CreateSweepWorld(true);
+            var owner = jolt.AddStatic(Box, Pose.Identity);
+            Contains(Read(jolt), 1.25);
+            jolt.AdvanceUnhandledGenerationForTests();
+            Refused(Read(jolt));
+            var unrelated = jolt.AddStatic(Box, Pose.At(new(12, 0, 0)));
+            Assert.True(unrelated.Value > 0);
+            Assert.NotEqual(owner, unrelated);
+            Refused(Read(jolt));
+            return;
+        }
+
         using var world = new BepuPhysicsWorld(Vector3.Zero);
         Clear(Read(world), 4);
         // Owned-world injection through the actual mutation gate models a future missed bookkeeping hook.

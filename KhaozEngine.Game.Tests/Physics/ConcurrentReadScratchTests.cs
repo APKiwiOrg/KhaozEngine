@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Physics.Bepu;
 using Xunit;
 
@@ -14,19 +15,57 @@ public sealed class ConcurrentReadScratchTests
 {
     static readonly CapsuleShape Capsule = new(0.3f, 0.9f);
 
-    [Fact]
-    public void AFootprintQueryFromADiagnosticObserverDuringAnOuterFootprintLeavesBothResultsCorrect()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void AFootprintQueryFromADiagnosticObserverDuringAnOuterFootprintLeavesBothResultsCorrect(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         world.AddStatic(new BoxShape(new Vector3(2f, 1f, 2f)), Pose.At(new Vector3(0f, -1f, 0f)));
         world.AddStatic(new BoxShape(new Vector3(0.25f, 0.05f, 0.25f)), Pose.At(new Vector3(0.6f, -0.02f, 0.3f)));
         var footprint = (IPhysicsSupportFootprint)world;
         SupportFootprintRequest outer = SupportFootprintTests.Request(), inner = SupportFootprintTests.Request(0.6f, 0.3f);
-        using IPhysicsQueryLease lease = world.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         Captured expectedOuter = Capture(footprint, lease, outer), expectedInner = Capture(footprint, lease, inner);
         Assert.NotEqual(expectedOuter.Text, expectedInner.Text);
 
         Captured? nested = null;
+        if (world is JoltPhysicsWorld jolt)
+        {
+            JoltPhysicsWorld.FootprintLoanIdentity? outerLoan = null, innerLoan = null;
+            JoltPhysicsWorld.FootprintLoanIdentity? outerReturned = null, innerReturned = null;
+            bool reentered = false;
+            jolt.ObserveFootprintForTests = new((loan, entering, completed) =>
+            {
+                if (!entering)
+                {
+                    Assert.Equal(CapsuleFeatureStatus.Complete, completed!.Value.CurvedWork.FootprintStatus);
+                    if (reentered) innerReturned = loan;
+                    else outerReturned = loan;
+                    return;
+                }
+                if (reentered)
+                {
+                    innerLoan = loan;
+                    return;
+                }
+
+                outerLoan = loan;
+                reentered = true;
+                try { nested = Capture(footprint, lease, inner); }
+                finally { reentered = false; }
+            });
+
+            var actual = Capture(footprint, lease, outer);
+            Assert.Equal(expectedInner, nested);
+            Assert.Equal(expectedOuter, actual);
+            Assert.NotNull(outerLoan);
+            Assert.NotNull(innerLoan);
+            Assert.NotSame(outerLoan, innerLoan);
+            Assert.Same(outerLoan, outerReturned);
+            Assert.Same(innerLoan, innerReturned);
+            return;
+        }
+
         ContactAllocationDiagnostics.SetObserver((phase, entering) =>
         {
             // The outer collector has written its request and reset its storage when this phase begins.
@@ -240,9 +279,41 @@ public sealed class ConcurrentReadScratchTests
         Assert.Equal(1, cache.Constructions);
     }
 
-    [Fact]
-    public void AnExceptionLeavingAnOuterIntervalWithScratchAttachedStillReturnsIt()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void AnExceptionLeavingAnOuterIntervalWithScratchAttachedStillReturnsIt(bool candidate)
     {
+        if (candidate)
+        {
+            using var jolt = (JoltPhysicsWorld)PhysicsBackendWorlds.Create(true, Vector3.Zero);
+            jolt.AddStatic(new BoxShape(new(1, 0.25f, 1)), Pose.At(new(0, -0.25f, 0)));
+            var request = SupportFootprintTests.Request();
+            using var lease = jolt.AcquireQueryReadLease();
+            var expected = Capture(jolt, lease, request);
+            JoltPhysicsWorld.FootprintLoanIdentity? aborted = null, returned = null, recovered = null;
+            var failure = new InvalidOperationException();
+            jolt.ObserveFootprintForTests = new((loan, entering, completion) =>
+            {
+                if (entering)
+                {
+                    aborted = loan;
+                    throw failure;
+                }
+                Assert.Null(completion);
+                returned = loan;
+            });
+            Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => Capture(jolt, lease, request)));
+            Assert.NotNull(aborted);
+            Assert.Same(aborted, returned);
+            jolt.ObserveFootprintForTests = new((loan, entering, _) =>
+            {
+                if (entering) recovered = loan;
+            });
+            Assert.Equal(expected, Capture(jolt, lease, request));
+            Assert.Same(aborted, recovered);
+            return;
+        }
+
         var world = new BepuPhysicsWorld(Vector3.Zero);
         try
         {

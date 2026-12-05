@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Geometry;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
@@ -15,19 +17,38 @@ namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
-    [Fact]
-    public void CurvedTiltedUncertifiedSourceFamilyRefusesAtomicallyAtCellBound()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void CurvedTiltedUncertifiedSourceFamilyRefusesAtomicallyAtCellBound(bool candidate)
     {
-        using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.InstallCurvedFixture(new CylinderShape(0.25f, 1),
-            new(new(0.08349365f, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
-        var source = scene.CurvedParts(owner)[0];
+        using var scene = new SupportFootprintScene(candidate);
+        var shape = new CylinderShape(0.25f, 1);
+        var pose = new Pose(new(0.08349365f, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6));
+        StaticHandle owner = candidate ? scene.Physics.AddStatic(shape, pose) : scene.InstallCurvedFixture(shape, pose);
+        Proof.InstalledPart source;
+        if (scene.Physics is JoltPhysicsWorld placed)
+        {
+            var basis = InstalledPoseOracle.JoltRepresented(pose.Orientation);
+            Pose centre = SupportFootprintSourceFixture.PrimitiveCentre(shape, pose, basis);
+            float enclosure = shape.Radius + shape.Length * 0.5f;
+            var bounds = new PhysicsAabb(centre.Position - new Vector3(enclosure), centre.Position + new Vector3(enclosure));
+            Assert.True(bounds.Upper.Y < 1.75f);
+            Assert.True(placed.ReplaceProofPlacementForTests(owner, 0, centre, bounds));
+            source = Proof.Parts(owner, shape, centre, basis.Y)[0];
+        }
+        else source = scene.CurvedParts(owner)[0];
         var part = source.Tangent;
         double u = Math.Sqrt(part.Axis.X * part.Axis.X + part.Axis.Z * part.Axis.Z);
         var cap = part.Centre + part.Axis * part.HalfLength;
         var crest = cap + new OracleVector(-part.Axis.Y * part.Axis.X / u, u,
             -part.Axis.Y * part.Axis.Z / u) * part.Radius;
         var request = Request(x: (float)(crest.X + 0.2f), lower: -2, upper: 2, cosine: 0.4f);
+        if (candidate)
+            request = request with
+            {
+                AxisProposal = request.AxisProposal with { Distance = 0.25f },
+                FootProposal = request.FootProposal with { Distance = 0.25f },
+            };
         var expected = SupportFootprintOracle.Curved(part, request);
         Assert.NotNull(expected);
         Assert.True(expected.Admitted);
@@ -51,26 +72,33 @@ public partial class SupportFootprintTests
         var perPoint = SupportFootprintOracle.PerPointSupremum(part, request);
         Assert.True(double.IsFinite(perPoint.Lower) && perPoint.Lower <= perPoint.Upper);
         Assert.True(R.From(perPoint.Upper) <= R.From(part.Centre.Y) + source.Half + source.Radius);
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
+        var footprint = Capability(scene.Physics);
+        JoltFootprintCompletion? completion = null;
+        if (scene.Physics is JoltPhysicsWorld jolt)
+            jolt.ObserveFootprintForTests = new((_, entering, snapshot) =>
+            {
+                if (!entering) completion = snapshot;
+            });
         var members = MemberSentinels(256); var before = (SupportFootprintMember[])members.Clone();
         var joins = Enumerable.Repeat(73UL, 1024).ToArray();
-        var result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
-        _output.WriteLine(TiltedStatistics(scene.World));
+        var result = footprint.QuerySupportFootprint(lease, request, members, joins);
+        _output.WriteLine(candidate ? completion.ToString() : TiltedStatistics(scene.World));
         Assert.Equal(CapsuleFeatureStatus.Unsupported, result.Status);
         Assert.Equal(before, members);
         Assert.All(joins, word => Assert.Equal(73UL, word));
-        var observation = TiltedObservation(scene.World);
+        var observation = candidate ? completion!.Value.Tilted : TiltedObservation(scene.World);
         Assert.True(observation.RootCapacityRefused || observation.AdmissionCapacityRefused);
         SupportFootprintResult warm = default;
         long allocation = AllocationMeasurement.Measure(nameof(CurvedTiltedUncertifiedSourceFamilyRefusesAtomicallyAtCellBound), () =>
-            warm = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins));
+            warm = footprint.QuerySupportFootprint(lease, request, members, joins));
         Assert.Equal(CapsuleFeatureStatus.Unsupported, warm.Status);
         Assert.Equal(0, allocation);
         Assert.Equal(before, members);
         Assert.All(joins, word => Assert.Equal(73UL, word));
 
-        var refused = TiltedObservation(scene.World);
-        var clear = Capability(scene.World).QuerySupportFootprint(lease, Request(x: 10), members, joins);
+        var refused = candidate ? completion!.Value.Tilted : TiltedObservation(scene.World);
+        var clear = footprint.QuerySupportFootprint(lease, Request(x: 10), members, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, clear.Status);
         Assert.True(refused.RootCapacityRefused || refused.AdmissionCapacityRefused);
     }

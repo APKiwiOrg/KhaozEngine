@@ -4,6 +4,7 @@ using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
@@ -19,9 +20,16 @@ public partial class SupportFootprintTests
         return work;
     }
 
-    [Fact]
-    public void CurvedWorkRefusesBeforePublishingEitherSpan()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void CurvedWorkRefusesBeforePublishingEitherSpan(bool candidate)
     {
+        if (candidate)
+        {
+            JoltCurvedWorkRefusesBeforePublishingEitherSpan();
+            return;
+        }
+
         using var scene = new SupportFootprintScene();
         StaticHandle owner = scene.Install(new CylinderShape(0.3f, 2),
             new(new(0, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
@@ -35,8 +43,8 @@ public partial class SupportFootprintTests
         var simulation = scene.World.SimulationForTests;
         var candidates = collector.Candidates(simulation,
             scene.World.ReverseStaticHandlesForTests, null);
-        var candidate = Assert.Single(candidates);
-        simulation.Statics.GetDescription(candidate.Installed, out var description);
+        var selected = Assert.Single(candidates);
+        simulation.Statics.GetDescription(selected.Installed, out var description);
         var cache = new InstalledSupportGeometryCache();
         CapsuleFeatureStatus status = collector.Collect(simulation, owner, description, cache, 0);
         Assert.Equal(CapsuleFeatureStatus.Unsupported, status);
@@ -77,8 +85,9 @@ public partial class SupportFootprintTests
             scene.World.QuerySupportFootprint(lease, request, members, joins).Status);
     }
 
-    [Fact]
-    public void CertifiedCurvedStrataFitTheCumulativeQueryCeiling()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void CertifiedCurvedStrataFitTheCumulativeQueryCeiling(bool candidate)
     {
         string[] strata = ["sphere-apex", "sphere-flank", "sphere-axis-tangent", "sphere-disc-tangent",
             "capsule-zero", "capsule-upright", "capsule-horizontal", "capsule-horizontal-yaw", "capsule-end-tangent",
@@ -94,13 +103,14 @@ public partial class SupportFootprintTests
         string maximumRow = "";
         foreach (string row in strata)
         {
-            using var scene = new SupportFootprintScene();
+            if (candidate && row == "cylinder-cap-tangent") continue;
+            using var scene = new SupportFootprintScene(candidate);
             var request = Request();
             if (row == "maximum-raw")
-                for (int i = 0; i < 256; i++) scene.Install(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
+                for (int i = 0; i < 256; i++) Install(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
             else if (row == "below-band")
             {
-                scene.Install(new SphereShape(0.25f), Pose.At(new(0, -0.2505f, 0)));
+                Install(new SphereShape(0.25f), Pose.At(new(0, -0.2505f, 0)));
                 request = Request(lower: 0);
             }
             else if (row.StartsWith("tilted-", StringComparison.Ordinal) || row.StartsWith("slope-", StringComparison.Ordinal))
@@ -109,22 +119,28 @@ public partial class SupportFootprintTests
                     row == "slope-above" ? MathF.BitIncrement(MathF.PI / 4) :
                     row == "slope-boundary" ? MathF.PI / 4 : MathF.PI / 6;
                 PhysicsShape shape = row == "tilted-round" ? new CapsuleShape(0.3f, 2) : new CylinderShape(0.3f, 2);
-                scene.Install(shape, new(new(0, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle)));
+                Install(shape, new(new(0, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle)));
                 request = Request(z: 0.1f, lower: -2, upper: 2, cosine: row.StartsWith("slope-", StringComparison.Ordinal) ? 0.70710677f : 0.4f);
                 if (row == "tilted-cap") request = request with { Axis = new(0.35f, 0.1f) };
             }
             else
             {
                 var fixture = CurvedQueryRow(row);
-                scene.Install(fixture.Shape, fixture.Pose);
+                Install(fixture.Shape, fixture.Pose);
                 request = fixture.Request;
             }
-            using var lease = scene.World.AcquireQueryReadLease();
+            IPhysicsWorld world = scene.Physics;
+            using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
             var observations = new System.Collections.Generic.List<SupportCurvedWorkObservation>();
             var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true) with { CurvedWork = observations.Add });
+            if (world is JoltPhysicsWorld jolt)
+                jolt.ObserveFootprintForTests = new((_, entering, completion) =>
+                {
+                    if (!entering) observations.Add(completion!.Value.CurvedWork);
+                });
             try
             {
-                var result = SupportFootprintEquivalence.AssertMatchesReference(scene.World, lease, request, row);
+                var result = SupportFootprintEquivalence.AssertMatchesReference(Capability(world), lease, request, row);
                 Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
                 Assert.Equal(2, observations.Count);
                 if (row == "maximum-raw")
@@ -139,7 +155,7 @@ public partial class SupportFootprintTests
                 }
                 if (row == "below-band")
                 {
-                    Assert.True(FootprintScratch(scene.World).BelowBandPassForTests);
+                    if (!candidate) Assert.True(FootprintScratch(scene.World).BelowBandPassForTests);
                     Assert.Equal(0, result.Members);
                 }
                 foreach (var observation in observations)
@@ -156,13 +172,26 @@ public partial class SupportFootprintTests
                 }
             }
             finally { SupportQueryDiagnostics.Exchange(prior); }
+
+            void Install(PhysicsShape shape, Pose pose)
+            {
+                if (candidate) scene.Physics.AddStatic(shape, pose);
+                else scene.Install(shape, pose);
+            }
         }
         _output.WriteLine($"curved-work totals New={totals[0]} Sign={totals[1]} Split={totals[2]} Compile={totals[3]} RootCell={totals[4]} Refine={totals[5]} AdmissionCell={totals[6]} maximum={maximum} row={maximumRow}");
     }
 
-    [Fact]
-    public void CurvedWorkObserverRestoresNestedScopesAndKeepsCallbackQueriesIndependent()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void CurvedWorkObserverRestoresNestedScopesAndKeepsCallbackQueriesIndependent(bool candidate)
     {
+        if (candidate)
+        {
+            JoltCurvedWorkObserverRestoresNestedScopes();
+            return;
+        }
+
         using var scene = new SupportFootprintScene();
         scene.Install(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
         using var lease = scene.World.AcquireQueryReadLease();
@@ -213,9 +242,16 @@ public partial class SupportFootprintTests
         finally { SupportQueryDiagnostics.Exchange(prior); }
     }
 
-    [Fact]
-    public void CurvedWorkConcurrentObserversAndOwnersStayIndependent()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void CurvedWorkConcurrentObserversAndOwnersStayIndependent(bool candidate)
     {
+        if (candidate)
+        {
+            JoltCurvedWorkConcurrentObserversStayIndependent();
+            return;
+        }
+
         using var scene = new SupportFootprintScene();
         scene.Install(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
         using var barrier = new System.Threading.Barrier(2);

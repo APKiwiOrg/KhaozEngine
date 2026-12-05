@@ -613,9 +613,10 @@ Nested global resources and missing or conflicting slots are refused with `Manif
 global parameter. The vertex and fragment stages must reflect the same table.
 
 Vertex attributes use 32-bit float scalars or vectors of two to four 32-bit floats. The build checks the
-SPIR-V vertex entry's input variables that lack a built-in decoration. Vertex defines are the same for all
-three targets. An unsupported attribute is refused with `VertexInputFormatUnsupported`, `ProgramId`,
-`Variant`, `EntryPoint` and its name or location in `Varying`.
+SPIR-V vertex entry's input variables that lack a built-in decoration. Slang can retain additional inputs in
+Metal and HLSL under the same defines, so each target's structured reflection also supplies its varying
+inputs. The check skips system values and outputs. A refusal carries `VertexInputFormatUnsupported`,
+`ProgramId`, `Variant`, `EntryPoint`, `Target` and the input name or location in `Varying`.
 
 `GpuShaderBundle.FromAssembly(assembly)` reads the `<AssemblyName>.khaoz.shaders.json` resource, and
 `GpuShaderBundle.Load(stream, origin)` reads any stream. Every refusal is a `ShaderValidationException`:

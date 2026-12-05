@@ -93,6 +93,7 @@ public static class ShaderBundleBuilder
                 Variant = variant.Name,
                 Parameter = refusal.Parameter,
                 EntryPoint = refusal.EntryPoint,
+                Target = refusal.Target,
                 Varying = refusal.Varying,
             };
         }
@@ -140,7 +141,11 @@ public static class ShaderBundleBuilder
         if (stage is "vertex" or "fragment")
             D3D11LinkageRules.RequireVaryings(entryPoint, stage, spirv.Reflection);
         var metal = compiler.Compile(source, entryPoint, stage, SlangTarget.Metal, variant, preciseMath, diagnostics);
+        if (stage == "vertex")
+            VertexInputFormats.RequireReflectedInputs(metal.Reflection, program.Id, variant.Name, entryPoint, SlangTarget.Metal);
         var hlsl = compiler.Compile(source, entryPoint, stage, SlangTarget.Hlsl, variant, preciseMath, diagnostics);
+        if (stage == "vertex")
+            VertexInputFormats.RequireReflectedInputs(hlsl.Reflection, program.Id, variant.Name, entryPoint, SlangTarget.Hlsl);
         var msl = RequireEntryPoint(entryPoint, SlangTarget.Metal, metal.Text);
         var hlslText = RequireEntryPoint(entryPoint, SlangTarget.Hlsl, hlsl.Text);
         var bindings = SlangReflection.Join(program.Id, spirv.Reflection, metal.Reflection, hlsl.Reflection, entryPoint, variant.Name);

@@ -121,6 +121,54 @@ public sealed partial class BundleBuildTests
         var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithParallelism(manifest, "1"));
         Assert.Equal((failure.Value, "vertex-semantics", "probe", "vertexMain", "p"),
             (refusal.Failure, refusal.ProgramId, refusal.Variant, refusal.EntryPoint, refusal.Varying));
+        Assert.Equal(SlangTarget.Spirv, refusal.Target);
+    }
+
+    [Theory]
+    [InlineData("""
+        float2 offset(int2 p)
+        {
+            __target_switch
+            {
+                case hlsl:
+                case metal:
+                    return float2(p);
+                default:
+                    return float2(0);
+            }
+        }
+        [shader("vertex")] float4 vertexMain(float2 p : TEXCOORD0, int2 offsetAttribute : TEXCOORD1) : SV_Position
+        {
+            return float4(p + offset(offsetAttribute), 0.0, 1.0);
+        }
+        """, "offsetAttribute")]
+    [InlineData("""
+        [shader("vertex")] float4 vertexMain(float2 p : TEXCOORD0, int2 ignored : TEXCOORD1) : SV_Position
+        {
+            return float4(p, 0.0, 1.0);
+        }
+        """, "ignored")]
+    [InlineData("""
+        struct VertexInput
+        {
+            float2 p : TEXCOORD0;
+            int2 offsetAttribute : TEXCOORD1;
+        };
+        [shader("vertex")] float4 vertexMain(VertexInput input) : SV_Position
+        {
+            return float4(input.p, 0.0, 1.0);
+        }
+        """, "offsetAttribute")]
+    public void Vertex_attributes_elided_by_SPIRV_are_refused(string vertex, string attribute)
+    {
+        string manifest = WriteGraphicsDiagnosticFixture("vertex-target-interface", vertex + "\n" + FragmentEntry,
+            """, "variants": [{ "name": "probe" }]""");
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithParallelism(manifest, "1"));
+
+        Assert.Equal((ShaderBuildFailure.VertexInputFormatUnsupported, "vertex-target-interface", "probe", "vertexMain", attribute),
+            (refusal.Failure, refusal.ProgramId, refusal.Variant, refusal.EntryPoint, refusal.Varying));
+        Assert.Equal(SlangTarget.Metal, refusal.Target);
     }
 
     [Theory]

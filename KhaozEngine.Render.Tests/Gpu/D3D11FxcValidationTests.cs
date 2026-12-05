@@ -43,8 +43,8 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData("gather")]
         public void TheShadowFilterKernels_ExplicitAndGather_SurviveFxc(string variant)
         {
-            if (!KhaozEngineD3D11.IsPlatformSupported) return;
             var program = Fixtures.Get("landing12Scene.shadow-filter", variant);
+            if (!KhaozEngineD3D11.IsPlatformSupported) return;
             var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
             Assert.NotEmpty(compiled.VertexDxbc);
             Assert.NotEmpty(compiled.FragmentDxbc);
@@ -57,27 +57,27 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData("KhaozEngine.Render.Tests", "landing12Compute.fft-stage", "")]
         public void EveryBundledComputeVariant_SurvivesFxc(string assembly, string id, string variant)
         {
-            if (!KhaozEngineD3D11.IsPlatformSupported) return;
-            CompileBundledComputeOnWindows(assembly, id, variant);
-        }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        [SupportedOSPlatform("windows")]
-        static void CompileBundledComputeOnWindows(string assembly, string id, string variant)
-        {
             var bundle = assembly == "KhaozEngine.Render.Tests"
                 ? Fixtures
                 : GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assembly));
             var program = bundle.GetCompute(id, variant);
+            if (!KhaozEngineD3D11.IsPlatformSupported) return;
+            CompileBundledComputeOnWindows(program);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        [SupportedOSPlatform("windows")]
+        static void CompileBundledComputeOnWindows(GpuComputeProgram program)
+        {
             var compiled = D3D11ShaderBuild.Compute(program, D3D11ShaderDebug.Optimized, cache: null);
             Assert.NotEmpty(compiled.Dxbc);
 
-            if (variant == "n256" && id is ("ocean.row" or "ocean.column"))
+            if (program.Variant == "n256" && program.Id is ("ocean.row" or "ocean.column"))
             {
                 string listing = Disassemble(compiled.Dxbc);
                 Assert.Matches(@"(?m)^[ \t]*(?:\d+:[ \t]*)?sync_g_t\b", listing);
                 Assert.DoesNotContain("sync_u", listing);
-                if (id == "ocean.column")
+                if (program.Id == "ocean.column")
                 {
                     Assert.Contains("store_uav_typed", listing);
                     Assert.DoesNotContain("ld_uav_typed", listing);
@@ -88,8 +88,6 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void PreciseComputeAndVertexSurviveFxcAndPartitionTheDiskCache()
         {
-            if (!KhaozEngineD3D11.IsPlatformSupported) return;
-
             var defaultCompute = Fixtures.GetCompute("landing12Compute.scalar-default");
             var preciseCompute = Fixtures.GetCompute("landing12Compute.scalar-precise");
             var defaultGraphics = Fixtures.Get("landing12Compute.vertex-default");
@@ -97,6 +95,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal((false, true, false, true),
                 (defaultCompute.PreciseMath, preciseCompute.PreciseMath, defaultGraphics.VertexPreciseMath,
                     preciseGraphics.VertexPreciseMath));
+            if (!KhaozEngineD3D11.IsPlatformSupported) return;
 
             const uint flags = D3D11ShaderDebug.Optimized;
             string directory = Path.Combine(Path.GetTempPath(), "ke-precise-dxbc-" + Guid.NewGuid().ToString("N"));

@@ -16,12 +16,6 @@ namespace KhaozEngine.Tests.Gpu
     [Collection("NativeDeviceLifecycle")]
     public sealed class VulkanPipelineCreationTests
     {
-        const string VertGlsl =
-            "#version 450\nlayout(location=0) in vec3 P;\nvoid main(){gl_Position=vec4(P,1);}";
-        const string FragGlsl = "#version 450\nlayout(location=0) out vec4 C;\nvoid main(){C=vec4(1);}";
-        const string ComputeGlsl =
-            "#version 450\nlayout(local_size_x=8, local_size_y=4, local_size_z=2) in;\nvoid main(){}";
-
         // ---- vertex input ----
 
         /// <summary>
@@ -224,7 +218,7 @@ namespace KhaozEngine.Tests.Gpu
 
             try
             {
-                var shaders = (VulkanShaderSet)fixture.Factory.CreateShadersFromSpirv(VertGlsl, FragGlsl);
+                var shaders = (VulkanShaderSet)fixture.Factory.CreateShaders(GraphicsProgram());
                 owned.Add(shaders);
 
                 GpuPipelineOutputsException ex = Assert.Throws<GpuPipelineOutputsException>(
@@ -268,7 +262,7 @@ namespace KhaozEngine.Tests.Gpu
 
             try
             {
-                var shaders = (VulkanShaderSet)fixture.Factory.CreateShadersFromSpirv(VertGlsl, FragGlsl);
+                var shaders = (VulkanShaderSet)fixture.Factory.CreateShaders(GraphicsProgram("vertex-uniform"));
                 owned.Add(shaders);
 
                 IGpuResourceLayout layout = fixture.Factory.CreateResourceLayout(
@@ -316,7 +310,7 @@ namespace KhaozEngine.Tests.Gpu
 
             try
             {
-                var shaders = (VulkanShaderSet)fixture.Factory.CreateShadersFromSpirv(VertGlsl, FragGlsl);
+                var shaders = (VulkanShaderSet)fixture.Factory.CreateShaders(GraphicsProgram("vertex-uniform"));
                 owned.Add(shaders);
 
                 IGpuResourceLayout first = fixture.Factory.CreateResourceLayout(
@@ -354,7 +348,7 @@ namespace KhaozEngine.Tests.Gpu
 
             try
             {
-                var shader = (VulkanComputeShader)fixture.Factory.CreateComputeShaderFromSpirv(ComputeGlsl);
+                var shader = (VulkanComputeShader)fixture.Factory.CreateComputeShader(ComputeProgram("compute-uniform"));
                 owned.Add(shader);
 
                 IGpuResourceLayout layout = fixture.Factory.CreateResourceLayout(
@@ -394,8 +388,8 @@ namespace KhaozEngine.Tests.Gpu
 
             try
             {
-                var shaders = (VulkanShaderSet)fixture.Factory.CreateShadersFromSpirv(VertGlsl, FragGlsl);
-                var compute = (VulkanComputeShader)fixture.Factory.CreateComputeShaderFromSpirv(ComputeGlsl);
+                var shaders = (VulkanShaderSet)fixture.Factory.CreateShaders(GraphicsProgram());
+                var compute = (VulkanComputeShader)fixture.Factory.CreateComputeShader(ComputeProgram());
                 owned.Add(shaders);
                 owned.Add(compute);
 
@@ -427,7 +421,7 @@ namespace KhaozEngine.Tests.Gpu
 
             try
             {
-                var shaders = (VulkanShaderSet)fixture.Factory.CreateShadersFromSpirv(VertGlsl, FragGlsl);
+                var shaders = (VulkanShaderSet)fixture.Factory.CreateShaders(GraphicsProgram());
                 owned.Add(shaders);
 
                 GpuResourceOwnershipArgumentException foreignShaders = Assert.Throws<GpuResourceOwnershipArgumentException>(
@@ -474,7 +468,7 @@ namespace KhaozEngine.Tests.Gpu
 
             try
             {
-                var shaders = (VulkanShaderSet)fixture.Factory.CreateShadersFromSpirv(VertGlsl, FragGlsl);
+                var shaders = (VulkanShaderSet)fixture.Factory.CreateShaders(GraphicsProgram("vertex-three-uniforms"));
                 owned.Add(shaders);
 
                 var layouts = new IGpuResourceLayout[3];
@@ -514,7 +508,7 @@ namespace KhaozEngine.Tests.Gpu
 
             try
             {
-                var shaders = (VulkanShaderSet)fixture.Factory.CreateShadersFromSpirv(VertGlsl, FragGlsl);
+                var shaders = (VulkanShaderSet)fixture.Factory.CreateShaders(GraphicsProgram());
                 owned.Add(shaders);
 
                 IGpuPipeline pipeline = fixture.Factory.CreateGraphicsPipeline(Description(shaders, []));
@@ -703,6 +697,12 @@ namespace KhaozEngine.Tests.Gpu
 
         // ---- fixtures ----
 
+        static GpuShaderProgram GraphicsProgram(string variant = "")
+            => GpuShaderBundle.FromAssembly(typeof(VulkanPipelineCreationTests).Assembly).Get("landing12Vulkan.graphics", variant);
+
+        static GpuComputeProgram ComputeProgram(string variant = "")
+            => GpuShaderBundle.FromAssembly(typeof(VulkanPipelineCreationTests).Assembly).GetCompute("landing12Vulkan.compute", variant);
+
         static GpuPipelineDescription Description(IGpuShaderSet shaders, IGpuResourceLayout[] layouts,
             GpuOutputDescription? outputs = null, GpuBlendAttachment[]? blends = null,
             Vector4 blendFactor = default, List<GpuVertexLayoutDescription>? vertexLayouts = null)
@@ -724,7 +724,7 @@ namespace KhaozEngine.Tests.Gpu
         static void CreateGraphics(VulkanResourceFixture fixture, List<IDisposable> owned,
             GpuOutputDescription outputs, GpuBlendAttachment[] blends)
         {
-            var shaders = (VulkanShaderSet)fixture.Factory.CreateShadersFromSpirv(VertGlsl, FragGlsl);
+            var shaders = (VulkanShaderSet)fixture.Factory.CreateShaders(GraphicsProgram());
             owned.Add(shaders);
             owned.Add(fixture.Factory.CreateGraphicsPipeline(
                 Description(shaders, [], outputs, blends)));

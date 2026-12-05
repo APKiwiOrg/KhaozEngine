@@ -229,6 +229,11 @@ public sealed class CompiledSceneShaderTraceTests
         const GpuBackendKind backend = GpuBackendKind.VulkanNative;
         IGpuResourceFactory factory = FactoryWithoutDevice(backend);
         var trace = new CompiledSceneShaderTrace(backend);
+        var shipped = Render3DBundle.Get("post.blit");
+        var unshipped = new GpuShaderProgram(shipped.Id, UnshippedVariant, shipped.VertexPreciseMath,
+            shipped.Vertex, shipped.Fragment, shipped.Bindings);
+        var stages = new[] { TargetStage(backend, GpuShaderStages.Vertex, shipped.Vertex),
+            TargetStage(backend, GpuShaderStages.Fragment, shipped.Fragment) };
         Action<GpuShaderRequest>? original = GpuShaderRequestObservation.Observer;
         GpuShaderRequest? afterScope = null;
         try
@@ -238,10 +243,19 @@ public sealed class CompiledSceneShaderTraceTests
                 afterScope = request;
                 throw new BackendWorkStoppedException();
             };
-            Assert.Throws<CompiledSceneShaderRefusalException>(() =>
-                trace.Run(() => factory.CreateComputeShaderFromSpirv(ComputeGlsl)));
-            Assert.Throws<BackendWorkStoppedException>(() => factory.CreateShadersFromSpirv(VertexGlsl, FragmentGlsl));
-            Assert.Equal(GpuShaderStages.Vertex, afterScope?.Stages[0].Stage);
+            CompiledSceneShaderRefusalException? caught = null;
+            var refusal = Assert.Throws<CompiledSceneShaderRefusalException>(() =>
+                trace.Run(() => caught = Assert.Throws<CompiledSceneShaderRefusalException>(() => factory.CreateShaders(unshipped))));
+            Assert.Same(caught, refusal);
+            Assert.Equal(CompiledSceneShaderRefusal.EmbeddedPayloadMismatch, refusal.Reason);
+            Assert.Equal((backend, shipped.Id, UnshippedVariant), (refusal.Request.Backend, refusal.Request.ProgramId, refusal.Request.Variant));
+            Assert.Equal(stages, refusal.Request.Stages.ToArray());
+            Assert.Equal(refusal.Request, Assert.Single(trace.Requests));
+
+            Assert.Throws<BackendWorkStoppedException>(() => factory.CreateShaders(shipped));
+            var restoredRequest = Assert.IsType<GpuShaderRequest>(afterScope);
+            Assert.Equal((backend, shipped.Id, shipped.Variant), (restoredRequest.Backend, restoredRequest.ProgramId, restoredRequest.Variant));
+            Assert.Equal(stages, restoredRequest.Stages.ToArray());
         }
         finally
         {

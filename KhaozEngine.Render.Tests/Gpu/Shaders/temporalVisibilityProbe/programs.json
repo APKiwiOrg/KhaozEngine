@@ -1,5 +1,12 @@
 {
   "programs": [
+    { "id": "temporalVisibilityProbe.gather-oracle", "source": "gatherOracle.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "gather", "defines": { "GATHER_ORACLE": "1" } },
+        { "name": "load" }
+      ] },
+    { "id": "temporalVisibilityProbe.precise-lock", "source": "preciseLock.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "temporalVisibilityProbe.half-moment", "source": "halfMoment.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     {
       "id": "temporalVisibilityProbe.decision",
       "source": "decision.slang",

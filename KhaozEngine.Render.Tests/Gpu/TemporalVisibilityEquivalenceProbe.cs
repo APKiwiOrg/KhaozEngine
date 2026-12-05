@@ -128,12 +128,11 @@ void main() {
             beforeShader?.Invoke(Device);
             _case = MakeBundled("case", _caseLayout, CaseTargets.Length);
             _caseTargets = _case.Targets;
-            _d = MakePass("translated D", "", _layout, 2, compiled: TemporalFrozenOraclePrograms.DecisionProgram);
+            _d = MakePass("translated D", TemporalFrozenOraclePrograms.DecisionProgram, _layout, 2, f);
             if (qualifyFrozenD)
             {
-                _legacyD = MakePass("legacy D", DSource, _layout, 2);
-                _materializedD = MakePass("materialized D", TemporalVisibilityFrozenDClosure.Decision, _layout, 2,
-                    vertex: TemporalVisibilityFrozenDClosure.FullscreenVertex);
+                _legacyD = MakeOriginalDecision("legacy D", DSource);
+                _materializedD = MakeOriginalDecision("materialized D", TemporalVisibilityFrozenDClosure.Decision);
             }
             _production = MakeBundled(slowOnly ? "decisionSlow" : "decision", _layout, 2, decisionVariant);
             _classifier = MakeBundled("classifier", _layout, 2);
@@ -147,19 +146,23 @@ void main() {
     }
 
     Pass MakeBundled(string role, IGpuResourceLayout layout, int targets, string variant = "") =>
-        MakePass(role, "", layout, targets, compiled: TemporalVisibilityProbePrograms.Program(role, variant));
+        MakePass(role, TemporalVisibilityProbePrograms.Program(role, variant), layout, targets, Device.Factory);
 
-    Pass MakePass(string name, string source, IGpuResourceLayout layout, int targets,
-        GpuShaderProgram? compiled = null, string? vertex = null)
+    Pass MakeOriginalDecision(string name, string source)
     {
-        IGpuResourceFactory f = Device.Factory;
+        var input = new TemporalFrozenOraclePrograms.Input(TemporalFrozenOraclePrograms.Decision, "", source);
+        using var original = new TemporalFrozenOracleDraws().UseOn(Device, [input], original: true);
+        return MakePass(name, input.Program, _layout, 2, original.Factory);
+    }
+
+    Pass MakePass(string name, GpuShaderProgram program, IGpuResourceLayout layout, int targets, IGpuResourceFactory f)
+    {
         var textures = new IGpuTexture[targets];
         for (int i = 0; i < targets; i++)
             textures[i] = Own(f.CreateTexture(GpuTextureDescription.Texture2D((uint)Size, (uint)Size,
                 GpuPixelFormat.R32Float, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled)));
         IGpuFramebuffer framebuffer = Own(f.CreateFramebuffer(null, textures));
-        IGpuShaderSet shaders = Own(compiled is null ? f.CreateShadersFromSpirv(vertex ?? ShaderSources.FullscreenVert, source)
-            : f.CreateShaders(compiled));
+        IGpuShaderSet shaders = Own(f.CreateShaders(program));
         IGpuPipeline pipeline = Own(f.CreateGraphicsPipeline(new GpuPipelineDescription
         {
             BlendAttachments = Enumerable.Repeat(GpuBlendAttachment.OverrideBlend, targets).ToArray(),

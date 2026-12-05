@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Gpu;
-using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Render3D;
 using Xunit;
 using Xunit.Abstractions;
@@ -12,29 +11,6 @@ namespace KhaozEngine.Tests.Gpu;
 /// <summary>Runs the shipped entry filter over an occupied atlas, including near-horizontal fit coefficients.</summary>
 public sealed class UnderwaterEntryKernelGpuTests(ITestOutputHelper output)
 {
-    const string Fragment = @"#version 450
-layout(set=0, binding=0) uniform texture2D ShadowMap;
-layout(set=0, binding=1) uniform sampler ShadowSamp;
-layout(set=0, binding=2) uniform Cases { vec4 Items[384]; };
-layout(location=0) out vec4 oColor;
-mat4 ShadowMat[4];
-vec4 ShadowParams;
-vec4 ShadowParams2;
-struct UnderwaterKey { float pathLength; float penumbraPerMetre; };
-" + ShaderSources.CascadeShadowFilterGlsl + ShaderSources.UnderwaterShadowKernelGlsl + @"
-void main() {
-    int i = int(gl_FragCoord.x) * 6;
-    ShadowMat[0] = mat4(Items[i], Items[i + 1], Items[i + 2], Items[i + 3]);
-    ShadowParams = vec4(1.0, 1.0, 0.0, 0.0);
-    ShadowParams2 = Items[i + 5];
-    vec4 p = Items[i + 4];
-    float lit = filterKeyShadowWidened(p.xy, p.z, 0, p.w, vec2(0.0));
-    uint bits = floatBitsToUint(lit);
-    oColor = vec4(float(bits & 255u), float((bits >> 8) & 255u),
-                  float((bits >> 16) & 255u), float(bits >> 24)) / 255.0;
-}
-";
-
     [GpuFact]
     public void WidenedEntryMatchesDoubleReferenceAtEveryElevation()
     {
@@ -55,7 +31,9 @@ void main() {
         var atlas = new float[32 * 32];
         Array.Fill(atlas, 0.75f);
         using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
-        byte[] rgba = TemporalShadowFilterGpuTests.Render(gpu.GpuDevice, Fragment, atlas, 32, 32,
+        var program = GpuShaderBundle.FromAssembly(typeof(UnderwaterEntryKernelGpuTests).Assembly)
+            .Get("landing12Scene.underwater-entry");
+        byte[] rgba = TemporalShadowFilterGpuTests.Render(gpu.GpuDevice, program, atlas, 32, 32,
             items, samples.Length * 2);
         var problems = new List<string>();
         for (int sample = 0; sample < samples.Length; sample++)

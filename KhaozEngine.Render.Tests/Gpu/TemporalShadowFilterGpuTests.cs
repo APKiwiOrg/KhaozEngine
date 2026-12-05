@@ -5,26 +5,12 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
-using KhaozEngine.Render3D.Internal;
 using Xunit;
 using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// The shipped cascade comparison filter, read back from the GPU and held to <see cref="ShadowFilterOracle"/>.
-    /// <para>
-    /// The kernel splices <see cref="ShaderSources.CascadeShadowFilterGlsl"/> verbatim, binds an R32F atlas through
-    /// the receivers' own clamp and point sampler, and evaluates one case per pixel. Each pixel stores the bits of its
-    /// float result across the four RGBA8 bytes, so the readback is exact and the comparison tolerance only covers the
-    /// final division and the hand-off mix.
-    /// </para>
-    /// <para>
-    /// The same harness runs the <see cref="TemporalShadowGatherCompileTests.GatherFilterGlsl"/> candidate against the
-    /// same oracle, and reads an asymmetric 2x2 through <c>textureGather</c> to pin its component order on this backend.
-    /// Neither gather fact decides what ships on its own: gathers ship only once every native backend passes both.
-    /// </para>
-    /// </summary>
+    /// <summary>Compares the bundled cascade and gather filters to the same independent CPU oracle.</summary>
     public sealed class TemporalShadowFilterGpuTests(ITestOutputHelper output)
     {
         const int Capacity = 128;
@@ -55,26 +41,16 @@ void main() {
 }
 ";
 
-        const string GatherOrderFrag = @"#version 450
-layout(set = 0, binding = 0) uniform texture2D Quad;
-layout(set = 0, binding = 1) uniform sampler QuadSamp;
-layout(location = 0) out vec4 oColor;
-
-void main() {
-    oColor = textureGather(sampler2D(Quad, QuadSamp), vec2(0.5, 0.5), 0);
-}
-";
-
         /// <summary>The readback kernel around <paramref name="filterGlsl"/>, which must define <c>pcfCascade</c>.</summary>
         internal static string Kernel(string filterGlsl) => KernelHeader + filterGlsl + KernelMain;
 
         [GpuFact]
         public void The_cascade_filter_matches_the_sixteen_comparison_oracle()
-            => AssertMatchesOracle(ShaderSources.CascadeShadowFilterGlsl, "shipped cascade filter");
+            => AssertMatchesOracle("cascade", "shipped cascade filter");
 
         [GpuFact]
         public void The_gather_candidate_reproduces_the_explicit_footprint()
-            => AssertMatchesOracle(TemporalShadowGatherCompileTests.GatherFilterGlsl, "gather candidate");
+            => AssertMatchesOracle("gather", "gather candidate");
 
         /// <summary>
         /// Texels (column, row) hold 0.2 at (0,0), 0.4 at (1,0), 0.6 at (0,1) and 0.8 at (1,1), every one distinct, so a
@@ -86,14 +62,14 @@ void main() {
         {
             using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
             IGpuDevice dev = gpu.GpuDevice;
-            byte[] rgba = Render(dev, GatherOrderFrag, new[] { 0.2f, 0.4f, 0.6f, 0.8f }, 2, 2, null, 1);
+            byte[] rgba = Render(dev, FilterProgram("quad"), new[] { 0.2f, 0.4f, 0.6f, 0.8f }, 2, 2, null, 1);
             string got = $"({rgba[0]}, {rgba[1]}, {rgba[2]}, {rgba[3]})";
             output.WriteLine($"Gather order on {dev.Backend} {dev.Capabilities.DeviceName}, {TemporalDeviceClass.Name}: {got}");
             Assert.True(rgba[0] == 153 && rgba[1] == 204 && rgba[2] == 102 && rgba[3] == 51,
                 $"{dev.Backend}: textureGather returned {got} where the documented order reads (153, 204, 102, 51).");
         }
 
-        void AssertMatchesOracle(string filterGlsl, string what)
+        void AssertMatchesOracle(string variant, string what)
         {
             float[] atlas = ShadowFilterOracle.Atlas();
             IReadOnlyList<ShadowFilterCase> cases = ShadowFilterOracle.Cases();
@@ -101,7 +77,7 @@ void main() {
 
             using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
             IGpuDevice dev = gpu.GpuDevice;
-            byte[] rgba = Render(dev, Kernel(filterGlsl), atlas, ShadowFilterOracle.AtlasWidth,
+            byte[] rgba = Render(dev, FilterProgram(variant), atlas, ShadowFilterOracle.AtlasWidth,
                 ShadowFilterOracle.Resolution, Pack(cases), cases.Count);
 
             var misses = new List<string>();
@@ -140,9 +116,11 @@ void main() {
             return items;
         }
 
-        /// <summary>One fullscreen draw of <paramref name="fragment"/> over an R32F source through the receivers'
-        /// clamp and point sampler, read back as RGBA8 from a <paramref name="width"/> x 1 target.</summary>
-        internal static byte[] Render(IGpuDevice dev, string fragment, float[] texels, int texWidth, int texHeight,
+        static GpuShaderProgram FilterProgram(string variant) =>
+            GpuShaderBundle.FromAssembly(typeof(TemporalShadowFilterGpuTests).Assembly).Get("landing12Scene.shadow-filter", variant);
+
+        /// <summary>Reads the R32F atlas through the receivers' point clamp sampler and returns RGBA8.</summary>
+        internal static byte[] Render(IGpuDevice dev, GpuShaderProgram program, float[] texels, int texWidth, int texHeight,
             Vector4[]? items, int width)
         {
             IGpuResourceFactory f = dev.Factory;
@@ -168,7 +146,7 @@ void main() {
                 (uint)width, 1, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer fb = f.CreateFramebuffer(null, colour);
             using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(elements.ToArray()));
-            using IGpuShaderSet shaders = f.CreateShadersFromSpirv(ComputeShaders.FullscreenVert, fragment);
+            using IGpuShaderSet shaders = f.CreateShaders(program);
             using IGpuPipeline pipe = f.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendFactor = Vector4.Zero,

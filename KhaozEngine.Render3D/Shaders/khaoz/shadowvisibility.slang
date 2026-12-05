@@ -90,7 +90,7 @@ static const float2 UnderwaterKernelPattern[16] =
     float2(-0.53033009,  0.53033009), float2(-0.19411428,  0.72444437),
     float2( 0.19411428,  0.72444437), float2( 0.53033009,  0.53033009) };
 
-float filterKeyShadowWidened(LitFrame frame, Texture2D<float4> shadowAtlas, SamplerState shadowSamp, float2 uv, float depth, int cascade, float radiusTexels, float2 pixel)
+public float filterKeyShadowWidened(LitFrame frame, Texture2D<float4> shadowAtlas, SamplerState shadowSamp, float2 uv, float depth, int cascade, float radiusTexels, float2 pixel)
 {
     int count = int(frame.ShadowParams.x + 0.5);
     float stepSize = frame.ShadowParams2.x;

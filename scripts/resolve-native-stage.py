@@ -3,6 +3,8 @@
 
 import argparse
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+from http.client import parse_headers
 import json
 import os
 from pathlib import Path
@@ -13,7 +15,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-from time import monotonic, sleep
+from time import monotonic, sleep, time
 from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,34 +46,61 @@ class GitHubTransientFailure(RuntimeError):
     pass
 
 
-def transient_github_error(detail):
-    status = re.search(r"\bHTTP(?:/\d(?:\.\d)?)?\s+([1-5]\d{2})\b", detail)
+def rate_limit_delay(headers, attempt):
+    retry_after = headers.get("Retry-After", "")
+    if retry_after.isdecimal():
+        return int(retry_after)
+    reset = headers.get("X-RateLimit-Reset", "")
+    if headers.get("X-RateLimit-Remaining") == "0" and reset.isdecimal():
+        return max(0, int(reset) - time())
+    return 60 * 2 ** attempt
+
+
+def transient_github_error(detail, status_line, headers, attempt):
+    code_pattern = r"\bHTTP(?:/\d(?:\.\d)?)?\s+([45]\d{2})\b"
+    status = re.match(code_pattern, status_line) or re.search(code_pattern, detail)
     if status:
         code = int(status[1])
-        return status[0] if code == 429 or 500 <= code <= 599 else None
+        if code == 429 or (code == 403 and (
+            headers.get("X-RateLimit-Remaining") == "0" or "Retry-After" in headers
+            or re.search(r"\brate[- ]limit\b", detail, re.IGNORECASE)
+        )):
+            return status[0], rate_limit_delay(headers, attempt)
+        return (status[0] if 500 <= code <= 599 else None), None
     dropped = re.search(
         r"\b(?:connection (?:reset|refused|aborted|(?:was )?(?:forcibly )?closed)"
         r"|server closed idle connection|client connection lost|broken pipe|(?:unexpected )?EOF"
         r"|TLS handshake timeout|i/o timeout|Client\.Timeout exceeded)\b",
         detail, re.IGNORECASE,
     )
-    return dropped[0] if dropped else None
+    return (dropped[0] if dropped else None), None
+
+
+def response_headers(stream):
+    stream.seek(0)
+    status = stream.readline(128).decode(errors="replace").strip()
+    if status.startswith("HTTP/"):
+        return status, parse_headers(stream)
+    stream.seek(0)
+    return "", {}
 
 
 class GitHubRequests:
     def __init__(self):
         self.retry_seconds = GITHUB_RETRY_SECONDS
 
-    def run(self, command, endpoint, *, stdout=subprocess.PIPE, text=False, reset=None):
+    def run(self, command, endpoint, *, stdout=subprocess.PIPE, text=False, reset=None, response=None):
         timeout = GITHUB_REQUEST_SECONDS
         for attempt, delay in enumerate((*GITHUB_RETRY_DELAYS, None)):
             started = monotonic()
+            rate_wait = None
             try:
                 result = subprocess.run(command, stdout=stdout, stderr=subprocess.PIPE, text=text, timeout=timeout)
+                status, headers = response_headers(response) if response else ("", {})
                 if result.returncode == 0:
                     return result
                 detail = result.stderr if text else result.stderr.decode(errors="replace")
-                reason = transient_github_error(detail)
+                reason, rate_wait = transient_github_error(detail, status, headers, attempt)
                 if reason is None:
                     if detail:
                         print(detail.rstrip(), file=sys.stderr)
@@ -84,6 +113,10 @@ class GitHubRequests:
                 if attempt:
                     self.retry_seconds -= monotonic() - started
 
+            if rate_wait is not None:
+                reason = f"{reason}, rate-limit wait {rate_wait:g}s"
+                if delay is not None:
+                    delay = max(delay, rate_wait)
             failure = GitHubTransientFailure(f"GitHub retries exhausted for {endpoint}: {reason}")
             if delay is None or self.retry_seconds <= delay:
                 raise failure
@@ -139,15 +172,24 @@ def trusted_run(run, native=NATIVE):
     return refs.returncode == 0 and bool(refs.stdout.strip())
 
 
-def github_api(path, *options, stdout=subprocess.PIPE, text=False, reset=None):
+def github_api(path, *options, destination=None):
     endpoint = f"repos/{REPO}/{path}"
-    response = GITHUB.run(["gh", "api", *options, endpoint], endpoint, stdout=stdout, text=text, reset=reset)
-    response.check_returncode()
-    return response.stdout
+    with tempfile.TemporaryFile() as output:
+        def reset():
+            output.seek(0)
+            output.truncate()
+
+        response = GITHUB.run(["gh", "api", "--include", *options, endpoint], endpoint,
+                              stdout=output, response=output, reset=reset)
+        response.check_returncode()
+        if destination is not None:
+            shutil.copyfileobj(output, destination)
+            return None
+        return output.read().decode()
 
 
 def github_object(path):
-    return json.loads(github_api(path, text=True))
+    return json.loads(github_api(path))
 
 
 def checkout_identity(commit, native=NATIVE):
@@ -180,6 +222,35 @@ def merged_heads(native_inputs, native):
     return {parent for row, tree in zip(rows, trees) if tree == native_inputs for parent in row[1:]}
 
 
+def main_tip_at(created_at, native):
+    if not created_at:
+        return None
+    base = subprocess.run([*git_command(native), "rev-list", "--first-parent", "-1", f"--before={created_at}",
+                           "refs/remotes/origin/main"], capture_output=True, text=True)
+    return (base.stdout.strip() or None) if base.returncode == 0 else None
+
+
+@lru_cache(maxsize=512)
+def predicted_native_tree(base, head, native):
+    git = git_command(native)
+    merge_bases = subprocess.run([*git, "merge-base", "--all", base, head], capture_output=True, text=True)
+    ancestors = merge_bases.stdout.splitlines()
+    if merge_bases.returncode or len(ancestors) != 1:
+        return None
+    trees = subprocess.run([*git, "cat-file", "--batch-check=%(objecttype) %(objectname)"],
+                           input="".join(f"{commit}:native\n" for commit in (base, head, ancestors[0])),
+                           capture_output=True, text=True, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
+    entries = trees.stdout.splitlines()
+    if trees.returncode or len(entries) != 3 or any(not entry.startswith("tree ") for entry in entries):
+        return None
+    base_tree, head_tree, ancestor_tree = (entry.removeprefix("tree ") for entry in entries)
+    if head_tree == ancestor_tree:
+        return base_tree
+    if base_tree == ancestor_tree:
+        return head_tree
+    return None
+
+
 def producer_candidate(run, native_inputs, native, merged):
     head = run.get("headSha", "")
     if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
@@ -189,18 +260,21 @@ def producer_candidate(run, native_inputs, native, merged):
             return checkout_identity(head, native)[0]["native_inputs"] == native_inputs
         except (*INVALID_INVENTORY, subprocess.CalledProcessError):
             return False
-    # A pull request run packages its merge commit. Another head tree rules it out only when no recent merge of
-    # that head into the checkout carries the wanted tree, and an unknown head cannot rule it out.
+    # Product CI pull requests package GitHub's merge into main, which can change native inputs since the head.
     git = git_command(native)
     if subprocess.run([*git, "cat-file", "-e", f"{head}^{{commit}}"], stderr=subprocess.DEVNULL).returncode:
         return True
     tree = subprocess.run([*git, "rev-parse", "--verify", "--quiet", f"{head}:native"], capture_output=True, text=True)
-    return tree.stdout.strip() == native_inputs or head in merged
+    if tree.stdout.strip() == native_inputs or head in merged:
+        return True
+    base = main_tip_at(run.get("createdAt"), native)
+    prediction = predicted_native_tree(base, head, native) if base else None
+    return prediction is None or prediction == native_inputs
 
 
 def github_text(path):
     # Job logs contain runner escape sequences. They are parsed without displaying them.
-    return github_api(path, "--allow-escape-sequences", text=True)
+    return github_api(path, "--allow-escape-sequences")
 
 
 def job_log_rows(log):
@@ -358,11 +432,7 @@ def logged_upload(job, rows, name):
 
 def github_archive(artifact_id, path):
     with path.open("wb") as stream:
-        def reset():
-            stream.seek(0)
-            stream.truncate()
-
-        github_api(f"actions/artifacts/{artifact_id}/zip", "--allow-escape-sequences", stdout=stream, reset=reset)
+        github_api(f"actions/artifacts/{artifact_id}/zip", "--allow-escape-sequences", destination=stream)
 
 
 def download_verified(artifact, destination):

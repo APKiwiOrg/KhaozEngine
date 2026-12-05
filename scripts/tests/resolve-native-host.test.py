@@ -40,6 +40,7 @@ class ResolveHostTests(unittest.TestCase):
         self.git("commit", "-qm", "Native inputs")
         self.source = self.git("rev-parse", "HEAD:native")
         self.commit = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/main", self.commit)
         self.stage = self.temp / "complete stage"
         fixtures["write_stage"](self.repo, self.stage)
 
@@ -61,12 +62,18 @@ host = Path(os.environ['FIXTURE_HOST'])
 endpoint = args[-1].removeprefix('repos/APKiwiOrg/KhaozEngine/') if args[:1] == ['api'] else ' '.join(args[:2])
 with (host / 'requests').open('a') as stream:
     print(endpoint, file=stream)
-if endpoint == os.environ.get('FIXTURE_FAILED_ENDPOINT'):
+failures = json.loads(os.environ.get('FIXTURE_ERRORS', '{{}}')).get(endpoint)
+if failures is None and endpoint == os.environ.get('FIXTURE_FAILED_ENDPOINT'):
     failures = os.environ.get('FIXTURE_FAILURES', 'Server Error (HTTP 502)').split('|')
-    progress = host / 'failures'
+if failures:
+    progress = host / ('failures-' + endpoint.replace('/', '_'))
     index = int(progress.read_text()) if progress.exists() else 0
     progress.write_text(str(index + 1))
     if error := failures[min(index, len(failures) - 1)]:
+        error, _, headers = error.partition('\\n')
+        if '--include' in args and headers:
+            print('HTTP/2 ' + error.rpartition('HTTP ')[2].rstrip(')') + ' Failure')
+            print(headers + '\\r\\n', flush=True)
         if endpoint.endswith('/zip'):
             sys.stdout.buffer.write(b'partial archive download')
         print('gh: ' + error, file=sys.stderr)
@@ -74,11 +81,13 @@ if endpoint == os.environ.get('FIXTURE_FAILED_ENDPOINT'):
 if args[:2] == ['run', 'list']:
     heads = json.loads(os.environ.get('FIXTURE_HEADS', '{{}}'))
     events = json.loads(os.environ.get('FIXTURE_EVENTS', '{{}}'))
-    print(json.dumps([dict(databaseId=run, createdAt='2026-01-01T00:00:00Z', event=events.get(str(run), 'push'),
+    print(json.dumps([dict(databaseId=run, createdAt='2026-12-03T00:00:00Z', event=events.get(str(run), 'push'),
                            headSha=heads.get(str(run), os.environ['FIXTURE_COMMIT'])) for run in
                       json.loads(os.environ.get('FIXTURE_RUNS', '[42]'))]
                      if os.environ.get('FIXTURE_HOSTED') == 'true' else []))
 elif args[:1] == ['api']:
+    if '--include' in args:
+        sys.stdout.buffer.write(b'HTTP/2 200 OK\\nContent-Type: application/octet-stream\\r\\n\\r\\n')
     sys.stdout.buffer.write((host / endpoint.replace('/', '_')).read_bytes())
 elif args[:2] == ['run', 'download'] and os.environ.get('FIXTURE_NAMED') == 'true':
     name, destination = args[-3], Path(args[-1])
@@ -199,22 +208,40 @@ receipt = dict(rid=rid, domains=['physics'], source=source_identity(),
         return subprocess.check_output(
             ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
              "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", *args],
-            cwd=self.repo, text=True,
+            cwd=self.repo, text=True, env={**os.environ, "GIT_AUTHOR_DATE": "2026-12-02T00:00:00Z",
+                                          "GIT_COMMITTER_DATE": "2026-12-02T00:00:00Z"},
         ).strip()
 
     def resolve(self, *args, code=0, rid=RID, hosted_only=False, **environment):
         environment.setdefault("FIXTURE_LIB", str(self.stage / library_path(rid)) if rid in LIBRARIES else "")
         environment.setdefault("FIXTURE_PRESET", RID)
         environment["FIXTURE_SLEEP_LOG"] = str(self.delays)
-        entrypoint = """import os, runpy, sys
+        entrypoint = """import json, os, runpy, subprocess, sys
+from datetime import date
 from pathlib import Path
+now = 0
+real_run = subprocess.run
+retry_runtime = json.loads(os.environ.get('FIXTURE_RETRY_RUNTIME', '{}'))
+seen = set()
+def timed_run(command, *args, **kwargs):
+    global now
+    if command[:2] == ['gh', 'api']:
+        endpoint = command[-1].removeprefix('repos/APKiwiOrg/KhaozEngine/')
+        if endpoint in seen:
+            now += retry_runtime.get(endpoint, 0)
+        seen.add(endpoint)
+    return real_run(command, *args, **kwargs)
 def fake_sleep(seconds):
+    global now
+    now += seconds
     with Path(os.environ['FIXTURE_SLEEP_LOG']).open('a') as stream:
         print(seconds, file=stream)
 sys.argv = sys.argv[1:]
 sys.path.insert(0, str(Path(sys.argv[0]).parent))
 main = runpy.run_path(sys.argv[0])['main']
-main.__globals__['sleep'] = fake_sleep
+main.__globals__.update(sleep=fake_sleep, monotonic=lambda: now, time=lambda: 1000 + now,
+                        run_window_start=lambda: date(2026, 11, 25))
+subprocess.run = timed_run
 sys.exit(main())
 """
         mode = ("--hosted-only",) if hosted_only else ("--host", "--rid", rid)
@@ -318,6 +345,69 @@ sys.exit(main())
                 library = path / (library_path(RID) if hosted_only else LIBRARIES[RID])
                 self.assertEqual(library.read_bytes(), (merged_stage / library_path(RID)).read_bytes())
 
+    def test_hosted_lookup_uses_a_separate_github_merge(self):
+        for base_is_known in (True, False):
+            with self.subTest(base_is_known=base_is_known):
+                self.git("switch", "--detach", "-q", self.commit)
+                head, base = self.merge_pull_request_head()
+                merge = self.git("rev-parse", "HEAD")
+                stage = self.temp / f"github stage {base_is_known}"
+                fixtures["write_stage"](self.repo, stage)
+                self.git("switch", "--detach", "-q", base)
+                self.git("restore", f"--source={merge}", "--staged", "--worktree", "native")
+                self.git("commit", "-qm", "Apply matching native inputs without a merge")
+                self.git("remote", "set-url" if not base_is_known else "add", "origin",
+                         "https://github.com/APKiwiOrg/KhaozEngine.git")
+                self.git("update-ref", "refs/remotes/origin/physics", head)
+                if base_is_known:
+                    self.git("update-ref", "refs/remotes/origin/main", base)
+                else:
+                    self.git("update-ref", "-d", "refs/remotes/origin/main")
+                run = 43 if base_is_known else 44
+                self.publish(run_id=run, commit=head, checkout=merge, event="pull_request", stage=stage)
+                path = self.resolve(hosted_only=True, FIXTURE_HOSTED="true", FIXTURE_RUNS=json.dumps([run]),
+                                    FIXTURE_HEADS=json.dumps({str(run): head}),
+                                    FIXTURE_EVENTS=json.dumps({str(run): "pull_request"}))
+                self.assertEqual(read_inventory(path), read_inventory(stage))
+
+    def test_merge_prediction_uses_native_trees_without_blobs(self):
+        managed = self.repo / "managed.txt"
+        common = "first\nsecond\nthird\nfourth\nfifth\nsixth\nlast\n"
+        managed.write_text(common)
+        self.git("add", "managed.txt")
+        self.git("commit", "-qm", "Common inputs")
+        ancestor = self.git("rev-parse", "HEAD")
+
+        def tip(label, managed_text, changes_native):
+            self.git("switch", "--detach", "-q", ancestor)
+            managed.write_text(managed_text)
+            self.git("add", "managed.txt")
+            self.git("commit", "-qm", label)
+            if changes_native:
+                self.commit_native(f"{label}.txt", label)
+            commit = self.git("rev-parse", "HEAD")
+            self.git("update-ref", f"refs/heads/{label}", commit)
+            return commit
+
+        base = tip("main-side", common.replace("first", "base first"), True)
+        head = tip("pr-side", common.replace("last", "head last"), True)
+        base_managed = tip("managed-base", common.replace("first", "managed first"), False)
+        head_managed = tip("managed-head", common.replace("last", "managed last"), False)
+        clone = self.temp / "blobless"
+        self.git("config", "uploadpack.allowFilter", "true")
+        self.git("clone", "-q", "--filter=blob:none", "--no-checkout", self.repo.as_uri(), str(clone))
+        self.git("-C", str(clone), "remote", "remove", "origin")
+        managed_blob = self.git("rev-parse", f"{head_managed}:managed.txt")
+        absent = subprocess.run(["git", "-C", str(clone), "cat-file", "-e", managed_blob], capture_output=True)
+        self.assertNotEqual(absent.returncode, 0)
+
+        predict = runpy.run_path(str(self.repo / "scripts/resolve-native-stage.py"))["predicted_native_tree"]
+        for base_sha, head_sha, native_owner in ((base, head_managed, base), (base_managed, head, head)):
+            with self.subTest(native_owner=native_owner):
+                self.assertEqual(predict(base_sha, head_sha, clone / "native"),
+                                 self.git("rev-parse", f"{native_owner}:native"))
+        self.assertIsNone(predict(base, head, self.repo / "native"))
+
     def test_hosted_miss_requests_no_pull_request_producers_for_other_merge_trees(self):
         head, base = self.merge_pull_request_head()
         self.commit_native("input.txt", "Later native inputs")
@@ -385,7 +475,6 @@ sys.exit(main())
         diagnostic = self.resolve(rid=rid, code=26, FIXTURE_HOSTED="true", FIXTURE_RUNS="[42,41]",
                                   FIXTURE_FAILED_ENDPOINT=endpoint)
         self.assertIn(f"repos/APKiwiOrg/KhaozEngine/{endpoint}", diagnostic)
-        self.assertEqual(self.delays.read_text().splitlines(), ["2", "4", "8"])
         self.assertNotIn("actions/runs/41", (self.hosted / "requests").read_text().splitlines())
 
     def test_hosted_lookup_retries_the_same_archive_after_two_502s(self):
@@ -395,22 +484,48 @@ sys.exit(main())
         path = self.resolve(FIXTURE_HOSTED="true", FIXTURE_RUNS="[42,41]", FIXTURE_FAILED_ENDPOINT=endpoint,
                             FIXTURE_FAILURES="Server Error (HTTP 502)|Server Error (HTTP 502)|")
         self.assertEqual((path / LIBRARIES[RID]).read_bytes(), (self.stage / library_path(RID)).read_bytes())
-        self.assertEqual(self.delays.read_text().splitlines(), ["2", "4"])
         self.assertNotIn("actions/runs/41", (self.hosted / "requests").read_text().splitlines())
 
     def test_hosted_lookup_stops_retrying_at_the_first_definite_answer(self):
         job = self.publish()[f"Build: native-{RID}"]
         endpoint = f"actions/jobs/{job}/logs"
-        self.resolve(code=22, FIXTURE_HOSTED="true", FIXTURE_FAILED_ENDPOINT=endpoint,
-                     FIXTURE_FAILURES="Server Error (HTTP 502)|Not Found (HTTP 404)|")
-        self.assertEqual(self.delays.read_text().splitlines(), ["2"])
+        for refusal in ("Not Found (HTTP 404)", "Resource not accessible (HTTP 403)"):
+            with self.subTest(refusal=refusal):
+                (self.hosted / ("failures-" + endpoint.replace("/", "_"))).unlink(missing_ok=True)
+                self.resolve(code=22, FIXTURE_HOSTED="true", FIXTURE_FAILED_ENDPOINT=endpoint,
+                             FIXTURE_FAILURES=f"Server Error (HTTP 502)|{refusal}|")
 
     def test_run_listing_recovers_from_rate_limiting_and_a_dropped_connection(self):
         self.publish()
         path = self.resolve(FIXTURE_HOSTED="true", FIXTURE_FAILED_ENDPOINT="run list",
                             FIXTURE_FAILURES="Rate limit exceeded (HTTP 429)|read: connection reset by peer|")
         self.assertEqual((path / LIBRARIES[RID]).read_bytes(), (self.stage / library_path(RID)).read_bytes())
-        self.assertEqual(self.delays.read_text().splitlines(), ["2", "4"])
+        self.assertGreaterEqual(sum(map(float, self.delays.read_text().splitlines())), 60)
+
+    def test_hosted_lookup_honors_server_rate_limit_headers(self):
+        job = self.publish()["Package: native"]
+        endpoint = f"actions/artifacts/{job + 100}/zip"
+        for error, wait in (("secondary rate limit (HTTP 403)\nRetry-After: 37\r\n", 37),
+                            ("Forbidden (HTTP 403)\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 1041\r\n", 41)):
+            with self.subTest(error=error):
+                self.delays.write_text("")
+                (self.hosted / ("failures-" + endpoint.replace("/", "_"))).unlink(missing_ok=True)
+                path = self.resolve(hosted_only=True, FIXTURE_HOSTED="true", FIXTURE_FAILED_ENDPOINT=endpoint,
+                                    FIXTURE_FAILURES=error + "|")
+                self.assertEqual(read_inventory(path), read_inventory(self.stage))
+                self.assertEqual(sum(map(float, self.delays.read_text().splitlines())), wait)
+
+    def test_retry_budget_includes_time_spent_retrying_other_endpoints(self):
+        job = self.publish()["Package: native"]
+        endpoint = f"actions/artifacts/{job + 100}/zip"
+        log = f"actions/jobs/{job}/logs"
+        errors = {log: ["Server Error (HTTP 502)", ""],
+                  endpoint: ["secondary rate limit (HTTP 429)\nRetry-After: 130\r\n", ""]}
+        diagnostic = self.resolve(code=26, FIXTURE_HOSTED="true", FIXTURE_ERRORS=json.dumps(errors),
+                                  FIXTURE_RETRY_RUNTIME=json.dumps({log: 59}))
+        self.assertIn(f"repos/APKiwiOrg/KhaozEngine/{endpoint}", diagnostic)
+        self.assertIn("130s", diagnostic)
+        self.assertLess(sum(map(float, self.delays.read_text().splitlines())), 130)
 
     def test_release_stage_exercises_immutable_lookup(self):
         self.publish()

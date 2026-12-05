@@ -233,6 +233,28 @@ def projects(path):
             for item in ET.parse(path).iter('Project')]
 
 
+def check_resolver_checkout_history():
+    consumers = re.compile(r'uses: \./[^\n]*physics-test-stage\b|scripts/(?:resolve-native-stage\.py|ci-product-physics-stage\.sh)\b')
+    problems = []
+    for name in ('ci', 'cross-platform-gpu', 'gpu-vulkan-sync', 'terrain-format', 'physics-rebase-perf',
+                 'tooling-validation', 'gpu-hosted-bench', 'product-ci'):
+        workflow = (ROOT / f'.github/workflows/{name}.yml').read_text().split('\njobs:\n', 1)[1]
+        assert consumers.search(workflow), name
+        for job, body in re.findall(r'^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)', workflow, re.M | re.S):
+            steps = re.split(r'(?=^      - )', body, flags=re.M)
+            for index, step in enumerate(steps):
+                if not consumers.search(step):
+                    continue
+                checkout = next((previous for previous in reversed(steps[:index])
+                                 if 'uses: actions/checkout@' in previous
+                                 and not re.search(r'^          path:', previous, re.M)), '')
+                required = ('fetch-depth: 0', 'filter: blob:none')
+                if not all(re.search(rf'^          {re.escape(setting)}\s*$', checkout, re.M) for setting in required):
+                    problems.append(f'{name}.yml {job} must give the resolver full blobless checkout history')
+                break
+    assert not problems, '\n'.join(problems)
+
+
 def check_tooling_and_census_routes(matcher, rules):
     legacy = (ROOT / '.github/workflows/ci.yml').read_text()
     legacy = legacy.split('      - name: Repo convention checks', 1)[1].split(
@@ -656,6 +678,7 @@ def main():
     manifest = json.loads((ROOT / '.github/ci-projects.json').read_text())
     assert set(rules.segments) == set(manifest)
     check_tooling_and_census_routes(matcher, rules)
+    check_resolver_checkout_history()
     check_native_reference_growth(matcher, rules, manifest)
 
     for path in ('README.md', 'docs/CONTRIBUTOR-RULES.md'):

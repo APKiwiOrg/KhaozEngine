@@ -370,6 +370,44 @@ sys.exit(main())
                                     FIXTURE_EVENTS=json.dumps({str(run): "pull_request"}))
                 self.assertEqual(read_inventory(path), read_inventory(stage))
 
+    def test_merge_prediction_uses_native_trees_without_blobs(self):
+        managed = self.repo / "managed.txt"
+        common = "first\nsecond\nthird\nfourth\nfifth\nsixth\nlast\n"
+        managed.write_text(common)
+        self.git("add", "managed.txt")
+        self.git("commit", "-qm", "Common inputs")
+        ancestor = self.git("rev-parse", "HEAD")
+
+        def tip(label, managed_text, changes_native):
+            self.git("switch", "--detach", "-q", ancestor)
+            managed.write_text(managed_text)
+            self.git("add", "managed.txt")
+            self.git("commit", "-qm", label)
+            if changes_native:
+                self.commit_native(f"{label}.txt", label)
+            commit = self.git("rev-parse", "HEAD")
+            self.git("update-ref", f"refs/heads/{label}", commit)
+            return commit
+
+        base = tip("main-side", common.replace("first", "base first"), True)
+        head = tip("pr-side", common.replace("last", "head last"), True)
+        base_managed = tip("managed-base", common.replace("first", "managed first"), False)
+        head_managed = tip("managed-head", common.replace("last", "managed last"), False)
+        clone = self.temp / "blobless"
+        self.git("config", "uploadpack.allowFilter", "true")
+        self.git("clone", "-q", "--filter=blob:none", "--no-checkout", self.repo.as_uri(), str(clone))
+        self.git("-C", str(clone), "remote", "remove", "origin")
+        managed_blob = self.git("rev-parse", f"{head_managed}:managed.txt")
+        absent = subprocess.run(["git", "-C", str(clone), "cat-file", "-e", managed_blob], capture_output=True)
+        self.assertNotEqual(absent.returncode, 0)
+
+        predict = runpy.run_path(str(self.repo / "scripts/resolve-native-stage.py"))["predicted_native_tree"]
+        for base_sha, head_sha, native_owner in ((base, head_managed, base), (base_managed, head, head)):
+            with self.subTest(native_owner=native_owner):
+                self.assertEqual(predict(base_sha, head_sha, clone / "native"),
+                                 self.git("rev-parse", f"{native_owner}:native"))
+        self.assertIsNone(predict(base, head, self.repo / "native"))
+
     def test_hosted_miss_requests_no_pull_request_producers_for_other_merge_trees(self):
         head, base = self.merge_pull_request_head()
         self.commit_native("input.txt", "Later native inputs")

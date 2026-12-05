@@ -233,12 +233,22 @@ def main_tip_at(created_at, native):
 @lru_cache(maxsize=512)
 def predicted_native_tree(base, head, native):
     git = git_command(native)
-    merge = subprocess.run([*git, "merge-tree", "--write-tree", base, head], capture_output=True, text=True)
-    if merge.returncode:
+    merge_bases = subprocess.run([*git, "merge-base", "--all", base, head], capture_output=True, text=True)
+    ancestors = merge_bases.stdout.splitlines()
+    if merge_bases.returncode or len(ancestors) != 1:
         return None
-    tree = subprocess.run([*git, "rev-parse", "--verify", "--quiet", f"{merge.stdout.strip()}:native"],
-                          capture_output=True, text=True)
-    return (tree.stdout.strip() or None) if tree.returncode == 0 else None
+    trees = subprocess.run([*git, "cat-file", "--batch-check=%(objecttype) %(objectname)"],
+                           input="".join(f"{commit}:native\n" for commit in (base, head, ancestors[0])),
+                           capture_output=True, text=True, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
+    entries = trees.stdout.splitlines()
+    if trees.returncode or len(entries) != 3 or any(not entry.startswith("tree ") for entry in entries):
+        return None
+    base_tree, head_tree, ancestor_tree = (entry.removeprefix("tree ") for entry in entries)
+    if head_tree == ancestor_tree:
+        return base_tree
+    if base_tree == ancestor_tree:
+        return head_tree
+    return None
 
 
 def producer_candidate(run, native_inputs, native, merged):

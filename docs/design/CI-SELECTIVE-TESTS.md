@@ -200,8 +200,11 @@ Before requesting producer evidence, hosted lookups filter by the consumer's com
 tree. Push, schedule and dispatch runs package their head, so that tree must match. A pull request
 run packages GitHub's merge into main. Its head tree, a recent local merge with that head as a
 parent, or the predicted merge with main's first-parent tip at run creation can qualify it as a
-candidate. An unavailable prediction keeps the producer evidence path. The logged checkout,
-producer attempt and upload digests still determine acceptance.
+candidate. The prediction compares native tree IDs at the head, base and merge base. If one side
+kept the merge base's native tree, the prediction uses the other side's tree without fetching
+blobs. When both sides changed native inputs or the prediction is unavailable, the run stays on
+the producer evidence path. The logged checkout, producer attempt and upload digests still
+determine acceptance.
 
 Hosted consumers use a full, blobless checkout. A pull request head must appear in the checkout's
 ancestry or in a fetched repository branch, and reconciliation uses that history to predict the

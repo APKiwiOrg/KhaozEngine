@@ -158,6 +158,7 @@ internal enum SpirvDecoration : uint
     MatrixStride = 7,
     BuiltIn = 11,
     Location = 30,
+    Component = 31,
     Binding = 33,
     DescriptorSet = 34,
     Offset = 35,

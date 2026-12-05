@@ -40,11 +40,39 @@ internal sealed class SpirvStageLayout
         var used = ActiveVariables();
         return Of(SpirvOpcode.Variable)
             .Where(variable => variable[2] == (uint)SpirvStorageClass.Input && used.Contains(variable[1]))
-            .SelectMany(variable => Decorations(variable[1], SpirvDecoration.Location).Select(location =>
-            {
-                var (bits, components) = FloatShape(Type(SpirvOpcode.TypePointer, variable[0])[2]);
-                return (location[2], bits, components);
-            })).Order().ToArray();
+            .SelectMany(InputLocations).Order().ToArray();
+    }
+
+    IEnumerable<(uint Location, uint FloatBits, uint Components)> InputLocations(uint[] variable)
+    {
+        uint id = variable[1];
+        if (Decorations(id, SpirvDecoration.BuiltIn).Any()) yield break;
+
+        uint type = Type(SpirvOpcode.TypePointer, variable[0])[2];
+        if (Decorations(id, SpirvDecoration.Location).SingleOrDefault() is { } location)
+        {
+            bool packed = Decorations(id, SpirvDecoration.Component).Any(words => words[2] != 0);
+            yield return InputLocation(location[2], type, packed);
+            yield break;
+        }
+
+        uint[] structure = Of(SpirvOpcode.TypeStruct).SingleOrDefault(words => words[0] == type)
+            ?? throw new NotSupportedException($"Active SPIR-V input %{id} has no supported location.");
+        for (uint member = 0; member + 1 < structure.Length; member++)
+        {
+            if (MemberDecorations(type, member, SpirvDecoration.BuiltIn).Any()) continue;
+            uint[] memberLocation = MemberDecorations(type, member, SpirvDecoration.Location).SingleOrDefault()
+                ?? throw new NotSupportedException($"SPIR-V input block %{type} member {member} has no supported location.");
+            bool packed = MemberDecorations(type, member, SpirvDecoration.Component).Any(words => words[3] != 0);
+            yield return InputLocation(memberLocation[3], structure[member + 1], packed);
+        }
+    }
+
+    (uint Location, uint FloatBits, uint Components) InputLocation(uint location, uint type, bool packed)
+    {
+        if (packed) throw new NotSupportedException($"SPIR-V input location {location} has a nonzero component offset.");
+        var (bits, components) = FloatShape(type);
+        return (location, bits, components);
     }
 
     HashSet<uint> ActiveVariables() => SpirvInterfaceUses.Read(_code);
@@ -100,7 +128,10 @@ internal sealed class SpirvStageLayout
     (uint Bits, uint Components) FloatShape(uint type)
     {
         var vector = Of(SpirvOpcode.TypeVector).SingleOrDefault(words => words[0] == type);
-        return (Type(SpirvOpcode.TypeFloat, vector?[1] ?? type)[1], vector?[2] ?? 1u);
+        uint scalar = vector?[1] ?? type;
+        uint[] floatType = Of(SpirvOpcode.TypeFloat).SingleOrDefault(words => words[0] == scalar)
+            ?? throw new NotSupportedException($"SPIR-V type %{type} is outside the supported float scalar and vector shapes.");
+        return (floatType[1], vector?[2] ?? 1u);
     }
 
     uint MemberDecoration(uint block, uint index, SpirvDecoration kind)

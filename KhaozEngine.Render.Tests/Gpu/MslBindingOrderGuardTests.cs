@@ -181,6 +181,24 @@ void main() { o = texture(sampler2D(A, S), vec2(0.5)); }";
             Assert.Throws<Xunit.Sdk.EqualException>(() => AssertEmittedArguments(wrongSlot, "fragment", expected));
         }
 
+        [Fact]
+        public void EmittedMetalArgumentCheckCatchesAnExtraResourceWithASpacedAttribute()
+        {
+            const string variant = "dead-stripped";
+            var bundle = GpuShaderBundle.FromAssembly(typeof(MslBindingOrderGuardTests).Assembly);
+            var fragment = bundle.Get("landing12Readers.metal-layout", variant).Fragment;
+            var expected = ExpectedFragmentArguments(variant);
+            AssertEmittedArguments(fragment, "fragment", expected);
+
+            string signatureStart = fragment.EntryPoint + "(";
+            int signature = fragment.Msl.IndexOf(signatureStart, StringComparison.Ordinal);
+            Assert.True(signature >= 0);
+            string msl = fragment.Msl.Insert(signature + signatureStart.Length,
+                "texture2d<float> NeverRead_1 [[ texture ( 1 ) ]], ");
+            var extra = new GpuShaderStageCode(fragment.EntryPoint, fragment.Spirv, msl, fragment.Hlsl);
+            Assert.Throws<Xunit.Sdk.EqualException>(() => AssertEmittedArguments(extra, "fragment", expected));
+        }
+
         static EmittedArgument[] ExpectedFragmentArguments(string variant) => variant switch
         {
             "dead-stripped" => [new("texture", 0, "A"), new("texture", 2, "B"), new("sampler", 0, "S")],

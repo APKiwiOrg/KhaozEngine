@@ -57,8 +57,13 @@ internal static class SpirvInterfaceUses
                     case Op.FunctionCall:
                         pending.Push(functionEntries[words[2]]);
                         break;
-                    case Op.Branch:
+                    // Structured targets can belong to the region with no ordinary predecessor.
+                    case Op.Branch or Op.SelectionMerge:
                         pending.Push(words[0]);
+                        break;
+                    case Op.LoopMerge:
+                        pending.Push(words[0]);
+                        pending.Push(words[1]);
                         break;
                     case Op.BranchConditional:
                         pending.Push(words[1]);

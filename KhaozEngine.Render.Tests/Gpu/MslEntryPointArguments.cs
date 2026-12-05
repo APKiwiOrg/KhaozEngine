@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 
 namespace KhaozEngine.Tests.Gpu
 {
@@ -29,6 +30,9 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     public static class MslEntryPointArguments
     {
+        static readonly Regex ResourceAttribute = new(
+            @"\[\s*\[\s*(?<space>buffer|texture|sampler)\s*\(\s*(?<index>[0-9]+)\s*\)\s*\]\s*\]");
+
         /// <summary>The entry point's resource arguments, in declaration order.</summary>
         /// <param name="msl">The emitted MSL for one stage.</param>
         /// <param name="entryKeyword">The keyword that opens the entry point: <c>vertex </c>, <c>fragment </c>
@@ -52,24 +56,13 @@ namespace KhaozEngine.Tests.Gpu
             foreach (string raw in msl.Substring(open + 1, close - open - 1).Split(','))
             {
                 string argument = raw.Trim();
-                foreach (string space in new[] { "buffer", "texture", "sampler" })
-                {
-                    string marker = "[[" + space + "(";
-                    int at = argument.IndexOf(marker, StringComparison.Ordinal);
-                    if (at < 0) continue;
-                    int numberStart = at + marker.Length;
-                    int numberEnd = argument.IndexOf(')', numberStart);
-                    if (numberEnd < 0) continue;
-                    if (!int.TryParse(argument.AsSpan(numberStart, numberEnd - numberStart), out int index)) continue;
+                Match attribute = ResourceAttribute.Match(argument);
+                if (!attribute.Success || !int.TryParse(attribute.Groups["index"].Value, out int index)) continue;
 
-                    // The declared name is the last identifier before the attribute, past any reference or
-                    // pointer punctuation: "constant _68& _70 [[buffer(0)]]" names _70.
-                    string declaration = argument[..at].TrimEnd();
-                    int split = declaration.LastIndexOfAny(new[] { ' ', '&', '*' });
-                    arguments.Add(new EmittedArgument(space, index,
-                        split >= 0 ? declaration[(split + 1)..] : declaration));
-                    break;
-                }
+                // MSL uses both pointer and reference declarators in resource arguments.
+                string declaration = argument[..attribute.Index].TrimEnd();
+                int split = declaration.LastIndexOfAny(new[] { ' ', '\t', '\r', '\n', '&', '*' });
+                arguments.Add(new EmittedArgument(attribute.Groups["space"].Value, index, declaration[(split + 1)..]));
             }
             return arguments;
         }

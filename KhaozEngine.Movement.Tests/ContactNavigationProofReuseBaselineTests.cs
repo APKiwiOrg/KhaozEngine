@@ -19,6 +19,12 @@ public sealed class ContactNavigationProofReuseBaselineTests(ITestOutputHelper o
     public static IEnumerable<object[]> Matrix => ContactNavigationBaselineTests.Baselines.SelectMany(row =>
         new[] { 1, 2, 3, 8, Rows((string)row[0]) + 1 }.Select(degree => new object[] { row[0], row[1], degree }));
 
+    public static IEnumerable<object[]> OrderMatrix()
+    {
+        foreach (object[] row in Matrix) yield return [.. row, false];
+        if (PhysicsBackendWorlds.CandidateEnabled) yield return ["multi-layer-row-bands", "", 3, true];
+    }
+
     internal static int Rows(string fixture) => fixture switch
     {
         "deck-over-ground" => 16,
@@ -50,12 +56,13 @@ public sealed class ContactNavigationProofReuseBaselineTests(ITestOutputHelper o
         }
     }
 
-    [Theory]
-    [MemberData(nameof(Matrix))]
-    public void SourceAndDirectionOrderDoNotChangeBakeBytes(string fixture, string hash, int degree)
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(OrderMatrix))]
+    public void SourceAndDirectionOrderDoNotChangeBakeBytes(string fixture, string hash, int degree, bool candidate)
     {
-        foreach (ContactNavigationReuseMode mode in Enum.GetValues<ContactNavigationReuseMode>())
-            InPinnedScene(fixture, candidate: false, (context, options, profiles) =>
+        ContactNavigationReuseMode[] modes = candidate ? [ContactNavigationReuseMode.Off] : Enum.GetValues<ContactNavigationReuseMode>();
+        foreach (ContactNavigationReuseMode mode in modes)
+            InPinnedScene(fixture, candidate, (context, options, profiles) =>
             {
                 using var hooks = ContactNavigationBuildHooks.Install(ContactNavigationReuseFixture.Hooks(mode));
                 var execution = new NavBakeExecution(degree) { UseStableContactHoldReuse = mode == ContactNavigationReuseMode.Combined };
@@ -63,7 +70,8 @@ public sealed class ContactNavigationProofReuseBaselineTests(ITestOutputHelper o
                 var expected = new NavBakeExpectation(options, ContactBakeFile.Sources(), profiles);
                 var bake = GroundNavigationBake.Create(capture, expected.Sources, profiles, execution);
                 byte[] canonical = GroundNavigationBakeRoundTripTests.Write(bake);
-                Assert.Equal(hash, Convert.ToHexStringLower(SHA256.HashData(
+                if (candidate) ContactNavigationBaselineTests.AssertFixture(fixture, new(bake, expected));
+                else Assert.Equal(hash, Convert.ToHexStringLower(SHA256.HashData(
                     ContactNavigationBaselineTests.NormalizeFile(new(bake, expected)))));
                 foreach (var order in new[] { (true, false), (false, true), (true, true) })
                 {

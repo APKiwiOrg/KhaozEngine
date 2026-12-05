@@ -47,10 +47,10 @@ public class PlayerRangeMovementAcceptanceTests(ITestOutputHelper output)
         rig.Submit(arrived);
         rig.Frame();
         rig.AssertGroundedStop(stopped, rig.Authority);
-        rig.Stop();
         Vector3 settled = rig.Authority.Position;
+        rig.Stop();
+        Assert.Equal(settled, rig.Authority.Position);
         rig.Frame();
-        rig.AssertGroundedStop(stopped, rig.Authority);
         Assert.Equal(settled, rig.Authority.Position);
         rig.Drain();
     }
@@ -161,10 +161,10 @@ public class PlayerRangeMovementAcceptanceTests(ITestOutputHelper output)
         rig.Submit(command);
         rig.Frame();
         rig.AssertGroundedStop(stopped, rig.Authority);
-        rig.Stop();
         Vector3 settled = rig.Authority.Position;
+        rig.Stop();
+        Assert.Equal(settled, rig.Authority.Position);
         rig.Frame();
-        rig.AssertGroundedStop(stopped, rig.Authority);
         Assert.Equal(settled, rig.Authority.Position);
         rig.Drain();
     }

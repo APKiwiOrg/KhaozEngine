@@ -25,26 +25,28 @@ public sealed class ContactQueryCostOracleTests(ITestOutputHelper output)
     public void FixedAndAdvancingAuthorityQueriesMatchIndependentWaterOracles(string name)
     {
         // #1756. A repeated basis hides fresh moving queries and an empty collider fixture hides support work.
-        using var scene = ContactQueryCostCases.Create(name);
+        using var scene = ContactQueryCostCases.Create(name == "dry-colliders" ? "dry-walk" : name);
+        using var platform = name == "dry-colliders" ? new ContactQueryCostPlatformProbe(scene) : null;
         var frozen = new FrozenWaterReference(scene.Colliders.Medium.CaptureTraceForTests());
         var queries = new List<(MovementMediumSweepQuery Query, MovementCoverageResult Result,
             MovementCoverageSpan[] Spans, MovementDomainContact[] Contacts)>();
         var recorded = new HashSet<MovementMediumSweepQuery>();
         scene.Field.Recorded = (q, r, s, c) => queries.Add((q, r, s, c));
         var command = ContactQueryCostCases.Command(name);
-        var state = scene.Basis;
+        var basis = platform?.Basis ?? scene.Basis;
+        var state = basis;
         int total = 0, large = 0;
         long selected = 0;
         foreach (bool advancing in new[] { false, true })
         {
-            state = scene.Basis;
+            state = basis;
             int ticks = advancing ? 32 : 2;
             for (int tick = 0; tick < ticks; tick++)
             {
                 queries.Clear();
                 using (var capture = SupportQueryCapture.Begin(name))
                 {
-                    var next = scene.Step(state, command);
+                    var next = platform is null ? scene.Step(state, command) : platform.Step(state, command);
                     selected += capture.Snapshot().Total[SupportQueryCounter.SelectedStatics];
                     if (advancing) state = next;
                 }
@@ -73,15 +75,18 @@ public sealed class ContactQueryCostOracleTests(ITestOutputHelper output)
             }
         }
         Assert.True(total > 0);
-        if (name.EndsWith("stand", StringComparison.Ordinal)) Assert.Equal(scene.Basis.Position, state.Position);
+        if (name.EndsWith("stand", StringComparison.Ordinal)) Assert.Equal(basis.Position, state.Position);
         else
         {
-            Assert.NotEqual(scene.Basis.Position, state.Position);
+            Assert.NotEqual(basis.Position, state.Position);
             Assert.True(recorded.Count > 32);
         }
-        if (name == "dry-colliders")
+        if (platform is not null)
         {
             Assert.True(state.Move.SupportGranted);
+            float analyticHeight = scene.Colliders.MovementGroundHeight(state.Position.X, state.Position.Z);
+            Assert.True(state.Position.Y - WaterPrismScenario.Tuning.CapsuleHalfHeight > analyticHeight,
+                $"Support at {state.Position} must come from the platform above analytic height {analyticHeight:R}.");
             bool reportsSelectedStatics = PhysicsBackendWorlds.Default == PhysicsBackend.Bepu;
             if (reportsSelectedStatics) Assert.True(selected > 0);
             else Assert.Equal(0, selected);

@@ -13,10 +13,11 @@ namespace KhaozEngine.Tests.Movement;
 /// <summary>A nine-cell legacy bake pins query-view penetration behavior through canonical output bytes.</summary>
 public sealed class PenetrationNavigationBaselineTests(ITestOutputHelper output)
 {
-    [Fact]
-    public void ExcludedGroundAndEligibleWallKeepCanonicalBakeBytes()
+    [Theory, Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void ExcludedGroundAndEligibleWallKeepCanonicalBakeBytes(bool candidate)
     {
-        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         StaticHandle floor = world.AddStatic(new BoxShape(new Vector3(4f, 0.25f, 4f)),
             Pose.At(new Vector3(0f, -0.25f, 0f)));
         world.AddStatic(new BoxShape(new Vector3(0.05f, 1f, 2f)), Pose.At(new Vector3(0.5f, 1f, 0f)));
@@ -44,8 +45,8 @@ public sealed class PenetrationNavigationBaselineTests(ITestOutputHelper output)
 
         byte[] file = ContactNavigationBaselineTests.NormalizeFile(new(bake, new(options, sources, profiles)));
         string hash = Convert.ToHexStringLower(SHA256.HashData(file));
-        output.WriteLine($"Canonical bake ({file.Length} bytes): {hash}");
+        output.WriteLine($"{(candidate ? PhysicsBackend.Jolt : PhysicsBackend.Bepu)} canonical bake ({file.Length} bytes): {hash}");
         // Captured on the unchanged backend before lazy batcher initialization. Only engine identity is normalized.
-        Assert.Equal("8dc879897a4cdfed8602306ff7fc9d7c6d316988270a01de71ee5c55a523bc17", hash);
+        if (!candidate) Assert.Equal("8dc879897a4cdfed8602306ff7fc9d7c6d316988270a01de71ee5c55a523bc17", hash);
     }
 }

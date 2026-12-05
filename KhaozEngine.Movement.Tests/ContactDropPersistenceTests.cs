@@ -32,7 +32,8 @@ public class ContactDropPersistenceTests(ITestOutputHelper output)
         else
         {
             byte[] file = Write(bake);
-            var parallel = GroundNavigationBake.Create(fixture.Capture, expected.Sources, [profile], new NavBakeExecution(3));
+            using var parallelFixture = new ContactDropFixture(candidate: true);
+            var parallel = GroundNavigationBake.Create(parallelFixture.Capture, expected.Sources, [profile], new NavBakeExecution(3));
             var loaded = Load(file, expected);
             Assert.Equal(file, Write(parallel));
             Assert.Equal(file, Write(loaded));

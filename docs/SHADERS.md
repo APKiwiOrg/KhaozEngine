@@ -472,7 +472,8 @@ with `ProgramId`, `Variant` and `EntryPoint`.
   guard checks every bundled ground and temporal fragment and every family that discards. Core Vulkan
   `OpImageGather` reads the base level without derivatives when its six-word instruction has only the
   required operands. Gather forms with image operands and other gather opcodes still require uniform
-  control flow.
+  control flow. Render test programs with the `landing12Readers.derivative-negative-*` prefix deliberately
+  violate the guard. Exclude those IDs from the [bundle-wide derivative scan](https://github.com/APKiwiOrg/KhaozEngine/issues/1984).
 - Each discard belongs in the fragment entry and immediately returns a zero-initialized target result.
   A shared helper returns its rejection decision to the entry. Metal can otherwise continue after the
   discard and leave stale attachment data. The emitted MSL guard checks every Render3D fragment variant
@@ -605,9 +606,17 @@ with `ResourcePlacementUnsupported`, `ProgramId`, `Parameter` and `EntryPoint`. 
 variant also carries `Variant`, empty for a program without variants, because defines can select the declaration.
 
 The join matches globals by name. Each target must describe the same kind and shape and assign one slot
-in the table or file for that kind. Array textures occupy one slot. Descriptor arrays, nested global resources,
-texel buffers, other unsupported resource shapes and missing or conflicting slots are refused with
-`ManifestInvalid` naming the global parameter. The vertex and fragment stages must reflect the same table.
+in the table or file for that kind. Array textures occupy one slot. Combined samplers, feedback textures,
+descriptor arrays, texel buffers and other shapes without a bundle resource kind are refused with
+`ResourceKindUnsupported`, `ProgramId`, `Variant`, `Parameter` and `EntryPoint` when known.
+Nested global resources and missing or conflicting slots are refused with `ManifestInvalid` naming the
+global parameter. The vertex and fragment stages must reflect the same table.
+
+Vertex attributes use 32-bit float scalars or vectors of two to four 32-bit floats. The build checks the
+SPIR-V vertex entry's input variables that lack a built-in decoration. Slang can retain additional inputs in
+Metal and HLSL under the same defines, so each target's structured reflection also supplies its varying
+inputs. The check skips system values and outputs. A refusal carries `VertexInputFormatUnsupported`,
+`ProgramId`, `Variant`, `EntryPoint`, `Target` and the input name or location in `Varying`.
 
 `GpuShaderBundle.FromAssembly(assembly)` reads the `<AssemblyName>.khaoz.shaders.json` resource, and
 `GpuShaderBundle.Load(stream, origin)` reads any stream. Every refusal is a `ShaderValidationException`:

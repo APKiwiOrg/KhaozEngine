@@ -5,6 +5,7 @@ internal enum SpirvOpcode : uint
 {
     Nop = 0,
     Undef = 1,
+    Name = 5,
     MemberName = 6,
     Line = 8,
     Extension = 10,

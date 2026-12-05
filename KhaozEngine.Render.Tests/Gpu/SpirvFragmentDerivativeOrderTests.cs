@@ -1,276 +1,270 @@
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.IO;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using Xunit;
 using Xunit.Sdk;
+using Op = KhaozEngine.Tests.Gpu.SpirvOpcode;
 
 namespace KhaozEngine.Tests.Gpu;
 
 public sealed class SpirvFragmentDerivativeOrderTests
 {
-    const string EarlyExit = """
-        #version 450
-        layout(set = 0, binding = 0) uniform sampler2D SceneDepth;
-        layout(location = 0) out float color;
-        void main() {
-            vec2 uv = gl_FragCoord.xy / 64.0;
-            do {
-                if (uv.x < 0.5) {
-                    color = 0.0;
-                    break;
-                }
-                color = texture(SceneDepth, uv).r;
-            } while (false);
-        }
-        """;
+    const string Control = "landing12Readers.derivative-control-";
+    const string Negative = "landing12Readers.derivative-negative-";
+    const Op Fwidth = (Op)209;
+    const Op ImageDrefGather = (Op)97;
+    const Op ImageQueryLod = (Op)105;
 
-    const string HelperAfterKill = """
-        #version 450
-        layout(location = 0) out float color;
-        float slope(float x) { return fwidth(x); }
-        void main() {
-            float x = gl_FragCoord.x;
-            if (x < 1.0) discard;
-            color = slope(x);
-        }
-        """;
+    static readonly Lazy<GpuShaderBundle> Bundle = new(() =>
+        GpuShaderBundle.FromAssembly(typeof(SpirvFragmentDerivativeOrderTests).Assembly));
 
     [Fact]
     public void ImplicitLodAfterAPixelDependentBranchToTheSharedReturnIsRejected()
     {
-        Require(EarlyExit.Replace("texture(SceneDepth, uv)", "textureLod(SceneDepth, uv, 0.0)"));
-        Require(EarlyExit.Replace("break;", ""));
-        Assert.ThrowsAny<XunitException>(() => Require(EarlyExit));
+        const uint lod = 2;
+        var explicitSample = Bundle.Value.Get(Control + "exit", "explicit");
+        Assert.Equal(lod, Instruction(explicitSample, Op.ImageSampleExplicitLod)[5]);
+        Passes(explicitSample, Op.Switch, Op.BranchConditional, Op.ImageSampleExplicitLod);
+        var implicitSample = Bundle.Value.Get(Negative + "exit", "implicit");
+        Passes(SpirvDerivativeControlMutations.SampleAfterReconvergence(implicitSample),
+            Op.LoopMerge, Op.BranchConditional, Op.ImageSampleImplicitLod, Op.BranchConditional);
+        Rejects(implicitSample, Op.Switch, Op.BranchConditional, Op.ImageSampleImplicitLod);
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PlainGatherCanFollowAPixelDependentExit(bool callee)
+    [InlineData("gather", "implicit", "offset", "shadow", false)]
+    [InlineData("gather-callee", "implicit-callee", "offset-callee", "shadow-callee", true)]
+    public void PlainGatherCanFollowAPixelDependentExit(
+        string plain, string implicitSample, string offset, string shadow, bool callee)
     {
-        const string gather = "textureGather(SceneDepth, uv)";
-        string source = EarlyExit.Replace("texture(SceneDepth, uv)", gather);
-        if (callee)
-            source = source.Replace("void main()", $"vec4 readDepth(vec2 uv) {{ return {gather}; }}\nvoid main()")
-                .Replace($"color = {gather}.r", "color = readDepth(uv).r");
-
-        Require(source);
-        Assert.ThrowsAny<XunitException>(() => Require(source.Replace(gather, "texture(SceneDepth, uv)")));
-        Assert.ThrowsAny<XunitException>(() => Require(source.Replace(gather,
-            "textureGatherOffset(SceneDepth, uv, ivec2(1, 0))")));
-        Assert.ThrowsAny<XunitException>(() => Require(source.Replace("sampler2D SceneDepth", "sampler2DShadow SceneDepth")
-            .Replace(gather, "textureGather(SceneDepth, uv, 0.5)")));
+        var gather = Bundle.Value.Get(Control + "exit", plain);
+        var sample = Bundle.Value.Get(Negative + "exit", implicitSample);
+        var offsetGather = Bundle.Value.Get(Negative + "exit", offset);
+        var shadowGather = Bundle.Value.Get(Negative + "exit", shadow);
+        const uint constantOffset = 8;
+        Assert.Equal(6, Instruction(gather, Op.ImageGather).Length);
+        Assert.Equal(constantOffset, Instruction(offsetGather, Op.ImageGather)[6]);
+        foreach (var program in new[] { gather, sample, offsetGather, shadowGather })
+            if (callee)
+                RequireOrder(program, Op.BranchConditional, Op.FunctionCall);
+        Passes(gather, Op.BranchConditional, Op.ImageGather);
+        Rejects(sample, Op.BranchConditional, Op.ImageSampleImplicitLod);
+        Rejects(offsetGather, Op.BranchConditional, Op.ImageGather);
+        Rejects(shadowGather, Op.BranchConditional, ImageDrefGather);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AHelperInheritsTheEntryDiscardAtTheCallSite(bool crlf)
+    [Fact]
+    public void AHelperInheritsTheEntryDiscardAtTheCallSite()
     {
-        string source = HelperAfterKill.ReplaceLineEndings(crlf ? "\r\n" : "\n");
-        string normalized = source.ReplaceLineEndings("\n");
-        Require(normalized.Replace("if (x < 1.0) discard;\n    color = slope(x);",
-            "float width = slope(x);\n    if (x < 1.0) discard;\n    color = width;"));
-        Assert.ThrowsAny<XunitException>(() => Require(source));
+        var before = Bundle.Value.Get(Control + "kill", "before");
+        var after = Bundle.Value.Get(Negative + "kill");
+        RequireOrder(before, Op.FunctionCall, Op.Kill);
+        RequireOrder(after, Op.Kill, Op.FunctionCall);
+        Passes(before, Fwidth);
+        Rejects(after, Fwidth);
     }
 
     [Fact]
     public void SwitchFallthroughRemainsDivergentUntilTheDeclaredMerge()
     {
-        const string fallthrough = """
-            #version 450
-            layout(location = 0) out float color;
-            void main() {
-                float x = gl_FragCoord.x;
-                float result = 0;
-                switch (int(x) & 1) {
-                    case 0: result = 1;
-                    default: result += fwidth(x); break;
-                }
-                color = result;
-            }
-            """;
-        Require(fallthrough.Replace("result += fwidth(x)", "result += 2").Replace("color = result", "color = result + fwidth(x)"));
-        Assert.ThrowsAny<XunitException>(() => Require(fallthrough));
+        var afterMerge = Bundle.Value.Get(Control + "switch", "fallthrough");
+        var inside = Bundle.Value.Get(Negative + "switch", "fallthrough");
+        RequireSwitchDerivative(afterMerge, afterMerge: true);
+        RequireSwitchDerivative(inside, afterMerge: false);
+        Passes(afterMerge, Op.Switch, Fwidth);
+        Rejects(inside, Op.Switch, Fwidth);
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AConstantInfiniteLoopCanPreventLanesFromReachingTheDerivative(bool helper)
+    [InlineData("inline", false)]
+    [InlineData("callee", true)]
+    public void AConstantInfiniteLoopCanPreventLanesFromReachingTheDerivative(string variant, bool callee)
     {
-        string source = $$"""
-            #version 450
-            layout(location = 0) out float color;
-            {{(helper ? "void route(float x) { if (x < 4) { while (true) {} } }" : "")}}
-            void main() {
-                float x = gl_FragCoord.x;
-                {{(helper ? "route(x);" : "if (x < 4) { while (true) {} }")}}
-                color = fwidth(x);
-            }
-            """;
-        Require(source.Replace("while (true)", "while (false)"));
-        Assert.ThrowsAny<XunitException>(() => Require(source));
+        var carrier = Bundle.Value.Get(Negative + "loop", variant);
+        var positive = SpirvDerivativeControlMutations.LoopInsteadOfDiscard(carrier, callee, enter: false);
+        var negative = SpirvDerivativeControlMutations.LoopInsteadOfDiscard(carrier, callee, enter: true);
+        Passes(positive, Fwidth);
+        Rejects(negative, Fwidth);
     }
 
     [Fact]
     public void AnIntegerExtInstSelectorCanBranchAfterTheDerivative()
     {
-        Require("""
-            #version 450
-            layout(location = 0) out float color;
-            void main() {
-                float x = gl_FragCoord.x;
-                color = fwidth(x);
-                switch (findLSB(int(x))) {
-                    case 0: color += 1; break;
-                    default: color += 2; break;
-                }
-            }
-            """);
+        const uint findILsb = 73;
+        var program = Bundle.Value.Get(Control + "switch", "ext-inst");
+        uint[] extended = Instruction(program, Op.ExtInst);
+        Assert.Equal(findILsb, extended[4]);
+        Assert.Equal(extended[2], Instruction(program, Op.Switch)[1]);
+        Passes(program, Fwidth, Op.ExtInst, Op.Switch);
     }
 
     [Fact]
     public void AnImplicitLodQueryAfterAVaryingDiscardIsRejected()
     {
-        const string source = """
-            #version 450
-            layout(location = 0) out float color;
-            layout(set = 0, binding = 0) uniform sampler2D tex;
-            void main() {
-                vec2 uv = gl_FragCoord.xy / 64;
-                if (uv.x < 0.5) discard;
-                color = textureQueryLod(tex, uv).y;
-            }
-            """;
-        Require(source.Replace("if (uv.x < 0.5) discard;", "").Replace(".y;", ".y; if (uv.x < 0.5) discard;"));
-        Assert.ThrowsAny<XunitException>(() => Require(source));
+        Passes(Bundle.Value.Get(Control + "query", "before"), ImageQueryLod, Op.Kill);
+        Rejects(Bundle.Value.Get(Negative + "query"), Op.Kill, ImageQueryLod);
     }
 
     [Fact]
     public void ACallerNeedsASingleReconvergedReturnFromItsHelper()
     {
-        const string source = """
-            #version 450
-            layout(location = 0) out float color;
-            float route(float x) {
-                if (x < 4) return 0;
-                return 1;
-            }
-            void main() { color = route(gl_FragCoord.x) + fwidth(gl_FragCoord.x); }
-            """;
-        Require(source.Replace("if (x < 4) return 0;", "if (x < 4) x = 0;"));
-        Assert.ThrowsAny<XunitException>(() => Require(source));
+        var carrier = Bundle.Value.Get(Negative + "return");
+        Passes(SpirvDerivativeControlMutations.ReturnInsteadOfDiscard(carrier, early: false), Fwidth);
+        Rejects(SpirvDerivativeControlMutations.ReturnInsteadOfDiscard(carrier, early: true), Fwidth);
+    }
+
+    [Fact]
+    public void ADiscardOnTheContinuingArmIsNotAnEarlyReturnCarrier()
+    {
+        var carrier = Bundle.Value.Get(Negative + "return");
+        byte[] bytes = carrier.Fragment.Spirv.ToArray();
+        var reader = new SpirvLocalSize.Instructions(bytes, carrier.Id);
+        int branch = 20;
+        while (reader.MoveNext() && reader.Opcode != (uint)Op.BranchConditional)
+            branch += reader.Current.Length * sizeof(uint);
+        Assert.InRange(branch, 20, bytes.Length - 4 * sizeof(uint));
+        uint trueTarget = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(branch + 8));
+        uint falseTarget = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(branch + 12));
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(branch + 8), falseTarget);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(branch + 12), trueTarget);
+
+        var fragment = new GpuShaderStageCode(carrier.Fragment.EntryPoint, bytes, carrier.Fragment.Msl, carrier.Fragment.Hlsl);
+        var moved = new GpuShaderProgram(carrier.Id, carrier.Variant, carrier.VertexPreciseMath, carrier.Vertex, fragment, carrier.Bindings);
+        Assert.ThrowsAny<XunitException>(() => SpirvDerivativeControlMutations.ReturnInsteadOfDiscard(moved, early: true));
     }
 
     [Fact]
     public void SwitchValuesSharingOneCaseStillSplitBeforeTheMerge()
     {
-        const string source = """
-            #version 450
-            layout(location = 0) out float color;
-            void main() {
-                switch (int(gl_FragCoord.x) & 1) {
-                    case 0:
-                    default: color = fwidth(gl_FragCoord.x); break;
-                }
-            }
-            """;
-        Require(source.Replace("int(gl_FragCoord.x) & 1", "0"));
-        Assert.ThrowsAny<XunitException>(() => Require(source));
+        var constantCase = Bundle.Value.Get(Control + "switch", "shared-case");
+        RequireSwitchDerivative(constantCase, afterMerge: false, sharedCase: true);
+        Passes(constantCase, Op.Switch, Fwidth);
+        var sharedCase = Bundle.Value.Get(Negative + "switch", "shared-case");
+        RequireSwitchDerivative(sharedCase, afterMerge: false, sharedCase: true);
+        Rejects(sharedCase, Op.Switch, Fwidth);
     }
 
     [Fact]
     public void AFootprintAfterDiscardNeedsExplicitLodOrGrad()
     {
-        const string source = """
-            #version 450
-            #extension GL_NV_shader_texture_footprint : require
-            layout(set = 0, binding = 0) uniform sampler2D tex;
-            layout(location = 0) out float color;
-            void main() {
-                vec2 uv = gl_FragCoord.xy;
-                if (uv.x < 4) discard;
-                gl_TextureFootprint2DNV footprint;
-                textureFootprintNV(tex, uv, 1, false, footprint);
-                color = float(footprint.lod);
-            }
-            """;
-        Require(source.Replace("textureFootprintNV(tex, uv,", "textureFootprintLodNV(tex, uv, 0,"));
-        Assert.ThrowsAny<XunitException>(() => Require(source));
+        var explicitLod = Footprint("explicit");
+        var implicitLod = Footprint("implicit");
+        const uint lod = 2;
+        Assert.Equal(lod, Instruction(explicitLod, Op.ImageSampleFootprintNV)[7]);
+        Assert.Equal(7, Instruction(implicitLod, Op.ImageSampleFootprintNV).Length);
+        Passes(explicitLod, Op.Kill, Op.ImageSampleFootprintNV);
+        Rejects(implicitLod, Op.Kill, Op.ImageSampleFootprintNV);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ImplicitSamplingRequiresADrawUniformBranch(bool uniform)
+    [Fact]
+    public void ImplicitSamplingRequiresADrawUniformBranch()
     {
-        const string source = """
-            #version 450
-            layout(set = 0, binding = 0) uniform sampler2D tex;
-            layout(set = 0, binding = 1) uniform Params { float mode; } params;
-            layout(location = 0) out float color;
-            void main() {
-                color = 0;
-                if (params.mode > 0) color = texture(tex, gl_FragCoord.xy).r;
-            }
-            """;
-        if (uniform) Require(source);
-        else Assert.ThrowsAny<XunitException>(() => Require(source.Replace("params.mode", "gl_FragCoord.x")));
+        Passes(Bundle.Value.Get(Control + "branch"), Op.BranchConditional, Op.ImageSampleImplicitLod);
+        Rejects(Bundle.Value.Get(Negative + "branch", "varying"), Op.BranchConditional, Op.ImageSampleImplicitLod);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void DerivativesInACountedLoopRequireADrawUniformExit(bool uniform)
+    [Fact]
+    public void DerivativesInACountedLoopRequireADrawUniformExit()
     {
-        const string source = """
-            #version 450
-            layout(location = 0) out float color;
-            layout(set = 0, binding = 0) uniform Params { float count; float weights[8]; } params;
-            void main() {
-                float x = gl_FragCoord.x;
-                float result = 0.0;
-                for (int i = 0; i < 8; ++i) {
-                    if (i >= int(params.count)) break;
-                    if (params.weights[i] > 0.0) result += fwidth(x * float(i));
-                }
-                color = result;
-            }
-            """;
-        if (uniform) Require(source, preciseMath: false);
-        else Assert.ThrowsAny<XunitException>(() => Require(source.Replace("params.count", "x"), preciseMath: false));
+        Passes(Bundle.Value.Get(Control + "counted"), Op.LoopMerge, Op.BranchConditional, Fwidth);
+        Rejects(Bundle.Value.Get(Negative + "counted", "varying"), Op.LoopMerge, Op.BranchConditional, Fwidth);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ALocalExitReconvergesAtTheEnclosingSwitchMerge(bool afterMerge)
+    [Fact]
+    public void ALocalExitReconvergesAtTheEnclosingSwitchMerge()
     {
-        const string source = """
-            #version 450
-            layout(location = 0) out float color;
-            void main() {
-                float x = gl_FragCoord.x;
-                float result = 0.0;
-                switch (0) {
-                    default:
-                        if (x < 4.0) break;
-                        result = 1.0;
-                }
-                color = result + fwidth(x);
-            }
-            """;
-        if (afterMerge) Require(source);
-        else Assert.ThrowsAny<XunitException>(() => Require(source.Replace("result = 1.0", "result = fwidth(x)")
-            .Replace("result + fwidth(x)", "result")));
+        var afterMerge = Bundle.Value.Get(Control + "switch", "local-exit");
+        var inside = Bundle.Value.Get(Negative + "switch", "local-exit");
+        RequireSwitchDerivative(afterMerge, afterMerge: true);
+        RequireSwitchDerivative(inside, afterMerge: false);
+        Passes(afterMerge, Op.Switch, Op.BranchConditional, Fwidth);
+        Rejects(inside, Op.Switch, Op.BranchConditional, Fwidth);
     }
 
-    static void Require(string fragmentSource, bool preciseMath = true)
+    static GpuShaderProgram Footprint(string lod)
     {
-        byte[] spirv = SpirvFrontEnd.ToSpirv(fragmentSource.ReplaceLineEndings("\n"), GpuShaderStages.Fragment,
-            nameof(SpirvFragmentDerivativeOrderTests), new GpuShaderCompileOptions(PreciseMath: preciseMath));
-        var fragment = new GpuShaderStageCode("main", spirv, "", "");
-        var program = new GpuShaderProgram("derivative-order-control", "", false, fragment, fragment, []);
+        // Metal cannot compile the NV footprint opcode.
+        var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "spirv-footprint", lod + ".spv"));
+        var fragment = new GpuShaderStageCode("main", bytes, "", "");
+        return new GpuShaderProgram("footprint-" + lod, "", false, fragment, fragment, []);
+    }
+
+    static void Passes(GpuShaderProgram program, params Op[] order)
+    {
+        RequireOrder(program, order);
         SpirvFragmentDerivativeOrder.RequireBeforeDiscardOrReturn(program);
+    }
+
+    static void Rejects(GpuShaderProgram program, params Op[] order)
+    {
+        RequireOrder(program, order);
+        SpirvFragmentModule.Read(program.Fragment.Spirv.Span, program.Id);
+        Assert.Throws<TrueException>(() => SpirvFragmentDerivativeOrder.RequireBeforeDiscardOrReturn(program));
+    }
+
+    static uint[] Instruction(GpuShaderProgram program, Op opcode)
+    {
+        var reader = new SpirvLocalSize.Instructions(program.Fragment.Spirv.Span, program.Id);
+        var matching = new List<uint[]>();
+        while (reader.MoveNext())
+            if (reader.Opcode == (uint)opcode)
+                matching.Add(reader.Current.ToArray());
+        return Assert.Single(matching);
+    }
+
+    static void RequireSwitchDerivative(GpuShaderProgram program, bool afterMerge, bool sharedCase = false)
+    {
+        var reader = new SpirvLocalSize.Instructions(program.Fragment.Spirv.Span, program.Id);
+        var unconditional = new Dictionary<uint, uint>();
+        uint selection = 0, merge = 0, block = 0, derivative = 0;
+        while (reader.MoveNext())
+        {
+            var words = reader.Current;
+            switch ((Op)reader.Opcode)
+            {
+                case Op.Label: block = words[1]; break;
+                case Op.SelectionMerge: selection = words[1]; break;
+                case Op.Switch:
+                    merge = selection;
+                    if (sharedCase)
+                    {
+                        Assert.Equal(5, words.Length);
+                        Assert.Equal(words[2], words[4]);
+                    }
+                    break;
+                case Fwidth: derivative = block; break;
+                case Op.Branch: unconditional.Add(block, words[1]); break;
+            }
+        }
+        Assert.NotEqual(0u, merge);
+        Assert.NotEqual(0u, derivative);
+        var visited = new HashSet<uint>();
+        while (merge != derivative && visited.Add(merge) && unconditional.TryGetValue(merge, out uint next))
+            merge = next;
+        Assert.Equal(afterMerge, derivative == merge);
+    }
+
+    static void RequireOrder(GpuShaderProgram program, params Op[] expected)
+    {
+        var instructions = Instructions(program);
+        int cursor = 0;
+        foreach (Op op in expected)
+        {
+            int found = instructions.IndexOf(op, cursor);
+            Assert.True(found >= 0, $"{program.Id}/{program.Variant}: expected SPIR-V opcode {op} after instruction {cursor - 1}.");
+            cursor = found + 1;
+        }
+    }
+
+    static List<Op> Instructions(GpuShaderProgram program)
+    {
+        var instructions = new SpirvLocalSize.Instructions(program.Fragment.Spirv.Span, program.Id);
+        var result = new List<Op>();
+        while (instructions.MoveNext())
+            result.Add((Op)instructions.Opcode);
+        return result;
     }
 }

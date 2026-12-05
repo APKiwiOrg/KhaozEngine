@@ -8,6 +8,7 @@
     "KhaozEngine.WorldMap.Gui.Tests"
   ],
   "candidate_prefixes": [
+    "KhaozEngine.Tests.Gpu.MetalComputeReviewGpuTests.",
     "KhaozEngine.Tests.Gpu.ComputeBufferOrderingGpuTests.",
     "KhaozEngine.Tests.Gpu.OceanFftGoldenTests.",
     "KhaozEngine.Tests.Gpu.GoldenSnapshot",
@@ -51,6 +52,26 @@
     ]
   },
   "positive": [
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalComputeReviewGpuTests.StorageOnlyTextureSupportsReadModifyWrite"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalComputeReviewGpuTests.DispatchRefusesAnUnboundActiveSet"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalComputeReviewGpuTests.DispatchRefusesAnIncompatibleActiveSet"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalComputeReviewGpuTests.DispatchNeedsOnlyTheSetsUsedByTheKernel"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalComputeReviewGpuTests.MipGenerationConsumesTheBaseLevelClearOfItsOwnTexture"
+    ],
     [
       "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalDrawPathGpuTests.ComputeAndBufferBlitLeaveAnAttachmentClearPending"
@@ -489,6 +510,16 @@
     },
     {
       "reason": [
+        "ComputeNotImplemented"
+      ],
+      "operation": [
+        "CreateComputeShaderFromSpirv"
+      ],
+      "family": "legacy-shader-producers",
+      "owner": "M0 L12"
+    },
+    {
+      "reason": [
         "TextureTransferNotImplemented"
       ],
       "family": "texture-transfer",
@@ -497,6 +528,10 @@
     {
       "reason": [
         "ComputeNotImplemented"
+      ],
+      "operation": [
+        "CreateTexture",
+        "CreateResourceSet"
       ],
       "family": "compute",
       "owner": "T6 S5"
@@ -548,10 +583,6 @@
     {
       "reason": "TimestampUnsupported",
       "capability": "timestamps"
-    },
-    {
-      "reason": "ComputeNotImplemented",
-      "capability": "compute"
     }
   ],
   "shared_shader_helpers": [

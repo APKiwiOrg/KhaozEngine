@@ -6,7 +6,7 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
 {
     /// <summary>
     /// An <c>MTLComputePipelineState</c> handle. Arrives at +1 from
-    /// <c>-newComputePipelineStateWithFunction:error:</c> and is released once by its wrapper.
+    /// <c>-newComputePipelineStateWithFunction:options:reflection:error:</c> and is released once by its wrapper.
     ///
     /// <para><b>THERE IS NO <c>MTLComputePipelineDescriptor</c> IN THIS FOLDER, AND ITS ABSENCE IS AN ARGUMENT
     /// RATHER THAN A GAP.</b> Metal offers two routes to this object: from a function, and from a descriptor

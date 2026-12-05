@@ -77,7 +77,9 @@ namespace KhaozEngine.Gpu.Metal.Internal
     /// <param name="HasDynamicElement">Whether any binding applies the caller's per-draw offset, computed once at
     /// creation. What a non-zero dynamic offset is refused against: with no element to attach to, the offset
     /// would be silently dropped and the draw would read the buffer's first slot.</param>
-    internal readonly record struct MetalBoundSet(MetalBoundResource[]? Bindings, bool HasDynamicElement)
+    /// <param name="Layout">The immutable layout elements used to admit compute bindings.</param>
+    internal readonly record struct MetalBoundSet(MetalBoundResource[]? Bindings, bool HasDynamicElement,
+        ReadOnlyMemory<GpuResourceLayoutElement> Layout = default)
     {
         /// <summary>Whether this record names a set at all. False for a slot never bound and for one bound to
         /// null, which the flush treats identically because they are.</summary>
@@ -186,10 +188,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 dynamic |= _bindings[i].AppliesCallerOffset;
             }
 
-            // COMPUTED ONCE, because a bind asks it and a bind happens thousands of times a frame against a set
-            // built once at load time across 68 shipped call sites. It is the only thing about this set a record
-            // needs that is not in the bindings array itself.
-            AsBound = new MetalBoundSet(_bindings, dynamic);
+            AsBound = new MetalBoundSet(_bindings, dynamic, layout.Description.Elements);
         }
 
         /// <inheritdoc/>
@@ -302,8 +301,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// usage bits at RESOURCE creation. Metal creates no views at all (M-M10), so what stands in for the
         /// missing view is the <c>MTLTextureUsage</c> the texture was created with, which
         /// <see cref="MetalFormats.ToTextureUsage"/> derives from the same seam bits: no
-        /// <see cref="GpuTextureUsage.Sampled"/> means no <c>ShaderRead</c>, and no
-        /// <see cref="GpuTextureUsage.Storage"/> means no <c>ShaderWrite</c>. Binding a texture into a table
+        /// <see cref="GpuTextureUsage.Sampled"/> grants shader read access, and
+        /// <see cref="GpuTextureUsage.Storage"/> grants shader read and write access. Binding a texture into a table
         /// without the bit it is read or written through is a validation abort under the debug layer M-T7 arms on
         /// every run, and undefined behaviour without it.
         /// <para>

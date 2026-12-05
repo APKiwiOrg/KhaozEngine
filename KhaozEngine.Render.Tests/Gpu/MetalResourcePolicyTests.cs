@@ -121,7 +121,8 @@ namespace KhaozEngine.Tests.Gpu
         public void TheTextureUsageMap_ReproducesTheIncumbent_IncludingWhatItDoesNotMap()
         {
             Assert.Equal(MTLTextureUsage.ShaderRead, MetalFormats.ToTextureUsage(GpuTextureUsage.Sampled));
-            Assert.Equal(MTLTextureUsage.ShaderWrite, MetalFormats.ToTextureUsage(GpuTextureUsage.Storage));
+            Assert.Equal(MTLTextureUsage.ShaderRead | MTLTextureUsage.ShaderWrite,
+                MetalFormats.ToTextureUsage(GpuTextureUsage.Storage));
             Assert.Equal(MTLTextureUsage.RenderTarget, MetalFormats.ToTextureUsage(GpuTextureUsage.RenderTarget));
             Assert.Equal(MTLTextureUsage.RenderTarget, MetalFormats.ToTextureUsage(GpuTextureUsage.DepthStencil));
 

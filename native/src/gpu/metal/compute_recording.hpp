@@ -18,6 +18,8 @@ class compute_recording {
     void dispatch(device& device, recording& work, const gpu::dispatch_groups& groups);
 
   private:
+    friend class compute_recording_test_access;
+
     std::vector<buffer_use> prepare_buffers(uniform_segment segment) const;
     void emit_arguments(uint32_t segment) const;
 

@@ -253,6 +253,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
 
             GpuDispatchLimits.FullUIntRange.Validate(groupCountX, groupCountY, groupCountZ);
             if (groupCountX == 0 || groupCountY == 0 || groupCountZ == 0) return;
+            pipeline.Sets.RequireBound(_computeBinds);
 
             using ObjCAutoreleasePool pool = ObjCAutoreleasePool.Enter();
             IntPtr encoder = _encoders.EnsureComputeEncoder();

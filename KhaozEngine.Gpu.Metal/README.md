@@ -26,7 +26,10 @@ and keeps encoded resources alive through completion.
 
 It renders color and depth passes at the selected device's supported sample counts. A color resolve
 closes the active encoder and uses a standalone pass. A pending clear stays deferred until a draw,
-texture copy, framebuffer change or recording end. Dispatch and buffer blits preserve the clear. Preserving resolve stores the original samples for later draws.
+texture copy, framebuffer change or recording end. A framebuffer bind ends an open compute encoder
+only when it changes the target or store intent and has a clear to apply. Dispatch, buffer blits and mip
+generation on an independent texture preserve the clear. Mip generation applies a clear owed to its source
+base level before the blit. Preserving resolve stores the original samples for later draws.
 The device-owned point and linear samplers wrap on all axes.
 
 Private textures can be 2D images, arrays, cubes or cube arrays. Whole copies visit every mip and physical
@@ -47,7 +50,10 @@ Compute pipelines validate the kernel's local dimensions against the selected GP
 the pipeline's total thread limit. Compute and graphics keep separate binds. Dispatch uses a serial encoder
 and tracked Metal resources. Transitioning between compute, render and blit encoders preserves dependencies
 and causes each new encoder to receive its own pipeline and argument state. Storage bindings use whole Private
-2D or array textures with shader write access. Dynamic offsets add the declared byte window to the recording's
+2D or array textures with shader read and write access. Before opening or changing a compute encoder, both
+Metal providers require each set used by the compiled kernel. An unbound active slot reports
+`ResourceSetNotBound`. A layout with a different binding count, resource kind, stage visibility or dynamic
+offset flag reports `ResourceSetIncompatible`. Both refusals identify `Dispatch` and the logical set slot. Dynamic offsets add the declared byte window to the recording's
 captured ring segment. Encoded accesses keep that segment in use through completion.
 
 Raw GLSL, timestamps and pipeline diagnostics have typed refusals. Combined depth and

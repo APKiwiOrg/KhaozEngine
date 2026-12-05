@@ -168,7 +168,7 @@ texture::texture(MTL::Device& adapter, const khaoz_gpu_texture_desc& request)
     settings->setSampleCount(desc.sample_count);
     settings->setStorageMode(MTL::StorageModePrivate);
     NS::UInteger usage = MTL::TextureUsageUnknown;
-    if ((desc.usage & sampled) != 0)
+    if ((desc.usage & (sampled | storage)) != 0)
         usage |= MTL::TextureUsageShaderRead;
     if ((desc.usage & storage) != 0)
         usage |= MTL::TextureUsageShaderWrite;

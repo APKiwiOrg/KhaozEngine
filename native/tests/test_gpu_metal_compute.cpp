@@ -7,6 +7,13 @@
 using namespace khaoz::gpu;
 using namespace khaoz::gpu::test;
 
+namespace khaoz::metal {
+class compute_recording_test_access {
+  public:
+    static MTL::ComputeCommandEncoder* encoder(const compute_recording& work) { return work.encoder_.get(); }
+};
+} // namespace khaoz::metal
+
 namespace {
 constexpr auto compute = abi_u32(KHAOZ_GPU_SHADER_COMPUTE);
 constexpr auto uniform_kind = abi_u32(KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER);
@@ -118,6 +125,63 @@ struct compute_fixture : metal_fixture {
 } // namespace
 
 TEST_SUITE("GpuMetal") {
+    TEST_CASE("MetalFramebufferBindsCloseComputeOnlyForAnOwedClear") {
+        compute_fixture device;
+        const auto owner = device.owner;
+        const auto layout = device.layout();
+        const auto uniform = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_UNIFORM));
+        const auto storage = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE));
+        const auto set = device.set(layout, {uniform, storage});
+        const uint32_t initial = 7;
+        ok(khaoz_gpu_buffer_update(owner, uniform, 0, &initial, sizeof(initial), nullptr));
+        khaoz_gpu_handle program{};
+        khaoz_gpu_handle pipeline{};
+        ok(device.program(program, nullptr));
+        ok(device.pipeline(program, &layout, pipeline, nullptr));
+
+        std::array<khaoz_gpu_handle, 2> framebuffers{};
+        for (auto& framebuffer : framebuffers) {
+            auto image_desc = record<khaoz_gpu_texture_desc>();
+            image_desc.width = image_desc.height = 1;
+            image_desc.array_layers = image_desc.mip_levels = image_desc.sample_count = 1;
+            image_desc.format = abi_u32(KHAOZ_GPU_FORMAT_RGBA8_UNORM);
+            image_desc.usage = abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET);
+            khaoz_gpu_handle color{};
+            ok(khaoz_gpu_texture_create(owner, &image_desc, &color, nullptr));
+            auto desc = record<khaoz_gpu_framebuffer_desc>();
+            desc.colors = &color;
+            desc.color_count = 1;
+            ok(khaoz_gpu_framebuffer_create(owner, &desc, &framebuffer, nullptr));
+        }
+
+        const auto list = device.list();
+        ok(khaoz_gpu_commands_begin(owner, list, nullptr));
+        ok(khaoz_gpu_commands_set_framebuffer(owner, list, framebuffers[0], nullptr, nullptr));
+        ok(khaoz_gpu_commands_set_compute_pipeline(owner, list, pipeline, nullptr));
+        ok(khaoz_gpu_commands_set_compute_resource_set(owner, list, set, 0, 0, nullptr));
+        ok(device.dispatch(list, nullptr));
+        auto& work = *khaoz::metal::list_for(owner, list)->work;
+        const auto current = [&] { return khaoz::metal::compute_recording_test_access::encoder(work.compute); };
+        const auto original = NS::RetainPtr(current());
+        REQUIRE(original);
+        ok(khaoz_gpu_commands_set_framebuffer(owner, list, framebuffers[1], nullptr, nullptr));
+        CHECK(current() == original.get());
+
+        ok(device.dispatch(list, nullptr));
+        const auto before_clear = NS::RetainPtr(current());
+        REQUIRE(before_clear);
+        auto clear = record<khaoz_gpu_color_clear_desc>();
+        clear.green = clear.alpha = 1;
+        ok(khaoz_gpu_commands_clear_color(owner, list, &clear, nullptr));
+        ok(khaoz_gpu_commands_set_framebuffer(owner, list, framebuffers[1], nullptr, nullptr));
+        CHECK(current() == before_clear.get());
+        ok(khaoz_gpu_commands_set_framebuffer(owner, list, framebuffers[0], nullptr, nullptr));
+        CHECK(current() == nullptr);
+        ok(khaoz_gpu_commands_end(owner, list, nullptr));
+        ok(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr));
+        device.wait();
+    }
+
     TEST_CASE("MetalComputeDispatchRequiresRecordingAndPipeline") {
         compute_fixture device;
         const auto list = device.list();

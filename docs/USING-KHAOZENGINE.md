@@ -27534,6 +27534,11 @@ if (!gd.Capabilities.SupportsCompute)
     return;   // fall back to a non-compute path
 ```
 
+Use a [compiled program](#compiled-shader-bundles-gpushaderbundle-createshaders-24120) when the selected backend
+is the C++ Metal candidate. After the capability check, load the kernel with `bundle.GetCompute(id)` and
+pass it to `gd.Factory.CreateComputeShader(program)`. The raw GLSL route below requires a backend with a
+runtime shader compiler.
+
 A compute pass uses a shader, a pipeline, a resource layout and set, and a dispatch. The shader comes
 from GLSL or a [compiled program](#compiled-shader-bundles-gpushaderbundle-createshaders-24120). A GLSL example follows.
 

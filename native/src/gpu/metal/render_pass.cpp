@@ -56,12 +56,14 @@ const framebuffer& render_pass::require_target() const {
     return *target_;
 }
 
-void render_pass::bind(MTL::CommandBuffer& commands, std::shared_ptr<const framebuffer> next,
+void render_pass::bind(recording& work, std::shared_ptr<const framebuffer> next,
                        const khaoz_gpu_attachment_store_desc& stores) {
     if (target_ == next && stores.discard_color_mask == stores_.discard_color_mask &&
         stores.discard_depth == stores_.discard_depth && stores.discard_stencil == stores_.discard_stencil)
         return;
-    finish(commands);
+    if (has_pending_clears())
+        work.compute.close();
+    finish(*work.commands.get());
     target_ = std::move(next);
     stores_ = stores;
     scissor_.reset();
@@ -143,8 +145,21 @@ MTL::RenderCommandEncoder& render_pass::prepare(MTL::CommandBuffer& commands) {
     return *encoder_.get();
 }
 
+bool render_pass::has_pending_color_clear_for(const texture& target) const noexcept {
+    if (!target_)
+        return false;
+    for (std::size_t i = 0; i < target_->colors.size(); ++i)
+        if (target_->colors[i].get() == &target && colors_[i])
+            return true;
+    return false;
+}
+
+bool render_pass::has_pending_clears() const noexcept {
+    return depth_ || std::ranges::any_of(colors_, [](const auto& clear) { return clear.has_value(); });
+}
+
 void render_pass::finish(MTL::CommandBuffer& commands) {
-    if (depth_ || std::ranges::any_of(colors_, [](const auto& clear) { return clear.has_value(); }))
+    if (has_pending_clears())
         prepare(commands);
     close();
 }

@@ -324,6 +324,9 @@ namespace KhaozEngine.Tests.Gpu
             IGpuResourceFactory factory = device.Factory;
             using IGpuTexture texture = factory.CreateTexture(GpuTextureDescription.Texture2D(16, 16,
                 GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled | GpuTextureUsage.RenderTarget));
+            using IGpuTexture mipped = factory.CreateTexture(new GpuTextureDescription(2, 2,
+                GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.GenerateMipmaps, mipLevels: 2));
+            device.UpdateTexture(mipped, new byte[16], 0, 0, 2, 2);
             using IGpuFramebuffer attachment = factory.CreateFramebuffer(null, texture);
             using IGpuBuffer words = factory.CreateBuffer(new(16, GpuBufferUsage.StructuredBufferReadWrite, sizeof(uint)));
             using IGpuBuffer staging = factory.CreateBuffer(new(48, GpuBufferUsage.Staging));
@@ -348,6 +351,7 @@ namespace KhaozEngine.Tests.Gpu
             commands.SetComputePipeline(pipeline);
             commands.SetComputeResourceSet(0, set);
             DispatchAndCopy(0);
+            commands.GenerateMipmaps(mipped);
             DispatchAndCopy(16);
             commands.End();
             device.Submit(commands);

@@ -142,7 +142,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// <summary>The index table a flush resolves through, or null when no pipeline is bound.</summary>
         internal MetalShaderIndexTable? IndexTable => _table;
 
-        /// <summary>The set recorded at a slot, default for one holding none. For a test and a diagnostic.</summary>
+        /// <summary>The set recorded at a slot, default for an unbound slot.</summary>
         internal MetalBoundSet RecordedSet(uint slot)
             => slot < (uint)_recorded ? _slots[slot].Bound : default;
 

@@ -205,7 +205,7 @@ if(BUILD_TESTING)
             MetalReflectedArgumentsSampleMipsWithTheRecordedUniformSegment MetalWholeTextureCopyRequiresMatchingMipCounts
             MetalClearOnlyPassStoresBeforeChangingTheAttachment MetalOffscreenDrawReadsBackAfterResourcesAreRevoked
             MetalDepthClearControlsAnOffscreenDraw MetalResolvesMultisampledColorAndPreservesTheSource
-            MetalComputeDispatchRequiresRecordingAndPipeline MetalComputePipelineChecksLocalSizeAndReflectedLayout
+            MetalFramebufferBindsCloseComputeOnlyForAnOwedClear MetalComputeDispatchRequiresRecordingAndPipeline MetalComputePipelineChecksLocalSizeAndReflectedLayout
             MetalComputeGuardsRequiredSetAndDynamicWindow MetalComputeHandoffsRetainStateAndOrderBlits
             MetalComputeReadsCapturedUniformWindowsInReverseSubmitOrder MetalComputeDispatchAdmitsTheFullUnsignedGroupRange
             MetalCombinedDepthTransferRefusalIdentifiesThePrivatePlane

@@ -343,7 +343,10 @@ The Metal candidate resolves the bundled MSL kernel, reflects its active argumen
 group against the adapter's per-axis limits and the pipeline's total thread limit. Its dispatch group counts
 cover the full unsigned range. A zero group axis records no GPU work after recording and pipeline admission.
 A serial compute encoder orders dispatches, and tracked buffers and images order render and blit handoffs
-at encoder boundaries. Compute dispatch and buffer blits preserve pending attachment clears. A storage image binds the entire Private texture, including all array slices.
+at encoder boundaries. Compute dispatch, buffer blits and unrelated mip generation preserve pending
+attachment clears. Mip generation applies a clear owed to the texture's base level before the blit.
+Dispatch checks the bound layout for each reflected active set before encoding.
+A storage image binds the entire Private texture, including all array slices, with shader read and write access.
 The candidate advertises compute in its feature mask.
 
 The Vulkan candidate reads the limits from the selected physical device. Compute recording

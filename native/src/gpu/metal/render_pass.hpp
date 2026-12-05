@@ -5,6 +5,8 @@
 
 namespace khaoz::metal {
 
+struct recording;
+
 struct framebuffer {
     std::vector<std::shared_ptr<texture>> colors;
     std::shared_ptr<texture> depth;
@@ -17,19 +19,21 @@ class render_pass {
   public:
     ~render_pass();
     const framebuffer& require_target() const;
-    void bind(MTL::CommandBuffer& commands, std::shared_ptr<const framebuffer> next,
-              const khaoz_gpu_attachment_store_desc& stores);
+    void bind(recording& work, std::shared_ptr<const framebuffer> next, const khaoz_gpu_attachment_store_desc& stores);
     void clear_color(const khaoz_gpu_color_clear_desc& clear);
     void clear_depth(float depth);
     void set_scissor(const khaoz_gpu_scissor_desc& rect);
     void full_scissor();
     MTL::ScissorRect scissor() const noexcept;
     MTL::RenderCommandEncoder& prepare(MTL::CommandBuffer& commands);
+    bool has_pending_color_clear_for(const texture& target) const noexcept;
     void finish(MTL::CommandBuffer& commands);
     uint64_t epoch() const noexcept { return epoch_; }
     void close() noexcept;
 
   private:
+    bool has_pending_clears() const noexcept;
+
     std::shared_ptr<const framebuffer> target_;
     khaoz_gpu_attachment_store_desc stores_{};
     std::array<std::optional<MTL::ClearColor>, color_attachment_limit> colors_{};

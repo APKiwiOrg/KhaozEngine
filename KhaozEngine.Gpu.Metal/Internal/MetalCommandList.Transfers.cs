@@ -182,11 +182,14 @@ namespace KhaozEngine.Gpu.Metal.Internal
             RequireRecording("Generating a mip chain");
             RequireMipChain(target);
 
-            IntPtr encoder = _encoders.EnsureBlitEncoder();
+            IntPtr image = target.Handle.Handle;
+            if (image == IntPtr.Zero) return;
+            IntPtr encoder = _passes.HasPendingColourClearFor(image)
+                ? EnsureCopyEncoder()
+                : _encoders.EnsureBlitEncoder();
             if (encoder == IntPtr.Zero) return;
-            if (target.Handle.Handle == IntPtr.Zero) return;
 
-            _blit.GenerateMipmaps(encoder, target.Handle.Handle);
+            _blit.GenerateMipmaps(encoder, image);
         }
 
         /// <inheritdoc/>

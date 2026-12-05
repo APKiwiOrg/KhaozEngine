@@ -127,8 +127,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         // THE RECORD, in ONE place rather than at each of the four overloads, so the two arms and the two offset
         // shapes cannot drift apart by an edit to one of them. Everything it does is a type check and a store:
         // MetalResourceSet.Require refuses another backend's set, another device's, and a disposed one, and
-        // AsBound is the plain-data projection the record holds so nothing in the recorder's field graph reaches
-        // a layout or a liveness token.
+        // AsBound projects the resolved bindings and layout elements into the recorder.
         //
         // A NULL SET IS RECORDED RATHER THAN REFUSED, which is clause 6: the seam has no unbind and a caller
         // clearing a slot is saying this draw does not use it. Require would refuse null, so the null arm is

@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <tuple>
 #include <vector>
@@ -122,6 +123,44 @@ QueryIdentity identity(const BodyEntry& entry, const JPH::Body& body, JPH::SubSh
     return {leaf_id, feature, false, JPH::Vec3::sZero()};
 }
 
+bool separates_from_triangle(const khaoz_query& request, const BodyEntry& entry, const JPH::Body& body,
+                             const QueryIdentity& feature, JPH::Vec3Arg reported_normal) {
+    const auto& geometry = *entry.shape.geometry;
+    const auto& leaf = geometry.leaves[feature.leaf];
+    if (geometry.leaves.size() != 1 || feature.feature >= geometry.triangles.size() ||
+        body.GetRotation() != JPH::Quat::sIdentity() || leaf.rotation != JPH::Quat::sIdentity() ||
+        leaf.position_com != JPH::Vec3::sZero() || to_quat(request.pose.orientation) != JPH::Quat::sIdentity())
+        return false;
+
+    const auto& vertices = geometry.triangles[feature.feature];
+    const auto start = JPH::DVec3(to_vec(request.pose.position));
+    const auto translation = JPH::DVec3(body.GetCenterOfMassPosition());
+    const auto delta = JPH::DVec3(to_vec(request.direction) * request.max_distance);
+    const auto reported = JPH::DVec3(reported_normal);
+    constexpr double roundoff = 32 * std::numeric_limits<double>::epsilon();
+    if (reported.Dot(delta) <= roundoff * reported.Abs().Dot(delta.Abs()))
+        return false;
+
+    const auto a = JPH::DVec3(to_vec(vertices.a));
+    const auto b = JPH::DVec3(to_vec(vertices.b));
+    const auto c = JPH::DVec3(to_vec(vertices.c));
+    auto normal = (c - a).Cross(b - a);
+    if (normal.Dot(reported) < 0)
+        normal = -normal;
+    const double extent = .5 * request.length * std::abs(normal.GetY()) + request.radius * normal.Length();
+    const double travel = normal.Dot(delta);
+    const auto absolute_translation = start.Abs() + translation.Abs() + delta.Abs();
+
+    // GJK can return a zero fraction within its tolerance. Prove clearance against all three
+    // vertices over the entire cast before discarding this candidate.
+    const auto clear = [&](JPH::DVec3Arg vertex) {
+        const double projection = normal.Dot(start - translation - vertex);
+        const double error = roundoff * (normal.Abs().Dot(absolute_translation + vertex.Abs()) + extent);
+        return std::min(projection, projection + travel) - extent > error;
+    };
+    return clear(a) && clear(b) && clear(c);
+}
+
 auto result_key(const khaoz_query_result& hit) {
     const auto bits = [](khaoz_vec3 value) {
         return std::tuple(std::bit_cast<uint32_t>(value.x), std::bit_cast<uint32_t>(value.y),
@@ -139,6 +178,9 @@ class NearestHit {
     void add(const BodyEntry& entry, const JPH::Body& body, JPH::SubShapeID subshape, float distance,
              JPH::Vec3Arg witness, JPH::Vec3Arg normal, bool has_normal) {
         const auto feature = identity(entry, body, subshape, normal);
+        if (feature.mesh && distance == 0 && has_normal && request_.max_distance > 0 &&
+            request_.kind == KHAOZ_QUERY_CAPSULE_SWEEP && separates_from_triangle(request_, entry, body, feature, normal))
+            return;
         if (!entry.shape.geometry->partitions.contains(feature.leaf))
             accept(entry, body, feature, distance, witness, normal, has_normal);
     }

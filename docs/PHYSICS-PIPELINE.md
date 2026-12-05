@@ -55,7 +55,10 @@ flowchart TD
 Ledge detection, jump targeting, line of sight, ground probes and move-and-slide use the seam's
 `Raycast`, `SweepCapsule` and `ComputePenetration` operations. A zero-distance capsule sweep hit means
 start contact. Its `Normal` is backend-defined and may be zero. Resolve start contact with
-`ComputePenetration` before treating a sweep normal as a wall or floor direction. The legacy mover also
+`ComputePenetration` before treating a sweep normal as a wall or floor direction. For an upright Jolt
+cast against an aligned mesh, a separating zero-distance candidate is discarded when a triangle
+support plane proves clearance throughout the cast. Genuine initial penetration and later hits
+remain available. The legacy mover also
 checks floor support from a clear pose before moving along a kinematic box top, so start contact can
 preserve support without blocking horizontal travel.
 

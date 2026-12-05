@@ -97,6 +97,11 @@ public sealed class TemporalLockReleaseCompiledTests
             .Select(p => p.Name).Order(StringComparer.Ordinal).ToArray();
         Assert.Equal(Includers.Order(StringComparer.Ordinal), including);
         Assert.DoesNotContain("temporalOrdered", ShaderSources.TemporalPrepareFrag, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BundledBarrierRosterCoversEveryShippedTemporalProgram()
+    {
         var bundle = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For("KhaozEngine.Render3D"));
         var shipped = bundle.Programs.Where(program => program.Id.StartsWith("temporal.", StringComparison.Ordinal))
             .Select(program => (program.Id, program.Variant)).Order();
@@ -150,9 +155,13 @@ public sealed class TemporalLockReleaseCompiledTests
         var divisors = fragment.Where(i => i.Op == opFDiv).Select(i => i.Words[4]).ToHashSet();
         var angleSquares = fragment.Where(i => i.Op == opFMul && i.Words[3] == i.Words[4]
             && angles.Contains(i.Words[3]) && divisors.Contains(i.Words[2])).ToArray();
-        Assert.Equal(releases == 0 ? 0 : 4, angleSquares.Length);
+        int expectedSquares = releases == 0 ? 0 : 4;
+        uint[] decorations = TemporalLockReleaseSpirv.NoContractions(fragment).Order().ToArray();
+        Assert.Equal(expectedSquares * 2, decorations.Length);
+        Assert.Equal(expectedSquares, angleSquares.Length);
+        Assert.Equal(expectedSquares, angleSquares.Select(i => i.Words[3]).Distinct().Count());
         Assert.Equal(angleSquares.SelectMany(i => new[] { i.Words[2], i.Words[3] }).Distinct().Order(),
-            TemporalLockReleaseSpirv.NoContractions(fragment).Order());
+            decorations);
     }
 
     [Theory]

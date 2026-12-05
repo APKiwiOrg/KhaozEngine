@@ -3,8 +3,8 @@ using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -617,9 +617,8 @@ namespace KhaozEngine.Tests.Render3D
             Assert.Equal(Enumerable.Range(0, kinds.Length), layout.Select(binding => binding.Binding));
 
             var live = layout.Where(binding => binding.Binding != unusedBinding).ToArray();
-            var declared = SpirvResourceDecorations.Read(program.Fragment.Spirv.ToArray(), program.Id).Values
-                .Select(binding => (binding.Set, binding.Binding)).Order();
-            Assert.Equal(live.Select(binding => ((uint)binding.Set, (uint)binding.Binding)), declared);
+            var declared = new SpirvStageLayout(program.Fragment.Spirv.Span).DeclaredResourceBindings();
+            Assert.Equal(live.Select(binding => ((uint)binding.Set, (uint)binding.Binding, binding.Kind)), declared);
 
             var emitted = Regex.Matches(program.Fragment.Hlsl, @"\b(?<name>\w+?)_\d+\s*:\s*register\((?<register>[btsu]\d+)\)")
                 .ToDictionary(match => match.Groups["name"].Value, match => match.Groups["register"].Value, StringComparer.Ordinal);

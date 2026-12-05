@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using Xunit;
 
@@ -33,6 +34,33 @@ internal sealed class SpirvStageLayout
         var used = ActiveVariables();
         return _resources.Values.Where(resource => used.Contains(resource.Id))
             .Select(resource => (resource.Set, resource.Binding)).Order().ToArray();
+    }
+
+    internal (uint Set, uint Binding, GpuResourceKind Kind)[] DeclaredResourceBindings() =>
+        _resources.Values.Select(resource => (resource.Set, resource.Binding, ResourceKind(resource.Id))).Order().ToArray();
+
+    GpuResourceKind ResourceKind(uint id)
+    {
+        uint[] variable = Assert.Single(Of(SpirvOpcode.Variable), operands => operands[1] == id);
+        uint[] pointer = Type(SpirvOpcode.TypePointer, variable[0]);
+        Assert.Equal(variable[2], pointer[1]);
+        uint type = pointer[2];
+        var storage = (SpirvStorageClass)variable[2];
+
+        if (storage == SpirvStorageClass.Uniform && Of(SpirvOpcode.TypeStruct).Any(operands => operands[0] == type)
+            && Decorations(type, SpirvDecoration.Block).Any())
+            return GpuResourceKind.UniformBuffer;
+        if (storage == SpirvStorageClass.UniformConstant)
+        {
+            if (Of(SpirvOpcode.TypeSampler).Any(operands => operands[0] == type))
+                return GpuResourceKind.Sampler;
+
+            const uint sampled = 1;
+            if (Of(SpirvOpcode.TypeImage).Any(operands => operands[0] == type && operands[6] == sampled))
+                return GpuResourceKind.TextureReadOnly;
+        }
+
+        throw new NotSupportedException($"SPIR-V descriptor %{id} has unsupported storage {storage} or type %{type}.");
     }
 
     internal (uint Location, uint FloatBits, uint Components)[] ActiveInputs()

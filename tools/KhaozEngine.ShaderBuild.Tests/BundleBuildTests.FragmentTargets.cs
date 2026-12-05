@@ -176,7 +176,7 @@ public sealed partial class BundleBuildTests
             HelperOutput fragmentMain(uint ignored) { return {}; }
             """;
 
-        var signature = TextShaderSignature.ReadFragment("fragmentMain", source, metal: true);
+        var signature = TextFragmentSignature.Read("fragmentMain", source, metal: true);
 
         Assert.Equal([0u], signature.Colors);
         Assert.Equal(
@@ -195,7 +195,7 @@ public sealed partial class BundleBuildTests
             float4 fragmentMain(uint helper) { return float4(helper); } PixelOutput fragmentMain(PixelInput input) { return (PixelOutput)0; }
             """;
 
-        var signature = TextShaderSignature.ReadFragment("fragmentMain", source, metal: false);
+        var signature = TextFragmentSignature.Read("fragmentMain", source, metal: false);
 
         Assert.Equal([1u], signature.Colors);
         Assert.Equal(new KeyValuePair<uint, FragmentInterpolation>(0, FragmentInterpolation.Flat), Assert.Single(signature.Inputs));

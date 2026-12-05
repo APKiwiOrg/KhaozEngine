@@ -135,14 +135,12 @@ public static class ShaderBundleBuilder
     {
         var source = program.Source;
         var spirv = compiler.Compile(source, entryPoint, stage, SlangTarget.Spirv, variant, preciseMath, diagnostics, validator);
-        var vertexInputs = stage == "vertex" ? new VertexInputFormats(program.Id, variant.Name, entryPoint) : null;
-        vertexInputs?.RequireSpirv(spirv.Code);
+        if (stage == "vertex")
+            VertexInputFormats.RequireSpirv(spirv.Code, program.Id, variant.Name, entryPoint);
         if (stage is "vertex" or "fragment")
             D3D11LinkageRules.RequireVaryings(entryPoint, stage, spirv.Reflection);
         var metal = compiler.Compile(source, entryPoint, stage, SlangTarget.Metal, variant, preciseMath, diagnostics);
-        vertexInputs?.RequireReflected(metal.Reflection, metal.Text, SlangTarget.Metal);
         var hlsl = compiler.Compile(source, entryPoint, stage, SlangTarget.Hlsl, variant, preciseMath, diagnostics);
-        vertexInputs?.RequireReflected(hlsl.Reflection, hlsl.Text, SlangTarget.Hlsl);
         var msl = RequireEntryPoint(entryPoint, SlangTarget.Metal, metal.Text);
         var hlslText = RequireEntryPoint(entryPoint, SlangTarget.Hlsl, hlsl.Text);
         var bindings = SlangReflection.Join(program.Id, spirv.Reflection, metal.Reflection, hlsl.Reflection, entryPoint, variant.Name);

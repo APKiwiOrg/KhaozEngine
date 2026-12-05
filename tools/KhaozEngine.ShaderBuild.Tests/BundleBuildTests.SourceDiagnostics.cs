@@ -123,15 +123,19 @@ public sealed partial class BundleBuildTests
             (refusal.Failure, refusal.ProgramId, refusal.Variant, refusal.EntryPoint, refusal.Varying));
     }
 
-    [Fact]
-    public void Unsigned_vertex_system_value_outputs_build_on_every_target()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Unsigned_vertex_system_value_outputs_build_on_every_target(bool indexedSystemInputs)
     {
-        const string source = """
+        string inputs = indexedSystemInputs ? ", uint vert : SV_VertexID0, uint inst : SV_InstanceID0" : "";
+        string otherComponents = indexedSystemInputs ? "float(vert), float(inst)" : "0.0, 1.0";
+        string source = $$"""
             [shader("vertex")]
-            void vertexMain(float2 p : TEXCOORD0, out float4 position : SV_Position,
+            void vertexMain(float2 p : TEXCOORD0{{inputs}}, out float4 position : SV_Position,
                 out uint layer : SV_RenderTargetArrayIndex)
             {
-                position = float4(p, 0.0, 1.0);
+                position = float4(p, {{otherComponents}});
                 layer = 1;
             }
             """ + "\n" + FragmentEntry;

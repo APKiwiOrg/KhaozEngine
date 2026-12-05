@@ -22,8 +22,8 @@ internal sealed class FragmentCarrierSignature
     internal static void RequireAgreement(BundleStage stage)
     {
         var spirv = Read(stage.EntryPoint, "SPIR-V", () => SpirvFragmentSignature.Read(stage.Spirv));
-        var metal = Read(stage.EntryPoint, "Metal", () => TextShaderSignature.ReadFragment(stage.EntryPoint, stage.Msl, metal: true));
-        var hlsl = Read(stage.EntryPoint, "HLSL", () => TextShaderSignature.ReadFragment(stage.EntryPoint, stage.Hlsl, metal: false));
+        var metal = Read(stage.EntryPoint, "Metal", () => TextFragmentSignature.Read(stage.EntryPoint, stage.Msl, metal: true));
+        var hlsl = Read(stage.EntryPoint, "HLSL", () => TextFragmentSignature.Read(stage.EntryPoint, stage.Hlsl, metal: false));
 
         RequireColors(stage.EntryPoint, spirv.Colors, metal.Colors, "Metal");
         RequireColors(stage.EntryPoint, spirv.Colors, hlsl.Colors, "HLSL");

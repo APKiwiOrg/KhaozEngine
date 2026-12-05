@@ -612,11 +612,10 @@ descriptor arrays, texel buffers and other shapes without a bundle resource kind
 Nested global resources and missing or conflicting slots are refused with `ManifestInvalid` naming the
 global parameter. The vertex and fragment stages must reflect the same table.
 
-Vertex attributes use 32-bit float scalars or vectors of up to four components. An unsupported attribute
-is refused with `VertexInputFormatUnsupported`, `ProgramId`, `Variant`, `EntryPoint` and its name in `Varying`.
-System values, including the vertex and instance index, are exempt from the vertex attribute format check.
-SPIR-V identifies attributes from its vertex interface and built-in decorations. For unbound semantics,
-Metal and HLSL use their emitted signatures to distinguish vertex attributes from system-value outputs.
+Vertex attributes use 32-bit float scalars or vectors of two to four 32-bit floats. The build checks the
+SPIR-V vertex entry's input variables that lack a built-in decoration. Vertex defines are the same for all
+three targets. An unsupported attribute is refused with `VertexInputFormatUnsupported`, `ProgramId`,
+`Variant`, `EntryPoint` and its name or location in `Varying`.
 
 `GpuShaderBundle.FromAssembly(assembly)` reads the `<AssemblyName>.khaoz.shaders.json` resource, and
 `GpuShaderBundle.Load(stream, origin)` reads any stream. Every refusal is a `ShaderValidationException`:

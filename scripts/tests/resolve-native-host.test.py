@@ -45,13 +45,7 @@ class ResolveHostTests(unittest.TestCase):
 
         self.hosted = self.temp / "hosted"
         self.hosted.mkdir()
-        inventory = read_inventory(self.stage)
-        for rid in LIBRARIES:
-            part = self.hosted / ("khaoz-native-stage-" + rid)
-            part.mkdir()
-            for kind in ("lib", "symbols"):
-                shutil.copytree(self.stage / kind / rid, part / kind / rid)
-            write_inventory(part, {rid: inventory[rid]})
+        self.write_parts(self.stage, self.hosted)
         self.part = self.hosted / ("khaoz-native-stage-" + RID)
         shutil.copy2(self.stage / "inventory.json", self.hosted / "inventory.json")
 
@@ -79,7 +73,8 @@ if endpoint == os.environ.get('FIXTURE_FAILED_ENDPOINT'):
         sys.exit(1)
 if args[:2] == ['run', 'list']:
     heads = json.loads(os.environ.get('FIXTURE_HEADS', '{{}}'))
-    print(json.dumps([dict(databaseId=run, createdAt='2026-01-01T00:00:00Z', event='push',
+    events = json.loads(os.environ.get('FIXTURE_EVENTS', '{{}}'))
+    print(json.dumps([dict(databaseId=run, createdAt='2026-01-01T00:00:00Z', event=events.get(str(run), 'push'),
                            headSha=heads.get(str(run), os.environ['FIXTURE_COMMIT'])) for run in
                       json.loads(os.environ.get('FIXTURE_RUNS', '[42]'))]
                      if os.environ.get('FIXTURE_HOSTED') == 'true' else []))
@@ -114,12 +109,26 @@ else:
         self.delays = self.temp / "sleeps"
         self.delays.touch()
 
-    def publish(self, *, substituted=False, run_id=42, commit=None, package_inventory=None):
+    @staticmethod
+    def write_parts(stage, root):
+        inventory = read_inventory(stage)
+        for rid in LIBRARIES:
+            part = root / ("khaoz-native-stage-" + rid)
+            part.mkdir(parents=True)
+            for kind in ("lib", "symbols"):
+                shutil.copytree(stage / kind / rid, part / kind / rid)
+            write_inventory(part, {rid: inventory[rid]})
+
+    def publish(self, *, substituted=False, run_id=42, commit=None, checkout=None, event="push", stage=None):
         def api(path):
             return self.hosted / path.replace("/", "_")
 
         commit = commit or self.commit
-        identity = dict(id=run_id, head_sha=commit, event="push", path=".github/workflows/product-ci.yml",
+        parts = self.hosted
+        if stage:
+            parts = self.temp / f"parts {run_id}"
+            self.write_parts(stage, parts)
+        identity = dict(id=run_id, head_sha=commit, event=event, path=".github/workflows/product-ci.yml",
                         status="completed", conclusion="success", run_attempt=1,
                         repository=dict(id=9, full_name="APKiwiOrg/KhaozEngine"), head_repository=dict(id=9))
         run = f"actions/runs/{run_id}"
@@ -139,15 +148,15 @@ else:
             archive = api(f"actions/artifacts/{artifact_id}/zip")
             with ZipFile(archive, "w") as zip_file:
                 if job == "Package: native":
-                    zip_file.write(package_inventory or self.hosted / "inventory.json", "inventory.json")
+                    zip_file.write((stage or self.hosted) / "inventory.json", "inventory.json")
                 else:
-                    root = self.hosted / name
+                    root = parts / name
                     for asset in sorted(root.rglob("*")):
                         if asset.is_file():
                             zip_file.write(asset, asset.relative_to(root))
             rows = [
                 f"##[group]{CHECKOUT}", "Syncing repository: APKiwiOrg/KhaozEngine",
-                "[command]/usr/bin/git log -1 --format=%H", commit, f"##[group]{SETUP}",
+                "[command]/usr/bin/git log -1 --format=%H", checkout or commit, f"##[group]{SETUP}",
                 f"##[group]{UPLOAD}", f"  name: {name}", "##[endgroup]",
                 f"SHA256 digest of uploaded artifact is {sha256(archive)}",
                 f"Artifact {name} has been successfully uploaded! Final size is "
@@ -244,16 +253,25 @@ sys.exit(main())
         self.assertEqual((path / "libkhaoz_native.so").read_bytes(), (self.stage / library_path(RID)).read_bytes())
         self.assertFalse((self.temp / "cache/khaozengine/native-host").exists())
 
+    def commit_native(self, name, text):
+        (self.repo / "native" / name).write_text(text)
+        self.git("add", f"native/{name}")
+        self.git("commit", "-qm", f"Change native {name}")
+        return self.git("rev-parse", "HEAD")
+
+    def merge_pull_request_head(self):
+        head = self.commit_native("input.txt", "Pull request native inputs")
+        self.git("switch", "--detach", "-q", self.commit)
+        base = self.commit_native("base.txt", "Newer base native inputs")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge pull request", head)
+        return head, base
+
     def publish_other_native_tree(self, *runs):
-        (self.repo / "native/input.txt").write_text("Different committed native inputs")
-        self.git("add", "native/input.txt")
-        self.git("commit", "-qm", "Change native inputs")
-        head = self.git("rev-parse", "HEAD")
+        head = self.commit_native("input.txt", "Different committed native inputs")
         other_stage = self.temp / "other stage"
         fixtures["write_stage"](self.repo, other_stage)
         self.git("switch", "--detach", "-q", self.commit)
-        jobs = {job for run in runs for job in self.publish(
-            run_id=run, commit=head, package_inventory=other_stage / "inventory.json").values()}
+        jobs = {job for run in runs for job in self.publish(run_id=run, commit=head, stage=other_stage).values()}
         return {str(run): head for run in runs}, jobs
 
     def test_hosted_lookup_skips_newer_runs_with_a_different_native_tree(self):
@@ -282,6 +300,37 @@ sys.exit(main())
                 request_log.write_text("")
                 self.resolve(hosted_only=hosted_only, code=22, FIXTURE_HOSTED="true", FIXTURE_RUNS="[43,44,45]",
                              FIXTURE_HEADS=json.dumps(heads))
+                requests = request_log.read_text().splitlines()
+                self.assertIn("run list", requests)
+                self.assertEqual([endpoint for endpoint in requests if endpoint.startswith("actions/")], [])
+
+    def test_hosted_lookup_uses_a_pull_request_producer_merged_into_the_checkout(self):
+        head, _ = self.merge_pull_request_head()
+        merge = self.git("rev-parse", "HEAD")
+        merged_stage = self.temp / "merged stage"
+        fixtures["write_stage"](self.repo, merged_stage)
+        self.publish(run_id=43, commit=head, checkout=merge, event="pull_request", stage=merged_stage)
+        for hosted_only in (False, True):
+            with self.subTest(hosted_only=hosted_only):
+                path = self.resolve(hosted_only=hosted_only, FIXTURE_HOSTED="true", FIXTURE_RUNS="[43]",
+                                    FIXTURE_HEADS=json.dumps({"43": head}),
+                                    FIXTURE_EVENTS=json.dumps({"43": "pull_request"}))
+                library = path / (library_path(RID) if hosted_only else LIBRARIES[RID])
+                self.assertEqual(library.read_bytes(), (merged_stage / library_path(RID)).read_bytes())
+
+    def test_hosted_miss_requests_no_pull_request_producers_for_other_merge_trees(self):
+        head, base = self.merge_pull_request_head()
+        self.commit_native("input.txt", "Later native inputs")
+        heads = {"43": head, "44": base, "45": self.commit}
+        for run, commit in heads.items():
+            self.publish(run_id=int(run), commit=commit, event="pull_request")
+        request_log = self.hosted / "requests"
+        for hosted_only in (False, True):
+            with self.subTest(hosted_only=hosted_only):
+                request_log.write_text("")
+                self.resolve(hosted_only=hosted_only, code=22, FIXTURE_HOSTED="true", FIXTURE_RUNS="[43,44,45]",
+                             FIXTURE_HEADS=json.dumps(heads),
+                             FIXTURE_EVENTS=json.dumps(dict.fromkeys(heads, "pull_request")))
                 requests = request_log.read_text().splitlines()
                 self.assertIn("run list", requests)
                 self.assertEqual([endpoint for endpoint in requests if endpoint.startswith("actions/")], [])

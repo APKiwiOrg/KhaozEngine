@@ -101,9 +101,13 @@ class GitHubRequests:
 GITHUB = GitHubRequests()
 
 
-def successful_runs():
+def run_window_start():
     # Product CI retains the stage for seven days. Include a day for the run to finish.
-    since = datetime.now(timezone.utc).date() - timedelta(days=8)
+    return datetime.now(timezone.utc).date() - timedelta(days=8)
+
+
+def successful_runs():
+    since = run_window_start()
     try:
         response = GITHUB.run([
             "gh", "run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--status", "success",
@@ -152,7 +156,8 @@ def checkout_identity(commit, native=NATIVE):
                            capture_output=True, text=True)
     if local.returncode == 0:
         tree = local.stdout.strip()
-        native_inputs = subprocess.check_output([*git, "rev-parse", "--verify", f"{commit}:native"], text=True).strip()
+        native_inputs = subprocess.run([*git, "rev-parse", "--verify", "--quiet", f"{commit}:native"],
+                                       capture_output=True, text=True, check=True).stdout.strip()
         parents = subprocess.check_output([*git, "show", "-s", "--format=%P", commit], text=True).split()
     else:
         entry = github_object(f"git/commits/{commit}")
@@ -165,15 +170,32 @@ def checkout_identity(commit, native=NATIVE):
     return {"commit": commit, "tree": tree, "native_inputs": native_inputs}, parents
 
 
-def matching_head_tree(run, native_inputs, native):
+def merged_heads(native_inputs, native):
+    git = git_command(native)
+    merges = subprocess.check_output([*git, "rev-list", "--min-parents=2", "--parents",
+                                      f"--since={run_window_start().isoformat()}T00:00:00Z", "HEAD"], text=True)
+    rows = [line.split() for line in merges.splitlines()]
+    trees = subprocess.run([*git, "cat-file", "--batch-check=%(objectname)"], capture_output=True, text=True,
+                           check=True, input="".join(f"{row[0]}:native\n" for row in rows)).stdout.splitlines()
+    return {parent for row, tree in zip(rows, trees) if tree == native_inputs for parent in row[1:]}
+
+
+def producer_candidate(run, native_inputs, native, merged):
     head = run.get("headSha", "")
     if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
         return False
-    try:
-        identity, _ = checkout_identity(head, native)
-        return identity["native_inputs"] == native_inputs
-    except (*INVALID_INVENTORY, subprocess.CalledProcessError):
-        return False
+    if run["event"] != "pull_request":
+        try:
+            return checkout_identity(head, native)[0]["native_inputs"] == native_inputs
+        except (*INVALID_INVENTORY, subprocess.CalledProcessError):
+            return False
+    # A pull request run packages its merge commit. Another head tree rules it out only when no recent merge of
+    # that head into the checkout carries the wanted tree, and an unknown head cannot rule it out.
+    git = git_command(native)
+    if subprocess.run([*git, "cat-file", "-e", f"{head}^{{commit}}"], stderr=subprocess.DEVNULL).returncode:
+        return True
+    tree = subprocess.run([*git, "rev-parse", "--verify", "--quiet", f"{head}:native"], capture_output=True, text=True)
+    return tree.stdout.strip() == native_inputs or head in merged
 
 
 def github_text(path):
@@ -436,11 +458,9 @@ def named_stage_inputs(run, scratch, native_inputs):
 
 
 def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, native=NATIVE, gpu_suite=None):
+    merged = merged_heads(source["native_inputs"], native)
     for run in successful_runs():
-        if not trusted_run(run, native):
-            continue
-        # An unpushed local merge may match a PR producer's merge tree despite a different head. It uses the local build.
-        if not matching_head_tree(run, source["native_inputs"], native):
+        if not trusted_run(run, native) or not producer_candidate(run, source["native_inputs"], native, merged):
             continue
         run_id = run["databaseId"]
         pull_request = run["event"] == "pull_request"

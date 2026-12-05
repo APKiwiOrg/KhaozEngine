@@ -133,7 +133,8 @@ not a callback prefix. `Unavailable`, `Unsupported`, `Unresolved` and `CapacityE
 The callback receives exact represented polygon coordinates or the installed curved primitive definition.
 `PhysicsEvidenceFace.AuthoredDriftMetres` gives the audited distance from authored to represented geometry,
 with zero for exact installations. The aperture uses authored bounds. Jolt's possible-touch set compares
-represented triangle bounds with the aperture using the audited drift. Float expansion is confined to the broad search.
+the combined gap between represented triangle bounds and the aperture with the audited drift. Float expansion is
+confined to the broad search.
 Local static addresses and callback spans stay inside the interval and never become portable source identity.
 Navigation binds them to its installer's canonical provenance before retaining data.
 

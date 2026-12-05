@@ -50,4 +50,56 @@ public sealed class ContactTerrainAperturePrecisionTests
             }
         }
     }
+
+    [Theory]
+    [Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void NarrowApertureRejectsAnImpossibleCornerTouch(bool candidate)
+    {
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        Vector3[] vertices =
+        [
+            new(-1, 0, -1), new(-0.75f, 1, -1), new(-1, 0, -0.75f),
+            new(0, 0, 0), new(0.125f, 0.5f, 0), new(0, 1, 0.125f),
+        ];
+        world.AddStatic(new TriangleMeshShape(vertices, [0, 1, 2, 3, 4, 5]), Pose.Identity);
+        using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
+        var capture = (IPhysicsStaticEvidence)world;
+        PhysicsEvidencePoint corner = default;
+        float drift = 0;
+        var features = new List<int>();
+        Assert.Equal(PhysicsEvidenceStatus.Complete,
+            capture.CaptureStaticEvidence(lease, new(-2), new(2), 4, Visit));
+        Assert.Equal(new[] { 0, 1 }, features);
+        if (candidate) Assert.True(drift > 0);
+        double inset = candidate ? 0.75 * drift : Gap;
+        var upper = new Vector3((float)(corner.X - inset), 2, (float)(corner.Z - inset));
+        double xGap = corner.X - upper.X;
+        double zGap = corner.Z - upper.Z;
+        if (candidate)
+        {
+            Assert.InRange(xGap, double.Epsilon, drift);
+            Assert.InRange(zGap, double.Epsilon, drift);
+        }
+        Assert.True(xGap * xGap + zGap * zGap > (double)drift * drift);
+        features.Clear();
+        Assert.Equal(PhysicsEvidenceStatus.Complete,
+            capture.CaptureStaticEvidence(lease, new(-2), upper, 4, Visit));
+        Assert.Equal(0, Assert.Single(features));
+
+        bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
+        {
+            features.Add(face.Feature);
+            if (face.Feature != 1) return true;
+            double x = double.PositiveInfinity, z = double.PositiveInfinity;
+            foreach (var point in points)
+            {
+                x = Math.Min(point.X, x);
+                z = Math.Min(point.Z, z);
+            }
+            corner = new(x, 0, z);
+            drift = face.AuthoredDriftMetres;
+            return true;
+        }
+    }
 }

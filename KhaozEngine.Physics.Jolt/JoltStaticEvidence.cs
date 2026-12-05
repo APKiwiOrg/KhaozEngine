@@ -111,13 +111,18 @@ internal sealed class JoltStaticEvidence
         return Touches(bounds, minimum, maximum, drift);
     }
 
-    private static bool Touches(in PhysicsAabb bounds, PhysicsEvidencePoint minimum, PhysicsEvidencePoint maximum, float drift) =>
-        WithinGap(minimum.X, bounds.Upper.X, drift) && WithinGap(bounds.Lower.X, maximum.X, drift) &&
-        WithinGap(minimum.Y, bounds.Upper.Y, drift) && WithinGap(bounds.Lower.Y, maximum.Y, drift) &&
-        WithinGap(minimum.Z, bounds.Upper.Z, drift) && WithinGap(bounds.Lower.Z, maximum.Z, drift);
+    private static bool Touches(in PhysicsAabb bounds, PhysicsEvidencePoint minimum, PhysicsEvidencePoint maximum, float drift)
+    {
+        var x = Nearest(minimum.X, maximum.X, bounds.Lower.X, bounds.Upper.X);
+        var y = Nearest(minimum.Y, maximum.Y, bounds.Lower.Y, bounds.Upper.Y);
+        var z = Nearest(minimum.Z, maximum.Z, bounds.Lower.Z, bounds.Upper.Z);
+        if (x == default && y == default && z == default) return true;
+        return drift > 0 && BoundedGeometryArithmetic.CompareSquaredDistances(
+            [x.A, y.A, z.A], [x.B, y.B, z.B], [drift], [0d]) is not GeometrySign.Positive;
+    }
 
-    private static bool WithinGap(double lower, double upper, float drift) => lower <= upper ||
-        drift > 0 && BoundedGeometryArithmetic.CompareSquaredDistances([lower], [upper], [drift], [0d]) is not GeometrySign.Positive;
+    private static (double A, double B) Nearest(double minA, double maxA, double minB, double maxB) =>
+        maxA < minB ? (maxA, minB) : maxB < minA ? (minA, maxB) : default;
 
     internal static PhysicsAabb Expand(in PhysicsAabb bounds, float drift) => new(
         new(RoundDown((double)bounds.Lower.X - drift), RoundDown((double)bounds.Lower.Y - drift),

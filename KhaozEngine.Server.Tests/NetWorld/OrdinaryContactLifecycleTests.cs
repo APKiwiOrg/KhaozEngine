@@ -125,8 +125,7 @@ public partial class OrdinaryContactLifecycleTests
     [InlineData(true, true)]
     public void EveryOrdinaryLifecycleDoorUsesOffsetZero(bool sharded, bool roof)
     {
-        float roofUnderside = 2 * (OrdinaryPlayerWorld.Tuning.CapsuleHalfHeight + MovementQueryLease.CoverageSkinMetres);
-        using var heads = new OrdinaryNetworkHeads(sharded, roof: roof, roofUnderside: roofUnderside);
+        using var heads = new OrdinaryNetworkHeads(sharded, roof: roof);
         var spawned = heads.State;
         Assert.Equal(0.75f, spawned.Position.Y);
         var next = spawned;

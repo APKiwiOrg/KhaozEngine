@@ -21,13 +21,12 @@ internal sealed class OrdinaryNetworkHeads : IDisposable
     public WorldClient Client { get; }
     public Dictionary<CellCoord, OrdinaryPlayerWorld> Cells { get; } = new();
     public OrdinaryNetworkHeads(bool sharded, bool roof = false, MoveTuning? tuning = null, bool water = false,
-        float h = 0, bool stairs = false, float? resumeY = null, IMovementWaterField? field = null, Vector3? spawn = null, bool pump = true, IMovementWaterField? clientField = null, WorldBounds? bounds = null, MovementBoundary? boundary = null, float? dropHeight = null, bool terrain = false, float tickSeconds = 0.1f,
-        float roofUnderside = 1.5005f)
+        float h = 0, bool stairs = false, float? resumeY = null, IMovementWaterField? field = null, Vector3? spawn = null, bool pump = true, IMovementWaterField? clientField = null, WorldBounds? bounds = null, MovementBoundary? boundary = null, float? dropHeight = null, bool terrain = false, float tickSeconds = 0.1f)
     {
         this.tickSeconds = tickSeconds;
         var selected = tuning ?? OrdinaryPlayerWorld.Tuning;
-        ServerWorld = new(roof: roof, water: water, groundY: h, stairs: stairs, field: field, dropHeight: dropHeight, terrain: terrain, roofUnderside: roofUnderside);
-        ClientWorld = new(roof: roof, water: water, groundY: h, stairs: stairs, field: clientField ?? field, dropHeight: dropHeight, terrain: terrain, roofUnderside: roofUnderside);
+        ServerWorld = new(roof: roof, water: water, groundY: h, stairs: stairs, field: field, dropHeight: dropHeight, terrain: terrain);
+        ClientWorld = new(roof: roof, water: water, groundY: h, stairs: stairs, field: clientField ?? field, dropHeight: dropHeight, terrain: terrain);
         (serverTransport, clientTransport) = LoopbackTransport.CreatePair();
         if (sharded)
         {
@@ -43,7 +42,7 @@ internal sealed class OrdinaryNetworkHeads : IDisposable
                 PhysicsWorldFactory = coord =>
                 {
                     var island = new OrdinaryPlayerWorld(created!.FrameFor(coord).Anchor, roof: roof,
-                        water: water, groundY: h, stairs: stairs, island: 96, field: field, dropHeight: dropHeight, terrain: terrain, roofUnderside: roofUnderside);
+                        water: water, groundY: h, stairs: stairs, island: 96, field: field, dropHeight: dropHeight, terrain: terrain);
                     Cells.Add(coord, island);
                     return island.Physics;
                 },

@@ -27,11 +27,6 @@ internal sealed class ContactQueryCostPlatformProbe : IDisposable
             string worldId = colliders.MovementWorldId;
             var builder = installed.CreateMovementRegistrationBuilder(worldId,
                 new(new(63, -120, -321), new(129, 20, -191), -101, 10));
-            for (int i = 0; i < 12; i++)
-                foreach (float side in new[] { -1f, 1f })
-                    _world.AddStatic(new BoxShape(new(0.2f, 0.5f, 0.2f)),
-                        Pose.At(new(108 + i * 0.6f, 0.5f, -234.5f + side * 0.75f)));
-
             Vector3 half = new(4, 0.125f, 1);
             Vector3 center = new(111, PlatformTop - half.Y, -234.5f);
             var support = _world.AddStatic(new BoxShape(half), Pose.At(center));

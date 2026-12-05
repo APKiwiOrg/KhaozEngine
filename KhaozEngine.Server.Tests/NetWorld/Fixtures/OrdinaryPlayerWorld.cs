@@ -31,8 +31,7 @@ internal sealed class OrdinaryPlayerWorld : IDisposable
     public WorldFrame Frame { get; }
     readonly ContactPublicationTerrain? terrainSource;
     public OrdinaryPlayerWorld(Vector3 origin = default, bool stairs = false, bool roof = false,
-        bool water = false, float groundY = 0, float island = 20, IMovementWaterField? field = null, float? dropHeight = null, bool terrain = false,
-        float roofUnderside = 1.5005f)
+        bool water = false, float groundY = 0, float island = 20, IMovementWaterField? field = null, float? dropHeight = null, bool terrain = false)
     {
         Frame = WorldFrame.Nearest(origin.X, origin.Z);
         Physics.Rebase(origin);
@@ -58,7 +57,7 @@ internal sealed class OrdinaryPlayerWorld : IDisposable
             for (int i = 0; i < 4; i++)
                 Add($"step-{i}", new(origin.X + 0.4f + i * 0.25f, groundY, origin.Z - 4),
                     new(origin.X + 4, groundY + (i + 1) * 0.15f, origin.Z + 4));
-        if (roof) Add("roof", new(origin.X - 4, roofUnderside, origin.Z - 4), new(origin.X + 4, 1.75f, origin.Z + 4));
+        if (roof) Add("roof", new(origin.X - 4, 1.5005f, origin.Z - 4), new(origin.X + 4, 1.75f, origin.Z + 4));
         using var lease = Physics.AcquireQueryReadLease();
         Registration = builder.Build(lease);
 

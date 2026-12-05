@@ -68,19 +68,20 @@ public class MapPhysicsRegistrationTests
         Span<CapsuleIncidentFace> faces = stackalloc CapsuleIncidentFace[256];
         foreach (var at in new[] { NativeWorldFixtures.InsideOneLowerFloorTriangle, NativeWorldFixtures.OnLowerFloorTriangleEdge })
         {
+            Vector3 local = at - installed.Position;
+            int[] expectedFaces = Enumerable.Range(0, mesh.Indices.Length / 3)
+                .Where(id => TriangleContainsXz(mesh, id, local)).ToArray();
+            Assert.Equal(at == NativeWorldFixtures.OnLowerFloorTriangleEdge ? 2 : 1, expectedFaces.Length);
             using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
             var result = ((IPhysicsCapsuleFeatures)physics).QueryCapsuleFeature(lease, chunk, new CapsuleShape(0.2f, 0.4f), Pose.At(at + new Vector3(0, 0.405f, 0)), 0.01f, faces);
             Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
-            Assert.Equal(at == NativeWorldFixtures.OnLowerFloorTriangleEdge ? 2 : 1, result.Written);
+            Assert.Equal(expectedFaces, faces[..result.Written].ToArray().Select(face => face.FaceId).Order().ToArray());
             for (int i = 0; i < result.Written; i++)
             {
                 Assert.True(r.TryFaceOwner(chunk, faces[i].FaceId, out var face));
                 Assert.Equal(expected.TriangleOwners[faces[i].FaceId], face);
                 Assert.Equal(MapFaceRole.SupportFloor, expected.TriangleRoles[faces[i].FaceId]);
-                Assert.True(TriangleContainsXz(mesh, faces[i].FaceId, at - installed.Position),
-                    $"triangle {faces[i].FaceId} does not contain the probe at {at}");
             }
-            if (result.Written == 2) Assert.NotEqual(faces[0].FaceId, faces[1].FaceId);
         }
     }
 
@@ -172,9 +173,7 @@ public class MapPhysicsRegistrationTests
             c = mesh.Vertices[mesh.Indices[3 * t + 2]];
         static float Side(Vector3 u, Vector3 v, Vector3 q) => (v.X - u.X) * (q.Z - u.Z) - (v.Z - u.Z) * (q.X - u.X);
         float ab = Side(a, b, p), bc = Side(b, c, p), ca = Side(c, a, p);
-        const float tolerance = 1e-5f;
-        return (ab >= -tolerance && bc >= -tolerance && ca >= -tolerance) ||
-            (ab <= tolerance && bc <= tolerance && ca <= tolerance);
+        return (ab >= 0 && bc >= 0 && ca >= 0) || (ab <= 0 && bc <= 0 && ca <= 0);
     }
 
     [Fact]

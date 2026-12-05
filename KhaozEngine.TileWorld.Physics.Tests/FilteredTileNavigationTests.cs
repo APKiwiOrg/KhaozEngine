@@ -158,8 +158,8 @@ public class FilteredTileNavigationTests
     [Fact]
     public void AllTrueCaptureMatchesDefaultAndHistoricalBytes()
     {
-        byte[] defaultNavigationBytes = HistoricalNavigationFile(includeAll: false);
-        byte[] allTrueNavigationBytes = HistoricalNavigationFile(includeAll: true);
+        byte[] defaultNavigationBytes = TileInstallationCompatibilityTests.NavigationFile(includeAll: false, candidate: false);
+        byte[] allTrueNavigationBytes = TileInstallationCompatibilityTests.NavigationFile(includeAll: true, candidate: false);
         using Stream fixture = typeof(TileInstallationCompatibilityTests).Assembly.GetManifestResourceStream(
             "KhaozEngine.Tests.Fixtures.TileInstallationBaseline.navbake")
             ?? throw new InvalidOperationException("The frozen navigation fixture is missing.");
@@ -208,16 +208,6 @@ public class FilteredTileNavigationTests
             Assert.Contains("policy/colliders", result.Detail, StringComparison.Ordinal);
             Assert.Null(result.Bake);
         }
-    }
-
-    static byte[] HistoricalNavigationFile(bool includeAll)
-    {
-        using var scene = new Scene(TileWorldNavigationBakeTests.DeckDoorWorld(), TileWorldNavigationBakeTests.Origin,
-            include: includeAll ? _ => true : null);
-        using var capture = scene.Capture(TileWorldNavigationBakeTests.Options,
-            feet => scene.Colliders.Medium.MediumAt(feet.X, feet.Z, feet.Y).InWater ? Wet : Dry);
-        return Write(GroundNavigationBake.Create(capture, new NavBakeSources().Add("colliders", scene.Colliders.Hash),
-            TileWorldNavigationBakeTests.Profiles));
     }
 
     sealed class WaterBed

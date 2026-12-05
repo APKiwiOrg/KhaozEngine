@@ -53,7 +53,7 @@ internal static class ContactNavigationFixture
     }
 
     internal static GroundMoveContext Context(OrdinaryContactScene scene, IMovementWaterField? water = null) =>
-        new(scene.Height, scene.Normal, scene.Physics, null, null, null, water, scene.Registration,
+        new(scene.Height, scene.Normal, scene.World, null, null, null, water, scene.Registration,
             MovementBoundary.Rectangle(-20, -20, 20, 20));
 
     internal static void Box(IPhysicsWorld world, OrdinaryMovementRegistration.Builder builder,

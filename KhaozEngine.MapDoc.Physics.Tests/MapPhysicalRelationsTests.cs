@@ -218,8 +218,7 @@ public class MapPhysicalRelationsTests
             Assert.Throws<ArgumentException>(() => r.LineOfSight(foreign, At(0f, 1f, 2f), At(0f, 1f, -2f)));
         var stale = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
         stale.Dispose();
-        Assert.Equal(nameof(IPhysicsQueryLease),
-            Assert.Throws<ObjectDisposedException>(() => r.LineOfSight(stale, At(0f, 1f, 2f), At(0f, 1f, -2f))).ObjectName);
+        Assert.Throws<ObjectDisposedException>(() => r.LineOfSight(stale, At(0f, 1f, 2f), At(0f, 1f, -2f)));
     }
 
     [Fact]

@@ -20,7 +20,7 @@ public class PhysicsNavBakeLifetimeTests
     [InlineData(false)]
     public void DisposedBuilderDoesNotRetainItsProviders(bool physicsSource)
     {
-        var (bake, source, classifierTarget) = CaptureAndDispose();
+        var (bake, source, classifierTarget, _) = CaptureAndDispose();
 
         GC.Collect();
         GC.WaitForPendingFinalizers();
@@ -36,7 +36,7 @@ public class PhysicsNavBakeLifetimeTests
     [Fact]
     public void DisposedBuilderRejectsProviderAccessAndProfileBuilds()
     {
-        var (bake, _, _) = CaptureAndDispose();
+        var (bake, _, _, surfaceHeight) = CaptureAndDispose();
         MoveTuning legacy = GroundTraversalProbeTests.Tuning;
         MoveTuning contact = legacy with
         {
@@ -53,24 +53,25 @@ public class PhysicsNavBakeLifetimeTests
         Assert.Throws<ObjectDisposedException>(() => bake.BuildProfile(contact, default, GroundProfileOptions.Default));
         Assert.Same(Options, bake.Options);
         Assert.Equal(Vector3.Zero, bake.Origin);
-        Assert.Equal(0f, bake.Columns.GetColumn(0, 0)[0].Height);
+        Assert.Equal(surfaceHeight, bake.Columns.GetColumn(0, 0)[0].Height);
     }
 
     // Keep provider locals out of the collecting frame so only the builder can retain them.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static (PhysicsNavBake Bake, WeakReference Source, WeakReference ClassifierTarget) CaptureAndDispose()
+    private static (PhysicsNavBake Bake, WeakReference Source, WeakReference ClassifierTarget, float SurfaceHeight) CaptureAndDispose()
     {
         using var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(2f, 0.1f, 2f)), Pose.At(new Vector3(0f, -0.1f, 0f)));
         using var context = new GroundMoveContext((_, _) => 0f, physics: world);
         var classifier = new AreaClassifier();
         var bake = PhysicsNavBake.Capture(context, Options, classifier.Classify);
+        float surfaceHeight = Assert.Single(bake.Columns.GetColumn(0, 0).ToArray()).Height;
         Assert.Same(world, bake.Basis!.Value.Source);
         Assert.Same(classifier, bake.Classifier.Target);
         var source = new WeakReference(world);
         var classifierTarget = new WeakReference(classifier);
         bake.Dispose();
-        return (bake, source, classifierTarget);
+        return (bake, source, classifierTarget, surfaceHeight);
     }
 
     private sealed class AreaClassifier

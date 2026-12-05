@@ -703,19 +703,15 @@ refuses a second one whatever the backend is, so nothing engine-shipped exercise
 
 ## The shader path, and where a binding index comes from
 
-`CreateShadersFromSpirv` takes two GLSL 450 sources and gives back a shader set. On the way it compiles each
-stage to SPIR-V, cross-compiles the pair to MSL under a pinned option set, reads each stage's emitted entry
-point, compiles each stage's MSL into its own `MTLLibrary`, and looks up the entry-point function by the name
-the emission gave it. `CreateComputeShaderFromSpirv` is the single-stage sibling and also reports the workgroup
-size read out of the module, because MSL does not carry it and `dispatchThreadgroups` needs those exact numbers.
-
 `CreateShaders(GpuShaderProgram)` and `CreateComputeShader(GpuComputeProgram)` compile the bundle's MSL at
-runtime with `MslCompilePin` options and resolve each function by its Slang entry point. The compute program's
+runtime with `MslCompilePin` options and resolve each function by the entry-point name stored in the bundle. The compute program's
 `PreciseMath` flag disables Metal fast math for that stage. At dispatch Metal takes validated threads per
 workgroup from the bundle and the number of workgroups along each axis from the caller. The bundle also supplies buffer, texture and sampler
-indices in independent argument tables. Buffer indices above 15 are reserved from bundled resources to leave
-room for vertex streams, which count down from 30. [Shader loading](../docs/SHADERS.md#loading-a-program)
-covers validation and refusals.
+indices in independent argument tables. A bundled graphics table carries every declared binding in both
+stages. An entry point may omit arguments it does not use. The native binder uses the indices in the bundle
+metadata for both stages. Buffer indices above 15 are reserved from bundled resources to leave room for
+vertex streams, which count down from 30. `MetalMslAuthoredIndexTests` checks each emitted MSL argument against
+its bundled table entry. [Shader loading](../docs/SHADERS.md#loading-a-program) covers validation and refusals.
 
 The shared native ABI accepts encoded MSL stages and reflected bindings through its typed program
 entries. It checks that each Metal argument namespace matches the resource kind and each index is
@@ -723,15 +719,24 @@ unique within that namespace. The shared managed translation preserves the logic
 resource kind alongside the supplied Metal namespace and index. See the
 [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) for the typed reasons.
 
-**One library per STAGE is forced, not chosen.** SPIRV-Cross emits each stage as its own translation unit and
-names both entry points `main0`, so compiling the two texts together is a duplicate-symbol error. The
-entry-point name is READ rather than assumed for the same family of reason: the incumbent got it from a Veldrid
-layer this backend does not have, and a wrong name is not a compile error at all, it is a library that builds
-and a nil function. `ShaderValidationException.Reason` distinguishes `MetalLibraryRejected` from
-`MetalLibraryFunctionMissing`. `Stage` and `EntryPoint` identify the function, while native rejections carry
-`Diagnostic` and `NativeDiagnosticMissing`. `SourceOrigin` identifies emitted source and `Policy` carries M-S5
-for a missing library function. Accessing released functions instead throws `MetalShaderFunctionException`
-with `FunctionReleased`, `Stage` and `ResourceKind`. `StageMissing` identifies an absent stage.
+A rejected library and an admitted library missing its named function have distinct
+`ShaderValidationException.Reason` values, `MetalLibraryRejected` and `MetalLibraryFunctionMissing`.
+`Stage` and `EntryPoint` identify the function. Native library rejections carry `Diagnostic`,
+`NativeDiagnosticMissing` and `SourceOrigin`. `Policy` carries M-S5 for a missing function. Accessing released
+functions throws `MetalShaderFunctionException` with `FunctionReleased`, `Stage` and `ResourceKind`.
+`StageMissing` identifies an absent stage.
+
+### Runtime GLSL emission
+
+`CreateShadersFromSpirv` takes two GLSL 450 sources and gives back a shader set. On the way it compiles each
+stage to SPIR-V, cross-compiles the pair to MSL under a pinned option set, reads each stage's emitted entry
+point, compiles each stage's MSL into its own `MTLLibrary`, and looks up the entry-point function by the name
+the emission gave it. `CreateComputeShaderFromSpirv` is the single-stage sibling and also reports the workgroup
+size read out of the module, because MSL does not carry it and `dispatchThreadgroups` needs those exact numbers.
+
+SPIRV-Cross emits each graphics stage as its own translation unit and names both entry points `main0`.
+Metal compiles them into separate libraries because the two definitions would collide in one library.
+The raw path reads the entry-point name from the emitted MSL.
 
 **Metal has no binding decorations, so where a resource landed is a fact about the emitted text. This backend
 AUTHORS that fact.** There is no `register(t3)` and no `layout(binding = 3)` on the far side. Left to itself the
@@ -747,17 +752,9 @@ installs the result through `spvc_compiler_msl_add_resource_binding`. The bindin
 same scheme over the reflected layouts, so the writer's number and the reader's number are one number rather
 than two that agree.
 
-**What that deleted.** The parse of each entry point's argument list, and the SPIR-V id join behind it that
-resolved every `_<id>` argument name to a declared element through that stage's own decorations. Both were the
-right mechanism while the outgoing `libveldrid-spirv` exported no entry point that could pin an index, and both
-are gone from the binding path. They survive in `MetalMslAuthoredIndexTests` as the test oracle that checks the
-emission really did honour the authored table, over every shipped program, device-free.
-The ENTRY-POINT NAME is still read out of the emission, because SPIRV-Cross still chooses it.
-
-**An element with no entry for a stage is NOT bound for that stage**, and that is correct rather than a gap: the
-cross-compiler omits an argument a stage does not reference, and binding one anyway is the off-by-one. Which
-elements those are is asked of `spvc_compiler_msl_is_resource_used` after the emission rather than inferred from
-a text nothing reads any more.
+The raw Metal index table uses `spvc_compiler_msl_is_resource_used` to record the bindings each stage uses.
+The encoder skips a binding for a stage when that table has no entry. The legacy tests compare this sparse
+table with its emitted MSL.
 
 **Nothing falls back to a count.** A `(set, binding)` outside the declared layout array, a binding outside that
 set's elements, or two entries landing on one `(set, binding, stage)`: each throws `ShaderValidationException`
@@ -769,15 +766,11 @@ are numbered from the top of the buffer table where the vertex streams are pinne
 for anything to see them by. All of it happens with no device involved, so a shader the backend cannot number
 fails on a CI leg that has no GPU rather than as a wrong pixel on one that does.
 
-**The emission is pinned twice and neither pin covers the numbering.** One pin freezes the cross-compile options
-and one freezes `MTLCompileOptions` (`languageVersion` 3.2, fast math on, `preserveInvariance` off, all measured
-rather than assumed). Neither reaches the cross-compiler's naming or index assignment, which the binding table
-depends on. What freezes those is the exact `Silk.NET.Shaderc` and `Silk.NET.SPIRV.Cross` versions the engine
-pins, so that drift arrives on a deliberate package bump and lands as a red device-free test rather than as a
-wrong frame. Those versions are in the emission cache's key as well, read off the assemblies the process loaded
-rather than out of the props file, so a bump partitions the cache instead of serving the previous
-cross-compiler's output
-([#610](https://github.com/APKiwiOrg/KhaozEngine/issues/610)).
+The GLSL path pins the SPIRV-Cross options and the versions of `Silk.NET.Shaderc` and
+`Silk.NET.SPIRV.Cross` that determine the emitted names and indices. It keys the raw emission cache on the
+versions of the loaded assemblies so a package update gets a separate cache partition. Metal compiles MSL
+with the pinned `MTLCompileOptions`, which default to language version 3.2, fast math on and preserve-invariance
+off. [Cache identity](https://github.com/APKiwiOrg/KhaozEngine/issues/610) records the toolchain version rule.
 
 `GpuShaderCompileOptions(PreciseMath: true)` selects invariant MSL arithmetic helpers and disables fast math
 only for the requested compute or vertex stage. Author the corresponding GLSL arithmetic as `precise` too.
@@ -788,7 +781,7 @@ zero seed to `T(-0.0)`. It accepts only the pinned helper or the already-correct
 pinned matrix dimensions. A changed helper fails compilation. Removal is tracked in
 [#1495](https://github.com/APKiwiOrg/KhaozEngine/issues/1495).
 
-**The disk cache holds the EMISSION, not a `.metallib`.** macOS already caches the MSL-to-library compile across
+**The runtime GLSL disk cache holds emitted MSL.** macOS already caches the MSL-to-library compile across
 processes (0.02 ms for a source it has seen before, against 68 to 98 ms cold, both taken with the compiler
 service warmed first so neither number is startup cost), and no public API can serialize a source-compiled
 `MTLLibrary` anyway, so caching one was measured, refused and written down. The cost the OS does not touch is the

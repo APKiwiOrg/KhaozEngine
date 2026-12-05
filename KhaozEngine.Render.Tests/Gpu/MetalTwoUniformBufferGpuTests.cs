@@ -196,8 +196,9 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void TheSplitStageProgramNowAgreesWithTheCount_BecauseTheIndexIsAuthored()
         {
-            MetalShaderIndexTable table = MetalShaderBuild.Pair(SplitStageVert, SplitStageFrag, null,
-                "MM6SplitStage").Table;
+            var program = GpuShaderBundle.FromAssembly(typeof(MetalTwoUniformBufferGpuTests).Assembly)
+                .Get("two-uniforms", "split");
+            MetalShaderIndexTable table = MetalBundledProgram.Msl(program).Table;
 
             Assert.True(table.TryGetIndex(1, 0, MetalShaderStage.Fragment, out MetalIndexTableEntry emitted),
                 "the fragment stage has no entry for set 1 binding 0, so this program is not the shape MM6's "
@@ -344,29 +345,5 @@ namespace KhaozEngine.Tests.Gpu
         // The full-screen triangle every fullscreen pass in this engine uses, in clip space, so one texel answers
         // for the whole draw.
         static ReadOnlySpan<float> FullScreenTriangle => [-1f, -1f, 3f, -1f, -1f, 3f];
-
-        // ---- The two programs --------------------------------------------------------------------------------
-
-        // MM6's third shape, the one the record failed in: each stage references exactly ONE of the two buffers,
-        // so the fragment stage's own numbering starts at the set-1 buffer while a count over the declared array
-        // does not. The first buffer travels to the fragment as an interpolant because the fragment function may
-        // not reference it without dissolving the case.
-        const string SplitStageVert = @"#version 450
-layout(set = 0, binding = 0) uniform First { vec4 A; };
-layout(location = 0) in vec2 Pos;
-layout(location = 0) out vec4 vFirst;
-void main()
-{
-    gl_Position = vec4(Pos, 0.0, 1.0);
-    vFirst = A;
-}
-";
-
-        const string SplitStageFrag = @"#version 450
-layout(set = 1, binding = 0) uniform Second { vec4 B; };
-layout(location = 0) in vec4 vFirst;
-layout(location = 0) out vec4 oColour;
-void main() { oColour = vec4(vFirst.r, B.g, vFirst.g + B.r, 1.0); }
-";
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal;
 
 namespace KhaozEngine.Tests.Gpu
@@ -41,6 +42,9 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     internal static class MetalBindProgram
     {
+        static readonly Lazy<GpuShaderProgram> Bundled = new(() =>
+            GpuShaderBundle.FromAssembly(typeof(MetalBindProgram).Assembly).Get("landing12Metal.bind"));
+
         /// <summary>
         /// THE BUFFER-OFFSET ALIGNMENT THE DEVICE-FREE BIND TESTS STAND A DEVICE UP WITH. On a real run this is
         /// <c>MetalDeviceFacts.BufferOffsetAlignment</c>, read off the <c>MTLDevice</c> at creation and refused
@@ -79,9 +83,13 @@ layout(location=0) out vec4 oColor;
 void main() { oColor = texture(sampler2D(Albedo, Samp), vec2(0.5)) * Tint * ViewProj[0]; }
 ";
 
-        /// <summary>The real table for the pair above, built by the shipped path.</summary>
+        /// <summary>The sparse table used by the legacy partial-stage tests.</summary>
         internal static MetalShaderIndexTable Table()
             => MetalShaderBuild.Pair(VertexGlsl, FragmentGlsl, null, "MetalBindProgram").Table;
+
+        internal static GpuShaderProgram BundledProgram() => Bundled.Value;
+
+        internal static MetalShaderIndexTable BundledTable() => MetalBundledProgram.Msl(BundledProgram()).Table;
 
         /// <summary>
         /// A set matching that program's layout: two ring-backed buffers from <paramref name="harness"/> and a
@@ -146,29 +154,9 @@ void main() { oColor = texture(sampler2D(Albedo, Samp), vec2(0.5)) * Tint * View
         /// <summary>Set 0, binding 3: a sampler BOTH stages read.</summary>
         internal const int SamplerBinding = 3;
 
-        internal const string VertexGlsl = @"#version 450
-layout(set=0, binding=0) uniform Frame { mat4 ViewProj; };
-layout(set=0, binding=2) uniform texture2D Albedo;
-layout(set=0, binding=3) uniform sampler Samp;
-layout(location=0) in vec3 Pos;
-void main() {
-    vec4 displace = textureLod(sampler2D(Albedo, Samp), vec2(0.5), 0.0);
-    gl_Position = ViewProj * vec4(Pos + displace.xyz, 1.0);
-}
-";
-
-        internal const string FragmentGlsl = @"#version 450
-layout(set=0, binding=0) uniform Frame { mat4 ViewProj; };
-layout(set=0, binding=1) uniform Material { vec4 Tint; };
-layout(set=0, binding=2) uniform texture2D Albedo;
-layout(set=0, binding=3) uniform sampler Samp;
-layout(location=0) out vec4 oColor;
-void main() { oColor = texture(sampler2D(Albedo, Samp), vec2(0.5)) * Tint * ViewProj[0]; }
-";
-
-        /// <summary>The real table for the pair above, built by the shipped path.</summary>
-        internal static MetalShaderIndexTable Table()
-            => MetalShaderBuild.Pair(VertexGlsl, FragmentGlsl, null, "MetalVertexSamplingProgram").Table;
+        internal static GpuShaderProgram BundledProgram()
+            => GpuShaderBundle.FromAssembly(typeof(MetalVertexSamplingProgram).Assembly)
+                .Get("landing12Metal.bind-vertex-sampling");
     }
 
     /// <summary>
@@ -195,24 +183,11 @@ void main() { oColor = texture(sampler2D(Albedo, Samp), vec2(0.5)) * Tint * View
         /// <summary>Set 1, binding 0: the third buffer, on its own slot.</summary>
         internal const int ObjectBinding = 0;
 
-        internal const string VertexGlsl = @"#version 450
-layout(set=0, binding=0) uniform Frame { mat4 ViewProj; };
-layout(set=0, binding=1) uniform Material { vec4 Tint; };
-layout(set=1, binding=0) uniform Object { vec4 Model; };
-layout(location=0) in vec3 Pos;
-void main() { gl_Position = ViewProj * vec4(Pos + Model.xyz + Tint.xyz, 1.0); }
-";
-
-        internal const string FragmentGlsl = @"#version 450
-layout(set=0, binding=0) uniform Frame { mat4 ViewProj; };
-layout(set=0, binding=1) uniform Material { vec4 Tint; };
-layout(set=1, binding=0) uniform Object { vec4 Model; };
-layout(location=0) out vec4 oColor;
-void main() { oColor = Tint * Model * ViewProj[0]; }
-";
-
-        /// <summary>The real table for the pair above, built by the shipped path.</summary>
         internal static MetalShaderIndexTable Table()
-            => MetalShaderBuild.Pair(VertexGlsl, FragmentGlsl, null, "MetalTwoSetProgram").Table;
+        {
+            var program = GpuShaderBundle.FromAssembly(typeof(MetalTwoSetProgram).Assembly)
+                .Get("landing12Metal.bind-two-sets");
+            return MetalBundledProgram.Msl(program).Table;
+        }
     }
 }

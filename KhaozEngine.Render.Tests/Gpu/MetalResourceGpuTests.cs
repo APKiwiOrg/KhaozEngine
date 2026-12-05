@@ -672,6 +672,10 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(GpuResourceOwnershipRefusal.MissingResource, missingGraphics.Reason);
             Assert.Equal(GpuFramebufferRefusal.NoAttachments, noAttachments.Reason);
 
+            var program = GpuShaderBundle.FromAssembly(typeof(MetalResourceGpuTests).Assembly).Get("msaa-solid");
+            using IGpuShaderSet shaders = factory.CreateShaders(program);
+            shaders.EnsureCompilationReady();
+
             if (!MetalTestProvider.IsCandidate)
             {
                 var malformed = Assert.Throws<ShaderValidationException>(() => factory.CreateShadersFromSpirv("", ""));

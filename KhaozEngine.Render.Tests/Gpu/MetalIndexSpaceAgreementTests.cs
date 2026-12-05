@@ -90,18 +90,14 @@ void main() { v[gl_GlobalInvocationID.x] = float(v.length()); }
             Assert.Equal(GpuShaderStages.Compute, helper.Stage);
         }
 
-        /// <summary>The control: the same kernel with a SIZED array needs no helper buffer and builds.</summary>
         [Fact]
-        public void TheSameKernelWithASizedArray_Builds()
+        public void AStorageWriteKeepsItsDeclaredWorkgroupSizeAndMetalSlot()
         {
-            const string kernel = @"#version 450
-layout(local_size_x = 64) in;
-layout(set = 0, binding = 0) buffer Data { float v[256]; };
-void main() { v[gl_GlobalInvocationID.x] = 1.0; }
-";
+            var kernel = GpuShaderBundle.FromAssembly(typeof(MetalIndexSpaceAgreementTests).Assembly)
+                .GetCompute("landing12Metal.sized");
+            var program = MetalBundledProgram.Msl(kernel);
 
-            (MetalMslProgram program, uint x, uint _, uint __) = MetalShaderBuild.Compute(kernel, null, "sized");
-            Assert.Equal(64u, x);
+            Assert.Equal(64u, kernel.ThreadGroupSizeX);
             Assert.True(program.Table.TryGetIndex(0, 0, MetalShaderStage.Compute, out MetalIndexTableEntry entry));
             Assert.Equal(new MetalIndexTableEntry(MetalIndexSpace.Buffer, 0), entry);
         }

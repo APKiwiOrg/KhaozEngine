@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
+using KhaozEngine.Gpu;
+using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
@@ -12,26 +15,27 @@ namespace KhaozEngine.Tests.Gpu
     /// <c>_&lt;id&gt;</c>.</param>
     public readonly record struct EmittedArgument(string Space, int Index, string Name);
 
-    /// <summary>
-    /// The one parse of an emitted MSL entry point's resource arguments. It was shared by both row-1 join
-    /// spikes so the two measurements were taken over exactly the same census and a difference between them was
-    /// a difference in the JOIN rather than in the counting. Only <see cref="MetalMslAuthoredIndexTests"/> is left
-    /// (the name spike went with the toolchain in 18.0.0, its refutation recorded in
-    /// <see href="https://github.com/APKiwiOrg/KhaozEngine/issues/586">#586</see>), and the parse stays shared
-    /// with nothing rather than being folded in: it is the neutral half, and inlining it would put the counting
-    /// inside the thing being counted.
-    ///
-    /// <para>
-    /// The closing parenthesis is matched by DEPTH rather than taken as the first one, because every argument
-    /// carries an attribute of its own and a naive scan stops inside <c>[[buffer(0)]]</c> and sees a single
-    /// argument. That is the same walk <c>ShaderValidation.CheckMslBufferSlots</c> already ships, and row 9
-    /// promotes into the binding path.
-    /// </para>
-    /// </summary>
+    /// <summary>Parses the resource arguments declared on a Metal shader entry point.</summary>
     public static class MslEntryPointArguments
     {
         static readonly Regex ResourceAttribute = new(
             @"\[\s*\[\s*(?<space>buffer|texture|sampler)\s*\(\s*(?<index>[0-9]+)\s*\)\s*\]\s*\]");
+
+        // Counts any attribute group holding a binding, so a form the parser does not read fails the census.
+        static readonly Regex AnyResourceBinding = new(
+            @"\[\s*\[[^\]]*?\b(?:buffer|texture|sampler)\s*\(\s*[0-9]+\s*\)[^\]]*\]\s*\]");
+
+        internal static EmittedArgument[] ParseBundled(GpuShaderStageCode code, string keyword)
+        {
+            string signature = $@"(?m)^\s*(?:\[\[\s*{keyword}\s*\]\]|{keyword})\s+\w+\s+{Regex.Escape(code.EntryPoint)}\s*\(";
+            Match entryPoint = Regex.Match(code.Msl, signature);
+            Assert.True(entryPoint.Success, $"Missing MSL {keyword} entry point {code.EntryPoint}.");
+
+            var arguments = Parse(code.Msl, entryPoint.Value);
+            Assert.Equal(AnyResourceBinding.Matches(code.Msl).Count, arguments.Count);
+            return arguments.Select(argument => argument with { Name = Regex.Replace(argument.Name, @"_\d+$", "") })
+                .OrderBy(argument => argument.Name, StringComparer.Ordinal).ToArray();
+        }
 
         /// <summary>The entry point's resource arguments, in declaration order.</summary>
         /// <param name="msl">The emitted MSL for one stage.</param>

@@ -10,50 +10,83 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// THE GATE OF ROW 10 (<see href="https://github.com/APKiwiOrg/KhaozEngine/issues/693">#693</see>): <b>every
-    /// shipped program is bound at the indices the ENGINE authored</b>, checked against the emitted MSL itself
-    /// rather than against a second CPU derivation of the same rule.
-    ///
-    /// <para>
-    /// THIS FILE IS <c>MetalMslIdJoinSpikeTests</c>, REPOINTED RATHER THAN RETIRED, and the repoint is the whole
-    /// argument. The spike existed to measure a JOIN: it read each emitted argument's <c>[[buffer(n)]]</c>, took
-    /// the SPIR-V id out of the argument's <c>_&lt;id&gt;</c> name, resolved that id to a declared element through
-    /// the stage's own <c>DescriptorSet</c> and <c>Binding</c> decorations, and reported that the index it found
-    /// agreed with the incumbent's arithmetic on all 159 arguments. Row 10 deleted that join from the binding
-    /// path, because <c>MslIndexRemap</c> now STATES each index before the emission. Deleting the measurement
-    /// with it would have left the engine asserting the emission carries its authored indices and never checking
-    /// it, and the parse plus the decoration walk are exactly the instrument that can check. So they live here,
-    /// as a test oracle, which is the one place 2.2b's ruling was always happy to have them.
-    /// </para>
-    /// <para>
-    /// WHAT IT ASSERTS IS THE ROUND TRIP, and both directions of it. Every resource argument the emission
-    /// carries resolves to a declared element, and the index it carries is the one the shipped table holds for
-    /// that element in that stage. And every entry the table holds has an argument, so a table cannot quietly
-    /// gain a bind the emission never asked for. A one-directional check passes on a table that binds nothing.
-    /// </para>
-    /// <para>
-    /// THE COORDINATES ARE THE INTERESTING PART. The decorations give the RAW <c>(set, binding)</c> the author
-    /// wrote, and every backend indexes the reflected layout POSITIONALLY, which is dense per set. This file
-    /// folds the raw bindings into positions itself, out of the modules, rather than asking
-    /// <c>SpirvCrossReflect</c>, so a fold that started dropping or reordering a resource is a red row here
-    /// instead of a consistent pair of wrong answers.
-    /// </para>
-    /// <para>
-    /// FOUR CONTROLS, because a check that reports 100 per cent is exactly where a vacuous measurement hides.
-    /// The walk has to find a real corpus. The authored index has to differ from the element's position often
-    /// enough to be measuring something a per-set count would not give. Stages really do omit elements, so the
-    /// partial-stage case is exercised. And no two arguments in one stage may resolve to one element.
-    /// </para>
-    /// <para>
-    /// Device-free, on every leg, on every <c>dotnet test</c>.
-    /// </para>
-    /// </summary>
+    /// <summary>Checks Metal resource slots against emitted MSL for legacy and bundled programs.</summary>
     public sealed class MetalMslAuthoredIndexTests
     {
+        static readonly Lazy<IReadOnlyDictionary<string, GpuShaderBundle>> ShippedBundles = new(() =>
+            ShippedShaderBundles.Names.ToDictionary(name => name,
+                name => GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(name)), StringComparer.Ordinal));
+
         readonly ITestOutputHelper _output;
 
         public MetalMslAuthoredIndexTests(ITestOutputHelper output) => _output = output;
+
+        public static IEnumerable<object[]> BundledGraphicsCases()
+            => ShippedBundles.Value.SelectMany(item => item.Value.Programs.Select(program =>
+                new object[] { item.Key, program.Id, program.Variant }));
+
+        [Fact]
+        public void BundledGraphicsCasesMatchTheRecordedGraphicsRoster()
+        {
+            var expected = ShaderBundleHashTests.RecordedGraphicsKeys().Order().ToArray();
+            Assert.NotEmpty(expected);
+            var actual = BundledGraphicsCases().Select(row =>
+            {
+                string id = (string)row[1];
+                string variant = (string)row[2];
+                return (Assembly: (string)row[0], Key: variant.Length == 0 ? id : $"{id}:{variant}");
+            }).Order();
+            Assert.Equal(expected, actual);
+        }
+
+        [Theory]
+        [MemberData(nameof(BundledGraphicsCases))]
+        public void EveryBundledGraphicsArgumentMatchesItsAuthoredTableEntry(string assembly, string id, string variant)
+        {
+            var program = ShippedBundles.Value[assembly].Get(id, variant);
+            var table = MetalBundledProgram.Msl(program).Table;
+            string label = $"{assembly}/{id}/{variant}";
+            CheckBundledStage(label, program, table, program.Vertex, MetalShaderStage.Vertex, "vertex");
+            CheckBundledStage(label, program, table, program.Fragment, MetalShaderStage.Fragment, "fragment");
+        }
+
+        [Fact]
+        public void ABundleCanOmitVertexArgumentsWithoutDroppingTheirFragmentSlots()
+        {
+            var program = MetalBindProgram.BundledProgram();
+            var table = MetalBundledProgram.Msl(program).Table;
+
+            Assert.Equal([new EmittedArgument("buffer", 0, "Frame")],
+                CheckBundledStage(program.Id, program, table, program.Vertex, MetalShaderStage.Vertex, "vertex"));
+            Assert.Equal(
+                [
+                    new EmittedArgument("texture", 0, "Albedo"),
+                    new EmittedArgument("buffer", 0, "Frame"),
+                    new EmittedArgument("buffer", 1, "Material"),
+                    new EmittedArgument("sampler", 0, "Samp"),
+                ],
+                CheckBundledStage(program.Id, program, table, program.Fragment, MetalShaderStage.Fragment, "fragment"));
+            Assert.True(table.TryGetIndex(0, MetalBindProgram.MaterialBinding, MetalShaderStage.Vertex, out _));
+            Assert.True(table.TryGetIndex(0, MetalBindProgram.TextureBinding, MetalShaderStage.Vertex, out _));
+            Assert.True(table.TryGetIndex(0, MetalBindProgram.SamplerBinding, MetalShaderStage.Vertex, out _));
+        }
+
+        static EmittedArgument[] CheckBundledStage(string label, GpuShaderProgram program,
+            MetalShaderIndexTable table, GpuShaderStageCode code, MetalShaderStage stage, string keyword)
+        {
+            var arguments = MslEntryPointArguments.ParseBundled(code, keyword);
+            var seen = new HashSet<(int Set, int Binding)>();
+            foreach (EmittedArgument argument in arguments)
+            {
+                string where = $"{label} {stage}: {argument.Name} [[{argument.Space}({argument.Index})]]";
+                var binding = Assert.Single(program.Bindings, b => b.Name == argument.Name);
+                Assert.True(seen.Add((binding.Set, binding.Binding)), where);
+                Assert.True(table.TryGetIndex(binding.Set, binding.Binding, stage, out MetalIndexTableEntry slot), where);
+                Assert.Equal((slot.Space.Word(), slot.Index), (argument.Space, argument.Index));
+            }
+
+            return arguments;
+        }
 
         /// <summary>Every counter the walk produces, so the report and the assertions read the same numbers
         /// rather than two independently maintained sets.</summary>

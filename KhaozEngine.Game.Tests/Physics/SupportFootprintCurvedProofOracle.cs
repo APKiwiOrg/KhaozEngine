@@ -142,15 +142,17 @@ internal static partial class SupportFootprintCurvedProofOracle
     internal static IReadOnlyList<InstalledPart> CapturedParts(IPhysicsWorld world, StaticHandle owner,
         PhysicsShape shape, Pose pose, int leaf = 0)
     {
-        if (shape is CompoundShape compound)
-        {
-            var child = compound.Children[leaf];
-            shape = child.Shape;
-            pose = InstalledPoseOracle.Composed(child.Local, pose);
-        }
-        var authoredBasis = InstalledPoseOracle.JoltRepresented(pose.Orientation);
-        Pose centre = SupportFootprintSourceFixture.PrimitiveCentre(shape, pose, authoredBasis);
+        var roster = JoltCurvedInstallationOracle.Flatten(shape);
+        var placed = JoltCurvedInstallationOracle.Place(roster, pose);
+        Pose representedPose = placed[leaf];
+        var definition = roster[leaf];
+        Pose authoredPose = InstalledPoseOracle.Composed(definition.Pose, pose);
+        shape = definition.Shape;
+        var authoredBasis = InstalledPoseOracle.JoltRepresented(authoredPose.Orientation);
+        Pose centre = SupportFootprintSourceFixture.PrimitiveCentre(shape, authoredPose, authoredBasis);
         var authored = Parts(owner, shape, centre, authoredBasis.Y, leaf);
+        var represented = Parts(owner, shape, representedPose,
+            InstalledPoseOracle.JoltRepresented(representedPose.Orientation).Y, leaf);
         var kind = shape switch
         {
             SphereShape => PhysicsEvidenceKind.Sphere,
@@ -167,7 +169,9 @@ internal static partial class SupportFootprintCurvedProofOracle
         Assert.Equal(owner, face.Static);
         Assert.Equal(leaf, face.Leaf);
         Assert.Equal(kind, face.Kind);
-        var represented = Parts(owner, shape, face.Pose, InstalledPoseOracle.JoltRepresented(face.Pose.Orientation).Y, leaf);
+        Assert.Equal(representedPose.Position, face.Pose.Position);
+        Assert.Equal(InstalledPoseOracle.JoltRepresented(representedPose.Orientation),
+            InstalledPoseOracle.JoltRepresented(face.Pose.Orientation));
         Assert.NotEmpty(represented);
         for (int i = 0; i < represented.Count; i++)
         {
@@ -187,6 +191,22 @@ internal static partial class SupportFootprintCurvedProofOracle
             }
             return true;
         }
+    }
+
+    internal static IReadOnlyList<InstalledPart> RepresentedJoltParts(
+        IReadOnlyList<JoltCurvedInstallationOracle.Leaf> roster, Pose pose, StaticHandle owner)
+    {
+        Pose[] placed = JoltCurvedInstallationOracle.Place(roster, pose);
+        var parts = new List<InstalledPart>();
+        for (int leaf = 0; leaf < roster.Count; leaf++)
+        {
+            var geometry = roster[leaf].Shape;
+            if (!JoltCurvedInstallationOracle.IsCurved(geometry)) continue;
+            Pose centre = placed[leaf];
+            var basis = InstalledPoseOracle.JoltRepresented(centre.Orientation);
+            parts.AddRange(Parts(owner, geometry, centre, basis.Y, leaf));
+        }
+        return parts;
     }
 
     internal static IReadOnlyList<InstalledPart> AuthoredParts(PhysicsShape shape, Pose pose, StaticHandle owner)

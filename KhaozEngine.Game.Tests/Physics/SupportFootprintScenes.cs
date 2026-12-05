@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
@@ -26,27 +27,36 @@ internal sealed partial class SupportFootprintScene(bool candidate = PhysicsBack
     internal StaticHandle Install(PhysicsShape shape, Pose pose)
     {
         StaticHandle handle = Physics.AddStatic(shape, pose);
-        Capture(handle);
+        if (Physics is JoltPhysicsWorld jolt) CaptureAuthored(jolt, handle, shape, pose);
+        else Capture(handle);
         return handle;
     }
 
-    readonly Dictionary<StaticHandle, IReadOnlyList<SupportFootprintCurvedProofOracle.InstalledPart>> authoredCurves = [];
+    readonly Dictionary<StaticHandle, IReadOnlyList<SupportFootprintCurvedProofOracle.InstalledPart>> installedCurves = [];
 
     internal StaticHandle InstallCurvedFixture(PhysicsShape shape, Pose pose)
     {
+        if (Physics is JoltPhysicsWorld)
+        {
+            StaticHandle handle = Install(shape, pose);
+            Assert.NotEmpty(CurvedParts(handle));
+            return handle;
+        }
         var parts = SupportFootprintCurvedProofOracle.AuthoredParts(shape, pose, default);
         Assert.NotEmpty(parts);
         StaticHandle owner = Install(shape, pose);
         var owned = parts.Select(part => part with { Tangent = part.Tangent with { Static = owner } }).ToArray();
         Assert.Equal(SupportFootprintCurvedProofOracle.Installed(World, owner), owned);
-        authoredCurves.Add(owner, owned);
+        installedCurves.Add(owner, owned);
         Curves.RemoveAll(part => part.Static == owner);
         Curves.AddRange(owned.Select(part => part.Tangent));
         return owner;
     }
 
     internal IReadOnlyList<SupportFootprintCurvedProofOracle.InstalledPart> CurvedParts(StaticHandle owner) =>
-        authoredCurves[owner];
+        installedCurves[owner];
+
+    internal IPhysicsQueryLease AcquireQueryReadLease() => ((IPhysicsQueryLeaseSource)Physics).AcquireQueryReadLease();
 
     internal StaticHandle InstallFixture(PhysicsShape shape, Pose pose, M basis)
     {
@@ -150,7 +160,7 @@ internal static partial class SupportFootprintScenes
         return scene;
     }
 
-    internal static SupportFootprintScene Grid(int cells)
+    internal static SupportFootprintScene Grid(int cells, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         if (cells < 1) throw new ArgumentOutOfRangeException(nameof(cells));
         var vertices = new List<Vector3>();
@@ -164,7 +174,7 @@ internal static partial class SupportFootprintScenes
                 vertices.AddRange([new(x0, 0, z0), new(x1, 0, z0), new(x0, 0, z1), new(x1, 0, z1)]);
                 indices.AddRange([start, start + 1, start + 2, start + 1, start + 3, start + 2]);
             }
-        var scene = new SupportFootprintScene();
+        var scene = new SupportFootprintScene(candidate);
         scene.Install(new TriangleMeshShape([.. vertices], [.. indices]), Pose.Identity);
         Assert.Equal(2 * cells * cells, scene.Faces.Count);
         return scene;
@@ -172,10 +182,11 @@ internal static partial class SupportFootprintScenes
 
     /// <summary>Exactly rawMembers admitted surfaces for the standard origin disc and [-0.4, 0.4] band.
     /// Thick slabs keep their bottom and side faces outside the volume. Curved rows count sphere parts.</summary>
-    internal static SupportFootprintScene Cluster(int rawMembers, bool curved, FootprintPartition partition)
+    internal static SupportFootprintScene Cluster(int rawMembers, bool curved, FootprintPartition partition,
+        bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         if (rawMembers < 1) throw new ArgumentOutOfRangeException(nameof(rawMembers));
-        var scene = new SupportFootprintScene();
+        var scene = new SupportFootprintScene(candidate);
         PhysicsShape shape = curved ? new SphereShape(0.25f) : partition switch
         {
             FootprintPartition.Hulls => new ConvexHullShape(Corners(new(2, 1, 2))),

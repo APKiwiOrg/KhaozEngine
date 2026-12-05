@@ -2,9 +2,11 @@
 // from the installed geometry, never from a stepper run. A plane-derived height is evaluated through the installed
 // float vertices in double.
 using System;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Locomotion.Contacts.FootSupportScenes;
@@ -52,7 +54,8 @@ public class FootSupportBoundaryTests
                 .. FootSupportScene.Quad(new(-eaveX, eaveY, -2), new(0, 0, -2), new(-eaveX, eaveY, 2), new(0, 0, 2)),
                 .. FootSupportScene.Quad(new(0, 0, -2), new(eaveX, eaveY, -2), new(0, 0, 2), new(eaveX, eaveY, 2)),
             ])
-            .Top("valley", new(0, 0, -2), new(0, 0, 2), new(-eaveX, eaveY, 2));
+            .Top("valley", new(0, 0, -2), new(0, 0, 2), new(-eaveX, eaveY, 2), mesh: "valley", triangle: 1)
+            .Top("valley-east", new(0, 0, -2), new(eaveX, eaveY, -2), new(0, 0, 2), mesh: "valley", triangle: 2);
     }
 
     [Theory]
@@ -235,7 +238,9 @@ public class FootSupportBoundaryTests
         SupportSample sample = Find(scene, Query(0));
         if (variant == SceneVariant.Mesh)
         {
-            AssertWalkable(0, scene["valley"], sample);
+            double westPlane = scene.TopHeightAt("valley", 0, 0);
+            double eastPlane = scene.TopHeightAt("valley-east", 0, 0);
+            AssertWalkable(Math.Max(westPlane, eastPlane), scene["valley"], sample);
             return;
         }
         double west = scene.TopHeightAt("west", 0, 0), east = scene.TopHeightAt("east", 0, 0);
@@ -261,7 +266,20 @@ public class FootSupportBoundaryTests
     {
         var centre = new Vector3(0, -0.25f, 0);
         using FootSupportScene scene = Sphere(variant, centre, 0.25f);
-        AssertWalkable((double)centre.Y + 0.25f, scene["sphere"], Find(scene, Query(0)));
+        var query = Query(0);
+        double expected = (double)centre.Y + 0.25f;
+        if (variant == SceneVariant.Mesh && scene.Physics is JoltPhysicsWorld)
+        {
+            var request = FootSupport.DescribeFootprint(query);
+            var members = scene.InstalledFaces("sphere").Select(face => SupportFootprintOracle.Polygon(face, request))
+                .OfType<FootprintOracleMember>().ToArray();
+            Assert.NotEmpty(members);
+            var oracle = SupportFootprintOracle.Select(members, request);
+            Assert.Equal(SupportStatus.Walkable, oracle.Status);
+            Assert.Equal(scene["sphere"], oracle.Static);
+            expected = oracle.Height;
+        }
+        AssertWalkable(expected, scene["sphere"], Find(scene, query));
     }
 
     // An upright capsule prop of radius 0.15 and length 0.3 centred at Y -0.3. Both probes meet its top, a tangent

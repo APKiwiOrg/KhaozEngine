@@ -216,7 +216,7 @@ public partial class SupportFootprintTests
         Quaternion rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.65f);
         var represented = InstalledPoseOracle.Represented(rotation);
         float radius = represented.X.X.AsSingle();
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate: false);
         scene.Install(new TriangleMeshShape([new(1, 0, 0), new(1.125f, 0, -0.125f), new(1.125f, 0, 0.125f)],
             [0, 1, 2]), new(Vector3.Zero, rotation));
         var request = Request(radius: radius, upper: 1);
@@ -224,11 +224,11 @@ public partial class SupportFootprintTests
         Assert.Equal(InstalledPoseOracle.R.Zero, represented.X.X.Square() - InstalledPoseOracle.R.From(radius).Square());
         Assert.Equal(GeometrySign.Zero, polygon.SourcePredicates.VertexDisc(polygon, 0,
             FeaturePoint.Exact(Vector3.Zero), FeatureNumber.Exact(radius)));
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = MemberSentinels(256);
         var before = (SupportFootprintMember[])members.Clone();
         var joins = Enumerable.Repeat(73UL, 1024).ToArray();
-        var result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
         CheckQueryOracle(scene, request, result, members, joins);
         Assert.True(Assert.Single(members.Take(result.Members)).HasDiscMaximum);
         Assert.Equal(before.Skip(result.Members), members.Skip(result.Members));
@@ -246,11 +246,11 @@ public partial class SupportFootprintTests
             Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.65f);
         scene.Install(new TriangleMeshShape([Local(-2, -2), Local(2, -2), Local(2, 2), Local(-2, 2)],
             [0, 1, 2, 0, 2, 3]), new(new(0, 0.125f, 0), rotation));
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
         var request = Request();
-        var capability = Capability(scene.World);
+        var capability = Capability(scene.Physics);
         SupportQueryDiagnostics.Enable(true);
         try
         {
@@ -267,8 +267,9 @@ public partial class SupportFootprintTests
             Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
             Assert.Equal(0, bytes);
             Assert.True(SupportQueryDiagnostics.Snapshot().ExactFallbacks > 0);
-            object scratch = FootprintScratch(scene.World);
-            long payload = SupportCostScratch.Visit(scratch, new HashSet<object>(ReferenceEqualityComparer.Instance));
+            long? payload = scene.Physics is BepuPhysicsWorld control
+                ? SupportCostScratch.Visit(FootprintScratch(control), new HashSet<object>(ReferenceEqualityComparer.Instance))
+                : null;
             _output.WriteLine($"Rotated source fallback general={general} coldBytes={coldBytes} warmBytes={bytes} scratchPayloadBytes={payload} exactFallbacks={SupportQueryDiagnostics.Snapshot().ExactFallbacks}");
         }
         finally { SupportQueryDiagnostics.Enable(false); }
@@ -279,7 +280,7 @@ public partial class SupportFootprintTests
     {
         using var diagnostics = new SourceDiagnosticScope();
         float s = 262145f / 1048576f;
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate: false);
         Vector3 Local(float x, float z) => new(3 * x + 4 * z, z, x);
         scene.Install(new TriangleMeshShape([Local(-s, 7 * s), Local(7 * s, s), Local(-8 * s, -8 * s)],
             [0, 2, 1]), new(Vector3.Zero, new Quaternion(0.5f, 0.5f, 0.5f, 0.5f)));

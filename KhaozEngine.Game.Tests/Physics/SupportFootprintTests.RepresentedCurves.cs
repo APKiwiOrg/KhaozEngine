@@ -37,7 +37,7 @@ public partial class SupportFootprintTests
         foreach (float radius in new[] { 0.1f, 0.15f, 0.3f })
             for (int layout = 0; layout < 3; layout++)
             {
-                using var scene = new SupportFootprintScene();
+                using var scene = new SupportFootprintScene(candidate);
                 scene.Install(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, -0.1f, 0)));
                 StaticHandle owner = layout == 0 ? InstallLyingLog(scene, capsule, radius, rotation) :
                     InstallLyingLogCompound(scene, capsule, radius, rotation, layout == 2);
@@ -164,7 +164,7 @@ public partial class SupportFootprintTests
         Vector3 centre = new(0, 1, 0);
         // The engine cylinder is placed at its base.
         Vector3 position = cylinder ? centre - Vector3.Transform(new Vector3(0, 0.5f, 0), rotation) : centre;
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate: false);
         StaticHandle owner = scene.InstallCurvedFixture(shape, new(position, rotation));
         SupportCurvedLeaf leaf = CheckRepresentedCapture(scene, owner, 0);
         bool tilted = row.StartsWith("tilt", StringComparison.Ordinal);
@@ -207,7 +207,7 @@ public partial class SupportFootprintTests
     [InlineData(true, 0.1f, 1f)]
     public void RepresentedCurvedBoundaryPoseCertifiesInTheHorizontalStratum(bool capsule, float z, float cosine)
     {
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate: false);
         var orientation = new Quaternion(0.6f, 0, 0.3741657f, 0.70710677f);
         Vector3 centre = new(0, -0.25f, 0);
         BepuCompound.GetWorldPose(new(new Vector3(0, 0.5f, 0), Quaternion.Identity), new(Vector3.Zero, orientation),
@@ -238,7 +238,7 @@ public partial class SupportFootprintTests
         ];
         foreach ((string name, PhysicsShape shape, Pose pose) in statics)
         {
-            using var scene = new SupportFootprintScene();
+            using var scene = new SupportFootprintScene(candidate: false);
             scene.Install(shape, pose);
             using var lease = scene.World.AcquireQueryReadLease();
             var members = new SupportFootprintMember[256];

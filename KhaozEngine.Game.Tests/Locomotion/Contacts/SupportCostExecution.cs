@@ -3,6 +3,7 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using KhaozEngine.Tests.Physics;
@@ -43,10 +44,11 @@ internal sealed class SupportCostExecution : IDisposable
     internal MovementAvailability? LastAcquisitionStatus { get; private set; }
     internal EnvironmentAcquisitionFixture Producer => environment!;
     internal CountingQueryView View { get; }
-    internal KhaozEngine.Physics.Bepu.BepuPhysicsWorld World => scene.World;
+    internal IPhysicsWorld World => scene.Physics;
     internal Func<SupportCostOutput> Invoke { get; }
     internal FootprintOracleSupport Expected => expected;
-    internal long ScratchPayloadBytes => SupportCostScratch.PayloadBytes(scene.World);
+    internal long? ScratchPayloadBytes => scene.Physics is BepuPhysicsWorld control
+        ? SupportCostScratch.PayloadBytes(control) : null;
 
     internal SupportCostExecution(SupportCostRow row, string operation)
         : this(row, operation, SupportGateCostScenes.Build(row)) { }

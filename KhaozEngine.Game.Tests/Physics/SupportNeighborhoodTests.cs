@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
@@ -291,19 +292,22 @@ public class SupportNeighborhoodTests
         IPhysicsSupportNeighborhood other = scene.Capability(excluded);
         Pose pose = Lowest(0, 0.5 + Radius, 0);
 
+        using var lease = scene.Lease;
         SupportNeighborhoodResult own = scene.Query(scene.World, pose).Result;
-        owner.AssertNeighborhoodCurrent(own, scene.Lease);
+        owner.AssertNeighborhoodCurrent(own, lease);
         SupportNeighborhoodResult viewed = scene.Query(view, pose).Result;
-        selected.AssertNeighborhoodCurrent(viewed, scene.Lease);
+        selected.AssertNeighborhoodCurrent(viewed, lease);
         Assert.Same(scene.World, viewed.SourceWorld);
         Assert.Same(view, viewed.QueryWorld);
-        Assert.Same(scene.Lease, viewed.Lease);
+        Assert.Same(lease, viewed.Lease);
 
         // Matching source metadata does not authorize another receiver.
-        Assert.Throws<InvalidOperationException>(() => owner.AssertNeighborhoodCurrent(viewed, scene.Lease));
-        Assert.Throws<InvalidOperationException>(() => other.AssertNeighborhoodCurrent(viewed, scene.Lease));
-        Assert.Throws<InvalidOperationException>(() => selected.AssertNeighborhoodCurrent(default(SupportNeighborhoodResult),
-            scene.Lease));
+        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+            () => owner.AssertNeighborhoodCurrent(viewed, lease));
+        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+            () => other.AssertNeighborhoodCurrent(viewed, lease));
+        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.IncompleteResult,
+            () => selected.AssertNeighborhoodCurrent(default, lease));
 
         // A lease from another owner is refused before anything is written.
         using var foreignWorld = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
@@ -314,13 +318,14 @@ public class SupportNeighborhoodTests
         Assert.Equal(original, elements);
 
         // A later same-generation lease cannot revive the result, and an expired lease refuses both calls.
-        scene.Lease.Dispose();
+        lease.Dispose();
         using IPhysicsQueryLease next = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         Assert.Equal(viewed.GeometryGeneration, next.GeometryGeneration);
         Assert.Equal(viewed.Origin, next.Origin);
-        Assert.Throws<InvalidOperationException>(() => selected.AssertNeighborhoodCurrent(viewed, next));
-        Assert.ThrowsAny<InvalidOperationException>(() => selected.AssertNeighborhoodCurrent(viewed, scene.Lease));
-        Assert.ThrowsAny<InvalidOperationException>(() => selected.QuerySupportNeighborhood(scene.Lease, Probe, pose,
+        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.WrongLease,
+            () => selected.AssertNeighborhoodCurrent(viewed, next));
+        Assert.ThrowsAny<InvalidOperationException>(() => selected.AssertNeighborhoodCurrent(viewed, lease));
+        Assert.ThrowsAny<InvalidOperationException>(() => selected.QuerySupportNeighborhood(lease, Probe, pose,
             Band, elements, JoinSentinels(4)));
         Assert.Equal(original, elements);
     }

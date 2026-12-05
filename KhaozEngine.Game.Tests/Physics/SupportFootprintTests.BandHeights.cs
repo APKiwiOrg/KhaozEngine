@@ -161,10 +161,10 @@ public partial class SupportFootprintTests
         using var scene = new SupportFootprintScene();
         Vector3 axis = InstallYawCrate(scene, partition);
         var request = Request(x: axis.X, z: axis.Z, upper: 0.25);
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        var capability = Capability(scene.World);
+        var capability = Capability(scene.Physics);
         using var region = KhaozEngine.Tests.Locomotion.Contacts.SupportAllocationRegion.Start();
         Assert.Equal(CapsuleFeatureStatus.Complete,
             capability.QuerySupportFootprint(lease, request, members, joins).Status);

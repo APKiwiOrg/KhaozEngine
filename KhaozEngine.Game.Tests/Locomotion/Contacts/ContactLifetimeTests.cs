@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using KhaozEngine.Tests.Physics;
 using Xunit;
@@ -58,8 +59,8 @@ public sealed class ContactLifetimeTests
         Assert.Throws<ObjectDisposedException>(old.AssertCurrent);
         Assert.Throws<ObjectDisposedException>(physics.AssertCurrent);
         Assert.Throws<ObjectDisposedException>(pin.AssertCurrent);
-        Assert.Throws<InvalidOperationException>(() =>
-            ((IPhysicsSupportFootprint)view).AssertFootprintCurrent(footprint, environment.LastPhysicsLease!));
+        PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
+            () => ((IPhysicsSupportFootprint)view).AssertFootprintCurrent(footprint, environment.LastPhysicsLease!));
         Exception? error = null, readError = null, pinError = null, physicsError = null;
         int owner = Environment.CurrentManagedThreadId, caller = 0;
         var thread = new Thread(() =>

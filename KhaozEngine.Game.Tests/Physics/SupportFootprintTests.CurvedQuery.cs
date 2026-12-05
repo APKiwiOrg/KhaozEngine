@@ -63,20 +63,20 @@ public partial class SupportFootprintTests
             Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 3);
             StaticHandle wedge = scene.Install(new BoxShape(new(0.1f, 0.1f, 0.3f)),
                 new(new Vector3(0.2f, 0.25f, 0) + Vector3.Transform(new Vector3(0, -0.1f, 0), tilt), tilt));
-            Assert.True(scene.World.SweepCapsule(request.FootProposal.Probe, request.FootProposal.Start,
+            Assert.True(scene.Physics.SweepCapsule(request.FootProposal.Probe, request.FootProposal.Start,
                 -Vector3.UnitY, request.FootProposal.Distance, out SweepHit hit));
             Assert.Equal(wedge, hit.Body);
         }
 
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        SupportFootprintResult result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+        SupportFootprintResult result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
         var coldMembers = (SupportFootprintMember[])members.Clone();
         var coldJoins = (ulong[])joins.Clone();
         SupportFootprintResult warm = default;
         long allocated = AllocationMeasurement.Measure($"{nameof(CurvedFootprintMatchesAllProvedPoseStrata)} {stratum}", () =>
-            warm = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins));
+            warm = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins));
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         SupportFootprintMember[] actual = coldMembers.Take(result.Members).Where(m => m.Static == owner).ToArray();
         Assert.Equal(expected.Length, actual.Length);
@@ -84,26 +84,17 @@ public partial class SupportFootprintTests
         {
             SupportFootprintMember member = actual[i];
             FootprintOracleMember reference = expected[i];
-            var exact = SupportFootprintClosedFormOracle.Measure(parts.Single(p => p.Tangent.ElementId == member.ElementId), request);
+            var part = parts.Single(p => p.Tangent.ElementId == member.ElementId);
             Assert.Equal(reference.Static, member.Static);
             Assert.Equal(reference.ElementId, member.ElementId);
             Assert.Equal(SupportElementKind.Tangent, member.Kind);
             Assert.Equal(reference.HasDiscMaximum, member.HasDiscMaximum);
-            Assert.Equal(exact.Witnesses.Count, member.WitnessCount);
             Assert.InRange(member.WitnessCount, 0, 2);
-            if (exact.Maximum is { } maximum)
-                ContainsCurvedBounds(member.DiscHeightLower, member.DiscHeightUpper, maximum);
-            for (int role = 0; role < member.WitnessCount; role++)
-            {
-                SupportFootprintWitness witness = role == 0 ? member.First : member.Second;
-                var attained = exact.Witnesses[role];
-                Assert.Equal(attained.Role, witness.Role);
-                ContainsCurvedVector(witness.Position, witness.PositionErrorMetres, attained.Position);
-                ContainsCurvedVector(witness.Normal, witness.NormalError, attained.Normal);
-                Assert.True(R.From(witness.UpwardLower) <= attained.Normal.Y.Lower);
-                if (attained.Contribution is { } contribution)
-                    ContainsCurvedContribution(witness, request, contribution);
-            }
+            bool tilted = part.Half != R.Zero && (part.Axis.Y.Lower != R.Zero || part.Axis.Y.Upper != R.Zero) &&
+                (part.Axis.X.Lower != R.Zero || part.Axis.X.Upper != R.Zero ||
+                    part.Axis.Z.Lower != R.Zero || part.Axis.Z.Upper != R.Zero);
+            if (tilted) CheckTiltedMember(member, reference, part, request);
+            else CheckClosedFormMember(member, part, request);
             int index = Array.FindIndex(coldMembers, 0, result.Members,
                 m => m.Static == member.Static && m.ElementId == member.ElementId);
             for (int j = 0; j < result.Members; j++)
@@ -132,11 +123,11 @@ public partial class SupportFootprintTests
         using var scene = new SupportFootprintScene();
         for (int i = 0; i < count; i++)
             scene.Install(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
         SupportFootprintMember[] members = MemberSentinels(256), before = (SupportFootprintMember[])members.Clone();
         ulong[] joins = Enumerable.Repeat(0xDEADBEEFUL, 1024).ToArray(), beforeJoins = (ulong[])joins.Clone();
         var request = Request();
-        SupportFootprintResult result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+        SupportFootprintResult result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
         if (count == 256)
         {
             Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
@@ -153,7 +144,7 @@ public partial class SupportFootprintTests
             Assert.All(joins, word => Assert.Equal(0UL, word));
             SupportFootprintResult warm = default;
             long bytes = AllocationMeasurement.Measure(nameof(CurvedRawCapacityUsesTwoSlots), () =>
-                warm = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins));
+                warm = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins));
             Assert.Equal(CapsuleFeatureStatus.Complete, warm.Status);
             Assert.Equal(512, warm.Witnesses);
             Assert.Equal(0, bytes);
@@ -169,9 +160,29 @@ public partial class SupportFootprintTests
         }
     }
 
+    static void CheckClosedFormMember(SupportFootprintMember member, Proof.InstalledPart part, SupportFootprintRequest request)
+    {
+        var exact = SupportFootprintClosedFormOracle.Measure(part, request);
+        Assert.Equal(exact.Witnesses.Count, member.WitnessCount);
+        if (exact.Maximum is { } maximum)
+            ContainsCurvedBounds(member.DiscHeightLower, member.DiscHeightUpper, maximum);
+        for (int role = 0; role < member.WitnessCount; role++)
+        {
+            SupportFootprintWitness witness = role == 0 ? member.First : member.Second;
+            var attained = exact.Witnesses[role];
+            Assert.Equal(attained.Role, witness.Role);
+            ContainsCurvedVector(witness.Position, witness.PositionErrorMetres, attained.Position);
+            ContainsCurvedVector(witness.Normal, witness.NormalError, attained.Normal);
+            Assert.True(R.From(witness.UpwardLower) <= attained.Normal.Y.Lower);
+            if (attained.Contribution is { } contribution)
+                ContainsCurvedContribution(witness, request, contribution);
+        }
+    }
+
     static void ContainsCurvedBounds(double lower, double upper, B reference)
     {
-        Assert.True(R.From(lower) <= reference.Lower && R.From(upper) >= reference.Upper);
+        Assert.True(R.From(lower) <= reference.Lower && R.From(upper) >= reference.Upper,
+            $"Certified [{lower:R}, {upper:R}], independent [{reference.Lower}, {reference.Upper}].");
     }
 
     static void ContainsCurvedVector(Vector3 value, float error, P reference)

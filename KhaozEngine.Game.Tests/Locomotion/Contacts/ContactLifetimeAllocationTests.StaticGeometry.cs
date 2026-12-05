@@ -44,12 +44,20 @@ public sealed partial class ContactLifetimeAllocationTests
     [Theory]
     [InlineData("DryTick", 64)]
     [InlineData("ExplicitTick", 312)]
-    public void AcquiredTickAfterPhysicsAdvancesAllocatesOnlyItsLifetimeTokens(string operation, long expectedBytes)
+    public void AcquiredTickAfterPhysicsAdvancesAllocatesOnlyItsLifetimeTokens(string operation, long bepuBytes)
     {
         var row = SupportGateCostScenes.Rows().Select(r => (SupportCostRow)r[0]).Single(r => r.Name == "flat box")
             with
         { Explicit = operation == "ExplicitTick" };
+        bool candidate = PhysicsBackendWorlds.DefaultIsCandidate;
         using var execution = new SupportCostExecution(row, operation);
+        long expectedBytes = bepuBytes;
+        if (candidate)
+        {
+            var tokens = Inventory(candidate);
+            expectedBytes = row.Explicit ? tokens.Movement + tokens.Physics + tokens.Pin : tokens.Physics;
+            output.WriteLine($"Jolt lifetime tokens, movement {tokens.Movement} B, physics {tokens.Physics} B, pin {tokens.Pin} B.");
+        }
         var cold = execution.Invoke();
         execution.Invoke();
         execution.World.Step(1f / 30);

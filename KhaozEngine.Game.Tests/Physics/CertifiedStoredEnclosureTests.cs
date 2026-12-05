@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
@@ -39,8 +40,10 @@ public sealed class CertifiedStoredEnclosureTests
         // Strict forward separation rounds to operational tangency at the endpoint.
         Assert.Equal(family == "mesh" ? -0.25f : -1.25f, (rootX - centre.X) + centre.X);
         Assert.True(rootX + (family == "mesh" ? 0d : 1d) < -0.25);
-        Refused(Read(world, centre, -centre, length: 0, useDimensions: dimensions,
-            exclusions: view ? [world.AddStatic(new BoxShape(new(0.25f)), Pose.At(new(0, 100, 0)))] : null));
+        CapsuleSweepResult result = Read(world, centre, -centre, length: 0, useDimensions: dimensions,
+            exclusions: view ? [world.AddStatic(new BoxShape(new(0.25f)), Pose.At(new(0, 100, 0)))] : null);
+        if (world is BepuPhysicsWorld) Refused(result);
+        else Clear(result, centre.X);
     }
 
     [Theory]

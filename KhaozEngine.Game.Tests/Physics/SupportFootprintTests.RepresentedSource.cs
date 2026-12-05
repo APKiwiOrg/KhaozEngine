@@ -132,10 +132,10 @@ public partial class SupportFootprintTests
         using var scene = new SupportFootprintScene();
         PhysicsShape triangle = new TriangleMeshShape([new(-1, 0, -1), new(1, 0, -1), new(0, 0, 1)], [0, 1, 2]);
         StaticHandle first = scene.Install(triangle, Pose.Identity), second = scene.Install(triangle, Pose.Identity);
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        var result = Capability(scene.World).QuerySupportFootprint(lease, Request(), members, joins);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, Request(), members, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         Assert.Equal(new[] { first, second }, members.Take(result.Members).Select(m => m.Static));
     }
@@ -151,7 +151,7 @@ public partial class SupportFootprintTests
         }
 
         using var counters = new WorldFormCounters();
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate);
         var pose = new Pose(new(0, 0.125f, 0), Quaternion.CreateFromYawPitchRoll(0.37f, 0.1f, -0.05f));
         StaticHandle owner = scene.Install(new TriangleMeshShape([new(-2, 0, -2), new(2, 0, -2), new(-2, 0, 2), new(2, 0, 2)],
             [0, 1, 2, 1, 3, 2]), pose);
@@ -178,17 +178,17 @@ public partial class SupportFootprintTests
 
         SupportQueryCounts Check()
         {
-            using var lease = scene.World.AcquireQueryReadLease();
+            using var lease = scene.AcquireQueryReadLease();
             var members = new SupportFootprintMember[256];
             var joins = new ulong[1024];
-            var result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+            var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
             SupportQueryCounts captured = SupportQueryDiagnostics.Snapshot();
             CheckQueryOracle(scene, request, result, members, joins);
             Assert.Equal(new[] { 0, 1 }, members.Take(result.Members).Select(m => m.ElementId));
             string optimized = Describe(result, members, joins);
             using (SupportReferenceEvaluation.Begin())
             {
-                var reference = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+                var reference = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
                 Assert.Equal(optimized, Describe(reference, members, joins));
             }
             Assert.True(BepuInstalledPose.TryCreateSupport(new RigidPose(pose.Position, pose.Orientation), out var map));

@@ -1,27 +1,44 @@
+using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
 public class StaticGeometryGenerationTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void MissingStaticRemovalPreservesStaticGeneration(bool previouslyRemoved)
+    public static IEnumerable<object[]> MissingStaticRows() =>
+        PhysicsBackendWorlds.WithBackends([[false], [true]]);
+
+    [Theory, MemberData(nameof(MissingStaticRows)), Trait("Category", "PhysicsParity")]
+    public void MissingStaticRemovalPreservesStaticGeneration(bool previouslyRemoved, bool candidate)
     {
-        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         var handle = world.AddStatic(new BoxShape(Vector3.One), Pose.Identity);
         if (previouslyRemoved) world.RemoveStatic(handle);
         long installed = ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration;
-        long read;
-        using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease()) read = lease.GeometryGeneration;
+        var proof = Assert.IsAssignableFrom<IPhysicsSupportFootprint>(world);
+        var request = SupportFootprintTests.Request(x: 3);
+        SupportFootprintResult old;
+        using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
+        {
+            old = proof.QuerySupportFootprint(lease, request, [], []);
+            Assert.Equal(CapsuleFeatureStatus.Complete, old.Status);
+            proof.AssertFootprintCurrent(old, lease);
+        }
 
         world.RemoveStatic(previouslyRemoved ? handle : new StaticHandle(-1));
 
         Assert.Equal(installed, ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration);
-        using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease()) Assert.True(lease.GeometryGeneration > read);
+        using var next = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
+        if (!candidate) Assert.True(next.GeometryGeneration > old.GeometryGeneration);
+        var current = proof.QuerySupportFootprint(next, request, [], []);
+        Assert.Equal(CapsuleFeatureStatus.Complete, current.Status);
+        proof.AssertFootprintCurrent(current, next);
+        PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
+            () => proof.AssertFootprintCurrent(old, next));
+        Assert.Equal(!previouslyRemoved, world.Raycast(new(0, 2, 0), -Vector3.UnitY, 4, out _));
     }
 
     [Fact]

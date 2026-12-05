@@ -3,6 +3,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Bepu;
 using Xunit;
 using Bounds = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
 using Point = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Point;
@@ -99,7 +100,8 @@ public partial class SupportFootprintTests
         // The rotated compound cylinder's inner lift retains the backend's original binary32 centre.
         bool rawCompoundCylinder = kind >= 3 && tilted && compound;
         StaticHandle owner = rawCompoundCylinder ? scene.Install(shape, pose) : scene.InstallCurvedFixture(shape, pose);
-        var parts = rawCompoundCylinder ? Proof.Installed(scene.World, owner) : scene.CurvedParts(owner);
+        var parts = rawCompoundCylinder && scene.Physics is BepuPhysicsWorld control
+            ? Proof.Installed(control, owner) : scene.CurvedParts(owner);
         Proof.InstalledPart part = parts.Single(p => kind switch
         {
             3 => p.Tangent.Surface == OracleSurface.CylinderTop,
@@ -255,7 +257,7 @@ public partial class SupportFootprintTests
         Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 3);
         StaticHandle wedge = scene.Install(new BoxShape(new(0.1f, 0.1f, 0.3f)),
             new(new Vector3(0.2f, 0.25f, 0) + Vector3.Transform(new Vector3(0, -0.1f, 0), tilt), tilt));
-        Assert.True(scene.World.SweepCapsule(request.FootProposal.Probe, request.FootProposal.Start,
+        Assert.True(scene.Physics.SweepCapsule(request.FootProposal.Probe, request.FootProposal.Start,
             -Vector3.UnitY, request.FootProposal.Distance, out SweepHit hit));
         Assert.Equal(wedge, hit.Body);
         FootprintOracleMember[] after = parts.Select(p => SupportFootprintOracle.Curved(p.Tangent, request))

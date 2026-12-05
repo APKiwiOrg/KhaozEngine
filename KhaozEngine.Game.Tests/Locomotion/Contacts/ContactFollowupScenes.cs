@@ -57,11 +57,11 @@ internal static class ContactFollowupScenes
 
     /// <summary>The oracle's support for <paramref name="query"/> over an identical plate installation.</summary>
     internal static FootprintOracleSupport PlateSupport(float pitch, bool compound, in FootSupportQuery query) =>
-        Oracle(PlateInstalls(pitch, compound), query);
+        Oracle(PlateInstalls(pitch, compound), query, PhysicsBackendWorlds.DefaultIsCandidate);
 
     /// <summary>The oracle's support for <paramref name="query"/> over an identical log installation.</summary>
-    internal static FootprintOracleSupport LogSupport(bool capsule, float radius, bool aboutX, in FootSupportQuery query) =>
-        Oracle(LogInstalls(capsule, radius, aboutX), query);
+    internal static FootprintOracleSupport LogSupport(bool capsule, float radius, bool aboutX, in FootSupportQuery query, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) =>
+        Oracle(LogInstalls(capsule, radius, aboutX, candidate), query, candidate);
 
     internal static FootprintOracleSupport CapsuleLogSupport(StaticHandle owner, float radius, bool aboutX,
         in FootSupportQuery query)
@@ -90,22 +90,22 @@ internal static class ContactFollowupScenes
             (plate, local with { Position = local.Position + new Vector3(0, -1, 0) })];
     }
 
-    // SupportFootprintTests.InstallLyingLog over its floor.
-    static (PhysicsShape, Pose)[] LogInstalls(bool capsule, float radius, bool aboutX, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+    internal static Quaternion LogRotation(bool aboutX, bool candidate) => candidate
+        ? new(0.5f, 0.5f, aboutX ? 0.5f : -0.5f, 0.5f)
+        : Quaternion.CreateFromAxisAngle(aboutX ? Vector3.UnitX : Vector3.UnitZ, MathF.PI / 2);
+
+    static (PhysicsShape, Pose)[] LogInstalls(bool capsule, float radius, bool aboutX, bool candidate)
     {
-        // Cyclic rotations give the Jolt fixture an exact horizontal capsule axis.
-        Quaternion rotation = candidate
-            ? new(0.5f, 0.5f, aboutX ? 0.5f : -0.5f, 0.5f)
-            : Quaternion.CreateFromAxisAngle(aboutX ? Vector3.UnitX : Vector3.UnitZ, MathF.PI / 2);
+        Quaternion rotation = LogRotation(aboutX, candidate);
         Vector3 centre = new(0, radius, 0);
         PhysicsShape log = capsule ? new CapsuleShape(radius, 1) : new CylinderShape(radius, 1);
         return [(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, -0.1f, 0))),
             (log, new(capsule ? centre : centre - Vector3.Transform(new Vector3(0, 0.5f, 0), rotation), rotation))];
     }
 
-    static FootprintOracleSupport Oracle((PhysicsShape Shape, Pose Pose)[] installs, in FootSupportQuery query)
+    static FootprintOracleSupport Oracle((PhysicsShape Shape, Pose Pose)[] installs, in FootSupportQuery query, bool candidate)
     {
-        using var twin = new SupportFootprintScene();
+        using var twin = new SupportFootprintScene(candidate);
         foreach (var (shape, pose) in installs)
         {
             if (shape is CapsuleShape or CylinderShape) twin.InstallCurvedFixture(shape, pose);

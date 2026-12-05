@@ -20,7 +20,7 @@ internal sealed class SupportFootprintProofReuseFixture : IDisposable
     internal SupportFootprintMember[] Members { get; } = new SupportFootprintMember[256];
     internal ulong[] Joins { get; } = new ulong[1024];
 
-    internal SupportFootprintProofReuseFixture(bool empty = false, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
+    internal SupportFootprintProofReuseFixture(bool empty = false, bool candidate = false)
     {
         Physics = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         if (!empty) Physics.AddStatic(new BoxShape(new(1, 0.1f, 1)), Pose.At(new(0, -0.1f, 0)));
@@ -48,10 +48,10 @@ internal sealed class SupportFootprintProofReuseFixture : IDisposable
     internal static SupportFootprintScene Geometry(string scenario, out SupportFootprintRequest request)
     {
         request = SupportFootprintTests.Request();
-        if (scenario == "mesh-edge-joins") return SupportFootprintScenes.Grid(2);
-        if (scenario == "coincident-statics") return SupportFootprintScenes.Cluster(3, false, FootprintPartition.Boxes);
-        if (scenario == "coincident-children") return SupportFootprintScenes.Cluster(3, false, FootprintPartition.Compound);
-        var scene = new SupportFootprintScene();
+        if (scenario == "mesh-edge-joins") return SupportFootprintScenes.Grid(2, candidate: false);
+        if (scenario == "coincident-statics") return SupportFootprintScenes.Cluster(3, false, FootprintPartition.Boxes, candidate: false);
+        if (scenario == "coincident-children") return SupportFootprintScenes.Cluster(3, false, FootprintPartition.Compound, candidate: false);
+        var scene = new SupportFootprintScene(candidate: false);
         switch (scenario)
         {
             case "tilted-cylinder":

@@ -1,6 +1,8 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
 using BepuPhysics;
 using BepuPhysics.Collidables;
@@ -17,19 +19,43 @@ internal sealed partial class SupportFootprintScene
 {
     internal BepuPhysicsWorld World => (BepuPhysicsWorld)Physics;
 
+    void CaptureAuthored(JoltPhysicsWorld world, StaticHandle owner, PhysicsShape shape, Pose pose)
+    {
+        var roster = JoltCurvedInstallationOracle.Flatten(shape);
+        var curvedLeaves = Enumerable.Range(0, roster.Count)
+            .Where(leaf => JoltCurvedInstallationOracle.IsCurved(roster[leaf].Shape)).ToHashSet();
+        if (curvedLeaves.Count > 0)
+        {
+            var curved = SupportFootprintCurvedProofOracle.RepresentedJoltParts(roster, pose, owner);
+            installedCurves.Add(owner, curved);
+            Curves.AddRange(curved.Select(part => part.Tangent));
+        }
+        if (curvedLeaves.Count == roster.Count) return;
+
+        foreach (var face in JoltFootprintOracle.CapturePolyhedra(world, owner, curvedLeaves))
+        {
+            Faces.Add(face.Face);
+            CapturedFaces.Add(face);
+        }
+        if (shape is TriangleMeshShape) Meshes.Add(owner);
+    }
+
     internal void Capture(StaticHandle owner)
     {
         Faces.RemoveAll(f => f.Static == owner);
         Curves.RemoveAll(f => f.Static == owner);
-        Meshes.Remove(owner);
+        bool mesh = Meshes.Remove(owner);
         CapturedFaces.RemoveAll(f => f.Face.Static == owner);
-        if (Physics is KhaozEngine.Physics.Jolt.JoltPhysicsWorld jolt)
+        if (Physics is JoltPhysicsWorld jolt)
         {
-            foreach (var face in JoltFootprintOracle.Capture(jolt, owner))
+            if (installedCurves.ContainsKey(owner))
+                throw new NotSupportedException("Curved fixtures require authored geometry to recapture their oracle.");
+            foreach (var face in JoltFootprintOracle.CapturePolyhedra(jolt, owner, excludedLeaves: null))
             {
                 Faces.Add(face.Face);
                 CapturedFaces.Add(face);
             }
+            if (mesh) Meshes.Add(owner);
             return;
         }
         BepuSim sim = World.SimulationForTests;

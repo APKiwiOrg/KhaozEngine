@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using System.Threading;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -27,8 +28,10 @@ public class CapsuleFeatureLifetimeTests
         using var scene = new Scene();
         IPhysicsCapsuleFeatures owner = Capability(scene.World), other = Capability(scene.Excluded);
         CapsuleFeatureResult result = scene.Result(scene.View);
-        Assert.Throws<InvalidOperationException>(() => owner.AssertFeatureCurrent(result, scene.Lease));
-        Assert.Throws<InvalidOperationException>(() => other.AssertFeatureCurrent(result, scene.Lease));
+        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+            () => owner.AssertFeatureCurrent(result, scene.Lease));
+        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+            () => other.AssertFeatureCurrent(result, scene.Lease));
     }
 
     [Fact]
@@ -68,7 +71,8 @@ public class CapsuleFeatureLifetimeTests
         Assert.Equal(result.GeometryGeneration, next.GeometryGeneration);
         Assert.Equal(result.Origin, next.Origin);
         Assert.Same(result.SourceWorld, next.SourceWorld);
-        Assert.Throws<InvalidOperationException>(() => capability.AssertFeatureCurrent(result, next));
+        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.WrongLease,
+            () => capability.AssertFeatureCurrent(result, next));
     }
 
     [Fact]
@@ -190,7 +194,8 @@ public class CapsuleFeatureLifetimeTests
     {
         using var scene = new Scene();
         IPhysicsCapsuleFeatures capability = Capability(scene.View);
-        Assert.Throws<InvalidOperationException>(() => capability.AssertFeatureCurrent(default, scene.Lease));
+        PhysicsEvidenceAssertions.Refuses(scene.World, PhysicsEvidenceCurrentnessFailure.IncompleteResult,
+            () => capability.AssertFeatureCurrent(default, scene.Lease));
     }
 
     static IPhysicsCapsuleFeatures Capability(IPhysicsWorld world) => Assert.IsAssignableFrom<IPhysicsCapsuleFeatures>(world);
@@ -218,7 +223,7 @@ public class CapsuleFeatureLifetimeTests
             Target = World.AddStatic(new BoxShape(new Vector3(0.5f)), Pose.Identity);
             View = World.CreateQueryViewExcludingStatics([]);
             Excluded = World.CreateQueryViewExcludingStatics([Target]);
-            Lease = ((IPhysicsQueryLeaseSource)View).AcquireQueryReadLease();
+            Lease = ((IPhysicsQueryLeaseSource)World).AcquireQueryReadLease();
             Lease.AssertCurrent();
             Assert.True(View.Raycast(new Vector3(0, 2, 0), -Vector3.UnitY, 4, out RayHit hit));
             Assert.Equal(Target, hit.Body);

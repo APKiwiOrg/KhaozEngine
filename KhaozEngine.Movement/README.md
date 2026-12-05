@@ -1644,7 +1644,11 @@ When the witness cannot certify the endpoint directly, a second static query on 
 the witness's drift in XZ and all finite heights. Each candidate's own audit governs admission.
 These additional faces participate only in the path proof. Across a bake, the path queries can visit
 at most `MaxLayerCells` features before capture refuses with `CapacityExceeded`.
-Every crossing requires a certified local fan. The raw binding retains an actual represented witness,
+Every callback consumes one path visit, including triangles outside the registration's fixed analytic
+selection. Only selected triangles bind to installed feature addresses in this query. Every face in an
+authored path or endpoint fan needs an upward source-certified normal and nonzero exact XZ area.
+A represented vertical face can therefore connect an authored path. The raw ray still needs an
+upward represented witness. Each crossing requires a certified local fan. The raw binding retains an actual represented witness,
 with a separate canonical key for a different authored member during capture. Format four stores the
 represented face ordinal. The faces in a fan must form one incident component through source-certified
 positive shared edges, with no

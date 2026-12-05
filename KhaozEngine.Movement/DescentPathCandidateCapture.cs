@@ -14,12 +14,12 @@ internal sealed class DescentPathCandidateCapture(IPhysicsStaticEvidence provide
     int _remaining = maximumFeatures;
     readonly List<int> _endpointFan = [];
 
-    internal (MovementSurfaceFeatureKey Key, PhysicsEvidenceFace Address) Select(DescentFace[] faces, PhysicsEvidencePoint[]?[] authored,
+    internal (MovementSurfaceFeatureKey Key, PhysicsEvidenceFace Address) Select(DescentFace[] faces, DescentAuthoredFace[] authored,
         List<int> incident, Vector2 axis, DescentFaceIndex index, double maximumDrift)
     {
         var at = new DescentPoint(axis.X, axis.Y);
         if (!DescentIncidentFan.IsCertified(faces, incident, source, at, null) ||
-            source.Describe(axis, out var named) != MovementAvailability.Known || !named.IsValid)
+            source.Describe(axis, out var named) != MovementAvailability.Known || !DescentAuthoredFace.Supports(named))
             throw Ambiguous();
         var namedPoints = DescentAnalyticIdentity.AuthoredPoints(named);
         if (!DescentGeometry.Contains(namedPoints, axis.X, axis.Y)) throw Ambiguous();
@@ -31,15 +31,15 @@ internal sealed class DescentPathCandidateCapture(IPhysicsStaticEvidence provide
         {
             foreach (int witness in incident)
             {
-                if (faces[witness].CanonicalOwner != named.Owner) continue;
-                var points = DescentIncidentFan.Points(faces, authored, witness);
+                if (!authored[witness].SupportsPath || faces[witness].CanonicalOwner != named.Owner) continue;
+                var points = authored[witness].Points;
                 if (!DescentGeometry.Contains(points, axis.X, axis.Y) || !DescentGeometry.Height(points, at).Equals(height)) continue;
                 int canonical = DescentIncidentFan.SelectEndpoint(faces, index, authored, source, axis, named, height, _endpointFan, maximumDrift);
                 return (named.Key, addressAt(canonical));
             }
         }
         foreach (int witness in incident)
-            if (faces[witness].CanonicalOwner == named.Owner &&
+            if (authored[witness].SupportsPath && faces[witness].CanonicalOwner == named.Owner &&
                 ConnectedFace(addressAt(witness), faces[witness], authored[witness], axis, named, height) is { } canonical)
                 return (named.Key, canonical);
         throw Ambiguous();
@@ -51,13 +51,13 @@ internal sealed class DescentPathCandidateCapture(IPhysicsStaticEvidence provide
         return new DescentNumber(minimum) <= local && local <= new DescentNumber(maximum);
     }
 
-    PhysicsEvidenceFace? ConnectedFace(PhysicsEvidenceFace address, DescentFace witness, PhysicsEvidencePoint[]? correspondence,
+    PhysicsEvidenceFace? ConnectedFace(PhysicsEvidenceFace address, DescentFace witness, DescentAuthoredFace witnessSource,
         Vector2 axis, MovementSurfaceFeature named, DescentNumber endpointHeight)
     {
         var at = new DescentPoint(axis.X, axis.Y);
         var start = at;
-        if (correspondence is not null &&
-            !DescentAuthoredPath.TryMap(witness.Points, correspondence, at, witness.AuthoredDriftMetres, out start))
+        if (witness.AuthoredDriftMetres > 0 &&
+            !DescentAuthoredPath.TryMap(witness.Points, witnessSource.Points, at, witness.AuthoredDriftMetres, out start))
             return null;
 
         // Every mapped point is within the witness audit in XZ. Intermediate slopes have no vertical drift bound.
@@ -66,7 +66,7 @@ internal sealed class DescentPathCandidateCapture(IPhysicsStaticEvidence provide
         var minimum = new Vector3(Lower(axis.X, origin.X, reach), -float.MaxValue, Lower(axis.Y, origin.Z, reach));
         var maximum = new Vector3(-Lower(-axis.X, -origin.X, reach), float.MaxValue, -Lower(-axis.Y, -origin.Z, reach));
         var faces = new List<DescentFace>();
-        var authored = new List<PhysicsEvidencePoint[]?>();
+        var authored = new List<DescentAuthoredFace>();
         var addresses = new List<PhysicsEvidenceFace>();
         int seed = -1;
         if (_remaining == 0) PhysicsNavDescentCapture.RequireComplete(PhysicsEvidenceStatus.CapacityExceeded);
@@ -82,22 +82,22 @@ internal sealed class DescentPathCandidateCapture(IPhysicsStaticEvidence provide
         {
             if (_remaining == 0) return false;
             _remaining--;
-            if (face.Kind != PhysicsEvidenceKind.Triangle) return true;
-            if (registration.BindCapturedFeature(lease, face.Static, face.Feature, out var owner, out bool analytic) != MovementAvailability.Known)
+            if (face.Kind != PhysicsEvidenceKind.Triangle || !registration.IsAnalyticStatic(face.Static)) return true;
+            if (registration.BindCapturedFeature(lease, face.Static, face.Feature, out var owner, out _) != MovementAvailability.Known)
                 throw IdentityUnavailable();
-            if (!analytic) return true;
             var represented = PhysicsNavDescentCapture.WorldPoints(face.Kind, vertices, origin);
             if (!DescentAnalyticIdentity.TryAuthenticate(source, owner, face.Feature, represented, face.AuthoredDriftMetres,
                 out var feature, out int permutation)) throw IdentityUnavailable();
             if (SameAddress(face, address))
             {
-                if (seed >= 0 || feature.Key != witness.Key || !witness.Points.SequenceEqual(represented)) throw IdentityUnavailable();
+                if (seed >= 0 || feature.Key != witness.Key || feature.Owner != witness.CanonicalOwner ||
+                    !witnessSource.Matches(feature) || !witness.Points.SequenceEqual(represented)) throw IdentityUnavailable();
                 seed = faces.Count;
             }
             addresses.Add(face);
             faces.Add(new(feature.Key, owner, true, face.Kind, represented, default, 0, 0, feature.Owner)
                 { AuthoredDriftMetres = face.AuthoredDriftMetres });
-            authored.Add(face.AuthoredDriftMetres == 0 ? null : DescentAnalyticIdentity.CorrespondingPoints(feature, permutation));
+            authored.Add(new(feature, permutation));
             return true;
         }
     }

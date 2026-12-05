@@ -125,8 +125,10 @@ never height similarity. An unknown address or a field without provenance return
 
 `IMovementAnalyticCaptureSource` supplies the authoritative key or the complete candidate set for an installed
 owner and face address. Drifted terrain capture authenticates the represented triangle against exactly one of those
-keys, including intermediate faces acquired to certify a displaced ray's path. Exact capture uses the original
-analytic field selector and exact vertex membership.
+keys, including intermediate faces acquired to certify a displaced ray's path. The fixed analytic exclusion
+set selects handles for these supplemental lookups. An authored face's certified normal determines its
+support direction, independent of how an installed triangle orders its vertices. Exact capture uses the
+original analytic field selector and exact vertex membership.
 
 `IMovementAnalyticSupportCandidates` optionally accelerates source-topology lookup. A Known visitation must include
 every key that `AreAdjacent` could accept. It supplies candidates, never adjacency permission. Consumers still call

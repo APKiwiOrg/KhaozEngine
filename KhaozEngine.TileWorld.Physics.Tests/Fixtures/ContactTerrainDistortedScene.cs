@@ -14,6 +14,7 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
     internal static readonly MovementSupportKey Owner = new("probe-world", "authored-terrain");
     readonly MovementSurfaceFeature[] _authored;
     readonly Dictionary<MovementSupportKey, int> _leafParts = [];
+    readonly Func<Vector2, MovementSurfaceFeature, MovementSurfaceFeature>? _describe;
     readonly bool _joined;
     readonly bool _authoritative;
     readonly Func<int, int, bool>? _adjacency;
@@ -25,15 +26,17 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
 
     internal ContactTerrainDistortedScene(MovementSurfaceFeature[] authored, Vector3[] represented, float drift,
         bool joined = true, bool authoritative = false, bool originalInterfaceOnly = false, Func<int, int, bool>? adjacency = null,
-        Vector2? mismatchedAxis = null, float[]? leafDrifts = null)
+        float[]? leafDrifts = null, float? unlistedHeight = null,
+        Func<Vector2, MovementSurfaceFeature, MovementSurfaceFeature>? describe = null)
     {
         _authored = authored;
+        _describe = describe;
         _joined = joined;
         _authoritative = authoritative;
         _adjacency = adjacency;
         var builder = OrdinaryMovementRegistration.CreateBuilder(Owner.WorldId, _world,
             new(new(-8, -8, -8), new(8, 8, 8), -8, 8))
-            .WithAnalyticSupport(originalInterfaceOnly ? new OriginalSource(this, mismatchedAxis) : this);
+            .WithAnalyticSupport(originalInterfaceOnly ? new OriginalSource(this) : this);
         Dictionary<StaticHandle, float>? audits = null;
         if (leafDrifts is null)
         {
@@ -54,6 +57,12 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
                 audits.Add(handle, leafDrifts[i]);
             }
         }
+        if (unlistedHeight is { } y)
+        {
+            var mesh = new TriangleMeshShape([new(-1, y, -1), new(1, y, -1), new(0, y, 1)], [0, 1, 2]);
+            var handle = _world.AddStatic(mesh, Pose.Identity);
+            audits?.Add(handle, 0);
+        }
         OrdinaryMovementRegistration registration;
         using (var lease = ((IPhysicsQueryLeaseSource)_world).AcquireQueryReadLease()) registration = builder.Build(lease);
         _context = new(_height, _normal, _world, null, null, null, null, registration, null);
@@ -62,6 +71,8 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
 
     internal static MovementSurfaceFeature Feature(int part, Vector3 a, Vector3 b, Vector3 c) =>
         new(new("authored", 0, part), Owner, a, b, c, Vector3.UnitY);
+
+    internal MovementSurfaceFeatureKey AuthoredKey(int part) => _authored[part].Key;
 
     internal static Vector3[] Represented(MovementSurfaceFeature feature, Vector3 drift) =>
         [feature.C + drift, feature.B + drift, feature.A + drift];
@@ -84,7 +95,7 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
         {
             var candidate = _authored[i];
             if (!DescentGeometry.Contains(DescentAnalyticIdentity.AuthoredPoints(candidate), axis.X, axis.Y)) continue;
-            feature = candidate;
+            feature = _describe?.Invoke(axis, candidate) ?? candidate;
             return MovementAvailability.Known;
         }
         feature = default;
@@ -119,17 +130,12 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
 
     public void Dispose() { _context.Dispose(); _world.Dispose(); }
 
-    private sealed class OriginalSource(IMovementAnalyticSupportSource source, Vector2? mismatchedAxis) : IMovementAnalyticSupportSource
+    private sealed class OriginalSource(IMovementAnalyticSupportSource source) : IMovementAnalyticSupportSource
     {
         public bool Matches(Func<float, float, float> height, Func<float, float, Vector3>? normal, OrdinaryGroundSpace space) =>
             source.Matches(height, normal, space);
 
-        public MovementAvailability Describe(Vector2 axis, out MovementSurfaceFeature feature)
-        {
-            var status = source.Describe(axis, out feature);
-            if (axis == mismatchedAxis) feature = feature with { A = feature.A + Vector3.UnitX };
-            return status;
-        }
+        public MovementAvailability Describe(Vector2 axis, out MovementSurfaceFeature feature) => source.Describe(axis, out feature);
 
         public MovementAvailability GetFeature(MovementSurfaceFeatureKey key, out MovementSurfaceFeature feature) =>
             source.GetFeature(key, out feature);

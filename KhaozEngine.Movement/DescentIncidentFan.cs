@@ -11,7 +11,7 @@ namespace KhaozEngine.Movement;
 internal static class DescentIncidentFan
 {
     internal static int SelectEndpoint(DescentFace[] faces, DescentFaceIndex? index,
-        PhysicsEvidencePoint[]?[] authored, IMovementAnalyticSupportSource source,
+        DescentAuthoredFace[] authored, IMovementAnalyticSupportSource source,
         Vector2 axis, MovementSurfaceFeature named, DescentNumber height, List<int> incident, double drift = 0)
     {
         var at = new DescentPoint(axis.X, axis.Y);
@@ -27,12 +27,12 @@ internal static class DescentIncidentFan
             foreach (int f in candidates) Add(f);
         }
         Validate(faces, incident, source, axis, authored);
-        return FindCanonical(faces, incident, named);
+        return FindCanonical(faces, incident, named, authored);
 
         void Add(int f)
         {
-            if (!faces[f].Analytic || faces[f].Normal.Y <= 0) return;
-            var points = Points(faces, authored, f);
+            if (!authored[f].SupportsPath) return;
+            var points = authored[f].Points;
             if (DescentGeometry.Contains(points, axis.X, axis.Y) && DescentGeometry.Height(points, at).Equals(height))
                 incident.Add(f);
         }
@@ -47,13 +47,15 @@ internal static class DescentIncidentFan
         return FindCanonical(faces, incident, named);
     }
 
-    private static int FindCanonical(DescentFace[] faces, List<int> incident, MovementSurfaceFeature named)
+    private static int FindCanonical(DescentFace[] faces, List<int> incident, MovementSurfaceFeature named,
+        DescentAuthoredFace[]? authored = null)
     {
         foreach (int f in incident)
         {
             var face = faces[f];
             if (face.Key != named.Key || face.CanonicalOwner != named.Owner) continue;
-            if (DescentAnalyticIdentity.Matches(face.Points, named, face.AuthoredDriftMetres)) return f;
+            if (authored is null ? DescentAnalyticIdentity.MatchesExactly(face.Points, named) : authored[f].Matches(named))
+                return f;
             if (face.AuthoredDriftMetres > 0)
                 throw new PhysicsNavDescentEvidenceException(PhysicsNavDescentEvidenceReason.IdentityUnavailable,
                     PhysicsEvidenceStatus.Unavailable);
@@ -62,13 +64,13 @@ internal static class DescentIncidentFan
     }
 
     private static void Validate(DescentFace[] faces, List<int> incident, IMovementAnalyticSupportSource source,
-        Vector2 axis, PhysicsEvidencePoint[]?[]? authored)
+        Vector2 axis, DescentAuthoredFace[]? authored)
     {
         if (!IsCertified(faces, incident, source, new(axis.X, axis.Y), authored)) throw Refuse();
     }
 
     internal static bool IsCertified(DescentFace[] faces, List<int> incident, IMovementAnalyticSupportSource source,
-        DescentPoint axis, PhysicsEvidencePoint[]?[]? authored)
+        DescentPoint axis, DescentAuthoredFace[]? authored)
     {
         if (incident.Count == 0) return false;
         foreach (int f in incident)
@@ -107,9 +109,9 @@ internal static class DescentIncidentFan
         return count == incident.Count;
     }
 
-    internal static ReadOnlySpan<PhysicsEvidencePoint> Points(
-        DescentFace[] faces, PhysicsEvidencePoint[]?[]? authored, int index) =>
-        authored?[index] is { } points ? points : faces[index].Points;
+    private static ReadOnlySpan<PhysicsEvidencePoint> Points(
+        DescentFace[] faces, DescentAuthoredFace[]? authored, int index) =>
+        authored is null ? faces[index].Points : authored[index].Points;
 
     static bool SharedEdge(ReadOnlySpan<PhysicsEvidencePoint> a, ReadOnlySpan<PhysicsEvidencePoint> b, DescentPoint axis)
     {
@@ -213,10 +215,7 @@ internal static class DescentAnalyticIdentity
 
     private static PhysicsEvidencePoint Point(Vector3 point) => new(point.X, point.Y, point.Z);
 
-    internal static bool Matches(ReadOnlySpan<PhysicsEvidencePoint> points, MovementSurfaceFeature authored, float drift) =>
-        drift == 0 ? MatchesExactly(points, authored) : BitOperations.IsPow2(MatchingPermutations(points, authored, drift));
-
-    private static bool MatchesExactly(ReadOnlySpan<PhysicsEvidencePoint> points, MovementSurfaceFeature authored)
+    internal static bool MatchesExactly(ReadOnlySpan<PhysicsEvidencePoint> points, MovementSurfaceFeature authored)
     {
         if (points.Length != 3) return false;
         foreach (var point in points)

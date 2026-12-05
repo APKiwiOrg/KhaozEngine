@@ -15,7 +15,7 @@ public sealed class ContactTerrainAuthoredAddressTests
         var authored = ContactTerrainDistortedScene.Feature(0, -Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitZ);
         using var scene = new ContactTerrainDistortedScene([authored],
             ContactTerrainDistortedScene.Represented(authored, Vector3.Zero), 0, originalInterfaceOnly: true,
-            mismatchedAxis: mismatched ? new Vector2(-0.5f, 0) : null);
+            describe: (axis, face) => mismatched && axis == new Vector2(-0.5f, 0) ? face with { A = face.A + Vector3.UnitX } : face);
         var options = new PhysicsNavBakeOptions(-0.625f, -0.125f, -0.375f, 0.125f, 0.25f, 2, 4, 0.75f, 4, 32);
         if (mismatched)
         {
@@ -27,6 +27,19 @@ public sealed class ContactTerrainAuthoredAddressTests
         var evidence = Assert.IsType<PhysicsNavDescentEvidence>(bake.DescentEvidence);
         var binding = Assert.Single(evidence.RawBindings.ToArray());
         Assert.Equal(authored.Key, evidence.Face(binding.Face).Key);
+    }
+
+    [Fact]
+    public void DriftedEndpointMustMatchTheAuthenticatedAuthoredTriangle()
+    {
+        const float drift = 1f / 4096;
+        var authored = ContactTerrainDistortedScene.Feature(0, -Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitZ);
+        using var scene = new ContactTerrainDistortedScene([authored],
+            ContactTerrainDistortedScene.Represented(authored, Vector3.Zero), drift, authoritative: true,
+            describe: (axis, face) => axis == new Vector2(-0.5f, 0) ? face with { A = face.A + Vector3.UnitX * (drift / 2) } : face);
+        var options = new PhysicsNavBakeOptions(-0.625f, -0.125f, -0.375f, 0.125f, 0.25f, 2, 4, 0.75f, 4, 32);
+        var error = Assert.Throws<PhysicsNavDescentEvidenceException>(() => scene.Capture(options));
+        Assert.Equal(PhysicsNavDescentEvidenceReason.IdentityUnavailable, error.Reason);
     }
 
     [Theory]

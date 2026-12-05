@@ -30,6 +30,7 @@ internal static class PhysicsNavDescentCapture
         if (lease.Origin != bake.Origin) throw Refuse(PhysicsNavDescentEvidenceReason.BackendRefused);
         var options = bake.Options;
         var observed = new List<Observed>();
+        bool hasDriftedTerrain = false;
         var minimum = new Vector3(options.MinX, options.ProbeHeight - options.ProbeRange, options.MinZ) - lease.Origin;
         var maximum = new Vector3(options.MaxX, options.ProbeHeight, options.MaxZ) - lease.Origin;
         var status = provider.CaptureStaticEvidence(lease, minimum, maximum, options.MaxLayerCells, Visit);
@@ -40,13 +41,19 @@ internal static class PhysicsNavDescentCapture
         {
             if (registration.BindCapturedFeature(lease, face.Static, face.Feature, out var owner, out bool analytic) != MovementAvailability.Known)
                 throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
+            hasDriftedTerrain |= analytic && face.AuthoredDriftMetres > 0;
             var points = WorldPoints(face.Kind, vertices, lease.Origin);
             observed.Add(new(face.Static, face with { Pose = face.Pose with { Position = face.Pose.Position + lease.Origin } }, points, owner, analytic));
             return true;
         }
         var budget = new DescentCaptureIndexBudget();
         var faces = new DescentFace[observed.Count];
-        PhysicsEvidencePoint[]?[]? authored = null;
+        DescentAuthoredFace[]? authored = null;
+        if (hasDriftedTerrain)
+        {
+            budget.Reserve(faces.Length, System.Runtime.CompilerServices.Unsafe.SizeOf<DescentAuthoredFace>());
+            authored = new DescentAuthoredFace[faces.Length];
+        }
         double maximumDrift = 0;
         var owners = observed.GroupBy(o => o.Static).ToDictionary(g => g.Key, g => Digest(g));
         for (int i = 0; i < faces.Length; i++)
@@ -61,15 +68,10 @@ internal static class PhysicsNavDescentCapture
                     throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
                 key = feature.Key;
                 canonicalOwner = feature.Owner;
-                if (input.Address.AuthoredDriftMetres > 0)
+                if (authored is not null)
                 {
-                    if (authored is null)
-                    {
-                        budget.Reserve(faces.Length, IntPtr.Size);
-                        authored = new PhysicsEvidencePoint[faces.Length][];
-                    }
                     budget.Reserve(3, 24);
-                    authored[i] = DescentAnalyticIdentity.CorrespondingPoints(feature, correspondence);
+                    authored[i] = new(feature, correspondence);
                     maximumDrift = Math.Max(maximumDrift, input.Address.AuthoredDriftMetres);
                 }
             }

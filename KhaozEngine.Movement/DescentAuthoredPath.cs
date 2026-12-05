@@ -10,7 +10,7 @@ internal static class DescentAuthoredPath
 {
     private readonly record struct PathFace(int Index, DescentNumber Start, DescentNumber End);
 
-    internal static bool Reaches(DescentFace[] faces, PhysicsEvidencePoint[]?[] authored, IMovementAnalyticSupportSource source,
+    internal static bool Reaches(DescentFace[] faces, DescentAuthoredFace[] authored, IMovementAnalyticSupportSource source,
         DescentPoint start, DescentPoint axis, int witness, int canonical)
     {
         var origin = faces[witness];
@@ -21,8 +21,8 @@ internal static class DescentAuthoredPath
         for (int index = 0; index < faces.Length; index++)
         {
             var face = faces[index];
-            if (!face.Analytic || face.Normal.Y <= 0 || face.CanonicalOwner != origin.CanonicalOwner ||
-                !TryClip(DescentIncidentFan.Points(faces, authored, index), start, axis, out var enter, out var exit)) continue;
+            if (!authored[index].SupportsPath || face.CanonicalOwner != origin.CanonicalOwner ||
+                !TryClip(authored[index].Points, start, axis, out var enter, out var exit)) continue;
             if (index == witness) seed = intervals.Count;
             intervals.Add(new(index, enter, exit));
             times.Add(enter);
@@ -45,7 +45,7 @@ internal static class DescentAuthoredPath
             for (int i = 0; i < intervals.Count; i++)
                 if (reached[i] && intervals[i].End >= t)
                 {
-                    height = DescentGeometry.Height(DescentIncidentFan.Points(faces, authored, intervals[i].Index), point);
+                    height = DescentGeometry.Height(authored[intervals[i].Index].Points, point);
                     break;
                 }
             if (height is not { } expected) return false;
@@ -55,7 +55,7 @@ internal static class DescentAuthoredPath
             {
                 var interval = intervals[i];
                 bool present = interval.Start <= t && interval.End >= t &&
-                    DescentGeometry.Height(DescentIncidentFan.Points(faces, authored, interval.Index), point).Equals(expected);
+                    DescentGeometry.Height(authored[interval.Index].Points, point).Equals(expected);
                 if (reached[i] && interval.End >= t && !present) return false;
                 reached[i] = present;
                 if (present) fan.Add(interval.Index);

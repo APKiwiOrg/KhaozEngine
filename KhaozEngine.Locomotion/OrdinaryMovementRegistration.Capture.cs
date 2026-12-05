@@ -4,11 +4,13 @@ namespace KhaozEngine.Locomotion;
 
 public sealed partial class OrdinaryMovementRegistration
 {
+    internal bool IsAnalyticStatic(StaticHandle handle) => _exclusions.Contains(handle);
+
     internal MovementAvailability BindCapturedFeature(IPhysicsQueryLease lease, StaticHandle handle, int feature,
         out MovementSupportKey owner, out bool analytic)
     {
         owner = default;
-        analytic = _exclusions.Contains(handle);
+        analytic = IsAnalyticStatic(handle);
         var status = Authenticate(lease);
         if (status != MovementAvailability.Known) return status;
         if (!_entries.TryGetValue(handle, out var entries)) return MovementAvailability.Unresolved;

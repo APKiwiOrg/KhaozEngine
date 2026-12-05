@@ -30,6 +30,7 @@ public partial class SupportFootprintTests
         {
             var basis = InstalledPoseOracle.JoltRepresented(pose.Orientation);
             Pose centre = SupportFootprintSourceFixture.PrimitiveCentre(shape, pose, basis);
+            // Real Jolt bounds certify this tilt below the cell bound, so inflate the placement to reach capacity refusal.
             float enclosure = shape.Radius + shape.Length * 0.5f;
             var bounds = new PhysicsAabb(centre.Position - new Vector3(enclosure), centre.Position + new Vector3(enclosure));
             Assert.True(bounds.Upper.Y < 1.75f);

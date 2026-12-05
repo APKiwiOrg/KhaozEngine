@@ -1,8 +1,9 @@
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using System.Reflection;
 using KhaozEngine.Locomotion;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
 
@@ -129,7 +130,7 @@ public class MovementMediumFactTests
 
     sealed class Scene : IDisposable
     {
-        readonly BepuPhysicsWorld world = new(Vector3.Zero);
+        readonly IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         readonly KhaozEngine.Physics.IPhysicsWorldQueryView view;
         public EnvironmentAcquisitionFixture Environment { get; }
         public MovementQueryLease Lease { get; }

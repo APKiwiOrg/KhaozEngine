@@ -61,7 +61,7 @@ public class SupportNeighborhoodTests
         Assert.InRange(Radius - inside, 2e-7, 2.2e-7);
         // The rim touches the nosing edge (riser, 0.5) from above.
         Pose pose = Lowest(axis, 0.5 + Math.Sqrt(Radius * Radius - inside * inside), 0);
-        using var view = stairs.World.CreateQueryViewExcludingStatics([]);
+        using var view = stairs.Physics.CreateQueryViewExcludingStatics([]);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         Query query = Query.Run(view, lease, pose);
 
@@ -118,7 +118,7 @@ public class SupportNeighborhoodTests
         // The probe sits in the valley, tangent to both planes: radius above the floor, radius from the ramp.
         double a = angle, meet = sink / Math.Tan(a);
         Pose pose = Lowest(meet - Radius * Math.Tan(a / 2), Radius, 0);
-        using var view = scene.World.CreateQueryViewExcludingStatics([]);
+        using var view = scene.Physics.CreateQueryViewExcludingStatics([]);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         Query query = Query.Run(view, lease, pose);
 
@@ -306,8 +306,8 @@ public class SupportNeighborhoodTests
             scene.Lease));
 
         // A lease from another owner is refused before anything is written.
-        using var foreignWorld = new BepuPhysicsWorld(Vector3.Zero);
-        using IPhysicsQueryLease foreign = foreignWorld.AcquireQueryReadLease();
+        using var foreignWorld = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using IPhysicsQueryLease foreign = ((IPhysicsQueryLeaseSource)foreignWorld).AcquireQueryReadLease();
         SupportElement[] elements = ElementSentinels(4), original = (SupportElement[])elements.Clone();
         Assert.ThrowsAny<ArgumentException>(() => selected.QuerySupportNeighborhood(foreign, Probe, pose, Band,
             elements, JoinSentinels(4)));
@@ -350,7 +350,7 @@ public class SupportNeighborhoodTests
         int poses = 0;
         for (int solid = 0; solid < 50; solid++)
         {
-            using var scene = new Scene();
+            using var scene = solid % 2 == 0 ? new Scene() : Scene.BepuControl();
             Quaternion rotation = Quaternion.Normalize(new Quaternion(Signed(random), Signed(random), Signed(random),
                 Signed(random)));
             var position = new Vector3(Signed(random), Signed(random), Signed(random));
@@ -371,7 +371,7 @@ public class SupportNeighborhoodTests
                     points[i] = new Vector3((float)direction.X, (float)direction.Y, (float)direction.Z) * scale;
                 }
                 StaticHandle hull = scene.World.AddStatic(new ConvexHullShape(points), new Pose(position, rotation));
-                faces = SupportNeighborhoodOracle.InstalledHull(scene.World, hull);
+                faces = SupportNeighborhoodOracle.InstalledHull((BepuPhysicsWorld)scene.World, hull);
             }
             for (int sample = 0; sample < 10; sample++, poses++)
             {
@@ -404,7 +404,7 @@ public class SupportNeighborhoodTests
     static Query RidgeQuery(FootSupportScene ridge, float x)
     {
         // The probe's lowest point is one radius straight above the ridge line, which both tops reach at an edge.
-        using IPhysicsWorldQueryView view = ridge.World.CreateQueryViewExcludingStatics([]);
+        using IPhysicsWorldQueryView view = ridge.Physics.CreateQueryViewExcludingStatics([]);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         Query query = Query.Run(view, lease, Lowest(x, 0.5 + Math.Sqrt(Radius * Radius - (double)x * x), 0));
         Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
@@ -445,7 +445,7 @@ public class SupportNeighborhoodTests
         using FootSupportScene scene = new FootSupportScene(SceneVariant.Box)
             .Flat("floor", -2, 0, -2, 2, 0)
             .Slab("slab", down * (halfLength - shift), -angle, halfLength, 2);
-        using IPhysicsWorldQueryView view = scene.World.CreateQueryViewExcludingStatics([]);
+        using IPhysicsWorldQueryView view = scene.Physics.CreateQueryViewExcludingStatics([]);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)view).AcquireQueryReadLease();
         double a = angle;
         Query query = Query.Run(view, lease, Lowest(Radius * Math.Sin(a), Radius * Math.Cos(a), 0));
@@ -575,8 +575,11 @@ public class SupportNeighborhoodTests
     {
         readonly List<IPhysicsWorldQueryView> _views = [];
         IPhysicsQueryLease? _lease;
-        internal BepuPhysicsWorld World { get; } = new(Vector3.Zero);
-        internal IPhysicsQueryLease Lease => _lease ??= World.AcquireQueryReadLease();
+        internal IPhysicsWorld World { get; }
+        internal Scene(IPhysicsWorld? world = null) => World = world ?? PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        internal static Scene BepuControl() => new(new BepuPhysicsWorld(Vector3.Zero));
+
+        internal IPhysicsQueryLease Lease => _lease ??= ((IPhysicsQueryLeaseSource)World).AcquireQueryReadLease();
         internal IPhysicsSupportNeighborhood Capability(IPhysicsWorld world) =>
             Assert.IsAssignableFrom<IPhysicsSupportNeighborhood>(world);
         /// <summary>A view excluding <paramref name="excluded"/>, released after the scene's lease.</summary>

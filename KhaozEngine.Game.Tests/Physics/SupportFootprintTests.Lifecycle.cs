@@ -3,7 +3,6 @@ using System.Linq;
 using System.Numerics;
 using System.Threading;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -13,13 +12,13 @@ public partial class SupportFootprintTests
     [Fact]
     public void RemovedAndReusedBackendStorageCannotReviveOldGeometry()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var removed = world.AddStatic(new TriangleMeshShape([new(-2, 0, -2), new(2, 0, -2), new(0, 0, 2)], [0, 1, 2]), Pose.Identity);
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
         var capability = Capability(world);
         SupportFootprintResult first;
-        using (var lease = world.AcquireQueryReadLease())
+        using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
         {
             first = capability.QuerySupportFootprint(lease, Request(), members, joins);
             Assert.Equal(CapsuleFeatureStatus.Complete, first.Status);
@@ -29,7 +28,7 @@ public partial class SupportFootprintTests
         world.RemoveStatic(removed);
         var replacement = world.AddStatic(new BoxShape(new(2, 1, 2)), Pose.At(new(0, -0.875f, 0)));
         using var selected = world.CreateQueryViewExcludingStatics([replacement]);
-        using var next = world.AcquireQueryReadLease();
+        using var next = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         Assert.True(next.GeometryGeneration > first.GeometryGeneration);
         Assert.Throws<InvalidOperationException>(() => capability.AssertFootprintCurrent(first, next));
         var second = capability.QuerySupportFootprint(next, Request(), members, joins);
@@ -44,9 +43,9 @@ public partial class SupportFootprintTests
     [Fact]
     public void WrongThreadAndDisposedViewRefuseCurrentChecksBeforeBackendWork()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
-        using var lease = world.AcquireQueryReadLease();
+        using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         var capability = Capability(view);
         var result = capability.QuerySupportFootprint(lease, Request(), [], []);
         Exception? error = null;
@@ -60,7 +59,7 @@ public partial class SupportFootprintTests
         Assert.IsAssignableFrom<InvalidOperationException>(error);
         lease.Dispose();
         view.Dispose();
-        using var next = world.AcquireQueryReadLease();
+        using var next = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         Assert.Throws<ObjectDisposedException>(() => capability.AssertFootprintCurrent(result, next));
         var foreign = new ForeignFootprintLease();
         Assert.Throws<ArgumentException>(() => capability.AssertFootprintCurrent(result, foreign));

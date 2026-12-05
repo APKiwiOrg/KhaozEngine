@@ -84,13 +84,13 @@ public class RuntimeStaticRegistrationTests
     {
         using var scene = new OrdinaryContactScene();
         OrdinaryMovementRegistration other;
-        using (var read = scene.Physics.AcquireQueryReadLease())
+        using (var read = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease())
             other = OrdinaryMovementRegistration.CreateBuilder("world", scene.Physics, scene.Registration.Extent).Build(read);
         scene.Registration.ApplyRuntimeStatics([Wall()]);
         scene.Physics.Step(1f / 30);
         scene.Physics.Rebase(new(8, 0, -16));
         scene.Registration.ApplyRuntimeStatics([Wall()]);
-        using var later = scene.Physics.AcquireQueryReadLease();
+        using var later = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
         Assert.Equal(MovementAvailability.Known, scene.Registration.Authenticate(later));
         Assert.Equal(MovementAvailability.Unresolved, other.Authenticate(later));
     }
@@ -108,11 +108,11 @@ public class RuntimeStaticRegistrationTests
             [RuntimeStaticChange.Remove(Owner("absent"))], [Wall(3, "baked")], [Wall(3, "analytic-ground")],
             [RuntimeStaticChange.Set(new("wrong", "wall"), new SphereShape(1), Pose.Identity)],
             [Wall(), RuntimeStaticChange.Set(Owner("outside"), new BoxShape(Vector3.One), Pose.At(new(20, 0, 0)))]];
-        long revision = scene.Physics.StaticGeometryGeneration;
+        long revision = ((IPhysicsStaticGeometrySource)scene.Physics).StaticGeometryGeneration;
         foreach (var changes in invalid)
         {
             Assert.Throws<ArgumentException>(() => scene.Registration.ApplyRuntimeStatics(changes));
-            Assert.Equal(revision, scene.Physics.StaticGeometryGeneration);
+            Assert.Equal(revision, ((IPhysicsStaticGeometrySource)scene.Physics).StaticGeometryGeneration);
             using var known = scene.Acquire();
         }
         Assert.Throws<ArgumentException>(() => RuntimeStaticChange.Remove(default));

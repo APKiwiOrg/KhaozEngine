@@ -67,7 +67,7 @@ public class ContactCompositionTests
         Assert.Equal(before, ordinaryContinuation.State.State.JumpBufferRemaining);
         using var dryGeometry = FootSupportScenes.Floor(SceneVariant.Box);
         MoveState dryTick = ContactController.Step(ordinarySettled.State.State, Vector2.UnitX, 1, false, false,
-            0.125f, static (_, _) => -1000, tuning, null, dryGeometry.World, null, null);
+            0.125f, static (_, _) => -1000, tuning, null, dryGeometry.Physics, null, null);
         var ordinaryTick = ExplicitCharacterMovement.StepTowards(ordinarySettled.State, Vector2.UnitX, false,
             0.125f, tuning, Dry, scene.Lease, ordinary);
         var ordinaryCamera = ExplicitCharacterMovement.Step(ordinarySettled.State, new(new(1, 0), false, 0),

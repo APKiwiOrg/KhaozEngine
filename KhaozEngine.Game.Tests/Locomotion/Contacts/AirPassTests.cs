@@ -35,11 +35,11 @@ public class AirPassTests
 
         internal AirStepResult Step(Vector3 feet, Vector2 velocity, float verticalVelocity) =>
             AirPass.Step(feet, velocity, verticalVelocity, Dt, Gravity, Tuning, Settings, Tuning.MaxSlopeRadians,
-                DryQueries.For(height, normal, scene?.World, scene is null ? null : scene.Lease, Tuning));
+                DryQueries.For(height, normal, scene?.Physics, scene is null ? null : scene.Lease, Tuning));
 
         internal GroundStepResult Rest(Vector3 feet) =>
             GroundCore.Step(feet, Vector2.Zero, Dt, Tuning, Settings,
-                DryQueries.For(height, normal, scene?.World, scene is null ? null : scene.Lease, Tuning));
+                DryQueries.For(height, normal, scene?.Physics, scene is null ? null : scene.Lease, Tuning));
 
         // Steps until the body lands or slides, at most limit ticks, carrying the feet and vertical speed.
         internal List<AirStepResult> Run(Vector3 feet, Vector2 velocity, float verticalVelocity, int limit)

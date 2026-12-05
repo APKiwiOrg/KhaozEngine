@@ -8,7 +8,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -89,7 +88,7 @@ public class GroundNavigationBakeRoundTripTests
     {
         MoveTuning tuning = Tuning with { WalkSpeed = 2f, RunSpeed = 5f };
         var options = new PhysicsNavBakeOptions(-3.25f, -2.75f, 3.25f, 2.75f, 0.5f, 5f, 6f, 0.8f, 256, 1024);
-        using BepuPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
+        using IPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
         world.AddStatic(new BoxShape(new Vector3(0.1f, 1f, 1f)), Pose.At(new Vector3(0f, 1f, 0f)));
         var context = new GroundMoveContext((_, _) => 0f, physics: world);
         NavBakeProfile[] profiles = [new("npc", tuning, default)];
@@ -121,7 +120,7 @@ public class GroundNavigationBakeRoundTripTests
     [Fact]
     public void CreateRefusesADisposedCaptureAndAnOversizedSurfaceCap()
     {
-        using BepuPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
+        using IPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
         var context = new GroundMoveContext((_, _) => 0f, physics: world);
         NavBakeProfile[] profiles = [new("player", Tuning, default)];
         PhysicsNavBake disposed = PhysicsNavBake.Capture(context, Options, _ => 0u);
@@ -142,7 +141,7 @@ public class GroundNavigationBakeRoundTripTests
         NavBakeSources sources = Sources();
         List<NavBakeProfile> profiles = [.. fixture.Profiles];
         GroundNavigationBake bake;
-        using (BepuPhysicsWorld world = fixture.World())
+        using (IPhysicsWorld world = fixture.World())
         using (PhysicsNavBake capture = PhysicsNavBake.Capture(new GroundMoveContext((_, _) => 0f, physics: world),
             fixture.Options, fixture.Classify))
             bake = GroundNavigationBake.Create(capture, sources, profiles);
@@ -210,7 +209,7 @@ public class GroundNavigationBakeRoundTripTests
     {
         BakeFixture fixture = Fixture("channel");
         PhysicsNavBakeOptions dry = fixture.Options with { SampleWater = false };
-        using BepuPhysicsWorld world = fixture.World();
+        using IPhysicsWorld world = fixture.World();
         using PhysicsNavBake capture = PhysicsNavBake.Capture(
             new GroundMoveContext(fixture.Ground!, physics: world, medium: fixture.Medium), dry, fixture.Classify);
 
@@ -250,7 +249,7 @@ public class GroundNavigationBakeRoundTripTests
         Assert.NotNull(loaded.GetProfile("wide"));
     }
 
-    internal sealed record BakeFixture(Func<BepuPhysicsWorld> World, PhysicsNavBakeOptions Options,
+    internal sealed record BakeFixture(Func<IPhysicsWorld> World, PhysicsNavBakeOptions Options,
         NavAreaClassifier Classify, NavBakeProfile[] Profiles, Func<float, float, float, MovementMedium>? Medium = null,
         Func<float, float, float>? Ground = null);
 
@@ -273,7 +272,7 @@ public class GroundNavigationBakeRoundTripTests
             [new("wet", Tuning, new NavAreaFilter(0x02u, 0u)), new("dry", Tuning, new NavAreaFilter(0u, 0x02u))]),
         "rebased" => new(() =>
             {
-                BepuPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
+                IPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
                 world.Rebase(new Vector3(100f, 5f, -40f));
                 return world;
             },
@@ -317,7 +316,7 @@ public class GroundNavigationBakeRoundTripTests
     internal static Baked Bake(string name)
     {
         BakeFixture fixture = Fixture(name);
-        using BepuPhysicsWorld world = fixture.World();
+        using IPhysicsWorld world = fixture.World();
         using PhysicsNavBake capture = PhysicsNavBake.Capture(
             new GroundMoveContext(fixture.Ground ?? ((_, _) => 0f), physics: world, medium: fixture.Medium),
             fixture.Options, fixture.Classify);
@@ -348,9 +347,9 @@ public class GroundNavigationBakeRoundTripTests
         ((int)BitConverter.ToUInt32(file, 8), BitConverter.ToUInt64(file, 12));
 
     // The two decks and optional fence of PhysicsNavProfileTests.CandidateStairLinksRequireTheSamePhysicalProof.
-    private static BepuPhysicsWorld StairWorld(bool fence)
+    private static IPhysicsWorld StairWorld(bool fence)
     {
-        BepuPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
+        IPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
         world.AddStatic(new BoxShape(new Vector3(2f, 0.05f, 2f)), Pose.At(new Vector3(-2f, 0.05f, 0f)));
         world.AddStatic(new BoxShape(new Vector3(2f, 0.025f, 2f)), Pose.At(new Vector3(2f, 0.275f, 0f)));
         if (fence)
@@ -358,7 +357,7 @@ public class GroundNavigationBakeRoundTripTests
         return world;
     }
 
-    private static BepuPhysicsWorld With(BepuPhysicsWorld world, Vector3 extents, Vector3 centre)
+    private static IPhysicsWorld With(IPhysicsWorld world, Vector3 extents, Vector3 centre)
     {
         world.AddStatic(new BoxShape(extents), Pose.At(centre));
         return world;

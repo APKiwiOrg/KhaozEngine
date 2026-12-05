@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -17,7 +16,7 @@ public class CapsuleContactCoverageTests
     [Fact]
     public void RadiusOneCapsuleInEmptySpaceHasAnExactEmptyCertificate()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Captured result = Query(world, new CapsuleShape(1f, 2f), Pose.Identity, capacity: 0);
         Complete(result);
         Assert.Equal(0, result.Written);
@@ -29,7 +28,7 @@ public class CapsuleContactCoverageTests
     [Fact]
     public void RadiusOneCapsuleWithACandidateStillExceedsTheExistingErrorBudget()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Wall, Pose.Identity);
         Captured result = Query(world, new CapsuleShape(1f, 2f), Pose.Identity);
         Assert.False(result.Complete);
@@ -42,7 +41,7 @@ public class CapsuleContactCoverageTests
     [Fact]
     public void ADeepBedContactCannotHideAShallowerSideWall()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle bed = world.AddStatic(Floor, Pose.At(new Vector3(0f, 0.05f, 0f)));
         StaticHandle wall = world.AddStatic(Wall, Pose.At(new Vector3(0.3f, 1f, 0f)));
         Captured result = Query(world, Capsule, AtBed);
@@ -56,7 +55,7 @@ public class CapsuleContactCoverageTests
     [Fact]
     public void LowCeilingAndPostBothConstrainTheCapsule()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Floor, Pose.At(new Vector3(0f, 1.65f, 0f)));
         world.AddStatic(Wall, Pose.At(new Vector3(0.35f, 1f, 0f)));
         Captured result = Query(world, Capsule, AtBed);
@@ -99,7 +98,7 @@ public class CapsuleContactCoverageTests
     [InlineData(1.0045f, false)]
     public void RequestedSeparationMarginIncludesNearContactButNotDistantGeometry(float centreX, bool included)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(new BoxShape(new Vector3(0.5f, 2f, 2f)), Pose.At(new Vector3(centreX, 1f, 0f)));
         Captured result = Query(world, new CapsuleShape(0.5f, 1f), Pose.At(new Vector3(0f, 1f, 0f)));
         Complete(result);
@@ -114,7 +113,7 @@ public class CapsuleContactCoverageTests
     [Fact]
     public void CompoundChildrenRetainBothOwnersOfDistinctConstraints()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var compound = new CompoundShape(new[]
         {
             new CompoundChild(Floor, Pose.At(new Vector3(0f, 0.05f, 0f))),
@@ -131,7 +130,7 @@ public class CapsuleContactCoverageTests
     [Fact]
     public void CompoundChildSelectionIncludesThePositiveSeparationMargin()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var compound = new CompoundShape(new[]
         {
             new CompoundChild(new BoxShape(new Vector3(0.1f, 2f, 4f)),
@@ -161,7 +160,7 @@ public class CapsuleContactCoverageTests
     [Fact]
     public void RestrictedViewsExcludeContactsBeforeCompletenessIsReported()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle bed = world.AddStatic(Floor, Pose.At(new Vector3(0f, 0.05f, 0f)));
         StaticHandle wall = world.AddStatic(Wall, Pose.At(new Vector3(0.3f, 1f, 0f)));
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics(new[] { bed });
@@ -175,7 +174,7 @@ public class CapsuleContactCoverageTests
     [Fact]
     public void MobilityFiltersPreserveDynamicAndStaticProvenance()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle solid = world.AddStatic(Wall, Pose.At(new Vector3(0.3f, 1f, 0f)));
         DynamicBodyHandle moving = world.AddDynamic(Wall, Pose.At(new Vector3(-0.3f, 1f, 0f)),
             new DynamicBodyDescription(1f));
@@ -194,7 +193,7 @@ public class CapsuleContactCoverageTests
     [Fact]
     public void AContactQueryInsideTheReadLeaseDoesNotMutateTheWorld()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Wall, Pose.At(new Vector3(0.3f, 1f, 0f)));
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         long generation = lease.GeometryGeneration;
@@ -210,7 +209,7 @@ public class CapsuleContactCoverageTests
     [Fact]
     public void ConvexHullFaceMatchesItsAnalyticWallPlane()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Vector3[] vertices =
         [
             new(-0.1f, -2f, -4f), new(0.1f, -2f, -4f), new(-0.1f, 2f, -4f), new(0.1f, 2f, -4f),
@@ -226,7 +225,7 @@ public class CapsuleContactCoverageTests
     [Fact]
     public void FlatMeshSeamDoesNotInventALateralObstacle()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Vector3[] vertices = [new(-4f, 0f, -4f), new(-4f, 0f, 4f), new(4f, 0f, 4f), new(4f, 0f, -4f)];
         // Direct physics meshes use Bepu's clockwise front, the same reversal TerrainChunkCollision applies.
         world.AddStatic(new TriangleMeshShape(vertices, [0, 2, 1, 0, 3, 2]), Pose.Identity);
@@ -242,7 +241,7 @@ public class CapsuleContactCoverageTests
     [Fact]
     public void UnsupportedLayerMaskCannotSilentlyClaimCompleteFiltering()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Assert.Throws<NotSupportedException>(() =>
             Query(world, Capsule, AtBed, filter: new QueryFilter(QueryMobility.All, 1u)));
     }
@@ -252,7 +251,7 @@ public class CapsuleContactCoverageTests
     [InlineData(640f)]
     public void BoxSeparationStaysWithinTheBudgetAtBothVerticalQueryEdges(float y)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Wall, Pose.At(new Vector3(0.3f, y, 0f)));
         Captured result = Query(world, Capsule, Pose.At(new Vector3(0f, y, 0f)));
         Complete(result);
@@ -265,7 +264,7 @@ public class CapsuleContactCoverageTests
     [InlineData(0.602f, 0.002f)]
     public void CapsulePairMatchesAnalyticSeparation(float x, float separation)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Capsule, Pose.At(new Vector3(x, 1f, 0f)));
         Captured result = Query(world, Capsule, Pose.At(new Vector3(0f, 1f, 0f)));
         Complete(result);
@@ -276,7 +275,7 @@ public class CapsuleContactCoverageTests
     [Fact]
     public void ExcessiveCoordinateErrorRefusesWithoutTouchingDestination()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Captured result = Query(world, Capsule, Pose.At(new Vector3(100000f, 1f, 0f)));
         Assert.False(result.Complete);
         Assert.Equal(0, result.Written);
@@ -286,7 +285,7 @@ public class CapsuleContactCoverageTests
     [Fact]
     public void MeshBeyondTheSmoothingLimitRefusesWithoutAPrefix()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Vector3[] vertices = [new(-1f, 0f, -1f), new(1f, 0f, 1f), new(-1f, 0f, 1f)];
         var indices = new int[1025 * 3];
         for (int i = 0; i < 1025; i++)
@@ -302,9 +301,9 @@ public class CapsuleContactCoverageTests
         Assert.True(result.DestinationUntouched);
     }
 
-    static BepuPhysicsWorld Corner(bool reverse)
+    static IPhysicsWorld Corner(bool reverse)
     {
-        var world = new BepuPhysicsWorld(Vector3.Zero);
+        var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var x = new BoxShape(new Vector3(0.01f, 2f, 2f));
         var z = new BoxShape(new Vector3(2f, 2f, 0.01f));
         if (reverse)

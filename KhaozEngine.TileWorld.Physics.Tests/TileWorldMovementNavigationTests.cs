@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -5,7 +6,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -299,7 +299,7 @@ public class TileWorldMovementNavigationTests(ITestOutputHelper output)
             """, "movement-bridge-tests");
         private readonly TileColliderRegistration _registration;
         private readonly IPhysicsWorldQueryView _movementQueries;
-        public BepuPhysicsWorld World { get; } = new();
+        public IPhysicsWorld World { get; } = PhysicsBackendWorlds.CreateDefault();
         public TileWorldColliders Colliders { get; }
         public GroundMoveContext Context { get; }
 

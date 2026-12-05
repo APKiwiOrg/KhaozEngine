@@ -2,7 +2,6 @@ using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -332,7 +331,7 @@ public class ConstraintTests
     {
         static (Vector3 pos, Quaternion orient) Run()
         {
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             var pivot = new Vector3(0f, 5f, 0f);
             // A hinge pendulum plus a distance-jointed second body: two live constraints and a kinematic anchor
             // each, exercising the full constraint solve path in the determinism fingerprint.
@@ -731,7 +730,7 @@ public class ConstraintTests
     {
         static (Vector3 pos, Quaternion orient) Run()
         {
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             var pivot = new Vector3(0f, 5f, 0f);
             var arm = world.AddDynamic(SmallBox, Pose.At(pivot + new Vector3(1.5f, 0f, 0f)),
                 new DynamicBodyDescription(1f) { SleepThreshold = 0f });

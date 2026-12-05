@@ -202,7 +202,7 @@ public class DynamicBodyTests
     {
         static (Vector3 pos, Quaternion orient, Vector3 lin) Run()
         {
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             AddGround(world);
             // Off-centre spin so orientation actually evolves (a symmetric drop would hide orientation drift).
             var box = new BoxShape(new Vector3(0.4f, 0.6f, 0.5f));
@@ -237,7 +237,7 @@ public class DynamicBodyTests
     [Fact]
     public void RemoveDynamic_MidFlight_IsSafe_AndStopsAffectingTheWorld()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddGround(world);
         var box = new BoxShape(new Vector3(0.5f, 0.5f, 0.5f));
         DynamicBodyHandle h = world.AddDynamic(box, Pose.At(new Vector3(0f, 5f, 0f)), DynamicBodyDescription.WithMass(1f));
@@ -258,7 +258,7 @@ public class DynamicBodyTests
     [Fact]
     public void SettledBody_ReachesSleep()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddGround(world);
         var box = new BoxShape(new Vector3(0.5f, 0.5f, 0.5f));
         DynamicBodyHandle h = world.AddDynamic(box, Pose.At(new Vector3(0f, 1.2f, 0f)), DynamicBodyDescription.WithMass(1f));

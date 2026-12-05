@@ -3,7 +3,6 @@ using System.Numerics;
 using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using KhaozEngine.Tests.Physics;
 using Xunit;
@@ -15,7 +14,7 @@ public sealed class ContactLifetimeTests
     [Fact]
     public void PreparedWitnessIsImmutableAndReusedAcrossFreshPins()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         string[] resources = ["a", "b"];
         var environment = new EnvironmentAcquisitionFixture(view) { Resources = resources };
@@ -37,7 +36,7 @@ public sealed class ContactLifetimeTests
     [InlineData(true)]
     public void DisposedTokensStayExpiredAfterReacquisition(bool throwingDisposal)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);
         var environment = new EnvironmentAcquisitionFixture(view) { ContactSupportEnabled = true };
         var old = Assert.IsType<MovementQueryLease>(environment.Acquire().Lease);

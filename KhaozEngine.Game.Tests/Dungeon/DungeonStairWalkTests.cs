@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Dungeon;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Dungeon
@@ -50,7 +50,7 @@ namespace KhaozEngine.Tests.Dungeon
 
             DungeonStampResult stamp = DungeonStamp.Build(layout, kit, plot);
 
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             foreach ((PhysicsShape shape, Pose pose) in stamp.Statics)
             {
                 world.AddStatic(shape, pose);
@@ -130,7 +130,7 @@ namespace KhaozEngine.Tests.Dungeon
 
             DungeonStampResult stamp = DungeonStamp.Build(layout, kit, plot);
 
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             foreach ((PhysicsShape shape, Pose pose) in stamp.Statics)
             {
                 world.AddStatic(shape, pose);
@@ -214,7 +214,7 @@ namespace KhaozEngine.Tests.Dungeon
 
             DungeonStampResult stamp = DungeonStamp.Build(layout, kit, plot);
 
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             foreach ((PhysicsShape shape, Pose pose) in stamp.Statics)
             {
                 world.AddStatic(shape, pose);

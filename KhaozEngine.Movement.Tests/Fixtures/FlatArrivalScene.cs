@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 
 namespace KhaozEngine.Tests.Movement.Fixtures;
 
@@ -31,7 +31,7 @@ internal sealed class FlatArrivalScene : IDisposable, IMovementFlatAnalyticSuppo
         Func<float, float, Vector2>? clampXz = null, float? slope = null,
         float? minimumNormalY = null, Vector2? heightBounds = null, IPhysicsWorld? world = null)
     {
-        World = world ?? new BepuPhysicsWorld(Vector3.Zero);
+        World = world ?? PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         _slope = slope;
         _minimumNormalY = minimumNormalY;
         _heightBounds = heightBounds;

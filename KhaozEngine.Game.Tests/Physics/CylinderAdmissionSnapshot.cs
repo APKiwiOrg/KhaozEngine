@@ -39,22 +39,22 @@ internal static class CylinderAdmissionSnapshot
     {
         var (scene, _, _) = ContactFollowupScenes.Log(capsule, 0.3f, false);
         using (scene)
-        using (var lease = scene.World.AcquireQueryReadLease())
+        using (var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease())
         {
             var query = new FootSupportQuery(new(x, 0), 0.6f, 0.2f, 0.4f, 0.4f,
                 ContactFollowupTraversalTests.CosMaxSlope);
             var request = FootSupport.DescribeFootprint(query);
             var sample = SupportFootprintEquivalence.AssertMatchesReference(() =>
-                FootSupport.Find(null, scene.World, lease, query));
-            var result = SupportFootprintEquivalence.AssertMatchesReference(scene.World, lease, request);
+                FootSupport.Find(null, scene.Physics, lease, query));
+            var result = SupportFootprintEquivalence.AssertMatchesReference((IPhysicsSupportFootprint)scene.Physics, lease, request);
             var members = new SupportFootprintMember[256];
             var joins = new ulong[1024];
-            result = scene.World.QuerySupportFootprint(lease, request, members, joins);
-            Assert.Same(scene.World, result.QueryWorld);
+            result = ((IPhysicsSupportFootprint)scene.Physics).QuerySupportFootprint(lease, request, members, joins);
+            Assert.Same(scene.Physics, result.QueryWorld);
             Assert.Same(lease.SourceWorld, result.SourceWorld);
             Assert.Same(lease, result.Lease);
             long warmBytes = AllocationMeasurement.Measure(nameof(CylinderAdmissionSnapshot), () =>
-                FootSupport.Find(null, scene.World, lease, query));
+                FootSupport.Find(null, scene.Physics, lease, query));
             Assert.Equal(0, warmBytes);
             var options = new JsonSerializerOptions { IncludeFields = true };
             options.Converters.Add(new FloatBits());

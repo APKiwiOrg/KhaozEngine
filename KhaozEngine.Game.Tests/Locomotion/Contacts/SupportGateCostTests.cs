@@ -415,10 +415,10 @@ public class SupportGateCostTests(ITestOutputHelper output) : IDisposable
             // The probes start above the slab and stop on its top inside the band.
             (new(new(1, 0), 1.9f, 0.2f, 0.4f, 0.4f, cosine), SupportStatus.Walkable, 2.02f),
         ];
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
         foreach (var (query, status, height) in cases)
         {
-            SupportSample candidate = FootSupport.Find(null, null, scene.World, lease, query);
+            SupportSample candidate = FootSupport.Find(null, null, scene.Physics, lease, query);
             FootprintOracleSupport oracle = SupportGateCostScenes.Expected(scene, row, query, guarded: true);
             Assert.Equal(status, candidate.Status);
             Assert.Equal(status, oracle.Status);
@@ -443,8 +443,8 @@ public class SupportGateCostTests(ITestOutputHelper output) : IDisposable
         Assert.All(scene.Faces.Where(face => face.Static == plate), face => Assert.Equal(front, face.Normal.Y > 0));
         // The probes start at 0.401, inside the plate at 0.5 and clear above the plate at 0.4005.
         var query = new FootSupportQuery(Vector2.Zero, 0, 0.2f, 0.4f, 0.4f, MathF.Cos(MathF.PI / 4));
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
-        SupportSample candidate = FootSupport.Find(null, null, scene.World, lease, query);
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
+        SupportSample candidate = FootSupport.Find(null, null, scene.Physics, lease, query);
         FootprintOracleSupport oracle = SupportGateCostScenes.Expected(scene, new SupportCostRow("mesh plate"), query,
             guarded: true);
         SupportStatus expected = front ? SupportStatus.Refused : SupportStatus.Walkable;
@@ -465,8 +465,8 @@ public class SupportGateCostTests(ITestOutputHelper output) : IDisposable
             [0, 1, 2, 1, 3, 2]), Pose.Identity);
         Assert.All(scene.Faces.Where(face => face.Static == plate), face => Assert.InRange(face.Normal.Y, 0.49, 0.51));
         var query = new FootSupportQuery(Vector2.Zero, 0, 0.2f, 0.4f, 0.4f, MathF.Cos(MathF.PI / 4));
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
-        Assert.Equal(SupportStatus.Refused, FootSupport.Find(null, null, scene.World, lease, query).Status);
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
+        Assert.Equal(SupportStatus.Refused, FootSupport.Find(null, null, scene.Physics, lease, query).Status);
         Assert.Throws<NotSupportedException>(() =>
             SupportGateCostScenes.Expected(scene, new SupportCostRow("steep plate"), query, guarded: true));
         // The unguarded reference reads the same scene and query, so only the guard model refuses them. This mesh has no

@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
@@ -101,7 +101,7 @@ public class LipContactShortRiserTests
     public void ShortRiser_Mounts(bool mesh, float h, float angleDeg, float dt, bool run)
     {
         var t = Consumer;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         if (mesh) world.AddStatic(Mesh(h), Pose.At(Vector3.Zero)); else AddBox(world, h);
         world.Step(dt);
 
@@ -121,7 +121,7 @@ public class LipContactShortRiserTests
         var t = Consumer;
         float halfH = t.CapsuleHalfHeight;
         const float h = 0.20f;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(Mesh(h), Pose.At(Vector3.Zero));
         world.Step(1f / 30f);
 
@@ -150,7 +150,7 @@ public class LipContactShortRiserTests
         var t = Consumer;
         float halfH = t.CapsuleHalfHeight;
         const float h = 0.20f;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(Mesh(h), Pose.At(Vector3.Zero));
         world.Step(1f / 30f);
 
@@ -213,7 +213,7 @@ public class LipContactShortRiserTests
         const float riser = 0.25f, tread = 0.35f;   // tread 0.35 < 0.8 diameter (the straddle); riser < StepHeight 0.4
         var t = Consumer;
         float halfH = t.CapsuleHalfHeight;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         AddBoxStairs(world, riser, tread);
         world.Step(1f / 30f);
 

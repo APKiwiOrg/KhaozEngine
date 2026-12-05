@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using static KhaozEngine.Tests.Physics.SupportNeighborhoodTests;
@@ -28,7 +29,7 @@ public class SupportNeighborhoodMeshTests
         // the low X side's second (1) and the high X side's first (2).
         float angle = FootSupportScenes.Radians(10);
         float eaveX = 2 * MathF.Cos(angle), eaveY = 2 * MathF.Sin(angle);
-        using var scene = new Scene();
+        using var scene = Scene.BepuControl();
         StaticHandle valley = AddMesh(scene, [
             .. FootSupportScene.Quad(new(-eaveX, eaveY, -2), new(0, 0, -2), new(-eaveX, eaveY, 2), new(0, 0, 2)),
             .. FootSupportScene.Quad(new(0, 0, -2), new(eaveX, eaveY, -2), new(0, 0, 2), new(eaveX, eaveY, 2)),
@@ -58,7 +59,7 @@ public class SupportNeighborhoodMeshTests
         Assert.InRange((double)axis - nosing, 1e-7, 3e-7);
         var probe = new CapsuleShape(radius, 0.01f);
         Pose pose = Lowest(axis, tread + (double)radius, 0);
-        Query query = Query.Run(stairs.World, stairs.Lease, pose, probe: probe);
+        Query query = Query.Run(stairs.Physics, stairs.Lease, pose, probe: probe);
 
         Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
         StaticHandle mesh = stairs["stairs"];
@@ -76,7 +77,7 @@ public class SupportNeighborhoodMeshTests
     public void PyramidApexJoinsEveryFace()
     {
         // Four faces rising 0.5 over 1 to an apex. Every face meets the apex and lies below the other planes.
-        using var scene = new Scene();
+        using var scene = Scene.BepuControl();
         StaticHandle pyramid = AddMesh(scene, Fan(new(0, 0.5f, 0), [new(1, 0, 0), new(0, 0, 1), new(-1, 0, 0),
             new(0, 0, -1)]));
         // Straight above the apex, each face's nearest point is the apex itself.
@@ -96,7 +97,7 @@ public class SupportNeighborhoodMeshTests
         // edges toward +-X are ridges and the edges toward +-Z are valleys. Face i spans ring i to ring i + 1: faces 3
         // and 0 share the +X ridge, faces 1 and 2 the -X ridge. Opposite faces cross each other's planes.
         const float h = 0.25f;
-        using var scene = new Scene();
+        using var scene = Scene.BepuControl();
         StaticHandle saddle = AddMesh(scene, Fan(Vector3.Zero, [new(1, h, 0), new(0, -h, 1), new(-1, h, 0),
             new(0, -h, -1)]));
         // The probe rests on both ridges, one radius from each ridge line.
@@ -141,7 +142,7 @@ public class SupportNeighborhoodMeshTests
         // which is the nearest point of each, so all three are members. 0 and 1 are coplanar. The fin lies below 0's
         // plane and 0 below the fin's. Triangle 1's far vertex lies above the fin's plane, so 1 and 2 do not join.
         Vector3 p = new(0, 0, -1), q = new(0, 0, 1);
-        using var scene = new Scene();
+        using var scene = Scene.BepuControl();
         StaticHandle mesh = AddMesh(scene, [p, new(1, 0, 0), q, q, new(-1, 0, 0), p, q, new(-1, -1, 0), p]);
         Pose pose = Lowest(0, FootProbe.Radius, 0);
         Query query = scene.Query(scene.World, pose, probe: FootProbe);
@@ -157,7 +158,7 @@ public class SupportNeighborhoodMeshTests
     {
         // The same up-facing triangle twice under the probe. Each copy is a member, and the coplanar copies join.
         Vector3 a = new(-1, 0, -1), b = new(1, 0, -1), c = new(-1, 0, 1);
-        using var scene = new Scene();
+        using var scene = Scene.BepuControl();
         StaticHandle mesh = AddMesh(scene, [a, b, c, a, b, c]);
         Pose pose = Lowest(-0.5, FootProbe.Radius, -0.5);
         Query query = scene.Query(scene.World, pose, probe: FootProbe);
@@ -177,9 +178,9 @@ public class SupportNeighborhoodMeshTests
         var vertices = new List<Vector3>(Heightfield(random, 100, 0.2f, 0.05f, flat: false));
         Assert.Equal(60_000, vertices.Count);
         vertices.AddRange([new(100, 0, 0), new(101, 0, 0), new(100, 0, 1)]);
-        using var scene = new Scene();
+        using var scene = Scene.BepuControl();
         StaticHandle mesh = AddMesh(scene, [.. vertices]);
-        List<OracleFace> faces = SupportNeighborhoodOracle.InstalledMesh(scene.World, mesh);
+        List<OracleFace> faces = SupportNeighborhoodOracle.InstalledMesh((BepuPhysicsWorld)scene.World, mesh);
         SupportQueryDiagnostics.Enable(true);
         try
         {
@@ -248,13 +249,13 @@ public class SupportNeighborhoodMeshTests
         // The exact represented area remains nonzero. No small-normal threshold may discard triangle 1.
         const float offset = 1e-9f;
         Vector3 a = new(-1, 0, -1), b = new(1, 0, -1), c = new(-1, 0, 1);
-        using var scene = new Scene();
+        using var scene = Scene.BepuControl();
         var pose = new Pose(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, FootSupportScenes.Radians(30)));
         StaticHandle mesh = AddMesh(scene, [a, b, c, c, b, new(offset, 0, offset)], pose);
         Query query = scene.Query(scene.World, Lowest(0, FootProbe.Radius, 0), probe: FootProbe);
 
         Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
-        var faces = SupportNeighborhoodOracle.InstalledMesh(scene.World, mesh);
+        var faces = SupportNeighborhoodOracle.InstalledMesh((BepuPhysicsWorld)scene.World, mesh);
         var exact = SupportFootprintExactOracle.Vertices(faces.Single(f => f.ElementId == 1));
         var normal = SupportFootprintExactOracle.Normal(exact);
         Assert.True(InstalledPoseOracle.V.Dot(normal, normal) > InstalledPoseOracle.R.Zero);
@@ -296,7 +297,7 @@ public class SupportNeighborhoodMeshTests
             double angle = 2 * Math.PI * i / count;
             ring[i] = new Vector3((float)Math.Cos(angle), 0, (float)Math.Sin(angle));
         }
-        using var scene = new Scene();
+        using var scene = Scene.BepuControl();
         StaticHandle fan = AddMesh(scene, Fan(Vector3.Zero, ring));
         Pose pose = Lowest(0, FootProbe.Radius, 0);
         Query query = scene.Query(scene.World, pose, probe: FootProbe);
@@ -315,14 +316,14 @@ public class SupportNeighborhoodMeshTests
         int poses = 0;
         for (int field = 0; field < 50; field++)
         {
-            using var scene = new Scene();
+            using var scene = Scene.BepuControl();
             Vector3[] vertices = Heightfield(random, 4, Between(random, 0.2, 0.5), Between(random, 0.05, 0.3));
             // Even fields lie level as terrain does. Odd fields take any orientation, so some faces look down.
             Quaternion rotation = field % 2 == 0 ? Quaternion.Identity : Quaternion.Normalize(new Quaternion(
                 Signed(random), Signed(random), Signed(random), Signed(random)));
             var position = new Vector3(Signed(random), Signed(random), Signed(random));
             StaticHandle mesh = AddMesh(scene, vertices, new Pose(position, rotation));
-            List<OracleFace> faces = SupportNeighborhoodOracle.InstalledMesh(scene.World, mesh);
+            List<OracleFace> faces = SupportNeighborhoodOracle.InstalledMesh((BepuPhysicsWorld)scene.World, mesh);
             for (int sample = 0; sample < 10; sample++, poses++)
             {
                 CapsuleShape probe = sample % 2 == 0 ? AxisProbe : FootProbe;
@@ -396,7 +397,7 @@ public class SupportNeighborhoodMeshTests
     {
         (OracleVector lower, OracleVector upper) = Segment(pose);
         int required = SupportNeighborhoodOracle.AssertMatches(query.Elements,
-            SupportNeighborhoodOracle.InstalledMesh(scene.World, mesh), lower, upper, probe.Radius, Band);
+            SupportNeighborhoodOracle.InstalledMesh((BepuPhysicsWorld)scene.World, mesh), lower, upper, probe.Radius, Band);
         Assert.Equal(query.Elements.Length, required);
     }
 }

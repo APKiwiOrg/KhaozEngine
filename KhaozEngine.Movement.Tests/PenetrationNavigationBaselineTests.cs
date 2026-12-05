@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using System.Security.Cryptography;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -16,7 +16,7 @@ public sealed class PenetrationNavigationBaselineTests(ITestOutputHelper output)
     [Fact]
     public void ExcludedGroundAndEligibleWallKeepCanonicalBakeBytes()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle floor = world.AddStatic(new BoxShape(new Vector3(4f, 0.25f, 4f)),
             Pose.At(new Vector3(0f, -0.25f, 0f)));
         world.AddStatic(new BoxShape(new Vector3(0.05f, 1f, 2f)), Pose.At(new Vector3(0.5f, 1f, 0f)));

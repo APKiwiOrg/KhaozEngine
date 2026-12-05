@@ -20,7 +20,7 @@ public class FootSupportFootprintTests
         try
         {
             SupportQueryDiagnostics.Reset();
-            Assert.Equal(SupportStatus.Walkable, FootSupport.Find(null, null, scene.World, scene.Lease, Query).Status);
+            Assert.Equal(SupportStatus.Walkable, FootSupport.Find(null, null, scene.Physics, scene.Lease, Query).Status);
             var counts = SupportQueryDiagnostics.Snapshot();
             Assert.Equal(2, counts.Proposals);
             Assert.Equal(1, counts.Volumes);
@@ -32,7 +32,7 @@ public class FootSupportFootprintTests
     public void RimFloorAtLowerReachIsFound()
     {
         using var scene = new FootSupportScene(SceneVariant.Mesh).Flat("rim", 0.195f, 0.201f, -0.01f, 0.01f, -0.4f);
-        SupportSample sample = FootSupport.Find(null, null, scene.World, scene.Lease, Query);
+        SupportSample sample = FootSupport.Find(null, null, scene.Physics, scene.Lease, Query);
         Assert.Equal(SupportStatus.Walkable, sample.Status);
         Assert.Equal(scene["rim"], sample.Static);
         Assert.True(Math.Abs(sample.Height - (double)-0.4f) <= sample.HeightError);
@@ -47,7 +47,7 @@ public class FootSupportFootprintTests
         using var scene = new FootSupportScene(SceneVariant.Mesh).Mesh("sliver", FootSupportScene.Quad(
             new(0.19833334f, 3.1f - lowerBy, -0.001f), new(0.20833333f, 3.25f - lowerBy, -0.001f),
             new(0.19833334f, 3.1f - lowerBy, 0.001f), new(0.20833333f, 3.25f - lowerBy, 0.001f)));
-        SupportSample sample = FootSupport.Find(null, null, scene.World, scene.Lease,
+        SupportSample sample = FootSupport.Find(null, null, scene.Physics, scene.Lease,
             Query with { ReachUp = 0.4f, ReachDown = 3f });
         Assert.Equal(admitted ? SupportStatus.Steep : SupportStatus.None, sample.Status);
         if (admitted)
@@ -67,7 +67,7 @@ public class FootSupportFootprintTests
         using var scene = new FootSupportScene(SceneVariant.Mesh).Mesh("ramp", FootSupportScene.Quad(
             new(left, 0.1f + left, -0.001f), new(right, 0.1f + right, -0.001f),
             new(left, 0.1f + left, 0.001f), new(right, 0.1f + right, 0.001f)));
-        SupportSample sample = FootSupport.Find(null, null, scene.World, scene.Lease, Query);
+        SupportSample sample = FootSupport.Find(null, null, scene.Physics, scene.Lease, Query);
         Assert.Equal(walkable ? SupportStatus.Walkable : SupportStatus.Refused, sample.Status);
         if (walkable)
         {
@@ -80,7 +80,7 @@ public class FootSupportFootprintTests
     public void RingOnlyMemberNeverPublishesSupport()
     {
         using var scene = new FootSupportScene(SceneVariant.Mesh).Flat("ring", 0.20004f, 0.20006f, -0.001f, 0.001f, 0);
-        Assert.Equal(SupportStatus.None, FootSupport.Find(null, null, scene.World, scene.Lease, Query).Status);
+        Assert.Equal(SupportStatus.None, FootSupport.Find(null, null, scene.Physics, scene.Lease, Query).Status);
     }
 
     // y = -0.5 x over x [0.1, 0.3]. Its plane at the axis is 0, its disc maximum -0.05 at x 0.1, so the witness
@@ -90,9 +90,9 @@ public class FootSupportFootprintTests
     {
         using var scene = new FootSupportScene(SceneVariant.Mesh).Mesh("ramp", FootSupportScene.Quad(
             new(0.1f, -0.05f, -0.5f), new(0.3f, -0.15f, -0.5f), new(0.1f, -0.05f, 0.5f), new(0.3f, -0.15f, 0.5f)));
-        Assert.Throws<NotSupportedException>(() => FootSupport.Find(null, scene.World, scene.Lease, Query,
+        Assert.Throws<NotSupportedException>(() => FootSupport.Find(null, scene.Physics, scene.Lease, Query,
             new SupportFootprintBounds(new(-2, -2, -2), new(0.05f, 2, 2))));
-        SupportSample sample = FootSupport.Find(null, scene.World, scene.Lease, Query,
+        SupportSample sample = FootSupport.Find(null, scene.Physics, scene.Lease, Query,
             new SupportFootprintBounds(new(-2, -2, -2), new(2, 2, 2)));
         Assert.Equal(SupportStatus.Walkable, sample.Status);
         Assert.True(Math.Abs(sample.Height - (double)-0.05f) <= sample.HeightError, $"{sample}");
@@ -105,9 +105,9 @@ public class FootSupportFootprintTests
     {
         using var scene = FootSupportScenes.Ridge(SceneVariant.Mesh, 30);
         var query = Query with { Axis = new(-0.1f, 0), FeetY = 0.5f, ReachUp = 0.4f };
-        Assert.Throws<NotSupportedException>(() => FootSupport.Find(null, scene.World, scene.Lease, query,
+        Assert.Throws<NotSupportedException>(() => FootSupport.Find(null, scene.Physics, scene.Lease, query,
             new SupportFootprintBounds(new(-2, 0.45f, -2), new(2, 1, 2))));
-        SupportSample sample = FootSupport.Find(null, scene.World, scene.Lease, query,
+        SupportSample sample = FootSupport.Find(null, scene.Physics, scene.Lease, query,
             new SupportFootprintBounds(new(-2, 0.4f, -2), new(2, 1, 2)));
         // The installed left plane through the ridge and the eave, as Ridge builds them.
         float angle = FootSupportScenes.Radians(30);
@@ -124,7 +124,7 @@ public class FootSupportFootprintTests
     {
         using var scene = new FootSupportScene(SceneVariant.Mesh).Mesh("edge", FootSupportScene.Quad(
             new(0.15f, 0, -0.5f), new(0.3f, -0.075f, -0.5f), new(0.15f, 0, 0.5f), new(0.3f, -0.075f, 0.5f)));
-        SupportSample sample = FootSupport.Find(null, scene.World, scene.Lease, Query,
+        SupportSample sample = FootSupport.Find(null, scene.Physics, scene.Lease, Query,
             new SupportFootprintBounds(new(-2, -2, -2), new(2, 0.05f, 2)));
         Assert.Equal(SupportStatus.Walkable, sample.Status);
         Assert.Equal(scene["edge"], sample.Static);
@@ -136,7 +136,7 @@ public class FootSupportFootprintTests
     {
         using var scene = new FootSupportScene(SceneVariant.Mesh);
         var lease = new ForeignLease();
-        Assert.Throws<ArgumentException>(() => FootSupport.Find(null, null, scene.World, lease, Query));
+        Assert.Throws<ArgumentException>(() => FootSupport.Find(null, null, scene.Physics, lease, Query));
         Assert.Equal(0, lease.Callbacks);
     }
 
@@ -162,7 +162,7 @@ public class FootSupportFootprintTests
             {
                 Assert.Throws<ArgumentOutOfRangeException>(() => FootSupport.Find(Height, null, null, null,
                     Query with { FootRadius = radius }));
-                Assert.Throws<ArgumentOutOfRangeException>(() => FootSupport.Find(null, null, scene.World, scene.Lease,
+                Assert.Throws<ArgumentOutOfRangeException>(() => FootSupport.Find(null, null, scene.Physics, scene.Lease,
                     Query with { FootRadius = radius }));
                 Assert.Equal(0, samples);
             }
@@ -171,7 +171,7 @@ public class FootSupportFootprintTests
                 Assert.Equal(SupportStatus.Walkable, FootSupport.Find(Height, null, null, null,
                     Query with { FootRadius = radius }).Status);
                 Assert.Equal(1, samples);
-                Assert.Equal(SupportStatus.None, FootSupport.Find(null, null, scene.World, scene.Lease,
+                Assert.Equal(SupportStatus.None, FootSupport.Find(null, null, scene.Physics, scene.Lease,
                     Query with { FootRadius = radius }).Status);
             }
             MoveTuning tuning = MoveTuning.Default with { CapsuleRadius = radius * 2 };

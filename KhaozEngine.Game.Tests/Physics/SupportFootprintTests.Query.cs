@@ -64,10 +64,10 @@ public partial class SupportFootprintTests
         scene.Install(new TriangleMeshShape([new(0.15f, 3.1f, -0.1f), new(0.25f, 3.25f, -0.1f),
             new(0.25f, 3.25f, 0.1f)], [0, 1, 2]), Pose.Identity);
         SupportFootprintRequest request = Request(x: 0.05f);
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        SupportFootprintResult result = Capability(scene.World).QuerySupportFootprint(lease, request, members, joins);
+        SupportFootprintResult result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins);
         CheckQueryOracle(scene, request, result, members, joins);
         Assert.Contains(members.Take(result.Members), m => !m.HasDiscMaximum && m.WitnessCount == 0);
         int left = Array.FindIndex(members, 0, result.Members, m => m.Static.Value == 0 && m.ElementId == 0);

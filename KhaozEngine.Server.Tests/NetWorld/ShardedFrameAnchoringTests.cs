@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -6,7 +7,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Netcode;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Replication;
 using KhaozEngine.Sharding;
@@ -82,7 +82,7 @@ public class ShardedFrameAnchoringTests
         Assert.NotEqual(Vector3.Zero, FrameOf(farCoord).Anchor);   // or this test proves nothing
 
         using var host = new ShardHost(Cell, Dt, MoveProtocol.CreateRegistry(), Cell, overlapMargin: 24f,
-            physicsFactory: _ => new BepuPhysicsWorld(),   // left at Vector3.Zero: never rebased to the cell's frame
+            physicsFactory: _ => PhysicsBackendWorlds.CreateDefault(),   // left at Vector3.Zero: never rebased to the cell's frame
             frameAnchoring: true);
 
         ShardFrameException ex = Assert.Throws<ShardFrameException>(() => host.EnsureCell(farCoord));
@@ -96,7 +96,7 @@ public class ShardedFrameAnchoringTests
         Assert.Empty(host.Cells);
 
         using var control = new ShardHost(Cell, Dt, MoveProtocol.CreateRegistry(), Cell, overlapMargin: 24f,
-            physicsFactory: coord => { var world = new BepuPhysicsWorld(); world.Rebase(FrameOf(coord).Anchor); return world; },
+            physicsFactory: coord => { var world = PhysicsBackendWorlds.CreateDefault(); world.Rebase(FrameOf(coord).Anchor); return world; },
             frameAnchoring: true);
         Assert.Equal(FrameOf(farCoord).Anchor, control.EnsureCell(farCoord).Physics!.Origin);
     }
@@ -118,7 +118,7 @@ public class ShardedFrameAnchoringTests
         Assert.Empty(host.Cells);
     }
 
-    sealed class ChangingOriginWorld() : PhysicsForwarder(new BepuPhysicsWorld()), IPhysicsWorld
+    sealed class ChangingOriginWorld() : PhysicsForwarder(PhysicsBackendWorlds.CreateDefault()), IPhysicsWorld
     {
         bool read;
         public bool Disposed { get; private set; }
@@ -143,7 +143,7 @@ public class ShardedFrameAnchoringTests
         // not fire. This is the "a world left at Vector3.Zero is supported" case, scoped to FrameAnchoring = false.
         var farCoord = new CellCoord((int)MathF.Floor(Far.X / Cell), (int)MathF.Floor(Far.Z / Cell));
         using var host = new ShardHost(Cell, Dt, MoveProtocol.CreateRegistry(), Cell, overlapMargin: 24f,
-            physicsFactory: _ => new BepuPhysicsWorld(),
+            physicsFactory: _ => PhysicsBackendWorlds.CreateDefault(),
             frameAnchoring: false);
 
         CellSim cell = host.EnsureCell(farCoord);
@@ -160,7 +160,7 @@ public class ShardedFrameAnchoringTests
         using var host = new ShardHost(Cell, Dt, MoveProtocol.CreateRegistry(), Cell, overlapMargin: 24f,
             physicsFactory: coord =>
             {
-                var world = new BepuPhysicsWorld();
+                var world = PhysicsBackendWorlds.CreateDefault();
                 WorldFrame frame = FrameOf(coord);
                 if (frame != WorldFrame.Origin) world.Rebase(frame.Anchor);
                 return world;
@@ -192,7 +192,7 @@ public class ShardedFrameAnchoringTests
         var config = Config(frameAnchoring: true, spawn: slot => slot == 0 ? near : far, physics: coord =>
         {
             WorldFrame frame = FrameOf(coord);
-            var world = new BepuPhysicsWorld();
+            var world = PhysicsBackendWorlds.CreateDefault();
             if (frame != WorldFrame.Origin) world.Rebase(frame.Anchor);   // the factory contract: poses are frame-local
             Vector3 wallCentre = frame.ToLocal(WallCentreFor(coord));
             world.AddStatic(new BoxShape(new Vector3(20f, 3f, 0.125f)), Pose.At(wallCentre));

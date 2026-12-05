@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Terrain;
 using Xunit;
@@ -111,7 +110,7 @@ public class TerrainMeshCollisionTests
     [InlineData(20f)]
     public void DynamicBox_RestsOnTerrainSurface_AtMultipleHeights(float terrainY)
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         TriangleMeshShape mesh = TerrainChunkCollision.Build(FlatChunk(terrainY))!;
         world.AddStatic(mesh, Pose.Identity);
 
@@ -142,7 +141,7 @@ public class TerrainMeshCollisionTests
     [Fact]
     public void UnloadChunk_RemovesCollision_BodyFallsThrough()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         TriangleMeshShape mesh = TerrainChunkCollision.Build(FlatChunk(height: 10f))!;
         StaticHandle terrain = world.AddStatic(mesh, Pose.Identity);
 
@@ -169,7 +168,7 @@ public class TerrainMeshCollisionTests
     [Fact]
     public void ChurnManyRegisterUnregisterCycles_NoThrow_WorldEmptyAfter()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero); // static-only, isolate the mesh pool churn
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero); // static-only, isolate the mesh pool churn
 
         // Register a terrain chunk mesh, verify a ray hits it, remove it, verify the ray misses - many times.
         // This exercises the Bepu Mesh BufferPool ownership: RemoveStatic -> RecursivelyRemoveAndDispose returns
@@ -220,7 +219,7 @@ public class TerrainMeshCollisionTests
     [Fact]
     public void ChunkTerrainCollision_EmptyChunk_AddsNothing_RemoveIsNoOp()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var mesh = new GltfMesh(new[] { new ModelVertex(Vector3.Zero, Vector3.UnitY, Vector4.One) }, Array.Empty<uint>());
         var empty = new TerrainChunkMesh(mesh, Array.Empty<TerrainSplatWeights>(),
             new TerrainChunkBounds(Vector3.Zero, Vector3.Zero), 0,
@@ -234,7 +233,7 @@ public class TerrainMeshCollisionTests
     [Fact]
     public void ChunkTerrainCollision_Churn_ThroughHelper_NoThrow()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero);
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         for (int cycle = 0; cycle < 100; cycle++)
         {
             float y = 2f + (cycle % 5);
@@ -366,7 +365,7 @@ public class TerrainMeshCollisionTests
             var region = new TerrainChunkRegion { OriginX = origin, OriginZ = origin, Size = 60f };
             TerrainChunkMesh chunk = TerrainChunkBuilder.Build(RampField(origin, slope), region, lod: 0);
             TriangleMeshShape local = TerrainChunkCollision.Build(chunk)!;
-            using IPhysicsWorld world = new BepuPhysicsWorld(Vector3.Zero);
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
             if (oldAbsolute)
             {
                 var absolute = new Vector3[local.Vertices.Length];
@@ -416,7 +415,7 @@ public class TerrainMeshCollisionTests
     {
         static Vector3 Run()
         {
-            using IPhysicsWorld world = new BepuPhysicsWorld();
+            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
             world.AddStatic(TerrainChunkCollision.Build(FlatChunk(height: 4f))!, Pose.Identity);
             DynamicBodyHandle h = world.AddDynamic(new BoxShape(new Vector3(0.5f, 0.5f, 0.5f)),
                 Pose.At(new Vector3(4f, 10f, 4f)), DynamicBodyDescription.WithMass(1f));

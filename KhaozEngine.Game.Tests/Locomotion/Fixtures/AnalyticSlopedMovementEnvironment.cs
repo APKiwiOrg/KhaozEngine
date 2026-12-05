@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using Xunit;
 
@@ -21,7 +21,7 @@ internal sealed class AnalyticSlopedMovementEnvironment : IDisposable
     readonly float _height;
     readonly double _length;
     readonly IPhysicsWorldQueryView _view;
-    public BepuPhysicsWorld Physics { get; } = new(Vector3.Zero);
+    public IPhysicsWorld Physics { get; } = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
     public MovementQueryLease Lease { get; }
     public bool MissingDependency;
     public Vector3 WetNormal { get; }

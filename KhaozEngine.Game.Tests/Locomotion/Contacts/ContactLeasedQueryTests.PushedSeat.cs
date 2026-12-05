@@ -103,7 +103,7 @@ public partial class ContactLeasedQueryTests
         // The initial 1.5 m body clears the roof. Paying the step rise makes the seat require a downward push. The
         // roof's edge lies just beside the walk line, so the push also carries the body sideways and its support read
         // is a new axis. An exact repeat would be served by the interval's memo and never reach the faulting view.
-        geometry.World.AddStatic(new BoxShape(new(4, 0.1f, 4)), Pose.At(new(0, 1.62f, 4.02f)));
+        geometry.Physics.AddStatic(new BoxShape(new(4, 0.1f, 4)), Pose.At(new(0, 1.62f, 4.02f)));
         using var scene = new QueryScene(geometry);
         scene.View.FailPushedSupport = expired;
         scene.View.RefusePushedSupport = !expired;
@@ -139,7 +139,7 @@ public partial class ContactLeasedQueryTests
         var scene = new FootSupportScene(SceneVariant.Box)
             .Flat("start", -4, 0.8f, -4, 4, 0).Flat("pushed", 0.8f, 4, -4, 4, 0);
         // The wall starts above the footprint column, so the initial support remains valid while the shell overlaps.
-        scene.World.AddStatic(new BoxShape(new(0.2f, 0.3f, 2)), Pose.At(new(0.5f, 1, 0)));
+        scene.Physics.AddStatic(new BoxShape(new(0.2f, 0.3f, 2)), Pose.At(new(0.5f, 1, 0)));
         return scene;
     }
 }

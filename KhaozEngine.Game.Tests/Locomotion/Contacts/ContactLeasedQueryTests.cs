@@ -48,11 +48,11 @@ public partial class ContactLeasedQueryTests
         float dt = 1f / hz;
         var drySteps = new GroundStepResult[hz];
         Vector3 dryFeet = Vector3.Zero;
-        using (IPhysicsQueryLease lease = geometry.World.AcquireQueryReadLease())
+        using (IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)geometry.Physics).AcquireQueryReadLease())
             for (int tick = 0; tick < hz; tick++)
             {
                 drySteps[tick] = GroundCore.Step(dryFeet, new Vector2(2 * dt, 0), dt, Tuning, Settings,
-                    DryQueries.For(null, null, geometry.World, lease, Tuning),
+                    DryQueries.For(null, null, geometry.Physics, lease, Tuning),
                     stepInProgress: dryFeet.Y > 0 && dryFeet.Y < 0.25f);
                 dryFeet = drySteps[tick].Feet;
             }
@@ -83,7 +83,7 @@ public partial class ContactLeasedQueryTests
     {
         using var geometry = new FootSupportScene(SceneVariant.Box)
             .Flat("floor", -4, 4, -4, 4, 0);
-        geometry.World.AddStatic(new BoxShape(new(4, 0.1f, 4)), Pose.At(new(0, 1.6005f, 0)));
+        geometry.Physics.AddStatic(new BoxShape(new(4, 0.1f, 4)), Pose.At(new(0, 1.6005f, 0)));
         using var scene = new QueryScene(geometry);
         var queries = scene.Queries();
         var support = new SupportSample(SupportStatus.Walkable, 0, 0, Vector3.UnitY,

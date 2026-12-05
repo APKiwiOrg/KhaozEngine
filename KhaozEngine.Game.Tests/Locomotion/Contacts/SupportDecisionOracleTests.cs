@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Physics;
 using Xunit;
@@ -14,15 +13,15 @@ public sealed class SupportDecisionOracleTests
     [Fact]
     public void CompleteCurvedEvidenceMustPublishTheTangentInReach()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var owner = world.AddStatic(new SphereShape(0.5f), Pose.Identity);
-        using var read = world.AcquireQueryReadLease();
+        using var read = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         var pose = Pose.At(new(0, 0.625f, 0));
         var question = new SupportEquivalenceQueryAnchor("sphere", pose, 0.125f, 0, 0.0001f,
             Vector2.Zero, 0.8f, 0.5f, null, "");
         var result = SupportNeighborhoodResult.Completed(world, read, 0);
         var tangent = new OracleTangent(owner, 0, OracleSurface.Round, default, new(0, 1, 0), 0.5, 0);
-        var audited = SupportDecisionOracle.Curved(question, [tangent], world, read, result, [], []);
+        var audited = SupportDecisionOracle.Curved(question, [tangent], (IPhysicsSupportNeighborhood)world, read, result, [], []);
 
         Assert.NotNull(audited.NumericFailure);
     }
@@ -32,10 +31,10 @@ public sealed class SupportDecisionOracleTests
     [InlineData(true)]
     public void CertifiedLowerBoundIncludesBandEdge(bool curved)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         PhysicsShape shape = curved ? new SphereShape(0.5f) : new BoxShape(new(0.5f));
         var owner = world.AddStatic(shape, Pose.At(new(curved ? 0 : -0.5f, 0, 0)));
-        using var read = world.AcquireQueryReadLease();
+        using var read = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         var scene = RepresentedSupportScene.Capture(world, read, owner, shape, Pose.At(new(curved ? 0 : -0.5f, 0, 0)));
         var q = new SupportEquivalenceQueryAnchor("band edge", Pose.At(new(float.ScaleB(1, curved ? -26 : -30), 0.6328125f, 0)),
             0.125f, 0, 0.0078125f, default, 0.8f, 0.5f, null, "");
@@ -46,28 +45,28 @@ public sealed class SupportDecisionOracleTests
             q.Pose, q.Band, elements, joins, QueryFilter.StaticsOnly, addresses);
         Assert.Equal(elements.Length, result.Elements);
         Assert.All(elements, element => Assert.InRange(q.Band, element.SeparationLower, element.SeparationUpper));
-        Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, scene, world, read, result, elements, joins, addresses).NumericFailure);
-        var shortResult = world.QuerySupportNeighborhood(read, new(q.Radius, 0), q.Pose, q.Band, [], []);
+        Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, scene, (IPhysicsSupportNeighborhood)world, read, result, elements, joins, addresses).NumericFailure);
+        var shortResult = ((IPhysicsSupportNeighborhood)world).QuerySupportNeighborhood(read, new(q.Radius, 0), q.Pose, q.Band, [], []);
         Assert.Equal(result.Elements, shortResult.RequiredElements);
-        Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, scene, world, read, shortResult, [], [], []).NumericFailure);
+        Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, scene, (IPhysicsSupportNeighborhood)world, read, shortResult, [], [], []).NumericFailure);
 
         var untouched = new SupportElement[elements.Length];
         var unjoined = new ulong[joins.Length];
         SupportDecisionOracle.MarkUnwritten(untouched, unjoined);
         var omitted = SupportNeighborhoodResult.Completed(world, read, 0);
-        Assert.NotNull(SupportDecisionOracle.AuditNeighborhood(q, scene, world, read, omitted, untouched, unjoined, Enumerable.Repeat(-1, untouched.Length).ToArray()).NumericFailure);
+        Assert.NotNull(SupportDecisionOracle.AuditNeighborhood(q, scene, (IPhysicsSupportNeighborhood)world, read, omitted, untouched, unjoined, Enumerable.Repeat(-1, untouched.Length).ToArray()).NumericFailure);
         if (curved) return;
         var undercount = SupportNeighborhoodResult.Refused(CapsuleFeatureStatus.CapacityExceeded, result.Elements - 1);
-        Assert.NotNull(SupportDecisionOracle.AuditNeighborhood(q, scene, world, read, undercount, [], [], []).NumericFailure);
+        Assert.NotNull(SupportDecisionOracle.AuditNeighborhood(q, scene, (IPhysicsSupportNeighborhood)world, read, undercount, [], [], []).NumericFailure);
     }
 
     [Fact]
     public void NeighborhoodMembersFollowStaticThenElementOrder()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var shape = new BoxShape(new(0.5f));
         var owner = world.AddStatic(shape, Pose.Identity);
-        using var read = world.AcquireQueryReadLease();
+        using var read = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         var scene = RepresentedSupportScene.Capture(world, read, owner, shape, Pose.Identity);
         var q = new SupportEquivalenceQueryAnchor("order", Pose.At(new(0.5f, 0.625f, 0)), 0.125f, 0, 0.0078125f,
             default, 0.8f, 0.5f, null, "");
@@ -77,11 +76,11 @@ public sealed class SupportDecisionOracleTests
         var result = ((IAuthoredSupportQueries)world).QuerySupportNeighborhood(read, new(q.Radius, 0),
             q.Pose, q.Band, elements, joins, QueryFilter.StaticsOnly, addresses);
         Assert.Equal(2, result.Elements);
-        Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, scene, world, read, result, elements, joins, addresses).NumericFailure);
+        Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, scene, (IPhysicsSupportNeighborhood)world, read, result, elements, joins, addresses).NumericFailure);
 
         (elements[0], elements[1]) = (elements[1], elements[0]);
         (addresses[0], addresses[1]) = (addresses[1], addresses[0]);
-        Assert.NotNull(SupportDecisionOracle.AuditNeighborhood(q, scene, world, read, result, elements, joins, addresses).NumericFailure);
+        Assert.NotNull(SupportDecisionOracle.AuditNeighborhood(q, scene, (IPhysicsSupportNeighborhood)world, read, result, elements, joins, addresses).NumericFailure);
     }
 
     [Theory]
@@ -89,13 +88,13 @@ public sealed class SupportDecisionOracleTests
     [InlineData(true)]
     public void SlotLabelsCannotRelocateAnAuthoredAddress(bool curved)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         PhysicsShape shape = curved
             ? new CompoundShape([new(new SphereShape(0.5f), Pose.At(new(-1, 0, 0))), new(new SphereShape(0.5f), Pose.At(new(1, 0, 0)))])
             : new TriangleMeshShape([new(0, 0, 0), new(1, 0, 0), new(0, 0, 1), new(2, 0, 0), new(3, 0, 0), new(2, 0, 1)],
                 [0, 1, 2, 3, 4, 5]);
         var owner = world.AddStatic(shape, Pose.Identity);
-        using var read = world.AcquireQueryReadLease();
+        using var read = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         var scene = RepresentedSupportScene.Capture(world, read, owner, shape, Pose.Identity);
         var q = new SupportEquivalenceQueryAnchor("relabel", Pose.At(curved ? new(-1, 0.625f, 0) : new(0.25f, 0.125f, 0.25f)),
             0.125f, 0, 0.0001f, default, 0.8f, 0.5f, null, "");
@@ -105,7 +104,7 @@ public sealed class SupportDecisionOracleTests
         var result = ((IAuthoredSupportQueries)world).QuerySupportNeighborhood(read, new(q.Radius, 0),
             q.Pose, q.Band, elements, joins, QueryFilter.StaticsOnly, addresses);
         Assert.Equal(1, result.Elements);
-        Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, scene, world, read, result, elements, joins, addresses).NumericFailure);
+        Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, scene, (IPhysicsSupportNeighborhood)world, read, result, elements, joins, addresses).NumericFailure);
 
         var farElements = new SupportElement[1];
         var farAddresses = new int[1];
@@ -120,7 +119,7 @@ public sealed class SupportDecisionOracleTests
             scene.Tangents.Select(part => part with { ElementId = part.ElementId == near ? far : near }).ToArray());
         elements[0] = elements[0] with { ElementId = far };
         addresses[0] = farAddresses[0];
-        Assert.NotNull(SupportDecisionOracle.AuditNeighborhood(q, relabelled, world, read, result, elements, joins, addresses).NumericFailure);
+        Assert.NotNull(SupportDecisionOracle.AuditNeighborhood(q, relabelled, (IPhysicsSupportNeighborhood)world, read, result, elements, joins, addresses).NumericFailure);
     }
 
     [NativePhysicsFact, Trait("Category", "PhysicsParity")]
@@ -174,10 +173,10 @@ public sealed class SupportDecisionOracleTests
     [InlineData(false, "looseNormal")]
     public void RejectsInvalidNeighborhoodMember(bool curved, string fault)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         PhysicsShape shape = curved ? new SphereShape(0.5f) : new BoxShape(new(0.5f));
         var owner = world.AddStatic(shape, Pose.Identity);
-        using var read = world.AcquireQueryReadLease();
+        using var read = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         var scene = RepresentedSupportScene.Capture(world, read, owner, shape, Pose.Identity);
         var q = new SupportEquivalenceQueryAnchor("member", Pose.At(new(0, 0.625f, 0)), 0.125f,
             0, 0.0001f, default, 0.8f, 0.5f, null, "");
@@ -187,7 +186,7 @@ public sealed class SupportDecisionOracleTests
         var result = ((IAuthoredSupportQueries)world).QuerySupportNeighborhood(read, new(q.Radius, 0),
             q.Pose, q.Band, elements, joins, QueryFilter.StaticsOnly, addresses);
         Assert.Equal(1, result.Elements);
-        Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, scene, world, read, result, elements, joins, addresses).NumericFailure);
+        Assert.Null(SupportDecisionOracle.AuditNeighborhood(q, scene, (IPhysicsSupportNeighborhood)world, read, result, elements, joins, addresses).NumericFailure);
         switch (fault)
         {
             case "authored": addresses[0] = 99; break;
@@ -212,7 +211,7 @@ public sealed class SupportDecisionOracleTests
                 break;
             case "looseNormal": elements[0] = elements[0] with { NormalError = 0.125f }; break;
         }
-        Assert.NotNull(SupportDecisionOracle.AuditNeighborhood(q, scene, world, read, result, elements, joins, addresses).NumericFailure);
+        Assert.NotNull(SupportDecisionOracle.AuditNeighborhood(q, scene, (IPhysicsSupportNeighborhood)world, read, result, elements, joins, addresses).NumericFailure);
     }
 
     [Theory]
@@ -228,10 +227,10 @@ public sealed class SupportDecisionOracleTests
     [InlineData("looseNormal", false)]
     public void ClosestFeatureMustIdentifyTheRepresentedMinimum(string fault, bool vertex)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         var box = new BoxShape(Vector3.One);
         var owner = world.AddStatic(box, Pose.Identity);
-        using var read = world.AcquireQueryReadLease();
+        using var read = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         var scene = RepresentedSupportScene.Capture(world, read, owner, box, Pose.Identity);
         var point = vertex ? new Vector3(1.0625f, 1.125f, 1.125f) : new Vector3(1.09375f, 1.125f, 0);
         var q = new SupportEquivalenceQueryAnchor("feature", Pose.At(point), vertex ? 0.1875f : 0.15625f,

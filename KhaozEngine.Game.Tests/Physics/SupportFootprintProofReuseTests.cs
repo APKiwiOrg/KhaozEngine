@@ -13,7 +13,7 @@ public sealed class SupportFootprintProofReuseTests(ITestOutputHelper output)
     [Fact]
     public void WorldDeclaresExactFootprintReuseCapability()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         Assert.Contains(world.GetType().GetInterfaces(),
             type => type.FullName == "KhaozEngine.Physics.IPhysicsSupportFootprintReuseSource");
     }

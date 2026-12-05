@@ -241,13 +241,21 @@ public class SupportNeighborhoodMeshTests
         // Adjacent authored X values at 0.5 collapse to the same 21-bit mesh coordinate across the floor's 2 m span.
         Vector3[] triangles = [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
             new(0.5f, FootProbe.Radius, 0.5f), new(MathF.BitIncrement(0.5f), FootProbe.Radius, 0.5f),
-            new(0.5f, FootProbe.Radius, 0.75f)];
-        Assert.True(Vector3.Cross(triangles[4] - triangles[3], triangles[5] - triangles[3]).LengthSquared() > 0);
+            new(0.5f, FootProbe.Radius, 64f)];
+        // Keep the authored triangle above the stock near-zero area cutoff.
+        Assert.True(Vector3.Cross(triangles[4] - triangles[3], triangles[5] - triangles[3]).LengthSquared() > 1e-12f);
         using var scene = new Scene(PhysicsBackendWorlds.Create(candidate, Vector3.Zero));
         if (candidate)
         {
+            var pose = Lowest(-0.5, FootProbe.Radius, -0.5);
+            using (var control = new Scene(PhysicsBackendWorlds.Create(candidate, Vector3.Zero)))
+                AssertOnlyAuthoredFloor(control, AddMesh(control, triangles[..3]), pose);
+
+            var staticGeometry = Assert.IsAssignableFrom<IPhysicsStaticGeometrySource>(scene.World);
+            long revision = staticGeometry.StaticGeometryGeneration;
             var refusal = Assert.Throws<PhysicsWorldException>(() => AddMesh(scene, triangles));
             Assert.Equal(PhysicsWorldFailureReason.MeshCookingTriangleLoss, refusal.Reason);
+            Assert.Equal(revision, staticGeometry.StaticGeometryGeneration);
             Assert.False(scene.World.Raycast(new(-0.5f, 1, -0.5f), -Vector3.UnitY, 2, out _));
         }
         else AssertOnlyAuthoredFloor(scene, AddMesh(scene, triangles), Lowest(0, FootProbe.Radius, 0));

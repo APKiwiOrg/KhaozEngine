@@ -13,6 +13,7 @@ public sealed class ConcurrentQueryParityTests
 {
     const int Readers = 3;
     static readonly CapsuleShape Capsule = new(0.3f, 0.9f);
+    static readonly Vector2[] FootprintAxes = [Vector2.Zero, new(0, 12), new(0.15f, 12.1f)];
 
     [Fact]
     public void SimultaneousReadersReproduceSerialRaySweepPenetrationContactAndSupportResults()
@@ -30,17 +31,22 @@ public sealed class ConcurrentQueryParityTests
         StaticHandle hull = Install(world);
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([hull]);
         Assert.False(view.Raycast(new(-5f, 1f, 0f), -Vector3.UnitX, 8f, out _));
-        AssertConcurrentResults(view, _ => view);
+        AssertConcurrentResults(view, _ => view, distinctFootprints: true);
     }
 
-    static void AssertConcurrentResults(IPhysicsWorld leaseIssuer, Func<int, IPhysicsWorld> receiver)
+    static void AssertConcurrentResults(IPhysicsWorld leaseIssuer, Func<int, IPhysicsWorld> receiver, bool distinctFootprints = false)
     {
-        var queries = Queries();
+        var queries = Enumerable.Range(0, distinctFootprints ? Readers : 1).Select(Queries).ToArray();
         var source = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(leaseIssuer);
-        string[] serial;
+        string[][] serial;
         using (IPhysicsQueryLease lease = source.AcquireQueryReadLease())
-            serial = queries.Select((query, index) => query(receiver(index), lease)).ToArray();
-        Assert.Contains(serial, s => s.Contains("Mesh contacts True", StringComparison.Ordinal));
+            serial = queries.Select(reads => reads.Select((query, index) => query(receiver(index), lease)).ToArray()).ToArray();
+        Assert.Contains(serial[0], s => s.Contains("Mesh contacts True", StringComparison.Ordinal));
+        if (distinctFootprints)
+        {
+            for (int query = serial[0].Length - FootprintAxes.Length; query < serial[0].Length; query++)
+                Assert.Equal(Readers, serial.Select(row => row[query]).Distinct().Count());
+        }
 
         var results = new string[Readers][];
         using var barrier = new Barrier(Readers);
@@ -51,18 +57,19 @@ public sealed class ConcurrentQueryParityTests
             threads[slot] = BoundedThread.Start(() =>
             {
                 using IPhysicsQueryLease lease = source.AcquireQueryReadLease();
-                var answers = new string[queries.Length];
-                for (int i = 0; i < queries.Length; i++)
+                var reads = queries[distinctFootprints ? slot : 0];
+                var answers = new string[reads.Length];
+                for (int i = 0; i < reads.Length; i++)
                 {
                     // Every reader holds its lease and starts each query together with the others.
                     BoundedThread.Arrive(barrier);
-                    answers[i] = queries[i](receiver(i), lease);
+                    answers[i] = reads[i](receiver(i), lease);
                 }
                 results[slot] = answers;
             });
         }
         BoundedThread.JoinAll(null, threads);
-        foreach (string[] answers in results) Assert.Equal(serial, answers);
+        for (int slot = 0; slot < Readers; slot++) Assert.Equal(serial[distinctFootprints ? slot : 0], results[slot]);
     }
 
     static StaticHandle Install(IPhysicsWorld world)
@@ -82,25 +89,34 @@ public sealed class ConcurrentQueryParityTests
         ]), Pose.Identity);
     }
 
-    static Func<IPhysicsWorld, IPhysicsQueryLease, string>[] Queries() =>
-    [
-        (world, _) => Ray(world, new(0.5f, 3f, 0.5f), -Vector3.UnitY),
-        (world, _) => Ray(world, new(5f, 1.2f, 0f), Vector3.UnitX),
-        (world, _) => Ray(world, new(-5f, 1f, 0f), -Vector3.UnitX),
-        (world, _) => Sweep(world, new(1f, 3f, 1f), -Vector3.UnitY),
-        (world, _) => Sweep(world, new(5f, 1.4f, 0f), Vector3.UnitX),
-        (world, _) => Sweep(world, new(-5f, 1f, 0f), -Vector3.UnitX),
-        (world, _) => Penetration(world, new(7.6f, 1.2f, 0f)),
-        (world, _) => Penetration(world, new(-7.6f, 1f, 0f)),
-        (world, _) => Penetration(world, new(1f, 0.7f, 1f)),
-        (world, _) => Contacts(world, "Mesh", new(0.02f, 0.751f, 0f)),
-        (world, _) => Contacts(world, "Compound", new(7.25f, 1.2f, 0f)),
-        (world, _) => Certified(world, new(0f, 1f, 17f), new(0f, 0f, 4f)),
-        (world, lease) => Footprint(world, lease, 0f, 0f),
-        (world, lease) => Footprint(world, lease, 0f, 12f),
-        (world, lease) => Neighborhood(world, lease, new(0f, 0.751f, 12f)),
-        (world, lease) => Footprint(world, lease, 0.15f, 12.1f),
-    ];
+    static Func<IPhysicsWorld, IPhysicsQueryLease, string>[] Queries(int slot)
+    {
+        return
+        [
+            (world, _) => Ray(world, new(0.5f, 3f, 0.5f), -Vector3.UnitY),
+            (world, _) => Ray(world, new(5f, 1.2f, 0f), Vector3.UnitX),
+            (world, _) => Ray(world, new(-5f, 1f, 0f), -Vector3.UnitX),
+            (world, _) => Sweep(world, new(1f, 3f, 1f), -Vector3.UnitY),
+            (world, _) => Sweep(world, new(5f, 1.4f, 0f), Vector3.UnitX),
+            (world, _) => Sweep(world, new(-5f, 1f, 0f), -Vector3.UnitX),
+            (world, _) => Penetration(world, new(7.6f, 1.2f, 0f)),
+            (world, _) => Penetration(world, new(-7.6f, 1f, 0f)),
+            (world, _) => Penetration(world, new(1f, 0.7f, 1f)),
+            (world, _) => Contacts(world, "Mesh", new(0.02f, 0.751f, 0f)),
+            (world, _) => Contacts(world, "Compound", new(7.25f, 1.2f, 0f)),
+            (world, _) => Certified(world, new(0f, 1f, 17f), new(0f, 0f, 4f)),
+            (world, lease) => Neighborhood(world, lease, new(0f, 0.751f, 12f)),
+            ReadFootprint(0),
+            ReadFootprint(1),
+            ReadFootprint(2),
+        ];
+
+        Func<IPhysicsWorld, IPhysicsQueryLease, string> ReadFootprint(int offset)
+        {
+            Vector2 axis = FootprintAxes[(slot + offset) % FootprintAxes.Length];
+            return (world, lease) => Footprint(world, lease, axis.X, axis.Y);
+        }
+    }
 
     static string Ray(IPhysicsWorld world, Vector3 origin, Vector3 direction) =>
         $"Ray {world.Raycast(origin, direction, 8f, out RayHit hit)} {hit}";

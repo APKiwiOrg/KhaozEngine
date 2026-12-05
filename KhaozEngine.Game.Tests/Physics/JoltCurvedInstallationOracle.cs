@@ -41,14 +41,21 @@ internal static class JoltCurvedInstallationOracle
             Vector3 position = local.Position;
             if (shape is CylinderShape cylinder)
                 position += Rotate(rotation, new(0, cylinder.Length * 0.5f, 0));
-            poses[i] = new(position, rotation);
             if (poses.Length == 1) centreOfMass = position;
             else
             {
-                float mass = PrimitiveMass(shape);
+                float mass;
+                if (shape is ConvexHullShape hull)
+                {
+                    var properties = AuthoredHullMassProperties.Measure(hull);
+                    position += Rotate(rotation, properties.Centre);
+                    mass = Density * properties.Volume;
+                }
+                else mass = PrimitiveMass(shape);
                 centreOfMass += position * mass;
                 totalMass += mass;
             }
+            poses[i] = new(position, rotation);
         }
 
         if (poses.Length > 1) centreOfMass = Divide(centreOfMass, totalMass);
@@ -101,25 +108,26 @@ internal static class JoltCurvedInstallationOracle
             (a.Z * b.W + a.X * b.Y) + (a.W * b.Z - a.Y * b.X),
             -(a.X * b.X + a.Y * b.Y) + (a.W * b.W - a.Z * b.Z));
 
+    const float Density = 1000;
+
     static float PrimitiveMass(PhysicsShape shape)
     {
-        const float density = 1000;
         return shape switch
         {
-            BoxShape b => (2 * b.HalfExtents.X) * (2 * b.HalfExtents.Y) * (2 * b.HalfExtents.Z) * density,
+            BoxShape b => (2 * b.HalfExtents.X) * (2 * b.HalfExtents.Y) * (2 * b.HalfExtents.Z) * Density,
             SphereShape s => Sphere(s.Radius),
             CapsuleShape c when c.Length == 0 => Sphere(c.Radius),
             CapsuleShape c => Capsule(c.Radius, c.Length),
-            CylinderShape c => MathF.PI * (c.Radius * c.Radius) * c.Length * density,
+            CylinderShape c => MathF.PI * (c.Radius * c.Radius) * c.Length * Density,
             _ => throw new NotSupportedException("The curved placement oracle needs the mass of a primitive compound leaf."),
         };
 
-        static float Sphere(float radius) => (4f / 3f * MathF.PI) * radius * (radius * radius) * density;
+        static float Sphere(float radius) => (4f / 3f * MathF.PI) * radius * (radius * radius) * Density;
         static float Capsule(float radius, float length)
         {
             float squared = radius * radius;
-            float cylinder = MathF.PI * length * squared * density;
-            float hemisphere = (2f * MathF.PI / 3f) * squared * radius * density;
+            float cylinder = MathF.PI * length * squared * Density;
+            float hemisphere = (2f * MathF.PI / 3f) * squared * radius * Density;
             return cylinder + hemisphere * 2;
         }
     }

@@ -180,6 +180,11 @@ class ReceiptTests(unittest.TestCase):
                 self.assertIn("METAL_CASE_FAILED", result["problems"])
                 self.assertEqual([], result["known_control_failures"])
 
+        result = self.replay("focused", [case], provider="candidate", contract=known)
+        self.assertIn("METAL_KNOWN_FAILURE_UNPROVEN", result["problems"])
+        self.assertEqual({"Passed": 1}, result["outcomes"])
+        self.assertEqual([], result["known_control_failures"])
+
     # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/2079
     def test_known_control_marker_cannot_hide_a_cleanup_failure(self):
         case = ("RecordTimeUniformRewriteGpuTests.ARepeatedUniformWriteFollowsTheSelectedProvidersRecordingContract", "")

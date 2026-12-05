@@ -429,6 +429,10 @@
       ],
       [
         "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand"
       ],
       [

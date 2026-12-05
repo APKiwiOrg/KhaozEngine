@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
@@ -9,6 +11,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics.Jolt;
 
+[Collection("AllocSensitive")]
 public sealed class JoltAdapterSeamTests
 {
     [NativeTheory]
@@ -69,10 +72,11 @@ public sealed class JoltAdapterSeamTests
     }
 
     [NativeFact]
-    public void ReentrantSweepUsesPrivateScratchAndReleasesEachCallScopedLoan()
+    [Trait("Issue", "2086")]
+    public void ReentrantSweepUsesPrivateScratchAndReturnsItsWarmLoan()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
-        world.AddStatic(new BoxShape(new(0.5f)), Pose.Identity);
+        world.AddStatic(new BoxShape(new(0.5f)), new Pose(Vector3.Zero, new Quaternion(0, 0, 1, 0)));
         var capsule = new CapsuleShape(0.25f, 0.5f);
         Assert.Equal(CapsuleSweepStatus.Hit, Read().Status);
 
@@ -88,7 +92,7 @@ public sealed class JoltAdapterSeamTests
                 return;
             }
             Assert.True(active.Add(loan));
-            if (recovering) Assert.NotSame(outer, loan);
+            if (recovering) Assert.Same(outer, loan);
             else if (outer is null)
             {
                 outer = loan;
@@ -107,8 +111,58 @@ public sealed class JoltAdapterSeamTests
         Assert.Equal(CapsuleSweepStatus.Hit, Read().Status);
         Assert.Empty(active);
 
+        object? entered = null, released = null;
+        world.ObserveSweepScratchForTests = (loan, entering) =>
+        {
+            if (entering) entered = loan;
+            else released = loan;
+        };
+        using var view = world.CreateQueryViewExcludingStatics([]);
+        var receiver = (IPhysicsCapsuleGeometryQueries)view;
+        var refused = receiver.SweepCapsuleCertified(capsule,
+            new Pose(new(0, 2, 0), new Quaternion(0, 0, 1, 0)), new(0, -2, 0), QueryFilter.StaticsOnly);
+        Assert.Equal(CapsuleSweepStatus.Unresolved, refused.Status);
+        Assert.Same(outer, entered);
+        Assert.Same(entered, released);
+
+        entered = released = null;
+        CapsuleSweepResult warm = default;
+        AllocationMeasurement.NoPerCallAllocation("Observed certified sweep", () =>
+            warm = receiver.SweepCapsuleCertified(capsule, Pose.At(new(0, 2, 0)), new(0, -2, 0), QueryFilter.StaticsOnly));
+        Assert.Equal(CapsuleSweepStatus.Hit, warm.Status);
+        Assert.Same(outer, entered);
+        Assert.Same(entered, released);
+
         CapsuleSweepResult Read() => world.SweepCapsuleCertified(capsule, Pose.At(new(0, 2, 0)),
             new(0, -2, 0), QueryFilter.StaticsOnly);
+    }
+
+    [NativeFact]
+    [Trait("Issue", "2086")]
+    public async Task ConcurrentWorldAndViewSweepsHavePrivateScratch()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        world.AddStatic(new BoxShape(new(0.5f)), new Pose(Vector3.Zero, new Quaternion(0, 0, 1, 0)));
+        using var view = world.CreateQueryViewExcludingStatics([]);
+        using var rendezvous = new Barrier(2);
+        var loans = new object[2];
+        int admitted = 0;
+        world.ObserveSweepScratchForTests = (loan, entering) =>
+        {
+            if (!entering) return;
+            loans[Interlocked.Increment(ref admitted) - 1] = loan;
+            Assert.True(rendezvous.SignalAndWait(TimeSpan.FromSeconds(10)));
+        };
+
+        Task<CapsuleSweepResult> ownerRead = Start(world);
+        Task<CapsuleSweepResult> viewRead = Start((IPhysicsCapsuleGeometryQueries)view);
+        CapsuleSweepResult[] results = await Task.WhenAll(ownerRead, viewRead);
+        Assert.All(results, result => Assert.Equal(CapsuleSweepStatus.Hit, result.Status));
+        Assert.NotSame(loans[0], loans[1]);
+
+        static Task<CapsuleSweepResult> Start(IPhysicsCapsuleGeometryQueries receiver) =>
+            Task.Factory.StartNew(() => receiver.SweepCapsuleCertified(new CapsuleShape(0.25f, 0.5f),
+                Pose.At(new(0, 2, 0)), new(0, -2, 0), QueryFilter.StaticsOnly), TaskCreationOptions.LongRunning);
     }
 
     private sealed class ScratchObserverException : Exception;

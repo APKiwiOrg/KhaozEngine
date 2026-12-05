@@ -12,6 +12,7 @@ namespace KhaozEngine.Tests.Physics;
 public sealed class JoltSurvivorScratchTests
 {
     [NativeFact]
+    [Trait("Issue", "2086")]
     public void SelectedCompoundSweepSurvivesReentryAndReturnsEveryLoanAfterAnException()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });
@@ -42,14 +43,14 @@ public sealed class JoltSurvivorScratchTests
         Assert.Throws<AbortSweep>(ReadVisible);
         Assert.NotNull(parent);
         Assert.NotNull(child);
-        Assert.NotSame(priorParent, parent);
+        Assert.Same(priorParent, parent);
         Assert.Empty(active);
         object aborted = parent;
 
         (parent, child, fail) = (null, null, false);
         HitContains(Read(included), 1, 1);
         Assert.NotNull(parent);
-        Assert.NotSame(aborted, parent);
+        Assert.Same(aborted, parent);
         Assert.NotNull(child);
         Assert.Empty(active);
 

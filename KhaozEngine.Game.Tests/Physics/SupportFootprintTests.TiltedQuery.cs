@@ -126,6 +126,7 @@ public partial class SupportFootprintTests
 
     [Theory, MemberData(nameof(TiltedStrata))]
     [Trait("Category", "PhysicsParity")]
+    [Trait("Issue", "2086")]
     public void CurvedTiltedQueryEnclosesEveryIndependentPart(string stratum, bool candidate)
     {
         using var scene = new SupportFootprintScene(candidate);
@@ -191,7 +192,7 @@ public partial class SupportFootprintTests
         Assert.Equal(CapsuleFeatureStatus.Complete, warm.Status);
         if (candidate)
             Assert.Equal(actual, members.Take(warm.Members).Where(member => member.Static == owner));
-        else Assert.Equal(0, bytes);
+        Assert.Equal(0, bytes);
     }
 
     static void CheckTiltedMember(SupportFootprintMember member, FootprintOracleMember reference,

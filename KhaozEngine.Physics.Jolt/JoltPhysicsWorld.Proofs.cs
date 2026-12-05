@@ -20,21 +20,29 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
     internal CapsuleSweepResult SweepProof(JoltQueryView? view, in CapsuleQueryDimensions capsule,
         Pose pose, Vector3 displacement, QueryFilter filter)
     {
+        var work = new CapsuleSweepWork();
+        return SweepProof(view, capsule, pose, displacement, filter, ref work);
+    }
+
+    private CapsuleSweepResult SweepProof(JoltQueryView? view, in CapsuleQueryDimensions capsule,
+        Pose pose, Vector3 displacement, QueryFilter filter, ref CapsuleSweepWork work)
+    {
         using var read = EnterQuery(view);
         if (!ProofFilter(filter)) return default;
         var input = _proofEvidence.ReadLive(Selection(view, filter));
         if (!input.IsAvailable || !SweepDomain(input, capsule, pose, displacement)) return default;
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
-        var scratch = new CapsuleSweepProofScratch();
+        var scratch = _sweepWorkspaces.Rent();
         var observer = ObserveSweepScratchForTests;
         try
         {
             observer?.Invoke(scratch, true);
-            return PhysicsProofQueries.SweepCapsuleCertified(input, capsule, pose, displacement, candidates, scratch);
+            return PhysicsProofQueries.SweepCapsuleCertified(input, capsule, pose, displacement, candidates, scratch, ref work);
         }
         finally
         {
-            observer?.Invoke(scratch, false);
+            try { observer?.Invoke(scratch, false); }
+            finally { _sweepWorkspaces.Return(scratch); }
         }
     }
 
@@ -86,6 +94,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         var workspace = _contactWorkspaces.Rent();
         try
         {
+            using var contacts = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.SupportContacts);
             return JoltContactEvidence.Query(input, capsule, pose, maxSeparationMetres, destination, workspace);
         }
         finally { _contactWorkspaces.Return(workspace); }
@@ -104,16 +113,25 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         var input = _proofEvidence.ReadLive(Selection(view, filter));
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
         authoredFeature = -1;
-        var evaluation = PhysicsProofQueries.QueryCapsuleFeature(input, target, capsule, pose, separation,
-            faces.Length, candidates, authored);
-        var payload = evaluation.Result;
-        if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
-        var result = CapsuleFeatureResult.Completed(Receiver(view), lease, payload.Target, payload.LeafId,
-            payload.FeatureId, payload.Kind, payload.AxisPoint, payload.GeometryPoint, payload.SeparationNormal,
-            payload.SeparationLower, payload.SeparationUpper, payload.PositionErrorMetres, payload.NormalError,
-            evaluation.Faces);
-        evaluation.CopyTo(faces, out authoredFeature, authored);
-        return result;
+        var workspace = _featureWorkspaces.Rent();
+        try
+        {
+            var evaluation = PhysicsProofQueries.QueryCapsuleFeature(input, target, capsule, pose, separation,
+                faces.Length, candidates, authored, workspace);
+            var payload = evaluation.Result;
+            if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
+            var result = CapsuleFeatureResult.Completed(Receiver(view), lease, payload.Target, payload.LeafId,
+                payload.FeatureId, payload.Kind, payload.AxisPoint, payload.GeometryPoint, payload.SeparationNormal,
+                payload.SeparationLower, payload.SeparationUpper, payload.PositionErrorMetres, payload.NormalError,
+                evaluation.Faces);
+            evaluation.CopyTo(faces, out authoredFeature, authored);
+            return result;
+        }
+        finally
+        {
+            workspace.Clear();
+            _featureWorkspaces.Return(workspace);
+        }
     }
 
     public void AssertFeatureCurrent(in CapsuleFeatureResult result, IPhysicsQueryLease lease) =>
@@ -135,13 +153,22 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         ValidateProbe(probe, pose, band, filter);
         var input = _proofEvidence.ReadLive(Selection(view, filter));
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
-        var proof = new SupportNeighborhoodProof();
-        var payload = PhysicsProofQueries.QuerySupportNeighborhood(input, probe, pose, band, elements, joins,
-            candidates, proof, new(), authored);
-        if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
-        var result = SupportNeighborhoodResult.Completed(Receiver(view), lease, payload.Elements);
-        proof.CopyTo(elements, joins, authored);
-        return result;
+        var workspace = _neighborhoodWorkspaces.Rent();
+        try
+        {
+            var proof = workspace.Proof;
+            var payload = PhysicsProofQueries.QuerySupportNeighborhood(input, probe, pose, band, elements, joins,
+                candidates, proof, workspace.Geometry, authored);
+            if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
+            var result = SupportNeighborhoodResult.Completed(Receiver(view), lease, payload.Elements);
+            proof.CopyTo(elements, joins, authored);
+            return result;
+        }
+        finally
+        {
+            workspace.Proof.Clear();
+            _neighborhoodWorkspaces.Return(workspace);
+        }
     }
 
     public void AssertNeighborhoodCurrent(in SupportNeighborhoodResult result, IPhysicsQueryLease lease) =>
@@ -157,25 +184,68 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
 
     internal SupportFootprintResult FootprintProof(JoltQueryView? view, IPhysicsQueryLease lease,
         in SupportFootprintRequest request, Span<SupportFootprintMember> members, Span<ulong> joins, QueryFilter filter,
-        AuthoredSupportOutput authored = default)
+        AuthoredSupportOutput authored = default) =>
+        FootprintProof(view, lease, request, members, joins, filter, authored, null, out _);
+
+    private SupportFootprintResult FootprintProof(JoltQueryView? view, IPhysicsQueryLease lease,
+        in SupportFootprintRequest request, Span<SupportFootprintMember> members, Span<ulong> joins, QueryFilter filter,
+        AuthoredSupportOutput authored, JoltFootprintWorkspace? supplied, out JoltFootprintCompletion completion)
     {
+        completion = default;
         bool certificationJoins = SupportCertificationJoins.Take();
         using var read = EnterProof(view, lease);
         ValidateProofFilter(filter);
         var input = _proofEvidence.ReadLive(Selection(view, filter));
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
-        var workspace = _footprintWorkspaces.Rent();
+        var workspace = supplied ?? _footprintWorkspaces.Rent();
+        var observer = ObserveFootprintForTests;
+        JoltFootprintCompletion? observed = null;
+        RepresentedFootprintWalk? observedWalk = null;
         try
         {
+            if (observer is { Target: { } target })
+            {
+                observedWalk = workspace.Proof.RepresentedWalk;
+                observedWalk.BeginObservation(target, observer.LeafId);
+            }
+            observer?.Observe(workspace.Identity, true, null);
             var status = PhysicsProofQueries.CollectSupportFootprint(input, request, members, joins, candidates,
                 workspace.Proof, workspace.Geometry);
             var result = status == CapsuleFeatureStatus.Complete
                 ? workspace.Proof.Commit(Receiver(view), lease, members, joins, certificationJoins, authored)
                 : workspace.Proof.Refused(status);
             SupportQueryDiagnostics.Refusal(result.Status);
+            if (supplied is not null || observer is not null)
+            {
+                var publication = observedWalk?.Acquisition is { } acquired
+                    ? new JoltFootprintPublication(lease.GeometryGeneration, acquired.PlacementVersion, acquired.FormIdentity)
+                    : (JoltFootprintPublication?)null;
+                completion = CopyFootprintCompletion(input.IsAvailable, workspace.Proof, result.Status, publication);
+                observed = completion;
+            }
             return result;
         }
-        finally { _footprintWorkspaces.Return(workspace); }
+        finally
+        {
+            try { observer?.Observe(workspace.Identity, false, observed); }
+            finally
+            {
+                observedWalk?.EndObservation();
+                if (supplied is null) _footprintWorkspaces.Return(workspace);
+            }
+        }
+    }
+
+    private static JoltFootprintCompletion CopyFootprintCompletion(bool available,
+        SupportFootprintProof proof, CapsuleFeatureStatus status, JoltFootprintPublication? publication)
+    {
+        if (!available)
+            return new(default, default(SupportCurvedWorkObservation) with
+            {
+                Limit = proof.CurvedWork.Limit, FootprintStatus = status,
+            }, 0, null);
+        return new(proof.TiltedObservationForTests, proof.CurvedWork with { FootprintStatus = status },
+            Math.Min(proof.MemberCount, SupportFootprintResult.MaximumElements), publication);
     }
 
     public void AssertFootprintCurrent(in SupportFootprintResult result, IPhysicsQueryLease lease) =>
@@ -202,9 +272,23 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
         var status = input.Collect(bounds, candidates, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return status;
-        status = JoltStaticEvidence.Capture(input.Leaves, candidates[..count], bounds, maximumFeatures, visitor);
-        lease.AssertCurrent();
-        return status;
+        if (count == 0)
+        {
+            lease.AssertCurrent();
+            return status;
+        }
+        var workspace = _evidenceWorkspaces.Rent();
+        try
+        {
+            status = workspace.Capture(input.Leaves, candidates[..count], bounds, maximumFeatures, visitor);
+            lease.AssertCurrent();
+            return status;
+        }
+        finally
+        {
+            try { workspace.Clear(); }
+            finally { _evidenceWorkspaces.Return(workspace); }
+        }
     }
 
     public PhysicsEvidenceStatus RaycastStaticEvidence(IPhysicsQueryLease lease, Vector3 origin, Vector3 direction,

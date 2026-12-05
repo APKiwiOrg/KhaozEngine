@@ -11,7 +11,8 @@ internal readonly record struct CapsuleFeaturePolyhedronCandidate(CapsuleFeature
 /// <summary>Complete finite boundary enumeration for a segment and an admitted convex solid.
 /// Interior face, interior edge and vertex candidates are disjoint strata. Endpoints and stationary
 /// segment/edge pairs cover their constrained minima. Parallel continua retain competing witnesses.</summary>
-internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence, bool exactAxialProjection = false)
+internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence, bool exactAxialProjection = false,
+    ExactLengthArrays<int>? incidenceRows = null)
 {
     internal const int MaximumCandidates = 128;
     internal List<CapsuleFeaturePolyhedronCandidate> Candidates { get; } = [];
@@ -19,9 +20,6 @@ internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence, bool 
     FeatureNumber _bandRadius, _axisSquared, _bandSquared;
     FeaturePoint[] _facePoints = [];
     CapsuleFeatureStatus _status = CapsuleFeatureStatus.Complete;
-
-    internal CapsuleFeaturePolyhedraClosest(FeaturePoint lower, FeaturePoint upper, FeatureNumber bandRadius)
-        : this(retainIncidence: true) => Reset(lower, upper, bandRadius);
 
     internal void Reset(FeaturePoint lower, FeaturePoint upper, FeatureNumber bandRadius)
     {
@@ -61,7 +59,7 @@ internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence, bool 
             axis = FeaturePoint.Add(_lower, FeaturePoint.Scale(_direction, clamped));
         }
         Admit(leaf, leaf.Faces.Length + leaf.Edges.Length + vertex, CapsuleFeatureKind.Vertex,
-            axis, geometry, retainIncidence ? leaf.VertexFaces[vertex] : []);
+            axis, geometry, [], retainIncidence ? leaf.VertexFaces[vertex] : null);
     }
 
     void Edge(CapsuleFeaturePolyhedron leaf, int id)
@@ -103,7 +101,7 @@ internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence, bool 
     {
         CapsuleFeaturePolyhedronEdge edge = leaf.Edges[id];
         Admit(leaf, leaf.Faces.Length + id, CapsuleFeatureKind.ConvexCrease, axis, geometry,
-            retainIncidence ? [edge.FirstFace, edge.SecondFace] : []);
+            [edge.FirstFace, edge.SecondFace]);
     }
 
     void Face(CapsuleFeaturePolyhedron leaf, int id)
@@ -138,7 +136,7 @@ internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence, bool 
         GeometrySign membership = leaf.FaceInterior(id, geometry);
         if (membership == GeometrySign.Unresolved) { _status = CapsuleFeatureStatus.Unresolved; return; }
         if (membership == GeometrySign.Positive)
-            Admit(leaf, id, CapsuleFeatureKind.FaceInterior, axis, geometry, retainIncidence ? [id] : []);
+            Admit(leaf, id, CapsuleFeatureKind.FaceInterior, axis, geometry, [id]);
     }
 
     private FeaturePoint ProjectToPlane(FeaturePoint axis, FeaturePoint origin, FeaturePoint normal,
@@ -180,7 +178,7 @@ internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence, bool 
     }
 
     void Admit(CapsuleFeaturePolyhedron leaf, int feature, CapsuleFeatureKind kind, FeaturePoint axis,
-        FeaturePoint geometry, int[] faces)
+        FeaturePoint geometry, ReadOnlySpan<int> faces, int[]? ownedFaces = null)
     {
         if (_status != CapsuleFeatureStatus.Complete) return;
         FeaturePoint delta = FeaturePoint.Subtract(axis, geometry);
@@ -194,7 +192,8 @@ internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence, bool 
         if (inBand == GeometrySign.Unresolved) { _status = CapsuleFeatureStatus.Unresolved; return; }
         // No prefix is published. A failed cap makes the entire enumeration unusable.
         if (Candidates.Count == MaximumCandidates) { _status = CapsuleFeatureStatus.CapacityExceeded; return; }
-        Candidates.Add(new(leaf, feature, kind, axis, geometry, distance, faces));
+        var incidence = retainIncidence ? ownedFaces ?? incidenceRows?.Copy(faces) ?? faces.ToArray() : [];
+        Candidates.Add(new(leaf, feature, kind, axis, geometry, distance, incidence));
     }
 
     bool Far(ReadOnlySpan<FeaturePoint> points)

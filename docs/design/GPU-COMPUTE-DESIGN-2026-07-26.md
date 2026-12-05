@@ -137,21 +137,21 @@ nothing measurable and removes a footgun that would only ever show up as intermi
 
 ### The proof tests are the specification
 
-Three `[GpuFact]` tests, readback-verified against exact or reference values, running on Metal, Direct3D11/WARP
-and Vulkan/lavapipe:
+The compute proofs load compiled fixtures from the render test assembly and verify readback against exact or
+reference values on Metal, Direct3D11/WARP and Vulkan/lavapipe.
 
 1. `ComputeBufferGpuTests`: a two-pass parallel reduction of 4096 unsigned integers. Unsigned, so the expected
    value is exact regardless of summation order. Exercises storage buffers, workgroup shared memory plus
-   `barrier()`, two dependent dispatches, and the typed readback.
+   `GroupMemoryBarrierWithGroupSync()`, two dependent dispatches, and the typed readback.
 2. `ComputeTextureHandoffGpuTests`: the compute-to-graphics handoff, asserted per texel. The compute shader
    stores `x / 255.0` and `y / 255.0`, which re-quantize to exactly `x` and `y` in UNorm8, so the assertion is
-   exact rather than a tolerance. The fragment shader derives its UV from `gl_FragCoord` (top-left origin on all
+   exact rather than a tolerance. The fragment shader derives its UV from pixel position (top-left origin on all
    three backends) rather than a varying, so the test is immune to the backends' clip-space Y disagreement.
    Both the sampled render target AND the storage texture itself are read back, so a failure of the handoff can
    be told apart from a compute pass that never wrote anything.
 3. `ComputeFftGpuTests`: a 2D radix-2 Stockham FFT, checked three ways. A CPU reference of the same butterfly
-   turns an impulse into a flat spectrum (the textbook pair, which is what makes the reference trustworthy); the
-   GPU forward transform matches that reference elementwise; and forward-then-inverse returns the original grid,
+   turns an impulse into a flat spectrum, the textbook pair that verifies the reference. The
+   GPU forward transform matches that reference elementwise. Forward-then-inverse returns the original grid,
    which catches a sign or normalization error a self-consistent forward pass would not.
 
 Test 3 is deliberate rather than incidental. It is the seam between this program and the ocean: the exact

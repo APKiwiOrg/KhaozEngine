@@ -26,7 +26,7 @@ namespace KhaozEngine.Tests.Gpu
     ///
     /// The pattern is exact by construction: the compute shader stores <c>x / 255.0</c> and <c>y / 255.0</c>, which
     /// re-quantize to exactly <c>x</c> and <c>y</c> in UNorm8, so both readbacks assert every texel rather than a
-    /// tolerance. The fragment shader derives its UV from <c>gl_FragCoord</c>, which is top-left origin on all three
+    /// tolerance. The fragment shader derives its UV from pixel position, which is top-left origin on all three
     /// backends, so the assertion is immune to their clip-space Y disagreement.
     /// </summary>
     public sealed class ComputeTextureHandoffGpuTests
@@ -58,7 +58,8 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuBuffer sizeBuf = f.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.UniformBuffer));
             dev.UpdateBuffer(sizeBuf, 0, new SizeParams { Size = Size });
 
-            using IGpuComputeShader computeShader = f.CreateComputeShaderFromSpirv(ComputeShaders.WriteImage);
+            var bundle = GpuShaderBundle.FromAssembly(typeof(ComputeTextureHandoffGpuTests).Assembly);
+            using IGpuComputeShader computeShader = f.CreateComputeShader(bundle.GetCompute("landing12Compute.image-write"));
             Assert.Equal(8u, computeShader.ThreadGroupSizeX);
             Assert.Equal(8u, computeShader.ThreadGroupSizeY);
 
@@ -75,7 +76,7 @@ namespace KhaozEngine.Tests.Gpu
                 new GpuResourceLayoutElement("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));
             using IGpuResourceSet drawSet = f.CreateResourceSet(new GpuResourceSetDescription(
                 drawLayout, storage, dev.PointSampler, sizeBuf));
-            using IGpuShaderSet drawShaders = f.CreateShadersFromSpirv(ComputeShaders.FullscreenVert, ComputeShaders.SampleFrag);
+            using IGpuShaderSet drawShaders = f.CreateShaders(bundle.Get("landing12Compute.image-sample"));
             using IGpuPipeline drawPipe = f.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendFactor = Vector4.Zero,

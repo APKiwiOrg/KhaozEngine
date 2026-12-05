@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Primitives;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
+    [Collection("NativeDeviceLifecycle")]
     public sealed class ComputePreciseMathGpuTests
     {
         const int GroupWidth = 8;
@@ -138,10 +141,15 @@ namespace KhaozEngine.Tests.Gpu
                 16, 16, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer framebuffer = factory.CreateFramebuffer(null, target);
 
-            foreach (GpuShaderCompileOptions options in new[] { default, new GpuShaderCompileOptions(true), default, new GpuShaderCompileOptions(true) })
+            var bundle = GpuShaderBundle.FromAssembly(typeof(ComputePreciseMathGpuTests).Assembly);
+            var ordinary = bundle.Get("landing12Compute.vertex-default");
+            var precise = bundle.Get("landing12Compute.vertex-precise");
+            Assert.False(ordinary.VertexPreciseMath);
+            Assert.True(precise.VertexPreciseMath);
+            foreach (GpuShaderProgram program in new[] { ordinary, precise, ordinary, precise })
             {
-                using IGpuShaderSet pair = factory.CreateShadersFromSpirv(PreciseMathShaders.Vertex, PreciseMathShaders.Fragment, options);
-                if (!options.PreciseMath) continue;
+                using IGpuShaderSet pair = CreateGraphicsShaders(device, program);
+                if (!program.VertexPreciseMath) continue;
                 using IGpuPipeline graphicsPipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
                 {
                     BlendFactor = Vector4.Zero,
@@ -169,6 +177,32 @@ namespace KhaozEngine.Tests.Gpu
                 int center = (8 * 16 + 8) * 4;
                 byte[] centerRgba = { rgba[center], rgba[center + 1], rgba[center + 2], rgba[center + 3] };
                 Assert.Equal(new byte[] { 0, 255, 0, 255 }, centerRgba);
+            }
+        }
+
+        static IGpuShaderSet CreateGraphicsShaders(IGpuDevice device, GpuShaderProgram program)
+        {
+            if (!OperatingSystem.IsMacOS() || device is not MetalGpuDevice metal)
+                return device.Factory.CreateShaders(program);
+
+            IGpuShaderSet? pair = null;
+            try
+            {
+                var observed = MetalLibraryCompileObservation.Capture(metal.Handle.Handle,
+                    () => pair = device.Factory.CreateShaders(program));
+                var fastMath = new List<bool?>(observed.Count);
+                foreach (var options in observed)
+                {
+                    Assert.NotEqual(IntPtr.Zero, options.Handle);
+                    fastMath.Add(options.FastMathEnabled);
+                }
+                Assert.Equal(new bool?[] { !program.VertexPreciseMath, true }, fastMath.Order());
+                return pair!;
+            }
+            catch
+            {
+                pair?.Dispose();
+                throw;
             }
         }
     }

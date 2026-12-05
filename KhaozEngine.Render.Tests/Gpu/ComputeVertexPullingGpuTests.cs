@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Primitives;
 using Xunit;
 
@@ -11,12 +10,12 @@ namespace KhaozEngine.Tests.Gpu
     /// <summary>
     /// VERTEX PULLING FROM A STORAGE BUFFER BY VERTEX INDEX: a draw with no vertex layout and no vertex buffer
     /// whose vertex stage fetches its own entry from a read-only structured buffer at
-    /// <c>Base + gl_VertexIndex</c>, then the same draws after a dispatch in the same list rewrites the entries.
+    /// <c>Base + vertex index</c>, then the same draws after a dispatch in the same list rewrites the entries.
     /// <para>
     /// THE BASE IS A UNIFORM AND BOTH DRAWS START AT ZERO. A pulled draw is issued with first vertex 0 and base
     /// vertex 0, and any storage base is an explicit per-draw value the shader adds, because Direct3D 11's
-    /// <c>SV_VertexID</c> leaves out the draw's bases under the pinned SPIRV-Cross options while Vulkan's
-    /// <c>gl_VertexIndex</c> includes them. <see cref="VertexIndexOnDirect3D11LeavesOutTheDrawBases"/> pins that
+    /// <c>SV_VertexID</c> leaves out the draw's bases while Vulkan's <c>VertexIndex</c> includes them.
+    /// <see cref="VertexIndexOnDirect3D11LeavesOutTheDrawBases"/> pins that
     /// reason on every leg, the same way <c>VertexStageBufferSeamGpuTests</c> pins it for the instance index.
     /// </para>
     /// </summary>
@@ -39,32 +38,6 @@ namespace KhaozEngine.Tests.Gpu
             public uint Base;
             public uint Pad0, Pad1, Pad2;
         }
-
-        const string PullVert = @"#version 450
-struct Entry { vec4 Place; vec4 Colour; };
-layout(set = 0, binding = 0) uniform Params { uvec4 Base; };
-layout(std430, set = 0, binding = 1) readonly buffer EntryBuf { Entry E[]; };
-layout(location = 0) out vec4 vColour;
-void main() {
-    Entry e = E[Base.x + uint(gl_VertexIndex)];
-    gl_Position = vec4(e.Place.xy, 0.0, 1.0);
-    vColour = e.Colour;
-}";
-
-        const string Frag = @"#version 450
-layout(location = 0) in vec4 vColour;
-layout(location = 0) out vec4 oColour;
-void main() { oColour = vColour; }";
-
-        // Rewrites the colour of entries 3 to 5 to blue, leaving the positions alone.
-        const string Recolour = @"#version 450
-layout(local_size_x = 4) in;
-struct Entry { vec4 Place; vec4 Colour; };
-layout(std430, set = 0, binding = 0) buffer EntryBuf { Entry E[]; };
-void main() {
-    uint i = gl_GlobalInvocationID.x;
-    if (i < 3u) { E[3u + i].Colour = vec4(0.0, 0.0, 1.0, 1.0); }
-}";
 
         static readonly Vector2[] Triangle = { new(-1f, -1f), new(3f, -1f), new(-1f, 3f) };
 
@@ -103,10 +76,11 @@ void main() {
                 new GpuResourceLayoutElement("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex),
                 new GpuResourceLayoutElement("EntryBuf", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Vertex)));
             using IGpuResourceSet set = f.CreateResourceSet(new GpuResourceSetDescription(layout, parameters, entryBuffer));
-            using IGpuShaderSet shaders = f.CreateShadersFromSpirv(PullVert, Frag);
+            var bundle = GpuShaderBundle.FromAssembly(typeof(ComputeVertexPullingGpuTests).Assembly);
+            using IGpuShaderSet shaders = f.CreateShaders(bundle.Get("landing12Compute.vertex-pull"));
             using IGpuPipeline pipeline = f.CreateGraphicsPipeline(Pipeline(shaders, drawFb, layout));
 
-            using IGpuComputeShader recolourShader = f.CreateComputeShaderFromSpirv(Recolour);
+            using IGpuComputeShader recolourShader = f.CreateComputeShader(bundle.GetCompute("landing12Compute.vertex-recolour"));
             using IGpuResourceLayout recolourLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("EntryBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
             using IGpuResourceSet recolourSet = f.CreateResourceSet(new GpuResourceSetDescription(recolourLayout, entryBuffer));
@@ -148,12 +122,12 @@ void main() {
         [Fact]
         public void VertexIndexOnDirect3D11LeavesOutTheDrawBases()
         {
-            CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(PullVert, Frag, "vertex pulling probe");
+            var program = GpuShaderBundle.FromAssembly(typeof(ComputeVertexPullingGpuTests).Assembly).Get("landing12Compute.vertex-pull");
 
             // SV_VertexID with no base term: a draw at first vertex 3 or base vertex 3 would read entry 0 here and
             // entry 3 on Vulkan, which is why the storage base travels in the uniform.
-            Assert.Contains("SV_VertexID", pair.VertexSource);
-            Assert.DoesNotContain("BaseVertex", pair.VertexSource);
+            Assert.Contains("SV_VertexID", program.Vertex.Hlsl);
+            Assert.DoesNotContain("BaseVertex", program.Vertex.Hlsl);
         }
 
         // Both draws start at vertex 0 and base vertex 0, and read entries 3 to 5 through the uniform base.

@@ -86,6 +86,12 @@ The descending probe cannot enter the cylinder side. The raw cap proof still req
 membership and supplies the normal bound for the slope test. Bepu retains its existing proposal
 evaluator and can miss the box endpoint contact.
 
+Jolt's stationary proposal check can select triangle candidates through the represented mesh's
+local bounds index when the installed mesh is aligned. Spatially disjoint triangles spend their
+original descendant budget without running the closest-feature solver. Candidate order and the
+closed sweep proof for each remaining triangle follow source order. Meshes outside the indexed
+admission domain use the exhaustive proof.
+
 ## Rigid bodies and constraints
 
 Beyond static bodies, the seam also carries dynamic rigid bodies and joints. `AddDynamic` takes a

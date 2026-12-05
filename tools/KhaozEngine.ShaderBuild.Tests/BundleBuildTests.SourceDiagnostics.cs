@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.IO;
 using KhaozEngine.ShaderBuild;
 using Xunit;
@@ -124,51 +125,87 @@ public sealed partial class BundleBuildTests
         Assert.Equal(SlangTarget.Spirv, refusal.Target);
     }
 
-    [Theory]
-    [InlineData("""
-        float2 offset(int2 p)
-        {
-            __target_switch
-            {
-                case hlsl:
-                case metal:
-                    return float2(p);
-                default:
-                    return float2(0);
-            }
-        }
-        [shader("vertex")] float4 vertexMain(float2 p : TEXCOORD0, int2 offsetAttribute : TEXCOORD1) : SV_Position
-        {
-            return float4(p + offset(offsetAttribute), 0.0, 1.0);
-        }
-        """, "offsetAttribute")]
-    [InlineData("""
-        [shader("vertex")] float4 vertexMain(float2 p : TEXCOORD0, int2 ignored : TEXCOORD1) : SV_Position
-        {
-            return float4(p, 0.0, 1.0);
-        }
-        """, "ignored")]
-    [InlineData("""
-        struct VertexInput
-        {
-            float2 p : TEXCOORD0;
-            int2 offsetAttribute : TEXCOORD1;
-        };
-        [shader("vertex")] float4 vertexMain(VertexInput input) : SV_Position
-        {
-            return float4(input.p, 0.0, 1.0);
-        }
-        """, "offsetAttribute")]
-    public void Vertex_attributes_elided_by_SPIRV_are_refused(string vertex, string attribute)
+    public static TheoryData<string, string, SlangTarget?> VertexAttributesElidedBySpirv()
     {
-        string manifest = WriteGraphicsDiagnosticFixture("vertex-target-interface", vertex + "\n" + FragmentEntry,
-            """, "variants": [{ "name": "probe" }]""");
+        (string Vertex, string Attribute)[] inputs =
+        [
+            ("""
+                float2 offset(int2 p)
+                {
+                    __target_switch
+                    {
+                        case hlsl:
+                        case metal:
+                            return float2(p);
+                        default:
+                            return float2(0);
+                    }
+                }
+                [shader("vertex")] float4 vertexMain(float2 p : TEXCOORD0, int2 offsetAttribute : TEXCOORD1) : SV_Position
+                {
+                    return float4(p + offset(offsetAttribute), 0.0, 1.0);
+                }
+                """, "offsetAttribute"),
+            ("""
+                [shader("vertex")] float4 vertexMain(float2 p : TEXCOORD0, int2 ignored : TEXCOORD1) : SV_Position
+                {
+                    return float4(p, 0.0, 1.0);
+                }
+                """, "ignored"),
+            ("""
+                struct VertexInput
+                {
+                    float2 p : TEXCOORD0;
+                    int2 offsetAttribute : TEXCOORD1;
+                };
+                [shader("vertex")] float4 vertexMain(VertexInput input) : SV_Position
+                {
+                    return float4(input.p, 0.0, 1.0);
+                }
+                """, "offsetAttribute"),
+        ];
 
-        var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithParallelism(manifest, "1"));
+        var cases = new TheoryData<string, string, SlangTarget?>();
+        foreach (var (vertex, attribute) in inputs)
+        {
+            cases.Add(vertex, attribute, null);
+            cases.Add(vertex, attribute, SlangTarget.Metal);
+            cases.Add(vertex, attribute, SlangTarget.Hlsl);
+        }
+        return cases;
+    }
 
-        Assert.Equal((ShaderBuildFailure.VertexInputFormatUnsupported, "vertex-target-interface", "probe", "vertexMain", attribute),
+    [Theory]
+    [MemberData(nameof(VertexAttributesElidedBySpirv))]
+    public void Vertex_attributes_elided_by_SPIRV_are_refused(string vertex, string attribute, SlangTarget? target)
+    {
+        const string programId = "vertex-target-interface";
+        const string variant = "probe";
+        const string entryPoint = "vertexMain";
+        string source = vertex + "\n" + FragmentEntry;
+
+        ShaderBuildException refusal;
+        if (target is { } reflectedTarget)
+        {
+            string sourceFolder = Path.Combine(_folder, "source");
+            Directory.CreateDirectory(sourceFolder);
+            File.WriteAllText(Path.Combine(sourceFolder, "source.slang"), source);
+            var compiler = new SlangCompiler(PinnedSlangc.Value, sourceFolder, Path.Combine(_folder, "reflection"), TextWriter.Null);
+            var compiled = compiler.Compile("source.slang", entryPoint, "vertex", reflectedTarget,
+                ReadOnlyDictionary<string, string>.Empty, preciseMath: false);
+            refusal = Assert.Throws<ShaderBuildException>(() =>
+                VertexInputFormats.RequireReflectedInputs(compiled.Reflection, programId, variant, entryPoint, reflectedTarget));
+        }
+        else
+        {
+            string manifest = WriteGraphicsDiagnosticFixture(programId, source,
+                """, "variants": [{ "name": "probe" }]""");
+            refusal = Assert.Throws<ShaderBuildException>(() => BuildWithParallelism(manifest, "1"));
+        }
+
+        Assert.Equal((ShaderBuildFailure.VertexInputFormatUnsupported, programId, variant, entryPoint, attribute),
             (refusal.Failure, refusal.ProgramId, refusal.Variant, refusal.EntryPoint, refusal.Varying));
-        Assert.Equal(SlangTarget.Metal, refusal.Target);
+        Assert.Equal(target ?? SlangTarget.Metal, refusal.Target);
     }
 
     [Theory]

@@ -1967,9 +1967,9 @@ KhaozEngine.Gpu.Vulkan -> Veldrid*                            (never, asserted t
 The internal headless candidate uses the native GPU domain for buffer and texture transfers,
 samplers, compiled graphics and compute programs, submission and readback. It uses the same negative-height
 viewport as the managed provider and reports `ClipSpaceYInverted` as false. The candidate uses the
-SPIR-V entry point emitted by the shader build and preserves the managed float-controls
-policy for precise vertex stages. A precise compute program is refused with
-`GpuShaderPolicyUnsupportedException`, reason `PreciseMathUnavailable` and stage `Compute`.
+SPIR-V entry point emitted by the shader build and applies the Vulkan float-controls policy for
+[precise vertex and compute stages](../docs/SHADERS.md#precise-compute-math).
+`SupportsShaderFloatControls` reports binary32 float controls independently of `SupportsCompute`.
 The shared shader request observer sees bundle payloads and
 refused legacy attempts at candidate factory ingress, so the textured scene's bundle-only guard
 covers both Vulkan providers. See [the native package](../native/README.md#gpu-domain)

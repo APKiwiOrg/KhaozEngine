@@ -545,7 +545,7 @@ namespace KhaozEngine.Tests.Gpu
 
             list.Begin();
             list.SetGraphicsResourceSet(2, null!);
-            list.GraphicsBinds.SetIndexTable(MetalBindProgram.Table());
+            list.GraphicsBinds.SetIndexTable(MetalBindProgram.BundledTable());
             list.VertexStreams.Record(1, new IntPtr(0xA), 0);
             list.End();
 

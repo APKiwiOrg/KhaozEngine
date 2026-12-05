@@ -133,7 +133,7 @@ namespace KhaozEngine.Tests.Gpu
             using var harness = new MetalRingHarness();
             var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
             MetalBoundSet set = MetalBindProgram.Set(harness);
-            MetalShaderIndexTable table = MetalBindProgram.Table();
+            MetalShaderIndexTable table = MetalBindProgram.BundledTable();
 
             var calls = new FakeMetalEncoderCalls();
             var sink = new FakeMetalEncoderSink(calls);
@@ -185,7 +185,7 @@ namespace KhaozEngine.Tests.Gpu
             var scope = new MetalEncoderScope(sink);
             scope.BeginRecording(new IntPtr(0x100));
 
-            records.SetIndexTable(MetalBindProgram.Table());
+            records.SetIndexTable(MetalBindProgram.BundledTable());
             records.Record(0, set, 0);
 
             IntPtr first = scope.EnsureRenderEncoder(Descriptor);
@@ -240,7 +240,7 @@ namespace KhaozEngine.Tests.Gpu
                 new MetalBoundResource(MetalIndexSpace.Sampler, new FakeMetalBindable(0x5A11), 0, 0, false));
 
             var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
-            MetalShaderIndexTable table = MetalBindProgram.Table();
+            MetalShaderIndexTable table = MetalBindProgram.BundledTable();
             var calls = new FakeMetalEncoderCalls();
             var sink = new FakeMetalEncoderSink(calls);
 
@@ -293,7 +293,7 @@ namespace KhaozEngine.Tests.Gpu
             var calls = new FakeMetalEncoderCalls();
             var sink = new FakeMetalEncoderSink(calls);
 
-            records.SetIndexTable(MetalBindProgram.Table());
+            records.SetIndexTable(MetalBindProgram.BundledTable());
             records.Record(0, set, 0);
             records.Flush(ref sink, Encoder, Epoch, segment: 0);
             Assert.NotEmpty(calls.ArrayWrites);
@@ -332,7 +332,7 @@ namespace KhaozEngine.Tests.Gpu
                 new MetalBoundResource(MetalIndexSpace.Buffer, frame, 0, 64, AppliesCallerOffset: true));
 
             var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
-            MetalShaderIndexTable table = MetalBindProgram.Table();
+            MetalShaderIndexTable table = MetalBindProgram.BundledTable();
             var calls = new FakeMetalEncoderCalls();
             var sink = new FakeMetalEncoderSink(calls);
 
@@ -379,7 +379,7 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.Equal(MetalBindProgram.DeviceOffsetAlignment, records.OffsetAlignment);
 
-            records.SetIndexTable(MetalBindProgram.Table());
+            records.SetIndexTable(MetalBindProgram.BundledTable());
 
             // THE POSITIVE CONTROL FIRST, in the same shape: an offset ON a multiple composes and emits.
             records.Record(0, set, MetalBindProgram.DeviceOffsetAlignment);

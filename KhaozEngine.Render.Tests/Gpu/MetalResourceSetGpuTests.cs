@@ -262,13 +262,13 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuDevice device = CreateHeadless();
             var metalDevice = (MetalGpuDevice)device;
 
-            const string vertex = "#version 450\nvoid main() { gl_Position = vec4(0.0); }\n";
-            const string fragment = "#version 450\nlayout(location = 0) out vec4 c;\nvoid main() { c = vec4(1.0); }\n";
+            var program = GpuShaderBundle.FromAssembly(typeof(MetalResourceSetGpuTests).Assembly)
+                .Get("landing12Metal.canonical-table");
 
             Assert.Equal(0, metalDevice.IndexTables.Count);
 
-            using IGpuShaderSet first = device.Factory.CreateShadersFromSpirv(vertex, fragment);
-            using IGpuShaderSet second = device.Factory.CreateShadersFromSpirv(vertex, fragment);
+            using IGpuShaderSet first = device.Factory.CreateShaders(program);
+            using IGpuShaderSet second = device.Factory.CreateShaders(program);
 
             MetalShaderIndexTable mine = ((MetalShaderSet)first).Table;
             MetalShaderIndexTable theirs = ((MetalShaderSet)second).Table;

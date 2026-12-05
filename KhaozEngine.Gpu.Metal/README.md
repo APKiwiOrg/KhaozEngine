@@ -750,9 +750,11 @@ than two that agree.
 **What that deleted.** The parse of each entry point's argument list, and the SPIR-V id join behind it that
 resolved every `_<id>` argument name to a declared element through that stage's own decorations. Both were the
 right mechanism while the outgoing `libveldrid-spirv` exported no entry point that could pin an index, and both
-are gone from the binding path. They survive in `MetalMslAuthoredIndexTests` as the test oracle that checks the
-emission really did honour the authored table, over every shipped program, device-free.
-The ENTRY-POINT NAME is still read out of the emission, because SPIRV-Cross still chooses it.
+are gone from the binding path. The legacy tests still check the raw SPIRV-Cross table against its emission.
+For bundled graphics programs, `MetalMslAuthoredIndexTests` compares each emitted MSL resource argument with
+its authored table entry. The table contains every declared binding in both stages, even when a stage omits
+the argument. A bundled stage supplies its own entry-point name. SPIRV-Cross still chooses the raw entry-point
+name, which the runtime source path reads from the emission.
 
 **An element with no entry for a stage is NOT bound for that stage**, and that is correct rather than a gap: the
 cross-compiler omits an argument a stage does not reference, and binding one anyway is the off-by-one. Which

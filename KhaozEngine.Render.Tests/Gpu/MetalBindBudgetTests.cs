@@ -72,7 +72,7 @@ namespace KhaozEngine.Tests.Gpu
             var calls = new FakeMetalEncoderCalls();
             var sink = new FakeMetalEncoderSink(calls);
 
-            records.SetIndexTable(MetalBindProgram.Table());
+            records.SetIndexTable(MetalBindProgram.BundledTable());
             records.Record(0, set, 0);
             records.Flush(ref sink, Encoder, Epoch, segment: 0);
 
@@ -101,7 +101,7 @@ namespace KhaozEngine.Tests.Gpu
             var calls = new FakeMetalEncoderCalls();
             var sink = new FakeMetalEncoderSink(calls);
 
-            records.SetIndexTable(MetalBindProgram.Table());
+            records.SetIndexTable(MetalBindProgram.BundledTable());
             records.Record(0, set, 0);
             records.Flush(ref sink, Encoder, Epoch, segment: 0);
 

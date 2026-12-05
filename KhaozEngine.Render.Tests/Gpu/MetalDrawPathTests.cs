@@ -70,7 +70,7 @@ namespace KhaozEngine.Tests.Gpu
         // ONCE for the assembly because the cross-compile is the expensive part of every row that binds. Its
         // vertex stage reads binding 0 alone and its fragment stage reads all four, which is the partial-stage
         // shape MetalBindProgram exists for and the reason the bind flush emits four array calls rather than one.
-        static readonly MetalShaderIndexTable GraphicsTable = MetalBindProgram.Table();
+        static readonly MetalShaderIndexTable GraphicsTable = MetalBindProgram.BundledTable();
 
         // ---- The order (section 6.3's four steps) --------------------------------------------------------
 

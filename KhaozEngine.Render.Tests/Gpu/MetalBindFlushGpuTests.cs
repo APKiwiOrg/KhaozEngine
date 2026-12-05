@@ -194,12 +194,12 @@ namespace KhaozEngine.Tests.Gpu
             using MetalGpuDevice device = CreateHeadless();
             IGpuResourceFactory factory = device.Factory;
 
-            MetalShaderIndexTable table = MetalShaderBuild.Pair(
-                MetalVertexSamplingProgram.VertexGlsl, MetalVertexSamplingProgram.FragmentGlsl, null,
-                "MetalVertexSamplingProgram").Table;
+            var program = MetalVertexSamplingProgram.BundledProgram();
+            Assert.Equal(new[] { (0u, 0u), (0u, 2u), (0u, 3u) },
+                new SpirvStageLayout(program.Vertex.Spirv.Span).ActiveBindings());
+            using IGpuShaderSet shaders = factory.CreateShaders(program);
+            MetalShaderIndexTable table = ((MetalShaderSet)shaders).Table;
 
-            // THE PREMISE, READ OFF THE TABLE: the vertex function really does reference a texture and a
-            // sampler, so the flush really will reach the two selectors this row exists for.
             Assert.True(table.TryGetIndex(0, MetalVertexSamplingProgram.TextureBinding, MetalShaderStage.Vertex,
                 out _));
             Assert.True(table.TryGetIndex(0, MetalVertexSamplingProgram.SamplerBinding, MetalShaderStage.Vertex,
@@ -290,8 +290,10 @@ namespace KhaozEngine.Tests.Gpu
             using MetalGpuDevice device = CreateHeadless();
             IGpuResourceFactory factory = device.Factory;
 
-            (MetalMslProgram program, _, _, _) = MetalShaderBuild.Compute(ComputeGlsl, null, "MetalBindCompute");
-            MetalShaderIndexTable table = program.Table;
+            var program = GpuShaderBundle.FromAssembly(typeof(MetalBindFlushGpuTests).Assembly)
+                .GetCompute("landing12Metal.bind-compute");
+            using IGpuComputeShader shader = factory.CreateComputeShader(program);
+            MetalShaderIndexTable table = ((MetalComputeShader)shader).Table;
 
             using IGpuResourceLayout layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Compute,
@@ -341,21 +343,6 @@ namespace KhaozEngine.Tests.Gpu
             _output.WriteLine("the three compute array setters and setBufferOffset:atIndex: were accepted by a "
                 + "real MTLComputeCommandEncoder, and the buffer completed with no error.");
         }
-
-        // A COMPUTE KERNEL THAT REFERENCES ALL FOUR ELEMENTS, so the emission puts all four into the one stage's
-        // tables and the flush has something to write into each of the three. It writes a texel so nothing is
-        // optimised away, and nothing dispatches it: the dispatch is row 14's.
-        const string ComputeGlsl = @"#version 450
-layout(local_size_x = 8, local_size_y = 8) in;
-layout(set = 0, binding = 0) uniform Params { vec4 Tint; };
-layout(set = 0, binding = 1, rgba8) uniform writeonly image2D Out;
-layout(set = 0, binding = 2) uniform texture2D Src;
-layout(set = 0, binding = 3) uniform sampler Samp;
-void main() {
-    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
-    imageStore(Out, at, texture(sampler2D(Src, Samp), vec2(0.5)) * Tint);
-}
-";
 
         // HOW MANY CALLS OF ONE (stage, space) THE DRIVER ACTUALLY TOOK, off the recording sink's log.
         static int Sent(FakeMetalEncoderCalls calls, MetalShaderStage stage, MetalIndexSpace space)

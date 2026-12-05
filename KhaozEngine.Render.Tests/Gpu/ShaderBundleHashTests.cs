@@ -51,6 +51,20 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
+        internal static IEnumerable<(string Assembly, string Key)> RecordedGraphicsKeys()
+        {
+            foreach (var (assembly, family) in FamilyRoster)
+            {
+                var path = Path.Combine(TablesRoot(), assembly, family + ".sha256.txt");
+                foreach (var line in File.ReadLines(path))
+                {
+                    int stage = line.IndexOf('|');
+                    if (stage > 0 && line.AsSpan(stage).StartsWith("|vertex|msl ", StringComparison.Ordinal))
+                        yield return (assembly, line[..stage]);
+                }
+            }
+        }
+
         [Fact]
         public void The_roster_names_every_engine_assembly_that_embeds_a_bundle()
         {

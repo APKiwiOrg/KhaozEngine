@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
@@ -26,6 +25,20 @@ namespace KhaozEngine.Tests.Gpu
             => ShippedBundles.Value.SelectMany(item => item.Value.Programs.Select(program =>
                 new object[] { item.Key, program.Id, program.Variant }));
 
+        [Fact]
+        public void BundledGraphicsCasesMatchTheRecordedGraphicsRoster()
+        {
+            var expected = ShaderBundleHashTests.RecordedGraphicsKeys().Order().ToArray();
+            Assert.NotEmpty(expected);
+            var actual = BundledGraphicsCases().Select(row =>
+            {
+                string id = (string)row[1];
+                string variant = (string)row[2];
+                return (Assembly: (string)row[0], Key: variant.Length == 0 ? id : $"{id}:{variant}");
+            }).Order();
+            Assert.Equal(expected, actual);
+        }
+
         [Theory]
         [MemberData(nameof(BundledGraphicsCases))]
         public void EveryBundledGraphicsArgumentMatchesItsAuthoredTableEntry(string assembly, string id, string variant)
@@ -43,39 +56,36 @@ namespace KhaozEngine.Tests.Gpu
             var program = MetalBindProgram.BundledProgram();
             var table = MetalBundledProgram.Msl(program).Table;
 
-            Assert.Equal((1, 0), CheckBundledStage(
-                program.Id, program, table, program.Vertex, MetalShaderStage.Vertex, "vertex"));
-            Assert.Equal((4, 2), CheckBundledStage(
-                program.Id, program, table, program.Fragment, MetalShaderStage.Fragment, "fragment"));
+            Assert.Equal([new EmittedArgument("buffer", 0, "Frame")],
+                CheckBundledStage(program.Id, program, table, program.Vertex, MetalShaderStage.Vertex, "vertex"));
+            Assert.Equal(
+                [
+                    new EmittedArgument("texture", 0, "Albedo"),
+                    new EmittedArgument("buffer", 0, "Frame"),
+                    new EmittedArgument("buffer", 1, "Material"),
+                    new EmittedArgument("sampler", 0, "Samp"),
+                ],
+                CheckBundledStage(program.Id, program, table, program.Fragment, MetalShaderStage.Fragment, "fragment"));
             Assert.True(table.TryGetIndex(0, MetalBindProgram.MaterialBinding, MetalShaderStage.Vertex, out _));
             Assert.True(table.TryGetIndex(0, MetalBindProgram.TextureBinding, MetalShaderStage.Vertex, out _));
             Assert.True(table.TryGetIndex(0, MetalBindProgram.SamplerBinding, MetalShaderStage.Vertex, out _));
         }
 
-        static (int Count, int Remapped) CheckBundledStage(string label, GpuShaderProgram program,
+        static EmittedArgument[] CheckBundledStage(string label, GpuShaderProgram program,
             MetalShaderIndexTable table, GpuShaderStageCode code, MetalShaderStage stage, string keyword)
         {
-            string signature = $@"(?m)^\s*(?:\[\[\s*{keyword}\s*\]\]|{keyword})\s+\w+\s+{Regex.Escape(code.EntryPoint)}\s*\(";
-            Match entryPoint = Regex.Match(code.Msl, signature);
-            Assert.True(entryPoint.Success, $"{label} {stage}: missing {code.EntryPoint} signature.");
-
-            var arguments = MslEntryPointArguments.Parse(code.Msl, entryPoint.Value);
-            Assert.Equal(Regex.Matches(code.Msl, @"\[\[\s*(?:buffer|texture|sampler)\s*\(").Count, arguments.Count);
-
-            int remapped = 0;
+            var arguments = MslEntryPointArguments.ParseBundled(code, keyword);
             var seen = new HashSet<(int Set, int Binding)>();
             foreach (EmittedArgument argument in arguments)
             {
-                string name = Regex.Replace(argument.Name, @"_\d+$", "");
                 string where = $"{label} {stage}: {argument.Name} [[{argument.Space}({argument.Index})]]";
-                var binding = Assert.Single(program.Bindings, b => b.Name == name);
+                var binding = Assert.Single(program.Bindings, b => b.Name == argument.Name);
                 Assert.True(seen.Add((binding.Set, binding.Binding)), where);
                 Assert.True(table.TryGetIndex(binding.Set, binding.Binding, stage, out MetalIndexTableEntry slot), where);
                 Assert.Equal((slot.Space.Word(), slot.Index), (argument.Space, argument.Index));
-                if (slot.Index != binding.Binding) remapped++;
             }
 
-            return (arguments.Count, remapped);
+            return arguments;
         }
 
         /// <summary>Every counter the walk produces, so the report and the assertions read the same numbers

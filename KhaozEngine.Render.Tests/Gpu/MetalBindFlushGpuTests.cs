@@ -197,6 +197,13 @@ namespace KhaozEngine.Tests.Gpu
             var program = MetalVertexSamplingProgram.BundledProgram();
             Assert.Equal(new[] { (0u, 0u), (0u, 2u), (0u, 3u) },
                 new SpirvStageLayout(program.Vertex.Spirv.Span).ActiveBindings());
+            Assert.Equal(
+                [
+                    new EmittedArgument("texture", 0, "Albedo"),
+                    new EmittedArgument("buffer", 0, "Frame"),
+                    new EmittedArgument("sampler", 0, "Samp"),
+                ],
+                MslEntryPointArguments.ParseBundled(program.Vertex, "vertex"));
             using IGpuShaderSet shaders = factory.CreateShaders(program);
             MetalShaderIndexTable table = ((MetalShaderSet)shaders).Table;
 

@@ -307,9 +307,13 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>Every offsets-only rebind (M-R7), in order.</summary>
         internal IReadOnlyList<FakeMetalOffsetWrite> OffsetWrites => _offsetWrites;
 
+        internal Action<MetalShaderStage>? BeforeArrayWrite { get; set; }
+
         internal void ArrayWrite(MetalShaderStage stage, MetalIndexSpace space, IntPtr encoder, uint firstIndex,
             ReadOnlySpan<IntPtr> objects, ReadOnlySpan<nuint> offsets)
         {
+            BeforeArrayWrite?.Invoke(stage);
+
             // COPIED OUT DURING THE CALL, exactly as Metal copies them, because the real setters are handed
             // pooled scratch arrays the flush reuses on the very next run. A fake that stored the spans by
             // reference could not, and one that stored the arrays behind them would report the last run's

@@ -122,6 +122,9 @@ public sealed partial class MetalReadFootprintEquivalenceTests
     public void RepeatedAndChangedDrawStateMatchesTheByteOracleAcrossAMidPassPrefix()
     {
         using var f = new MetalReadFootprintDrawFixture(16);
+        Assert.True(f.Pipeline.Table.TryGetIndex(0, MetalBindProgram.MaterialBinding, MetalShaderStage.Vertex,
+            out MetalIndexTableEntry materialSlot));
+        Assert.Equal(new MetalIndexTableEntry(MetalIndexSpace.Buffer, 1), materialSlot);
         f.List.EarlySubmission = new(new FakeMetalEarlyFrameApi(), f.Harness.SubmitLock);
         f.Begin();
         var resources = new[] { f.Vertices.CpuResource, f.Instances.CpuResource, f.Uniform.CpuResource,

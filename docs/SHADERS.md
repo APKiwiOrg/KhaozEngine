@@ -990,6 +990,11 @@ original D, D-prime, and pre-fold Fine. The renderer selects its temporal progra
 including test substitutions by role. The live Fine test compares its submitted draws and stores against
 the archive. A separate qualification compares the archive with the original frozen GLSL at the factory boundary.
 
+The live form tests read the bundle's SPIR-V, MSL and HLSL. Vulkan preserves the rounded Lanczos angle and
+its square with `NoContraction` for history confidence. The lock release keeps its twelve ordered barriers
+in the qualified fallback. The depth store uses integer texture loads, so its declared sampler keeps its
+layout slot even though the emitted fragment does not use it.
+
 The Windows FXC step compiles both stages of each active temporal capture role with the stored HLSL entry
 points and native optimized SM 5.0 settings. To capture the fragment listings, dispatch `cross-platform-gpu.yml`
 with `legs=direct3d11-native` and `dumpDxbc=true`. The capture fact fails after printing the listings so the

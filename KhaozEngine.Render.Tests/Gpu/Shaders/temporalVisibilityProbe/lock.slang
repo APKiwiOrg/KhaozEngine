@@ -22,7 +22,10 @@ float fragmentMain(FullscreenVaryings input) : SV_Target0
     float motion = CaseMotion.Load(texel).r;
     float reactive = CaseReactive.Load(texel).r;
     float edge = CaseEdge.Load(texel).r;
-    [branch] if (asuint(value) != 0u
+#ifndef KHAOZ_TEMPORAL_UNHINTED_LOCK
+    [branch]
+#endif
+    if (asuint(value) != 0u
         || (asuint(motion) & 0x7f800000u) == 0x7f800000u
         || (asuint(reactive) & 0x7f800000u) == 0x7f800000u
         || (asuint(edge) & 0x7f800000u) == 0x7f800000u)

@@ -39,12 +39,12 @@ internal static class TemporalLockReleaseSpirv
 
     internal static byte[] Fragment(string glsl) => SpirvFrontEnd.ToSpirv(glsl, GpuShaderStages.Fragment, "lock release count");
 
-    /// <summary>OpDecorate NoContraction in a module.</summary>
-    internal static int NoContractions(byte[] spirv)
-        => Instructions(spirv).Count(i => i.Op == OpDecorate && i.Words.Length >= 3 && i.Words[2] == NoContraction);
+    /// <summary>Result IDs with an explicit NoContraction decoration.</summary>
+    internal static IEnumerable<uint> NoContractions(IEnumerable<Instruction> instructions)
+        => instructions.Where(i => i.Op == OpDecorate && i.Words[2] == NoContraction).Select(i => i.Words[1]);
 
     /// <summary>Every OpBitwiseOr in a fragment program's module.</summary>
-    internal static int BitwiseOrs(string glsl) => Instructions(Fragment(glsl)).Count(i => i.Op == OpBitwiseOr);
+    internal static int BitwiseOrs(byte[] spirv) => Instructions(spirv).Count(i => i.Op == OpBitwiseOr);
 
     /// <summary>The OpBitwiseOr whose operand is an unsigned 32-bit shift right by the constant 31.</summary>
     internal static int Barriers(byte[] spirv)
@@ -76,14 +76,7 @@ internal static class TemporalLockReleaseSpirv
     }
 }
 
-/// <summary>
-/// No <c>precise</c> survives in any shipped temporal program, on any backend, and every program with the lock release
-/// carries its twelve barriers (Task 7g.3a). The GLSL holds no <c>precise</c>, the SPIR-V no <c>NoContraction</c>, the
-/// emitted HLSL no <c>precise</c> and the emitted MSL none of the <c>spvF</c> wrappers SPIRV-Cross writes for it. The twenty
-/// ordinary programs that include the release compile exactly twelve barrier ORs each, all inside the non-bypass branch
-/// since Task 7h Z, and the detail history's programs twelve for each release they evaluate. TemporalPrepare includes none. <see cref="TemporalLockZeroBypassTests"/> checks the branch.
-/// Device-free.
-/// </summary>
+/// <summary>Checks the bundled temporal lock release's arithmetic and its twelve barriers per call.</summary>
 public sealed class TemporalLockReleaseCompiledTests
 {
     static readonly string[] Includers = new string[]
@@ -107,6 +100,16 @@ public sealed class TemporalLockReleaseCompiledTests
     }
 
     [Fact]
+    public void BundledBarrierRosterCoversEveryShippedTemporalProgram()
+    {
+        var bundle = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For("KhaozEngine.Render3D"));
+        var shipped = bundle.Programs.Where(program => program.Id.StartsWith("temporal.", StringComparison.Ordinal))
+            .Select(program => (program.Id, program.Variant)).Order();
+        var expected = ((IEnumerable<object[]>)BundledPrograms).Select(row => ((string)row[0], (string)row[1])).Order();
+        Assert.Equal(expected, shipped);
+    }
+
+    [Fact]
     public void NoShippedTemporalGlslIsPrecise()
     {
         Assert.True(Temporal().Count() >= Includers.Length + 1);
@@ -117,70 +120,79 @@ public sealed class TemporalLockReleaseCompiledTests
         }
     }
 
-    [Fact]
-    public void NoShippedTemporalSpirvModuleHasANoContractionDecoration()
+    public static TheoryData<string, string, int> BundledPrograms
     {
-        foreach (ShippedGraphicsProgram program in Temporal())
+        get
         {
-            int vertex = TemporalLockReleaseSpirv.NoContractions(SpirvFrontEnd.ToSpirv(program.VertexGlsl,
-                GpuShaderStages.Vertex, program.Name));
-            int fragment = TemporalLockReleaseSpirv.NoContractions(TemporalLockReleaseSpirv.Fragment(program.FragmentGlsl));
-            Assert.True(vertex == 0 && fragment == 0,
-                $"{program.Name}: {vertex} vertex and {fragment} fragment NoContraction decorations");
+            var rows = new TheoryData<string, string, int>();
+            foreach (string id in new[] { "resolve", "accumulate", "accumulate-display", "debug", "probe" })
+            {
+                rows.Add("temporal." + id, "checked", 1);
+                rows.Add("temporal." + id, "certified", 1);
+            }
+            foreach (string id in new[] { "detail-resolve", "detail-debug", "detail-probe" })
+                rows.Add("temporal." + id, "", 2);
+            foreach (string id in new[] { "prepare", "depth-store", "depth-visibility-store", "sharpen",
+                "detail-classify", "detail-classify-store", "detail-update" })
+                rows.Add("temporal." + id, "", 0);
+            return rows;
         }
-        // The count has teeth: the program D shipped, its precise helper included, carries them.
-        Assert.True(TemporalLockReleaseSpirv.NoContractions(TemporalLockReleaseSpirv.Fragment(ShippedD)) > 0);
     }
 
-    static string ShippedD => TemporalVisibilityFrozenD.ToShippedD(ShaderSources.TemporalAccumulateFrag);
+    [Theory]
+    [MemberData(nameof(BundledPrograms))]
+    public void BundledTemporalSpirvRestrictsContractionOnlyInTheLanczosDenominator(string id, string variant, int releases)
+    {
+        var program = Render3DShaderBundle.Get(id, variant);
+        Assert.Empty(TemporalLockReleaseSpirv.NoContractions(TemporalLockReleaseSpirv.Instructions(program.Vertex.Spirv.ToArray())));
+        var fragment = TemporalLockReleaseSpirv.Instructions(program.Fragment.Spirv.ToArray()).ToArray();
+        const int opConstant = 43, opFMul = 133, opFDiv = 136;
+        uint piBits = BitConverter.SingleToUInt32Bits(MathF.PI);
+        var pi = fragment.Where(i => i.Op == opConstant && i.Words.Length == 4 && i.Words[3] == piBits)
+            .Select(i => i.Words[2]).ToHashSet();
+        var angles = fragment.Where(i => i.Op == opFMul && (pi.Contains(i.Words[3]) || pi.Contains(i.Words[4])))
+            .Select(i => i.Words[2]).ToHashSet();
+        var divisors = fragment.Where(i => i.Op == opFDiv).Select(i => i.Words[4]).ToHashSet();
+        var angleSquares = fragment.Where(i => i.Op == opFMul && i.Words[3] == i.Words[4]
+            && angles.Contains(i.Words[3]) && divisors.Contains(i.Words[2])).ToArray();
+        int expectedSquares = releases == 0 ? 0 : 4;
+        uint[] decorations = TemporalLockReleaseSpirv.NoContractions(fragment).Order().ToArray();
+        Assert.Equal(expectedSquares * 2, decorations.Length);
+        Assert.Equal(expectedSquares, angleSquares.Length);
+        Assert.Equal(expectedSquares, angleSquares.Select(i => i.Words[3]).Distinct().Count());
+        Assert.Equal(angleSquares.SelectMany(i => new[] { i.Words[2], i.Words[3] }).Distinct().Order(),
+            decorations);
+    }
+
+    [Theory]
+    [MemberData(nameof(BundledPrograms))]
+    public void BundledTemporalTargetsKeepTheReleaseBarriersAndDefaultPrecision(string id, string variant, int releases)
+    {
+        var program = Render3DShaderBundle.Get(id, variant);
+        foreach (var stage in new[] { program.Vertex, program.Fragment })
+        {
+            Assert.DoesNotMatch(@"\bprecise\b", stage.Hlsl);
+            Assert.DoesNotMatch(@"\bspvF[A-Z]\w*", stage.Msl);
+        }
+        Assert.Equal(TemporalLockReleaseSpirv.BarriersPerRelease * releases,
+            TemporalLockReleaseSpirv.Barriers(program.Fragment.Spirv.ToArray()));
+    }
 
     [Fact]
-    public void NoEmittedTemporalHlslIsPrecise()
+    public void HistoricalShippedDKeepsItsContractionControls()
     {
-        foreach (ShippedGraphicsProgram program in Temporal())
-        {
-            CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(program.VertexGlsl, program.FragmentGlsl, program.Name);
-            int count = Regex.Matches(pair.VertexSource, @"\bprecise\b").Count
-                + Regex.Matches(pair.FragmentSource, @"\bprecise\b").Count;
-            Assert.True(count == 0, $"{program.Name}: {count} precise in the emitted HLSL");
-        }
-        Assert.Matches(@"\bprecise\b", SpirvCrossCompile.GlslPairToHlsl(ShaderSources.FullscreenVert, ShippedD,
+        string shippedD = TemporalVisibilityFrozenD.ToShippedD(ShaderSources.TemporalAccumulateFrag);
+        byte[] fragment = TemporalLockReleaseSpirv.Fragment(shippedD);
+        Assert.NotEmpty(TemporalLockReleaseSpirv.NoContractions(TemporalLockReleaseSpirv.Instructions(fragment)));
+        Assert.Matches(@"\bprecise\b", SpirvCrossCompile.GlslPairToHlsl(ShaderSources.FullscreenVert, shippedD,
             "shipped D").FragmentSource);
-    }
-
-    [Fact]
-    public void NoEmittedTemporalMslHasAContractionWrapper()
-    {
-        foreach (ShippedGraphicsProgram program in Temporal())
-        {
-            CrossCompiledPair pair = SpirvCrossCompile.VertexFragmentToMsl(
-                SpirvFrontEnd.ToSpirv(program.VertexGlsl, GpuShaderStages.Vertex, program.Name),
-                TemporalLockReleaseSpirv.Fragment(program.FragmentGlsl), program.Name);
-            int count = Regex.Matches(pair.VertexSource, @"\bspvF[A-Z]\w*").Count
-                + Regex.Matches(pair.FragmentSource, @"\bspvF[A-Z]\w*").Count;
-            Assert.True(count == 0, $"{program.Name}: {count} spvF wrapper names in the emitted MSL");
-        }
         Assert.Matches(@"\bspvF[A-Z]\w*", SpirvCrossCompile.VertexFragmentToMsl(
             SpirvFrontEnd.ToSpirv(ShaderSources.FullscreenVert, GpuShaderStages.Vertex, "shipped D"),
-            TemporalLockReleaseSpirv.Fragment(ShippedD), "shipped D").FragmentSource);
+            fragment, "shipped D").FragmentSource);
     }
 
     [Fact]
-    public void EveryIncluderCompilesTwelveBarriers()
-    {
-        foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms()
-            .Where(p => Includers.Contains(p.Name)))
-        {
-            int barriers = TemporalLockReleaseSpirv.Barriers(TemporalLockReleaseSpirv.Fragment(program.FragmentGlsl));
-            Assert.True(barriers == TemporalLockReleaseSpirv.BarriersPerRelease * TemporalLockReleaseSpirv.Releases(program.Name),
-                $"{program.Name}: {barriers} barrier ORs compiled");
-        }
-        Assert.Equal(0, TemporalLockReleaseSpirv.Barriers(TemporalLockReleaseSpirv.Fragment(ShaderSources.TemporalPrepareFrag)));
-    }
-
-    /// <summary>The barrier count has teeth: the barrier-free rewrite compiles none.</summary>
-    [Fact]
-    public void TheBarrierFreeRewriteCompilesNoBarrier()
-        => Assert.Equal(0, TemporalLockReleaseSpirv.Barriers(TemporalLockReleaseSpirv.Fragment(
-            TemporalVisibilityCostPrograms.WithoutBarriers(ShaderSources.TemporalAccumulateFrag))));
+    public void TheBarrierFreeBundleCompilesNoBarrier()
+        => Assert.Equal(0, TemporalLockReleaseSpirv.Barriers(
+            TemporalDetailFixturePrograms.Get("no-barriers-accumulate").Fragment.Spirv.ToArray()));
 }

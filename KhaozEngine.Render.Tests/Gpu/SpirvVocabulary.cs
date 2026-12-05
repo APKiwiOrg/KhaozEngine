@@ -20,6 +20,8 @@ internal enum SpirvOpcode : uint
     TypeFloat = 22,
     TypeVector = 23,
     TypeMatrix = 24,
+    TypeImage = 25,
+    TypeSampler = 26,
     TypeArray = 28,
     TypeRuntimeArray = 29,
     TypeStruct = 30,
@@ -173,6 +175,7 @@ internal enum SpirvExecutionModel : uint
 
 internal enum SpirvStorageClass : uint
 {
+    UniformConstant = 0,
     Input = 1,
     Uniform = 2,
     Output = 3,

@@ -1,11 +1,10 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -425,15 +424,16 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void Every_declared_resource_survives_the_optimised_compile_in_binding_order()
+        public void Bundled_resolve_and_depth_store_keep_their_layout_and_live_registers()
         {
             const GpuResourceKind T = GpuResourceKind.TextureReadOnly;
-            AssertSurvives(ShaderSources.TemporalResolveFrag, "TemporalResolve",
-                new[] { "t0", "t1", "t2", "t3", "t4", "t5", "t6", "s0", "b0", "t7", "t8", "b1" },
-                T, T, T, T, T, T, T, GpuResourceKind.Sampler, GpuResourceKind.UniformBuffer,
-                T, T, GpuResourceKind.UniformBuffer);
-            AssertSurvives(ShaderSources.TemporalDepthStoreFrag, "TemporalDepthStore", new[] { "t0", "t1", "s0", "b0" },
-                T, T, GpuResourceKind.Sampler, GpuResourceKind.UniformBuffer);
+            AssertSurvives(Render3DShaderBundle.Get("temporal.resolve", "checked"),
+                ["t0", "t1", "t2", "t3", "t4", "t5", "t6", "s0", "b0", "t7", "t8", "b1"],
+                [T, T, T, T, T, T, T, GpuResourceKind.Sampler, GpuResourceKind.UniformBuffer,
+                    T, T, GpuResourceKind.UniformBuffer]);
+            // DepthStore uses integer texture loads and keeps the unused sampler in the host layout.
+            AssertSurvives(Render3DShaderBundle.Get("temporal.depth-store"), ["t0", "t1", "s0", "b0"],
+                [T, T, GpuResourceKind.Sampler, GpuResourceKind.UniformBuffer], unusedBinding: 2);
         }
 
         [Fact]
@@ -608,28 +608,24 @@ namespace KhaozEngine.Tests.Render3D
             Assert.StartsWith("#version 450", ShaderSources.TemporalDepthStoreFrag, StringComparison.Ordinal);
         }
 
-        // The optimiser strips a resource the program never reads, and the reflected layout and the Direct3D 11
-        // registers are numbered over what survives. So the layout the renderer declares is only right when every
-        // binding here is live after the Performance-level compile. The compile also strips names, so each binding is
-        // found by its SPIR-V decorations, which survive, and joined on the variable id the emitted HLSL names it by
-        // (_<id>) to the register that HLSL gives it. FullscreenVert declares no resources, so the fragment module holds
-        // them all. The reflected layout's kinds are checked in its own order too.
-        static void AssertSurvives(string fragment, string label, string[] registerByBinding, params GpuResourceKind[] kinds)
+        static void AssertSurvives(GpuShaderProgram program, string[] registerByBinding, GpuResourceKind[] kinds,
+            int? unusedBinding = null)
         {
-            CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(ShaderSources.FullscreenVert, fragment, label);
-            GpuResourceLayoutDescription layout = Assert.Single(pair.Reflection.ResourceLayouts);
-            Assert.Equal(kinds, layout.Elements.Select(e => e.Kind).ToArray());
+            GpuShaderBinding[] layout = program.Bindings.ToArray();
+            Assert.Equal(kinds, layout.Select(binding => binding.Kind));
+            Assert.All(layout, binding => Assert.Equal(0, binding.Set));
+            Assert.Equal(Enumerable.Range(0, kinds.Length), layout.Select(binding => binding.Binding));
 
-            byte[] spirv = SpirvFrontEnd.ToSpirv(fragment, GpuShaderStages.Fragment, label);
-            SpirvResourceDecoration[] declared = SpirvResourceDecorations.Read(spirv, label).Values
-                .OrderBy(d => d.Binding).ToArray();
-            Assert.All(declared, d => Assert.Equal(0u, d.Set));
-            Assert.Equal(Enumerable.Range(0, registerByBinding.Length).Select(b => (uint)b), declared.Select(d => d.Binding));
+            var live = layout.Where(binding => binding.Binding != unusedBinding).ToArray();
+            var declared = new SpirvStageLayout(program.Fragment.Spirv.Span).DeclaredResourceBindings();
+            Assert.Equal(live.Select(binding => ((uint)binding.Set, (uint)binding.Binding, binding.Kind)), declared);
 
-            var registerById = new Dictionary<uint, string>();
-            foreach (Match m in Regex.Matches(pair.FragmentSource, @"_(\d+) : register\(([btsu]\d+)\)"))
-                registerById[uint.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)] = m.Groups[2].Value;
-            Assert.Equal(registerByBinding, declared.Select(d => registerById[d.Id]).ToArray());
+            var emitted = Regex.Matches(program.Fragment.Hlsl, @"\b(?<name>\w+?)_\d+\s*:\s*register\((?<register>[btsu]\d+)\)")
+                .ToDictionary(match => match.Groups["name"].Value, match => match.Groups["register"].Value, StringComparer.Ordinal);
+            Assert.Equal(live.Length, emitted.Count);
+            Assert.Equal(live.Select(binding => registerByBinding[binding.Binding]), live.Select(binding => emitted[binding.Name]));
+            Assert.Equal(registerByBinding.Select(register => int.Parse(register.AsSpan(1), CultureInfo.InvariantCulture)),
+                layout.Select(binding => binding.HlslRegister));
         }
     }
 }

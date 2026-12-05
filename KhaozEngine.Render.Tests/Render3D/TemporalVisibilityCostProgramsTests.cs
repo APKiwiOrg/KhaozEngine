@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
@@ -28,10 +29,8 @@ public sealed class TemporalVisibilityCostProgramsTests
                 ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, rewrite(source), "visibility cost variant");
     }
 
-    /// <summary>The barrier-free rewrite keeps production's program apart from the twelve barriers, which it removes
-    /// from the compiled module.</summary>
     [Fact]
-    public void TheBarrierFreeRewriteRemovesExactlyTheTwelveCompiledBarriers()
+    public void TheLegacyBarrierRewriteRequiresTheOrderedHelperAndLeavesPrepareAlone()
     {
         foreach (string source in new[] { ShaderSources.TemporalResolveFrag, ShaderSources.TemporalResolveHalfFrag,
             ShaderSources.TemporalAccumulateFrag, ShaderSources.TemporalAccumulateHalfFrag,
@@ -40,14 +39,26 @@ public sealed class TemporalVisibilityCostProgramsTests
             string rewritten = TemporalVisibilityCostPrograms.WithoutBarriers(source);
             Assert.Equal(source.Replace(TemporalVisibilityCostPrograms.Barrier, TemporalVisibilityCostPrograms.NoBarrier,
                 StringComparison.Ordinal), rewritten);
-            Assert.Equal(TemporalLockReleaseSpirv.BarriersPerRelease, TemporalLockReleaseSpirv.BitwiseOrs(source)
-                - TemporalLockReleaseSpirv.BitwiseOrs(rewritten));
         }
         Assert.Equal(ShaderSources.TemporalPrepareFrag,
             TemporalVisibilityCostPrograms.WithoutBarriers(ShaderSources.TemporalPrepareFrag));
         Assert.Throws<InvalidOperationException>(() => TemporalVisibilityCostPrograms.WithoutBarriers(
             ShaderSources.TemporalAccumulateFrag.Replace(TemporalVisibilityCostPrograms.Barrier, "",
                 StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("resolve")]
+    [InlineData("accumulate")]
+    [InlineData("accumulate-display")]
+    public void TheBarrierFreeBundleRemovesExactlyTwelveCompiledOrs(string role)
+    {
+        var ordered = Render3DShaderBundle.Get("temporal." + role, "certified");
+        var barrierFree = TemporalDetailFixturePrograms.Get("no-barriers-" + role);
+        Assert.Equal(ordered.Bindings.ToArray(), barrierFree.Bindings.ToArray());
+        Assert.Equal(TemporalLockReleaseSpirv.BarriersPerRelease,
+            TemporalLockReleaseSpirv.BitwiseOrs(ordered.Fragment.Spirv.ToArray())
+            - TemporalLockReleaseSpirv.BitwiseOrs(barrierFree.Fragment.Spirv.ToArray()));
     }
 
     [Theory]

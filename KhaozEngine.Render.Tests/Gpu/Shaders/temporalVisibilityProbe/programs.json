@@ -175,6 +175,20 @@
       "fragment": "fragmentMain"
     },
     {
+      "id": "temporalVisibilityProbe.lock-unhinted",
+      "source": "lock.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "KHAOZ_TEMPORAL_UNHINTED_LOCK": "1"
+          }
+        }
+      ]
+    },
+    {
       "id": "temporalVisibilityProbe.release",
       "source": "release.slang",
       "vertex": "vertexMain",

@@ -390,6 +390,8 @@ public class GpuPublicApiTests
             "KhaozEngine.Gpu.Metal.MetalEncoderStateException",
             "KhaozEngine.Gpu.Metal.MetalFrameAccessException",
             "KhaozEngine.Gpu.Metal.MetalFrameAccessFailure",
+            "KhaozEngine.Gpu.Metal.MetalQueueException",
+            "KhaozEngine.Gpu.Metal.MetalQueueRefusal",
             "KhaozEngine.Gpu.Metal.MetalRingLayoutException",
             "KhaozEngine.Gpu.Metal.MetalRingLayoutRefusal",
             "KhaozEngine.Gpu.Metal.MetalRingWaitException",

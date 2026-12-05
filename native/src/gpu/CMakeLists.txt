@@ -192,7 +192,20 @@ if(BUILD_TESTING)
     set_tests_properties(gpu.Abi.RefusesCaseOnlyFilter PROPERTIES WILL_FAIL TRUE)
 
     if(APPLE)
-        foreach(case MetalDeviceOpensHeadlesslyWithOnlyImplementedCapabilities MetalLegacyRoutesRefuseUnsupportedOperations
+        target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_metal_buffer_queue.cpp)
+        target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_metal_completion.cpp)
+        target_include_directories(khaoz_native_tests SYSTEM PRIVATE "${vendor}/metal-cpp")
+        foreach(case MetalHeldCopyDoesNotBlockCompletionProbesOrFenceReset
+            MetalCompletionProbesDeclineAnOccupiedStateGate MetalLossLatchesTheFirstFaultAndRevokesSubmission
+            MetalTeardownDrainsTheHeldCommitBeforeRevokingChildren MetalWrappedUniformReplaysDeferredWritesAfterUnmap
+            MetalWrappedUniformWaitsForAnEarlierCompletionReceipt)
+            khaoz_add_doctest("gpu.Metal.${case}" 1
+                --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")
+        endforeach()
+        foreach(case MetalBufferBlitReadsBackInSubmitOrder MetalRecordingAndFenceRefusals
+            MetalStagingLeaseAndReadAdmission MetalDrainAndLateChildRelease MetalUniformCopiesUseCapturedSegments
+            MetalQueueCapacityRefusesAnotherUnsubmittedBuffer MetalUniformUpdatesAndCopiesFollowListOrder
+            MetalDeviceOpensHeadlesslyWithOnlyImplementedCapabilities MetalLegacyRoutesRefuseUnsupportedOperations
             MetalDeviceRefusesFrozenDiagnosticRequests MetalDeviceRefusesPerDeviceValidation
             MetalDeviceRefusesAnAdapterSelectorWithoutCallingIt)
             khaoz_add_doctest("gpu.Metal.${case}" 1 TARGET khaoz_native_gpu_tests

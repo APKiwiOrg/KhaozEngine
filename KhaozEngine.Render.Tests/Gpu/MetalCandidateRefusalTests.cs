@@ -12,9 +12,7 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class MetalCandidateRefusalTests
 {
     [MetalCandidateTheory]
-    [InlineData(nameof(IGpuResourceFactory.CreateCommandList), RecordingNotImplemented)]
-    [InlineData(nameof(IGpuDevice.WaitForIdle), RecordingNotImplemented)]
-    [InlineData(nameof(IGpuResourceFactory.CreateBuffer), BufferTransferNotImplemented)]
+    [InlineData(nameof(IGpuFencedReadback.MapForRead), TextureTransferNotImplemented)]
     [InlineData(nameof(IGpuDevice.Unmap), TextureTransferNotImplemented)]
     [InlineData(nameof(IGpuResourceFactory.CreateTexture), GraphicsResourcesNotImplemented)]
     [InlineData(nameof(IGpuResourceFactory.CreateShadersFromSpirv), GraphicsShaderNotImplemented)]
@@ -25,9 +23,7 @@ public sealed class MetalCandidateRefusalTests
         using IGpuDevice device = MetalTestProvider.CreateHeadless();
         Action operation = command switch
         {
-            nameof(IGpuDevice.WaitForIdle) => device.WaitForIdle,
-            nameof(IGpuResourceFactory.CreateCommandList) => () => device.Factory.CreateCommandList(),
-            nameof(IGpuResourceFactory.CreateBuffer) => () => device.Factory.CreateBuffer(new(16, GpuBufferUsage.VertexBuffer)),
+            nameof(IGpuFencedReadback.MapForRead) => () => ((IGpuFencedReadback)device).MapForRead(null!, null!),
             nameof(IGpuDevice.Unmap) => () => device.Unmap((IGpuTexture)null!),
             nameof(IGpuResourceFactory.CreateTexture) => () => device.Factory.CreateTexture(default),
             nameof(IGpuResourceFactory.CreateShadersFromSpirv) => () => device.Factory.CreateShadersFromSpirv("", ""),

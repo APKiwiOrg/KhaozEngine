@@ -12,13 +12,14 @@
 
 namespace khaoz::gpu {
 
-enum class handle_flag : uint16_t {
+enum class handle_flag : uint32_t {
     staging = 1u << 8u,
     mapped = 1u << 9u,
     timestamp_batch_ended = 1u << 12u,
     device_lost = 1u << 13u,
     metal_device = 1u << 14u,
     counters = 1u << 15u,
+    native_metal_device = 1u << 16u,
 };
 
 inline constexpr uint32_t map_mode_shift = 10;
@@ -30,7 +31,7 @@ struct handle_record {
 
     uint32_t kind() const noexcept { return static_cast<uint32_t>(properties & 0xffu); }
     uint32_t payload() const noexcept { return static_cast<uint32_t>(properties >> 32u); }
-    bool has(handle_flag flag) const noexcept { return (properties & static_cast<uint16_t>(flag)) != 0; }
+    bool has(handle_flag flag) const noexcept { return (properties & static_cast<uint32_t>(flag)) != 0; }
     std::optional<uint32_t> map_mode() const noexcept {
         if (!has(handle_flag::mapped))
             return std::nullopt;
@@ -54,7 +55,7 @@ class handle_slots {
         }
         entry.owner.store(record.owner);
         entry.properties.store(record.properties |
-                               (counters != nullptr ? static_cast<uint16_t>(handle_flag::counters) : 0u));
+                               (counters != nullptr ? static_cast<uint32_t>(handle_flag::counters) : 0u));
         entry.value = std::move(value);
         entry.token.store(token);
         return token;
@@ -83,7 +84,7 @@ class handle_slots {
     std::shared_ptr<void> remove(khaoz_gpu_handle id) noexcept { return recycle(index_of(id)); }
 
     void set_map(khaoz_gpu_handle id, std::optional<uint32_t> mode) noexcept {
-        constexpr auto mapped = static_cast<uint16_t>(handle_flag::mapped);
+        constexpr auto mapped = static_cast<uint32_t>(handle_flag::mapped);
         auto& bits = at(index_of(id)).properties;
         const auto map_bits = mode ? mapped | (uint64_t{*mode} << map_mode_shift) : 0;
         bits.store((bits.load() & ~(map_mode_mask | mapped)) | map_bits);

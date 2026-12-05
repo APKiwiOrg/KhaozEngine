@@ -58,7 +58,7 @@ public sealed class MetalSuiteSelectionTests
         Assert.False(string.IsNullOrWhiteSpace(device.Capabilities.DeviceName));
         if (!candidate) return;
         Assert.False(device.Capabilities.SupportsCompute);
-        Assert.False(device.Capabilities.SupportsCompletionFences);
+        Assert.True(device.Capabilities.SupportsCompletionFences);
         Assert.False(device.Capabilities.SupportsTimestamps);
         Assert.False(device.Capabilities.SupportsShadowMaps);
         var native = Assert.IsType<CppMetalDevice>(device);

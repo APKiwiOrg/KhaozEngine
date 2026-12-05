@@ -123,7 +123,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            IGpuDevice device = CreateHeadless();
+            IGpuDevice device = MetalTestProvider.CreateHeadless();
 
             device.WaitForIdle();
             device.WaitForIdle();
@@ -143,7 +143,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            IGpuDevice device = CreateHeadless();
+            IGpuDevice device = MetalTestProvider.CreateHeadless();
 
             device.Dispose();
             device.Dispose();
@@ -163,7 +163,7 @@ namespace KhaozEngine.Tests.Gpu
 
             for (int i = 0; i < 8; i++)
             {
-                using IGpuDevice device = CreateHeadless();
+                using IGpuDevice device = MetalTestProvider.CreateHeadless();
                 Assert.Equal(GpuBackendKind.MetalNative, device.Backend);
             }
         }

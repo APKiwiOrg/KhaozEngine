@@ -389,6 +389,22 @@
     },
     {
       "assembly": "KhaozEngine.Render.Tests",
+      "reason": "Requires the explicitly selected Metal candidate.",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_fence_stays_pending_during_healthy_device_disposal",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateCannotCreateACocoaDevice",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DiagnosticSettingsRefuseWithTheirOwnReason",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedDeviceRevokesFactoryAdmission",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ForeignDiagnosticSettingsUseTheBackendArgumentContract",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.LiveCompiledComputeFactoryRefusesWithProgramAndOperationIdentity",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampRefusalUsesTheSharedContract",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
       "reason": "the VulkanNative device reports SupportedMsaaSampleCounts = One, without the 4 this test asks for, so AntiAliasing.ResolveFor would downgrade the request and the test would measure a different sample count",
       "provider": "candidate",
       "requires_missing_msaa": true,

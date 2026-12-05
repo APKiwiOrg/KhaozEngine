@@ -12,21 +12,25 @@ using static KhaozEngine.Tests.Gpu.OutlineShaderParityInputs;
 
 namespace KhaozEngine.Tests.Gpu;
 
+[Collection("NativeDeviceLifecycle")]
 public sealed class TargetOutlineShaderParityGpuTests
 {
+    public enum MaskPrograms { Rigid, Skinned }
+
     [GpuTheory]
-    [InlineData(false, false, 0f)]
-    [InlineData(false, true, 0f)]
-    [InlineData(true, false, 0f)]
-    [InlineData(true, false, 0.25f)]
-    public void MasksAndCompositeMatchTheIndependentReference(bool skinned, bool pixelatedThroughGeometry, float dissolve)
+    [InlineData(false, false, 0f, MaskPrograms.Rigid)]
+    [InlineData(false, true, 0f, MaskPrograms.Rigid)]
+    [InlineData(true, false, 0f, MaskPrograms.Skinned)]
+    [InlineData(true, false, 0.25f, MaskPrograms.Skinned)]
+    public void MasksAndCompositeMatchTheIndependentReference(bool skinned, bool pixelatedThroughGeometry, float dissolve,
+        MaskPrograms expectedPrograms)
     {
         using var context = GpuDeviceContext.CreateHeadless();
         bool occluded = !pixelatedThroughGeometry;
-        // Derivatives after nonuniform discard are undefined on the reference route.
         float sceneDepth = dissolve > 0f ? 1f : SceneDepth;
-        Frame reference = Capture(context.GpuDevice, useProduction: false, skinned, occluded, dissolve, sceneDepth);
-        Frame compiled = Capture(context.GpuDevice, useProduction: true, skinned, occluded, dissolve, sceneDepth);
+        var input = new MaskInput(skinned, occluded, dissolve, sceneDepth, expectedPrograms);
+        Frame reference = Capture(context.GpuDevice, useProduction: false, input);
+        Frame compiled = Capture(context.GpuDevice, useProduction: true, input);
         Assert.Contains((byte)255, reference.Full);
         Assert.Contains((byte)0, reference.Full);
         Assert.Equal(reference.Full, compiled.Full);
@@ -47,12 +51,12 @@ public sealed class TargetOutlineShaderParityGpuTests
     }
 
     [GpuTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CombinedDissolveAndRestrictiveDepthUseTheUndiscardedPlaneSlope(bool skinned)
+    [InlineData(false, MaskPrograms.Rigid)]
+    [InlineData(true, MaskPrograms.Skinned)]
+    public void CombinedDissolveAndRestrictiveDepthUseTheUndiscardedPlaneSlope(bool skinned, MaskPrograms expectedPrograms)
     {
         using var context = GpuDeviceContext.CreateHeadless();
-        var input = new MaskInput(skinned, Occluded: true, Dissolve: 0.25f, SceneDepth: 1f)
+        var input = new MaskInput(skinned, Occluded: true, Dissolve: 0.25f, SceneDepth: 1f, expectedPrograms)
         {
             Albedo = AlbedoKind.Opaque,
             Cut = false,
@@ -92,7 +96,7 @@ public sealed class TargetOutlineShaderParityGpuTests
     public void RigidMasksKeepTheMaterialMipAcrossAPartialInteriorCut()
     {
         using var context = GpuDeviceContext.CreateHeadless();
-        var input = new MaskInput(Skinned: false, Occluded: true, Dissolve: 0f, SceneDepth: 1f)
+        var input = new MaskInput(Skinned: false, Occluded: true, Dissolve: 0f, SceneDepth: 1f, MaskPrograms.Rigid)
         {
             SplitQuadCut = true,
             Albedo = AlbedoKind.MipProbe,
@@ -119,7 +123,7 @@ public sealed class TargetOutlineShaderParityGpuTests
     public void CutEnabledRigidDissolveUsesAbsolutePosition()
     {
         using var context = GpuDeviceContext.CreateHeadless();
-        var input = new MaskInput(Skinned: false, Occluded: true, Dissolve: 0.25f, SceneDepth: 1f);
+        var input = new MaskInput(Skinned: false, Occluded: true, Dissolve: 0.25f, SceneDepth: 1f, MaskPrograms.Rigid);
         Frame reference = Capture(context.GpuDevice, useProduction: false, input);
         Frame compiled = Capture(context.GpuDevice, useProduction: true, input);
         Frame solid = Capture(context.GpuDevice, useProduction: true, input with { Dissolve = 0f });
@@ -150,7 +154,6 @@ public sealed class TargetOutlineShaderParityGpuTests
         Assert.False(HasUniformNeighborhood(control, corner));
     }
 
-    // A coverage transition in the surrounding pixels can split a reference derivative quad.
     static bool HasUniformNeighborhood(Frame control, int pixel)
     {
         var (y, x) = Math.DivRem(pixel, Size);
@@ -161,12 +164,9 @@ public sealed class TargetOutlineShaderParityGpuTests
         return true;
     }
 
-    static Frame Capture(IGpuDevice native, bool useProduction, bool skinned, bool occluded, float dissolve, float sceneDepth) =>
-        Capture(native, useProduction, new MaskInput(skinned, occluded, dissolve, sceneDepth));
-
     static Frame Capture(IGpuDevice native, bool useProduction, MaskInput input)
     {
-        var (skinned, occluded, dissolve, sceneDepth) = input;
+        var (skinned, occluded, dissolve, sceneDepth, expectedPrograms) = input;
         using var device = new OutlineShaderFixtureDevice(native, useProduction);
         const int outputSize = Size / 2;
         var factory = device.Factory;
@@ -209,11 +209,18 @@ public sealed class TargetOutlineShaderParityGpuTests
         }
         Submit(device, commands);
 
-        string shape = skinned ? "skinned" : "rigid";
-        string prefix = useProduction ? "outline." : "landing12Graphics.outline-";
-        Assert.Contains((prefix + shape + "-full", ""), device.PipelinePrograms);
-        Assert.Contains((prefix + shape + "-visible", ""), device.PipelinePrograms);
-        Assert.Contains((prefix + "composite", ""), device.PipelinePrograms);
+        var (fullId, visibleId) = (expectedPrograms, useProduction) switch
+        {
+            (MaskPrograms.Rigid, true) => ("outline.rigid-full", "outline.rigid-visible"),
+            (MaskPrograms.Skinned, true) => ("outline.skinned-full", "outline.skinned-visible"),
+            (MaskPrograms.Rigid, false) => ("landing12Graphics.outline-rigid-full", "landing12Graphics.outline-rigid-visible"),
+            (MaskPrograms.Skinned, false) => ("landing12Graphics.outline-skinned-full", "landing12Graphics.outline-skinned-visible"),
+            _ => throw new ArgumentOutOfRangeException(nameof(expectedPrograms)),
+        };
+        string compositeId = useProduction ? "outline.composite" : "landing12Graphics.outline-composite";
+        Assert.Contains((fullId, ""), device.PipelinePrograms);
+        Assert.Contains((visibleId, ""), device.PipelinePrograms);
+        Assert.Contains((compositeId, ""), device.PipelinePrograms);
 
         var full = OutlineShaderParityReadback.Read(device, outline.CoverageForTests(visible: false)!, 1);
         var visible = occluded ? OutlineShaderParityReadback.Read(device, outline.CoverageForTests(visible: true)!, 4) : [];
@@ -261,7 +268,8 @@ public sealed class TargetOutlineShaderParityGpuTests
 
     enum AlbedoKind { Cutout, Opaque, MipProbe }
 
-    readonly record struct MaskInput(bool Skinned, bool Occluded, float Dissolve, float SceneDepth)
+    readonly record struct MaskInput(bool Skinned, bool Occluded, float Dissolve, float SceneDepth,
+        MaskPrograms ExpectedPrograms)
     {
         public AlbedoKind Albedo { get; init; }
         public bool Cut { get; init; } = true;

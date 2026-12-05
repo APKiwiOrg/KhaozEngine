@@ -106,27 +106,34 @@ float dissolveNoise(float3 p)
         lerp(lerp(n001, n101, f.x), lerp(n011, n111, f.x), f.y), f.z);
 }
 
-bool alphaReject(float2 uv)
+bool alphaReject(float2 uv, float2 uvDx, float2 uvDy)
 {
+#if defined(SKINNED_MASK)
     return Draw.Params.x > 0.0 && Albedo.Sample(AlbedoSamp, uv).a < Draw.Params.x;
+#else
+    return Draw.Params.x > 0.0 && Albedo.SampleGrad(AlbedoSamp, uv, uvDx, uvDy).a < Draw.Params.x;
+#endif
 }
 
 #if defined(SKINNED_MASK)
 [shader("fragment")]
 float fullMask([[vk::location(0)]] float2 uv : TEXCOORD0) : SV_Target0
-{
 #else
 [shader("fragment")]
 float fullMask([[vk::location(0)]] float2 uv : TEXCOORD0,
     [[vk::location(1)]] float3 worldPosition : TEXCOORD1) : SV_Target0
+#endif
 {
+    float2 uvDx = ddx(uv);
+    float2 uvDy = ddy(uv);
+#if !defined(SKINNED_MASK)
     if (Draw.Params.w > 0.5 && referenceInteriorCut(InteriorCut, Draw.InteriorCutWindow, Draw.InteriorCutHeights, worldPosition))
     {
         discard;
         return 0.0;
     }
 #endif
-    if (alphaReject(uv))
+    if (alphaReject(uv, uvDx, uvDy))
     {
         discard;
         return 0.0;
@@ -137,6 +144,9 @@ float fullMask([[vk::location(0)]] float2 uv : TEXCOORD0,
 [shader("fragment")]
 VisibleTargets visibleMask(Varyings input)
 {
+    float2 uvDx = ddx(input.uv);
+    float2 uvDy = ddy(input.uv);
+    float depthSlope = fwidth(input.position.z);
     VisibleTargets output = {};
     float3 dissolvePosition = input.worldPosition;
 #if !defined(SKINNED_MASK)
@@ -150,7 +160,7 @@ VisibleTargets visibleMask(Varyings input)
         dissolvePosition += Draw.RenderOrigin.xyz;
     }
 #endif
-    if (alphaReject(input.uv))
+    if (alphaReject(input.uv, uvDx, uvDy))
     {
         discard;
         return output;
@@ -167,7 +177,6 @@ VisibleTargets visibleMask(Varyings input)
     }
     output.coverage = float2(1.0, 0.0);
     output.depth = input.position.z;
-    // The reference evaluates the slope after discard. Comparisons at split quads use the analytic plane slope.
-    output.testDepth = input.position.z - (2.5e-7 + fwidth(input.position.z));
+    output.testDepth = input.position.z - (2.5e-7 + depthSlope);
     return output;
 }

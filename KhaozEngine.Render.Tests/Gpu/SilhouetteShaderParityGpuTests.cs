@@ -10,18 +10,20 @@ using static KhaozEngine.Tests.Gpu.OutlineShaderParityInputs;
 
 namespace KhaozEngine.Tests.Gpu;
 
+[Collection("NativeDeviceLifecycle")]
 public sealed class SilhouetteShaderParityGpuTests
 {
     [GpuTheory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void HullColorAndPreservedAttachmentsMatchTheIndependentReference(bool motion, bool visibility)
+    [InlineData(false, false, "outline.silhouette", "landing12Graphics.outline-silhouette", "")]
+    [InlineData(false, true, "outline.silhouette", "landing12Graphics.outline-silhouette", "visibility3")]
+    [InlineData(true, false, "outline.silhouette-motion", "landing12Graphics.outline-silhouette-motion", "")]
+    [InlineData(true, true, "outline.silhouette-motion", "landing12Graphics.outline-silhouette-motion", "visibility4")]
+    public void HullColorAndPreservedAttachmentsMatchTheIndependentReference(bool motion, bool visibility,
+        string productionId, string referenceId, string expectedVariant)
     {
         using var context = GpuDeviceContext.CreateHeadless();
-        var reference = Capture(context.GpuDevice, useProduction: false, motion, visibility);
-        var compiled = Capture(context.GpuDevice, useProduction: true, motion, visibility);
+        var reference = Capture(context.GpuDevice, useProduction: false, motion, visibility, (referenceId, expectedVariant));
+        var compiled = Capture(context.GpuDevice, useProduction: true, motion, visibility, (productionId, expectedVariant));
         Assert.Contains((byte)0, reference.Color);
         Assert.Contains((byte)255, reference.Color);
         Assert.Equal(reference.Color, compiled.Color);
@@ -31,7 +33,8 @@ public sealed class SilhouetteShaderParityGpuTests
         if (visibility) Assert.All(compiled.Visibility, value => Assert.Equal((byte)255, value));
     }
 
-    static Frame Capture(IGpuDevice native, bool useProduction, bool motion, bool visibility)
+    static Frame Capture(IGpuDevice native, bool useProduction, bool motion, bool visibility,
+        (string Id, string Variant) expected)
     {
         using var device = new OutlineShaderFixtureDevice(native, useProduction);
         using var resources = new RenderResources(device, Size, Size, hdrColor: false);
@@ -66,9 +69,7 @@ public sealed class SilhouetteShaderParityGpuTests
         }
         Submit(device, commands);
 
-        string id = (useProduction ? "outline.silhouette" : "landing12Graphics.outline-silhouette")
-            + (motion ? "-motion" : "");
-        Assert.Equal((id, visibility ? motion ? "visibility4" : "visibility3" : ""), Assert.Single(device.PipelinePrograms));
+        Assert.Equal(expected, Assert.Single(device.PipelinePrograms));
 
         return new(
             GpuReadback.ToRgba(device, resources.ColorTex, Size, Size),

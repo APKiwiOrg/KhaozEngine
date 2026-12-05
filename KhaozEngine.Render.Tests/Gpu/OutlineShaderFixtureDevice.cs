@@ -10,7 +10,7 @@ internal sealed class OutlineShaderFixtureDevice(IGpuDevice device, bool useProd
     static readonly Lazy<GpuShaderBundle> ComparatorBundle = new(() =>
         GpuShaderBundle.FromAssembly(typeof(OutlineShaderFixtureDevice).Assembly));
 
-    readonly Dictionary<IGpuShaderSet, GpuShaderProgram> _shaderSets = [];
+    readonly Dictionary<IGpuShaderSet, (string Id, string Variant)> _shaderSets = [];
     readonly HashSet<(string Id, string Variant)> _pipelinePrograms = [];
 
     internal IReadOnlySet<(string Id, string Variant)> PipelinePrograms => _pipelinePrograms;
@@ -69,8 +69,8 @@ internal sealed class OutlineShaderFixtureDevice(IGpuDevice device, bool useProd
         Xunit.Assert.Same(Render3DShaderBundle.Get(program.Id, program.Variant), program);
         var selected = useProduction ? program
             : ComparatorBundle.Value.Get($"landing12Graphics.{program.Id.Replace('.', '-')}", program.Variant);
-        var set = device.Factory.CreateShaders(selected);
-        _shaderSets.Add(set, selected);
+        var set = ObservedGraphicsShaderSet.Create(device.Factory, selected, out var key);
+        _shaderSets.Add(set, key);
         return set;
     }
 
@@ -78,8 +78,8 @@ internal sealed class OutlineShaderFixtureDevice(IGpuDevice device, bool useProd
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
     {
         var pipeline = device.Factory.CreateGraphicsPipeline(d);
-        if (_shaderSets.TryGetValue(d.ShaderSet, out var route))
-            _pipelinePrograms.Add((route.Id, route.Variant));
+        if (_shaderSets.TryGetValue(d.ShaderSet, out var key))
+            _pipelinePrograms.Add(key);
         return pipeline;
     }
 

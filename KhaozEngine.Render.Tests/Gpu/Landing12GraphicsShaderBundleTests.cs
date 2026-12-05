@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -47,5 +48,17 @@ public sealed class Landing12GraphicsShaderBundleTests
 
         Assert.Equal(expected, found);
         Assert.DoesNotContain(bundle.ComputePrograms, program => program.Id.StartsWith(family, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void OutlineCompositeReferenceHasItsOwnVertexPayloads()
+    {
+        var reference = GpuShaderBundle.FromAssembly(typeof(Landing12GraphicsShaderBundleTests).Assembly)
+            .Get("landing12Graphics.outline-composite").Vertex;
+        var production = Render3DShaderBundle.Get("outline.composite").Vertex;
+
+        Assert.False(reference.Spirv.Span.SequenceEqual(production.Spirv.Span));
+        Assert.NotEqual(production.Msl, reference.Msl);
+        Assert.NotEqual(production.Hlsl, reference.Hlsl);
     }
 }

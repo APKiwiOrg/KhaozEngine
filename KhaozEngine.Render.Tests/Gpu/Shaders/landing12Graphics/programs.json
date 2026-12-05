@@ -11,7 +11,7 @@
         { "name": "ground-field", "defines": { "BIASED": "1", "FIELD_UV": "1", "GROUND_PATH": "1" } },
         { "name": "ground-field-unbiased", "defines": { "FIELD_UV": "1", "GROUND_PATH": "1" } }
       ] },
-    { "id": "landing12Graphics.outline-composite", "source": "outlineComposite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "landing12Graphics.outline-composite", "source": "outlineComposite.slang", "vertex": "referenceVertex", "fragment": "fragmentMain" },
     { "id": "landing12Graphics.outline-rigid-full", "source": "outlineMasks.slang", "vertex": "vertexMain", "fragment": "fullMask" },
     { "id": "landing12Graphics.outline-rigid-visible", "source": "outlineMasks.slang", "vertex": "vertexMain", "fragment": "visibleMask" },
     { "id": "landing12Graphics.outline-silhouette", "source": "outlineHull.slang", "vertex": "vertexMain", "fragment": "fragmentMain",

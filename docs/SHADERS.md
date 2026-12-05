@@ -203,8 +203,9 @@ the composite and use the slope bias for the hardware depth test. The coverage m
 rules with their [pulled vertex programs](#pulled-coverage).
 
 The silhouette and target outline GPU parity tests draw through the production outline bundle and a separate
-[test fixture bundle family](../KhaozEngine.Render.Tests/Gpu/Shaders/landing12Graphics/programs.json) that preserves
-the earlier mask, hull and composite algorithms. The compositor and mask comparisons read back both renders.
+[test fixture bundle family](../KhaozEngine.Render.Tests/Gpu/Shaders/landing12Graphics/programs.json). The reference
+compositor calculates its own fullscreen positions and UVs. The reference masks take the derivatives they need
+before fragment rejection. The parity tests read back both renders.
 
 ### Shadow casters
 

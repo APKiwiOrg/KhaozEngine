@@ -9,6 +9,7 @@ using Xunit.Abstractions;
 namespace KhaozEngine.Tests.Gpu
 {
     /// <summary>Verifies exact mip shifts and byte-identical zero bias through the shared model and ground sampling functions.</summary>
+    [Collection("NativeDeviceLifecycle")]
     public sealed class MaterialMipBiasGpuTests
     {
         const uint TexSize = 64, Levels = 7;
@@ -40,17 +41,17 @@ namespace KhaozEngine.Tests.Gpu
         public MaterialMipBiasGpuTests(ITestOutputHelper output) => _out = output;
 
         [GpuTheory]
-        [InlineData(Path.Model, SamplerKind.Point)]
-        [InlineData(Path.Model, SamplerKind.Trilinear)]
-        [InlineData(Path.Model, SamplerKind.Anisotropic)]
-        [InlineData(Path.Ground, SamplerKind.Point)]
-        [InlineData(Path.Ground, SamplerKind.Trilinear)]
-        public void ABiasMovesTheTapByExactlyThatManyLevels(Path path, SamplerKind kind)
+        [InlineData(Path.Model, SamplerKind.Point, "model-band")]
+        [InlineData(Path.Model, SamplerKind.Trilinear, "model-band")]
+        [InlineData(Path.Model, SamplerKind.Anisotropic, "model-band")]
+        [InlineData(Path.Ground, SamplerKind.Point, "ground-band")]
+        [InlineData(Path.Ground, SamplerKind.Trilinear, "ground-band")]
+        public void ABiasMovesTheTapByExactlyThatManyLevels(Path path, SamplerKind kind, string expectedVariant)
         {
             using var rig = new Rig();
             foreach (int bias in new[] { -2, -1, 0, 1 })
             {
-                byte[] rgba = rig.Draw(path, biased: true, kind, BandTarget, field: false, bias);
+                byte[] rgba = rig.Draw(path, biased: true, kind, BandTarget, field: false, bias, expectedVariant);
                 int want = 2 + bias;
                 int[] seen = LevelHistogram(rgba);
                 _out.WriteLine($"{path} {kind} bias {bias}: levels {string.Join(",", seen)}");
@@ -59,17 +60,17 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [GpuTheory]
-        [InlineData(Path.Model, SamplerKind.Point)]
-        [InlineData(Path.Model, SamplerKind.Trilinear)]
-        [InlineData(Path.Model, SamplerKind.Anisotropic)]
-        [InlineData(Path.Ground, SamplerKind.Point)]
-        [InlineData(Path.Ground, SamplerKind.Trilinear)]
-        [InlineData(Path.Ground, SamplerKind.Anisotropic)]
-        public void AZeroBiasIsTheUnbiasedTapToTheByte(Path path, SamplerKind kind)
+        [InlineData(Path.Model, SamplerKind.Point, "model-field-unbiased", "model-field")]
+        [InlineData(Path.Model, SamplerKind.Trilinear, "model-field-unbiased", "model-field")]
+        [InlineData(Path.Model, SamplerKind.Anisotropic, "model-field-unbiased", "model-field")]
+        [InlineData(Path.Ground, SamplerKind.Point, "ground-field-unbiased", "ground-field")]
+        [InlineData(Path.Ground, SamplerKind.Trilinear, "ground-field-unbiased", "ground-field")]
+        [InlineData(Path.Ground, SamplerKind.Anisotropic, "ground-field-unbiased", "ground-field")]
+        public void AZeroBiasIsTheUnbiasedTapToTheByte(Path path, SamplerKind kind, string unbiasedVariant, string biasedVariant)
         {
             using var rig = new Rig();
-            byte[] plain = rig.Draw(path, biased: false, kind, FieldTarget, field: true, 0);
-            byte[] zero = rig.Draw(path, biased: true, kind, FieldTarget, field: true, 0);
+            byte[] plain = rig.Draw(path, biased: false, kind, FieldTarget, field: true, 0, unbiasedVariant);
+            byte[] zero = rig.Draw(path, biased: true, kind, FieldTarget, field: true, 0, biasedVariant);
 
             int[] seen = LevelHistogram(plain);
             int levels = 0;
@@ -167,7 +168,7 @@ namespace KhaozEngine.Tests.Gpu
             /// <summary>One fullscreen draw into a fresh <paramref name="size"/> square target, read back as RGBA8.
             /// A biased program reads <c>Params</c> as the frame block carries it: z the bias in levels and w
             /// <c>exp2(bias) - 1</c>.</summary>
-            public byte[] Draw(Path path, bool biased, SamplerKind kind, uint size, bool field, float bias)
+            public byte[] Draw(Path path, bool biased, SamplerKind kind, uint size, bool field, float bias, string expectedVariant)
             {
                 IGpuDevice device = _gpu.GpuDevice;
                 IGpuResourceFactory f = device.Factory;
@@ -195,7 +196,8 @@ namespace KhaozEngine.Tests.Gpu
                 string variant = (path == Path.Model ? "model-" : "ground-")
                     + (field ? biased ? "field" : "field-unbiased" : "band");
                 var program = Bundle.Value.Get("landing12Graphics.material-mip-bias", variant);
-                using IGpuShaderSet shaders = f.CreateShaders(program);
+                using IGpuShaderSet shaders = ObservedGraphicsShaderSet.Create(f, program, out var actual);
+                Assert.Equal(("landing12Graphics.material-mip-bias", expectedVariant), actual);
                 using IGpuPipeline pipeline = f.CreateGraphicsPipeline(new GpuPipelineDescription
                 {
                     BlendFactor = Vector4.Zero,

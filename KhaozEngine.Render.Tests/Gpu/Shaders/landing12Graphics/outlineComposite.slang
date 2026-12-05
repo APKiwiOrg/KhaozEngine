@@ -1,5 +1,3 @@
-import khaoz.fullscreen;
-
 struct CompositeParameters
 {
     float4 OutlineColor;
@@ -15,10 +13,34 @@ struct CompositeParameters
 [[vk::binding(5, 0)]] SamplerState LinearSamp;
 [[vk::binding(6, 0)]] ConstantBuffer<CompositeParameters> Composite;
 
-[shader("vertex")]
-FullscreenVaryings vertexMain(uint vertexId : SV_VertexID)
+struct ReferenceVaryings
 {
-    return fullscreenTriangle(vertexId);
+    [[vk::location(0)]] float2 coordinate : TEXCOORD0;
+    float4 clipPosition : SV_Position;
+};
+
+// Reading VertexIndex directly avoids Slang's DrawParameters capability on Vulkan.
+[ForceInline]
+uint referenceVertexIndex(uint vertexId)
+{
+    __target_switch
+    {
+    case spirv:
+        return spirv_asm { result:$$uint = OpLoad builtin(VertexIndex:uint); };
+    default:
+        return vertexId;
+    }
+}
+
+[shader("vertex")]
+ReferenceVaryings referenceVertex(uint vertexId : SV_VertexID)
+{
+    uint index = referenceVertexIndex(vertexId);
+    float2 p = float2(uint2(index << 1u, index) & 2u);
+    ReferenceVaryings output;
+    output.coordinate = p;
+    output.clipPosition = float4(p * 2.0 - 1.0, 0.0, 1.0);
+    return output;
 }
 
 [shader("fragment")]
@@ -34,7 +56,7 @@ float4 fragmentMain([[vk::location(0)]] float2 inputUv : TEXCOORD0) : SV_Target0
     float width = Composite.Params.z + Composite.Mode.y;
     float backgroundDepth = Composite.Params.w;
     bool throughGeometry = Composite.Mode.w > 0.5;
-    float sceneAtDestination = SceneDepth.Sample(PointSamp, uv).r;
+    float sceneAtDestination = SceneDepth.SampleLevel(PointSamp, uv, 0.0).r;
     bool destinationIsBackground = abs(sceneAtDestination - backgroundDepth) < 0.00001;
     float coverage = 0.0;
     int radius = int(ceil(width + 0.5));

@@ -397,7 +397,17 @@ jobs:
           if ($counts.Count -ne 1 -or $counts[0].total -ne '1' -or $counts[0].passed -ne '1' -or $counts[0].notExecuted -ne '0' -or $counts[0].failed -ne '0') { throw 'Free FFT correctness requires exactly one pass and zero skips' }
       - name: 'Test: renderer-controls'
         shell: pwsh
+        env:
+          CONTROLS_REQUIRED: ${{ matrix.controls_required }}
         run: |
+          if ($env:CONTROLS_REQUIRED -eq 'false') {
+            git grep -q -E '^[[:space:]]*public[[:space:]]+.*[[:space:]]Compiled_(compute|graphics)_control_retains_its_native_output[[:space:]]*\(' HEAD -- ':(glob)tools/Renderer.Perf.Tooling.Tests/**/*.cs'
+            if ($LASTEXITCODE -eq 1) {
+              Write-Host 'The requested authorization predates the renderer control theories.'
+              exit 0
+            }
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           Remove-Item Env:KE_RENDERER_PERF_UNIT -ErrorAction SilentlyContinue
           $env:KE_GPU_TESTS = '1'
           & dotnet test tools/Renderer.Perf.Tooling.Tests/Renderer.Perf.Tooling.Tests.csproj -c Release --no-build --filter 'FullyQualifiedName~RendererPerfControlShaderTests.Compiled_compute_control_retains_its_native_output|FullyQualifiedName~RendererPerfControlShaderTests.Compiled_graphics_control_retains_its_native_output' --logger 'trx;LogFileName=control-output.trx' --results-directory TestResults

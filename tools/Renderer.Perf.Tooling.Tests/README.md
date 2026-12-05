@@ -55,7 +55,9 @@ shared helper paths, allocation support, build inputs and the living contract do
 use an explicit diff selector. Manual and reusable calls select this suite explicitly. The free
 Ubuntu lavapipe, Windows D3D11 WARP and macOS Metal matrix first runs every test headlessly, then
 requires `RendererPerfWaterOpticsRecipeTests.Fft_surface_stays_within_its_bound` to pass with zero skips.
-No authorized measurement fact runs in this workflow.
+The control gate requires nine untimed device cases to pass with zero skips on direct and trusted
+workflow refs. A separate requested authorization ref runs the gate when its checkout carries the
+control tests. No authorized measurement fact runs in this workflow.
 
 After the existing free admission job resolves authorization B, `gpu-hosted-bench.yml` calls this
 validation with both B and the trusted workflow SHA. Equal refs are tested once. `renderer-bench`

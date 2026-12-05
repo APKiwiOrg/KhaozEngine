@@ -678,10 +678,13 @@ immutable verified artifact. The control corpus contains exactly `chain.comp`, `
 and 64. Both graphics pairs use zero. Every record retains its four shader hashes, positive store
 count and nonnegative instruction counts.
 
-The GLSL-era control corpus and its definitions are retained as frozen evidence. Offline verification
-checks those definitions against the recorded corpus and the authorization's control work hashes,
-independently of the current bundle. Captured GLSL recipes remain readable as data. Replay requires a
-resolved compiled program and refuses legacy source with a typed reason.
+The GLSL-era control corpus and definitions are retained as frozen evidence. Historical tests check
+each published unit's exact authorization manifest and archived control sidecars against its summary.
+A separate test runs the public directory verifier with the archived Linux T4 manifest and control
+sidecars, plus synthetic receipt, timing and compiler evidence. The repository does not retain the
+original run directories. The verifier checks historical control definitions against their recorded
+corpus and work hashes independently of the current bundle. Captured GLSL recipes remain readable as
+data. Replay requires a resolved compiled program and refuses legacy source with a typed reason.
 
 The verified artifact retains actual handle identities and no-follow directory-entry
 identities, refuses hard-link aliases, and rechecks all retained files and parent directories at the
@@ -1029,7 +1032,7 @@ Keep earlier files and publish new units under new names. An I/O failure can lea
 which remains evidence of that failed publication rather than permission to overwrite it.
 
 Store reviewed summaries under `docs/performance/renderer/`, and profile publications under
-`docs/performance/water-optics/`, with the original received artifacts retained in their workflow run. The publisher does not commit files or dispatch follow-up work.
+`docs/performance/water-optics/`, with the corresponding workflow run as the source of the original artifacts. The publisher does not commit files or dispatch follow-up work.
 The GLSL-era T4 baseline pair is [index-full-linux-t4-baseline-full-windows-t4-baseline](performance/renderer/index-full-linux-t4-baseline-full-windows-t4-baseline.md):
 Tesla T4 Linux Vulkan and Windows D3D11 full units at workload `4b72a73f9` on `gpu-t4-linux` and `gpu-t4-windows`, with the
 graphics clock locked at 1,095 MHz. The first pair, at workload `2243d40a7`, stays in

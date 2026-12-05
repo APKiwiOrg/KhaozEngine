@@ -3,8 +3,9 @@
 The test harness runs the compiled Slang programs in [the control manifest](../Shaders/programs.json).
 The GLSL files in this directory and the captured SPIR-V, HLSL and MSL in `glsl-emissions.zip` are frozen
 evidence. The archive also holds the exact control corpus and definitions from the published GLSL-era
-baselines. `published-authority.zip` contains the original manifest bytes from their authorization
-commits for offline verification. `RendererPerfControls.Create` accepts a matching version, work digest
+baselines. `published-authority.zip` contains the exact manifests from their authorization commits.
+The [historical verification coverage](../../../../../docs/RENDERER-PERFORMANCE.md#raw-artifact-and-strict-reader)
+describes the checks on these archives. `RendererPerfControls.Create` accepts a matching version, work digest
 and the existing full or pilot frame counts. `RendererPerfNativeSession` retains the production host,
 outer timestamps, completion fences and final short batch. No second measurement loop exists here.
 

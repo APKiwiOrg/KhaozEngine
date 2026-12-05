@@ -196,20 +196,36 @@ public partial class SupportFootprintTests
         Assert.True(contribution.Lower <= reference.Lower && contribution.Upper >= reference.Upper);
     }
 
-    [NativeFact]
+    public static TheoryData<float, SupportProposalStatus, bool> JoltUprightCapPositions => new()
+    {
+        { MathF.BitDecrement(0.5f), SupportProposalStatus.InvalidStart, true },
+        { 0.5f, SupportProposalStatus.Miss, true },
+        { MathF.BitIncrement(0.5f), SupportProposalStatus.Miss, false },
+    };
+
+    [NativeTheory, MemberData(nameof(JoltUprightCapPositions))]
     [Trait("Category", "PhysicsParity")]
     [Trait("Issue", "2097")]
-    public void JoltUprightCapClosedTangencyPublishesTheFootWitness()
+    public void JoltUprightCapClosedTangencyPublishesTheFootWitness(float x, SupportProposalStatus footVerdict,
+        bool hasCapWitness)
     {
         using var scene = new SupportFootprintScene(candidate: true);
         var fixture = CurvedQueryRow("cylinder-cap-tangent");
         var owner = scene.Physics.AddStatic(fixture.Shape, fixture.Pose);
+        var request = Request(x: x, radius: fixture.Request.Radius, cosine: fixture.Request.CosMaxSlope);
         using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
-        var result = Capability(scene.Physics).QuerySupportFootprint(lease, fixture.Request, members, new ulong[1024]);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, new ulong[1024]);
 
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
-        var cap = Assert.Single(members.Take(result.Members), member => member.Static == owner && member.ElementId == 1);
+        Assert.Equal(footVerdict, result.FootVerdict.Status);
+        var caps = members.Take(result.Members).Where(member => member.Static == owner && member.ElementId == 1);
+        if (!hasCapWitness)
+        {
+            Assert.DoesNotContain(caps, cap => cap.HasDiscMaximum || cap.WitnessCount != 0);
+            return;
+        }
+        var cap = Assert.Single(caps);
         Assert.True(cap.HasDiscMaximum);
         Assert.InRange(.75, cap.DiscHeightLower, cap.DiscHeightUpper);
         Assert.Equal(1, cap.WitnessCount);

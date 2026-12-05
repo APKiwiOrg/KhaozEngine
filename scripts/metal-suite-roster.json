@@ -54,6 +54,18 @@
   "positive": [
     [
       "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalBundledComputeOptionsGpuTests.Bundled_compute_forwards_its_fast_math_policy_to_the_native_library_compile"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.ComputePreciseMathGpuTests.DynamicArithmeticPreservesIeeeZeroNaNAndInfinity"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.ComputePreciseMathGpuTests.BundledComputeUsesItsPolicyForRuntimeMultiplyAdd"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalComputeReviewGpuTests.StorageOnlyTextureSupportsReadModifyWrite"
     ],
     [
@@ -63,6 +75,10 @@
     [
       "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalComputeReviewGpuTests.DispatchRefusesAnIncompatibleActiveSet"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalComputeReviewGpuTests.DispatchReportsAnActiveSetInTheWrongArgumentSpace"
     ],
     [
       "KhaozEngine.Render.Tests",
@@ -656,6 +672,9 @@
     ]
   },
   "candidate_methods": [
+    "KhaozEngine.Tests.Gpu.MetalBundledComputeOptionsGpuTests.Bundled_compute_forwards_its_fast_math_policy_to_the_native_library_compile",
+    "KhaozEngine.Tests.Gpu.ComputePreciseMathGpuTests.DynamicArithmeticPreservesIeeeZeroNaNAndInfinity",
+    "KhaozEngine.Tests.Gpu.ComputePreciseMathGpuTests.BundledComputeUsesItsPolicyForRuntimeMultiplyAdd",
     "KhaozEngine.Tests.Gpu.SparseMsaaFallbackGpuTests.RequestedTwoSampleModeResolvesToASupportedCountAndRendersVisibleGeometry",
     "KhaozEngine.Tests.Gpu.MetalDrawPathGpuTests.ComputeAndBufferBlitLeaveAnAttachmentClearPending",
     "KhaozEngine.Tests.Gpu.MetalDrawPathGpuTests.ComputeCommandsReportTheRecordingBoundaryBeforeAZeroGrid",
@@ -697,6 +716,14 @@
     ]
   },
   "required_theory_rows": {
+    "KhaozEngine.Tests.Gpu.MetalBundledComputeOptionsGpuTests.Bundled_compute_forwards_its_fast_math_policy_to_the_native_library_compile": [
+      "(precise: False)",
+      "(precise: True)"
+    ],
+    "KhaozEngine.Tests.Gpu.ComputePreciseMathGpuTests.BundledComputeUsesItsPolicyForRuntimeMultiplyAdd": [
+      "(precise: False)",
+      "(precise: True)"
+    ],
     "KhaozEngine.Tests.Gpu.MetalAttachmentParityGpuTests.WholeCubeCopyMovesAllFacesAndChecksThePhysicalSliceRange": [
       "(cubes: 1)",
       "(cubes: 2)"
@@ -710,6 +737,11 @@
       "(command: \"CreateComputeShaderFromSpirv\", reason: ComputeNotImplemented)"
     ],
     "KhaozEngine.Tests.Gpu.MetalShaderGpuTests.EveryBundledComputeVariant_CompilesAndReportsItsOwnWorkgroupSize": [
+      "(assembly: \"KhaozEngine.Render3D\", id: \"coverage.carry-basis\", variant: \"\")",
+      "(assembly: \"KhaozEngine.Render3D\", id: \"coverage.carry-gather\", variant: \"\")",
+      "(assembly: \"KhaozEngine.Render3D\", id: \"coverage.carry-publish\", variant: \"\")",
+      "(assembly: \"KhaozEngine.Render3D\", id: \"coverage.carry-skin\", variant: \"\")",
+      "(assembly: \"KhaozEngine.Render3D\", id: \"coverage.carry-transport\", variant: \"\")",
       "(assembly: \"KhaozEngine.Render3D\", id: \"ocean.column\", variant: \"n128\")",
       "(assembly: \"KhaozEngine.Render3D\", id: \"ocean.column\", variant: \"n256\")",
       "(assembly: \"KhaozEngine.Render3D\", id: \"ocean.column\", variant: \"n32\")",

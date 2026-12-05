@@ -1,0 +1,289 @@
+{
+  "programs": [
+    {
+      "id": "perf.control-chain",
+      "source": "control-chain.slang",
+      "compute": "controlCompute"
+    },
+    {
+      "id": "perf.control-stream",
+      "source": "control-stream.slang",
+      "compute": "controlCompute"
+    },
+    {
+      "id": "perf.control-fma",
+      "source": "control-fma.slang",
+      "compute": "controlCompute"
+    },
+    {
+      "id": "perf.control-dependent",
+      "source": "control-dependent.slang",
+      "compute": "controlCompute"
+    },
+    {
+      "id": "perf.control-fullscreen",
+      "source": "control-fullscreen.slang",
+      "vertex": "controlVertex",
+      "fragment": "controlFragment"
+    },
+    {
+      "id": "perf.control-depth-read",
+      "source": "control-depth-read.slang",
+      "vertex": "depthReadVertex",
+      "fragment": "controlFragment"
+    },
+    {
+      "id": "perf.fixture-compute",
+      "source": "fixture-compute.slang",
+      "compute": "fixtureCompute",
+      "variants": [
+        {
+          "name": "grid-1",
+          "defines": {
+            "GROUP_X": "1",
+            "GROUP_Y": "1",
+            "GROUP_Z": "1"
+          }
+        },
+        {
+          "name": "grid-4",
+          "defines": {
+            "GROUP_X": "4",
+            "GROUP_Y": "1",
+            "GROUP_Z": "1"
+          }
+        },
+        {
+          "name": "grid-8",
+          "defines": {
+            "GROUP_X": "8",
+            "GROUP_Y": "1",
+            "GROUP_Z": "1"
+          }
+        },
+        {
+          "name": "grid-8x2",
+          "defines": {
+            "GROUP_X": "8",
+            "GROUP_Y": "2",
+            "GROUP_Z": "1"
+          }
+        },
+        {
+          "name": "grid-16x2",
+          "defines": {
+            "GROUP_X": "16",
+            "GROUP_Y": "2",
+            "GROUP_Z": "1"
+          }
+        },
+        {
+          "name": "grid-8x4x2",
+          "defines": {
+            "GROUP_X": "8",
+            "GROUP_Y": "4",
+            "GROUP_Z": "2"
+          }
+        },
+        {
+          "name": "grid-128",
+          "defines": {
+            "GROUP_X": "128",
+            "GROUP_Y": "1",
+            "GROUP_Z": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "perf.fixture-compute-uniform",
+      "source": "fixture-compute.slang",
+      "compute": "fixtureCompute",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "HAS_UNIFORM": "1",
+            "GROUP_X": "8",
+            "GROUP_Y": "1",
+            "GROUP_Z": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "perf.fixture-compute-uniform-operation-0",
+      "source": "fixture-compute.slang",
+      "compute": "fixtureComputeOperation0",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "HAS_UNIFORM": "1",
+            "GROUP_X": "8",
+            "GROUP_Y": "1",
+            "GROUP_Z": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "perf.fixture-compute-uniform-operation-1",
+      "source": "fixture-compute.slang",
+      "compute": "fixtureComputeOperation1",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "HAS_UNIFORM": "1",
+            "GROUP_X": "8",
+            "GROUP_Y": "1",
+            "GROUP_Z": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "perf.fixture-compute-uniform-operation-2",
+      "source": "fixture-compute.slang",
+      "compute": "fixtureComputeOperation2",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "HAS_UNIFORM": "1",
+            "GROUP_X": "8",
+            "GROUP_Y": "1",
+            "GROUP_Z": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "perf.fixture-compute-uniform-operation-3",
+      "source": "fixture-compute.slang",
+      "compute": "fixtureComputeOperation3",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "HAS_UNIFORM": "1",
+            "GROUP_X": "8",
+            "GROUP_Y": "1",
+            "GROUP_Z": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "perf.fixture-compute-uniform-operation-4",
+      "source": "fixture-compute.slang",
+      "compute": "fixtureComputeOperation4",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "HAS_UNIFORM": "1",
+            "GROUP_X": "8",
+            "GROUP_Y": "1",
+            "GROUP_Z": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "perf.fixture-compute-uniform-operation-5",
+      "source": "fixture-compute.slang",
+      "compute": "fixtureComputeOperation5",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "HAS_UNIFORM": "1",
+            "GROUP_X": "8",
+            "GROUP_Y": "1",
+            "GROUP_Z": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "perf.fixture-compute-uniform-operation-6",
+      "source": "fixture-compute.slang",
+      "compute": "fixtureComputeOperation6",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "HAS_UNIFORM": "1",
+            "GROUP_X": "8",
+            "GROUP_Y": "1",
+            "GROUP_Z": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "perf.fixture-compute-uniform-operation-7",
+      "source": "fixture-compute.slang",
+      "compute": "fixtureComputeOperation7",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "HAS_UNIFORM": "1",
+            "GROUP_X": "8",
+            "GROUP_Y": "1",
+            "GROUP_Z": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "perf.fixture-compute-uniform-operation-8",
+      "source": "fixture-compute.slang",
+      "compute": "fixtureComputeOperation8",
+      "variants": [
+        {
+          "name": "",
+          "defines": {
+            "HAS_UNIFORM": "1",
+            "GROUP_X": "8",
+            "GROUP_Y": "1",
+            "GROUP_Z": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "perf.fixture-graphics",
+      "source": "fixture-graphics.slang",
+      "vertex": "fixtureVertex",
+      "fragment": "fixtureFragment",
+      "variants": [
+        {
+          "name": ""
+        },
+        {
+          "name": "zero-position",
+          "defines": {
+            "ZERO_POSITION": "1"
+          }
+        },
+        {
+          "name": "uniform",
+          "defines": {
+            "HAS_UNIFORM": "1"
+          }
+        },
+        {
+          "name": "uniform-alternate",
+          "defines": {
+            "HAS_UNIFORM": "1",
+            "ALTERNATE_FRAGMENT": "1"
+          }
+        }
+      ]
+    }
+  ]
+}

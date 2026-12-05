@@ -13,7 +13,7 @@ public sealed partial class RendererPerfCompilerPublicationTests
     {
         var manifest = RendererPerfConstructionTests.Manifest();
         var capture = new RendererPerfConstructionCapture(manifest);
-        using var native = new RendererPerfConstructionFixture();
+        using var native = new RendererPerfConstructionFixture { ActualBackend = GpuBackendKind.MetalNative };
         for (int op = 0; op < 9; op++)
         {
             capture.BeginOperation(op);
@@ -21,9 +21,9 @@ public sealed partial class RendererPerfCompilerPublicationTests
             {
                 var device = RendererPerfDevice.Wrap(native, new RendererPerfRecorder(1, RendererPerfLayout.TotalOnly, [], () => 0, 1000), capture);
                 // Distinct sources fill the logical cap even when capture interns repeated text.
-                for (int n = 0; n < 31; n++) device.Factory.CreateComputeShaderFromSpirv(new string('\u0001', 1048574)
-                    + n.ToString("D2", System.Globalization.CultureInfo.InvariantCulture)).Dispose();
-                device.Factory.CreateComputeShaderFromSpirv(new string('\u0001', 1048448)).Dispose();
+                for (int n = 0; n < 31; n++) device.Factory.CreateComputeShader(RendererPerfFixturePayloads.RetainedComputeText(new string('\u0001', 1048574)
+                    + n.ToString("D2", System.Globalization.CultureInfo.InvariantCulture))).Dispose();
+                device.Factory.CreateComputeShader(RendererPerfFixturePayloads.RetainedComputeText(new string('\u0001', 1048448))).Dispose();
             }
             capture.EndOperation();
         }

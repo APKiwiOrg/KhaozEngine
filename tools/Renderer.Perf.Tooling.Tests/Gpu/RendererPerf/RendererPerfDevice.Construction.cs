@@ -20,15 +20,7 @@ internal partial class RendererPerfDevice
         catch (Exception e) { _capture?.Failed(token, e); throw; }
         Created(); CaptureSuccess(token, resource, RendererPerfFactoryKind.Layout); return resource;
     }
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment)
-    {
-        int token = _capture?.Shader(vertex, fragment, Backend) ?? -1;
-        _capture?.Forwarded(RendererPerfFactoryKind.Shader);
-        IGpuShaderSet resource;
-        try { resource = _native.Factory.CreateShadersFromSpirv(vertex, fragment); }
-        catch (Exception e) { _capture?.Failed(token, e); throw; }
-        Created(); CaptureSuccess(token, resource, RendererPerfFactoryKind.Shader); return resource;
-    }
+    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => throw new NotSupportedException();
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
         int token = _capture?.Program(program, Backend) ?? -1;
@@ -38,15 +30,7 @@ internal partial class RendererPerfDevice
         catch (Exception e) { _capture?.Failed(token, e); throw; }
         Created(); CaptureSuccess(token, resource, RendererPerfFactoryKind.Shader); return resource;
     }
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source)
-    {
-        int token = _capture?.Shader(source, null, Backend) ?? -1;
-        _capture?.Forwarded(RendererPerfFactoryKind.Shader);
-        IGpuComputeShader resource;
-        try { resource = _native.Factory.CreateComputeShaderFromSpirv(source); }
-        catch (Exception e) { _capture?.Failed(token, e); throw; }
-        Created(); CaptureSuccess(token, resource, RendererPerfFactoryKind.Shader); return resource;
-    }
+    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => throw new NotSupportedException();
     public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
     {
         int token = _capture?.Program(program, Backend) ?? -1;

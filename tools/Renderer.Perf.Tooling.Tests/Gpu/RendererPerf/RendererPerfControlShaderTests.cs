@@ -1,37 +1,65 @@
 using System;
 using System.Linq;
+using System.Runtime.Versioning;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.D3D11.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
-public sealed class RendererPerfControlShaderTests
+[Collection("NativeDeviceLifecycle")]
+public sealed partial class RendererPerfControlShaderTests
 {
+    [Fact]
+    public void Chain_retains_its_workgroup()
+    {
+        var chain = GpuShaderBundle.FromAssembly(typeof(RendererPerfControlShaderTests).Assembly)
+            .GetCompute("perf.control-chain");
+        Assert.Equal((1u, 1u, 1u), (chain.ThreadGroupSizeX, chain.ThreadGroupSizeY, chain.ThreadGroupSizeZ));
+    }
+
     [Fact]
     public void Corpus_retains_all_control_work_for_spirv_hlsl_and_msl()
     {
         var corpus = RendererPerfControlShaders.Corpus;
-        Assert.Equal(6, corpus.Length);
+        Assert.Equal(new[]
+        {
+            ("chain.comp", 1u, 0, 0, 0, 1),
+            ("stream.comp", 256u, 0, 0, 0, 1),
+            ("fma.comp", 64u, 128, 0, 0, 8),
+            ("dependent.comp", 64u, 0, 64, 64, 1),
+            ("fullscreen", 0u, 0, 0, 0, 4),
+            ("depth-read", 0u, 0, 0, 0, 1)
+        }, corpus.Select(row => (row.Name, row.LocalX, row.FmaInstructions, row.Divides, row.Roots, row.Stores)));
         Assert.All(corpus, row =>
         {
-            Assert.Equal(64, row.SourceSha256.Length); Assert.Equal(64, row.SpirvSha256.Length);
-            Assert.Equal(64, row.HlslSha256.Length); Assert.Equal(64, row.MslSha256.Length);
-            Assert.True(row.Stores > 0);
+            Assert.Equal(64, row.SourceSha256.Length);
+            Assert.Equal(64, row.SpirvSha256.Length);
+            Assert.Equal(64, row.HlslSha256.Length);
+            Assert.Equal(64, row.MslSha256.Length);
         });
-        Assert.Equal(128, corpus.Single(row => row.Name == "fma.comp").FmaInstructions);
-        Assert.Equal(64, corpus.Single(row => row.Name == "dependent.comp").Divides);
-        Assert.Equal(64, corpus.Single(row => row.Name == "dependent.comp").Roots);
-        // A removed store is refused by the retention gate rather than becoming measured throughput.
-        byte[] module = KhaozEngine.Gpu.Internal.SpirvFrontEnd.ToSpirv("#version 450\nlayout(local_size_x=64) in; void main() {}",
-            KhaozEngine.Gpu.GpuShaderStages.Compute, "removed control output");
-        Assert.Equal(0, RendererPerfControlShaders.Count(module, 62));
-        string? directory = Environment.GetEnvironmentVariable("KE_RENDERER_PERF_TASK12_EVIDENCE");
-        if (!string.IsNullOrEmpty(directory))
+        Assert.Equal(0, RendererPerfControlShaders.Count(RendererPerfToolPrograms.Compute("grid-1").Compute.Spirv.Span, 62));
+        var bundle = RendererPerfExecutable.ShaderBundlesByName()[RendererPerfExecutable.ToolBundleKey];
+        Assert.Equal(RendererPerfRecipe.Hash(bundle), RendererPerfExecutable.ShaderHashes[RendererPerfExecutable.ToolBundleKey]);
+        if (OperatingSystem.IsWindows()) VerifyFxc();
+    }
+
+    [SupportedOSPlatform("windows")]
+    static void VerifyFxc()
+    {
+        foreach (string name in new[] { "chain", "stream", "fma", "dependent" })
         {
-            System.IO.Directory.CreateDirectory(directory);
-            System.IO.File.WriteAllBytes(System.IO.Path.Combine(directory, "control-corpus.json"),
-                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(corpus));
-            System.IO.File.WriteAllBytes(System.IO.Path.Combine(directory, "controls.json"),
-                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(Enumerable.Range(1, 12).Select(RendererPerfControls.Definition).ToArray()));
+            var program = RendererPerfControlShaders.Compute(name);
+            var compiled = D3D11ShaderBuild.Compute(program, D3D11ShaderDebug.Optimized, null);
+            Assert.NotEmpty(compiled.Dxbc);
+        }
+        foreach (string name in new[] { "fullscreen", "depth-read" })
+        {
+            var program = RendererPerfControlShaders.Graphics(name);
+            var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, null);
+            Assert.NotEmpty(compiled.FragmentDxbc);
+            Assert.All(D3D11Fxc.ReflectVertexInputs(compiled.VertexDxbc, program.Id),
+                input => Assert.StartsWith("SV_", input.Name, StringComparison.OrdinalIgnoreCase));
         }
     }
 }

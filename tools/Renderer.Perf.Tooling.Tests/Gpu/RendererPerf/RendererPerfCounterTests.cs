@@ -73,7 +73,8 @@ public sealed class RendererPerfCounterTests
         var msaa = device.Factory.CreateTexture(new(8, 4, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget, sampleCount: 4));
         var fb = device.Factory.CreateFramebuffer(null, target);
         var pipeline = device.Factory.CreateGraphicsPipeline(new() { Topology = GpuPrimitiveTopology.TriangleList });
-        var compute = device.Factory.CreateComputePipeline(new(new TestComputeShader()));
+        using var shader = native.Factory.CreateComputeShader(RendererPerfToolPrograms.Compute("grid-8x2"));
+        var compute = device.Factory.CreateComputePipeline(new(shader));
         var set = device.Factory.CreateResourceSet(default);
         recorder.BeginFrame(0, 0, 0);
         commands.Begin();
@@ -355,11 +356,11 @@ public sealed class RendererPerfCounterTests
         Assert.Null(sample.Metrics["logical.total.CopyBytes"].Value);
     }
 
-    sealed class TestComputeShader : IGpuComputeShader
+    sealed class TestComputeShader(GpuComputeProgram program) : IGpuComputeShader
     {
-        public uint ThreadGroupSizeX => 8;
-        public uint ThreadGroupSizeY => 2;
-        public uint ThreadGroupSizeZ => 1;
+        public uint ThreadGroupSizeX => program.ThreadGroupSizeX;
+        public uint ThreadGroupSizeY => program.ThreadGroupSizeY;
+        public uint ThreadGroupSizeZ => program.ThreadGroupSizeZ;
         public void Dispose() { }
     }
 
@@ -479,7 +480,8 @@ public sealed class RendererPerfCounterTests
         public IGpuSampler CreateSampler(in GpuSamplerDescription d) => _inner.CreateSampler(d);
         public IGpuShaderSet CreateShadersFromSpirv(string v, string f) => _inner.CreateShadersFromSpirv(v, f);
         public IGpuShaderSet CreateShaders(GpuShaderProgram program) => _inner.CreateShaders(program);
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string c) => new TestComputeShader();
+        public IGpuComputeShader CreateComputeShaderFromSpirv(string c) => throw new NotSupportedException();
+        public IGpuComputeShader CreateComputeShader(GpuComputeProgram program) => new TestComputeShader(program);
         public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => new FakePipeline();
         public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d) => new TestComputePipeline();
         public void Dispose() => _inner.Dispose();

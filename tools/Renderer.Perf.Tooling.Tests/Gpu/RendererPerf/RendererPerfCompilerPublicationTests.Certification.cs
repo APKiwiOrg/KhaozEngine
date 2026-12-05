@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
@@ -12,7 +15,17 @@ public sealed partial class RendererPerfCompilerPublicationTests
     public void Verified_comparison_joins_occurrences_when_unique_recipes_split()
     {
         using var baseline = new RendererPerfCompilerPublicationFixture();
-        using var candidate = new RendererPerfCompilerPublicationFixture(splitSources: true);
+        var requests = new List<GpuShaderRequest>();
+        using var candidate = RendererPerfObservedShaderRequests.During(
+            () => new RendererPerfCompilerPublicationFixture(splitSources: true), requests);
+        var computeRequests = requests.Where(request => request.Stages is [{ Stage: GpuShaderStages.Compute }]).ToArray();
+        Assert.Equal(new[]
+        {
+            "perf.fixture-compute-uniform-operation-0", "perf.fixture-compute-uniform-operation-1", "perf.fixture-compute-uniform-operation-2",
+            "perf.fixture-compute-uniform-operation-3", "perf.fixture-compute-uniform-operation-4", "perf.fixture-compute-uniform-operation-5",
+            "perf.fixture-compute-uniform-operation-6", "perf.fixture-compute-uniform-operation-7", "perf.fixture-compute-uniform-operation-8"
+        }, computeRequests.Select(request => request.ProgramId));
+        Assert.All(computeRequests, request => Assert.Equal((GpuShaderRequestRoute.Bundled, ""), (request.Route, request.Variant)));
         Assert.Empty(baseline.Publish(RendererPerfPublicationWriter.Files(baseline.Directory)).Failures);
         Assert.Empty(candidate.Publish(RendererPerfPublicationWriter.Files(candidate.Directory)).Failures);
         var before = RendererPerfArtifactVerification.Verify(baseline.Directory, baseline.Report.Manifest.UnitId + ".json");

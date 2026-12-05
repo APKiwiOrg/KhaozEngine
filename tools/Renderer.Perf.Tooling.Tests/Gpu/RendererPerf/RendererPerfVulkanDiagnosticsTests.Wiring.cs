@@ -1,5 +1,7 @@
 using System;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Tests.Gpu.RendererPerf;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using Xunit;
 
@@ -50,11 +52,9 @@ public sealed partial class RendererPerfVulkanDiagnosticsTests
         var api = new DiagnosticPipelineApi(diagnostics, executable);
         var pipelines = new VulkanPipelines(new(api, fixture.Timeline, fixture.Retired),
             fixture.Descriptors.PipelineLayouts, null);
-        using IGpuShaderSet shaders = fixture.Factory.CreateShadersFromSpirv(
-            "#version 450\nvoid main(){gl_Position=vec4(0);}",
-            "#version 450\nlayout(location=0) out vec4 C; void main(){C=vec4(1);}");
-        using IGpuComputeShader compute = fixture.Factory.CreateComputeShaderFromSpirv(
-            "#version 450\nlayout(local_size_x=8,local_size_y=4,local_size_z=2) in; void main(){}");
+        var graphicsProgram = RendererPerfToolPrograms.Graphics("zero-position");
+        using IGpuShaderSet shaders = fixture.Factory.CreateShaders(graphicsProgram);
+        using IGpuComputeShader compute = fixture.Factory.CreateComputeShader(RendererPerfToolPrograms.Compute("grid-8x4x2"));
         var description = new GpuPipelineDescription
         {
             ShaderSet = shaders,
@@ -72,7 +72,8 @@ public sealed partial class RendererPerfVulkanDiagnosticsTests
         Assert.Equal(64, first.Identity.SourceSha256.Sha256!.Length);
         Assert.Equal(64, first.Identity.ShaderArtifactSha256.Sha256!.Length);
         Assert.Equal(64, first.Identity.LayoutSha256.Sha256!.Length);
-        Assert.Contains("opt=", first.Identity.CompilerFlags);
+        Assert.Equal(GpuDiagnosticIdentityEncoding.Bytes(graphicsProgram.Vertex.Spirv.Span, RendererPerfCompiledStages.BundleSpirv),
+            first.Identity.Stages[0].SourceSha256);
 
         using IGpuPipeline repeat = pipelines.CreateGraphics(description);
         Assert.Equal(first.Identity.PipelineSha256.Sha256, ((IGpuPipelineDiagnostics)repeat).ReadCompilerReport().Identity.PipelineSha256.Sha256);
@@ -103,15 +104,16 @@ public sealed partial class RendererPerfVulkanDiagnosticsTests
     public void Production_pipeline_keeps_identity_when_capture_is_unavailable()
     {
         using var fixture = new VulkanDeviceFixture();
-        using IGpuComputeShader shader = fixture.Device.Factory.CreateComputeShaderFromSpirv(
-            "#version 450\nlayout(local_size_x=8) in; void main(){}");
+        var program = RendererPerfToolPrograms.Compute("grid-8");
+        using IGpuComputeShader shader = fixture.Device.Factory.CreateComputeShader(program);
         using IGpuComputePipeline pipeline = fixture.Device.Factory.CreateComputePipeline(new GpuComputePipelineDescription(shader));
         GpuPipelineCompilerReport report = ((IGpuPipelineDiagnostics)pipeline).ReadCompilerReport();
         Assert.Equal(GpuDiagnosticStatus.Unsupported, report.Status);
         Assert.Equal(64, report.Identity.PipelineSha256.Sha256!.Length);
         Assert.Equal(64, report.Identity.SourceSha256.Sha256!.Length);
         Assert.Equal(64, report.Identity.DiagnosticConfigurationSha256.Sha256!.Length);
-        Assert.Contains("opt=", report.Identity.CompilerFlags);
+        Assert.Equal(GpuDiagnosticIdentityEncoding.Bytes(program.Compute.Spirv.Span, RendererPerfCompiledStages.BundleSpirv),
+            Assert.Single(report.Identity.Stages).SourceSha256);
         Assert.Empty(report.Executables);
     }
 

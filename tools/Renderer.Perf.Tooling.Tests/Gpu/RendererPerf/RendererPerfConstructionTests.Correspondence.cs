@@ -16,7 +16,7 @@ public sealed partial class RendererPerfConstructionTests
         var device = RendererPerfDevice.Wrap(native, Recorder(), capture);
         if (graphics)
         {
-            using var shaders = device.Factory.CreateShadersFromSpirv("vertex", "fragment");
+            using var shaders = device.Factory.CreateShaders(RendererPerfToolPrograms.Graphics("uniform"));
             using var layout = device.Factory.CreateResourceLayout(new([new("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, true)]));
             using var pipeline = device.Factory.CreateGraphicsPipeline(new GpuPipelineDescription
             {
@@ -30,7 +30,7 @@ public sealed partial class RendererPerfConstructionTests
         else
         {
             using var first = Compute(device); using var repeated = Compute(device);
-            using var different = Compute(device, ComputeSource.Replace("= 8", "= 16", StringComparison.Ordinal));
+            using var different = Compute(device, RendererPerfToolPrograms.Compute("grid-16x2"));
         }
         capture.EndOperation(); var inventory = capture.Freeze();
         var pipelines = inventory.Recipes.Select(r =>

@@ -33,6 +33,7 @@ public sealed class RendererPerfIdentityCheckoutTests
             "KhaozEngine.Render.Tests/Gpu/WaterPipelineEmissionTests.cs",
             .. checkout.Git("ls-files", "-z", "--",
                 "tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/controls/*.glsl",
+                "tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/Shaders/control*.slang",
                 "tools/Renderer.Perf.Tests/authorized/*.json").Split('\0', StringSplitOptions.RemoveEmptyEntries)];
         Assert.All(inputs, input => Assert.True(File.Exists(Path.Combine(Root(), input)), input));
         string[] attributes = checkout.Git(["check-attr", "-z", "text", "eol", "--", .. inputs])

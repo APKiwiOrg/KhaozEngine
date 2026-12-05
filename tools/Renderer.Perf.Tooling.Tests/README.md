@@ -2,7 +2,8 @@
 
 This non-packable project owns the renderer measurement implementation, offline analysis and their
 contract tests. It stays outside `KhaozEngine.slnx` and no engine project references it. Declared
-`KhaozEngine.Tests.*` namespaces and embedded control resource names are preserved. The separately
+`KhaozEngine.Tests.*` namespaces are preserved. The build embeds the compiled Slang control and
+construction fixtures from `Gpu/RendererPerf/Shaders/programs.json`. The separately
 authorized one-fact project remains `tools/Renderer.Perf.Tests`.
 
 Run the complete headless suite from the repository root with `KE_GPU_TESTS` and

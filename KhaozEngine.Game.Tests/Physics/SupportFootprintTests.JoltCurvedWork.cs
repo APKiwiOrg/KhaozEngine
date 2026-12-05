@@ -4,13 +4,57 @@ using System.Numerics;
 using System.Threading;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
+using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Tests.Locomotion.Contacts;
+using KhaozEngine.Tests.Native;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
 public partial class SupportFootprintTests
 {
+    [NativeFact]
+    [Trait("Category", "PhysicsParity")]
+    public void JoltFootSupportFindRefusesAWorkLimitedFootprint()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        world.AddStatic(new BoxShape(new(1, 0.25f, 1)), Pose.At(new(0, -0.25f, 0)));
+        var sphere = world.AddStatic(new SphereShape(0.25f), Pose.At(new(0, -0.125f, 0)));
+        var query = new FootSupportQuery(Vector2.Zero, 0, 0.2f, 0.4f, 0.4f, 0.4f);
+        using var lease = world.AcquireQueryReadLease();
+        var control = FootSupport.Find(null, world, lease, query);
+        Assert.Equal(SupportStatus.Walkable, control.Status);
+        Assert.Equal(sphere, control.Static);
+
+        const int limit = 128;
+        using var bounded = new BoundedJoltFootprint(world, limit);
+        var sample = FootSupport.Find(null, bounded, lease, query);
+
+        Assert.Equal(CapsuleFeatureStatus.Unsupported, bounded.Work.FootprintStatus);
+        Assert.Equal(SupportCurvedWorkFailure.WorkLimit, bounded.Work.Failure);
+        Assert.Equal(limit, bounded.Work.Consumed);
+        Assert.Equal(limit, bounded.Work.Limit);
+        Assert.Equal(SupportStatus.Refused, sample.Status);
+    }
+
+    sealed class BoundedJoltFootprint(JoltPhysicsWorld world, int limit) : FeaturelessWorld(world), IPhysicsSupportFootprint
+    {
+        readonly JoltPhysicsWorld.FootprintLoanIdentity _workspace = new(limit);
+        internal SupportCurvedWorkObservation Work { get; private set; }
+
+        public SupportFootprintResult QuerySupportFootprint(IPhysicsQueryLease lease, in SupportFootprintRequest request,
+            Span<SupportFootprintMember> members, Span<ulong> joins, QueryFilter filter = default)
+        {
+            var result = world.QueryFootprintWithWorkspaceForTests(null, lease, request, members, joins, filter,
+                _workspace, out var completion);
+            Work = completion.CurvedWork;
+            return result;
+        }
+
+        public void AssertFootprintCurrent(in SupportFootprintResult result, IPhysicsQueryLease lease) =>
+            world.AssertFootprintCurrent(result, lease);
+    }
+
     static void JoltCurvedWorkRefusesBeforePublishingEitherSpan()
     {
         using var world = (JoltPhysicsWorld)PhysicsBackendWorlds.Create(true, Vector3.Zero);

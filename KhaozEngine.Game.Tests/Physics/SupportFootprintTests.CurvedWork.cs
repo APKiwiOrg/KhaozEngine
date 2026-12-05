@@ -133,10 +133,23 @@ public partial class SupportFootprintTests
             using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
             var observations = new System.Collections.Generic.List<SupportCurvedWorkObservation>();
             var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true) with { CurvedWork = observations.Add });
+            bool observePasses = candidate && row == "below-band";
+            var sourcePasses = new System.Collections.Generic.List<int>();
+            int passes = 0;
+            Action<ContactAllocationPhase, bool>? priorPhase = null;
+            if (observePasses)
+                priorPhase = ContactAllocationDiagnostics.Exchange((phase, entering) =>
+                {
+                    if (entering && phase == ContactAllocationPhase.SupportCurved) passes++;
+                });
             if (world is JoltPhysicsWorld jolt)
                 jolt.ObserveFootprintForTests = new((_, entering, completion) =>
                 {
-                    if (!entering) observations.Add(completion!.Value.CurvedWork);
+                    if (entering) return;
+                    observations.Add(completion!.Value.CurvedWork);
+                    if (!observePasses) return;
+                    sourcePasses.Add(passes);
+                    passes = 0;
                 });
             try
             {
@@ -155,7 +168,8 @@ public partial class SupportFootprintTests
                 }
                 if (row == "below-band")
                 {
-                    if (!candidate) Assert.True(FootprintScratch(scene.World).BelowBandPassForTests);
+                    if (candidate) Assert.Equal(new[] { 2, 2 }, sourcePasses);
+                    else Assert.True(FootprintScratch(scene.World).BelowBandPassForTests);
                     Assert.Equal(0, result.Members);
                 }
                 foreach (var observation in observations)
@@ -171,7 +185,11 @@ public partial class SupportFootprintTests
                     _output.WriteLine($"curved-work {row} {observation}");
                 }
             }
-            finally { SupportQueryDiagnostics.Exchange(prior); }
+            finally
+            {
+                if (observePasses) ContactAllocationDiagnostics.SetObserver(priorPhase);
+                SupportQueryDiagnostics.Exchange(prior);
+            }
 
             void Install(PhysicsShape shape, Pose pose)
             {

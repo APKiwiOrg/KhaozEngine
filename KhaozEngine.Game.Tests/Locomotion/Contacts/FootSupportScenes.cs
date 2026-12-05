@@ -562,7 +562,7 @@ internal static class FootSupportScenes
 
 /// <summary>An <see cref="IPhysicsWorld"/> decorator that hides every optional capability of its inner world.
 /// The scene owns the inner world, so disposing the decorator does nothing.</summary>
-internal sealed class FeaturelessWorld(IPhysicsWorld inner) : IPhysicsWorld
+internal class FeaturelessWorld(IPhysicsWorld inner) : IPhysicsWorld
 {
     public StaticHandle AddStatic(PhysicsShape shape, Pose pose, PhysicsMaterial? material = null) =>
         inner.AddStatic(shape, pose, material);

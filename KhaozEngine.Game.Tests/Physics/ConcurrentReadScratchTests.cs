@@ -33,7 +33,7 @@ public sealed class ConcurrentReadScratchTests
         {
             JoltPhysicsWorld.FootprintLoanIdentity? outerLoan = null, innerLoan = null;
             JoltPhysicsWorld.FootprintLoanIdentity? outerReturned = null, innerReturned = null;
-            bool reentered = false;
+            bool reentered = false, inColumnSetup = false, nestedLoanDuringSetup = false;
             jolt.ObserveFootprintForTests = new((loan, entering, completed) =>
             {
                 if (!entering)
@@ -46,24 +46,36 @@ public sealed class ConcurrentReadScratchTests
                 if (reentered)
                 {
                     innerLoan = loan;
-                    return;
+                    nestedLoanDuringSetup = inColumnSetup;
                 }
-
-                outerLoan = loan;
-                reentered = true;
-                try { nested = Capture(footprint, lease, inner); }
-                finally { reentered = false; }
+                else outerLoan = loan;
             });
 
-            var actual = Capture(footprint, lease, outer);
+            var prior = ContactAllocationDiagnostics.Exchange((phase, entering) =>
+            {
+                if (reentered || phase != ContactAllocationPhase.SupportColumnSetup) return;
+                inColumnSetup = entering;
+                if (entering && nested is null) Reenter();
+            });
+            Captured actual;
+            try { actual = Capture(footprint, lease, outer); }
+            finally { ContactAllocationDiagnostics.SetObserver(prior); }
             Assert.Equal(expectedInner, nested);
             Assert.Equal(expectedOuter, actual);
+            Assert.True(nestedLoanDuringSetup);
             Assert.NotNull(outerLoan);
             Assert.NotNull(innerLoan);
             Assert.NotSame(outerLoan, innerLoan);
             Assert.Same(outerLoan, outerReturned);
             Assert.Same(innerLoan, innerReturned);
             return;
+
+            void Reenter()
+            {
+                reentered = true;
+                try { nested = Capture(footprint, lease, inner); }
+                finally { reentered = false; }
+            }
         }
 
         ContactAllocationDiagnostics.SetObserver((phase, entering) =>
@@ -292,19 +304,30 @@ public sealed class ConcurrentReadScratchTests
             var expected = Capture(jolt, lease, request);
             JoltPhysicsWorld.FootprintLoanIdentity? aborted = null, returned = null, recovered = null;
             var failure = new InvalidOperationException();
+            bool enteredColumnSetup = false, returnedFromColumnSetup = false;
             jolt.ObserveFootprintForTests = new((loan, entering, completion) =>
             {
-                if (entering)
+                if (entering) aborted = loan;
+                else
                 {
-                    aborted = loan;
+                    Assert.Null(completion);
+                    returned = loan;
+                    returnedFromColumnSetup = enteredColumnSetup;
+                }
+            });
+            var prior = ContactAllocationDiagnostics.Exchange((phase, entering) =>
+            {
+                if (entering && phase == ContactAllocationPhase.SupportColumnSetup)
+                {
+                    enteredColumnSetup = true;
                     throw failure;
                 }
-                Assert.Null(completion);
-                returned = loan;
             });
-            Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => Capture(jolt, lease, request)));
+            try { Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => Capture(jolt, lease, request))); }
+            finally { ContactAllocationDiagnostics.SetObserver(prior); }
             Assert.NotNull(aborted);
             Assert.Same(aborted, returned);
+            Assert.True(returnedFromColumnSetup);
             jolt.ObserveFootprintForTests = new((loan, entering, _) =>
             {
                 if (entering) recovered = loan;

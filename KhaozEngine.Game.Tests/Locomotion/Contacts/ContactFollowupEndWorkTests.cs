@@ -20,6 +20,9 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
     /// A fixed reference keeps the interior row and the seam bound from moving with the change under test.</summary>
     internal const long PreAdmissionWitnessInteriorConsumed = 762;
 
+    // Measured at 4cfa51b02 with qualified native library 4f1bb038.
+    private const long JoltInteriorConsumed = 780;
+
     [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     [Trait("Category", "PhysicsParity")]
     public void RepresentedEndTangencyCounterGate(bool candidate)
@@ -40,13 +43,11 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
                 Assert.True(critical.Work.Consumed <= 10L * Math.Min(left.Work.Consumed, right.Work.Consumed));
             else
             {
-                if (!candidate)
-                {
-                    var interior = Observe(false, -0.25f);
-                    AssertComplete(interior);
-                    Write(false, -0.25f, interior);
-                    Assert.InRange(interior.Work.Consumed, 1, PreAdmissionWitnessInteriorConsumed);
-                }
+                var interior = Observe(false, -0.25f, candidate);
+                AssertComplete(interior);
+                Write(false, -0.25f, interior);
+                Assert.InRange(interior.Work.Consumed, 1,
+                    candidate ? JoltInteriorConsumed : PreAdmissionWitnessInteriorConsumed);
                 long bound = 10L * PreAdmissionWitnessInteriorConsumed;
                 Assert.InRange(left.Work.Consumed, 1, bound);
                 Assert.InRange(critical.Work.Consumed, 1, bound);
@@ -83,7 +84,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
         var (scene, obstacle, across) = ContactFollowupScenes.Log(true, 0.3f, aboutX, candidate);
         using (scene)
         {
-            int observations = 0;
+            int observations = 0, tick = 0;
             long highWater = 0;
             var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
             try
@@ -92,8 +93,8 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
                 {
                     observations++;
                     highWater = Math.Max(highWater, work.Consumed);
-                    Assert.True(work.Failure == SupportCurvedWorkFailure.None, $"Find {observations}: {work}");
-                    Assert.True(work.Consumed <= maximumWork, $"Find {observations}, bound {maximumWork}: {work}");
+                    Assert.True(work.Failure == SupportCurvedWorkFailure.None, $"Tick {tick}, Find {observations}: {work}");
+                    Assert.True(work.Consumed <= maximumWork, $"Tick {tick}, Find {observations}, bound {maximumWork}: {work}");
                 });
                 var tuning = ContactFollowupTraversalTests.Tuning;
                 FootSupportQuery query = new(Vector2.Zero, 0.6f, ContactFollowupTraversalTests.FootRadius,
@@ -119,7 +120,10 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
                 for (; ticks < ContactFollowupTraversalTests.MaxTicks; ticks++)
                 {
                     var move = ContactFollowupTraversalTests.Command(feet, target);
+                    tick = ticks + 1;
+                    int beforeTick = observations;
                     result = DryTick(scene.Physics, feet, move, stepping);
+                    Assert.True(observations > beforeTick, $"Tick {tick} produced no work receipt.");
                     Assert.Equal(GroundFooting.Walkable, result.Footing);
                     Assert.Equal(obstacle, result.Support.Static);
                     Assert.Equal(0, result.Support.FeatureId);

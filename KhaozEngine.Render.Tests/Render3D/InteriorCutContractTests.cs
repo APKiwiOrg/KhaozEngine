@@ -70,11 +70,10 @@ public sealed class InteriorCutContractTests
         Assert.Equal(1360u, ModelRenderer.InteriorCutHeightsOffset);
         Assert.Equal(1376u, IndirectUniforms.TailOffset);
         Assert.Equal(1536u, ModelRenderer.UboBytes);
-        var reflected = SpirvCrossCompile.GlslPairToHlsl(ShaderSources.ModelVert, ShaderSources.ModelFrag);
-        var elements = Assert.Single(reflected.Reflection.ResourceLayouts).Elements;
-        Assert.Equal(23, elements.Length);   // the material tail (#1776) follows the water bindings
-        Assert.Equal(GpuResourceKind.TextureReadOnly, elements[14].Kind);
-        Assert.Equal(GpuResourceKind.StructuredBufferReadOnly, elements[15].Kind);
+        var elements = Render3DShaderBundle.Get("model.rigid").Bindings;
+        Assert.Equal(23, elements.Count);
+        Assert.Equal((0, 14, GpuResourceKind.TextureReadOnly), (elements[14].Set, elements[14].Binding, elements[14].Kind));
+        Assert.Equal((0, 15, GpuResourceKind.StructuredBufferReadOnly), (elements[15].Set, elements[15].Binding, elements[15].Kind));
         Assert.Contains("binding=14) uniform texture2D InteriorCut", ShaderSources.ModelFrag);
         foreach (var (_, source) in MotionUboLayoutTests.FrameBlockSources)
         {
@@ -107,26 +106,22 @@ public sealed class InteriorCutContractTests
                 > source.IndexOf("materialSample(RoughnessMap", StringComparison.Ordinal));
             Assert.Contains(ShaderSources.InteriorCutGlsl, source);
         }
-        ShaderValidation.ValidatePair(ShaderSources.ModelVert, ShaderSources.ModelFrag, "InteriorColour");
-        ShaderValidation.ValidatePair(ShaderSources.ModelMotionVert, ShaderSources.ModelMotionFrag, "InteriorMotion");
-        ShaderValidation.ValidatePair(ShaderSources.FoliageVert, ShaderSources.ModelFrag, "InteriorFoliage");
-        ShaderValidation.ValidatePair(ShaderSources.FoliageMotionVert, ShaderSources.ModelMotionFrag, "InteriorFoliageMotion");
     }
 
     [Fact]
     public void CpuSkinnedDissolveKeepsSharedLayoutWithoutCutting()
     {
-        foreach (var (vertex, fragment, temporal) in new[]
+        foreach (var (id, fragment, temporal) in new[]
         {
-            (ShaderSources.ModelVert, ShaderSources.ModelDissolveFrag, false),
-            (ShaderSources.ModelCpuSkinnedMotionVert, ShaderSources.ModelDissolveMotionFrag, true),
+            ("model.rigid-dissolve", ShaderSources.ModelDissolveFrag, false),
+            ("model.cpu-skinned-dissolve-motion", ShaderSources.ModelDissolveMotionFrag, true),
         })
         {
-            var program = MetalShaderBuild.Pair(vertex, fragment, null, "CpuSkinnedDissolveInteriorBinding");
+            var program = MetalBundledProgram.Msl(Render3DShaderBundle.Get(id));
             GpuResourceLayoutDescription[] layouts = temporal
                 ? [VulkanDescriptorLimitTests.ShippedLayouts["Model"], VulkanDescriptorLimitTests.ShippedLayouts["Motion.frame"]]
                 : [VulkanDescriptorLimitTests.ShippedLayouts["Model"]];
-            program.Table.RequireLayoutShape(layouts, "CpuSkinnedDissolve");
+            program.Table.RequireLayoutShape(layouts, id);
             Assert.DoesNotContain("interiorCut(", fragment);
             Assert.DoesNotContain("texelFetch(sampler2D(InteriorCut", fragment);
             Assert.Contains("textureSize(sampler2D(InteriorCut, Samp), 0)", fragment);

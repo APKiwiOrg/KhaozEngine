@@ -1,10 +1,6 @@
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// GLSL 450 sources for the compute proof suite. Kept in one place so <see cref="ComputeShaderValidationTests"/>
-    /// can cross-compile every one of them in the fast GPU-free lane while the <c>[GpuFact]</c> suites run them on a
-    /// real device.
-    /// </summary>
+    /// <summary>GLSL 450 inputs retained for the historical compute proof suite.</summary>
     /// <remarks>
     /// <see cref="FftStage"/> is deliberately a complete, working radix-2 Stockham FFT stage rather than a toy: it is
     /// the seed pattern for the FFT ocean program that consumes this compute seam, so the algorithm is validated on

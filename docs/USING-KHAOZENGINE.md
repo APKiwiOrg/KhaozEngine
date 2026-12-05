@@ -27385,9 +27385,9 @@ public void MyShaderCompilesEverywhere()
     => ShaderValidation.ValidatePair(MyShaders.WaterVert, MyShaders.WaterFrag, "Water");
 ```
 
-The engine's `ShaderSourceValidationTests` use this path for GLSL. A plain `[Fact]` can validate custom GLSL
-without a GPU. Slang goes through the [shader build step](SHADERS.md#the-build-step) and the
-[bundle hash tests](SHADERS.md#bundle-hashes).
+A plain `[Fact]` can validate custom GLSL without a GPU. The engine's compiled shader tests use the
+[shader build step](SHADERS.md#the-build-step) for source diagnostics and
+[bundle hash tests](SHADERS.md#bundle-hashes) for shipped payloads.
 
 `ShaderValidation.ValidateCompute(computeGlsl, label?)` is the single-stage sibling for a compute shader
 (see the next section).

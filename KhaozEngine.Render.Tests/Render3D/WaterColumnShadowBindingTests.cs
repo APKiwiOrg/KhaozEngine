@@ -4,7 +4,6 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
@@ -229,16 +228,6 @@ public sealed class WaterColumnShadowBindingTests
         Assert.Contains("float margin = texelStep * 2.0;", shader, StringComparison.Ordinal);
         Assert.Contains("float bias = ColumnShadowParams.z + ColumnShadowParams.w * slope;", shader, StringComparison.Ordinal);
         Assert.Contains("pcfCascade(ColumnShadowAtlas, ColumnShadowSampler", shader, StringComparison.Ordinal);
-        var pair = SpirvCrossCompile.GlslPairToHlsl(FrozenWaterShaders.SurfaceVertex, shader);
-        GpuResourceLayoutElement[] elements = Assert.Single(pair.Reflection.ResourceLayouts).Elements;
-        Assert.Equal(17, elements.Length);
-        Assert.Equal(GpuResourceKind.TextureReadOnly, elements[12].Kind);
-        Assert.Equal(GpuResourceKind.Sampler, elements[13].Kind);
-        Assert.Equal(GpuResourceKind.UniformBuffer, elements[14].Kind);
-        Assert.All(elements[12..], e => Assert.Equal(GpuShaderStages.Fragment, e.Stages));
-        Assert.DoesNotContain(elements, e => e.Kind == GpuResourceKind.StructuredBufferReadOnly);
-        ShaderValidation.ValidatePair(FrozenWaterShaders.SurfaceVertex, shader, "column water");
-        ShaderValidation.ValidatePair(FrozenWaterShaders.ClipmapVertex, FrozenWaterShaders.TriangleFragment, "triangle column water");
     }
 
     [Theory]

@@ -1,6 +1,8 @@
 using System.Collections.Generic;
+using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 
@@ -139,11 +141,24 @@ void main() { o = texture(sampler2D(A, S), vec2(0.5)); }";
         }
 
         [Theory]
-        [InlineData("DeadStripped", DeadStrippedFragment)]
-        [InlineData("StorageBufferBesideTexture", StorageBufferFragment)]
-        public void MixedResourceLayouts_ValidateClean(string label, string fragment)
+        [InlineData("dead-stripped", new[] { 0, 2, 3 }, new[] { 0, 1, 2, 0 })]
+        [InlineData("storage", new[] { 0, 1, 2 }, new[] { 0, 0, 0 })]
+        [InlineData("resource-free-vertex", new[] { 0, 1, 2 }, new[] { 0, 0, 0 })]
+        public void BundledMixedLayoutsKeepTheDeclaredMetalSlots(string variant, int[] active, int[] metalSlots)
         {
-            ShaderValidation.ValidatePair(PositionOnlyVert, fragment, label);
+            var program = GpuShaderBundle.FromAssembly(typeof(MslBindingOrderGuardTests).Assembly)
+                .Get("landing12Readers.metal-layout", variant);
+            Assert.Empty(new SpirvStageLayout(program.Vertex.Spirv.Span).ActiveBindings());
+            Assert.Equal(active.Select(binding => (0u, (uint)binding)),
+                new SpirvStageLayout(program.Fragment.Spirv.Span).ActiveBindings());
+            Assert.Equal(metalSlots, program.Bindings.Select(binding => binding.MetalIndex));
+
+            var table = MetalBundledProgram.Msl(program).Table;
+            foreach (int binding in active)
+            {
+                Assert.True(table.TryGetIndex(0, binding, MetalShaderStage.Fragment, out var slot));
+                Assert.Equal(metalSlots[binding], slot.Index);
+            }
         }
 
         /// <summary>
@@ -169,34 +184,6 @@ void main() { o = texture(sampler2D(T[1], S), vec2(0.5)) + texture(sampler2D(T[0
                 () => ShaderValidation.ValidatePair(PositionOnlyVert, frag, "TextureArray"));
             Assert.DoesNotContain("binding order", ex.Message);
         }
-
-        /// <summary>A stage that declares no resources at all, which is what the post stack's fullscreen vertex
-        /// is, leaves one side of the pair with nothing to resolve. Guards the degenerate end of the parse: a
-        /// dropped index space and an empty one must both come out silent rather than as arithmetic on
-        /// nothing.</summary>
-        [Fact]
-        public void AStageWithNoResourcesAtAllValidatesClean()
-            => ShaderValidation.ValidatePair(PositionOnlyVert, @"#version 450
-layout(set=0, binding=0) uniform texture2D T;
-layout(set=0, binding=1) uniform sampler S;
-layout(set=0, binding=2) uniform Block { vec4 Tint; };
-layout(location=0) out vec4 o;
-void main() { o = texture(sampler2D(T, S), vec2(0.5)) * Tint; }", "NoResourceVertex");
-
-        const string DeadStrippedFragment = @"#version 450
-layout(set=0, binding=0) uniform texture2D A;
-layout(set=0, binding=1) uniform texture2D NeverRead;
-layout(set=0, binding=2) uniform texture2D B;
-layout(set=0, binding=3) uniform sampler S;
-layout(location=0) out vec4 o;
-void main() { o = texture(sampler2D(A, S), vec2(0.5)) + texture(sampler2D(B, S), vec2(0.5)); }";
-
-        const string StorageBufferFragment = @"#version 450
-layout(std430, set=0, binding=0) readonly buffer Values { vec4 D[]; };
-layout(set=0, binding=1) uniform texture2D T;
-layout(set=0, binding=2) uniform sampler S;
-layout(location=0) out vec4 o;
-void main() { o = D[0] + texture(sampler2D(T, S), vec2(0.5)); }";
 
         const string PositionOnlyVert = @"#version 450
 layout(location=0) in vec3 P;

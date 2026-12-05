@@ -147,7 +147,7 @@ public sealed partial class RendererPerfColdLifecycleTests
         var recorder = new RendererPerfRecorder(1, RendererPerfLayout.TotalOnly, [], () => 0, 1000);
         var device = RendererPerfDevice.Wrap(production, recorder, capture);
         capture.BeginOperation(0);
-        using var shaders = device.Factory.CreateShadersFromSpirv("vertex source", "fragment source");
+        using var shaders = device.Factory.CreateShaders(RendererPerfToolPrograms.Graphics("uniform"));
         using var layout = device.Factory.CreateResourceLayout(new([new("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex, true)]));
         using var pipeline = device.Factory.CreateGraphicsPipeline(new GpuPipelineDescription
         {
@@ -174,7 +174,8 @@ public sealed partial class RendererPerfColdLifecycleTests
         int commits = 0;
         var cold = RendererPerfColdCollector.Collect(inventory, RendererPerfSchedules.For("pilot"), context, production.Configuration,
             new(new(() => 0, 1000), 0, 1000, default), backend => RendererPerfCompilerReadContract.ForAvailable(backend, 1048576),
-            (reservation, bytes) => { Assert.True(bytes > 0 && bytes <= reservation.MaximumEncodedBytes); commits++; });
+            (reservation, bytes) => { Assert.True(bytes > 0 && bytes <= reservation.MaximumEncodedBytes); commits++; },
+            RendererPerfReplayPrograms.Source);
         Assert.Empty(cold.Failures); Assert.Equal(1, commits);
         Assert.Equal(RendererPerfCollectionState.Complete, cold.Compiler.State);
         Assert.Equal(1, diagnostic.GraphicsAttempts); Assert.Equal(0, diagnostic.ComputeAttempts);

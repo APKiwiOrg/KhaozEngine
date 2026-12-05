@@ -20,16 +20,16 @@ public sealed partial class RendererPerfConstructionTests
     [InlineData("colour-attachments")]
     public void One_over_each_descriptor_limit_forwards_and_refuses_before_retention(string limit)
     {
-        using var native = new RendererPerfConstructionFixture();
+        using var native = new RendererPerfConstructionFixture { ActualBackend = GpuBackendKind.MetalNative };
         var capture = new RendererPerfConstructionCapture(OneOperation()); capture.BeginOperation(0);
         var device = RendererPerfDevice.Wrap(native, Recorder(), capture);
-        if (limit == "source") device.Factory.CreateComputeShaderFromSpirv(new string('x', 1048577)).Dispose();
+        if (limit == "source") device.Factory.CreateComputeShader(RendererPerfFixturePayloads.RetainedComputeText(new string('x', 1048577))).Dispose();
         else if (limit is "name" or "layout-elements")
             device.Factory.CreateResourceLayout(new(limit == "name" ? [new(new string('x', 1025), GpuResourceKind.Sampler, GpuShaderStages.Fragment)]
                 : Enumerable.Repeat(new GpuResourceLayoutElement("x", GpuResourceKind.Sampler, GpuShaderStages.Fragment), 129).ToArray())).Dispose();
         else
         {
-            using var shader = device.Factory.CreateShadersFromSpirv("vertex", "fragment");
+            using var shader = device.Factory.CreateShaders(RendererPerfToolPrograms.Graphics());
             using var layout = device.Factory.CreateResourceLayout(new([]));
             var d = new GpuPipelineDescription { ShaderSet = shader, ResourceLayouts = [], VertexLayouts = [], BlendAttachments = [], Outputs = new(null) };
             switch (limit)
@@ -56,7 +56,7 @@ public sealed partial class RendererPerfConstructionTests
         using var native = new RendererPerfConstructionFixture();
         var capture = new RendererPerfConstructionCapture(OneOperation()); capture.BeginOperation(0);
         var device = RendererPerfDevice.Wrap(native, Recorder(), capture);
-        using var shader = pipelines ? device.Factory.CreateComputeShaderFromSpirv(ComputeSource) : null;
+        using var shader = pipelines ? device.Factory.CreateComputeShader(ComputeProgram) : null;
         int count = pipelines ? 257 : 1025;
         for (int n = 0; n < count; n++)
         {
@@ -81,7 +81,7 @@ public sealed partial class RendererPerfConstructionTests
         for (int op = 0; op < 5; op++)
         {
             capture.BeginOperation(op); var device = RendererPerfDevice.Wrap(native, Recorder(), capture);
-            for (int n = 0; n < (op == 4 ? 1 : 256); n++) Compute(device, ComputeSource + "\n// role " + (op * 256 + n)).Dispose();
+            for (int n = 0; n < (op == 4 ? 1 : 256); n++) Compute(device, RendererPerfFixturePayloads.WithVariant(ComputeProgram, FormattableString.Invariant($"role-{op * 256 + n}"))).Dispose();
             capture.EndOperation();
         }
         for (int op = 5; op < 43; op++) { capture.BeginOperation(op); capture.EndOperation(); }
@@ -110,17 +110,18 @@ public sealed partial class RendererPerfConstructionTests
     [Fact]
     public void Source_byte_exhaustion_keeps_first_cause_and_forwards_the_next_native_failure()
     {
-        using var native = new RendererPerfConstructionFixture();
+        using var native = new RendererPerfConstructionFixture { ActualBackend = GpuBackendKind.MetalNative };
         var capture = new RendererPerfConstructionCapture(OneOperation()); capture.BeginOperation(0);
         var device = RendererPerfDevice.Wrap(native, Recorder(), capture);
-        for (int n = 0; n < 31; n++) device.Factory.CreateComputeShaderFromSpirv(new string('x', 1048574) + n.ToString("D2", System.Globalization.CultureInfo.InvariantCulture)).Dispose();
-        device.Factory.CreateComputeShaderFromSpirv(new string('x', 1048445)).Dispose();
+        for (int n = 0; n < 31; n++) device.Factory.CreateComputeShader(RendererPerfFixturePayloads.RetainedComputeText(
+            new string('x', 1048574) + n.ToString("D2", System.Globalization.CultureInfo.InvariantCulture))).Dispose();
+        device.Factory.CreateComputeShader(RendererPerfFixturePayloads.RetainedComputeText(new string('x', 1048445))).Dispose();
         Assert.Null(capture.Failure);
         // 33554429 retained bytes plus the empty source's four-byte length is one over the partition.
-        device.Factory.CreateComputeShaderFromSpirv("").Dispose();
+        device.Factory.CreateComputeShader(RendererPerfFixturePayloads.RetainedComputeText("")).Dispose();
         var first = capture.Failure; Assert.Contains("source byte", first!, StringComparison.Ordinal);
         var original = new InvalidOperationException("native failure after observer refusal"); native.FactoryFailure = original;
-        Assert.Same(original, Assert.Throws<InvalidOperationException>(() => device.Factory.CreateComputeShaderFromSpirv("x")));
+        Assert.Same(original, Assert.Throws<InvalidOperationException>(() => device.Factory.CreateComputeShader(ComputeProgram)));
         Assert.Equal(first, capture.Failure);
         capture.EndOperation(); var i = capture.Freeze();
         Assert.Equal(34, native.FactoryAttempts); Assert.Equal(34, i.Counts.FactoryAttempts); Assert.Equal(2, i.Counts.OmittedFactoryEvents);

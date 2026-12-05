@@ -2,6 +2,7 @@ using System;
 using System.Text;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Tests.Gpu.RendererPerf;
 using Silk.NET.Vulkan;
 using Xunit;
 
@@ -9,10 +10,11 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed partial class RendererPerfVulkanDiagnosticsTests
 {
+    static readonly GpuComputeProgram DiagnosticProgram = RendererPerfToolPrograms.Compute("grid-8x4x2");
     static readonly VulkanPipelineIdentity Identity = TestIdentity();
     static VulkanPipelineIdentity TestIdentity()
     {
-        var shader = VulkanShaderIdentity.Compute("source", new byte[] { 1, 2, 3 }, "fixture");
+        var shader = VulkanShaderIdentity.Program(DiagnosticProgram, DiagnosticProgram.Compute.Spirv.Span);
         return new(VulkanPipelineIdentity.HashText("pipeline"), shader.Source, shader.Artifact,
             VulkanPipelineIdentity.HashText("layout"), shader.CompilerFlags, 8, 4, 2)
         { Stages = shader.Stages, CodeGeneration = shader.CodeGeneration };
@@ -97,7 +99,7 @@ public sealed partial class RendererPerfVulkanDiagnosticsTests
         }
         Assert.Equal(8u, executable.LocalSizeX);
         Assert.Equal("main", executable.EntryPoint);
-        Assert.Equal("039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81", report.Identity.ShaderArtifactSha256.Sha256);
+        Assert.Equal(RendererPerfRecipe.Hash(DiagnosticProgram.Compute.Spirv.Span), report.Identity.ShaderArtifactSha256.Sha256);
     }
 
     [Fact]

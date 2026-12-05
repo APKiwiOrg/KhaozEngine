@@ -5,12 +5,14 @@
     <OutputType>Library</OutputType>
     <RootNamespace>KhaozEngine.Tests</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <KhaozShaderManifest>Gpu/RendererPerf/Shaders/programs.json</KhaozShaderManifest>
+    <KhaozShaderStrictDiagnostics>true</KhaozShaderStrictDiagnostics>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
-    <EmbeddedResource Include="Gpu/RendererPerf/controls/*.glsl" />
+    <EmbeddedResource Include="Gpu/RendererPerf/controls/*.glsl;Gpu/RendererPerf/controls/*.zip;Gpu/RendererPerf/Shaders/control-*.slang;Gpu/RendererPerf/Shaders/control_vertex.slang" />
     <!-- UI recipes hash the same bundled font bytes as the engine golden fixtures. -->
     <None Include="../../KhaozEngine.Render.Tests/Assets/Roboto-Regular.ttf"
           Link="Assets/Roboto-Regular.ttf" CopyToOutputDirectory="PreserveNewest" />

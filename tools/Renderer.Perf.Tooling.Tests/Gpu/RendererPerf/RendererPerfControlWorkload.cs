@@ -69,11 +69,8 @@ internal sealed class RendererPerfControlWorkload : IRendererPerfNativeWork
     void CreateCompute()
     {
         var f = _device.Factory;
-        string source = RendererPerfControlShaders.Source(RendererPerfControlShaders.ComputeName(_control.Id));
-        var shader = Own(f.CreateComputeShaderFromSpirv(source));
-        var layout = Own(f.CreateResourceLayout(new GpuResourceLayoutDescription(
-            new GpuResourceLayoutElement("Input", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Compute),
-            new GpuResourceLayoutElement("Output", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute))));
+        var shader = Own(f.CreateComputeShader(RendererPerfControlShaders.Compute(_control.Id)));
+        var layout = Own(f.CreateResourceLayout(RendererPerfControlShaders.ComputeLayout()));
         _compute = Own(f.CreateComputePipeline(new(shader, layout)));
         _input = Own(f.CreateBuffer(new(_buffers.InputBytes, GpuBufferUsage.StructuredBufferReadOnly, 4)));
         for (int i = 0; i < _buffers.OutputCount; i++)
@@ -95,8 +92,7 @@ internal sealed class RendererPerfControlWorkload : IRendererPerfNativeWork
                 _colors.Add(Own(f.CreateTexture(GpuTextureDescription.Texture2D(w, h, format, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled))));
         _workTarget = Own(f.CreateFramebuffer(_depth, _colors.ToArray()));
         if (_control.Id < 11) return;
-        var shaders = Own(f.CreateShadersFromSpirv(RendererPerfControlShaders.Source("fullscreen.vert"),
-            RendererPerfControlShaders.Source("fullscreen.frag")));
+        var shaders = Own(f.CreateShaders(RendererPerfControlShaders.Graphics("fullscreen")));
         bool blended = _control.Id == 12;
         _graphics = Own(f.CreateGraphicsPipeline(new GpuPipelineDescription
         {

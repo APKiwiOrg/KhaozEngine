@@ -113,8 +113,12 @@ def main():
     changed = args.changed + (args.changed_file.read_text().splitlines() if args.changed_file else [])
     selected = (args.event in ('workflow_call', 'workflow_dispatch') or args.unknown_diff
                 or any(fnmatch.fnmatchcase(path, pattern) for path in changed for pattern in watched_paths(args.suite)))
-    rows = ([dict(ref=ref, os=os, backend=backend) for ref in refs for os, backend in PLATFORMS]
-            if args.suite == 'renderer' else [dict(ref=ref, os='ubuntu-26.04') for ref in refs])
+    if args.suite == 'renderer':
+        rows = [dict(ref=ref, os=os, backend=backend,
+                     controls_required=args.event != 'workflow_call' or ref == args.trusted_ref)
+                for ref in refs for os, backend in PLATFORMS]
+    else:
+        rows = [dict(ref=ref, os='ubuntu-26.04') for ref in refs]
     print(json.dumps({'include': rows if selected else []}))
 
 

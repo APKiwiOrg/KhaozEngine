@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Tests.Gpu.RendererPerf;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -16,23 +17,25 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
         var reflection = new ReflectionApi();
         var compiler = new D3D11ShaderCompiler(new DeviceLiveness(), native, null, 0x8000,
             new(true, D3D11RecordMode.Deferred, false, false), reflection);
-        using var shader = (D3D11ComputeShader)compiler.CreateComputeShader("exact compute source");
+        var compute = RendererPerfToolPrograms.Compute("grid-8x4x2");
+        using var shader = (D3D11ComputeShader)compiler.CreateComputeShader(compute);
         shader.EnsureReady();
-        Assert.Equal("exact compute source", native.LastCompute);
+        Assert.Equal(compute.Compute.Hlsl, native.LastCompute);
         using var pipeline = new D3D11ComputePipeline(new GpuComputePipelineDescription(shader));
         var report = pipeline.ReadCompilerReport();
         Assert.Equal(GpuDiagnosticStatus.Available, report.Status);
         Assert.Equal("039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81", report.Identity.ShaderArtifactSha256.Sha256);
         Assert.Equal(8u, Assert.Single(report.Executables).LocalSizeX);
         Assert.Contains("cs_5_0", report.Identity.CompilerFlags);
-        using var shaders = (D3D11ShaderSet)compiler.CreateShaderSet("exact vertex source", "exact pixel source");
+        var graphics = RendererPerfToolPrograms.Graphics();
+        using var shaders = (D3D11ShaderSet)compiler.CreateShaderSet(graphics);
         shaders.EnsureReady();
-        Assert.Equal("exact vertex source", native.LastVertex);
-        Assert.Equal("exact pixel source", native.LastPixel);
+        Assert.Equal(graphics.Vertex.Hlsl, native.LastVertex);
+        Assert.Equal(graphics.Fragment.Hlsl, native.LastPixel);
         Assert.Equal(3, reflection.Reads);
         Assert.Equal(3, native.Handles.Count);
         native.FailPixel = true;
-        using var failed = (D3D11ShaderSet)compiler.CreateShaderSet("vertex", "pixel");
+        using var failed = (D3D11ShaderSet)compiler.CreateShaderSet(graphics);
         Assert.Throws<InvalidOperationException>(failed.EnsureReady);
         Assert.Equal(4, native.Handles.Count);
         Assert.Equal(1, native.Handles[3].Disposals);
@@ -47,7 +50,7 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
         var compiler = new D3D11ShaderCompiler(new DeviceLiveness(), native, null, 0x8000,
             new(true, D3D11RecordMode.Deferred, false, false),
             new ReflectionApi { Failure = unavailable });
-        using var shader = compiler.CreateComputeShader("compute source");
+        using var shader = compiler.CreateComputeShader(RendererPerfToolPrograms.Compute("grid-8x4x2"));
         using var pipeline = new D3D11ComputePipeline(new GpuComputePipelineDescription(shader));
         var bound = ((ID3D11ComputePipelineState)pipeline).ComputeShader;
         Assert.Same(native.Handles[0], bound);
@@ -109,19 +112,21 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
         internal string? LastCompute, LastVertex, LastPixel;
         internal bool FailPixel;
         internal readonly List<NativeHandle> Handles = [];
-        public D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache)
+        public D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache) => throw new NotSupportedException();
+        public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache) => throw new NotSupportedException();
+        public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache)
         {
-            LastVertex = vertex; LastPixel = pixel;
+            LastVertex = program.Vertex.Hlsl;
+            LastPixel = program.Fragment.Hlsl;
             Assert.Equal(0x8000u, flags);
             return new([1, 2, 3], [1, 2, 3]);
         }
-        public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache)
+        public D3D11CompiledCompute Compute(GpuComputeProgram program, uint flags, D3D11DxbcCache? cache)
         {
-            LastCompute = source;
+            LastCompute = program.Compute.Hlsl;
             Assert.Equal(0x8000u, flags);
-            return new([1, 2, 3], 8, 4, 2);
+            return new([1, 2, 3], program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
         }
-        public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache) => throw new InvalidOperationException();
         public object CreateShader(byte[] dxbc, D3D11ShaderStage stage)
         {
             Assert.Equal(new byte[] { 1, 2, 3 }, dxbc);

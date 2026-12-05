@@ -12,12 +12,12 @@ namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
 public sealed partial class RendererPerfConstructionTests
 {
-    const string ComputeSource = "#version 450\nlayout(local_size_x = 8, local_size_y = 2, local_size_z = 1) in; void main() {}";
+    static GpuComputeProgram ComputeProgram => RendererPerfToolPrograms.Compute("grid-8x2");
     static RendererPerfManifest OneOperation() => Manifest() with { Blocks = [], Controls = [] };
     static RendererPerfRecorder Recorder(int frames = 1) => new(frames, RendererPerfLayout.TotalOnly, [], () => 0, 1000);
-    static IGpuComputePipeline Compute(IGpuDevice device, string source = ComputeSource)
+    static IGpuComputePipeline Compute(IGpuDevice device, GpuComputeProgram? program = null)
     {
-        var shader = device.Factory.CreateComputeShaderFromSpirv(source);
+        var shader = device.Factory.CreateComputeShader(program ?? ComputeProgram);
         return device.Factory.CreateComputePipeline(new(shader));
     }
 
@@ -96,7 +96,7 @@ public sealed partial class RendererPerfConstructionTests
         var capture = new RendererPerfConstructionCapture(OneOperation()); capture.BeginOperation(0);
         var device = RendererPerfDevice.Wrap(native, Recorder(), capture);
         using var a = Compute(device); using var b = Compute(device);
-        using var c = Compute(device, ComputeSource + "\n// different final source");
+        using var c = Compute(device, RendererPerfToolPrograms.Compute("grid-16x2"));
         using var commands = device.Factory.CreateCommandList(); commands.SetComputePipeline(b);
         capture.EndOperation(); var inventory = capture.Freeze((_, _, _) => new string('a', 64));
         Assert.False(inventory.Complete); Assert.Contains("collision", inventory.Reason!, StringComparison.Ordinal);
@@ -134,7 +134,7 @@ public sealed partial class RendererPerfConstructionTests
         using var native = new RendererPerfConstructionFixture();
         var capture = new RendererPerfConstructionCapture(OneOperation()); capture.BeginOperation(0);
         var device = RendererPerfDevice.Wrap(native, Recorder(), capture);
-        using var shader = device.Factory.CreateComputeShaderFromSpirv(ComputeSource);
+        using var shader = device.Factory.CreateComputeShader(ComputeProgram);
         var failure = new InvalidOperationException("native pipeline refused"); native.FactoryFailure = failure;
         Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => device.Factory.CreateComputePipeline(new(shader))));
         capture.EndOperation(); var inventory = capture.Freeze();

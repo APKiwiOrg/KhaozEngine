@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
@@ -70,20 +69,19 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
     void Attempt() { ColdAction?.Invoke("factory"); FactoryAttempts++; if (FactoryFailure is { } failure) throw failure; }
     public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d)
     { LayoutAttempts++; ColdAction?.Invoke("layout"); Attempt(); return new Layout((GpuResourceLayoutElement[])d.Elements.Clone()) { Owner = this }; }
-    public IGpuShaderSet CreateShadersFromSpirv(string v, string f)
-    { ShaderAttempts++; ColdAction?.Invoke("shader"); Attempt(); return new Shaders(v, f) { Owner = this }; }
+    public IGpuShaderSet CreateShadersFromSpirv(string v, string f) => throw new NotSupportedException();
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
         ShaderAttempts++; ColdAction?.Invoke("shader"); Attempt();
-        var stages = RendererPerfCompiledStages.For(program, GpuBackendKind.VulkanNative);
-        return new Shaders(stages[0].Source, stages[1].Source) { Owner = this, Encoding = RendererPerfCompiledStages.BundleSpirv };
+        GpuShaderRequestObservation.Observe(Backend, program);
+        return new Shaders(program) { Owner = this };
     }
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source)
-    { ShaderAttempts++; ColdAction?.Invoke("shader"); Attempt(); return new ComputeShader(source) { Owner = this }; }
+    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => throw new NotSupportedException();
     public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
     {
         ShaderAttempts++; ColdAction?.Invoke("shader"); Attempt();
         LastBundledComputeProgram = program;
+        GpuShaderRequestObservation.Observe(Backend, program);
         return new ComputeShader(program) { Owner = this };
     }
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
@@ -151,32 +149,18 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
     }
     internal sealed record Layout(GpuResourceLayoutElement[] Elements) : IGpuResourceLayout
     { internal RendererPerfConstructionFixture? Owner { get; init; } public void Dispose() => Owner?.ColdAction?.Invoke("dispose.layout"); }
-    sealed record Shaders(string Vertex, string Fragment) : IGpuShaderSet
-    { internal RendererPerfConstructionFixture? Owner { get; init; } internal string Encoding { get; init; } = RendererPerfCompiledStages.Glsl; public void Dispose() => Owner?.ColdAction?.Invoke("dispose.shader"); }
-    sealed class ComputeShader : IGpuComputeShader
+    sealed record Shaders(GpuShaderProgram Program) : IGpuShaderSet
     {
         internal RendererPerfConstructionFixture? Owner { get; init; }
-        internal string? Source { get; }
-        internal GpuComputeProgram? Program { get; }
-        internal ComputeShader(string source)
-        {
-            Source = source;
-            uint Size(string axis)
-            {
-                var m = Regex.Match(source, @"local_size_" + axis + @"\s*=\s*(\d+)");
-                return m.Success ? uint.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 1;
-            }
-            ThreadGroupSizeX = Size("x"); ThreadGroupSizeY = Size("y"); ThreadGroupSizeZ = Size("z");
-        }
-        internal ComputeShader(GpuComputeProgram program)
-        {
-            Program = program;
-            (ThreadGroupSizeX, ThreadGroupSizeY, ThreadGroupSizeZ) =
-                (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
-        }
-        public uint ThreadGroupSizeX { get; }
-        public uint ThreadGroupSizeY { get; }
-        public uint ThreadGroupSizeZ { get; }
+        public void Dispose() => Owner?.ColdAction?.Invoke("dispose.shader");
+    }
+    sealed class ComputeShader(GpuComputeProgram program) : IGpuComputeShader
+    {
+        internal RendererPerfConstructionFixture? Owner { get; init; }
+        internal GpuComputeProgram Program { get; } = program;
+        public uint ThreadGroupSizeX => Program.ThreadGroupSizeX;
+        public uint ThreadGroupSizeY => Program.ThreadGroupSizeY;
+        public uint ThreadGroupSizeZ => Program.ThreadGroupSizeZ;
         public void Dispose() => Owner?.ColdAction?.Invoke("dispose.shader");
     }
     sealed record GraphicsPipeline(RendererPerfConstructionFixture Owner, GpuPipelineConstructionIdentity ConstructionIdentity)
@@ -196,13 +180,22 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
         public GpuPipelineCompilerReport ReadCompilerReport() { Owner.CompilerReads++; throw new InvalidOperationException("Forbidden live compiler read."); }
     }
     // Explicitly synthetic device facts, used only by headless correspondence cases.
-    internal string Flags { get; set; } = "synthetic optimized";
+    internal string? Flags { get; set; }
     internal static GpuEffectiveDiagnosticConfiguration Production => RendererPerfCompilerFixture.Configuration;
     internal static GpuEffectiveDiagnosticConfiguration Diagnostic => Production with
     { Requested = new(true, false), CompilerMetadataEnabled = true, PipelineExecutableFeatureEnabled = true, PipelineCaptureFlags = 0x40 };
-    GpuPipelineStageIdentity Stage(string stage, string source, string encoding = RendererPerfCompiledStages.Glsl) => new(stage, "main",
-        RendererPerfCompiledStages.Digest(source, encoding)!, null,
-        GpuDiagnosticIdentityEncoding.Text("synthetic compiled bytes " + ArtifactSalt + source, "spirv.bytes/1"));
+    GpuPipelineStageIdentity Stage((string Stage, string EntryPoint, string Source) captured) => new(captured.Stage, captured.EntryPoint,
+        RendererPerfCompiledStages.Digest(captured.Source, RendererPerfCompiledStages.BundleEncoding(Backend)!)!, null,
+        GpuDiagnosticIdentityEncoding.Text("synthetic compiled bytes " + ArtifactSalt + captured.Source,
+            Backend == GpuBackendKind.Direct3D11Native ? "dxbc.bytes/1" : "spirv.bytes/1"));
+
+    ReadOnlySpan<byte> EffectiveSpirv(ReadOnlySpan<byte> bundled, bool precise)
+    {
+        ReadOnlySpan<byte> effective = precise ? SpirvPreciseMath.Declare(bundled.ToArray()) : bundled;
+        if (ArtifactSalt.Length == 0) return effective;
+        byte[] changed = [.. effective, .. Encoding.UTF8.GetBytes(ArtifactSalt)];
+        return changed;
+    }
     static string LayoutHash(IGpuResourceLayout[] layouts) => Hash(w =>
     {
         w.Write(layouts.Length);
@@ -215,15 +208,11 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
     internal GpuPipelineConstructionIdentity Witness(in GpuComputePipelineDescription d)
     {
         var s = (ComputeShader)d.Shader;
-        VulkanShaderIdentity? compiled = null;
-        if (s.Program is { } program)
-        {
-            ReadOnlySpan<byte> bundledModule = program.Compute.Spirv.Span;
-            ReadOnlySpan<byte> effectiveModule = program.PreciseMath
-                ? SpirvPreciseMath.Declare(bundledModule.ToArray()) : bundledModule;
-            compiled = VulkanShaderIdentity.Program(program, effectiveModule);
-        }
-        var stages = compiled?.Stages ?? [Stage("compute", s.Source!)];
+        var program = s.Program;
+        var compiled = Backend == GpuBackendKind.VulkanNative
+            ? VulkanShaderIdentity.Program(program, EffectiveSpirv(program.Compute.Spirv.Span, program.PreciseMath))
+            : null;
+        var stages = compiled?.Stages ?? [Stage(RendererPerfCompiledStages.For(program, Backend)[0])];
         string layout = LayoutHash(d.ResourceLayouts);
         string pipeline = Hash(w =>
         {
@@ -231,12 +220,15 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
             w.Write(s.ThreadGroupSizeX); w.Write(s.ThreadGroupSizeY); w.Write(s.ThreadGroupSizeZ);
         });
         var identity = Identity(stages, pipeline, layout, s.ThreadGroupSizeX, s.ThreadGroupSizeY, s.ThreadGroupSizeZ);
-        return compiled is null ? identity : identity with { CompilerFlags = compiled.CompilerFlags, CodeGenerationSha256 = compiled.CodeGeneration };
+        return WithCompiledIdentity(identity, compiled);
     }
     GpuPipelineConstructionIdentity Witness(in GpuPipelineDescription description)
     {
-        var d = description; var s = (Shaders)d.ShaderSet;
-        var stages = ImmutableArray.Create(Stage("vertex", s.Vertex, s.Encoding), Stage("fragment", s.Fragment, s.Encoding));
+        var d = description; var program = ((Shaders)d.ShaderSet).Program;
+        var compiled = Backend == GpuBackendKind.VulkanNative
+            ? VulkanShaderIdentity.Program(program, EffectiveSpirv(program.Vertex.Spirv.Span, program.VertexPreciseMath))
+            : null;
+        var stages = compiled?.Stages ?? [.. RendererPerfCompiledStages.For(program, Backend).Select(Stage)];
         string layout = LayoutHash(d.ResourceLayouts);
         string pipeline = Hash(w =>
         {
@@ -259,13 +251,20 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
             w.Write(d.Outputs.Colour.Length); foreach (var f in d.Outputs.Colour) w.Write((int)f);
             w.Write(d.Outputs.Depth.HasValue); if (d.Outputs.Depth is { } depth) w.Write((int)depth); w.Write(d.Outputs.SampleCount);
         });
-        return Identity(stages, pipeline, layout, 0, 0, 0);
+        return WithCompiledIdentity(Identity(stages, pipeline, layout, 0, 0, 0), compiled);
     }
     GpuPipelineConstructionIdentity Identity(ImmutableArray<GpuPipelineStageIdentity> stages, string pipeline, string layout, uint x, uint y, uint z)
         => new(GpuDiagnosticIdentityEncoding.Known(pipeline, "vulkan.pipeline/1"), GpuDiagnosticIdentityEncoding.Stages("source", stages),
             GpuDiagnosticIdentityEncoding.Stages("artifact", stages), GpuDiagnosticIdentityEncoding.Known(layout, "vulkan.layout/1"),
-            GpuDiagnosticIdentityEncoding.Configuration(Configuration), GpuDiagnosticIdentityEncoding.CodeGeneration(GpuBackendKind.VulkanNative, []),
-            Flags, x, y, z, stages);
+            GpuDiagnosticIdentityEncoding.Configuration(Configuration), GpuDiagnosticIdentityEncoding.CodeGeneration(Backend, []),
+            Flags ?? "synthetic optimized", x, y, z, stages);
+
+    GpuPipelineConstructionIdentity WithCompiledIdentity(GpuPipelineConstructionIdentity witness, VulkanShaderIdentity? compiled)
+        => compiled is null ? witness : witness with
+        {
+            CompilerFlags = Flags ?? compiled.CompilerFlags,
+            CodeGenerationSha256 = compiled.CodeGeneration
+        };
     static string Hash(Action<BinaryWriter> write)
     {
         using var stream = new MemoryStream();

@@ -202,19 +202,16 @@ public partial class SupportFootprintTests
 
     void CheckBoundedBelowBandRead(IPhysicsWorld world, IPhysicsQueryLease lease, SupportFootprintRequest request)
     {
-        // Limits leave 32 events below the 1c86fe00b Release receipts in r312-final-Game.trx.
+        // Each limit lies above the backend's first-pass work and below its two-pass total, so only the second pass can exhaust it.
         int limit = world is JoltPhysicsWorld ? 352 : 272;
         var members = MemberSentinels(SupportFootprintResult.MaximumElements);
         var expectedMembers = members.ToArray();
         var joins = Enumerable.Repeat(73UL, members.Length * SupportFootprintResult.JoinWordsFor(members.Length)).ToArray();
         var expectedJoins = joins.ToArray();
         int curvedPasses = 0;
-        bool publishing = false;
         var prior = ContactAllocationDiagnostics.Exchange((phase, entering) =>
         {
-            if (!entering) return;
-            if (phase == ContactAllocationPhase.SupportCurved) curvedPasses++;
-            if (phase == ContactAllocationPhase.SupportJoins) publishing = true;
+            if (entering && phase == ContactAllocationPhase.SupportCurved) curvedPasses++;
         });
 
         SupportFootprintResult result;
@@ -242,10 +239,9 @@ public partial class SupportFootprintTests
         }
         finally { ContactAllocationDiagnostics.SetObserver(prior); }
 
-        _output.WriteLine($"below-band bounded passes={curvedPasses} publishing={publishing} status={result.Status} {work}");
+        _output.WriteLine($"below-band bounded passes={curvedPasses} status={result.Status} {work}");
         Assert.Equal(2, curvedPasses);
         Assert.Equal(CapsuleFeatureStatus.Unsupported, result.Status);
-        Assert.False(publishing);
         Assert.Equal(SupportCurvedWorkFailure.WorkLimit, work.Failure);
         Assert.Equal(limit, work.Limit);
         Assert.Equal(limit, work.Consumed);

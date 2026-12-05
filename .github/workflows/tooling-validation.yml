@@ -143,6 +143,10 @@ on:
         description: Select Product CI pull request suites from the merge diff.
         type: boolean
         default: false
+      product-pr-full:
+        description: Product CI selected every suite for a full pull request verdict.
+        type: boolean
+        default: false
       pr-stage-source:
         description: Current or retained Product CI navigation stage.
         type: string
@@ -182,6 +186,7 @@ jobs:
           SELECTION_EVENT: ${{ inputs.product-pr && 'pull_request' || (inputs.ref != '' || inputs.trusted-ref != '') && 'workflow_call' || github.event_name }}
           CALLER_EVENT: ${{ github.event_name }}
           PRODUCT_PR: ${{ inputs.product-pr }}
+          PRODUCT_PR_FULL: ${{ inputs.product-pr-full }}
           PR_STAGE_SOURCE: ${{ inputs.pr-stage-source }}
           SUITE: ${{ inputs.suite || 'renderer' }}
           REQUESTED_SHA: ${{ github.sha }}
@@ -201,7 +206,7 @@ jobs:
           if [[ "$SELECTION_EVENT" == workflow_call ]]; then REQUESTED_SHA=$CALL_SHA; fi
           args=(--event "$SELECTION_EVENT" --ref "$REQUESTED_SHA" --trusted-ref "$TRUSTED_SHA")
           if [[ "$SELECTION_EVENT" == push || "$SELECTION_EVENT" == pull_request ]]; then
-            if [[ -z "$BASE_SHA" ]] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            if [[ "$PRODUCT_PR_FULL" == true || -z "$BASE_SHA" ]] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
               args+=(--unknown-diff)
             else
               git diff --name-only --no-renames "$BASE_SHA" "$REQUESTED_SHA" > "$RUNNER_TEMP/tooling-changed.txt"

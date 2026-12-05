@@ -201,12 +201,16 @@ stages. A full Product CI dispatch can produce fresh artifacts. Native build run
 driver rosters and sanitizer tests. The additional candidate build roots are included when Product
 CI requests its candidate gate. The foliage workflow builds the roots selected for foliage.
 
-The last job, `CI passed`, waits on every job and writes the run summary. Pull requests use the
-scoped verdict because even a full engine build can hold or omit PR suites and validation tiers.
-On standalone events the PR call wrappers instantiate no test jobs. A passing full standalone
-run records its tested tree. A main push or nightly can reuse a trusted, unexpired full pass for
-the same tree. A recent conflicting full failure or inconclusive lookup blocks reuse. A reuse or
-partial run creates no new full-pass marker. Manual Product CI dispatch always runs the full suite.
+The last job, `CI passed`, waits on every job and writes the run summary. A full-scope PR without
+a skip label selects all PR validation lanes and tooling suites and gives a full verdict. The GPU
+workflow calls the standalone Vulkan sync test through a separate workflow, so the PR instantiates
+no sync test job. The full audit exempts only the exact skipped setup, summary and call-wrapper
+names. Held, label-removal and partial runs receive scoped verdicts.
+
+A passing full run records its tested tree. A main push or nightly can reuse a trusted, unexpired
+full pass for the same tree, including a pass from a PR's test merge commit. A recent conflicting
+full failure or inconclusive lookup blocks reuse. A reuse or scoped run creates no new full-pass
+marker. Manual Product CI dispatch always runs the full suite.
 
 `ci.yml` retains the pre-tag dispatch and tag paths. Its release gate uses an exact-commit dispatch
 as described in Decision 7. The product tree marker has no role in releasing packages.

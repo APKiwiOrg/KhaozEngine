@@ -51,6 +51,8 @@ jobs:
       pr-terrain: ${{ steps.plan.outputs.pr-terrain }}
       pr-nav: ${{ steps.plan.outputs.pr-nav }}
       pr-tooling: ${{ steps.plan.outputs.pr-tooling }}
+      pr-full: ${{ steps.plan.outputs.pr-full }}
+      pr-full-skips: ${{ steps.plan.outputs.pr-full-skips }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,6 +112,8 @@ jobs:
             echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")"
             echo "physics=$(jq -r '.physics_rids | length > 0' <<< "$plan")"
             jq -r '.pr_routes | to_entries[] | "pr-\(.key)=\(.value)"' <<< "$plan"
+            echo "pr-full=$(jq -r '.pr_full' <<< "$plan")"
+            echo "pr-full-skips=$(jq -c '.pr_full_skips' <<< "$plan")"
             jq -r '(.physics_rids + .pr_physics_rids) | unique[] | "retained-\(.)=true"' <<< "$plan"
             echo "retained-proof=$(jq -r '.pr_physics_rids | length > 0' <<< "$plan")"
           } >> "$GITHUB_OUTPUT"
@@ -636,6 +640,7 @@ jobs:
       ref: ${{ github.sha }}
       trusted-ref: ${{ github.sha }}
       product-pr: true
+      product-pr-full: ${{ needs.scope.outputs.pr-full == 'true' }}
       pr-stage-source: >-
         ${{ needs.scope.outputs.native == 'false' && 'retained' ||
             needs.native-build.result == 'success' && 'current' || 'unavailable' }}
@@ -1205,9 +1210,11 @@ jobs:
           # Standalone events instantiate only the skipped PR call wrappers.
           allow-skipped-always: >-
             ${{ github.event_name != 'pull_request' && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation","prior-verdict","Prior verdict"]' ||
+                needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips ||
                 github.event.action != 'unlabeled' && '["prior-verdict","Prior verdict"]' || '[]' }}
-          # A full engine scope on a PR still has path-selected suites and PR-specific tiers.
-          full: ${{ (github.event_name == 'pull_request' || needs.scope.outputs.reuse == 'true') && 'false' || needs.scope.outputs.full }}
+          full: >-
+            ${{ needs.scope.outputs.reuse == 'true' && 'false' ||
+                github.event_name == 'pull_request' && (needs.scope.outputs.pr-full || 'false') || needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}
           scope-reason: >-
             ${{ needs.scope.outputs.reason || (github.event.action == 'unlabeled' && needs.scope.result == 'skipped' &&

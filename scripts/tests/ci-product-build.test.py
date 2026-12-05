@@ -113,7 +113,8 @@ def check_physics_stage_routing(matcher, rules, scratch):
 def check_pr_physics_routes():
     route_path = ROOT / 'scripts/ci_product_pr_routes.py'
     assert route_path.is_file(), 'Product Scope needs a PR route planner'
-    select = runpy.run_path(str(route_path))['select']
+    planner = runpy.run_path(str(route_path))
+    select = planner['select']
     nav_path = 'KhaozEngine.Movement/PhysicsNavBake.cs'
     items_path = 'tools/Items.Benchmark.Tests/ItemsBenchmarkAcceptanceTests.cs'
     for kind, labels, removed, full, segments, paths, expected in (
@@ -121,9 +122,10 @@ def check_pr_physics_routes():
         ('synchronize', [], '', False, ['tile-world-physics'], [], {'terrain'}),
         ('synchronize', [], '', False, [], [nav_path], {'nav'}),
         ('synchronize', [], '', False, [], [items_path], {'tooling'}),
-        ('synchronize', [], '', True, [], [], {'gpu', 'terrain'}),
+        ('synchronize', [], '', True, [], [], {'gpu', 'terrain', 'nav', 'tooling'}),
         ('synchronize', [], '', True, [], None, {'gpu', 'terrain', 'nav', 'tooling'}),
         ('synchronize', ['ci/product-only'], '', True, [], None, set()),
+        ('synchronize', ['ci/gpu-by-dispatch'], '', True, [], [], {'terrain'}),
         ('synchronize', ['ci/gpu-by-dispatch'], '', True, [], None, {'terrain', 'nav', 'tooling'}),
         ('unlabeled', [], 'ci/gpu-by-dispatch', True, [], None, {'gpu'}),
         ('unlabeled', [], 'ci/product-only', True, [], None, {'gpu', 'terrain', 'nav', 'tooling'}),
@@ -133,6 +135,25 @@ def check_pr_physics_routes():
     ):
         selected = select(full, segments, paths, kind, labels, removed)
         assert {name for name, reason in selected.items() if reason == 'selected'} == expected, selected
+
+    with tempfile.TemporaryDirectory() as directory:
+        event = Path(directory) / 'pr.json'
+        head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+        for kind, labels, full, expected in (
+            ('synchronize', [], True, True),
+            ('synchronize', ['unrelated'], True, True),
+            ('synchronize', ['ci/product-only'], True, False),
+            ('synchronize', ['ci/gpu-by-dispatch'], True, False),
+            ('unlabeled', [], True, False),
+            ('synchronize', [], False, False),
+        ):
+            event.write_text(json.dumps({'action': kind, 'label': {'name': 'ci/product-only'},
+                                         'pull_request': {'labels': [{'name': label} for label in labels]}}))
+            command = [sys.executable, '-B', 'scripts/ci-product-build.py', str(full).lower(), '[]',
+                       '--native-base', head, '--scope-event', 'pull_request', '--pr-event-file', str(event)]
+            result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True)
+            plan = json.loads(result.stdout)
+            assert plan['pr_full'] == expected and bool(plan['pr_full_skips']) == expected, (kind, labels, plan)
 
 
 def check_physics_load_attestation(scratch):

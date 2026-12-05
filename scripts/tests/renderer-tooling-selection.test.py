@@ -139,25 +139,28 @@ class SelectionTests(unittest.TestCase):
         commands = '\n'.join(line[10:] for line in body.splitlines() if line.startswith('          '))
         with tempfile.TemporaryDirectory() as directory:
             output = pathlib.Path(directory) / 'output'
-            for event, suite, product_pr, source in (
-                ('workflow_dispatch', 'items', '', ''),
-                ('workflow_dispatch', 'nav', '', ''),
-                ('workflow_dispatch', 'coverage', '', ''),
-                ('workflow_call', 'coverage', '', ''),
-                ('workflow_dispatch', 'physics-trace', '', ''),
-                ('workflow_call', 'physics-trace', '', ''),
-                ('workflow_dispatch', 'renderer', '', ''),
-                ('workflow_call', 'renderer', '', ''),
-                ('pull_request', 'renderer', 'true', 'current'),
-                ('pull_request', 'renderer', 'true', 'unavailable'),
+            head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+            for event, suite, product_pr, source, full in (
+                ('workflow_dispatch', 'items', '', '', ''),
+                ('workflow_dispatch', 'nav', '', '', ''),
+                ('workflow_dispatch', 'coverage', '', '', ''),
+                ('workflow_call', 'coverage', '', '', ''),
+                ('workflow_dispatch', 'physics-trace', '', '', ''),
+                ('workflow_call', 'physics-trace', '', '', ''),
+                ('workflow_dispatch', 'renderer', '', '', ''),
+                ('workflow_call', 'renderer', '', '', ''),
+                ('pull_request', 'renderer', 'true', 'current', ''),
+                ('pull_request', 'renderer', 'true', 'unavailable', ''),
+                ('pull_request', 'renderer', 'true', 'current', 'true'),
             ):
                 output.write_text('')
+                requested = head if full else A
                 result = subprocess.run(['bash', '-c', commands], cwd=ROOT, capture_output=True, text=True,
                                         env=dict(os.environ, SELECTION_EVENT=event, SUITE=suite,
-                                                 CALLER_EVENT=event, PRODUCT_PR=product_pr,
-                                                 PR_STAGE_SOURCE=source, BASE_SHA='',
-                                                 REQUESTED_SHA=A, CALL_SHA=A if product_pr else B,
-                                                 TRUSTED_SHA=A if product_pr or event == 'workflow_call' else '',
+                                                 CALLER_EVENT=event, PRODUCT_PR=product_pr, PRODUCT_PR_FULL=full,
+                                                 PR_STAGE_SOURCE=source, BASE_SHA=head if full else '',
+                                                 REQUESTED_SHA=requested, CALL_SHA=requested if product_pr else B,
+                                                 TRUSTED_SHA=requested if product_pr or event == 'workflow_call' else '',
                                                  GITHUB_OUTPUT=str(output)), check=False)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 fields = dict(line.split('=', 1) for line in output.read_text().splitlines())
@@ -170,7 +173,7 @@ class SelectionTests(unittest.TestCase):
                     self.assertEqual(json.loads(fields[other_matrix]), {'include': []})
             result = subprocess.run(['bash', '-c', commands], cwd=ROOT, capture_output=True, text=True,
                                     env=dict(os.environ, SELECTION_EVENT='workflow_call', SUITE='unknown',
-                                             PRODUCT_PR='', PR_STAGE_SOURCE='',
+                                             PRODUCT_PR='', PRODUCT_PR_FULL='', PR_STAGE_SOURCE='',
                                              REQUESTED_SHA=A, CALL_SHA=B, TRUSTED_SHA=A,
                                              GITHUB_OUTPUT=str(output)), check=False)
             self.assertNotEqual(result.returncode, 0)

@@ -548,7 +548,8 @@ its Jolt canary, including the producer attempt and upload digest. Standalone pa
 hosted resolution and provider comparison receipts.
 
 The Sunday 18:00 UTC schedule still runs all backends in full, including both Vulkan validation
-tiers. Product CI includes the selected PR matrix in its aggregate verdict.
+tiers. The standalone workflow calls the Vulkan sync validation workflow when that tier is
+selected. PRs instantiate only the control matrix, which contributes to the Product CI verdict.
 
 ### Metal provider comparison
 

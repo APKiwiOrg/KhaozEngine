@@ -421,9 +421,10 @@ full runs and changes that reach the water inputs. A change to ignored prose omi
 ARM64 differential uses the osx-arm64 native stage. The Linux and ARM64 physics lanes use same-run
 native artifacts or parts verified by Scope, which schedules a native build when retained parts
 are unavailable. The script and hook fixtures run on full runs and
-changes that reach their inputs. `CI passed` reports the verdict. A main push or nightly can reuse
-a recent compatible full pass
-on the exact tree. A manual Product CI run forces full validation.
+changes that reach their inputs. `CI passed` reports the verdict. A label-free, full-scope PR
+validates all of its lanes and records the tested tree after the full audit passes. A main push
+or nightly can reuse a compatible full pass on the exact tree. A manual Product CI run forces
+full validation.
 
 The hosted [native correctness workflows](CROSS-PLATFORM.md#other-native-correctness-workflows)
 use the same dependency scope on pull requests and main pushes. Scope explains a skip before

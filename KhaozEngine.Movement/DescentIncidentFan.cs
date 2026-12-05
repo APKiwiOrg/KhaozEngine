@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
@@ -159,7 +160,13 @@ internal static class DescentAnalyticIdentity
         int address, PhysicsEvidencePoint[] points, float drift, out MovementSurfaceFeature feature)
     {
         feature = default;
-        if (points.Length != 3 || source is not IMovementAnalyticCaptureSource inventory) return false;
+        if (points.Length != 3) return false;
+        if (drift == 0)
+        {
+            var centre = new Vector2((float)points.Average(p => p.X), (float)points.Average(p => p.Z));
+            return source.Describe(centre, out feature) == MovementAvailability.Known && MatchesExactly(points, feature);
+        }
+        if (source is not IMovementAnalyticCaptureSource inventory) return false;
         MovementSurfaceFeature match = default;
         bool found = false, valid = true;
         var status = inventory.VisitCaptureCandidates(installedOwner, address, Visit);
@@ -193,7 +200,19 @@ internal static class DescentAnalyticIdentity
     private static PhysicsEvidencePoint Point(Vector3 point) => new(point.X, point.Y, point.Z);
 
     internal static bool Matches(ReadOnlySpan<PhysicsEvidencePoint> points, MovementSurfaceFeature authored, float drift) =>
-        MatchCount(points, authored, drift) == 1;
+        drift == 0 ? MatchesExactly(points, authored) : MatchCount(points, authored, drift) == 1;
+
+    private static bool MatchesExactly(ReadOnlySpan<PhysicsEvidencePoint> points, MovementSurfaceFeature authored)
+    {
+        if (points.Length != 3) return false;
+        foreach (var point in points)
+            if (!SamePoint(point, authored.A) && !SamePoint(point, authored.B) && !SamePoint(point, authored.C))
+                return false;
+        return true;
+    }
+
+    private static bool SamePoint(PhysicsEvidencePoint point, Vector3 authored) =>
+        point.X == authored.X && point.Y == authored.Y && point.Z == authored.Z;
 
     private static int MatchCount(ReadOnlySpan<PhysicsEvidencePoint> points, MovementSurfaceFeature authored, float drift)
     {

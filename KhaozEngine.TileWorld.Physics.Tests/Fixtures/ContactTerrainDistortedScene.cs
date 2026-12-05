@@ -21,7 +21,7 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
     readonly IPhysicsStaticEvidence _evidence;
 
     internal ContactTerrainDistortedScene(MovementSurfaceFeature[] authored, Vector3[] represented, float drift,
-        bool joined = true, bool authoritative = false)
+        bool joined = true, bool authoritative = false, bool originalInterfaceOnly = false)
     {
         _authored = authored;
         _joined = joined;
@@ -30,7 +30,8 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
         var handle = _world.AddStatic(mesh, Pose.Identity);
         var builder = OrdinaryMovementRegistration.CreateBuilder(Owner.WorldId, _world,
             new(new(-8, -8, -8), new(8, 8, 8), -8, 8))
-            .Add(handle, 0, authored.Length - 1, Owner, new(-2), new(2)).Exclude(handle).WithAnalyticSupport(this);
+            .Add(handle, 0, authored.Length - 1, Owner, new(-2), new(2)).Exclude(handle)
+            .WithAnalyticSupport(originalInterfaceOnly ? new OriginalSource(this) : this);
         OrdinaryMovementRegistration registration;
         using (var lease = ((IPhysicsQueryLeaseSource)_world).AcquireQueryReadLease()) registration = builder.Build(lease);
         _context = new(_height, _normal, _world, null, null, null, null, registration, null);
@@ -48,6 +49,9 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
         using var bake = PhysicsNavBake.Capture(_context, options, _ => 0);
         return PhysicsNavDescentCapture.Capture(bake, _evidence);
     }
+
+    internal PhysicsNavBake CapturePublic(PhysicsNavBakeOptions options) =>
+        PhysicsNavBake.Capture(_context, options with { CaptureTerrainDescentEvidence = true }, _ => 0);
 
     public bool Matches(Func<float, float, float> height, Func<float, float, Vector3>? normal, OrdinaryGroundSpace space) =>
         height == _height && normal == _normal && space == OrdinaryGroundSpace.World;
@@ -91,6 +95,20 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
     }
 
     public void Dispose() { _context.Dispose(); _world.Dispose(); }
+
+    private sealed class OriginalSource(IMovementAnalyticSupportSource source) : IMovementAnalyticSupportSource
+    {
+        public bool Matches(Func<float, float, float> height, Func<float, float, Vector3>? normal, OrdinaryGroundSpace space) =>
+            source.Matches(height, normal, space);
+
+        public MovementAvailability Describe(Vector2 axis, out MovementSurfaceFeature feature) => source.Describe(axis, out feature);
+
+        public MovementAvailability GetFeature(MovementSurfaceFeatureKey key, out MovementSurfaceFeature feature) =>
+            source.GetFeature(key, out feature);
+
+        public bool AreAdjacent(MovementSurfaceFeatureKey first, MovementSurfaceFeatureKey second) =>
+            source.AreAdjacent(first, second);
+    }
 
     private sealed class DriftEvidence(IPhysicsStaticEvidence source, float drift) : IPhysicsStaticEvidence
     {

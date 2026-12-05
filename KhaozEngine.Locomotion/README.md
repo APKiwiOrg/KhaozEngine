@@ -124,8 +124,8 @@ never height similarity. An unknown address or a field without provenance return
 `IMovementAnalyticSupportPin` provides the same facts within an authenticated movement read.
 
 `IMovementAnalyticCaptureSource` supplies the authoritative key or the complete candidate set for an installed
-owner and face address. Terrain capture authenticates the represented triangle against exactly one of those keys.
-The field's point selector continues to identify authored support at a specified axis.
+owner and face address. Drifted terrain capture authenticates the represented triangle against exactly one of those
+keys. Exact capture uses the original analytic field selector and exact vertex membership.
 
 `IMovementAnalyticSupportCandidates` optionally accelerates source-topology lookup. A Known visitation must include
 every key that `AreAdjacent` could accept. It supplies candidates, never adjacency permission. Consumers still call

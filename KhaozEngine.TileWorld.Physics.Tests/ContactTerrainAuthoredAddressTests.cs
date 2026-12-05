@@ -7,6 +7,19 @@ namespace KhaozEngine.Tests.TileWorld.Physics;
 
 public sealed class ContactTerrainAuthoredAddressTests
 {
+    [Fact]
+    public void PublicBepuCaptureAcceptsAnExactOriginalAnalyticSource()
+    {
+        var authored = ContactTerrainDistortedScene.Feature(0, -Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitZ);
+        using var scene = new ContactTerrainDistortedScene([authored],
+            ContactTerrainDistortedScene.Represented(authored, Vector3.Zero), 0, originalInterfaceOnly: true);
+        var options = new PhysicsNavBakeOptions(-0.625f, -0.125f, -0.375f, 0.125f, 0.25f, 2, 4, 0.75f, 4, 32);
+        using var bake = scene.CapturePublic(options);
+        var evidence = Assert.IsType<PhysicsNavDescentEvidence>(bake.DescentEvidence);
+        var binding = Assert.Single(evidence.RawBindings.ToArray());
+        Assert.Equal(authored.Key, evidence.Face(binding.Face).Key);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

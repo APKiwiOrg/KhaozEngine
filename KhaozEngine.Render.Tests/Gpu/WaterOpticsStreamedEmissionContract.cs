@@ -139,11 +139,19 @@ internal static class WaterOpticsStreamedEmissionContract
     static uint[] SwitchSuccessors(List<uint[]> code, uint[] terminator)
     {
         var widths = code.Where(i => Is(i, Opcode.TypeInt)).ToDictionary(i => i[1], i => i[2]);
-        uint type = Assert.Single(code, i => i.Length >= 3 && i[2] == terminator[1] && widths.ContainsKey(i[1]))[1];
+        uint type = Assert.Single(code, i => i.Length >= 3 && DefinesValue(i) && i[2] == terminator[1] && widths.ContainsKey(i[1]))[1];
         int targetStride = 1 + (int)((widths[type] + 31) / 32);
         Assert.Equal(0, (terminator.Length - 3) % targetStride);
         return [terminator[2], .. terminator.Where((_, index) => index > 2 && (index - 2) % targetStride == 0)];
     }
+
+    // Only value instructions hold a result type and result id in words 1 and 2. Type declarations,
+    // names and decorations hold other operands there, such as an integer width equal to some id.
+    static bool DefinesValue(uint[] instruction) => Op(instruction) is not
+        ((>= (uint)Opcode.TypeVoid and <= TypeForwardPointer) or Name or (uint)Opcode.MemberName
+            or (uint)Opcode.Decorate or (uint)Opcode.MemberDecorate);
+
+    const uint Name = 5, TypeForwardPointer = 39;
 
     static uint Op(uint[] instruction) => instruction[0] & 65535u;
     static bool Is(uint[] instruction, Opcode opcode) => Op(instruction) == (uint)opcode;

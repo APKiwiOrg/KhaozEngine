@@ -22198,10 +22198,9 @@ colors through `MetalResourceUnsupportedException`, derived from `NotSupportedEx
 requested `Format` and `Usage`. `SamplerBorderColor` carries the requested description in `Sampler`.
 
 The Objective-C Metal provider relies on macOS for compiled-library caching.
-`KE_METAL_MSL_CACHE` controls that provider's emission cache. The internal C++ candidate draws with Slang
-v3 graphics programs and keeps a device-owned cache of compiled stages keyed by source, entry name,
-stage and effective compile options. It refuses compiled compute programs with
-`CompiledProgramsUnavailable`. See the [Metal package README](../KhaozEngine.Gpu.Metal/README.md)
+`KE_METAL_MSL_CACHE` controls that provider's emission cache. The internal C++ candidate loads Slang
+v3 graphics and compute programs and keeps a device-owned cache of compiled stages keyed by source,
+entry name, stage and effective compile options. See the [Metal package README](../KhaozEngine.Gpu.Metal/README.md)
 for its rendering and readback limits. The Objective-C emission cache stores the engine's GLSL to SPIR-V
 and SPIR-V to MSL work, which cost 3,443 ms across the shipped set of 42 programs when measured.
 One file per program lands under

@@ -16,11 +16,17 @@ internal static partial class MetalLibraryCompileObservation
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     delegate nint NewLibrary(nint receiver, nint selector, nint source, nint options, nint errorOut);
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static IReadOnlyList<Options> Capture(nint device, Action compile)
+        => Capture(ObjectGetClass(device), device, compile);
+
+    internal static IReadOnlyList<Options> CaptureForAdapterClass(nint adapter, Action compile)
+        => Capture(ObjectGetClass(adapter), IntPtr.Zero, compile);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static IReadOnlyList<Options> Capture(nint adapterClass, nint device, Action compile)
     {
         nint selector = ObjCRuntime.Sel("newLibraryWithSource:options:error:");
-        nint method = ClassGetInstanceMethod(ObjectGetClass(device), selector);
+        nint method = ClassGetInstanceMethod(adapterClass, selector);
         Assert.NotEqual(IntPtr.Zero, method);
 
         nint original = MethodGetImplementation(method);
@@ -28,7 +34,7 @@ internal static partial class MetalLibraryCompileObservation
         var received = new List<Options>();
         NewLibrary observe = (receiver, command, source, options, errorOut) =>
         {
-            if (receiver == device)
+            if (device == IntPtr.Zero ? ObjectGetClass(receiver) == adapterClass : receiver == device)
                 received.Add(new(options, options == IntPtr.Zero ? null : new MTLCompileOptions(options).GetFastMathEnabled()));
             return forward(receiver, command, source, options, errorOut);
         };

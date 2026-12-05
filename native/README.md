@@ -230,12 +230,12 @@ already borrowed the device and was denied an activity lease reports pending acr
 observes latched loss. Fresh polls after revocation receive a stale-handle refusal. The managed adapter
 publishes terminal fence state after native close returns. A command-buffer error latches device loss and
 stops admission of further driver work.
-The Metal graphics entry compiles the bundled MSL stages with the pinned Apple options and resolves
-the supplied Slang entry names. A per-device cache shares successful stages by source, entry, stage
-and options. Programs retain their own reflected binding rows. A pipeline checks the declared
-layout shape before native pipeline creation. Pipeline reflection checks that the layout covers the
-stages using each binding before the pipeline can be used. Command lists emit contiguous argument runs in each
-stage and namespace and use the list's captured uniform segment for buffer offsets.
+The Metal graphics and compute entries compile bundled MSL stages with pinned Apple options and resolve
+the supplied Slang entry names. Precise compute programs disable fast math. A per-device cache shares
+successful stages by source, entry, stage and options. Programs retain their own reflected binding rows.
+A pipeline checks the declared layout shape before native pipeline creation. Pipeline reflection checks that
+the layout covers the stages using each binding before the pipeline can be used. Command lists emit
+contiguous argument runs in each stage and namespace and use the list's captured uniform segment for buffer offsets.
 
 Color and depth targets open lazily. Clear-only passes flush before rebinding, copying an attachment or ending
 the list. The render route draws vertices and both index widths, with stream offsets and instancing.

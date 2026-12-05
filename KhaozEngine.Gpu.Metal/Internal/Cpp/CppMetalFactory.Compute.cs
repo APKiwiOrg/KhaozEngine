@@ -23,7 +23,7 @@ internal sealed unsafe partial class CppMetalFactory
                 (uint)GpuShaderStages.Compute, (uint)row.MetalIndex);
         }
 
-        var code = Stage(program.Compute, false);
+        var code = Stage(program.Compute, program.PreciseMath);
         var workgroup = (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
         var (status, handle, refusal) = NativeGpuShader.CreateCompute(owner, KHAOZ_GPU_SHADER_PAYLOAD_MSL,
             code.Bytes, code.Entry, bindings, workgroup, code.PreciseMath);

@@ -103,7 +103,6 @@ public partial class SupportFootprintTests
         string maximumRow = "";
         foreach (string row in strata)
         {
-            if (candidate && row == "cylinder-cap-tangent") continue;
             using var scene = new SupportFootprintScene(candidate);
             var request = Request();
             if (row == "maximum-raw")

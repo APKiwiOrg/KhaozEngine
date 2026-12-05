@@ -138,6 +138,9 @@ internal static partial class PhysicsProofQueries
                 _invalidStart |= sign == GeometrySign.Negative;
                 return sign != GeometrySign.Unresolved;
             }
+            // Downward motion at exact radial tangency to a vertical cylinder cannot enter its side.
+            if (leaf.Represented is CylinderShape cylinder && ClosedCylinderProposal.IsRadiallyTangent(_proposal, leaf, cylinder))
+                return true;
             var dimensions = new CapsuleQueryDimensions(_proposal.Probe.Radius, _proposal.Probe.Length);
             var pose = _proposal.Start.Position;
             var filter = QueryFilter.StaticsOnly with { CullBackFaces = true };

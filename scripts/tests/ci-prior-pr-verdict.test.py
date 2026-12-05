@@ -169,6 +169,19 @@ print(json.dumps(pages))
                 self.assertEqual(result.returncode, status, result.stdout + result.stderr)
                 self.assertIn(f'https://github.com/{REPO}/actions/runs/{refused_run}', result.stderr)
 
+    def test_malformed_pr_association_refuses_the_listing(self):
+        prior = run(11, day=2)
+        jobs = {(11, 1): [verdict(11, 'success')]}
+        for number in ('2089', True, 0, -PR, float(PR)):
+            hidden = run(12, day=3, number=number, status='in_progress', conclusion=None)
+            for stage in ('first read', 'refresh'):
+                with self.subTest(number=number, stage=stage):
+                    if stage == 'first read':
+                        result = self.lookup([prior, hidden], jobs)
+                    else:
+                        result = self.lookup([prior], jobs, after_jobs=[prior, hidden])
+                    self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+
     def test_ignores_other_prs_and_heads(self):
         runs = [run(10), run(11, day=2, number=PR + 1, status='in_progress'),
                 run(12, day=3, head=OTHER_HEAD, number=None, status='queued')]

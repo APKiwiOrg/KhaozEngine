@@ -148,7 +148,9 @@ after Scope and any required native build. Scope selects the tooling suites from
 diff. Each selected suite must pass and upload its TRX evidence. Renderer requires a passing FFT
 fact in addition to its headless test run. Items and navigation require their named facts to pass
 without skips. Coverage requires a nonempty inventory and passing tests, including CLI process
-tests, without skips. Physics Trace requires at least one executed test in its TRX. Retries can
+tests, without skips. Physics Trace requires at least one executed test in its TRX. Its archive is
+named `tooling-physics-trace-<sha>` because the native trace comparison in the same run downloads
+every `physics-trace-*` archive. Retries can
 replace evidence from previous attempts. Navigation consumes the physics stage. The other suites
 can still validate if the stage build fails. Pull requests targeting other branches omit these jobs.
 The primary matrices and test filters match the standalone pull request paths they replaced.
@@ -342,7 +344,8 @@ scope and any remaining skip label. Adding a label starts no run. Label removals
 concurrency groups. After the released lanes finish, `CI passed` looks up the newest completed
 Product CI run for the same pull request and head SHA on every attempt. Its latest attempt must
 have one completed, successful `CI passed` job and the run must have succeeded. When GitHub returns
-an empty pull request association list for a fork, the lookup matches by head SHA. After reading
+an empty pull request association list for a fork, the lookup matches by head SHA. An association
+without a positive integer pull request number refuses the carry. After reading
 the job, `CI passed` refreshes the list and requires the same newest run, attempt and conclusion.
 Both reads exclude the current run and refuse an unfinished match, naming it in the failure.
 Removing an unrelated label starts only `CI passed`, which performs the same lookup. Like other

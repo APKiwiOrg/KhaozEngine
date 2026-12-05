@@ -46,7 +46,8 @@ def matches_pr_head(run, number, head, current_run):
             or run['path'] != f'.github/workflows/{WORKFLOW}'):
         return False
     pull_requests = run['pull_requests']
-    if not isinstance(pull_requests, list):
+    if not isinstance(pull_requests, list) or not all(
+            isinstance(pr, dict) and type(pr.get('number')) is int and pr['number'] > 0 for pr in pull_requests):
         raise ValueError('Invalid pull request associations')
     # GitHub omits the PR associations from a fork's workflow run.
     return not pull_requests or any(pr['number'] == number for pr in pull_requests)

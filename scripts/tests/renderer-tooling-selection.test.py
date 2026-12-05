@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run the selector against controlled diffs and immutable call inputs."""
+import fnmatch
 import json
 import importlib.util
 import os
@@ -163,6 +164,19 @@ class SelectionTests(unittest.TestCase):
                     result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-Command', commands],
                                             cwd=directory, capture_output=True, text=True, check=False)
                     self.assertEqual(result.returncode == 0, expected, result.stderr)
+
+    def test_tooling_trace_archive_stays_out_of_the_native_receipt_download(self):
+        product = (ROOT / '.github/workflows/product-ci.yml').read_text()
+        download = product.split('\n      - name: Compare packaged physics traces across RIDs\n', 1)[0]
+        pattern = download.rsplit('          pattern: ', 1)[1].split('\n', 1)[0]
+        native = re.search(r'name: (physics-trace-)\$\{\{ matrix\.rid \}\}', product)
+        tooling = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
+        job = tooling.split('\n  physics-trace:\n', 1)[1].split('\n  renderer-result:', 1)[0]
+        archive = re.search(r'name: (\S+)\$\{\{ matrix\.ref \}\}', job)
+        self.assertIsNotNone(native)
+        self.assertIsNotNone(archive)
+        self.assertTrue(fnmatch.fnmatchcase(native.group(1) + 'linux-x64', pattern))
+        self.assertFalse(fnmatch.fnmatchcase(archive.group(1) + A, pattern))
 
     def test_unknown_diff_runs_renderer_conservatively(self):
         self.assertEqual(len(self.select('--event', 'push', '--ref', A, '--unknown-diff')['include']), 3)

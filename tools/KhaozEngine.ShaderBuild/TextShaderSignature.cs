@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace KhaozEngine.ShaderBuild;
 
-internal static class TextFragmentSignature
+internal static class TextShaderSignature
 {
     private const string Attribute = @"\[\[(?<attribute>[^\]]+)\]\]";
     private const string TypeName = @"(?:metal::)?(?<type>\w+)";
@@ -24,20 +24,20 @@ internal static class TextFragmentSignature
     private static readonly Regex MetalInput = new(@"^user\s*\(\s*(?i:TEXCOORD)_?(?<index>[0-9]*)\s*\)\z");
     private static readonly Regex HlslColor = new(@":\s*SV_Target(?<index>[0-9]*)\b", RegexOptions.IgnoreCase);
     private static readonly Regex HlslInput = new(@":\s*TEXCOORD(?<index>[0-9]*)\b", RegexOptions.IgnoreCase);
-    private static readonly Regex HlslSemantic = new(@"(?<!:):\s*[A-Za-z_]\w*\s*\z");
+    private static readonly Regex HlslSemantic = new(@"(?<!:):\s*(?<semantic>[A-Za-z_]\w*)\s*\z");
+    private static readonly Regex MetalVertexAttribute = new(@"^(?:attribute|color|user)\s*\(");
+    private static readonly Regex VertexDeclarator = new(@"(?<name>[A-Za-z_]\w*)(?<array>\s*\[[^\]]+\])*\s*(?=\[\[|(?<!:):\s*\w+\s*\z)");
+    private static readonly Regex FloatAttribute = new(@"^float[1-4]?\z");
+    private static readonly Regex SlangNameSuffix = new(@"_[0-9]+\z");
     private static readonly Regex HlslValueType = new(
         @"^(?:(?:bool|dword|u?int|float|half|double|min10float|min16float|min12int|min16int|min16uint)(?:[1-4](?:x[1-4])?)?|vector|matrix)\z");
     private static readonly Regex IntegralInput = new(@"^(?:bool|u?char|u?short|u?int|u?long|min(?:12|16)int|min16uint)[1-4]?\z");
 
-    internal static FragmentCarrierSignature Read(string entryPoint, string source, bool metal)
+    internal static FragmentCarrierSignature ReadFragment(string entryPoint, string source, bool metal)
     {
-        source = NonCode.Replace(source, match => string.Create(match.Length, match.Value, (destination, text) =>
-        {
-            for (int index = 0; index < text.Length; index++)
-                destination[index] = text[index] is '\n' or '\r' ? text[index] : ' ';
-        }));
+        source = RemoveNonCode(source);
 
-        var (result, parameters) = ReadEntry(source, entryPoint, metal);
+        var (result, parameters) = ReadEntry(source, entryPoint, metal, "fragment");
         var signature = new FragmentCarrierSignature();
         ReadColors(result, metal, source, signature);
         foreach (string parameter in parameters)
@@ -52,14 +52,58 @@ internal static class TextFragmentSignature
         return signature;
     }
 
-    private static EntryDefinition ReadEntry(string source, string entryPoint, bool metal)
+    internal static string? FirstUnsupportedVertexInput(string entryPoint, string source, bool metal)
+    {
+        source = RemoveNonCode(source);
+        var entry = ReadEntry(source, entryPoint, metal, "vertex");
+        foreach (string parameter in entry.Parameters)
+            if (UnsupportedVertexInput(parameter, metal, source) is { } input)
+                return input;
+        return null;
+    }
+
+    private static string? UnsupportedVertexInput(string declaration, bool metal, string source)
+    {
+        var match = Declaration.Match(declaration);
+        var type = match.Groups["type"].Value;
+        var modifiers = match.Groups["modifier"].Captures.Select(capture => capture.Value);
+        if (modifiers.Any(modifier => modifier is "out" or "uniform"))
+            return null;
+
+        var semantic = HlslSemantic.Match(declaration);
+        bool attribute = metal
+            ? MetalAttributes(declaration).Any(attribute => MetalVertexAttribute.IsMatch(attribute))
+            : semantic.Success && semantic.Groups["semantic"].Value.ToUpperInvariant() is not ("SV_VERTEXID" or "SV_INSTANCEID");
+        if (attribute)
+        {
+            var name = VertexDeclarator.Match(declaration, match.Length);
+            if (!name.Success)
+                throw new FormatException("A vertex attribute has no emitted declarator.");
+            return FloatAttribute.IsMatch(type) && !name.Groups["array"].Success
+                ? null : SlangNameSuffix.Replace(name.Groups["name"].Value, "");
+        }
+
+        foreach (string member in StructMembers(source, type))
+            if (UnsupportedVertexInput(member, metal, source) is { } input)
+                return input;
+        return null;
+    }
+
+    private static string RemoveNonCode(string source) =>
+        NonCode.Replace(source, match => string.Create(match.Length, match.Value, (destination, text) =>
+        {
+            for (int index = 0; index < text.Length; index++)
+                destination[index] = text[index] is '\n' or '\r' ? text[index] : ' ';
+        }));
+
+    private static EntryDefinition ReadEntry(string source, string entryPoint, bool metal, string stage)
     {
         var head = DeclarationStart + "(?:" + Attribute + @"\s*|\[[^\]\r\n]+\]\s*|(?:precise|const|inline|static|export)\s+)*"
             + TypeName + @"(?:[ \t]*<[^;\r\n{}]+>)?\s+" + Regex.Escape(entryPoint) + @"\s*\(";
         var definitions = new List<EntryDefinition>();
         foreach (var entry in GlobalMatches(source, head))
         {
-            if (metal && !MetalAttributes(entry.Value).Contains("fragment"))
+            if (metal && !MetalAttributes(entry.Value).Contains(stage))
                 continue;
             var (parameters, parameterEnd) = ReadCommaList(source, entry.Index + entry.Length, ')');
             var body = Definition.Match(source, parameterEnd);
@@ -69,10 +113,10 @@ internal static class TextFragmentSignature
         if (!metal && definitions.Count > 1)
             definitions.RemoveAll(definition => !CouldBeHlslEntry(source, definition));
         if (definitions.Count == 0)
-            throw new FormatException("No fragment entry definition could be identified.");
+            throw new FormatException($"No {stage} entry definition could be identified.");
         if (definitions.Count > 1)
-            throw new ShaderBuildException(ShaderBuildFailure.AmbiguousFragmentEntryPoint,
-                $"Multiple {(metal ? "Metal" : "HLSL")} definitions could be the fragment entry point '{entryPoint}'.")
+            throw new ShaderBuildException(stage == "fragment" ? ShaderBuildFailure.AmbiguousFragmentEntryPoint : ShaderBuildFailure.ManifestInvalid,
+                $"Multiple {(metal ? "Metal" : "HLSL")} definitions could be the {stage} entry point '{entryPoint}'.")
             { EntryPoint = entryPoint };
         return definitions[0];
     }

@@ -38,6 +38,9 @@ internal sealed class SpirvFixtureFlow
 
     internal Instruction FirstFunction => _code.First(instruction => instruction.Op == Op.Function);
 
+    internal IEnumerable<Instruction> DebugNames(uint id) =>
+        _code.Where(instruction => instruction.Op == Op.Name && instruction.Words[1] == id);
+
     internal IEnumerable<Instruction> InFunction(uint function, Op opcode) =>
         _code.Where(instruction => instruction.Function == function && instruction.Op == opcode);
 
@@ -50,13 +53,14 @@ internal sealed class SpirvFixtureFlow
 
     internal Selection VaryingSelection(uint function)
     {
-        var branch = One(function, Op.BranchConditional);
+        var branch = Assert.Single(InFunction(function, Op.BranchConditional), instruction =>
+            InBlock(function, instruction.Block).Any(member => member.Op == Op.SelectionMerge));
         var comparison = Assert.Single(InBlock(function, branch.Block), instruction => instruction.Op == FOrdLessThan);
         var merge = Assert.Single(InBlock(function, branch.Block), instruction => instruction.Op == Op.SelectionMerge).Words[1];
         Assert.Equal(comparison.Words[2], branch.Words[1]);
         Assert.Equal(merge, branch.Words[3]);
         Assert.NotEqual(merge, branch.Words[2]);
-        return new Selection(branch.Words[2], merge, comparison.Words[3], comparison.Words[4], comparison.Words[1]);
+        return new Selection(branch.Block, branch.Words[2], merge, comparison.Words[3], comparison.Words[4], comparison.Words[1]);
     }
 
     internal void RequireFragmentX(uint value)
@@ -125,5 +129,5 @@ internal sealed class SpirvFixtureFlow
         Assert.Single(_code, instruction => instruction.Op == op && instruction.Words[2] == id);
 
     internal sealed record Instruction(Op Op, int Offset, uint Function, uint Block, uint[] Words);
-    internal sealed record Selection(uint TrueArm, uint Merge, uint Left, uint Right, uint ConditionType);
+    internal sealed record Selection(uint Header, uint TrueArm, uint Merge, uint Left, uint Right, uint ConditionType);
 }

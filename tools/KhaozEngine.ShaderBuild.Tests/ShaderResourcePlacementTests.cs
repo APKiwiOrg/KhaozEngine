@@ -48,7 +48,7 @@ public sealed class ShaderResourcePlacementTests : IDisposable
         AssertRefusal("compute", source.Replace("RESOURCE", "StructuredBuffer<uint>", StringComparison.Ordinal),
             ShaderBuildFailure.StructuredStorageUnsupported, member);
         AssertRefusal("compute", source.Replace("RESOURCE", "ByteAddressBuffer", StringComparison.Ordinal),
-            rawFailure, root);
+            rawFailure, root, rawFailure == ShaderBuildFailure.ResourceKindUnsupported ? "computeMain" : null);
     }
 
     [Theory]

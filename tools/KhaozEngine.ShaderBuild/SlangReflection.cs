@@ -27,9 +27,9 @@ public static class SlangReflection
             using var metal = JsonDocument.Parse(metalJson);
             using var hlsl = JsonDocument.Parse(hlslJson);
             SlangResourcePlacement.RequireBindable(programId, entryPoint, spirv.RootElement, metal.RootElement, hlsl.RootElement);
-            var spirvByName = ClassifyParameters(spirv, programId, variant, ref current);
-            var metalByName = ClassifyParameters(metal, programId, variant, ref current);
-            var hlslByName = ClassifyParameters(hlsl, programId, variant, ref current);
+            var spirvByName = ClassifyParameters(spirv, programId, variant, entryPoint, ref current);
+            var metalByName = ClassifyParameters(metal, programId, variant, entryPoint, ref current);
+            var hlslByName = ClassifyParameters(hlsl, programId, variant, entryPoint, ref current);
             var bindings = new List<BundleBinding>();
             foreach (var (name, parameter) in spirvByName)
             {
@@ -164,7 +164,7 @@ public static class SlangReflection
     };
 
     private static Dictionary<string, TargetParameter> ClassifyParameters(
-        JsonDocument reflection, string programId, string variant, ref string? current)
+        JsonDocument reflection, string programId, string variant, string? entryPoint, ref string? current)
     {
         current = null;
         var byName = new Dictionary<string, TargetParameter>(StringComparer.Ordinal);
@@ -174,7 +174,7 @@ public static class SlangReflection
             if (string.IsNullOrWhiteSpace(name))
                 throw new FormatException("a reflected parameter has no name");
             current = name;
-            var shape = Classify(new(programId, variant, name), parameter.GetProperty("type"));
+            var shape = Classify(new(programId, variant, name, entryPoint), parameter.GetProperty("type"));
             if (!byName.TryAdd(name, new(parameter, shape)))
                 throw Refusal(ShaderBuildFailure.ManifestInvalid, name, "its name appears more than once in a target reflection", null);
         }
@@ -188,12 +188,12 @@ public static class SlangReflection
     private readonly record struct ResourceShape(BundleResourceKind Kind, string? BaseShape = null, bool Array = false, bool Multisample = false);
     private readonly record struct TargetParameter(JsonElement Reflection, ResourceShape Shape);
 
-    private readonly record struct ReflectedParameter(string ProgramId, string Variant, string Name)
+    private readonly record struct ReflectedParameter(string ProgramId, string Variant, string Name, string? EntryPoint)
     {
         internal ShaderBuildException Unsupported(string type)
             => new(ShaderBuildFailure.ResourceKindUnsupported,
                 $"Shader program '{ProgramId}' variant '{Variant}' parameter '{Name}' has no bundle resource kind for {type}.")
-            { ProgramId = ProgramId, Variant = Variant, Parameter = Name };
+            { ProgramId = ProgramId, Variant = Variant, Parameter = Name, EntryPoint = EntryPoint };
     }
 }
 

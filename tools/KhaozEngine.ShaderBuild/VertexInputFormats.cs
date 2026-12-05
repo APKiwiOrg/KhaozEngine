@@ -74,41 +74,62 @@ internal sealed class VertexInputFormats(string programId, string variant, strin
         }
     }
 
-    internal void RequireReflected(string reflection, SlangTarget target)
+    internal void RequireReflected(string reflection, string source, SlangTarget target)
     {
         using var document = JsonDocument.Parse(reflection);
         var point = document.RootElement.GetProperty("entryPoints").EnumerateArray()
             .Single(entry => entry.GetProperty("name").ValueEquals(entryPoint));
-        if (point.TryGetProperty("parameters", out var parameters))
-            foreach (var parameter in parameters.EnumerateArray())
-                RequireReflectedInput(parameter, target);
+        if (!point.TryGetProperty("parameters", out var parameters))
+            return;
+
+        bool needsInterface = false;
+        foreach (var parameter in parameters.EnumerateArray())
+            needsInterface |= RequireReflectedInput(parameter, target);
+        if (!needsInterface)
+            return;
+
+        try
+        {
+            if (TextShaderSignature.FirstUnsupportedVertexInput(entryPoint, source, metal: target == SlangTarget.Metal) is { } input)
+                throw Unsupported(input, target.ToString());
+        }
+        catch (FormatException problem)
+        {
+            throw new ShaderBuildException(ShaderBuildFailure.ManifestInvalid,
+                $"Could not read the emitted {target} signature of vertex entry point '{entryPoint}': {problem.Message}", innerException: problem)
+            { EntryPoint = entryPoint };
+        }
     }
 
-    private void RequireReflectedInput(JsonElement input, SlangTarget target)
+    private bool RequireReflectedInput(JsonElement input, SlangTarget target)
     {
         var bindings = input.TryGetProperty("bindings", out var many) ? many.EnumerateArray().ToArray()
             : input.TryGetProperty("binding", out var one) ? [one] : [];
         bool hasInputBinding = bindings.Any(binding => binding.GetProperty("kind").ValueEquals("varyingInput"));
         if (!hasInputBinding && bindings.Length != 0)
-            return;
+            return false;
 
         var type = input.GetProperty("type");
         if (type.GetProperty("kind").ValueEquals("struct"))
         {
+            bool needsInterface = false;
             foreach (var field in type.GetProperty("fields").EnumerateArray())
-                RequireReflectedInput(field, target);
-            return;
+                needsInterface |= RequireReflectedInput(field, target);
+            return needsInterface;
         }
 
-        // Slang omits a varying binding for semantics such as SV_Target even in a vertex input.
+        // Slang omits direction for system semantics. Resolve ambiguous non-float parameters from the emitted interface.
         string? semantic = input.TryGetProperty("semanticName", out var reflectedSemantic)
             ? reflectedSemantic.GetString()?.ToUpperInvariant() : null;
         if (!hasInputBinding && semantic is null or "SV_VERTEXID" or "SV_INSTANCEID")
-            return;
+            return false;
         if (type.GetProperty("kind").ValueEquals("vector") && type.GetProperty("elementCount").GetInt32() is >= 1 and <= 4)
             type = type.GetProperty("elementType");
-        if (!type.GetProperty("kind").ValueEquals("scalar") || !type.GetProperty("scalarType").ValueEquals("float32"))
+        if (type.GetProperty("kind").ValueEquals("scalar") && type.GetProperty("scalarType").ValueEquals("float32"))
+            return false;
+        if (hasInputBinding)
             throw Unsupported(input.GetProperty("name").GetString()!, target.ToString());
+        return true;
     }
 
     private ShaderBuildException Unsupported(string name, string target)

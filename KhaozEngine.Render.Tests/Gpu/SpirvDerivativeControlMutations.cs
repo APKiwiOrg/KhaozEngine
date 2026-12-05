@@ -25,6 +25,12 @@ internal static class SpirvDerivativeControlMutations
         var earlyExit = flow.Terminator(flow.Entry, selection.TrueArm);
         Assert.Equal(Op.Branch, earlyExit.Op);
         uint outerMerge = earlyExit.Words[1];
+        var loopCarrier = flow.One(flow.Entry, Op.Switch);
+        Assert.Equal(3, loopCarrier.Words.Length);
+        var carrierMerge = Assert.Single(flow.InBlock(flow.Entry, loopCarrier.Block), instruction => instruction.Op == Op.SelectionMerge);
+        Assert.Equal(outerMerge, carrierMerge.Words[1]);
+        flow.RequireAfter(flow.Entry, loopCarrier.Words[2], selection.Header);
+
         var color = Assert.Single(flow.InBlock(flow.Entry, outerMerge), instruction => instruction.Op == Op.Phi);
         Assert.Equal(7, color.Words.Length);
         int early = color.Words[4] == selection.TrueArm ? 3 : 5;
@@ -36,15 +42,49 @@ internal static class SpirvDerivativeControlMutations
         Assert.Equal(Op.Branch, fallthrough.Op);
         Assert.Equal(outerMerge, fallthrough.Words[1]);
 
-        // Redirect the break to the inner merge and remove its obsolete incoming edge at the outer merge.
-        var result = Rewrite(carrier, Bound(carrier),
-            Replace(earlyExit, [Word(Op.Branch, 2), selection.Merge]),
-            Replace(color, [Word(Op.CopyObject, 4), color.Words[1], color.Words[2], color.Words[live]]));
+        var store = flow.One(flow.Entry, Op.Store);
+        Assert.Equal(outerMerge, store.Block);
+        Assert.Equal(color.Words[2], store.Words[2]);
+        var channel = flow.RequireXComponent(color.Words[live]);
+        Assert.Equal(sample.Words[2], channel.Words[3]);
+        Assert.Equal(sample.Block, channel.Block);
+
+        // Slang lowers a single-iteration loop to a switch. Restore the loop and its original color stores.
+        uint output = store.Words[1], condition = Bound(carrier);
+        var result = Rewrite(carrier, condition + 1,
+        [
+            .. flow.DebugNames(color.Words[2]).Select(name => Replace(name, [])),
+            Insert(flow.FirstFunction.Offset, [Word(Op.ConstantFalse, 3), selection.ConditionType, condition]),
+            Replace(carrierMerge, [Word(Op.LoopMerge, 4), outerMerge, fallthrough.Block, 0]),
+            Replace(loopCarrier, [Word(Op.Branch, 2), loopCarrier.Words[2]]),
+            Replace(earlyExit, [Word(Op.Store, 3), output, color.Words[early], Word(Op.Branch, 2), selection.Merge]),
+            Insert(flow.Terminator(flow.Entry, sample.Block).Offset, [Word(Op.Store, 3), output, color.Words[live]]),
+            Replace(fallthrough, [Word(Op.BranchConditional, 4), condition, loopCarrier.Block, outerMerge]),
+            Replace(color, []),
+            Replace(store, []),
+        ]);
         var graded = new SpirvFixtureFlow(result);
         var branch = graded.VaryingSelection(flow.Entry);
+        var loop = graded.One(flow.Entry, Op.LoopMerge);
+        var enter = graded.Terminator(flow.Entry, loop.Block);
         var gradedSample = graded.One(flow.Entry, Op.ImageSampleImplicitLod);
+        Assert.Equal(Op.Branch, enter.Op);
+        Assert.NotEqual(loop.Words[1], gradedSample.Block);
+        graded.RequireAfter(flow.Entry, enter.Words[1], branch.Header);
         graded.RequireAfter(flow.Entry, branch.TrueArm, branch.Merge);
         graded.RequireAfter(flow.Entry, branch.Merge, gradedSample.Block);
+        graded.RequireAfter(flow.Entry, gradedSample.Block, loop.Words[2]);
+        var zeroStore = Assert.Single(graded.InBlock(flow.Entry, branch.TrueArm), instruction => instruction.Op == Op.Store);
+        var sampleStore = Assert.Single(graded.InBlock(flow.Entry, gradedSample.Block), instruction => instruction.Op == Op.Store);
+        Assert.Equal(output, zeroStore.Words[1]);
+        graded.RequireFloat(zeroStore.Words[2], 0);
+        Assert.Equal(output, sampleStore.Words[1]);
+        Assert.Equal(gradedSample.Words[2], graded.RequireXComponent(sampleStore.Words[2]).Words[3]);
+        var continuation = graded.Terminator(flow.Entry, loop.Words[2]);
+        Assert.Equal(Op.BranchConditional, continuation.Op);
+        Assert.Equal(graded.One(0, Op.ConstantFalse).Words[2], continuation.Words[1]);
+        Assert.Equal(loop.Block, continuation.Words[2]);
+        Assert.Equal(loop.Words[1], continuation.Words[3]);
         return result;
     }
 

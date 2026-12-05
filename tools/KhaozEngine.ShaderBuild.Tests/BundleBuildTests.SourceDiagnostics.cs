@@ -69,6 +69,8 @@ public sealed partial class BundleBuildTests
 
         Assert.Equal((ShaderBuildFailure.ResourceKindUnsupported, "combined-sampler", variant, "Combined"),
             (refusal.Failure, refusal.ProgramId, refusal.Variant, refusal.Parameter));
+        if (targetOnly)
+            Assert.Equal("fragmentMain", refusal.EntryPoint);
     }
 
     [Theory]
@@ -119,6 +121,23 @@ public sealed partial class BundleBuildTests
         var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithParallelism(manifest, "1"));
         Assert.Equal((failure.Value, "vertex-semantics", "probe", "vertexMain", "p"),
             (refusal.Failure, refusal.ProgramId, refusal.Variant, refusal.EntryPoint, refusal.Varying));
+    }
+
+    [Fact]
+    public void Unsigned_vertex_system_value_outputs_build_on_every_target()
+    {
+        const string source = """
+            [shader("vertex")]
+            void vertexMain(float2 p : TEXCOORD0, out float4 position : SV_Position,
+                out uint layer : SV_RenderTargetArrayIndex)
+            {
+                position = float4(p, 0.0, 1.0);
+                layer = 1;
+            }
+            """ + "\n" + FragmentEntry;
+        string manifest = WriteGraphicsDiagnosticFixture("vertex-layer", source);
+
+        Assert.NotEmpty(BuildWithParallelism(manifest, "1"));
     }
 
     string WriteGraphicsDiagnosticFixture(string id, string source, string options = "")

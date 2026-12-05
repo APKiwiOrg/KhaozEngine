@@ -29,7 +29,8 @@ public sealed class SpirvFragmentDerivativeOrderTests
         Assert.Equal(lod, Instruction(explicitSample, Op.ImageSampleExplicitLod)[5]);
         Passes(explicitSample, Op.Switch, Op.BranchConditional, Op.ImageSampleExplicitLod);
         var implicitSample = Bundle.Value.Get(Negative + "exit", "implicit");
-        Passes(SpirvDerivativeControlMutations.SampleAfterReconvergence(implicitSample), Op.ImageSampleImplicitLod);
+        Passes(SpirvDerivativeControlMutations.SampleAfterReconvergence(implicitSample),
+            Op.LoopMerge, Op.BranchConditional, Op.ImageSampleImplicitLod, Op.BranchConditional);
         Rejects(implicitSample, Op.Switch, Op.BranchConditional, Op.ImageSampleImplicitLod);
     }
 

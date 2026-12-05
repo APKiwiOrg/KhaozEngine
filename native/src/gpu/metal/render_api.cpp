@@ -51,8 +51,9 @@ khaoz_status khaoz::metal::legacy::commands_set_framebuffer(khaoz_gpu_handle own
                                                             khaoz_gpu_refusal* refusal) {
     return with_render(owner, commands, refusal, [&](auto&, auto& work) {
         const auto target = registry().get<framebuffer>(owner, id, KHAOZ_GPU_KIND_FRAMEBUFFER);
-        work.render.pass.bind(*work.commands.get(), target,
-                              stores == nullptr ? khaoz_gpu_attachment_store_desc{} : descriptor(stores));
+        const auto intent = stores == nullptr ? khaoz_gpu_attachment_store_desc{} : descriptor(stores);
+        work.compute.close();
+        work.render.pass.bind(*work.commands.get(), target, intent);
     });
 }
 

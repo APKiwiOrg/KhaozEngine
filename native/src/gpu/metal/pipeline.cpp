@@ -126,7 +126,7 @@ graphics_pipeline::graphics_pipeline(MTL::Device& adapter, khaoz_gpu_handle owne
     const auto program = registry().get<shader_program>(owner, desc.program, KHAOZ_GPU_KIND_SHADER_PROGRAM);
     for (uint32_t slot = 0; slot < desc.layout_count; ++slot)
         layouts.push_back(layout_for(owner, desc.layouts[slot]));
-    require_graphics_layout_shape(program->bindings, layouts);
+    require_layout_shape(program->bindings, layouts);
     topology = select(desc.topology, KHAOZ_GPU_PIPELINE_FIELD_TOPOLOGY, topologies);
     cull = select(desc.cull, KHAOZ_GPU_PIPELINE_FIELD_CULL, culls);
     fill = select(desc.fill, KHAOZ_GPU_PIPELINE_FIELD_FILL, fills);

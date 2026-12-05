@@ -260,14 +260,13 @@ class ReceiptTests(unittest.TestCase):
         self.assertFalse(any(missing["census"].values()))
         self.assertIn("REQUIRED_METAL_ORACLE_MISSING", missing["problems"])
 
-    def test_dropping_the_candidate_storage_texture_refusal_row_fails_the_receipt(self):
-        method = "MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand"
-        cases = [(method, f'(command: "{command}", reason: {reason})') for command, reason in (
-            ("CreateTexture", "ComputeNotImplemented"), ("CreateShadersFromSpirv", "GraphicsShaderNotImplemented"),
-            ("CreateComputeShaderFromSpirv", "ComputeNotImplemented"))]
+    def test_dropping_a_candidate_storage_dependency_row_fails_the_receipt(self):
+        method = "BundledComputeGpuTests.DependentStorageDispatchesPreserveEarlierReadsAndWrites"
+        cases = [(method, f"(source: {source}, target: {target}, expectedFirstOutput: {first}, "
+                          f"expectedSecondOutput: {second})")
+                 for source, target, first, second in ((1, 2, 22, 23), (2, 0, 22, 32), (2, 1, 32, 32))]
         self.assertEqual([], self.replay("focused", cases)["problems"])
-        without_storage = [case for case in cases if '"CreateTexture"' not in case[1]]
-        missing = self.replay("focused", without_storage)
+        missing = self.replay("focused", cases[1:])
         self.assertFalse(any(missing["census"].values()))
         self.assertIn("REQUIRED_METAL_ORACLE_MISSING", missing["problems"])
 

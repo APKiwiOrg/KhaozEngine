@@ -16,7 +16,7 @@ Recorded uniform uploads snapshot the input and apply byte ranges in list order.
 replay once the segment's completion prefix and any overlapping CPU map have cleared.
 A pending fence stays pending while healthy device teardown drains. It becomes terminal on loss or when
 disposal completes.
-The candidate loads bundled graphics programs through the shared native ABI. It compiles and caches
+The candidate loads bundled graphics and compute programs through the shared native ABI. It compiles and caches
 successful MSL stages by source, entry name, stage and Apple compile options. Bundled indices drive each
 stage's buffer, texture and sampler batches. Metal pipeline reflection identifies the stages that use
 each binding, and pipeline creation refuses a layout that omits a required stage or a bundle that omits an active
@@ -26,7 +26,7 @@ and keeps encoded resources alive through completion.
 
 It renders color and depth passes at the selected device's supported sample counts. A color resolve
 closes the active encoder and uses a standalone pass. A pending clear stays deferred until a draw,
-blit, framebuffer change or recording end. Preserving resolve stores the original samples for later draws.
+texture copy, framebuffer change or recording end. Dispatch and buffer blits preserve the clear. Preserving resolve stores the original samples for later draws.
 The device-owned point and linear samplers wrap on all axes.
 
 Private textures can be 2D images, arrays, cubes or cube arrays. Whole copies visit every mip and physical
@@ -42,7 +42,14 @@ bytes in the same staging subresource.
 Headless `Present` checks disposal, `ResizeSwapchain` is a no-op, and `SyncToVerticalBlank` stores the
 requested value. Windowed drawable handling uses the managed provider.
 
-Raw GLSL, compute, timestamps and pipeline diagnostics have typed refusals. Combined depth and
+Compute pipelines validate the kernel's local dimensions against the selected GPU's per-axis limits and
+the pipeline's total thread limit. Compute and graphics keep separate binds. Dispatch uses a serial encoder
+and tracked Metal resources. Transitioning between compute, render and blit encoders preserves dependencies
+and causes each new encoder to receive its own pipeline and argument state. Storage bindings use whole Private
+2D or array textures with shader write access. Dynamic offsets add the declared byte window to the recording's
+captured ring segment. Encoded accesses keep that segment in use through completion.
+
+Raw GLSL, timestamps and pipeline diagnostics have typed refusals. Combined depth and
 stencil transfers between a Private image and a staging buffer require a separate plane path.
 `MetalQueueException` identifies the refused command and carries the relevant fence, command-list
 capacity or driver error details.
@@ -1123,7 +1130,8 @@ and reset at `Begin`, so state from a prior recording cannot silently supply a f
 
 Apple documents limits on threads within a threadgroup. Its compute dispatch documentation
 and feature tables specify no per-axis threadgroup count ceiling below `uint.MaxValue`, so
-the shared group-count check cannot refuse a Metal dispatch.
+the shared group-count check cannot refuse a Metal dispatch. A zero on any axis records no work after
+recording and pipeline admission because Metal API validation rejects a zero-sized grid.
 [Metal compute dispatch](https://developer.apple.com/documentation/metal/mtlcomputecommandencoder/dispatchthreadgroups(_:threadsperthreadgroup:)), [Metal feature set tables](https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf).
 See the [shared dispatch refusal](../KhaozEngine.Gpu/README.md#refusals).
 

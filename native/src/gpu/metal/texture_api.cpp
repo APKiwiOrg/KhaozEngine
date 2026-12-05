@@ -87,6 +87,7 @@ khaoz_status khaoz::metal::legacy::commands_generate_mipmaps(khaoz_gpu_handle ow
             details.binding = target->image ? 0u : 1u;
             throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The Metal image needs mip levels"};
         }
+        work.finish();
         auto encoder = work.open_blit();
         encoder->generateMipmaps(target->image.get());
         encoder->endEncoding();

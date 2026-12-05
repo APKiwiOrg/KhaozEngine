@@ -139,6 +139,7 @@ void record_copies(device& adapter, recording& work, std::span<const copy_job> j
     }
 
     work.uses.reserve(work.uses.size() + uses.size());
+    work.finish();
     auto encoder = work.open_blit();
     for (const auto& job : jobs)
         encode_copy(*encoder.get(), job.source, job.destination, job.extent);

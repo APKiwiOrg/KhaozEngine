@@ -7,7 +7,7 @@ namespace khaoz::metal {
 namespace {
 using namespace gpu;
 
-uint32_t actual_graphics_stage(MTL::FunctionType kind) {
+uint32_t actual_shader_stage(MTL::FunctionType kind) {
     switch (kind) {
     case MTL::FunctionTypeVertex:
         return abi_u32(KHAOZ_GPU_SHADER_VERTEX);
@@ -48,7 +48,7 @@ shader_cache::stage_key shader_cache::key_for(const khaoz_gpu_shader_payload& pa
         details.shader_stage = payload.stage;
         details.invalid_value = payload.kind;
         details.expected_kind = abi_u32(KHAOZ_GPU_SHADER_PAYLOAD_MSL);
-        throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The Metal graphics compiler needs bundled MSL"};
+        throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The Metal compiler needs bundled MSL"};
     }
     return {{static_cast<const char*>(payload.bytes), payload.byte_count},
             {payload.entry_point, payload.entry_point_bytes},
@@ -72,7 +72,7 @@ std::shared_ptr<const compiled_stage> shader_cache::compile(MTL::Device& adapter
     auto function = NS::TransferPtr(library->newFunction(entry.get()));
     if (!function)
         refuse_apple(KHAOZ_GPU_REASON_METAL_FUNCTION_MISSING, nullptr, "newFunctionWithName", key.stage);
-    const auto actual = actual_graphics_stage(function->functionType());
+    const auto actual = actual_shader_stage(function->functionType());
     if (actual != key.stage) {
         khaoz_gpu_refusal details{};
         details.reason = abi_u32(KHAOZ_GPU_REASON_SHADER_STAGE);
@@ -90,9 +90,13 @@ std::shared_ptr<const compiled_stage> shader_cache::lookup(const stage_key& key)
 }
 
 std::shared_ptr<shader_program> shader_cache::load(MTL::Device& adapter, const shader_program_request& request) {
-    std::array keys{key_for(request.stages[0]), key_for(request.stages[1])};
+    std::vector<stage_key> keys;
+    keys.reserve(request.stages.size());
+    for (const auto& payload : request.stages)
+        keys.push_back(key_for(payload));
     validate_bindings(request.bindings);
     auto result = std::make_shared<shader_program>();
+    result->workgroup = request.workgroup;
     result->bindings.assign(request.bindings.begin(), request.bindings.end());
     std::ranges::sort(result->bindings, {}, [](const auto& row) { return std::pair{row.set, row.binding}; });
     for (std::size_t i = 0; i < keys.size(); ++i) {
@@ -101,7 +105,7 @@ std::shared_ptr<shader_program> shader_cache::load(MTL::Device& adapter, const s
             result->stages[i] = compile(adapter, keys[i]);
     }
 
-    decltype(result->stages) shared;
+    decltype(result->stages) shared{};
     {
         const std::lock_guard lock(gate_);
         for (std::size_t i = 0; i < keys.size(); ++i)
@@ -113,8 +117,6 @@ std::shared_ptr<shader_program> shader_cache::load(MTL::Device& adapter, const s
 
 khaoz_gpu_handle device::create_shader_program(khaoz_gpu_handle owner, khaoz_gpu_kind kind,
                                                const shader_program_request& request) {
-    if (kind != KHAOZ_GPU_KIND_SHADER_PROGRAM)
-        return backend_device::create_shader_program(owner, kind, request);
     const device_activity::lease active(activity());
     if (!active)
         refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", owner);

@@ -1,5 +1,6 @@
 #include "resources.hpp"
 #include "api.hpp"
+#include "argument_bindings.hpp"
 #include "legacy.hpp"
 
 #include <algorithm>
@@ -28,28 +29,32 @@ struct binding_values {
 resource_object create_binding(khaoz_gpu_handle owner, const khaoz_gpu_resource_binding& entry,
                                const khaoz_gpu_resource_layout_element& element, uint32_t slot) {
     switch (element.kind) {
-    case abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY): {
+    case abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY):
+    case abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE): {
         auto image = texture_for(owner, entry.resource);
-        if ((image->desc.usage & (abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED) | abi_u32(KHAOZ_GPU_TEXTURE_GENERATE_MIPMAPS))) ==
-            0)
-            refuse_resource(
-                KHAOZ_GPU_REASON_SET_TEXTURE_USAGE, entry,
-                {.slot = slot, .actual = image->desc.usage, .required = abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED)});
+        const auto required = element.kind == abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE)
+                                  ? abi_u32(KHAOZ_GPU_TEXTURE_STORAGE)
+                                  : abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED);
+        const auto allowed = required == abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED)
+                                 ? required | abi_u32(KHAOZ_GPU_TEXTURE_GENERATE_MIPMAPS)
+                                 : required;
+        if ((image->desc.usage & allowed) == 0)
+            refuse_resource(KHAOZ_GPU_REASON_SET_TEXTURE_USAGE, entry,
+                            {.slot = slot, .actual = image->desc.usage, .required = required});
         return image;
     }
     case abi_u32(KHAOZ_GPU_RESOURCE_SAMPLER):
         return registry().get<sampler>(owner, entry.resource, KHAOZ_GPU_KIND_SAMPLER);
-    case abi_u32(KHAOZ_GPU_RESOURCE_TEXTURE_READ_WRITE):
-        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Metal storage textures need the compute slice",
-               entry.resource);
     default: {
         auto target = buffer_for(owner, entry.resource);
+        constexpr auto read = abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_READ);
+        constexpr auto write = abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE);
         const auto required = element.kind == abi_u32(KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER)
                                   ? abi_u32(KHAOZ_GPU_BUFFER_UNIFORM)
-                              : element.kind == abi_u32(KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_ONLY)
-                                  ? abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_READ)
-                                  : abi_u32(KHAOZ_GPU_BUFFER_STRUCTURED_WRITE);
-        if ((target->usage & required) == 0)
+                              : element.kind == abi_u32(KHAOZ_GPU_RESOURCE_STRUCTURED_BUFFER_READ_ONLY) ? read
+                                                                                                        : write;
+        const auto usable = required == read ? read | write : required;
+        if ((target->usage & usable) == 0)
             refuse_resource(KHAOZ_GPU_REASON_SET_BUFFER_USAGE, entry,
                             {.slot = slot, .actual = target->usage, .required = required});
         if (entry.range_bytes == 0 || entry.offset > target->logical_size ||
@@ -90,6 +95,12 @@ void append_argument(stage_arguments& stage, const khaoz_gpu_shader_binding_v2& 
     }
 }
 
+void sort_arguments(stage_arguments& stage) {
+    std::ranges::sort(stage.buffers, {}, &argument_slot::index);
+    std::ranges::sort(stage.textures, {}, &argument_slot::index);
+    std::ranges::sort(stage.samplers, {}, &argument_slot::index);
+}
+
 } // namespace
 
 bool resource_layout::matches(const resource_layout& other) const noexcept {
@@ -106,8 +117,8 @@ std::shared_ptr<const resource_set> set_for(khaoz_gpu_handle owner, khaoz_gpu_ha
     return registry().get<resource_set>(owner, id, KHAOZ_GPU_KIND_RESOURCE_SET);
 }
 
-void require_graphics_layout_shape(std::span<const khaoz_gpu_shader_binding_v2> reflection,
-                                   std::span<const std::shared_ptr<const resource_layout>> layouts) {
+void require_layout_shape(std::span<const khaoz_gpu_shader_binding_v2> reflection,
+                          std::span<const std::shared_ptr<const resource_layout>> layouts) {
     std::size_t next{};
     for (uint32_t set = 0; set < layouts.size(); ++set) {
         const auto& elements = layouts[set]->elements;
@@ -153,15 +164,24 @@ graphics_arguments plan_arguments(std::span<const khaoz_gpu_shader_binding_v2> r
         if ((row.stages & abi_u32(KHAOZ_GPU_SHADER_FRAGMENT)) != 0)
             append_argument(plan.stages[1], row);
     }
-    for (auto& stage : plan.stages) {
-        std::ranges::sort(stage.buffers, {}, &argument_slot::index);
-        std::ranges::sort(stage.textures, {}, &argument_slot::index);
-        std::ranges::sort(stage.samplers, {}, &argument_slot::index);
-    }
+    for (auto& stage : plan.stages)
+        sort_arguments(stage);
     return plan;
 }
 
-void validate_dynamic_binding(const set_binding& binding, uint32_t slot, uniform_segment segment) {
+stage_arguments plan_compute_arguments(std::span<const khaoz_gpu_shader_binding_v2> reflection,
+                                       std::span<const std::shared_ptr<const resource_layout>> layouts) {
+    stage_arguments plan;
+    for (const auto& row : reflection) {
+        require_binding_visibility(row, layouts[row.set]->elements[row.binding].stages);
+        if ((row.stages & abi_u32(KHAOZ_GPU_SHADER_COMPUTE)) != 0)
+            append_argument(plan, row);
+    }
+    sort_arguments(plan);
+    return plan;
+}
+
+void require_dynamic_element(const set_binding& binding, uint32_t slot) {
     if (binding.offset != 0 && !binding.set->layout->has_dynamic) {
         khaoz_gpu_refusal details{};
         details.reason = abi_u32(KHAOZ_GPU_REASON_DRAW_DYNAMIC_ELEMENT);
@@ -169,29 +189,35 @@ void validate_dynamic_binding(const set_binding& binding, uint32_t slot, uniform
         details.invalid_value = binding.offset;
         throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The Metal set has no dynamic buffer"};
     }
+}
+
+void validate_buffer_argument(const set_binding& binding, argument_slot slot, uniform_segment segment) {
+    const auto& bound = binding.set->bindings[slot.binding];
+    const auto& target = *std::get<std::shared_ptr<buffer>>(bound.object);
+    const auto caller = caller_offset(binding, slot.binding);
+    const auto ring_base = uint64_t{target.stride} * segment.index;
+    const auto range_offset = uint64_t{bound.window.offset} + caller;
+    const auto capacity = target.stride == 0 ? target.logical_size : target.stride;
+    const bool outside = range_offset + bound.window.range_bytes > capacity;
+    const bool misaligned = (ring_base + range_offset) % segment.alignment != 0;
+    if (outside || misaligned) {
+        khaoz_gpu_refusal details{};
+        details.reason =
+            abi_u32(outside ? KHAOZ_GPU_REASON_DRAW_DYNAMIC_RANGE : KHAOZ_GPU_REASON_DRAW_DYNAMIC_ALIGNMENT);
+        details.binding = slot.set;
+        details.shader_stage = slot.binding;
+        details.limit = segment.alignment;
+        details.subject = target.logical_size;
+        details.dynamic_offset = {ring_base, bound.window.offset, caller, bound.window.range_bytes, target.stride};
+        throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The Metal dynamic buffer window is invalid"};
+    }
+}
+
+void validate_dynamic_binding(const set_binding& binding, uint32_t slot, uniform_segment segment) {
+    require_dynamic_element(binding, slot);
     for (uint32_t index = 0; index < binding.set->bindings.size(); ++index) {
-        const auto& bound = binding.set->bindings[index];
-        const auto* value = std::get_if<std::shared_ptr<buffer>>(&bound.object);
-        if (value == nullptr)
-            continue;
-        const auto& target = **value;
-        const auto caller_offset = binding.set->layout->elements[index].dynamic_offset != 0 ? binding.offset : 0;
-        const auto range_offset = uint64_t{bound.window.offset} + caller_offset;
-        const auto ring_base = uint64_t{target.stride} * segment.index;
-        const auto capacity = target.stride == 0 ? target.logical_size : target.stride;
-        const bool misaligned = (ring_base + range_offset) % segment.alignment != 0;
-        if (misaligned || range_offset + bound.window.range_bytes > capacity) {
-            khaoz_gpu_refusal details{};
-            details.reason =
-                abi_u32(misaligned ? KHAOZ_GPU_REASON_DRAW_DYNAMIC_ALIGNMENT : KHAOZ_GPU_REASON_DRAW_DYNAMIC_RANGE);
-            details.binding = slot;
-            details.shader_stage = index;
-            details.limit = segment.alignment;
-            details.subject = target.logical_size;
-            details.dynamic_offset = {ring_base, bound.window.offset, caller_offset, bound.window.range_bytes,
-                                      target.stride};
-            throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The Metal dynamic uniform window is invalid"};
-        }
+        if (std::holds_alternative<std::shared_ptr<buffer>>(binding.set->bindings[index].object))
+            validate_buffer_argument(binding, {.set = slot, .binding = index, .index = 0}, segment);
     }
 }
 

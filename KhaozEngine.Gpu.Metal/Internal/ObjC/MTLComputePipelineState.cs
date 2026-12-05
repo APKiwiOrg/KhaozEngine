@@ -50,6 +50,10 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
         /// <c>NSError</c>.</summary>
         internal bool IsNull => Handle == IntPtr.Zero;
 
+        [SupportedOSPlatform("macos")]
+        internal nuint MaxTotalThreadsPerThreadgroup()
+            => ObjCMsgSend.SendNUInt(Handle, ObjCRuntime.Sel("maxTotalThreadsPerThreadgroup"));
+
         /// <summary>Release this pipeline state.</summary>
         [SupportedOSPlatform("macos")]
         [MethodImpl(MethodImplOptions.NoInlining)]

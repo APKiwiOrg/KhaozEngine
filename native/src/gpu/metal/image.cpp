@@ -13,6 +13,7 @@ constexpr auto staging = abi_u32(KHAOZ_GPU_TEXTURE_STAGING);
 constexpr auto depth = abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL);
 constexpr auto color = abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET);
 constexpr auto sampled = abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED);
+constexpr auto storage = abi_u32(KHAOZ_GPU_TEXTURE_STORAGE);
 constexpr auto cube = abi_u32(KHAOZ_GPU_TEXTURE_CUBEMAP);
 constexpr auto mipmapped = abi_u32(KHAOZ_GPU_TEXTURE_GENERATE_MIPMAPS);
 
@@ -119,7 +120,7 @@ texture::texture(MTL::Device& adapter, const khaoz_gpu_texture_desc& request)
         desc.height > texture_extent_limit || desc.mip_levels == 0 || desc.array_layers == 0 ||
         desc.mip_levels > static_cast<uint32_t>(std::bit_width(std::max(desc.width, desc.height))) || desc.is_array > 1)
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "Invalid Metal texture shape");
-    if ((desc.usage & ~(staging | depth | color | sampled | mipmapped | cube)) != 0)
+    if ((desc.usage & ~(staging | depth | color | sampled | mipmapped | cube | storage)) != 0)
         refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Metal texture usage is unsupported");
     if (format.metal == MTL::PixelFormatInvalid)
         refuse_texture_format(desc);
@@ -131,22 +132,22 @@ texture::texture(MTL::Device& adapter, const khaoz_gpu_texture_desc& request)
         if (desc.array_layers > std::numeric_limits<uint32_t>::max() / layer_bytes)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The Metal staging allocation is too large");
         const auto bytes = static_cast<uint32_t>(layer_bytes * desc.array_layers);
-        const khaoz_gpu_buffer_desc storage{sizeof(storage), KHAOZ_GPU_DESCRIPTOR_VERSION, bytes,
+        const khaoz_gpu_buffer_desc backing{sizeof(backing), KHAOZ_GPU_DESCRIPTOR_VERSION, bytes,
                                             abi_u32(KHAOZ_GPU_BUFFER_STAGING)};
-        readback = std::make_shared<buffer>(adapter, storage, 1);
+        readback = std::make_shared<buffer>(adapter, backing, 1);
         return;
     }
 
     if (((desc.usage & depth) != 0 && !format.depth) || ((desc.usage & color) != 0 && format.depth) ||
-        (format.depth && (desc.usage & mipmapped) != 0) ||
+        (format.depth && (desc.usage & (mipmapped | storage)) != 0) ||
         (format.metal == MTL::PixelFormatDepth24Unorm_Stencil8 && !adapter.isDepth24Stencil8PixelFormatSupported()))
         refuse_texture_format(desc);
     const bool multisampled = desc.sample_count > 1;
     const bool cubemap = (desc.usage & cube) != 0;
     const bool array = desc.is_array != 0 || desc.array_layers > 1;
     if (!valid_sample_count(adapter, desc.sample_count) ||
-        (multisampled && (array || cubemap || desc.mip_levels != 1)) || (cubemap && desc.width != desc.height) ||
-        desc.array_layers > 2048)
+        (multisampled && (array || cubemap || desc.mip_levels != 1 || (desc.usage & storage) != 0)) ||
+        (cubemap && desc.width != desc.height) || desc.array_layers > 2048)
         refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The Metal texture profile is invalid");
 
     auto type = MTL::TextureType2D;
@@ -169,6 +170,8 @@ texture::texture(MTL::Device& adapter, const khaoz_gpu_texture_desc& request)
     NS::UInteger usage = MTL::TextureUsageUnknown;
     if ((desc.usage & sampled) != 0)
         usage |= MTL::TextureUsageShaderRead;
+    if ((desc.usage & storage) != 0)
+        usage |= MTL::TextureUsageShaderWrite;
     if ((desc.usage & (color | depth)) != 0 || multisampled)
         usage |= MTL::TextureUsageRenderTarget;
     settings->setUsage(static_cast<MTL::TextureUsage>(usage));

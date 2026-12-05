@@ -1,3 +1,4 @@
+#include "argument_bindings.hpp"
 #include "device.hpp"
 
 #include <algorithm>
@@ -38,16 +39,6 @@ void require_outputs(const graphics_pipeline& pipeline, const framebuffer& targe
     if (pipeline.depth_format.value_or(UINT32_MAX) != depth)
         refuse_draw(KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER, UINT32_MAX, "The Metal depth formats differ",
                     {.actual = depth, .required = pipeline.depth_format.value_or(UINT32_MAX)});
-}
-
-template <class Emit> void contiguous_runs(std::span<const argument_slot> slots, Emit emit) {
-    while (!slots.empty()) {
-        std::size_t length = 1;
-        while (length < slots.size() && slots[length].index == slots.front().index + length)
-            ++length;
-        emit(slots.first(length), NS::Range{slots.front().index, length});
-        slots = slots.subspan(length);
-    }
 }
 
 } // namespace
@@ -93,47 +84,27 @@ void render_recording::apply_arguments(MTL::RenderCommandEncoder& encoder, uint3
     for (std::size_t stage = 0; stage < pipeline_->arguments.stages.size(); ++stage) {
         const auto& arguments = pipeline_->arguments.stages[stage];
         const bool vertex = stage == 0;
-        contiguous_runs(arguments.buffers, [&](auto slots, auto range) {
-            std::array<const MTL::Buffer*, buffer_argument_limit> objects{};
-            std::array<NS::UInteger, buffer_argument_limit> offsets{};
-            for (std::size_t i = 0; i < slots.size(); ++i) {
-                const auto& slot = slots[i];
-                const auto& bound = sets_[slot.set];
-                const auto& entry = bound.set->bindings[slot.binding];
-                const auto& value = *std::get<std::shared_ptr<buffer>>(entry.object);
-                const auto dynamic = bound.set->layout->elements[slot.binding].dynamic_offset != 0 ? bound.offset : 0;
-                objects[i] = value.storage.get();
-                offsets[i] = uint64_t{value.stride} * segment + entry.window.offset + dynamic;
-            }
-            if (vertex)
-                encoder.setVertexBuffers(objects.data(), offsets.data(), range);
-            else
-                encoder.setFragmentBuffers(objects.data(), offsets.data(), range);
-        });
-        contiguous_runs(arguments.textures, [&](auto slots, auto range) {
-            std::array<const MTL::Texture*, 128> objects{};
-            for (std::size_t i = 0; i < slots.size(); ++i) {
-                const auto& slot = slots[i];
-                objects[i] =
-                    std::get<std::shared_ptr<texture>>(sets_[slot.set].set->bindings[slot.binding].object)->image.get();
-            }
-            if (vertex)
-                encoder.setVertexTextures(objects.data(), range);
-            else
-                encoder.setFragmentTextures(objects.data(), range);
-        });
-        contiguous_runs(arguments.samplers, [&](auto slots, auto range) {
-            std::array<const MTL::SamplerState*, 16> objects{};
-            for (std::size_t i = 0; i < slots.size(); ++i) {
-                const auto& slot = slots[i];
-                objects[i] =
-                    std::get<std::shared_ptr<sampler>>(sets_[slot.set].set->bindings[slot.binding].object)->state.get();
-            }
-            if (vertex)
-                encoder.setVertexSamplerStates(objects.data(), range);
-            else
-                encoder.setFragmentSamplerStates(objects.data(), range);
-        });
+        emit_stage_arguments(arguments, sets_, segment,
+                             argument_sink{
+                                 [&](auto objects, auto offsets, auto range) {
+                                     if (vertex)
+                                         encoder.setVertexBuffers(objects, offsets, range);
+                                     else
+                                         encoder.setFragmentBuffers(objects, offsets, range);
+                                 },
+                                 [&](auto objects, auto range) {
+                                     if (vertex)
+                                         encoder.setVertexTextures(objects, range);
+                                     else
+                                         encoder.setFragmentTextures(objects, range);
+                                 },
+                                 [&](auto objects, auto range) {
+                                     if (vertex)
+                                         encoder.setVertexSamplerStates(objects, range);
+                                     else
+                                         encoder.setFragmentSamplerStates(objects, range);
+                                 },
+                             });
     }
 }
 
@@ -206,6 +177,7 @@ MTL::RenderCommandEncoder* render_recording::prepare(device& device, recording& 
             require_gpu_access(use);
     }
     work.uses.reserve(work.uses.size() + buffers.size());
+    work.compute.close();
     auto& encoder = pass.prepare(*work.commands.get());
     const auto changed = emitted_epoch_ != pass.epoch();
     if (changed || pipeline_dirty_)

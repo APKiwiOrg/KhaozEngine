@@ -269,6 +269,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
             // Reads the function through the shader's own disposal guard, which throws by name for a shader that
             // has already released it.
             MTLFunction function = shader.Function;
+            MetalComputeLocalSize.RequireAxes(shader, device.MaxThreadsPerThreadgroup());
 
             MTLComputePipelineState state = device.NewComputePipelineState(function, out NSError error);
             if (state.IsNull)
@@ -277,8 +278,9 @@ namespace KhaozEngine.Gpu.Metal.Internal
 
             try
             {
+                MetalComputeLocalSize.RequireTotal(shader, state.MaxTotalThreadsPerThreadgroup());
                 return new MetalComputePipeline(liveness, shader, layouts, state,
-                () => MTLDiagnosticInterop.ReadLimits(state.Handle), readCounters);
+                    () => MTLDiagnosticInterop.ReadLimits(state.Handle), readCounters);
             }
             catch { state.Release(); throw; }
         }

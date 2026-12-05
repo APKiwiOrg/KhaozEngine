@@ -108,7 +108,6 @@ internal sealed unsafe partial class CppMetalFactory
         switch (element.Kind)
         {
             case GpuResourceKind.TextureReadWrite:
-                throw device.Unsupported(MetalCandidateOperationRefusal.ComputeNotImplemented, command);
             case GpuResourceKind.TextureReadOnly:
                 var texture = Binding<CppMetalTexture>(resource, element, binding);
                 result.resource = texture.RequireOwner(device, command, nameof(resource));

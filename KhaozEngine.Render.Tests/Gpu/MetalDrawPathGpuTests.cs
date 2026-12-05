@@ -233,194 +233,148 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(new Color(1f, 1f, 1f, 1f), ReadFirstTexel(device, fixture.Target));
         }
 
-        /// <summary>
-        /// THE DISPATCH PATH: <c>-setComputePipelineState:</c> and
-        /// <c>-dispatchThreadgroups:threadsPerThreadgroup:</c> against a real compute encoder, with the result
-        /// read back as BYTES.
-        ///
-        /// <para><b>THE THREADGROUP SIZE IS THE CLAIM ONLY A DEVICE CAN SETTLE.</b> Metal takes it as an argument
-        /// where Direct3D 11 and Vulkan read it out of the compiled module, so row 9 reads it out of the SPIR-V
-        /// (<c>SpirvLocalSize</c>) and it travels through the pipeline to the call. A backend that passed the
-        /// wrong number here writes the wrong number of elements and every byte past that stays zero, which is
-        /// exactly what this reads.</para>
-        ///
-        /// <para><b>AND IT EXERCISES <c>CopyBuffer</c> ON THE WAY OUT</b>, because a storage buffer has no CPU
-        /// pointer of its own: the readback is the seam's own record-time buffer copy into a staging buffer, which
-        /// is section 9.3's alignment ruling running on real hardware with all three numbers aligned by
-        /// construction.</para>
-        /// </summary>
         [GpuFact]
         public void ADispatchRunsTheKernelWithTheGroupSizeReadOffTheShader()
+            => CheckDispatch(elements: 256, wordsPerIndex: 2, dependentDispatch: false);
+
+        [GpuFact]
+        public void TwoDependentDispatchesInOneEncoderAreOrderedBySerialDispatch()
+            => CheckDispatch(elements: 64, wordsPerIndex: 4, dependentDispatch: true);
+
+        void CheckDispatch(uint elements, uint wordsPerIndex, bool dependentDispatch)
         {
             if (!Available()) return;
 
-            using MetalGpuDevice device = CreateHeadless();
+            using IGpuDevice device = MetalTestProvider.CreateHeadless();
             IGpuResourceFactory factory = device.Factory;
+            var bundle = GpuShaderBundle.FromAssembly(typeof(MetalDrawPathGpuTests).Assembly);
+            using IGpuComputeShader fill = factory.CreateComputeShader(bundle.GetCompute("metal-dispatch"));
+            using IGpuResourceLayout layout = factory.CreateResourceLayout(new(
+                new GpuResourceLayoutElement("Data", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
+            using IGpuComputePipeline first = factory.CreateComputePipeline(new(fill, layout));
+            using IGpuComputeShader? multiply = dependentDispatch
+                ? factory.CreateComputeShader(bundle.GetCompute("metal-dispatch", "multiply"))
+                : null;
+            using IGpuComputePipeline? second = multiply is null ? null : factory.CreateComputePipeline(new(multiply, layout));
 
-            const uint Elements = 256;
-            const uint Bytes = Elements * sizeof(uint);
+            uint bytes = elements * sizeof(uint);
+            using IGpuBuffer storage = factory.CreateBuffer(new(bytes, GpuBufferUsage.StructuredBufferReadWrite, sizeof(uint)));
+            using IGpuBuffer staging = factory.CreateBuffer(new(bytes, GpuBufferUsage.Staging));
+            using IGpuResourceSet set = factory.CreateResourceSet(new(layout, storage));
+            using IGpuCommandList list = factory.CreateCommandList();
 
-            using IGpuComputeShader shader = factory.CreateComputeShaderFromSpirv(FillComputeSrc);
-            var metalShader = (MetalComputeShader)shader;
+            Assert.Equal(64u, fill.ThreadGroupSizeX);
+            list.Begin();
+            list.SetComputePipeline(first);
+            list.SetComputeResourceSet(0, set);
+            list.Dispatch(elements / 64, 1, 1);
+            if (second is not null)
+            {
+                list.SetComputePipeline(second);
+                list.Dispatch(elements / 64, 1, 1);
+            }
+            list.CopyBuffer(storage, 0, staging, 0, bytes);
+            list.End();
+            device.Submit(list);
+            device.WaitForIdle();
 
-            var layouts = new List<IGpuResourceLayout>();
-            foreach (GpuResourceLayoutDescription reflected in metalShader.Table.Layouts)
-                layouts.Add(factory.CreateResourceLayout(reflected));
-
+            MappedData mapped = device.Map(staging, GpuMapMode.Read);
             try
             {
-                using IGpuComputePipeline pipeline = factory.CreateComputePipeline(
-                    new GpuComputePipelineDescription(shader, layouts.ToArray()));
-
-                using IGpuBuffer storage = factory.CreateBuffer(
-                    new GpuBufferDescription(Bytes, GpuBufferUsage.StructuredBufferReadWrite, sizeof(uint)));
-                using IGpuBuffer staging = factory.CreateBuffer(
-                    new GpuBufferDescription(Bytes, GpuBufferUsage.Staging));
-                using IGpuResourceSet set = factory.CreateResourceSet(
-                    new GpuResourceSetDescription(layouts[0], storage));
-
-                // THE GROUP SIZE THE KERNEL DECLARED, which is what the dispatch has to pass. 256 elements at 64
-                // threads per group is four groups, and a wrong threads-per-group leaves the tail at zero.
-                Assert.Equal(64u, shader.ThreadGroupSizeX);
-
-                using (MetalCommandList list = device.CreateCommandList())
+                for (uint i = 0; i < elements; i++)
                 {
-                    list.Begin();
-                    list.SetComputePipeline(pipeline);
-                    list.SetComputeResourceSet(0, set);
-                    list.Dispatch(Elements / 64, 1, 1);
-
-                    // THE READBACK IS A RECORD-TIME CopyBuffer, which ends the compute encoder and opens a blit
-                    // one, so this row also covers the M-A5 transition in the direction the draws do not.
-                    list.CopyBuffer(storage, 0, staging, 0, Bytes);
-
-                    list.End();
-                    device.Submit(list);
+                    uint word = (uint)System.Runtime.InteropServices.Marshal.ReadInt32(mapped.Data, (int)i * 4);
+                    Assert.Equal(i * wordsPerIndex, word);
                 }
-
-                device.WaitForIdle();
-
-                Assert.Null(device.Diagnostics.DeviceLossReason);
-
-                MappedData mapped = device.Map(staging, GpuMapMode.Read);
-                try
-                {
-                    var read = new uint[Elements];
-                    for (int i = 0; i < read.Length; i++)
-                    {
-                        read[i] = (uint)System.Runtime.InteropServices.Marshal.ReadInt32(mapped.Data, i * 4);
-                    }
-
-                    for (uint i = 0; i < Elements; i++) Assert.Equal(i * 2, read[i]);
-                }
-                finally
-                {
-                    device.Unmap(staging);
-                }
-
-                _output.WriteLine($"{Elements} elements written by {Elements / 64} threadgroups of "
-                    + $"{shader.ThreadGroupSizeX}, read back through the seam's own CopyBuffer.");
             }
             finally
             {
-                foreach (IGpuResourceLayout layout in layouts) layout.Dispose();
+                device.Unmap(staging);
             }
         }
 
-        /// <summary>
-        /// THE SEAM'S COMPUTE RULE 2 ON THIS BACKEND: two DEPENDENT dispatches inside ONE recording, with no
-        /// drain between them, and the second one reads what the first wrote.
-        ///
-        /// <para><b>THAT IS M-H4 AND IT IS A BACKEND PROPERTY RATHER THAN A CONTRACT CHANGE.</b> The compute
-        /// encoder is opened with the SERIAL dispatch type, so dispatches inside it do not overlap and a
-        /// read-after-write between them is ordered by the encoder itself, which is why this backend carries no
-        /// barrier batch, no layout tracker and no dependency analysis at all. The seam's rule 2 still says a
-        /// dependent chain needs <c>End</c>, <c>Submit</c> and <c>WaitForIdle</c>, because the Veldrid legs needed
-        /// the drain and a consumer that dropped it because THIS backend tolerates the chain would break on them.
-        /// So this row asserts the backend property and changes nothing about what portable code may assume.</para>
-        ///
-        /// <para><b>AND IT IS THE ONE CLAIM IN THE ROW THAT IS NOT GROUNDED IN ITS OWN USAGE</b>, which section
-        /// 18 says in as many words: the vendored fork never chains dependent dispatches, so without this row the
-        /// serial dispatch type would be a decision nothing exercised.</para>
-        /// </summary>
         [GpuFact]
-        public void TwoDependentDispatchesInOneEncoderAreOrderedBySerialDispatch()
+        public void ComputeCommandsReportTheRecordingBoundaryBeforeAZeroGrid()
         {
             if (!Available()) return;
 
-            using MetalGpuDevice device = CreateHeadless();
+            using IGpuDevice device = MetalTestProvider.CreateHeadless();
+            using IGpuCommandList commands = device.Factory.CreateCommandList();
+            var dispatch = Assert.Throws<GpuRecordingStateException>(() => commands.Dispatch(0, 1, 1));
+            Assert.Equal((GpuRecordingStateRefusal.CommandOutsideRecording, GpuBackendKind.MetalNative,
+                "Dispatching compute work"), (dispatch.Reason, dispatch.Backend, dispatch.Command));
+            var set = Assert.Throws<GpuRecordingStateException>(() => commands.SetComputeResourceSet(0, null!));
+            Assert.Equal((GpuRecordingStateRefusal.CommandOutsideRecording, GpuBackendKind.MetalNative,
+                "Binding a compute resource set"), (set.Reason, set.Backend, set.Command));
+
+            commands.Begin();
+            var unbound = Assert.Throws<GpuRecordingStateException>(() => commands.Dispatch(0, 1, 1));
+            Assert.Equal((GpuRecordingStateRefusal.ComputePipelineNotBound, GpuBackendKind.MetalNative,
+                nameof(IGpuCommandList.Dispatch)), (unbound.Reason, unbound.Backend, unbound.Command));
+            commands.End();
+        }
+
+        [GpuFact]
+        public void ComputeAndBufferBlitLeaveAnAttachmentClearPending()
+        {
+            if (!Available()) return;
+
+            using IGpuDevice device = MetalTestProvider.CreateHeadless();
             IGpuResourceFactory factory = device.Factory;
+            using IGpuTexture texture = factory.CreateTexture(GpuTextureDescription.Texture2D(16, 16,
+                GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled | GpuTextureUsage.RenderTarget));
+            using IGpuFramebuffer attachment = factory.CreateFramebuffer(null, texture);
+            using IGpuBuffer words = factory.CreateBuffer(new(16, GpuBufferUsage.StructuredBufferReadWrite, sizeof(uint)));
+            using IGpuBuffer staging = factory.CreateBuffer(new(48, GpuBufferUsage.Staging));
+            using IGpuResourceLayout layout = factory.CreateResourceLayout(new(
+                new GpuResourceLayoutElement("Source", GpuResourceKind.TextureReadOnly, GpuShaderStages.Compute),
+                new GpuResourceLayoutElement("PixelBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
+            using IGpuResourceSet set = factory.CreateResourceSet(new(layout, texture, words));
+            var bundle = GpuShaderBundle.FromAssembly(typeof(MetalDrawPathGpuTests).Assembly);
+            using IGpuComputeShader shader = factory.CreateComputeShader(bundle.GetCompute("compute-timestamp-read-pixel"));
+            using IGpuComputePipeline pipeline = factory.CreateComputePipeline(new(shader, layout));
+            using IGpuCommandList commands = factory.CreateCommandList();
 
-            const uint Elements = 64;
-            const uint Bytes = Elements * sizeof(uint);
+            commands.Begin();
+            commands.SetFramebuffer(attachment);
+            commands.ClearColorTarget(0, new Color(1, 0, 0, 1));
+            commands.End();
+            device.Submit(commands);
 
-            using IGpuComputeShader fill = factory.CreateComputeShaderFromSpirv(FillComputeSrc);
-            using IGpuComputeShader doubler = factory.CreateComputeShaderFromSpirv(DoubleComputeSrc);
+            commands.Begin();
+            commands.SetFramebuffer(attachment);
+            commands.ClearColorTarget(0, new Color(0, 1, 0, 1));
+            commands.SetComputePipeline(pipeline);
+            commands.SetComputeResourceSet(0, set);
+            DispatchAndCopy(0);
+            DispatchAndCopy(16);
+            commands.End();
+            device.Submit(commands);
 
-            var layouts = new List<IGpuResourceLayout>();
-            foreach (GpuResourceLayoutDescription reflected in ((MetalComputeShader)fill).Table.Layouts)
-                layouts.Add(factory.CreateResourceLayout(reflected));
+            commands.Begin();
+            commands.SetComputePipeline(pipeline);
+            commands.SetComputeResourceSet(0, set);
+            DispatchAndCopy(32);
+            commands.End();
+            device.Submit(commands);
+            device.WaitForIdle();
 
+            var mapped = device.Map(staging, GpuMapMode.Read);
             try
             {
-                using IGpuComputePipeline first = factory.CreateComputePipeline(
-                    new GpuComputePipelineDescription(fill, layouts.ToArray()));
-                using IGpuComputePipeline second = factory.CreateComputePipeline(
-                    new GpuComputePipelineDescription(doubler, layouts.ToArray()));
-
-                using IGpuBuffer storage = factory.CreateBuffer(
-                    new GpuBufferDescription(Bytes, GpuBufferUsage.StructuredBufferReadWrite, sizeof(uint)));
-                using IGpuBuffer staging = factory.CreateBuffer(
-                    new GpuBufferDescription(Bytes, GpuBufferUsage.Staging));
-                using IGpuResourceSet set = factory.CreateResourceSet(
-                    new GpuResourceSetDescription(layouts[0], storage));
-
-                using (MetalCommandList list = device.CreateCommandList())
-                {
-                    list.Begin();
-
-                    list.SetComputePipeline(first);
-                    list.SetComputeResourceSet(0, set);
-                    list.Dispatch(1, 1, 1);
-
-                    // NO DRAIN, NO BARRIER, NO SECOND SUBMIT. The pipeline change re-emits its state block into
-                    // the SAME open compute encoder, and the serial dispatch type is what orders the two.
-                    list.SetComputePipeline(second);
-                    list.Dispatch(1, 1, 1);
-
-                    list.CopyBuffer(storage, 0, staging, 0, Bytes);
-                    list.End();
-                    device.Submit(list);
-                }
-
-                device.WaitForIdle();
-
-                Assert.Null(device.Diagnostics.DeviceLossReason);
-
-                MappedData mapped = device.Map(staging, GpuMapMode.Read);
-                try
-                {
-                    for (uint i = 0; i < Elements; i++)
-                    {
-                        uint read = (uint)System.Runtime.InteropServices.Marshal.ReadInt32(mapped.Data,
-                            (int)i * 4);
-
-                        // The fill writes i * 2 and the doubler doubles what it finds, so an unordered pair
-                        // would leave i * 2 behind rather than i * 4.
-                        Assert.Equal(i * 4, read);
-                    }
-                }
-                finally
-                {
-                    device.Unmap(staging);
-                }
-
-                _output.WriteLine("two dependent dispatches inside one SERIAL compute encoder, ordered with no "
-                    + "hazard machinery anywhere in the backend.");
+                int[] pixels = new int[12];
+                System.Runtime.InteropServices.Marshal.Copy(mapped.Data, pixels, 0, pixels.Length);
+                Assert.Equal(new[] { 255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255 }, pixels);
             }
             finally
             {
-                foreach (IGpuResourceLayout layout in layouts) layout.Dispose();
+                device.Unmap(staging);
+            }
+
+            void DispatchAndCopy(uint offset)
+            {
+                commands.Dispatch(1, 1, 1);
+                commands.CopyBuffer(words, 0, staging, offset, 16);
             }
         }
 
@@ -465,10 +419,6 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
-        [SupportedOSPlatform("macos")]
-        static MetalGpuDevice CreateHeadless()
-            => (MetalGpuDevice)new MetalBackendProvider().CreateHeadless().Device;
-
         [SupportedOSPlatformGuard("macos")]
         bool Available()
         {
@@ -487,18 +437,6 @@ namespace KhaozEngine.Tests.Gpu
             _output.WriteLine("dormant: this machine cannot run the native Metal backend (" + missing + ").");
             return false;
         }
-
-        // A kernel whose workgroup size is DECLARED in the module, which is the number the dispatch has to carry.
-        const string FillComputeSrc = @"#version 450
-layout(local_size_x = 64) in;
-layout(set=0, binding=0) buffer Data { uint Values[]; };
-void main() { Values[gl_GlobalInvocationID.x] = gl_GlobalInvocationID.x * 2u; }";
-
-        // Reads what the first kernel wrote and doubles it, which is what makes the pair DEPENDENT.
-        const string DoubleComputeSrc = @"#version 450
-layout(local_size_x = 64) in;
-layout(set=0, binding=0) buffer Data { uint Values[]; };
-void main() { Values[gl_GlobalInvocationID.x] = Values[gl_GlobalInvocationID.x] * 2u; }";
 
         /// <summary>
         /// THE GEOMETRY THE PROBE IS BUILT ON, in one place so the four groups and the four instance tints are

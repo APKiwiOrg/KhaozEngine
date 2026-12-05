@@ -237,7 +237,7 @@ layout shape before native pipeline creation. Pipeline reflection checks that th
 stages using each binding before the pipeline can be used. Command lists emit contiguous argument runs in each
 stage and namespace and use the list's captured uniform segment for buffer offsets.
 
-Color and depth targets open lazily. Clear-only passes flush before rebinding, blitting or ending
+Color and depth targets open lazily. Clear-only passes flush before rebinding, copying an attachment or ending
 the list. The render route draws vertices and both index widths, with stream offsets and instancing.
 Private images support array and cube slices, mips, sampling and color and depth attachments. A standalone
 multisample color resolve optionally stores the source samples. Whole and subresource copies use the
@@ -252,8 +252,8 @@ the supplied budget. A setup receipt retains its image and upload buffer through
 teardown waits for the submitted prefix and abandons setup after revoking the device's handles.
 Direct staging uploads write Shared memory. A mixed image and staging copy tracks only the accessed rows,
 so an update in the row gaps can proceed. Ordinary maps reserve the staging allocation before waiting. Fenced maps use the supplied completion
-target and staging use history, and return a null pointer while either is pending. Compute, timestamps and
-pipeline diagnostics return typed refusals.
+target and staging use history, and return a null pointer while either is pending. Timestamps and pipeline
+diagnostics return typed refusals.
 The other RIDs report Metal unavailable. Legacy device creation selects Vulkan, and device-scoped
 operations route by the token's owner.
 
@@ -338,6 +338,13 @@ checks X, Y and Z in order against their respective backend limits. Zero is vali
 over-limit refusal reports the axis, count and limit. The managed bridge throws
 `ArgumentOutOfRangeException` with `ParamName` equal to `groupCountX`, `groupCountY` or
 `groupCountZ` and `ActualValue` equal to the rejected `uint` count.
+
+The Metal candidate resolves the bundled MSL kernel, reflects its active arguments and checks the local
+group against the adapter's per-axis limits and the pipeline's total thread limit. Its dispatch group counts
+cover the full unsigned range. A zero group axis records no GPU work after recording and pipeline admission.
+A serial compute encoder orders dispatches, and tracked buffers and images order render and blit handoffs
+at encoder boundaries. Compute dispatch and buffer blits preserve pending attachment clears. A storage image binds the entire Private texture, including all array slices.
+The candidate advertises compute in its feature mask.
 
 The Vulkan candidate reads the limits from the selected physical device. Compute recording
 ends rendering before dispatch. Storage writes and read-only buffer accesses are tracked for

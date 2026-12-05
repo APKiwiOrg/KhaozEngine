@@ -75,6 +75,10 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
     /// <param name="Handle">The Objective-C object, or <see cref="IntPtr.Zero"/> for nil.</param>
     internal readonly partial record struct MTLDevice(IntPtr Handle)
     {
+        [SupportedOSPlatform("macos")]
+        internal MTLSize MaxThreadsPerThreadgroup()
+            => ObjCMsgSend.SendMTLSize(Handle, ObjCRuntime.Sel("maxThreadsPerThreadgroup"));
+
         /// <summary>True when there is no device. What a Mac with no usable Metal device answers, and the floor
         /// the incumbent's own support check stops at.</summary>
         internal bool IsNull => Handle == IntPtr.Zero;

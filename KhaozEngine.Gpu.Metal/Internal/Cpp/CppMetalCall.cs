@@ -99,6 +99,8 @@ internal static unsafe class CppMetalCall
         KHAOZ_GPU_KIND_BUFFER => "buffer",
         KHAOZ_GPU_KIND_COMMANDS => "command list",
         KHAOZ_GPU_KIND_FENCE => "fence",
+        KHAOZ_GPU_KIND_COMPUTE_PROGRAM => "compute shader",
+        KHAOZ_GPU_KIND_COMPUTE_PIPELINE => "compute pipeline",
         _ => fallback,
     };
 }

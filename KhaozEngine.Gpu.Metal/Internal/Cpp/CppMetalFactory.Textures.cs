@@ -1,7 +1,6 @@
 using System;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalCall;
-using static KhaozEngine.Gpu.Metal.MetalCandidateOperationRefusal;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
@@ -14,8 +13,6 @@ internal sealed unsafe partial class CppMetalFactory
         const string command = nameof(CreateTexture);
         ulong owner = device.RequireHandle();
         _ = MetalViewPolicy.ForTexture(d.Usage, d.ArrayLayers, d.SampleCount, d.IsArray);
-        if ((d.Usage & GpuTextureUsage.Storage) != 0)
-            throw device.Unsupported(ComputeNotImplemented, command);
         if (d.Usage == GpuTextureUsage.Staging)
             _ = MetalStagingLayout.TotalBytes(new(d.Width, d.Height, d.MipLevels, d.ArrayLayers, d.Format));
 

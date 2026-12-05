@@ -53,6 +53,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
     /// </summary>
     internal sealed partial class MetalCommandList
     {
+        internal const string DispatchRecordingOperation = "Dispatching compute work";
+
         // THE BOUND INDEX BUFFER, which is RECORDER state and not encoder state: Metal takes the index buffer in
         // the draw call itself, so there is no argument table for a boundary to invalidate. Reset at Begin, in
         // that file's one reset block, and nowhere else. See MetalIndexBinding.
@@ -238,7 +240,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         public void Dispatch(uint groupCountX, uint groupCountY, uint groupCountZ)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            RequireRecording("Dispatching compute work");
+            RequireRecording(DispatchRecordingOperation);
 
             MetalComputePipeline pipeline = _pipelines.Compute ?? throw new GpuRecordingStateException(
                 GpuRecordingStateRefusal.ComputePipelineNotBound,
@@ -250,6 +252,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
             { Backend = GpuBackendKind.MetalNative, Command = nameof(Dispatch) };
 
             GpuDispatchLimits.FullUIntRange.Validate(groupCountX, groupCountY, groupCountZ);
+            if (groupCountX == 0 || groupCountY == 0 || groupCountZ == 0) return;
 
             using ObjCAutoreleasePool pool = ObjCAutoreleasePool.Enter();
             IntPtr encoder = _encoders.EnsureComputeEncoder();

@@ -18,6 +18,8 @@
     { "id": "shared-scratch", "source": "sharedScratch.slang", "compute": "computeMain" },
     { "id": "readback-words", "source": "readbackWords.slang", "compute": "computeMain",
       "variants": [{ "name": "" }, { "name": "later", "defines": { "READBACK_WORD_BASE": "100u" } }] },
+    { "id": "metal-dispatch", "source": "metalDispatch.slang", "compute": "computeMain",
+      "variants": [{ "name": "" }, { "name": "multiply", "defines": { "MULTIPLY_DATA": "1" } }] },
     { "id": "compute-offset", "source": "computeOffset.slang", "compute": "computeMain" },
     { "id": "compute-storage", "source": "computeStorage.slang", "compute": "computeMain" },
     { "id": "compute-order-reduce", "source": "computeOrderingReduce.slang", "compute": "computeMain" },

@@ -57,4 +57,14 @@ reflected_graphics_bindings(const MTL::RenderPipelineReflection& pipeline,
     return rows;
 }
 
+std::vector<khaoz_gpu_shader_binding_v2>
+reflected_compute_bindings(const MTL::ComputePipelineReflection& pipeline,
+                           std::span<const khaoz_gpu_shader_binding_v2> declared) {
+    std::vector rows(declared.begin(), declared.end());
+    for (auto& row : rows)
+        row.stages = 0;
+    collect_stage(rows, *pipeline.bindings(), abi_u32(KHAOZ_GPU_SHADER_COMPUTE));
+    return rows;
+}
+
 } // namespace khaoz::metal

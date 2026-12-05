@@ -24,6 +24,9 @@ namespace KhaozEngine.Tests.Gpu
         const uint Groups = Count / GroupSize;                 // 16 per-group partials
         const uint ExpectedSum = Count * (Count + 1) / 2;      // 8390656
 
+        static GpuComputeProgram ReduceProgram()
+            => GpuShaderBundle.FromAssembly(typeof(ComputeBufferGpuTests).Assembly).GetCompute("landing12Compute.reduce");
+
         [StructLayout(LayoutKind.Sequential)]
         struct ReduceParams
         {
@@ -39,7 +42,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(dev.Capabilities.SupportsCompute, $"{dev.Backend} reports no compute support");
 
             IGpuResourceFactory f = dev.Factory;
-            using IGpuComputeShader shader = f.CreateComputeShaderFromSpirv(ComputeShaders.Reduce);
+            using IGpuComputeShader shader = f.CreateComputeShader(ReduceProgram());
             Assert.Equal(GroupSize, shader.ThreadGroupSizeX);   // read off the module, not restated by the caller
 
             using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
@@ -96,7 +99,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(dev.Capabilities.SupportsCompute, $"{dev.Backend} reports no compute support");
             IGpuResourceFactory f = dev.Factory;
 
-            using IGpuComputeShader shader = f.CreateComputeShaderFromSpirv(ComputeShaders.Reduce);
+            using IGpuComputeShader shader = f.CreateComputeShader(ReduceProgram());
             using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Compute, dynamic: true),
                 new GpuResourceLayoutElement("SrcBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute),

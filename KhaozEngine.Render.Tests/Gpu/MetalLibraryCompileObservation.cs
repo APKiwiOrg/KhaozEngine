@@ -11,7 +11,7 @@ namespace KhaozEngine.Tests.Gpu;
 [SupportedOSPlatform("macos")]
 internal static partial class MetalLibraryCompileObservation
 {
-    internal readonly record struct Options(nint Handle, bool? FastMathEnabled);
+    internal readonly record struct Options(string Source, nint Handle, bool? FastMathEnabled);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     delegate nint NewLibrary(nint receiver, nint selector, nint source, nint options, nint errorOut);
@@ -29,7 +29,8 @@ internal static partial class MetalLibraryCompileObservation
         NewLibrary observe = (receiver, command, source, options, errorOut) =>
         {
             if (receiver == device)
-                received.Add(new(options, options == IntPtr.Zero ? null : new MTLCompileOptions(options).GetFastMathEnabled()));
+                received.Add(new(new NSString(source).ToManaged(), options,
+                    options == IntPtr.Zero ? null : new MTLCompileOptions(options).GetFastMathEnabled()));
             return forward(receiver, command, source, options, errorOut);
         };
         nint replacement = Marshal.GetFunctionPointerForDelegate(observe);

@@ -200,24 +200,49 @@ namespace KhaozEngine.Tests.Gpu
         public void VulkanFactoryRefusesPreciseShadersWithoutFloatControlsAndHandsCompiledOnesToTheDriverDeclared()
         {
             GpuShaderBundle bundle = GpuShaderBundle.FromAssembly(typeof(PreciseShaderCompileTests).Assembly);
+            GpuShaderProgram preciseGraphics = bundle.Get("landing12Compute.vertex-precise");
+            GpuComputeProgram preciseCompute = bundle.GetCompute("landing12Compute.scalar-precise");
             var fixture = new VulkanResourceFixture();
-            Assert.Equal(GpuShaderPolicyRefusal.FloatControlsUnavailable, Assert.Throws<GpuShaderPolicyUnsupportedException>(
-                () => fixture.Factory.CreateComputeShaderFromSpirv(PreciseMathShaders.Compute, Precise)).Reason);
-            Assert.Equal(GpuShaderPolicyRefusal.FloatControlsUnavailable, Assert.Throws<GpuShaderPolicyUnsupportedException>(
-                () => fixture.Factory.CreateShadersFromSpirv(PreciseMathShaders.Vertex, PreciseMathShaders.Fragment, Precise)).Reason);
+            var computeRefusal = Assert.Throws<GpuShaderPolicyUnsupportedException>(
+                () => fixture.Factory.CreateComputeShader(preciseCompute));
+            Assert.Equal(GpuShaderPolicyRefusal.FloatControlsUnavailable, computeRefusal.Reason);
+            Assert.Equal(GpuShaderStages.Compute, computeRefusal.Stage);
+            var graphicsRefusal = Assert.Throws<GpuShaderPolicyUnsupportedException>(
+                () => fixture.Factory.CreateShaders(preciseGraphics));
+            Assert.Equal(GpuShaderPolicyRefusal.FloatControlsUnavailable, graphicsRefusal.Reason);
+            Assert.Equal(GpuShaderStages.Vertex, graphicsRefusal.Stage);
             Assert.Equal(GpuShaderPolicyRefusal.FloatControlsUnavailable, Assert.Throws<GpuShaderPolicyUnsupportedException>(
                 () => fixture.Factory.CreateShaders(bundle.Get("sprite-precise"))).Reason);
-            using IGpuComputeShader ordinary = fixture.Factory.CreateComputeShaderFromSpirv(PreciseMathShaders.Compute);
-            var supported = new VulkanResourceFixture(shaderFloatControls: true);
-            using IGpuComputeShader precise = supported.Factory.CreateComputeShaderFromSpirv(PreciseMathShaders.Compute, Precise);
-            using IGpuShaderSet pair = supported.Factory.CreateShadersFromSpirv(PreciseMathShaders.Vertex, PreciseMathShaders.Fragment, Precise);
-            Assert.Equal(1u, precise.ThreadGroupSizeX);
 
-            using IGpuShaderSet preciseProgram = supported.Factory.CreateShaders(bundle.Get("sprite-precise"));
-            using IGpuShaderSet ordinaryProgram = supported.Factory.CreateShaders(bundle.Get("sprite"));
-            AssertSignedZeroMode(DriverModule(supported, preciseProgram, "vertex"));
-            Assert.False(SignedZeroDeclaration(DriverModule(supported, preciseProgram, "fragment")).Mode);
-            Assert.False(SignedZeroDeclaration(DriverModule(supported, ordinaryProgram, "vertex")).Mode);
+            var supported = new VulkanResourceFixture(shaderFloatControls: true);
+            try
+            {
+                using var ordinary = (VulkanComputeShader)fixture.Factory.CreateComputeShader(bundle.GetCompute("landing12Compute.scalar-default"));
+                using var ordinaryGraphics = fixture.Factory.CreateShaders(bundle.Get("landing12Compute.vertex-default"));
+                using var precise = (VulkanComputeShader)supported.Factory.CreateComputeShader(preciseCompute);
+                using var pair = supported.Factory.CreateShaders(preciseGraphics);
+                Assert.Equal((1u, 1u, 1u), (precise.ThreadGroupSizeX, precise.ThreadGroupSizeY, precise.ThreadGroupSizeZ));
+                byte[] preciseComputeModule = DriverModule(supported, precise);
+                byte[] preciseVertexModule = DriverModule(supported, pair, "vertex");
+                AssertSignedZeroMode(preciseComputeModule);
+                AssertSignedZeroMode(preciseVertexModule);
+                AssertSeparateOperations(preciseComputeModule);
+                AssertSeparateOperations(preciseVertexModule);
+                Assert.False(SignedZeroDeclaration(DriverModule(fixture, ordinary)).Mode);
+                Assert.False(SignedZeroDeclaration(DriverModule(fixture, ordinaryGraphics, "vertex")).Mode);
+                Assert.False(SignedZeroDeclaration(DriverModule(supported, pair, "fragment")).Mode);
+
+                using IGpuShaderSet preciseProgram = supported.Factory.CreateShaders(bundle.Get("sprite-precise"));
+                using IGpuShaderSet ordinaryProgram = supported.Factory.CreateShaders(bundle.Get("sprite"));
+                AssertSignedZeroMode(DriverModule(supported, preciseProgram, "vertex"));
+                Assert.False(SignedZeroDeclaration(DriverModule(supported, preciseProgram, "fragment")).Mode);
+                Assert.False(SignedZeroDeclaration(DriverModule(supported, ordinaryProgram, "vertex")).Mode);
+            }
+            finally
+            {
+                fixture.Modules.DestroyAll();
+                supported.Modules.DestroyAll();
+            }
         }
 
         // The module whose bytes the set's artifact digest names, so a digest over anything else finds none.
@@ -276,8 +301,19 @@ namespace KhaozEngine.Tests.Gpu
 
         void AssertSeparateOperations(byte[] spirv)
         {
-            ReadOnlySpan<uint> words = MemoryMarshal.Cast<byte, uint>(spirv);
             HashSet<uint> decorated = NoContractionResults(spirv);
+            foreach ((uint opcode, uint result) in RequireMultiplyAndAdd(spirv))
+            {
+                Assert.Contains(result, decorated);
+                _output.WriteLine($"OpDecorate %{result} NoContraction (42), arithmetic opcode {opcode}");
+            }
+        }
+
+        static List<(uint Opcode, uint Result)> RequireMultiplyAndAdd(byte[] spirv)
+        {
+            ReadOnlySpan<uint> words = MemoryMarshal.Cast<byte, uint>(spirv);
+            Assert.True(words.Length >= 5);
+            Assert.Equal(0x07230203u, words[0]);
             var arithmetic = new List<(uint Opcode, uint Result)>();
             for (int offset = 5; offset < words.Length;)
             {
@@ -290,11 +326,7 @@ namespace KhaozEngine.Tests.Gpu
             }
             Assert.Single(arithmetic, op => op.Opcode == 129u);
             Assert.Single(arithmetic, op => op.Opcode == 133u);
-            foreach ((uint opcode, uint result) in arithmetic)
-            {
-                Assert.Contains(result, decorated);
-                _output.WriteLine($"OpDecorate %{result} NoContraction (42), arithmetic opcode {opcode}");
-            }
+            return arithmetic;
         }
 
         static byte[] FragmentSpirv() => SpirvFrontEnd.ToSpirv(PreciseMathShaders.Fragment, GpuShaderStages.Fragment);

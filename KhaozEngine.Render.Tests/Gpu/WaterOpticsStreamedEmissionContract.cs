@@ -15,9 +15,12 @@ internal static class WaterOpticsStreamedEmissionContract
     internal static void VerifyBundled(ReadOnlySpan<byte> module, SpirvLoop[] loops)
     {
         var code = Read(module);
+        var blocks = IndexBlocks(code);
+        var successors = blocks.ToDictionary(block => block.Key, block => Successors(code, block.Value[^1]));
         var constants = code.Where(i => Is(i, Opcode.Constant) && i.Length == 4).ToDictionary(i => i[2], i => i[3]);
         uint uintType = Assert.Single(code, i => Is(i, Opcode.TypeInt) && i[2] == 32 && i[3] == 0)[1];
-        VerifyOrigin(BodyOf(code, Assert.Single(loops, loop => loop.Bound == 2)), uintType, code);
+        var origin = LoopBlocks(successors, Assert.Single(loops, loop => loop.Bound == 2));
+        VerifyOrigin(origin.SelectMany(block => blocks[block]).ToArray(), uintType, code);
 
         var arrays = code.Where(i => Is(i, Opcode.TypeArray)).ToArray();
         Assert.DoesNotContain(arrays, i => constants[i[3]] == 18);
@@ -42,13 +45,15 @@ internal static class WaterOpticsStreamedEmissionContract
         Assert.Contains(code, i => Is(i, Opcode.CompositeConstruct) && i[1] == recordType && i[2] == write[2]);
 
         var preprocessing = AccessLoop(write[1]);
-        Assert.Contains(write, BodyOf(code, preprocessing));
+        var preprocessingBlocks = LoopBlocks(successors, preprocessing);
+        Assert.Contains(write, preprocessingBlocks.SelectMany(block => blocks[block]));
         var contribution = AccessLoop(read[3]);
-        var scan = BodyOf(code, Assert.Single(loops, loop => loop.Bound == 18));
-        var visits = BodyOf(code, contribution);
-        Assert.DoesNotContain(write, scan);
+        var scan = LoopBlocks(successors, Assert.Single(loops, loop => loop.Bound == 18));
+        var contributionBlocks = LoopBlocks(successors, contribution);
+        Assert.DoesNotContain(write, scan.SelectMany(block => blocks[block]));
+        Assert.True(contributionBlocks.IsSubsetOf(scan));
+        var visits = contributionBlocks.SelectMany(block => blocks[block]).ToArray();
         Assert.Contains(read, visits);
-        Assert.All(visits, instruction => Assert.Contains(instruction, scan));
         Assert.DoesNotContain(code, i => Is(i, Opcode.VectorExtractDynamic) && i[3] == read[2]);
         var scalarLanes = code.Where(i => Is(i, Opcode.CompositeExtract) && i[3] == read[2]).ToArray();
         Assert.Equal(new uint[] { 0, 1, 2, 3 }, scalarLanes.Select(i => i[4]).Order());
@@ -95,13 +100,49 @@ internal static class WaterOpticsStreamedEmissionContract
             Assert.Single(body, i => Is(i, Opcode.Store) && i[1] == destination && i[2] == insert[2]));
     }
 
-    static uint[][] BodyOf(List<uint[]> code, SpirvLoop loop)
+    static Dictionary<uint, List<uint[]>> IndexBlocks(List<uint[]> code)
     {
-        int start = code.FindIndex(i => Is(i, Opcode.Label) && i[1] == loop.Header);
-        Assert.True(start >= 0);
-        int end = code.FindIndex(start, i => Is(i, Opcode.Label) && i[1] == loop.Merge);
-        Assert.True(end > start);
-        return code.GetRange(start, end - start).ToArray();
+        var blocks = new Dictionary<uint, List<uint[]>>();
+        List<uint[]>? current = null;
+        foreach (var instruction in code)
+        {
+            if (Is(instruction, Opcode.Label)) blocks.Add(instruction[1], current = []);
+            else if (Is(instruction, Opcode.FunctionEnd)) current = null;
+            current?.Add(instruction);
+        }
+        return blocks;
+    }
+
+    static HashSet<uint> LoopBlocks(Dictionary<uint, uint[]> successors, SpirvLoop loop)
+    {
+        var visited = new HashSet<uint>();
+        var pending = new Stack<uint>();
+        pending.Push(loop.Header);
+        while (pending.TryPop(out uint id))
+        {
+            if (id == loop.Merge || !visited.Add(id)) continue;
+            foreach (uint target in successors[id]) pending.Push(target);
+        }
+        return visited;
+    }
+
+    static uint[] Successors(List<uint[]> code, uint[] terminator) => (Opcode)Op(terminator) switch
+    {
+        Opcode.Branch => [terminator[1]],
+        Opcode.BranchConditional => [terminator[2], terminator[3]],
+        Opcode.Switch when terminator.Length == 3 => [terminator[2]],
+        Opcode.Switch => SwitchSuccessors(code, terminator),
+        Opcode.Return or Opcode.ReturnValue or Opcode.Kill or Opcode.TerminateInvocation or Opcode.Unreachable => [],
+        _ => throw new NotSupportedException($"Unsupported SPIR-V block terminator {(Opcode)Op(terminator)}.")
+    };
+
+    static uint[] SwitchSuccessors(List<uint[]> code, uint[] terminator)
+    {
+        var widths = code.Where(i => Is(i, Opcode.TypeInt)).ToDictionary(i => i[1], i => i[2]);
+        uint type = Assert.Single(code, i => i.Length >= 3 && i[2] == terminator[1] && widths.ContainsKey(i[1]))[1];
+        int targetStride = 1 + (int)((widths[type] + 31) / 32);
+        Assert.Equal(0, (terminator.Length - 3) % targetStride);
+        return [terminator[2], .. terminator.Where((_, index) => index > 2 && (index - 2) % targetStride == 0)];
     }
 
     static uint Op(uint[] instruction) => instruction[0] & 65535u;

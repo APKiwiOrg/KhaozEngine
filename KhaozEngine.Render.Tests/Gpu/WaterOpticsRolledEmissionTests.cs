@@ -67,20 +67,22 @@ public sealed class WaterOpticsRolledEmissionTests
         Match bank = Assert.Single(Regex.Matches(text,
             @"\b(?:uint4\s+(?<name>\w+)\s*\[6\]|array\s*<\s*uint4\s*,\s*6\s*>\s+(?<name>\w+))\s*;"));
         string productBank = Regex.Escape(bank.Groups["name"].Value);
-        string bankBody = text.Remove(bank.Index, bank.Length);
-        Assert.DoesNotMatch($@"\b{productBank}\b(?!\s*\[)", bankBody);
-        Assert.Single(Regex.Matches(bankBody, $@"\b{productBank}\s*\[\w+\]\s*=\s*uint4\("));
-
         var scan = Assert.Single(loops, loop => loop.Bound == 18);
+        Match store = Assert.Single(Regex.Matches(text, $@"\b{productBank}\s*\[\w+\]\s*=\s*uint4\("));
+        Assert.Single(loops, loop => loop.Bound == 6 && loop.Start <= store.Index &&
+            store.Index + store.Length <= loop.End && loop.End <= scan.Start);
+
         var contribution = Assert.Single(loops, loop => loop.Bound == 6 && loop.Start > scan.Start && loop.End < scan.End);
         string visits = text[contribution.Start..contribution.End];
         Match record = Assert.Single(Regex.Matches(visits,
             $@"\buint4\s+(?<name>\w+)\s*=\s*{productBank}\[(?<term>\w+)\];"));
+        string term = Regex.Escape(record.Groups["term"].Value);
+        Assert.Single(Regex.Matches(visits, $@"\buint\s+\w+\s*=\s*{productBank}\[{term}\]\.w\s*;"));
         string product = Regex.Escape(record.Groups["name"].Value);
-        Assert.Equal(new[] { "x", "y", "z" }, Regex.Matches(visits, $@"\b{product}\.([xyz])\b")
+        Assert.Equal(new[] { "x", "y", "z" }, Regex.Matches(visits, $@"=\s*{product}\.([xyz])\s*;")
             .Select(match => match.Groups[1].Value).Order(StringComparer.Ordinal));
-        Assert.DoesNotMatch($@"\b{product}\s*\[|\b{productBank}\[[^\]]+\]\s*\[", visits);
-        Assert.Matches($@"\b{productBank}\[{Regex.Escape(record.Groups["term"].Value)}\]\.w\b", visits);
+        Assert.Equal(4, Regex.Matches(visits, $@"\b{product}\b").Count);
+        Assert.Equal(4, Regex.Matches(text, $@"\b{productBank}\b").Count);
     }
 
     static SpirvLoop[] SpirvRetainedLoops(ReadOnlySpan<byte> code, string label)

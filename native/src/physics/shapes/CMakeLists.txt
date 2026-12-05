@@ -31,7 +31,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_physics_shape_tests PRIVATE
         Jolt khaoz_native_doctest khaoz_native_warnings Threads::Threads)
-    target_compile_options(khaoz_native_physics_shape_tests PRIVATE ${physics_precise_options})
+    target_compile_options(khaoz_native_physics_shape_tests PRIVATE ${physics_precise_options} ${shapes_fp_options})
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_physics_shape_tests>)
     khaoz_add_doctest(physics.Shapes 10 --case-sensitive=true --test-suite=physics_shapes)
     khaoz_add_doctest(physics.ShapeStorage 1 --case-sensitive=true --test-suite=physics_shape_storage)

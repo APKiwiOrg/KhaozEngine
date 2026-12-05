@@ -215,6 +215,7 @@ jobs:
           sh scripts/tests/check-fp-control-tests.test.sh
           sh scripts/tests/check-agent-instructions.test.sh
           sh scripts/tests/ci-prior-gate.test.sh
+          python3 -B scripts/tests/ci-prior-pr-verdict.test.py
           sh scripts/tests/build-release-tests.test.sh
           python3 scripts/tests/renderer-tooling-selection.test.py
           python3 scripts/tests/outside-solution-projects.test.py
@@ -1145,12 +1146,29 @@ jobs:
           dotnet tool restore
           sh native/scripts/generate-bindings.sh --check
 
+  prior-verdict:
+    name: Prior verdict
+    if: github.event.action == 'unlabeled'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the prior Product CI verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID"
+
   ci-passed:
     name: CI passed
-    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, gpu-pr, terrain-pr, tooling-pr]
-    if: >-
-      always() && (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' ||
-      github.event.label.name == 'ci/gpu-by-dispatch')
+    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, gpu-pr, terrain-pr, tooling-pr, prior-verdict]
+    if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
@@ -1173,7 +1191,9 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
           allow-skipped: >-
-            ${{ needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7}',
+            ${{ (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
+                'scope linux water-arm64 native-build native-lint native-pack native-smoke native-smoke-unsupported native-gpu-linux-x64 gpu-pr terrain-pr tooling-pr' ||
+                needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7}',
                 (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-arm64' || '',
                 (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build' || '',
@@ -1184,8 +1204,11 @@ jobs:
                 (github.event_name == 'pull_request' && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '') || '' }}
           # Standalone events instantiate only the skipped PR call wrappers.
           allow-skipped-always: >-
-            ${{ github.event_name != 'pull_request' && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' || '[]' }}
+            ${{ github.event_name != 'pull_request' && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation","prior-verdict","Prior verdict"]' ||
+                github.event.action != 'unlabeled' && '["prior-verdict","Prior verdict"]' || '[]' }}
           # A full engine scope on a PR still has path-selected suites and PR-specific tiers.
           full: ${{ (github.event_name == 'pull_request' || needs.scope.outputs.reuse == 'true') && 'false' || needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}
-          scope-reason: ${{ needs.scope.outputs.reason }}
+          scope-reason: >-
+            ${{ needs.scope.outputs.reason || (github.event.action == 'unlabeled' && needs.scope.result == 'skipped' &&
+                'Label removal did not release any validation lanes.') || '' }}

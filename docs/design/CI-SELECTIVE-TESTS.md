@@ -320,9 +320,11 @@ every workflow. Label a new held PR before pushing the commit that should skip, 
 labelled.
 
 Removing a skip label lets the lanes it guards run against the current PR diff, subject to normal
-scope and any remaining skip label. Adding a label starts no run. Removing an unrelated label
-starts no jobs. Label removals use separate concurrency groups. The released lanes and their
-prerequisites run and receive a scoped `CI passed` verdict.
+scope and any remaining skip label. Adding a label starts no run. Label removals use separate
+concurrency groups. The released lanes receive a scoped `CI passed` verdict that requires the
+newest finished Product CI verdict for the same pull request and head SHA. A missing, failed or
+unreadable prior verdict fails the removal run. Removing an unrelated label starts no tests but
+publishes the same carried verdict. That keeps a label change from masking a failure on the head.
 
 ## As implemented
 

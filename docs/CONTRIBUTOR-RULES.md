@@ -341,8 +341,9 @@ Its `select` job is bounded at five minutes and watches the inputs of the free t
 on main pushes and pull requests. A new commit on a pull request cancels older runs in its PR group.
 Main pushes, manual dispatches, reusable calls, label removals and reruns each have their own run
 group, so no later event can interrupt a renderer prerequisite and a retried older run cannot cancel
-the current commit's run. Product CI runs its registered tooling fixtures on a full or tooling
-selection.
+the current commit's run. A Product CI label-removal verdict requires a green earlier verdict on the
+same pull request and head. It can add evidence from released lanes without hiding an earlier failure.
+Product CI runs its registered tooling fixtures on a full or tooling selection.
 
 Every workflow job has a time limit, so a hung step stops long before the six hour default. The
 jobs on the release path, in `ci.yml`, `cross-platform-gpu.yml` and `gpu-hosted-bench.yml`, take

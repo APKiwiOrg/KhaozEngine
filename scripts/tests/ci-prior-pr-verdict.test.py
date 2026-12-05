@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Exercise the prior verdict lookup with owned GitHub API responses."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / 'scripts/ci-prior-pr-verdict.py'
+HEAD = 'a' * 40
+OTHER_HEAD = 'b' * 40
+REPO = 'APKiwiOrg/KhaozEngine'
+WORKFLOW = '.github/workflows/product-ci.yml'
+CURRENT = 999
+PR = 2089
+
+
+def run(run_id, *, day=1, number=PR, head=HEAD, status='completed', attempt=1):
+    return dict(id=run_id, path=WORKFLOW, event='pull_request', run_attempt=attempt,
+                created_at=f'2026-12-{day:02d}T00:00:00Z', head_sha=head, status=status,
+                pull_requests=[dict(number=number)])
+
+
+def verdict(run_id, conclusion, *, attempt=1):
+    return dict(id=run_id + 100, name='CI passed', run_id=run_id, run_attempt=attempt,
+                head_sha=HEAD, status='completed', conclusion=conclusion)
+
+
+class PriorVerdictTests(unittest.TestCase):
+    def lookup(self, runs, jobs, *, unavailable=None):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            fake = home / 'gh'
+            fake.write_text('''#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import sys
+
+endpoint = sys.argv[-1].split('?', 1)[0]
+fixture = json.loads(Path(os.environ['FIXTURE']).read_text())
+if endpoint not in fixture:
+    sys.exit(1)
+print(json.dumps(fixture[endpoint]))
+''')
+            fake.chmod(0o755)
+            prefix = f'repos/{REPO}/actions'
+            stages = {f'{prefix}/workflows/product-ci.yml/runs': [dict(total_count=len(runs), workflow_runs=runs)]}
+            for (run_id, attempt), entries in jobs.items():
+                stages[f'{prefix}/runs/{run_id}/attempts/{attempt}/jobs'] = [dict(total_count=len(entries), jobs=entries)]
+            if unavailable:
+                del stages[f'{prefix}/{unavailable}']
+            fixture = home / 'fixture.json'
+            fixture.write_text(json.dumps(stages))
+            env = dict(os.environ, PATH=f'{home}{os.pathsep}{os.environ["PATH"]}', FIXTURE=str(fixture),
+                       GITHUB_REPOSITORY=REPO)
+            return subprocess.run([sys.executable, '-B', str(SCRIPT), str(PR), HEAD, str(CURRENT)],
+                                  cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+
+    def test_same_pr_same_head_completed_verdict_passes(self):
+        result = self.lookup([run(10)], {(10, 1): [verdict(10, 'success')]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f'https://github.com/{REPO}/actions/runs/10', result.stdout)
+
+    def test_missing_verdict_is_a_refusal(self):
+        for runs, jobs in (([], {}), ([run(10, status='in_progress')], {}),
+                           ([run(CURRENT)], {}), ([run(10)], {(10, 1): []})):
+            with self.subTest(runs=runs):
+                self.assertEqual(self.lookup(runs, jobs).returncode, 1)
+
+    def test_newer_non_success_cannot_be_masked_by_an_older_pass(self):
+        runs = [run(10), run(11, day=2, attempt=2)]
+        for conclusion in ('failure', 'cancelled', 'skipped'):
+            with self.subTest(conclusion=conclusion):
+                jobs = {(10, 1): [verdict(10, 'success')], (11, 2): [verdict(11, conclusion, attempt=2)]}
+                self.assertEqual(self.lookup(runs, jobs).returncode, 2)
+
+    def test_uses_the_newest_finished_carried_verdict(self):
+        runs = [run(10), run(11, day=2), run(12, day=3, status='in_progress')]
+        jobs = {(10, 1): [verdict(10, 'failure')], (11, 1): [verdict(11, 'success')]}
+        result = self.lookup(runs, jobs)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f'https://github.com/{REPO}/actions/runs/11', result.stdout)
+
+    def test_ignores_other_prs_and_heads(self):
+        runs = [run(10), run(11, day=2, number=PR + 1), run(12, day=3, head=OTHER_HEAD)]
+        result = self.lookup(runs, {(10, 1): [verdict(10, 'success')]})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_api_failure_refuses_even_with_an_older_pass(self):
+        runs = [run(10), run(11, day=2)]
+        jobs = {(10, 1): [verdict(10, 'success')], (11, 1): [verdict(11, 'failure')]}
+        for endpoint in ('workflows/product-ci.yml/runs', 'runs/11/attempts/1/jobs'):
+            with self.subTest(endpoint=endpoint):
+                self.assertEqual(self.lookup(runs, jobs, unavailable=endpoint).returncode, 3)
+
+
+if __name__ == '__main__':
+    unittest.main()

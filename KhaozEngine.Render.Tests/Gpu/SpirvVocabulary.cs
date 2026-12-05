@@ -7,10 +7,14 @@ internal enum SpirvOpcode : uint
     Undef = 1,
     MemberName = 6,
     Line = 8,
+    Extension = 10,
     ExtInstImport = 11,
     ExtInst = 12,
+    MemoryModel = 14,
     EntryPoint = 15,
+    ExecutionMode = 16,
     Capability = 17,
+    TypeVoid = 19,
     TypeBool = 20,
     TypeInt = 21,
     TypeFloat = 22,
@@ -20,6 +24,7 @@ internal enum SpirvOpcode : uint
     TypeRuntimeArray = 29,
     TypeStruct = 30,
     TypePointer = 32,
+    TypeFunction = 33,
     ConstantTrue = 41,
     ConstantFalse = 42,
     Constant = 43,
@@ -37,9 +42,12 @@ internal enum SpirvOpcode : uint
     ImageTexelPointer = 60,
     Load = 61,
     Store = 62,
+    CopyMemory = 63,
+    CopyMemorySized = 64,
     AccessChain = 65,
     InBoundsAccessChain = 66,
     PtrAccessChain = 67,
+    ArrayLength = 68,
     InBoundsPtrAccessChain = 70,
     Decorate = 71,
     MemberDecorate = 72,
@@ -98,6 +106,10 @@ internal enum SpirvOpcode : uint
     BitCount = 205,
     DPdx = 207,
     FwidthCoarse = 215,
+    AtomicLoad = 227,
+    AtomicStore = 228,
+    AtomicExchange = 229,
+    AtomicXor = 242,
     Phi = 245,
     LoopMerge = 246,
     SelectionMerge = 247,
@@ -131,6 +143,8 @@ internal enum SpirvBuiltIn : uint
 
 internal enum SpirvCapability : uint
 {
+    Shader = 1,
+    ImageQuery = 50,
     DrawParameters = 4427,
 }
 
@@ -153,6 +167,7 @@ internal enum SpirvDecoration : uint
 internal enum SpirvExecutionModel : uint
 {
     Vertex = 0,
+    Fragment = 4,
 }
 
 internal enum SpirvStorageClass : uint

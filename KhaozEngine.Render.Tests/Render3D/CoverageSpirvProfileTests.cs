@@ -30,12 +30,14 @@ public sealed class CoverageSpirvProfileTests
     }
 
     [Theory]
-    [InlineData(48, 1)]
-    [InlineData(96, 2)]
-    public void Profile_counts_executed_helpers_and_loop_iterations_without_inclusive_double_counting(int extent, int groups)
+    [InlineData(48, 1, "landing12Readers.coverage-profile", "extent-48")]
+    [InlineData(96, 2, "landing12Readers.coverage-profile", "extent-96")]
+    public void Profile_counts_executed_helpers_and_loop_iterations_without_inclusive_double_counting(
+        int extent, int groups, string expectedId, string expectedVariant)
     {
         var program = GpuShaderBundle.FromAssembly(typeof(CoverageSpirvProfileTests).Assembly)
             .GetCompute("landing12Readers.coverage-profile", "extent-" + extent.ToString(CultureInfo.InvariantCulture));
+        Assert.Equal((expectedId, expectedVariant), (program.Id, program.Variant));
         uint[] result = new uint[extent];
         var executor = new CoverageSpirvExecutor(program.Compute.Spirv.ToArray(), new[] { result });
         executor.RunGroups(groups);

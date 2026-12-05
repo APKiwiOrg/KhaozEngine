@@ -52,9 +52,9 @@ namespace KhaozEngine.Tests.Gpu
 
         [Theory]
         [MemberData(nameof(ShippedShaderBundles.ComputeCases), MemberType = typeof(ShippedShaderBundles))]
-        [InlineData("KhaozEngine.Render.Tests", "landing12-compute.reduce", "")]
-        [InlineData("KhaozEngine.Render.Tests", "landing12-compute.image-write", "")]
-        [InlineData("KhaozEngine.Render.Tests", "landing12-compute.fft-stage", "")]
+        [InlineData("KhaozEngine.Render.Tests", "landing12Compute.reduce", "")]
+        [InlineData("KhaozEngine.Render.Tests", "landing12Compute.image-write", "")]
+        [InlineData("KhaozEngine.Render.Tests", "landing12Compute.fft-stage", "")]
         public void EveryBundledComputeVariant_SurvivesFxc(string assembly, string id, string variant)
         {
             if (!KhaozEngineD3D11.IsPlatformSupported) return;
@@ -90,10 +90,10 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!KhaozEngineD3D11.IsPlatformSupported) return;
 
-            var defaultCompute = Fixtures.GetCompute("landing12-compute.scalar-default");
-            var preciseCompute = Fixtures.GetCompute("landing12-compute.scalar-precise");
-            var defaultGraphics = Fixtures.Get("landing12-compute.vertex-default");
-            var preciseGraphics = Fixtures.Get("landing12-compute.vertex-precise");
+            var defaultCompute = Fixtures.GetCompute("landing12Compute.scalar-default");
+            var preciseCompute = Fixtures.GetCompute("landing12Compute.scalar-precise");
+            var defaultGraphics = Fixtures.Get("landing12Compute.vertex-default");
+            var preciseGraphics = Fixtures.Get("landing12Compute.vertex-precise");
             Assert.Equal((false, true, false, true),
                 (defaultCompute.PreciseMath, preciseCompute.PreciseMath, defaultGraphics.VertexPreciseMath,
                     preciseGraphics.VertexPreciseMath));
@@ -133,14 +133,14 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void HlslThatFxcRejects_FailsTheLeg()
         {
-            const string label = "oversized workgroup";
             var control = Fixtures.GetCompute("landing12Readers.workgroup");
             Assert.Equal((1024u, 1u, 1u),
                 (control.ThreadGroupSizeX, control.ThreadGroupSizeY, control.ThreadGroupSizeZ));
             string hlsl = Regex.Replace(control.Compute.Hlsl, @"(\[numthreads\(1024,\s*)1(,\s*1\)\])", "${1}2$2");
             Assert.NotEqual(control.Compute.Hlsl, hlsl);
             var stage = new GpuShaderStageCode(control.Compute.EntryPoint, control.Compute.Spirv, control.Compute.Msl, hlsl);
-            var mutated = new GpuComputeProgram(label, "", stage, control.Bindings, 1024, 2, 1);
+            var mutated = new GpuComputeProgram(control.Id, control.Variant, stage, control.Bindings,
+                control.ThreadGroupSizeX, control.ThreadGroupSizeY, control.ThreadGroupSizeZ, control.PreciseMath);
             if (KhaozEngineD3D11.IsPlatformSupported)
                 VerifyOversizedWorkgroupRefusal(control, mutated);
         }

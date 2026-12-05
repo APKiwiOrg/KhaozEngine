@@ -125,28 +125,31 @@ public sealed class CoverageSpirvInstructionTests
     }
 
     [Theory]
-    [InlineData(182u, 0x7fc00000u, 0x3f800000u, 0u)]
-    [InlineData(183u, 0x7fc00000u, 0x3f800000u, 1u)]
-    [InlineData(182u, 0x3f800000u, 0x40000000u, 1u)]
-    [InlineData(183u, 0x3f800000u, 0x3f800000u, 0u)]
-    public void Floating_not_equal_respects_ordered_and_unordered_NaN(uint opcode, uint a, uint b, uint expected)
-        => Assert.Equal(expected, Execute(opcode, a, b, floating: true));
+    [InlineData(182u, 0x7fc00000u, 0x3f800000u, 0u, "landing12Readers.coverage-instructions", "float")]
+    [InlineData(183u, 0x7fc00000u, 0x3f800000u, 1u, "landing12Readers.coverage-instructions", "float")]
+    [InlineData(182u, 0x3f800000u, 0x40000000u, 1u, "landing12Readers.coverage-instructions", "float")]
+    [InlineData(183u, 0x3f800000u, 0x3f800000u, 0u, "landing12Readers.coverage-instructions", "float")]
+    public void Floating_not_equal_respects_ordered_and_unordered_NaN(
+        uint opcode, uint a, uint b, uint expected, string expectedId, string expectedVariant)
+        => Assert.Equal(expected, Execute(opcode, a, b, floating: true, expectedId, expectedVariant));
 
     [Theory]
-    [InlineData(138u, -5, 3, -2)]
-    [InlineData(139u, -5, 3, 1)]
-    [InlineData(138u, 5, -3, 2)]
-    [InlineData(139u, 5, -3, -1)]
-    [InlineData(139u, -5, -3, -2)]
-    public void Signed_remainder_and_modulo_keep_their_distinct_sign_rules(uint opcode, int a, int b, int expected)
-        => Assert.Equal(unchecked((uint)expected), Execute(opcode, unchecked((uint)a), unchecked((uint)b), floating: false));
+    [InlineData(138u, -5, 3, -2, "landing12Readers.coverage-instructions", "integer")]
+    [InlineData(139u, -5, 3, 1, "landing12Readers.coverage-instructions", "integer")]
+    [InlineData(138u, 5, -3, 2, "landing12Readers.coverage-instructions", "integer")]
+    [InlineData(139u, 5, -3, -1, "landing12Readers.coverage-instructions", "integer")]
+    [InlineData(139u, -5, -3, -2, "landing12Readers.coverage-instructions", "integer")]
+    public void Signed_remainder_and_modulo_keep_their_distinct_sign_rules(
+        uint opcode, int a, int b, int expected, string expectedId, string expectedVariant)
+        => Assert.Equal(unchecked((uint)expected),
+            Execute(opcode, unchecked((uint)a), unchecked((uint)b), floating: false, expectedId, expectedVariant));
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Native_vector_instructions_execute_and_unknown_extended_instructions_refuse(bool unsupported)
     {
-        byte[] module = InstructionFixture("vector");
+        byte[] module = InstructionFixture("vector").Compute.Spirv.ToArray();
         Span<uint> words = MemoryMarshal.Cast<byte, uint>(module.AsSpan());
         int crosses = 0;
         for (int at = 5; at < words.Length; at += (int)(words[at] >> 16))
@@ -165,9 +168,11 @@ public sealed class CoverageSpirvInstructionTests
         }
     }
 
-    static uint Execute(uint opcode, uint a, uint b, bool floating)
+    static uint Execute(uint opcode, uint a, uint b, bool floating, string expectedId, string expectedVariant)
     {
-        byte[] module = InstructionFixture(floating ? "float" : "integer");
+        var program = InstructionFixture(floating ? "float" : "integer");
+        Assert.Equal((expectedId, expectedVariant), (program.Id, program.Variant));
+        byte[] module = program.Compute.Spirv.ToArray();
         Span<uint> words = MemoryMarshal.Cast<byte, uint>(module.AsSpan());
         int changed = 0;
         for (int at = 5; at < words.Length; at += (int)(words[at] >> 16))
@@ -182,7 +187,7 @@ public sealed class CoverageSpirvInstructionTests
         return result[0];
     }
 
-    static byte[] InstructionFixture(string variant)
+    static GpuComputeProgram InstructionFixture(string variant)
         => GpuShaderBundle.FromAssembly(typeof(CoverageSpirvInstructionTests).Assembly)
-            .GetCompute("landing12Readers.coverage-instructions", variant).Compute.Spirv.ToArray();
+            .GetCompute("landing12Readers.coverage-instructions", variant);
 }

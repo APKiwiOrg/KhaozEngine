@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
@@ -159,6 +161,43 @@ void main() { o = texture(sampler2D(A, S), vec2(0.5)); }";
                 Assert.True(table.TryGetIndex(0, binding, MetalShaderStage.Fragment, out var slot));
                 Assert.Equal(metalSlots[binding], slot.Index);
             }
+
+            AssertEmittedArguments(program.Vertex, "vertex", []);
+            AssertEmittedArguments(program.Fragment, "fragment", ExpectedFragmentArguments(variant));
+        }
+
+        [Fact]
+        public void EmittedMetalArgumentCheckCatchesAResourceInTheWrongSlot()
+        {
+            const string variant = "dead-stripped";
+            var bundle = GpuShaderBundle.FromAssembly(typeof(MslBindingOrderGuardTests).Assembly);
+            var fragment = bundle.Get("landing12Readers.metal-layout", variant).Fragment;
+            var expected = ExpectedFragmentArguments(variant);
+            AssertEmittedArguments(fragment, "fragment", expected);
+
+            string msl = fragment.Msl.Replace("[[texture(2)]]", "[[texture(1)]]", StringComparison.Ordinal);
+            Assert.NotEqual(fragment.Msl, msl);
+            var wrongSlot = new GpuShaderStageCode(fragment.EntryPoint, fragment.Spirv, msl, fragment.Hlsl);
+            Assert.Throws<Xunit.Sdk.EqualException>(() => AssertEmittedArguments(wrongSlot, "fragment", expected));
+        }
+
+        static EmittedArgument[] ExpectedFragmentArguments(string variant) => variant switch
+        {
+            "dead-stripped" => [new("texture", 0, "A"), new("texture", 2, "B"), new("sampler", 0, "S")],
+            "storage" => [new("buffer", 0, "Values"), new("texture", 0, "T"), new("sampler", 0, "S")],
+            "resource-free-vertex" => [new("texture", 0, "T"), new("sampler", 0, "S"), new("buffer", 0, "Block")],
+            _ => throw new ArgumentOutOfRangeException(nameof(variant), variant, "Unknown Metal layout fixture."),
+        };
+
+        static void AssertEmittedArguments(GpuShaderStageCode stage, string keyword, EmittedArgument[] expected)
+        {
+            var entry = Regex.Match(stage.Msl,
+                $@"(?m)^[ \t]*(?:\[\[\s*{keyword}\s*\]\]|{keyword})\s+\w+\s+{Regex.Escape(stage.EntryPoint)}\s*\(");
+            Assert.True(entry.Success);
+            var emitted = MslEntryPointArguments.Parse(stage.Msl, entry.Value)
+                .Select(argument => argument with { Name = Regex.Replace(argument.Name, @"_\d+$", "") });
+            Assert.Equal(expected.OrderBy(argument => argument.Name, StringComparer.Ordinal),
+                emitted.OrderBy(argument => argument.Name, StringComparer.Ordinal));
         }
 
         /// <summary>

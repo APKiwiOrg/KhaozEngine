@@ -10,8 +10,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 internal sealed class SpirvStageLayout
 {
-    readonly record struct Instruction(SpirvOpcode Opcode, uint[] Operands);
-    readonly List<Instruction> _code = [];
+    readonly List<SpirvInstruction> _code = [];
     readonly IReadOnlyDictionary<uint, SpirvResourceDecoration> _resources;
 
     internal SpirvStageLayout(ReadOnlySpan<byte> spirv)
@@ -48,24 +47,7 @@ internal sealed class SpirvStageLayout
             })).Order().ToArray();
     }
 
-    HashSet<uint> ActiveVariables()
-    {
-        var used = new HashSet<uint>();
-        foreach (var (opcode, operands) in _code)
-        {
-            switch (opcode)
-            {
-                case SpirvOpcode.Load or SpirvOpcode.AccessChain or SpirvOpcode.InBoundsAccessChain
-                    or SpirvOpcode.PtrAccessChain or SpirvOpcode.InBoundsPtrAccessChain or SpirvOpcode.CopyObject:
-                    used.Add(operands[2]);
-                    break;
-                case SpirvOpcode.FunctionCall:
-                    used.UnionWith(operands[3..]);
-                    break;
-            }
-        }
-        return used;
-    }
+    HashSet<uint> ActiveVariables() => SpirvInterfaceUses.Read(_code);
 
     internal uint[] MemberTypes(uint block) => Type(SpirvOpcode.TypeStruct, block)[1..];
 

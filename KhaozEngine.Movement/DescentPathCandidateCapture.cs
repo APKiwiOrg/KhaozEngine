@@ -6,7 +6,7 @@ using KhaozEngine.Physics;
 
 namespace KhaozEngine.Movement;
 
-/// <summary>Captures transient authored path evidence under the represented ray's lease.</summary>
+/// <summary>Binds a mixed capture's raw fan to the canonical authored face, with transient path evidence under the ray's lease.</summary>
 internal sealed class DescentPathCandidateCapture(IPhysicsStaticEvidence provider, IPhysicsQueryLease lease,
     OrdinaryMovementRegistration registration, IMovementAnalyticSupportSource source,
     Vector3 captureMinimum, Vector3 captureMaximum, int maximumFeatures, Func<int, PhysicsEvidenceFace> addressAt)
@@ -14,35 +14,57 @@ internal sealed class DescentPathCandidateCapture(IPhysicsStaticEvidence provide
     int _remaining = maximumFeatures;
     readonly List<int> _endpointFan = [];
 
-    internal (MovementSurfaceFeatureKey Key, PhysicsEvidenceFace Address) Select(DescentFace[] faces, DescentAuthoredFace[] authored,
-        List<int> incident, Vector2 axis, DescentFaceIndex index, double maximumDrift)
+    internal (int Witness, MovementSurfaceFeatureKey Key, PhysicsEvidenceFace Address) Select(DescentFace[] faces,
+        DescentAuthoredFace[] authored, List<int> incident, int selected, Vector2 axis, DescentFaceIndex index, double maximumAudit)
     {
         var at = new DescentPoint(axis.X, axis.Y);
-        if (!DescentIncidentFan.IsCertified(faces, incident, source, at, null) ||
-            source.Describe(axis, out var named) != MovementAvailability.Known || !DescentAuthoredFace.Supports(named))
+        if (!IsOneSurface(faces, incident) || source.Describe(axis, out var named) != MovementAvailability.Known ||
+            !DescentAuthoredFace.Supports(named) || faces[incident[0]].CanonicalOwner != named.Owner)
             throw Ambiguous();
         var namedPoints = DescentAnalyticIdentity.AuthoredPoints(named);
         if (!DescentGeometry.Contains(namedPoints, axis.X, axis.Y)) throw Ambiguous();
         var height = DescentGeometry.Height(namedPoints, at);
-
-        if (Inside(at.X, lease.Origin.X, captureMinimum.X, captureMaximum.X) &&
+        bool retainedIsComplete = Inside(at.X, lease.Origin.X, captureMinimum.X, captureMaximum.X) &&
             Inside(height, lease.Origin.Y, captureMinimum.Y, captureMaximum.Y) &&
-            Inside(at.Z, lease.Origin.Z, captureMinimum.Z, captureMaximum.Z))
+            Inside(at.Z, lease.Origin.Z, captureMinimum.Z, captureMaximum.Z);
+
+        // Independently packed leaves can overlap or part at the ray, so each physical candidate proves its own authored path.
+        int witness = -1, retainedCanonical = -1;
+        PhysicsEvidenceFace canonical = default;
+        foreach (int member in incident)
         {
-            foreach (int witness in incident)
+            if (!authored[member].SupportsPath) continue;
+            PhysicsEvidenceFace reached;
+            var points = authored[member].Points;
+            if (retainedIsComplete && DescentGeometry.Contains(points, axis.X, axis.Y) &&
+                DescentGeometry.Height(points, at).Equals(height))
             {
-                if (!authored[witness].SupportsPath || faces[witness].CanonicalOwner != named.Owner) continue;
-                var points = authored[witness].Points;
-                if (!DescentGeometry.Contains(points, axis.X, axis.Y) || !DescentGeometry.Height(points, at).Equals(height)) continue;
-                int canonical = DescentIncidentFan.SelectEndpoint(faces, index, authored, source, axis, named, height, _endpointFan, maximumDrift);
-                return (named.Key, addressAt(canonical));
+                if (retainedCanonical < 0)
+                    retainedCanonical = DescentAuthoredFan.SelectEndpoint(authored, index, source, axis, named, height,
+                        _endpointFan, maximumAudit);
+                reached = addressAt(retainedCanonical);
             }
+            else if (ConnectedFace(addressAt(member), faces[member], authored[member], axis, named, height) is { } connected)
+                reached = connected;
+            else throw Ambiguous();
+            if (witness >= 0 && !SameAddress(canonical, reached)) throw Ambiguous();
+            canonical = reached;
+            if (witness < 0 || member == selected) witness = member;
         }
-        foreach (int witness in incident)
-            if (authored[witness].SupportsPath && faces[witness].CanonicalOwner == named.Owner &&
-                ConnectedFace(addressAt(witness), faces[witness], authored[witness], axis, named, height) is { } canonical)
-                return (named.Key, canonical);
-        throw Ambiguous();
+        if (witness < 0) throw Ambiguous();
+        return (witness, named.Key, canonical);
+    }
+
+    static bool IsOneSurface(DescentFace[] faces, List<int> fan)
+    {
+        for (int i = 0; i < fan.Count; i++)
+        {
+            var face = faces[fan[i]];
+            if (!face.Analytic || face.CanonicalOwner != faces[fan[0]].CanonicalOwner) return false;
+            for (int j = 0; j < i; j++)
+                if (faces[fan[j]].Key == face.Key) return false;
+        }
+        return fan.Count != 0;
     }
 
     static bool Inside(DescentNumber world, float origin, float minimum, float maximum)
@@ -51,13 +73,11 @@ internal sealed class DescentPathCandidateCapture(IPhysicsStaticEvidence provide
         return new DescentNumber(minimum) <= local && local <= new DescentNumber(maximum);
     }
 
-    PhysicsEvidenceFace? ConnectedFace(PhysicsEvidenceFace address, DescentFace witness, DescentAuthoredFace witnessSource,
+    PhysicsEvidenceFace? ConnectedFace(PhysicsEvidenceFace address, DescentFace witness, DescentAuthoredFace witnessAuthored,
         Vector2 axis, MovementSurfaceFeature named, DescentNumber endpointHeight)
     {
         var at = new DescentPoint(axis.X, axis.Y);
-        var start = at;
-        if (witness.AuthoredDriftMetres > 0 &&
-            !DescentAuthoredPath.TryMap(witness.Points, witnessSource.Points, at, witness.AuthoredDriftMetres, out start))
+        if (!DescentAuthoredPath.TryMap(witness.Points, witnessAuthored.Points, at, witness.AuthoredDriftMetres, out var start))
             return null;
 
         // Every mapped point is within the witness audit in XZ. Intermediate slopes have no vertical drift bound.
@@ -65,7 +85,6 @@ internal sealed class DescentPathCandidateCapture(IPhysicsStaticEvidence provide
         float reach = witness.AuthoredDriftMetres;
         var minimum = new Vector3(Lower(axis.X, origin.X, reach), -float.MaxValue, Lower(axis.Y, origin.Z, reach));
         var maximum = new Vector3(-Lower(-axis.X, -origin.X, reach), float.MaxValue, -Lower(-axis.Y, -origin.Z, reach));
-        var faces = new List<DescentFace>();
         var authored = new List<DescentAuthoredFace>();
         var addresses = new List<PhysicsEvidenceFace>();
         int seed = -1;
@@ -73,10 +92,9 @@ internal sealed class DescentPathCandidateCapture(IPhysicsStaticEvidence provide
         var status = provider.CaptureStaticEvidence(lease, minimum, maximum, _remaining, Visit);
         PhysicsNavDescentCapture.RequireComplete(status);
         if (seed < 0) return null;
-        var rows = faces.ToArray();
-        var points = authored.ToArray();
-        int canonical = DescentIncidentFan.SelectEndpoint(rows, null, points, source, axis, named, endpointHeight, _endpointFan);
-        return DescentAuthoredPath.Reaches(rows, points, source, start, at, seed, canonical) ? addresses[canonical] : null;
+        var rows = authored.ToArray();
+        int canonical = DescentAuthoredFan.SelectEndpoint(rows, null, source, axis, named, endpointHeight, _endpointFan);
+        return DescentAuthoredPath.Reaches(rows, source, start, at, seed, canonical) ? addresses[canonical] : null;
 
         bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> vertices)
         {
@@ -86,20 +104,28 @@ internal sealed class DescentPathCandidateCapture(IPhysicsStaticEvidence provide
             if (registration.BindCapturedFeature(lease, face.Static, face.Feature, out var owner, out _) != MovementAvailability.Known)
                 throw IdentityUnavailable();
             var represented = PhysicsNavDescentCapture.WorldPoints(face.Kind, vertices, origin);
-            if (!DescentAnalyticIdentity.TryAuthenticate(source, owner, face.Feature, represented, face.AuthoredDriftMetres,
-                out var feature, out int permutation)) throw IdentityUnavailable();
+            if (!DescentAnalyticIdentity.TryResolve(source, owner, face.Feature, represented, face.AuthoredDriftMetres,
+                out var resolved)) throw IdentityUnavailable();
             if (SameAddress(face, address))
             {
-                if (seed >= 0 || feature.Key != witness.Key || feature.Owner != witness.CanonicalOwner ||
-                    !witnessSource.Matches(feature) || !witness.Points.SequenceEqual(represented)) throw IdentityUnavailable();
-                seed = faces.Count;
+                if (seed >= 0 || !IsSameTriangle(witness.Points, witnessAuthored, represented, resolved))
+                    throw IdentityUnavailable();
+                seed = authored.Count;
             }
             addresses.Add(face);
-            faces.Add(new(feature.Key, owner, true, face.Kind, represented, default, 0, 0, feature.Owner)
-                { AuthoredDriftMetres = face.AuthoredDriftMetres });
-            authored.Add(new(feature, permutation));
+            authored.Add(resolved);
             return true;
         }
+    }
+
+    // Static evidence fixes a triangle's coordinates and winding, never its starting vertex.
+    static bool IsSameTriangle(ReadOnlySpan<PhysicsEvidencePoint> retained, DescentAuthoredFace retainedAuthored,
+        ReadOnlySpan<PhysicsEvidencePoint> again, DescentAuthoredFace againAuthored)
+    {
+        for (int rotation = 0; rotation < 3; rotation++)
+            if (DescentGeometry.SameFromVertex(retained, again, rotation) &&
+                retainedAuthored.IsSameFeature(againAuthored, rotation)) return true;
+        return false;
     }
 
     internal static bool SameAddress(PhysicsEvidenceFace first, PhysicsEvidenceFace second) =>

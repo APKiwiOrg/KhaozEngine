@@ -27,7 +27,7 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
     internal ContactTerrainDistortedScene(MovementSurfaceFeature[] authored, Vector3[] represented, float drift,
         bool joined = true, bool authoritative = false, bool originalInterfaceOnly = false, Func<int, int, bool>? adjacency = null,
         float[]? leafDrifts = null, float? unlistedHeight = null,
-        Func<Vector2, MovementSurfaceFeature, MovementSurfaceFeature>? describe = null)
+        Func<Vector2, MovementSurfaceFeature, MovementSurfaceFeature>? describe = null, string? reread = null)
     {
         _authored = authored;
         _describe = describe;
@@ -38,6 +38,7 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
             new(new(-8, -8, -8), new(8, 8, 8), -8, 8))
             .WithAnalyticSupport(originalInterfaceOnly ? new OriginalSource(this) : this);
         Dictionary<StaticHandle, float>? audits = null;
+        StaticHandle firstLeaf = default;
         if (leafDrifts is null)
         {
             var mesh = new TriangleMeshShape(represented, Enumerable.Range(0, represented.Length).ToArray());
@@ -55,6 +56,7 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
                 builder.Add(handle, 0, 0, owner, new(-2), new(2)).Exclude(handle);
                 _leafParts.Add(owner, i);
                 audits.Add(handle, leafDrifts[i]);
+                if (i == 0) firstLeaf = handle;
             }
         }
         if (unlistedHeight is { } y)
@@ -66,7 +68,7 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
         OrdinaryMovementRegistration registration;
         using (var lease = ((IPhysicsQueryLeaseSource)_world).AcquireQueryReadLease()) registration = builder.Build(lease);
         _context = new(_height, _normal, _world, null, null, null, null, registration, null);
-        _evidence = new DriftEvidence((IPhysicsStaticEvidence)_world, drift, audits);
+        _evidence = new DriftEvidence((IPhysicsStaticEvidence)_world, drift, audits, firstLeaf, reread);
     }
 
     internal static MovementSurfaceFeature Feature(int part, Vector3 a, Vector3 b, Vector3 c) =>
@@ -144,13 +146,17 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
             source.AreAdjacent(first, second);
     }
 
-    private sealed class DriftEvidence(IPhysicsStaticEvidence source, float drift, Dictionary<StaticHandle, float>? leafDrifts) : IPhysicsStaticEvidence
+    private sealed class DriftEvidence(IPhysicsStaticEvidence source, float drift, Dictionary<StaticHandle, float>? leafDrifts,
+        StaticHandle firstLeaf, string? reread) : IPhysicsStaticEvidence
     {
+        int _captures;
+
         public PhysicsEvidenceStatus CaptureStaticEvidence(IPhysicsQueryLease lease, Vector3 minimum, Vector3 maximum,
             int maximumFeatures, PhysicsEvidenceVisitor visitor)
         {
             if (leafDrifts is null)
                 return source.CaptureStaticEvidence(lease, minimum, maximum, maximumFeatures, Visit);
+            bool again = ++_captures > 1 && reread is not null;
             var margin = new Vector3(leafDrifts.Values.Max());
             int admitted = 0;
             return source.CaptureStaticEvidence(lease, minimum - margin, maximum + margin, int.MaxValue, Admit);
@@ -162,7 +168,18 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
                 if (points.Max(p => p.X) < (double)minimum.X - audit || points.Min(p => p.X) > (double)maximum.X + audit ||
                     points.Max(p => p.Z) < (double)minimum.Z - audit || points.Min(p => p.Z) > (double)maximum.Z + audit)
                     return true;
-                return ++admitted <= maximumFeatures && visitor(face with { AuthoredDriftMetres = audit }, vertices);
+                var row = face with { AuthoredDriftMetres = audit };
+                if (!again || face.Static != firstLeaf) return ++admitted <= maximumFeatures && visitor(row, vertices);
+                PhysicsEvidencePoint[] changed = reread switch
+                {
+                    "rotated-once" => [points[1], points[2], points[0]],
+                    "rotated-twice" => [points[2], points[0], points[1]],
+                    "reversed" => [points[2], points[1], points[0]],
+                    "moved" => [points[0] with { X = points[0].X - audit / 4 }, points[1], points[2]],
+                    _ => points,
+                };
+                if (++admitted > maximumFeatures || !visitor(row, changed)) return false;
+                return reread != "duplicated" || ++admitted <= maximumFeatures && visitor(row, changed);
             }
 
             bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> vertices) =>

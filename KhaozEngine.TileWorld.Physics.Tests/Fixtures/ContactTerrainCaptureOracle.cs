@@ -48,21 +48,28 @@ internal static class ContactTerrainCaptureOracle
             return true;
         }
         var faces = new DescentFace[observed.Count];
-        bool drifted = false;
+        bool drifted = observed.Any(o => o.Analytic && o.Address.AuthoredDriftMetres > 0);
         var owners = observed.GroupBy(o => o.Static).ToDictionary(g => g.Key, g => Digest(g));
         for (int i = 0; i < faces.Length; i++)
         {
             var input = observed[i];
             MovementSurfaceFeatureKey key;
             MovementSupportKey canonicalOwner = input.Owner;
-            if (input.Analytic)
+            if (input.Analytic && drifted)
             {
-                if (!DescentAnalyticIdentity.TryAuthenticate(source, input.Owner, input.Address.Feature,
-                    input.Points, input.Address.AuthoredDriftMetres, out var feature, out _))
+                if (!DescentAnalyticIdentity.TryResolve(source, input.Owner, input.Address.Feature,
+                    input.Points, input.Address.AuthoredDriftMetres, out var resolved))
+                    throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
+                key = resolved.Key;
+                canonicalOwner = resolved.Owner;
+            }
+            else if (input.Analytic)
+            {
+                if (input.Address.AuthoredDriftMetres != 0 ||
+                    !DescentAnalyticIdentity.TryDescribeExact(source, input.Points, out var feature))
                     throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
                 key = feature.Key;
                 canonicalOwner = feature.Owner;
-                drifted |= input.Address.AuthoredDriftMetres > 0;
             }
             else key = new("installed/" + registration.CaptureProvenance + "/" + input.Owner.LocalId + "/" + owners[input.Static],
                 input.Address.Leaf, input.Address.Feature);

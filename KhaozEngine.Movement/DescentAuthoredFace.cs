@@ -5,19 +5,22 @@ using KhaozEngine.Physics;
 
 namespace KhaozEngine.Movement;
 
-/// <summary>Authenticated source geometry and support eligibility for a drifted capture.</summary>
+/// <summary>The authenticated authored feature of one installed analytic triangle, with its vertices in represented order.</summary>
 internal readonly struct DescentAuthoredFace
 {
     readonly PhysicsEvidencePoint[] _points;
     readonly Vector3 _normal;
+    internal MovementSurfaceFeatureKey Key { get; }
+    internal MovementSupportKey Owner { get; }
     internal ReadOnlySpan<PhysicsEvidencePoint> Points => _points;
     internal bool SupportsPath { get; }
 
     internal DescentAuthoredFace(MovementSurfaceFeature feature, int correspondence)
     {
-        _points = correspondence == 0 ? DescentAnalyticIdentity.AuthoredPoints(feature) :
-            DescentAnalyticIdentity.CorrespondingPoints(feature, correspondence);
+        _points = DescentAnalyticIdentity.CorrespondingPoints(feature, correspondence);
         _normal = feature.Normal;
+        Key = feature.Key;
+        Owner = feature.Owner;
         SupportsPath = Supports(feature);
     }
 
@@ -27,4 +30,8 @@ internal readonly struct DescentAuthoredFace
 
     internal bool Matches(MovementSurfaceFeature feature) =>
         _normal == feature.Normal && DescentAnalyticIdentity.MatchesExactly(Points, feature);
+
+    internal bool IsSameFeature(DescentAuthoredFace other, int rotation) =>
+        Key == other.Key && Owner == other.Owner && _normal == other._normal &&
+        DescentGeometry.SameFromVertex(_points, other._points, rotation);
 }

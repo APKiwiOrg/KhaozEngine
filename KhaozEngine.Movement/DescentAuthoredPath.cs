@@ -10,18 +10,16 @@ internal static class DescentAuthoredPath
 {
     private readonly record struct PathFace(int Index, DescentNumber Start, DescentNumber End);
 
-    internal static bool Reaches(DescentFace[] faces, DescentAuthoredFace[] authored, IMovementAnalyticSupportSource source,
+    internal static bool Reaches(DescentAuthoredFace[] authored, IMovementAnalyticSupportSource source,
         DescentPoint start, DescentPoint axis, int witness, int canonical)
     {
-        var origin = faces[witness];
-
+        var owner = authored[witness].Owner;
         var intervals = new List<PathFace>();
         var times = new List<DescentNumber>();
         int seed = -1;
-        for (int index = 0; index < faces.Length; index++)
+        for (int index = 0; index < authored.Length; index++)
         {
-            var face = faces[index];
-            if (!authored[index].SupportsPath || face.CanonicalOwner != origin.CanonicalOwner ||
+            if (!authored[index].SupportsPath || authored[index].Owner != owner ||
                 !TryClip(authored[index].Points, start, axis, out var enter, out var exit)) continue;
             if (index == witness) seed = intervals.Count;
             intervals.Add(new(index, enter, exit));
@@ -60,11 +58,12 @@ internal static class DescentAuthoredPath
                 reached[i] = present;
                 if (present) fan.Add(interval.Index);
             }
-            if (!DescentIncidentFan.IsCertified(faces, fan, source, point, authored)) return false;
+            if (!DescentAuthoredFan.IsCertified(authored, fan, source, point)) return false;
         }
         return fan.Contains(canonical);
     }
 
+    /// <summary>Carries a represented point onto the authored triangle through the authenticated vertex correspondence.</summary>
     internal static bool TryMap(ReadOnlySpan<PhysicsEvidencePoint> represented, ReadOnlySpan<PhysicsEvidencePoint> authored,
         DescentPoint axis, float drift, out DescentPoint mapped)
     {

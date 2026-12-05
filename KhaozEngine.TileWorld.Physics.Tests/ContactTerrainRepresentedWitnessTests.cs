@@ -154,8 +154,123 @@ public sealed class ContactTerrainRepresentedWitnessTests
         Assert.Equal(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous, error.Reason);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ExactIntermediateBesideARoundedCentroidResolvesThroughItsInstalledAddress(bool intermediateWinsTheSharedEdge)
+    {
+        // The intermediate's float centroid rounds onto the edge it shares with the witness, one float unit from Q.
+        const float a = 1.5f, unit = 1f / 8388608, half = Drift / 32, axis = a + Drift / 2;
+        int middle = intermediateWinsTheSharedEdge ? 1 : 0, witness = 1 - middle;
+        var u = new Vector3(a - unit, 0, -1);
+        var v = u with { Z = 1 };
+        var q = new Vector3(a, 0, -1);
+        var authored = new MovementSurfaceFeature[3];
+        authored[witness] = ContactTerrainDistortedScene.Feature(witness, u, new(a - 9 * Drift / 16, 0, 0), v);
+        authored[middle] = ContactTerrainDistortedScene.Feature(middle, u, v, q);
+        authored[2] = ContactTerrainDistortedScene.Feature(2, v, new(a + 3 * Drift / 2, 0, 0), q);
+        float[] audits = [Drift, Drift, Drift];
+        audits[middle] = 0;
+        var represented = authored.SelectMany((face, i) =>
+            ContactTerrainDistortedScene.Represented(face, new(audits[i], 0, 0))).ToArray();
+        using var scene = new ContactTerrainDistortedScene(authored, represented, Drift, authoritative: true,
+            adjacency: (first, second) => first == middle || second == middle, leafDrifts: audits);
+        var capture = scene.Capture(new(axis - half, -half, axis + half, half, 2 * half, 2, 4, 0.75f, 1, 3));
+        var raw = Assert.Single(capture.RawBindings.ToArray());
+        Assert.Equal(scene.AuthoredKey(witness), capture.Face(raw.Face).Key);
+        Assert.Equal(scene.AuthoredKey(2), raw.CanonicalKey);
+        Assert.DoesNotContain(Enumerable.Range(0, capture.FaceCount).Select(capture.Face), f => f.Key == scene.AuthoredKey(middle));
+    }
+
+    [Theory]
+    [InlineData("rotated-once", null)]
+    [InlineData("rotated-twice", null)]
+    [InlineData("reversed", PhysicsNavDescentEvidenceReason.IdentityUnavailable)]
+    [InlineData("moved", PhysicsNavDescentEvidenceReason.IdentityUnavailable)]
+    [InlineData("duplicated", PhysicsNavDescentEvidenceReason.IdentityUnavailable)]
+    public void ReacquiredWitnessIsTheSameTriangleFromAnyStartingVertex(string reread, PhysicsNavDescentEvidenceReason? refusal)
+    {
+        using var scene = Strip(joined: true, reread: reread);
+        if (refusal is { } reason)
+        {
+            var error = Assert.Throws<PhysicsNavDescentEvidenceException>(() => scene.Capture(Aperture(0)));
+            Assert.Equal(reason, error.Reason);
+            return;
+        }
+        var capture = scene.Capture(Aperture(0));
+        var raw = Assert.Single(capture.RawBindings.ToArray());
+        Assert.Equal(scene.AuthoredKey(0), capture.Face(raw.Face).Key);
+        Assert.Equal(scene.AuthoredKey(2), raw.CanonicalKey);
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous)]
+    public void OverlappingRepresentedLeavesBindThroughTheirAuthoredJoin(bool joinedWitness, PhysicsNavDescentEvidenceReason? refusal)
+    {
+        // At X = -3d/8 the drifted witness covers the exact intermediate, so both represented leaves meet the ray.
+        using var scene = Strip(joined: true, joinedWitness: joinedWitness);
+        var options = Aperture(-3 * Drift / 8);
+        if (refusal is { } reason)
+        {
+            var error = Assert.Throws<PhysicsNavDescentEvidenceException>(() => scene.Capture(options));
+            Assert.Equal(reason, error.Reason);
+            return;
+        }
+        var capture = scene.Capture(options);
+        var raw = Assert.Single(capture.RawBindings.ToArray());
+        Assert.Equal(scene.AuthoredKey(1), capture.Face(raw.Face).Key);
+        Assert.Null(raw.CanonicalKey);
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, PhysicsNavDescentEvidenceReason.IdentityUnavailable)]
+    public void DriftedWitnessAboveAnExactEndpointBindsItsAuthenticatedTriangle(bool changedEndpoint,
+        PhysicsNavDescentEvidenceReason? refusal)
+    {
+        const float axis = Drift / 4;
+        var left = ContactTerrainDistortedScene.Feature(0, -Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitZ);
+        var right = ContactTerrainDistortedScene.Feature(1, Vector3.UnitZ, Vector3.UnitX, -Vector3.UnitZ);
+        using var scene = new ContactTerrainDistortedScene([left, right],
+            [.. ContactTerrainDistortedScene.Represented(left, new(Drift / 2, Drift / 2, 0)),
+                .. ContactTerrainDistortedScene.Represented(right, Vector3.Zero)],
+            Drift, authoritative: true, leafDrifts: [Drift, 0],
+            describe: (at, face) => changedEndpoint && at == new Vector2(axis, 0) ? face with { B = face.B + Vector3.UnitX * (Drift / 2) } : face);
+        if (refusal is { } reason)
+        {
+            var error = Assert.Throws<PhysicsNavDescentEvidenceException>(() => scene.Capture(Aperture(axis)));
+            Assert.Equal(reason, error.Reason);
+            return;
+        }
+        var capture = scene.Capture(Aperture(axis));
+        var raw = Assert.Single(capture.RawBindings.ToArray());
+        Assert.Equal(scene.AuthoredKey(0), capture.Face(raw.Face).Key);
+        Assert.Equal(scene.AuthoredKey(1), raw.CanonicalKey);
+    }
+
+    [Theory]
+    [InlineData("rotated", null)]
+    [InlineData("reversed", null)]
+    [InlineData("displaced", PhysicsNavDescentEvidenceReason.IdentityUnavailable)]
+    public void ExactIntermediateNeedsExactVerticesInAnyInstalledOrder(string installed, PhysicsNavDescentEvidenceReason? refusal)
+    {
+        using var scene = Strip(joined: true, installedMiddle: installed);
+        if (refusal is { } reason)
+        {
+            var error = Assert.Throws<PhysicsNavDescentEvidenceException>(() => scene.Capture(Aperture(0)));
+            Assert.Equal(reason, error.Reason);
+            return;
+        }
+        var capture = scene.Capture(Aperture(0));
+        var raw = Assert.Single(capture.RawBindings.ToArray());
+        Assert.Equal(scene.AuthoredKey(0), capture.Face(raw.Face).Key);
+        Assert.Equal(scene.AuthoredKey(2), raw.CanonicalKey);
+    }
+
     static ContactTerrainDistortedScene Strip(bool joined, bool verticalMiddle = false, float? unlistedHeight = null,
-        bool changeSeed = false, bool downwardMiddle = false)
+        bool changeSeed = false, bool downwardMiddle = false, string? reread = null, bool joinedWitness = true,
+        string? installedMiddle = null)
     {
         var u = new Vector3(-Drift / 2, 0, -1);
         var v = u with { Z = 1 };
@@ -172,15 +287,22 @@ public sealed class ContactTerrainRepresentedWitnessTests
         if (downwardMiddle) middle = middle with { Normal = -Vector3.UnitY };
         MovementSurfaceFeature[] features = [witness, middle, canonical];
         var representedMiddle = verticalMiddle ? middle with { C = q with { X = u.X } } : middle;
+        Vector3[] installed = installedMiddle switch
+        {
+            "rotated" => [middle.B, middle.A, middle.C],
+            "reversed" => [middle.A, middle.B, middle.C],
+            "displaced" => [middle.C with { X = float.BitIncrement(middle.C.X) }, middle.B, middle.A],
+            _ => ContactTerrainDistortedScene.Represented(representedMiddle, Vector3.Zero),
+        };
         return new ContactTerrainDistortedScene(features,
-            [.. ContactTerrainDistortedScene.Represented(witness, shift), .. ContactTerrainDistortedScene.Represented(representedMiddle, Vector3.Zero),
+            [.. ContactTerrainDistortedScene.Represented(witness, shift), .. installed,
                 .. ContactTerrainDistortedScene.Represented(canonical, shift)], Drift, authoritative: true,
-            adjacency: (a, b) => a + b == 1 || joined && a + b == 3, leafDrifts: [Drift, verticalMiddle ? 3 * Drift / 8 : 0, Drift], unlistedHeight: unlistedHeight,
+            adjacency: (a, b) => joinedWitness && a + b == 1 || joined && a + b == 3, leafDrifts: [Drift, verticalMiddle ? 3 * Drift / 8 : 0, Drift], unlistedHeight: unlistedHeight,
             describe: changeSeed ? (axis, feature) =>
             {
                 if (axis == Vector2.Zero) features[0] = witness with { B = witness.B + shift / 4 };
                 return feature;
-            } : null);
+            } : null, reread: reread);
     }
 
     private static ContactTerrainDistortedScene Diamond(System.Func<int, int, bool>? adjacency = null)

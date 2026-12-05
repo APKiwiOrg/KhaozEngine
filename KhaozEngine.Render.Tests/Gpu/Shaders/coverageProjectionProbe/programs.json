@@ -9,6 +9,21 @@
         { "name": "cascade" },
         { "name": "motion", "defines": { "PROBE_MOTION": "1" } }
       ]
+    },
+    {
+      "id": "coverageProjectionProbe.projection",
+      "source": "projection.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        { "name": "cascade", "defines": { "PROBE_CASCADE": "1" } },
+        { "name": "cascade-dissolve", "defines": { "PROBE_CASCADE": "1", "PROBE_DISSOLVE": "1" } },
+        { "name": "model", "defines": { "PROBE_MODEL": "1" } },
+        { "name": "motion", "defines": { "PROBE_MODEL": "1", "PROBE_MOTION": "1" } },
+        { "name": "outline", "defines": { "PROBE_OUTLINE": "1" } },
+        { "name": "point" },
+        { "name": "point-dissolve", "defines": { "PROBE_DISSOLVE": "1" } }
+      ]
     }
   ]
 }

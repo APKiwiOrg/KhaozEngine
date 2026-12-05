@@ -56,6 +56,9 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
         var translatedStages = references.Select(input => TemporalDecisionDrawIdentity.Bundled(device.Backend, input.Program)).ToArray();
         var rawRoles = references.Select(input => TemporalDecisionDrawIdentity.Legacy(device.Backend,
             TemporalVisibilityFrozenDClosure.FullscreenVertex, input.Source(device.Backend))).ToArray();
+        var shippedRoles = TemporalDetailStoreStructure.ShippedPrograms(preset == TemporalUpscale.Native);
+        var shippedStages = shippedRoles.Select(role =>
+            TemporalDecisionDrawIdentity.Bundled(device.Backend, Render3DShaderBundle.Get(role.Id, role.Variant))).ToArray();
         Action<Scene3D, int> shippedPath = Path(shipped.Stage, path), frozenPath = Path(frozen.Stage, path);
         Action<Scene3D, int> translatedPath = Path(translated.Stage, path);
         for (int frame = 0; frame < Frames; frame++)
@@ -80,8 +83,8 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
 
             byte[] actual = shipped.Draw(shippedPath, frame);
             CheckFrame(shipped.Frame, frame, shadowed);
-            fixture.Submitted.RequirePasses(TemporalDetailStoreStructure.DetailSteps(shipped.Recorder),
-                TemporalDetailStoreStructure.ShippedPrograms(preset == TemporalUpscale.Native));
+            fixture.Submitted.RequirePasses(TemporalDetailStoreStructure.DetailSteps(shipped.Recorder), shippedRoles);
+            RequireStages(device.Backend, shipped.Recorder, shippedStages);
             comparison.Frame(frame, TemporalStillHistoryComparison.Side.Of(frozen.Frame),
                 TemporalStillHistoryComparison.Side.Of(shipped.Frame), expected, actual);
             CompareStores(device, frame, frozen.Frame, shipped.Frame);

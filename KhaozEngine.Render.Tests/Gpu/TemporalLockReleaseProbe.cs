@@ -262,8 +262,8 @@ void main() {
             _inputs = Enumerable.Range(0, 4).Select(_ => Own(f.CreateTexture(GpuTextureDescription.Texture2D((uint)Size,
                 (uint)Size, GpuPixelFormat.R32Float, GpuTextureUsage.Sampled)))).ToArray();
             beforeShader?.Invoke(Device);
-            _precise = MakePass("P", PreciseSource, _preciseLayout);
-            _barrier = MakePass("B", null, _barrierLayout);
+            _precise = MakePass("P", TemporalVisibilityProbePrograms.Program("precise-lock"), _preciseLayout);
+            _barrier = MakePass("B", TemporalVisibilityProbePrograms.Program("lock"), _barrierLayout);
         }
         catch
         {
@@ -272,14 +272,13 @@ void main() {
         }
     }
 
-    Pass MakePass(string name, string? source, IGpuResourceLayout layout)
+    Pass MakePass(string name, GpuShaderProgram program, IGpuResourceLayout layout)
     {
         IGpuResourceFactory f = Device.Factory;
         IGpuTexture target = Own(f.CreateTexture(GpuTextureDescription.Texture2D((uint)Size, (uint)Size,
             GpuPixelFormat.R32Float, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled)));
         IGpuFramebuffer framebuffer = Own(f.CreateFramebuffer(null, [target]));
-        IGpuShaderSet shaders = Own(source is null ? f.CreateShaders(TemporalVisibilityProbePrograms.Program("lock"))
-            : f.CreateShadersFromSpirv(ShaderSources.FullscreenVert, source));
+        IGpuShaderSet shaders = Own(f.CreateShaders(program));
         IGpuPipeline pipeline = Own(f.CreateGraphicsPipeline(new GpuPipelineDescription
         {
             BlendAttachments = [GpuBlendAttachment.OverrideBlend],

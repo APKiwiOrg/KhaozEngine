@@ -43,6 +43,7 @@ public sealed class CoverageProjectionGpuTests
             .Where(program => program.Id.StartsWith("coverage.", StringComparison.Ordinal))
             .Select(program => program.Vertex).ToArray();
         var probes = Programs.Select(program => Render3DShaderBundle.Get(program.Id).Vertex).ToArray();
+        var fragments = Programs.Select(program => CoverageProjectionReadback.Fragment(program.Route)).ToArray();
         Check(stage => Convert.ToHexString(SHA256.HashData(stage.Spirv.Span)));
         Check(stage => stage.Hlsl);
         Check(stage => stage.Msl);
@@ -51,6 +52,7 @@ public sealed class CoverageProjectionGpuTests
         {
             var tested = probes.Select(payload).Order(StringComparer.Ordinal);
             Assert.Equal(shipped.Select(payload).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), tested);
+            Assert.Equal(Programs.Length, fragments.Select(payload).Distinct(StringComparer.Ordinal).Count());
         }
     }
 

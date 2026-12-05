@@ -1,0 +1,11 @@
+{
+  "programs": [
+    { "id": "landing12Scene.shadow-filter", "source": "shadowFilter.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "cascade" },
+        { "name": "gather", "defines": { "GATHER_FILTER": "1" } },
+        { "name": "quad", "defines": { "GATHER_QUAD": "1" } }
+      ] },
+    { "id": "landing12Scene.underwater-entry", "source": "underwaterEntry.slang", "vertex": "vertexMain", "fragment": "fragmentMain" }
+  ]
+}

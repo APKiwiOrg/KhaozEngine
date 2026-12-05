@@ -263,6 +263,10 @@ binding unread. Uniform slots are 256 bytes apart with an 80-byte bound range. M
 the preceding submitted records using the previous base and matrix, or uses the current matrix when
 seeding correspondence.
 
+The device projection test pairs each of the seven shipped pulled vertex stages with its own bundled
+flat readback fragment. The fragment consumes the full varying signature and stores interpolated depth
+and the relevant flat depth and motion channels.
+
 ### Coverage carry
 
 The coverage bundle provides five precise compute programs. Each dispatch uses groups of 64 threads

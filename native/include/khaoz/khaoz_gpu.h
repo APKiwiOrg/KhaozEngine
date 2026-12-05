@@ -26,7 +26,8 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_NOT_SEALED = 11,
     KHAOZ_GPU_REASON_ALREADY_SEALED = 12,
     KHAOZ_GPU_REASON_FENCE_BUSY = 13,
-    /* A Metal whole-copy shape mismatch identifies the destination in subject and the source in expected_owner. */
+    /* For a Metal copy shape mismatch, subject and expected_owner identify destination and source. */
+    /* invalid_value and required_usage carry the source and destination formats. */
     KHAOZ_GPU_REASON_RANGE = 14,
     KHAOZ_GPU_REASON_ALIGNMENT = 15,
     KHAOZ_GPU_REASON_OVERLAP = 16,

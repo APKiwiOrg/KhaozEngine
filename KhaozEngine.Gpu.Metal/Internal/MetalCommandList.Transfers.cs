@@ -110,11 +110,12 @@ namespace KhaozEngine.Gpu.Metal.Internal
 
             (MetalTexture source, MetalTexture destination) = BeginTextureCopy(src, dst, "Copying a texture");
             RequireMatchingShape(source, destination);
+            MetalTextureCopyPolicy.RequireNativeFormats(source, destination);
 
             IntPtr encoder = EnsureCopyEncoder();
             if (encoder == IntPtr.Zero) return;
 
-            for (uint layer = 0; layer < source.ArrayLayers; layer++)
+            for (uint layer = 0; layer < source.SliceCount; layer++)
             {
                 for (uint level = 0; level < source.MipLevels; level++)
                 {
@@ -148,8 +149,10 @@ namespace KhaozEngine.Gpu.Metal.Internal
             (MetalTexture source, MetalTexture destination) =
                 BeginTextureCopy(src, dst, "Copying a texture subresource");
 
-            RequireSubresource(source, srcMipLevel, srcArrayLayer, "source");
-            RequireSubresource(destination, dstMipLevel, dstArrayLayer, "destination");
+            MetalTextureCopyPolicy.RequireSubresource(source, source.SliceCount, srcMipLevel, srcArrayLayer, "source");
+            MetalTextureCopyPolicy.RequireSubresource(destination, destination.SliceCount, dstMipLevel, dstArrayLayer,
+                "destination");
+            MetalTextureCopyPolicy.RequireNativeFormats(source, destination);
 
             IntPtr encoder = EnsureCopyEncoder();
             if (encoder == IntPtr.Zero) return;
@@ -393,62 +396,10 @@ namespace KhaozEngine.Gpu.Metal.Internal
 
         static void RequireMatchingShape(MetalTexture source, MetalTexture destination)
         {
-            if (source.Width == destination.Width && source.Height == destination.Height
-                && source.MipLevels == destination.MipLevels && source.ArrayLayers == destination.ArrayLayers
-                && source.Format == destination.Format)
-            {
-                return;
-            }
-
-            throw new GpuTextureTransferArgumentException(GpuTextureTransferRefusal.TextureShapeMismatch,
-                "A native Metal whole-texture copy was asked for between two textures that do not agree on "
-                + "width, height, mip count, array layer count and format. A whole copy names every subresource "
-                + "on both sides, so a mismatch is a copy that would clip or run off the end rather than one this "
-                + "backend can decide how to narrow. Use CopyTextureSubresource for a region.",
-                nameof(destination))
-            {
-                SourceWidth = source.Width,
-                SourceHeight = source.Height,
-                SourceFormat = source.Format,
-                SourceMipLevels = source.MipLevels,
-                SourceArrayLayers = source.ArrayLayers,
-                DestinationWidth = destination.Width,
-                DestinationHeight = destination.Height,
-                DestinationFormat = destination.Format,
-                DestinationMipLevels = destination.MipLevels,
-                DestinationArrayLayers = destination.ArrayLayers,
-            };
-        }
-
-        static void RequireSubresource(MetalTexture texture, uint mipLevel, uint arrayLayer, string side)
-        {
-            if (mipLevel >= texture.MipLevels)
-            {
-                throw SubresourceOutOfRange(nameof(mipLevel), mipLevel);
-            }
-
-            if (arrayLayer >= texture.ArrayLayers)
-            {
-                throw SubresourceOutOfRange(nameof(arrayLayer), arrayLayer);
-            }
-
-            GpuTextureTransferRangeException SubresourceOutOfRange(string paramName, uint actualValue)
-                => new GpuTextureTransferRangeException(GpuTextureTransferRefusal.SubresourceOutOfRange, paramName, actualValue,
-                    "A native Metal subresource copy named mip level "
-                    + mipLevel.ToString(CultureInfo.InvariantCulture) + " and array layer "
-                    + arrayLayer.ToString(CultureInfo.InvariantCulture) + " of its " + side + ", which has "
-                    + texture.MipLevels.ToString(CultureInfo.InvariantCulture) + " mip level(s) and "
-                    + texture.ArrayLayers.ToString(CultureInfo.InvariantCulture)
-                    + " array layer(s). A subresource index past the end is a copy that names memory the texture "
-                    + "does not have, and the software staging layout would compute an offset outside its own "
-                    + "buffer for it rather than clipping.")
-                {
-                    Side = side,
-                    MipLevel = mipLevel,
-                    ArrayLayer = arrayLayer,
-                    MipLevels = texture.MipLevels,
-                    ArrayLayers = texture.ArrayLayers,
-                };
+            if (source.Width != destination.Width || source.Height != destination.Height
+                || source.MipLevels != destination.MipLevels || source.SliceCount != destination.SliceCount
+                || source.Format != destination.Format)
+                throw MetalTextureCopyPolicy.ShapeMismatch(source, source.SliceCount, destination, destination.SliceCount);
         }
 
         static void RequireMipChain(MetalTexture texture)

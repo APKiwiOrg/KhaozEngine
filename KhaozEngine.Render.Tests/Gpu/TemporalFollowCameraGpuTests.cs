@@ -210,7 +210,11 @@ namespace KhaozEngine.Tests.Gpu
         public void A_followed_keyed_box_leaves_no_trail_past_the_reconstructions_reach(TemporalUpscale preset,
             float speed, TemporalHistoryDetail detail)
         {
-            CrossingTrail t = runs.For(detail).BeyondSpill(preset, speed);
+            // A qualified receipt needs a device observed by this case.
+            var measurements = MetalSuiteObservation.EvidenceDirectory is { Length: > 0 }
+                ? new TemporalFollowCameraRuns()
+                : runs;
+            CrossingTrail t = measurements.For(detail).BeyondSpill(preset, speed);
             int bound = SpillBound(preset, speed, t.Total.Checked, detail)!.Value;
             string ctx = $"{Describe(t)}, bound {bound}";
             output.WriteLine(ctx);

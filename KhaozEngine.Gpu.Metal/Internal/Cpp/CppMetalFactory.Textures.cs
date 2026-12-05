@@ -16,8 +16,8 @@ internal sealed unsafe partial class CppMetalFactory
         _ = MetalViewPolicy.ForTexture(d.Usage, d.ArrayLayers, d.SampleCount, d.IsArray);
         if ((d.Usage & GpuTextureUsage.Storage) != 0)
             throw device.Unsupported(ComputeNotImplemented, command);
-        if (d.IsArray || d.SampleCount > 1 || (d.Usage & GpuTextureUsage.Cubemap) != 0)
-            throw device.Unsupported(TextureTransferNotImplemented, command);
+        if (d.Usage == GpuTextureUsage.Staging)
+            _ = MetalStagingLayout.TotalBytes(new(d.Width, d.Height, d.MipLevels, d.ArrayLayers, d.Format));
 
         var desc = new khaoz_gpu_texture_desc
         {
@@ -30,15 +30,11 @@ internal sealed unsafe partial class CppMetalFactory
             format = (uint)d.Format,
             usage = (uint)d.Usage,
             sample_count = d.SampleCount,
+            is_array = d.IsArray ? 1u : 0u,
         };
         khaoz_gpu_refusal refusal;
         ulong result;
         int status = khaoz_gpu_texture_create(owner, &desc, &result, &refusal);
-        if ((khaoz_gpu_reason)refusal.reason is KHAOZ_GPU_REASON_UNSUPPORTED or KHAOZ_GPU_REASON_STAGING)
-            throw device.Unsupported(TextureTransferNotImplemented, command);
-        if ((khaoz_gpu_reason)refusal.reason == KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE)
-            throw new MetalResourceUnsupportedException(MetalResourceUnsupportedRefusal.TextureFormatUsage,
-                NativeGpuApi.Message(command)) { Format = d.Format, Usage = d.Usage };
         Check(status, in refusal, command, nameof(d), "texture");
         return new CppMetalTexture(device, result, in d);
     }
@@ -89,6 +85,9 @@ internal sealed class CppMetalTexture(CppMetalDevice owner, ulong handle, in Gpu
     public uint SampleCount => Description.SampleCount;
     public GpuPixelFormat Format => Description.Format;
     public GpuTextureUsage Usage => Description.Usage;
+    internal bool IsStaging => Usage == GpuTextureUsage.Staging;
+    internal uint Slices => (Usage & GpuTextureUsage.Cubemap) != 0 ? ArrayLayers * 6 : ArrayLayers;
+    internal MetalStagingShape Shape => new(Width, Height, MipLevels, Slices, Format);
 }
 
 internal sealed class CppMetalSampler(CppMetalDevice owner, ulong handle, bool shared)

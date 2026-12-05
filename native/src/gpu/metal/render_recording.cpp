@@ -22,6 +22,9 @@ struct compared_values {
 }
 
 void require_outputs(const graphics_pipeline& pipeline, const framebuffer& target) {
+    if (pipeline.samples != target.samples)
+        refuse_draw(KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER, UINT32_MAX - 2, "The Metal sample counts differ",
+                    {.actual = target.samples, .required = pipeline.samples});
     if (pipeline.colors.size() != target.colors.size())
         refuse_draw(KHAOZ_GPU_REASON_PIPELINE_FRAMEBUFFER, UINT32_MAX - 1, "The Metal color counts differ",
                     {.actual = static_cast<uint32_t>(target.colors.size()),

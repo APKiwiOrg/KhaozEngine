@@ -12,22 +12,18 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class MetalCandidateRefusalTests
 {
     [MetalCandidateTheory]
-    [InlineData(nameof(IGpuFencedReadback.MapForRead), TextureTransferNotImplemented)]
-    [InlineData(nameof(IGpuResourceFactory.CreateTexture), TextureTransferNotImplemented)]
+    [InlineData(nameof(IGpuResourceFactory.CreateTexture), ComputeNotImplemented)]
     [InlineData(nameof(IGpuResourceFactory.CreateShadersFromSpirv), GraphicsShaderNotImplemented)]
     [InlineData(nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv), ComputeNotImplemented)]
-    [InlineData(nameof(IGpuDevice.ResizeSwapchain), PresentationNotImplemented)]
     public void UnimplementedOperationReportsItsFamilyAndCommand(string command, MetalCandidateOperationRefusal reason)
     {
         using IGpuDevice device = MetalTestProvider.CreateHeadless();
         Action operation = command switch
         {
-            nameof(IGpuFencedReadback.MapForRead) => () => ((IGpuFencedReadback)device).MapForRead(null!, null!),
             nameof(IGpuResourceFactory.CreateTexture) => () => device.Factory.CreateTexture(
-                GpuTextureDescription.Texture2DArray(8, 8, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled, 2, 1)),
+                GpuTextureDescription.Texture2D(8, 8, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Storage)),
             nameof(IGpuResourceFactory.CreateShadersFromSpirv) => () => device.Factory.CreateShadersFromSpirv("", ""),
             nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv) => () => device.Factory.CreateComputeShaderFromSpirv(""),
-            nameof(IGpuDevice.ResizeSwapchain) => () => device.ResizeSwapchain(8, 8),
             _ => throw new ArgumentOutOfRangeException(nameof(command)),
         };
         var refusal = Assert.Throws<MetalCandidateOperationUnsupportedException>(operation);

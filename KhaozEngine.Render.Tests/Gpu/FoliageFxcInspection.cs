@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using KhaozEngine.Gpu.D3D11.Internal;
 using Vortice.Direct3D;
@@ -34,6 +35,7 @@ internal sealed class FoliageFxcInspection
         BoundResources = cost.BoundResources;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     [SupportedOSPlatform("windows")]
     internal static FoliageFxcInspection Read(D3D11CompiledPair pair)
     {

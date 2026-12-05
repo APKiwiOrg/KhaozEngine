@@ -10,6 +10,7 @@ struct framebuffer {
     std::shared_ptr<texture> depth;
     uint32_t width{};
     uint32_t height{};
+    uint32_t samples{};
 };
 
 class render_pass {
@@ -26,10 +27,9 @@ class render_pass {
     MTL::RenderCommandEncoder& prepare(MTL::CommandBuffer& commands);
     void finish(MTL::CommandBuffer& commands);
     uint64_t epoch() const noexcept { return epoch_; }
-
-  private:
     void close() noexcept;
 
+  private:
     std::shared_ptr<const framebuffer> target_;
     khaoz_gpu_attachment_store_desc stores_{};
     std::array<std::optional<MTL::ClearColor>, color_attachment_limit> colors_{};

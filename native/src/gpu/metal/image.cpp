@@ -13,16 +13,8 @@ constexpr auto staging = abi_u32(KHAOZ_GPU_TEXTURE_STAGING);
 constexpr auto depth = abi_u32(KHAOZ_GPU_TEXTURE_DEPTH_STENCIL);
 constexpr auto color = abi_u32(KHAOZ_GPU_TEXTURE_RENDER_TARGET);
 constexpr auto sampled = abi_u32(KHAOZ_GPU_TEXTURE_SAMPLED);
+constexpr auto cube = abi_u32(KHAOZ_GPU_TEXTURE_CUBEMAP);
 constexpr auto mipmapped = abi_u32(KHAOZ_GPU_TEXTURE_GENERATE_MIPMAPS);
-
-[[noreturn]] void refuse_format(const khaoz_gpu_texture_desc& desc) {
-    khaoz_gpu_refusal details{};
-    details.reason = abi_u32(KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE);
-    details.invalid_value = desc.format;
-    details.required_usage = desc.usage;
-    throw refusal_error{KHAOZ_ERROR_UNSUPPORTED, details,
-                        "The Metal texture format cannot provide the requested usage"};
-}
 
 MTL::SamplerAddressMode address_mode(uint32_t raw) {
     constexpr std::array modes{MTL::SamplerAddressModeRepeat, MTL::SamplerAddressModeMirrorRepeat,
@@ -45,6 +37,16 @@ bool can_sample_border(MTL::Device& adapter) {
 }
 
 } // namespace
+
+[[noreturn]] void refuse_texture_format(const khaoz_gpu_texture_desc& desc, khaoz_gpu_handle id) {
+    khaoz_gpu_refusal details{};
+    details.reason = abi_u32(KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE);
+    details.subject = id;
+    details.invalid_value = desc.format;
+    details.required_usage = desc.usage;
+    throw refusal_error{KHAOZ_ERROR_UNSUPPORTED, details,
+                        "The Metal texture format cannot provide the requested usage"};
+}
 
 image_format pixel_format(uint32_t format, bool depth_usage) {
     switch (format) {
@@ -73,44 +75,101 @@ image_format pixel_format(uint32_t format, bool depth_usage) {
 
 uint32_t mip_extent(uint32_t size, uint32_t level) noexcept { return std::max(1u, size >> level); }
 
+bool valid_sample_count(MTL::Device& adapter, uint32_t count) {
+    return std::has_single_bit(count) && count <= 32 && adapter.supportsTextureSampleCount(count);
+}
+
+uint32_t sample_count_mask(MTL::Device& adapter) {
+    uint32_t result{};
+    for (uint32_t count = 1; count <= 32; count *= 2)
+        if (adapter.supportsTextureSampleCount(count))
+            result |= count;
+    return result;
+}
+
+uint32_t texture::slices() const noexcept {
+    return (desc.usage & cube) != 0 ? desc.array_layers * 6 : desc.array_layers;
+}
+
+uint32_t texture::staging_texel_bytes() const noexcept {
+    return desc.format == abi_u32(KHAOZ_GPU_FORMAT_D32_FLOAT_S8_UINT) ? 5u : format.texel_bytes;
+}
+
+staging_layout texture::layout(image_plane plane) const noexcept {
+    const auto level = [&](uint32_t index) {
+        const auto row = uint64_t{mip_extent(desc.width, index)} * staging_texel_bytes();
+        return staging_layout{0, row, row * mip_extent(desc.height, index)};
+    };
+    uint64_t layer_size{};
+    uint64_t mip_offset{};
+    for (uint32_t index = 0; index < desc.mip_levels; ++index) {
+        const auto bytes = level(index).size;
+        if (index < plane.mip)
+            mip_offset += bytes;
+        layer_size += bytes;
+    }
+    auto result = level(plane.mip);
+    result.offset = layer_size * plane.layer + mip_offset;
+    return result;
+}
+
 texture::texture(MTL::Device& adapter, const khaoz_gpu_texture_desc& request)
     : desc(request), format(pixel_format(desc.format, (desc.usage & depth) != 0)) {
     if (desc.width == 0 || desc.height == 0 || desc.width > texture_extent_limit ||
-        desc.height > texture_extent_limit || desc.mip_levels == 0 ||
-        desc.mip_levels > static_cast<uint32_t>(std::bit_width(std::max(desc.width, desc.height))))
-        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "Invalid Metal texture extent or mip count");
-    if (desc.array_layers != 1 || desc.is_array != 0 || desc.sample_count != 1 ||
-        (desc.usage & ~(staging | depth | color | sampled | mipmapped)) != 0)
-        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,
-               "Metal texture shape or usage needs the transfer slice");
-    if (format.metal == MTL::PixelFormatInvalid || ((desc.usage & depth) != 0 && !format.depth) ||
-        ((desc.usage & color) != 0 && format.depth) || (format.depth && (desc.usage & mipmapped) != 0) ||
-        (format.metal == MTL::PixelFormatDepth24Unorm_Stencil8 && !adapter.isDepth24Stencil8PixelFormatSupported()))
-        refuse_format(desc);
+        desc.height > texture_extent_limit || desc.mip_levels == 0 || desc.array_layers == 0 ||
+        desc.mip_levels > static_cast<uint32_t>(std::bit_width(std::max(desc.width, desc.height))) || desc.is_array > 1)
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "Invalid Metal texture shape");
+    if ((desc.usage & ~(staging | depth | color | sampled | mipmapped | cube)) != 0)
+        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Metal texture usage is unsupported");
+    if (format.metal == MTL::PixelFormatInvalid)
+        refuse_texture_format(desc);
+
     if ((desc.usage & staging) != 0) {
-        if (desc.usage != staging || desc.mip_levels != 1 || format.depth)
-            refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_STAGING,
-                   "This Metal staging shape needs the transfer slice");
-        row_pitch = static_cast<uint32_t>(round_up(uint64_t{desc.width} * format.texel_bytes, 256));
-        const auto bytes = uint64_t{row_pitch} * desc.height;
-        if (bytes > std::numeric_limits<uint32_t>::max())
+        if (desc.usage != staging)
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_STAGING, "Staging usage must stand alone");
+        const auto layer_bytes = layout({0, 1}).offset;
+        if (desc.array_layers > std::numeric_limits<uint32_t>::max() / layer_bytes)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The Metal staging allocation is too large");
-        const khaoz_gpu_buffer_desc storage{sizeof(storage), KHAOZ_GPU_DESCRIPTOR_VERSION, static_cast<uint32_t>(bytes),
+        const auto bytes = static_cast<uint32_t>(layer_bytes * desc.array_layers);
+        const khaoz_gpu_buffer_desc storage{sizeof(storage), KHAOZ_GPU_DESCRIPTOR_VERSION, bytes,
                                             abi_u32(KHAOZ_GPU_BUFFER_STAGING)};
         readback = std::make_shared<buffer>(adapter, storage, 1);
         return;
     }
+
+    if (((desc.usage & depth) != 0 && !format.depth) || ((desc.usage & color) != 0 && format.depth) ||
+        (format.depth && (desc.usage & mipmapped) != 0) ||
+        (format.metal == MTL::PixelFormatDepth24Unorm_Stencil8 && !adapter.isDepth24Stencil8PixelFormatSupported()))
+        refuse_texture_format(desc);
+    const bool multisampled = desc.sample_count > 1;
+    const bool cubemap = (desc.usage & cube) != 0;
+    const bool array = desc.is_array != 0 || desc.array_layers > 1;
+    if (!valid_sample_count(adapter, desc.sample_count) ||
+        (multisampled && (array || cubemap || desc.mip_levels != 1)) || (cubemap && desc.width != desc.height) ||
+        desc.array_layers > 2048)
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The Metal texture profile is invalid");
+
+    auto type = MTL::TextureType2D;
+    if (cubemap)
+        type = desc.array_layers > 1 ? MTL::TextureTypeCubeArray : MTL::TextureTypeCube;
+    else if (multisampled)
+        type = MTL::TextureType2DMultisample;
+    else if (array)
+        type = MTL::TextureType2DArray;
+
     const auto settings = NS::TransferPtr(MTL::TextureDescriptor::alloc()->init());
-    settings->setTextureType(MTL::TextureType2D);
+    settings->setTextureType(type);
     settings->setPixelFormat(format.metal);
     settings->setWidth(desc.width);
     settings->setHeight(desc.height);
     settings->setMipmapLevelCount(desc.mip_levels);
+    settings->setArrayLength(desc.array_layers);
+    settings->setSampleCount(desc.sample_count);
     settings->setStorageMode(MTL::StorageModePrivate);
     NS::UInteger usage = MTL::TextureUsageUnknown;
-    if ((desc.usage & (sampled | mipmapped)) != 0)
+    if ((desc.usage & sampled) != 0)
         usage |= MTL::TextureUsageShaderRead;
-    if ((desc.usage & (color | depth)) != 0)
+    if ((desc.usage & (color | depth)) != 0 || multisampled)
         usage |= MTL::TextureUsageRenderTarget;
     settings->setUsage(static_cast<MTL::TextureUsage>(usage));
     image = NS::TransferPtr(adapter.newTexture(settings.get()));

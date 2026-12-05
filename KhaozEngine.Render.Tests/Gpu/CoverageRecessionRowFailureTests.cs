@@ -37,7 +37,7 @@ public sealed class CoverageRecessionRowFailureTests(ITestOutputHelper output)
         Assert.Equal(CoverageRecessionRowRefusal.CoverageNotPublished, unavailable.Reason.Reason);
         Assert.Equal(new[] { CoverageFailureCode.UnsupportedAdapter }, unavailable.Reason.CoverageFailures);
         var refusal = Assert.Single(unavailable.Reason.FactoryFailures);
-        Assert.Equal(ShaderValidationRefusal.MetalLibraryRejected, refusal.Reason);
+        Assert.Equal(ShaderValidationRefusal.MetalGraphicsPipelineRejected, refusal.Reason);
         Assert.Equal("synthetic-coverage", refusal.Label);
         Assert.Equal(GpuShaderStages.Vertex, refusal.Stage);
         Assert.Null(CoverageRecessionCostMeasurement.DiagnosticDifference(measured.Rows, actors, layout, "baseline-scene"));
@@ -61,7 +61,7 @@ public sealed class CoverageRecessionRowFailureTests(ITestOutputHelper output)
         Assert.Equal(new[] { CoverageFailureCode.UnsupportedAdapter }, error.CoverageFailures);
         var failure = Assert.Single(error.FactoryFailures);
         Assert.Equal(typeof(ShaderValidationException).FullName, failure.Type);
-        Assert.Equal(ShaderValidationRefusal.MetalLibraryRejected, failure.Reason);
+        Assert.Equal(ShaderValidationRefusal.MetalGraphicsPipelineRejected, failure.Reason);
         Assert.Equal("synthetic-coverage", failure.Label);
         Assert.Equal(GpuShaderStages.Vertex, failure.Stage);
         Assert.All(device.Pools, pool => Assert.Equal(0, pool.Begins));
@@ -288,10 +288,10 @@ public sealed class CoverageRecessionRowFailureTests(ITestOutputHelper output)
 
     static CoveragePublicationDevice RefusingGraphics() => new()
     {
-        RefuseVertex = (vertex, _) => vertex == ShaderSources.CoverageModelMotionVert
-            ? throw new ShaderValidationException(ShaderValidationRefusal.MetalLibraryRejected, "Synthetic shader refusal.")
+        RejectGraphicsPipeline = program => program.Id == "coverage.model-motion"
+            ? new ShaderValidationException(ShaderValidationRefusal.MetalGraphicsPipelineRejected, "Synthetic pipeline refusal.")
             { Label = "synthetic-coverage", Stage = GpuShaderStages.Vertex }
-            : false,
+            : null,
     };
 
     [Fact]
@@ -299,10 +299,10 @@ public sealed class CoverageRecessionRowFailureTests(ITestOutputHelper output)
     {
         using var compute = new CoveragePublicationDevice
         {
-            RefuseVertex = (vertex, _) => vertex == ShaderSources.CoveragePointVert
-                ? throw new ShaderValidationException(ShaderValidationRefusal.MetalLibraryRejected, "Synthetic late discovery refusal.")
+            RejectGraphicsPipeline = program => program.Id == "coverage.point"
+                ? new ShaderValidationException(ShaderValidationRefusal.MetalGraphicsPipelineRejected, "Synthetic late discovery pipeline refusal.")
                 { Label = "synthetic-point", Stage = GpuShaderStages.Vertex }
-                : false,
+                : null,
         };
         using var device = CoverageRecessionWarmAllocationTests.InertCostDevice(compute);
         var failure = Assert.Throws<CoverageRecessionRowException>(() =>

@@ -118,9 +118,6 @@ internal static class TemporalFrozenOraclePrograms
         using var payload = new MemoryStream();
         decompressed.CopyTo(payload);
         var capture = TemporalFrozenOracleProvenance.Read();
-        if (TemporalFrozenOracleProvenance.Sha256(payload.GetBuffer().AsSpan(0, checked((int)payload.Length))) != capture.PayloadSha256)
-            throw new InvalidDataException($"The prebuilt temporal oracle payload in {Artifact} differs from its capture pin.");
-        payload.Position = 0;
-        return GpuShaderBundle.Load(payload, Artifact);
+        return TemporalFrozenOracleCarrier.Load(payload.GetBuffer().AsMemory(0, checked((int)payload.Length)), capture.PayloadSha256);
     }
 }

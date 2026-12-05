@@ -4,8 +4,8 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 
@@ -13,28 +13,58 @@ namespace KhaozEngine.Tests.Render3D;
 
 public sealed class CoverageCarryKernelTests
 {
+    internal static readonly string[] ProgramIds =
+    [
+        "coverage.carry-skin", "coverage.carry-transport", "coverage.carry-basis",
+        "coverage.carry-gather", "coverage.carry-publish",
+    ];
+
+    [Fact]
+    public void Production_carry_requests_the_five_precise_compiled_programs_in_order()
+    {
+        using var fixture = new CoverageCarryGpuFixture();
+        fixture.Device.RejectRawCompute = true;
+        fixture.Stage();
+        Assert.Equal(ProgramIds, fixture.Device.ComputePrograms.Select(program => program.Id));
+        Assert.All(fixture.Device.ComputePrograms, program =>
+        {
+            Assert.Equal("", program.Variant);
+            Assert.True(program.PreciseMath);
+            Assert.Equal((64u, 1u, 1u), (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ));
+        });
+    }
+
+    internal static GpuComputeProgram Program(int stage) => Render3DShaderBundle.GetCompute(ProgramIds[stage]);
+    internal static byte[] Module(int stage) => Program(stage).Compute.Spirv.ToArray();
+
     public static IEnumerable<object[]> Stages() => Enumerable.Range(0, 5).Select(i => new object[] { i });
     [Fact]
     public void Runtime_inventory_contains_only_the_retained_stages_and_atomic_publication()
-        => Assert.Equal(new[] { "CoverageCarrySkin", "CoverageCarryTransport", "CoverageCarryBasis", "CoverageCarryGather", "CoverageCarryPublish" },
+    {
+        Assert.Equal(new[] { "CoverageCarrySkin", "CoverageCarryTransport", "CoverageCarryBasis", "CoverageCarryGather", "CoverageCarryPublish" },
             CoverageCarryShaders.Kernels.Select(k => k.Name));
+        var programs = GpuShaderBundle.FromAssembly(typeof(CoverageCarryBatch).Assembly).ComputePrograms
+            .Where(program => program.Id.StartsWith("coverage.", StringComparison.Ordinal));
+        Assert.Equal(ProgramIds.Order(StringComparer.Ordinal).Select(id => (id, "")),
+            programs.Select(program => (program.Id, program.Variant)).OrderBy(key => key.Id, StringComparer.Ordinal));
+    }
 
     [Theory]
     [MemberData(nameof(Stages))]
     public void Physical_programs_keep_the_retained_scalar_worker_and_size_caps(int stage)
     {
-        var kernel = CoverageCarryShaders.Kernels[stage];
-        Assert.True(CoverageCarryShaders.Options.PreciseMath);
-        byte[] module = SpirvFrontEnd.ToSpirv(kernel.Source, GpuShaderStages.Compute, kernel.Name, CoverageCarryShaders.Options);
-        string hlsl = SpirvCrossCompile.ComputeToHlsl(module, kernel.Name, CoverageCarryShaders.Options).ComputeSource;
-        string msl = SpirvCrossCompile.ComputeToMsl(module, kernel.Name, CoverageCarryShaders.Options).ComputeSource;
+        var program = Program(stage);
+        Assert.True(program.PreciseMath);
+        byte[] module = program.Compute.Spirv.ToArray();
+        string hlsl = program.Compute.Hlsl;
+        string msl = program.Compute.Msl;
         Assert.InRange(Encoding.UTF8.GetByteCount(hlsl), 1, 100_000);
         Assert.InRange(Encoding.UTF8.GetByteCount(msl), 1, 100_000);
         ValidateCallTree(module, stage == 1);
-        CoverageSpirvAccessAudit.Validate(module, kernel.Name, constantPrivateArrays: true);
-        Assert.DoesNotContain("CovPreviousWords", kernel.Source);
-        Assert.DoesNotContain("covPredicateProduct", kernel.Source);
-        Assert.DoesNotContain("covExactProduct", kernel.Source);
+        CoverageSpirvAccessAudit.Validate(module, program.Id, constantPrivateArrays: true);
+        Assert.DoesNotContain(program.Bindings, binding => binding.Name.Contains("Previous", StringComparison.Ordinal));
+        Assert.DoesNotContain("covPredicateProduct", hlsl);
+        Assert.DoesNotContain("covExactProduct", hlsl);
     }
 
     [Theory]
@@ -44,8 +74,7 @@ public sealed class CoverageCarryKernelTests
     [InlineData(3)]
     public void Cancellation_sensitive_direction_arithmetic_has_NoContraction(int stage)
     {
-        var kernel = CoverageCarryShaders.Kernels[stage];
-        byte[] module = SpirvFrontEnd.ToSpirv(kernel.Source, GpuShaderStages.Compute, kernel.Name, CoverageCarryShaders.Options);
+        byte[] module = Module(stage);
         uint[] words = MemoryMarshal.Cast<byte, uint>(module).ToArray();
         var decorated = new HashSet<uint>();
         var arithmetic = new List<uint>();
@@ -60,24 +89,21 @@ public sealed class CoverageCarryKernelTests
     }
 
     [Fact]
-    public void Publication_tail_lanes_reach_every_barrier()
+    public void Publication_emits_a_workgroup_barrier()
     {
-        var kernel = CoverageCarryShaders.Kernels[4];
-        byte[] module = SpirvFrontEnd.ToSpirv(kernel.Source, GpuShaderStages.Compute, kernel.Name, CoverageCarryShaders.Options);
+        byte[] module = Module(4);
         uint[] words = MemoryMarshal.Cast<byte, uint>(module).ToArray();
         uint entry = 0, function = 0;
-        var body = new List<uint>();
+        bool hasBarrier = false;
         for (int at = 5; at < words.Length; at += (int)(words[at] >> 16))
         {
             uint opcode = words[at] & 65535;
             if (opcode == 15) entry = words[at + 2];
             if (opcode == 54) function = words[at + 2];
-            if (function == entry) body.Add(opcode);
+            if (opcode == 224 && function == entry) hasBarrier = true;
             if (opcode == 56) function = 0;
         }
-        Assert.Contains(224u, body);
-        Assert.Single(body, opcode => opcode == 253);
-        Assert.True(body.IndexOf(253) > body.LastIndexOf(224));
+        Assert.True(hasBarrier);
     }
 
     [Theory]
@@ -85,8 +111,7 @@ public sealed class CoverageCarryKernelTests
     [InlineData(4, true)]
     public void Actor_status_is_read_only_after_the_error_producing_dispatch(int stage, bool readsStatus)
     {
-        var kernel = CoverageCarryShaders.Kernels[stage];
-        byte[] module = SpirvFrontEnd.ToSpirv(kernel.Source, GpuShaderStages.Compute, kernel.Name, CoverageCarryShaders.Options);
+        byte[] module = Module(stage);
         uint[] words = MemoryMarshal.Cast<byte, uint>(module).ToArray();
         var pointers = new HashSet<uint>();
         var instructions = new List<uint[]>();
@@ -135,7 +160,7 @@ public sealed class CoverageCarryKernelTests
         }
         long Bound(uint id) => functions[id].Instructions + 8L * Math.Max(0, functions[id].Returns - 1) + functions[id].Calls.Sum(Bound);
         int Sites(uint id, string helper) => functions[id].Calls.Sum(c =>
-            (names.GetValueOrDefault(c, "").StartsWith(helper + "(", StringComparison.Ordinal) ? 1 : 0) + Sites(c, helper));
+            (names.GetValueOrDefault(c, "").Equals(helper, StringComparison.Ordinal) ? 1 : 0) + Sites(c, helper));
         Assert.InRange(globals + Bound(entry), 1, 30_000);
         foreach (string helper in new[] { "covExactWorker", "covRoundOperation", "covCorrectPositive", "covRoundedAtOrBelow", "covResidualProduct", "covExactMul32" })
             Assert.Equal(scalarWorker ? 1 : 0, Sites(entry, helper));

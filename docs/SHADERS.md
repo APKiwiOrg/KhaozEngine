@@ -56,7 +56,6 @@ with the final blit's vertical flip and uses the transition's cover as its opaci
 the same flip to align its motion target with the final image and tests the background sentinel in the U channel.
 The temporal resolve and its supporting passes use the shared bundled fullscreen vertex stage.
 GLSL graphics programs go through `CreateShadersFromSpirv`.
-The GLSL coverage carry kernels use `CreateComputeShaderFromSpirv`.
 
 ### Atmosphere and backgrounds
 
@@ -64,7 +63,6 @@ The three atmosphere LUT programs evaluate the shared transport in `khaoz.atmosp
 pixel centres. `sky.transmittance` integrates without input textures. `sky.multi-scattering` samples
 transmittance, and `sky.sky-view` samples both static LUTs. The static pair depends on physical atmosphere
 settings. The sky-view LUT draws every enabled frame because it depends on the observer altitude and light directions.
-The GLSL atmosphere helpers still serve pulled coverage.
 
 `sky.background` and `sky.starfield` draw fullscreen triangles at the cleared far plane. A read-only
 `Equal` depth test confines both passes to background pixels and preserves the depth buffer for later draws.
@@ -201,8 +199,8 @@ Rigid and CPU-skinned draws bind the interior-cut map at set 2. GPU-skinned draw
 linear palette at set 2. The rigid masks compute UV gradients before the interior cut and pass them
 to the alpha sample after the cut. The skinned masks sample alpha in uniform flow before any discard.
 Both visible masks compute the depth slope before discarding pixels. They store unbiased depth for
-the composite and use the slope bias for the hardware depth test. The precise pulled coverage path
-uses its separate GLSL mask pair and pulling layout.
+the composite and use the slope bias for the hardware depth test. The coverage masks use these same
+rules with their [pulled vertex programs](#pulled-coverage).
 
 ### Shadow casters
 
@@ -241,7 +239,58 @@ anchor at set 1. Ordinary foliage point shadows use `shadow.point`. All five fol
 use the empty variant. Pass preparation queues the required pipelines before the cascade upload or
 point atlas clear and joins native compilation at the first foliage draw. If culling leaves no
 foliage draws, a successful pass finishes preparation at its end so later passes reuse the
-pipelines. Pulled coverage uses GLSL.
+pipelines.
+
+### Pulled coverage
+
+The [coverage family](../KhaozEngine.Render3D/Shaders/coverage/programs.json) draws the published
+coverage surface in the model, cascade, point and outline passes. The model routes include dissolve
+and motion and use the [model framebuffer output variants](#model-framebuffer-outputs). The cascade
+and point routes each have plain, dissolve and inverted dissolve programs. The full and visible
+outline masks have separate entries. Only the plain cascade fragment has no discard.
+The model samples material textures in uniform control flow, then applies alpha and dissolve rejection
+before clustered lighting. Surviving pixels use the saved dissolve mask and threshold for the emissive edge.
+
+All routes use [precise vertex math](#precise-vertex-math) and share the carry's binary32 arithmetic
+helpers for projection. The reducer rounds each product, then sums x, y, z and w in order. Metal
+can contract within an expression even with fast math off. Its product helper rounds with FMA and
+negative zero. Direct3D 11 uses `precise` for both products and sums. Fragments use default math.
+These routes have no vertex streams. The vertex ID starts at zero and the shader adds the
+draw's first corner to find the index. Pull set 1 on cascades and set 2 elsewhere carry the current
+records, static indices, dynamic draw uniform and previous records in order. Vulkan allocates three
+storage descriptors and one dynamic uniform descriptor for that set, even when a variant leaves a
+binding unread. Uniform slots are 256 bytes apart with an 80-byte bound range. Model motion reads
+the preceding submitted records using the previous base and matrix, or uses the current matrix when
+seeding correspondence.
+
+### Coverage carry
+
+The coverage bundle provides five precise compute programs. Each dispatch uses groups of 64 threads
+along X. The frame header supplies the stride in 32-bit words.
+
+| Dispatch | Program | Frame stride word | Additional binding |
+| --- | --- | --- | --- |
+| Skin | `coverage.carry-skin` | 1 | |
+| Transport | `coverage.carry-transport` | 3 | CarryTable at 4, read-only |
+| Basis | `coverage.carry-basis` | 4 | |
+| Gather | `coverage.carry-gather` | 3 | |
+| Publish | `coverage.carry-publish` | 3 | CovCurrent at 4, read-write |
+
+Set 0 holds CovStatic and CovFrame at slots 0 and 1, read-only, and CovWork and CovResults at slots 2
+and 3, read-write. Vulkan allocates four storage descriptors each for Skin, Basis and Gather and five
+each for Transport and Publish. The reflected layout includes every declared slot. An entry can omit
+an unused slot from its emitted code and keeps the original indices of the remaining arguments. The
+shaders declare byte-address storage, so Transport uses `t2` for its additional binding and Publish
+uses `u2`.
+
+The carry owner resolves all five bundle keys, creates layouts, shaders and pipelines, and joins
+deferred shader creation before making any pipeline available to recording. Carry and pulled
+graphics use the [coverage refusal policy](EQUIPMENT-COVERAGE.md#runtime-carry-refusal-and-history).
+A failed candidate releases through the scene's retirement queue if setup cannot be drained.
+
+Gather records position failures with an integer OR. Publish selects one complete surface per actor
+and reduces its ordered unsigned bound words. The workgroup barriers include tail lanes. Native
+direction math preserves the product rounding before each add or subtract, including on Metal.
 
 ### Ocean FFT
 
@@ -334,8 +383,9 @@ A project lists its programs in a `programs.json` beside its sources:
 - `source` is the program's entry file, a `.slang` file at a relative path inside the manifest folder.
 - A graphics program names both Slang entry points with `vertex` and `fragment`. A compute program names
   its single entry point with `compute`. Each entry point is an identifier.
-- Graphics programs may set `vertexPreciseMath`, which defaults to false. Compute programs use default
-  math. [Precise vertex math](#precise-vertex-math) describes the graphics option.
+- Graphics programs may set `vertexPreciseMath` and compute programs may set `computePreciseMath`.
+  Either field requires a boolean and defaults to false. [Precise vertex math](#precise-vertex-math)
+  and [precise compute math](#precise-compute-math) describe the policies.
 - `variants` is optional. Without it a program has one variant, the empty name. With it each variant has a
   unique name and optional `defines`, a map of identifier to string value that the build step passes to
   slangc as `-D NAME=value` for every stage and target of that variant. A nonempty name must match
@@ -366,8 +416,8 @@ family in its own folder and keep the include list alphabetical so parallel chan
 The build step refuses an invalid manifest with `ManifestInvalid`, naming the manifest and setting
 `ProgramId` when it has read the id. A repeated or invalid include path, or an include in a family manifest,
 sets `Parameter` to the offending path when available. A duplicate id or an id outside its family prefix
-sets both `ProgramId` and `Parameter` to the id. An incomplete or mixed stage shape, `vertexPreciseMath`
-on a compute entry, or any `computePreciseMath` field is invalid.
+sets both `ProgramId` and `Parameter` to the id. The stage shape must be complete. Each precision
+field belongs to its own program kind, and compute variants cannot declare fragment target defines.
 
 ### Fragment target defines
 
@@ -439,7 +489,7 @@ owners can load ordinary defaults at construction and defer motion sets until ne
 from `Render3DShaderBundle.Source` and caches them by program ID and variant. Rebuilds follow the
 [construction and retirement rule](RENDER-PIPELINE.md#render-resource-creation-failures). Both tile relief
 modes and the ordinary and prepared foliage colour paths use this compiled selector. Each manifest lists the variants
-its programs use. Pulled coverage still uses `ModelVisibilityShaders`.
+its programs use. Pulled coverage selects the ordinary or motion program for the same output shape.
 
 Set `KHAOZ_VISIBILITY_SLOT` and `KHAOZ_AMBIENT_SLOT` in the variant's manifest defines. An undefined
 define or `-1` omits that field. In the fragment return struct, branch on the slot define and declare the
@@ -493,14 +543,14 @@ gives the vertex and fragment stages the same reflected bindings for each varian
 
 ## The bundle
 
-A UTF-8 JSON bundle has `format` (`khaoz-shader-bundle`), `version` (`GpuShaderBundle.FormatVersion`, 2),
+A UTF-8 JSON bundle has `format` (`khaoz-shader-bundle`), `version` (`GpuShaderBundle.FormatVersion`, 3),
 `slangc` (the version that built it) and `programs`. Each entry carries `id`, `variant`, `kind` and
 `bindings`. Every id has one kind across its variants and every id and variant pair is unique. The kind
 chooses the remaining fields.
 
-- `graphics` has `vertexPreciseMath` and the `vertex` and `fragment` stages.
-- `compute` has `workgroupSize`, an array of three positive 32-bit unsigned integers in X, Y, Z order,
-  and one `compute` stage. It uses default math. The wire refuses precision fields on compute entries.
+- `graphics` has a required `vertexPreciseMath` boolean and the `vertex` and `fragment` stages.
+- `compute` has a required `computePreciseMath` boolean, `workgroupSize` (three positive 32-bit
+  unsigned integers in X, Y, Z order) and one `compute` stage.
 
 Each entry allows only the fields for its kind. A stage carries `entryPoint`, base64 `spirv`, `msl` and
 `hlsl`. For compute, the loader verifies
@@ -557,7 +607,7 @@ texel buffers, other unsupported resource shapes and missing or conflicting slot
 | `BundleProgramKindMismatch` | An existing key belongs to the other getter. | `Label` (the program id), `Stages` (the program's actual stage mask) |
 
 The reader rejects duplicate JSON members at any depth, then checks the format and version before reading
-program entries. Rebuild assemblies with embedded v1 bundles to load them with the v2 reader.
+program entries. Rebuild every assembly with an embedded v1 or v2 bundle for the v3 reader.
 
 ### Bundle hashes
 
@@ -779,20 +829,22 @@ Inherited factory defaults throw `GpuCompiledShaderUnsupportedException`, derive
 `NotSupportedException`, with `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`.
 Backend factories can also supply `Backend` and `Command`.
 
-- Vulkan hands each stage's SPIR-V to `vkCreateShaderModule` through the device's shared module cache, so two
-  programs with the same stage bytes share one module. The entry point is `main` because slangc names every
-  SPIR-V entry point `main` unless `-fvk-use-entrypoint-name` is passed, and the build step never passes it.
-  `CreateComputeShader(GpuComputeProgram)` loads the validated module byte for byte with default math and
-  reports the program's X, Y and Z workgroup sizes. The device retains the module until teardown. Compute
-  pipeline creation checks the program's bindings against the declared layouts before obtaining the native
-  pipeline layout.
+- Vulkan hands each stage's effective SPIR-V to `vkCreateShaderModule` through the device's shared module cache,
+  so two programs with the same effective stage bytes share one module. The entry point is `main` because
+  slangc names every SPIR-V entry point `main` unless `-fvk-use-entrypoint-name` is passed, and the build step
+  never passes it.
+  Default compute loads the validated module byte for byte. Managed Vulkan declares float controls before
+  creating a precise compute module. The shader reports the program's X, Y and Z workgroup sizes and the
+  device retains the module until teardown. Compute pipeline creation checks the program's bindings against
+  the declared layouts before obtaining the native pipeline layout.
 - Metal compiles each stage's bundled MSL at runtime with `newLibraryWithSource`, under the same pinned options
   as the GLSL path (language 3.2, fast math by default, preserve invariance off). It resolves each function
   by its bundled Slang entry point name. macOS caches compiled libraries across processes, so the bundle
-  contains source. `CreateComputeShader(GpuComputeProgram)` compiles one compute stage with default math and
-  retains the three baked workgroup dimensions for dispatch. Each graphics binding occupies both graphics
-  stages, and each compute binding occupies the compute stage alone. Buffer, texture and sampler indices
-  are independent. Metal refuses a bundled buffer index outside 0 through 15 with
+  contains source. `CreateComputeShader(GpuComputeProgram)` compiles one compute stage and retains the three
+  baked workgroup dimensions for dispatch. Default compute enables fast math. Precise compute disables it.
+  Each graphics binding occupies both graphics stages, and each compute binding occupies the compute stage
+  alone. Buffer, texture and sampler indices are independent. Metal refuses a bundled buffer index outside
+  0 through 15 with
   `MetalBundleBufferIndexOutOfRange` and two bindings sharing a slot in one argument table with
   `MetalResourceUseDuplicate`. Both refusals carry the program id as `Label`, plus `Set`, `Binding` and
   `ArgumentIndex`. Compute table refusals also carry `Stage`. The physical index collision refusal carries `Space`.
@@ -800,10 +852,13 @@ Backend factories can also supply `Backend` and `Command`.
   from its Slang entry point name. Each stage's DXBC goes through the disk cache under its own key, which
   covers the stage's HLSL, entry point, profile and effective flags, so two programs with the same stage share
   one entry. The vertex input signature gets the same contiguous `TEXCOORD` check as a GLSL pair.
-  `CreateComputeShader(GpuComputeProgram)` uses the default compute math flags and exposes the three baked
-  workgroup dimensions. Shader creation queues the compile, and pipeline creation validates the layouts and
-  registers without joining it. Sharing a queued compute result also requires the same workgroup dimensions,
-  program id and variant, because the result carries the dimensions and FXC failures name the program.
+  `CreateComputeShader(GpuComputeProgram)` exposes the three baked workgroup dimensions. Default compute uses
+  the ordinary FXC flags. Precise compute adds IEEE strictness. Shader creation queues the compile, and
+  pipeline creation validates the layouts and registers without joining it. Sharing a queued compute result
+  also requires the same workgroup dimensions, program id and variant, because the result carries the
+  dimensions and FXC failures name the program.
+
+See [precise compute math](#precise-compute-math) for how each backend applies the bundle's precision flag.
 
 ### The binding rule
 
@@ -895,7 +950,7 @@ fragment input by stage.
 
 ### Temporal resolve
 
-The Render3D v2 bundle includes 20 temporal graphics variants for fused resolve, split prepare and
+The Render3D bundle includes 20 temporal graphics variants for fused resolve, split prepare and
 accumulate, depth and visibility stores, Fine history, debug views, the count probe and sharpening.
 The renderer selects the pass and its checked or certified variant with the matching resource layout.
 Certified Display passes omit current and previous visibility inputs. Fine resolve uses the checked
@@ -936,9 +991,9 @@ layouts come from the Render3D bundle, which also supplies the renderer performa
 
 A manifest program with `"vertexPreciseMath": true` gets the same precise policy as a precise GLSL pair:
 
-- The build step compiles that program's vertex stage with `-fp-mode precise -O0` for every target, so no
-  optimizer pass reorders or folds its arithmetic. Every other stage and program compiles without those flags,
-  so adding a precise program leaves every other program's bytes unchanged.
+- The build step compiles that program's vertex stage with `-fp-mode precise -O0` for every target.
+  The setting is scoped to that vertex stage, so the fragment stage and other programs keep their own
+  compile settings and bytes.
 - `-fp-mode precise` alone changes nothing in slangc 2026.23 output and emits no float-controls execution
   mode, so only `-O0` changes the compiled bytes. Vulkan therefore declares `SignedZeroInfNanPreserve 32` on
   the vertex entry point before module creation, through the same `SpirvPreciseMath.Declare` the GLSL path
@@ -946,20 +1001,46 @@ A manifest program with `"vertexPreciseMath": true` gets the same precise policy
   are what the driver compiles, and keeps the bundled bytes as the stage source.
 - A Vulkan device without float controls refuses the program with `GpuShaderPolicyUnsupportedException` and
   reason `FloatControlsUnavailable`.
-- Metal compiles the precise vertex stage with fast math off, as it does a precise GLSL vertex stage. Every
-  other stage keeps fast math on.
+- Metal compiles the precise vertex stage with fast math off, as it does a precise GLSL vertex stage.
+  Metal can still contract operations within an expression. Pulled coverage uses FMA with negative
+  zero to round each product before its ordered additions. The fragment stage keeps fast math on.
 - Direct3D 11 compiles the precise vertex stage with the FXC `IeeeStrictness` flag, as it does a precise GLSL
-  vertex stage. The flag is part of that stage's cache key.
+  vertex stage. Pulled coverage also marks each product and sum `precise` so FXC preserves its
+  operation boundaries. The flag is part of that stage's cache key.
+
+### Precise compute math
+
+A manifest program with `"computePreciseMath": true` compiles its compute stage with
+`-fp-mode precise -O0` on all three targets. The v3 bundle carries the flag in
+`GpuComputeProgram.PreciseMath` alongside the reflected workgroup dimensions and binding table.
+An omitted manifest flag keeps the default compile settings.
+
+- Managed Vulkan declares `SignedZeroInfNanPreserve 32` before module creation. It refuses a precise
+  compute program with `GpuShaderPolicyUnsupportedException`, reason `FloatControlsUnavailable` and
+  stage `Compute` when the device lacks binary32 float controls. The C++ Vulkan candidate currently
+  refuses precise compute with the same exception and stage and reason `PreciseMathUnavailable`.
+- Metal compiles the bundled MSL with fast math off for a precise compute stage. It uses the stored
+  entry point and canonical Metal binding table, with the workgroup dimensions from the bundle.
+- Direct3D 11 compiles the bundled HLSL at `cs_5_0` with FXC `IeeeStrictness` for a precise compute
+  stage. The effective flags partition both in-flight compilation and the DXBC cache.
+
+When the precise SPIR-V path encounters an invalid magic word, `ShaderValidationException` reports
+`SpirvMagicInvalid` with `Label`, `ActualMagic` and `ExpectedMagic`. An instruction that overruns the
+module or lacks required operands reports `SpirvInstructionMalformed` with `Label`, `WordOffset`,
+`WordCount` and `ModuleWordCount`.
 
 ### Construction identity
 
 The construction identity of a pipeline built from a program records the bundled source in place of GLSL.
 Vulkan records the bundled SPIR-V (`khaozengine.bundle-spirv/1`) as the source, the SPIR-V handed to the
-driver (`spirv.bytes/1`) as the artifact, and the program id and variant in the compiler flags. A bundled
-compute pipeline records one `compute` stage with entry point `main` and all three workgroup dimensions.
+driver (`spirv.bytes/1`) as the artifact, and the program id and variant in the compiler flags. The
+per-device module cache keys on the bytes passed to the driver, including declared float controls for
+precise compute. A bundled compute pipeline records one `compute` stage with entry point `main` and all
+three workgroup dimensions.
 
 On Metal each stage's source digest is its bundled MSL (`khaozengine.bundle-msl/1`), the code-generation options
-are `frontend=khaozengine.shader-bundle/1` and the `msl.compile` pin, and the stage artifact stays
+are `frontend=khaozengine.shader-bundle/1` and the `msl.compile` pin, including the effective fast math
+setting for compute. The stage artifact stays
 `Unsupported`, because the runtime compile retains no native artifact. A bundled compute pipeline records one
 `compute` stage with the Slang entry point name, program id, variant and X, Y and Z workgroup dimensions.
 

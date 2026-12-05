@@ -11,7 +11,7 @@ namespace KhaozEngine.ShaderBuild;
 public static class BundleWriter
 {
     public const string Format = "khaoz-shader-bundle";
-    public const int FormatVersion = 2;
+    public const int FormatVersion = 3;
 
     /// <summary>Returns UTF-8 JSON with LF line endings and two-space indents, programs by id then variant.</summary>
     public static byte[] Write(string slangcVersion, IEnumerable<BundleProgram> programs)
@@ -56,6 +56,7 @@ public static class BundleWriter
                 break;
             case BundleComputeProgram compute:
                 json.WriteString("kind", "compute");
+                json.WriteBoolean("computePreciseMath", compute.ComputePreciseMath);
                 WriteBindings(json, compute.Bindings);
                 json.WriteStartArray("workgroupSize");
                 json.WriteNumberValue(compute.WorkgroupSize.X);
@@ -107,7 +108,7 @@ public sealed record BundleGraphicsProgram(string Id, string Variant, IReadOnlyL
 
 /// <summary>One compiled compute program variant as the bundle records it.</summary>
 public sealed record BundleComputeProgram(string Id, string Variant, IReadOnlyList<BundleBinding> Bindings,
-    (uint X, uint Y, uint Z) WorkgroupSize, BundleStage Compute) : BundleProgram(Id, Variant, Bindings);
+    bool ComputePreciseMath, (uint X, uint Y, uint Z) WorkgroupSize, BundleStage Compute) : BundleProgram(Id, Variant, Bindings);
 
 /// <summary>One stage's declared entry point and its SPIR-V, MSL and HLSL code.</summary>
 public sealed record BundleStage(string EntryPoint, byte[] Spirv, string Msl, string Hlsl);

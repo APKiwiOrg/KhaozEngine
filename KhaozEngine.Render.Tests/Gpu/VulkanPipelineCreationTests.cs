@@ -682,9 +682,9 @@ namespace KhaozEngine.Tests.Gpu
                 "ABIAAAAOAAAAPgADAAkAAAASAAAA/QABADgAAQA=";
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes($$"""
                 {
-                  "format": "khaoz-shader-bundle", "version": 2, "slangc": "2026.23",
+                  "format": "khaoz-shader-bundle", "version": 3, "slangc": "2026.23",
                   "programs": [{
-                    "id": "copy", "variant": "wide", "kind": "compute", "workgroupSize": [8, 4, 2],
+                    "id": "copy", "variant": "wide", "kind": "compute", "computePreciseMath": false, "workgroupSize": [8, 4, 2],
                     "bindings": [
                       {"name":"Source","set":1,"binding":0,"kind":"StructuredBufferReadOnly","metal":0,"hlsl":0},
                       {"name":"Output","set":1,"binding":1,"kind":"StructuredBufferReadWrite","metal":1,"hlsl":0}

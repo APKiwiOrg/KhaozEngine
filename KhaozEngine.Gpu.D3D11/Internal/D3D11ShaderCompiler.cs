@@ -139,18 +139,18 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             ArgumentNullException.ThrowIfNull(program);
             var build = _native.Compilation;
             var cache = _cache;
-            uint flags = _flags;
+            uint effectiveFlags = D3D11ShaderCompileFlags.For(D3D11ShaderStage.Compute, _flags, new(program.PreciseMath));
             var diagnostics = _diagnostics;
             var reflection = _reflection;
             // The queued result carries workgroup dimensions and any FXC failure carries the program label.
             string? flightKey = cache is null ? null : cache.Directory + "\0"
-                + D3D11ShaderKey.ForBundle(D3D11ShaderStage.Compute, flags, default, program.Compute.EntryPoint, program.Compute.Hlsl)
+                + D3D11ShaderKey.ForBundle(D3D11ShaderStage.Compute, effectiveFlags, default, program.Compute.EntryPoint, program.Compute.Hlsl)
                 + FormattableString.Invariant(
                     $"\0{program.ThreadGroupSizeX},{program.ThreadGroupSizeY},{program.ThreadGroupSizeZ}\0{program.Id.Length}:{program.Id}{program.Variant}");
             var compilation = D3D11ShaderCompilation<D3D11CompiledCompute>.Start(
-                () => build.Compute(program, flags, cache), flightKey);
+                () => build.Compute(program, effectiveFlags, cache), flightKey);
             var prepared = compilation.Select(compiled => new D3D11PreparedCompute(compiled,
-                D3D11ShaderEvidence.Bundled(program, compiled.Dxbc, flags, diagnostics, reflection)));
+                D3D11ShaderEvidence.Bundled(program, compiled.Dxbc, effectiveFlags, diagnostics, reflection)));
             return new D3D11ComputeShader(_liveness, prepared, CreateNativeCompute) { Program = program };
         }
 

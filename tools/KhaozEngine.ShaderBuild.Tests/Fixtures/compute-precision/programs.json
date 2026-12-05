@@ -1,0 +1,6 @@
+{
+  "programs": [
+    { "id": "contraction.default", "source": "contraction.slang", "compute": "computeMain" },
+    { "id": "contraction.precise", "source": "contraction.slang", "compute": "computeMain", "computePreciseMath": true }
+  ]
+}

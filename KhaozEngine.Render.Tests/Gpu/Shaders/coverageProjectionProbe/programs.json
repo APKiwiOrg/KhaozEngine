@@ -1,0 +1,14 @@
+{
+  "programs": [
+    {
+      "id": "coverageProjectionProbe.readback",
+      "source": "readback.slang",
+      "vertex": "vertexMain",
+      "fragment": "fragmentMain",
+      "variants": [
+        { "name": "cascade" },
+        { "name": "motion", "defines": { "PROBE_MOTION": "1" } }
+      ]
+    }
+  ]
+}

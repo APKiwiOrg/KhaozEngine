@@ -26,6 +26,8 @@ internal sealed class MetalPipelineDiagnostics
             s.EntryPoint, GpuDiagnosticIdentityEncoding.Known(s.SourceSha256, s.SourceEncoding),
             GpuDiagnosticIdentityEncoding.Text(s.Msl, "msl.utf8/1"), new(null, "metal.native-artifact/1",
                 GpuDiagnosticStatus.Unsupported, "The source-compilation path retains no native Metal compiler artifact. MSL is source."))).ToImmutableArray();
+        string bundleCompileIdentity = stages is [{ Stage: MetalShaderStage.Compute } compute]
+            ? compute.CompileIdentity : MslCompilePin.Identity;
         ConstructionIdentity = new(GpuDiagnosticIdentityEncoding.Known(stages.IsEmpty ? null : pipeline, "metal.pipeline/1"),
             GpuDiagnosticIdentityEncoding.Stages("source", stageIdentities), GpuDiagnosticIdentityEncoding.Stages("artifact", stageIdentities),
             GpuDiagnosticIdentityEncoding.Known(layout, "metal.layout/1"),
@@ -33,7 +35,7 @@ internal sealed class MetalPipelineDiagnostics
                 : GpuDiagnosticIdentityEncoding.Text(string.Join(" | ", stages.Select(s => s.Configuration)), "metal.diagnostic-configuration/1"),
             GpuDiagnosticIdentityEncoding.CodeGeneration(GpuBackendKind.MetalNative,
                 stages.Any(s => s.SourceEncoding == MetalShaderEvidence.BundleEncoding)
-                    ? [new("frontend", "khaozengine.shader-bundle/1"), new("msl.compile", MslCompilePin.Identity)]
+                    ? [new("frontend", "khaozengine.shader-bundle/1"), new("msl.compile", bundleCompileIdentity)]
                     : [new("frontend", SpirvFrontEndPin.Identity), new("msl.compile", MslCompilePin.Identity),
                         new("msl.cross", MslCrossCompilePin.Identity), new("toolchain", SpirvToolchainVersion.Identity)]),
             string.Join(" | ", stages.Select(s => s.Stage + ": " + s.Configuration)), x, y, z, stageIdentities);

@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using KhaozEngine.Render3D;
 using KhaozEngine.Attachments.Render3D;
+using KhaozEngine.Gpu;
+using KhaozEngine.Tests.Gpu;
 using System.Numerics;
 using Xunit;
 
@@ -30,6 +32,13 @@ public sealed class CoverageCarryScheduleTests
         Assert.NotSame(bindings[1][4], bindings[0][2]);
         Assert.Equal(f.Actor.Topology.VertexCount, surface.VertexCount);
         Assert.Equal(f.Actor.Topology.Indices.Length, surface.IndexCount);
+        var current = Assert.IsType<FakeBuffer>(bindings[4][4]);
+        var table = Assert.IsType<FakeBuffer>(bindings[1][4]);
+        Assert.Equal(GpuBufferUsage.StructuredBufferReadWrite, current.Usage);
+        Assert.Equal(GpuBufferUsage.StructuredBufferReadOnly, table.Usage);
+        Assert.All(bindings.SelectMany(stage => stage).Cast<FakeBuffer>(),
+            buffer => Assert.Equal(sizeof(uint), (int)buffer.StructureByteStride));
+        Assert.True(((ulong)surface.CurrentBase + (ulong)surface.VertexCount * 16) * sizeof(uint) <= current.SizeInBytes);
         int[] extents = [f.Actor.Topology.SourceVertexCount, f.Actor.Topology.VertexCount,
             f.Actor.Topology.TriangleCount, f.Actor.Topology.VertexCount, f.Actor.Topology.VertexCount];
         Assert.Equal(extents.Select(n => (uint)((n + 63) / 64)), commands.Groups.Select(g => g.X));

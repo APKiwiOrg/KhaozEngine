@@ -7,7 +7,7 @@ namespace KhaozEngine.Render3D.Rendering;
 internal sealed partial class ModelRenderer
 {
     CoveragePulledResources _coveragePull = null!;
-    readonly ModelVisibilityShaders _coverageVisibility = new(releaseOnFallback: false);
+    CompiledModelOutputShaders? _coverageVisibility;
     bool _coverageReady, _coverageRefused, _coverageRebuildPending;
     internal bool CoverageRefused => _coverageRefused;
     IGpuShaderSet _coverageShaders = null!, _coverageDissolveShaders = null!;
@@ -21,7 +21,7 @@ internal sealed partial class ModelRenderer
     internal void RefuseCoverage()
     {
         _coverageRefused = true;
-        DisposeCoveragePulling(_retired);
+        ReleaseCoveragePulling();
     }
 
     internal void ReserveCoverage(int count)
@@ -30,14 +30,15 @@ internal sealed partial class ModelRenderer
             throw new GpuShaderPolicyUnsupportedException(GpuShaderPolicyRefusal.PreciseMathUnavailable, GpuShaderStages.Vertex);
         if (_coveragePull is null)
         {
-            // All resources remain an unpublished transaction until every graphics owner is usable.
             try
             {
+                var ordinary = Render3DShaderBundle.Get("coverage.model");
+                var dissolve = Render3DShaderBundle.Get("coverage.model-dissolve");
+                var factory = _gd.Factory;
                 _coveragePull = new(_gd, resource => _retired.Retire(resource));
-                _coverageShaders = _gd.Factory.CreateShadersFromSpirv(ShaderSources.CoverageModelVert,
-                    ShaderSources.SkinnedModelFrag, new(PreciseMath: true));
-                _coverageDissolveShaders = _gd.Factory.CreateShadersFromSpirv(ShaderSources.CoverageModelVert,
-                    ShaderSources.SkinnedModelDissolveFrag, new(PreciseMath: true));
+                _coverageVisibility = new(factory, Render3DShaderBundle.Source);
+                _coverageShaders = factory.CreateShaders(ordinary);
+                _coverageDissolveShaders = factory.CreateShaders(dissolve);
                 if (AmbientOutputActive)
                 {
                     try
@@ -45,7 +46,7 @@ internal sealed partial class ModelRenderer
                         CreateCoveragePipelines(_gd.Factory, _coverageOutputs);
                         EnsureCoverageDeviceReady();
                     }
-                    catch (Exception error)
+                    catch (Exception error) when (CoverageAdapterRefusal.CanFallback(error))
                     {
                         throw new AmbientCoverageOutputException(error);
                     }
@@ -54,15 +55,9 @@ internal sealed partial class ModelRenderer
                 _coveragePull.Reserve(count);
                 ReserveCoverageShadows(count);
             }
-            catch (AmbientCoverageOutputException)
-            {
-                DisposeCoveragePulling();
-                throw;
-            }
             catch
             {
-                DisposeCoveragePulling();
-                _coverageRefused = true;
+                ReleaseCoveragePulling(unpublished: true);
                 throw;
             }
         }
@@ -78,7 +73,7 @@ internal sealed partial class ModelRenderer
         _coverageDissolveShaders.EnsureCompilationReady();
         _coverageMotionShaders?.EnsureCompilationReady();
         _coverageDissolveMotionShaders?.EnsureCompilationReady();
-        _coverageVisibility.EnsureCompilationReady();
+        _coverageVisibility!.EnsureCompilationReady();
         foreach (var shaders in _coverageCascadeShaders) shaders.EnsureCompilationReady();
         _coverageReady = true;
         _coverageRebuildPending = false;
@@ -89,7 +84,12 @@ internal sealed partial class ModelRenderer
     {
         if (!_coverageRebuildPending || _coverageRefused) return;
         try { CompleteCoverageCompilation(); }
-        catch (Exception error) when (error is NotSupportedException or ShaderValidationException) { RefuseCoverage(); }
+        catch (Exception error) when (CoverageAdapterRefusal.CanFallback(error)) { RefuseCoverage(); }
+        catch
+        {
+            ReleaseCoveragePulling();
+            throw;
+        }
     }
 
     internal void ReserveCoverageSurface(int slot, in CoverageSurfaceRange surface) => _coveragePull.ReserveSurface(slot, surface);
@@ -125,7 +125,7 @@ internal sealed partial class ModelRenderer
         _coverageRebuildPending = true;
         // Compilation joins after the scene finishes this batch, so these variants cannot delay later renderers.
         try { CreateCoveragePipelines(factory, outputs); }
-        catch (Exception error) when (!failOnRefusal && error is (NotSupportedException or ShaderValidationException))
+        catch (Exception error) when (!failOnRefusal && CoverageAdapterRefusal.CanFallback(error))
         {
             // Earlier frames may still reference shared coverage owners. Retire the whole refused family
             // behind completion rather than destroying an in-flight program or retaining a failed variant.
@@ -137,34 +137,63 @@ internal sealed partial class ModelRenderer
     {
         _retired.Retire(_coveragePipeline); _retired.Retire(_coverageDissolvePipeline);
         _coveragePipeline = _coverageDissolvePipeline = null;
-        BuildCoverageMotionPipelines(factory, outputs);
-        _coveragePipeline = Create(_coverageShaders); _coverageDissolvePipeline = Create(_coverageDissolveShaders);
-        IGpuPipeline Create(IGpuShaderSet shaders) => factory.CreateGraphicsPipeline(new()
+        _retired.Retire(_coverageMotionPipeline); _retired.Retire(_coverageDissolveMotionPipeline);
+        _coverageMotionPipeline = _coverageDissolveMotionPipeline = null;
+        if (_motion is not null)
+            BuildCoverageMotionPipelines(factory, outputs);
+        else
         {
-            BlendAttachments = ModelTargetBlends.Opaque(outputs),
-            DepthStencil = GpuDepthStencilState.DepthOnlyLessEqual,
-            Rasterizer = new(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, true, false),
-            Topology = GpuPrimitiveTopology.TriangleList,
-            ResourceLayouts = [_skinnedMainLayout, _skinnedFragLayout, _coveragePull.Layout],
-            ShaderSet = _coverageVisibility.TrySelect(factory, outputs, ShaderSources.CoverageModelVert,
-                ReferenceEquals(shaders, _coverageDissolveShaders) ? ShaderSources.SkinnedModelDissolveFrag : ShaderSources.SkinnedModelFrag,
-                false, out var visibility, new(PreciseMath: true)) ? visibility : shaders,
-            VertexLayouts = [],
-            Outputs = outputs,
-        });
+            _coveragePipeline = CreateCoverageModelPipeline(factory, outputs, dissolve: false);
+            _coverageDissolvePipeline = CreateCoverageModelPipeline(factory, outputs, dissolve: true);
+        }
     }
 
-    void DisposeCoveragePulling(GpuRetireQueue? retired = null)
+    IGpuPipeline CreateCoverageModelPipeline(IGpuResourceFactory factory, GpuOutputDescription outputs, bool dissolve)
     {
-        _coverageVisibility.Release(retired);
-        DisposeCoverageShadows(retired);
-        DisposeCoverageMotion(retired);
-        ResourceRetirement.Free(_coveragePipeline, retired); ResourceRetirement.Free(_coverageDissolvePipeline, retired);
-        ResourceRetirement.Free(_coverageShaders, retired); ResourceRetirement.Free(_coverageDissolveShaders, retired);
-        ResourceRetirement.Free(_coveragePull, retired);
+        IGpuResourceLayout[] layouts = _motion is { } motion
+            ? [_skinnedMainLayout, _skinnedFragLayout, _coveragePull.Layout, motion.FrameLayout]
+            : [_skinnedMainLayout, _skinnedFragLayout, _coveragePull.Layout];
+        var rollback = new ModelOutputRollback(_retired);
+        return _coverageVisibility!.Select(outputs,
+            dissolve ? "coverage.model-dissolve" : "coverage.model",
+            dissolve ? "coverage.model-dissolve-motion" : "coverage.model-motion",
+            () => dissolve ? _coverageDissolveShaders : _coverageShaders,
+            () => dissolve ? _coverageDissolveMotionShaders! : _coverageMotionShaders!,
+            shaders => OpaqueMotionPipeline(factory, outputs, shaders, layouts, []), rollback.ReleaseDependency);
+    }
+
+    internal void ReleaseCoveragePulling(bool unpublished = false)
+    {
+        IGpuPipeline?[] pipelines =
+            [_coveragePipeline, _coverageDissolvePipeline, _coverageMotionPipeline, _coverageDissolveMotionPipeline,
+                .. _coverageCascadePipelines];
+        IDisposable?[] dependencies =
+            [_coverageVisibility, _coverageShaders, _coverageDissolveShaders, _coverageMotionShaders,
+                _coverageDissolveMotionShaders, .. _coverageCascadeShaders, _coverageCascadeSet,
+                _coverageCascadeUniform, _coverageCascadeLayout, _coveragePull];
         _coveragePipeline = _coverageDissolvePipeline = null;
         _coverageShaders = _coverageDissolveShaders = null!;
-        _coveragePull = null!; _coverageReady = false;
+        _coverageMotionPipeline = _coverageDissolveMotionPipeline = null;
+        _coverageMotionShaders = _coverageDissolveMotionShaders = null;
+        _coverageCascadePipelines = []; _coverageCascadeShaders = [];
+        _coverageCascadeSet = null; _coverageCascadeUniform = null; _coverageCascadeLayout = null;
+        _coverageCascadeImage = [];
+        _coverageVisibility = null;
+        _coveragePull = null!;
+        _coverageReady = _coverageRebuildPending = false;
+
+        if (unpublished)
+        {
+            var rollback = new ModelOutputRollback(_retired);
+            foreach (var pipeline in pipelines)
+                if (pipeline is not null) rollback.ReleasePipeline(pipeline);
+            foreach (var dependency in dependencies) rollback.ReleaseDependency(dependency);
+        }
+        else
+        {
+            foreach (var pipeline in pipelines) _retired.Retire(pipeline);
+            foreach (var dependency in dependencies) _retired.Retire(dependency);
+        }
     }
 
 }

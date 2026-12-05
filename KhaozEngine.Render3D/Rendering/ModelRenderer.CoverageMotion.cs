@@ -11,20 +11,12 @@ internal sealed partial class ModelRenderer
 
     void BuildCoverageMotionPipelines(IGpuResourceFactory factory, GpuOutputDescription outputs)
     {
-        _retired.Retire(_coverageMotionPipeline); _retired.Retire(_coverageDissolveMotionPipeline);
-        _coverageMotionPipeline = _coverageDissolveMotionPipeline = null;
-        if (_motion is null) return;
-        _coverageMotionShaders ??= factory.CreateShadersFromSpirv(ShaderSources.CoverageModelMotionVert,
-            ShaderSources.SkinnedModelMotionFrag, new(PreciseMath: true));
-        _coverageDissolveMotionShaders ??= factory.CreateShadersFromSpirv(ShaderSources.CoverageModelMotionVert,
-            ShaderSources.SkinnedModelDissolveMotionFrag, new(PreciseMath: true));
-        _coverageMotionPipeline = Create(_coverageMotionShaders);
-        _coverageDissolveMotionPipeline = Create(_coverageDissolveMotionShaders);
-        IGpuPipeline Create(IGpuShaderSet shaders) => OpaqueMotionPipeline(factory, outputs,
-            _coverageVisibility.TrySelect(factory, outputs, ShaderSources.CoverageModelMotionVert,
-                ReferenceEquals(shaders, _coverageDissolveMotionShaders) ? ShaderSources.SkinnedModelDissolveMotionFrag : ShaderSources.SkinnedModelMotionFrag,
-                false, out var visibility, new(PreciseMath: true)) ? visibility : shaders,
-            [_skinnedMainLayout, _skinnedFragLayout, _coveragePull.Layout, _motion.FrameLayout], []);
+        var ordinary = Render3DShaderBundle.Get("coverage.model-motion");
+        var dissolve = Render3DShaderBundle.Get("coverage.model-dissolve-motion");
+        _coverageMotionShaders ??= factory.CreateShaders(ordinary);
+        _coverageDissolveMotionShaders ??= factory.CreateShaders(dissolve);
+        _coverageMotionPipeline = CreateCoverageModelPipeline(factory, outputs, dissolve: false);
+        _coverageDissolveMotionPipeline = CreateCoverageModelPipeline(factory, outputs, dissolve: true);
     }
 
     internal void DrawCoverageMotion(IGpuCommandList commands, in CoveragePulledDraw draw, in Matrix4x4 previousRenderModel,
@@ -38,13 +30,5 @@ internal sealed partial class ModelRenderer
         _coveragePull.Bind(commands, 2, draw.BindingSlot);
         commands.Draw((uint)draw.CornerCount, 1, 0, 0);
         CoveragePullObserverForTests?.Invoke("motion", new(draw));
-    }
-
-    void DisposeCoverageMotion(GpuRetireQueue? retired = null)
-    {
-        ResourceRetirement.Free(_coverageMotionPipeline, retired); ResourceRetirement.Free(_coverageDissolveMotionPipeline, retired);
-        ResourceRetirement.Free(_coverageMotionShaders, retired); ResourceRetirement.Free(_coverageDissolveMotionShaders, retired);
-        _coverageMotionPipeline = _coverageDissolveMotionPipeline = null;
-        _coverageMotionShaders = _coverageDissolveMotionShaders = null;
     }
 }

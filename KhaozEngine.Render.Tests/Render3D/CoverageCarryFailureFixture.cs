@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
@@ -103,7 +104,14 @@ internal sealed class CoverageCarryFailureFixture
         }
     }
 
-    internal void RawHole(bool illConditioned = false, uint handedness = 0, uint publishedHandedness = 0)
+    internal void InjectPositionFailures(bool includeOriginalMismatch)
+    {
+        if (includeOriginalMismatch)
+            Static[144] = 1; // Vertex zero's canonical recipe points at the other finite source.
+        Work[After + 18] = Poison; // Vertex one reports the separate nonfinite position.
+    }
+
+    internal void RawHole(bool illConditioned = false, uint handedness = 0, uint publishedHandedness = 0, bool execute = true)
     {
         FailingGather(fail: false);
         Static[8] = 208; Static[10] = 272;
@@ -135,13 +143,14 @@ internal sealed class CoverageCarryFailureFixture
         Frames[6 + 12] = 0;
         Frames.AsSpan(6 + 64, 32).Fill(uint.MaxValue);
         Work.AsSpan(Source, 48).Fill(Poison); Work.AsSpan(Before, 32).Fill(Poison);
+        if (!execute) return;
         Run("CoverageCarrySkin"); Run("CoverageCarryTransport"); Run("CoverageCarryBasis");
         Publish();
     }
 
     internal void Publish()
     {
-        if (CoverageCarryShaders.Kernels.Any(k => k.Name == "CoverageCarryGather")) Run("CoverageCarryGather");
+        Run("CoverageCarryGather");
         Run("CoverageCarryPublish");
     }
     void Run(string name)
@@ -149,7 +158,7 @@ internal sealed class CoverageCarryFailureFixture
         var kernel = CoverageCarryShaders.Kernels.Single(k => k.Name == name);
         uint[][] buffers = name == "CoverageCarryTransport" ? [Static, Frames, Work, Errors, Table]
             : name == "CoverageCarryPublish" ? [Static, Frames, Work, Errors, Current] : [Static, Frames, Work, Errors];
-        new CoverageSpirvExecutor(kernel.Source, name, buffers).Run(2);
+        new CoverageSpirvExecutor(Render3DShaderBundle.GetCompute(kernel.ProgramId).Compute.Spirv.ToArray(), buffers).Run(2);
     }
     internal void AssertCoveredDirections()
     {

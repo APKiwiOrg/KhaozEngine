@@ -3,9 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
-using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Internal;
-using KhaozEngine.Render3D;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
@@ -19,21 +16,33 @@ public sealed class CoveragePositionFailureIsolationTests
     [InlineData(3)]
     [InlineData(4)]
     public void Only_the_parameterless_position_authority_can_write_actor_failure(int stage)
-    {
-        var kernel = CoverageCarryShaders.Kernels[stage];
-        Validate(SpirvFrontEnd.ToSpirv(kernel.Source, GpuShaderStages.Compute, kernel.Name, CoverageCarryShaders.Options), stage);
-    }
+        => Validate(CoverageCarryKernelTests.Module(stage), stage);
 
     [Fact]
     public void A_native_direction_write_to_actor_failure_is_rejected_by_the_structural_guard()
     {
-        var kernel = CoverageCarryShaders.Kernels[3];
-        string mutant = kernel.Source.Replace("covPositionFailures();", """
-            covPositionFailures();
-            if (!covDirectionFinite3(covDirectionRead3(covRow(w,4u)+vertex*16u+3u)))
-                atomicOr(CovResultWords[CovFrameWords[f+4u]+6u],4u);
-            """, StringComparison.Ordinal);
-        byte[] module = SpirvFrontEnd.ToSpirv(mutant, GpuShaderStages.Compute, "direction coupling negative control", CoverageCarryShaders.Options);
+        byte[] module = CoverageCarryKernelTests.Module(3);
+        Span<uint> words = MemoryMarshal.Cast<byte, uint>(module.AsSpan());
+        uint result = 0, work = 0, store = 0, function = 0;
+        bool changed = false;
+        for (int at = 5; at < words.Length; at += (int)(words[at] >> 16))
+        {
+            uint opcode = words[at] & 65535;
+            if (opcode == 5 && Encoding.UTF8.GetString(MemoryMarshal.AsBytes(words.Slice(at + 2, (int)(words[at] >> 16) - 2)))
+                .TrimEnd('\0') == "covStoreWork") store = words[at + 1];
+            if (opcode == 71 && words[at + 2] == 33)
+            {
+                if (words[at + 3] == 3) result = words[at + 1];
+                if (words[at + 3] == 2) work = words[at + 1];
+            }
+            if (opcode == 54) function = words[at + 2];
+            if (opcode == 65 && function == store && words[at + 3] == work)
+            {
+                words[at + 3] = result;
+                changed = true;
+            }
+        }
+        Assert.True(changed);
         Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => Validate(module, 3));
     }
 
@@ -74,7 +83,7 @@ public sealed class CoveragePositionFailureIsolationTests
         uint authority = Assert.Single(names, p => p.Value == "covPositionFailures").Key;
         Assert.NotEmpty(writes); Assert.All(writes, f => Assert.Equal(authority, f));
         Assert.DoesNotContain(bodies[authority], op => (op[0] & 65535) == 55);
-        string[] allowed = ["covPositionFailures", "covFrame", "carryActor", "carryStride", "carryIndex", "covRow", "covTable", "covVertex", "covWork3", "covRead", "covF", "covFinite", "covFinite3", "covEqual", "covEqual3"];
+        string[] allowed = ["covPositionFailures", "covFrame", "carryActor", "carryStride", "carryIndex", "covRow", "covTable", "covVertex", "covWork3", "covRead", "covF", "covFinite", "covFinite3", "covEqual", "covEqual3", "covStaticWord", "covFrameWord", "covWorkWord"];
         var visited = new HashSet<uint>();
         void Check(uint id)
         {
@@ -89,7 +98,7 @@ public sealed class CoveragePositionFailureIsolationTests
         int callAt = bodies[entry].FindIndex(op => (op[0] & 65535) == 57 && op[3] == authority);
         var prelude = bodies[entry].Take(callAt).ToArray();
         foreach (var call in prelude.Where(op => (op[0] & 65535) == 57))
-            Assert.Contains(names[call[3]], new[] { "covFrame", "carryIndex" });
+            Assert.Contains(names[call[3]], new[] { "covFrame", "carryIndex", "covFrameWord" });
         Assert.DoesNotContain(prelude, op => (op[0] & 65535) == 61 && workPointers.Contains(op[3]));
         Assert.DoesNotContain(prelude, op => (op[0] & 65535) is 12 or 129 or 131 or 133 or 136 or 142 or 148 or >= 180 and <= 191);
 

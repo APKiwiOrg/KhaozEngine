@@ -211,9 +211,25 @@ Objective-C class and highest Apple GPU family as informational observations dur
 creation. The family number is decimal. The diagnostic names are `MetalDeviceClass` and
 `MetalDeviceAppleFamily`. The strings
 are borrowed for each callback, and callback delivery happens outside the device registry lock.
-`khaoz_gpu_device_describe_v3` reports the adapter name with rendering, transfer, synchronization,
-compute and diagnostic capabilities clear. Destroying the device revokes its token and releases
-the Metal objects. GPU work on this device receives typed refusals until the operations are implemented.
+`khaoz_gpu_device_describe_v3` reports the adapter name and completion-fence support.
+Command lists open fresh command buffers, record Shared-buffer copies and uploads, and commit in submission
+order. Recorded uniform uploads snapshot the caller's bytes and write the list's captured segment in command
+order. Aligned writes use a blit, and partial words use a private byte-copy kernel. Begin refuses when the
+queue's command-buffer slots are occupied so an unsubmitted recording cannot keep another Begin parked in
+Metal during teardown. Each fence targets one commit on the queue. Reset clears the target while the earlier
+work can still complete. A finite idle wait caps GPU waiting and declines admission when the queue or registry
+gate is busy.
+Ordinary read maps drain submitted work. A uniform segment claim waits for its owner's receipt to publish
+or be canceled on loss. Once published, the claim waits through the contiguous completion prefix for that
+receipt before replaying deferred device writes. Receipt publication wakes the claim even while the submit
+turn is held. Replay skips mapped bytes and resumes when that map closes.
+Fenced buffer reads copy only after completion, keeping the destination unchanged when the fence or the source
+window is busy. Healthy close drains the queue and revokes the device and child tokens. A fence poll that
+already borrowed the device and was denied an activity lease reports pending across revocation unless it
+observes latched loss. Fresh polls after revocation receive a stale-handle refusal. The managed adapter
+publishes terminal fence state after native close returns. A command-buffer error latches device loss and
+stops admission of further driver work.
+Texture, graphics, compute, timestamp and pipeline diagnostic operations return typed refusals.
 The other RIDs report Metal unavailable. Legacy device creation selects Vulkan, and device-scoped
 operations route by the token's owner.
 

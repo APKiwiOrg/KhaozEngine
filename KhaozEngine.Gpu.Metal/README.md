@@ -10,9 +10,15 @@ and that reasoning is what makes the code readable. Nothing selects it any more.
 
 The public `KhaozEngineMetal.Register()` entry point selects the Objective-C implementation described below.
 The package also contains an internal C++ adapter for headless engine tests on Apple silicon. It opens the
-default adapter and its queue through the shared native ABI. Its capability record advertises no implemented
-render, compute, timestamp or completion-fence work. It reports zero color attachments and no attachment
-sample counts. Calls for unfinished operations carry typed refusals.
+default adapter and its queue through the shared native ABI. It records and submits Shared-buffer blits,
+supports completion fences and reads staging bytes through ordinary maps and nonblocking fenced copies.
+Recorded uniform uploads snapshot the input and apply byte ranges in list order. Deferred device writes
+replay once the segment's completion prefix and any overlapping CPU map have cleared.
+A pending fence stays pending while healthy device teardown drains. It becomes terminal on loss or when
+disposal completes.
+It reports zero color attachments and no attachment sample counts. Texture maps, rendering, compute,
+timestamps and pipeline diagnostics have typed refusals. `MetalQueueException` identifies the refused command
+and carries the relevant fence, command-list capacity or driver error details.
 The managed test support selects it only with `KE_METAL_TEST_PROVIDER=candidate`.
 
 The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the

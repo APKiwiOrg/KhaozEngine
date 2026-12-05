@@ -1,12 +1,32 @@
 using System;
+using KhaozEngine.Native.Interop;
+using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalCall;
+using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Gpu.Metal.MetalCandidateOperationRefusal;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
-internal sealed class CppMetalFactory(CppMetalDevice device) : IGpuResourceFactory
+internal sealed unsafe class CppMetalFactory(CppMetalDevice device) : IGpuResourceFactory
 {
-    public IGpuBuffer CreateBuffer(in GpuBufferDescription d) => throw device.Unsupported(BufferTransferNotImplemented);
-    public IGpuTexture CreateTexture(in GpuTextureDescription d) => throw device.Unsupported(GraphicsResourcesNotImplemented);
+    public IGpuBuffer CreateBuffer(in GpuBufferDescription d)
+    {
+        ulong owner = device.RequireHandle();
+        MetalBufferPolicy.RequireCreatable(d.Usage);
+        var request = new khaoz_gpu_buffer_desc
+        {
+            size = (uint)sizeof(khaoz_gpu_buffer_desc),
+            version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+            size_bytes = d.SizeInBytes,
+            usage = (uint)d.Usage,
+        };
+        khaoz_gpu_refusal refusal;
+        ulong handle;
+        Check(khaoz_gpu_buffer_create(owner, &request, &handle, &refusal), in refusal, nameof(CreateBuffer), nameof(d));
+        return new CppMetalBuffer(device, handle, in d);
+    }
+    public IGpuTexture CreateTexture(in GpuTextureDescription d)
+        => throw device.Unsupported((d.Usage & GpuTextureUsage.Staging) != 0
+            ? TextureTransferNotImplemented : GraphicsResourcesNotImplemented);
     public IGpuFramebuffer CreateFramebuffer(IGpuTexture? depth, params IGpuTexture[] colour)
         => throw device.Unsupported(GraphicsResourcesNotImplemented);
     public IGpuSampler CreateSampler(in GpuSamplerDescription d) => throw device.Unsupported(GraphicsResourcesNotImplemented);
@@ -47,7 +67,20 @@ internal sealed class CppMetalFactory(CppMetalDevice device) : IGpuResourceFacto
         => throw device.Unsupported(GraphicsResourcesNotImplemented);
     public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
         => throw device.Unsupported(ComputeNotImplemented);
-    public IGpuCommandList CreateCommandList() => throw device.Unsupported(RecordingNotImplemented);
-    public IGpuFence CreateFence() => throw device.Unsupported(RecordingNotImplemented);
+    public IGpuCommandList CreateCommandList()
+    {
+        khaoz_gpu_refusal refusal;
+        ulong handle;
+        Check(khaoz_gpu_commands_create(device.RequireHandle(), &handle, &refusal), in refusal, nameof(CreateCommandList));
+        return new CppMetalCommands(device, handle);
+    }
+
+    public IGpuFence CreateFence()
+    {
+        khaoz_gpu_refusal refusal;
+        ulong handle;
+        Check(khaoz_gpu_fence_create(device.RequireHandle(), &handle, &refusal), in refusal, nameof(CreateFence));
+        return new CppMetalFence(device, handle);
+    }
     public IGpuTimestampPool CreateTimestampPool(uint capacity) => device.CreateTimestampPool(capacity);
 }

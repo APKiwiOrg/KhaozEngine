@@ -1,4 +1,4 @@
-#include "gpu/backend_device.hpp"
+#include "device.hpp"
 #include "gpu/device_open.hpp"
 #include "gpu/validation_delivery.hpp"
 
@@ -13,87 +13,69 @@
 #include <utility>
 
 namespace khaoz::metal {
-namespace {
+void device::require_call(khaoz_gpu_handle owner) {
+    gpu::validation_delivery::require_outside(owner);
+    gpu::registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
+    route().require_live();
+}
 
-class device final : public gpu::backend_device {
-  public:
-    explicit device(uint32_t frames_in_flight) : frames_in_flight_(frames_in_flight) {}
+khaoz_gpu_device_info_v3 device::describe_capabilities(khaoz_gpu_handle owner) {
+    gpu::validation_delivery::require_outside(owner);
+    gpu::registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
+    auto result = info_;
+    result.legacy.device_lost = route().lost() ? 1u : 0u;
+    return result;
+}
 
-    ~device() override {
-        const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-        queue_.reset();
-        device_.reset();
-    }
+void device::open(const khaoz_gpu_device_desc& request) {
+    if (request.validation != gpu::abi_u32(KHAOZ_GPU_VALIDATION_OFF) &&
+        request.validation != gpu::abi_u32(KHAOZ_GPU_VALIDATION_PROBE))
+        gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_VALIDATION,
+                    "Metal API validation is configured at process launch");
 
-    gpu::backend_kind backend() const noexcept override { return gpu::backend_kind::metal; }
+    device_ = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
+    if (!device_)
+        gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_NO_DEVICES, "Metal found no default GPU");
 
-    void require_call(khaoz_gpu_handle owner) override {
-        gpu::validation_delivery::require_outside(owner);
-        gpu::registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
-    }
+    const auto* label = device_->name();
+    const auto* utf8 = label != nullptr ? label->utf8String() : nullptr;
+    const std::string_view name = utf8 != nullptr ? utf8 : "";
+    if (request.select_adapter != nullptr ||
+        (request.adapter_name != nullptr && name.find(request.adapter_name) == std::string_view::npos))
+        gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_ADAPTER,
+                    "The Metal backend opens the system default adapter");
 
-    khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner) override {
-        require_call(owner);
-        return info_;
-    }
+    queue_ = NS::TransferPtr(device_->newCommandQueue(command_slots::limit));
+    if (!queue_)
+        gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open the Metal command queue", 0,
+                           "newCommandQueue");
 
-    void open(const khaoz_gpu_device_desc& request) {
-        if (request.validation != gpu::abi_u32(KHAOZ_GPU_VALIDATION_OFF) &&
-            request.validation != gpu::abi_u32(KHAOZ_GPU_VALIDATION_PROBE))
-            gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_VALIDATION,
-                        "Metal API validation is configured at process launch");
+    info_.features = gpu::abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES);
+    info_.size = static_cast<uint32_t>(sizeof(info_));
+    info_.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+    std::ranges::copy(name.substr(0, sizeof(info_.legacy.adapter_name) - 1), info_.legacy.adapter_name);
+}
 
-        device_ = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
-        if (!device_)
-            gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_NO_DEVICES, "Metal found no default GPU");
+void device::report_identity(khaoz_gpu_handle owner, const khaoz_gpu_device_desc& request) const {
+    if (request.validation_sink == nullptr)
+        return;
 
-        const auto* label = device_->name();
-        const auto* utf8 = label != nullptr ? label->utf8String() : nullptr;
-        const std::string_view name = utf8 != nullptr ? utf8 : "";
-        if (request.select_adapter != nullptr ||
-            (request.adapter_name != nullptr && name.find(request.adapter_name) == std::string_view::npos))
-            gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_ADAPTER,
-                        "The Metal backend opens the system default adapter");
-
-        queue_ = NS::TransferPtr(device_->newCommandQueue());
-        if (!queue_)
-            gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open the Metal command queue",
-                               0, "newCommandQueue");
-
-        info_.size = static_cast<uint32_t>(sizeof(info_));
-        info_.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
-        std::ranges::copy(name.substr(0, sizeof(info_.legacy.adapter_name) - 1), info_.legacy.adapter_name);
-    }
-
-    void report_identity(khaoz_gpu_handle owner, const khaoz_gpu_device_desc& request) const {
-        if (request.validation_sink == nullptr)
-            return;
-
-        const gpu::validation_delivery delivery{owner};
-        const auto* name = object_getClassName(reinterpret_cast<id>(device_.get()));
-        request.validation_sink(request.validation_context, 0, 0, "MetalDeviceClass", name);
-        constexpr auto first = static_cast<unsigned>(MTL::GPUFamilyApple1);
-        constexpr auto last = static_cast<unsigned>(MTL::GPUFamilyApple11);
-        unsigned family = 0;
-        for (unsigned feature = last; feature >= first; --feature) {
-            if (device_->supportsFamily(static_cast<MTL::GPUFamily>(feature))) {
-                family = feature - first + 1;
-                break;
-            }
+    const gpu::validation_delivery delivery{owner};
+    const auto* name = object_getClassName(static_cast<id>(device_.get()));
+    request.validation_sink(request.validation_context, 0, 0, "MetalDeviceClass", name);
+    constexpr auto first = static_cast<unsigned>(MTL::GPUFamilyApple1);
+    constexpr auto last = static_cast<unsigned>(MTL::GPUFamilyApple11);
+    unsigned family = 0;
+    for (unsigned feature = last; feature >= first; --feature) {
+        if (device_->supportsFamily(static_cast<MTL::GPUFamily>(feature))) {
+            family = feature - first + 1;
+            break;
         }
-        char text[std::numeric_limits<unsigned>::digits10 + 2]{};
-        static_cast<void>(std::to_chars(text, text + sizeof(text) - 1, family));
-        request.validation_sink(request.validation_context, 0, 0, "MetalDeviceAppleFamily", text);
     }
-
-  private:
-    [[maybe_unused]] const uint32_t frames_in_flight_;
-    NS::SharedPtr<MTL::Device> device_;
-    NS::SharedPtr<MTL::CommandQueue> queue_;
-    khaoz_gpu_device_info_v3 info_{};
-};
-
-} // namespace
+    char text[std::numeric_limits<unsigned>::digits10 + 2]{};
+    static_cast<void>(std::to_chars(text, text + sizeof(text) - 1, family));
+    request.validation_sink(request.validation_context, 0, 0, "MetalDeviceAppleFamily", text);
+}
 
 khaoz_gpu_handle open_gpu_device(const khaoz_gpu_device_desc& request, gpu::device_open_options options) {
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
@@ -110,9 +92,46 @@ khaoz_gpu_handle open_gpu_device(const khaoz_gpu_device_desc& request, gpu::devi
     return handle;
 }
 
-void destroy_gpu_device(khaoz_gpu_handle owner) {
-    const auto retained = gpu::registry().get<gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE);
-    gpu::registry().detach_device(owner);
+void destroy_gpu_device(khaoz_gpu_handle owner) { device_for(owner)->close(owner); }
+
+std::shared_ptr<device> device_for(khaoz_gpu_handle owner) {
+    return std::static_pointer_cast<device>(gpu::registry().get<gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE));
+}
+
+std::shared_ptr<device> try_device_for(khaoz_gpu_handle owner) {
+    return std::static_pointer_cast<device>(
+        gpu::registry().try_get<gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE));
+}
+
+std::unique_ptr<recording> device::open_recording(khaoz_gpu_handle list) {
+    route().require_live();
+    return std::make_unique<recording>(*queue_.get(), slots_, list);
+}
+
+void device::close(khaoz_gpu_handle owner) {
+    if (!activity_.close())
+        return;
+    const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    for (const auto& item : pending_) {
+        if (!wait_budget(infinite_wait).wait(*item->completion, route()))
+            break;
+    }
+    auto children = [&] {
+        try {
+            return gpu::registry().detach_device(owner);
+        } catch (...) {
+            activity_.cancel_close();
+            throw;
+        }
+    }();
+    completion_->stop();
+    children.clear();
+    patches_.clear();
+    pending_.clear();
+    uniform_upload_.reset();
+    queue_.reset();
+    device_.reset();
+    route().require_live();
 }
 
 } // namespace khaoz::metal

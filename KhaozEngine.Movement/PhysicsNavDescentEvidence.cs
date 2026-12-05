@@ -19,6 +19,7 @@ internal sealed class DescentFace(MovementSurfaceFeatureKey key, MovementSupport
     internal MovementSupportKey Owner { get; } = owner;
     internal MovementSupportKey CanonicalOwner { get; } = canonicalOwner ?? owner;
     internal bool Analytic { get; } = analytic;
+    internal float AuthoredDriftMetres { get; init; }
     internal PhysicsEvidenceKind Kind { get; } = kind;
     internal ReadOnlySpan<PhysicsEvidencePoint> Points
     { get { ContactTerrainEvidenceReads.ReadPoints(this); return _points; } }

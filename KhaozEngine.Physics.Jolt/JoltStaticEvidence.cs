@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics.Geometry;
+using FloatUlp = KhaozEngine.Physics.FloatSteps.FloatUlp;
 
 namespace KhaozEngine.Physics.Jolt;
 
@@ -36,6 +37,8 @@ internal sealed class JoltStaticEvidence
 
     private PhysicsEvidenceStatus Collect(in AdmittedColliderLeaf leaf, in PhysicsAabb bounds, int limit, ref int work)
     {
+        var widened = Expand(bounds, leaf.AuthoredDriftMetres);
+        if (!widened.Intersects(leaf.Bounds)) return PhysicsEvidenceStatus.Complete;
         if (!PhysicsLeafGeometry.TryMap(leaf, out var map)) return PhysicsEvidenceStatus.Unsupported;
         var owner = new StaticHandle(leaf.LogicalBodyId);
         if (PhysicsLeafGeometry.TryCurved(leaf.Represented, out var curved, out float radius, out float half))
@@ -47,7 +50,8 @@ internal sealed class JoltStaticEvidence
                 SupportCurvedShape.Capsule => PhysicsEvidenceKind.Capsule,
                 _ => PhysicsEvidenceKind.Cylinder,
             };
-            _pending.Add(new(new(owner, leaf.LeafId, 0, kind, leaf.Pose, radius, half), []));
+            _pending.Add(new(new(owner, leaf.LeafId, 0, kind, leaf.Pose, radius, half)
+                { AuthoredDriftMetres = leaf.AuthoredDriftMetres }, []));
             return PhysicsEvidenceStatus.Complete;
         }
 
@@ -60,10 +64,11 @@ internal sealed class JoltStaticEvidence
                 for (int i = 0; i < 3; i++)
                     if (!PhysicsEvidenceGeometry.TryPoint(map, mesh.Vertices[mesh.Indices[face * 3 + i]], out points[i]))
                         return PhysicsEvidenceStatus.Unresolved;
-                if (!PhysicsEvidenceGeometry.Touches(points, bounds.Lower, bounds.Upper)) continue;
+                if (!PhysicsEvidenceGeometry.Touches(points, widened.Lower, widened.Upper)) continue;
                 if (_pending.Count == limit) return PhysicsEvidenceStatus.CapacityExceeded;
                 int id = leaf.AuthoredFeatureIds.IsEmpty ? face : leaf.AuthoredFeatureIds[face];
-                _pending.Add(new(new(owner, leaf.LeafId, id, PhysicsEvidenceKind.Triangle, default, 0, 0), _points.Copy(points)));
+                _pending.Add(new(new(owner, leaf.LeafId, id, PhysicsEvidenceKind.Triangle, default, 0, 0)
+                    { AuthoredDriftMetres = leaf.AuthoredDriftMetres }, _points.Copy(points)));
             }
             return PhysicsEvidenceStatus.Complete;
         }
@@ -87,8 +92,28 @@ internal sealed class JoltStaticEvidence
                     return PhysicsEvidenceStatus.Unresolved;
             int id = leaf.AuthoredFeatureIds.IsEmpty ? face : leaf.AuthoredFeatureIds[face];
             _pending.Add(new(new(owner, leaf.LeafId, SupportPolygons.ElementId(leaf.LeafId, id),
-                PhysicsEvidenceKind.SolidPolygon, default, 0, 0), points));
+                PhysicsEvidenceKind.SolidPolygon, default, 0, 0) { AuthoredDriftMetres = leaf.AuthoredDriftMetres }, points));
         }
         return PhysicsEvidenceStatus.Complete;
+    }
+
+    internal static PhysicsAabb Expand(in PhysicsAabb bounds, float drift) => new(
+        new(RoundDown((double)bounds.Lower.X - drift), RoundDown((double)bounds.Lower.Y - drift),
+            RoundDown((double)bounds.Lower.Z - drift)),
+        new(RoundUp((double)bounds.Upper.X + drift), RoundUp((double)bounds.Upper.Y + drift),
+            RoundUp((double)bounds.Upper.Z + drift)));
+
+    private static float RoundDown(double value)
+    {
+        if (value <= -float.MaxValue) return -float.MaxValue;
+        float rounded = (float)value;
+        return rounded > value ? FloatUlp.Down(rounded) : rounded;
+    }
+
+    private static float RoundUp(double value)
+    {
+        if (value >= float.MaxValue) return float.MaxValue;
+        float rounded = (float)value;
+        return rounded < value ? FloatUlp.Up(rounded) : rounded;
     }
 }

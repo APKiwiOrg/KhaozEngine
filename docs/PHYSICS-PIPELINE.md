@@ -67,6 +67,10 @@ drift in compound leaves, and refuses a shape above the 1 mm installation error 
 value is therefore compared against a proof interval widened by the audited error. Bepu validates coverage
 against its own trees and preserves exact authored containment where its representation is exact.
 
+Static evidence publishes the authored-to-represented installation drift as `PhysicsEvidenceFace.AuthoredDriftMetres`.
+Its aperture includes possible authored boundary touches within that drift. The published coordinates still
+describe the actual collider, and the represented-to-collider error keeps its independent meaning.
+
 Only the owning `JoltPhysicsWorld` can create its evidence publisher or read its live rows. Inside an
 authenticated operation, the world checks the lease and selected view, then attaches the receiver, source,
 lease, origin and generation to the output. The shared snapshot proofs have no lease or receiver and

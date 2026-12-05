@@ -76,7 +76,8 @@ either value shifts the bit-exact result legitimately.
   unfiltered query results. The view preserves the source world's mobility gates and dynamic observations,
   while simulation contacts remain unchanged.
   Views also expose `IPhysicsStaticEvidence` for their actual selected statics under the same authenticated
-  read interval. A registration's exclusion list never substitutes for that selected capture.
+  read interval. The evidence faces retain zero `AuthoredDriftMetres` for their exact representation.
+  A registration's exclusion list never substitutes for that selected capture.
   Static evidence selects overlapping owners from the current broad phase and sorts only those owners by seam id.
   Static publication records primitive feature counts and the first unresolved mesh vertex, reusing metadata on rebases.
   Mesh queries traverse the existing proved tree, sort only candidate triangle ids and expand selected triangles in

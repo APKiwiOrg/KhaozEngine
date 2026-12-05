@@ -131,6 +131,9 @@ Hosted timing, allocation and world-bake acceptance gates still require their se
 lease. The caller supplies an aperture, a feature cap and a callback. `Complete` certifies the whole aperture,
 not a callback prefix. `Unavailable`, `Unsupported`, `Unresolved` and `CapacityExceeded` refuse it explicitly.
 The callback receives exact represented polygon coordinates or the installed curved primitive definition.
+`PhysicsEvidenceFace.AuthoredDriftMetres` gives the audited distance from authored to represented geometry,
+with zero for exact installations. The aperture uses authored bounds. A backend can retain possible boundary
+touches by testing the represented geometry against the aperture widened by the audited drift.
 Local static addresses and callback spans stay inside the interval and never become portable source identity.
 Navigation binds them to its installer's canonical provenance before retaining data.
 

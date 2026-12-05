@@ -35,8 +35,10 @@ std::shared_ptr<texture> attachment(khaoz_gpu_handle owner, khaoz_gpu_handle id,
     if (result.width == 0) {
         result.width = image->desc.width;
         result.height = image->desc.height;
+        result.samples = image->desc.sample_count;
     }
-    if (result.width != image->desc.width || result.height != image->desc.height)
+    if (result.width != image->desc.width || result.height != image->desc.height ||
+        result.samples != image->desc.sample_count)
         refuse_attachment(KHAOZ_GPU_REASON_FRAMEBUFFER_SHAPE,
                           {.id = id, .index = index, .actual = image->desc.width, .required = result.width});
     return image;

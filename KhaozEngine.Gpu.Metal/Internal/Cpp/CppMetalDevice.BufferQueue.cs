@@ -4,7 +4,6 @@ using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalCall;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalResource;
-using static KhaozEngine.Gpu.Metal.MetalCandidateOperationRefusal;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
@@ -125,8 +124,6 @@ internal sealed unsafe partial class CppMetalDevice
         }
         return completed != 0;
     }
-
-    public MappedData MapForRead(IGpuTexture staging, IGpuFence fence) => throw Unsupported(TextureTransferNotImplemented);
 
     internal void ReleaseChild(ulong child)
     {

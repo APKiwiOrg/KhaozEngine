@@ -9,6 +9,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace khaoz::metal {
 
@@ -20,6 +21,10 @@ inline constexpr uint64_t round_up(uint64_t size, uint64_t alignment) noexcept {
 struct byte_range {
     uint64_t offset;
     uint64_t length;
+    uint64_t stride{};
+    uint32_t rows{1};
+
+    uint64_t end() const noexcept { return offset + length + (rows - 1) * stride; }
 };
 
 struct mapping {
@@ -41,6 +46,7 @@ struct buffer {
     uint64_t map_generation{};
 
     std::atomic_bool copying{};
+    std::vector<const byte_range*> texture_writes;
 };
 
 struct buffer_use {

@@ -9,7 +9,7 @@ public enum GpuTextureTransferRefusal
     ResolveShapeMismatch,
     /// <summary>Refuses a copied subresource index outside the selected source or destination texture.</summary>
     SubresourceOutOfRange,
-    /// <summary>Refuses a whole-texture copy between incompatible shapes.</summary>
+    /// <summary>Refuses a copy between incompatible shapes or pixel formats.</summary>
     TextureShapeMismatch,
     /// <summary>A staging transfer requires a single-sample image.</summary>
     MultisampledTransferImage,

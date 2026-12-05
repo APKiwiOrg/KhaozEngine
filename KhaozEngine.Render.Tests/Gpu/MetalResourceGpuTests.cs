@@ -192,8 +192,6 @@ namespace KhaozEngine.Tests.Gpu
                 GpuTextureDescription.Texture2D(64, 64, GpuPixelFormat.R32Float, GpuTextureUsage.DepthStencil),
                 GpuTextureDescription.Texture2D(64, 64, GpuPixelFormat.D32FloatS8UInt,
                     GpuTextureUsage.DepthStencil),
-                GpuTextureDescription.Texture2D(64, 64, GpuPixelFormat.R8G8B8A8UNorm,
-                    GpuTextureUsage.Sampled | GpuTextureUsage.Storage),
                 new GpuTextureDescription(64, 64, GpuPixelFormat.R8G8B8A8UNorm,
                     GpuTextureUsage.Sampled | GpuTextureUsage.GenerateMipmaps, mipLevels: 7),
                 GpuTextureDescription.Texture2DArray(32, 32, GpuPixelFormat.R8G8B8A8UNorm,
@@ -212,6 +210,18 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.Equal(shape.MipLevels, texture.MipLevels);
                 Assert.Equal(shape.Format, texture.Format);
             }
+        }
+
+        [GpuFact]
+        public void SampledStorageTextureKeepsItsDeclaredShape()
+        {
+            if (!Available()) return;
+            using IGpuDevice device = CreateHeadless();
+            var description = GpuTextureDescription.Texture2D(64, 64, GpuPixelFormat.R8G8B8A8UNorm,
+                GpuTextureUsage.Sampled | GpuTextureUsage.Storage);
+            using IGpuTexture texture = device.Factory.CreateTexture(description);
+            Assert.Equal((description.Width, description.Height, description.MipLevels, description.Format),
+                (texture.Width, texture.Height, texture.MipLevels, texture.Format));
         }
 
         /// <summary>

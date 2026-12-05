@@ -25,12 +25,28 @@ argument. The missing argument has a [structured refusal](../KhaozEngine.Gpu/REA
 stage, Metal namespace and physical index. The recording captures the uniform segment, preserves draw order
 and keeps encoded resources alive through completion.
 
-It renders single-sample color and depth passes with load and store actions, vertex and index streams,
-instancing and scissor. The device-owned point and linear samplers wrap on all axes. Private 2D
-textures support uploads, sampling and mip generation. Full color-image copies into matching Shared
-staging textures support ordinary readback. Extended attachment shapes, region copies, fenced texture
-maps, raw GLSL, compute dispatch, timestamps and pipeline diagnostics have typed refusals. Compiled compute
-programs refuse with `GpuCompiledShaderUnsupportedException` and reason `CompiledProgramsUnavailable`.
+It renders color and depth passes at the selected device's supported sample counts. A color resolve
+closes the active encoder and uses a standalone pass. A pending clear stays deferred until a draw,
+blit, framebuffer change or recording end. Preserving resolve stores the original samples for later draws.
+The device-owned point and linear samplers wrap on all axes.
+
+Private textures can be 2D images, arrays, cubes or cube arrays. Whole copies visit every mip and physical
+slice. A cube contributes six consecutive slices, and a cube readback can use a matching staging array.
+Private-to-Private copies require matching native pixel formats. Mixed Private and staging copies require
+equal packed bytes per texel. Shared staging keeps packed rows and
+mip offsets, including five bytes per texel for D32FloatS8UInt. Private texture uploads join the setup batch
+that commits before the consuming recording or an ordinary drain. A direct staging upload is visible to
+the next map without a GPU submission. A fenced read reserves the texture after its fence and the
+texture's outstanding uses complete. An ordinary write map waits for that staging texture's own last use.
+Mixed Private and Shared copies protect each accessed staging row. A direct upload can write disjoint
+bytes in the same staging subresource.
+
+Headless `Present` checks disposal, `ResizeSwapchain` is a no-op, and `SyncToVerticalBlank` stores the
+requested value. Windowed drawable handling uses the managed provider.
+
+Raw GLSL, compute, timestamps and pipeline diagnostics have typed refusals. Compiled compute programs
+refuse with `GpuCompiledShaderUnsupportedException` and reason `CompiledProgramsUnavailable`. Combined depth and
+stencil transfers between a Private image and a staging buffer require a separate plane path.
 `MetalQueueException` identifies the refused command and carries the relevant fence, command-list
 capacity or driver error details.
 `MetalResourceUnsupportedException` derives from `NotSupportedException` and identifies

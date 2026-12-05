@@ -55,7 +55,7 @@ void device::open(const khaoz_gpu_device_desc& request) {
     info_.legacy.max_color_attachments = color_attachment_limit;
     info_.legacy.max_render_texture_dimension = texture_extent_limit;
     info_.max_fragment_storage_buffers = buffer_argument_limit;
-    info_.sample_count_mask = device_->supportsTextureSampleCount(1) ? 1u : 0u;
+    info_.sample_count_mask = sample_count_mask(*device_.get());
     uniform_alignment_ =
         static_cast<uint32_t>(device_->minimumLinearTextureAlignmentForPixelFormat(MTL::PixelFormatBGRA8Unorm));
     if (uniform_alignment_ == 0)
@@ -112,9 +112,9 @@ std::shared_ptr<device> try_device_for(khaoz_gpu_handle owner) {
         gpu::registry().try_get<gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE));
 }
 
-std::unique_ptr<recording> device::open_recording(khaoz_gpu_handle list) {
+std::unique_ptr<recording> device::open_recording(khaoz_gpu_handle list, bool retains_resources) {
     route().require_live();
-    return std::make_unique<recording>(*queue_.get(), slots_, list);
+    return std::make_unique<recording>(*queue_.get(), slots_, list, retains_resources);
 }
 
 void device::close(khaoz_gpu_handle owner) {
@@ -133,6 +133,8 @@ void device::close(khaoz_gpu_handle owner) {
             throw;
         }
     }();
+    setup_.work.reset();
+    setup_bytes_ = 0;
     completion_->stop();
     children.clear();
     patches_.clear();

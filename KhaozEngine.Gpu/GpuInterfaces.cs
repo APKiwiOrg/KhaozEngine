@@ -355,18 +355,18 @@ namespace KhaozEngine.Gpu
         /// </summary>
         void CopyBuffer(IGpuBuffer src, uint srcOffsetBytes, IGpuBuffer dst, uint dstOffsetBytes, uint sizeInBytes);
 
-        /// <summary>Copy a whole texture (e.g. render target -> staging) for readback.</summary>
+        /// <summary>Copy every mip and physical layer of a texture into a destination with the same shape.</summary>
         void CopyTexture(IGpuTexture src, IGpuTexture dst);
 
         /// <summary>Copy one mip level + array layer of <paramref name="src"/> (its top-left <paramref name="width"/> x
         /// <paramref name="height"/> region) into <paramref name="dst"/>'s mip 0 / layer 0 - for reading a specific
         /// mip of a texture array back to the CPU (e.g. verifying a generated mip chain). <paramref name="dst"/> must
-        /// be at least that size.</summary>
+        /// be at least that size. A cube texture exposes six consecutive face layers per cube.</summary>
         void CopyTextureSubresource(IGpuTexture src, uint srcMipLevel, uint srcArrayLayer, IGpuTexture dst, uint width, uint height);
 
         /// <summary>Copy one mip level + array layer of <paramref name="src"/> into a specific mip level + array
         /// layer of <paramref name="dst"/>. The general form of the overload above (which is this with a
-        /// destination of mip 0 / layer 0). Its use here is seeding the base level of a MIPPED texture from a
+        /// destination of mip 0 / layer 0). Cube layer indices address faces across all cubes. Its use here is seeding the base level of a MIPPED texture from a
         /// single-mip one written by compute: a storage-image binding must cover exactly one mip level, so a
         /// compute-written map that also needs a mip chain has to be two textures with a copy between them, not one
         /// texture bound both ways.</summary>

@@ -43,7 +43,7 @@ internal static class ContactFollowupScenes
     /// <summary>A 1 m lying cylinder or capsule of <paramref name="radius"/> on the floor, a quarter turn about X or Z as
     /// installed floats. The direction crosses it: +X for a turn about X, +Z for a turn about Z.</summary>
     internal static (FootSupportScene Scene, StaticHandle Obstacle, Vector2 Direction) Log(bool capsule, float radius,
-        bool aboutX) => Log(capsule, radius, aboutX, candidate: false);
+        bool aboutX) => Log(capsule, radius, aboutX, PhysicsBackendWorlds.DefaultIsCandidate);
 
     internal static (FootSupportScene Scene, StaticHandle Obstacle, Vector2 Direction) Log(bool capsule, float radius,
         bool aboutX, bool candidate)
@@ -91,7 +91,7 @@ internal static class ContactFollowupScenes
     }
 
     // SupportFootprintTests.InstallLyingLog over its floor.
-    static (PhysicsShape, Pose)[] LogInstalls(bool capsule, float radius, bool aboutX, bool candidate = false)
+    static (PhysicsShape, Pose)[] LogInstalls(bool capsule, float radius, bool aboutX, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         // Cyclic rotations give the Jolt fixture an exact horizontal capsule axis.
         Quaternion rotation = candidate

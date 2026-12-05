@@ -125,7 +125,7 @@ public sealed partial class ContactLifetimeAllocationTests(ITestOutputHelper out
         Assert.True(samples.Max(s => s.Counts.Find) > samples.Min(s => s.Counts.Find));
     }
 
-    internal static (long Movement, long Physics, long Pin) Inventory(bool candidate = false)
+    internal static (long Movement, long Physics, long Pin) Inventory(bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         using var view = world.CreateQueryViewExcludingStatics([]);

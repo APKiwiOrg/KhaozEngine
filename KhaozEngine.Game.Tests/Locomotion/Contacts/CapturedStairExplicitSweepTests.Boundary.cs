@@ -50,7 +50,7 @@ public sealed partial class CapturedStairExplicitSweepTests
 
     static SupportFootprintRequest CaptureBepuAcquiredBoundary(bool compound)
     {
-        using var control = Fixture(compound, rotated: true);
+        using var control = Fixture(compound, rotated: true, candidate: false);
         var capture = new TickCapture(control);
         Vector3 along = control.Rotate(Vector3.UnitZ);
         _ = capture.Step(control.StateAtFeet(control.Rotate(new(0, 0.5f, -0.25f))), new(along.X, along.Z));

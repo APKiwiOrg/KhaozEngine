@@ -194,7 +194,7 @@ internal static class SupportGateCostScenes
         return scene;
     }
 
-    static void Flat(SupportFootprintScene scene, string kind, float x0, float x1, float y, bool candidate = false)
+    static void Flat(SupportFootprintScene scene, string kind, float x0, float x1, float y, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         PhysicsShape shape;
         Pose pose;

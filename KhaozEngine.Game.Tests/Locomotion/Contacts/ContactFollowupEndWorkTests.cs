@@ -175,7 +175,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
         finally { memo!.Close(); }
     }
 
-    internal static (SupportSample Sample, SupportCurvedWorkObservation Work) Observe(bool capsule, float x, bool candidate = false)
+    internal static (SupportSample Sample, SupportCurvedWorkObservation Work) Observe(bool capsule, float x, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         var (scene, _, _) = ContactFollowupScenes.Log(capsule, radius: 0.3f, aboutX: false, candidate);
         using (scene)

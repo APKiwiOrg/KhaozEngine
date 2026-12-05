@@ -122,7 +122,7 @@ public partial class SupportNeighborhoodEquivalenceTests
         var historical = new List<SupportHistoricalAnchor>();
         var rows = new List<SupportCutoverRow>();
         var refusalIds = File.ReadAllLines(SupportEquivalenceFields.Fixture("support-bepu-refusal-ids.txt")).ToHashSet();
-        var anchors = new SupportEquivalenceQueryAnchors(recordHistory: historical.Add);
+        var anchors = new SupportEquivalenceQueryAnchors(candidate: false, recordHistory: historical.Add);
         anchors.GenerateScenes((question, scene, lease) =>
         {
             var geometry = scene.Represented(lease);

@@ -8,9 +8,12 @@ internal sealed class JoltContactWorkspace
 {
     private readonly List<List<PhysicsContactSample>> _samples = [];
 
+    private JoltSeamAxisPredicate? _seamPredicate;
+    internal JoltSeamAxisPredicate SeamPredicate => _seamPredicate ??= new();
+
     internal CapsuleContactSampleAccumulator Accumulator { get; } = new();
     internal CapsuleFeatureCaptureScratch Geometry { get; } = new();
-    internal CapsuleFeatureMeshClosest Mesh { get; } = new(retainIncidence: false);
+    internal CapsuleFeatureMeshClosest Mesh { get; } = new(retainIncidence: false, excludeFrontSideCrossings: true);
     internal CapsuleFeaturePolyhedraClosest Polyhedra { get; } = new(retainIncidence: false, exactAxialProjection: true);
 
     internal List<PhysicsContactSample> Samples(int leaf)

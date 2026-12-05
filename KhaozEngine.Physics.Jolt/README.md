@@ -29,8 +29,10 @@ Successful world and view read leases contribute to the active support query cap
 Contact evidence reuses the world's query workspace on each reader thread. Warm reads
 reuse contact samples, capture scratch and closest-feature storage. Moving kinematic meshes
 reuse their placed vertex and normal buffers after topology has been captured.
-Contacts on coplanar interior mesh seams keep only perpendicular witnesses. When the rounded edge
-projection cannot settle perpendicularity, the proof uses undivided source data. For a closest pair
-interior to both segments, their two directions can prove perpendicularity by spanning the face plane.
-For an endpoint against an edge, the proof can cross-multiply the edge projection. Exposed mesh
-boundaries can produce lateral contacts.
+Contacts on coplanar interior mesh seams keep only perpendicular witnesses. A positive Gram determinant
+and two strictly interior closest parameters certify a witness orthogonal to both segments. The edge
+belongs to the face, so the witness is perpendicular to the face exactly when the capsule axis is
+tangent. When the interval test cannot decide, Jolt evaluates the axis dot product with the face normal
+using exact expansions over the represented axis, local triangle vertices and placement coefficients.
+Contact normals and separation still come from the bounded closest pair. For an endpoint against an
+edge, the proof can cross-multiply the edge projection. Exposed mesh boundaries can produce lateral contacts.

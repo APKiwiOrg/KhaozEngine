@@ -12,7 +12,8 @@ internal readonly record struct CapsuleFeatureMeshCandidate(int FeatureId, Capsu
 
 /// <summary>Complete segment/finite-triangle minimum cases over the admitted mesh's disjoint
 /// face, edge and vertex strata. Internal coplanar seams retain raw incidence as one finite patch.</summary>
-internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence, ExactLengthArrays<int>? incidenceRows = null)
+internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence, ExactLengthArrays<int>? incidenceRows = null,
+    bool excludeFrontSideCrossings = false)
 {
     internal const int MaximumCandidates = 128;
     internal List<CapsuleFeatureMeshCandidate> Candidates { get; } = [];
@@ -120,6 +121,8 @@ internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence, ExactLengt
         FaceEndpoint(id, origin, n, squared, _lower);
         if (!_lower.SameExact(_upper)) FaceEndpoint(id, origin, n, squared, _upper);
         if (_status != CapsuleFeatureStatus.Complete || _axisSquared.Sign == GeometrySign.Zero) return;
+        // Plane height is affine along the segment. Strictly front endpoints exclude an interior crossing.
+        if (excludeFrontSideCrossings && lowSide == GeometrySign.Positive && highSide == GeometrySign.Positive) return;
         FeatureNumber derivative = FeaturePoint.Dot(n, _direction);
         if (derivative.Sign == GeometrySign.Zero) return;
         if (derivative.Sign == GeometrySign.Unresolved) { _status = CapsuleFeatureStatus.Unresolved; return; }

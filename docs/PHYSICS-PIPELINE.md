@@ -74,6 +74,11 @@ For closest mesh features, Jolt excludes strictly more distant candidates using 
 bounds. Bepu retains its source-order reduction policy. See the
 [finite mesh proof](design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md).
 
+For Jolt capsule contacts, endpoints strictly in front of a mesh face rule out an interior plane
+crossing. On a coplanar seam, a closest pair strictly inside both segments can provide a floor
+contact when the capsule axis lies parallel to the face. The represented axis and triangle placement
+settle tangency exactly when the interval sign is uncertain. The bounded witness supplies the contact.
+
 Only the owning `JoltPhysicsWorld` can create its evidence publisher or read its live rows. Inside an
 authenticated operation, the world checks the lease and selected view, then attaches the receiver, source,
 lease, origin and generation to the output. The shared snapshot proofs have no lease or receiver and

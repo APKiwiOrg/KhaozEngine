@@ -2,34 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text;
 using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Gpu.D3D11;
+using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Primitives;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>
-/// THE SEAM THE RIGID MOTION VARIANT STANDS ON (docs/design/TEMPORAL-FOUNDATIONS-DESIGN.md, section 3). The
-/// variant reads each keyed instance's previous transform from a read-only structured buffer in the VERTEX stage, at an
-/// index that arrives as an instance-rate attribute. No shipped program reads a structured buffer in the vertex stage,
-/// so this proves on each backend's own leg that the buffer binds to that stage, that an instance-rate attribute is
-/// offset by the draw's first instance, and that the fetched value indexes the buffer.
-/// <para>
-/// <see cref="TheRigidMotionVariantsTwoSetShapeIndexesTheBufferFromTheSlotAtLocationFifteen"/> repeats the proof in the
-/// exact binding shape the model renderer's rigid motion variant uses: the model layout at set 0, the motion block and
-/// the buffer at set 1, the model pass's vertex and instance streams at slots 0 and 1, and the slot at location 15 on
-/// slot 2. On Direct3D 11 that puts the buffer at vertex register t8, which
-/// <see cref="TheRigidMotionShapePutsThePreviousTransformsAtVertexRegisterT8OnDirect3D11"/> pins on every leg.
-/// </para>
-/// <para>
-/// The index is an attribute rather than <c>gl_InstanceIndex</c> because Direct3D 11's <c>SV_InstanceID</c> leaves out
-/// the draw's first instance under the pinned SPIRV-Cross options, while Vulkan's <c>gl_InstanceIndex</c> includes it.
-/// <see cref="InstanceIndexOnDirect3D11LeavesOutTheFirstInstance"/> pins that reason on every leg.
-/// </para>
-/// </summary>
+/// <summary>Verifies vertex-stage structured buffers and first-instance indexing across the native backends.</summary>
 public sealed class VertexStageBufferSeamGpuTests
 {
     const int Size = 64;
@@ -41,68 +25,6 @@ public sealed class VertexStageBufferSeamGpuTests
         public Vector4 Place;    // xy = the cell centre in NDC, z = the half size in NDC
         public Vector4 Colour;
     }
-
-    // ModelMotionVert's shape: ModelVert's inputs at locations 0 to 14, the motion block and the previous transforms at
-    // set 1, and the motion slot at location 15. Frame.x is 1 and ColourScale doubles the half-bright entry colours,
-    // so an unread uniform block collapses or blackens every cell.
-    const string RigidVert = @"#version 450
-layout(set=0, binding=0) uniform U { vec4 Frame; };
-layout(set=1, binding=0) uniform MotionFrame { vec4 ColourScale; };
-struct Entry { vec4 Place; vec4 Colour; };
-layout(std430, set=1, binding=1) readonly buffer PreviousInstanceTransforms { Entry E[]; };
-layout(location=0) in vec3 Position;
-layout(location=1) in vec3 Normal;
-layout(location=2) in vec4 Color;
-layout(location=3) in vec2 TexCoord;
-layout(location=4) in vec4 Tangent;
-layout(location=5) in vec4 IModel0;
-layout(location=6) in vec4 IModel1;
-layout(location=7) in vec4 IModel2;
-layout(location=8) in vec4 IModel3;
-layout(location=9) in vec4 ITint;
-layout(location=10) in vec4 IEmissive;
-layout(location=11) in vec4 ISpecParams;
-layout(location=12) in float IDynamic;
-layout(location=13) in vec2 IDissolve;
-layout(location=14) in float IDissolveComplement;
-layout(location=15) in float IMotionSlot;
-layout(location=0) out vec4 vColour;
-void main() {
-    Entry e = E[int(IMotionSlot)];
-    // Every input but Position.xy is zero. Each one is read so no location drops out of the input signature.
-    vec4 zero = vec4(Normal, IDynamic) + Color + vec4(TexCoord, IDissolve) + Tangent + IModel0 + IModel1 + IModel2
-        + IModel3 + ITint + IEmissive + ISpecParams + vec4(Position.z, IDissolveComplement, 0.0, 0.0);
-    gl_Position = vec4(e.Place.xy + Position.xy * e.Place.z * Frame.x, 0.0, 1.0) + zero;
-    vColour = e.Colour * ColourScale;
-}";
-
-    // ModelFrag's set 0, binding for binding, every resource read in live code. The front end optimises at Performance
-    // (SpirvFrontEndPin.Optimization) and strips a resource the program only reads at a constant zero weight, and the
-    // Direct3D 11 registers are numbered over what survives. So each read here is zero only at run time: the map
-    // texel, both buffers and Frame.y are uploaded as zero.
-    const string RigidFrag = @"#version 450
-layout(set=0, binding=0) uniform U { vec4 Frame; };
-layout(std430, set=0, binding=1) readonly buffer PointLightBuffer { uvec4 PointLights[]; };
-layout(std430, set=0, binding=2) readonly buffer PointLightClusterBuffer { uvec4 PointLightClusters[]; };
-layout(set=0, binding=3) uniform texture2D Albedo;
-layout(set=0, binding=4) uniform texture2D NormalMap;
-layout(set=0, binding=5) uniform texture2D RoughnessMap;
-layout(set=0, binding=6) uniform sampler Samp;
-layout(set=0, binding=7) uniform texture2D ShadowMap;
-layout(set=0, binding=8) uniform sampler ShadowSamp;
-layout(set=0, binding=9) uniform texture2D PointShadowMap;
-layout(set=0, binding=10) uniform texture2D PointShadowTransientMap;
-layout(location=0) in vec4 vColour;
-layout(location=0) out vec4 oColour;
-void main() {
-    vec2 uv = vec2(0.5);
-    vec4 maps = textureLod(sampler2D(Albedo, Samp), uv, 0.0) + textureLod(sampler2D(NormalMap, Samp), uv, 0.0)
-        + textureLod(sampler2D(RoughnessMap, Samp), uv, 0.0) + textureLod(sampler2D(ShadowMap, ShadowSamp), uv, 0.0)
-        + textureLod(sampler2D(PointShadowMap, ShadowSamp), uv, 0.0)
-        + textureLod(sampler2D(PointShadowTransientMap, ShadowSamp), uv, 0.0);
-    float lights = float(PointLights[0].x + PointLightClusters[0].x);
-    oColour = vColour + maps + vec4(lights + Frame.y);
-}";
 
     static readonly Vector4[] Colours =
     {
@@ -202,8 +124,7 @@ void main() {
         var program = GpuShaderBundle.FromAssembly(typeof(VertexStageBufferSeamGpuTests).Assembly)
             .Get("landing12Graphics.rigid-motion-storage");
         using IGpuShaderSet shaders = f.CreateShaders(program);
-        // ModelRenderer's model layout, element for element. Its one b and eight t registers are what move the
-        // motion set to b1 and t8 on Direct3D 11.
+        // Set 0 uses one b and eight t registers, so the motion set starts at b1 and t8 on Direct3D 11.
         using IGpuResourceLayout modelLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
             new GpuResourceLayoutElement("U", GpuResourceKind.UniformBuffer,
                 GpuShaderStages.Vertex | GpuShaderStages.Fragment),
@@ -277,17 +198,21 @@ void main() {
     [Fact]
     public void TheRigidMotionShapePutsThePreviousTransformsAtVertexRegisterT8OnDirect3D11()
     {
-        CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(RigidVert, RigidFrag, "rigid motion seam");
+        var program = GpuShaderBundle.FromAssembly(typeof(VertexStageBufferSeamGpuTests).Assembly)
+            .Get("landing12Graphics.rigid-motion-storage");
+        Assert.Matches(@"\bByteAddressBuffer\s+PreviousInstanceTransforms\w*\s*:\s*register\(t8\)", program.Vertex.Hlsl);
+        Assert.Equal("b0 b1 t8", Registers(program.Vertex.Hlsl));
+        Assert.Equal("b0 s0 s1 t0 t1 t2 t3 t4 t5 t6 t7", Registers(program.Fragment.Hlsl));
+        if (!KhaozEngineD3D11.IsPlatformSupported) return;
 
-        // Set 0 takes b0, t0 to t7, s0 and s1, so set 1's block is b1 and its buffer t8, the numbering
-        // D3D11RegisterNumberingTests pins for the CPU side. The optimised module keeps no block names, so each
-        // stage is read as the set of registers it names, plus the one ByteAddressBuffer's own register.
-        Match buffer = Regex.Match(pair.VertexSource, @"ByteAddressBuffer\s+\w+\s*:\s*register\((\w+)\)");
-        string vertex = Registers(pair.VertexSource), fragment = Registers(pair.FragmentSource);
-        Assert.True(buffer.Success && buffer.Groups[1].Value == "t8" && vertex == "b0 b1 t8"
-            && fragment == "b0 s0 s1 t0 t1 t2 t3 t4 t5 t6 t7",
-            "expected the buffer at t8, the vertex stage at b0 b1 t8 and the fragment stage at set 0's b0 s0 s1 "
-            + $"t0 to t7. Got vertex {vertex}, fragment {fragment}. Emitted vertex stage:\n{pair.VertexSource}");
+        AssertFxcRawBuffer(program);
+    }
+
+    [SupportedOSPlatform("windows")]
+    static void AssertFxcRawBuffer(GpuShaderProgram program)
+    {
+        var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
+        Assert.Matches(@"\bdcl_resource_raw\s+t8\b", D3D11FxcValidationTests.Disassemble(compiled.VertexDxbc));
     }
 
     static string Registers(string hlsl)
@@ -300,16 +225,23 @@ void main() {
     [Fact]
     public void InstanceIndexOnDirect3D11LeavesOutTheFirstInstance()
     {
-        const string vert = "#version 450\nlayout(location=0) out float vSlot;\n"
-            + "void main() { vSlot = float(gl_InstanceIndex); gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }";
-        const string frag = "#version 450\nlayout(location=0) in float vSlot;\nlayout(location=0) out vec4 o;\n"
-            + "void main() { o = vec4(vSlot); }";
+        var program = GpuShaderBundle.FromAssembly(typeof(VertexStageBufferSeamGpuTests).Assembly)
+            .Get("landing12D3D11.instance-index");
 
-        CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(vert, frag, "instance index probe");
+        Assert.Contains("SV_InstanceID", program.Vertex.Hlsl, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("BaseInstance", program.Vertex.Hlsl, StringComparison.OrdinalIgnoreCase);
+        if (!KhaozEngineD3D11.IsPlatformSupported) return;
 
-        // SV_InstanceID with no base term: a draw at first instance 4 would read 0 here and 4 on Vulkan.
-        Assert.Contains("SV_InstanceID", pair.VertexSource);
-        Assert.DoesNotContain("BaseInstance", pair.VertexSource);
+        AssertFxcInstanceInput(program);
+    }
+
+    [SupportedOSPlatform("windows")]
+    static void AssertFxcInstanceInput(GpuShaderProgram program)
+    {
+        var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
+        var semantic = Assert.Single(D3D11Fxc.ReflectVertexInputs(compiled.VertexDxbc, program.Id));
+        Assert.Equal(new D3D11ShaderInputSemantic("SV_InstanceID", 0), semantic);
+        Assert.DoesNotContain("dcl_constantbuffer", D3D11FxcValidationTests.Disassemble(compiled.VertexDxbc));
     }
 
     static Entry[] Entries(float colourScale)

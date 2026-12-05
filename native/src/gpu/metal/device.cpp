@@ -50,7 +50,16 @@ void device::open(const khaoz_gpu_device_desc& request) {
         gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open the Metal command queue", 0,
                            "newCommandQueue");
 
-    info_.features = gpu::abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES);
+    info_.features = gpu::abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES) | gpu::abi_u32(KHAOZ_GPU_FEATURE_SHADOW_MAPS);
+    info_.legacy.sampler_anisotropy = 1;
+    info_.legacy.max_color_attachments = color_attachment_limit;
+    info_.legacy.max_render_texture_dimension = texture_extent_limit;
+    info_.max_fragment_storage_buffers = buffer_argument_limit;
+    info_.sample_count_mask = device_->supportsTextureSampleCount(1) ? 1u : 0u;
+    uniform_alignment_ =
+        static_cast<uint32_t>(device_->minimumLinearTextureAlignmentForPixelFormat(MTL::PixelFormatBGRA8Unorm));
+    if (uniform_alignment_ == 0)
+        uniform_alignment_ = 16;
     info_.size = static_cast<uint32_t>(sizeof(info_));
     info_.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
     std::ranges::copy(name.substr(0, sizeof(info_.legacy.adapter_name) - 1), info_.legacy.adapter_name);
@@ -129,6 +138,7 @@ void device::close(khaoz_gpu_handle owner) {
     patches_.clear();
     pending_.clear();
     uniform_upload_.reset();
+    programs_.reset();
     queue_.reset();
     device_.reset();
     route().require_live();

@@ -26,6 +26,7 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_NOT_SEALED = 11,
     KHAOZ_GPU_REASON_ALREADY_SEALED = 12,
     KHAOZ_GPU_REASON_FENCE_BUSY = 13,
+    /* A Metal whole-copy shape mismatch identifies the destination in subject and the source in expected_owner. */
     KHAOZ_GPU_REASON_RANGE = 14,
     KHAOZ_GPU_REASON_ALIGNMENT = 15,
     KHAOZ_GPU_REASON_OVERLAP = 16,
@@ -65,7 +66,11 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_PIPELINE_ENUM = 48,
     /* binding: khaoz_gpu_pipeline_field, invalid_value: requested count for the sample count field. */
     KHAOZ_GPU_REASON_PIPELINE_FEATURE = 49,
-    KHAOZ_GPU_REASON_PIPELINE_BINDINGS = 50, /* invalid_value: set index, binding: binding index. */
+    /* Logical layout mismatch uses invalid_value for set and binding for the binding index. */
+    /* A missing Metal argument sets shader_stage to vertex or fragment. binding and expected_owner are zero. */
+    /* For that case expected_kind is khaoz_gpu_metal_namespace or UINT32_MAX outside those namespaces. */
+    /* invalid_value is the physical argument index for a missing Metal argument. */
+    KHAOZ_GPU_REASON_PIPELINE_BINDINGS = 50,
     /* binding: khaoz_gpu_pipeline_limit, invalid_value: requested count. */
     /* limit: maximum, shader_stage: khaoz_gpu_shader_stage or zero for a whole-layout limit. */
     KHAOZ_GPU_REASON_PIPELINE_DESCRIPTOR_LIMIT = 51,
@@ -154,6 +159,7 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_MSL_SOURCE = 96,
     /* shader_stage: owning stage, invalid_value: payload kind, expected_kind: required payload kind. */
     KHAOZ_GPU_REASON_SHADER_PAYLOAD_MISMATCH = 97,
+    /* Metal pipeline admission uses shader_stage for required stages and invalid_value for declared stages. */
     KHAOZ_GPU_REASON_SHADER_BINDING_VISIBILITY = 98,
     KHAOZ_GPU_REASON_SHADER_BINDING_DUPLICATE = 99,
     /* Metal binding refusals also carry expected_kind: supplied namespace, invalid_value: argument index. */
@@ -188,7 +194,17 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET = 119,
     /* invalid_value: requested pixel format, required_usage: requested texture usage. */
     KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE = 120,
-    KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE = 121
+    KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE = 121,
+    /* Metal library rejection identifies the stage in shader_stage and the native operation in driver_call. */
+    /* invalid_value is one when the native error is present and zero otherwise. */
+    /* driver_result is the native error code when present and zero otherwise. */
+    KHAOZ_GPU_REASON_METAL_LIBRARY_REJECTED = 122,
+    /* Missing Metal function: shader_stage identifies the stage and driver_call names the lookup operation. */
+    /* The lookup provides no native error. invalid_value and driver_result are zero. */
+    KHAOZ_GPU_REASON_METAL_FUNCTION_MISSING = 123,
+    /* Metal pipeline rejection uses the same operation, diagnostic presence and error fields as library rejection. */
+    /* shader_stage is zero for the whole pipeline. */
+    KHAOZ_GPU_REASON_METAL_RENDER_PIPELINE_REJECTED = 124
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -726,6 +742,7 @@ typedef struct khaoz_gpu_vertex_binding {
     uint32_t size;
     uint32_t version;
     uint32_t stride;
+    /* Zero steps per vertex. Metal uses the given instance step rate. Vulkan admits one. */
     uint32_t per_instance;
 } khaoz_gpu_vertex_binding;
 

@@ -86,14 +86,6 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
         set => throw Unsupported(PresentationNotImplemented);
     }
 
-    public IGpuSampler PointSampler => throw Unsupported(GraphicsResourcesNotImplemented);
-    public IGpuSampler LinearSampler => throw Unsupported(GraphicsResourcesNotImplemented);
-    public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height)
-        => throw Unsupported(TextureTransferNotImplemented);
-    public void UpdateTexture(IGpuTexture texture, byte[] data, uint x, uint y, uint width, uint height,
-        uint mipLevel, uint arrayLayer) => throw Unsupported(TextureTransferNotImplemented);
-    public MappedData Map(IGpuTexture staging, GpuMapMode mode) => throw Unsupported(TextureTransferNotImplemented);
-    public void Unmap(IGpuTexture staging) => throw Unsupported(TextureTransferNotImplemented);
     public void ResizeSwapchain(uint w, uint h) => throw Unsupported(PresentationNotImplemented);
     public void Present() => throw Unsupported(PresentationNotImplemented);
 

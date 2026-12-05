@@ -55,14 +55,15 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            using IGpuDevice device = CreateHeadless();
+            using IGpuDevice device = MetalTestProvider.CreateHeadless();
             var stopwatch = Stopwatch.StartNew();
             int programs = 0;
 
             foreach (var (assembly, program) in ShippedShaderBundles.GraphicsEntries())
             {
                 using IGpuShaderSet set = device.Factory.CreateShaders(program);
-                RequireFunctions(set, $"{assembly}/{program.Id}/{program.Variant}");
+                set.EnsureCompilationReady();
+                if (!MetalTestProvider.IsCandidate) RequireFunctions(set, $"{assembly}/{program.Id}/{program.Variant}");
                 programs++;
             }
 
@@ -123,6 +124,42 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal("SPIRV-Cross output", error.SourceOrigin);
             Assert.False(error.NativeDiagnosticMissing);
             Assert.False(string.IsNullOrWhiteSpace(error.Diagnostic));
+        }
+
+        [GpuTheory]
+        [InlineData(ShaderValidationRefusal.MetalLibraryRejected)]
+        [InlineData(ShaderValidationRefusal.MetalLibraryFunctionMissing)]
+        public void BundledGraphicsRefusalNamesTheStageAndEntry(ShaderValidationRefusal expected)
+        {
+            if (!Available()) return;
+
+            using IGpuDevice device = MetalTestProvider.CreateHeadless();
+            var canonical = GpuShaderBundle.FromAssembly(typeof(MetalShaderGpuTests).Assembly).Get("msaa-solid");
+            bool invalidSource = expected == ShaderValidationRefusal.MetalLibraryRejected;
+            var vertex = new GpuShaderStageCode(
+                invalidSource ? canonical.Vertex.EntryPoint : "absentVertex",
+                canonical.Vertex.Spirv, invalidSource ? "this is not Metal source" : canonical.Vertex.Msl,
+                canonical.Vertex.Hlsl);
+            var program = new GpuShaderProgram(canonical.Id, canonical.Variant, canonical.VertexPreciseMath,
+                vertex, canonical.Fragment, canonical.Bindings);
+
+            var failure = Assert.Throws<ShaderValidationException>(() => device.Factory.CreateShaders(program));
+            Assert.Equal(expected, failure.Reason);
+            Assert.Equal(program.Id, failure.Label);
+            Assert.Equal(GpuShaderStages.Vertex, failure.Stage);
+            Assert.Equal(vertex.EntryPoint, failure.EntryPoint);
+            if (invalidSource)
+            {
+                Assert.Equal("bundled MSL", failure.SourceOrigin);
+                Assert.False(failure.NativeDiagnosticMissing);
+                Assert.False(string.IsNullOrWhiteSpace(failure.Diagnostic));
+            }
+            else
+            {
+                Assert.Equal("M-S5", failure.Policy);
+            }
+
+            using IGpuShaderSet valid = device.Factory.CreateShaders(canonical);
         }
 
         /// <summary>

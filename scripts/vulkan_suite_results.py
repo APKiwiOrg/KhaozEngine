@@ -40,9 +40,9 @@ def result_rows(paths, *, prefix="KE_VULKAN"):
                         if line.strip().startswith(failure_prefix)]
             evidence = {}
             if prefix == "KE_METAL":
-                case_marker = "KE_METAL_CASE_EVIDENCE "
-                evidence["case_evidence"] = [json.loads(line.strip().removeprefix(case_marker))
-                                             for line in stdout.splitlines() if line.strip().startswith(case_marker)]
+                for key, tag in (("case_evidence", "KE_METAL_CASE_EVIDENCE "), ("metal_contracts", "KE_METAL_CONTRACT ")):
+                    evidence[key] = [json.loads(line.strip().removeprefix(tag))
+                                     for line in stdout.splitlines() if line.strip().startswith(tag)]
             yield {"assembly": assembly, "test": result.attrib["testName"], "method": identity,
                    "case_id": result.attrib["testId"], "codebase": method.attrib["codeBase"],
                    "outcome": result.attrib["outcome"], "reason": message or stdout.strip(),

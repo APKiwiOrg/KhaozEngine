@@ -32,6 +32,7 @@ struct buffer {
     ~buffer();
 
     uint32_t logical_size;
+    uint32_t usage;
     uint32_t stride;
     bool staging;
     NS::SharedPtr<MTL::Buffer> storage;

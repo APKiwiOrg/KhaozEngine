@@ -1,4 +1,4 @@
-#include "gpu_test_device.hpp"
+#include "gpu_metal_fixture.hpp"
 
 #include <array>
 #include <bit>
@@ -7,67 +7,9 @@
 using namespace khaoz::gpu;
 using namespace khaoz::gpu::test;
 
-namespace {
-
-template <class T> T record() {
-    T value{};
-    value.size = sizeof(T);
-    value.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
-    return value;
-}
-
-class metal_queue_fixture {
-  public:
-    metal_queue_fixture() {
-        auto request = record<khaoz_gpu_device_diagnostic_desc>();
-        request.legacy = record<khaoz_gpu_device_desc>();
-        request.backend = abi_u32(KHAOZ_GPU_BACKEND_METAL);
-        ok(khaoz_gpu_device_create_v2(&request, &owner, nullptr));
-    }
-
-    ~metal_queue_fixture() {
-        if (owner != 0)
-            khaoz_gpu_device_destroy(owner, nullptr);
-    }
-
-    metal_queue_fixture(const metal_queue_fixture&) = delete;
-    metal_queue_fixture& operator=(const metal_queue_fixture&) = delete;
-
-    khaoz_gpu_handle buffer(uint32_t usage) const {
-        auto description = record<khaoz_gpu_buffer_desc>();
-        description.size_bytes = 16;
-        description.usage = usage;
-        khaoz_gpu_handle token{};
-        ok(khaoz_gpu_buffer_create(owner, &description, &token, nullptr));
-        return token;
-    }
-
-    khaoz_gpu_handle list() const {
-        khaoz_gpu_handle token{};
-        ok(khaoz_gpu_commands_create(owner, &token, nullptr));
-        return token;
-    }
-
-    khaoz_gpu_handle fence() const {
-        khaoz_gpu_handle token{};
-        ok(khaoz_gpu_fence_create(owner, &token, nullptr));
-        return token;
-    }
-
-    void wait() const {
-        uint32_t complete{};
-        ok(khaoz_gpu_device_wait(owner, forever, &complete, nullptr));
-        REQUIRE(complete == 1);
-    }
-
-    khaoz_gpu_handle owner{};
-};
-
-} // namespace
-
 TEST_SUITE("GpuMetal") {
     TEST_CASE("MetalBufferBlitReadsBackInSubmitOrder") {
-        metal_queue_fixture device;
+        metal_fixture device;
         const auto owner = device.owner;
         const auto source = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_VERTEX));
         const auto staging = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STAGING));
@@ -109,7 +51,7 @@ TEST_SUITE("GpuMetal") {
     }
 
     TEST_CASE("MetalUniformCopiesUseCapturedSegments") {
-        metal_queue_fixture device;
+        metal_fixture device;
         const auto owner = device.owner;
         const auto uniform = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_UNIFORM));
         const auto staging = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STAGING));
@@ -140,7 +82,7 @@ TEST_SUITE("GpuMetal") {
     }
 
     TEST_CASE("MetalUniformUpdatesAndCopiesFollowListOrder") {
-        metal_queue_fixture device;
+        metal_fixture device;
         const auto owner = device.owner;
         const auto uniform = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_UNIFORM));
         const auto staging = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STAGING));
@@ -181,7 +123,7 @@ TEST_SUITE("GpuMetal") {
     }
 
     TEST_CASE("MetalQueueCapacityRefusesAnotherUnsubmittedBuffer") {
-        metal_queue_fixture device;
+        metal_fixture device;
         std::array<khaoz_gpu_handle, 64> lists{};
         for (auto& list : lists) {
             list = device.list();
@@ -200,8 +142,8 @@ TEST_SUITE("GpuMetal") {
     }
 
     TEST_CASE("MetalRecordingAndFenceRefusals") {
-        metal_queue_fixture device;
-        metal_queue_fixture foreign;
+        metal_fixture device;
+        metal_fixture foreign;
         const auto owner = device.owner;
         const auto list = device.list();
         const auto fence = device.fence();
@@ -236,7 +178,7 @@ TEST_SUITE("GpuMetal") {
     }
 
     TEST_CASE("MetalStagingLeaseAndReadAdmission") {
-        metal_queue_fixture device;
+        metal_fixture device;
         const auto owner = device.owner;
         const auto staging = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STAGING));
         const auto vertex = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_VERTEX));
@@ -271,7 +213,7 @@ TEST_SUITE("GpuMetal") {
     }
 
     TEST_CASE("MetalDrainAndLateChildRelease") {
-        metal_queue_fixture device;
+        metal_fixture device;
         const auto owner = device.owner;
         const auto list = device.list();
         const auto staging = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STAGING));

@@ -6,11 +6,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 ## 24.12.0
 
-2026-12-03
+2026-12-04
 
 - The Metal package includes an internal headless C++ candidate backed by the exact-version
-  `KhaozEngine.Native` package. The candidate opens the default Apple device and reports typed refusals
-  for operations it has yet to implement. Game and tool registration continues to select Objective-C Metal.
+  `KhaozEngine.Native` package. The candidate opens the default Apple device, renders bundled graphics
+  with reflected bindings, and passes the two-frame textured-mesh checker with ordinary staging readback.
+  Game and tool registration continues to select Objective-C Metal.
 - Hosted Metal comparison dispatches record the selected provider, the loaded native artifact and the
   executed case census. Candidate refusals stay failed and carry the owning implementation slice.
 
@@ -42,7 +43,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Both Vulkan providers preserve descriptor and staging layout refusals before checking the mip limit.
   An otherwise valid descriptor exceeding its full chain throws `ArgumentException` naming `d` before allocation.
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 16 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 17 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform and physics areas. Public GPU refusals identify unavailable
   native assets, candidate feature and draw-state limits, invalid compiled shader requests, driver
   results and validation sink reentry. [Native package](native/README.md)

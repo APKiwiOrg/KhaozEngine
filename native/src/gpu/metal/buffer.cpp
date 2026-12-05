@@ -23,7 +23,7 @@ NS::SharedPtr<MTL::Buffer> allocate_shared(MTL::Device& device, uint64_t length)
 }
 
 buffer::buffer(MTL::Device& device, const khaoz_gpu_buffer_desc& request, uint32_t segments)
-    : logical_size(request.size_bytes), stride(uniform_stride(request, segments)),
+    : logical_size(request.size_bytes), usage(request.usage), stride(uniform_stride(request, segments)),
       staging((request.usage & gpu::abi_u32(KHAOZ_GPU_BUFFER_STAGING)) != 0 && stride == 0),
       storage(allocate_shared(device, stride == 0 ? round_up(logical_size, 4) : uint64_t{stride} * segments)),
       contents(static_cast<std::byte*>(storage->contents())) {

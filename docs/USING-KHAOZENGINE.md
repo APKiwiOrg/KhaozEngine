@@ -22184,9 +22184,15 @@ native error data, and `NativeDiagnosticMissing` distinguishes a nil native erro
 retaining `Stage` and `ResourceKind`. Native descriptor or state creation failures use
 `ShaderValidationStateException`, preserving `InvalidOperationException` catches and carrying `NativeClass`.
 
-**`KE_METAL_MSL_CACHE` controls the emission cache, and what it caches is not what you might expect.** There is
-no compiled-library cache on this backend, because macOS already caches the MSL-to-library compile across
-processes and no public API can serialize a source-compiled `MTLLibrary` anyway. What IS cached is the engine's
+A Metal resource combination that the selected device cannot create raises
+`MetalResourceUnsupportedException`, derived from `NotSupportedException`.
+`Backend` identifies Metal. `MetalResourceUnsupportedRefusal.TextureFormatUsage` carries the
+requested `Format` and `Usage`. `SamplerBorderColor` carries the requested description in `Sampler`.
+
+The Objective-C Metal provider relies on macOS for compiled-library caching.
+`KE_METAL_MSL_CACHE` controls that provider's emission cache. The internal C++ candidate keeps a
+device-owned cache of compiled stages keyed by source, entry name, stage and effective compile
+options. The Objective-C emission cache stores the engine's
 own half of the work, GLSL to SPIR-V and then SPIR-V to MSL, which nothing else caches and which cost 3,443 ms
 across the shipped set of 42 programs when measured. One file per program lands under
 `<local-app-data>/KhaozEngine/metal-msl/<engine version>/`, keyed on the shader sources, the pinned compile
@@ -31794,6 +31800,9 @@ See the [D3D11 refusal table](../KhaozEngine.Gpu.D3D11/README.md#refusals) for t
 `MetalBackendCreationRefusal` identifies platform, machine, Cocoa handle and native-layer failures.
 `MetalEncoderRefusal` identifies a missing render descriptor, a missing recording or an encoder still open.
 `MetalBindRecordsRefusal` identifies a missing pipeline table, nil encoder or argument-space mismatch.
+Candidate pipeline reflection reports an active argument missing from its bundle as
+`ShaderValidationArgumentException` with `MetalBindingIndexInvalid`. The
+[GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists the physical argument identifiers.
 `MetalRingLayoutRefusal` carries frame-depth bounds. `GpuDynamicBindingRangeException` identifies
 `OffsetMisaligned` or `WindowOutsideSegment` through `GpuDynamicBindingRefusal` on Metal and Vulkan.
 It carries `ComposedOffset`, `AlignmentBytes`, `RingBase`, `RangeOffset`, `DynamicOffset`, `RangeBytes`

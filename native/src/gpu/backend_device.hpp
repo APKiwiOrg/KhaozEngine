@@ -52,6 +52,9 @@ class backend_device {
   public:
     virtual ~backend_device() = default;
     virtual backend_kind backend() const noexcept = 0;
+    virtual legacy_backend legacy_route() const noexcept {
+        return backend() == backend_kind::metal ? legacy_backend::metal_unsupported : legacy_backend::vulkan;
+    }
     virtual void require_call(khaoz_gpu_handle owner) = 0;
     virtual void frame_boundary(khaoz_gpu_handle owner);
     virtual khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner);
@@ -97,6 +100,23 @@ class backend_device {
     backend_device(const backend_device&) = delete;
     backend_device& operator=(const backend_device&) = delete;
 };
+
+inline khaoz_gpu_handle handles::add_device(const std::shared_ptr<backend_device>& device,
+                                            device_counter_values** counters) {
+    uint32_t backend_flag{};
+    switch (device->legacy_route()) {
+    case legacy_backend::vulkan:
+        break;
+    case legacy_backend::metal_unsupported:
+        backend_flag = static_cast<uint32_t>(handle_flag::metal_device);
+        break;
+    case legacy_backend::metal_native:
+        backend_flag = static_cast<uint32_t>(handle_flag::native_metal_device);
+        break;
+    }
+    std::lock_guard lock(mutex_);
+    return slots_.add({0, abi_u32(KHAOZ_GPU_KIND_DEVICE) | backend_flag}, device, counters);
+}
 
 inline auto backend_for(khaoz_gpu_handle owner) {
     auto backend = registry().get<backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE);

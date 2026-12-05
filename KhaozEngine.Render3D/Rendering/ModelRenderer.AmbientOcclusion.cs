@@ -12,10 +12,14 @@ internal sealed partial class ModelRenderer
     readonly Dictionary<ModelShaderOutputs, CompiledModelOutputShaders> _modelOutputShaders = new();
 
     internal void ReplaceAmbientOutput(in GpuOutputDescription outputs, bool enabled) =>
-        ReplaceModelOutputs(outputs, enabled, strictCoverage: true);
+        ReplaceAmbientOutput(outputs, enabled, out _);
 
-    void ReplaceModelOutputs(in GpuOutputDescription outputs, bool ambient, bool strictCoverage)
+    internal void ReplaceAmbientOutput(in GpuOutputDescription outputs, bool enabled, out bool coverageFailed) =>
+        ReplaceModelOutputs(outputs, enabled, strictCoverage: true, out coverageFailed);
+
+    void ReplaceModelOutputs(in GpuOutputDescription outputs, bool ambient, bool strictCoverage, out bool coverageFailed)
     {
+        coverageFailed = false;
         var old = new OpaqueOutputState(this);
         var key = ModelShaderOutputs.From(outputs);
         var restoreModelShaders = _modelOutputShaders.TryGetValue(key, out var retainedShaders)
@@ -30,6 +34,7 @@ internal sealed partial class ModelRenderer
         var rollback = new ModelOutputRollback(_retired);
         if (!key.Motion) _motion = null;
         default(OpaqueOutputState).Restore(this);
+        bool buildingCoverage = false;
 
         try
         {
@@ -47,6 +52,7 @@ internal sealed partial class ModelRenderer
             new OpaqueOutputState(this).EnsureDeviceReady();
 
             // A normal rebuild can retire the optional coverage owner on refusal once every required route is ready.
+            buildingCoverage = true;
             _coverageReady = old.CoverageReady;
             _coverageRebuildPending = old.CoveragePending;
             BuildCoveragePipelines(_gd.Factory, outputs, strictCoverage);
@@ -54,6 +60,7 @@ internal sealed partial class ModelRenderer
         }
         catch
         {
+            coverageFailed = buildingCoverage;
             var failed = new OpaqueOutputState(this);
             ModelMotionResources? failedMotion = _motion;
             _motion = oldMotion;

@@ -4,23 +4,27 @@ using KhaozEngine.Physics;
 
 namespace KhaozEngine.Physics.Geometry;
 
-internal sealed record CapsuleFeatureMeshCandidate(int FeatureId, CapsuleFeatureKind Kind,
+internal readonly record struct CapsuleFeatureMeshCandidate(int FeatureId, CapsuleFeatureKind Kind,
     FeaturePoint Axis, FeaturePoint Geometry, FeatureNumber SquaredDistance, int[] IncidentFaces);
 
 /// <summary>Complete segment/finite-triangle minimum cases over the admitted mesh's disjoint
 /// face, edge and vertex strata. Internal coplanar seams retain raw incidence as one finite patch.</summary>
-internal sealed class CapsuleFeatureMeshClosest
+internal sealed class CapsuleFeatureMeshClosest(bool retainIncidence)
 {
     internal const int MaximumCandidates = 128;
     internal List<CapsuleFeatureMeshCandidate> Candidates { get; } = [];
-    readonly CapsuleFeatureMesh _mesh;
-    readonly FeaturePoint _lower, _upper, _direction;
-    readonly FeatureNumber _axisSquared, _bandRadius, _bandSquared;
+    CapsuleFeatureMesh _mesh = null!;
+    FeaturePoint _lower, _upper, _direction;
+    FeatureNumber _axisSquared, _bandRadius, _bandSquared;
     CapsuleFeatureStatus _status = CapsuleFeatureStatus.Complete;
 
     internal CapsuleFeatureMeshClosest(CapsuleFeatureMesh mesh, FeaturePoint lower, FeaturePoint upper,
-        FeatureNumber bandRadius)
+        FeatureNumber bandRadius) : this(retainIncidence: true) => Reset(mesh, lower, upper, bandRadius);
+
+    internal void Reset(CapsuleFeatureMesh mesh, FeaturePoint lower, FeaturePoint upper, FeatureNumber bandRadius)
     {
+        Candidates.Clear();
+        _status = CapsuleFeatureStatus.Complete;
         _mesh = mesh;
         _lower = lower;
         _upper = upper;
@@ -28,6 +32,12 @@ internal sealed class CapsuleFeatureMeshClosest
         _axisSquared = FeaturePoint.Dot(_direction, _direction);
         _bandRadius = bandRadius;
         _bandSquared = bandRadius.Multiply(bandRadius);
+    }
+
+    internal void Clear()
+    {
+        Candidates.Clear();
+        _mesh = null!;
     }
 
     internal CapsuleFeatureStatus Enumerate()
@@ -49,8 +59,8 @@ internal sealed class CapsuleFeatureMeshClosest
             if (!Clamp(t, out FeatureNumber parameter)) return;
             axis = FeaturePoint.Add(_lower, FeaturePoint.Scale(_direction, parameter));
         }
-        Admit(_mesh.Faces.Length + _mesh.Edges.Length + id, _mesh.VertexKinds[id], axis, geometry,
-            _mesh.VertexFaces[id]);
+        var faces = _mesh.VertexFaces[id];
+        Admit(_mesh.Faces.Length + _mesh.Edges.Length + id, _mesh.VertexKinds[id], axis, geometry, faces, faces);
     }
 
     void Edge(int id)
@@ -87,7 +97,7 @@ internal sealed class CapsuleFeatureMeshClosest
     void AdmitEdge(int id, FeaturePoint axis, FeaturePoint geometry)
     {
         CapsuleFeatureMeshEdge edge = _mesh.Edges[id];
-        int[] incident = edge.SecondFace < 0 ? [edge.FirstFace] : [edge.FirstFace, edge.SecondFace];
+        ReadOnlySpan<int> incident = edge.SecondFace < 0 ? [edge.FirstFace] : [edge.FirstFace, edge.SecondFace];
         Admit(_mesh.Faces.Length + id, edge.Kind, axis, geometry, incident);
     }
 
@@ -132,7 +142,8 @@ internal sealed class CapsuleFeatureMeshClosest
             Admit(id, CapsuleFeatureKind.FaceInterior, axis, geometry, [id]);
     }
 
-    void Admit(int featureId, CapsuleFeatureKind kind, FeaturePoint axis, FeaturePoint geometry, int[] faces)
+    void Admit(int featureId, CapsuleFeatureKind kind, FeaturePoint axis, FeaturePoint geometry,
+        ReadOnlySpan<int> faces, int[]? ownedFaces = null)
     {
         if (_status != CapsuleFeatureStatus.Complete) return;
         FeaturePoint delta = FeaturePoint.Subtract(axis, geometry);
@@ -161,7 +172,7 @@ internal sealed class CapsuleFeatureMeshClosest
         if (!front || back || uncertain || squared.Sign != GeometrySign.Positive)
         { _status = CapsuleFeatureStatus.Unresolved; return; }
         if (Candidates.Count == MaximumCandidates) { _status = CapsuleFeatureStatus.CapacityExceeded; return; }
-        Candidates.Add(new(featureId, kind, axis, geometry, squared, faces));
+        Candidates.Add(new(featureId, kind, axis, geometry, squared, retainIncidence ? ownedFaces ?? faces.ToArray() : []));
     }
 
     bool Clamp(FeatureNumber parameter, out FeatureNumber result)

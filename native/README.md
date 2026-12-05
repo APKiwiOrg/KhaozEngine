@@ -159,7 +159,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (15), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (17), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -203,6 +203,50 @@ The sized `khaoz_gpu_device_describe_v2` record reports the adapter's
 `maxPerStageDescriptorStorageBuffers` for fragment layouts. Initialize its size and version
 before calling. The legacy describe entry keeps its original output layout.
 
+On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
+system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or
+per-device validation receive typed refusals. Apple API validation is a process launch setting.
+When a caller supplies a validation sink, the Metal creator delivers the actual device's
+Objective-C class and highest Apple GPU family as informational observations during successful
+creation. The family number is decimal. The diagnostic names are `MetalDeviceClass` and
+`MetalDeviceAppleFamily`. The strings
+are borrowed for each callback, and callback delivery happens outside the device registry lock.
+`khaoz_gpu_device_describe_v3` reports the adapter name, completion fences, sampler anisotropy,
+single-sample attachments, shadow maps and Metal color, extent and fragment storage-buffer limits.
+Command lists open fresh command buffers, record Shared-buffer copies and uploads, and commit in submission
+order. Recorded uniform uploads snapshot the caller's bytes and write the list's captured segment in command
+order. Aligned writes use a blit, and partial words use a private byte-copy kernel. Begin refuses when the
+queue's command-buffer slots are occupied so an unsubmitted recording cannot keep another Begin parked in
+Metal during teardown. Each fence targets one commit on the queue. Reset clears the target while the earlier
+work can still complete. A finite idle wait caps GPU waiting and declines admission when the queue or registry
+gate is busy.
+Ordinary read maps drain submitted work. A uniform segment claim waits for its owner's receipt to publish
+or be canceled on loss. Once published, the claim waits through the contiguous completion prefix for that
+receipt before replaying deferred device writes. Receipt publication wakes the claim even while the submit
+turn is held. Replay skips mapped bytes and resumes when that map closes.
+Fenced buffer reads copy only after completion, keeping the destination unchanged when the fence or the source
+window is busy. Healthy close drains the queue and revokes the device and child tokens. A fence poll that
+already borrowed the device and was denied an activity lease reports pending across revocation unless it
+observes latched loss. Fresh polls after revocation receive a stale-handle refusal. The managed adapter
+publishes terminal fence state after native close returns. A command-buffer error latches device loss and
+stops admission of further driver work.
+The Metal graphics entry compiles the bundled MSL stages with the pinned Apple options and resolves
+the supplied Slang entry names. A per-device cache shares successful stages by source, entry, stage
+and options. Programs retain their own reflected binding rows. A pipeline checks the declared
+layout shape before native pipeline creation. Pipeline reflection checks that the layout covers the
+stages using each binding before the pipeline can be used. Command lists emit contiguous argument runs in each
+stage and namespace and use the list's captured uniform segment for buffer offsets.
+
+Color and depth targets open lazily. Clear-only passes flush before rebinding, blitting or ending
+the list. The render route draws vertices and both index widths, with stream offsets and instancing.
+Private single-sample 2D textures support uploads, mip generation and sampling. A whole color image
+can copy into a matching Shared staging texture for an ordinary read map. The ordinary map reserves
+its backing storage before draining.
+Extended attachment shapes, fenced texture maps, other texture transfers, compute, timestamps and
+pipeline diagnostics return typed refusals.
+The other RIDs report Metal unavailable. Legacy device creation selects Vulkan, and device-scoped
+operations route by the token's owner.
+
 The GPU ABI uses size and shape version fields on input descriptors. Device, buffer, texture,
 sampler, shader program, resource layout, resource set, command list and fence handles are
 opaque 64-bit tokens. They are valid only in the
@@ -213,6 +257,18 @@ Dynamic-offset alignment and range refusals carry the ring base, range offset, c
 range length and segment stride in `khaoz_gpu_dynamic_offset_refusal`. Alignment bytes ride
 in the refusal limit. The Vulkan draw path also keeps its original unringed fields.
 The core thread-local error buffer also carries a human-readable diagnostic.
+
+`khaoz_gpu_device_read_counters` samples the headless Vulkan device from any thread without a
+registry or device lock or a driver call. Initialize the output size and version before the call.
+It reports cumulative drain and ring-stall counts and nanoseconds while the device token is live,
+including after a fault or device loss. Explicit drains and ordinary read maps poll the submitted
+cutoff and count waits for work still outstanding. Write-only maps and fenced probes leave the
+drain pair unchanged. A frame boundary waits outside the device
+and submission gates when the next uniform segment is busy. A device-level uniform update
+counts each busy inactive segment whose write the GPU queue orders after earlier work. The
+outstanding gauge falls when the upload submission retires. Each atomic reading is whole.
+Frames begun and swapchain acquisition readings are zero on this headless provider.
+A live Metal token returns the typed unsupported refusal and clears a correctly sized output record.
 
 The candidate supports buffer and texture upload, copy, staging map and fenced readback.
 Textures can be 2D images, arrays, cubemaps, cube arrays or CPU-mappable staging resources.
@@ -455,9 +511,9 @@ mutex to wake teardown. The condition variable preserves the Windows runtime imp
 floor. Teardown drops the state gate before waiting and rechecks the count under that
 gate before detaching children and releasing the remaining resources.
 
-On MoltenVK an unbounded drain covering timestamp work waits with `vkDeviceWaitIdle` to
-include host query publication. Successful drains collect recordings through their captured
-timeline value. Driver submission and destruction run as CPU work outside the wait budget.
+On MoltenVK an unbounded drain covering timestamp work holds queue admission from the cutoff
+probe through `vkDeviceWaitIdle` for host query publication. Successful drains collect recordings
+through their captured timeline value. Driver submission and destruction run as CPU work outside the wait budget.
 Finite drains leave validation delivery for a blocking call. Fence polls and fenced buffer readback
 return not-ready if the registry or device is busy. Buffer readback validates token generations,
 ownership, the staging window and device fault status before trying either lock. A busy buffer
@@ -467,11 +523,11 @@ maps and buffer readback only observe completion. Ordinary maps recheck ownershi
 flushing setup, and a rejected staging lease is released outside the device lock.
 Submit, ordinary maps, explicit resource
 disposal and successful drains release completed recordings outside the device lock.
-`khaoz_gpu_device_frame_boundary` polls submitted work, advances the uniform segment and releases
+`khaoz_gpu_device_frame_boundary` polls submitted work, waits if the next uniform segment is busy and releases
 completed recordings' storage and retired resources. The next uniform write uses the segment opened
-by the boundary. Vulkan's boundary leaves incomplete submissions and
-queued setup alone, without taking the submission lock or waiting on the GPU. It queries the live
-timeline even when caught up so an idle device can observe device loss. A lost device retains work
+by the boundary. Vulkan waits on the busy segment's timeline value outside its gates and leaves
+queued setup alone. It queries the live timeline even when caught up so an idle device can
+observe device loss. A lost device retains work
 for teardown.
 A descriptor free defers while its pool is busy. All release points retry these frees for
 already retired work, and subsequent allocation services the pending frees before using pool capacity.
@@ -666,6 +722,9 @@ the RID and the ABI values. Bepu remains the default. A Jolt read lease belongs 
 thread, admits concurrent readers and keeps the owner alive until it releases. A selected query view retains
 the exact source world, copies the requested logical static exclusions and rejects mutations. Removing
 an excluded static leaves a later replacement visible to the view.
+The view sorts its copied exclusions once. The native filter searches that list directly and uses
+per-thread sorting storage for unsorted C ABI input. Warm singleton rays and sweeps allocate no
+native memory for exclusions.
 
 Certified capsule sweeps, complete contacts, feature incidence, neighborhoods, footprints and static evidence
 read represented leaves. The independent native manifest gives each leaf's feature and vertex-entry counts.
@@ -673,11 +732,15 @@ Before publication, the adapter verifies complete identity and placement against
 conservative outward bounds. The owner and exact selected view authenticate the read, including when another
 world or view has the same generation. A lease acquired through a Jolt view authenticates that view for
 proof queries. An owner-issued lease can authenticate its views. Contact samples retain the admitted snapshot
-and selection that produced them. The sweep coordinate limits apply to every selected leaf. Candidate pruning
-uses the engine's bounds index with a closed aperture.
+and selection that produced them. Contact proof scratch is private to each reader. Mesh contacts retain the source
+topology decision for the life of the installed shape. Admitted meshes update vertices and normals in place and
+recheck the placement when the mesh moves. Readers of the same placement share the validated capture. The sweep
+coordinate limits apply to every selected leaf. Candidate pruning uses the engine's bounds index with a closed aperture.
 A prepared step or rebase stages the matching evidence before publishing the new generation. Footprint reads
 materialize support forms for selected placements on demand, so a warmed rebase can republish validated
 bounds without rebuilding every static's support geometry.
+The transient footprint read keeps its acquisition token alongside the public result. Continuity evidence
+retains both so a later lease over the same generation cannot authenticate an earlier read.
 
 Certified sweeps keep the 1 mm cap. Jolt footprint proposals include exact identity-box endpoint contact. Authored
 addresses are available to internal grading queries through a parallel output, with a separate selected
@@ -729,8 +792,10 @@ Import [StageNativeTestAssets.targets](../KhaozEngine.TestSupport.Native/StageNa
 in the test project. Pass `KhaozNativeLibPath` as the build directory or the verified stage's
 `lib/<rid>` directory. The import copies the library beside the test assemblies and under
 `runtimes/<rid>/native` in the same output, so a child launched from that output can resolve it.
-Builds without the property need no native files. The Native, Render and BugReports.Client test projects copy test-only ABI fixtures. Set `KhaozNativeFixturePath` to the
-native build directory when `KhaozNativeLibPath` points to a separate verified stage.
+Builds without the property need no native files. The Audio, BugReports.Client, Native, Physics.Jolt
+and Render test projects copy test-only fixtures. Set `KhaozNativeFixturePath` to the native build directory when
+`KhaozNativeLibPath` points to a separate verified stage. Physics lanes set `KhaozNativeLibraryOnly=true`
+to copy the shipping library alone and leave fixture-dependent native tests in the native RID suites.
 The Render platform replays run on the child process's main thread. They load the test fixture
 built with the shipping platform objects and SDL event injectors. The offscreen presentation
 refusal also runs against the staged shipping library. The capture replay uses SDL's headless
@@ -745,6 +810,19 @@ staged Jolt selection must pass. The Linux Vulkan candidate
 gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. An empty
 registration runs no managed tests. Each listed project must produce a passing, nonempty result
 with no skips. The loader suite additionally requires its named cases.
+
+Product CI stages verified host parts before building selected physics tests. Release CI, the
+main and scheduled or dispatched GPU and terrain lanes, and the rebase and navigation research
+lanes resolve retained Product CI artifacts. The GPU, terrain and navigation PR lanes still use
+the Bepu defaults. A narrow CI filter uses the `NativePhysicsStageCanary` trait to require one
+successful Jolt test before applying its regular filter.
+
+For a local Release test build, `scripts/build-release-tests.sh` resolves an explicit
+`KHAOZ_NATIVE_STAGE`, a verified cache entry, or a matching hosted RID part. It can build a
+qualified local physics library when CMake, Ninja and a compiler are available. Those local
+receipts live under the host cache, separate from the shipping stage. If resolution fails, the
+wrapper prints the reason and builds the managed tests for Bepu. Set `KE_NATIVE_PHYSICS=1` in
+the test command after a successful stage resolution.
 
 ## Verified staging and packaging
 

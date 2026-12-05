@@ -722,7 +722,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         var arena = new SupportContinuityArena();
         arena.Open();
         Assert.Throws<ArgumentException>(() =>
-            SupportContinuity.Capture(arena, raw.Result, query, raw.Members, raw.Joins, 0));
+            SupportContinuity.Capture(arena, new PhysicsFootprintEvidence(raw.Result), query, raw.Members, raw.Joins, 0));
         Assert.Equal(0, arena.Count);
     }
 

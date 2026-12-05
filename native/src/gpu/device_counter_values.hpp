@@ -1,0 +1,72 @@
+#pragma once
+
+#include "khaoz/khaoz_gpu.h"
+
+#include <atomic>
+#include <chrono>
+
+namespace khaoz::gpu {
+
+class wait_counter {
+  public:
+    using clock = std::chrono::steady_clock;
+    using order = std::memory_order;
+
+    void record(clock::time_point start) noexcept {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(clock::now() - start);
+        nanoseconds_.fetch_add(static_cast<uint64_t>(elapsed.count()), order::relaxed);
+        count_.fetch_add(1, order::relaxed);
+    }
+
+    uint64_t count() const noexcept { return count_.load(order::relaxed); }
+    uint64_t nanoseconds() const noexcept { return nanoseconds_.load(order::relaxed); }
+    void reset() noexcept {
+        count_.store(0, order::release);
+        nanoseconds_.store(0, order::release);
+    }
+
+  private:
+    std::atomic_uint64_t count_{};
+    std::atomic_uint64_t nanoseconds_{};
+};
+
+class device_counter_values {
+  public:
+    using order = std::memory_order;
+    static_assert(std::atomic_uint64_t::is_always_lock_free);
+
+    khaoz_gpu_device_counters read() const noexcept {
+        const auto retired = retired_.load(order::relaxed);
+        const auto deferred = deferred_.load(order::relaxed);
+        return {sizeof(khaoz_gpu_device_counters),
+                KHAOZ_GPU_DESCRIPTOR_VERSION,
+                0,
+                drains.count(),
+                drains.nanoseconds(),
+                stalls.count(),
+                stalls.nanoseconds(),
+                deferred,
+                deferred >= retired ? deferred - retired : 0,
+                0,
+                0};
+    }
+
+    void reset() noexcept {
+        drains.reset();
+        stalls.reset();
+        deferred_.store(0, order::release);
+        retired_.store(0, order::release);
+    }
+
+    void defer(uint32_t count) noexcept { deferred_.fetch_add(count, order::relaxed); }
+    void retire(uint32_t count) noexcept { retired_.fetch_add(count, order::relaxed); }
+
+    wait_counter drains;
+    wait_counter stalls;
+
+  private:
+    std::atomic_uint64_t deferred_{};
+    std::atomic_uint64_t retired_{};
+};
+
+} // namespace khaoz::gpu

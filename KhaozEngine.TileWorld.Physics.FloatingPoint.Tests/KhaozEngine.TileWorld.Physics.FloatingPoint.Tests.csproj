@@ -45,4 +45,5 @@
     <Compile Include="../KhaozEngine.TileWorld.Physics.Tests/DefaultFloatingPointEnvironmentGuardTests.cs" Link="DefaultFloatingPointEnvironmentGuardTests.cs" />
     <Compile Include="../KhaozEngine.TileWorld.Physics.Tests/*.Shared.cs" Link="Shared/%(Filename)%(Extension)" />
   </ItemGroup>
+  <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
 </Project>

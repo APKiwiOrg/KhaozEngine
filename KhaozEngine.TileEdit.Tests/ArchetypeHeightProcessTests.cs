@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using System.Threading.Tasks;
 using KhaozEngine.TileEdit;
@@ -21,8 +22,9 @@ public sealed class ArchetypeHeightProcessTests
             { "archetypes": [ { "id": "rock", "name": "Rock", "meshRef": "rock_a.glb", "collisionKind": "Solid" } ] }
             """);
         string kit = Path.Combine(AppContext.BaseDirectory, "Fixtures");
-        string assembly = typeof(ArchetypeHeightTools).Assembly.Location;
-        Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(assembly)!, "*khaoz_native*", SearchOption.AllDirectories));
+        using var install = new TempDir();
+        string assembly = InstallManagedTool(install.Path);
+        Assert.Empty(Directory.EnumerateFiles(install.Path, "*khaoz_native*", SearchOption.AllDirectories));
 
         await using var client = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
         {
@@ -58,5 +60,29 @@ public sealed class ArchetypeHeightProcessTests
         Assert.NotNull(rock.Height);
         Assert.Equal(1.9886073f, rock.Height.Value, precision: 5);
         Assert.Null(rock.Error);
+    }
+
+    static string InstallManagedTool(string install)
+    {
+        string assembly = typeof(ArchetypeHeightTools).Assembly.Location;
+        string source = Path.GetDirectoryName(assembly)!;
+        // RID-specific managed assets, such as the Windows EventLog implementation, live under runtimes/<rid>/lib.
+        foreach (string file in Directory.EnumerateFiles(source, "*.dll", SearchOption.AllDirectories))
+        {
+            using var stream = File.OpenRead(file);
+            using var image = new PEReader(stream);
+            if (!image.HasMetadata)
+                continue;
+
+            string destination = Path.Combine(install, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination);
+        }
+
+        string app = Path.GetFileNameWithoutExtension(assembly);
+        foreach (string suffix in new[] { ".deps.json", ".runtimeconfig.json" })
+            File.Copy(Path.Combine(source, app + suffix), Path.Combine(install, app + suffix));
+
+        return Path.Combine(install, Path.GetFileName(assembly));
     }
 }

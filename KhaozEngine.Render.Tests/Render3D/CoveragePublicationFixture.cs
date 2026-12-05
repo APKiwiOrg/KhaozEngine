@@ -15,14 +15,15 @@ internal sealed class CoveragePublicationFixture : IDisposable
     internal readonly CoveragePublicationDevice Device;
     internal readonly CoverageBindingFixture Host;
     internal readonly GpuFrameSubmission Submission;
-    internal readonly HostCoverageBinding Binding;
+    internal HostCoverageBinding Binding { get; private set; } = null!;
     internal readonly IGpuFramebuffer Target;
     internal readonly CommandTallyGpuCommandList Commands = new(new NullGpuCommandList());
     internal Scene3D Scene => Host.Scene;
     internal readonly List<CoveragePassEvidence> Evidence = [];
 
     internal CoveragePublicationFixture(int participants = 8, bool compute = true, bool completion = true, bool precise = true,
-        bool deferred = false, Func<string, string?, bool>? deferredFailure = null, int maxColorAttachments = 4)
+        bool deferred = false, Func<GpuComputeProgram, Exception?>? deferredFailure = null, int maxColorAttachments = 4,
+        bool reserveBinding = true)
     {
         Device = new(compute, completion, maxColorAttachments)
         { RefusePrecise = !precise, DeferCoverageCompilation = deferred, FailDeferredCompilation = deferredFailure };
@@ -34,14 +35,18 @@ internal sealed class CoveragePublicationFixture : IDisposable
         }
         Host = new(device: Device);
         Submission = new(Device, consumerCapacity: participants);
-        Binding = Host.Binding();
-        Assert.True(Binding.TrySetEquipment([Host.Equipment()], out _));
+        if (reserveBinding) ReserveBinding();
         Scene.Post.Starfield = false;
         Scene.Post.RenderScale = RenderScale.MatchViewport;
         Scene.FrustumCulling = false;
         Target = Device.CreateFramebuffer(null, Device.CreateTexture(GpuTextureDescription.Texture2D(128, 96,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled)));
         Scene.CoveragePassObserverForTests = Evidence.Add;
+    }
+    internal void ReserveBinding()
+    {
+        Binding = Host.Binding();
+        Assert.True(Binding.TrySetEquipment([Host.Equipment()], out _));
     }
     internal void Begin()
     {
@@ -92,6 +97,6 @@ internal sealed class CoveragePublicationFixture : IDisposable
     internal void Submit() => Submission.Submit(Commands);
     public void Dispose()
     {
-        Submission.Dispose(); Binding.Dispose(); Host.Dispose(); Target.Dispose(); Commands.Dispose(); Device.Dispose();
+        Submission.Dispose(); Binding?.Dispose(); Host.Dispose(); Target.Dispose(); Commands.Dispose(); Device.Dispose();
     }
 }

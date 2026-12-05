@@ -1,4 +1,5 @@
 #include "dispatch.hpp"
+#include "gpu/legacy_vulkan.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -6,8 +7,8 @@
 using namespace khaoz::gpu;
 using namespace khaoz::vulkan;
 
-khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle owner, const khaoz_gpu_buffer_desc* desc,
-                                                khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::buffer_create(khaoz_gpu_handle owner, const khaoz_gpu_buffer_desc* desc,
+                                                  khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device, auto& lock) {
         output(id) = 0;
         const auto& request = descriptor(desc);
@@ -40,8 +41,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_create(khaoz_gpu_handle owner, const kh
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_gpu_buffer_update(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t offset,
-                                                const void* data, uint32_t length, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::buffer_update(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t offset,
+                                                  const void* data, uint32_t length, khaoz_gpu_refusal* refusal) {
     return with_submission(owner, refusal, [&](auto& device, submission_admission admission) {
         auto target = buffer_for(owner, id);
         require_data(data, length);
@@ -72,8 +73,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_update(khaoz_gpu_handle owner, khaoz_gp
 
 // The C ABI passes fixed-width handles and checks their kind and owner before use.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_buffer_map(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t mode, void** data,
-                                             khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t mode, void** data,
+                                               khaoz_gpu_refusal* refusal) {
     return with_owner(owner, refusal, [&] {
         output(data) = nullptr;
         const auto device = device_for(owner);
@@ -88,8 +89,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_map(khaoz_gpu_handle owner, khaoz_gpu_h
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_gpu_buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id,
-                                               khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                 khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto&, auto&) {
         auto target = buffer_for(owner, id);
         require_staging(*target, id);
@@ -103,9 +104,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu
 
 // The C ABI passes fixed-width handles and checks their kind and owner before use.
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_buffer_try_read(khaoz_gpu_handle owner, khaoz_gpu_handle id,
-                                                  khaoz_gpu_handle fence_id, uint32_t offset, void* data,
-                                                  uint32_t length, uint32_t* completed, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::buffer_try_read(khaoz_gpu_handle owner, khaoz_gpu_handle id,
+                                                    khaoz_gpu_handle fence_id, uint32_t offset, void* data,
+                                                    uint32_t length, uint32_t* completed, khaoz_gpu_refusal* refusal) {
     // NOLINTEND(bugprone-easily-swappable-parameters)
     return with_owner(owner, refusal, [&] {
         output(completed) = 0;

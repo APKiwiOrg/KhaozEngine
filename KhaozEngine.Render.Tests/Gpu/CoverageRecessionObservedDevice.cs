@@ -40,8 +40,8 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
     internal readonly Dictionary<IGpuShaderSet, GpuShaderProgram> CompiledGraphics = [];
     internal readonly Dictionary<IGpuTexture, GpuTextureDescription> TextureDescriptions = [];
     internal readonly Dictionary<IGpuShaderSet, GpuShaderCompileOptions> ShaderOptions = [];
-    internal readonly List<(string Source, GpuShaderCompileOptions Options)> ComputeShaders = [];
-    readonly Dictionary<IGpuComputeShader, int> carryShaders = [];
+    internal readonly Dictionary<IGpuComputeShader, GpuComputeProgram> CompiledCompute = [];
+    internal readonly Dictionary<IGpuComputePipeline, GpuComputeProgram> ComputePipelines = [];
     internal readonly Dictionary<IGpuComputePipeline, int> CarryStages = [];
     internal readonly List<(string Vertex, GpuShaderCompileOptions Options)> GraphicsShaders = [];
     public GpuBackendKind Backend => inner.Backend;
@@ -135,10 +135,18 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
         catch (Exception error) { Capture(nameof(CreateShaders), error); throw; }
     }
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => CreateComputeShaderFromSpirv(source, default);
-    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program) => Track(inner.Factory.CreateComputeShader(program));
+    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
+    {
+        try
+        {
+            var shader = Track(inner.Factory.CreateComputeShader(program));
+            CompiledCompute.Add(shader, program);
+            return shader;
+        }
+        catch (Exception error) { Capture(nameof(CreateComputeShader), error); throw; }
+    }
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source, GpuShaderCompileOptions options)
     {
-        ComputeShaders.Add((source, options));
         IGpuComputeShader shader;
         try
         {
@@ -146,8 +154,6 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
         }
         catch (Exception error) { Capture(nameof(CreateComputeShaderFromSpirv), error); throw; }
         Track(shader);
-        for (int stage = 0; stage < CoverageCarryShaders.StageCount; stage++)
-            if (source == CoverageCarryShaders.Kernels[stage].Source) carryShaders.Add(shader, stage);
         return shader;
     }
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
@@ -160,7 +166,12 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
         IGpuComputePipeline pipeline;
         try { pipeline = Track(inner.Factory.CreateComputePipeline(d)); }
         catch (Exception error) { Capture(nameof(CreateComputePipeline), error); throw; }
-        if (carryShaders.TryGetValue(d.Shader, out int stage)) CarryStages.Add(pipeline, stage);
+        if (CompiledCompute.TryGetValue(d.Shader, out var program))
+        {
+            ComputePipelines.Add(pipeline, program);
+            for (int stage = 0; stage < CoverageCarryShaders.StageCount; stage++)
+                if (program.Id == CoverageCarryShaders.Kernels[stage].ProgramId) CarryStages.Add(pipeline, stage);
+        }
         return pipeline;
     }
     public IGpuCommandList CreateCommandList()

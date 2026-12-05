@@ -1,4 +1,5 @@
 #include "dispatch.hpp"
+#include "gpu/legacy_vulkan.hpp"
 #include "texture.hpp"
 
 #include <algorithm>
@@ -49,8 +50,8 @@ std::shared_ptr<const texture> require_attachment(khaoz_gpu_handle owner, frameb
 
 } // namespace
 
-khaoz_status KHAOZ_CALL khaoz_gpu_framebuffer_create(khaoz_gpu_handle owner, const khaoz_gpu_framebuffer_desc* desc,
-                                                     khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::framebuffer_create(khaoz_gpu_handle owner, const khaoz_gpu_framebuffer_desc* desc,
+                                                       khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device, auto& lock) {
         output(id) = 0;
         const auto& request = descriptor(desc);
@@ -94,17 +95,17 @@ khaoz_status KHAOZ_CALL khaoz_gpu_framebuffer_create(khaoz_gpu_handle owner, con
 
 // The ABI checks the fixed-width handles against their kinds and owner.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
-                                                             khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                               khaoz_gpu_refusal* refusal) {
     return with_commands({owner, commands}, refusal, [&](auto&, auto&) { require_recording(owner, commands); });
 }
 
 // The ABI checks the fixed-width handles against their kinds and owner.
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_framebuffer(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
-                                                           khaoz_gpu_handle id,
-                                                           const khaoz_gpu_attachment_store_desc* stores,
-                                                           khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_set_framebuffer(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                             khaoz_gpu_handle id,
+                                                             const khaoz_gpu_attachment_store_desc* stores,
+                                                             khaoz_gpu_refusal* refusal) {
     // NOLINTEND(bugprone-easily-swappable-parameters)
     return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, commands);
@@ -123,9 +124,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_framebuffer(khaoz_gpu_handle owne
 
 // The ABI checks the fixed-width handles against their kinds and owner.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_clear_color(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
-                                                       const khaoz_gpu_color_clear_desc* clear,
-                                                       khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_clear_color(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                                         const khaoz_gpu_color_clear_desc* clear,
+                                                         khaoz_gpu_refusal* refusal) {
     return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, commands);
         work->clear_color(descriptor(clear));
@@ -134,8 +135,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_clear_color(khaoz_gpu_handle owner, k
 
 // The ABI checks the fixed-width handles against their kinds and owner.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-khaoz_status KHAOZ_CALL khaoz_gpu_commands_clear_depth(khaoz_gpu_handle owner, khaoz_gpu_handle commands, float depth,
-                                                       khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::commands_clear_depth(khaoz_gpu_handle owner, khaoz_gpu_handle commands, float depth,
+                                                         khaoz_gpu_refusal* refusal) {
     return with_commands({owner, commands}, refusal, [&](auto&, auto&) {
         const auto work = require_recording(owner, commands);
         work->clear_depth(depth);

@@ -31,7 +31,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// shader set carries handles and no way to make another module. Same rule as the resource layout, and for the
     /// same forward-looking reason: a pipeline holds a shader set, and the recording type will hold pipelines.</para>
     /// </summary>
-    internal sealed class VulkanShaderSet : IGpuShaderSet
+    internal sealed class VulkanShaderSet : IGpuShaderSetProgram
     {
         /// <param name="modules">The device's ONE module cache, asked here and never held.</param>
         /// <param name="vertexGlsl">The vertex source, GLSL <c>#version 450</c>.</param>
@@ -91,6 +91,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
         /// <summary>The compiled program this set was loaded from, or null for a GLSL pair.</summary>
         internal GpuShaderProgram? Program { get; }
+        GpuShaderProgram? IGpuShaderSetProgram.Program => Program;
 
         static byte[] Compile(string glsl, GpuShaderStages stage, string tag, SpirvBytesCache? cache, SpirvCompileCache? compileCache, GpuShaderCompileOptions options = default)
             => cache?.GetOrCompile(SpirvFrontEnd.OptionsIdentity(tag, options), stage, glsl,

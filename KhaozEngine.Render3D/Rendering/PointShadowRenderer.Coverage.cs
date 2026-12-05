@@ -58,12 +58,8 @@ internal sealed partial class PointShadowRenderer
     internal void CompleteCoverageCompilation()
     {
         if (_coverageCompilationReady) return;
-        try
-        {
-            foreach (var shaders in _coverageShaders) shaders.EnsureCompilationReady();
-            _coverageCompilationReady = true;
-        }
-        catch { DisposeCoverage(); throw; }
+        foreach (var shaders in _coverageShaders) shaders.EnsureCompilationReady();
+        _coverageCompilationReady = true;
     }
 
     internal void ReserveCoverageSurface(int slot, in CoverageSurfaceRange surface) => _coveragePull!.ReserveSurface(slot, surface);
@@ -95,7 +91,7 @@ internal sealed partial class PointShadowRenderer
         CoveragePullObserverForTests?.Invoke("point", new(draw));
     }
 
-    void DisposeCoverage(GpuRetireQueue? retired = null)
+    internal void DisposeCoverage(GpuRetireQueue? retired = null)
     {
         var release = new ResourceRelease();
         ReleaseCoverage(ref release, retired);

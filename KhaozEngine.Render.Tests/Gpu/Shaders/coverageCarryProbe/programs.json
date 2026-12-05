@@ -1,0 +1,8 @@
+{
+  "programs": [
+    { "id": "coverageCarryProbe.arithmetic", "source": "arithmetic.slang", "compute": "computeMain", "computePreciseMath": true },
+    { "id": "coverageCarryProbe.direction", "source": "direction.slang", "compute": "computeMain", "computePreciseMath": true },
+    { "id": "coverageCarryProbe.scalar", "source": "scalar.slang", "compute": "computeMain", "computePreciseMath": true },
+    { "id": "coverageCarryProbe.unit", "source": "unit.slang", "compute": "computeMain", "computePreciseMath": true }
+  ]
+}

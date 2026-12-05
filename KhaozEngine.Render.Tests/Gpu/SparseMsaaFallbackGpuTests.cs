@@ -19,8 +19,7 @@ namespace KhaozEngine.Tests.Gpu
             int expectedSamples = resolved.Mode == AntiAliasingMode.Msaa ? resolved.MsaaSamples : 1;
 
             Assert.True(device.Capabilities.SupportsMsaaSampleCount(expectedSamples));
-            if (!device.Capabilities.SupportsMsaaSampleCount(2)
-                && device.Capabilities.SupportsMsaaSampleCount(4))
+            if (!device.Capabilities.SupportsMsaaSampleCount(2))
             {
                 Assert.Equal(AntiAliasing.Fxaa, resolved);
                 Assert.Equal(1, expectedSamples);
@@ -31,6 +30,7 @@ namespace KhaozEngine.Tests.Gpu
             scene.Post.TransparentBackground = false;
             scene.Post.UseSmoothPreset();
             scene.Post.RenderScale = RenderScale.MatchViewport;
+            scene.EffectTimeSeconds = 0f;
             scene.Post.Quality.AntiAliasing = requested;
             scene.Post.AmbientColor = Color.White;
             scene.Camera.Azimuth = 0f;
@@ -56,6 +56,14 @@ namespace KhaozEngine.Tests.Gpu
             byte[] pixels = preview.ReadbackRgba();
 
             Assert.Equal(expectedSamples, scene.RenderTargetSampleCount);
+            if (resolved == AntiAliasing.Fxaa)
+            {
+                scene.Post.Quality.AntiAliasing = AntiAliasing.Fxaa;
+                preview.Capture(Draw);
+                preview.Capture(Draw);
+                Assert.Equal(pixels, preview.ReadbackRgba());
+            }
+
             double luma = 0;
             for (int i = 0; i < pixels.Length; i += 4)
                 luma += .299 * pixels[i] + .587 * pixels[i + 1] + .114 * pixels[i + 2];

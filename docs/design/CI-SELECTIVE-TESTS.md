@@ -169,6 +169,12 @@ and unsupported RID smokes. Each build tests the linked C ABI and the managed lo
 native artifact. The shipping recipe lives under `native/` and is part of the stage identity.
 The native build and lint contracts are in the [native README](../../native/README.md).
 
+Linux product and macOS water tests that reach a physics backend use a verified part for their
+host RID. Native build jobs upload the current parts. On a selection that can reuse native inputs,
+Scope retains verified matching parts for the test jobs and schedules the native build on a lookup
+miss. Physics, ABI and core runtime inputs select physics-dependent segments even where the
+managed project reference graph has no direct edge to those inputs.
+
 The render segment requires the Linux x64 native Vulkan candidate gate. This includes the scene
 and shader proof tests, shader inputs and both GPU projects. A partial render selection can reuse a
 verified stage when its native inputs match the scope baseline, any Render.Tests changes are in
@@ -188,6 +194,29 @@ partial run creates no new full-pass marker. Manual Product CI dispatch always r
 
 `ci.yml` retains the pre-tag dispatch and tag paths. Its release gate uses an exact-commit dispatch
 as described in Decision 7. The product tree marker has no role in releasing packages.
+The release test lane takes the host part from the full stage used for packing. A fresh hosted
+lookup binds the archives to the producing Product CI attempt's logged artifact IDs and digests.
+Before requesting producer evidence, hosted lookups filter by the consumer's committed native
+tree. Push, schedule and dispatch runs package their head, so that tree must match. A pull request
+run packages GitHub's merge into main. Its head tree, a recent local merge with that head as a
+parent, or the predicted merge with main's first-parent tip at run creation can qualify it as a
+candidate. The prediction compares native tree IDs at the head, base and merge base. If one side
+kept the merge base's native tree, the prediction uses the other side's tree without fetching
+blobs. When both sides changed native inputs or the prediction is unavailable, the run stays on
+the producer evidence path. The logged checkout, producer attempt and upload digests still
+determine acceptance.
+
+Hosted consumers use a full, blobless checkout. A pull request head must appear in the checkout's
+ancestry or in a fetched repository branch, and reconciliation uses that history to predict the
+merge. Host-part lookups use the same binding. The separate water and Server jobs use the same
+resolver as the non-PR GPU, terrain format, physics rebase and navigation research jobs.
+
+Each resolver invocation reserves up to three minutes for retrying GitHub rate limits, server
+errors and dropped connections. For rate-limited 403 and 429 responses, the resolver honors
+`Retry-After` or the primary rate-limit reset when available. Without either, it waits at least a
+minute before retrying. A wait that exceeds the remaining budget fails immediately with exit 26
+and names the endpoint and wait. A verified-stage miss gives the Product CI dispatch hint. The GPU,
+terrain and navigation PR jobs use their existing Bepu test paths.
 
 ## Decision 6: cross-platform-gpu.yml touches paths only
 
@@ -201,6 +230,10 @@ Metal leg under cross-assembly contention (fixed by raising it to 180s, #217 clo
 Vulkan one-device-at-a-time serialization is now per-assembly only, so Render.Tests and
 MapEditor.Tests device work can overlap on the full path. The first full dispatch over the split
 (run 29636574022) passed all three legs, so the overlap is tolerated so far, tracked as lead #218.
+
+Manual Metal runs on `macos-26` can select `control`, `candidate` or `both` with
+`metalImplementation`. The candidate receipt requires a verified Product CI `osx-arm64` asset.
+See [Metal provider comparison](../CROSS-PLATFORM.md#metal-provider-comparison).
 
 Manual Vulkan runs can also select `control`, `candidate` or `both` with `vulkanImplementation`.
 The provider tag partitions the strict shards, sync subset and artifacts. Candidate rows stage
@@ -353,7 +386,10 @@ AssemblyInfo, any `KhaozEngine.Movement/PhysicsNav*.cs` source, shared build/pac
 or the tooling workflow change. The PhysicsNav sources are watched because the snapshot restore
 reflects over `PhysicsNavBake`'s private constructor and reads the capture types. Manual dispatch
 also accepts `nav`. All three named Release facts must pass with zero skips before a separately
-approved capture or restoration campaign. The seven SupportQueryCapture methods and both enabled
+approved capture or restoration campaign. Reusable validation tests both requested revisions. The
+workflow loads staging tooling from its own revision and verifies the native tree of each checkout
+that supports staging. Earlier revisions run their navigation facts without staging. The seven
+SupportQueryCapture methods and both enabled
 and disabled theory rows stay in Movement.Tests and default engine CI. Other production Movement
 edits retain their ordinary engine tests without automatically selecting the research suite.
 

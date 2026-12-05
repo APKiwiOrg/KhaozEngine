@@ -23,19 +23,14 @@ public sealed class CoverageSpirvInstructionTests
     {
         const string id = "coverage.cascade";
         var program = Render3DShaderBundle.Get(id);
-        byte[] reordered = program.Vertex.Spirv.ToArray();
+        var projection = new CoverageSpirvProjection(program.Vertex.Spirv.Span, id);
+        byte[] reordered = projection.SwapDotLanes(program.Vertex.Spirv.Span);
         byte[] relaxed = program.Vertex.Spirv.ToArray();
-        Span<uint> changed = MemoryMarshal.Cast<byte, uint>(reordered.AsSpan());
         Span<uint> decorations = MemoryMarshal.Cast<byte, uint>(relaxed.AsSpan());
-        int add = 0;
-        for (int at = 5; at < changed.Length; at += (int)(changed[at] >> 16))
-        {
-            var opcode = (Op)(changed[at] & 0xffff);
-            if (opcode == Op.FAdd && ++add == 2)
-                changed[at + 4] = changed[at + 3];
-            if (opcode == Op.Decorate && decorations[at + 2] == (uint)Decoration.NoContraction)
+        for (int at = 5; at < decorations.Length; at += (int)(decorations[at] >> 16))
+            if ((Op)(decorations[at] & 0xffff) == Op.Decorate && decorations[at + 2] == (uint)Decoration.NoContraction)
                 decorations[at + 2] = (uint)Decoration.RelaxedPrecision;
-        }
+        Assert.True(projection.HasOrderedOutputs());
         Assert.False(new CoverageSpirvProjection(reordered, id).HasOrderedOutputs());
         Assert.False(new CoverageSpirvProjection(relaxed, id).HasOrderedOutputs());
     }
@@ -54,26 +49,78 @@ public sealed class CoverageSpirvInstructionTests
     public void Pulled_projection_keeps_order_in_the_emitted_native_targets(string id, string variant)
     {
         var vertex = Render3DShaderBundle.Get(id, variant).Vertex;
-        Assert.True(CoverageEmittedProjection.HasOrderedOutputs(vertex.Hlsl, vertex.EntryPoint, id), $"{id}/{variant} HLSL");
-        Assert.True(CoverageEmittedProjection.HasOrderedOutputs(vertex.Msl, vertex.EntryPoint, id), $"{id}/{variant} MSL");
+        Assert.True(CoverageEmittedProjection.HasOrderedOutputs(vertex.Hlsl, vertex.EntryPoint, id, metal: false), $"{id}/{variant} HLSL");
+        Assert.True(CoverageEmittedProjection.HasOrderedOutputs(vertex.Msl, vertex.EntryPoint, id, metal: true), $"{id}/{variant} MSL");
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Native_projection_check_refuses_reassociation_and_position_bypass(bool metal)
+    public void Native_projection_check_refuses_contraction_reordered_lanes_and_position_bypass(bool metal)
     {
         const string id = "coverage.cascade";
         var vertex = Render3DShaderBundle.Get(id).Vertex;
         string source = metal ? vertex.Msl : vertex.Hlsl;
-        string regrouped = Regex.Replace(source,
-            @"(return \w+\.x \* \w+\.x \+ )(\w+\.y \* \w+\.y \+ \w+\.z \* \w+\.z)( \+ \w+\.w \* \w+\.w;)",
-            "$1($2)$3");
+        string relaxed = metal
+            ? Regex.Replace(source, @"return fma\((\w+),\s*(\w+),\s*-0\.0f\);", "return $1 * $2;")
+            : Regex.Replace(source, @"precise (float \w+ = \w+ \* \w+;)", "$1");
+        string reordered = Regex.Replace(source, @"(\w+\(\w+\.)[xy](,\s*\w+\.)([xy])\)", match =>
+        {
+            char other = match.Groups[3].Value[0] == 'x' ? 'y' : 'x';
+            return $"{match.Groups[1].Value}{other}{match.Groups[2].Value}{other})";
+        });
         string bypass = Regex.Replace(source, @"(position_\d+\s*=\s*)_S\d+;", "${1}float4(0.0f);");
-        Assert.NotEqual(source, regrouped);
+        Assert.True(CoverageEmittedProjection.HasOrderedOutputs(source, vertex.EntryPoint, id, metal));
+        Assert.NotEqual(source, relaxed);
+        Assert.NotEqual(source, reordered);
         Assert.NotEqual(source, bypass);
-        Assert.False(CoverageEmittedProjection.HasOrderedOutputs(regrouped, vertex.EntryPoint, id));
-        Assert.False(CoverageEmittedProjection.HasOrderedOutputs(bypass, vertex.EntryPoint, id));
+        Assert.False(CoverageEmittedProjection.HasOrderedOutputs(relaxed, vertex.EntryPoint, id, metal));
+        Assert.False(CoverageEmittedProjection.HasOrderedOutputs(reordered, vertex.EntryPoint, id, metal));
+        Assert.False(CoverageEmittedProjection.HasOrderedOutputs(bypass, vertex.EntryPoint, id, metal));
+        if (!metal)
+        {
+            string relaxedSum = Regex.Replace(source, @"precise (float \w+ = \w+ \+ \w+;)", "$1");
+            Assert.NotEqual(source, relaxedSum);
+            Assert.False(CoverageEmittedProjection.HasOrderedOutputs(relaxedSum, vertex.EntryPoint, id, metal));
+        }
+    }
+
+    [Theory]
+    [InlineData("coverage.model-motion", "currentClip", "[2L] = 0.25f", false)]
+    [InlineData("coverage.model-motion", "currentClip", ".z = 0.25f", true)]
+    [InlineData("coverage.model", "position", ".zw = float2(0.25f, 0.5f)", false)]
+    [InlineData("coverage.model", "position", "[int(2)] = 0.25f", true)]
+    [InlineData("coverage.model-motion", "currentClip", "[2] += 0.25f", false)]
+    [InlineData("coverage.model-motion", "currentClip", " += float4(0.25f)", true)]
+    public void Native_projection_check_refuses_a_write_over_an_ordered_projection(
+        string id, string field, string overwrite, bool metal)
+    {
+        var vertex = Render3DShaderBundle.Get(id).Vertex;
+        string source = metal ? vertex.Msl : vertex.Hlsl;
+        var projection = Regex.Match(source,
+            $@"(?<target>(?:\(&\w+\)->|\w+\.){field}_\d+) = coverageTransform_\d+\([^;]+;");
+        Assert.True(projection.Success);
+        string mutant = source.Insert(projection.Index + projection.Length,
+            $" {projection.Groups["target"].Value}{overwrite};");
+        Assert.True(CoverageEmittedProjection.HasOrderedOutputs(source, vertex.EntryPoint, id, metal));
+        Assert.False(CoverageEmittedProjection.HasOrderedOutputs(mutant, vertex.EntryPoint, id, metal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Native_projection_check_refuses_an_unknown_call_on_a_traced_field(bool metal)
+    {
+        const string id = "coverage.model-motion";
+        var vertex = Render3DShaderBundle.Get(id).Vertex;
+        string source = metal ? vertex.Msl : vertex.Hlsl;
+        var assignment = Regex.Match(source, @"(?<target>(?:\(&\w+\)->|\w+\.)currentClip_\d+) = coverageTransform_\d+\([^;]+;");
+        Assert.True(assignment.Success);
+        string field = assignment.Groups["target"].Value;
+        string argument = metal ? $"&({field})" : field;
+        string mutant = source.Insert(assignment.Index + assignment.Length, $" applyDepth({argument});");
+        Assert.True(CoverageEmittedProjection.HasOrderedOutputs(source, vertex.EntryPoint, id, metal));
+        Assert.False(CoverageEmittedProjection.HasOrderedOutputs(mutant, vertex.EntryPoint, id, metal));
     }
 
     [Theory]

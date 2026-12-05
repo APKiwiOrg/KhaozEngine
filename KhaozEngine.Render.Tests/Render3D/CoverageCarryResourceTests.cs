@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 
@@ -19,7 +20,9 @@ public sealed class CoverageCarryResourceTests
     {
         // #1760: the first buffer's failure must not strand the other two or allow a later disposal retry.
         using var device = new SubmissionTestDevice(3);
-        var surface = new CoverageCarrySurface(device, 1, 1, 1, 1, 1);
+        using var construction = new ResourceConstruction();
+        var surface = new CoverageCarrySurface(device, construction, 1, 1, 1, 1, 1);
+        construction.Commit();
         IGpuBuffer[] buffers = [surface.Results, surface.Work, surface.Surface];
         var errors = Enumerable.Range(0, failures).Select(_ => new InvalidOperationException()).ToArray();
         var released = new HashSet<IGpuBuffer>();
@@ -173,19 +176,55 @@ public sealed class CoverageCarryResourceTests
         Assert.False(Assert.IsType<KhaozEngine.Tests.Gpu.FakeBuffer>(submitted.Current).Disposed);
     }
 
-    [Fact]
-    public void Failed_cold_growth_preserves_submitted_ranges_and_live_bindings()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Failed_cold_growth_preserves_the_primary_error_and_releases_the_candidate(bool failSets)
     {
         using var f = new CoverageCarryGpuFixture();
         int first = f.Stage(); f.Batch.CommitSubmitted(null);
         var before = f.Batch.Surface(f.Actor, first, -1);
         var t = f.Actor.Topology;
-        f.Device.ResourceSetFailureAfter = 2;
-        Assert.Throws<InvalidOperationException>(() => f.Batch.Reserve(4, t.SourceVertexCount * 4, t.VertexCount * 4, t.TriangleCount * 4));
+        var buffers = new List<FakeBuffer>();
+        var sets = new List<CoverageCarryTestDevice.Set>();
+        var allocationError = new InvalidOperationException();
+        bool firstRelease = true;
+        f.Device.AllocateBuffer = description =>
+        {
+            if (!failSets && buffers.Count == 2) throw allocationError;
+            var buffer = new FakeBuffer(description.SizeInBytes, description.StructureByteStride, description.Usage);
+            if (!failSets && buffers.Count == 1) buffer.OnDispose = FailFirstRelease;
+            buffers.Add(buffer);
+            return buffer;
+        };
+        if (failSets)
+            f.Device.AllocateSet = description =>
+            {
+                if (sets.Count == 2) throw allocationError;
+                var set = new CoverageCarryTestDevice.Set(description, sets.Count == 0 ? FailFirstRelease : null);
+                sets.Add(set);
+                return set;
+            };
+
+        Assert.Same(allocationError, Assert.Throws<InvalidOperationException>(() =>
+            f.Batch.Reserve(4, t.SourceVertexCount * 4, t.VertexCount * 4, t.TriangleCount * 4)));
+        Assert.False(firstRelease);
+        if (failSets) Assert.False(sets[0].Disposed);
+        else Assert.False(buffers[1].Disposed);
+        f.Retired.FlushAll();
+        Assert.All(buffers, buffer => Assert.True(buffer.Disposed));
+        Assert.All(sets, set => Assert.True(set.Disposed));
         Assert.Equal(before, f.Batch.Surface(f.Actor, first, -1));
         int next = f.Stage();
         Assert.Same(before.Current, f.Batch.Surface(f.Actor, next, first).Current);
         f.Batch.AbandonRecording();
+
+        void FailFirstRelease()
+        {
+            if (!firstRelease) return;
+            firstRelease = false;
+            throw new InvalidOperationException();
+        }
     }
 
     [Fact]

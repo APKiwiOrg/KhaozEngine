@@ -48,7 +48,7 @@ public sealed class CoverageCarryInstructionProfileTests(ITestOutputHelper outpu
             var kernel = CoverageCarryShaders.Kernels[stage];
             uint[][] buffers = stage == 1 ? [host, frames, work, result, table]
                 : stage == 4 ? [host, frames, work, result, current] : [host, frames, work, result];
-            var executor = new CoverageSpirvExecutor(kernel.Source, kernel.Name, buffers);
+            var executor = new CoverageSpirvExecutor(CoverageCarryKernelTests.Module(stage), buffers);
             int extent = stage == 0 ? topology.SourceVertexCount : stage == 2 ? topology.TriangleCount : topology.VertexCount;
             executor.RunGroups((extent + 63) / 64);
             var profile = executor.InstructionProfile.Where(p => p.Calls > 0).OrderBy(p => p.Name).ToArray();

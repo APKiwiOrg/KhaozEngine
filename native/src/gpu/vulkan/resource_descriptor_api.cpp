@@ -1,4 +1,5 @@
 #include "dispatch.hpp"
+#include "gpu/legacy_vulkan.hpp"
 #include "resource_set.hpp"
 #include "sampler.hpp"
 #include "texture.hpp"
@@ -137,9 +138,9 @@ descriptor_resource resolve_resource(device& owner, khaoz_gpu_handle owner_id, V
 
 } // namespace
 
-khaoz_status KHAOZ_CALL khaoz_gpu_resource_layout_create(khaoz_gpu_handle owner,
-                                                         const khaoz_gpu_resource_layout_desc* desc,
-                                                         khaoz_gpu_handle* layout, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::resource_layout_create(khaoz_gpu_handle owner,
+                                                           const khaoz_gpu_resource_layout_desc* desc,
+                                                           khaoz_gpu_handle* layout, khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device, auto& lock) {
         output(layout) = 0;
         const auto& request = descriptor(desc);
@@ -157,8 +158,8 @@ khaoz_status KHAOZ_CALL khaoz_gpu_resource_layout_create(khaoz_gpu_handle owner,
     });
 }
 
-khaoz_status KHAOZ_CALL khaoz_gpu_resource_set_create(khaoz_gpu_handle owner, const khaoz_gpu_resource_set_desc* desc,
-                                                      khaoz_gpu_handle* set, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::resource_set_create(khaoz_gpu_handle owner, const khaoz_gpu_resource_set_desc* desc,
+                                                        khaoz_gpu_handle* set, khaoz_gpu_refusal* refusal) {
     return with_device(owner, refusal, [&](auto& device, auto& lock) {
         output(set) = 0;
         const auto& request = descriptor(desc);

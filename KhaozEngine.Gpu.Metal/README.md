@@ -8,6 +8,41 @@ anything. It was opt-in and in no umbrella while the deleted Veldrid incumbent s
 the past tense, because what it did is the behaviour this backend was built to reproduce or to diverge from,
 and that reasoning is what makes the code readable. Nothing selects it any more.
 
+The public `KhaozEngineMetal.Register()` entry point selects the Objective-C implementation described below.
+The package also contains an internal C++ adapter for headless engine tests on Apple silicon. It opens the
+default adapter and its queue through the shared native ABI. It records and submits Shared-buffer blits,
+supports completion fences and reads staging bytes through ordinary maps and nonblocking fenced copies.
+Recorded uniform uploads snapshot the input and apply byte ranges in list order. Deferred device writes
+replay once the segment's completion prefix and any overlapping CPU map have cleared.
+A pending fence stays pending while healthy device teardown drains. It becomes terminal on loss or when
+disposal completes.
+The candidate loads graphics programs from Slang v3 bundles through the shared native ABI. It compiles
+and caches successful MSL stages by source, entry name, stage and Apple compile options. Bundled
+indices drive each stage's buffer, texture and sampler batches. Metal pipeline reflection identifies
+the stages that use
+each binding, and pipeline creation refuses a layout that omits a required stage or a bundle that omits an active
+argument. The missing argument has a [structured refusal](../KhaozEngine.Gpu/README.md#refusals) with its
+stage, Metal namespace and physical index. The recording captures the uniform segment, preserves draw order
+and keeps encoded resources alive through completion.
+
+It renders single-sample color and depth passes with load and store actions, vertex and index streams,
+instancing and scissor. The device-owned point and linear samplers wrap on all axes. Private 2D
+textures support uploads, sampling and mip generation. Full color-image copies into matching Shared
+staging textures support ordinary readback. Extended attachment shapes, region copies, fenced texture
+maps, raw GLSL, compute dispatch, timestamps and pipeline diagnostics have typed refusals. Compiled compute
+programs refuse with `GpuCompiledShaderUnsupportedException` and reason `CompiledProgramsUnavailable`.
+`MetalQueueException` identifies the refused command and carries the relevant fence, command-list
+capacity or driver error details.
+`MetalResourceUnsupportedException` derives from `NotSupportedException` and identifies
+`GpuBackendKind.MetalNative` in `Backend`. Its `MetalResourceUnsupportedRefusal` reason
+`TextureFormatUsage` carries the requested `Format` and `Usage`.
+`SamplerBorderColor` carries the requested sampler description in `Sampler`.
+The managed test support selects it only with `KE_METAL_TEST_PROVIDER=candidate`.
+
+The package pins `KhaozEngine.Native` to the exact engine version for the shared interop ABI and the
+`osx-arm64` runtime asset. See [the Metal comparison workflow](../docs/CROSS-PLATFORM.md#metal-provider-comparison)
+for qualified library staging and test receipts.
+
 > **Status: it creates a device, HEADLESS OR WINDOWED, with a TIMELINE and REAL RESOURCES that RECORDS AND
 > SUBMITS, IT DRAWS, and IT PRESENTS.** Rows 1 to 7 of the work breakdown are done:
 > the assembly and its guard rows, the three phase-4 verification spikes, `KhaozEngineMetal.Register()` with the
@@ -659,9 +694,9 @@ the emission gave it. `CreateComputeShaderFromSpirv` is the single-stage sibling
 size read out of the module, because MSL does not carry it and `dispatchThreadgroups` needs those exact numbers.
 
 `CreateShaders(GpuShaderProgram)` and `CreateComputeShader(GpuComputeProgram)` compile the bundle's MSL at
-runtime with `MslCompilePin` options and resolve each function by its Slang entry point. Bundled compute uses
-default math. At dispatch Metal takes validated threads per workgroup from the bundle and the number of
-workgroups along each axis from the caller. The bundle also supplies buffer, texture and sampler
+runtime with `MslCompilePin` options and resolve each function by its Slang entry point. The compute program's
+`PreciseMath` flag disables Metal fast math for that stage. At dispatch Metal takes validated threads per
+workgroup from the bundle and the number of workgroups along each axis from the caller. The bundle also supplies buffer, texture and sampler
 indices in independent argument tables. Buffer indices above 15 are reserved from bundled resources to leave
 room for vertex streams, which count down from 30. [Shader loading](../docs/SHADERS.md#loading-a-program)
 covers validation and refusals.

@@ -55,6 +55,9 @@ namespace KhaozEngine.Tests.Gpu
 
         static GpuResourceLayoutDescription L(params GpuResourceLayoutElement[] elements) => new(elements);
 
+        static GpuResourceLayoutElement[] CarryBindings() =>
+            [Ro("CovStaticBuf", C), Ro("CovFrameBuf", C), Rw("CovWorkBuf", C), Rw("CovResultsBuf", C)];
+
         // Render3D/Rendering/ModelRenderer.MaterialSampling.cs: the model material tail (#1776), appended to the
         // rigid model layout and the skinned fragment layout.
         static GpuResourceLayoutElement[] MaterialTail() =>
@@ -123,6 +126,9 @@ namespace KhaozEngine.Tests.Gpu
                 // pipeline. A set layout carries no set number, so one declaration really does serve both, and it
                 // is what lets one palette upload feed the main pass and every shadow cascade.
                 ["SkinnedBonePalette"] = L(U("Palette", V, dynamic: true)),
+                ["Coverage.carry"] = L(CarryBindings()),
+                ["Coverage.carryTransport"] = L([.. CarryBindings(), Ro("CarryTableBuf", C)]),
+                ["Coverage.carryPublish"] = L([.. CarryBindings(), Rw("CovCurrentBuf", C)]),
                 ["Coverage.pull"] = L(Ro("CoverageCurrent", V), Ro("CoverageStatic", V),
                     U("CoverageDraw", V, dynamic: true), Ro("CoveragePrevious", V)),
                 // Render3D/Rendering/SkinnedMotionPalette.cs, set 3 of the skinned temporal variant: the motion block and
@@ -311,6 +317,11 @@ namespace KhaozEngine.Tests.Gpu
             ("ModelRenderer coverage motion", ["Model.skinnedMain", "Model.skinnedFrag", "Coverage.pull", "Motion.frame"]),
             ("Coverage cascade", ["Shadow.skinned", "Coverage.pull"]),
             ("Coverage point", ["PointShadow", "PointShadow.skinnedCaster", "Coverage.pull"]),
+            ("Coverage carry skin", ["Coverage.carry"]),
+            ("Coverage carry transport", ["Coverage.carryTransport"]),
+            ("Coverage carry basis", ["Coverage.carry"]),
+            ("Coverage carry gather", ["Coverage.carry"]),
+            ("Coverage carry publish", ["Coverage.carryPublish"]),
             ("Coverage outline", ["TargetOutline.draw", "TargetOutline.material", "Coverage.pull"]),
 
             // The rest, alphabetically. Every one is a single-set pipeline except the two ground passes, which
@@ -432,8 +443,8 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void EveryShippedPipeline_StaysWithinTheRequiredMinimumDynamicUniformBuffers()
         {
-            Assert.Equal(84, ShippedLayouts.Count);
-            Assert.Equal(110, ShippedPipelines.Count);
+            Assert.Equal(87, ShippedLayouts.Count);
+            Assert.Equal(115, ShippedPipelines.Count);
             Assert.Equal(ShippedPipelines.Count,
                 ShippedPipelines.Select(p => p.Pipeline).Distinct(StringComparer.Ordinal).Count());
             Assert.Equal(ShippedLayouts.Keys.Order(StringComparer.Ordinal),

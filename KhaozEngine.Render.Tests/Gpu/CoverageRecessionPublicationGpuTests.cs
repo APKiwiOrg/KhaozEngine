@@ -34,6 +34,18 @@ public sealed class CoverageRecessionPublicationGpuTests(ITestOutputHelper outpu
         var previous = scene.Owners[0].Request.Surface;
         var then = MotionExpectation.Snapshot(scene.Scene.Camera);
 
+        MotionKey actor = scene.Owners[0].Actor;
+        var submitted = scene.Scene.CoverageHistoryForTests(actor);
+        scene.Palette[0] = Matrix4x4.CreateTranslation(0, 0, .125f);
+        using (var discarded = gpu.GpuDevice.Factory.CreateCommandList())
+        {
+            scene.Prepare(1);
+            discarded.Begin(); scene.Render(discarded); discarded.End();
+            Assert.Equal(submitted, scene.Scene.CoverageHistoryForTests(actor));
+            scene.Submission.Abandon();
+        }
+        Assert.Equal(submitted, scene.Scene.CoverageHistoryForTests(actor));
+
         Vector3 translation = new(.0625f, 0, 0);
         scene.Palette[0] = Matrix4x4.CreateTranslation(translation);
         recorded.Clear();
@@ -95,9 +107,11 @@ public sealed class CoverageRecessionPublicationGpuTests(ITestOutputHelper outpu
         Assert.Equal(prior.CurrentBase, current.PreviousBase);
         // Inspect actual native resource sets at the recorded draws, not only logical observer tokens.
         AssertDrawBindings(observed, recorded, scene, current, evidence.Count, expectedCascade, expectedPoint);
-        Assert.True(observed.ComputeShaders.Count >= 5);
-        Assert.All(observed.ComputeShaders.Where(s => s.Source.Contains("CovFrameWords", StringComparison.Ordinal)),
-            p => Assert.True(p.Options.PreciseMath));
+        var carry = recorded.ComputeBindings.Where(dispatch => observed.CarryStages.ContainsKey(dispatch.Pipeline)).ToArray();
+        Assert.Equal(CoverageCarryKernelTests.ProgramIds, carry.Select(dispatch => observed.ComputePipelines[dispatch.Pipeline].Id));
+        Assert.All(carry, dispatch => Assert.True(observed.ComputePipelines[dispatch.Pipeline].PreciseMath));
+        var publication = observed.Sets[carry[^1].Sets[0].Set].Resources;
+        Assert.Same(current.Current, publication[4]);
         CoverageRecessionComputeGpuTests.AssertSurface(gpu.GpuDevice, fixture, current, 1,
             Vector3.UnitZ, 1, Vector3.Zero);
         Assert.NotNull(scene.Scene.CoverageHistoryForTests(scene.Owners[0].Actor).SurfaceToken);

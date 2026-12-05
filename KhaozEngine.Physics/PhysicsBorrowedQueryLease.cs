@@ -6,10 +6,10 @@ internal interface IPhysicsBorrowedQueryLeaseState
 {
     long AssertCurrent(long acquisition);
     void Release(long acquisition);
-    SupportFootprintResult QueryFootprint(in PhysicsBorrowedQueryLease lease, long acquisition,
+    PhysicsFootprintEvidence QueryFootprint(in PhysicsBorrowedQueryLease lease, long acquisition,
         IPhysicsSupportFootprint receiver, in SupportFootprintRequest request, Span<SupportFootprintMember> members, Span<ulong> joins, QueryFilter filter);
     void AssertFootprintCurrent(in PhysicsBorrowedQueryLease lease, long acquisition,
-        IPhysicsSupportFootprint receiver, in SupportFootprintResult result);
+        IPhysicsSupportFootprint receiver, in PhysicsFootprintEvidence evidence);
 }
 
 internal readonly struct PhysicsBorrowedQueryLease(IPhysicsBorrowedQueryLeaseState state, long acquisition) : IDisposable
@@ -23,10 +23,10 @@ internal readonly struct PhysicsBorrowedQueryLease(IPhysicsBorrowedQueryLeaseSta
 
     internal long GeometryGeneration => State.AssertCurrent(Acquisition);
     internal void AssertCurrent() => State.AssertCurrent(Acquisition);
-    internal SupportFootprintResult QueryFootprint(IPhysicsSupportFootprint receiver, in SupportFootprintRequest request,
+    internal PhysicsFootprintEvidence QueryFootprint(IPhysicsSupportFootprint receiver, in SupportFootprintRequest request,
         Span<SupportFootprintMember> members, Span<ulong> joins, QueryFilter filter = default) =>
         State.QueryFootprint(this, Acquisition, receiver, request, members, joins, filter);
-    internal void AssertFootprintCurrent(IPhysicsSupportFootprint receiver, in SupportFootprintResult result) =>
-        State.AssertFootprintCurrent(this, Acquisition, receiver, result);
+    internal void AssertFootprintCurrent(IPhysicsSupportFootprint receiver, in PhysicsFootprintEvidence evidence) =>
+        State.AssertFootprintCurrent(this, Acquisition, receiver, evidence);
     public void Dispose() => State?.Release(Acquisition);
 }

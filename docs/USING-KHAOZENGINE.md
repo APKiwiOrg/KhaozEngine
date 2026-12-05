@@ -22184,11 +22184,19 @@ native error data, and `NativeDiagnosticMissing` distinguishes a nil native erro
 retaining `Stage` and `ResourceKind`. Native descriptor or state creation failures use
 `ShaderValidationStateException`, preserving `InvalidOperationException` catches and carrying `NativeClass`.
 
-**`KE_METAL_MSL_CACHE` controls the emission cache, and what it caches is not what you might expect.** There is
-no compiled-library cache on this backend, because macOS already caches the MSL-to-library compile across
-processes and no public API can serialize a source-compiled `MTLLibrary` anyway. What IS cached is the engine's
-own half of the work, GLSL to SPIR-V and then SPIR-V to MSL, which nothing else caches and which cost 3,443 ms
-across the shipped set of 42 programs when measured. One file per program lands under
+The headless C++ Metal candidate reports unsupported texture format and usage pairs and sampler border
+colors through `MetalResourceUnsupportedException`, derived from `NotSupportedException`.
+`Backend` identifies Metal. `MetalResourceUnsupportedRefusal.TextureFormatUsage` carries the
+requested `Format` and `Usage`. `SamplerBorderColor` carries the requested description in `Sampler`.
+
+The Objective-C Metal provider relies on macOS for compiled-library caching.
+`KE_METAL_MSL_CACHE` controls that provider's emission cache. The internal C++ candidate draws with Slang
+v3 graphics programs and keeps a device-owned cache of compiled stages keyed by source, entry name,
+stage and effective compile options. It refuses compiled compute programs with
+`CompiledProgramsUnavailable`. See the [Metal package README](../KhaozEngine.Gpu.Metal/README.md)
+for its rendering and readback limits. The Objective-C emission cache stores the engine's GLSL to SPIR-V
+and SPIR-V to MSL work, which cost 3,443 ms across the shipped set of 42 programs when measured.
+One file per program lands under
 `<local-app-data>/KhaozEngine/metal-msl/<engine version>/`, keyed on the shader sources, the pinned compile
 options, the engine version, the `Silk.NET.Shaderc` and `Silk.NET.SPIRV.Cross` versions that emitted the MSL
 and the module version ids of the two engine assemblies that produce the payload, and holds every stage's
@@ -27341,10 +27349,11 @@ The returned shader reports the workgroup dimensions.
   The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists the identifiers.
 - A factory serving `SpriteBatch`, `GpuScaledCopy`, `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
   must implement or forward `CreateShaders(GpuShaderProgram)`, including when optional post effects are
-  disabled. A factory serving the FFT ocean must implement or forward `CreateComputeShader(GpuComputeProgram)`.
-  Either inherited factory default throws
+  disabled. A factory serving the FFT ocean or equipment carry must implement or forward
+  `CreateComputeShader(GpuComputeProgram)`. Either inherited factory default throws
   `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`, with reason
-  `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`.
+  `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`. A factory that can
+  identify its backend and the operation includes `Backend` and `Command`.
 - Custom GLSL continues through `CreateShadersFromSpirv` or `CreateComputeShaderFromSpirv`.
 
 [docs/SHADERS.md](SHADERS.md) covers authoring, the manifest, the build step and per-backend loading.
@@ -27390,8 +27399,8 @@ separate multiply and add operations:
 
 ```csharp
 var precise = new GpuShaderCompileOptions(PreciseMath: true);
-ShaderValidation.ValidateCompute(computeGlsl, precise, "coverage kernel");
-ShaderValidation.ValidatePair(vertexGlsl, fragmentGlsl, precise, "coverage pair");
+ShaderValidation.ValidateCompute(computeGlsl, precise, "simulation kernel");
+ShaderValidation.ValidatePair(vertexGlsl, fragmentGlsl, precise, "precise vertex pair");
 using IGpuComputeShader compute = factory.CreateComputeShaderFromSpirv(computeGlsl, precise);
 using IGpuShaderSet pair = factory.CreateShadersFromSpirv(vertexGlsl, fragmentGlsl, precise);
 ```
@@ -27422,14 +27431,14 @@ while retaining MSL language 3.2 and the existing preserve-invariance policy. Gr
 with their default options. The process memo and SPIR-V, DXBC and MSL disk caches keep the two policies separate,
 including the whole paired-program identity where stages are emitted together.
 
-The default overloads retain optimized compilation. The option does not insert GLSL qualifiers or establish
-identical transcendental or denormal behavior across devices. Coverage kernels must opt in and author their
-position arithmetic as `precise`. External factories that have not implemented precision reject a precise
-request with `NotSupportedException` rather than silently ignoring it.
+The default overloads retain optimized compilation. Author the GLSL qualifiers wherever the algorithm
+requires separate operations. Transcendental and denormal behavior varies by device. External factories
+that support only default compilation refuse a precise request with `NotSupportedException`.
 
 Slang programs can opt in to [precise compute math](SHADERS.md#precise-compute-math) or
 [precise vertex math](SHADERS.md#precise-vertex-math) in the manifest. Pass the loaded program to
 `CreateComputeShader(program)` or `CreateShaders(program)` to apply its per-stage policy.
+Equipment coverage uses both policies in its compiled [carry and pulled graphics programs](SHADERS.md#pulled-coverage).
 
 ### A shader source is compiled to SPIR-V once per process (17.37.0)
 
@@ -31795,6 +31804,9 @@ See the [D3D11 refusal table](../KhaozEngine.Gpu.D3D11/README.md#refusals) for t
 `MetalBackendCreationRefusal` identifies platform, machine, Cocoa handle and native-layer failures.
 `MetalEncoderRefusal` identifies a missing render descriptor, a missing recording or an encoder still open.
 `MetalBindRecordsRefusal` identifies a missing pipeline table, nil encoder or argument-space mismatch.
+Candidate pipeline reflection reports an active argument missing from its bundle as
+`ShaderValidationArgumentException` with `MetalBindingIndexInvalid`. The
+[GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists the physical argument identifiers.
 `MetalRingLayoutRefusal` carries frame-depth bounds. `GpuDynamicBindingRangeException` identifies
 `OffsetMisaligned` or `WindowOutsideSegment` through `GpuDynamicBindingRefusal` on Metal and Vulkan.
 It carries `ComposedOffset`, `AlignmentBytes`, `RingBase`, `RangeOffset`, `DynamicOffset`, `RangeBytes`
@@ -31829,9 +31841,10 @@ carries `Call`. A candidate submit with an armed fence reports `CompletionFenceA
 `RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. A window request
 on the candidate carries `CandidateHeadlessOnly` and `WindowKind`. Unsupported candidate features
 carry `VulkanFeatureRefusal.CandidateFeatureUnavailable` and `FeatureName`.
-On a headless Vulkan candidate, `Present()` opens the next uniform segment, polls completed work
-and releases retired resources.
-It leaves pending work and queued setup alone. After disposal it throws `ObjectDisposedException`.
+On a headless Vulkan candidate, `Present()` opens the next uniform segment and releases retired
+resources. It waits if that segment is still busy and leaves queued setup alone.
+`Counters` exposes the headless device's nine readings. After disposal, `Present()` throws
+`ObjectDisposedException`.
 Headless `ResizeSwapchain()` has no effect.
 Create native Vulkan candidate compute shaders from a compiled `GpuComputeProgram`. Invalid
 SPIR-V byte lengths carry `SpirvLengthInvalid`, `ByteLength` and `WordBytes`.

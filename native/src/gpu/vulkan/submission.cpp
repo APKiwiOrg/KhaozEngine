@@ -101,6 +101,7 @@ uint64_t device::submit_recording(device_state_lock& lock, const std::shared_ptr
     const auto index = while_unlocked(lock, [&] { return submit_to_queue(work, gate_access::blocking); });
     for (const auto& resource : work->buffers)
         resource->last_use = index;
+    uniforms.note_submission(work->uniform_segments(), index);
     timestamp_host_work_ |= work->has_timestamps();
     submitted_.store(index);
     return index;
@@ -144,7 +145,13 @@ uint64_t device::submit_to_queue(const std::shared_ptr<recording>& work, gate_ac
     auto* slot = reserve_retirement(index, access);
     if (slot == nullptr)
         return 0;
+    const uint32_t deferred =
+        work->updates_all_uniform_frames() && counters_ != nullptr ? uniforms.busy_segments(completed()) : 0;
     const VkResult result = api.vkQueueSubmit2(queue_, 1, &submission, VK_NULL_HANDLE);
+    if (result == VK_SUCCESS && deferred != 0) {
+        slot->deferred_patches = deferred;
+        counters_->defer(deferred);
+    }
     if (result != VK_ERROR_OUT_OF_HOST_MEMORY && result != VK_ERROR_OUT_OF_DEVICE_MEMORY) {
         // Retirement cannot reach this slot until the submitter publishes its timeline value.
         slot->work = work;
@@ -183,14 +190,22 @@ bool device::drain(submission_admission admission, uint64_t timeout_ns) {
     if (!flush_detached_texture_setup(unbounded ? gate_access::blocking : gate_access::bounded))
         return false;
     const timeline_wait request{submitted_.load(), timeout_ns};
+    auto* counter = counters_ != nullptr ? &counters_->drains : nullptr;
     if (physical.moltenvk && timestamp_host_work_ && unbounded) {
-        // MoltenVK publishes host query availability after signaling the timeline.
-        queue_check(api.vkDeviceWaitIdle(handle), {"vkDeviceWaitIdle", "Could not complete host timestamp queries"});
+        // Host query publication requires device idle under the same queue admission as the cutoff.
+        if (request.cutoff > completed())
+            query_completion(request.cutoff);
+        const bool measure = counter != nullptr && request.cutoff > completed();
+        const auto start = measure ? gpu::wait_counter::clock::now() : gpu::wait_counter::clock::time_point{};
+        const auto result = api.vkDeviceWaitIdle(handle);
+        if (measure)
+            counter->record(start);
+        queue_check(result, {"vkDeviceWaitIdle", "Could not complete host timestamp queries"});
         timestamp_host_work_ = false;
         observe_completion(request.cutoff);
     }
     admission.queue.unlock();
-    return wait_and_release(request);
+    return wait_and_release(request, counter);
 }
 
 void* device::map_staging(submission_admission admission, std::shared_ptr<buffer> target, staging_map_request request) {
@@ -209,7 +224,9 @@ void* device::map_staging(submission_admission admission, std::shared_ptr<buffer
         lease.reset();
         throw;
     }
-    const auto cutoff = request.mode == gpu::abi_u32(KHAOZ_GPU_MAP_WRITE) ? lease->last_use : submitted_.load();
+    const bool reads = request.mode != gpu::abi_u32(KHAOZ_GPU_MAP_WRITE);
+    const auto cutoff = reads ? submitted_.load() : lease->last_use;
+    auto* counter = reads && counters_ != nullptr ? &counters_->drains : nullptr;
     lease->reserve_map(request.mode);
     gpu::registry().set_map(request.id, request.mode);
     admission.state.unlock();
@@ -217,7 +234,7 @@ void* device::map_staging(submission_admission admission, std::shared_ptr<buffer
 
     void* data{};
     try {
-        if (!wait_and_release({cutoff, forever}))
+        if (!wait_and_release({cutoff, forever}, counter))
             gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "Could not drain GPU work before mapping",
                         request.id);
         require_live();
@@ -232,18 +249,30 @@ void* device::map_staging(submission_admission admission, std::shared_ptr<buffer
     return data;
 }
 
-bool device::wait_and_release(timeline_wait request) {
+bool device::wait_for_timeline(timeline_wait request, gpu::wait_counter* counter) {
     if (request.cutoff > completed()) {
         auto wait_info = info<VkSemaphoreWaitInfo>(VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO);
         wait_info.semaphoreCount = 1;
         wait_info.pSemaphores = &timeline_;
         wait_info.pValues = &request.cutoff;
+        const auto start =
+            counter != nullptr ? gpu::wait_counter::clock::now() : gpu::wait_counter::clock::time_point{};
         const auto result = api.vkWaitSemaphores(handle, &wait_info, request.timeout_ns);
+        if (counter != nullptr)
+            counter->record(start);
         if (result == VK_TIMEOUT)
             return false;
         queue_check(result, {"vkWaitSemaphores", "Could not wait for GPU completion"});
         observe_completion(request.cutoff);
     }
+    return true;
+}
+
+bool device::wait_and_release(timeline_wait request, gpu::wait_counter* counter) {
+    if (counter != nullptr && request.cutoff > completed())
+        query_completion(request.cutoff);
+    if (!wait_for_timeline(request, request.timeout_ns == 0 ? nullptr : counter))
+        return false;
     const auto access =
         request.timeout_ns == std::numeric_limits<uint64_t>::max() ? gate_access::blocking : gate_access::bounded;
     if (!retire_recordings(request.cutoff, access))
@@ -282,6 +311,9 @@ bool device::retire_recordings(uint64_t cutoff, gate_access access) noexcept {
     while (!pending_.empty() && pending_.front().sequence <= cutoff) {
         const bool last = pending_.front().sequence == cutoff;
         auto work = std::move(pending_.front().work);
+        const auto deferred = pending_.front().deferred_patches;
+        if (deferred != 0)
+            counters_->retire(deferred);
         pending_.pop_front();
         retirement.unlock();
         work->recycle_uploads();

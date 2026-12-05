@@ -1,5 +1,6 @@
 #include "sampler.hpp"
 #include "dispatch.hpp"
+#include "gpu/legacy_vulkan.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -64,8 +65,8 @@ sampler::~sampler() { owner_.api.vkDestroySampler(owner_.handle, handle, nullptr
 
 } // namespace khaoz::vulkan
 
-khaoz_status KHAOZ_CALL khaoz_gpu_sampler_create(khaoz_gpu_handle owner, const khaoz_gpu_sampler_desc* desc,
-                                                 khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::sampler_create(khaoz_gpu_handle owner, const khaoz_gpu_sampler_desc* desc,
+                                                   khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
     using namespace khaoz;
     return vulkan::with_device(owner, refusal, [&](auto& device, auto& lock) {
         gpu::output(id) = 0;

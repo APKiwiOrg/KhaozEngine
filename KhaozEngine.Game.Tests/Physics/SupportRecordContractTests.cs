@@ -11,6 +11,13 @@ namespace KhaozEngine.Tests.Physics;
 public sealed class SupportRecordContractTests
 {
     [Fact]
+    [Trait("Issue", "2051")]
+    public void SupportFootprintResultKeepsItsReleasedLayout()
+    {
+        Assert.Equal(112, Unsafe.SizeOf<SupportFootprintResult>());
+    }
+
+    [Fact]
     public void PublishedRecordsKeepTheirReleasedSizes()
     {
         Assert.Equal(64, Unsafe.SizeOf<SupportElement>());
@@ -29,6 +36,7 @@ public sealed class SupportRecordContractTests
 
     [Theory]
     [Trait("Category", "PhysicsParity")]
+    [Trait("Issue", "2051")]
     [MemberData(nameof(RecordCases))]
     public void PublishedRecordsEqualValuesRebuiltFromTheirPublicMembers(bool candidate, bool curvedLedge)
     {
@@ -67,6 +75,14 @@ public sealed class SupportRecordContractTests
         SupportFootprintRequest request = SupportFootprintTests.Request(x: x, lower: top - 0.25, upper: top + 0.25);
         SupportFootprintResult footprint = ((IPhysicsSupportFootprint)world).QuerySupportFootprint(lease, request, members, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, footprint.Status);
+        var rebuiltFootprint = SupportFootprintResult.Completed(world, lease, footprint.Members, footprint.Witnesses,
+            footprint.AxisVerdict, footprint.FootVerdict);
+        Assert.Equal(rebuiltFootprint, footprint);
+        Assert.Equal(rebuiltFootprint.GetHashCode(), footprint.GetHashCode());
+        int differentWitnessCount = footprint.Witnesses == 0 ? 1 : 0;
+        var differentFootprint = SupportFootprintResult.Completed(world, lease, footprint.Members, differentWitnessCount,
+            footprint.AxisVerdict, footprint.FootVerdict);
+        Assert.NotEqual(differentFootprint, footprint);
         SupportFootprintMember[] publishedMembers = members[..footprint.Members];
         Assert.Contains(publishedMembers, member => member.Static == target && member.Kind == kind);
         foreach (SupportFootprintMember member in publishedMembers)

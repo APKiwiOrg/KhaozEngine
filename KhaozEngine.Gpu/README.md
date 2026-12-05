@@ -183,13 +183,12 @@ What it owns today:
   device keeps about itself, cumulative since creation and read LIVE, on `IGpuDevice.Counters`,
   `GpuDeviceContext.Counters` and `AppWindow.Counters`. `FramesBegun`, `DrainCount` / `DrainMs`,
   `BackpressureStallCount` / `BackpressureStallMs`, `OffTimelineDeferred` / `OffTimelineOutstanding`, and
-  `AcquireWaitCount` / `AcquireWaitMs`. All three native backends fill it, and they are the only backends since
-  18.0.0.
+  `AcquireWaitCount` / `AcquireWaitMs`. Direct3D 11, both Vulkan providers and Metal populate all nine readings.
   - **The acquire pair has backend-specific recording rules.** `AcquireWaitCount` counts recorded acquisition
     entries, and `AcquireWaitMs` sums their full durations. Metal records every current-frame drawable-resolution
     API attempt, including nonblocking and nil attempts, at the first swapchain framebuffer bind or on demand for
     a present-only call. Repeated binds reuse the resolved frame, including nil. Its `FramesBegun` still counts
-    present boundaries. Construction and `Present` do not pre-acquire the next frame. Vulkan's semaphore path
+    present boundaries. Construction and `Present` do not pre-acquire the next frame. Managed Vulkan's semaphore path
     probes with a zero timeout and records only the subsequent blocking call when the probe reports not ready.
     Its explicit CPU-stall path records each stalling acquire. The recorded durations include API work and are
     not isolated blocking time. Direct3D 11 has no acquire step and reports zero for the pair. A headless device
@@ -204,11 +203,10 @@ What it owns today:
     to land on. Subtract the first sampled row from the last and the window's stalls are exact, and the per-frame
     drain cost is that difference over `FramesBegun`'s. The backend keeps its own per-frame rolls for the overlay.
   - **The two backpressure readings are separate members and must stay separate.**
-    `BackpressureStallCount` is a frame boundary that BLOCKED on a ring segment the GPU was still reading, which
-    is a statement about pipeline depth. `OffTimelineDeferred` is a device-level `UpdateBuffer` that met an
-    in-flight segment and queued its bytes for that segment's next reopen, which blocks nobody and usually
-    happens at load time. Non-zero off-timeline beside zero stalls is a specific diagnosis, namely that the
-    segment count is fine and a caller is writing off-timeline against work still in flight.
+    `BackpressureStallCount` includes frame boundaries that blocked on a busy ring segment. Managed Vulkan also
+    counts command-list pool stalls. `OffTimelineDeferred` counts device-level `UpdateBuffer` writes queued
+    against busy segments. `OffTimelineOutstanding` is the remaining gauge. See the
+    [Vulkan counter rules](../KhaozEngine.Gpu.Vulkan/README.md#capabilities-zero-permitted-differences-the-counter-fill-and-the-two-header-fields).
 - **`GpuTelemetryChannels`** (17.32.0, two channels added 17.34.0) - the projection from `GpuDeviceCounters` onto
   the named numeric channels a `TelemetryRecorder` SAMPLE row carries, with the channel names as constants
   (`gpuFramesBegun`, `gpuDrainCount`, `gpuDrainMs`, `gpuBackpressureStalls`, `gpuBackpressureStallMs`,
@@ -551,7 +549,10 @@ What it owns today:
   carry a binding table, validated workgroup dimensions and the stored `PreciseMath` flag. Either inherited factory default throws
   `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`.
   Pipeline creation requires the program's bindings and the pipeline's layouts to match one to one, refused with
-  `BundleLayoutMismatch`. [docs/SHADERS.md](../docs/SHADERS.md) owns the authoring, build and loading rules.
+  `BundleLayoutMismatch`. Objective-C Metal loads both program kinds. The headless C++ Metal candidate
+  loads graphics programs and refuses compiled compute programs with `CompiledProgramsUnavailable`.
+  See the [Metal package README](../KhaozEngine.Gpu.Metal/README.md) for graphics and readback limits.
+  [docs/SHADERS.md](../docs/SHADERS.md) owns the authoring, build and loading rules.
 - **Runtime GLSL compilation is memoized across devices** (since 17.37.0,
   [#640](https://github.com/APKiwiOrg/KhaozEngine/issues/640)). `CreateShadersFromSpirv` and
   `CreateComputeShaderFromSpirv` use a process-wide memo in front of glslang, keyed by source, stage
@@ -731,7 +732,7 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `GpuRecordingStateException`, `GpuRecordingStateRefusal.ValidationSinkReentry` | Refuses same-thread reentry or teardown of a device with busy validation delivery from a sink. | `Backend`, `Command` |
 | `ShaderValidationException`, `ShaderValidationRefusal.VertexInputMissing` or `VertexInputTypeMismatch` | Refuses native Vulkan graphics pipeline creation if a vertex input is missing or has the wrong numeric class. | `Label`, `Stage`, `Location` |
 | `GpuDynamicBindingException`, `GpuDynamicBindingRefusal.DynamicElementMissing` | Refuses a nonzero dynamic offset on a set with no dynamic layout element, on all three native backends. | `ParamName`, `Backend`, `Set`, `DynamicOffset` |
-| `GpuCompiledShaderUnsupportedException`, `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` | Refuses compiled graphics or compute when the factory inherits the default `CreateShaders` or `CreateComputeShader` implementation. | `ProgramId`, `Variant` (empty for the default variant), `FactoryType` |
+| `GpuCompiledShaderUnsupportedException`, `GpuCompiledShaderRefusal.CompiledProgramsUnavailable` | Refuses a compiled graphics or compute program the factory cannot create. | `ProgramId`, `Variant` (empty for the default variant), `FactoryType`, `Command` and `Backend` when known |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleCorrupt` | Refuses a shader bundle that is not JSON or has a malformed field, a resource kind that is not a `GpuResourceKind` member name or a repeated program variant. Also refuses a program whose bindings in a set do not run from 0 without a gap, or that puts two bindings on one set and binding. | `Label` (the bundle origin or resource name) and `InnerException` for a malformed bundle. For a program's bindings, `Label` (the program id), `Set` and `Binding` (the first binding out of place in set then binding order). |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleFormatUnsupported` | Refuses a shader bundle whose `format` is not `khaoz-shader-bundle` or whose `version` is not `GpuShaderBundle.FormatVersion`. | `Label` (the bundle origin), `FormatVersion` (the version found, null when absent) |
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleLayoutMismatch` | Refuses a pipeline whose resource layouts do not match its compiled program one to one: a binding with no layout element of its kind at its set and binding, a declared element no binding reads, or two bindings on one set and binding. Empty layouts, trailing or for a set the program does not read, are allowed. | `Label` (the program id), `Set`, `Binding` (the first unmatched position in set then binding order), `Stage` for compute |
@@ -787,6 +788,7 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `ShaderValidationArgumentException`, `ShaderValidationRefusal.ShaderPrecisionFlagInvalid` | Refuses a native shader precision flag outside the binary range. | `Stage`, `RejectedValue` |
 | `ShaderValidationArgumentException`, `ShaderValidationRefusal.WorkgroupDimensionInvalid` | Refuses a zero workgroup dimension or the dimension that makes the cumulative product exceed `UInt32.MaxValue`. | `Stage`, `WorkgroupAxis` (zero-based), `RejectedValue` |
 | `ShaderValidationArgumentException`, `ShaderValidationRefusal.ShaderBindingKindInvalid`, `ShaderBindingVisibilityInvalid` or `ShaderBindingSlotDuplicate` | Refuses an unknown resource kind, incompatible stage visibility or a repeated logical slot. | `Stage` (binding visibility), `Set`, `Binding`, `ResourceKind` |
+| `ShaderValidationArgumentException`, `ShaderValidationRefusal.MetalBindingIndexInvalid` | Refuses an active Metal pipeline argument omitted by the bundled binding table. | `Stage`, `MetalNamespace` (0 for buffer, 1 for texture, 2 for sampler or `UInt32.MaxValue` outside those namespaces), `MetalIndex`. `Set` and `Binding` are null. |
 | `ShaderValidationArgumentException`, `ShaderValidationRefusal.MetalBindingNamespaceMismatch` or `MetalBindingIndexDuplicate` | Refuses a Metal argument namespace that conflicts with the resource kind or an index repeated within that namespace. These checks apply to MSL payloads. | `Stage` (binding visibility), `Set`, `Binding`, `ResourceKind`, `MetalNamespace`, `MetalIndex` |
 | `ShaderValidationRangeException`, `ShaderValidationRefusal.MetalVertexStreamCountInvalid` | Refuses a vertex stream count outside the Metal argument table capacity. | `ParamName`, `ActualValue`, `Label`, `StreamCount`, `BufferTableSize` |
 | `ShaderValidationException`, `ShaderValidationRefusal.ReflectionResourceKindUnsupported` | Refuses a reflected resource kind absent from the GPU contract mirror. | `Label`, `NativeResourceKind`, `SourceDeclaration` |

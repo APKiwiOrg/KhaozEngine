@@ -1,7 +1,12 @@
 #pragma once
 
+#include "gpu/device_open.hpp"
+
+#include <array>
 #include <atomic>
+#include <bit>
 #include <cstdint>
+#include <mutex>
 
 namespace khaoz::vulkan {
 
@@ -29,10 +34,35 @@ class uniform_frames {
         return cursor.segment;
     }
 
-    void begin_frame() noexcept {
+    uint64_t try_begin_frame(uint64_t completed) {
+        std::lock_guard lock(owners_gate_);
         auto cursor = cursor_.load();
-        while (!cursor_.compare_exchange_weak(cursor, {next_segment(cursor.segment), phase::unwritten})) {
+        for (;;) {
+            const auto next = next_segment(cursor.segment);
+            if (owners_[next] > completed)
+                return owners_[next];
+            if (cursor_.compare_exchange_weak(cursor, {next, phase::unwritten}))
+                return 0;
         }
+    }
+
+    void note_submission(uint32_t segments, uint64_t sequence) {
+        if (segments == 0)
+            return;
+        std::lock_guard lock(owners_gate_);
+        while (segments != 0) {
+            owners_[static_cast<size_t>(std::countr_zero(segments))] = sequence;
+            segments &= segments - 1;
+        }
+    }
+
+    uint32_t busy_segments(uint64_t completed) {
+        std::lock_guard lock(owners_gate_);
+        const auto active = current();
+        uint32_t busy{};
+        for (uint32_t segment = 0; segment < count_; ++segment)
+            busy += segment != active && owners_[segment] > completed ? 1u : 0u;
+        return busy;
     }
 
   private:
@@ -49,6 +79,8 @@ class uniform_frames {
 
     const uint32_t count_;
     std::atomic<frame_cursor> cursor_{};
+    std::mutex owners_gate_;
+    std::array<uint64_t, gpu::max_frames_in_flight> owners_{};
 };
 
 } // namespace khaoz::vulkan

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D;
 
@@ -18,19 +19,14 @@ internal sealed class CoverageCarrySurface : IDisposable
     internal bool IsDisposed => disposed;
     int historyRetains;
     bool disposeRequested, disposed;
-    internal CoverageCarrySurface(IGpuDevice device, int slots, int actors, int source, int vertices, int triangles)
+    internal CoverageCarrySurface(IGpuDevice device, ResourceConstruction construction,
+        int slots, int actors, int source, int vertices, int triangles)
     {
-        IGpuBuffer? surface = null, work = null, results = null;
-        try
-        {
-            surface = Storage(checked((long)slots * vertices * 16));
-            work = Storage(CoverageCarryLayout.WorkWords(actors, source, vertices, triangles));
-            results = Storage(checked(actors * 8L));
-            Surface = surface; Work = work; Results = results;
-        }
-        catch { results?.Dispose(); work?.Dispose(); surface?.Dispose(); throw; }
-        IGpuBuffer Storage(long words) => device.Factory.CreateBuffer(new(CoverageCarryLayout.Bytes(Math.Max(1, words)),
-            GpuBufferUsage.StructuredBufferReadWrite, 4));
+        Surface = Storage(checked((long)slots * vertices * 16));
+        Work = Storage(CoverageCarryLayout.WorkWords(actors, source, vertices, triangles));
+        Results = Storage(checked(actors * 8L));
+        IGpuBuffer Storage(long words) => construction.Own(device.Factory.CreateBuffer(new(
+            CoverageCarryLayout.Bytes(Math.Max(1, words)), GpuBufferUsage.StructuredBufferReadWrite, 4)));
     }
     internal void RetainHistory()
     { ObjectDisposedException.ThrowIf(disposed, this); historyRetains++; }

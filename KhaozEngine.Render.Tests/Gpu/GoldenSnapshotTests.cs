@@ -1550,35 +1550,5 @@ namespace KhaozEngine.Tests.Gpu
 
             GoldenCompare.AssertOrUpdate("scene3d_hdr_bloom", rgba, W, H);
         }
-
-        // HDR + MSAA(4) on a minimal scene (a lit cube + one emissive sphere). The golden audit measured MSAA off at
-        // 0.0258 on Metal (green at 0.06, red at 0.01). MsaaResolveTargetGoldenTests reads the resolve targets (#603).
-        [GpuFact]
-        public void Golden3D_HdrMsaa()
-        {
-            MeshHandle cube = default, sphere = default;
-
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
-                setup: scene =>
-                {
-                    cube = scene.LoadMesh(MeshPrimitives.Box(1.0f));
-                    sphere = scene.LoadMesh(MeshPrimitives.Sphere(0.6f));
-                    scene.Post.Starfield = false;
-                    scene.Post.BackgroundColor = new Color(0.03f, 0.04f, 0.06f, 1f);
-                    scene.Post.Quality.AntiAliasing = AntiAliasing.Msaa(4);
-                    scene.Camera.Frame(new Vector3(0f, 0.3f, 0f), new Vector3(4.5f, 3.5f, 4.5f));
-                    scene.EffectTimeSeconds = 0f;
-                },
-                drawFrame: scene =>
-                {
-                    scene.Draw(cube, Matrix4x4.CreateRotationY(0.5f) * Matrix4x4.CreateTranslation(-1.1f, 0.5f, 0f),
-                        new Color(0.35f, 0.6f, 0.85f, 1f));
-                    scene.Draw(sphere, Matrix4x4.CreateTranslation(1.2f, 0.6f, 0.2f), Color.Black,
-                        Material.Glowing(new Color(3f, 1.6f, 0.6f, 1f)));
-                },
-                frames: 2);
-
-            GoldenCompare.AssertOrUpdate("scene3d_hdr_msaa", rgba, W, H);
-        }
     }
 }

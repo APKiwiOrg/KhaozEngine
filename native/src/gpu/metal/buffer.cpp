@@ -1,0 +1,73 @@
+#include "buffer.hpp"
+
+namespace khaoz::metal {
+namespace {
+
+uint32_t uniform_stride(const khaoz_gpu_buffer_desc& request, uint32_t segments) {
+    if ((request.usage & gpu::abi_u32(KHAOZ_GPU_BUFFER_UNIFORM)) == 0)
+        return 0;
+    const auto stride = round_up(request.size_bytes, 256);
+    if (stride > std::numeric_limits<uint32_t>::max() / segments)
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The Metal uniform allocation is too large");
+    return static_cast<uint32_t>(stride);
+}
+
+} // namespace
+
+NS::SharedPtr<MTL::Buffer> allocate_shared(MTL::Device& device, uint64_t length) {
+    auto storage = NS::TransferPtr(device.newBuffer(length, MTL::ResourceStorageModeShared));
+    if (!storage)
+        gpu::refuse_driver(KHAOZ_ERROR_OUT_OF_MEMORY, KHAOZ_GPU_REASON_DRIVER,
+                           "Could not allocate a Shared Metal buffer", 0, "newBufferWithLength");
+    return storage;
+}
+
+buffer::buffer(MTL::Device& device, const khaoz_gpu_buffer_desc& request, uint32_t segments)
+    : logical_size(request.size_bytes), usage(request.usage), stride(uniform_stride(request, segments)),
+      staging((request.usage & gpu::abi_u32(KHAOZ_GPU_BUFFER_STAGING)) != 0 && stride == 0),
+      storage(allocate_shared(device, stride == 0 ? round_up(logical_size, 4) : uint64_t{stride} * segments)),
+      contents(static_cast<std::byte*>(storage->contents())) {
+    if (contents == nullptr)
+        gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "A Shared Metal buffer has no CPU address", 0,
+                           "MTLBuffer.contents");
+}
+
+buffer::~buffer() {
+    const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    storage.reset();
+}
+
+bool overlaps(byte_range left, byte_range right) noexcept {
+    return left.length != 0 && right.length != 0 && left.offset < right.offset + right.length &&
+           right.offset < left.offset + left.length;
+}
+
+void require_map_closed(std::optional<uint32_t> existing, map_request requested) {
+    if (!existing)
+        return;
+    khaoz_gpu_refusal details{};
+    details.reason = gpu::abi_u32(KHAOZ_GPU_REASON_ALREADY_MAPPED);
+    details.subject = requested.id;
+    details.existing_map_mode = *existing;
+    details.requested_map_mode = requested.mode;
+    throw gpu::refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The Metal buffer is already mapped"};
+}
+
+void require_gpu_access(const buffer_use& use) {
+    const auto& map = use.target->map;
+    if ((!map || !overlaps(use.window, map->window)) && !use.target->copying.load())
+        return;
+    khaoz_gpu_refusal details{};
+    details.reason = gpu::abi_u32(KHAOZ_GPU_REASON_USED_WHILE_MAPPED);
+    details.subject = use.id;
+    details.existing_map_mode = map ? map->mode : gpu::abi_u32(KHAOZ_GPU_MAP_READ);
+    throw gpu::refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The Metal buffer is in CPU use"};
+}
+
+void require_aligned(buffer_address address) {
+    if (address.offset % 4 != 0)
+        gpu::refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_ALIGNMENT, "The Metal copy offset is unaligned",
+                    address.id);
+}
+
+} // namespace khaoz::metal

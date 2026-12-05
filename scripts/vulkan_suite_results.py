@@ -6,7 +6,6 @@ import re
 import xml.etree.ElementTree as ET
 
 TRX = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
-FAILURE_PREFIX = "KE_VULKAN_FAILURE "
 
 
 def assembly_name(path):
@@ -20,7 +19,9 @@ def discoveries(path):
         return Counter(tuple(json.loads(line)) for line in inventory)
 
 
-def result_rows(paths):
+def result_rows(paths, *, prefix="KE_VULKAN"):
+    failure_prefix = f"{prefix}_FAILURE "
+    host_pattern = rf"^[ 	]*{re.escape(prefix)}_TEST_HOST (\d+)[ 	]*$"
     for path in paths:
         root = ET.parse(path).getroot()
         units = {unit.attrib["id"]: unit for unit in root.iter(TRX + "UnitTest")}
@@ -35,13 +36,18 @@ def result_rows(paths):
             error = output.find(TRX + "ErrorInfo")
             message = "" if error is None else error.findtext(TRX + "Message", "")
             stdout = output.findtext(TRX + "StdOut", "")
-            payloads = [line.strip().removeprefix(FAILURE_PREFIX) for line in stdout.splitlines()
-                        if line.strip().startswith(FAILURE_PREFIX)]
+            payloads = [line.strip().removeprefix(failure_prefix) for line in stdout.splitlines()
+                        if line.strip().startswith(failure_prefix)]
+            evidence = {}
+            if prefix == "KE_METAL":
+                for key, tag in (("case_evidence", "KE_METAL_CASE_EVIDENCE "), ("metal_contracts", "KE_METAL_CONTRACT ")):
+                    evidence[key] = [json.loads(line.strip().removeprefix(tag))
+                                     for line in stdout.splitlines() if line.strip().startswith(tag)]
             yield {"assembly": assembly, "test": result.attrib["testName"], "method": identity,
-                   "case_id": result.attrib["testId"],
+                   "case_id": result.attrib["testId"], "codebase": method.attrib["codeBase"],
                    "outcome": result.attrib["outcome"], "reason": message or stdout.strip(),
                    "boundary": payloads, "execution": result.get("executionId"),
-                   "hosts": re.findall(r"^[ \t]*KE_VULKAN_TEST_HOST (\d+)[ \t]*$", stdout, re.MULTILINE)}
+                   "hosts": re.findall(host_pattern, stdout, re.MULTILINE), **evidence}
 
 
 def reconcile(expected, rows):

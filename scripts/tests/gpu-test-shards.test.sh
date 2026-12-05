@@ -379,3 +379,4 @@ echo "gpu-test-shards.test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
 
 python3 -B "$here/vulkan-suite-evidence.test.py"
+python3 -B "$here/metal-suite-evidence.test.py"

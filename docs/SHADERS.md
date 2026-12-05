@@ -56,7 +56,6 @@ with the final blit's vertical flip and uses the transition's cover as its opaci
 the same flip to align its motion target with the final image and tests the background sentinel in the U channel.
 The temporal resolve and its supporting passes use the shared bundled fullscreen vertex stage.
 GLSL graphics programs go through `CreateShadersFromSpirv`.
-The GLSL coverage carry kernels use `CreateComputeShaderFromSpirv`.
 
 ### Atmosphere and backgrounds
 
@@ -252,12 +251,46 @@ outline masks have separate entries. Only the plain cascade fragment has no disc
 The model samples material textures in uniform control flow, then applies alpha and dissolve rejection
 before clustered lighting. Surviving pixels use the saved dissolve mask and threshold for the emissive edge.
 
-All routes use [precise vertex math](#precise-vertex-math) for ordered projection and use default
-fragment math. They have no vertex streams. The vertex ID starts at zero and the shader adds the
+All routes use [precise vertex math](#precise-vertex-math) and share the carry's binary32 arithmetic
+helpers for projection. The reducer rounds each product, then sums x, y, z and w in order. Metal
+can contract within an expression even with fast math off. Its product helper rounds with FMA and
+negative zero. Direct3D 11 uses `precise` for both products and sums. Fragments use default math.
+These routes have no vertex streams. The vertex ID starts at zero and the shader adds the
 draw's first corner to find the index. Pull set 1 on cascades and set 2 elsewhere carry the current
-records, static indices, dynamic draw uniform and previous records in order. Uniform slots are 256
-bytes apart with an 80-byte bound range. Model motion reads the preceding submitted records using
-the previous base and matrix, or uses the current matrix when seeding correspondence.
+records, static indices, dynamic draw uniform and previous records in order. Vulkan allocates three
+storage descriptors and one dynamic uniform descriptor for that set, even when a variant leaves a
+binding unread. Uniform slots are 256 bytes apart with an 80-byte bound range. Model motion reads
+the preceding submitted records using the previous base and matrix, or uses the current matrix when
+seeding correspondence.
+
+### Coverage carry
+
+The coverage bundle provides five precise compute programs. Each dispatch uses groups of 64 threads
+along X. The frame header supplies the stride in 32-bit words.
+
+| Dispatch | Program | Frame stride word | Additional binding |
+| --- | --- | --- | --- |
+| Skin | `coverage.carry-skin` | 1 | |
+| Transport | `coverage.carry-transport` | 3 | CarryTable at 4, read-only |
+| Basis | `coverage.carry-basis` | 4 | |
+| Gather | `coverage.carry-gather` | 3 | |
+| Publish | `coverage.carry-publish` | 3 | CovCurrent at 4, read-write |
+
+Set 0 holds CovStatic and CovFrame at slots 0 and 1, read-only, and CovWork and CovResults at slots 2
+and 3, read-write. Vulkan allocates four storage descriptors each for Skin, Basis and Gather and five
+each for Transport and Publish. The reflected layout includes every declared slot. An entry can omit
+an unused slot from its emitted code and keeps the original indices of the remaining arguments. The
+shaders declare byte-address storage, so Transport uses `t2` for its additional binding and Publish
+uses `u2`.
+
+The carry owner resolves all five bundle keys, creates layouts, shaders and pipelines, and joins
+deferred shader creation before making any pipeline available to recording. Carry and pulled
+graphics use the [coverage refusal policy](EQUIPMENT-COVERAGE.md#runtime-carry-refusal-and-history).
+A failed candidate releases through the scene's retirement queue if setup cannot be drained.
+
+Gather records position failures with an integer OR. Publish selects one complete surface per actor
+and reduces its ordered unsigned bound words. The workgroup barriers include tail lanes. Native
+direction math preserves the product rounding before each add or subtract, including on Metal.
 
 ### Ocean FFT
 
@@ -794,6 +827,7 @@ variant keys. A custom source that inherits the `GetCompute` default throws `Not
 validated workgroup dimensions. Factories implement or forward the creation method for each kind they serve.
 Inherited factory defaults throw `GpuCompiledShaderUnsupportedException`, derived from
 `NotSupportedException`, with `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`.
+Backend factories can also supply `Backend` and `Command`.
 
 - Vulkan hands each stage's effective SPIR-V to `vkCreateShaderModule` through the device's shared module cache.
   slangc names each SPIR-V entry point `main` unless `-fvk-use-entrypoint-name` is passed, and the build
@@ -967,9 +1001,11 @@ A manifest program with `"vertexPreciseMath": true` gets the same precise policy
 - A Vulkan device without float controls refuses the program with `GpuShaderPolicyUnsupportedException` and
   reason `FloatControlsUnavailable`.
 - Metal compiles the precise vertex stage with fast math off, as it does a precise GLSL vertex stage.
-  Its fragment stage keeps fast math on.
+  Metal can still contract operations within an expression. Pulled coverage uses FMA with negative
+  zero to round each product before its ordered additions. The fragment stage keeps fast math on.
 - Direct3D 11 compiles the precise vertex stage with the FXC `IeeeStrictness` flag, as it does a precise GLSL
-  vertex stage. The flag is part of that stage's cache key.
+  vertex stage. Pulled coverage also marks each product and sum `precise` so FXC preserves its
+  operation boundaries. The flag is part of that stage's cache key.
 
 ### Precise compute math
 
@@ -985,6 +1021,11 @@ An omitted manifest flag keeps the default compile settings.
   entry point and canonical Metal binding table, with the workgroup dimensions from the bundle.
 - Direct3D 11 compiles the bundled HLSL at `cs_5_0` with FXC `IeeeStrictness` for a precise compute
   stage. The effective flags partition both in-flight compilation and the DXBC cache.
+
+When the precise SPIR-V path encounters an invalid magic word, `ShaderValidationException` reports
+`SpirvMagicInvalid` with `Label`, `ActualMagic` and `ExpectedMagic`. An instruction that overruns the
+module or lacks required operands reports `SpirvInstructionMalformed` with `Label`, `WordOffset`,
+`WordCount` and `ModuleWordCount`.
 
 ### Construction identity
 

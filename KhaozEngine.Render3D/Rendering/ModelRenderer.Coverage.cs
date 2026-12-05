@@ -46,7 +46,7 @@ internal sealed partial class ModelRenderer
                         CreateCoveragePipelines(_gd.Factory, _coverageOutputs);
                         EnsureCoverageDeviceReady();
                     }
-                    catch (Exception error)
+                    catch (Exception error) when (CoverageAdapterRefusal.CanFallback(error))
                     {
                         throw new AmbientCoverageOutputException(error);
                     }
@@ -55,15 +55,9 @@ internal sealed partial class ModelRenderer
                 _coveragePull.Reserve(count);
                 ReserveCoverageShadows(count);
             }
-            catch (AmbientCoverageOutputException)
-            {
-                ReleaseCoveragePulling(unpublished: true);
-                throw;
-            }
             catch
             {
                 ReleaseCoveragePulling(unpublished: true);
-                _coverageRefused = true;
                 throw;
             }
         }
@@ -90,7 +84,12 @@ internal sealed partial class ModelRenderer
     {
         if (!_coverageRebuildPending || _coverageRefused) return;
         try { CompleteCoverageCompilation(); }
-        catch (Exception error) when (error is NotSupportedException or ShaderValidationException) { RefuseCoverage(); }
+        catch (Exception error) when (CoverageAdapterRefusal.CanFallback(error)) { RefuseCoverage(); }
+        catch
+        {
+            ReleaseCoveragePulling();
+            throw;
+        }
     }
 
     internal void ReserveCoverageSurface(int slot, in CoverageSurfaceRange surface) => _coveragePull.ReserveSurface(slot, surface);
@@ -126,7 +125,7 @@ internal sealed partial class ModelRenderer
         _coverageRebuildPending = true;
         // Compilation joins after the scene finishes this batch, so these variants cannot delay later renderers.
         try { CreateCoveragePipelines(factory, outputs); }
-        catch (Exception error) when (!failOnRefusal && error is (NotSupportedException or ShaderValidationException))
+        catch (Exception error) when (!failOnRefusal && CoverageAdapterRefusal.CanFallback(error))
         {
             // Earlier frames may still reference shared coverage owners. Retire the whole refused family
             // behind completion rather than destroying an in-flight program or retaining a failed variant.
@@ -163,7 +162,7 @@ internal sealed partial class ModelRenderer
             shaders => OpaqueMotionPipeline(factory, outputs, shaders, layouts, []), rollback.ReleaseDependency);
     }
 
-    void ReleaseCoveragePulling(bool unpublished = false)
+    internal void ReleaseCoveragePulling(bool unpublished = false)
     {
         IGpuPipeline?[] pipelines =
             [_coveragePipeline, _coverageDissolvePipeline, _coverageMotionPipeline, _coverageDissolveMotionPipeline,

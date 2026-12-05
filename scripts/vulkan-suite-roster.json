@@ -776,6 +776,29 @@
       ]
     },
     {
+      "assembly": "KhaozEngine.Game.Tests",
+      "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
+      "methods": [
+        "KhaozEngine.Tests.Physics.AuthoredAddressInventoryTests.PartitionedHullMapsTheOuterBoundaryToTheAuthoredInventory",
+        "KhaozEngine.Tests.Physics.ClosedFootprintProposalTests.ADownwardProposalIncludesBothExactEndpoints"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Showcase.Tests",
+      "reason": "Set KE_NATIVE_PHYSICS=1 with a staged physics library.",
+      "methods": [
+        "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionConstructsAJoltWorld"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Showcase.Tests",
+      "provider": "candidate",
+      "reason": "Requires a supported RID with no staged native library.",
+      "methods": [
+        "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionRefusesAMissingLibrary"
+      ]
+    },
+    {
       "assembly": "KhaozEngine.Render.Tests",
       "reason": "Set KE_NATIVE_TESTS=1 to run native tests.",
       "methods": [

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from native_isa import audit_target_flags
-from native_runtime_floor import linux, macos, tool
+from native_runtime_floor import inspect_runtime, linux, macos, tool
 
 CASES = {
     "linux-x64": (("-march=x86-64", "-msse2", "-mfpmath=sse", "-m64"),
@@ -144,6 +144,22 @@ class FloorAuditTests(unittest.TestCase):
             library.write_bytes(self.macho_file([commands[0], commands[-1]]))
             with self.assertRaises(ValueError):
                 macos(library)
+
+    def test_macos_gpu_accepts_its_frameworks_at_the_deployment_floor(self):
+        imports = [
+            "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
+            "/System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+            "/usr/lib/libobjc.A.dylib",
+        ]
+        commands = self.macho_commands() + [self.dylib(0xc, path) for path in imports]
+        with tempfile.TemporaryDirectory() as temp:
+            library = Path(temp) / "fixture.dylib"
+            library.write_bytes(self.macho_file(commands))
+            result = inspect_runtime("osx-arm64", library, ["gpu"])
+            self.assertEqual(result["minimum_os"], "15.0")
+            self.assertTrue(set(imports).issubset(result["dependencies"]))
+            with self.assertRaises(ValueError):
+                inspect_runtime("osx-arm64", library, [])
 
     def test_macos_accounts_for_every_dylib_load_directive(self):
         extension = "/usr/lib/libz.1.dylib"

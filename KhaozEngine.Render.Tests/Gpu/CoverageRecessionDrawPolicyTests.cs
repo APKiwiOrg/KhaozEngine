@@ -30,8 +30,9 @@ public sealed class CoverageRecessionDrawPolicyTests
             .Where(id => temporal || !id.EndsWith("-motion", System.StringComparison.Ordinal)).Order(),
             coverage.Select(program => program.Id).Distinct().Order());
         Assert.All(coverage, program => Assert.True(program.VertexPreciseMath));
-        Assert.Equal(5, device.ComputeShaders.Count);
-        Assert.All(device.ComputeShaders, p => Assert.True(p.Options.PreciseMath));
+        var carry = device.CompiledCompute.Values.Where(program => program.Id.StartsWith("coverage.carry-", System.StringComparison.Ordinal)).ToArray();
+        Assert.Equal(CoverageCarryKernelTests.ProgramIds, carry.Select(program => program.Id));
+        Assert.All(carry, program => Assert.True(program.PreciseMath));
         Assert.All(device.GraphicsShaders, p => Assert.False(p.Options.PreciseMath));
     }
 }

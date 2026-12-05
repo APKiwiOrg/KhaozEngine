@@ -18,7 +18,7 @@ public sealed class ShaderValidationArgumentException : ArgumentException
     /// <summary>The required byte width of a SPIR-V word.</summary>
     public int? WordBytes { get; init; }
 
-    /// <summary>The supplied shader stage or binding visibility.</summary>
+    /// <summary>The reported shader stage or binding visibility.</summary>
     public GpuShaderStages? Stage { get; init; }
 
     /// <summary>The stage required for this position in the program.</summary>
@@ -42,9 +42,9 @@ public sealed class ShaderValidationArgumentException : ArgumentException
     /// <summary>The binding's supplied resource kind.</summary>
     public GpuResourceKind? ResourceKind { get; init; }
 
-    /// <summary>The supplied Metal argument namespace code.</summary>
+    /// <summary>The Metal argument namespace code.</summary>
     public uint? MetalNamespace { get; init; }
 
-    /// <summary>The supplied index within the Metal argument namespace.</summary>
+    /// <summary>The index within the Metal argument namespace.</summary>
     public uint? MetalIndex { get; init; }
 }

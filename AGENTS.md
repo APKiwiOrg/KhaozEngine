@@ -86,8 +86,10 @@ Create the gitignored local source before restore:
 ```sh
 mkdir -p local-feed
 sh scripts/build-release-tests.sh KhaozEngine.slnx
-dotnet test KhaozEngine.slnx -c Release --no-build --filter "Category!=LiveSocket&Category!=Diagnostic"
+KE_NATIVE_PHYSICS=1 dotnet test KhaozEngine.slnx -c Release --no-build --filter "Category!=LiveSocket&Category!=Diagnostic"
 ```
+
+Omit `KE_NATIVE_PHYSICS` when the Release build reports that it could not stage native physics.
 
 Also run the checks appropriate to the files changed. Repository governance changes run at least:
 

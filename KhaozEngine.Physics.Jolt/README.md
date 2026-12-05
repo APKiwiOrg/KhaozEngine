@@ -17,3 +17,7 @@ query views, authenticated read leases, floating-origin rebases and certified co
 The [consumer guide](../docs/USING-KHAOZENGINE.md#choose-a-physics-backend) lists the refusal reasons
 and NativeAOT support. See the [native physics contract](../native/README.md#physics-domain) for
 query behavior, installation limits and same-build checkpoint tooling.
+
+Contact evidence reuses the world's query workspace on each reader thread. Warm reads
+reuse contact samples, capture scratch and closest-feature storage. Moving kinematic meshes
+reuse their placed vertex and normal buffers after topology has been captured.

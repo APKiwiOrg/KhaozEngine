@@ -9,10 +9,24 @@ namespace khaoz::gpu {
 
 class backend_device;
 
+enum class legacy_backend : uint8_t { vulkan, metal_unsupported, metal_native };
+
 class handles {
   public:
-    khaoz_gpu_handle add_device(std::shared_ptr<backend_device> device) {
-        return add(0, KHAOZ_GPU_KIND_DEVICE, std::move(device));
+    khaoz_gpu_handle add_device(const std::shared_ptr<backend_device>& device,
+                                device_counter_values** counters = nullptr);
+
+    khaoz_gpu_device_counters read_counters(khaoz_gpu_handle device) const {
+        return read_counters(device, [] {});
+    }
+
+    legacy_backend legacy_route(khaoz_gpu_handle id) const noexcept {
+        const auto record = slots_.inspect(id);
+        if (!record || record->owner != 0 || record->kind() != abi_u32(KHAOZ_GPU_KIND_DEVICE))
+            return legacy_backend::vulkan;
+        if (record->has(handle_flag::native_metal_device))
+            return legacy_backend::metal_native;
+        return record->has(handle_flag::metal_device) ? legacy_backend::metal_unsupported : legacy_backend::vulkan;
     }
 
     template <class T> khaoz_gpu_handle add(khaoz_gpu_handle owner, khaoz_gpu_kind kind, std::shared_ptr<T> value) {
@@ -25,7 +39,7 @@ class handles {
                                 bool staging) {
         uint64_t properties = (uint64_t{length} << 32u) | abi_u32(kind);
         if (staging)
-            properties |= static_cast<uint16_t>(handle_flag::staging);
+            properties |= static_cast<uint32_t>(handle_flag::staging);
         std::lock_guard lock(mutex_);
         return slots_.add({owner, properties}, std::move(value));
     }
@@ -95,7 +109,7 @@ class handles {
 
     // The backend lifetime gate keeps the pool token attached while publishing the batch.
     void set_timestamp_batch_state(khaoz_gpu_handle id, uint32_t count, bool ended) noexcept {
-        const auto phase = ended ? static_cast<uint16_t>(handle_flag::timestamp_batch_ended) : 0u;
+        const auto phase = ended ? static_cast<uint32_t>(handle_flag::timestamp_batch_ended) : 0u;
         slots_.properties(id).store((uint64_t{count} << 32u) | phase | abi_u32(KHAOZ_GPU_KIND_TIMESTAMP_POOL));
     }
 
@@ -113,15 +127,15 @@ class handles {
     void set_device_fault(khaoz_gpu_handle id, device_fault_update update) noexcept {
         if (update.value == 0)
             return;
-        const auto loss = update.lost ? static_cast<uint16_t>(handle_flag::device_lost) : 0u;
+        const auto loss = update.lost ? static_cast<uint32_t>(handle_flag::device_lost) : 0u;
         auto& properties = slots_.properties(id);
         auto current = properties.load();
-        const auto failure = (uint64_t{update.value} << 32u) | loss | abi_u32(KHAOZ_GPU_KIND_DEVICE);
+        const auto failure = (uint64_t{update.value} << 32u) | loss;
         do {
-            if ((current & static_cast<uint16_t>(handle_flag::device_lost)) != 0 ||
+            if ((current & static_cast<uint32_t>(handle_flag::device_lost)) != 0 ||
                 (!update.lost && (current >> 32u) != 0))
                 return;
-        } while (!properties.compare_exchange_weak(current, failure));
+        } while (!properties.compare_exchange_weak(current, failure | static_cast<uint32_t>(current)));
     }
 
     std::shared_ptr<void> remove(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
@@ -132,6 +146,7 @@ class handles {
 
     std::vector<std::shared_ptr<void>> detach_device(khaoz_gpu_handle id) {
         std::lock_guard lock(mutex_);
+        inspect(0, id, KHAOZ_GPU_KIND_DEVICE);
         auto children = slots_.remove_owned(id);
         slots_.remove(id);
         return children;
@@ -139,13 +154,36 @@ class handles {
 
   private:
     friend class registry_test_access;
+    khaoz_gpu_device_counters read_counters(khaoz_gpu_handle device, auto before_sample) const {
+        const auto record = inspect(0, device, KHAOZ_GPU_KIND_DEVICE);
+        if (!record.has(handle_flag::counters))
+            refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Device counters are unavailable", device);
+        before_sample();
+        if (auto snapshot = slots_.read_counters(device))
+            return *snapshot;
+        refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The GPU device has been released", device);
+    }
+
     observed_mutex mutex_;
     handle_slots slots_;
 };
 
+namespace detail {
+inline constinit std::atomic<const handles*> registry_publication{};
+static_assert(decltype(registry_publication)::is_always_lock_free);
+} // namespace detail
+
+inline const handles* published_registry() noexcept {
+    return detail::registry_publication.load(std::memory_order_acquire);
+}
+
 inline handles& registry() {
     // Explicit teardown proves queued work is idle before releasing children.
-    static auto* const value = new handles;
+    static auto* const value = [] {
+        auto* instance = new handles;
+        detail::registry_publication.store(instance, std::memory_order_release);
+        return instance;
+    }();
     return *value;
 }
 

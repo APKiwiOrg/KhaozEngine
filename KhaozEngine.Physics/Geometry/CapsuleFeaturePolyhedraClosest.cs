@@ -4,23 +4,29 @@ using KhaozEngine.Physics;
 
 namespace KhaozEngine.Physics.Geometry;
 
-internal sealed record CapsuleFeaturePolyhedronCandidate(CapsuleFeaturePolyhedron Leaf, int FeatureId,
+internal readonly record struct CapsuleFeaturePolyhedronCandidate(CapsuleFeaturePolyhedron Leaf, int FeatureId,
     CapsuleFeatureKind Kind, FeaturePoint Axis, FeaturePoint Geometry, FeatureNumber SquaredDistance,
     int[] IncidentFaces);
 
 /// <summary>Complete finite boundary enumeration for a segment and an admitted convex solid.
 /// Interior face, interior edge and vertex candidates are disjoint strata. Endpoints and stationary
 /// segment/edge pairs cover their constrained minima. Parallel continua retain competing witnesses.</summary>
-internal sealed class CapsuleFeaturePolyhedraClosest
+internal sealed class CapsuleFeaturePolyhedraClosest(bool retainIncidence)
 {
     internal const int MaximumCandidates = 128;
     internal List<CapsuleFeaturePolyhedronCandidate> Candidates { get; } = [];
-    readonly FeaturePoint _lower, _upper, _direction;
-    readonly FeatureNumber _bandRadius, _axisSquared, _bandSquared;
+    FeaturePoint _lower, _upper, _direction;
+    FeatureNumber _bandRadius, _axisSquared, _bandSquared;
+    FeaturePoint[] _facePoints = [];
     CapsuleFeatureStatus _status = CapsuleFeatureStatus.Complete;
 
     internal CapsuleFeaturePolyhedraClosest(FeaturePoint lower, FeaturePoint upper, FeatureNumber bandRadius)
+        : this(retainIncidence: true) => Reset(lower, upper, bandRadius);
+
+    internal void Reset(FeaturePoint lower, FeaturePoint upper, FeatureNumber bandRadius)
     {
+        Candidates.Clear();
+        _status = CapsuleFeatureStatus.Complete;
         _lower = lower;
         _upper = upper;
         _direction = FeaturePoint.Subtract(upper, lower);
@@ -55,7 +61,7 @@ internal sealed class CapsuleFeaturePolyhedraClosest
             axis = FeaturePoint.Add(_lower, FeaturePoint.Scale(_direction, clamped));
         }
         Admit(leaf, leaf.Faces.Length + leaf.Edges.Length + vertex, CapsuleFeatureKind.Vertex,
-            axis, geometry, leaf.VertexFaces[vertex]);
+            axis, geometry, retainIncidence ? leaf.VertexFaces[vertex] : []);
     }
 
     void Edge(CapsuleFeaturePolyhedron leaf, int id)
@@ -97,13 +103,14 @@ internal sealed class CapsuleFeaturePolyhedraClosest
     {
         CapsuleFeaturePolyhedronEdge edge = leaf.Edges[id];
         Admit(leaf, leaf.Faces.Length + id, CapsuleFeatureKind.ConvexCrease, axis, geometry,
-            [edge.FirstFace, edge.SecondFace]);
+            retainIncidence ? [edge.FirstFace, edge.SecondFace] : []);
     }
 
     void Face(CapsuleFeaturePolyhedron leaf, int id)
     {
         int[] indices = leaf.Faces[id];
-        var points = new FeaturePoint[indices.Length];
+        if (_facePoints.Length < indices.Length) _facePoints = new FeaturePoint[indices.Length];
+        var points = _facePoints.AsSpan(0, indices.Length);
         for (int i = 0; i < points.Length; i++) points[i] = leaf.Vertices[indices[i]];
         if (Far(points)) return;
         FeaturePoint origin = points[0], n = leaf.Normals[id];
@@ -132,7 +139,7 @@ internal sealed class CapsuleFeaturePolyhedraClosest
         GeometrySign membership = leaf.FaceInterior(id, geometry);
         if (membership == GeometrySign.Unresolved) { _status = CapsuleFeatureStatus.Unresolved; return; }
         if (membership == GeometrySign.Positive)
-            Admit(leaf, id, CapsuleFeatureKind.FaceInterior, axis, geometry, [id]);
+            Admit(leaf, id, CapsuleFeatureKind.FaceInterior, axis, geometry, retainIncidence ? [id] : []);
     }
 
     bool Clamp(FeatureNumber parameter, out FeatureNumber result)

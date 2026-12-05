@@ -3,10 +3,9 @@ using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Tests.Render3D;
 
-internal abstract class CoverageDeferredCompilation(IDisposable inner, bool fail, Action? beforeJoin = null) : IDisposable
+internal abstract class CoverageDeferredCompilation(IDisposable inner, Exception? failure, Action? beforeJoin = null) : IDisposable
 {
-    readonly ShaderValidationException? failure = fail ? new("Synthetic deferred coverage compilation refusal.") : null;
-    internal ShaderValidationException? Failure => failure;
+    internal Exception? Failure => failure;
     internal bool Fails => failure is not null;
     internal bool Disposed { get; private set; }
     internal bool NativeConsumed { get; private set; }
@@ -30,14 +29,14 @@ internal abstract class CoverageDeferredCompilation(IDisposable inner, bool fail
     }
 }
 
-internal sealed class CoverageDeferredShaderSet(IGpuShaderSet inner, bool fail, Action? beforeJoin)
-    : CoverageDeferredCompilation(inner, fail, beforeJoin), IGpuShaderSet
+internal sealed class CoverageDeferredShaderSet(IGpuShaderSet inner, Exception? failure, Action? beforeJoin)
+    : CoverageDeferredCompilation(inner, failure, beforeJoin), IGpuShaderSet
 {
     internal IGpuShaderSet Inner => inner;
 }
 
-internal sealed class CoverageDeferredComputeShader(IGpuComputeShader inner, bool fail)
-    : CoverageDeferredCompilation(inner, fail), IGpuComputeShader
+internal sealed class CoverageDeferredComputeShader(IGpuComputeShader inner, Exception? failure)
+    : CoverageDeferredCompilation(inner, failure), IGpuComputeShader
 {
     internal IGpuComputeShader Inner => inner;
     public uint ThreadGroupSizeX { get { EnsureCompilationReady(); return inner.ThreadGroupSizeX; } }

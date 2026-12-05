@@ -56,13 +56,9 @@ internal sealed partial class TargetOutlineRenderer
     internal void CompleteCoverageCompilation()
     {
         if (_coverageCompilationReady) return;
-        try
-        {
-            _coverageFullShaders.EnsureCompilationReady();
-            _coverageVisibleShaders.EnsureCompilationReady();
-            _coverageCompilationReady = true;
-        }
-        catch { DisposeCoveragePulling(); _coverageRefused = true; throw; }
+        _coverageFullShaders.EnsureCompilationReady();
+        _coverageVisibleShaders.EnsureCompilationReady();
+        _coverageCompilationReady = true;
     }
 
     internal void SetCoverageMaterial(int drawIndex, IGpuResourceSet? material) => _coverageMaterials[drawIndex] = material;
@@ -115,7 +111,7 @@ internal sealed partial class TargetOutlineRenderer
 
     internal void ReserveCoverageSurface(int slot, in CoverageSurfaceRange surface) => _coveragePull.ReserveSurface(slot, surface);
 
-    void DisposeCoveragePulling(GpuRetireQueue? retired = null)
+    internal void DisposeCoveragePulling(GpuRetireQueue? retired = null)
     {
         ResourceRetirement.Free(_coverageFullPipeline, retired); ResourceRetirement.Free(_coverageVisiblePipeline, retired);
         ResourceRetirement.Free(_coverageFullShaders, retired); ResourceRetirement.Free(_coverageVisibleShaders, retired);

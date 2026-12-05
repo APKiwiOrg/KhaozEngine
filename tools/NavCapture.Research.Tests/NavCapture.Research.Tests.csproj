@@ -14,4 +14,5 @@
     <ProjectReference Include="../../KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj" />
     <ProjectReference Include="../../KhaozEngine.Locomotion/KhaozEngine.Locomotion.csproj" />
   </ItemGroup>
+  <Import Project="../../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
 </Project>

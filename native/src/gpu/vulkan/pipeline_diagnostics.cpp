@@ -1,5 +1,6 @@
 #include "compiler_read_progress.hpp"
 #include "dispatch.hpp"
+#include "gpu/legacy_vulkan.hpp"
 #include "pipeline_diagnostic_json.hpp"
 
 #include <algorithm>
@@ -347,9 +348,9 @@ gpu::diagnostic_read device::read_pipeline_diagnostics(const gpu::diagnostic_req
 
 } // namespace khaoz::vulkan
 
-khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_diagnostics(khaoz_gpu_handle owner,
-                                                              khaoz_gpu_device_diagnostic_info* result,
-                                                              khaoz_gpu_refusal* refusal) {
+khaoz_status khaoz::vulkan::legacy::device_describe_diagnostics(khaoz_gpu_handle owner,
+                                                                khaoz_gpu_device_diagnostic_info* result,
+                                                                khaoz_gpu_refusal* refusal) {
     return khaoz::vulkan::with_owner(owner, refusal, [&] {
         using namespace khaoz;
         static_cast<void>(gpu::descriptor(result));

@@ -118,11 +118,26 @@ internal static class JoltContactEvidence
     {
         int stratum = candidate.FeatureId - mesh.Faces.Length;
         if (stratum < 0 || candidate.Kind != CapsuleFeatureKind.FaceInterior) return GeometrySign.Zero;
-        int face = stratum < mesh.Edges.Length ? mesh.Edges[stratum].FirstFace
+        bool isEdge = stratum < mesh.Edges.Length;
+        int face = isEdge ? mesh.Edges[stratum].FirstFace
             : mesh.VertexFaces[stratum - mesh.Edges.Length][0];
         // An interior seam has a full planar neighborhood, so a lateral witness cannot be a minimum.
+        var normal = mesh.Normals[face];
         var offset = FeaturePoint.Subtract(candidate.Axis, candidate.Geometry);
-        var tangent = FeaturePoint.Cross(offset, mesh.Normals[face]);
+        var tangent = FeaturePoint.Cross(offset, normal);
+        GeometrySign sign = FeaturePoint.Dot(tangent, tangent).Sign;
+        if (sign != GeometrySign.Unresolved || !isEdge) return sign;
+
+        // Cross-multiply the edge projection so a non-dyadic parameter cannot obscure exact perpendicularity.
+        var edge = mesh.Edges[stratum];
+        var direction = mesh.EdgeDirection(edge.A, edge.B);
+        var fromStart = FeaturePoint.Subtract(candidate.Axis, mesh.Vertices[edge.A]);
+        FeatureNumber denominator = FeaturePoint.Dot(direction, direction);
+        if (denominator.Sign != GeometrySign.Positive) return GeometrySign.Unresolved;
+        FeatureNumber numerator = FeaturePoint.Dot(fromStart, direction);
+        var scaledOffset = FeaturePoint.Subtract(FeaturePoint.Scale(fromStart, denominator, exactZeroProducts: true),
+            FeaturePoint.Scale(direction, numerator, exactZeroProducts: true));
+        tangent = FeaturePoint.Cross(scaledOffset, normal, exactZeroProducts: true);
         return FeaturePoint.Dot(tangent, tangent).Sign;
     }
 

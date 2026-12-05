@@ -13,7 +13,8 @@ internal static class CapsuleFeatureMeshQuery
         float maximumSeparationMetres, Span<CapsuleIncidentFace> destination, out int authoredFeature,
         AuthoredSupportOutput authored)
     {
-        var evaluation = Evaluate(mesh, target, capsule, pose, maximumSeparationMetres, destination.Length, authored);
+        var evaluation = Evaluate(mesh, target, capsule, pose, maximumSeparationMetres, destination.Length, authored,
+            pruneDominated: false);
         authoredFeature = -1;
         var payload = evaluation.Result;
         if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
@@ -26,7 +27,7 @@ internal static class CapsuleFeatureMeshQuery
 
     internal static CapsuleFeatureEvaluation Evaluate(CapsuleFeatureMesh mesh, StaticHandle target,
         CapsuleShape capsule, Pose pose, float maximumSeparationMetres, int faceCapacity, AuthoredSupportOutput authored,
-        CapsuleFeatureWorkspace? workspace = null)
+        CapsuleFeatureWorkspace? workspace = null, bool pruneDominated = true)
     {
         FeaturePoint center = FeaturePoint.Exact(pose.Position);
         FeatureNumber half = FeatureNumber.Exact(capsule.Length).Multiply(FeatureNumber.Exact(0.5));
@@ -40,7 +41,9 @@ internal static class CapsuleFeatureMeshQuery
         closest.Reset(mesh, lower, upper, radius.Add(band));
         CapsuleFeatureStatus enumerated = closest.Enumerate();
         if (enumerated != CapsuleFeatureStatus.Complete) return CapsuleFeatureEvaluation.Refused(enumerated);
-        var reduced = SelectClosest(CollectionsMarshal.AsSpan(closest.Candidates), out var selected);
+        var candidates = CollectionsMarshal.AsSpan(closest.Candidates);
+        CapsuleFeatureStatus reduced = pruneDominated ? SelectClosest(candidates, out var selected)
+            : SelectClosestInSourceOrder(candidates, out selected);
         if (reduced != CapsuleFeatureStatus.Complete) return CapsuleFeatureEvaluation.Refused(reduced);
         // A larger vertex fan needs another embedding/cone proof unless its flat interior cycle
         // was proved. Its complete source link alone cannot certify the geometric neighborhood.
@@ -91,16 +94,36 @@ internal static class CapsuleFeatureMeshQuery
             GeometrySign order = Compare(candidate, selected);
             if (order is GeometrySign.Unresolved or GeometrySign.Negative)
                 return CapsuleFeatureStatus.Unresolved;
-            if (order == GeometrySign.Zero)
-            {
-                // Only the same exact stratum and witness pair can alias.
-                bool same = selected.FeatureId == candidate.FeatureId && selected.Axis.SameExact(candidate.Axis) &&
-                    selected.Geometry.SameExact(candidate.Geometry);
-                if (!same) ambiguous = true;
-            }
+            if (order == GeometrySign.Zero && !SameWitness(candidate, selected)) ambiguous = true;
         }
         return ambiguous ? CapsuleFeatureStatus.Ambiguous : CapsuleFeatureStatus.Complete;
     }
+
+    private static CapsuleFeatureStatus SelectClosestInSourceOrder(ReadOnlySpan<CapsuleFeatureMeshCandidate> candidates,
+        out CapsuleFeatureMeshCandidate selected)
+    {
+        selected = default;
+        if (candidates.IsEmpty) return CapsuleFeatureStatus.NoFeature;
+        selected = candidates[0];
+        bool ambiguous = false;
+        foreach (ref readonly var candidate in candidates[1..])
+        {
+            GeometrySign order = Compare(candidate, selected);
+            if (order == GeometrySign.Unresolved) return CapsuleFeatureStatus.Unresolved;
+            if (order == GeometrySign.Negative)
+            {
+                selected = candidate;
+                ambiguous = false;
+            }
+            else if (order == GeometrySign.Zero && !SameWitness(candidate, selected))
+                ambiguous = true;
+        }
+        return ambiguous ? CapsuleFeatureStatus.Ambiguous : CapsuleFeatureStatus.Complete;
+    }
+
+    private static bool SameWitness(in CapsuleFeatureMeshCandidate candidate, in CapsuleFeatureMeshCandidate selected) =>
+        candidate.FeatureId == selected.FeatureId && candidate.Axis.SameExact(selected.Axis) &&
+        candidate.Geometry.SameExact(selected.Geometry);
 
     private static GeometrySign Compare(in CapsuleFeatureMeshCandidate candidate, in CapsuleFeatureMeshCandidate best)
     {

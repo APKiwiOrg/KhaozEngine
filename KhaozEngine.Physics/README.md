@@ -209,7 +209,8 @@ Ordinary column probes, support admission and movement do not request this capab
   boundary contacts may appear within that error beyond the requested margin. Unsupported filters must
   be refused, never silently ignored. Use a query lease when composing several queries into one result.
   Jolt discards lateral witnesses on proved coplanar interior seams and can publish lateral constraints
-  at exposed boundaries.
+  at exposed boundaries. An undivided edge projection can certify a perpendicular witness when its
+  projection parameter has no exact binary representation.
 - **`IPhysicsCapsuleSweep` / `SweepCapsuleCertified`** - optional closed-path sweep contract. Bepu has a
   [certified installed-family implementation](../KhaozEngine.Physics.Bepu/README.md), with bounded
   numerical/work domains and atomic refusal outside its proved cases. `CapsuleSweepResult` defaults to `Unresolved`
@@ -236,7 +237,8 @@ Ordinary column probes, support admission and movement do not request this capab
   names the need when known). A result is bound to its receiver and its original lease. Call
   `AssertFeatureCurrent(result, lease)` before publishing from it, and never consume it after the lease is
   disposed. A later lease of the same generation cannot revive it. Structural fields alone do not permit
-  movement. Support eligibility is the caller's decision.
+  movement. Support eligibility is the caller's decision. The
+  [mesh proof](../docs/design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md) describes each backend's candidate ordering.
 - **`IPhysicsSupportNeighborhood`** - optional support neighborhood capability, separate from
   `IPhysicsCapsuleFeatures` and bound to leases and receivers the same way.
   `QuerySupportNeighborhood(lease, probe, pose, bandMetres, elements, joins, filter)` publishes every front-facing element of every selected static whose separation from an upright probe may be

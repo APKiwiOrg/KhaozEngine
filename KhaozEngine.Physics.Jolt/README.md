@@ -29,5 +29,6 @@ Successful world and view read leases contribute to the active support query cap
 Contact evidence reuses the world's query workspace on each reader thread. Warm reads
 reuse contact samples, capture scratch and closest-feature storage. Moving kinematic meshes
 reuse their placed vertex and normal buffers after topology has been captured.
-Contacts on coplanar interior mesh seams keep only perpendicular witnesses. Exposed mesh boundaries
-can still produce lateral contacts.
+Contacts on coplanar interior mesh seams keep only perpendicular witnesses. When the rounded edge
+projection cannot settle perpendicularity, the proof uses the undivided source projection instead.
+Exposed mesh boundaries can produce lateral contacts.

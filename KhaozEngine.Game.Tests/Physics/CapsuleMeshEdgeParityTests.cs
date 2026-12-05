@@ -9,6 +9,29 @@ public class CapsuleMeshEdgeParityTests
     [Theory]
     [Trait("Category", "PhysicsParity")]
     [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void APerpendicularContactOnANonDyadicMeshSeamIsComplete(bool candidate)
+    {
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        Vector3[] points = [Vector3.Zero, new(0, 0, 3), new(3, 0, 3), new(3, 0, 0)];
+        world.AddStatic(new TriangleMeshShape(points, [0, 2, 1, 0, 3, 2]), Pose.Identity);
+        var contacts = (IPhysicsCapsuleContacts)world;
+        var destination = new CapsuleContact[8];
+        var result = contacts.QueryCapsuleContacts(new CapsuleShape(0.625f, 0),
+            Pose.At(new(1, 0.5625f, 1)), 0, destination);
+
+        Assert.True(result.Complete);
+        Assert.NotEqual(0, result.Written);
+        Assert.All(destination[..result.Written], contact =>
+        {
+            Assert.Equal(Vector3.UnitY, contact.Normal);
+            Assert.InRange(-0.0625f, contact.Separation - result.CertifiedErrorMetres,
+                contact.Separation + result.CertifiedErrorMetres);
+        });
+    }
+
+    [Theory]
+    [Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     public void FlatSeamHasOnlyFloorNormalsAndExposedEdgeRetainsItsNormal(bool candidate)
     {
         using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);

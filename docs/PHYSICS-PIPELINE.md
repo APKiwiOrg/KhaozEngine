@@ -70,6 +70,10 @@ drift in compound leaves, and refuses a shape above the 1 mm installation error 
 value is therefore compared against a proof interval widened by the audited error. Bepu validates coverage
 against its own trees and preserves exact authored containment where its representation is exact.
 
+For closest mesh features, Jolt excludes strictly more distant candidates using their squared-distance
+bounds. Bepu retains its source-order reduction policy. See the
+[finite mesh proof](design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md).
+
 Only the owning `JoltPhysicsWorld` can create its evidence publisher or read its live rows. Inside an
 authenticated operation, the world checks the lease and selected view, then attaches the receiver, source,
 lease, origin and generation to the output. The shared snapshot proofs have no lease or receiver and

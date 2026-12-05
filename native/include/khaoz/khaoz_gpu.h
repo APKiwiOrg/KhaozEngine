@@ -164,6 +164,7 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_SHADER_BINDING_VISIBILITY = 98,
     KHAOZ_GPU_REASON_SHADER_BINDING_DUPLICATE = 99,
     /* Metal binding refusals also carry expected_kind: supplied namespace, invalid_value: argument index. */
+    /* A dispatch namespace mismatch takes the kind and location from the active shader binding. */
     KHAOZ_GPU_REASON_METAL_BINDING_NAMESPACE = 100,
     KHAOZ_GPU_REASON_METAL_BINDING_DUPLICATE = 101,
     KHAOZ_GPU_REASON_COMPUTE_PIPELINE_NOT_BOUND = 102,

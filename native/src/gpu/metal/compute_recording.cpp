@@ -8,6 +8,50 @@ namespace khaoz::metal {
 namespace {
 using namespace gpu;
 
+struct argument_group {
+    std::span<const argument_slot> slots;
+    khaoz_gpu_metal_namespace space;
+};
+
+using argument_groups = std::array<argument_group, 3>;
+
+khaoz_gpu_metal_namespace namespace_of(const resource_object& resource) noexcept {
+    if (std::holds_alternative<std::shared_ptr<buffer>>(resource))
+        return KHAOZ_GPU_METAL_NAMESPACE_BUFFER;
+    if (std::holds_alternative<std::shared_ptr<texture>>(resource))
+        return KHAOZ_GPU_METAL_NAMESPACE_TEXTURE;
+    return KHAOZ_GPU_METAL_NAMESPACE_SAMPLER;
+}
+
+void require_namespaces(uint32_t set, const resource_layout& layout, const resource_set& bound,
+                        const argument_groups& groups) {
+    const argument_slot* first{};
+    khaoz_gpu_metal_namespace supplied{};
+    for (const auto& group : groups) {
+        for (const auto& slot : group.slots) {
+            if (slot.set != set || slot.binding >= bound.bindings.size() || (first && first->binding <= slot.binding))
+                continue;
+            const auto actual = namespace_of(bound.bindings[slot.binding].object);
+            if (actual != group.space) {
+                first = &slot;
+                supplied = actual;
+            }
+        }
+    }
+    if (!first)
+        return;
+
+    khaoz_gpu_refusal details{};
+    details.reason = abi_u32(KHAOZ_GPU_REASON_METAL_BINDING_NAMESPACE);
+    details.expected_owner = first->set;
+    details.binding = first->binding;
+    details.shader_stage = abi_u32(KHAOZ_GPU_SHADER_COMPUTE);
+    details.actual_kind = layout.elements[first->binding].kind;
+    details.expected_kind = abi_u32(supplied);
+    details.invalid_value = first->index;
+    throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The bound resource uses a different Metal namespace"};
+}
+
 [[noreturn]] void refuse_set(khaoz_gpu_reason reason, uint32_t slot, const char* message) {
     khaoz_gpu_refusal details{};
     details.reason = abi_u32(reason);
@@ -49,10 +93,15 @@ void compute_recording::require_pipeline() const {
 }
 
 std::vector<buffer_use> compute_recording::prepare_buffers(uniform_segment segment) const {
+    const auto& arguments = pipeline_->arguments;
+    const argument_groups groups{{
+        {arguments.buffers, KHAOZ_GPU_METAL_NAMESPACE_BUFFER},
+        {arguments.textures, KHAOZ_GPU_METAL_NAMESPACE_TEXTURE},
+        {arguments.samplers, KHAOZ_GPU_METAL_NAMESPACE_SAMPLER},
+    }};
     std::array<bool, set_limit> active_sets{};
-    for (const auto* arguments :
-         {&pipeline_->arguments.buffers, &pipeline_->arguments.textures, &pipeline_->arguments.samplers})
-        for (const auto& slot : *arguments)
+    for (const auto& group : groups)
+        for (const auto& slot : group.slots)
             active_sets[slot.set] = true;
 
     for (uint32_t slot = 0; slot < pipeline_->layouts.size(); ++slot) {
@@ -61,8 +110,11 @@ std::vector<buffer_use> compute_recording::prepare_buffers(uniform_segment segme
         const auto& binding = sets_[slot];
         if (!binding.set)
             refuse_set(KHAOZ_GPU_REASON_DRAW_SET_MISSING, slot, "A required Metal compute set is unbound");
-        if (!pipeline_->layouts[slot]->matches(*binding.set->layout))
+        const auto& layout = *pipeline_->layouts[slot];
+        if (!layout.matches(*binding.set->layout)) {
+            require_namespaces(slot, layout, *binding.set, groups);
             refuse_set(KHAOZ_GPU_REASON_DRAW_SET_INCOMPATIBLE, slot, "The Metal compute set has a different layout");
+        }
     }
 
     std::vector<buffer_use> uses;

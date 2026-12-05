@@ -43,10 +43,4 @@ public enum GpuRecordingStateRefusal
 
     /// <summary>Refuses same-thread device reentry or teardown from a sink when the target's validation delivery is busy.</summary>
     ValidationSinkReentry,
-
-    /// <summary>Refuses flushing resource or vertex bindings without a native encoder.</summary>
-    BindingEncoderMissing,
-
-    /// <summary>Refuses flushing resource bindings without a pipeline binding table.</summary>
-    BindingPipelineTableMissing,
 }

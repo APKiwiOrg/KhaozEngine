@@ -51,12 +51,12 @@ the pipeline's total thread limit. Compute and graphics keep separate binds. Dis
 and tracked Metal resources. Transitioning between compute, render and blit encoders preserves dependencies
 and causes each new encoder to receive its own pipeline and argument state. Storage bindings use whole Private
 2D or array textures with shader read and write access. Before opening or changing a compute encoder, both
-Metal providers require each set used by the compiled kernel. An unbound active slot reports
-`ResourceSetNotBound`. A layout with a different binding count, resource kind, stage visibility or dynamic
-offset flag reports `ResourceSetIncompatible`. Both refusals identify `Dispatch` and the logical set slot.
-The managed provider also exposes the original `MetalBindRecordsStateException` and its argument identifiers
-when an active binding uses the wrong Metal namespace. The exception exposes the portable reason through
-`GpuRecordingStateException`. Dynamic offsets add the declared byte window to the recording's
+Metal providers require each set used by the compiled kernel. A missing set raises
+`GpuRecordingStateException` with `ResourceSetNotBound`. An incompatible layout that stays in the
+expected namespaces raises that exception with `ResourceSetIncompatible`. Both identify `Dispatch`
+and the logical set slot. An active argument in the wrong Metal namespace raises
+`MetalBindRecordsStateException` with `IndexSpaceMismatch` and the set, binding, stage, expected
+namespace, actual namespace and native argument index. Dynamic offsets add the declared byte window to the recording's
 captured ring segment. Encoded accesses keep that segment in use through completion.
 
 Raw GLSL, timestamps and pipeline diagnostics have typed refusals. Combined depth and

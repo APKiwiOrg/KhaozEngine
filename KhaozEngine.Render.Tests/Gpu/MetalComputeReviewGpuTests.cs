@@ -163,15 +163,7 @@ public sealed class MetalComputeReviewGpuTests
         commands.SetComputePipeline(pipeline);
         if (incompatibleKind.HasValue) commands.SetComputeResourceSet(0, nonmatching);
         Exception? error = Record.Exception(() => commands.Dispatch(1, 1, 1));
-        bool carriesMetalDetails = incompatibleKind == GpuResourceKind.Sampler && !MetalTestProvider.IsCandidate;
-        var refusal = carriesMetalDetails
-            ? Assert.IsAssignableFrom<GpuRecordingStateException>(error)
-            : Assert.IsType<GpuRecordingStateException>(error);
-        Assert.Equal(expected, refusal.Reason);
-        Assert.Equal(nameof(IGpuCommandList.Dispatch), refusal.Command);
-        Assert.Equal(GpuBackendKind.MetalNative, refusal.Backend);
-        Assert.Equal(0u, refusal.Slot);
-        if (carriesMetalDetails)
+        if (incompatibleKind == GpuResourceKind.Sampler)
         {
             var metal = Assert.IsType<MetalBindRecordsStateException>(error);
             Assert.Equal(MetalBindRecordsRefusal.IndexSpaceMismatch, metal.Reason);
@@ -181,6 +173,14 @@ public sealed class MetalComputeReviewGpuTests
             Assert.Equal("buffer", metal.ExpectedSpace);
             Assert.Equal("sampler", metal.ActualSpace);
             Assert.Equal(0, metal.ArgumentIndex);
+        }
+        else
+        {
+            var refusal = Assert.IsType<GpuRecordingStateException>(error);
+            Assert.Equal(expected, refusal.Reason);
+            Assert.Equal(nameof(IGpuCommandList.Dispatch), refusal.Command);
+            Assert.Equal(GpuBackendKind.MetalNative, refusal.Backend);
+            Assert.Equal(0u, refusal.Slot);
         }
         commands.SetComputeResourceSet(0, matching);
         commands.Dispatch(1, 1, 1);

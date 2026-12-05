@@ -38,6 +38,14 @@ internal sealed unsafe partial class CppMetalCommands
         ulong device = Owner.RequireHandle();
         ulong list = RequireHandle(command);
         var (status, refusal) = NativeGpuCompute.Dispatch(device, list, (groupCountX, groupCountY, groupCountZ));
+        if ((khaoz_gpu_reason)refusal.reason == KHAOZ_GPU_REASON_METAL_BINDING_NAMESPACE)
+        {
+            var expected = new MetalIndexTableEntry(MetalIndexSpaces.For((GpuResourceKind)refusal.actual_kind),
+                (int)refusal.invalid_value);
+            throw MetalBindRecords.IndexSpaceMismatch((uint)refusal.expected_owner, (int)refusal.binding,
+                (GpuShaderStages)refusal.shader_stage, expected, (MetalIndexSpace)refusal.expected_kind);
+        }
+
         string operation = (khaoz_gpu_reason)refusal.reason == KHAOZ_GPU_REASON_NOT_RECORDING
             ? MetalCommandList.DispatchRecordingOperation
             : command;

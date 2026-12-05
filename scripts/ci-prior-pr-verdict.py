@@ -13,6 +13,12 @@ from time import monotonic
 WORKFLOW = 'product-ci.yml'
 
 
+class UnfinishedRun(Exception):
+    def __init__(self, run_id):
+        super().__init__(run_id)
+        self.run_id = run_id
+
+
 def read_rows(endpoint, key, deadline):
     timeout = min(40, deadline - monotonic())
     if timeout <= 0:
@@ -35,20 +41,34 @@ def read_rows(endpoint, key, deadline):
     return rows
 
 
+def matches_pr_head(run, number, head, current_run):
+    if (run['id'] == current_run or run['head_sha'] != head or run['event'] != 'pull_request'
+            or run['path'] != f'.github/workflows/{WORKFLOW}'):
+        return False
+    pull_requests = run['pull_requests']
+    if not isinstance(pull_requests, list):
+        raise ValueError('Invalid pull request associations')
+    # GitHub omits the PR associations from a fork's workflow run.
+    return not pull_requests or any(pr['number'] == number for pr in pull_requests)
+
+
 def prior_verdict(repo, number, head, current_run):
     deadline = monotonic() + 90
     prefix = f'repos/{repo}/actions'
-    query = f'event=pull_request&status=completed&head_sha={head}&per_page=100'
+    query = f'event=pull_request&head_sha={head}&per_page=100'
     runs = read_rows(f'{prefix}/workflows/{WORKFLOW}/runs?{query}', 'workflow_runs', deadline)
-    matching = [run for run in runs if run['id'] != current_run and run['head_sha'] == head
-                and run['status'] == 'completed' and run['event'] == 'pull_request'
-                and run['path'] == f'.github/workflows/{WORKFLOW}'
-                and any(pr['number'] == number for pr in run['pull_requests'])]
+    matching = [run for run in runs if matches_pr_head(run, number, head, current_run)]
+    for run in matching:
+        run_id = run['id']
+        if type(run_id) is not int or run_id <= 0:
+            raise ValueError('Invalid prior run ID')
+        if run['status'] != 'completed':
+            raise UnfinishedRun(run_id)
     matching.sort(key=lambda run: (datetime.fromisoformat(run['created_at']), run['id']), reverse=True)
     for run in matching:
         run_id, attempt = run['id'], run['run_attempt']
-        if any(type(value) is not int or value <= 0 for value in (run_id, attempt)):
-            raise ValueError('Invalid prior run or attempt ID')
+        if type(attempt) is not int or attempt <= 0:
+            raise ValueError('Invalid prior attempt ID')
         jobs = read_rows(f'{prefix}/runs/{run_id}/attempts/{attempt}/jobs?per_page=100', 'jobs', deadline)
         verdicts = [job for job in jobs if job['name'] == 'CI passed']
         if len(verdicts) > 1:
@@ -75,6 +95,10 @@ def main():
         parser.error('Require a repository, pull request number, full head SHA and current run ID')
     try:
         verdict = prior_verdict(repo, args.number, args.head, args.run)
+    except UnfinishedRun as error:
+        url = f'https://github.com/{repo}/actions/runs/{error.run_id}'
+        print(f'::error title=Prior verdict::Product CI run {error.run_id} is unfinished. {url}', file=sys.stderr)
+        return 4
     except (LookupError, OSError, TypeError, ValueError, subprocess.SubprocessError):
         print('::error title=Prior verdict::Could not read a complete Product CI run and job history.', file=sys.stderr)
         return 3

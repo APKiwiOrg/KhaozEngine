@@ -22,7 +22,7 @@ PR = 2089
 def run(run_id, *, day=1, number=PR, head=HEAD, status='completed', attempt=1):
     return dict(id=run_id, path=WORKFLOW, event='pull_request', run_attempt=attempt,
                 created_at=f'2026-12-{day:02d}T00:00:00Z', head_sha=head, status=status,
-                pull_requests=[dict(number=number)])
+                pull_requests=[] if number is None else [dict(number=number)])
 
 
 def verdict(run_id, conclusion, *, attempt=1):
@@ -40,12 +40,17 @@ import json
 import os
 from pathlib import Path
 import sys
+from urllib.parse import parse_qs
 
-endpoint = sys.argv[-1].split('?', 1)[0]
+endpoint, _, query = sys.argv[-1].partition('?')
 fixture = json.loads(Path(os.environ['FIXTURE']).read_text())
 if endpoint not in fixture:
     sys.exit(1)
-print(json.dumps(fixture[endpoint]))
+pages = fixture[endpoint]
+if status := parse_qs(query).get('status'):
+    rows = [row for row in pages[0]['workflow_runs'] if row['status'] in status]
+    pages = [dict(total_count=len(rows), workflow_runs=rows)]
+print(json.dumps(pages))
 ''')
             fake.chmod(0o755)
             prefix = f'repos/{REPO}/actions'
@@ -62,15 +67,24 @@ print(json.dumps(fixture[endpoint]))
                                   cwd=ROOT, env=env, capture_output=True, text=True, check=False)
 
     def test_same_pr_same_head_completed_verdict_passes(self):
-        result = self.lookup([run(10)], {(10, 1): [verdict(10, 'success')]})
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f'https://github.com/{REPO}/actions/runs/10', result.stdout)
+        for number in (PR, None):
+            with self.subTest(number=number):
+                result = self.lookup([run(10, number=number)], {(10, 1): [verdict(10, 'success')]})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f'https://github.com/{REPO}/actions/runs/10', result.stdout)
 
     def test_missing_verdict_is_a_refusal(self):
-        for runs, jobs in (([], {}), ([run(10, status='in_progress')], {}),
-                           ([run(CURRENT)], {}), ([run(10)], {(10, 1): []})):
+        for runs, jobs in (([], {}), ([run(CURRENT)], {}), ([run(10)], {(10, 1): []})):
             with self.subTest(runs=runs):
                 self.assertEqual(self.lookup(runs, jobs).returncode, 1)
+
+    def test_unfinished_run_blocks_a_carried_success(self):
+        for day, status, number in ((2, 'in_progress', PR), (1, 'queued', None)):
+            with self.subTest(day=day, status=status, number=number):
+                runs = [run(10, day=1), run(9, day=day, status=status, number=number)]
+                result = self.lookup(runs, {(10, 1): [verdict(10, 'success')]})
+                self.assertEqual(result.returncode, 4, result.stderr)
+                self.assertIn(f'https://github.com/{REPO}/actions/runs/9', result.stderr)
 
     def test_newer_non_success_cannot_be_masked_by_an_older_pass(self):
         runs = [run(10), run(11, day=2, attempt=2)]
@@ -80,14 +94,15 @@ print(json.dumps(fixture[endpoint]))
                 self.assertEqual(self.lookup(runs, jobs).returncode, 2)
 
     def test_uses_the_newest_finished_carried_verdict(self):
-        runs = [run(10), run(11, day=2), run(12, day=3, status='in_progress')]
+        runs = [run(10), run(11, day=2), run(CURRENT, day=3, status='in_progress')]
         jobs = {(10, 1): [verdict(10, 'failure')], (11, 1): [verdict(11, 'success')]}
         result = self.lookup(runs, jobs)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f'https://github.com/{REPO}/actions/runs/11', result.stdout)
 
     def test_ignores_other_prs_and_heads(self):
-        runs = [run(10), run(11, day=2, number=PR + 1), run(12, day=3, head=OTHER_HEAD)]
+        runs = [run(10), run(11, day=2, number=PR + 1, status='in_progress'),
+                run(12, day=3, head=OTHER_HEAD, number=None, status='queued')]
         result = self.lookup(runs, {(10, 1): [verdict(10, 'success')]})
         self.assertEqual(result.returncode, 0, result.stderr)
 

@@ -342,7 +342,8 @@ on main pushes and pull requests. A new commit on a pull request cancels older r
 Main pushes, manual dispatches, reusable calls, label removals and reruns each have their own run
 group, so no later event can interrupt a renderer prerequisite and a retried older run cannot cancel
 the current commit's run. A Product CI label-removal verdict requires a green earlier verdict on the
-same pull request and head. It can add evidence from released lanes without hiding an earlier failure.
+same pull request and head. It refuses while another matching run is unfinished, so a label change
+cannot mask a later failure. For fork runs without a pull request association, it matches the head SHA.
 Product CI runs its registered tooling fixtures on a full or tooling selection.
 
 Every workflow job has a time limit, so a hung step stops long before the six hour default. The

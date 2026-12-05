@@ -10,25 +10,11 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// THE DEVICE-FREE HALF OF THE NATIVE VULKAN SHADER PATH (decisions V-S1, V-S2 and V-S7, section 12 of
-    /// <c>docs/design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md</c>): the pinned front-end options, the module
-    /// dedup, the two shader wrappers and their deliberately empty disposal. Work-breakdown row 16
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/526).
-    ///
-    /// <para><b>EVERYTHING INTERESTING IS ABOVE THE DRIVER.</b> The two native calls are a create and a destroy
-    /// with nothing to decide, and every decision the row makes (which bytes are compiled, whether two programs
-    /// share a module, what a wrapper's Dispose does, when the handles go) sits in engine types that run on a
-    /// machine with no Vulkan loader. That is why these are plain facts rather than <c>[GpuFact]</c>s.</para>
-    /// </summary>
+    /// <summary>Device-free checks for Vulkan shader admission, module sharing and lifetime.</summary>
     public sealed class VulkanShaderPathTests
     {
         const string VertGlsl =
             "#version 450\nlayout(location=0) in vec3 P;\nvoid main(){gl_Position=vec4(P,1);}";
-        const string FragGlsl = "#version 450\nlayout(location=0) out vec4 C;\nvoid main(){C=vec4(1);}";
-        const string OtherFragGlsl = "#version 450\nlayout(location=0) out vec4 C;\nvoid main(){C=vec4(0.5);}";
-        const string ComputeGlsl =
-            "#version 450\nlayout(local_size_x=8, local_size_y=4, local_size_z=2) in;\nvoid main(){}";
 
         // ---- the pinned front-end options (V-S2) ---------------------------------------------------------
 
@@ -101,13 +87,13 @@ namespace KhaozEngine.Tests.Gpu
         /// the right handle after creating a second module would leak one for the device's life.
         /// </summary>
         [Fact]
-        public void TwoProgramsWithTheSameVertexSource_ShareOneModule()
+        public void TwoProgramsWithTheSameVertexPayload_ShareOneModule()
         {
             var api = new FakeVulkanShaderApi();
             var cache = new VulkanShaderModuleCache(api);
 
-            var first = new VulkanShaderSet(cache, VertGlsl, FragGlsl, "first");
-            var second = new VulkanShaderSet(cache, VertGlsl, OtherFragGlsl, "second");
+            using var first = VulkanShaderSet.FromSpirv(cache, GraphicsProgram());
+            using var second = VulkanShaderSet.FromSpirv(cache, GraphicsProgram("half-color"));
 
             Assert.Equal(first.VertexModule, second.VertexModule);
             Assert.NotEqual(first.FragmentModule, second.FragmentModule);
@@ -162,7 +148,7 @@ namespace KhaozEngine.Tests.Gpu
             var api = new FakeVulkanShaderApi();
             var cache = new VulkanShaderModuleCache(api);
 
-            var set = new VulkanShaderSet(cache, VertGlsl, FragGlsl, "disposed");
+            var set = VulkanShaderSet.FromSpirv(cache, GraphicsProgram());
             set.Dispose();
             set.Dispose();
 
@@ -181,8 +167,8 @@ namespace KhaozEngine.Tests.Gpu
             var api = new FakeVulkanShaderApi();
             var cache = new VulkanShaderModuleCache(api);
 
-            using var set = new VulkanShaderSet(cache, VertGlsl, FragGlsl, "torn down");
-            using var compute = new VulkanComputeShader(cache, ComputeGlsl, "torn down");
+            using var set = VulkanShaderSet.FromSpirv(cache, GraphicsProgram());
+            using var compute = VulkanComputeShader.FromSpirv(cache, ComputeProgram());
 
             Assert.Equal(3, cache.DestroyAll());
             Assert.Equal(3, api.Destroyed.Count);
@@ -198,8 +184,8 @@ namespace KhaozEngine.Tests.Gpu
         public void TheTeardownDescription_ReportsStagesAgainstModules()
         {
             var cache = new VulkanShaderModuleCache(new FakeVulkanShaderApi());
-            using var first = new VulkanShaderSet(cache, VertGlsl, FragGlsl, "first");
-            using var second = new VulkanShaderSet(cache, VertGlsl, FragGlsl, "second");
+            using var first = VulkanShaderSet.FromSpirv(cache, GraphicsProgram());
+            using var second = VulkanShaderSet.FromSpirv(cache, GraphicsProgram());
 
             Assert.Equal("4 shader stages shared 2 VkShaderModules", cache.Describe());
         }
@@ -215,7 +201,7 @@ namespace KhaozEngine.Tests.Gpu
         public void AComputeShader_ReportsTheWorkgroupSizeItsSourceDeclares()
         {
             var cache = new VulkanShaderModuleCache(new FakeVulkanShaderApi());
-            using var compute = new VulkanComputeShader(cache, ComputeGlsl, "sized");
+            using var compute = VulkanComputeShader.FromSpirv(cache, ComputeProgram());
 
             Assert.Equal(8u, compute.ThreadGroupSizeX);
             Assert.Equal(4u, compute.ThreadGroupSizeY);
@@ -255,13 +241,18 @@ namespace KhaozEngine.Tests.Gpu
         public void TheResourceFactory_CreatesShaderSetsAndComputeShaders()
         {
             var fixture = new VulkanResourceFixture();
+            GpuShaderProgram graphics = GraphicsProgram();
+            GpuComputeProgram workload = ComputeProgram();
 
-            using IGpuShaderSet set = fixture.Factory.CreateShadersFromSpirv(VertGlsl, FragGlsl);
-            using IGpuComputeShader compute = fixture.Factory.CreateComputeShaderFromSpirv(ComputeGlsl);
+            using IGpuShaderSet set = fixture.Factory.CreateShaders(graphics);
+            using IGpuComputeShader compute = fixture.Factory.CreateComputeShader(workload);
 
             Assert.IsType<VulkanShaderSet>(set);
             Assert.Equal(8u, compute.ThreadGroupSizeX);
             Assert.Equal(3, fixture.Modules.DistinctModuleCount);
+            Assert.Contains(fixture.ShaderApi.Created, bytes => graphics.Vertex.Spirv.Span.SequenceEqual(bytes));
+            Assert.Contains(fixture.ShaderApi.Created, bytes => graphics.Fragment.Spirv.Span.SequenceEqual(bytes));
+            Assert.Contains(fixture.ShaderApi.Created, bytes => workload.Compute.Spirv.Span.SequenceEqual(bytes));
         }
 
         [Theory]
@@ -334,6 +325,12 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(count, failure.WordCount);
             Assert.Equal(words.Length, failure.ModuleWordCount);
         }
+
+        static GpuShaderProgram GraphicsProgram(string variant = "")
+            => GpuShaderBundle.FromAssembly(typeof(VulkanShaderPathTests).Assembly).Get("landing12Vulkan.graphics", variant);
+
+        static GpuComputeProgram ComputeProgram()
+            => GpuShaderBundle.FromAssembly(typeof(VulkanShaderPathTests).Assembly).GetCompute("landing12Vulkan.compute");
 
         static void AssertSpirvLengthRefused(int length, Action operation)
         {

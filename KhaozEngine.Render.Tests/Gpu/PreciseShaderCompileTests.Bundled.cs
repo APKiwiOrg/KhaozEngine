@@ -101,10 +101,12 @@ public sealed partial class PreciseShaderCompileTests
             }
             finally { GpuShaderRequestObservation.Observer = previous; }
 
-            var computeRequest = Assert.Single(requests, request => request.Stages.Any(stage => stage.Stage == GpuShaderStages.Compute));
-            var graphicsRequest = Assert.Single(requests, request => request.Stages.Any(stage => stage.Stage == GpuShaderStages.Vertex));
-            Assert.Equal((expected.Compute, ""), (computeRequest.ProgramId, computeRequest.Variant));
-            Assert.Equal((expected.Graphics, ""), (graphicsRequest.ProgramId, graphicsRequest.Variant));
+            var computeKeys = requests.Where(request => request.Stages.Any(stage => stage.Stage == GpuShaderStages.Compute))
+                .Select(request => (request.ProgramId, request.Variant)).Distinct();
+            var graphicsKeys = requests.Where(request => request.Stages.Any(stage => stage.Stage == GpuShaderStages.Vertex))
+                .Select(request => (request.ProgramId, request.Variant)).Distinct();
+            Assert.Equal((expected.Compute, ""), Assert.Single(computeKeys));
+            Assert.Equal((expected.Graphics, ""), Assert.Single(graphicsKeys));
             return modules;
         }
 

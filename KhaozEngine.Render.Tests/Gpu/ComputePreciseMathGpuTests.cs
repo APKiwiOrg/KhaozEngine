@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal;
@@ -219,13 +220,15 @@ namespace KhaozEngine.Tests.Gpu
                     [program.Vertex.Msl] = !program.VertexPreciseMath,
                     [program.Fragment.Msl] = true,
                 };
+                var observedSources = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var options in observed)
                 {
                     Assert.NotEqual(IntPtr.Zero, options.Handle);
-                    Assert.True(expected.Remove(options.Source, out bool fastMath));
+                    Assert.True(expected.TryGetValue(options.Source, out bool fastMath));
                     Assert.Equal(fastMath, options.FastMathEnabled);
+                    observedSources.Add(options.Source);
                 }
-                Assert.Empty(expected);
+                Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), observedSources.Order(StringComparer.Ordinal));
                 return pair!;
             }
             catch

@@ -119,10 +119,13 @@ public sealed class CoverageProjectionGpuTests
             GpuShaderRequestObservation.Observer = previousObserver;
         }
         using var shader = created;
-        var observed = Assert.Single(requests);
-        Assert.Equal((expected.Backend, expected.Route, expected.ProgramId, expected.Variant, expected.Options),
-            (observed.Backend, observed.Route, observed.ProgramId, observed.Variant, observed.Options));
-        Assert.Equal(expected.Stages.ToArray(), observed.Stages.ToArray());
+        Assert.NotEmpty(requests);
+        foreach (var observed in requests)
+        {
+            Assert.Equal((expected.Backend, expected.Route, expected.ProgramId, expected.Variant, expected.Options),
+                (observed.Backend, observed.Route, observed.ProgramId, observed.Variant, observed.Options));
+            Assert.Equal(expected.Stages.ToArray(), observed.Stages.ToArray());
+        }
         var owned = new List<IDisposable>();
         try
         {

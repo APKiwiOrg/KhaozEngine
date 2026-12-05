@@ -52,11 +52,8 @@ def matches_pr_head(run, number, head, current_run):
     return not pull_requests or any(pr['number'] == number for pr in pull_requests)
 
 
-def prior_verdict(repo, number, head, current_run):
-    deadline = monotonic() + 90
-    prefix = f'repos/{repo}/actions'
-    query = f'event=pull_request&head_sha={head}&per_page=100'
-    runs = read_rows(f'{prefix}/workflows/{WORKFLOW}/runs?{query}', 'workflow_runs', deadline)
+def latest_completed_run(listing, number, head, current_run, deadline):
+    runs = read_rows(listing, 'workflow_runs', deadline)
     matching = [run for run in runs if matches_pr_head(run, number, head, current_run)]
     for run in matching:
         run_id = run['id']
@@ -64,15 +61,31 @@ def prior_verdict(repo, number, head, current_run):
             raise ValueError('Invalid prior run ID')
         if run['status'] != 'completed':
             raise UnfinishedRun(run_id)
-    if not matching:
-        return None
-    latest = max(matching, key=lambda run: (datetime.fromisoformat(run['created_at']), run['id']))
-    run_id, attempt = latest['id'], latest['run_attempt']
-    if type(attempt) is not int or attempt <= 0:
+    latest = max(matching, key=lambda run: (datetime.fromisoformat(run['created_at']), run['id']), default=None)
+    if latest is not None and (type(latest['run_attempt']) is not int or latest['run_attempt'] <= 0):
         raise ValueError('Invalid prior attempt ID')
+    return latest
+
+
+def prior_verdict(repo, number, head, current_run):
+    deadline = monotonic() + 90
+    prefix = f'repos/{repo}/actions'
+    query = f'event=pull_request&head_sha={head}&per_page=100'
+    listing = f'{prefix}/workflows/{WORKFLOW}/runs?{query}'
+    latest = latest_completed_run(listing, number, head, current_run, deadline)
+    if latest is None:
+        return None
+    run_id, attempt = latest['id'], latest['run_attempt']
     if latest['conclusion'] != 'success':
         return run_id, attempt, f"The prior Product CI run concluded {latest['conclusion']}."
     jobs = read_rows(f'{prefix}/runs/{run_id}/attempts/{attempt}/jobs?per_page=100', 'jobs', deadline)
+    refreshed = latest_completed_run(listing, number, head, current_run, deadline)
+    if refreshed is None:
+        return run_id, attempt, 'The selected Product CI run disappeared from the matching run history.'
+    if refreshed['id'] != run_id:
+        return run_id, attempt, f"Run {refreshed['id']} is now the newest matching Product CI run."
+    if (refreshed['run_attempt'], refreshed['conclusion']) != (attempt, latest['conclusion']):
+        return run_id, attempt, 'The selected Product CI run changed attempt or conclusion during the verdict lookup.'
     verdicts = [job for job in jobs if job['name'] == 'CI passed']
     if len(verdicts) == 1:
         job, = verdicts

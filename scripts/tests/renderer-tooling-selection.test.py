@@ -133,11 +133,36 @@ class SelectionTests(unittest.TestCase):
     def test_every_tooling_evidence_upload_allows_selective_retry(self):
         workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
         uploads = re.findall(r'uses: actions/upload-artifact@[^\n]+\n(.*?)(?=\n  \w|\Z)', workflow, re.S)
-        self.assertEqual(len(uploads), 4)
+        self.assertEqual(len(uploads), 5)
         for upload in uploads:
             with self.subTest(upload=next(line.strip() for line in upload.splitlines() if 'name:' in line)):
                 self.assertIn('overwrite: ${{ github.run_attempt > 1 }}', upload)
                 self.assertIn('if-no-files-found: error', upload)
+
+    def test_physics_trace_gate_requires_positive_executed_tests(self):
+        workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
+        job = workflow.split('\n  physics-trace:\n', 1)[1].split('\n  renderer-result:', 1)[0]
+        marker = '      - name: Require executed physics trace tests\n'
+        self.assertIn(marker, job)
+        body = job.split(marker, 1)[1].split('        run: |\n', 1)[1].split('\n      - ', 1)[0]
+        commands = '\n'.join(line[10:] for line in body.splitlines() if line.startswith('          '))
+        self.assertIn("--logger 'trx;LogFileName=physics-trace.trx' --results-directory TestResults", job)
+        self.assertIn('path: TestResults/physics-trace.trx', job)
+        with tempfile.TemporaryDirectory() as directory:
+            results = pathlib.Path(directory) / 'TestResults'
+            results.mkdir()
+            report = results / 'physics-trace.trx'
+            for counters, expected in (
+                    ('<Counters total="2" executed="2" passed="2" />', True),
+                    ('<Counters total="0" executed="0" />', False),
+                    ('<Counters total="2" executed="0" notExecuted="2" />', False),
+                    ('<Counters total="2" />', False),
+                    ('', False)):
+                with self.subTest(counters=counters):
+                    report.write_text(f'<TestRun><ResultSummary>{counters}</ResultSummary></TestRun>')
+                    result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-Command', commands],
+                                            cwd=directory, capture_output=True, text=True, check=False)
+                    self.assertEqual(result.returncode == 0, expected, result.stderr)
 
     def test_unknown_diff_runs_renderer_conservatively(self):
         self.assertEqual(len(self.select('--event', 'push', '--ref', A, '--unknown-diff')['include']), 3)

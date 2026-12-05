@@ -31,7 +31,7 @@ def verdict(run_id, conclusion, *, attempt=1):
 
 
 class PriorVerdictTests(unittest.TestCase):
-    def lookup(self, runs, jobs, *, unavailable=None, publishing_attempt=None):
+    def lookup(self, runs, jobs, *, unavailable=None, publishing_attempt=None, after_jobs=None):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             fake = home / 'gh'
@@ -43,10 +43,16 @@ import sys
 from urllib.parse import parse_qs
 
 endpoint, _, query = sys.argv[-1].partition('?')
-fixture = json.loads(Path(os.environ['FIXTURE']).read_text())
+fixture_path = Path(os.environ['FIXTURE'])
+fixture = json.loads(fixture_path.read_text())
+jobs_read = fixture_path.with_name('jobs-read')
+if jobs_read.exists() and f'{endpoint}:after-jobs' in fixture:
+    endpoint += ':after-jobs'
 if endpoint not in fixture:
     sys.exit(1)
 pages = fixture[endpoint]
+if endpoint.endswith('/jobs'):
+    jobs_read.touch()
 if status := parse_qs(query).get('status'):
     rows = [row for row in pages[0]['workflow_runs'] if row['status'] in status]
     pages = [dict(total_count=len(rows), workflow_runs=rows)]
@@ -54,7 +60,10 @@ print(json.dumps(pages))
 ''')
             fake.chmod(0o755)
             prefix = f'repos/{REPO}/actions'
-            stages = {f'{prefix}/workflows/product-ci.yml/runs': [dict(total_count=len(runs), workflow_runs=runs)]}
+            listing = f'{prefix}/workflows/product-ci.yml/runs'
+            stages = {listing: [dict(total_count=len(runs), workflow_runs=runs)]}
+            if after_jobs is not None:
+                stages[f'{listing}:after-jobs'] = [dict(total_count=len(after_jobs), workflow_runs=after_jobs)]
             for (run_id, attempt), entries in jobs.items():
                 stages[f'{prefix}/runs/{run_id}/attempts/{attempt}/jobs'] = [dict(total_count=len(entries), jobs=entries)]
             if unavailable:
@@ -144,6 +153,21 @@ print(json.dumps(pages))
         result = self.lookup(runs, jobs)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f'https://github.com/{REPO}/actions/runs/11', result.stdout)
+
+    def test_run_changes_during_the_verdict_read_refuse_the_carry(self):
+        prior = run(11, day=2)
+        jobs = {(11, 1): [verdict(11, 'success')]}
+        for case, refreshed, status, refused_run in (
+                ('retry started', [run(11, day=2, attempt=2, status='in_progress', conclusion=None)], 4, 11),
+                ('retry finished', [run(11, day=2, attempt=2)], 2, 11),
+                ('conclusion changed', [run(11, day=2, conclusion='failure')], 2, 11),
+                ('newer run finished', [prior, run(12, day=3)], 2, 11),
+                ('older run started retry', [prior, run(10, attempt=2, status='queued', conclusion=None)], 4, 10),
+                ('selected run disappeared', [], 2, 11)):
+            with self.subTest(case=case):
+                result = self.lookup([prior], jobs, after_jobs=refreshed)
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                self.assertIn(f'https://github.com/{REPO}/actions/runs/{refused_run}', result.stderr)
 
     def test_ignores_other_prs_and_heads(self):
         runs = [run(10), run(11, day=2, number=PR + 1, status='in_progress'),

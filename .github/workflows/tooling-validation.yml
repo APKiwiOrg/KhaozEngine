@@ -538,7 +538,21 @@ jobs:
         shell: bash
         run: |
           mkdir -p local-feed
-          dotnet test tools/PhysicsTrace.Tests/PhysicsTrace.Tests.csproj -c Release
+          dotnet test tools/PhysicsTrace.Tests/PhysicsTrace.Tests.csproj -c Release --logger 'trx;LogFileName=physics-trace.trx' --results-directory TestResults
+      - name: Require executed physics trace tests
+        shell: pwsh
+        run: |
+          [xml]$trx = Get-Content -Raw TestResults/physics-trace.trx
+          $counts = @($trx.SelectNodes('//*[local-name()="Counters"]'))
+          if ($counts.Count -ne 1 -or [int]$counts[0].executed -le 0) { throw 'Physics Trace tooling requires at least one executed test' }
+      - name: Upload physics trace tooling results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: physics-trace-tooling-${{ matrix.ref }}
+          path: TestResults/physics-trace.trx
+          if-no-files-found: error
+          overwrite: ${{ github.run_attempt > 1 }}
 
   renderer-result:
     needs: [select, renderer, items, nav, coverage, physics-trace]

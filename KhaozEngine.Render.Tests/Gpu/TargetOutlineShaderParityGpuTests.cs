@@ -15,11 +15,11 @@ namespace KhaozEngine.Tests.Gpu;
 [Collection("NativeDeviceLifecycle")]
 public sealed class TargetOutlineShaderParityGpuTests
 {
-    public enum MaskPrograms { Rigid, Skinned }
+    public enum MaskPrograms { Rigid, RigidThroughGeometry, Skinned }
 
     [GpuTheory]
     [InlineData(false, false, 0f, MaskPrograms.Rigid)]
-    [InlineData(false, true, 0f, MaskPrograms.Rigid)]
+    [InlineData(false, true, 0f, MaskPrograms.RigidThroughGeometry)]
     [InlineData(true, false, 0f, MaskPrograms.Skinned)]
     [InlineData(true, false, 0.25f, MaskPrograms.Skinned)]
     public void MasksAndCompositeMatchTheIndependentReference(bool skinned, bool pixelatedThroughGeometry, float dissolve,
@@ -196,7 +196,7 @@ public sealed class TargetOutlineShaderParityGpuTests
             outline.EnqueueRigid(vertices, indices, QuadIndices.Length, GpuIndexFormat.UInt16, material, 0,
                 Matrix4x4.Identity, alphaCutoff: 0.5f, dissolve: dissolve, dissolveComplement: false, renderOrigin: origin,
                 cutInsideInteriors: input.Cut);
-        using var commands = factory.CreateCommandList();
+        using var commands = new RecordingGpuCommandList(factory.CreateCommandList()) { Steps = [] };
         using (GpuRecording.Open(device, commands, nameof(TargetOutlineShaderParityGpuTests)))
         {
             commands.SetFramebuffer(resources.ModelFB);
@@ -207,20 +207,24 @@ public sealed class TargetOutlineShaderParityGpuTests
             outline.Render(commands, resources, target, Color.White, 1.25f, 1f, pixelated: !occluded,
                 styleIndex: 0, occluded);
         }
-        Submit(device, commands);
+        Submit(device, commands.Inner);
 
         var (fullId, visibleId) = (expectedPrograms, useProduction) switch
         {
-            (MaskPrograms.Rigid, true) => ("outline.rigid-full", "outline.rigid-visible"),
+            (MaskPrograms.Rigid or MaskPrograms.RigidThroughGeometry, true) => ("outline.rigid-full", "outline.rigid-visible"),
             (MaskPrograms.Skinned, true) => ("outline.skinned-full", "outline.skinned-visible"),
-            (MaskPrograms.Rigid, false) => ("landing12Graphics.outline-rigid-full", "landing12Graphics.outline-rigid-visible"),
+            (MaskPrograms.Rigid or MaskPrograms.RigidThroughGeometry, false) =>
+                ("landing12Graphics.outline-rigid-full", "landing12Graphics.outline-rigid-visible"),
             (MaskPrograms.Skinned, false) => ("landing12Graphics.outline-skinned-full", "landing12Graphics.outline-skinned-visible"),
             _ => throw new ArgumentOutOfRangeException(nameof(expectedPrograms)),
         };
         string compositeId = useProduction ? "outline.composite" : "landing12Graphics.outline-composite";
-        Assert.Contains((fullId, ""), device.PipelinePrograms);
-        Assert.Contains((visibleId, ""), device.PipelinePrograms);
-        Assert.Contains((compositeId, ""), device.PipelinePrograms);
+        (string Pass, string Id, string Variant)[] expected = expectedPrograms == MaskPrograms.RigidThroughGeometry
+            ? [("full-mask", fullId, ""), ("composite", compositeId, "")]
+            : [("full-mask", fullId, ""), ("visible-mask", visibleId, ""), ("composite", compositeId, "")];
+        var actual = device.DrawPrograms(commands.Steps!)
+            .Select(draw => (OutlinePass(draw.Target, target), draw.Program.Id, draw.Program.Variant));
+        Assert.Equal(expected.Order(), actual.Distinct().Order());
 
         var full = OutlineShaderParityReadback.Read(device, outline.CoverageForTests(visible: false)!, 1);
         var visible = occluded ? OutlineShaderParityReadback.Read(device, outline.CoverageForTests(visible: true)!, 4) : [];
@@ -229,6 +233,14 @@ public sealed class TargetOutlineShaderParityGpuTests
             : [];
         return new(GpuReadback.ToRgba(device, color, outputSize, outputSize), full, visible, depth);
     }
+
+    static string OutlinePass(IGpuFramebuffer framebuffer, IGpuFramebuffer output)
+        => ReferenceEquals(framebuffer, output) ? "composite" : framebuffer.Outputs.Colour switch
+        {
+            [GpuPixelFormat.R8UNorm] => "full-mask",
+            [GpuPixelFormat.R16G16Float, GpuPixelFormat.R32Float] => "visible-mask",
+            _ => throw new InvalidOperationException("The outline draw targets an unexpected framebuffer."),
+        };
 
     static SkinnedVertex Skinned(ModelVertex v) => new()
     {

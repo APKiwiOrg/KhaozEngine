@@ -55,7 +55,7 @@ public sealed class SilhouetteShaderParityGpuTests
         silhouette.Enqueue(positions, normals, indices, bothWindings.Length, GpuIndexFormat.UInt16, 0,
             Matrix4x4.CreateTranslation(0.0625f, 0f, 0f), new Color(1f, 0f, 0f, 1f), 0.125f, cutInsideInteriors: true);
 
-        using var commands = device.Factory.CreateCommandList();
+        using var commands = new RecordingGpuCommandList(device.Factory.CreateCommandList()) { Steps = [] };
         using (GpuRecording.Open(device, commands, nameof(SilhouetteShaderParityGpuTests)))
         {
             commands.SetFramebuffer(resources.ModelFB);
@@ -67,9 +67,9 @@ public sealed class SilhouetteShaderParityGpuTests
             if (visibility) commands.ClearColorTarget((uint)ShadowVisibilityTargets.Attachment(motion), Color.White);
             silhouette.Flush(commands);
         }
-        Submit(device, commands);
+        Submit(device, commands.Inner);
 
-        Assert.Equal(expected, Assert.Single(device.PipelinePrograms));
+        Assert.Equal(expected, Assert.Single(device.DrawPrograms(commands.Steps!).Select(draw => draw.Program).Distinct()));
 
         return new(
             GpuReadback.ToRgba(device, resources.ColorTex, Size, Size),

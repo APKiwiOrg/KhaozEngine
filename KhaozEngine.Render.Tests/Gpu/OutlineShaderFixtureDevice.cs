@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Gpu;
 
@@ -11,9 +12,14 @@ internal sealed class OutlineShaderFixtureDevice(IGpuDevice device, bool useProd
         GpuShaderBundle.FromAssembly(typeof(OutlineShaderFixtureDevice).Assembly));
 
     readonly Dictionary<IGpuShaderSet, (string Id, string Variant)> _shaderSets = [];
-    readonly HashSet<(string Id, string Variant)> _pipelinePrograms = [];
+    readonly Dictionary<IGpuPipeline, (string Id, string Variant)> _pipelinePrograms = [];
 
-    internal IReadOnlySet<(string Id, string Variant)> PipelinePrograms => _pipelinePrograms;
+    internal IEnumerable<(IGpuFramebuffer Target, (string Id, string Variant) Program)> DrawPrograms(
+        IEnumerable<RecordingGpuCommandList.Step> steps)
+        => steps.Where(step => step.CopyDestination is null).Select(step =>
+            (step.Framebuffer ?? throw new InvalidOperationException("An outline draw has no framebuffer."),
+             _pipelinePrograms[step.Pipeline ?? throw new InvalidOperationException("An outline draw has no pipeline.")]));
+
     internal IGpuTexture? VisibleDepth { get; private set; }
     public GpuBackendKind Backend => device.Backend;
     public GpuCapabilities Capabilities => device.Capabilities;
@@ -79,7 +85,7 @@ internal sealed class OutlineShaderFixtureDevice(IGpuDevice device, bool useProd
     {
         var pipeline = device.Factory.CreateGraphicsPipeline(d);
         if (_shaderSets.TryGetValue(d.ShaderSet, out var key))
-            _pipelinePrograms.Add(key);
+            _pipelinePrograms.Add(pipeline, key);
         return pipeline;
     }
 

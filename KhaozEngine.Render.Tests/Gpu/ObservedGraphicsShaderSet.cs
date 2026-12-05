@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using Xunit;
@@ -25,11 +26,7 @@ internal static class ObservedGraphicsShaderSet
 
         try
         {
-            var request = Assert.Single(requests);
-            Assert.Equal(GpuShaderRequestRoute.Bundled, request.Route);
-            Assert.NotNull(request.ProgramId);
-            Assert.NotNull(request.Variant);
-            key = (request.ProgramId, request.Variant);
+            key = RequireKey(requests);
             return shaders;
         }
         catch
@@ -37,5 +34,14 @@ internal static class ObservedGraphicsShaderSet
             shaders.Dispose();
             throw;
         }
+    }
+
+    internal static (string Id, string Variant) RequireKey(IEnumerable<GpuShaderRequest> requests)
+    {
+        var request = Assert.Single(requests.Select(item => (item.Route, item.ProgramId, item.Variant)).Distinct());
+        Assert.Equal(GpuShaderRequestRoute.Bundled, request.Route);
+        Assert.NotNull(request.ProgramId);
+        Assert.NotNull(request.Variant);
+        return (request.ProgramId, request.Variant);
     }
 }

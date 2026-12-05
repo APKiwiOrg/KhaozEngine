@@ -1,7 +1,9 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
-using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.Render3D;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -50,15 +52,23 @@ public sealed class Landing12GraphicsShaderBundleTests
         Assert.DoesNotContain(bundle.ComputePrograms, program => program.Id.StartsWith(family, StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void OutlineCompositeReferenceHasItsOwnVertexPayloads()
+    public static TheoryData<string, string[]> ReferenceModules => new()
     {
-        var reference = GpuShaderBundle.FromAssembly(typeof(Landing12GraphicsShaderBundleTests).Assembly)
-            .Get("landing12Graphics.outline-composite").Vertex;
-        var production = Render3DShaderBundle.Get("outline.composite").Vertex;
+        { "landing12Graphics/outlineComposite.slang", [] },
+        { "landing12Graphics/outlineMasks.slang", ["landing12Graphics.outlineReference"] },
+        { "landing12Graphics/outlineHull.slang", ["landing12Graphics.outlineReference"] },
+        { "landing12Graphics/outlineReference.slang", [] },
+    };
 
-        Assert.False(reference.Spirv.Span.SequenceEqual(production.Spirv.Span));
-        Assert.NotEqual(production.Msl, reference.Msl);
-        Assert.NotEqual(production.Hlsl, reference.Hlsl);
+    [Theory, MemberData(nameof(ReferenceModules))]
+    public void ReferenceShadersUseOnlyTheirAllowedDependencies(string file, string[] allowedModules)
+    {
+        string path = Path.Combine(SourceSweep.RepositoryRoot(), "KhaozEngine.Render.Tests", "Gpu", "Shaders", file);
+        string source = SourceSweep.WithoutComments(File.ReadAllText(path));
+        foreach (Match dependency in Regex.Matches(source, @"\bimport\s+(?<module>[^;]+);|#\s*include\s*(?<module>[^\r\n]+)"))
+        {
+            string module = dependency.Groups["module"].Value.Trim();
+            Assert.True(allowedModules.Contains(module, StringComparer.Ordinal), $"{file} imports {module}.");
+        }
     }
 }

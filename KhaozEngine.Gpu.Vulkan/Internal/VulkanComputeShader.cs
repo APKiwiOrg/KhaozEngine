@@ -68,8 +68,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         {
             ArgumentNullException.ThrowIfNull(modules);
             ArgumentNullException.ThrowIfNull(program);
-            VulkanShaderIdentity identity = VulkanShaderIdentity.Program(program);
-            ulong module = modules.GetOrCreate(program.Compute.Spirv.Span);
+            ReadOnlySpan<byte> spirv = program.Compute.Spirv.Span;
+            if (program.PreciseMath)
+                spirv = SpirvPreciseMath.Declare(spirv.ToArray());
+            VulkanShaderIdentity identity = VulkanShaderIdentity.Program(program, spirv);
+            ulong module = modules.GetOrCreate(spirv);
             return new VulkanComputeShader(module, identity, program);
         }
 

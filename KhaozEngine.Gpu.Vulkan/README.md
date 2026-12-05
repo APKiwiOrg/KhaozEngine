@@ -1122,11 +1122,10 @@ signature workarounds. The Direct3D 11 package's shader section is seventy lines
 eight, which is not luck: that phase confined the cross-compile edge to one file in `KhaozEngine.Gpu` precisely
 so a later backend could take the half it needs.
 
-A bundled program (`CreateShaders(GpuShaderProgram)`) skips even the front end: its build-time SPIR-V goes to
-`vkCreateShaderModule` through the same module cache, with entry point `main`, and a precise vertex stage gets
-`SignedZeroInfNanPreserve 32` declared through `SpirvPreciseMath.Declare` before module creation. The pipeline
-checks the program's binding table against its layouts first. [docs/SHADERS.md](../docs/SHADERS.md#loading-a-program)
-describes that path.
+Bundled graphics and compute programs send their build-time SPIR-V to `vkCreateShaderModule` through the
+same module cache with entry point `main`. The managed provider declares `SignedZeroInfNanPreserve 32`
+before module creation for a precise vertex or compute stage. Pipeline creation checks the program's
+binding table against its layouts. [Shader loading](../docs/SHADERS.md#loading-a-program) describes that path.
 
 **So this backend takes the FRONT END only, and that split is the whole Metal-facing carrying cost of the
 phase.** `SpirvCrossCompile` was split along the seam it already had: `SpirvFrontEnd` is glslang (GLSL to
@@ -1969,7 +1968,9 @@ The internal headless candidate uses the native GPU domain for buffer and textur
 samplers, compiled graphics and compute programs, submission and readback. It uses the same negative-height
 viewport as the managed provider and reports `ClipSpaceYInverted` as false. The candidate uses the
 SPIR-V entry point emitted by the shader build and preserves the managed float-controls
-policy for precise vertex stages. The shared shader request observer sees bundle payloads and
+policy for precise vertex stages. A precise compute program is refused with
+`GpuShaderPolicyUnsupportedException`, reason `PreciseMathUnavailable` and stage `Compute`.
+The shared shader request observer sees bundle payloads and
 refused legacy attempts at candidate factory ingress, so the textured scene's bundle-only guard
 covers both Vulkan providers. See [the native package](../native/README.md#gpu-domain)
 for supported texture formats, validation and runtime requirements.

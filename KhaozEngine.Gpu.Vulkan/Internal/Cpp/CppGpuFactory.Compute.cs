@@ -14,6 +14,8 @@ internal sealed unsafe partial class CppGpuFactory
     {
         ArgumentNullException.ThrowIfNull(program);
         GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, program);
+        if (program.PreciseMath)
+            throw new GpuShaderPolicyUnsupportedException(GpuShaderPolicyRefusal.PreciseMathUnavailable, GpuShaderStages.Compute);
 
         var bindings = new khaoz_gpu_shader_binding_v2[program.Bindings.Count];
         for (int index = 0; index < bindings.Length; index++)

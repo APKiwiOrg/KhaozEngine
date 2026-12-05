@@ -7,7 +7,8 @@ different toolchains in separate processes.
   `5d839de4` while it was still referenced.
 - `corpus.khaoz-shaders-migration.txt` is the **incoming** toolchain: `Silk.NET.Shaderc` + `Silk.NET.SPIRV.Cross` 2.23.0.
 
-`corpus.txt` retains the archived temporal GLSL and the raw compute corpus. Slang payloads use the
+`corpus.txt` retains the archived temporal GLSL and the raw compute corpus. Historical SPIRV-Cross
+MSL pins still use the archived pulled graphics GLSL pairs. Slang payloads use the
 [bundle hash tables](../shader-bundle-hashes) by assembly and family. Render3D's ground table covers
 splat, plain tile, relief and hex relief. Its foliage table covers ordinary and prepared colour with reduced
 opaque and motion variants, both cascade caster pairs and the prepared point caster. The Windows opaque
@@ -20,6 +21,12 @@ Fine history, the depth and visibility stores, debug and count probes, and sharp
 keep their own source and listing hashes.
 Its water table covers the surface and caustic draws. [Bundle hashes](../../../docs/SHADERS.md#bundle-hashes)
 describes the checks and update procedure.
+
+The Render3D coverage table pins 24 pulled graphics keys and all five precise carry kernels. The test
+bundle's `compute-precision` child pairs default and precise variants from one source. Its
+`coverageCarryProbe` child exercises the carry arithmetic using the same shared modules as the
+production kernels. The `coverageProjectionProbe` child supplies readback fragments for the shipped
+cascade and motion vertices.
 
 The comparison had to happen this way. Section 2.3 result 4 of
 `docs/design/VELDRID-REMOVAL-DESIGN-2026-08-22.md` measured that the two libraries corrupt each other

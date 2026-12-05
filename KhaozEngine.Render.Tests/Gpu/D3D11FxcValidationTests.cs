@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11;
@@ -101,8 +103,14 @@ namespace KhaozEngine.Tests.Gpu
         [MemberData(nameof(ShippedShaderBundles.ComputeCases), MemberType = typeof(ShippedShaderBundles))]
         public void EveryBundledComputeVariant_SurvivesFxc(string assembly, string id, string variant)
         {
-            if (!OperatingSystem.IsWindows()) return;
+            if (!KhaozEngineD3D11.IsPlatformSupported) return;
+            CompileBundledComputeOnWindows(assembly, id, variant);
+        }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        [SupportedOSPlatform("windows")]
+        static void CompileBundledComputeOnWindows(string assembly, string id, string variant)
+        {
             var program = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assembly)).GetCompute(id, variant);
             var compiled = D3D11ShaderBuild.Compute(program, D3D11ShaderDebug.Optimized, cache: null);
             Assert.NotEmpty(compiled.Dxbc);

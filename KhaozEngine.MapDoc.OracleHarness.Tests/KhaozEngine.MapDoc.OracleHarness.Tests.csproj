@@ -34,4 +34,5 @@
     <Compile Include="../KhaozEngine.MapDoc.Compatibility.Tests/LegacyWaterComparisonRefusal.cs" Link="LegacyWaterComparisonRefusal.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Compatibility.Tests/LegacyWaterComparison.cs" Link="LegacyWaterComparison.cs" />
   </ItemGroup>
+  <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
 </Project>

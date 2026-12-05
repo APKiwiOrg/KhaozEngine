@@ -16,7 +16,7 @@ public sealed class GpuShaderBundle : IGpuShaderProgramSource
     public const string Format = "khaoz-shader-bundle";
 
     /// <summary>The only bundle format version this reader accepts.</summary>
-    public const int FormatVersion = 2;
+    public const int FormatVersion = 3;
 
     const GpuShaderStages GraphicsStages = GpuShaderStages.Vertex | GpuShaderStages.Fragment;
     readonly Dictionary<string, ProgramVariants> _byId;
@@ -154,7 +154,7 @@ public sealed class GpuShaderBundle : IGpuShaderProgramSource
             var known = name is "id" or "variant" or "kind" or "bindings"
                 || (stages == GraphicsStages
                     ? name is "vertexPreciseMath" or "vertex" or "fragment"
-                    : name is "workgroupSize" or "compute");
+                    : name is "computePreciseMath" or "workgroupSize" or "compute");
             if (!known)
                 throw new FormatException($"Program field '{name}' is unexpected.");
         }
@@ -180,6 +180,7 @@ public sealed class GpuShaderBundle : IGpuShaderProgramSource
 
     static GpuComputeProgram ReadCompute(JsonElement element, string id, string variant, List<GpuShaderBinding> bindings, string origin)
     {
+        var precise = Field(element, "computePreciseMath", JsonValueKind.True, JsonValueKind.False).GetBoolean();
         var dimensions = Field(element, "workgroupSize", JsonValueKind.Array);
         if (dimensions.GetArrayLength() != 3)
             throw new FormatException("Field 'workgroupSize' must list three positive integers.");
@@ -194,7 +195,7 @@ public sealed class GpuShaderBundle : IGpuShaderProgramSource
         {
             throw Corrupt(origin, problem);
         }
-        return new GpuComputeProgram(id, variant, compute, bindings, size.Item1, size.Item2, size.Item3);
+        return new GpuComputeProgram(id, variant, compute, bindings, size.Item1, size.Item2, size.Item3, precise);
     }
 
     static uint Dimension(JsonElement value)

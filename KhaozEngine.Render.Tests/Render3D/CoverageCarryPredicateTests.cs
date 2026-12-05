@@ -52,10 +52,8 @@ public sealed class CoverageCarryPredicateTests
         frames[0] = 1; frames[1] = frames[2] = frames[3] = frames[4] = 64; frames[5] = 6;
         frames[11] = 3; frames[12] = 3; frames[13] = 1;
         uint[] flags = [uint.MaxValue, uint.MaxValue, uint.MaxValue, 0, 0, 0, 0, 0], current = new uint[48];
-        var basis = CoverageCarryShaders.Kernels[2];
-        new CoverageSpirvExecutor(basis.Source, basis.Name, new[] { host, frames, work, flags }).Run(3);
-        var publish = CoverageCarryShaders.Kernels[4];
-        new CoverageSpirvExecutor(publish.Source, publish.Name, new[] { host, frames, work, flags, current }).Run(3);
+        new CoverageSpirvExecutor(CoverageCarryKernelTests.Module(2), new[] { host, frames, work, flags }).Run(3);
+        new CoverageSpirvExecutor(CoverageCarryKernelTests.Module(4), new[] { host, frames, work, flags, current }).Run(3);
         Assert.Equal(accepted ? 0u : (uint)failure.Code, flags[6]);
         uint[] expected = accepted ? afterWords : beforeWords;
         for (int vertex = 0; vertex < 3; vertex++)
@@ -102,10 +100,8 @@ public sealed class CoverageCarryPredicateTests
         frames[11] = 3; frames[12] = (uint)topology.VertexCount; frames[13] = (uint)topology.TriangleCount; frames[21] = 1;
         uint[] flags = [uint.MaxValue, uint.MaxValue, uint.MaxValue, 0, 0, 0, 0, 0];
         uint[] table = Enumerable.Repeat(uint.MaxValue, topology.PositionGroupCount).ToArray(), current = new uint[topology.VertexCount * 16];
-        var transport = CoverageCarryShaders.Kernels[1];
-        new CoverageSpirvExecutor(transport.Source, transport.Name, new[] { host, frames, work, flags, table }).Run(topology.VertexCount);
-        var publish = CoverageCarryShaders.Kernels[4];
-        new CoverageSpirvExecutor(publish.Source, publish.Name, new[] { host, frames, work, flags, current }).Run(topology.VertexCount);
+        new CoverageSpirvExecutor(CoverageCarryKernelTests.Module(1), new[] { host, frames, work, flags, table }).Run(topology.VertexCount);
+        new CoverageSpirvExecutor(CoverageCarryKernelTests.Module(4), new[] { host, frames, work, flags, current }).Run(topology.VertexCount);
         Assert.Equal(cpuAccepted ? 0u : (uint)failure.Code, flags[6]);
         for (int vertex = 0; vertex < topology.VertexCount; vertex++)
         {

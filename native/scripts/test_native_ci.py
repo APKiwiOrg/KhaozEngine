@@ -500,7 +500,8 @@ class NativeHandoffTests(unittest.TestCase):
         logs = {"actions/jobs/98/logs": "\n".join("2026-11-30T07:52:04.4712766Z " + row for row in log_rows)}
         parents = [base, head] if head_is_parent else [base, other]
         identities = {checkout_sha: (source, parents), other: (newer, [base, head])}
-        hooks = {"checkout_identity": identities.__getitem__, "github_object": responses.__getitem__,
+        hooks = {"checkout_identity": lambda commit, _native=None: identities[commit],
+                 "github_object": responses.__getitem__,
                  "github_text": logs.__getitem__}
         if stage_setup:
             hooks.update(stage_setup(run, source, responses, logs, job))
@@ -622,7 +623,7 @@ class NativeHandoffTests(unittest.TestCase):
         def download_by_id(artifact_id, destination):
             destination.write_bytes(archive_bytes[artifact_id])
 
-        return {"successful_runs": lambda: [run], "trusted_run": lambda _: True,
+        return {"successful_runs": lambda: [run], "trusted_run": lambda _run, _native=None: True,
                 "download": download_by_name, "github_archive": download_by_id}
 
     def test_receipt_binds_package_bytes_and_checkout_identity(self):

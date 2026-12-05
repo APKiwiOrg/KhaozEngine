@@ -27,9 +27,10 @@ if [[ $mode == start ]]; then
   password="Engine!$(openssl rand -hex 24)"
   echo "::add-mask::$password"
   (umask 077 && printf '%s\n' "$password" > "$password_file")
+  # Pin a CU tag's digest. MCR deletes a superseded 2022-latest digest once that tag moves.
   MSSQL_SA_PASSWORD=$password docker run --detach --name "$container" \
     --publish 127.0.0.1:1433:1433 --env ACCEPT_EULA=Y --env MSSQL_SA_PASSWORD \
-    mcr.microsoft.com/mssql/server@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f
+    mcr.microsoft.com/mssql/server:2022-CU27-GDR2-ubuntu-22.04@sha256:11927f5edc5122658e90b3a80ee36e8aef779310bf771415c1d89271859c73fd
   for (( attempt=1; attempt<=40; attempt++ )); do
     if sql 'SELECT 1' >/dev/null 2>&1; then
       echo 'SQL Server accepted a connection'

@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
@@ -309,6 +310,29 @@ namespace KhaozEngine.Tests.Gpu
 
             AssertSpirvLengthRefused(length, () => SpirvPreciseMath.Declare(bytes[..length]));
             Assert.True(SpirvPreciseMath.Declare(bytes).Length >= bytes.Length);
+        }
+
+        [Theory]
+        [InlineData(5, 1, new uint[] { (1u << 16) | 17u })]
+        [InlineData(5, 1, new uint[] { (1u << 16) | 17u, (2u << 16) | 17u, 1u })]
+        [InlineData(7, 3, new uint[] { (2u << 16) | 17u, 1u, (3u << 16) | 15u, 0u, 1u })]
+        [InlineData(5, 2, new uint[] { (2u << 16) | 17u })]
+        [InlineData(5, 1, new uint[] { (1u << 16) | 10u })]
+        [InlineData(5, 2, new uint[] { (2u << 16) | 16u, 1u })]
+        [InlineData(5, 3, new uint[] { (3u << 16) | 16u, 1u, 4461u })]
+        public void PreciseSpirvRewriteIdentifiesMalformedInstructions(int offset, int count, uint[] instructions)
+        {
+            uint[] words = [0x07230203u, 0x00010000u, 0u, 2u, 0u, .. instructions];
+            var bytes = new byte[words.Length * sizeof(uint)];
+            for (int index = 0; index < words.Length; index++)
+                BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(index * sizeof(uint)), words[index]);
+
+            var failure = Assert.Throws<ShaderValidationException>(() => SpirvPreciseMath.Declare(bytes));
+            Assert.Equal(ShaderValidationRefusal.SpirvInstructionMalformed, failure.Reason);
+            Assert.Equal("SPIR-V", failure.Label);
+            Assert.Equal(offset, failure.WordOffset);
+            Assert.Equal(count, failure.WordCount);
+            Assert.Equal(words.Length, failure.ModuleWordCount);
         }
 
         static void AssertSpirvLengthRefused(int length, Action operation)

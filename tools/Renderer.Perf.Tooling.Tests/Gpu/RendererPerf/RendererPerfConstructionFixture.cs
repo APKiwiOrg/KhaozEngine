@@ -215,7 +215,14 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
     internal GpuPipelineConstructionIdentity Witness(in GpuComputePipelineDescription d)
     {
         var s = (ComputeShader)d.Shader;
-        var compiled = s.Program is { } program ? VulkanShaderIdentity.Program(program) : null;
+        VulkanShaderIdentity? compiled = null;
+        if (s.Program is { } program)
+        {
+            ReadOnlySpan<byte> bundledModule = program.Compute.Spirv.Span;
+            ReadOnlySpan<byte> effectiveModule = program.PreciseMath
+                ? SpirvPreciseMath.Declare(bundledModule.ToArray()) : bundledModule;
+            compiled = VulkanShaderIdentity.Program(program, effectiveModule);
+        }
         var stages = compiled?.Stages ?? [Stage("compute", s.Source!)];
         string layout = LayoutHash(d.ResourceLayouts);
         string pipeline = Hash(w =>

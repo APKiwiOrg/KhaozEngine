@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.D3D11;
 using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Render3D.Internal;
 using Vortice.D3DCompiler;
@@ -16,6 +17,32 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed partial class D3D11FxcValidationTests
 {
+    [Theory, MemberData(nameof(Render3D.CoverageGraphicsProgramTests.Programs), MemberType = typeof(Render3D.CoverageGraphicsProgramTests))]
+    public void BundledCoverageProgramLinksOnlyTheInputsItReads(string id, string variant)
+    {
+        var program = Render3DShaderBundle.Get(id, variant);
+        var vertex = EntrySignature(program.Vertex);
+        Assert.Equal("SV_VertexID", vertex.Groups["semantic"].Value, ignoreCase: true);
+        AssertHlslStageLinkage(program.Vertex, program.Fragment);
+        foreach (var binding in program.Bindings.Where(binding => binding.Kind == GpuResourceKind.StructuredBufferReadOnly
+            && (binding.Name != "CoveragePrevious" || id.EndsWith("-motion", StringComparison.Ordinal))))
+            AssertRawStorageView(program, binding);
+        if (KhaozEngineD3D11.IsPlatformSupported) VerifyCoverageFxcLinkage(program);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    [SupportedOSPlatform("windows")]
+    static void VerifyCoverageFxcLinkage(GpuShaderProgram program)
+    {
+        var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
+        using var vertex = Compiler.Reflect<ID3D11ShaderReflection>(compiled.VertexDxbc);
+        using var fragment = Compiler.Reflect<ID3D11ShaderReflection>(compiled.FragmentDxbc);
+        Assert.Equal("SV_VERTEXID", Binding(Assert.Single(vertex.InputParameters)).Item1);
+        var inputs = fragment.InputParameters.Select(parameter => (Binding(parameter), parameter.ComponentType)).ToArray();
+        Assert.NotEmpty(inputs);
+        Assert.Equal(vertex.OutputParameters.Take(inputs.Length).Select(parameter => (Binding(parameter), parameter.ComponentType)), inputs);
+    }
+
     public static TheoryData<string, string> LitProgramKeys
     {
         get
@@ -52,13 +79,16 @@ public sealed partial class D3D11FxcValidationTests
         var policy = D3D11ViewPolicy.ForBuffer(GpuBufferUsage.StructuredBufferReadOnly);
         Assert.True(policy.RawViews);
         Assert.True(policy.ShaderResource);
-        string hlsl = program.Vertex.Hlsl + "\n" + program.Fragment.Hlsl;
         foreach (var binding in program.Bindings.Where(binding => binding.Kind == GpuResourceKind.StructuredBufferReadOnly))
-        {
-            string name = System.Text.RegularExpressions.Regex.Escape(binding.Name);
-            Assert.Matches($@"ByteAddressBuffer\s+{name}(?:_\d+)?\s*:\s*register\(t{binding.HlslRegister}\);", hlsl);
-        }
-        Assert.DoesNotContain("StructuredBuffer<", hlsl, StringComparison.Ordinal);
+            AssertRawStorageView(program, binding);
+        Assert.DoesNotContain("StructuredBuffer<", program.Vertex.Hlsl + "\n" + program.Fragment.Hlsl, StringComparison.Ordinal);
+    }
+
+    static void AssertRawStorageView(GpuShaderProgram program, GpuShaderBinding binding)
+    {
+        string name = Regex.Escape(binding.Name);
+        Assert.Matches($@"ByteAddressBuffer\s+{name}(?:_\d+)?\s*:\s*register\(t{binding.HlslRegister}\);",
+            program.Vertex.Hlsl + "\n" + program.Fragment.Hlsl);
     }
 
     [Theory, MemberData(nameof(BundledFragmentDerivativeTests.GroundKeys), MemberType = typeof(BundledFragmentDerivativeTests))]

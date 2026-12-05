@@ -66,12 +66,17 @@ public sealed class ArchetypeHeightProcessTests
     {
         string assembly = typeof(ArchetypeHeightTools).Assembly.Location;
         string source = Path.GetDirectoryName(assembly)!;
-        foreach (string file in Directory.EnumerateFiles(source, "*.dll"))
+        // RID-specific managed assets, such as the Windows EventLog implementation, live under runtimes/<rid>/lib.
+        foreach (string file in Directory.EnumerateFiles(source, "*.dll", SearchOption.AllDirectories))
         {
             using var stream = File.OpenRead(file);
             using var image = new PEReader(stream);
-            if (image.HasMetadata)
-                File.Copy(file, Path.Combine(install, Path.GetFileName(file)));
+            if (!image.HasMetadata)
+                continue;
+
+            string destination = Path.Combine(install, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination);
         }
 
         string app = Path.GetFileNameWithoutExtension(assembly);

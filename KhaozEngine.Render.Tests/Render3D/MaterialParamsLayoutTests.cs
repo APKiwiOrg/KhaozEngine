@@ -14,6 +14,10 @@ public sealed class MaterialParamsLayoutTests
     static readonly GpuShaderBundle Bundle = GpuShaderBundle.FromAssembly(typeof(Render3DShaderBundle).Assembly);
     static readonly Dictionary<string, (int Set, int Binding)> Roster = new(StringComparer.Ordinal)
     {
+        ["coverage.model"] = (1, 12),
+        ["coverage.model-dissolve"] = (1, 12),
+        ["coverage.model-dissolve-motion"] = (1, 12),
+        ["coverage.model-motion"] = (1, 12),
         ["foliage.lit"] = (0, 22),
         ["foliage.lit-motion"] = (0, 22),
         ["foliage.prepared-lit"] = (0, 22),

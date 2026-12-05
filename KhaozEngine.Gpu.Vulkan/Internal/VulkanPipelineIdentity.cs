@@ -44,23 +44,24 @@ internal sealed record VulkanShaderIdentity(string Source, string Artifact, stri
         => CreateBundled([Bundled("vertex", program.Vertex.Spirv.Span, vertexArtifact),
                           Bundled("fragment", program.Fragment.Spirv.Span, program.Fragment.Spirv.Span)], flags);
 
-    internal static VulkanShaderIdentity Program(GpuComputeProgram program)
-        => ComputeProgram(program, $"{BundleFrontend},program={program.Id},variant={program.Variant}");
+    internal static VulkanShaderIdentity Program(GpuComputeProgram program, ReadOnlySpan<byte> artifact)
+        => CreateBundled([Bundled("compute", program.Compute.Spirv.Span, artifact)],
+            $"{BundleFrontend},program={program.Id},variant={program.Variant}" + (program.PreciseMath ? ",precise=1" : ""),
+            preciseCompute: program.PreciseMath);
 
-    internal static VulkanShaderIdentity CandidateProgram(GpuComputeProgram program) => ComputeProgram(program, BundleFrontend);
+    internal static VulkanShaderIdentity CandidateProgram(GpuComputeProgram program)
+        => CreateBundled([Bundled("compute", program.Compute.Spirv.Span, program.Compute.Spirv.Span)], BundleFrontend);
 
-    static VulkanShaderIdentity ComputeProgram(GpuComputeProgram program, string flags)
-    {
-        ReadOnlySpan<byte> spirv = program.Compute.Spirv.Span;
-        return CreateBundled([Bundled("compute", spirv, spirv)], flags);
-    }
-
-    static VulkanShaderIdentity CreateBundled(ImmutableArray<GpuPipelineStageIdentity> stages, string flags)
+    static VulkanShaderIdentity CreateBundled(ImmutableArray<GpuPipelineStageIdentity> stages, string flags,
+        bool preciseCompute = false)
     {
         RequireRetainable(GpuDiagnosticIdentityEncoding.Utf8.GetByteCount(flags));
+        ImmutableArray<GpuDiagnosticOption> options = preciseCompute
+            ? [new("frontend", BundleFrontend), new("spirv.compute.float32", "SignedZeroInfNanPreserve")]
+            : [new("frontend", BundleFrontend)];
         return new(GpuDiagnosticIdentityEncoding.Stages("source", stages).Sha256 ?? "",
             GpuDiagnosticIdentityEncoding.Stages("artifact", stages).Sha256 ?? "", flags, stages,
-            GpuDiagnosticIdentityEncoding.CodeGeneration(GpuBackendKind.VulkanNative, [new("frontend", BundleFrontend)]));
+            GpuDiagnosticIdentityEncoding.CodeGeneration(GpuBackendKind.VulkanNative, options));
     }
 
     static void RequireRetainable(int compilerFlagsBytes)

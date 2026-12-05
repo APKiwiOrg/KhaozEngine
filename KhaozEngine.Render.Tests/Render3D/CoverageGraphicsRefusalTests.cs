@@ -24,14 +24,14 @@ public sealed class CoverageGraphicsRefusalTests
         f.Begin(); f.Scene.AddLight(System.Numerics.Vector3.UnitY, Color.White, 10, 1, LightShadow.Dynamic);
         f.Record(); f.Submit();
         f.Scene.ForceTemporalForTests = owner == "motion";
-        f.Device.RefuseVertex = (vertex, fragment) => owner switch
+        f.Device.RefuseVertex = program => owner switch
         {
-            "model" => vertex == ShaderSources.CoverageModelVert,
-            "model-dissolve" => vertex == ShaderSources.CoverageModelVert && fragment == ShaderSources.SkinnedModelDissolveFrag,
-            "motion" => vertex == ShaderSources.CoverageModelMotionVert && fragment == ShaderSources.SkinnedModelDissolveMotionFrag,
-            "cascade" => vertex == ShaderSources.CoverageCascadeDissolveVert,
-            "outline" => vertex == ShaderSources.CoverageOutlineVert && fragment == ShaderSources.TargetOutlineVisibleMaskFrag,
-            "point" => vertex == ShaderSources.CoveragePointDissolveVert,
+            "model" => program.Id == "coverage.model",
+            "model-dissolve" => program.Id == "coverage.model-dissolve",
+            "motion" => program.Id == "coverage.model-dissolve-motion",
+            "cascade" => program.Id == "coverage.cascade-dissolve",
+            "outline" => program.Id == "coverage.outline-visible",
+            "point" => program.Id == "coverage.point-dissolve",
             _ => throw new InvalidOperationException(),
         };
         f.Begin(); f.Queue(outlines: true); f.Record(); f.Submit();
@@ -41,9 +41,9 @@ public sealed class CoverageGraphicsRefusalTests
         Assert.True(f.Device.Layouts.Last().Disposed);
         var partialShaders = f.Device.Resources.ShaderSets.Where(s => owner switch
         {
-            "outline" => s.VertexGlsl == ShaderSources.CoverageOutlineVert,
-            "point" => s.VertexGlsl == ShaderSources.CoveragePointVert,
-            _ => s.VertexGlsl == ShaderSources.CoverageModelVert || s.VertexGlsl == ShaderSources.CoverageCascadeVert,
+            "outline" => s.Program?.Id == "coverage.outline-full",
+            "point" => s.Program?.Id == "coverage.point",
+            _ => s.Program?.Id is "coverage.model" or "coverage.model-dissolve" or "coverage.cascade",
         }).ToArray();
         if (owner != "model") Assert.NotEmpty(partialShaders);
         Assert.All(partialShaders, s => Assert.True(s.Disposed));
@@ -70,8 +70,7 @@ public sealed class CoverageGraphicsRefusalTests
         using var f = new CoveragePublicationFixture();
         f.Begin(); f.Queue(); f.Record(); f.Submit();
         Assert.NotEmpty(f.Evidence);
-        f.Device.RefuseVertex = (vertex, fragment) =>
-            vertex == ShaderSources.CoverageModelMotionVert && fragment == ShaderSources.SkinnedModelDissolveMotionFrag;
+        f.Device.RefuseVertex = program => program.Id == "coverage.model-dissolve-motion";
         // This output change reaches the renderer before frame preparation's refusal handler can run.
         f.Scene.ForceTemporalForTests = true;
         f.Begin(); f.Queue(); f.Record(); f.Submit();

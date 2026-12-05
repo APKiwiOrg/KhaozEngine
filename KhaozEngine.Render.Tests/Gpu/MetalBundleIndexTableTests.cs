@@ -101,15 +101,17 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(stage, refusal.Stage);
         }
 
-        [Fact]
-        public void The_bundled_kernel_uses_compute_only_indices_and_all_three_group_axes()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void The_bundled_kernel_preserves_indices_group_axes_and_observed_compile_policy(bool fastMathEnabled)
         {
             var liveness = new FakeMetalDeviceLiveness();
             GpuComputeProgram program = ComputeProgram();
             MetalMslProgram msl = MetalBundledProgram.Msl(program);
             Assert.Equal(new MetalMslStage(MetalShaderStage.Compute, "wideKernel", program.Compute.Msl), Assert.Single(msl.Stages));
 
-            MetalComputeShader kernel = ComputeShader(liveness, program, msl);
+            MetalComputeShader kernel = ComputeShader(liveness, program, msl, fastMathEnabled);
             var description = new GpuComputePipelineDescription(kernel, ComputeLayouts(liveness, wrongSlot: false));
             (MetalComputeShader shader, MetalResourceLayout[] layouts) = MetalComputePipeline.Check(liveness, description);
             var pipeline = new MetalComputePipeline(liveness, shader, layouts, default);
@@ -141,6 +143,9 @@ namespace KhaozEngine.Tests.Gpu
                 "khaozengine.bundle-msl/1", GpuDiagnosticStatus.Available, null), stage.SourceSha256);
             Assert.Equal(GpuDiagnosticStatus.Unsupported, stage.ShaderArtifactSha256.Status);
             Assert.Contains("program=hand-built,variant=wide", identity.CompilerFlags);
+            Assert.Contains(fastMathEnabled ? ";fastMath=1;" : ";fastMath=0;", identity.CompilerFlags);
+            var ordinary = new MetalComputePipeline(liveness, ComputeShader(liveness, program, msl), layouts, default);
+            Assert.Equal(fastMathEnabled, identity.CodeGenerationSha256 == ordinary.ConstructionIdentity.CodeGenerationSha256);
         }
 
         [Theory]
@@ -212,8 +217,10 @@ namespace KhaozEngine.Tests.Gpu
                     new GpuShaderBinding("Sampler", 1, 2, GpuResourceKind.Sampler, 0, 0),
                 ], 8, 4, 2);
 
-        static MetalComputeShader ComputeShader(FakeMetalDeviceLiveness liveness, GpuComputeProgram program, MetalMslProgram msl)
-            => MetalBundledProgram.ComputeShader(liveness, new MetalCompiledStage(MetalShaderStage.Compute, default, default),
+        static MetalComputeShader ComputeShader(FakeMetalDeviceLiveness liveness, GpuComputeProgram program,
+            MetalMslProgram msl, bool fastMathEnabled = true)
+            => MetalBundledProgram.ComputeShader(liveness,
+                new MetalCompiledStage(MetalShaderStage.Compute, default, default) { NativeFastMathEnabled = fastMathEnabled },
                 msl.Table, program, effective: null);
 
         static IGpuResourceLayout[] ComputeLayouts(FakeMetalDeviceLiveness liveness, bool wrongSlot)

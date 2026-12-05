@@ -22,6 +22,7 @@ internal readonly struct AdmittedColliderLeaf(in InstalledColliderLeaf source, P
     internal ReadOnlySpan<int> AuthoredFeatureIds => _authoredFeatureIds;
     internal int[] OwnedFeatureIds => _authoredFeatureIds;
     internal RepresentedSupportFormCache? SupportFormCache { get; init; }
+    internal RepresentedContactMesh? ContactMesh { get; init; }
     internal ulong PlacementVersion { get; init; }
     internal RepresentedSupportForm? SupportForm => SupportFormCache?.Get(this);
     internal CapsuleFeaturePolyhedron? CachedSolid => SupportFormCache?.ReadSolid(PlacementVersion);

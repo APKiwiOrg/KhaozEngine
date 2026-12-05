@@ -10,6 +10,7 @@ internal sealed record MetalShaderEvidence(MetalShaderStage Stage, string EntryP
     internal const string BundleEncoding = "khaozengine.bundle-msl/1";
 
     internal GpuEffectiveDiagnosticConfiguration? Effective { get; init; }
+    internal string CompileIdentity { get; init; } = MslCompilePin.Identity;
 
     /// <summary>The encoding <see cref="SourceSha256"/> was taken over.</summary>
     internal string SourceEncoding { get; init; } = GlslEncoding;
@@ -24,19 +25,19 @@ internal sealed record MetalShaderEvidence(MetalShaderStage Stage, string EntryP
 
     internal static MetalShaderEvidence Bundled(MetalMslStage stage, GpuShaderProgram program,
         GpuEffectiveDiagnosticConfiguration? effective, GpuShaderCompileOptions options)
-        => Bundled(stage, program.Id, program.Variant, effective, options);
+        => Bundled(stage, program.Id, program.Variant, effective, MslCompilePin.IdentityFor(stage.Stage, options));
 
     internal static MetalShaderEvidence Bundled(MetalMslStage stage, GpuComputeProgram program,
-        GpuEffectiveDiagnosticConfiguration? effective)
-        => Bundled(stage, program.Id, program.Variant, effective, default);
+        GpuEffectiveDiagnosticConfiguration? effective, bool fastMathEnabled)
+        => Bundled(stage, program.Id, program.Variant, effective, MslCompilePin.IdentityFor(fastMathEnabled));
 
     static MetalShaderEvidence Bundled(MetalMslStage stage, string id, string variant,
-        GpuEffectiveDiagnosticConfiguration? effective, GpuShaderCompileOptions options)
+        GpuEffectiveDiagnosticConfiguration? effective, string compileIdentity)
     {
-        string configuration = MslCompilePin.IdentityFor(stage.Stage, options)
+        string configuration = compileIdentity
             + ";khaozengine.shader-bundle/1,program=" + id + ",variant=" + variant + Observation(effective);
         return new(stage.Stage, stage.EntryPointName, GpuDiagnosticIdentityEncoding.Text(stage.Msl, BundleEncoding).Sha256 ?? "",
-            stage.Msl, configuration) { Effective = effective, SourceEncoding = BundleEncoding };
+            stage.Msl, configuration) { Effective = effective, SourceEncoding = BundleEncoding, CompileIdentity = compileIdentity };
     }
 
     static string Observation(GpuEffectiveDiagnosticConfiguration? effective)

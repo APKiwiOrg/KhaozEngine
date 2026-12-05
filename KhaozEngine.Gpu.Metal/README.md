@@ -16,7 +16,7 @@ Recorded uniform uploads snapshot the input and apply byte ranges in list order.
 replay once the segment's completion prefix and any overlapping CPU map have cleared.
 A pending fence stays pending while healthy device teardown drains. It becomes terminal on loss or when
 disposal completes.
-The candidate loads bundled graphics and compute programs through the shared native ABI. It compiles and caches
+The candidate loads graphics and compute programs from Slang v3 bundles through the shared native ABI. It compiles and caches
 successful MSL stages by source, entry name, stage and Apple compile options. Bundled indices drive each
 stage's buffer, texture and sampler batches. Metal pipeline reflection identifies the stages that use
 each binding, and pipeline creation refuses a layout that omits a required stage or a bundle that omits an active
@@ -724,9 +724,9 @@ the emission gave it. `CreateComputeShaderFromSpirv` is the single-stage sibling
 size read out of the module, because MSL does not carry it and `dispatchThreadgroups` needs those exact numbers.
 
 `CreateShaders(GpuShaderProgram)` and `CreateComputeShader(GpuComputeProgram)` compile the bundle's MSL at
-runtime with `MslCompilePin` options and resolve each function by its Slang entry point. Bundled compute uses
-default math. At dispatch Metal takes validated threads per workgroup from the bundle and the number of
-workgroups along each axis from the caller. The bundle also supplies buffer, texture and sampler
+runtime with `MslCompilePin` options and resolve each function by its Slang entry point. The compute program's
+`PreciseMath` flag disables Metal fast math for that stage. At dispatch Metal takes validated threads per
+workgroup from the bundle and the number of workgroups along each axis from the caller. The bundle also supplies buffer, texture and sampler
 indices in independent argument tables. Buffer indices above 15 are reserved from bundled resources to leave
 room for vertex streams, which count down from 30. [Shader loading](../docs/SHADERS.md#loading-a-program)
 covers validation and refusals.

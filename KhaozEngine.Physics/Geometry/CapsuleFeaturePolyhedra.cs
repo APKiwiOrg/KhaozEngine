@@ -59,9 +59,9 @@ internal sealed class CapsuleFeaturePolyhedron
         _transform.Edge(LocalVertices[a], LocalVertices[b], exactZeroProducts);
     internal FeaturePoint FootprintVertex(int vertex) => _transform.Point(LocalVertices[vertex], exactZeroProducts: true);
 
-    /// <summary>Admits the leaf. With <paramref name="scratch"/> every working collection and the normals come from
-    /// it, and the edge and vertex incidence arrays are not published. The decision is the same either way.</summary>
-    internal CapsuleFeatureStatus Validate(CapsuleFeatureCaptureScratch? scratch = null, bool topologyOnly = false)
+    /// <summary>Admits the leaf and optionally publishes edges in reusable scratch for contact evidence.</summary>
+    internal CapsuleFeatureStatus Validate(CapsuleFeatureCaptureScratch? scratch = null, bool topologyOnly = false,
+        bool publishEdges = false)
     {
         if (Vertices.Length < 4 || Faces.Length < 4 || LocalVertices.Length != Vertices.Length)
             return CapsuleFeatureStatus.Unsupported;
@@ -148,14 +148,16 @@ internal sealed class CapsuleFeaturePolyhedron
         for (int i = 0; i < Faces.Length; i++) all.Add(i);
         if (!Connected(all, edges, -1, reached, queue)) return CapsuleFeatureStatus.Ambiguous;
         Normals = normals;
-        if (incidence is null) return CapsuleFeatureStatus.Complete;
+        if (incidence is null && !publishEdges) return CapsuleFeatureStatus.Complete;
         if (!AuthoredFaces.IsEmpty)
             edges.Sort(static (a, b) =>
             {
                 int first = Math.Min(a.A, a.B).CompareTo(Math.Min(b.A, b.B));
                 return first != 0 ? first : Math.Max(a.A, a.B).CompareTo(Math.Max(b.A, b.B));
             });
-        Edges = edges.ToArray();
+        Edges = scratch?.EdgeRows(edges.Count) ?? new CapsuleFeaturePolyhedronEdge[edges.Count];
+        edges.CopyTo(Edges);
+        if (incidence is null) return CapsuleFeatureStatus.Complete;
         VertexFaces = new int[Vertices.Length][];
         for (int i = 0; i < incidence.Length; i++) VertexFaces[i] = incidence[i].ToArray();
         return CapsuleFeatureStatus.Complete;

@@ -1,0 +1,6 @@
+{
+  "programs": [
+    { "id": "compute-precision.default", "source": "arithmetic.slang", "compute": "computeMain" },
+    { "id": "compute-precision.precise", "source": "arithmetic.slang", "compute": "computeMain", "computePreciseMath": true }
+  ]
+}

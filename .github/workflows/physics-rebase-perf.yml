@@ -9,24 +9,31 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   rebase-performance:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 18
     steps:
       # Checkout takes no explicit ref. The run measures the commit its event selected, so a dispatch measures the ref it was started on
       # and a schedule measures main, and the summary always describes the run's own commit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
 
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           dotnet-version: '10.0.x'
+      - uses: ./.github/actions/physics-test-stage
 
       - name: Build the isolated timing project
         run: |
           mkdir -p local-feed
           dotnet build tools/Physics.Rebase.Perf.Tests/Physics.Rebase.Perf.Tests.csproj -c Release
+      - name: 'Test: native physics canary'
+        run: sh scripts/test-native-physics-stage.sh
 
       - name: Measure five interleaved samples and report the median ratio
         # The fact writes GITHUB_STEP_SUMMARY before asserting its 3x bound. A regression fails this job.

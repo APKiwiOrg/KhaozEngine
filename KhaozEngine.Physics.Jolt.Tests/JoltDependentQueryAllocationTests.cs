@@ -14,6 +14,104 @@ public sealed class AllocSensitiveCollection;
 public sealed class JoltDependentQueryAllocationTests
 {
     [NativeTheory]
+    [Trait("Issue", "2031")]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void WarmContactEvidenceDoesNotAllocate(bool mesh, bool moving)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        PhysicsShape floor = mesh
+            ? new TriangleMeshShape([new(-2, 0, -2), new(0, 0, 2), new(2, 0, -2)], [0, 2, 1])
+            : new BoxShape(new(1, 0.5f, 1));
+        int body;
+        DynamicBodyHandle kinematic = default;
+        if (moving)
+        {
+            kinematic = world.AddDynamic(floor, Pose.Identity, new DynamicBodyDescription(0) { LinearVelocity = Vector3.UnitY });
+            body = kinematic.Value;
+        }
+        else body = world.AddStatic(floor, Pose.At(mesh ? Vector3.Zero : new(0, -0.5f, 0))).Value;
+        QueryFilter filter = moving ? QueryFilter.DynamicsOnly : QueryFilter.StaticsOnly;
+        var probe = new CapsuleShape(0.25f, 0.5f);
+        var pose = Pose.At(new(0, 0.5078125f, 0));
+        var contacts = new CapsuleContact[8];
+        CapsuleContactResult result = default;
+
+        ReadContacts();
+        AssertContact(0);
+        float height = 0;
+        if (moving)
+        {
+            world.Step(0.0625f);
+            height = world.GetDynamicPose(kinematic).Position.Y;
+            Assert.True(height > 0);
+        }
+        using (world.AcquireQueryReadLease())
+            AllocationMeasurement.NoPerCallAllocation(nameof(WarmContactEvidenceDoesNotAllocate), ReadContacts);
+        AssertContact(height);
+
+        void ReadContacts() =>
+            result = world.QueryCapsuleContacts(probe, pose, 0.01f, contacts, filter);
+
+        void AssertContact(float height)
+        {
+            Assert.True(result.Complete);
+            var contact = Assert.Single(contacts[..result.Written], contact => contact.BodyHandle == body);
+            float separation = pose.Position.Y - probe.Length * 0.5f - probe.Radius - height;
+            Assert.InRange(MathF.Abs(separation - contact.Separation), 0, result.CertifiedErrorMetres);
+        }
+    }
+
+    [NativeTheory]
+    [Trait("Issue", "2031")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WarmRefusedMovingMeshContactsDoNotAllocate(bool placementLimited)
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        float halfWidth = placementLimited ? 2 : 128;
+        float startX = placementLimited ? 2046.375f : 0;
+        var mesh = new TriangleMeshShape(
+            [new(-halfWidth, 0, -halfWidth), new(0, 0, halfWidth), new(halfWidth, 0, -halfWidth)], [0, 2, 1]);
+        var body = world.AddDynamic(mesh, Pose.At(new(startX, 0, 0)),
+            new DynamicBodyDescription(0) { LinearVelocity = new(-4, 0, 0) });
+        var probe = new CapsuleShape(0.25f, 0.5f);
+        var pose = Pose.At(new(startX, 0.5078125f, 0));
+        var sentinel = new CapsuleContact(Vector3.UnitZ, 7, false, 99, 1, 2);
+        CapsuleContact[] contacts = [sentinel];
+        CapsuleContactResult result = default;
+
+        ReadContacts();
+        AssertRefused();
+        world.Step(0.0625f);
+        Assert.True(world.GetDynamicPose(body).Position.X < startX);
+        using (world.AcquireQueryReadLease())
+            AllocationMeasurement.NoPerCallAllocation(nameof(WarmRefusedMovingMeshContactsDoNotAllocate), ReadContacts);
+        AssertRefused();
+
+        if (placementLimited)
+        {
+            world.Step(0.0625f);
+            ReadContacts();
+            Assert.True(result.Complete);
+            Assert.Equal(1, result.Written);
+            Assert.Equal(body.Value, contacts[0].BodyHandle);
+        }
+
+        void ReadContacts() =>
+            result = world.QueryCapsuleContacts(probe, pose, 0.01f, contacts, QueryFilter.DynamicsOnly);
+
+        void AssertRefused()
+        {
+            Assert.False(result.Complete);
+            Assert.Equal(0, result.Written);
+            Assert.Equal(0, result.RequiredCapacity);
+            Assert.Equal(sentinel, contacts[0]);
+        }
+    }
+
+    [NativeTheory]
     [InlineData(false)]
     [InlineData(true)]
     public void WarmPublicationAndDependentQueriesDoNotAllocate(bool movingBody)
@@ -49,7 +147,7 @@ public sealed class JoltDependentQueryAllocationTests
             using var borrowed = leases.AcquireTransientQueryLease();
             hitRay = world.Raycast(Vector3.UnitY, -Vector3.UnitY, 2, out ray, QueryFilter.StaticsOnly);
             hitSweep = world.SweepCapsule(probe, Pose.At(Vector3.UnitY), -Vector3.UnitY, 2, out sweep, QueryFilter.StaticsOnly);
-            footprint = new PhysicsFootprintRead(null, borrowed).QueryFootprint(world, request, members, joins);
+            footprint = new PhysicsFootprintRead(null, borrowed).QueryFootprint(world, request, members, joins).Result;
         }
 
         void AssertComplete()

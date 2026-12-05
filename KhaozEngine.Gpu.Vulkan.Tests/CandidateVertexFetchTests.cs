@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
@@ -15,7 +17,8 @@ public sealed partial class CandidateTests
     {
         using var device = Open();
         var factory = device.Factory;
-        using var shaders = factory.CreateShaders(GeometryProgram(integer ? "integer" : ""));
+        var geometry = GeometryProgram();
+        using var shaders = factory.CreateShaders(integer ? IntegerGeometryProgram(geometry) : geometry);
         var desc = GeometryPipelineDescription(shaders);
         if (!integer)
             desc.VertexLayouts = desc.VertexLayouts[..1];
@@ -28,6 +31,14 @@ public sealed partial class CandidateTests
 
         using var control = CreateGeometryPipeline(factory);
         AssertValidated(device);
+    }
+
+    static GpuShaderProgram IntegerGeometryProgram(GpuShaderProgram geometry)
+    {
+        // Preserve the native pipeline refusal for a vertex input the bundle builder rejects.
+        var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "draw-geometry-integer.vert.spv"));
+        var vertex = new GpuShaderStageCode(geometry.Vertex.EntryPoint, bytes, "", "");
+        return new GpuShaderProgram(geometry.Id, "integer", geometry.VertexPreciseMath, vertex, geometry.Fragment, geometry.Bindings);
     }
 
     [NativeTheory]

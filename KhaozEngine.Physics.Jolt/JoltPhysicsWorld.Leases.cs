@@ -146,7 +146,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsTransientQueryLeaseSource
             if (acquisition == Acquisition) Dispose();
         }
 
-        SupportFootprintResult IPhysicsBorrowedQueryLeaseState.QueryFootprint(in PhysicsBorrowedQueryLease lease,
+        PhysicsFootprintEvidence IPhysicsBorrowedQueryLeaseState.QueryFootprint(in PhysicsBorrowedQueryLease lease,
             long acquisition, IPhysicsSupportFootprint receiver, in SupportFootprintRequest request,
             Span<SupportFootprintMember> members, Span<ulong> joins, QueryFilter filter)
         {
@@ -154,17 +154,18 @@ public sealed partial class JoltPhysicsWorld : IPhysicsTransientQueryLeaseSource
             if (!ReferenceEquals(receiver, Owner))
                 throw new ArgumentException("The borrower was not issued by this footprint receiver.", nameof(receiver));
             var result = Owner.QuerySupportFootprint(this, request, members, joins, filter);
-            return result.Status == CapsuleFeatureStatus.Complete ? result.BindLease(null, lease) : result;
+            return result.Status == CapsuleFeatureStatus.Complete ? new(result.BindLease(null), lease) : new(result);
         }
 
         void IPhysicsBorrowedQueryLeaseState.AssertFootprintCurrent(in PhysicsBorrowedQueryLease lease,
-            long acquisition, IPhysicsSupportFootprint receiver, in SupportFootprintResult result)
+            long acquisition, IPhysicsSupportFootprint receiver, in PhysicsFootprintEvidence evidence)
         {
             AssertAcquisition(acquisition);
+            var result = evidence.Result;
             if (!ReferenceEquals(receiver, Owner))
                 throw new PhysicsEvidenceCurrentnessException(PhysicsEvidenceCurrentnessFailure.WrongReceiver,
                     result.Origin, result.GeometryGeneration);
-            if (!result.BorrowedLease.IsSame(lease))
+            if (!evidence.BorrowedLease.IsSame(lease))
                 throw new PhysicsEvidenceCurrentnessException(PhysicsEvidenceCurrentnessFailure.WrongLease,
                     result.Origin, result.GeometryGeneration);
             Owner.AssertFootprintCurrent(result.BindLease(this), this);

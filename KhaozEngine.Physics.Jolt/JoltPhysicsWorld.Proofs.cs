@@ -72,7 +72,12 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
             throw new PhysicsContactCapabilityException(filter.Layers);
         if (!ProofFilter(filter)) throw new ArgumentOutOfRangeException(nameof(filter));
         var input = _proofEvidence.ReadLive(Selection(view, filter));
-        return JoltContactEvidence.Query(input, capsule, pose, maxSeparationMetres, destination);
+        var workspace = _contactWorkspaces.Rent();
+        try
+        {
+            return JoltContactEvidence.Query(input, capsule, pose, maxSeparationMetres, destination, workspace);
+        }
+        finally { _contactWorkspaces.Return(workspace); }
     }
 
     public CapsuleFeatureResult QueryCapsuleFeature(IPhysicsQueryLease lease, StaticHandle target,

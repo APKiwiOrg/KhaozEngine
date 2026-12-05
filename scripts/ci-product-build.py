@@ -18,6 +18,19 @@ OVERLAYS = {
     'sql-server': ('server',),
     'water-kernel': ('tile-world-physics', 'tile-world-physics-floating-point'),
 }
+PHYSICS_BACKENDS = {f'KhaozEngine.Physics.{name}/KhaozEngine.Physics.{name}.csproj' for name in ('Bepu', 'Jolt')}
+PHYSICS_CANARY = 'KhaozEngine.Physics.Jolt.Tests/KhaozEngine.Physics.Jolt.Tests.csproj'
+PHYSICS_AREAS = ('core', 'checkpoint', 'dynamics', 'shapes', 'world')
+PHYSICS_RUNTIME_GLOBS = {
+    'native/src/abi/**', 'native/src/physics/**', 'native/include/khaoz/khaoz_native.h',
+    *(f'native/include/khaoz/khaoz_{area}.h' for area in PHYSICS_AREAS),
+    *(f'native/exports/{area}.txt' for area in PHYSICS_AREAS),
+    *(f'native/managed/KhaozNative.{area.title()}.g.cs' for area in PHYSICS_AREAS),
+}
+
+
+def uses_physics(graph, roots):
+    return any(graph[root] & PHYSICS_BACKENDS for root in roots)
 
 
 def closure(graph, projects):
@@ -106,6 +119,8 @@ def audit_rules(manifest, graph, full):
         if entry['role'] == 'tooling':
             continue
         expected = {f'{posixpath.dirname(path)}/**' for path in closure(graph, entry['roots'])}
+        if entry['role'] in ('test', 'overlay') and 'native/**' not in expected and uses_physics(graph, entry['roots']):
+            expected |= PHYSICS_RUNTIME_GLOBS
         if rows[segment] != expected:
             raise ValueError(f'{segment} scope differs from its references: '
                              f'add {sorted(expected - rows[segment])}, remove {sorted(rows[segment] - expected)}')
@@ -205,6 +220,11 @@ def main():
                         for root in manifest[name]['roots']})
         build = sorted(canonical | outside if full else {root for name in selected for root in manifest[name]['roots']})
         overlays = sorted(set(selected) & OVERLAYS.keys())
+        physics_rids = []
+        if uses_physics(graph, set(tests) | {root for name in overlays for root in manifest[name]['roots']}):
+            physics_rids.append('linux-x64')
+        if 'water-kernel' in overlays:
+            physics_rids.append('osx-arm64')
         candidate, = manifest['compile-vulkan-candidate-tests']['roots']
         render_roots = set(manifest['render']['roots'])
         native_selected = bool((native_projects - render_roots).intersection(build) or candidate in build)
@@ -215,14 +235,17 @@ def main():
         ))
         if args.include_candidate_gate and candidate_gate:
             build = sorted(set(build) | {candidate} | render_roots)
+        if args.include_candidate_gate and physics_rids:
+            build = sorted(set(build) | {PHYSICS_CANARY})
         if args.solutions:
             args.solutions.mkdir(parents=True, exist_ok=True)
             write_solution(args.solutions / 'product.slnx', build)
             write_solution(args.solutions / 'tests.slnx', tests)
-            write_solution(args.solutions / 'water.slnx', manifest['water-kernel']['roots'])
+            write_solution(args.solutions / 'water.slnx', [*manifest['water-kernel']['roots'], PHYSICS_CANARY])
         print(json.dumps({'build_roots': build, 'test_roots': tests,
                           'outside_roots': sorted(outside.intersection(build)), 'overlays': overlays,
-                          'valid_rules': valid_rules, 'native': native_build, 'candidate': candidate_gate}))
+                          'valid_rules': valid_rules, 'native': native_build, 'candidate': candidate_gate,
+                          'physics_rids': physics_rids}))
     except (KeyError, OSError, TypeError, ValueError, ET.ParseError) as error:
         parser.error(str(error))
 

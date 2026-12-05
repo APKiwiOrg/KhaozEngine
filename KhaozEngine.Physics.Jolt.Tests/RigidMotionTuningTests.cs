@@ -11,7 +11,7 @@ public sealed class RigidMotionTuningTests
 {
     private static readonly BoxShape Box = new(new Vector3(0.5f));
 
-    [NativeFact]
+    [NativeFact, Trait("NativePhysicsStageCanary", "true")]
     public void InitialVelocitySurvivesTheFirstStepWithoutForces()
     {
         using JoltPhysicsWorld world = JoltPhysicsWorld.Create(JoltWorldOptions.Default with { Gravity = Vector3.Zero });

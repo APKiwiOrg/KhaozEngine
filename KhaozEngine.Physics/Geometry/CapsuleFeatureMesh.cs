@@ -8,12 +8,12 @@ namespace KhaozEngine.Physics.Geometry;
 internal readonly record struct CapsuleFeatureMeshEdge(int A, int B, int FirstFace, int SecondFace,
     CapsuleFeatureKind Kind);
 
-/// <summary>One uncached unit-scale installed mesh, with complete exact source incidence. Raw
-/// triangle IDs survive coplanar seams. Signed zero is canonicalized, but no other vertices weld.</summary>
+/// <summary>A unit-scale mesh with exact source incidence and reusable placement storage.</summary>
 internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[] vertices, int[][] faces,
     InstalledPoseOperator transform, int leafId = 0, ReadOnlyMemory<int> authoredFaces = default,
     AuthoredMeshInventory? inventory = null, bool usesSourceTriangles = false)
 {
+    InstalledPoseOperator _transform = transform;
     int[] _vertexAddresses = [];
     List<int> _edgeAddresses = [];
 
@@ -39,7 +39,7 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
     internal CapsuleFeatureMeshEdge[] Edges { get; private set; } = [];
     internal int[][] VertexFaces { get; private set; } = [];
     internal CapsuleFeatureKind[] VertexKinds { get; private set; } = [];
-    internal FeaturePoint EdgeDirection(int a, int b) => transform.Edge(LocalVertices[a], LocalVertices[b]);
+    internal FeaturePoint EdgeDirection(int a, int b) => _transform.Edge(LocalVertices[a], LocalVertices[b]);
 
     int AgreeAddress(int current, int source) => inventory is null ? Math.Min(current, source) :
         current == int.MaxValue || current == source ? source : -1;
@@ -48,14 +48,31 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
         out GeometrySign lowSide, out GeometrySign highSide)
     {
         int[] face = Faces[id];
-        return InstalledMeshSides.Agree(transform, LocalVertices[face[0]], LocalVertices[face[1]],
+        return InstalledMeshSides.Agree(_transform, LocalVertices[face[0]], LocalVertices[face[1]],
             LocalVertices[face[2]], Vertices[face[0]], Normals[id], lower, upper, out lowSide, out highSide);
     }
 
     internal bool AgreeCandidateSides(int id, FeaturePoint lower, FeaturePoint upper) =>
-        transform.IsExactlyRigid || AgreeSides(id, lower, upper, out _, out _);
+        _transform.IsExactlyRigid || AgreeSides(id, lower, upper, out _, out _);
 
-    internal CapsuleFeatureStatus Validate()
+    /// <summary>Rechecks placement-dependent predicates using the admitted source topology.</summary>
+    internal CapsuleFeatureStatus RefreshPlacement(in InstalledPoseOperator map)
+    {
+        var status = CapsuleFeatureTopology.TransformVertices(LocalVertices, map, Vertices);
+        if (status != CapsuleFeatureStatus.Complete) return status;
+        _transform = map;
+        for (int id = 0; id < Faces.Length; id++)
+            if (!TrySetNormal(id)) return CapsuleFeatureStatus.Unresolved;
+        foreach (var edge in Edges)
+        {
+            if (edge.Kind != CapsuleFeatureKind.FaceInterior) continue;
+            status = ValidateCoplanarPair(edge);
+            if (status != CapsuleFeatureStatus.Complete) return status;
+        }
+        return CapsuleFeatureStatus.Complete;
+    }
+
+    internal CapsuleFeatureStatus Validate(bool topologyOnly)
     {
         var duplicates = new HashSet<(int, int, int)>();
         var edgeIds = new Dictionary<(int, int), int>();
@@ -75,12 +92,7 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
             int[] sorted = (int[])face.Clone();
             Array.Sort(sorted);
             if (!duplicates.Add((sorted[0], sorted[1], sorted[2]))) return CapsuleFeatureStatus.Ambiguous;
-            FeaturePoint ab = EdgeDirection(face[0], face[1]);
-            FeaturePoint ac = EdgeDirection(face[0], face[2]);
-            // Bepu 2.4 Triangle.RayTest defines the front as Cross(ac, ab).
-            Normals[id] = FeaturePoint.Cross(ac, ab);
-            if (FeaturePoint.Dot(Normals[id], Normals[id]).Sign != GeometrySign.Positive)
-                return CapsuleFeatureStatus.Unresolved;
+            if (!topologyOnly && !TrySetNormal(id)) return CapsuleFeatureStatus.Unresolved;
             faceEdges[id] = new int[3];
             for (int j = 0; j < 3; j++)
             {
@@ -123,11 +135,11 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
             CapsuleFeatureKind kind;
             if (side == GeometrySign.Zero)
             {
-                // Opposite edge directions plus matching plane normals prove a disjoint-interior
-                // finite union across this edge. Same-side coplanar folds cannot become patches.
-                GeometrySign agreement = FeaturePoint.Dot(Normals[edge.FirstFace], Normals[edge.SecondFace]).Sign;
-                if (agreement == GeometrySign.Unresolved) return CapsuleFeatureStatus.Unresolved;
-                if (agreement != GeometrySign.Positive) return CapsuleFeatureStatus.Ambiguous;
+                if (!topologyOnly)
+                {
+                    var status = ValidateCoplanarPair(edge);
+                    if (status != CapsuleFeatureStatus.Complete) return status;
+                }
                 kind = CapsuleFeatureKind.FaceInterior;
             }
             else kind = side == GeometrySign.Positive ? CapsuleFeatureKind.ConvexCrease : CapsuleFeatureKind.ConcaveCrease;
@@ -156,6 +168,25 @@ internal sealed class CapsuleFeatureMesh(Vector3[] localVertices, FeaturePoint[]
         }
         return CapsuleFeatureStatus.Complete;
     }
+
+    private bool TrySetNormal(int id)
+    {
+        int[] face = Faces[id];
+        FeaturePoint ab = EdgeDirection(face[0], face[1]);
+        FeaturePoint ac = EdgeDirection(face[0], face[2]);
+        // Bepu 2.4 Triangle.RayTest defines the front as Cross(ac, ab).
+        Normals[id] = FeaturePoint.Cross(ac, ab);
+        return FeaturePoint.Dot(Normals[id], Normals[id]).Sign == GeometrySign.Positive;
+    }
+
+    // A shared edge forms one patch only when the coplanar faces agree on the front.
+    private CapsuleFeatureStatus ValidateCoplanarPair(CapsuleFeatureMeshEdge edge) =>
+        FeaturePoint.Dot(Normals[edge.FirstFace], Normals[edge.SecondFace]).Sign switch
+        {
+            GeometrySign.Positive => CapsuleFeatureStatus.Complete,
+            GeometrySign.Unresolved => CapsuleFeatureStatus.Unresolved,
+            _ => CapsuleFeatureStatus.Ambiguous,
+        };
 
     CapsuleFeatureStatus ProveFlatCycle(int vertex)
     {

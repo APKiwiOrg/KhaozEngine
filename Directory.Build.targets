@@ -36,8 +36,8 @@
     <DeterministicSourcePaths Condition="'$(DeterministicSourcePaths)' == ''">true</DeterministicSourcePaths>
   </PropertyGroup>
 
-  <!-- Project-reference test builds use the managed image comparator until native assets are staged. -->
-  <PropertyGroup Condition="'$(IsTestProject)' == 'true' and '$(RunSettingsFilePath)' == '' and '$(KE_RUNTIME_IMAGE_CODEC)' == '' and '$(KhaozNativeLibPath)' == '' and '$(KE_NATIVE_TESTS)' != '1'">
+  <!-- Physics-only staging can lack image exports, so ordinary tests keep the managed comparator. -->
+  <PropertyGroup Condition="'$(IsTestProject)' == 'true' and '$(RunSettingsFilePath)' == '' and '$(KE_RUNTIME_IMAGE_CODEC)' == '' and ('$(KhaozNativeLibPath)' == '' or '$(KhaozNativeLibraryOnly)' == 'true') and '$(KE_NATIVE_TESTS)' != '1'">
     <RunSettingsFilePath>$(MSBuildThisFileDirectory)test-shared/ManagedImageCodec.runsettings</RunSettingsFilePath>
   </PropertyGroup>
 

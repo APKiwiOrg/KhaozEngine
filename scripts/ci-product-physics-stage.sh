@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+destination=${1:?retained stage directory is required}
+plan=$(cat)
+if [[ $(jq -r '.native or (.physics_rids | length == 0)' <<< "$plan") == true ]]; then
+  printf '%s\n' "$plan"
+  exit 0
+fi
+
+resolve() {
+  if [[ -n ${KE_NATIVE_STAGE_RESOLVER:-} ]]; then
+    "$KE_NATIVE_STAGE_RESOLVER" "$@"
+  else
+    python3 -B scripts/resolve-native-stage.py "$@"
+  fi
+}
+
+rids=$(jq -r '.physics_rids[]' <<< "$plan")
+mkdir -p "$destination"
+while IFS= read -r rid; do
+  if library=$(resolve --host --rid "$rid"); then
+    cp -R "$library/../.." "$destination/$rid"
+  else
+    status=$?
+    if [[ $status != 22 ]]; then
+      exit "$status"
+    fi
+    jq '.native = true' <<< "$plan"
+    exit 0
+  fi
+done <<< "$rids"
+printf '%s\n' "$plan"

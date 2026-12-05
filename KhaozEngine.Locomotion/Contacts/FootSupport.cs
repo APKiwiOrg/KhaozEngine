@@ -143,17 +143,17 @@ internal static class FootSupport
             try
             {
                 // A zero slope cosine or an unbounded column has no finite admission volume.
-                SupportFootprintResult result = default;
+                PhysicsFootprintEvidence evidence = default;
                 refused = !SupportFootprintBounds.TryCreate(request, out _);
                 if (!refused)
-                    result = Certify(features, lease, request, query, scope, scratch, ref selection, out refused);
+                    evidence = Certify(features, lease, request, query, scope, scratch, ref selection, out refused);
                 // Terrain joins the selection while the footprint's spans are still this Find's, so the winner's
                 // certified join row is copied before the scratch can serve another Find.
                 if (analytic is { } terrain) selection.Terrain(terrain);
                 sample = refused ? RefusedSupport : selection.Result();
                 if (!refused && arena is not null && selection.Member >= 0 &&
                     sample.Status is SupportStatus.Walkable or SupportStatus.Steep)
-                    sample = WithEvidence(features, lease, arena, result, query, scratch, selection.Member, sample);
+                    sample = WithEvidence(features, lease, arena, evidence, query, scratch, selection.Member, sample);
             }
             finally { scratch.InUse = false; }
         }
@@ -175,34 +175,35 @@ internal static class FootSupport
     // then the winner's direct joined walkable row is copied into the interval arena with its source and exact query,
     // and the sample keeps only the handle.
     static SupportSample WithEvidence(IPhysicsSupportFootprint features, in PhysicsFootprintRead lease,
-        SupportContinuityArena arena, in SupportFootprintResult result, in FootSupportQuery query, ProbeScratch scratch,
+        SupportContinuityArena arena, in PhysicsFootprintEvidence evidence, in FootSupportQuery query, ProbeScratch scratch,
         int member, in SupportSample sample)
     {
-        lease.AssertFootprintCurrent(features, result);
+        lease.AssertFootprintCurrent(features, evidence);
         return sample with
         {
-            Continuity = SupportContinuity.Capture(arena, result, query, scratch.Members, scratch.Joins, member),
+            Continuity = SupportContinuity.Capture(arena, evidence, query, scratch.Members, scratch.Joins, member),
         };
     }
 
     // Runs the one complete query, applies both proposal guards and offers every certified contribution. A
     // refused query or certificate refuses the whole Find.
-    static SupportFootprintResult Certify(IPhysicsSupportFootprint features, in PhysicsFootprintRead lease,
+    static PhysicsFootprintEvidence Certify(IPhysicsSupportFootprint features, in PhysicsFootprintRead lease,
         in SupportFootprintRequest request, in FootSupportQuery query, SupportFootprintBounds? scope,
         ProbeScratch scratch, ref Selection selection, out bool refused)
     {
         // Certification reads only joins between members with a positive upward bound, so the backend skips the rest.
-        SupportFootprintResult result;
+        PhysicsFootprintEvidence evidence;
         using (SupportCertificationJoins.Arm())
-            result = lease.QueryFootprint(features, request, scratch.Members, scratch.Joins);
+            evidence = lease.QueryFootprint(features, request, scratch.Members, scratch.Joins);
         FootprintScope? certified = scope is { } bounds ? new(bounds, request.BandLower, request.BandUpper) : null;
         int count;
         using (ContactAllocationDiagnostics.Begin(ContactAllocationPhase.SupportCertification))
-            count = SupportCertification.CertifyFootprint(features, lease, result, scratch.Members,
+            count = SupportCertification.CertifyFootprint(features, lease, evidence, scratch.Members,
                 scratch.Joins, query.Axis, query.CosMaxSlope, scratch.Contributions, scratch.Contexts, certified);
         refused = count < 0;
-        if (refused) return result;
+        if (refused) return evidence;
         using var phase = ContactAllocationDiagnostics.Begin(ContactAllocationPhase.SupportSelection);
+        var result = evidence.Result;
         Guard(result.AxisVerdict, 1, result.Members, scratch, request.BandUpper, ref selection);
         Guard(result.FootVerdict, 2, result.Members, scratch, request.BandUpper, ref selection);
         for (int i = 0; i < count; i++)
@@ -215,7 +216,7 @@ internal static class FootSupport
                 contribution.Normal, scratch.Members[item.MemberIndex].Static, contribution.FeatureId,
                 contribution.Witness, item.MemberIndex));
         }
-        return result;
+        return evidence;
     }
 
     // A proposal stopped above the band, or started inside geometry, hides anything lower. A contact stopped in

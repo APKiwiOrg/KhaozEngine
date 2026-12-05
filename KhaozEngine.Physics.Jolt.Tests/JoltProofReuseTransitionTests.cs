@@ -153,10 +153,12 @@ public sealed class JoltProofReuseTransitionTests
     public void UncachedFootprintSwitchesFaceFamiliesAfterARefusal()
     {
         using var warm = MakeFootprintWorld();
-        using var coldMesh = MakeFootprintWorld();
+        using var coldPair = MakeFootprintWorld();
+        using var coldSingle = MakeFootprintWorld();
         using var coldBoxes = MakeFootprintWorld();
         using var warmLease = warm.AcquireQueryReadLease();
-        using var meshLease = coldMesh.AcquireQueryReadLease();
+        using var pairLease = coldPair.AcquireQueryReadLease();
+        using var singleLease = coldSingle.AcquireQueryReadLease();
         using var boxesLease = coldBoxes.AcquireQueryReadLease();
 
         var bothTriangles = Request(-3);
@@ -167,10 +169,15 @@ public sealed class JoltProofReuseTransitionTests
         Assert.True(refused.RequiredElements > 1);
 
         Compare(Read(coldBoxes, boxesLease, boxes), Read(warm, warmLease, boxes), joined: true);
+
+        var meshPair = Read(warm, warmLease, bothTriangles);
+        Assert.Equal(2, meshPair.Result.Members);
+        Compare(Read(coldPair, pairLease, bothTriangles), meshPair, joined: true);
+
         var smaller = Read(warm, warmLease, oneTriangle);
         Assert.Equal(1, smaller.Result.Members);
         Assert.True(smaller.Result.Members < refused.RequiredElements);
-        Compare(Read(coldMesh, meshLease, oneTriangle), smaller, joined: false);
+        Compare(Read(coldSingle, singleLease, oneTriangle), smaller, joined: false);
 
         static void Compare((SupportFootprintResult Result, SupportFootprintMember[] Members, ulong[] Joins) cold,
             (SupportFootprintResult Result, SupportFootprintMember[] Members, ulong[] Joins) warm, bool joined)

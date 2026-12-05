@@ -29,7 +29,7 @@ The engine reaches platform APIs and bundled native code through narrow seams:
 | `libshaderc_shared` (via `Silk.NET.Shaderc` + `.Native`) | `KhaozEngine.Gpu` shader path | GLSL to SPIR-V compile at load |
 | `libspirv-cross` (via `Silk.NET.SPIRV.Cross` + `.Native`) | `KhaozEngine.Gpu` shader path | SPIR-V to MSL / HLSL cross-compile at load |
 | Silk.NET.OpenAL | `KhaozEngine.Audio` | audio device output |
-| `khaoz_native`, engine-owned C++ with vendored Vulkan headers, volk, VMA and metal-cpp | `KhaozEngine.Native` interop and the opt-in headless Vulkan and Metal candidates | In-process device creation and Vulkan resource management, compiled SPIR-V admission, submission and readback |
+| `khaoz_native`, engine-owned C++ with vendored Vulkan headers, volk, VMA and metal-cpp | `KhaozEngine.Native` interop and the opt-in headless Vulkan and Metal candidates | In-process device creation and graphics resource management, compiled SPIR-V and bundled MSL admission, submission and readback |
 | `khaoz_native` physics domain, engine-owned C++ with statically linked Jolt | `KhaozEngine.Physics.Jolt` through `KhaozEngine.Native` | Collision geometry installation, rigid-body simulation and queries, and checkpoint capture and restore |
 
 A memory-safety bug in this code can affect the game process. Consumers republish to pick up fixes

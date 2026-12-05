@@ -2,6 +2,12 @@ using System;
 
 namespace KhaozEngine.Physics;
 
+internal readonly record struct PhysicsFootprintEvidence(SupportFootprintResult Result,
+    PhysicsBorrowedQueryLease BorrowedLease = default)
+{
+    internal PhysicsFootprintRead ReadInterval => new(Result.Lease, BorrowedLease);
+}
+
 internal readonly struct PhysicsFootprintRead(IPhysicsQueryLease? owned, PhysicsBorrowedQueryLease borrowed = default)
 {
     internal bool IsEmpty => Owned is null && Borrowed.IsEmpty;
@@ -18,14 +24,14 @@ internal readonly struct PhysicsFootprintRead(IPhysicsQueryLease? owned, Physics
         else Borrowed.AssertCurrent();
     }
 
-    internal SupportFootprintResult QueryFootprint(IPhysicsSupportFootprint source, in SupportFootprintRequest request,
+    internal PhysicsFootprintEvidence QueryFootprint(IPhysicsSupportFootprint source, in SupportFootprintRequest request,
         Span<SupportFootprintMember> members, Span<ulong> joins) =>
-        Borrowed.IsEmpty ? source.QuerySupportFootprint(Owned!, request, members, joins, QueryFilter.StaticsOnly)
+        Borrowed.IsEmpty ? new(source.QuerySupportFootprint(Owned!, request, members, joins, QueryFilter.StaticsOnly))
             : Borrowed.QueryFootprint(source, request, members, joins, QueryFilter.StaticsOnly);
 
-    internal void AssertFootprintCurrent(IPhysicsSupportFootprint source, in SupportFootprintResult result)
+    internal void AssertFootprintCurrent(IPhysicsSupportFootprint source, in PhysicsFootprintEvidence evidence)
     {
-        if (Borrowed.IsEmpty) source.AssertFootprintCurrent(result, Owned!);
-        else Borrowed.AssertFootprintCurrent(source, result);
+        if (Borrowed.IsEmpty) source.AssertFootprintCurrent(evidence.Result, Owned!);
+        else Borrowed.AssertFootprintCurrent(source, evidence);
     }
 }

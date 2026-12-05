@@ -8,10 +8,11 @@ namespace KhaozEngine.Locomotion.Contacts;
 /// curved part.</summary>
 internal readonly record struct SupportMemberKey(StaticHandle Static, int FeatureId);
 
-/// <summary>The complete footprint a physics support sample was certified from and the exact query that asked for it.
-/// The result carries its receiver, source, lease, origin and geometry generation, so its issuer can authenticate it
-/// again. Equality on this value is not geometric and is never used by the sample's own equality.</summary>
-internal readonly record struct SupportContinuitySource(SupportFootprintResult Result, FootSupportQuery Query);
+/// <summary>The footprint evidence and exact query used to certify a physics support sample.</summary>
+internal readonly record struct SupportContinuitySource(PhysicsFootprintEvidence Evidence, FootSupportQuery Query)
+{
+    internal SupportFootprintResult Result => Evidence.Result;
+}
 
 /// <summary>A sample's reference to its row in the read interval's <see cref="SupportContinuityArena"/>: the arena,
 /// the row's slot and the arena epoch it was written in, 16 bytes. Default carries no evidence. A handle is only
@@ -77,11 +78,12 @@ internal sealed class SupportContinuityArena
 
     /// <summary>Writes one complete row and returns its handle, or an empty handle when either fixed retention budget
     /// would be exceeded, so the sample keeps the unjoined rule. Existing rows remain immutable.</summary>
-    internal SupportContinuityHandle Write(in SupportFootprintResult result, in FootSupportQuery query,
+    internal SupportContinuityHandle Write(in PhysicsFootprintEvidence evidence, in FootSupportQuery query,
         ReadOnlySpan<SupportFootprintMember> members, ReadOnlySpan<ulong> joins, int selectedMember)
     {
         if (!IsOpen) throw new InvalidOperationException("The continuity arena is closed.");
         if (_rowCount == _rows.Length) return default;
+        var result = evidence.Result;
         SupportFootprintMember selected = members[selectedMember];
         int start = _keyCount, end = start;
         if (Walkable(selected, query.CosMaxSlope))
@@ -100,7 +102,7 @@ internal sealed class SupportContinuityArena
         }
         _rows[_rowCount] = new Row
         {
-            Source = new(result, query),
+            Source = new(evidence, query),
             Selected = new(selected.Static, selected.ElementId),
             Start = start,
             Count = end - start,
@@ -172,11 +174,12 @@ internal static class SupportContinuity
     /// <summary>Writes the selected raw member's direct joined walkable polygons, excluding itself, from a complete
     /// footprint whose spans are still current, into <paramref name="arena"/>. Context-only polygons count, since
     /// they may support at the next axis. A curved or non-walkable selection keeps its key with no joins.</summary>
-    internal static SupportContinuityHandle Capture(SupportContinuityArena arena, in SupportFootprintResult result,
+    internal static SupportContinuityHandle Capture(SupportContinuityArena arena, in PhysicsFootprintEvidence evidence,
         in FootSupportQuery query, ReadOnlySpan<SupportFootprintMember> members, ReadOnlySpan<ulong> joins,
         int selectedMember)
     {
         ArgumentNullException.ThrowIfNull(arena);
+        var result = evidence.Result;
         if (result.Status != CapsuleFeatureStatus.Complete)
             throw new ArgumentException("Only a complete footprint certifies joins.", nameof(result));
         int count = result.Members, stride = result.JoinWordsPerRow;
@@ -184,7 +187,7 @@ internal static class SupportContinuity
             throw new ArgumentOutOfRangeException(nameof(selectedMember));
         if (members.Length < count || joins.Length < count * stride)
             throw new ArgumentException("The spans must hold every published member and join row.");
-        return arena.Write(result, query, members, joins, selectedMember);
+        return arena.Write(evidence, query, members, joins, selectedMember);
     }
 
     /// <summary>True on one raw member, as before. Across members, true only when both samples are walkable physics
@@ -207,13 +210,13 @@ internal static class SupportContinuity
             throw new InvalidOperationException("The continuity evidence belongs to another read interval.");
         // Both handles authenticate before any row is read.
         SupportContinuitySource from = arena.Resolve(first), to = arena.Resolve(second);
-        var lease = from.Result.ReadInterval;
-        if (from.Result.QueryWorld is not IPhysicsSupportFootprint issuer || lease.IsEmpty)
+        var lease = from.Evidence.ReadInterval;
+        if (from.Evidence.Result.QueryWorld is not IPhysicsSupportFootprint issuer || lease.IsEmpty)
             throw new InvalidOperationException("The support evidence has no issuer.");
         // The issuer authenticates its own result, then proves the other endpoint belongs to the same receiver,
         // lease, source, origin and generation.
-        lease.AssertFootprintCurrent(issuer, from.Result);
-        lease.AssertFootprintCurrent(issuer, to.Result);
+        lease.AssertFootprintCurrent(issuer, from.Evidence);
+        lease.AssertFootprintCurrent(issuer, to.Evidence);
         if (from.Query.Axis != startAxis || to.Query.Axis != axis || from.Query.FootRadius != to.Query.FootRadius ||
             from.Query.CosMaxSlope != cosMaxSlope || to.Query.CosMaxSlope != cosMaxSlope)
             return false;

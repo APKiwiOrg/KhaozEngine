@@ -152,7 +152,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         // ONE ELEMENT'S DECLARATION, CHECKED AT CREATION rather than at the bind that would suffer for it. Both
         // refusals here are about a declaration that cannot be honoured at all, which is the only class a layout
         // can see: it has no resources yet, so everything about what is BOUND is the resource set's.
-        static void Validate(in GpuResourceLayoutElement element, int binding)
+        internal static void Validate(in GpuResourceLayoutElement element, int binding)
         {
             string where = $"'{Describe(element)}' at binding {binding.ToString(CultureInfo.InvariantCulture)} "
                 + "of a native Metal resource layout";

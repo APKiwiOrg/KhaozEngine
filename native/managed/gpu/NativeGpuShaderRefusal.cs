@@ -73,6 +73,66 @@ internal static class NativeGpuShaderRefusal
         };
     }
 
+    internal static ShaderValidationException? TranslateMetalGraphics(in khaoz_gpu_refusal refusal, string message,
+        GpuShaderProgram program)
+    {
+        var stage = (GpuShaderStages)refusal.shader_stage;
+        string entry = stage == GpuShaderStages.Vertex ? program.Vertex.EntryPoint : program.Fragment.EntryPoint;
+        return (khaoz_gpu_reason)refusal.reason switch
+        {
+            KHAOZ_GPU_REASON_METAL_LIBRARY_REJECTED => new(ShaderValidationRefusal.MetalLibraryRejected, message)
+            {
+                Label = program.Id,
+                Stage = stage,
+                EntryPoint = entry,
+                SourceOrigin = "bundled MSL",
+                Diagnostic = refusal.invalid_value != 0 ? message : null,
+                NativeDiagnosticMissing = refusal.invalid_value == 0,
+            },
+            KHAOZ_GPU_REASON_METAL_FUNCTION_MISSING => new(ShaderValidationRefusal.MetalLibraryFunctionMissing, message)
+            {
+                Label = program.Id,
+                Stage = stage,
+                EntryPoint = entry,
+                Policy = "M-S5",
+            },
+            KHAOZ_GPU_REASON_METAL_RENDER_PIPELINE_REJECTED => new(ShaderValidationRefusal.MetalGraphicsPipelineRejected, message)
+            {
+                Label = program.Id,
+                PipelineKind = "graphics",
+                Diagnostic = refusal.invalid_value != 0 ? message : null,
+                NativeDiagnosticMissing = refusal.invalid_value == 0,
+            },
+            _ => null,
+        };
+    }
+
+    internal static Exception? TranslateMetalPipeline(in khaoz_gpu_refusal refusal, string message,
+        GpuShaderProgram program, string paramName)
+    {
+        var stage = (GpuShaderStages)refusal.shader_stage;
+        return (khaoz_gpu_reason)refusal.reason switch
+        {
+            KHAOZ_GPU_REASON_SHADER_BINDING_VISIBILITY => new ShaderValidationArgumentException(
+                ShaderValidationRefusal.ShaderBindingVisibilityInvalid, message, paramName)
+            {
+                Stage = (GpuShaderStages)refusal.invalid_value,
+                ExpectedStage = stage,
+                Set = (uint)refusal.expected_owner,
+                Binding = refusal.binding,
+                ResourceKind = (GpuResourceKind)refusal.actual_kind,
+            },
+            KHAOZ_GPU_REASON_PIPELINE_BINDINGS when stage is GpuShaderStages.Vertex or GpuShaderStages.Fragment
+                => new ShaderValidationArgumentException(ShaderValidationRefusal.MetalBindingIndexInvalid, message, paramName)
+                {
+                    Stage = stage,
+                    MetalNamespace = refusal.expected_kind,
+                    MetalIndex = refusal.invalid_value,
+                },
+            _ => TranslateMetalGraphics(in refusal, message, program),
+        };
+    }
+
     static ShaderValidationArgumentException Binding(ShaderValidationRefusal reason, in khaoz_gpu_refusal refusal,
         string message, string? paramName, bool metal = false)
         => new(reason, message, paramName)

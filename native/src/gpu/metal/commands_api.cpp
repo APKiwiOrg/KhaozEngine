@@ -35,7 +35,9 @@ khaoz_status khaoz::metal::legacy::commands_end(khaoz_gpu_handle owner, khaoz_gp
         if (list->work && list->work->sealed)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_ALREADY_SEALED,
                    "The Metal command list is already sealed", id);
-        list->require_recording(id).sealed = true;
+        auto& work = list->require_recording(id);
+        work.end_render();
+        work.sealed = true;
     });
 }
 
@@ -73,9 +75,10 @@ khaoz_status khaoz::metal::legacy::commands_update_buffer(khaoz_gpu_handle owner
         std::memset(destination + length, 0, transfer.window.length - length);
         work.uses.reserve(work.uses.size() + 1);
         device.route().require_live();
-        if (partial_uniform)
+        if (partial_uniform) {
+            work.end_render();
             device.partial_uniform_upload().encode(device, work, *upload.get(), transfer);
-        else
+        } else
             work.copy(*upload.get(), 0, *target->storage.get(), transfer.window);
         work.uses.push_back(std::move(transfer));
     });

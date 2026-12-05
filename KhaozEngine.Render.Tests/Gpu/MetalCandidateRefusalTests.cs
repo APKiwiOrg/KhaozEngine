@@ -13,8 +13,7 @@ public sealed class MetalCandidateRefusalTests
 {
     [MetalCandidateTheory]
     [InlineData(nameof(IGpuFencedReadback.MapForRead), TextureTransferNotImplemented)]
-    [InlineData(nameof(IGpuDevice.Unmap), TextureTransferNotImplemented)]
-    [InlineData(nameof(IGpuResourceFactory.CreateTexture), GraphicsResourcesNotImplemented)]
+    [InlineData(nameof(IGpuResourceFactory.CreateTexture), TextureTransferNotImplemented)]
     [InlineData(nameof(IGpuResourceFactory.CreateShadersFromSpirv), GraphicsShaderNotImplemented)]
     [InlineData(nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv), ComputeNotImplemented)]
     [InlineData(nameof(IGpuDevice.ResizeSwapchain), PresentationNotImplemented)]
@@ -24,8 +23,8 @@ public sealed class MetalCandidateRefusalTests
         Action operation = command switch
         {
             nameof(IGpuFencedReadback.MapForRead) => () => ((IGpuFencedReadback)device).MapForRead(null!, null!),
-            nameof(IGpuDevice.Unmap) => () => device.Unmap((IGpuTexture)null!),
-            nameof(IGpuResourceFactory.CreateTexture) => () => device.Factory.CreateTexture(default),
+            nameof(IGpuResourceFactory.CreateTexture) => () => device.Factory.CreateTexture(
+                GpuTextureDescription.Texture2DArray(8, 8, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled, 2, 1)),
             nameof(IGpuResourceFactory.CreateShadersFromSpirv) => () => device.Factory.CreateShadersFromSpirv("", ""),
             nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv) => () => device.Factory.CreateComputeShaderFromSpirv(""),
             nameof(IGpuDevice.ResizeSwapchain) => () => device.ResizeSwapchain(8, 8),
@@ -54,18 +53,16 @@ public sealed class MetalCandidateRefusalTests
         Assert.Throws<ObjectDisposedException>(() => factory.CreateFence());
     }
 
-    [MetalCandidateTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void LiveCompiledFactoryRefusesWithProgramAndOperationIdentity(bool compute)
+    [MetalCandidateFact]
+    public void LiveCompiledComputeFactoryRefusesWithProgramAndOperationIdentity()
     {
         using IGpuDevice device = MetalTestProvider.CreateHeadless();
-        var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(CompiledRequest(device.Factory, compute));
+        var refusal = Assert.Throws<GpuCompiledShaderUnsupportedException>(CompiledRequest(device.Factory, compute: true));
         Assert.Equal(GpuCompiledShaderRefusal.CompiledProgramsUnavailable, refusal.Reason);
-        Assert.Equal(compute ? "ocean.row" : "post.blit", refusal.ProgramId);
-        Assert.Equal(compute ? "n32" : "", refusal.Variant);
+        Assert.Equal("ocean.row", refusal.ProgramId);
+        Assert.Equal("n32", refusal.Variant);
         Assert.Equal(device.Factory.GetType(), refusal.FactoryType);
-        Assert.Equal(compute ? nameof(IGpuResourceFactory.CreateComputeShader) : nameof(IGpuResourceFactory.CreateShaders), refusal.Command);
+        Assert.Equal(nameof(IGpuResourceFactory.CreateComputeShader), refusal.Command);
         Assert.Equal(GpuBackendKind.MetalNative, refusal.Backend);
     }
 
@@ -78,6 +75,44 @@ public sealed class MetalCandidateRefusalTests
         Action create = CompiledRequest(device.Factory, compute);
         device.Dispose();
         Assert.Throws<ObjectDisposedException>(create);
+    }
+
+    [MetalCandidateFact]
+    public void UndeclaredFragmentTextureReportsItsMetalArgument()
+    {
+        using IGpuDevice device = MetalTestProvider.CreateHeadless();
+        var program = new GpuShaderProgram("undeclared-fragment-texture", "", false,
+            new GpuShaderStageCode("triangle", ReadOnlyMemory<byte>.Empty, """
+                #include <metal_stdlib>
+                using namespace metal;
+                vertex float4 triangle() { return float4(0, 0, 0, 1); }
+                """, ""),
+            new GpuShaderStageCode("shade", ReadOnlyMemory<byte>.Empty, """
+                #include <metal_stdlib>
+                using namespace metal;
+                fragment float4 shade(texture2d<float> color [[texture(5)]]) { return color.read(uint2(0)); }
+                """, ""), []);
+        using IGpuShaderSet shaders = device.Factory.CreateShaders(program);
+        var description = new GpuPipelineDescription
+        {
+            ShaderSet = shaders,
+            Topology = GpuPrimitiveTopology.TriangleList,
+            Rasterizer = new(GpuFaceCull.None, GpuPolygonFill.Solid, GpuFrontFace.Clockwise,
+                depthClipEnabled: true, scissorTestEnabled: false),
+            DepthStencil = GpuDepthStencilState.Disabled,
+            BlendAttachments = [GpuBlendAttachment.OverrideBlend],
+            ResourceLayouts = [],
+            VertexLayouts = [],
+            Outputs = new(null, GpuPixelFormat.R8G8B8A8UNorm),
+        };
+
+        var refusal = Assert.Throws<ShaderValidationArgumentException>(() => device.Factory.CreateGraphicsPipeline(description));
+        Assert.Equal(ShaderValidationRefusal.MetalBindingIndexInvalid, refusal.Reason);
+        Assert.Equal(GpuShaderStages.Fragment, refusal.Stage);
+        Assert.Equal(1u, refusal.MetalNamespace);
+        Assert.Equal(5u, refusal.MetalIndex);
+        Assert.Null(refusal.Set);
+        Assert.Null(refusal.Binding);
     }
 
     static Action CompiledRequest(IGpuResourceFactory factory, bool compute)

@@ -34,7 +34,13 @@
       "MetalEarlyFrameSubmissionGpuTests",
       "MetalRecordingAllocationGpuTests",
       "MetalPipelineGpuTests",
-      "MetalShaderGpuTests",
+      "MetalShaderGpuTests.EveryBundledComputeVariant_CompilesAndReportsItsOwnWorkgroupSize",
+      "MetalShaderGpuTests.MslMetalRejects_CarriesMetalsOwnDiagnostic",
+      "MetalShaderGpuTests.AnEntryPointNameTheLibraryDoesNotCarry_IsItsOwnFailure",
+      "MetalShaderGpuTests.GlslTheFrontEndRejects_NeverReachesTheDevice",
+      "MetalShaderGpuTests.ADisposedShaderSet_RefusesRatherThanHandingBackAReleasedFunction",
+      "MetalDrawPathGpuTests.ADispatchRunsTheKernelWithTheGroupSizeReadOffTheShader",
+      "MetalDrawPathGpuTests.TwoDependentDispatchesInOneEncoderAreOrderedBySerialDispatch",
       "MetalResourceGpuTests.EightDeviceLevelTextureUploads_ShareOneSetupCommandBuffer",
       "MetalResourceGpuTests.MapFlushesThePendingSetupBatchBeforeItDrains",
       "MetalResourceGpuTests.Samplers_OfEveryDescriptionTheEngineBuilds_AreAccepted",
@@ -42,6 +48,59 @@
     ]
   },
   "positive": [
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.SparseMsaaFallbackGpuTests.RequestedTwoSampleModeResolvesToASupportedCountAndRendersVisibleGeometry"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalResourceGpuTests.GraphicsFactoryMembersAreLive"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalResourceGpuTests.WholeCopyRejectsMismatchedMipCountsBeforeReadback"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalConditionalTextureOrderGpuTests.ConditionalHigherBindingSampleBeforeLowerBindingReadsTheDeclaredTextures"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalResourceSetGpuTests.DisposingASet_ReleasesNothingItNamed"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.TheVertexStageReadsBothOfItsUniformBuffers"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.AFragmentOnlySecondUniformBufferAtSetOneIsRead"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.ASecondUniformBufferReadByTheFragmentStageAloneIsRead"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalShaderGpuTests.EveryShippedGraphicsProgram_CompilesOnTheDeviceUnderThePinnedOptions"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalShaderGpuTests.BundledGraphicsRefusalNamesTheStageAndEntry"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalDrawPathGpuTests.TheSpilledBaseVertexAndBaseInstanceLandWhereTheDriverReadsThem"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalDrawPathGpuTests.ANonIndexedDrawReadsTheStreamFromTheOffsetItWasBoundAt"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalDrawPathGpuTests.ASecondDrawRebindsOnlyTheStreamItChangedAndStillRendersIt"
+    ],
+
     [
       "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_later_begin_can_submit_first_and_a_reused_fence_covers_the_new_copy"
@@ -242,11 +301,20 @@
     },
     {
       "reason": [
-        "GraphicsResourcesNotImplemented",
-        "GraphicsShaderNotImplemented"
+        "GraphicsResourcesNotImplemented"
       ],
       "family": "bundled-graphics",
       "owner": "T6 S3"
+    },
+    {
+      "reason": [
+        "GraphicsShaderNotImplemented"
+      ],
+      "operation": [
+        "CreateShadersFromSpirv"
+      ],
+      "family": "legacy-shader-producers",
+      "owner": "M0 L12"
     },
     {
       "reason": [
@@ -279,6 +347,20 @@
       "owner": "T8"
     }
   ],
+  "sample_profile_cases": {
+    "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_HdrMsaa": {
+      "assembly": "KhaozEngine.Render.Tests",
+      "samples": 4,
+      "family": "texture-transfer",
+      "owner": "T6 S4"
+    }
+  },
+  "known_control_failures": {
+    "KhaozEngine.Tests.Gpu.RecordTimeUniformRewriteGpuTests.ARepeatedUniformWriteFollowsTheSelectedProvidersRecordingContract": {
+      "assembly": "KhaozEngine.Render.Tests",
+      "issue": 2079
+    }
+  },
   "unsupported": [
     {
       "reason": "TimestampUnsupported",
@@ -298,6 +380,14 @@
   "candidate_positive": [
     [
       "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.RecordTimeUniformRewriteGpuTests.ARepeatedUniformWriteFollowsTheSelectedProvidersRecordingContract"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_fence_stays_pending_during_healthy_device_disposal"
     ],
     [
@@ -310,7 +400,7 @@
     ],
     [
       "KhaozEngine.Render.Tests",
-      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.LiveCompiledFactoryRefusesWithProgramAndOperationIdentity"
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.LiveCompiledComputeFactoryRefusesWithProgramAndOperationIdentity"
     ],
     [
       "KhaozEngine.Render.Tests",
@@ -339,6 +429,10 @@
       ],
       [
         "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand"
       ],
       [
@@ -347,7 +441,7 @@
       ],
       [
         "KhaozEngine.Render.Tests",
-        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.LiveCompiledFactoryRefusesWithProgramAndOperationIdentity"
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.LiveCompiledComputeFactoryRefusesWithProgramAndOperationIdentity"
       ],
       [
         "KhaozEngine.Render.Tests",
@@ -356,6 +450,13 @@
     ]
   },
   "candidate_methods": [
+    "KhaozEngine.Tests.Gpu.SparseMsaaFallbackGpuTests.RequestedTwoSampleModeResolvesToASupportedCountAndRendersVisibleGeometry",
+    "KhaozEngine.Tests.Gpu.MetalShaderGpuTests.EveryShippedGraphicsProgram_CompilesOnTheDeviceUnderThePinnedOptions",
+    "KhaozEngine.Tests.Gpu.MetalShaderGpuTests.BundledGraphicsRefusalNamesTheStageAndEntry",
+    "KhaozEngine.Tests.Gpu.MetalDrawPathGpuTests.TheSpilledBaseVertexAndBaseInstanceLandWhereTheDriverReadsThem",
+    "KhaozEngine.Tests.Gpu.MetalDrawPathGpuTests.ANonIndexedDrawReadsTheStreamFromTheOffsetItWasBoundAt",
+    "KhaozEngine.Tests.Gpu.MetalDrawPathGpuTests.ASecondDrawRebindsOnlyTheStreamItChangedAndStillRendersIt",
+
     "KhaozEngine.Tests.Gpu.MetalDeviceLifecycleTests.WaitForIdle_Drains_AndIsASafeNoOpAfterTeardown",
     "KhaozEngine.Tests.Gpu.MetalDeviceLifecycleTests.Dispose_IsIdempotent",
     "KhaozEngine.Tests.Gpu.MetalDeviceLifecycleTests.ManyDevicesInSequence_CreateAndTearDownCleanly",
@@ -386,15 +487,14 @@
     ],
     "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand": [
       "(command: \"MapForRead\", reason: TextureTransferNotImplemented)",
-      "(command: \"Unmap\", reason: TextureTransferNotImplemented)",
-      "(command: \"CreateTexture\", reason: GraphicsResourcesNotImplemented)",
+      "(command: \"CreateTexture\", reason: TextureTransferNotImplemented)",
       "(command: \"CreateShadersFromSpirv\", reason: GraphicsShaderNotImplemented)",
       "(command: \"CreateComputeShaderFromSpirv\", reason: ComputeNotImplemented)",
       "(command: \"ResizeSwapchain\", reason: PresentationNotImplemented)"
     ],
-    "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.LiveCompiledFactoryRefusesWithProgramAndOperationIdentity": [
-      "(compute: False)",
-      "(compute: True)"
+    "KhaozEngine.Tests.Gpu.MetalShaderGpuTests.BundledGraphicsRefusalNamesTheStageAndEntry": [
+      "(expected: MetalLibraryRejected)",
+      "(expected: MetalLibraryFunctionMissing)"
     ],
     "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission": [
       "(compute: False)",

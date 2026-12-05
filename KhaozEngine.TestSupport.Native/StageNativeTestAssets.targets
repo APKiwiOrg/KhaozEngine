@@ -7,7 +7,7 @@
           DependsOnTargets="StageNativeAssets;_CleanRecordFileWrites" />
 
   <Target Name="StageImageCodecAbiFixture" AfterTargets="StageNativeAssets"
-          Condition="'$(StageImageCodecAbiFixture)' == 'true'">
+          Condition="'$(StageImageCodecAbiFixture)' == 'true' and '$(KhaozNativeLibraryOnly)' != 'true'">
     <PropertyGroup>
       <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
       <_ImageCodecAbiFixture>$(_KhaozNativePrefix)khaoz_native_stale_abi_fixture$(_KhaozNativeExtension)</_ImageCodecAbiFixture>
@@ -18,7 +18,7 @@
     </Copy>
   </Target>
   <Target Name="StagePlatformFixture" AfterTargets="StageNativeAssets"
-          Condition="'$(StagePlatformFixture)' == 'true'">
+          Condition="'$(StagePlatformFixture)' == 'true' and '$(KhaozNativeLibraryOnly)' != 'true'">
     <PropertyGroup>
       <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
       <_PlatformFixture>$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_platform_fixture$(_KhaozNativeExtension)</_PlatformFixture>

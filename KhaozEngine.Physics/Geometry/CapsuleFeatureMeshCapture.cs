@@ -9,7 +9,8 @@ internal static class CapsuleFeatureMeshCapture
     internal static CapsuleFeatureStatus Capture(int count, Func<int, (Vector3 A, Vector3 B, Vector3 C)> triangle,
         in InstalledPoseOperator map, out CapsuleFeatureMesh? mesh, int leafId = 0,
         ReadOnlyMemory<int> authoredFaces = default, AuthoredMeshInventory? inventory = null,
-        bool usesSourceTriangles = false, Func<Vector3[], FeaturePoint[], CapsuleFeatureStatus>? transform = null)
+        bool usesSourceTriangles = false, Func<Vector3[], FeaturePoint[], CapsuleFeatureStatus>? transform = null,
+        bool topologyOnly = false)
     {
         mesh = null;
         if (count > CapsuleFeatureMesh.MaximumTriangles) return CapsuleFeatureStatus.CapacityExceeded;
@@ -39,12 +40,15 @@ internal static class CapsuleFeatureMeshCapture
         }
         Vector3[] positions = local.ToArray();
         var world = new FeaturePoint[positions.Length];
-        var status = transform is null ? CapsuleFeatureTopology.TransformVertices(positions, map, world) :
-            transform(positions, world);
-        if (status != CapsuleFeatureStatus.Complete) return status;
+        if (!topologyOnly)
+        {
+            var placement = transform is null ? CapsuleFeatureTopology.TransformVertices(positions, map, world)
+                : transform(positions, world);
+            if (placement != CapsuleFeatureStatus.Complete) return placement;
+        }
         var captured = new CapsuleFeatureMesh(positions, world, faces, map, leafId, authoredFaces, inventory,
             usesSourceTriangles);
-        status = captured.Validate();
+        var status = captured.Validate(topologyOnly);
         if (status == CapsuleFeatureStatus.Complete) mesh = captured;
         return status;
     }

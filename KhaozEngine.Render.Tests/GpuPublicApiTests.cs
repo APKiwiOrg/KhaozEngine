@@ -392,6 +392,8 @@ public class GpuPublicApiTests
             "KhaozEngine.Gpu.Metal.MetalFrameAccessFailure",
             "KhaozEngine.Gpu.Metal.MetalQueueException",
             "KhaozEngine.Gpu.Metal.MetalQueueRefusal",
+            "KhaozEngine.Gpu.Metal.MetalResourceUnsupportedException",
+            "KhaozEngine.Gpu.Metal.MetalResourceUnsupportedRefusal",
             "KhaozEngine.Gpu.Metal.MetalRingLayoutException",
             "KhaozEngine.Gpu.Metal.MetalRingLayoutRefusal",
             "KhaozEngine.Gpu.Metal.MetalRingWaitException",

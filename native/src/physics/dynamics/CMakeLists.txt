@@ -29,6 +29,6 @@ if(BUILD_TESTING)
         khaoz_native_objects Jolt khaoz_native_doctest khaoz_native_warnings Threads::Threads)
     target_compile_options(khaoz_native_physics_dynamics_tests PRIVATE ${physics_precise_options})
     target_sources(khaoz_native_abi_layout_fixture PRIVATE "${PROJECT_SOURCE_DIR}/tests/dynamics_layout_fixture.c")
-    khaoz_add_doctest(physics.Dynamics 4 TARGET khaoz_native_physics_dynamics_tests
+    khaoz_add_doctest(physics.Dynamics 5 TARGET khaoz_native_physics_dynamics_tests
         --case-sensitive=true --test-suite=physics_dynamics)
 endif()

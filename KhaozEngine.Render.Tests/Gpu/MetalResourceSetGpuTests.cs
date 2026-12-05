@@ -294,12 +294,15 @@ namespace KhaozEngine.Tests.Gpu
                 new GpuBufferDescription(256, GpuBufferUsage.UniformBuffer));
 
             IGpuResourceSet set = factory.CreateResourceSet(new GpuResourceSetDescription(layout, frame));
-            var metal = (MetalResourceSet)set;
+            using IGpuCommandList list = factory.CreateCommandList();
+            list.Begin();
+            list.SetGraphicsResourceSet(0, set);
 
-            Assert.False(metal.IsDisposed);
             set.Dispose();
             set.Dispose();
-            Assert.True(metal.IsDisposed);
+            var refusal = Assert.Throws<GpuResourceOwnershipDisposedException>(() => list.SetGraphicsResourceSet(0, set));
+            Assert.Equal(GpuResourceOwnershipRefusal.NativeHandleReleased, refusal.Reason);
+            list.End();
 
             // The buffer is still usable, and a second set over it still resolves, so nothing was released with
             // the first one.

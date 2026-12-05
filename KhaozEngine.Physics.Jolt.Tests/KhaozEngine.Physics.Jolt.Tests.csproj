@@ -18,7 +18,8 @@
   </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />
   <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
-  <Target Name="StageNativePhysicsFixtures" AfterTargets="StageNativeAssets">
+  <Target Name="StageNativePhysicsFixtures" AfterTargets="StageNativeAssets"
+          Condition="'$(KhaozNativeLibraryOnly)' != 'true'">
     <PropertyGroup>
       <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
     </PropertyGroup>

@@ -46,6 +46,7 @@ esac
 STUB
 chmod +x "$task_tmp/bin/dotnet" "$task_tmp/bin/git"
 export PATH="$task_tmp/bin:$PATH"
+export GITHUB_ACTIONS=true
 cd "$root"
 selected_only() {
   [ "$(sed -n '1p' "$PREREQUISITE_COMMANDS")" = "dotnet build $1 -c Release --no-restore${2:-}" ]

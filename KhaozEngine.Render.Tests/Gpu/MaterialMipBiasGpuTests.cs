@@ -3,23 +3,12 @@ using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
-using KhaozEngine.Render3D.Internal;
 using Xunit;
 using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// The material mip bias on the device, through the shipped snippets
-    /// (<see cref="ShaderSources.MaterialLodSampleGlsl"/> and <see cref="ShaderSources.MaterialLodGradGlsl"/>) spliced
-    /// behind a <c>Params</c> lane exactly as the material programs splice them behind the frame block. The texture is
-    /// mip-banded: every level has its own hue, so the hue of a tap names the level it read. A negative bias reads a
-    /// finer level and a positive one a coarser level, on the model tap, which scales its UV gradients inside
-    /// <c>materialSample</c>, and on the ground tap, which scales hoisted world-space derivatives, under the point and
-    /// trilinear samplers and the model's anisotropic material sampler. A zero bias is the unbiased tap to the byte,
-    /// against a program that takes the same gradients unscaled, over a field that crosses every level with fractional
-    /// LODs, magnification and minification, under every sampler including the ground's anisotropic one.
-    /// </summary>
+    /// <summary>Verifies exact mip shifts and byte-identical zero bias through the shared model and ground sampling functions.</summary>
     public sealed class MaterialMipBiasGpuTests
     {
         const uint TexSize = 64, Levels = 7;
@@ -34,16 +23,17 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>A 16 by 16 target over the 64 texel texture: four texels a pixel on both axes, so LOD 2
         /// everywhere.</summary>
         const uint BandTarget = 16;
-        const string BandUv = "vUv";
 
         /// <summary>A 64 by 64 field whose LOD runs from magnification at the top to past the last level at the bottom,
         /// anisotropic and fractional almost everywhere.</summary>
         const uint FieldTarget = 64;
-        const string FieldUv = "vec2(vUv.x, vUv.y * 0.37) * exp2(vUv.y * 9.0 - 3.0)";
 
         public enum Path { Model, Ground }
 
         public enum SamplerKind { Point, Trilinear, Anisotropic }
+
+        static readonly Lazy<GpuShaderBundle> Bundle = new(() =>
+            GpuShaderBundle.FromAssembly(typeof(MaterialMipBiasGpuTests).Assembly));
 
         readonly ITestOutputHelper _out;
 
@@ -60,7 +50,7 @@ namespace KhaozEngine.Tests.Gpu
             using var rig = new Rig();
             foreach (int bias in new[] { -2, -1, 0, 1 })
             {
-                byte[] rgba = rig.Draw(path, biased: true, kind, BandTarget, BandUv, bias);
+                byte[] rgba = rig.Draw(path, biased: true, kind, BandTarget, field: false, bias);
                 int want = 2 + bias;
                 int[] seen = LevelHistogram(rgba);
                 _out.WriteLine($"{path} {kind} bias {bias}: levels {string.Join(",", seen)}");
@@ -78,8 +68,8 @@ namespace KhaozEngine.Tests.Gpu
         public void AZeroBiasIsTheUnbiasedTapToTheByte(Path path, SamplerKind kind)
         {
             using var rig = new Rig();
-            byte[] plain = rig.Draw(path, biased: false, kind, FieldTarget, FieldUv, 0);
-            byte[] zero = rig.Draw(path, biased: true, kind, FieldTarget, FieldUv, 0);
+            byte[] plain = rig.Draw(path, biased: false, kind, FieldTarget, field: true, 0);
+            byte[] zero = rig.Draw(path, biased: true, kind, FieldTarget, field: true, 0);
 
             int[] seen = LevelHistogram(plain);
             int levels = 0;
@@ -113,29 +103,6 @@ namespace KhaozEngine.Tests.Gpu
             var set = new HashSet<int>();
             for (int i = 0; i < rgba.Length; i += 4) set.Add(BitConverter.ToInt32(rgba, i));
             return set.Count;
-        }
-
-        static string Fragment(Path path, bool biased, string uv)
-        {
-            string decl = biased
-                ? "layout(set=0, binding=0) uniform U { vec4 Params; };\n"
-                  + "layout(set=0, binding=1) uniform texture2D Albedo;\n"
-                  + "layout(set=0, binding=2) uniform sampler Samp;\n"
-                : "layout(set=0, binding=0) uniform texture2D Albedo;\n"
-                  + "layout(set=0, binding=1) uniform sampler Samp;\n";
-            string body = path == Path.Model
-                ? (biased ? "    oColor = materialSample(Albedo, Samp, uv);\n"
-                          : "    oColor = textureGrad(sampler2D(Albedo, Samp), uv, dFdx(uv), dFdy(uv));\n")
-                : "    vec3 w = vec3(uv.x, 0.0, uv.y);\n"
-                  + (biased
-                      ? "    vec3 dWx = dFdx(w) * materialGradScale();\n    vec3 dWy = dFdy(w) * materialGradScale();\n"
-                      : "    vec3 dWx = dFdx(w);\n    vec3 dWy = dFdy(w);\n")
-                  + "    oColor = textureGrad(sampler2D(Albedo, Samp), w.xz, dWx.xz, dWy.xz);\n";
-            string snippet = !biased ? "" : path == Path.Model
-                ? ShaderSources.MaterialLodSampleGlsl
-                : ShaderSources.MaterialLodGradGlsl;
-            return "#version 450\n" + decl + "layout(location=0) in vec2 vUv;\nlayout(location=0) out vec4 oColor;\n"
-                + snippet + "void main() {\n    vec2 uv = " + uv + ";\n" + body + "}\n";
         }
 
         /// <summary>The device, the mip-banded texture, the <c>Params</c> buffer and the samplers. Each path's
@@ -200,7 +167,7 @@ namespace KhaozEngine.Tests.Gpu
             /// <summary>One fullscreen draw into a fresh <paramref name="size"/> square target, read back as RGBA8.
             /// A biased program reads <c>Params</c> as the frame block carries it: z the bias in levels and w
             /// <c>exp2(bias) - 1</c>.</summary>
-            public byte[] Draw(Path path, bool biased, SamplerKind kind, uint size, string uv, float bias)
+            public byte[] Draw(Path path, bool biased, SamplerKind kind, uint size, bool field, float bias)
             {
                 IGpuDevice device = _gpu.GpuDevice;
                 IGpuResourceFactory f = device.Factory;
@@ -225,8 +192,10 @@ namespace KhaozEngine.Tests.Gpu
                     new GpuResourceLayoutDescription(elements.ToArray()));
                 using IGpuResourceSet set = f.CreateResourceSet(
                     new GpuResourceSetDescription(layout, resources.ToArray()));
-                using IGpuShaderSet shaders = f.CreateShadersFromSpirv(
-                    ShaderSources.FullscreenVert, Fragment(path, biased, uv));
+                string variant = (path == Path.Model ? "model-" : "ground-")
+                    + (field ? biased ? "field" : "field-unbiased" : "band");
+                var program = Bundle.Value.Get("landing12Graphics.material-mip-bias", variant);
+                using IGpuShaderSet shaders = f.CreateShaders(program);
                 using IGpuPipeline pipeline = f.CreateGraphicsPipeline(new GpuPipelineDescription
                 {
                     BlendFactor = Vector4.Zero,

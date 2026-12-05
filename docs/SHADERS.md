@@ -202,6 +202,10 @@ Both visible masks compute the depth slope before discarding pixels. They store 
 the composite and use the slope bias for the hardware depth test. The coverage masks use these same
 rules with their [pulled vertex programs](#pulled-coverage).
 
+The silhouette and target outline GPU parity tests draw through the production outline bundle and a separate
+[test fixture bundle family](../KhaozEngine.Render.Tests/Gpu/Shaders/landing12Graphics/programs.json) that preserves
+the earlier mask, hull and composite algorithms. The compositor and mask comparisons read back both renders.
+
 ### Shadow casters
 
 The cascade programs cover rigid solid, dissolve and cutout, and skinned solid and dissolve. The point

@@ -17,23 +17,23 @@ public sealed class SilhouetteShaderParityGpuTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void HullColorAndPreservedAttachmentsMatchGlsl(bool motion, bool visibility)
+    public void HullColorAndPreservedAttachmentsMatchTheIndependentReference(bool motion, bool visibility)
     {
         using var context = GpuDeviceContext.CreateHeadless();
-        var legacy = Capture(context.GpuDevice, bundled: false, motion, visibility);
-        var compiled = Capture(context.GpuDevice, bundled: true, motion, visibility);
-        Assert.Contains((byte)0, legacy.Color);
-        Assert.Contains((byte)255, legacy.Color);
-        Assert.Equal(legacy.Color, compiled.Color);
+        var reference = Capture(context.GpuDevice, useProduction: false, motion, visibility);
+        var compiled = Capture(context.GpuDevice, useProduction: true, motion, visibility);
+        Assert.Contains((byte)0, reference.Color);
+        Assert.Contains((byte)255, reference.Color);
+        Assert.Equal(reference.Color, compiled.Color);
         Assert.All(compiled.Normal, value => Assert.Equal((byte)255, value));
         Assert.All(compiled.Depth, value => Assert.Equal(0.25f, value));
         if (motion) Assert.All(compiled.Motion, value => Assert.Equal(0.5f, value));
         if (visibility) Assert.All(compiled.Visibility, value => Assert.Equal((byte)255, value));
     }
 
-    static Frame Capture(IGpuDevice native, bool bundled, bool motion, bool visibility)
+    static Frame Capture(IGpuDevice native, bool useProduction, bool motion, bool visibility)
     {
-        using var device = new OutlineShaderFixtureDevice(native, bundled);
+        using var device = new OutlineShaderFixtureDevice(native, useProduction);
         using var resources = new RenderResources(device, Size, Size, hdrColor: false);
         resources.Resize(Size, Size, mipped: false, sampleCount: 1, bloomEnabled: false, hdrColor: false,
             motion: motion, pings: false, visibility: visibility);
@@ -66,9 +66,9 @@ public sealed class SilhouetteShaderParityGpuTests
         }
         Submit(device, commands);
 
-        if (bundled)
-            Assert.Equal((motion ? "outline.silhouette-motion" : "outline.silhouette",
-                visibility ? motion ? "visibility4" : "visibility3" : ""), Assert.Single(device.CompiledPipelines));
+        string id = (useProduction ? "outline.silhouette" : "landing12Graphics.outline-silhouette")
+            + (motion ? "-motion" : "");
+        Assert.Equal((id, visibility ? motion ? "visibility4" : "visibility3" : ""), Assert.Single(device.PipelinePrograms));
 
         return new(
             GpuReadback.ToRgba(device, resources.ColorTex, Size, Size),

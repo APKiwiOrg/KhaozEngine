@@ -16,6 +16,97 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class WaterOpticsRolledEmissionTests
 {
+    [Theory]
+    [InlineData("water.triangle")]
+    [InlineData("water.clipmap-triangle")]
+    public void BundledTriangleKeepsTheIntegerOpticsLoopsRolled(string id)
+    {
+        var program = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For("KhaozEngine.Render3D")).Get(id);
+        uint[] expectedBounds = [2, 3, 4, 6, 6, 6, 18, 23, 27, 32];
+        Assert.Equal(expectedBounds, SpirvRetainedBounds(program.Fragment.Spirv.Span, id));
+        string hlsl = program.Fragment.Hlsl;
+        Loop[] retained = HlslLoops(hlsl).Where(loop => loop.Retained).ToArray();
+        Assert.Equal(expectedBounds.Select(bound => (int?)bound), retained.Select(loop => loop.Bound).Order());
+        Assert.DoesNotMatch(@"\buint\s+\w+\[(16|18)[LUlu]*\]", hlsl);
+        Assert.DoesNotMatch(@"\buint\s+\w+\[(16|18)[LUlu]*\]", program.Fragment.Msl);
+
+        Loop interpolation = Assert.Single(retained, loop => loop.Bound == 23);
+        Loop quotient = Assert.Single(retained, loop => loop.Bound == 27);
+        Assert.Matches(@"\bopticsDiv_\w*\(", hlsl[interpolation.Start..interpolation.End]);
+        Assert.Matches(@"\buint\s+opticsDiv_\w*\([^{}]*\)\s*\{[\s\S]*?\[loop\]\s*for\(;;\)\s*\{\s*if\s*\(\w+\s*<\s*27L\)",
+            hlsl[..quotient.End]);
+        string msl = program.Fragment.Msl;
+        Assert.Matches(@"\buint\s+opticsDiv_\w*\([^{}]*\)\s*\{[\s\S]*?for\(;;\)\s*\{\s*if\s*\(\w+\s*<\s*int\(27\)\)", msl);
+        Loop mslInterpolation = Assert.Single(HlslLoops(msl), loop => loop.Bound == 23);
+        Assert.Matches(@"\bopticsDiv_\w*\(", msl[mslInterpolation.Start..mslInterpolation.End]);
+    }
+
+    static uint[] SpirvRetainedBounds(ReadOnlySpan<byte> code, string label)
+    {
+        const uint DontUnroll = 2;
+        const SpirvOpcode unsignedLessThan = (SpirvOpcode)176;
+        var constants = new Dictionary<uint, uint>();
+        var comparisons = new Dictionary<uint, uint>();
+        var branches = new Dictionary<uint, uint>();
+        var conditions = new Dictionary<uint, (uint Test, uint Exit)>();
+        var loops = new Dictionary<uint, uint>();
+        uint block = 0;
+        int entries = 0;
+        var instructions = new SpirvLocalSize.Instructions(code, label);
+        while (instructions.MoveNext())
+        {
+            var words = instructions.Current;
+            switch ((SpirvOpcode)instructions.Opcode)
+            {
+                case SpirvOpcode.Function:
+                    entries++;
+                    break;
+                case SpirvOpcode.FunctionCall:
+                    Assert.Fail("The triangle SPIR-V must inline its optics calls.");
+                    break;
+                case SpirvOpcode.Constant when words.Length == 4:
+                    constants.Add(words[2], words[3]);
+                    break;
+                case unsignedLessThan or SpirvOpcode.SLessThan:
+                    comparisons.Add(words[2], words[4]);
+                    break;
+                case SpirvOpcode.Label:
+                    block = words[1];
+                    break;
+                case SpirvOpcode.LoopMerge when words[3] == DontUnroll:
+                    loops.Add(block, words[1]);
+                    break;
+                case SpirvOpcode.Branch:
+                    branches.Add(block, words[1]);
+                    break;
+                case SpirvOpcode.Switch when words.Length == 3:
+                    branches.Add(block, words[2]);
+                    break;
+                case SpirvOpcode.BranchConditional:
+                    conditions.Add(block, (words[1], words[3]));
+                    break;
+            }
+        }
+        Assert.Equal(1, entries);
+        return loops.Select(loop =>
+        {
+            var guard = conditions[FollowBranches(loop.Key)];
+            Assert.Equal(loop.Value, FollowBranches(guard.Exit, loop.Value));
+            return constants[comparisons[guard.Test]];
+        }).Order().ToArray();
+
+        uint FollowBranches(uint blockId, uint stop = 0)
+        {
+            var visited = new HashSet<uint>();
+            while (blockId != stop && branches.TryGetValue(blockId, out var next))
+            {
+                Assert.True(visited.Add(blockId));
+                blockId = next;
+            }
+            return blockId;
+        }
+    }
+
     [Fact]
     public void FrozenOriginalRetainsSharedArithmeticMappingAndPredicateBodies()
     {
@@ -196,7 +287,7 @@ public sealed class WaterOpticsRolledEmissionTests
             Match bound = Regex.Match(match.Groups[2].Value, @"<\s*(\d+)(?:u)?\s*;");
             // Early-exit loops are emitted as for (;;) with their bound as the first body condition.
             if (!bound.Success)
-                bound = Regex.Match(hlsl[(match.Index + match.Length)..end], @"^\s*if\s*\(\w+\s*<\s*(\d+)\)");
+                bound = Regex.Match(hlsl[(match.Index + match.Length)..end], @"^\s*if\s*\(\w+\s*<\s*(\d+)[LUlu]*\)");
             loops.Add(new(match.Index, end, match.Groups[2].Value, match.Groups[1].Success,
                 bound.Success ? int.Parse(bound.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : null));
         }

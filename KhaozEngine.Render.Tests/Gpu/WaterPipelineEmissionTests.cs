@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -10,6 +11,7 @@ using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -32,6 +34,57 @@ public sealed class WaterPipelineEmissionTests
             Assert.DoesNotContain("as_type<uint>", program.Fragment.Msl);
         Assert.Contains("register(t4)", program.Fragment.Hlsl);
         SaveBundledEvidence(program, xors, shifts);
+    }
+
+    [Theory]
+    [InlineData("water.triangle")]
+    [InlineData("water.clipmap-triangle")]
+    public void BundledTriangleOpticsUseTheExactIntegerPathAndWaterUniformLayout(string id)
+    {
+        var program = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For("KhaozEngine.Render3D")).Get(id);
+        var (xors, shifts) = CountIntegerOperations(program.Fragment.Spirv.Span);
+        Assert.True(xors > 0 && shifts > 0);
+        string hlsl = program.Fragment.Hlsl;
+        Assert.Contains("asuint(", hlsl);
+        var bedDepth = Function(hlsl, "bool tryTriangleOpticalBedDepth_");
+        Assert.Contains("tryOpticsTriangle_", bedDepth);
+        var mode = Regex.Match(bedDepth, @"\bfloat4\s+(?<optics>\w+),\s*float3\b");
+        Assert.True(mode.Success);
+        Assert.DoesNotMatch($@"\b{Regex.Escape(mode.Groups["optics"].Value)}\.y\b", bedDepth);
+        var entry = Function(hlsl, "float4 " + program.Fragment.EntryPoint + "(");
+        Assert.Contains("tryTriangleOpticalBedDepth_", entry);
+        Assert.DoesNotContain("opticalBedDepth_", hlsl);
+        Assert.DoesNotMatch(@"\.legacyDepth_\w+\b(?!\s*=(?!=))", hlsl);
+
+        var columnDepth = Function(hlsl, "float waterColumnDepth_");
+        const string modeLane = @"\.OpticsParams_\w+\.y\b";
+        Assert.Single(Regex.Matches(columnDepth, modeLane));
+        Assert.Matches(modeLane + @"\)\s*<\s*0\.5f", columnDepth);
+        Assert.Contains("isnan(", columnDepth);
+        Assert.Contains("isinf(", columnDepth);
+        Assert.Matches(@"\b(?<depth>\w+)\s*<\s*0\.0f[\s\S]*?\b\k<depth>\s*>=\s*1\.0f", columnDepth);
+        Assert.Matches(@"return\s+min\(max\([^;]*,\s*0\.0f\),\s*\w+\);", columnDepth);
+        Assert.Matches(@"return\s+max\([^;]*,\s*0\.0f\);", columnDepth);
+        Assert.DoesNotMatch(modeLane, hlsl.Replace(columnDepth, "", StringComparison.Ordinal));
+
+        AssertTriangleUniformLayout(program.Vertex);
+        AssertTriangleUniformLayout(program.Fragment);
+    }
+
+    static void AssertTriangleUniformLayout(GpuShaderStageCode stage)
+    {
+        var layout = new SpirvStageLayout(stage.Spirv.Span);
+        uint block = Assert.Single(layout.UniformBlocks(), b => b.Set == 0 && b.Binding == 6).Type;
+        uint[] types = layout.MemberTypes(block);
+        var members = Enumerable.Range(0, types.Length).ToDictionary(i => layout.MemberName(block, (uint)i));
+        foreach (var (name, arrayLength) in new[] { ("OpticsRect", 0u), ("OpticsParams", 0u), ("SkyDiscHalo", 8u) })
+        {
+            uint member = (uint)members[name];
+            Assert.Equal((uint)Marshal.OffsetOf<WaterRenderer.WaterUbo>(name).ToInt32(), layout.MemberOffset(block, member));
+            var shape = layout.MemberLayout(block, member, types[member], unwrapArray: arrayLength > 0);
+            Assert.Equal((32u, 4u, arrayLength), (shape.FloatBits, shape.Components, shape.ArrayLength));
+            if (arrayLength > 0) Assert.Equal(16u, shape.ArrayStride);
+        }
     }
 
     [Theory]

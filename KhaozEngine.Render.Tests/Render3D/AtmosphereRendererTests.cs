@@ -44,48 +44,39 @@ public sealed class AtmosphereRendererTests
     }
 
     [Theory]
-    [InlineData("Model", 11)]
-    [InlineData("ModelDissolve", 11)]
-    [InlineData("SkinnedModel", 4)]
-    [InlineData("SkinnedModelDissolve", 4)]
-    [InlineData("LegacyWater", 7)]
-    public void ConsumerReflection_PinsSharedSlots(string program, int prefix)
+    [InlineData("model.rigid", 11, 23)]
+    [InlineData("model.rigid-dissolve", 11, 23)]
+    [InlineData("model.skinned", 4, 10)]
+    [InlineData("model.skinned-dissolve", 4, 10)]
+    [InlineData("foliage.opaque", 7, 13)]
+    [InlineData("water.surface", 7, 17)]
+    [InlineData("water.clipmap", 7, 17)]
+    public void ConsumerReflection_PinsSharedSlots(string id, int prefix, int setLength)
     {
-        var (vertex, fragment) = program switch
-        {
-            "Model" => (ShaderSources.ModelVert, ShaderSources.ModelFrag),
-            "ModelDissolve" => (ShaderSources.ModelVert, ShaderSources.ModelDissolveFrag),
-            "SkinnedModel" => (ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelFrag),
-            "SkinnedModelDissolve" => (ShaderSources.SkinnedModelVert, ShaderSources.SkinnedModelDissolveFrag),
-            "LegacyWater" => (FrozenWaterShaders.SurfaceVertex, FrozenWaterShaders.SurfaceFragment),
-            _ => throw new ArgumentOutOfRangeException(nameof(program)),
-        };
-        var vertexBytes = SpirvFrontEnd.ToSpirv(vertex, GpuShaderStages.Vertex, program);
-        var fragmentBytes = SpirvFrontEnd.ToSpirv(fragment, GpuShaderStages.Fragment, program);
-        var pair = SpirvCrossCompile.VertexFragmentToMsl(vertexBytes, fragmentBytes, program);
-        var elements = pair.Reflection.ResourceLayouts[0].Elements;
-        bool waterReceiver = program is "Model" or "ModelDissolve" or "SkinnedModel"
-            or "SkinnedModelDissolve";
-        // The rigid model layout ends with the five-element material tail (#1776), after the water bindings.
-        int materialTail = prefix == 11 ? 5 : 0;
-        Assert.Equal(prefix + 3 + (program == "LegacyWater" ? 7 : prefix == 11 ? 1 : 0)
-            + (waterReceiver ? 3 : 0) + materialTail, elements.Length);
-        if (waterReceiver)
-        {
-            int waterEnd = elements.Length - materialTail;
-            Assert.Equal(GpuResourceKind.StructuredBufferReadOnly, elements[waterEnd - 3].Kind);
-            Assert.Equal(GpuResourceKind.TextureReadOnly, elements[waterEnd - 2].Kind);
-            Assert.Equal(GpuResourceKind.Sampler, elements[waterEnd - 1].Kind);
-        }
+        var program = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For("KhaozEngine.Render3D")).Get(id);
+        var frame = program.Bindings.Where(b => b.Set == 0).ToArray();
+        Assert.Equal(Enumerable.Range(0, setLength), frame.Select(b => b.Binding));
         Assert.Equal(new[] { GpuResourceKind.UniformBuffer, GpuResourceKind.TextureReadOnly,
-            GpuResourceKind.Sampler }, elements.Skip(prefix).Take(3).Select(e => e.Kind));
-        Assert.All(elements.Skip(prefix), e => Assert.Equal(GpuShaderStages.Fragment, e.Stages));
-        if (prefix == 11)
+            GpuResourceKind.Sampler }, frame.Skip(prefix).Take(3).Select(b => b.Kind));
+        bool waterSurface = id.StartsWith("water.", StringComparison.Ordinal);
+        if (!waterSurface)
         {
-            Assert.Equal(GpuResourceKind.TextureReadOnly, elements[14].Kind);
+            int waterStart = prefix == 11 ? prefix + 4 : prefix + 3;
+            Assert.Equal(new[] { GpuResourceKind.StructuredBufferReadOnly, GpuResourceKind.TextureReadOnly,
+                GpuResourceKind.Sampler }, frame.Skip(waterStart).Take(3).Select(b => b.Kind));
         }
-        var metal = MetalShaderBuild.Pair(vertex, fragment, null, program);
-        metal.Table.RequireLayoutShape(pair.Reflection.ResourceLayouts, program);
+        if (prefix == 11) Assert.Equal(GpuResourceKind.TextureReadOnly, frame[14].Kind);
+
+        var vertexSlots = new SpirvStageLayout(program.Vertex.Spirv.Span).ActiveBindings();
+        var fragmentSlots = new SpirvStageLayout(program.Fragment.Spirv.Span).ActiveBindings();
+        Assert.DoesNotContain(vertexSlots, slot => slot.Set == 0 && slot.Binding >= prefix);
+        Assert.Equal(Enumerable.Range(prefix, setLength - prefix)
+            .Where(slot => !waterSurface || slot is not (11 or 16)).Select(slot => (0u, (uint)slot)),
+            fragmentSlots.Where(slot => slot.Set == 0 && slot.Binding >= prefix));
+
+        var layouts = program.Bindings.GroupBy(b => b.Set).Select(set => new GpuResourceLayoutDescription(set.Select(b =>
+            new GpuResourceLayoutElement(b.Name, b.Kind, GpuShaderStages.Fragment)).ToArray())).ToArray();
+        MetalBundledProgram.Msl(program).Table.RequireLayoutShape(layouts, id);
     }
 
     [Fact]
@@ -344,41 +335,25 @@ public sealed class AtmosphereRendererTests
     }
 
     [Theory]
-    [InlineData(3)]
-    [InlineData(4)]
-    [InlineData(7)]
-    [InlineData(11)]
-    public void ConsumerShaders_ReflectTheDenseBindingSuffix(int count)
+    [InlineData("prefix3", 3)]
+    [InlineData("prefix4", 4)]
+    [InlineData("prefix7", 7)]
+    [InlineData("prefix11", 11)]
+    public void ConsumerShaders_ReflectTheDenseBindingSuffix(string variant, int count)
     {
-        string bindings = ConsumerBindings(count);
-        string prefix = string.Concat(Enumerable.Range(0, count).Select(i =>
-            $"layout(set=0,binding={i}) uniform Prefix{i} {{ vec4 value; }} prefix{i};\n"));
-        string livePrefix = string.Join(" + ", Enumerable.Range(0, count).Select(i => $"prefix{i}.value"));
-        string fragment = "#version 450\n" + prefix + bindings
-            + "layout(location=0) in vec2 vUv;\nlayout(location=0) out vec4 oColor;\n"
-            + "void main() { oColor = texture(sampler2D(AtmoSkyView, AtmoSkySampler), vUv)"
-            + " * Atmo.Tint.w + (" + livePrefix + "); }";
-        var pair = SpirvCrossCompile.GlslPairToHlsl(ShaderSources.FullscreenVert, fragment);
-        var elements = Assert.Single(pair.Reflection.ResourceLayouts).Elements;
-        Assert.Equal(count + 3, elements.Length);
-        Assert.Equal(new[] { GpuResourceKind.UniformBuffer, GpuResourceKind.TextureReadOnly,
-            GpuResourceKind.Sampler }, elements.Skip(count).Select(e => e.Kind));
+        var program = GpuShaderBundle.FromAssembly(typeof(AtmosphereRendererTests).Assembly)
+            .Get("landing12Water.atmosphere-dense-suffix", variant);
         var layout = AtmosphereBindings.AppendLayout(Enumerable.Range(0, count).Select(i =>
             new GpuResourceLayoutElement("Prefix" + i, GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)).ToArray());
-        Assert.Equal(layout.Select(e => e.Kind), elements.Select(e => e.Kind));
-        Assert.All(elements, e => Assert.Equal(GpuShaderStages.Fragment, e.Stages));
-        var metal = MetalShaderBuild.Pair(ShaderSources.FullscreenVert, fragment, null, "AtmosphereConsumer" + count);
-        metal.Table.RequireLayoutShape(new[] { new GpuResourceLayoutDescription(layout) }, "AtmosphereConsumer" + count);
+        GpuResourceLayoutDescription[] layouts = [new(layout)];
+        Assert.Equal(Enumerable.Range(0, count + 3).Select(i => (0, i, layout[i].Kind)),
+            program.Bindings.Select(binding => (binding.Set, binding.Binding, binding.Kind)));
+        Assert.Empty(SpirvResourceDecorations.Read(program.Vertex.Spirv.ToArray(), program.Id));
+        Assert.Equal(Enumerable.Range(0, count + 3).Select(i => (0u, (uint)i)),
+            new SpirvStageLayout(program.Fragment.Spirv.Span).ActiveBindings());
+        GpuShaderBindingCheck.RequireMatches(program, layouts);
+        MetalBundledProgram.Msl(program).Table.RequireLayoutShape(layouts, program.Id);
     }
-
-    static string ConsumerBindings(int count) => count switch
-    {
-        3 => ShaderSources.AtmosphereBindingsAt3Glsl,
-        4 => ShaderSources.AtmosphereBindingsAt4Glsl,
-        7 => ShaderSources.AtmosphereBindingsAt7Glsl,
-        11 => ShaderSources.AtmosphereBindingsAt11Glsl,
-        _ => throw new ArgumentOutOfRangeException(nameof(count)),
-    };
 
     [Fact]
     public void DisabledFrames_AfterEnableUploadOnlyOnTheDisableTransition()
@@ -505,8 +480,8 @@ public sealed class AtmosphereRendererTests
         Assert.Equal(384u, AtmosphereRenderer.UboBytes);
         for (int i = 0; i < names.Length; i++)
             Assert.Equal(i * 16, (int)Marshal.OffsetOf<AtmosphereRenderer.AtmosphereUbo>(names[i]));
-        foreach (string source in new[] { ConsumerBindings(3), ConsumerBindings(4),
-                ConsumerBindings(7), ConsumerBindings(11) })
+        foreach (string source in new[] { ShaderSources.AtmosphereBindingsAt3Glsl, ShaderSources.AtmosphereBindingsAt4Glsl,
+                ShaderSources.AtmosphereBindingsAt7Glsl, ShaderSources.AtmosphereBindingsAt11Glsl })
         {
             int previous = -1;
             foreach (string name in names)

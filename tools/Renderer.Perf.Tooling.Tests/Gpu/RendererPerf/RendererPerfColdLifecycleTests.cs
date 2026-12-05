@@ -5,7 +5,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
-[Collection("GpuBackendProvidersSerial")]
+[Collection("NativeDeviceLifecycle")]
 public sealed partial class RendererPerfColdLifecycleTests(ITestOutputHelper output)
 {
     readonly ITestOutputHelper _output = output;

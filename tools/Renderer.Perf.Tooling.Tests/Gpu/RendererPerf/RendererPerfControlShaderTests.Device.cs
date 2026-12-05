@@ -27,8 +27,7 @@ public sealed partial class RendererPerfControlShaderTests
         using var output = device.Factory.CreateBuffer(new(outputWords * 4, GpuBufferUsage.StructuredBufferReadWrite, 4));
         var requests = new List<GpuShaderRequest>();
         using var shader = RendererPerfObservedShaderRequests.During(() => device.Factory.CreateComputeShader(program), requests);
-        var request = Assert.Single(requests);
-        Assert.Equal((GpuShaderRequestRoute.Bundled, programId, ""), (request.Route, request.ProgramId, request.Variant));
+        RendererPerfObservedShaderRequests.Expect(requests, programId);
         using var layout = device.Factory.CreateResourceLayout(RendererPerfControlShaders.ComputeLayout());
         using var set = device.Factory.CreateResourceSet(new(layout, input, output));
         using var pipeline = device.Factory.CreateComputePipeline(new(shader, layout));

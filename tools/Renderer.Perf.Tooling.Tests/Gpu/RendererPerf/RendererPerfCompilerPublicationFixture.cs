@@ -20,7 +20,7 @@ internal sealed class RendererPerfCompilerPublicationFixture : IDisposable
     internal readonly System.Threading.CancellationTokenSource Cancellation = new();
     internal long Now = 100;
     internal Action<string>? Boundary;
-    internal RendererPerfCompilerPublicationFixture(RendererPerfReport? report = null, bool unsupported = false, string? directory = null, bool splitSources = false)
+    internal RendererPerfCompilerPublicationFixture(RendererPerfReport? report = null, bool unsupported = false, string? directory = null, bool splitSources = false, Action<int>? operationStarted = null)
     {
         _ownsDirectory = directory is null;
         Directory = directory ?? Path.Combine(Path.GetTempPath(), "renderer-cold-publication-" + Guid.NewGuid().ToString("N"));
@@ -32,6 +32,7 @@ internal sealed class RendererPerfCompilerPublicationFixture : IDisposable
         for (int op = 0; op < 1 + Report.Manifest.Blocks.Length + Report.Manifest.Controls.Length; op++)
         {
             capture.BeginOperation(op);
+            operationStarted?.Invoke(op);
             var recorder = new RendererPerfRecorder(1, RendererPerfLayout.TotalOnly, [], () => 0, 1000);
             var device = RendererPerfDevice.Wrap(production, recorder, capture);
             using var layout = device.Factory.CreateResourceLayout(new([new("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Compute | GpuShaderStages.Vertex)]));

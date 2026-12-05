@@ -395,6 +395,16 @@ jobs:
           [xml]$trx = Get-Content -Raw TestResults/fft-bound.trx
           $counts = @($trx.SelectNodes('//*[local-name()="Counters"]'))
           if ($counts.Count -ne 1 -or $counts[0].total -ne '1' -or $counts[0].passed -ne '1' -or $counts[0].notExecuted -ne '0' -or $counts[0].failed -ne '0') { throw 'Free FFT correctness requires exactly one pass and zero skips' }
+      - name: 'Test: renderer-controls'
+        shell: pwsh
+        run: |
+          Remove-Item Env:KE_RENDERER_PERF_UNIT -ErrorAction SilentlyContinue
+          $env:KE_GPU_TESTS = '1'
+          & dotnet test tools/Renderer.Perf.Tooling.Tests/Renderer.Perf.Tooling.Tests.csproj -c Release --no-build --filter 'FullyQualifiedName~RendererPerfControlShaderTests.Compiled_compute_control_retains_its_native_output|FullyQualifiedName~RendererPerfControlShaderTests.Compiled_graphics_control_retains_its_native_output' --logger 'trx;LogFileName=control-output.trx' --results-directory TestResults
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          [xml]$trx = Get-Content -Raw TestResults/control-output.trx
+          $counts = @($trx.SelectNodes('//*[local-name()="Counters"]'))
+          if ($counts.Count -ne 1 -or $counts[0].total -ne '9' -or $counts[0].passed -ne '9' -or $counts[0].notExecuted -ne '0' -or $counts[0].failed -ne '0') { throw 'Free control correctness requires nine passes and zero skips' }
       - name: Upload tooling test results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

@@ -44,6 +44,14 @@ public sealed partial class RendererPerfControlShaderTests
         if (OperatingSystem.IsWindows()) VerifyFxc();
     }
 
+    [Fact]
+    public void Depth_read_uses_an_explicit_texel_fetch()
+    {
+        const uint OpImageFetch = 95;
+        var fragment = RendererPerfControlShaders.Graphics("depth-read").Fragment;
+        Assert.Equal(1, RendererPerfControlShaders.Count(fragment.Spirv.Span, OpImageFetch));
+    }
+
     [SupportedOSPlatform("windows")]
     static void VerifyFxc()
     {

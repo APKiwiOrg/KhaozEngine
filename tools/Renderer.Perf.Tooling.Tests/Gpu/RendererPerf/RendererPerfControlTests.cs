@@ -1,9 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using KhaozEngine.Gpu.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
+[Collection("NativeDeviceLifecycle")]
 public sealed class RendererPerfControlTests
 {
     [Fact]
@@ -25,23 +28,26 @@ public sealed class RendererPerfControlTests
     }
 
     [Theory]
-    [InlineData(1, 0, 0)]
-    [InlineData(2, 0, 0)]
-    [InlineData(3, 0, 0)]
-    [InlineData(4, 1, 0)]
-    [InlineData(5, 36, 0)]
-    [InlineData(6, 36, 0)]
-    [InlineData(7, 1, 0)]
-    [InlineData(8, 1, 0)]
-    [InlineData(9, 1, 0)]
-    [InlineData(10, 1, 0)]
-    [InlineData(11, 0, 1)]
-    [InlineData(12, 0, 8)]
-    public void Records_only_fixed_work_without_submit_wait_or_readback(int id, int dispatches, int draws)
+    [InlineData(1, 0, 0, null)]
+    [InlineData(2, 0, 0, null)]
+    [InlineData(3, 0, 0, null)]
+    [InlineData(4, 1, 0, "perf.control-chain")]
+    [InlineData(5, 36, 0, "perf.control-chain")]
+    [InlineData(6, 36, 0, "perf.control-chain")]
+    [InlineData(7, 1, 0, "perf.control-stream")]
+    [InlineData(8, 1, 0, "perf.control-stream")]
+    [InlineData(9, 1, 0, "perf.control-fma")]
+    [InlineData(10, 1, 0, "perf.control-dependent")]
+    [InlineData(11, 0, 1, "perf.control-fullscreen")]
+    [InlineData(12, 0, 8, "perf.control-fullscreen")]
+    public void Records_only_fixed_work_without_submit_wait_or_readback(int id, int dispatches, int draws, string? programId)
     {
         using var device = new PostTraceDevice();
         var definition = RendererPerfControls.Definition(id);
-        using var work = RendererPerfControls.Create(device, new(id, "1", definition.WorkSha256, 64, 128));
+        var requests = new List<GpuShaderRequest>();
+        using var work = RendererPerfObservedShaderRequests.During(
+            () => RendererPerfControls.Create(device, new(id, "1", definition.WorkSha256, 64, 128)), requests);
+        RendererPerfObservedShaderRequests.Expect(requests, programId);
         work.PrepareCold(-64);
         int waits = device.Waits;
         using var commands = (GeometryTraceCommands)device.Factory.CreateCommandList();

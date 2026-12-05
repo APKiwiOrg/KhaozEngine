@@ -58,7 +58,7 @@ internal static class ContactTerrainCaptureOracle
             if (input.Analytic)
             {
                 if (!DescentAnalyticIdentity.TryAuthenticate(source, input.Owner, input.Address.Feature,
-                    input.Points, input.Address.AuthoredDriftMetres, out var feature))
+                    input.Points, input.Address.AuthoredDriftMetres, out var feature, out _))
                     throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
                 key = feature.Key;
                 canonicalOwner = feature.Owner;

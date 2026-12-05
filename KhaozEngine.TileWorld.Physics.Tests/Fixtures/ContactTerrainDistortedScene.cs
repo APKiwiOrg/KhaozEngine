@@ -14,6 +14,7 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
     readonly MovementSurfaceFeature[] _authored;
     readonly bool _joined;
     readonly bool _authoritative;
+    readonly Func<int, int, bool>? _adjacency;
     readonly IPhysicsWorld _world = PhysicsBackendWorlds.Create(PhysicsBackend.Bepu, Vector3.Zero);
     readonly GroundMoveContext _context;
     readonly Func<float, float, float> _height = (_, _) => 0;
@@ -21,11 +22,12 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
     readonly IPhysicsStaticEvidence _evidence;
 
     internal ContactTerrainDistortedScene(MovementSurfaceFeature[] authored, Vector3[] represented, float drift,
-        bool joined = true, bool authoritative = false, bool originalInterfaceOnly = false)
+        bool joined = true, bool authoritative = false, bool originalInterfaceOnly = false, Func<int, int, bool>? adjacency = null)
     {
         _authored = authored;
         _joined = joined;
         _authoritative = authoritative;
+        _adjacency = adjacency;
         var mesh = new TriangleMeshShape(represented, Enumerable.Range(0, represented.Length).ToArray());
         var handle = _world.AddStatic(mesh, Pose.Identity);
         var builder = OrdinaryMovementRegistration.CreateBuilder(Owner.WorldId, _world,
@@ -82,7 +84,7 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
     }
 
     public bool AreAdjacent(MovementSurfaceFeatureKey first, MovementSurfaceFeatureKey second) =>
-        _joined && first != second;
+        _joined && first != second && (_adjacency is null || _adjacency(first.Part, second.Part));
 
     public MovementAvailability VisitCaptureCandidates(MovementSupportKey installedOwner, int feature,
         MovementAnalyticSupportCandidateVisitor visitor)

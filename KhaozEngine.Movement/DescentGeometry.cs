@@ -70,7 +70,7 @@ internal static class DescentGeometry
         { var a = polygon[i]; var b = polygon[(i + 1) % polygon.Count]; area += a.X * b.Z - b.X * a.Z; }
         return area.Sign < 0 ? default(DescentNumber) - area : area;
     }
-    static DescentNumber Cross(DescentPoint a, DescentPoint b, DescentPoint p) =>
+    internal static DescentNumber Cross(DescentPoint a, DescentPoint b, DescentPoint p) =>
         (b.X - a.X) * (p.Z - a.Z) - (b.Z - a.Z) * (p.X - a.X);
     internal static List<DescentPoint> Clip(List<DescentPoint> input, DescentPoint a, DescentPoint b)
     {

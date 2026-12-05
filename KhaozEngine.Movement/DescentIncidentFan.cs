@@ -34,10 +34,8 @@ internal static class DescentIncidentFan
             var face = faces[witness];
             if (face.CanonicalOwner != named.Owner) continue;
             if (authoredIncident.Contains(witness)) return canonical;
-            foreach (int target in authoredIncident)
-                if (source.AreAdjacent(face.Key, faces[target].Key) && SharedEdge(
-                    Points(faces, authored, witness), Points(faces, authored, target), axis, face.AuthoredDriftMetres))
-                    return canonical;
+            if (DescentAuthoredPath.Reaches(faces, authored, candidates, source, at, witness, canonical))
+                return canonical;
         }
         throw Refuse();
     }
@@ -68,9 +66,15 @@ internal static class DescentIncidentFan
     private static void Validate(DescentFace[] faces, List<int> incident, IMovementAnalyticSupportSource source,
         Vector2 axis, PhysicsEvidencePoint[]?[]? authored)
     {
-        if (incident.Count == 0) throw Refuse();
+        if (!IsCertified(faces, incident, source, new(axis.X, axis.Y), authored)) throw Refuse();
+    }
+
+    internal static bool IsCertified(DescentFace[] faces, List<int> incident, IMovementAnalyticSupportSource source,
+        DescentPoint axis, PhysicsEvidencePoint[]?[]? authored)
+    {
+        if (incident.Count == 0) return false;
         foreach (int f in incident)
-            if (!faces[f].Analytic || faces[f].CanonicalOwner != faces[incident[0]].CanonicalOwner) throw Refuse();
+            if (!faces[f].Analytic || faces[f].CanonicalOwner != faces[incident[0]].CanonicalOwner) return false;
 
         // Every pair matters. Two later members can overlap without overlapping the first triangle.
         for (int i = 0; i < incident.Count; i++)
@@ -79,7 +83,7 @@ internal static class DescentIncidentFan
                 var a = faces[incident[i]]; var b = faces[incident[j]];
                 if (a.Key == b.Key || DescentGeometry.Area2(DescentGeometry.Overlap(
                     DescentGeometry.Project(Points(faces, authored, incident[i])),
-                    DescentGeometry.Project(Points(faces, authored, incident[j])))).Sign > 0) throw Refuse();
+                    DescentGeometry.Project(Points(faces, authored, incident[j])))).Sign > 0) return false;
             }
 
         var reached = new bool[incident.Count];
@@ -102,23 +106,23 @@ internal static class DescentIncidentFan
                 }
             }
         } while (changed && count < incident.Count);
-        if (count != incident.Count) throw Refuse();
+        return count == incident.Count;
     }
 
-    private static ReadOnlySpan<PhysicsEvidencePoint> Points(
+    internal static ReadOnlySpan<PhysicsEvidencePoint> Points(
         DescentFace[] faces, PhysicsEvidencePoint[]?[]? authored, int index) =>
         authored?[index] is { } points ? points : faces[index].Points;
 
-    static bool SharedEdge(ReadOnlySpan<PhysicsEvidencePoint> a, ReadOnlySpan<PhysicsEvidencePoint> b, Vector2 axis, float drift = 0)
+    static bool SharedEdge(ReadOnlySpan<PhysicsEvidencePoint> a, ReadOnlySpan<PhysicsEvidencePoint> b, DescentPoint axis)
     {
         for (int i = 0; i < a.Length; i++)
             for (int j = 0; j < b.Length; j++)
-                if (SharedSegment(a[i], a[(i + 1) % a.Length], b[j], b[(j + 1) % b.Length], axis, drift)) return true;
+                if (SharedSegment(a[i], a[(i + 1) % a.Length], b[j], b[(j + 1) % b.Length], axis)) return true;
         return false;
     }
 
     static bool SharedSegment(PhysicsEvidencePoint a, PhysicsEvidencePoint b, PhysicsEvidencePoint c, PhysicsEvidencePoint d,
-        Vector2 axis, float drift)
+        DescentPoint axis)
     {
         var x = new DescentNumber(b.X) - new DescentNumber(a.X);
         var z = new DescentNumber(b.Z) - new DescentNumber(a.Z);
@@ -136,18 +140,10 @@ internal static class DescentIncidentFan
         var av = new DescentNumber(x.Sign != 0 ? a.X : a.Z); var bv = new DescentNumber(x.Sign != 0 ? b.X : b.Z);
         var cv = new DescentNumber(x.Sign != 0 ? c.X : c.Z); var dv = new DescentNumber(x.Sign != 0 ? d.X : d.Z);
         var start = Max(Min(av, bv), Min(cv, dv)); var end = Min(Max(av, bv), Max(cv, dv));
-        var at = new DescentNumber(x.Sign != 0 ? axis.X : axis.Y);
-        if (start >= end) return false;
-        var px = new DescentNumber(axis.X) - new DescentNumber(a.X);
-        var pz = new DescentNumber(axis.Y) - new DescentNumber(a.Z);
-        if (drift == 0) return (x * pz - z * px).Sign == 0 && start <= at && at <= end;
-        var t0 = (start - av) / (bv - av);
-        var t1 = (end - av) / (bv - av);
-        var closest = Max(Min(t0, t1), Min(Max(t0, t1), (px * x + pz * z) / (x * x + z * z)));
-        var dx = px - x * closest;
-        var dz = pz - z * closest;
-        var max = new DescentNumber(drift);
-        return dx * dx + dz * dz <= max * max;
+        var at = x.Sign != 0 ? axis.X : axis.Z;
+        var px = axis.X - new DescentNumber(a.X);
+        var pz = axis.Z - new DescentNumber(a.Z);
+        return start < end && start <= at && at <= end && (x * pz - z * px).Sign == 0;
     }
     static DescentNumber Min(DescentNumber a, DescentNumber b) => a < b ? a : b;
     static DescentNumber Max(DescentNumber a, DescentNumber b) => a > b ? a : b;
@@ -157,9 +153,10 @@ internal static class DescentIncidentFan
 internal static class DescentAnalyticIdentity
 {
     internal static bool TryAuthenticate(IMovementAnalyticSupportSource source, MovementSupportKey installedOwner,
-        int address, PhysicsEvidencePoint[] points, float drift, out MovementSurfaceFeature feature)
+        int address, PhysicsEvidencePoint[] points, float drift, out MovementSurfaceFeature feature, out int correspondence)
     {
         feature = default;
+        correspondence = 0;
         if (points.Length != 3) return false;
         if (drift == 0)
         {
@@ -168,10 +165,12 @@ internal static class DescentAnalyticIdentity
         }
         if (source is not IMovementAnalyticCaptureSource inventory) return false;
         MovementSurfaceFeature match = default;
-        bool found = false, valid = true;
+        int matchedPermutation = 0;
+        bool valid = true;
         var status = inventory.VisitCaptureCandidates(installedOwner, address, Visit);
-        if (status != MovementAvailability.Known || !valid || !found) return false;
+        if (status != MovementAvailability.Known || !valid || matchedPermutation == 0) return false;
         feature = match;
+        correspondence = matchedPermutation;
         return true;
 
         bool Visit(MovementSurfaceFeatureKey key)
@@ -181,15 +180,15 @@ internal static class DescentAnalyticIdentity
                 valid = false;
                 return false;
             }
-            int matchings = MatchCount(points, next, drift);
+            int matchings = MatchingPermutations(points, next, drift);
             if (matchings == 0) return true;
-            if (matchings > 1 || found && next.Key != match.Key)
+            if (!BitOperations.IsPow2(matchings) || matchedPermutation != 0 && next.Key != match.Key)
             {
                 valid = false;
                 return false;
             }
             match = next;
-            found = true;
+            matchedPermutation = matchings;
             return true;
         }
     }
@@ -197,10 +196,27 @@ internal static class DescentAnalyticIdentity
     internal static PhysicsEvidencePoint[] AuthoredPoints(MovementSurfaceFeature feature) =>
         [Point(feature.A), Point(feature.B), Point(feature.C)];
 
+    internal static PhysicsEvidencePoint[] CorrespondingPoints(MovementSurfaceFeature feature, int correspondence)
+    {
+        var a = Point(feature.A);
+        var b = Point(feature.B);
+        var c = Point(feature.C);
+        return correspondence switch
+        {
+            1 => [a, b, c],
+            2 => [a, c, b],
+            4 => [b, a, c],
+            8 => [b, c, a],
+            16 => [c, a, b],
+            32 => [c, b, a],
+            _ => throw new ArgumentOutOfRangeException(nameof(correspondence)),
+        };
+    }
+
     private static PhysicsEvidencePoint Point(Vector3 point) => new(point.X, point.Y, point.Z);
 
     internal static bool Matches(ReadOnlySpan<PhysicsEvidencePoint> points, MovementSurfaceFeature authored, float drift) =>
-        drift == 0 ? MatchesExactly(points, authored) : MatchCount(points, authored, drift) == 1;
+        drift == 0 ? MatchesExactly(points, authored) : BitOperations.IsPow2(MatchingPermutations(points, authored, drift));
 
     private static bool MatchesExactly(ReadOnlySpan<PhysicsEvidencePoint> points, MovementSurfaceFeature authored)
     {
@@ -214,16 +230,16 @@ internal static class DescentAnalyticIdentity
     private static bool SamePoint(PhysicsEvidencePoint point, Vector3 authored) =>
         point.X == authored.X && point.Y == authored.Y && point.Z == authored.Z;
 
-    private static int MatchCount(ReadOnlySpan<PhysicsEvidencePoint> points, MovementSurfaceFeature authored, float drift)
+    private static int MatchingPermutations(ReadOnlySpan<PhysicsEvidencePoint> points, MovementSurfaceFeature authored, float drift)
     {
-        if (points.Length != 3 || !float.IsFinite(drift) || drift < 0) return 0;
-        var bound = drift == 0 ? default : new DescentNumber(drift);
-        var squared = drift == 0 ? default : bound * bound;
+        if (points.Length != 3 || !float.IsFinite(drift) || drift <= 0) return 0;
+        var bound = new DescentNumber(drift);
+        var squared = bound * bound;
         int first = Candidates(points[0], authored, squared);
         int second = Candidates(points[1], authored, squared);
         int third = Candidates(points[2], authored, squared);
-        return Match(1, 2, 4) + Match(1, 4, 2) + Match(2, 1, 4) +
-            Match(2, 4, 1) + Match(4, 1, 2) + Match(4, 2, 1);
+        return Match(1, 2, 4) | Match(1, 4, 2) << 1 | Match(2, 1, 4) << 2 |
+            Match(2, 4, 1) << 3 | Match(4, 1, 2) << 4 | Match(4, 2, 1) << 5;
 
         int Match(int a, int b, int c) => (first & a) != 0 && (second & b) != 0 && (third & c) != 0 ? 1 : 0;
     }
@@ -235,7 +251,6 @@ internal static class DescentAnalyticIdentity
 
     private static bool Within(PhysicsEvidencePoint point, Vector3 authored, DescentNumber squared)
     {
-        if (squared.Sign == 0) return point.X == authored.X && point.Y == authored.Y && point.Z == authored.Z;
         if (!double.IsFinite(point.X) || !double.IsFinite(point.Y) || !double.IsFinite(point.Z) ||
             !float.IsFinite(authored.X) || !float.IsFinite(authored.Y) || !float.IsFinite(authored.Z)) return false;
         var x = new DescentNumber(point.X) - new DescentNumber(authored.X);

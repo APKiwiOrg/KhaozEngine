@@ -63,7 +63,7 @@ internal static class PhysicsNavDescentCapture
             if (input.Analytic)
             {
                 if (!DescentAnalyticIdentity.TryAuthenticate(source, input.Owner, input.Address.Feature,
-                    input.Points, input.Address.AuthoredDriftMetres, out var feature))
+                    input.Points, input.Address.AuthoredDriftMetres, out var feature, out int correspondence))
                     throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
                 key = feature.Key;
                 canonicalOwner = feature.Owner;
@@ -75,7 +75,7 @@ internal static class PhysicsNavDescentCapture
                         authored = new PhysicsEvidencePoint[faces.Length][];
                     }
                     budget.Reserve(3, 24);
-                    authored[i] = DescentAnalyticIdentity.AuthoredPoints(feature);
+                    authored[i] = DescentAnalyticIdentity.CorrespondingPoints(feature, correspondence);
                     maximumDrift = Math.Max(maximumDrift, input.Address.AuthoredDriftMetres);
                 }
             }
@@ -201,8 +201,9 @@ internal static class PhysicsNavDescentCapture
                     MovementSurfaceFeatureKey? canonicalKey = null;
                     if (authored is not null && faces[selected].Analytic)
                     {
-                        var adjoining = index.Query(axis.X - maximumDrift, axis.Y - maximumDrift,
-                            axis.X + maximumDrift, axis.Y + maximumDrift);
+                        // The path and each candidate's represented bounds can each drift from the authored geometry.
+                        double reach = 2 * maximumDrift;
+                        var adjoining = index.Query(axis.X - reach, axis.Y - reach, axis.X + reach, axis.Y + reach);
                         int canonical = DescentIncidentFan.SelectAuthored(faces, incident, source, axis, adjoining, authored, authoredIncident);
                         if (incident.Contains(canonical)) selected = canonical;
                         else canonicalKey = faces[canonical].Key;

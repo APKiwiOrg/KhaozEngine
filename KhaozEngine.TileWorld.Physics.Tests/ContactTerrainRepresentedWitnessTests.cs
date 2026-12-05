@@ -37,6 +37,51 @@ public sealed class ContactTerrainRepresentedWitnessTests
         Assert.Equal(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous, error.Reason);
     }
 
+    [Theory]
+    [InlineData(Drift / 4, Drift / 8, 0)]
+    [InlineData(Drift / 4, Drift / 4, 0)]
+    [InlineData(Drift / 4, -Drift / 8, 3)]
+    [InlineData(-Drift / 8, Drift / 4, 1)]
+    public void DisplacedDiamondPreservesTheWitnessAcrossItsAuthoredPath(float x, float z, int canonical)
+    {
+        using var scene = Diamond();
+        var capture = scene.Capture(Aperture(x, z));
+        var raw = Assert.Single(capture.RawBindings.ToArray());
+        var witness = capture.Face(raw.Face);
+        Assert.Equal(2, witness.Key.Part);
+        Assert.Equal(canonical, raw.CanonicalKey?.Part);
+        Assert.True(DescentGeometry.Contains(witness.Points, x, z));
+        Assert.False(DescentGeometry.Contains(capture.Face(canonical).Points, x, z));
+    }
+
+    [Theory]
+    [InlineData(Drift / 8, false)]
+    [InlineData(Drift / 4, true)]
+    public void DisplacedDiamondCannotBridgeABrokenAuthoredPath(float z, bool vertex)
+    {
+        using var scene = Diamond((a, b) => !Pair(a, b, 2, 3) && (!vertex || !Pair(a, b, 1, 2)));
+        var error = Assert.Throws<PhysicsNavDescentEvidenceException>(() => scene.Capture(Aperture(Drift / 4, z)));
+        Assert.Equal(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous, error.Reason);
+
+        static bool Pair(int a, int b, int first, int second) =>
+            a == first && b == second || a == second && b == first;
+    }
+
+    private static ContactTerrainDistortedScene Diamond(System.Func<int, int, bool>? adjacency = null)
+    {
+        var northEast = ContactTerrainDistortedScene.Feature(0, Vector3.Zero, Vector3.UnitZ, Vector3.UnitX);
+        var northWest = ContactTerrainDistortedScene.Feature(1, Vector3.Zero, -Vector3.UnitX, Vector3.UnitZ);
+        var southWest = ContactTerrainDistortedScene.Feature(2, Vector3.Zero, -Vector3.UnitZ, -Vector3.UnitX);
+        var southEast = ContactTerrainDistortedScene.Feature(3, Vector3.Zero, Vector3.UnitX, -Vector3.UnitZ);
+        var shift = new Vector3(Drift / 2, 0, Drift / 2);
+        return new([northEast, northWest, southWest, southEast],
+            [.. ContactTerrainDistortedScene.Represented(northEast, shift),
+                .. ContactTerrainDistortedScene.Represented(northWest, shift),
+                .. ContactTerrainDistortedScene.Represented(southWest, shift),
+                .. ContactTerrainDistortedScene.Represented(southEast, shift)],
+            Drift, authoritative: true, adjacency: adjacency);
+    }
+
     static ContactTerrainDistortedScene Scene(bool joined)
     {
         var left = ContactTerrainDistortedScene.Feature(0, -Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitZ);
@@ -47,6 +92,6 @@ public sealed class ContactTerrainRepresentedWitnessTests
             Drift, joined, authoritative: true);
     }
 
-    static PhysicsNavBakeOptions Aperture(float axis) =>
-        new(axis - 0.125f, -0.125f, axis + 0.125f, 0.125f, 0.25f, 2, 4, 0.75f, 4, 32);
+    static PhysicsNavBakeOptions Aperture(float x, float z = 0) =>
+        new(x - 0.125f, z - 0.125f, x + 0.125f, z + 0.125f, 0.25f, 2, 4, 0.75f, 4, 32);
 }

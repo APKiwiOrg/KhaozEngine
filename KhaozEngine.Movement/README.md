@@ -1637,12 +1637,12 @@ can include faces whose authored bounds touch the capture aperture within the au
 At a raw ray point shared by analytic triangles, capture collects every containing face at the exact selected
 height. Candidate bounds, containment and canonical selection use the returned ray point reconstructed in
 absolute coordinates, since a float rebase round trip can shift it from the requested anchor. When installation
-drift displaces a shared edge, capture proves the represented hit first and validates the authored incident fan
-at the same axis. A different authored member requires a source-certified shared edge within the witnessed
-face's audited drift. The raw binding retains an actual represented witness, with a separate canonical key
-for a different authored member during capture. Format four stores the represented face ordinal.
-The faces must
-form one incident component through source-certified positive shared edges, with no
+drift displaces an edge or vertex, capture proves the represented hit first. It maps that point through
+its authenticated vertex correspondence and follows the bounded authored path back to the ray axis.
+Every crossing requires a certified local fan. The raw binding retains an actual represented witness,
+with a separate canonical key for a different authored member during capture. Format four stores the
+represented face ordinal. The faces in a fan must form one incident component through source-certified
+positive shared edges, with no
 duplicate identities or positive-area overlaps between any pair. Point-only neighbours can join through other
 members of the fan, but a shared point alone never certifies an edge. Capture then binds the field's canonical
 `Describe` member within that component. Missing canonical identity, disconnected owners and gaps separating

@@ -66,21 +66,26 @@ public sealed class CoverageProjectionGpuTests
         float[] actual = ReadProjection(gpu.GpuDevice, program, route);
         float top = RoundedDepth(1), bottom = RoundedDepth(BottomY);
         // The centre pixel is halfway between the two clip-space Y edges.
-        float clip = (float)(((double)top + bottom) / 2);
-        float[] expected = route switch
+        double centre = ((double)top + bottom) / 2;
+        double fusedResidual = DepthProduct - (float)DepthProduct;
+        // Interpolated depth may round within Vulkan's floating-point computation rules and D3D11.3 section 3.1.3.2,
+        // so the centre need only sit nearer than a quarter of the residual a fused depth product keeps.
+        Assert.InRange(actual[0], centre - fusedResidual / 4, centre + fusedResidual / 4);
+        float[] flat = route switch
         {
-            CoverageProjectionRoute.Cascade or CoverageProjectionRoute.CascadeDissolve => [clip, top, 0, 1],
-            CoverageProjectionRoute.Motion => [clip, top, top, -.5f],
-            _ => [clip, 0, 0, 1],
+            CoverageProjectionRoute.Cascade or CoverageProjectionRoute.CascadeDissolve => [top, 0, 1],
+            CoverageProjectionRoute.Motion => [top, top, -.5f],
+            _ => [0, 0, 1],
         };
-        Assert.Equal(expected, actual);
+        Assert.Equal(flat, actual[1..]);
     }
+
+    const double DepthProduct = (double)A * (A / 4);
 
     static float RoundedDepth(float y)
     {
         float yProduct = (float)((double)y * (-Rounded / 4));
-        float zProduct = (float)((double)A * (A / 4));
-        return (float)((double)yProduct + zProduct);
+        return (float)((double)yProduct + (float)DepthProduct);
     }
 
     static float[] ReadProjection(IGpuDevice device, GpuShaderProgram program, CoverageProjectionRoute route)

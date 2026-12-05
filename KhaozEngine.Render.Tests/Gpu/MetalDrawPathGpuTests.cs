@@ -277,6 +277,7 @@ namespace KhaozEngine.Tests.Gpu
             list.End();
             device.Submit(list);
             device.WaitForIdle();
+            Assert.Null(device.Diagnostics.DeviceLossReason);
 
             MappedData mapped = device.Map(staging, GpuMapMode.Read);
             try

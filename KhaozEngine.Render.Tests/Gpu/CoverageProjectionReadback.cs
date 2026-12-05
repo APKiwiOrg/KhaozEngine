@@ -7,7 +7,7 @@ internal enum CoverageProjectionRoute { Cascade, CascadeDissolve, Model, Motion,
 
 internal static class CoverageProjectionReadback
 {
-    internal static GpuShaderStageCode Fragment(CoverageProjectionRoute route)
+    internal static GpuShaderProgram Program(CoverageProjectionRoute route)
     {
         string variant = route switch
         {
@@ -21,6 +21,6 @@ internal static class CoverageProjectionReadback
             _ => throw new ArgumentOutOfRangeException(nameof(route)),
         };
         return GpuShaderBundle.FromAssembly(typeof(CoverageProjectionReadback).Assembly)
-            .Get("coverageProjectionProbe.projection", variant).Fragment;
+            .Get("coverageProjectionProbe.projection", variant);
     }
 }

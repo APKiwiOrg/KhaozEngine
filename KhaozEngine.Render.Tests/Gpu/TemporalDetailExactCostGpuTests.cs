@@ -48,8 +48,8 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
         string label = $"{preset} {(shadowed ? "shadowed" : "fully lit")} {path}";
         output.WriteLine($"{device.Backend} on {device.Capabilities.DeviceName}, {label}, {TemporalDetailExactCostFixture.Width}x"
             + $"{TemporalDetailExactCostFixture.Height}, {Frames} frames, cut at {CutFrame}");
-        var comparison = new TemporalStillHistoryComparison(output, device, $"{label} frozen vs shipped");
-        var qualification = new TemporalStillHistoryComparison(output, device, $"{label} frozen vs translated");
+        var comparison = new TemporalStillHistoryComparison(output, device, $"{label} archive vs shipped");
+        var qualification = new TemporalStillHistoryComparison(output, device, $"{label} original vs archive");
         var precision = TemporalResolvePrecisionPolicy.For(device);
         var references = QualifiedRoles.Select(role => TemporalFrozenOraclePrograms.Detail(role, precision)).ToArray();
         var translatedRoles = references.Select(input => (input.Id, input.Variant)).ToArray();
@@ -69,26 +69,27 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
                 translated.Frame.Scene.CameraCut();
                 shipped.Frame.Scene.CameraCut();
             }
-            byte[] expected = frozen.Draw(frozenPath, frame), prebuilt = translated.Draw(translatedPath, frame);
+            byte[] originalOutput = frozen.Draw(frozenPath, frame), archiveOutput = translated.Draw(translatedPath, frame);
             CheckFrame(frozen.Frame, frame, shadowed);
             CheckFrame(translated.Frame, frame, shadowed);
             RequireStages(device.Backend, frozen.Recorder, rawRoles);
             fixture.Submitted.RequirePasses(TemporalDetailStoreStructure.DetailSteps(translated.Recorder), translatedRoles);
             RequireStages(device.Backend, translated.Recorder, translatedStages);
             qualification.Frame(frame, TemporalStillHistoryComparison.Side.Of(frozen.Frame),
-                TemporalStillHistoryComparison.Side.Of(translated.Frame), expected, prebuilt);
+                TemporalStillHistoryComparison.Side.Of(translated.Frame), originalOutput, archiveOutput);
             CompareStores(device, frame, frozen.Frame, translated.Frame);
-            Assert.Equal(TemporalDetailStoreStructure.Expected(TemporalDetailStores.SeparateForTests, preset == TemporalUpscale.Native),
+            Assert.Equal(TemporalDetailStoreStructure.Recorded(frozen.Recorder, frozen.Frame.Scene),
                 TemporalDetailStoreStructure.Recorded(translated.Recorder, translated.Frame.Scene));
+            Assert.Equal(frozen.Frame.Scene.LastFrameStats.DrawCalls, translated.Frame.Scene.LastFrameStats.DrawCalls);
 
             byte[] actual = shipped.Draw(shippedPath, frame);
             CheckFrame(shipped.Frame, frame, shadowed);
             fixture.Submitted.RequirePasses(TemporalDetailStoreStructure.DetailSteps(shipped.Recorder), shippedRoles);
             RequireStages(device.Backend, shipped.Recorder, shippedStages);
-            comparison.Frame(frame, TemporalStillHistoryComparison.Side.Of(frozen.Frame),
-                TemporalStillHistoryComparison.Side.Of(shipped.Frame), expected, actual);
-            CompareStores(device, frame, frozen.Frame, shipped.Frame);
-            CheckStructure(preset, frame, frozen, shipped);
+            comparison.Frame(frame, TemporalStillHistoryComparison.Side.Of(translated.Frame),
+                TemporalStillHistoryComparison.Side.Of(shipped.Frame), archiveOutput, actual);
+            CompareStores(device, frame, translated.Frame, shipped.Frame);
+            CheckStructure(preset, frame, translated, shipped);
         }
         qualification.AssertComplete();
         comparison.AssertComplete();
@@ -163,20 +164,20 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
         };
     }
 
-    // The frozen programs run today's separate depth draw and visibility copy, the shipped ones the folded stores.
-    static void CheckStructure(TemporalUpscale preset, int frame, TemporalDetailExactCostFixture.View frozen,
+    // The archive uses a separate depth draw and visibility copy while shipped Fine folds the stores.
+    static void CheckStructure(TemporalUpscale preset, int frame, TemporalDetailExactCostFixture.View archive,
         TemporalDetailExactCostFixture.View shipped)
     {
         TemporalHistory history = shipped.Frame.Scene.TemporalHistory;
         bool matching = history.InternalWidth == history.DisplayWidth && history.InternalHeight == history.DisplayHeight;
         Assert.Equal(preset == TemporalUpscale.Native, matching);
-        foreach (TemporalDetailExactCostFixture.View view in new[] { frozen, shipped })
+        foreach (TemporalDetailExactCostFixture.View view in new[] { archive, shipped })
         {
             Scene3D scene = view.Frame.Scene;
             Assert.Equal(TemporalDetailStoreStructure.Expected(view.Stores, matching),
                 TemporalDetailStoreStructure.Recorded(view.Recorder, scene));
         }
-        Assert.True(frozen.Frame.Scene.LastFrameStats.DrawCalls - shipped.Frame.Scene.LastFrameStats.DrawCalls
+        Assert.True(archive.Frame.Scene.LastFrameStats.DrawCalls - shipped.Frame.Scene.LastFrameStats.DrawCalls
             == (matching ? 1 : 0), $"frame {frame}: the folded depth store draws once fewer only at matching grids");
     }
 

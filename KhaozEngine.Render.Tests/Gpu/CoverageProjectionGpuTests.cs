@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
@@ -12,6 +13,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
 
+[Collection("NativeDeviceLifecycle")]
 public sealed class CoverageProjectionGpuTests
 {
     const float A = 1f + 1f / 4096f;
@@ -23,18 +25,18 @@ public sealed class CoverageProjectionGpuTests
         0, 0, A / 4, 0,
         0, -16777215, 0, 1);
 
-    static readonly (string Id, CoverageProjectionRoute Route)[] Programs =
+    static readonly (string Id, CoverageProjectionRoute Route, string FixtureVariant)[] Programs =
     [
-        ("coverage.cascade", CoverageProjectionRoute.Cascade),
-        ("coverage.cascade-dissolve", CoverageProjectionRoute.CascadeDissolve),
-        ("coverage.model", CoverageProjectionRoute.Model),
-        ("coverage.model-motion", CoverageProjectionRoute.Motion),
-        ("coverage.outline-full", CoverageProjectionRoute.Outline),
-        ("coverage.point", CoverageProjectionRoute.Point),
-        ("coverage.point-dissolve", CoverageProjectionRoute.PointDissolve),
+        ("coverage.cascade", CoverageProjectionRoute.Cascade, "cascade"),
+        ("coverage.cascade-dissolve", CoverageProjectionRoute.CascadeDissolve, "cascade-dissolve"),
+        ("coverage.model", CoverageProjectionRoute.Model, "model"),
+        ("coverage.model-motion", CoverageProjectionRoute.Motion, "motion"),
+        ("coverage.outline-full", CoverageProjectionRoute.Outline, "outline"),
+        ("coverage.point", CoverageProjectionRoute.Point, "point"),
+        ("coverage.point-dissolve", CoverageProjectionRoute.PointDissolve, "point-dissolve"),
     ];
 
-    public static IEnumerable<object[]> ProgramIds => Programs.Select(program => new object[] { program.Id });
+    public static IEnumerable<object[]> ProgramIds => Programs.Select(program => new object[] { program.Id, program.FixtureVariant });
 
     [Fact]
     public void Readback_rows_cover_each_distinct_shipped_pulled_vertex_on_every_target()
@@ -43,7 +45,7 @@ public sealed class CoverageProjectionGpuTests
             .Where(program => program.Id.StartsWith("coverage.", StringComparison.Ordinal))
             .Select(program => program.Vertex).ToArray();
         var probes = Programs.Select(program => Render3DShaderBundle.Get(program.Id).Vertex).ToArray();
-        var fragments = Programs.Select(program => CoverageProjectionReadback.Fragment(program.Route)).ToArray();
+        var fragments = Programs.Select(program => CoverageProjectionReadback.Program(program.Route).Fragment).ToArray();
         Check(stage => Convert.ToHexString(SHA256.HashData(stage.Spirv.Span)));
         Check(stage => stage.Hlsl);
         Check(stage => stage.Msl);
@@ -57,15 +59,22 @@ public sealed class CoverageProjectionGpuTests
     }
 
     [GpuTheory, MemberData(nameof(ProgramIds))]
-    public void Bundled_projection_rounds_each_product_before_cancellation(string programId)
+    public void Bundled_projection_rounds_each_product_before_cancellation(string programId, string expectedVariant)
     {
         using var gpu = GpuDeviceContext.CreateHeadless();
         var vertex = Render3DShaderBundle.Get(programId);
         var route = Programs.Single(item => item.Id == programId).Route;
-        var fragment = CoverageProjectionReadback.Fragment(route);
-        var program = new GpuShaderProgram(vertex.Id, vertex.Variant, vertex.VertexPreciseMath,
-            vertex.Vertex, fragment, vertex.Bindings);
-        float[] actual = ReadProjection(gpu.GpuDevice, program, route);
+        var selected = CoverageProjectionReadback.Program(route);
+        var program = new GpuShaderProgram(selected.Id, selected.Variant, vertex.VertexPreciseMath,
+            vertex.Vertex, selected.Fragment, vertex.Bindings);
+        var expected = GpuShaderBundle.FromAssembly(typeof(CoverageProjectionGpuTests).Assembly)
+            .Get("coverageProjectionProbe.projection", expectedVariant);
+        var backend = gpu.GpuDevice.Backend;
+        var request = new GpuShaderRequest(backend, GpuShaderRequestRoute.Bundled, expected.Id, expected.Variant,
+            new GpuShaderCompileOptions(vertex.VertexPreciseMath),
+            [GpuShaderRequestObservation.BundleStage(backend, GpuShaderStages.Vertex, vertex.Vertex),
+             GpuShaderRequestObservation.BundleStage(backend, GpuShaderStages.Fragment, expected.Fragment)]);
+        float[] actual = ReadProjection(gpu.GpuDevice, program, route, request);
         float top = RoundedDepth(1), bottom = RoundedDepth(BottomY);
         // The centre pixel is halfway between the two clip-space Y edges.
         double centre = ((double)top + bottom) / 2;
@@ -90,13 +99,30 @@ public sealed class CoverageProjectionGpuTests
         return (float)((double)yProduct + (float)DepthProduct);
     }
 
-    static float[] ReadProjection(IGpuDevice device, GpuShaderProgram program, CoverageProjectionRoute route)
+    static float[] ReadProjection(IGpuDevice device, GpuShaderProgram program, CoverageProjectionRoute route,
+        GpuShaderRequest expected)
     {
         var factory = device.Factory;
         using var output = factory.CreateTexture(GpuTextureDescription.Texture2D(
             1, 1, GpuPixelFormat.R32G32B32A32Float, GpuTextureUsage.RenderTarget));
         using var framebuffer = factory.CreateFramebuffer(null, output);
-        using var shader = factory.CreateShaders(program);
+        var requests = new List<GpuShaderRequest>();
+        var previousObserver = GpuShaderRequestObservation.Observer;
+        IGpuShaderSet created;
+        try
+        {
+            GpuShaderRequestObservation.Observer = requests.Add;
+            created = factory.CreateShaders(program);
+        }
+        finally
+        {
+            GpuShaderRequestObservation.Observer = previousObserver;
+        }
+        using var shader = created;
+        var observed = Assert.Single(requests);
+        Assert.Equal((expected.Backend, expected.Route, expected.ProgramId, expected.Variant, expected.Options),
+            (observed.Backend, observed.Route, observed.ProgramId, observed.Variant, observed.Options));
+        Assert.Equal(expected.Stages.ToArray(), observed.Stages.ToArray());
         var owned = new List<IDisposable>();
         try
         {

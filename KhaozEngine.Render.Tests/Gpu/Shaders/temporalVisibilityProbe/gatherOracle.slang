@@ -1,5 +1,5 @@
-import khaoz.fullscreen;
 import landing12Scene.gatherOracle;
+import temporalVisibilityProbe.referenceFullscreen;
 
 [[vk::binding(0, 0)]] Texture2D<float4> Source;
 [[vk::binding(1, 0)]] SamplerState LinearClamp;
@@ -13,9 +13,9 @@ struct GatherBits
 };
 
 [shader("vertex")]
-float4 vertexMain(uint vertexId : SV_VertexID) : SV_Position
+ReferenceFullscreenVaryings vertexMain(uint vertexId : SV_VertexID)
 {
-    return fullscreenTriangle(vertexId).position;
+    return referenceFullscreenTriangle(vertexId);
 }
 
 float4 encode(uint bits)
@@ -24,9 +24,9 @@ float4 encode(uint bits)
 }
 
 [shader("fragment")]
-GatherBits fragmentMain(float4 position : SV_Position)
+GatherBits fragmentMain(ReferenceFullscreenVaryings input)
 {
-    int2 at = int2(position.xy);
+    int2 at = referenceFullscreenPixel(input);
 #ifdef GATHER_ORACLE
     uint width, height;
     Source.GetDimensions(width, height);

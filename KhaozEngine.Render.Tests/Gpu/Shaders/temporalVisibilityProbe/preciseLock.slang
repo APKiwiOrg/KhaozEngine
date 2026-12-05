@@ -1,4 +1,4 @@
-import khaoz.fullscreen;
+import temporalVisibilityProbe.referenceFullscreen;
 
 [[vk::binding(0, 0)]] Texture2D<float4> CaseValue;
 [[vk::binding(1, 0)]] Texture2D<float4> CaseMotion;
@@ -7,9 +7,9 @@ import khaoz.fullscreen;
 [[vk::binding(4, 0)]] SamplerState LinearClamp;
 
 [shader("vertex")]
-float4 vertexMain(uint vertexId : SV_VertexID) : SV_Position
+ReferenceFullscreenVaryings vertexMain(uint vertexId : SV_VertexID)
 {
-    return fullscreenTriangle(vertexId).position;
+    return referenceFullscreenTriangle(vertexId);
 }
 
 float releaseLock(float value, float motion, float reactive, float edge)
@@ -32,9 +32,9 @@ float releaseLock(float value, float motion, float reactive, float edge)
 }
 
 [shader("fragment")]
-float fragmentMain(float4 position : SV_Position) : SV_Target0
+float fragmentMain(ReferenceFullscreenVaryings input) : SV_Target0
 {
-    int3 texel = int3(int2(position.xy), 0);
+    int3 texel = int3(referenceFullscreenPixel(input), 0);
     float value = CaseValue.Load(texel).r;
     float motion = CaseMotion.Load(texel).r;
     float reactive = CaseReactive.Load(texel).r;

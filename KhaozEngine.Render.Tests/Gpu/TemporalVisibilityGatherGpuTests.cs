@@ -33,17 +33,15 @@ public sealed class TemporalVisibilityGatherGpuTests(ITestOutputHelper output)
     static readonly (int X, int Y)[] Offsets = [(0, 1), (1, 1), (1, 0), (0, 0)];
 
     [Theory]
-    [InlineData("gather")]
-    [InlineData("load")]
-    public void BothOracleProgramsCompileForEveryBackend(string variant)
+    [InlineData("gather", true)]
+    [InlineData("load", false)]
+    public void BothOracleProgramsCompileForEveryBackend(string variant, bool gather)
     {
         var program = TemporalVisibilityProbePrograms.Program("gather-oracle", variant);
         Assert.Collection(program.Bindings,
             source => Assert.Equal((0, 0, GpuResourceKind.TextureReadOnly), (source.Set, source.Binding, source.Kind)),
             sampler => Assert.Equal((0, 1, GpuResourceKind.Sampler), (sampler.Set, sampler.Binding, sampler.Kind)));
-        Assert.False(program.Fragment.Spirv.IsEmpty);
-        Assert.NotEmpty(program.Fragment.Msl);
-        Assert.NotEmpty(program.Fragment.Hlsl);
+        TemporalShadowGatherCompileTests.RequireVisibilityOracleSampling(program.Fragment, gather);
     }
 
     [GpuTheory]

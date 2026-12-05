@@ -1,23 +1,12 @@
 using System;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// Whether the cascade comparison filter can read its 4x4 footprint as four 2x2 gathers, judged on the real
-    /// toolchain rather than on what gathers are documented to do. Device-free, so it runs on every leg: the GLSL goes
-    /// to SPIR-V through the shipped front end, and from there to MSL and HLSL through the shipped SPIRV-Cross seat
-    /// under its pinned options. FXC sees the same HLSL in <c>D3D11FxcValidationTests</c>, on Windows only.
-    /// <para>
-    /// Compiling is necessary and not sufficient. <see cref="TemporalShadowFilterGpuTests"/> reads the candidate back
-    /// against the same oracle as the shipped filter, and pins the gather component order with an asymmetric quad.
-    /// The engine ships the explicit fetches until every native backend passes all of it.
-    /// </para>
-    /// </summary>
+    /// <summary>Checks the texture instructions in the bundled cascade, gather and visibility reference shaders.</summary>
     public sealed class TemporalShadowGatherCompileTests(ITestOutputHelper output)
     {
         /// <summary>
@@ -61,6 +50,7 @@ float pcfCascade(texture2D shadowAtlas, sampler shadowSamp, int cascade, int cou
 ";
 
         const uint OpImageSampleExplicitLod = 88;
+        const uint OpImageFetch = 95;
         const uint OpImageGather = 96;
 
         internal static string GatherKernel => TemporalShadowFilterGpuTests.Kernel(GatherFilterGlsl);
@@ -70,48 +60,78 @@ float pcfCascade(texture2D shadowAtlas, sampler shadowSamp, int cascade, int cou
         [Fact]
         public void The_gather_candidate_compiles_to_a_spirv_image_gather()
         {
-            byte[] spirv = SpirvFrontEnd.ToSpirv(GatherKernel, GpuShaderStages.Fragment, "gather candidate");
+            ReadOnlySpan<byte> spirv = ShadowFilter("gather").Spirv.Span;
             int gathers = Count(spirv, OpImageGather);
-            output.WriteLine($"Gather candidate SPIR-V: {gathers} OpImageGather, "
-                + $"{Count(spirv, OpImageSampleExplicitLod)} OpImageSampleExplicitLod.");
+            int samples = Count(spirv, OpImageSampleExplicitLod);
+            output.WriteLine($"Bundled gather SPIR-V: {gathers} OpImageGather, {samples} OpImageSampleExplicitLod.");
             Assert.True(gathers >= 1, "The gather candidate emitted no OpImageGather.");
-            Assert.Equal(0, Count(spirv, OpImageSampleExplicitLod));
+            Assert.Equal(0, samples);
+            Assert.Equal(0, Count(spirv, OpImageFetch));
         }
 
         [Fact]
         public void The_shipped_filter_uses_explicit_fetches_and_no_gather()
         {
-            byte[] spirv = SpirvFrontEnd.ToSpirv(ShippedKernel, GpuShaderStages.Fragment, "shipped filter");
-            output.WriteLine($"Shipped filter SPIR-V: {Count(spirv, OpImageGather)} OpImageGather, "
-                + $"{Count(spirv, OpImageSampleExplicitLod)} OpImageSampleExplicitLod.");
-            Assert.Equal(0, Count(spirv, OpImageGather));
-            Assert.True(Count(spirv, OpImageSampleExplicitLod) >= 1,
+            ReadOnlySpan<byte> spirv = ShadowFilter("cascade").Spirv.Span;
+            int gathers = Count(spirv, OpImageGather);
+            int samples = Count(spirv, OpImageSampleExplicitLod);
+            output.WriteLine($"Bundled cascade SPIR-V: {gathers} OpImageGather, {samples} OpImageSampleExplicitLod.");
+            Assert.Equal(0, gathers);
+            Assert.True(samples >= 1,
                 "The shipped filter has no explicit-LOD fetch, so it is not the point-fetch comparison footprint.");
         }
 
         [Fact]
         public void The_gather_candidate_cross_compiles_to_msl_and_hlsl_gathers()
         {
-            byte[] vertex = SpirvFrontEnd.ToSpirv(ComputeShaders.FullscreenVert, GpuShaderStages.Vertex, "fullscreen");
-            byte[] fragment = SpirvFrontEnd.ToSpirv(GatherKernel, GpuShaderStages.Fragment, "gather candidate");
+            RequireNativeGather(ShadowFilter("gather"));
+        }
 
-            string msl = SpirvCrossCompile.VertexFragmentToMsl(vertex, fragment, "gather candidate").FragmentSource;
-            string hlsl = SpirvCrossCompile.VertexFragmentToHlsl(vertex, fragment, "gather candidate").FragmentSource;
-
-            Assert.Contains(".gather(", msl, StringComparison.Ordinal);
-            Assert.Contains(".GatherRed(", hlsl, StringComparison.Ordinal);
+        [Fact]
+        public void The_historical_shadow_filter_inputs_validate()
+        {
             ShaderValidation.ValidatePair(ComputeShaders.FullscreenVert, GatherKernel, "gather candidate");
             ShaderValidation.ValidatePair(ComputeShaders.FullscreenVert, ShippedKernel, "shipped filter");
         }
 
-        /// <summary>Instructions with <paramref name="opcode"/> in a SPIR-V module, walked by word count after the
-        /// five-word header.</summary>
-        static int Count(byte[] spirv, uint opcode)
+        internal static void RequireVisibilityOracleSampling(GpuShaderStageCode fragment, bool gather)
+        {
+            ReadOnlySpan<byte> spirv = fragment.Spirv.Span;
+            int gathers = Count(spirv, OpImageGather);
+            int fetches = Count(spirv, OpImageFetch);
+            Assert.Equal(0, Count(spirv, OpImageSampleExplicitLod));
+            if (gather)
+            {
+                Assert.True(gathers > 0);
+                Assert.Equal(0, fetches);
+                RequireNativeGather(fragment);
+                return;
+            }
+            Assert.Equal(0, gathers);
+            Assert.True(fetches > 0);
+            Assert.DoesNotContain(".gather(", fragment.Msl, StringComparison.Ordinal);
+            Assert.DoesNotContain(".GatherRed(", fragment.Hlsl, StringComparison.Ordinal);
+            Assert.Contains(".read(", fragment.Msl, StringComparison.Ordinal);
+            Assert.Contains(".Load(", fragment.Hlsl, StringComparison.Ordinal);
+        }
+
+        static GpuShaderStageCode ShadowFilter(string variant) =>
+            GpuShaderBundle.FromAssembly(typeof(TemporalShadowGatherCompileTests).Assembly)
+                .Get("landing12Scene.shadow-filter", variant).Fragment;
+
+        static void RequireNativeGather(GpuShaderStageCode fragment)
+        {
+            Assert.Contains(".gather(", fragment.Msl, StringComparison.Ordinal);
+            Assert.Contains(".GatherRed(", fragment.Hlsl, StringComparison.Ordinal);
+        }
+
+        /// <summary>Counts an opcode by walking the SPIR-V instructions after the five-word header.</summary>
+        static int Count(ReadOnlySpan<byte> spirv, uint opcode)
         {
             int n = 0;
             for (int i = 5 * 4; i + 4 <= spirv.Length;)
             {
-                uint word = BitConverter.ToUInt32(spirv, i);
+                uint word = BitConverter.ToUInt32(spirv[i..]);
                 if ((word & 0xFFFF) == opcode) n++;
                 int words = (int)(word >> 16);
                 if (words == 0) throw new InvalidOperationException("A zero-length SPIR-V instruction.");

@@ -1,4 +1,4 @@
-import khaoz.fullscreen;
+import temporalVisibilityProbe.referenceFullscreen;
 
 struct Inputs
 {
@@ -9,9 +9,9 @@ struct Inputs
 [[vk::binding(0, 0)]] ConstantBuffer<Inputs> Probe;
 
 [shader("vertex")]
-FullscreenVaryings vertexMain(uint vertexId : SV_VertexID)
+ReferenceFullscreenVaryings vertexMain(uint vertexId : SV_VertexID)
 {
-    return fullscreenTriangle(vertexId);
+    return referenceFullscreenTriangle(vertexId);
 }
 
 [shader("fragment")]

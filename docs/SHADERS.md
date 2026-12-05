@@ -264,8 +264,9 @@ the preceding submitted records using the previous base and matrix, or uses the 
 seeding correspondence.
 
 The device projection test pairs each of the seven shipped pulled vertex stages with its own bundled
-flat readback fragment. The fragment consumes the full varying signature and stores interpolated depth
-and the relevant flat depth and motion channels.
+flat readback fragment. It verifies the fixture key and both stage payloads at the backend factory.
+The fragment consumes the full varying signature and stores interpolated depth and the relevant flat
+depth and motion channels.
 
 ### Coverage carry
 
@@ -976,8 +977,8 @@ or pass `--update` to regenerate them after an authoring change.
 The standalone render test fixture uses the same module. Separate test variants substitute point loads
 for the previous visibility or stored-depth gathers. The frozen GLSL assets record the compiler inputs for
 original D, D-prime, and pre-fold Fine. The renderer selects its temporal programs from the Render3D bundle,
-including test substitutions by role. Test devices can compile an original frozen GLSL input at the factory
-boundary and compare its submitted draw with the translated oracle.
+including test substitutions by role. The live Fine test compares its submitted draws and stores against
+the archive. A separate qualification compares the archive with the original frozen GLSL at the factory boundary.
 
 The Windows FXC step compiles both stages of each active temporal capture role with the stored HLSL entry
 points and native optimized SM 5.0 settings. To capture the fragment listings, dispatch `cross-platform-gpu.yml`

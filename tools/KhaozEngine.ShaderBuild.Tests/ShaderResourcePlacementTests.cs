@@ -30,11 +30,11 @@ public sealed class ShaderResourcePlacementTests : IDisposable
     }
 
     [Theory]
-    [InlineData("ParameterBlock<Container> Data;", "Data.Storage.Load(0)", "Data", "Data.Storage")]
-    [InlineData("[[vk::binding(0, 0)]] ConstantBuffer<Container> Data;", "Data.Addend + Data.Storage.Load(0)", "Data", "Data.Storage")]
-    [InlineData("[[vk::binding(0, 0)]] RESOURCE Storage[1];", "Storage[0].Load(0)", "Storage", "Storage")]
+    [InlineData("ParameterBlock<Container> Data;", "Data.Storage.Load(0)", "Data", "Data.Storage", ShaderBuildFailure.ManifestInvalid)]
+    [InlineData("[[vk::binding(0, 0)]] ConstantBuffer<Container> Data;", "Data.Addend + Data.Storage.Load(0)", "Data", "Data.Storage", ShaderBuildFailure.ManifestInvalid)]
+    [InlineData("[[vk::binding(0, 0)]] RESOURCE Storage[1];", "Storage[0].Load(0)", "Storage", "Storage", ShaderBuildFailure.ResourceKindUnsupported)]
     public void Nested_structured_storage_identifies_the_leaf_before_layout_validation(
-        string declaration, string read, string root, string member)
+        string declaration, string read, string root, string member, ShaderBuildFailure rawFailure)
     {
         var source = $$"""
             struct Container { uint Addend; RESOURCE Storage; };
@@ -48,7 +48,7 @@ public sealed class ShaderResourcePlacementTests : IDisposable
         AssertRefusal("compute", source.Replace("RESOURCE", "StructuredBuffer<uint>", StringComparison.Ordinal),
             ShaderBuildFailure.StructuredStorageUnsupported, member);
         AssertRefusal("compute", source.Replace("RESOURCE", "ByteAddressBuffer", StringComparison.Ordinal),
-            ShaderBuildFailure.ManifestInvalid, root);
+            rawFailure, root);
     }
 
     [Theory]

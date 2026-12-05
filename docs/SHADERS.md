@@ -605,9 +605,15 @@ with `ResourcePlacementUnsupported`, `ProgramId`, `Parameter` and `EntryPoint`. 
 variant also carries `Variant`, empty for a program without variants, because defines can select the declaration.
 
 The join matches globals by name. Each target must describe the same kind and shape and assign one slot
-in the table or file for that kind. Array textures occupy one slot. Descriptor arrays, nested global resources,
-texel buffers, other unsupported resource shapes and missing or conflicting slots are refused with
-`ManifestInvalid` naming the global parameter. The vertex and fragment stages must reflect the same table.
+in the table or file for that kind. Array textures occupy one slot. Combined samplers, feedback textures,
+descriptor arrays, texel buffers and other shapes without a bundle resource kind are refused with
+`ResourceKindUnsupported`, `ProgramId`, `Variant` and `Parameter`. Nested global resources and missing or
+conflicting slots are refused with `ManifestInvalid` naming the global parameter. The vertex and fragment
+stages must reflect the same table.
+
+Vertex attributes use 32-bit float scalars or vectors of up to four components. An unsupported attribute
+is refused with `VertexInputFormatUnsupported`, `ProgramId`, `Variant`, `EntryPoint` and its name in `Varying`.
+System values, including the vertex and instance index, are exempt from the vertex attribute format check.
 
 `GpuShaderBundle.FromAssembly(assembly)` reads the `<AssemblyName>.khaoz.shaders.json` resource, and
 `GpuShaderBundle.Load(stream, origin)` reads any stream. Every refusal is a `ShaderValidationException`:

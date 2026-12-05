@@ -44,6 +44,57 @@ public sealed partial class BundleBuildTests
     }
 
     [Fact]
+    public void A_combined_sampler_has_no_bundle_resource_kind()
+    {
+        const string source = VertexEntry + "\n" + """
+            [[vk::binding(0, 0)]] Sampler2D<float4> Combined;
+            [shader("fragment")]
+            float4 fragmentMain() : SV_Target0 { return Combined.Sample(float2(0.5)); }
+            """;
+        string manifest = WriteGraphicsDiagnosticFixture("combined-sampler", source);
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithParallelism(manifest, "1"));
+
+        Assert.Equal((ShaderBuildFailure.ResourceKindUnsupported, "combined-sampler", "", "Combined"),
+            (refusal.Failure, refusal.ProgramId, refusal.Variant, refusal.Parameter));
+    }
+
+    [Theory]
+    [InlineData("int2")]
+    [InlineData("uint2")]
+    public void Non_float_vertex_attributes_are_refused(string type)
+    {
+        string source = $$"""
+            struct VertexInput
+            {
+                {{type}} position : TEXCOORD0;
+            };
+            [shader("vertex")]
+            float4 vertexMain(VertexInput input, uint instance : SV_InstanceID) : SV_Position
+            {
+                return float4(float2(input.position), float(instance), 1.0);
+            }
+            """ + "\n" + FragmentEntry;
+        string manifest = WriteGraphicsDiagnosticFixture("vertex-attribute", source);
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithParallelism(manifest, "1"));
+
+        Assert.Equal((ShaderBuildFailure.VertexInputFormatUnsupported, "vertex-attribute", "", "vertexMain", "position"),
+            (refusal.Failure, refusal.ProgramId, refusal.Variant, refusal.EntryPoint, refusal.Varying));
+    }
+
+    string WriteGraphicsDiagnosticFixture(string id, string source)
+    {
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(Path.Combine(_folder, "source.slang"), source);
+        string manifest = Path.Combine(_folder, "programs.json");
+        File.WriteAllText(manifest, $$"""
+            { "programs": [ { "id": "{{id}}", "source": "source.slang", "vertex": "vertexMain", "fragment": "fragmentMain" } ] }
+            """);
+        return manifest;
+    }
+
+    [Fact]
     public void A_descriptor_array_is_refused_at_the_reflection_boundary()
     {
         string folder = Path.Combine(_folder, "descriptor-array");
@@ -64,7 +115,7 @@ public sealed partial class BundleBuildTests
 
         var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithParallelism(manifest, "1"));
 
-        Assert.Equal((ShaderBuildFailure.ManifestInvalid, "descriptor-array", "", "Textures"),
+        Assert.Equal((ShaderBuildFailure.ResourceKindUnsupported, "descriptor-array", "", "Textures"),
             (refusal.Failure, refusal.ProgramId, refusal.Variant, refusal.Parameter));
     }
 }

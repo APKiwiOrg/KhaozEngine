@@ -68,6 +68,7 @@
     </RenderShaderFixture>
     <None Update="Fixtures/water-optics-frozen/*.glsl.gz" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/water-optics-dxbc/*.fxcasm" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/spirv-footprint/*.spv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/temporalLockRelease.slang;../KhaozEngine.Render3D/Shaders/khaoz/temporalPrecision.slang;../KhaozEngine.Render3D/Shaders/khaoz/temporalVisibility.generated.slang;../KhaozEngine.Render3D/Shaders/khaoz/temporalVisibility.slang">

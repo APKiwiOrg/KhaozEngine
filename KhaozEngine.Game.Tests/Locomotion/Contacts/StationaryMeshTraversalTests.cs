@@ -29,8 +29,9 @@ public class StationaryMeshTraversalTests
         var candidates = new int[cliff.Indices.Length / 3];
         Assert.True(CapsuleSweepAperture.TryCreate(centre, probe.Radius, probe.Length * 0.5f,
             Vector3.Zero, out var min, out var max));
-        Assert.True(RepresentedMeshBoundsIndex.For(mesh).TryCollect(new(min, max), candidates, out int count, out var visited));
-        Assert.Equal(new[] { 66, 67 }, candidates[..count]);
+        PhysicsAabb aperture = new(min, max);
+        Assert.True(RepresentedMeshBoundsIndex.For(mesh).TryCollect(aperture, candidates, out int count, out var visited));
+        Assert.Equal(SourceOrder(mesh, aperture), candidates[..count]);
         Assert.Equal(count, evaluated);
         Assert.InRange(visited.TriangleBounds, count, cliff.Indices.Length / 3 - 1);
     }
@@ -54,15 +55,48 @@ public class StationaryMeshTraversalTests
         var boundedWork = new CapsuleSweepWork(budget);
         var exhaustiveWork = new CapsuleSweepWork(budget);
         var bounded = CapsuleLeafSweepProof.SweepStationaryMesh(leaf, mesh, probe, centre,
-            QueryFilter.StaticsOnly, ref boundedWork, new(), out _);
+            QueryFilter.StaticsOnly, ref boundedWork, new(), out int boundedEvaluated);
         CapsuleSweepResult exhaustive;
+        int exhaustiveEvaluated;
         using (SupportReferenceEvaluation.Begin())
             exhaustive = CapsuleLeafSweepProof.SweepStationaryMesh(leaf, mesh, probe, centre,
-                QueryFilter.StaticsOnly, ref exhaustiveWork, new(), out _);
+                QueryFilter.StaticsOnly, ref exhaustiveWork, new(), out exhaustiveEvaluated);
 
         Assert.Equal(exhaustive, bounded);
         Assert.Equal(exhaustiveWork.Descendants, boundedWork.Descendants);
         Assert.Equal(exhaustiveWork.Exhausted, boundedWork.Exhausted);
+        if (!cliff) Assert.True(boundedEvaluated < exhaustiveEvaluated);
+    }
+
+    [Fact]
+    public void ClosedBoundsRetainTrianglesThatTouchTheAperture()
+    {
+        var source = Generated();
+        var mesh = new SnapshotMeshShape(source.Vertices, source.Indices);
+        var aperture = new PhysicsAabb(new(2, -1, 1.5f), new(2, 1, 1.5f));
+        var candidates = new int[mesh.Indices.Length / 3];
+        Assert.True(RepresentedMeshBoundsIndex.For(mesh).TryCollect(aperture, candidates, out int count, out _));
+        var expected = SourceOrder(mesh, aperture);
+        Assert.Equal(new[] { 0, 1, 12, 13 }, expected);
+        Assert.Equal(expected, candidates[..count]);
+    }
+
+    private static int[] SourceOrder(SnapshotMeshShape mesh, PhysicsAabb aperture)
+    {
+        var candidates = new List<int>();
+        for (int i = 0; i < mesh.Indices.Length; i += 3)
+        {
+            var a = mesh.Vertices[mesh.Indices[i]];
+            var b = mesh.Vertices[mesh.Indices[i + 1]];
+            var c = mesh.Vertices[mesh.Indices[i + 2]];
+            var lo = Vector3.Min(a, Vector3.Min(b, c));
+            var hi = Vector3.Max(a, Vector3.Max(b, c));
+            if (lo.X <= aperture.Upper.X && hi.X >= aperture.Lower.X &&
+                lo.Y <= aperture.Upper.Y && hi.Y >= aperture.Lower.Y &&
+                lo.Z <= aperture.Upper.Z && hi.Z >= aperture.Lower.Z)
+                candidates.Add(i / 3);
+        }
+        return candidates.ToArray();
     }
 
     private static TriangleMeshShape Generated()

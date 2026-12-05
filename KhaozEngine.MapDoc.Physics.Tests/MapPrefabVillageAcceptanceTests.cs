@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using KhaozEngine.Locomotion;
@@ -8,7 +9,6 @@ using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Water;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.MapDoc.Prefabs;
 using Xunit;
 
@@ -72,7 +72,7 @@ public sealed class MapPrefabVillageAcceptanceTests
     public void VillageDoorwayAndSmallTarget_RetainPhysicalClearanceAndReachEnvelope()
     {
         var world = PrefabPhysicsFixtures.Build(PrefabFixtures.Village());
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var registration = MapPhysicsRegistration.Register(world, physics);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
         var relation = new MapPhysicalRelations(registration);

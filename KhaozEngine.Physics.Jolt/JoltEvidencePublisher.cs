@@ -41,6 +41,17 @@ public sealed partial class JoltPhysicsWorld
         {
             _sources.Remove(shape);
             _shapes.Remove(shape);
+            InvalidateLiveCapture();
+        }
+
+        internal void InvalidateCaptureForTests()
+        {
+            _shapes.Clear();
+            InvalidateLiveCapture();
+        }
+
+        private void InvalidateLiveCapture()
+        {
             _liveAvailable = false;
             _liveGeneration = -1;
             _liveSnapshot.Stage(0, 0);
@@ -63,18 +74,50 @@ public sealed partial class JoltPhysicsWorld
             lock (_sync)
             {
                 if (_liveGeneration != generation)
-                {
-                    if (TryStageRows(owner.CopyLiveLeafBounds(ref _pendingBounds), generation, out var staged))
-                        Published(generation, staged);
-                    else
-                    {
-                        _liveSnapshot.Stage(0, 0);
-                        _liveAvailable = false;
-                        _liveGeneration = generation;
-                    }
-                }
+                    CompleteLive(generation, StageLive(generation));
                 return new(_liveAvailable ? _liveSnapshot : null, selection);
             }
+        }
+
+        private PhysicsEvidenceSnapshot? StageLive(long generation)
+        {
+            ReadOnlySpan<khaoz_leaf_bounds> rows;
+            try { rows = owner.CopyLiveLeafBounds(ref _pendingBounds); }
+            catch (PhysicsWorldException exception) when (exception.Reason == PhysicsWorldFailureReason.StaleHandle)
+            {
+                return null;
+            }
+            return TryStageRows(rows, generation, out var snapshot) ? snapshot : null;
+        }
+
+        internal bool ReplaceLivePlacementForTests(StaticHandle target, int leafId, ulong shape,
+            long generation, Pose pose, in PhysicsAabb bounds)
+        {
+            var rows = owner.CopyLiveLeafBounds();
+            foreach (ref var row in rows.AsSpan())
+            {
+                if (row.logical_id != (ulong)target.Value || row.leaf_id != (uint)leafId ||
+                    row.shape != shape || row.generation != (ulong)generation) continue;
+                row.pose = PhysicsBatch.Pose(pose);
+                row.minimum = PhysicsBatch.Vector(bounds.Lower);
+                row.maximum = PhysicsBatch.Vector(bounds.Upper);
+                bool admitted = TryStageRows(rows, generation, out var staged);
+                CompleteLive(generation, staged);
+                return admitted;
+            }
+            throw new ArgumentOutOfRangeException(nameof(leafId), "The installed static has no such live leaf.");
+        }
+
+        private void CompleteLive(long generation, PhysicsEvidenceSnapshot? snapshot)
+        {
+            if (snapshot is not null)
+            {
+                Published(generation, snapshot);
+                return;
+            }
+            _liveSnapshot.Stage(0, 0);
+            _liveAvailable = false;
+            _liveGeneration = generation;
         }
 
         internal void Published(long generation, PhysicsEvidenceSnapshot snapshot)

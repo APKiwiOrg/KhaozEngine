@@ -18,11 +18,16 @@ internal static class CapsuleFeatureTopology
     internal static Vector3[] BoxVertices(Vector3 half, CapsuleFeatureCaptureScratch? scratch = null)
     {
         Vector3[] local = scratch?.Locals(8) ?? new Vector3[8];
-        for (int i = 0; i < local.Length; i++)
-            local[i] = new((i & 1) == 0 ? -half.X : half.X,
+        WriteBoxVertices(half, local);
+        return local;
+    }
+
+    internal static void WriteBoxVertices(Vector3 half, Span<Vector3> vertices)
+    {
+        for (int i = 0; i < vertices.Length; i++)
+            vertices[i] = new((i & 1) == 0 ? -half.X : half.X,
                 (i & 2) == 0 ? -half.Y : half.Y,
                 (i & 4) == 0 ? -half.Z : half.Z);
-        return local;
     }
 
     internal static CapsuleFeatureStatus TransformVertices(Vector3[] local, in InstalledPoseOperator transform,

@@ -1,7 +1,7 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using KhaozEngine.Render3D;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Terrain;
 using Xunit;
 
@@ -133,7 +133,7 @@ namespace KhaozEngine.Tests.Terrain
             Assert.IsAssignableFrom<ArgumentException>(error);
             Assert.Equal(reason, error.Reason);
             Assert.Equal(paramName, error.ParamName);
-            using var physics = new BepuPhysicsWorld();
+            using var physics = PhysicsBackendWorlds.CreateDefault();
             using var sink = new Scene3DChunkSink(null!, field, layers, 60f,
                 physics: physics, dynamicsSource: dynamics, collideTerrain: collision);
         }

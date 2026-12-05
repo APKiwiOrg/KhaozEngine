@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using static KhaozEngine.Tests.Physics.CertifiedGeneralSweepFixture;
@@ -17,7 +16,7 @@ public sealed class CertifiedStoredEnclosureTests
     [MemberData(nameof(Routes))]
     public void InDomainQueryEnclosureKeepsCorrectHitAndClear(string family, bool view, bool dimensions)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle handle = world.AddStatic(Shape(family), new(Vector3.Zero,
             family == "box" ? new(0.5f, 0.5f, 0.5f, 0.5f) : Quaternion.Identity));
         StaticHandle[]? exclusions = view
@@ -32,7 +31,7 @@ public sealed class CertifiedStoredEnclosureTests
     [MemberData(nameof(Routes))]
     public void InDomainCancellationReachesOperationalLeafRefusal(string family, bool view, bool dimensions)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         float rootX = family == "mesh" ? -0.25001f : -1.25001f;
         world.AddStatic(Shape(family), new(new(rootX, 0, 0),
             family == "box" ? new(0.5f, 0.5f, 0.5f, 0.5f) : Quaternion.Identity));
@@ -54,9 +53,9 @@ public sealed class CertifiedStoredEnclosureTests
             using (scene)
             {
                 Vector2 start = ContactFollowupScenes.PlateCentre - 0.75f * direction;
-                StaticHandle[]? exclusions = view ? [scene.World.AddStatic(new BoxShape(new(0.25f)), Pose.At(new(0, 100, 0)))] : null;
+                StaticHandle[]? exclusions = view ? [scene.Physics.AddStatic(new BoxShape(new(0.25f)), Pose.At(new(0, 100, 0)))] : null;
                 foreach (var pair in new CapsuleQueryDimensions[] { new(0.4f, 0.59999996f), new(0.40000007f, 0.6000001f) })
-                    Clear(Read(scene.World, new(start.X, 1.1010001f, start.Y), new(0, 0.4f, 0),
+                    Clear(Read(scene.Physics, new(start.X, 1.1010001f, start.Y), new(0, 0.4f, 0),
                         radius: pair.Radius, length: pair.Length, useDimensions: dimensions, exclusions: exclusions), 0.4f);
             }
         }

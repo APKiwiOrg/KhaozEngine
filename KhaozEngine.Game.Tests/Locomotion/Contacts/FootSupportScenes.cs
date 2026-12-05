@@ -25,7 +25,7 @@ internal sealed class FootSupportScene : IDisposable
 
     /// <summary>A scene whose world is expressed against <paramref name="origin"/> before any static is added, so
     /// every builder still works in the local frame.</summary>
-    internal FootSupportScene(SceneVariant variant, Vector3 origin = default, bool candidate = false)
+    internal FootSupportScene(SceneVariant variant, Vector3 origin = default, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         _variant = variant;
         Physics = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
@@ -33,6 +33,7 @@ internal sealed class FootSupportScene : IDisposable
     }
 
     internal IPhysicsWorld Physics { get; }
+    /// <summary>Exposes the installed Bepu world to geometry oracles.</summary>
     internal BepuPhysicsWorld World => (BepuPhysicsWorld)Physics;
 
     /// <summary>The scene's read lease, acquired on first use and released with the scene.</summary>
@@ -302,7 +303,7 @@ internal static class FootSupportScenes
     /// first tread alone and moves every later riser along by the difference. The box variant stacks solid boxes on
     /// Y 0, so every nosing belongs to one static. The mesh variant is one static of tread and riser quads.</summary>
     internal static FootSupportScene Stairs(SceneVariant variant, float tread, float riser, int risers,
-        float halfWidth = 1, float? firstTread = null, bool candidate = false)
+        float halfWidth = 1, float? firstTread = null, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         float RiserX(int k) => k == 1 ? 0 : (firstTread ?? tread) + tread * (k - 2);
         float landingEnd = RiserX(risers) + 2;
@@ -329,11 +330,11 @@ internal static class FootSupportScenes
     }
 
     /// <summary>Ascending +X from x 0, with a floor before the first riser and a landing after the last.</summary>
-    internal static FootSupportScene Staircase(SceneVariant variant, int steps, float riser, float tread, bool candidate = false) =>
+    internal static FootSupportScene Staircase(SceneVariant variant, int steps, float riser, float tread, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) =>
         Stairs(variant, tread, riser, steps, candidate: candidate);
 
     /// <summary>A single riser at x 0 between a level floor and a level landing.</summary>
-    internal static FootSupportScene Doorstep(SceneVariant variant, float height, bool candidate = false) =>
+    internal static FootSupportScene Doorstep(SceneVariant variant, float height, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) =>
         Staircase(variant, 1, height, 0.3f, candidate);
 
     /// <summary>One mesh triangle "incline" through the origin rising to +X by <paramref name="degrees"/>, covering
@@ -562,7 +563,7 @@ internal static class FootSupportScenes
 
 /// <summary>An <see cref="IPhysicsWorld"/> decorator that hides every optional capability of its inner world.
 /// The scene owns the inner world, so disposing the decorator does nothing.</summary>
-internal sealed class FeaturelessWorld(IPhysicsWorld inner) : IPhysicsWorld
+internal class FeaturelessWorld(IPhysicsWorld inner) : IPhysicsWorld
 {
     public StaticHandle AddStatic(PhysicsShape shape, Pose pose, PhysicsMaterial? material = null) =>
         inner.AddStatic(shape, pose, material);

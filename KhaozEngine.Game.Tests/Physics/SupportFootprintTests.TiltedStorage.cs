@@ -17,7 +17,7 @@ public partial class SupportFootprintTests
     {
         using var scene = new SupportFootprintScene();
         bool equality = shape == "equality";
-        StaticHandle owner = scene.Install(shape == "cylinder" ? new CylinderShape(0.3f, 2) :
+        StaticHandle owner = scene.InstallCurvedFixture(shape == "cylinder" ? new CylinderShape(0.3f, 2) :
             equality ? new CapsuleShape(0.25f, 1) : new CapsuleShape(0.3f, 2),
             new(new(0, equality ? 0 : -0.25f, 0), equality ? new Quaternion(0, 0, 0.5f, MathF.Sqrt(3) / 2) :
                 Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
@@ -35,7 +35,7 @@ public partial class SupportFootprintTests
         var warm = capability.QuerySupportFootprint(lease, request, members, joins);
         long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
         region.Dispose();
-        foreach (var source in SupportFootprintCurvedProofOracle.Installed(scene.World, owner))
+        foreach (var source in scene.CurvedParts(owner))
         {
             var expected = SupportFootprintOracle.Curved(source.Tangent, request);
             if (expected is not null)

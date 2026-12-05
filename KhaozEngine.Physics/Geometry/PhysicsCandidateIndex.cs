@@ -9,12 +9,13 @@ internal readonly record struct PhysicsSelection
 
     internal PhysicsSelection(long Generation, QueryFilter Filter = default,
         ReadOnlyMemory<int> ExcludedStaticBodyIds = default, int MaximumWork = PhysicsCandidateIndex.MaximumWork,
-        IPhysicsWorld? SourceWorld = null)
+        IPhysicsWorld? SourceWorld = null, bool ExclusionsAreSorted = false)
     {
         this.Generation = Generation;
         this.Filter = Filter;
         this.MaximumWork = MaximumWork;
-        _excludedStaticBodyIds = ExcludedStaticBodyIds;
+        _excludedStaticBodyIds = ExclusionsAreSorted || ExcludedStaticBodyIds.Length < 2
+            ? ExcludedStaticBodyIds : SortedCopy(ExcludedStaticBodyIds.Span);
         this.SourceWorld = SourceWorld;
     }
 
@@ -27,7 +28,14 @@ internal readonly record struct PhysicsSelection
     internal bool Allows(in AdmittedColliderLeaf leaf) => leaf.Dynamic
         ? Filter.Mobility != QueryMobility.Statics && StaticTarget is null
         : Filter.Mobility != QueryMobility.Dynamics && (StaticTarget is null || StaticTarget == leaf.LogicalBodyId) &&
-            !_excludedStaticBodyIds.Span.Contains(leaf.LogicalBodyId);
+            _excludedStaticBodyIds.Span.BinarySearch(leaf.LogicalBodyId) < 0;
+
+    private static int[] SortedCopy(ReadOnlySpan<int> exclusions)
+    {
+        int[] sorted = exclusions.ToArray();
+        Array.Sort(sorted);
+        return sorted;
+    }
 }
 
 internal readonly ref struct PhysicsCandidateAdmission(PhysicsEvidenceStatus status, int required, ReadOnlySpan<int> ordinals)
@@ -84,7 +92,7 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot)
         var status = Collect(queryBounds, selection, leaves, out required, indexed);
         if (t_audit is { } audit)
         {
-            Span<int> linear = stackalloc int[Math.Min(snapshot.Leaves.Length, leaves.Length)];
+            Span<int> linear = stackalloc int[Math.Min(snapshot.Leaves.Length, Math.Min(leaves.Length, MaximumWork))];
             var expected = CollectLinear(queryBounds, selection, linear, out int linearRequired);
             audit(snapshot.Leaves, indexed,
                 new(status, required, leaves[..(status == PhysicsEvidenceStatus.Complete ? required : 0)]),
@@ -105,14 +113,16 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot)
         if (selection.Filter.Layers != 0 || selection.Filter.Mobility is < QueryMobility.All or > QueryMobility.Dynamics)
             return PhysicsEvidenceStatus.Unsupported;
         var installed = snapshot.Leaves;
-        if (selection.MaximumWork < installed.Length || installed.Length > MaximumWork) return PhysicsEvidenceStatus.Unresolved;
+        int limit = Math.Min(selection.MaximumWork, MaximumWork);
+        if (limit < 0 || (!indexed && installed.Length > limit)) return PhysicsEvidenceStatus.Unresolved;
 
-        Span<int> selected = stackalloc int[Math.Min(installed.Length, leaves.Length)];
+        Span<int> selected = stackalloc int[Math.Min(installed.Length, Math.Min(leaves.Length, limit))];
         int count;
         if (indexed)
         {
-            if (!_tree!.Admits(installed, selection)) return PhysicsEvidenceStatus.Unresolved;
-            count = _tree.Select(installed, queryBounds, selection, selected);
+            if (!_tree!.Admits(installed, selection) ||
+                !_tree.TrySelect(installed, queryBounds, selection, selected, limit, out count))
+                return PhysicsEvidenceStatus.Unresolved;
         }
         else
         {

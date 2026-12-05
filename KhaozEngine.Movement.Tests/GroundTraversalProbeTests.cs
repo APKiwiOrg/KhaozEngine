@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -147,7 +147,7 @@ public class GroundTraversalProbeTests
     internal static bool Probe(GroundMoveContext context, MoveTuning tuning, Vector3 from, Vector3 to)
         => GroundTraversalProbe.TryEdge(context, tuning, from, to, _ => true, 1f / 30f, 64);
 
-    internal static BepuPhysicsWorld FlatWorld() => FlatWorld(new BepuPhysicsWorld());
+    internal static IPhysicsWorld FlatWorld() => FlatWorld(PhysicsBackendWorlds.CreateDefault());
 
     internal static T FlatWorld<T>(T world) where T : IPhysicsWorld
     {
@@ -155,9 +155,9 @@ public class GroundTraversalProbeTests
         return world;
     }
 
-    internal static BepuPhysicsWorld StepWorld()
+    internal static IPhysicsWorld StepWorld()
     {
-        BepuPhysicsWorld world = FlatWorld();
+        IPhysicsWorld world = FlatWorld();
         world.AddStatic(new BoxShape(new Vector3(2f, 0.15f, 2f)), Pose.At(new Vector3(2f, 0.15f, 0f)));
         return world;
     }

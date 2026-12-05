@@ -28,8 +28,8 @@ public partial class SupportFootprintTests
             new(new(0, -0.25f, cylinder ? -0.5f : 0), new(0.5f, 0.5f, 0.5f, 0.5f)) :
             shape.EndsWith("yaw", StringComparison.Ordinal) ? new(new(0.3f, -0.25f, -0.4f), new(0.5f, 0.1f, 0.5f, 0.7f)) :
             Pose.At(new(0, cylinder ? -1 : shape == "sphere" ? -0.25f : -0.75f, 0));
-        StaticHandle owner = scene.Install(geometry, pose);
-        var centre = SupportFootprintCurvedProofOracle.Installed(scene.World, owner)[0].Centre.Middle;
+        StaticHandle owner = scene.InstallCurvedFixture(geometry, pose);
+        var centre = scene.CurvedParts(owner)[0].Centre.Middle;
         var request = Request(x: (float)centre.X, z: (float)centre.Z, upper: 0, cosine: 1);
         using var lease = scene.World.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256]; var joins = new ulong[1024];
@@ -60,14 +60,14 @@ public partial class SupportFootprintTests
     public void TiltedFiniteStrataPublishIndependentRoles(bool capsule)
     {
         using var scene = new SupportFootprintScene();
-        var owner = scene.Install(capsule ? new CapsuleShape(0.25f, 1) : new CylinderShape(0.25f, 1),
+        var owner = scene.InstallCurvedFixture(capsule ? new CapsuleShape(0.25f, 1) : new CylinderShape(0.25f, 1),
             new(new(0, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
         using var lease = scene.World.AcquireQueryReadLease();
         var members = MemberSentinels(256);
         var joins = Enumerable.Repeat(73UL, 1024).ToArray();
         var result = Capability(scene.World).QuerySupportFootprint(lease, Request(), members, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
-        var parts = SupportFootprintCurvedProofOracle.Installed(scene.World, owner);
+        var parts = scene.CurvedParts(owner);
         var expected = parts
             .Select(p => SupportFootprintOracle.Curved(p.Tangent, Request())).OfType<FootprintOracleMember>().ToArray();
         var actual = members.Take(result.Members).Where(m => m.Static == owner).ToArray();

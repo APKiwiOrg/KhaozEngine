@@ -4,7 +4,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -157,7 +156,7 @@ public class NpcRangeNavigationAcceptanceTests
     }
 
     private static MoveState Approach(MoveToRange move, MoveState body, MoveTuning tuning,
-        ReachTarget target, float range, bool run, GroundMoveContext context, BepuPhysicsWorld world,
+        ReachTarget target, float range, bool run, GroundMoveContext context, IPhysicsWorld world,
         Action<MoveState>? inspect = null)
     {
         for (int tick = 0; tick < 300; tick++)
@@ -187,7 +186,7 @@ public class NpcRangeNavigationAcceptanceTests
         Assert.InRange(ReachGeometry.Distance(actual, target), range - 0.001f, range);
     }
 
-    private static void AssertPhysicsClear(BepuPhysicsWorld world, MoveState body, MoveTuning tuning)
+    private static void AssertPhysicsClear(IPhysicsWorld world, MoveState body, MoveTuning tuning)
     {
         bool penetrates = world.ComputePenetration(CharacterMovement.CapsuleFor(tuning),
             Pose.At(body.Position - world.Origin), out Vector3 mtv);

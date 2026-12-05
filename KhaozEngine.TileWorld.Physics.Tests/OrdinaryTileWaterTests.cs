@@ -1,7 +1,8 @@
+using KhaozEngine.Physics;
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -155,7 +156,7 @@ public class OrdinaryTileWaterTests
 
     sealed class TileScene : IDisposable
     {
-        readonly BepuPhysicsWorld _physics = new(Vector3.Zero);
+        readonly IPhysicsWorld _physics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         readonly TileColliderRegistration _installed;
         internal MoveTuning Tuning { get; }
         internal EffectiveMovementBinding Binding { get; }

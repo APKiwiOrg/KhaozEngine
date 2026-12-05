@@ -1,16 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
-using BepuPhysics;
-using BepuPhysics.Collidables;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
-using BepuBox = BepuPhysics.Collidables.Box;
-using BepuCompound = BepuPhysics.Collidables.Compound;
-using BepuHull = BepuPhysics.Collidables.ConvexHull;
-using BepuStaticHandle = BepuPhysics.StaticHandle;
-using BepuSim = BepuPhysics.Simulation;
+using static KhaozEngine.Tests.Physics.InstalledPoseOracle;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
 using CompoundChild = KhaozEngine.Physics.CompoundChild;
 
@@ -18,11 +12,10 @@ namespace KhaozEngine.Tests.Physics;
 
 public enum FootprintPartition { Boxes, Hulls, Compound, Mesh }
 
-/// <summary>Installed float geometry. Capture reads shapes and poses only, never production support kernels.</summary>
-internal sealed class SupportFootprintScene(bool candidate = false) : IDisposable
+/// <summary>Independent geometry for footprint fixtures and their proof oracles.</summary>
+internal sealed partial class SupportFootprintScene(bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) : IDisposable
 {
     internal IPhysicsWorld Physics { get; } = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
-    internal BepuPhysicsWorld World => (BepuPhysicsWorld)Physics;
     internal List<CapturedPolyhedronFace> CapturedFaces { get; } = [];
     internal StaticHandle Crate { get; set; }
     internal List<OracleFace> Faces { get; } = [];
@@ -37,92 +30,45 @@ internal sealed class SupportFootprintScene(bool candidate = false) : IDisposabl
         return handle;
     }
 
-    internal void Capture(StaticHandle owner)
+    readonly Dictionary<StaticHandle, IReadOnlyList<SupportFootprintCurvedProofOracle.InstalledPart>> authoredCurves = [];
+
+    internal StaticHandle InstallCurvedFixture(PhysicsShape shape, Pose pose)
     {
-        Faces.RemoveAll(f => f.Static == owner);
-        Curves.RemoveAll(f => f.Static == owner);
-        Meshes.Remove(owner);
-        CapturedFaces.RemoveAll(f => f.Face.Static == owner);
-        if (Physics is KhaozEngine.Physics.Jolt.JoltPhysicsWorld jolt)
-        {
-            foreach (var face in JoltFootprintOracle.Capture(jolt, owner))
-            {
-                Faces.Add(face.Face);
-                CapturedFaces.Add(face);
-            }
-            return;
-        }
-        BepuSim sim = World.SimulationForTests;
-        var handles = World.StaticHandlesForTests;
-        sim.Statics.GetDescription(handles[owner.Value].Handle, out StaticDescription description);
-        TypedIndex shape = description.Shape;
-        if (shape.Type == default(Mesh).TypeId)
-        {
-            Faces.AddRange(SupportNeighborhoodOracle.InstalledMesh(World, owner));
-            Meshes.Add(owner);
-            return;
-        }
-        if (shape.Type == default(BepuCompound).TypeId)
-        {
-            ref BepuCompound compound = ref sim.Shapes.GetShape<BepuCompound>(shape.Index);
-            for (int leaf = 0; leaf < compound.Children.Length; leaf++)
-            {
-                var child = compound.Children[leaf];
-                BepuCompound.GetWorldPose(child.LocalPose, description.Pose, out RigidPose pose);
-                CapturePolyhedron(sim, child.ShapeIndex, pose, owner, leaf);
-            }
-        }
-        else CapturePolyhedron(sim, shape, description.Pose, owner, 0);
-        Curves.AddRange(SupportNeighborhoodOracle.InstalledCurved(World, owner));
+        var parts = SupportFootprintCurvedProofOracle.AuthoredParts(shape, pose, default);
+        Assert.NotEmpty(parts);
+        StaticHandle owner = Install(shape, pose);
+        var owned = parts.Select(part => part with { Tangent = part.Tangent with { Static = owner } }).ToArray();
+        Assert.Equal(SupportFootprintCurvedProofOracle.Installed(World, owner), owned);
+        authoredCurves.Add(owner, owned);
+        Curves.RemoveAll(part => part.Static == owner);
+        Curves.AddRange(owned.Select(part => part.Tangent));
+        return owner;
     }
 
-    void CapturePolyhedron(BepuSim sim, TypedIndex shape, RigidPose installed, StaticHandle owner, int leaf)
+    internal IReadOnlyList<SupportFootprintCurvedProofOracle.InstalledPart> CurvedParts(StaticHandle owner) =>
+        authoredCurves[owner];
+
+    internal StaticHandle InstallFixture(PhysicsShape shape, Pose pose, M basis)
     {
-        Pose pose = new(installed.Position, installed.Orientation);
-        if (shape.Type == default(BepuBox).TypeId)
-        {
-            ref BepuBox box = ref sim.Shapes.GetShape<BepuBox>(shape.Index);
-            foreach (OracleFace face in SupportNeighborhoodOracle.Box(owner,
-                         new Vector3(box.HalfWidth, box.HalfHeight, box.HalfLength), pose))
-                Faces.Add(face with { ElementId = leaf * 256 + face.ElementId });
-        }
-        else if (shape.Type == default(BepuHull).TypeId)
-        {
-            ref BepuHull hull = ref sim.Shapes.GetShape<BepuHull>(shape.Index);
-            for (int face = 0; face < hull.FaceToVertexIndicesStart.Length; face++)
-            {
-                hull.GetVertexIndicesForFace(face, out var indices);
-                var vertices = new OracleVector[indices.Length];
-                var local = new Vector3[indices.Length];
-                for (int i = 0; i < indices.Length; i++)
-                {
-                    hull.GetPoint(indices[i], out Vector3 point);
-                    local[i] = point;
-                    vertices[i] = SupportNeighborhoodOracle.Point(pose, point);
-                }
-                Faces.Add(new(owner, leaf * 256 + face, vertices) { ExactVertices = SupportFootprintExactOracle.Transform(local, pose) });
-            }
-        }
+        if (shape is CompoundShape)
+            throw new NotSupportedException("The authored fixture supports one leaf.");
+
+        Pose centeredPose = SupportFootprintSourceFixture.PrimitiveCentre(shape, pose, basis);
+
+        StaticHandle owner = Physics.AddStatic(shape, pose);
+        Faces.AddRange(SupportNeighborhoodOracle.FixtureFaces(owner, shape, pose, basis));
+        foreach (var part in SupportFootprintCurvedProofOracle.Parts(owner, shape, centeredPose, basis.Y))
+            Curves.Add(part.Tangent);
+        if (shape is TriangleMeshShape) Meshes.Add(owner);
+        return owner;
     }
 
     public void Dispose() => Physics.Dispose();
 }
 
-internal static class SupportFootprintScenes
+internal static partial class SupportFootprintScenes
 {
-    internal static SupportFootprintResult PublishTestFootprint(SupportFootprintCollector collector,
-        IPhysicsWorld receiver, IPhysicsQueryLease lease, Span<SupportFootprintMember> members, Span<ulong> joins,
-        bool certificationJoins)
-    {
-        var payload = collector.Evaluate(members.Length, joins.Length, certificationJoins, default);
-        if (payload.Status != CapsuleFeatureStatus.Complete) return payload;
-        var result = SupportFootprintResult.Completed(receiver, lease, payload.Members, payload.Witnesses,
-            payload.AxisVerdict, payload.FootVerdict);
-        collector.CopyTo(members, joins, default);
-        return result;
-    }
-
-    internal static SupportFootprintScene HiddenCrate(FootprintPartition partition, bool reverse = false, float slope = 60, bool candidate = false)
+    internal static SupportFootprintScene HiddenCrate(FootprintPartition partition, bool reverse = false, float slope = 60, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         var scene = new SupportFootprintScene(candidate);
         float angle = slope * MathF.PI / 180;
@@ -140,7 +86,15 @@ internal static class SupportFootprintScenes
             var children = new CompoundChild[3];
             for (int i = 0; i < order.Length; i++)
                 children[i] = new(shapes[order[i]].Shape, shapes[order[i]].Pose);
+            var authored = new List<OracleFace>();
+            if (candidate)
+                foreach (int index in order)
+                {
+                    var (shape, pose) = shapes[index];
+                    authored.AddRange(SupportNeighborhoodOracle.FixtureFaces(default, shape, pose, Real(pose.Orientation)));
+                }
             scene.Crate = scene.Install(new CompoundShape(children), Pose.Identity);
+            if (candidate) SupportFootprintSourceFixture.AssertInstalledFaces(scene, scene.Crate, authored);
             return scene;
         }
         foreach (int i in order)
@@ -165,13 +119,14 @@ internal static class SupportFootprintScenes
                 shape = new TriangleMeshShape(quad, [0, 1, 2, 1, 3, 2]);
                 pose = Pose.Identity;
             }
-            StaticHandle handle = scene.Install(shape, pose);
+            StaticHandle handle = candidate ? SupportFootprintSourceFixture.InstallPolyhedron(scene, shape, pose)
+                : scene.Install(shape, pose);
             if (i == 1) scene.Crate = handle;
         }
         return scene;
     }
 
-    internal static SupportFootprintScene Fan(int count, bool candidate = false)
+    internal static SupportFootprintScene Fan(int count, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         if (count < 3) throw new ArgumentOutOfRangeException(nameof(count));
         var vertices = new Vector3[count * 3];

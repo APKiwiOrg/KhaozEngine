@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Movement.Fixtures;
 using Xunit;
 using LifecycleWorld = KhaozEngine.Tests.NetWorld.Fixtures.ObservedPhysicsWorld;
@@ -20,7 +20,7 @@ public partial class OrdinaryContactLocalHeadTests
     [Fact]
     public void IncapableContextRefusesOnFirstContactUse()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var context = new GroundMoveContext((_, _) => 0, physics: world);
         Assert.False(context.SupportsContactController);
         var body = new MoveState { Position = new(0, 0.75f, 0), Grounded = true };

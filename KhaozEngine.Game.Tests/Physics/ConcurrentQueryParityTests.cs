@@ -4,7 +4,6 @@ using System.Linq;
 using System.Numerics;
 using System.Threading;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -18,13 +17,13 @@ public sealed class ConcurrentQueryParityTests
     [Fact]
     public void SimultaneousReadersReproduceSerialRaySweepPenetrationContactAndSupportResults()
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle hull = Install(world);
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([hull]);
         Func<IPhysicsWorld, IPhysicsQueryLease, string>[] queries = Queries();
 
         string[] serial;
-        using (IPhysicsQueryLease lease = world.AcquireQueryReadLease())
+        using (IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
             serial = queries.Select((query, index) => query(index % 2 == 0 ? world : view, lease)).ToArray();
         Assert.Contains(serial, s => s.Contains("Mesh contacts True", StringComparison.Ordinal));
 
@@ -36,7 +35,7 @@ public sealed class ConcurrentQueryParityTests
             int slot = reader;
             threads[slot] = BoundedThread.Start(() =>
             {
-                IPhysicsQueryLeaseSource source = slot == 0 ? world : (IPhysicsQueryLeaseSource)view;
+                IPhysicsQueryLeaseSource source = (IPhysicsQueryLeaseSource)(slot == 0 ? world : view);
                 using IPhysicsQueryLease lease = source.AcquireQueryReadLease();
                 var answers = new string[queries.Length];
                 for (int i = 0; i < queries.Length; i++)
@@ -52,7 +51,7 @@ public sealed class ConcurrentQueryParityTests
         foreach (string[] answers in results) Assert.Equal(serial, answers);
     }
 
-    static StaticHandle Install(BepuPhysicsWorld world)
+    static StaticHandle Install(IPhysicsWorld world)
     {
         // A two-triangle floor whose diagonal seam exercises Bepu's mesh boundary smoothing.
         Vector3[] floor = [new(-4f, 0f, -4f), new(-4f, 0f, 4f), new(4f, 0f, 4f), new(4f, 0f, -4f)];

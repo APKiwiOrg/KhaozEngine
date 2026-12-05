@@ -21,7 +21,7 @@ public class FootSupportNeighborhoodTests
         new(new Vector2(x, z), feetY, footRadius, 0.4f, 0.4f, CosMaxSlope);
 
     static SupportSample Find(FootSupportScene scene, FootSupportQuery query) =>
-        FootSupport.Find(null, null, scene.World, scene.Lease, query);
+        FootSupport.Find(null, null, scene.Physics, scene.Lease, query);
 
     static void AssertSupport(SupportStatus status, double expected, StaticHandle? support, SupportSample sample)
     {
@@ -334,14 +334,24 @@ public class FootSupportNeighborhoodTests
     }
 
     // A log of radius 0.3 lying along X. Its top line is a walkable tangent element at its centre plus the radius.
-    [Fact]
-    public void LyingLogSupportsItsTopLine()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void LyingLogSupportsItsTopLine(bool candidate)
     {
         const float radius = 0.3f, length = 2;
-        using FootSupportScene scene = LyingLog(new Vector3(0, 0.3f, 0), radius, length);
-        var part = SupportFootprintCurvedProofOracle.Installed(scene.World, scene["log"])[0];
-        AssertSupport(SupportStatus.Walkable, part.Tangent.Centre.Y + radius, scene["log"],
-            Find(scene, Query(0.25f, 0, 0.6f)));
+        var cylinder = new CylinderShape(radius, length);
+        var centre = new Vector3(0, radius, 0);
+        using FootSupportScene scene = candidate
+            ? new FootSupportScene(SceneVariant.Box, candidate: true).Add("log", cylinder,
+                new Pose(centre - Vector3.UnitX, new Quaternion(0.5f, 0.5f, -0.5f, 0.5f)))
+            : LyingLog(centre, radius, length);
+        Pose pose = scene.PoseOf("log");
+        StaticHandle owner = scene["log"];
+        var parts = candidate ? SupportFootprintCurvedProofOracle.CapturedParts(scene.Physics, owner, cylinder, pose)
+            : SupportFootprintCurvedProofOracle.AuthoredParts(cylinder, pose, owner);
+        var side = Assert.Single(parts, part => part.Tangent.Surface == OracleSurface.CylinderSide);
+        AssertSupport(SupportStatus.Walkable, side.Tangent.Centre.Y + radius, owner,
+            FootSupport.Find(null, null, scene.Physics, scene.Lease, Query(0.25f, 0, 0.6f)));
     }
 
     // The nearest point in D is x = offset - foot. On the upper sphere, its upward normal is

@@ -3,10 +3,15 @@
 #include "khaoz/khaoz_native.h"
 #include "physics/world/world.hpp"
 
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <shared_mutex>
 
 namespace {
 
@@ -14,8 +19,8 @@ constexpr khaoz_pose identity{{0, 0, 0}, {0, 0, 0, 1}};
 
 class ShapeWorld {
   public:
-    ShapeWorld() {
-        const khaoz_world_desc desc{sizeof(desc), KHAOZ_NATIVE_ABI_VERSION, {0, 0, 0}, 16, 64, 64,
+    explicit ShapeWorld(uint32_t body_capacity = 16) {
+        const khaoz_world_desc desc{sizeof(desc), KHAOZ_NATIVE_ABI_VERSION, {0, 0, 0}, body_capacity, 64, 64,
                                     1024 * 1024,  KHAOZ_WORKER_SINGLE};
         REQUIRE(khaoz_physics_world_create(&desc, &token) == KHAOZ_OK);
     }
@@ -422,5 +427,172 @@ TEST_SUITE("physics_shapes") {
         REQUIRE((hit.fields & KHAOZ_HIT_FEATURE) != 0);
         CHECK(hit.leaf_id == 1);
         CHECK(hit.distance == 2);
+    }
+}
+
+namespace {
+
+using khaoz::physics::BodyEntry;
+using khaoz::physics::RepresentedGeometry;
+using khaoz::physics::World;
+using BodyStore = khaoz::physics::HandleTable<BodyEntry, khaoz::physics::HandleKind::body>;
+
+struct ShapeStoreAccess {
+    using Member = BodyStore World::*;
+    friend Member body_store(ShapeStoreAccess);
+};
+
+template <ShapeStoreAccess::Member Store> struct ReadShapeStore {
+    friend ShapeStoreAccess::Member body_store(ShapeStoreAccess) { return Store; }
+};
+
+// Explicit instantiation permits a private member argument without changing the production class.
+template struct ReadShapeStore<&World::bodies_>;
+
+const BodyStore& read_shape_store(const World& world) { return world.*body_store(ShapeStoreAccess{}); }
+
+struct ShapeStorage {
+    size_t roots = 0;
+    size_t geometry = 0;
+    size_t mesh_bytes = 0;
+    size_t mesh_triangles = 0;
+    size_t compound_children = 0;
+
+    bool operator==(const ShapeStorage&) const = default;
+};
+
+const JPH::StaticCompoundShape* compound_root(const JPH::Shape& shape) {
+    if (shape.GetSubType() != JPH::EShapeSubType::StaticCompound)
+        return nullptr;
+    return static_cast<const JPH::StaticCompoundShape*>(&shape);
+}
+
+ShapeStorage shape_storage(World& world) {
+    const std::shared_lock lock(world.mutex);
+    ShapeStorage counts;
+    read_shape_store(world).for_each([&](const BodyEntry& entry) {
+        const auto& shape = entry.shape;
+        if (shape.geometry) {
+            ++counts.geometry;
+            counts.mesh_triangles += shape.geometry->triangles.size();
+        }
+        if (!shape.solver)
+            return;
+        ++counts.roots;
+        if (shape.solver->GetSubType() == JPH::EShapeSubType::Mesh)
+            counts.mesh_bytes += shape.solver->GetStats().mSizeBytes;
+        if (const auto* root = compound_root(*shape.solver))
+            counts.compound_children += root->GetNumSubShapes();
+    });
+    return counts;
+}
+
+struct ShapeOwners {
+    std::weak_ptr<const RepresentedGeometry> geometry;
+    JPH::RefConst<JPH::Shape> root;
+    std::array<JPH::RefConst<JPH::Shape>, 2> children;
+
+    void check_released() {
+        CHECK(geometry.expired());
+        // Dropping the root probe releases its child references before checking the child probes.
+        CHECK(root->GetRefCount() == 1);
+        root = nullptr;
+        for (auto& child : children) {
+            if (!child)
+                continue;
+            CHECK(child->GetRefCount() == 1);
+            child = nullptr;
+        }
+    }
+};
+
+ShapeOwners watch_shape(World& world, khaoz_token body_token) {
+    const std::shared_lock lock(world.mutex);
+    const BodyEntry* entry = nullptr;
+    REQUIRE(read_shape_store(world).find(body_token, entry) == KHAOZ_OK);
+    REQUIRE(entry->shape.geometry);
+    REQUIRE(entry->shape.solver);
+    ShapeOwners owners{entry->shape.geometry, entry->shape.solver, {}};
+    if (const auto* compound = compound_root(*owners.root)) {
+        REQUIRE(compound->GetNumSubShapes() == owners.children.size());
+        for (uint32_t i = 0; i < owners.children.size(); ++i)
+            owners.children[i] = compound->GetSubShape(i).mShape;
+    }
+    return owners;
+}
+
+khaoz_status remove_shape(khaoz_token world, const khaoz_installed_shape& installed, uint64_t logical_id) {
+    const khaoz_operation operation{KHAOZ_OP_REMOVE_STATIC, 0, sizeof(khaoz_remove_static)};
+    const khaoz_remove_static payload{{installed.body, 0, 0}, logical_id};
+    khaoz_operation_result result{};
+    const khaoz_batch_view batch{&operation, &payload, &result, 1, sizeof(payload), 1};
+    khaoz_operation_error error{};
+    return khaoz_physics_apply(world, &batch, &error);
+}
+
+void check_shape_storage_release(const khaoz_shape_desc& shape, bool mesh) {
+    ShapeWorld world(1);
+    std::shared_ptr<World> owner;
+    REQUIRE(World::acquire(world.token, owner) == KHAOZ_OK);
+    const auto baseline = shape_storage(*owner);
+    CHECK(baseline == ShapeStorage{});
+
+    const auto install = body(1);
+    khaoz_installed_shape first{};
+    khaoz_operation_error error{};
+    REQUIRE(khaoz_physics_install_shape(world.token, &shape, &install, &first, &error) == KHAOZ_OK);
+    const auto installed = shape_storage(*owner);
+    CHECK(installed.roots == 1);
+    CHECK(installed.geometry == 1);
+    CHECK(installed.mesh_triangles == (mesh ? 1 : 0));
+    CHECK(installed.compound_children == (mesh ? 0 : 2));
+    if (mesh)
+        CHECK(installed.mesh_bytes > sizeof(JPH::MeshShape));
+    else
+        CHECK(installed.mesh_bytes == 0);
+    auto old = watch_shape(*owner, first.body);
+    CHECK(old.geometry.use_count() == 1);
+
+    REQUIRE(remove_shape(world.token, first, install.logical_id) == KHAOZ_OK);
+    CHECK(shape_storage(*owner) == baseline);
+    old.check_released();
+
+    khaoz_counts counts{};
+    CHECK(khaoz_physics_shape_geometry(world.token, first.shape, KHAOZ_GEOMETRY_MANIFEST, nullptr, 0, &counts) ==
+          KHAOZ_ERROR_STALE_HANDLE);
+    CHECK(remove_shape(world.token, first, install.logical_id) == KHAOZ_ERROR_STALE_HANDLE);
+    CHECK(shape_storage(*owner) == baseline);
+
+    khaoz_installed_shape replacement{};
+    REQUIRE(khaoz_physics_install_shape(world.token, &shape, &install, &replacement, &error) == KHAOZ_OK);
+    CHECK(replacement.shape != first.shape);
+    CHECK(shape_storage(*owner) == installed);
+    auto current = watch_shape(*owner, replacement.body);
+    CHECK(current.geometry.use_count() == 1);
+
+    REQUIRE(remove_shape(world.token, replacement, install.logical_id) == KHAOZ_OK);
+    CHECK(shape_storage(*owner) == baseline);
+    current.check_released();
+}
+
+} // namespace
+
+TEST_SUITE("physics_shape_storage") {
+    TEST_CASE("RemovingOwnedShapesReleasesMeshAndCompoundStorage") {
+        SUBCASE("mesh") {
+            const std::array vertices{khaoz_vec3{0, 0, 0}, khaoz_vec3{2, 0, 0}, khaoz_vec3{0, 0, 2}};
+            const std::array indices{0u, 1u, 2u};
+            const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_MESH, 0, 3, 0, 3, identity, {}};
+            check_shape_storage_release({&leaf, vertices.data(), indices.data(), 1, 3, 3}, true);
+        }
+
+        SUBCASE("compound") {
+            const khaoz_pose right{{2, 0, 0}, identity.orientation};
+            const std::array leaves{
+                khaoz_shape_leaf_desc{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, identity, {1, 1, 1}},
+                khaoz_shape_leaf_desc{KHAOZ_SHAPE_SPHERE, 0, 0, 0, 0, right, {0.5f, 0, 0}},
+            };
+            check_shape_storage_release({leaves.data(), nullptr, nullptr, 2, 0, 0}, false);
+        }
     }
 }

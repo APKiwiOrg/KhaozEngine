@@ -3,6 +3,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
 using KhaozEngine.Tests.Locomotion.Contacts;
+using KhaozEngine.Tests.Native;
 using Xunit;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
 using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
@@ -52,8 +53,8 @@ public partial class SupportFootprintTests
     {
         using var scene = new SupportFootprintScene();
         (PhysicsShape shape, Pose pose, SupportFootprintRequest request) = CurvedQueryRow(stratum);
-        StaticHandle owner = scene.Install(shape, pose);
-        Proof.InstalledPart[] parts = Proof.Installed(scene.World, owner).ToArray();
+        StaticHandle owner = scene.InstallCurvedFixture(shape, pose);
+        Proof.InstalledPart[] parts = scene.CurvedParts(owner).ToArray();
         FootprintOracleMember[] expected = parts.Select(p => SupportFootprintOracle.Curved(p.Tangent, request))
             .OfType<FootprintOracleMember>().OrderBy(p => p.ElementId).ToArray();
         Assert.NotEmpty(expected);
@@ -193,6 +194,45 @@ public partial class SupportFootprintTests
         var contribution = new B(py.Lower < plane.Lower ? py.Lower : plane.Lower,
             py.Upper < plane.Upper ? py.Upper : plane.Upper);
         Assert.True(contribution.Lower <= reference.Lower && contribution.Upper >= reference.Upper);
+    }
+
+    public static TheoryData<float, SupportProposalStatus, bool> JoltUprightCapPositions => new()
+    {
+        { MathF.BitDecrement(0.5f), SupportProposalStatus.InvalidStart, true },
+        { 0.5f, SupportProposalStatus.Miss, true },
+        { MathF.BitIncrement(0.5f), SupportProposalStatus.Miss, false },
+    };
+
+    [NativeTheory, MemberData(nameof(JoltUprightCapPositions))]
+    [Trait("Category", "PhysicsParity")]
+    [Trait("Issue", "2097")]
+    public void JoltUprightCapClosedTangencyPublishesTheFootWitness(float x, SupportProposalStatus footVerdict,
+        bool hasCapWitness)
+    {
+        using var scene = new SupportFootprintScene(candidate: true);
+        var fixture = CurvedQueryRow("cylinder-cap-tangent");
+        var owner = scene.Physics.AddStatic(fixture.Shape, fixture.Pose);
+        var request = Request(x: x, radius: fixture.Request.Radius, cosine: fixture.Request.CosMaxSlope);
+        using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(scene.Physics).AcquireQueryReadLease();
+        var members = new SupportFootprintMember[256];
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, new ulong[1024]);
+
+        Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+        Assert.Equal(footVerdict, result.FootVerdict.Status);
+        var caps = members.Take(result.Members).Where(member => member.Static == owner && member.ElementId == 1);
+        if (!hasCapWitness)
+        {
+            Assert.DoesNotContain(caps, cap => cap.HasDiscMaximum || cap.WitnessCount != 0);
+            return;
+        }
+        var cap = Assert.Single(caps);
+        Assert.True(cap.HasDiscMaximum);
+        Assert.InRange(.75, cap.DiscHeightLower, cap.DiscHeightUpper);
+        Assert.Equal(1, cap.WitnessCount);
+        Assert.Equal(SupportWitnessRole.Footprint, cap.First.Role);
+        Assert.Equal(new Vector3(.25f, .75f, 0), cap.First.Position);
+        Assert.Equal(Vector3.UnitY, cap.First.Normal);
+        Assert.Equal(1, cap.First.UpwardLower);
     }
 
     static (PhysicsShape Shape, Pose Pose, SupportFootprintRequest Request) CurvedQueryRow(string row)

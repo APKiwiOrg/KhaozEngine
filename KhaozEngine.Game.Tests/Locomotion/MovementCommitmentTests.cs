@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
@@ -69,7 +69,7 @@ public class MovementCommitmentTests
     [Fact]
     public void Real_swept_collision_blocks_the_leap_and_it_finishes_on_landing()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         Vector3[] wall =
         {
             new(1.25f, -2f, -4f), new(1.25f, -2f, 4f),
@@ -125,7 +125,7 @@ public class MovementCommitmentTests
     [Fact]
     public void A_launch_blocked_at_its_start_aborts_instead_of_sticking_active()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         Vector3[] wall =
         {
             new(0.36f, -2f, -3f), new(0.36f, -2f, 3f),

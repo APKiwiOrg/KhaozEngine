@@ -407,9 +407,16 @@ public partial class SupportFootprintTests
         Assert.NotSame(form, scene.Form(owner));
     }
 
-    [Fact]
-    public void RebuiltWorldMatchesReference()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void RebuiltWorldMatchesReference(bool candidate)
     {
+        if (candidate)
+        {
+            CompareAuthoredColdWarmAndRebuiltWorlds();
+            return;
+        }
+
         using var counters = new WorldFormCounters();
         foreach (SupportCostRow row in CostRows())
         {
@@ -422,6 +429,47 @@ public partial class SupportFootprintTests
             using (var scene = new WorldFormScene(row)) rebuilt = scene.Checked($"{row.Name} rebuilt", out _);
             SupportFootprintEquivalence.AssertSame(first, warm, row.Name);
             SupportFootprintEquivalence.AssertSame(first, rebuilt, row.Name);
+        }
+    }
+
+    static void CompareAuthoredColdWarmAndRebuiltWorlds()
+    {
+        using var raised = new SupportFootprintScene(true);
+        SupportFootprintSourceFixture.InstallPolyhedron(raised, new BoxShape(new(2, 1, 2)), Pose.At(new(0, -0.75f, 0)));
+        foreach (string kind in new[] { "box", "hull", "mesh" })
+        {
+            using var first = SupportGateCostScenes.AuthoredFlat(kind, true);
+            var cold = Read(first, 0);
+            Read(raised, 0.25);
+            var warm = Read(first, 0);
+            using var rebuilt = SupportGateCostScenes.AuthoredFlat(kind, true);
+            var replay = Read(rebuilt, 0);
+            SupportFootprintEquivalence.AssertSame(cold.Sample, warm.Sample, kind);
+            SupportFootprintEquivalence.AssertSame(cold.Sample, replay.Sample, kind);
+            Assert.Equal(cold.Raw, warm.Raw);
+            Assert.Equal(cold.Raw, replay.Raw);
+        }
+
+        static (SupportSample Sample, SupportFootprintMember[] Raw) Read(SupportFootprintScene scene, double authoredTop)
+        {
+            IPhysicsWorld world = scene.Physics;
+            using var lease = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world).AcquireQueryReadLease();
+            var query = new FootSupportQuery(Vector2.Zero, 0, 0.2f, 0.4f, 0.4f, MathF.Cos(MathF.PI / 4));
+            var request = FootSupport.DescribeFootprint(query);
+            var capability = Capability(world);
+            var members = new SupportFootprintMember[256];
+            var raw = capability.QuerySupportFootprint(lease, request, members, new ulong[1024]);
+            Assert.Equal(CapsuleFeatureStatus.Complete, raw.Status);
+            var support = SupportFootprintEquivalence.AssertMatchesReference(() => FootSupport.Find(null, world, lease, query));
+            Assert.Equal(SupportStatus.Walkable, support.Status);
+            Assert.Equal(authoredTop, support.Height);
+            var expected = Members(scene, request).Where(member => member.HasDiscMaximum).ToArray();
+            Assert.NotEmpty(expected);
+            var attained = members.Take(raw.Members).Where(member => member.HasDiscMaximum).ToArray();
+            Assert.Equal(expected.Select(member => (member.Static, member.ElementId)), attained.Select(member => (member.Static, member.ElementId)));
+            Assert.All(attained, member => Assert.Equal(authoredTop, member.DiscHeightUpper));
+            SupportFootprintEquivalence.AssertMatchesReference(capability, lease, request);
+            return (support, members[..raw.Members]);
         }
     }
 

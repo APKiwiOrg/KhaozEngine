@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -6,7 +7,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Netcode;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Render3D;
 using Xunit;
 
@@ -35,7 +35,7 @@ public class StepOffsetEndToEndTests
 
     static IPhysicsWorld Doorstep(float h)
     {
-        IPhysicsWorld world = new BepuPhysicsWorld();
+        IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(20f, h * 0.5f, 6f)), Pose.At(new Vector3(0f, h * 0.5f, -6f)));
         world.Step(Dt);
         return world;

@@ -20,7 +20,7 @@ internal sealed class SupportFootprintProofReuseFixture : IDisposable
     internal SupportFootprintMember[] Members { get; } = new SupportFootprintMember[256];
     internal ulong[] Joins { get; } = new ulong[1024];
 
-    internal SupportFootprintProofReuseFixture(bool empty = false, bool candidate = false)
+    internal SupportFootprintProofReuseFixture(bool empty = false, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         Physics = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         if (!empty) Physics.AddStatic(new BoxShape(new(1, 0.1f, 1)), Pose.At(new(0, -0.1f, 0)));
@@ -28,7 +28,7 @@ internal sealed class SupportFootprintProofReuseFixture : IDisposable
 
     internal IPhysicsSupportFootprintReuseSession Open(IPhysicsQueryLease lease, IPhysicsWorld? receiver = null)
     {
-        Xunit.Assert.True(((IPhysicsSupportFootprintReuseSource)(receiver ?? World)).TryOpenSupportFootprintReuse(lease, out var session));
+        Xunit.Assert.True(((IPhysicsSupportFootprintReuseSource)(receiver ?? Physics)).TryOpenSupportFootprintReuse(lease, out var session));
         Xunit.Assert.NotNull(session);
         session.ResetSource(Domain);
         return session;
@@ -37,9 +37,9 @@ internal sealed class SupportFootprintProofReuseFixture : IDisposable
     internal SupportFootprintResult Query(IPhysicsQueryLease lease) =>
         ((IPhysicsSupportFootprint)Physics).QuerySupportFootprint(lease, Request, Members, Joins);
 
-    internal static IPhysicsSupportFootprintReuseSession Open(BepuPhysicsWorld world, IPhysicsQueryLease lease)
+    internal static IPhysicsSupportFootprintReuseSession Open(IPhysicsWorld world, IPhysicsQueryLease lease)
     {
-        Assert.True(world.TryOpenSupportFootprintReuse(lease, out var session));
+        Assert.True(((IPhysicsSupportFootprintReuseSource)world).TryOpenSupportFootprintReuse(lease, out var session));
         Assert.NotNull(session);
         session.ResetSource(new(new object(), new object()));
         return session;

@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 
 namespace KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 
@@ -12,7 +12,7 @@ internal sealed class ContactVertexFanScene : IDisposable
 {
     internal static PhysicsNavBakeOptions Options => new(0, -4, 0.25f, -3.75f, 0.25f, 2, 4,
         ContactTerrainScene.Tuning.MaxSlopeRadians, 4, 64);
-    readonly BepuPhysicsWorld _world = new(Vector3.Zero);
+    readonly IPhysicsWorld _world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
     internal GroundMoveContext Context { get; }
 
     internal ContactVertexFanScene(string? fault = null, Vector3 origin = default)
@@ -24,7 +24,7 @@ internal sealed class ContactVertexFanScene : IDisposable
             new(new(-1, -1, -5), new(1, 3, -3), -1, 3)).WithAnalyticSupport(source)
             .Add(mesh, 0, int.MaxValue, new("world", "ground"), new(0, 0, -4), new(0.25f, 0, -3.75f)).Exclude(mesh);
         OrdinaryMovementRegistration registration;
-        using (var lease = _world.AcquireQueryReadLease()) registration = builder.Build(lease);
+        using (var lease = ((IPhysicsQueryLeaseSource)_world).AcquireQueryReadLease()) registration = builder.Build(lease);
         Context = new(source.Height, source.Normal, _world, null, null, null, null, registration, null);
         _world.Rebase(origin);
     }

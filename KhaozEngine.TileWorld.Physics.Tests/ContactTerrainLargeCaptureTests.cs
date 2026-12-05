@@ -32,9 +32,9 @@ public class ContactTerrainLargeCaptureTests
         Assert.Equal(DescentCoverage.Complete, evidence.Coverage(0, 0));
         Assert.Equal(1, evidence.RawCount);
         int observed = 0;
-        using (var lease = scene.World.AcquireQueryReadLease())
+        using (var lease = ((IPhysicsQueryLeaseSource)scene.World).AcquireQueryReadLease())
         {
-            Assert.Equal(PhysicsEvidenceStatus.Complete, scene.World.CaptureStaticEvidence(lease,
+            Assert.Equal(PhysicsEvidenceStatus.Complete, ((IPhysicsStaticEvidence)scene.World).CaptureStaticEvidence(lease,
                 new(0, -4, -1), new(1, 10, 0), required, Visit));
             Assert.Equal(required, observed);
         }

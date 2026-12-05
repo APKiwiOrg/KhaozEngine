@@ -150,8 +150,7 @@ public partial class SupportFootprintTests
             new(0.3f, 0.05001f, 0.000013f)];
         if (Vector3.Cross(local[1] - local[0], local[2] - local[0]).Y < 0) Array.Reverse(local);
         var pose = new Pose(new(0.01f, 0, 0), rotation);
-        Assert.True(BepuInstalledPose.TryCreateSupport(new BepuPhysics.RigidPose(pose.Position, pose.Orientation),
-            out var installed));
+        var installed = SupportFootprintSourceFixture.Map(pose);
         var captured = new SupportPolygon();
         captured.Begin(new StaticHandle(42), 7, local.Length);
         for (int i = 0; i < local.Length; i++)
@@ -474,10 +473,10 @@ public partial class SupportFootprintTests
     {
         using var scene = new SupportFootprintScene();
         Quaternion orientation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, degrees * MathF.PI / 180);
-        StaticHandle owner = scene.Install(cylinder ? new CylinderShape(0.25f, 0.5f) : new CapsuleShape(0.25f, 0.5f),
+        StaticHandle owner = scene.InstallCurvedFixture(cylinder ? new CylinderShape(0.25f, 0.5f) : new CapsuleShape(0.25f, 0.5f),
             new(new(0, -0.25f, 0), orientation));
         SupportFootprintRequest request = Request();
-        var curves = SupportFootprintCurvedProofOracle.Installed(scene.World, owner).Select(p => p.Tangent).ToArray();
+        var curves = scene.CurvedParts(owner).Select(p => p.Tangent).ToArray();
         List<FootprintOracleMember> members = curves.Select(p => SupportFootprintOracle.Curved(p, request))
             .OfType<FootprintOracleMember>().ToList();
         Assert.NotEmpty(members);

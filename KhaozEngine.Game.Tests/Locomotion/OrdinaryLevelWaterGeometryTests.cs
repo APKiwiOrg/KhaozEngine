@@ -93,7 +93,7 @@ public class OrdinaryLevelWaterGeometryTests
             builder.Add(handle, 0, int.MaxValue, new("world", "wall"), new(0.28f, -2, -4), new(0.48f, 2, 4));
         }
         OrdinaryMovementRegistration registration;
-        using (var read = expected.Physics.AcquireQueryReadLease()) registration = builder.Build(read);
+        using (var read = ((IPhysicsQueryLeaseSource)expected.Physics).AcquireQueryReadLease()) registration = builder.Build(read);
         using var binding = EffectiveMovementBinding.Ordinary(tuning, expected.Physics, registration, height, normal,
             MovementBoundary.Rectangle(-20, -20, 20, 20), MovementWaterField.Level("world", 0, -4));
         MoveState oracle;

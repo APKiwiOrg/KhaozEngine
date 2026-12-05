@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Movement.Fixtures;
 using Xunit;
 
@@ -90,7 +90,7 @@ public sealed class StableLegacyReadScopeTests
         using var capture = PhysicsNavBake.Capture(context, Options, _ => 0);
         Assert.True(capture.BuildProfile(Tuning, default).Graph.IsNodePassable(0, 1, 0));
         mutate = false;
-        using var outer = world.AcquireQueryReadLease();
+        using var outer = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         Assert.True(capture.BuildProfile(Tuning, default, GroundProfileOptions.Default, new(8))
             .Graph.IsNodePassable(0, 1, 0));
         Assert.Throws<InvalidOperationException>(() =>
@@ -138,7 +138,7 @@ public sealed class StableLegacyReadScopeTests
     public void SourceViewAndLeaseIdentityMustMatchTheCapturedOwner(int mismatch)
     {
         using var world = GroundTraversalProbeTests.FlatWorld();
-        using var other = new BepuPhysicsWorld();
+        using var other = PhysicsBackendWorlds.CreateDefault();
         using var inner = world.CreateQueryViewExcludingStatics([]);
         using var view = new LegacyScopeView(inner);
         int reads = 0;
@@ -146,9 +146,9 @@ public sealed class StableLegacyReadScopeTests
         using var capture = PhysicsNavBake.Capture(context, Options, _ => 0);
         if (mismatch == 0) view.Owner = other;
         if (mismatch == 1) view.ReportedOrigin = Vector3.UnitX;
-        if (mismatch == 2) view.Acquire = () => new LegacyLeaseMetadata(world.AcquireQueryReadLease(), other, Vector3.Zero);
-        if (mismatch == 3) view.Acquire = () => new LegacyLeaseMetadata(world.AcquireQueryReadLease(), world, Vector3.UnitX);
-        if (mismatch == 4) view.Acquire = () => new LegacyLeaseMetadata(world.AcquireQueryReadLease(), world,
+        if (mismatch == 2) view.Acquire = () => new LegacyLeaseMetadata(((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease(), other, Vector3.Zero);
+        if (mismatch == 3) view.Acquire = () => new LegacyLeaseMetadata(((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease(), world, Vector3.UnitX);
+        if (mismatch == 4) view.Acquire = () => new LegacyLeaseMetadata(((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease(), world,
             Vector3.Zero, capture.Basis!.Value.GeometryGeneration + 1);
         var failure = Assert.Throws<NavigationBuildException>(() =>
             capture.BuildProfile(Tuning, default, GroundProfileOptions.Default, Stable()));
@@ -207,7 +207,7 @@ public sealed class StableLegacyReadScopeTests
         using var capture = PhysicsNavBake.Capture(context, Options, _ => 0);
         if (disposed)
         {
-            var lease = world.AcquireQueryReadLease();
+            var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
             lease.Dispose();
             view.Acquire = () => lease;
             Assert.Throws<ObjectDisposedException>(() =>
@@ -223,7 +223,7 @@ public sealed class StableLegacyReadScopeTests
             {
                 try
                 {
-                    using var lease = world.AcquireQueryReadLease();
+                    using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
                     foreign = lease;
                     ready.Set();
                     release.Wait();
@@ -253,7 +253,7 @@ public sealed class StableLegacyReadScopeTests
         using var world = GroundTraversalProbeTests.FlatWorld();
         using var context = new GroundMoveContext((_, _) => throw new InvalidOperationException(), physics: world);
         using var capture = PhysicsNavBake.Capture(context, Options, _ => 0);
-        using var outer = world.AcquireQueryReadLease();
+        using var outer = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         Assert.Equal("execution", Assert.Throws<ArgumentOutOfRangeException>(() =>
             capture.BuildProfile(Tuning, default, null, Stable(0))).ParamName);
         Assert.Equal("options", Assert.Throws<ArgumentNullException>(() =>

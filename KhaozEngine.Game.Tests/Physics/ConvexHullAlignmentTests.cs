@@ -1,6 +1,5 @@
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -25,7 +24,7 @@ public class ConvexHullAlignmentTests
     [Fact]
     public void ConvexHull_StaticIsBaseAligned_TopMatchesPoints()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(TallHull(), Pose.At(Vector3.Zero));
         world.Step(1f / 60f);
 
@@ -48,7 +47,7 @@ public class ConvexHullAlignmentTests
     public void ConvexHull_RespectsPoseTranslation()
     {
         // Place the same hull lifted by +3 in Y; the base-aligned top over the peak should follow to ~5.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(TallHull(), Pose.At(new Vector3(0f, 3f, 0f)));
         world.Step(1f / 60f);
         bool hit = world.Raycast(new Vector3(0.6f, 9f, 0f), -Vector3.UnitY, 12f, out RayHit rh);

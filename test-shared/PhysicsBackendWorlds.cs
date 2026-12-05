@@ -16,6 +16,9 @@ internal enum PhysicsBackend
 
 internal static class PhysicsBackendWorlds
 {
+    internal const PhysicsBackend Default = PhysicsBackend.Bepu;
+    internal const bool DefaultIsCandidate = Default == PhysicsBackend.Jolt;
+
     internal static bool CandidateEnabled => Environment.GetEnvironmentVariable("KE_NATIVE_PHYSICS") == "1";
 
     public static IEnumerable<object[]> Backends()
@@ -34,6 +37,8 @@ internal static class PhysicsBackendWorlds
                 yield return row.Concat(backend).ToArray();
         }
     }
+
+    internal static IPhysicsWorld CreateDefault(Vector3? gravity = null) => Create(Default, gravity);
 
     internal static IPhysicsWorld Create(bool candidate, Vector3? gravity = null)
         => Create(candidate ? PhysicsBackend.Jolt : PhysicsBackend.Bepu, gravity);

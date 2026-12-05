@@ -5,7 +5,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 
@@ -26,7 +25,7 @@ public sealed class SupportFootprintProofReuseGeometryTests
     public void CurvedMeshAndCompoundPayloadsRemainBitExact(string scenario)
     {
         using var scene = SupportFootprintProofReuseFixture.Geometry(scenario, out var request);
-        Check(scene.World, request, scenario == "independent-roof");
+        Check(scene.Physics, request, scenario == "independent-roof");
     }
 
     [Theory]
@@ -39,11 +38,11 @@ public sealed class SupportFootprintProofReuseGeometryTests
         using var fixture = new CapturedStairSweepFixture(compound, Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2),
             rebase ? new(1024, 2, -1024) : Vector3.Zero);
         Vector3 point = fixture.Rotate(new(0, 0.5f, -0.25f)) - fixture.World.Origin;
-        Check(fixture.Scene.World, SupportFootprintTests.Request(point.X, point.Z, 0.15f, 0.70710677f,
+        Check(fixture.Scene.Physics, SupportFootprintTests.Request(point.X, point.Z, 0.15f, 0.70710677f,
             0.1 - fixture.World.Origin.Y, 0.9 - fixture.World.Origin.Y));
     }
 
-    static void Check(BepuPhysicsWorld world, SupportFootprintRequest request, bool independentRoof = false)
+    static void Check(IPhysicsWorld world, SupportFootprintRequest request, bool independentRoof = false)
     {
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
         IPhysicsSupportFootprintReuseSession? session = null;
@@ -53,9 +52,9 @@ public sealed class SupportFootprintProofReuseGeometryTests
             var joins = new ulong[1024];
             byte[] expected;
             SupportFootprintResult old;
-            using (var lease = world.AcquireQueryReadLease())
+            using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
             {
-                old = world.QuerySupportFootprint(lease, request, members, joins);
+                old = ((IPhysicsSupportFootprint)world).QuerySupportFootprint(lease, request, members, joins);
                 Assert.Equal(CapsuleFeatureStatus.Complete, old.Status);
                 Assert.True(old.Members > 0);
                 Assert.Equal(old.Members, members.Take(old.Members).Select(member => (member.Static, member.ElementId)).Distinct().Count());
@@ -69,12 +68,12 @@ public sealed class SupportFootprintProofReuseGeometryTests
                 session = SupportFootprintProofReuseFixture.Open(world, lease);
                 Assert.Equal(expected, Read(lease));
             }
-            using (var lease = world.AcquireQueryReadLease())
+            using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
             {
                 Array.Clear(members);
                 Array.Fill(joins, 73UL);
                 Assert.Equal(expected, Read(lease));
-                Assert.Throws<InvalidOperationException>(() => world.AssertFootprintCurrent(old, lease));
+                Assert.Throws<InvalidOperationException>(() => ((IPhysicsSupportFootprint)world).AssertFootprintCurrent(old, lease));
                 Assert.Equal(1, SupportQueryDiagnostics.Snapshot().FootprintReuseHits);
                 var before = SupportQueryDiagnostics.Snapshot();
                 byte[] reference;
@@ -92,9 +91,9 @@ public sealed class SupportFootprintProofReuseGeometryTests
 
             byte[] Read(IPhysicsQueryLease lease)
             {
-                var result = world.QuerySupportFootprint(lease, request, members, joins);
+                var result = ((IPhysicsSupportFootprint)world).QuerySupportFootprint(lease, request, members, joins);
                 Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
-                world.AssertFootprintCurrent(result, lease);
+                ((IPhysicsSupportFootprint)world).AssertFootprintCurrent(result, lease);
                 return SupportFootprintProofReuseFixture.SerializePayloadBits(result, members, joins);
             }
         }
@@ -117,16 +116,16 @@ public sealed class SupportFootprintProofReuseGeometryTests
         IPhysicsSupportFootprintReuseSession? session = null;
         try
         {
-            var world = (BepuPhysicsWorld)scene.World;
+            var world = scene.Physics;
             long[] expected;
             SupportSample old;
-            using (var lease = world.AcquireQueryReadLease())
+            using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
             {
                 expected = Cross(lease, out old);
                 session = SupportFootprintProofReuseFixture.Open(world, lease);
                 Assert.Equal(expected, Cross(lease, out _));
             }
-            using (var lease = world.AcquireQueryReadLease()) Assert.Equal(expected, Cross(lease, out _));
+            using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease()) Assert.Equal(expected, Cross(lease, out _));
             Assert.True(SupportQueryDiagnostics.Snapshot().FootprintReuseHits > 0);
             Assert.Throws<InvalidOperationException>(() => old.Joined.Count);
         }
@@ -141,7 +140,7 @@ public sealed class SupportFootprintProofReuseGeometryTests
         long[] Cross(IPhysicsQueryLease lease, out SupportSample start)
         {
             var tuning = MoveTuning.Default with { StepHeight = 0.4f };
-            using var interval = new MemoInterval((BepuPhysicsWorld)scene.World, lease, tuning);
+            using var interval = new MemoInterval(scene.Physics, lease, tuning);
             Vector2 from = new(0.18f, -0.125f), to = new(0.18f, -0.025f);
             float height = (float)JoinedEdgeContinuityTests.Oracle(scene, partition, from).Height;
             float cosine = MathF.Cos(MathF.PI / 4);
@@ -174,7 +173,7 @@ public sealed class SupportFootprintProofReuseGeometryTests
     {
         readonly SupportRequestMemo _memo = new();
         internal ContactQueryContext Queries { get; }
-        internal MemoInterval(BepuPhysicsWorld world, IPhysicsQueryLease lease, MoveTuning tuning)
+        internal MemoInterval(IPhysicsWorld world, IPhysicsQueryLease lease, MoveTuning tuning)
         {
             _memo.Open(lease);
             Queries = new DryContactQueryContext(null, null, world, lease, tuning, null, _memo);

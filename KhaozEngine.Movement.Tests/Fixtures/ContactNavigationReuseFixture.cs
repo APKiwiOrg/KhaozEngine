@@ -9,6 +9,7 @@ using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
 using KhaozEngine.Tests.NetWorld.Fixtures;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Movement.Fixtures.ContactNavigationFixture;
 
@@ -131,7 +132,7 @@ internal sealed class ContactNavigationReuseFixture : IDisposable
     readonly IPhysicsWorldQueryView? _unsupported;
 
     internal ContactNavigationReuseFixture(bool physicsWins = false, bool unsupported = false, bool skippedFloor = false,
-        int maxSteps = 160, bool candidate = false)
+        int maxSteps = 160, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         float top = skippedFloor ? 1 : physicsWins ? 0.125f : 0;
         From = new(-0.075f, top, 0.125f);

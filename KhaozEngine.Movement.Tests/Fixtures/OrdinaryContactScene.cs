@@ -29,7 +29,7 @@ internal sealed class OrdinaryContactScene : IDisposable
         Func<float, float, Vector3>? normal = null, OrdinaryMovementExtent? extent = null,
         IMovementWaterField? water = null, Vector3? origin = null,
         Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? install = null,
-        MovementBoundary? boundary = null, bool candidate = false)
+        MovementBoundary? boundary = null, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         World = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         Tuning = tuning ?? DefaultTuning;

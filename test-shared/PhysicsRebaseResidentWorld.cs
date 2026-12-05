@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 
 namespace KhaozEngine.Tests.Physics;
@@ -12,7 +11,7 @@ internal static class PhysicsRebaseResidentWorld
     static readonly BoxShape UnitBox = new(new Vector3(0.5f, 0.5f, 0.5f));
     internal static readonly Vector3 Shift = new(128f, 0f, 128f);
 
-    internal static BepuPhysicsWorld CreateWarmed() => Warm(new BepuPhysicsWorld());
+    internal static IPhysicsWorld CreateWarmed() => Warm(PhysicsBackendWorlds.CreateDefault());
 
     internal static T Warm<T>(T world) where T : IPhysicsWorld
     {

@@ -18,9 +18,9 @@ public partial class SupportFootprintTests
     public void CurvedExactBoundaryPublicationKeepsIndependentUpwardCertificate()
     {
         using var scene = new SupportFootprintScene();
-        StaticHandle owner = scene.Install(new CapsuleShape(0.25f, 1),
+        StaticHandle owner = scene.InstallCurvedFixture(new CapsuleShape(0.25f, 1),
             new(Vector3.Zero, new Quaternion(0, 0, 0.5f, MathF.Sqrt(3) / 2)));
-        Proof.InstalledPart capsule = Assert.Single(Proof.Installed(scene.World, owner));
+        Proof.InstalledPart capsule = Assert.Single(scene.CurvedParts(owner));
         Proof.InstalledPart side = capsule with { Tangent = capsule.Tangent with { Surface = OracleSurface.CylinderSide } };
         var request = Request(z: 0.29f, cosine: 0.8f);
         Proof.Boundary exact = Proof.WalkableBoundary(side, request);

@@ -11,7 +11,7 @@ internal enum ContactAllocationPhase
     SupportSourceSetup, SupportColumnSetup, SupportPlanarContact, SupportPlanarHeight, SupportLocalValidation,
     SupportEdgeSetup, SupportIncidenceSetup, SupportIncidenceMeeting, SupportCurved, SupportCurvedContact,
     RepresentedSupportCapture, RepresentedCandidateScan, RepresentedSourceWalk, RepresentedProposalHeight,
-    RepresentedProposalWalk,
+    RepresentedProposalWalk, GroundRangeEvidence,
 }
 
 /// <summary>Opt-in phase boundaries. The observer owns preallocated measurement storage.</summary>

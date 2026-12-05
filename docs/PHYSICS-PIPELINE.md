@@ -76,9 +76,12 @@ current evidence. Bepu keeps its existing authenticated stamping path. This boun
 independently assembled snapshot from producing a result that passes a live view's currency check.
 
 Jolt's footprint proposal proof accepts exact closed contact with an identity-oriented box at the
-proposal endpoint when the geometric witness proves it. Earlier contact or overlap still blocks the
-proposal. The closed-box rule belongs to Jolt's represented-geometry proof path. Bepu retains its
-existing proposal evaluator and can miss that endpoint contact.
+proposal endpoint when the geometric witness proves it. Earlier box contact or overlap blocks the
+proposal. An upright probe starting at exact radial tangency to a vertical-axis cylinder with zero
+geometry error keeps its closed proposal even when the reconstructed rim contact precedes the start.
+The descending probe cannot enter the cylinder side. The raw cap proof still requires closed-disc
+membership and supplies the normal bound for the slope test. Bepu retains its existing proposal
+evaluator and can miss the box endpoint contact.
 
 ## Rigid bodies and constraints
 

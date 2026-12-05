@@ -3,7 +3,6 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
@@ -269,8 +268,7 @@ public sealed class SupportRectangleContactTests
 
     static SupportPolygon Installed(Quaternion rotation, Vector3 translation)
     {
-        Assert.True(BepuInstalledPose.TryCreateSupport(new BepuPhysics.RigidPose(translation, rotation),
-            out InstalledPoseOperator map));
+        var map = SupportFootprintSourceFixture.Map(new(translation, rotation));
         Vector3[] local = [new(-1, 0.5f, -1), new(-1, 0.5f, 1), new(1, 0.5f, 1), new(1, 0.5f, -1)];
         var polygon = new SupportPolygon();
         polygon.Begin(new StaticHandle(42), 7, 4);

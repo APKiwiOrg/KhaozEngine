@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -144,8 +144,8 @@ public class TileCollisionBoxColliderTests
         TileWorldColliders expected = TileWorldColliders.Build(doc, catalogs, "float-range-surfaces");
         Assert.Equal(expected.Hash, actual.Hash);
         Assert.Equal(expected.MovementExtent, actual.MovementExtent);
-        using var actualPhysics = new BepuPhysicsWorld(Vector3.Zero);
-        using var expectedPhysics = new BepuPhysicsWorld(Vector3.Zero);
+        using var actualPhysics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        using var expectedPhysics = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         using var actualInstalled = actual.AddTo(actualPhysics);
         using var expectedInstalled = expected.AddTo(expectedPhysics);
         Assert.Equal(expectedInstalled.CreateMovementRegistration("float-range-surfaces").SemanticDigest,

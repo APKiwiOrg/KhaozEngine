@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 using Xunit;
 
@@ -15,7 +15,7 @@ public class ContactTerrainCaptureIndexParityTests
     public void RoundedRawAnchorOutsideItsDoubleCellRetainsTheOriginalFaceBinding()
     {
         using var scene = new ContactTerrainScene(0);
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.Rebase(new(65536, 0, 0));
         var box = world.AddStatic(new BoxShape(new(1, 0.5f, 0.5f)), Pose.At(new(-0.9990234375f, -0.5f, -1.5f)));
         var builder = OrdinaryMovementRegistration.CreateBuilder("world", world,
@@ -23,7 +23,7 @@ public class ContactTerrainCaptureIndexParityTests
             .WithAnalyticSupport(scene.Source)
             .Add(box, 0, int.MaxValue, new("world", "rounded-anchor"), new(65534, -1, -2), new(65537, 0, -1));
         OrdinaryMovementRegistration registration;
-        using (var lease = world.AcquireQueryReadLease()) registration = builder.Build(lease);
+        using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease()) registration = builder.Build(lease);
         using var context = new GroundMoveContext(scene.Colliders.MovementGroundHeight, scene.Colliders.MovementGroundNormal,
             world, null, null, null, null, registration, null);
         var options = new PhysicsNavBakeOptions(65536, -1.375f, 65536.0078125f, -1.373046875f,

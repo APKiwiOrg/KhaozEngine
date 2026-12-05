@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -10,7 +11,6 @@ using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Terrain;
 
 namespace KhaozEngine.Tests.MapDoc.Physics;
@@ -220,7 +220,7 @@ internal static partial class NativeWorldFixtures
         double alongMin = acrossX ? a.Bounds.MinZ : a.Bounds.MinX, alongMax = acrossX ? a.Bounds.MaxZ : a.Bounds.MaxX;
         double radius = tuning.CapsuleRadius;
 
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using MapPhysicsRegistration registration = MapPhysicsRegistration.Register(world, physics);
         GroundMoveContext context = registration.CreateLegacyMoveContext();
         GroundNavigation first = SeamProfile(context, a, tuning), second = SeamProfile(context, b, tuning);

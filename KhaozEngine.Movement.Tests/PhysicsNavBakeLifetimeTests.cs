@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -60,7 +60,7 @@ public class PhysicsNavBakeLifetimeTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (PhysicsNavBake Bake, WeakReference Source, WeakReference ClassifierTarget) CaptureAndDispose()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new BoxShape(new Vector3(2f, 0.1f, 2f)), Pose.At(new Vector3(0f, -0.1f, 0f)));
         using var context = new GroundMoveContext((_, _) => 0f, physics: world);
         var classifier = new AreaClassifier();

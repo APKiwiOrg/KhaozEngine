@@ -2,10 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using BepuPhysics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 
@@ -105,8 +103,8 @@ public partial class SupportFootprintTests
             foreach (Quaternion orientation in new[] { Quaternion.Identity, tilted })
             {
                 var leaves = new List<SupportCurvedLeaf>();
-                Assert.Equal(CapsuleFeatureStatus.Complete, SupportNeighborhoodCurved.Leaf(shape, 0.5f, half,
-                    new RigidPose(Vector3.Zero, orientation), 0, leaves));
+                Assert.Equal(CapsuleFeatureStatus.Complete, SupportCurvedGeometry.Leaf(shape, 0.5f, half,
+                    Vector3.Zero, 0, SupportFootprintSourceFixture.Map(new(Vector3.Zero, orientation)), leaves));
                 for (int part = 0; part < leaves[0].Parts; part++)
                     foreach (float probe in new[] { FootSupport.AxisProbeRadius, 0.4f })
                     {
@@ -134,8 +132,8 @@ public partial class SupportFootprintTests
     {
         using var counters = new WorldFormCounters();
         var leaves = new List<SupportCurvedLeaf>();
-        Assert.Equal(CapsuleFeatureStatus.Complete, SupportNeighborhoodCurved.Leaf(SupportCurvedShape.Cylinder, 0.5f,
-            0.5f, new RigidPose(Vector3.Zero, Quaternion.Identity), 0, leaves));
+        Assert.Equal(CapsuleFeatureStatus.Complete, SupportCurvedGeometry.Leaf(SupportCurvedShape.Cylinder, 0.5f,
+            0.5f, Vector3.Zero, 0, SupportFootprintSourceFixture.Map(Pose.Identity), leaves));
         var kernel = new SupportTangentKernel();
         var start = FeaturePoint.Exact(new(0.25f, 0.55f, 0));
         var end = FeaturePoint.Exact(new(0.25f, 0.56f, 0));
@@ -160,8 +158,8 @@ public partial class SupportFootprintTests
     {
         using var counters = new WorldFormCounters();
         var leaves = new List<SupportCurvedLeaf>();
-        Assert.Equal(CapsuleFeatureStatus.Complete, SupportNeighborhoodCurved.Leaf(SupportCurvedShape.Sphere, 0.5f,
-            0, new RigidPose(Vector3.Zero, Quaternion.Identity), 0, leaves));
+        Assert.Equal(CapsuleFeatureStatus.Complete, SupportCurvedGeometry.Leaf(SupportCurvedShape.Sphere, 0.5f,
+            0, Vector3.Zero, 0, SupportFootprintSourceFixture.Map(Pose.Identity), leaves));
         var kernel = new SupportTangentKernel();
         var start = FeaturePoint.Exact(new(0, 0.6f, 0));
         var end = FeaturePoint.Exact(new(0, 0.61f, 0));

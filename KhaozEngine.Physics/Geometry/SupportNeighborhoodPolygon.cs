@@ -262,7 +262,10 @@ internal sealed class SupportPolygonPool
 {
     readonly List<SupportPolygon> _polygons = [];
     readonly SupportFootprintSourcePredicates _sourcePredicates = new();
+    SupportPolygon? _probe;
     int _used;
+
+    internal SupportPolygon Probe => _probe ??= new(_sourcePredicates);
 
     internal int RetainedCount => _polygons.Count;
     internal int RentedCount => _used;

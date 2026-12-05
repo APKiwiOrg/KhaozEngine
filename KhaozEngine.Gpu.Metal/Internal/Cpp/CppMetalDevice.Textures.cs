@@ -3,7 +3,6 @@ using System.Threading;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalCall;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalResource;
-using static KhaozEngine.Gpu.Metal.MetalCandidateOperationRefusal;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
@@ -39,6 +38,8 @@ internal sealed unsafe partial class CppMetalDevice
         var target = Require<CppMetalTexture>(texture, nameof(texture), "texture", command);
         ulong image = target.RequireOwner(this, command, nameof(texture));
         ArgumentNullException.ThrowIfNull(data);
+        if (width == 0 || height == 0) return;
+        MetalStagingLayout.RequireRegionFits(target.Shape, mipLevel, arrayLayer, x, y, width, height);
         var region = new khaoz_gpu_texture_region
         {
             size = (uint)sizeof(khaoz_gpu_texture_region),
@@ -54,9 +55,20 @@ internal sealed unsafe partial class CppMetalDevice
         fixed (byte* bytes = data)
         {
             int status = khaoz_gpu_texture_update(owner, image, &region, bytes, (uint)data.Length, &refusal);
-            if (NativeGpuApi.IsUnsupported(status, in refusal))
-                throw Unsupported(TextureTransferNotImplemented, command);
-            Check(status, in refusal, command, nameof(texture), "texture");
+            string parameter = nameof(texture);
+            switch ((khaoz_gpu_reason)refusal.reason)
+            {
+                case KHAOZ_GPU_REASON_UPLOAD_DATA:
+                    parameter = nameof(data);
+                    break;
+                case KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE:
+                    throw new GpuTextureTransferArgumentException(GpuTextureTransferRefusal.MultisampledTransferImage,
+                        NativeGpuApi.Message(command), parameter) { DestinationSampleCount = target.SampleCount };
+                case KHAOZ_GPU_REASON_TEXTURE_BUSY:
+                    throw new MetalFrameAccessException(MetalFrameAccessFailure.OverlappingWrite, image,
+                        refusal.binding, refusal.invalid_value, refusal.limit);
+            }
+            Check(status, in refusal, command, parameter, "texture");
         }
     }
 
@@ -64,14 +76,34 @@ internal sealed unsafe partial class CppMetalDevice
     {
         const string command = nameof(Map);
         ulong owner = RequireHandle();
-        if (mode != GpuMapMode.Read)
-            throw Unsupported(TextureTransferNotImplemented, command);
         var texture = Require<CppMetalTexture>(staging, nameof(staging), "texture", command);
         ulong image = texture.RequireOwner(this, command, nameof(staging));
+        return MapTexture(owner, image, 0, mode, command);
+    }
+
+    public MappedData MapForRead(IGpuTexture staging, IGpuFence fence)
+    {
+        const string command = nameof(MapForRead);
+        ulong owner = RequireHandle();
+        ArgumentNullException.ThrowIfNull(fence);
+        var texture = Require<CppMetalTexture>(staging, nameof(staging), "texture", command);
+        ulong image = texture.RequireOwner(this, command, nameof(staging));
+        if (!texture.IsStaging)
+            throw TextureStagingRequired(nameof(staging));
+        ulong completion = Require<CppMetalFence>(fence, nameof(fence), "fence", command)
+            .RequireOwner(this, command, nameof(fence));
+        return MapTexture(owner, image, completion, GpuMapMode.Read, command);
+    }
+
+    MappedData MapTexture(ulong owner, ulong image, ulong fence, GpuMapMode mode, string command)
+    {
         khaoz_gpu_refusal refusal;
         khaoz_gpu_texture_mapping result;
-        int status = khaoz_gpu_texture_try_map(owner, image, 0, (uint)mode, &result, &refusal);
-        CheckTextureMap(status, in refusal, command, nameof(staging));
+        int status = khaoz_gpu_texture_try_map(owner, image, fence, (uint)mode, &result, &refusal);
+        CheckTextureMap(status, in refusal, command, fence != 0 && refusal.subject == fence ? "fence" : "staging");
+        if (fence != 0 && result.data == null)
+            throw new GpuStagingMapStateException(GpuStagingMapRefusal.CompletionNotSignaled,
+                "The staging texture or its fence has unfinished GPU work.") { Command = command };
         return new MappedData((nint)result.data, result.row_pitch, result.size_bytes);
     }
 
@@ -88,9 +120,11 @@ internal sealed unsafe partial class CppMetalDevice
     void CheckTextureMap(int status, in khaoz_gpu_refusal refusal, string command, string parameter)
     {
         if ((khaoz_gpu_reason)refusal.reason == KHAOZ_GPU_REASON_STAGING)
-            throw new GpuStagingMapArgumentException(GpuStagingMapRefusal.StagingUsageRequired,
-                NativeGpuApi.Message(command), parameter)
-            { Backend = Backend, ResourceKind = "texture", RequiredTextureUsage = GpuTextureUsage.Staging };
+            throw TextureStagingRequired(parameter);
         Check(status, in refusal, command, parameter, "texture");
     }
+
+    GpuStagingMapArgumentException TextureStagingRequired(string parameter)
+        => new(GpuStagingMapRefusal.StagingUsageRequired, "Only Metal staging textures can be mapped.", parameter)
+        { Backend = Backend, ResourceKind = "texture", RequiredTextureUsage = GpuTextureUsage.Staging };
 }

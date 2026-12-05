@@ -33,8 +33,6 @@ internal sealed unsafe partial class CppMetalFactory
         _ = MetalPipelineSpecs.ResolveColourAttachments(d, label);
         _ = MetalPipelineSpecs.ResolveDepthFormat(d.Outputs);
         _ = MetalPipelineSpecs.ResolveStencilFormat(d.Outputs);
-        if (d.Outputs.SampleCount != 1)
-            throw device.Unsupported(MetalCandidateOperationRefusal.TextureTransferNotImplemented, command);
 
         var bindings = Array.ConvertAll(streams, stream => new khaoz_gpu_vertex_binding
         {
@@ -75,7 +73,7 @@ internal sealed unsafe partial class CppMetalFactory
                 color_count = (uint)attachments.Length,
                 has_depth = d.Outputs.Depth.HasValue ? 1u : 0u,
                 depth_format = (uint)d.Outputs.Depth.GetValueOrDefault(),
-                sample_count = 1,
+                sample_count = checked((uint)d.Outputs.SampleCount),
                 topology = (uint)d.Topology,
                 cull = (uint)d.Rasterizer.CullMode,
                 fill = (uint)d.Rasterizer.FillMode,

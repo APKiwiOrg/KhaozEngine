@@ -74,7 +74,8 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            using MetalGpuDevice device = CreateHeadless();
+            using var context = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
+            IGpuDevice device = context.GpuDevice;
             IGpuResourceFactory factory = device.Factory;
 
             using IGpuTexture mipped = factory.CreateTexture(new GpuTextureDescription(Size, Size,
@@ -97,7 +98,7 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuTexture staging = factory.CreateTexture(GpuTextureDescription.Texture2D(
                 Size / 2, Size / 2, GpuPixelFormat.B8G8R8A8UNorm, GpuTextureUsage.Staging));
 
-            using (MetalCommandList list = device.CreateCommandList())
+            using (IGpuCommandList list = device.Factory.CreateCommandList())
             {
                 list.Begin();
                 list.GenerateMipmaps(mipped);
@@ -148,7 +149,8 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            using MetalGpuDevice device = CreateHeadless();
+            using var context = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
+            IGpuDevice device = context.GpuDevice;
             IGpuResourceFactory factory = device.Factory;
 
             using IGpuTexture multisampled = factory.CreateTexture(new GpuTextureDescription(Size, Size,
@@ -167,7 +169,7 @@ namespace KhaozEngine.Tests.Gpu
             // clear-then-resolve-with-no-draw resolves the source as it stood BEFORE the clear on both
             // implementations, which is parity holding rather than either one being wrong, and no real MSAA pass
             // produces it because a real one draws. Written as two recordings so this row is about the RESOLVE.
-            using (MetalCommandList clear = device.CreateCommandList())
+            using (IGpuCommandList clear = device.Factory.CreateCommandList())
             {
                 clear.Begin();
                 clear.SetFramebuffer(fb);
@@ -178,7 +180,7 @@ namespace KhaozEngine.Tests.Gpu
 
             device.WaitForIdle();
 
-            using (MetalCommandList list = device.CreateCommandList())
+            using (IGpuCommandList list = device.Factory.CreateCommandList())
             {
                 list.Begin();
                 list.ResolveTexture(multisampled, resolved);
@@ -220,7 +222,8 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            using MetalGpuDevice device = CreateHeadless();
+            using var context = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
+            IGpuDevice device = context.GpuDevice;
             IGpuResourceFactory factory = device.Factory;
 
             using IGpuTexture multisampled = factory.CreateTexture(new GpuTextureDescription(Size, Size,
@@ -229,60 +232,52 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuTexture resolved = Target(factory, Size);
             using IGpuFramebuffer fb = factory.CreateFramebuffer(null, multisampled);
 
-            using IGpuShaderSet shaders = factory.CreateShadersFromSpirv(FullscreenVert, ConstantFrag);
+            var program = new GpuShaderProgram("resolve-transfer-test", "", false,
+                new GpuShaderStageCode("triangle", default, FullscreenVert, ""),
+                new GpuShaderStageCode("shade", default, ConstantFrag, ""), []);
+            using IGpuShaderSet shaders = factory.CreateShaders(program);
 
-            var layouts = new List<IGpuResourceLayout>();
-            foreach (GpuResourceLayoutDescription reflected in ((MetalShaderSet)shaders).Table.Layouts)
-                layouts.Add(factory.CreateResourceLayout(reflected));
-
-            try
+            // THE PIPELINE'S OUTPUTS COME OFF THE FRAMEBUFFER, which is where its sample count of 4 comes
+            // from: a pipeline's count must match the target it draws into, and reading it back off the live
+            // framebuffer is what keeps the two from being typed out twice.
+            using IGpuPipeline pipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
             {
-                // THE PIPELINE'S OUTPUTS COME OFF THE FRAMEBUFFER, which is where its sample count of 4 comes
-                // from: a pipeline's count must match the target it draws into, and reading it back off the live
-                // framebuffer is what keeps the two from being typed out twice.
-                using IGpuPipeline pipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
-                {
-                    ShaderSet = shaders,
-                    ResourceLayouts = layouts.ToArray(),
-                    BlendAttachments = [GpuBlendAttachment.OverrideBlend],
-                    DepthStencil = GpuDepthStencilState.Disabled,
-                    Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid,
-                        GpuFrontFace.Clockwise, depthClipEnabled: false, scissorTestEnabled: false),
-                    Topology = GpuPrimitiveTopology.TriangleList,
-                    VertexLayouts = new List<GpuVertexLayoutDescription>(),
-                    Outputs = fb.Outputs,
-                });
+                ShaderSet = shaders,
+                ResourceLayouts = [],
+                BlendAttachments = [GpuBlendAttachment.OverrideBlend],
+                DepthStencil = GpuDepthStencilState.Disabled,
+                Rasterizer = new GpuRasterizerState(GpuFaceCull.None, GpuPolygonFill.Solid,
+                    GpuFrontFace.Clockwise, depthClipEnabled: false, scissorTestEnabled: false),
+                Topology = GpuPrimitiveTopology.TriangleList,
+                VertexLayouts = new List<GpuVertexLayoutDescription>(),
+                Outputs = fb.Outputs,
+            });
 
-                using (MetalCommandList list = device.CreateCommandList())
-                {
-                    list.Begin();
-                    list.SetFramebuffer(fb);
-                    list.ClearColorTarget(0, Amber);
-                    list.SetPipeline(pipeline);
-
-                    // THE DRAW OPENS THE PASS AND LEAVES IT OPEN, which is the whole point of the row.
-                    list.Draw(3);
-                    list.ResolveTexture(multisampled, resolved);
-
-                    list.End();
-                    device.Submit(list);
-                }
-
-                device.WaitForIdle();
-
-                Assert.Null(device.Diagnostics.DeviceLossReason);
-
-                Color texel = ReadFirstTexel(device, resolved);
-                _output.WriteLine($"resolve with the pass open read back {texel}, wanted the drawn {Drawn}. "
-                    + "Black means the resolve never happened, which is what reusing the open pass's encoder "
-                    + "and discarding the resolve descriptor produces.");
-
-                Assert.Equal(Drawn, texel);
-            }
-            finally
+            using (IGpuCommandList list = device.Factory.CreateCommandList())
             {
-                foreach (IGpuResourceLayout layout in layouts) layout.Dispose();
+                list.Begin();
+                list.SetFramebuffer(fb);
+                list.ClearColorTarget(0, Amber);
+                list.SetPipeline(pipeline);
+
+                // THE DRAW OPENS THE PASS AND LEAVES IT OPEN, which is the whole point of the row.
+                list.Draw(3);
+                list.ResolveTexture(multisampled, resolved);
+
+                list.End();
+                device.Submit(list);
             }
+
+            device.WaitForIdle();
+
+            Assert.Null(device.Diagnostics.DeviceLossReason);
+
+            Color texel = ReadFirstTexel(device, resolved);
+            _output.WriteLine($"resolve with the pass open read back {texel}, wanted the drawn {Drawn}. "
+                + "Black means the resolve never happened, which is what reusing the open pass's encoder "
+                + "and discarding the resolve descriptor produces.");
+
+            Assert.Equal(Drawn, texel);
         }
 
         /// <summary>
@@ -300,7 +295,8 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            using MetalGpuDevice device = CreateHeadless();
+            using var context = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
+            IGpuDevice device = context.GpuDevice;
             IGpuResourceFactory factory = device.Factory;
 
             using IGpuTexture source = factory.CreateTexture(new GpuTextureDescription(Size, Size,
@@ -321,7 +317,7 @@ namespace KhaozEngine.Tests.Gpu
 
             device.UpdateTexture(source, level0, 0, 0, Size, Size);
 
-            using (MetalCommandList list = device.CreateCommandList())
+            using (IGpuCommandList list = device.Factory.CreateCommandList())
             {
                 list.Begin();
                 list.GenerateMipmaps(source);
@@ -334,9 +330,9 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.Null(device.Diagnostics.DeviceLossReason);
 
-            var typed = (MetalTexture)staging;
-            Assert.Equal(Amber, ReadStagingSubresource(device, staging, typed.SubresourceLayout(0, 0), 0));
-            Assert.Equal(Amber, ReadStagingSubresource(device, staging, typed.SubresourceLayout(1, 0), 1));
+            var shape = new MetalStagingShape(Size, Size, 2, 1, staging.Format);
+            Assert.Equal(Amber, ReadStagingSubresource(device, staging, MetalStagingLayout.For(shape, 0, 0), 0));
+            Assert.Equal(Amber, ReadStagingSubresource(device, staging, MetalStagingLayout.For(shape, 1, 0), 1));
 
             _output.WriteLine("both mip levels came across in one CopyTexture, which is the readback path every "
                 + "golden in the suite goes through.");
@@ -364,7 +360,8 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            using MetalGpuDevice device = CreateHeadless();
+            using var context = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
+            IGpuDevice device = context.GpuDevice;
             IGpuResourceFactory factory = device.Factory;
 
             const uint Layers = 3;
@@ -393,7 +390,7 @@ namespace KhaozEngine.Tests.Gpu
             // argument survives the readback.
             device.UpdateTexture(target, payload, 1, 1, Region, Region, mipLevel: 1, arrayLayer: 2);
 
-            using (MetalCommandList list = device.CreateCommandList())
+            using (IGpuCommandList list = device.Factory.CreateCommandList())
             {
                 list.Begin();
                 list.CopyTexture(target, staging);
@@ -405,8 +402,9 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.Null(device.Diagnostics.DeviceLossReason);
 
-            var typed = (MetalTexture)staging;
-            MetalSubresourceLayout layout = typed.SubresourceLayout(1, 2);
+            var shape = new MetalStagingShape(staging.Width, staging.Height, staging.MipLevels,
+                Layers, staging.Format);
+            MetalSubresourceLayout layout = MetalStagingLayout.For(shape, 1, 2);
 
             MappedData mapped = device.Map(staging, GpuMapMode.Read);
             try
@@ -453,7 +451,8 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!Available()) return;
 
-            using MetalGpuDevice device = CreateHeadless();
+            using var context = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
+            IGpuDevice device = context.GpuDevice;
             IGpuResourceFactory factory = device.Factory;
 
             using IGpuTexture small = Target(factory, Size);
@@ -464,7 +463,7 @@ namespace KhaozEngine.Tests.Gpu
                 GpuPixelFormat.B8G8R8A8UNorm, GpuTextureUsage.RenderTarget, mipLevels: 1, arrayLayers: 1,
                 sampleCount: 4));
 
-            using MetalCommandList list = device.CreateCommandList();
+            using IGpuCommandList list = device.Factory.CreateCommandList();
             list.Begin();
 
             var shape = Assert.Throws<GpuTextureTransferArgumentException>(() => list.CopyTexture(small, large));
@@ -524,15 +523,57 @@ namespace KhaozEngine.Tests.Gpu
 
         // ---- Fixtures ----------------------------------------------------------------------------------------
 
+        [GpuFact]
+        public void StagingAndPrivateCopiesKeepBothPackedRows()
+        {
+            if (!Available()) return;
+            using var context = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
+            IGpuDevice device = context.GpuDevice;
+            const uint width = 3, height = 2;
+            const GpuPixelFormat format = GpuPixelFormat.B8G8R8A8UNorm;
+            var staging = GpuTextureDescription.Texture2D(width, height, format, GpuTextureUsage.Staging);
+            var sampled = GpuTextureDescription.Texture2D(width, height, format, GpuTextureUsage.Sampled);
+            using var upload = device.Factory.CreateTexture(staging);
+            using var first = device.Factory.CreateTexture(sampled);
+            using var second = device.Factory.CreateTexture(sampled);
+            using var readback = device.Factory.CreateTexture(staging);
+            using var copied = device.Factory.CreateTexture(staging);
+            using var list = device.Factory.CreateCommandList();
+            byte[] payload = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+                              13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24];
+
+            device.UpdateTexture(upload, payload, 0, 0, width, height);
+            list.Begin();
+            list.CopyTexture(upload, first);
+            list.CopyTexture(first, second);
+            list.CopyTexture(second, readback);
+            list.CopyTexture(readback, copied);
+            list.End();
+            device.Submit(list);
+
+            MappedData map = device.Map(copied, GpuMapMode.Read);
+            try
+            {
+                Assert.Equal(width * 4, map.RowPitch);
+                var actual = new byte[payload.Length];
+                System.Runtime.InteropServices.Marshal.Copy(map.Data, actual, 0, actual.Length);
+                Assert.Equal(payload, actual);
+            }
+            finally
+            {
+                device.Unmap(copied);
+            }
+        }
+
         /// <summary>Texel (0, 0) of a non-staging texture, through the seam's own <c>CopyTexture</c>.</summary>
         [SupportedOSPlatform("macos")]
-        static Color ReadFirstTexel(MetalGpuDevice device, IGpuTexture texture)
+        static Color ReadFirstTexel(IGpuDevice device, IGpuTexture texture)
         {
             using IGpuTexture staging = device.Factory.CreateTexture(
                 GpuTextureDescription.Texture2D(texture.Width, texture.Height, texture.Format,
                     GpuTextureUsage.Staging));
 
-            using (MetalCommandList list = device.CreateCommandList())
+            using (IGpuCommandList list = device.Factory.CreateCommandList())
             {
                 list.Begin();
                 list.CopyTexture(texture, staging);
@@ -547,13 +588,13 @@ namespace KhaozEngine.Tests.Gpu
 
         /// <summary>Texel (0, 0) of a staging texture's mip 0, decoded from BGRA8 memory order.</summary>
         [SupportedOSPlatform("macos")]
-        static Color ReadStagingTexel(MetalGpuDevice device, IGpuTexture staging, uint width)
+        static Color ReadStagingTexel(IGpuDevice device, IGpuTexture staging, uint width)
         {
-            _ = width;
-
             MappedData mapped = device.Map(staging, GpuMapMode.Read);
             try
             {
+                Assert.Equal(width * 4, mapped.RowPitch);
+                Assert.Equal(width * staging.Height * 4, mapped.SizeInBytes);
                 byte[] texel = new byte[4];
                 System.Runtime.InteropServices.Marshal.Copy(mapped.Data, texel, 0, 4);
                 return new Color(texel[2] / 255f, texel[1] / 255f, texel[0] / 255f, texel[3] / 255f);
@@ -573,7 +614,7 @@ namespace KhaozEngine.Tests.Gpu
         /// </para>
         /// </summary>
         [SupportedOSPlatform("macos")]
-        static Color ReadStagingSubresource(MetalGpuDevice device, IGpuTexture staging,
+        static Color ReadStagingSubresource(IGpuDevice device, IGpuTexture staging,
             MetalSubresourceLayout layout, uint subresource)
         {
             _ = subresource;
@@ -594,25 +635,24 @@ namespace KhaozEngine.Tests.Gpu
         // THE FULL-SCREEN TRIANGLE WITH NO VERTEX BUFFER AT ALL, driven off the vertex index, so the one draw in
         // this file needs no stream, no vertex layout and no geometry fixture. What it draws is not the subject
         // here: it exists to leave a render pass OPEN with known contents behind it.
-        const string FullscreenVert = @"#version 450
-void main()
-{
-    vec2 p = vec2(float((gl_VertexIndex << 1) & 2), float(gl_VertexIndex & 2));
-    gl_Position = vec4((p * 2.0) - 1.0, 0.0, 1.0);
-}";
+        const string FullscreenVert = """
+            #include <metal_stdlib>
+            using namespace metal;
+            vertex float4 triangle(uint id [[vertex_id]]) {
+                const float2 corners[] = { float2(-1, -1), float2(3, -1), float2(-1, 3) };
+                return float4(corners[id], 0, 1);
+            }
+            """;
 
-        const string ConstantFrag = @"#version 450
-layout(location=0) out vec4 Colour;
-void main() { Colour = vec4(32.0 / 255.0, 192.0 / 255.0, 96.0 / 255.0, 1.0); }";
+        const string ConstantFrag = """
+            #include <metal_stdlib>
+            using namespace metal;
+            fragment float4 shade() { return float4(32.0 / 255, 192.0 / 255, 96.0 / 255, 1); }
+            """;
 
-        [SupportedOSPlatform("macos")]
         static IGpuTexture Target(IGpuResourceFactory factory, uint size)
             => factory.CreateTexture(GpuTextureDescription.Texture2D(size, size,
                 GpuPixelFormat.B8G8R8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
-
-        [SupportedOSPlatform("macos")]
-        static MetalGpuDevice CreateHeadless()
-            => (MetalGpuDevice)new MetalBackendProvider().CreateHeadless().Device;
 
         [SupportedOSPlatformGuard("macos")]
         bool Available()

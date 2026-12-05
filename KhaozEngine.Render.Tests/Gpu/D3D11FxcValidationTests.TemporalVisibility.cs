@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using KhaozEngine.Render3D.Internal;
 using Vortice.D3DCompiler;
@@ -55,6 +56,7 @@ bool temporalVisibilityReleases(vec2 uv, ivec2 centre, ivec2 last, vec2 previous
 }
 ";
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         [SupportedOSPlatform("windows")]
         internal static unsafe string Disassemble(ReadOnlySpan<byte> dxbc)
         {

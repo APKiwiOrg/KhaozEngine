@@ -35,6 +35,12 @@ internal static unsafe class CppMetalCall
                 ActualOwner = refusal.actual_owner,
             },
             KHAOZ_GPU_REASON_STALE => Released(command, ResourceKind(refusal.expected_kind, kind), message),
+            KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE => new MetalResourceUnsupportedException(
+                MetalResourceUnsupportedRefusal.TextureFormatUsage, message)
+            {
+                Format = (GpuPixelFormat)refusal.invalid_value,
+                Usage = (GpuTextureUsage)refusal.required_usage,
+            },
             KHAOZ_GPU_REASON_STAGING => StagingRequired(parameter, message),
             KHAOZ_GPU_REASON_ALREADY_MAPPED => new GpuStagingMapStateException(GpuStagingMapRefusal.AlreadyMapped, message)
             {

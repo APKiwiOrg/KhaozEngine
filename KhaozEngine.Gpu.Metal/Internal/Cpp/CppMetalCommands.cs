@@ -70,14 +70,6 @@ internal sealed unsafe partial class CppMetalCommands(CppMetalDevice owner, ulon
         Check(status, in refusal, nameof(CopyBuffer), refusal.subject == targetHandle ? nameof(dst) : nameof(src), "buffer");
     }
 
-    public void CopyTextureSubresource(IGpuTexture src, uint srcMipLevel, uint srcArrayLayer, IGpuTexture dst,
-        uint width, uint height) => throw Unsupported(TextureTransferNotImplemented);
-    public void CopyTextureSubresource(IGpuTexture src, uint srcMipLevel, uint srcArrayLayer, IGpuTexture dst,
-        uint dstMipLevel, uint dstArrayLayer, uint width, uint height) => throw Unsupported(TextureTransferNotImplemented);
-    public void ResolveTexture(IGpuTexture src, IGpuTexture dst) => throw Unsupported(TextureTransferNotImplemented);
-    public void ResolveTexture(IGpuTexture src, IGpuTexture dst, bool preserveSource)
-        => throw Unsupported(TextureTransferNotImplemented);
-
     public void SetComputePipeline(IGpuComputePipeline p) => throw Unsupported(ComputeNotImplemented);
     public void SetComputeResourceSet(uint slot, IGpuResourceSet set) => throw Unsupported(ComputeNotImplemented);
     public void SetComputeResourceSet(uint slot, IGpuResourceSet set, uint dynamicOffset) => throw Unsupported(ComputeNotImplemented);

@@ -64,7 +64,7 @@ internal sealed unsafe partial class CppMetalFactory
             }
             Check(status, in refusal, command, nameof(colour), "framebuffer");
             return new CppMetalFramebuffer(device, result, extent.Width, extent.Height,
-                new GpuOutputDescription(depth?.Format, formats));
+                new GpuOutputDescription(depth?.Format, formats).WithSampleCount(checked((int)extent.SampleCount)));
         }
     }
 

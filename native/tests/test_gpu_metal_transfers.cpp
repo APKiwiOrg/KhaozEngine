@@ -81,9 +81,13 @@ std::shared_ptr<completion_signal> observe_setup_completion(MTL::CommandBuffer& 
     return completed;
 }
 
-void require_setup_completed(MTL::CommandBuffer& commands, const completion_signal& completed) {
+void require_setup_completed(device& adapter, MTL::CommandBuffer& commands, const completion_signal& completed) {
     const auto timeout = std::chrono::duration_cast<std::chrono::nanoseconds>(schedule_guard).count();
-    REQUIRE(completed.wait(dispatch_time(DISPATCH_TIME_NOW, timeout)));
+    const bool gpu_completed = completed.wait(dispatch_time(DISPATCH_TIME_NOW, timeout));
+    // Device loss lets teardown skip a stranded setup receipt.
+    if (!gpu_completed)
+        adapter.route().publish(-1);
+    REQUIRE(gpu_completed);
     commands.waitUntilCompleted();
     REQUIRE(commands.status() == MTL::CommandBufferStatusCompleted);
 }
@@ -478,7 +482,7 @@ TEST_SUITE("GpuMetal") {
         CHECK_FALSE(explicit_owner.expired());
 
         gate.release();
-        require_setup_completed(*setup_commands.get(), *setup_completed);
+        require_setup_completed(*adapter, *setup_commands.get(), *setup_completed);
         setup_commands.reset();
         device.wait();
         CHECK(explicit_owner.expired());
@@ -506,19 +510,24 @@ TEST_SUITE("GpuMetal") {
         CHECK(native.live());
 
         khaoz_gpu_texture_mapping mapped{};
-        ok(khaoz_gpu_texture_try_map(device.owner, staging, 0, write_mode, &mapped, nullptr));
+        const auto first_map = khaoz_gpu_texture_try_map(device.owner, staging, 0, write_mode, &mapped, nullptr);
+        require_setup_completed(*adapter, *first_commands.get(), *first_completed);
+        ok(first_map);
         REQUIRE(mapped.data != nullptr);
         ok(khaoz_gpu_texture_unmap(device.owner, staging, nullptr));
-        require_setup_completed(*first_commands.get(), *first_completed);
         first_commands.reset();
 
         ok(khaoz_gpu_texture_update(device.owner, next, &region, &pixel, sizeof(pixel), nullptr));
         const auto next_commands = texture_setup_test_access::pending_commands(*adapter);
         REQUIRE(next_commands.get() != nullptr);
-        ok(khaoz_gpu_texture_try_map(device.owner, staging, 0, write_mode, &mapped, nullptr));
+        const auto next_map = khaoz_gpu_texture_try_map(device.owner, staging, 0, write_mode, &mapped, nullptr);
+        const bool committed = next_commands->status() >= MTL::CommandBufferStatusCommitted;
+        if (!committed)
+            adapter->route().publish(-1);
+        REQUIRE(committed);
+        ok(next_map);
         REQUIRE(mapped.data != nullptr);
         ok(khaoz_gpu_texture_unmap(device.owner, staging, nullptr));
-        CHECK(next_commands->status() >= MTL::CommandBufferStatusCommitted);
         CHECK(explicit_owner.expired());
         CHECK_FALSE(native.live());
     }

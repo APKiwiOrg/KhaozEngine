@@ -1,16 +1,25 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Tests.Gpu;
 
-internal sealed class OutlineShaderFixtureDevice(IGpuDevice device, bool bundled) : IGpuDevice, IGpuResourceFactory
+internal sealed class OutlineShaderFixtureDevice(IGpuDevice device, bool useProduction) : IGpuDevice, IGpuResourceFactory
 {
-    readonly Dictionary<IGpuShaderSet, GpuShaderProgram> _compiledSets = [];
-    readonly HashSet<(string Id, string Variant)> _compiledPipelines = [];
+    static readonly Lazy<GpuShaderBundle> ComparatorBundle = new(() =>
+        GpuShaderBundle.FromAssembly(typeof(OutlineShaderFixtureDevice).Assembly));
 
-    internal IReadOnlySet<(string Id, string Variant)> CompiledPipelines => _compiledPipelines;
+    readonly Dictionary<IGpuShaderSet, (string Id, string Variant)> _shaderSets = [];
+    readonly Dictionary<IGpuPipeline, (string Id, string Variant)> _pipelinePrograms = [];
+
+    internal IEnumerable<(IGpuFramebuffer Target, (string Id, string Variant) Program)> DrawPrograms(
+        IEnumerable<RecordingGpuCommandList.Step> steps)
+        => steps.Where(step => step.CopyDestination is null).Select(step =>
+            (step.Framebuffer ?? throw new InvalidOperationException("An outline draw has no framebuffer."),
+             _pipelinePrograms[step.Pipeline ?? throw new InvalidOperationException("An outline draw has no pipeline.")]));
+
     internal IGpuTexture? VisibleDepth { get; private set; }
     public GpuBackendKind Backend => device.Backend;
     public GpuCapabilities Capabilities => device.Capabilities;
@@ -63,15 +72,11 @@ internal sealed class OutlineShaderFixtureDevice(IGpuDevice device, bool bundled
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
         if (!program.Id.StartsWith("outline.", StringComparison.Ordinal)) return device.Factory.CreateShaders(program);
-        if (!bundled)
-        {
-            var legacy = OutlineShaderFixtures.Find(program.Id, program.Variant);
-            return device.Factory.CreateShadersFromSpirv(legacy.Vertex, legacy.Fragment);
-        }
-
         Xunit.Assert.Same(Render3DShaderBundle.Get(program.Id, program.Variant), program);
-        var set = device.Factory.CreateShaders(program);
-        _compiledSets.Add(set, program);
+        var selected = useProduction ? program
+            : ComparatorBundle.Value.Get($"landing12Graphics.{program.Id.Replace('.', '-')}", program.Variant);
+        var set = ObservedGraphicsShaderSet.Create(device.Factory, selected, out var key);
+        _shaderSets.Add(set, key);
         return set;
     }
 
@@ -79,8 +84,8 @@ internal sealed class OutlineShaderFixtureDevice(IGpuDevice device, bool bundled
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
     {
         var pipeline = device.Factory.CreateGraphicsPipeline(d);
-        if (_compiledSets.TryGetValue(d.ShaderSet, out var route))
-            _compiledPipelines.Add((route.Id, route.Variant));
+        if (_shaderSets.TryGetValue(d.ShaderSet, out var key))
+            _pipelinePrograms.Add(pipeline, key);
         return pipeline;
     }
 

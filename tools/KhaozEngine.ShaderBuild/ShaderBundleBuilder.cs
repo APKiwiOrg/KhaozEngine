@@ -36,9 +36,10 @@ public static class ShaderBundleBuilder
         try
         {
             var sources = new StagedSlangSources(Path.GetDirectoryName(Path.GetFullPath(manifestPath))!, work);
+            var stagedManifest = sources.ResolveProgramSources(manifest);
             using var cache = SlangStageCache.Open(cacheDirectory, sources, slangcVersion, slangc);
             var compiler = new SlangCompiler(slangc.Executable, sources, work, diagnostics, cache);
-            var programs = ShaderVariantCompiler.Compile(manifest, degree, diagnostics,
+            var programs = ShaderVariantCompiler.Compile(stagedManifest, degree, diagnostics,
                 (program, variant, buffered) => BuildVariant(compiler, validator, program, variant, buffered), strictDiagnostics);
             var bundle = BundleWriter.Write(slangcVersion, programs);
             publish?.Invoke(bundle);

@@ -29,16 +29,6 @@ namespace KhaozEngine.Tests.Gpu
     {
         const uint Size = 4;
 
-        const string Lod1Frag = @"#version 450
-layout(set = 0, binding = 0) uniform texture2D Src;
-layout(set = 0, binding = 1) uniform sampler Samp;
-layout(location = 0) out vec4 oColor;
-
-void main() {
-    oColor = textureLod(sampler2D(Src, Samp), vec2(0.5, 0.5), 1.0);
-}
-";
-
         [GpuFact]
         public void An_explicit_lod_of_one_reads_mip_level_one_through_every_sampler()
         {
@@ -62,7 +52,9 @@ void main() {
             using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Src", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
                 new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));
-            using IGpuShaderSet shaders = f.CreateShadersFromSpirv(ComputeShaders.FullscreenVert, Lod1Frag);
+            var program = GpuShaderBundle.FromAssembly(typeof(SamplerExplicitLodGpuTests).Assembly)
+                .Get("landing12Graphics.sampler-explicit-lod");
+            using IGpuShaderSet shaders = f.CreateShaders(program);
             using IGpuPipeline pipe = f.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendFactor = Vector4.Zero,

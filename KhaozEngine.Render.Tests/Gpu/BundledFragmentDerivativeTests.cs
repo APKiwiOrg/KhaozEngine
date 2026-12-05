@@ -9,6 +9,9 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class BundledFragmentDerivativeTests
 {
+    static readonly Lazy<GpuShaderBundle> TestBundle = new(() =>
+        GpuShaderBundle.FromAssembly(typeof(BundledFragmentDerivativeTests).Assembly));
+
     static readonly HashSet<string> CheckedFamilies = BundledRender3DFragmentKeys.All()
         .Where(key => key.Discards).Select(key => Family(key.Id)).Concat(["ground", "temporal"]).ToHashSet(StringComparer.Ordinal);
 
@@ -33,9 +36,16 @@ public sealed class BundledFragmentDerivativeTests
     }
 
     [Theory, MemberData(nameof(FragmentKeys))]
+    [InlineData("landing12Graphics.outline-composite", "")]
+    [InlineData("landing12Graphics.outline-rigid-full", "")]
+    [InlineData("landing12Graphics.outline-rigid-visible", "")]
+    [InlineData("landing12Graphics.outline-skinned-full", "")]
+    [InlineData("landing12Graphics.outline-skinned-visible", "")]
     public void FragmentDerivativesRequireUniformExecution(string id, string variant)
     {
-        SpirvFragmentDerivativeOrder.RequireBeforeDiscardOrReturn(Render3DShaderBundle.Get(id, variant));
+        var program = id.StartsWith("landing12Graphics.", StringComparison.Ordinal)
+            ? TestBundle.Value.Get(id, variant) : Render3DShaderBundle.Get(id, variant);
+        SpirvFragmentDerivativeOrder.RequireBeforeDiscardOrReturn(program);
     }
 
     [Theory]

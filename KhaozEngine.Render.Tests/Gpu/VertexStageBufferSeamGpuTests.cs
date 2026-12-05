@@ -42,23 +42,6 @@ public sealed class VertexStageBufferSeamGpuTests
         public Vector4 Colour;
     }
 
-    const string Vert = @"#version 450
-struct Entry { vec4 Place; vec4 Colour; };
-layout(std430, set=0, binding=0) readonly buffer Entries { Entry E[]; };
-layout(location=0) in vec2 Corner;
-layout(location=1) in float ISlot;
-layout(location=0) out vec4 vColour;
-void main() {
-    Entry e = E[int(ISlot)];
-    gl_Position = vec4(e.Place.xy + Corner * e.Place.z, 0.0, 1.0);
-    vColour = e.Colour;
-}";
-
-    const string Frag = @"#version 450
-layout(location=0) in vec4 vColour;
-layout(location=0) out vec4 oColour;
-void main() { oColour = vColour; }";
-
     // ModelMotionVert's shape: ModelVert's inputs at locations 0 to 14, the motion block and the previous transforms at
     // set 1, and the motion slot at location 15. Frame.x is 1 and ColourScale doubles the half-bright entry colours,
     // so an unread uniform block collapses or blackens every cell.
@@ -148,7 +131,9 @@ void main() {
         using IGpuBuffer cornerBuffer = f.CreateBuffer(new GpuBufferDescription(4 * 8, GpuBufferUsage.VertexBuffer));
         using IGpuBuffer slotBuffer = f.CreateBuffer(new GpuBufferDescription(Cells * 4, GpuBufferUsage.VertexBuffer));
         using IGpuBuffer indexBuffer = f.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.IndexBuffer));
-        using IGpuShaderSet shaders = f.CreateShadersFromSpirv(Vert, Frag);
+        var program = GpuShaderBundle.FromAssembly(typeof(VertexStageBufferSeamGpuTests).Assembly)
+            .Get("landing12Graphics.vertex-storage");
+        using IGpuShaderSet shaders = f.CreateShaders(program);
         using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
             new GpuResourceLayoutElement("Entries", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Vertex)));
         using IGpuResourceSet set = f.CreateResourceSet(new GpuResourceSetDescription(layout, entryBuffer));
@@ -214,7 +199,9 @@ void main() {
         using IGpuBuffer indexBuffer = f.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.IndexBuffer));
         gd.UpdateTexture(map, new byte[4], 0, 0, 1, 1);
 
-        using IGpuShaderSet shaders = f.CreateShadersFromSpirv(RigidVert, RigidFrag);
+        var program = GpuShaderBundle.FromAssembly(typeof(VertexStageBufferSeamGpuTests).Assembly)
+            .Get("landing12Graphics.rigid-motion-storage");
+        using IGpuShaderSet shaders = f.CreateShaders(program);
         // ModelRenderer's model layout, element for element. Its one b and eight t registers are what move the
         // motion set to b1 and t8 on Direct3D 11.
         using IGpuResourceLayout modelLayout = f.CreateResourceLayout(new GpuResourceLayoutDescription(

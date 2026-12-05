@@ -25,6 +25,7 @@
     <RenderShaderFixture Include="Gpu/Shaders/**/*.slang;Gpu/Shaders/**/programs.json">
       <FixturePath>%(RecursiveDir)%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>
+    <RenderShaderReferenceModule Include="landing12Graphics/outlineComposite.slang;landing12Graphics/outlineMasks.slang;landing12Graphics/outlineHull.slang;landing12Graphics/outlineReference.slang" />
     <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/atmosphere.slang;../KhaozEngine.Render3D/Shaders/khaoz/fullscreen.slang">
       <FixturePath>khaoz/%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>

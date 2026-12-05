@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace KhaozEngine.ShaderBuild;
 
@@ -28,6 +29,38 @@ internal sealed class StagedSlangSources
     }
 
     public bool Contains(string relativePath) => _originals.ContainsKey(relativePath);
+
+    internal ShaderManifest ResolveProgramSources(ShaderManifest manifest)
+        => manifest with { Programs = manifest.Programs.Select(ResolveProgramSource).ToArray() };
+
+    private ManifestProgram ResolveProgramSource(ManifestProgram program)
+    {
+        var relative = RelativeSourcePath(program.Source);
+        if (relative is null)
+            throw new ShaderBuildException(ShaderBuildFailure.ManifestInvalid,
+                $"Shader program '{program.Id}' source '{program.Source}' is absent from the staged sources.")
+            { ProgramId = program.Id, Parameter = program.Source };
+        return program with { Source = relative };
+    }
+
+    internal string? RelativeSourcePath(string path) => RelativeDependencyPath(path.Replace('\\', '/'));
+
+    internal string? RelativeDependencyPath(string path, string? canonicalRoot = null)
+    {
+        var fullPath = Path.GetFullPath(path, Root);
+        var relative = Path.GetRelativePath(Root, fullPath);
+        if (canonicalRoot is not null && !Contains(relative))
+            relative = Path.GetRelativePath(canonicalRoot, fullPath);
+        return Contains(relative) ? relative : null;
+    }
+
+    // slangc writes canonical paths, including the target of a symlinked temporary directory.
+    internal static string CanonicalDirectory(DirectoryInfo directory)
+    {
+        if (directory.Parent is not { } parent) return directory.FullName;
+        var path = Path.Combine(CanonicalDirectory(parent), directory.Name);
+        return Directory.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
+    }
 
     public string MapDiagnostics(string diagnostics)
     {

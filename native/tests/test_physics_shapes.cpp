@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
 #include "khaoz/khaoz_native.h"
+#include "physics/shapes/mesh_cast_clearance.hpp"
+#include "physics/world/fp_scope.hpp"
 #include "physics/world/world.hpp"
 
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
@@ -8,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -427,6 +430,23 @@ TEST_SUITE("physics_shapes") {
         REQUIRE((hit.fields & KHAOZ_HIT_FEATURE) != 0);
         CHECK(hit.leaf_id == 1);
         CHECK(hit.distance == 2);
+    }
+
+    TEST_CASE("SeparatingMeshClearanceKeepsTouchAtTheRoundedCapsuleHeight") {
+        const khaoz::physics::FpScope fp;
+        const float radius = std::numeric_limits<float>::min();
+        const float length = std::bit_cast<float>(0x00800003u);
+        const float half_height = 0.5f * length;
+        REQUIRE(std::bit_cast<uint32_t>(half_height) == 0x00400002u);
+        const float touching = std::bit_cast<float>(0x00c00002u);
+        const khaoz_geometry_triangle triangle{0, 0, {-2, 0, -2}, {0, 0, 2}, {2, 0, -2}};
+        khaoz_query cast{
+            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{0, touching, 0}, identity.orientation}, {0, 1, 0}, radius, radius, length};
+        CHECK_FALSE(khaoz::physics::mesh_cast_has_clearance(cast, triangle, JPH::DVec3::sZero(), JPH::Vec3::sAxisY(),
+                                                            half_height));
+        cast.pose.position.y = std::nextafter(touching, std::numeric_limits<float>::infinity());
+        CHECK(khaoz::physics::mesh_cast_has_clearance(cast, triangle, JPH::DVec3::sZero(), JPH::Vec3::sAxisY(),
+                                                      half_height));
     }
 }
 

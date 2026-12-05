@@ -27,6 +27,7 @@ on:
       - 'scripts/gpu-test-shards.py'
       - 'scripts/tests/gpu-test-shards.test.sh'
       - '.github/workflows/cross-platform-gpu.yml'
+      - '.github/workflows/gpu-vulkan-sync.yml'
       - 'tools/NavCapture.Research.Tests/**'
       - 'KhaozEngine.Movement/AssemblyInfo.cs'
       - 'KhaozEngine.Movement/PhysicsNav*.cs'

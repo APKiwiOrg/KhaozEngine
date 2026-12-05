@@ -223,6 +223,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_coverage_selects_headless_tools_and_runtime_dependencies_only(self):
         for path in ['build/FloatUlp.cs', 'build/FloatUlp.targets',
+                     '.github/workflows/gpu-vulkan-sync.yml',
                      'tools/Coverage.Verify/Program.cs', 'tools/Coverage.Verify.Tests/CoverageVerifyProcessTests.cs',
                      'KhaozEngine.Render3D/Coverage/Table/CoverageRecessionTableBinary.cs',
                      'KhaozEngine.Render3D/Coverage/Gpu/CoverageCarryBatch.cs',

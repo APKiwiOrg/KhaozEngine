@@ -1655,7 +1655,8 @@ Capture uses inclusive projected bounds to narrow cell candidates and processes 
 order. Boundary-only touches, vertical faces and zero-area projections remain candidates. The original exact
 clip, overlap and source adjacency predicates decide retention. A source may provide a complete adjacency-key
 candidate visitation, otherwise capture keeps the all-pairs path. For inputs the original capture already accepted,
-the test-only all-face/all-pairs oracle checks every output field using the same installation authentication rule.
+the test-only all-face/all-pairs oracle uses the same installation authentication rule and scans independently
+for the represented witness and canonical key.
 Index arrays and conservative bookkeeping share a checked aggregate byte budget bounded
 by `Array.MaxLength`. `IndexStorageExceeded` reports requested and maximum bytes before unsupported storage is
 allocated. Existing feature, reference, sweep and proof budgets are unchanged.

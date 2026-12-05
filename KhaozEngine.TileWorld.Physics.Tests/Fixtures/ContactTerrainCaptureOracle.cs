@@ -48,7 +48,7 @@ internal static class ContactTerrainCaptureOracle
             return true;
         }
         var faces = new DescentFace[observed.Count];
-        PhysicsEvidencePoint[]?[]? authored = null;
+        bool drifted = false;
         var owners = observed.GroupBy(o => o.Static).ToDictionary(g => g.Key, g => Digest(g));
         for (int i = 0; i < faces.Length; i++)
         {
@@ -62,11 +62,7 @@ internal static class ContactTerrainCaptureOracle
                     throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
                 key = feature.Key;
                 canonicalOwner = feature.Owner;
-                if (input.Address.AuthoredDriftMetres > 0)
-                {
-                    authored ??= new PhysicsEvidencePoint[faces.Length][];
-                    authored[i] = DescentAnalyticIdentity.AuthoredPoints(feature);
-                }
+                drifted |= input.Address.AuthoredDriftMetres > 0;
             }
             else key = new("installed/" + registration.CaptureProvenance + "/" + input.Owner.LocalId + "/" + owners[input.Static],
                 input.Address.Leaf, input.Address.Feature);
@@ -79,9 +75,6 @@ internal static class ContactTerrainCaptureOracle
         var coverage = new DescentCoverage[width * height];
         var refs = new List<DescentColumnFace>();
         var raw = new List<DescentRawBinding>();
-        var incident = new List<int>();
-        var authoredIncident = new List<int>();
-        int[] candidates = authored is null ? [] : Enumerable.Range(0, faces.Length).ToArray();
         var observer = new PhysicsColumnEvidenceProbe(context.Physics, lease);
         var probe = new PhysicsColumnProbe(observer)
         {
@@ -159,7 +152,7 @@ internal static class ContactTerrainCaptureOracle
                         continue;
                     }
                     DescentNumber highest = default;
-                    var axis = authored is null ? new Vector2(ax, az) :
+                    var axis = !drifted ? new Vector2(ax, az) :
                         new(hits[0].Result.Point.X + lease.Origin.X, hits[0].Result.Point.Z + lease.Origin.Z);
                     for (int f = 0; f < faces.Length; f++)
                     {
@@ -168,20 +161,25 @@ internal static class ContactTerrainCaptureOracle
                             face.Normal.Y <= 0 || !DescentGeometry.Contains(face.Points, axis.X, axis.Y)) continue;
                         var y = DescentGeometry.Height(face.Points, new(axis.X, axis.Y));
                         if (y > new DescentNumber(hits[0].Origin.Y + lease.Origin.Y)) continue;
-                        if (authored is null && selected >= 0 && y.CompareTo(highest) == 0 && face.Key != faces[selected].Key &&
+                        if (!drifted && selected >= 0 && y.CompareTo(highest) == 0 && face.Key != faces[selected].Key &&
                             !(face.Analytic && faces[selected].Analytic && source.AreAdjacent(face.Key, faces[selected].Key)))
                             throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
                         if (selected < 0 || y > highest) { selected = f; highest = y; }
                     }
                     if (selected < 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
-                    if (authored is not null && faces[selected].Analytic)
+                    if (drifted && faces[selected].Analytic)
                     {
-                        incident.Clear();
+                        if (source.Describe(axis, out var canonicalFeature) != MovementAvailability.Known ||
+                            !DescentGeometry.Contains(DescentAnalyticIdentity.AuthoredPoints(canonicalFeature), axis.X, axis.Y))
+                            throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                        int canonical = -1;
                         for (int f = 0; f < faces.Length; f++)
-                            if (faces[f].Normal.Y > 0 && DescentGeometry.Contains(faces[f].Points, axis.X, axis.Y) &&
-                                DescentGeometry.Height(faces[f].Points, new(axis.X, axis.Y)).Equals(highest))
-                                incident.Add(f);
-                        int canonical = DescentIncidentFan.SelectAuthored(faces, incident, source, axis, candidates, authored, authoredIncident);
+                        {
+                            if (faces[f].Key != canonicalFeature.Key || faces[f].CanonicalOwner != canonicalFeature.Owner) continue;
+                            if (canonical >= 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                            canonical = f;
+                        }
+                        if (canonical < 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
                         var canonicalFace = faces[canonical];
                         bool witnessed = canonicalFace.Normal.Y > 0 &&
                             DescentGeometry.Contains(canonicalFace.Points, axis.X, axis.Y) &&

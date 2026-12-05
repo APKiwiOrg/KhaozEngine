@@ -16,17 +16,18 @@ internal static class SlangModuleDependencies
         try
         {
             var sources = new StagedSlangSources(Path.GetDirectoryName(Path.GetFullPath(manifestPath))!, work.FullName);
+            var stagedManifest = sources.ResolveProgramSources(manifest);
             var canonicalRoot = StagedSlangSources.CanonicalDirectory(new DirectoryInfo(sources.Root));
             var report = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
             foreach (var source in File.ReadLines(moduleList))
             {
-                var relative = source.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
-                if (!sources.Contains(relative))
+                var relative = sources.RelativeSourcePath(source);
+                if (relative is null)
                     throw new ShaderBuildException(ShaderBuildFailure.ManifestInvalid, $"Unknown Slang module '{source}'.")
                     { Parameter = source };
 
                 var dependencies = new SortedSet<string>(StringComparer.Ordinal);
-                foreach (var defines in CompileDefines(manifest, Portable(relative)))
+                foreach (var defines in CompileDefines(stagedManifest, relative))
                     dependencies.UnionWith(ReadModule(slangc, work.FullName, sources, canonicalRoot, relative, defines));
                 report.Add(Portable(relative), dependencies.ToArray());
             }
@@ -39,9 +40,9 @@ internal static class SlangModuleDependencies
         }
     }
 
-    private static IEnumerable<IEnumerable<KeyValuePair<string, string>>> CompileDefines(ShaderManifest manifest, string source)
+    private static IEnumerable<IEnumerable<KeyValuePair<string, string>>> CompileDefines(ShaderManifest stagedManifest, string source)
     {
-        var variants = manifest.Programs.Where(program => Portable(program.Source) == source)
+        var variants = stagedManifest.Programs.Where(program => program.Source == source)
             .SelectMany(program => program.Variants).ToArray();
         if (variants.Length == 0) yield return [];
         foreach (var variant in variants)

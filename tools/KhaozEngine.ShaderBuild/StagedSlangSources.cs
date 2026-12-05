@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace KhaozEngine.ShaderBuild;
 
@@ -29,11 +30,26 @@ internal sealed class StagedSlangSources
 
     public bool Contains(string relativePath) => _originals.ContainsKey(relativePath);
 
-    internal string? RelativeDependencyPath(string path, string canonicalRoot)
+    internal ShaderManifest ResolveProgramSources(ShaderManifest manifest)
+        => manifest with { Programs = manifest.Programs.Select(ResolveProgramSource).ToArray() };
+
+    private ManifestProgram ResolveProgramSource(ManifestProgram program)
+    {
+        var relative = RelativeSourcePath(program.Source);
+        if (relative is null)
+            throw new ShaderBuildException(ShaderBuildFailure.ManifestInvalid,
+                $"Shader program '{program.Id}' source '{program.Source}' is absent from the staged sources.")
+            { ProgramId = program.Id, Parameter = program.Source };
+        return program with { Source = relative };
+    }
+
+    internal string? RelativeSourcePath(string path) => RelativeDependencyPath(path.Replace('\\', '/'));
+
+    internal string? RelativeDependencyPath(string path, string? canonicalRoot = null)
     {
         var fullPath = Path.GetFullPath(path, Root);
         var relative = Path.GetRelativePath(Root, fullPath);
-        if (!Contains(relative))
+        if (canonicalRoot is not null && !Contains(relative))
             relative = Path.GetRelativePath(canonicalRoot, fullPath);
         return Contains(relative) ? relative : null;
     }

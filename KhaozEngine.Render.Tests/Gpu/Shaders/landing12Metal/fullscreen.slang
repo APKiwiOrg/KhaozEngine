@@ -1,14 +1,29 @@
+// A direct VertexIndex load avoids Slang's DrawParameters capability on Vulkan.
+[ForceInline]
+uint fullscreenVertexIndex(uint vertexId)
+{
+    __target_switch
+    {
+    case spirv:
+        return spirv_asm { result:$$uint = OpLoad builtin(VertexIndex:uint); };
+    default:
+        return vertexId;
+    }
+}
+
 [shader("vertex")]
 float4 fullscreenVertex(uint vertexId : SV_VertexID) : SV_Position
 {
-    float2 p = float2((vertexId << 1) & 2u, vertexId & 2u);
+    uint index = fullscreenVertexIndex(vertexId);
+    float2 p = float2((index << 1) & 2u, index & 2u);
     return float4(p * 2.0 - 1.0, 0.0, 1.0);
 }
 
 [shader("vertex")]
 float4 rightHalfVertex(uint vertexId : SV_VertexID) : SV_Position
 {
-    float2 p = float2((vertexId << 1) & 2u, vertexId & 2u);
+    uint index = fullscreenVertexIndex(vertexId);
+    float2 p = float2((index << 1) & 2u, index & 2u);
     return float4(p.x, p.y * 2.0 - 1.0, 0.0, 1.0);
 }
 

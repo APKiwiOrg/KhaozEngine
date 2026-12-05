@@ -57,5 +57,9 @@ internal sealed partial class JoltQueryView : IPhysicsCapsuleGeometryQueries, IP
 
     public PhysicsEvidenceStatus RaycastStaticEvidence(IPhysicsQueryLease lease, Vector3 origin, Vector3 direction,
         float maxDistance, out RayHit? hit, out int leaf) =>
-        owner.RayProof(this, lease, origin, direction, maxDistance, out hit, out leaf);
+        RaycastStaticEvidence(lease, origin, direction, maxDistance, out hit, out leaf, out _);
+
+    public PhysicsEvidenceStatus RaycastStaticEvidence(IPhysicsQueryLease lease, Vector3 origin, Vector3 direction,
+        float maxDistance, out RayHit? hit, out int leaf, out int feature) =>
+        owner.RayProof(this, lease, origin, direction, maxDistance, out hit, out leaf, out feature);
 }

@@ -18,7 +18,7 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
     readonly bool _joined;
     readonly bool _authoritative;
     readonly Func<int, int, bool>? _adjacency;
-    readonly IPhysicsWorld _world = PhysicsBackendWorlds.Create(PhysicsBackend.Bepu, Vector3.Zero);
+    readonly IPhysicsWorld _world;
     readonly GroundMoveContext _context;
     readonly Func<float, float, float> _height = (_, _) => 0;
     readonly Func<float, float, Vector3> _normal = (_, _) => Vector3.UnitY;
@@ -27,8 +27,10 @@ internal sealed class ContactTerrainDistortedScene : IDisposable, IMovementAnaly
     internal ContactTerrainDistortedScene(MovementSurfaceFeature[] authored, Vector3[] represented, float drift,
         bool joined = true, bool authoritative = false, bool originalInterfaceOnly = false, Func<int, int, bool>? adjacency = null,
         float[]? leafDrifts = null, float? unlistedHeight = null,
-        Func<Vector2, MovementSurfaceFeature, MovementSurfaceFeature>? describe = null, string? reread = null)
+        Func<Vector2, MovementSurfaceFeature, MovementSurfaceFeature>? describe = null, string? reread = null,
+        PhysicsBackend backend = PhysicsBackend.Bepu)
     {
+        _world = PhysicsBackendWorlds.Create(backend, Vector3.Zero);
         _authored = authored;
         _describe = describe;
         _joined = joined;

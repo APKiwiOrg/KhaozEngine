@@ -145,9 +145,11 @@ including borrowed views whose selection differs from registration metadata. A s
 capture are different proofs. Foreign or disposed intervals and disposed views retain their normal refusals.
 
 `IPhysicsStaticEvidenceRaycast` optionally preserves the installed leaf selected by a static column ray in the
-same authenticated lease. A complete miss returns a null hit and leaf -1. Bepu uses its ordinary nearest-hit
-rule, including compound child selection. The leaf resolves curved raw support to the captured primitive without
-inventing a plane. It does not identify a convex polygon face and is not portable outside its source interval.
+same authenticated lease. The feature overload also returns the selected mesh triangle's feature within its leaf
+when the provider supplies it. Jolt supplies this feature. Leaf-only providers return feature -1, and a complete
+miss returns a null hit, leaf -1 and feature -1. Bepu uses its ordinary nearest-hit rule, including compound child
+selection. The leaf resolves curved raw support to the captured primitive without inventing a plane. Ray evidence
+addresses are local to the source interval.
 
 The Bepu implementation validates the installed registry and broad-phase coverage. It retains all faces of an
 intersecting solid, including faces outside the vertical aperture, and every relevant mesh triangle independent

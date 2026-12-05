@@ -375,7 +375,7 @@ public sealed class ContactTerrainRepresentedWitnessTests
         var shift = new Vector3(Drift, 0, 0);
         return new([left, right],
             [.. ContactTerrainDistortedScene.Represented(left, shift), .. ContactTerrainDistortedScene.Represented(right, shift)],
-            Drift, joined, authoritative: true);
+            Drift, joined, authoritative: true, leafDrifts: [Drift, Drift]);
     }
 
     static PhysicsNavBakeOptions Aperture(float x, float z = 0) =>

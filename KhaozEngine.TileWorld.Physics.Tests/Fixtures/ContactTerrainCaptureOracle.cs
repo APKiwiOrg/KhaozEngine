@@ -145,10 +145,11 @@ internal static class ContactTerrainCaptureOracle
                         throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
                     var hits = observer.Hits.Where(h => BitConverter.SingleToInt32Bits(h.Result.Point.Y + lease.Origin.Y) == bits && h.Result.Distance > 0).ToArray();
                     if (hits.Length != 1 || hits[0].Result.Body is not { } body) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                    var hit = hits[0];
                     int selected = -1;
                     for (int f = 0; f < faces.Length; f++)
                     {
-                        if (observed[f].Static != body || observed[f].Address.Leaf != hits[0].Leaf ||
+                        if (observed[f].Static != body || observed[f].Address.Leaf != hit.Leaf ||
                             faces[f].Kind is not (PhysicsEvidenceKind.Sphere or PhysicsEvidenceKind.Capsule or PhysicsEvidenceKind.Cylinder)) continue;
                         if (selected >= 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
                         selected = f;
@@ -160,14 +161,24 @@ internal static class ContactTerrainCaptureOracle
                     }
                     DescentNumber highest = default;
                     var axis = !drifted ? new Vector2(ax, az) :
-                        new(hits[0].Result.Point.X + lease.Origin.X, hits[0].Result.Point.Z + lease.Origin.Z);
+                        new(hit.Result.Point.X + lease.Origin.X, hit.Result.Point.Z + lease.Origin.Z);
                     for (int f = 0; f < faces.Length; f++)
                     {
                         var face = faces[f];
-                        if (observed[f].Static != body || hits[0].Leaf >= 0 && observed[f].Address.Leaf != hits[0].Leaf ||
+                        if (drifted && hit.Feature >= 0)
+                        {
+                            var address = observed[f].Address;
+                            if (address.Static != body || address.Leaf != hit.Leaf || address.Feature != hit.Feature ||
+                                face.Kind != PhysicsEvidenceKind.Triangle || face.Normal.Y <= 0) continue;
+                            if (selected >= 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
+                            selected = f;
+                            highest = DescentGeometry.Height(face.Points, new(axis.X, axis.Y));
+                            continue;
+                        }
+                        if (observed[f].Static != body || hit.Leaf >= 0 && observed[f].Address.Leaf != hit.Leaf ||
                             face.Normal.Y <= 0 || !DescentGeometry.Contains(face.Points, axis.X, axis.Y)) continue;
                         var y = DescentGeometry.Height(face.Points, new(axis.X, axis.Y));
-                        if (y > new DescentNumber(hits[0].Origin.Y + lease.Origin.Y)) continue;
+                        if (y > new DescentNumber(hit.Origin.Y + lease.Origin.Y)) continue;
                         if (!drifted && selected >= 0 && y.CompareTo(highest) == 0 && face.Key != faces[selected].Key &&
                             !(face.Analytic && faces[selected].Analytic && source.AreAdjacent(face.Key, faces[selected].Key)))
                             throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
@@ -188,7 +199,7 @@ internal static class ContactTerrainCaptureOracle
                         }
                         if (canonical < 0) throw Refuse(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous);
                         var canonicalFace = faces[canonical];
-                        bool witnessed = canonicalFace.Normal.Y > 0 &&
+                        bool witnessed = canonical == selected || canonicalFace.Normal.Y > 0 &&
                             DescentGeometry.Contains(canonicalFace.Points, axis.X, axis.Y) &&
                             DescentGeometry.Height(canonicalFace.Points, new(axis.X, axis.Y)).Equals(highest);
                         raw.Add(new(x, z, ordinal, bits, witnessed ? canonical : selected)

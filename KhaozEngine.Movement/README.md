@@ -1621,12 +1621,13 @@ profile checks, with no player-publication source row.
 
 ## Internal terrain descent evidence
 
-The internal `PhysicsNavBake.CaptureDescent` entry captures immutable physical evidence beside ordinary
-`PhysicsNavColumns`. The public capture path is unchanged. The new path retains exact installed face geometry,
-source adjacency, classified column references, complete coverage or known emptiness, and original raw surface
-addresses. It observes the unchanged column probe's real rays to bind the original ordinal and raw height bits.
+With `CaptureTerrainDescentEvidence` enabled, `PhysicsNavBake.Capture` retains immutable physical evidence beside
+ordinary `PhysicsNavColumns`, including exact installed face geometry, source adjacency, classified column
+references, complete coverage or known emptiness, and original raw surface addresses. It observes the column
+probe's real rays to bind the original ordinal and raw height bits.
 The optional `IPhysicsStaticEvidenceRaycast` capability retains the actual selected installed leaf from that same
-ray. Bepu supplies it for standalone and compound primitives. Curved raw surfaces bind to their represented
+ray. Jolt also supplies the selected mesh triangle's feature within that leaf. Bepu supplies leaf evidence for
+standalone and compound primitives. Curved raw surfaces bind to their represented
 primitive identity without a fabricated plane or a slope-normal filter. Curved geometry inside a descent corridor
 still refuses certification conservatively, while an unrelated curved prop does not abort capture.
 Analytic faces retain both the installed mesh owner and the canonical field owner. Selected support must match
@@ -1649,7 +1650,7 @@ capture keeps two frames apart, and each gate reads one of them.
 
 - Physical gates read represented geometry only. They are cell clipping, classification and coverage, the
   observed ray with its primitive or triangle witness, the raw fan of upward represented triangles at the
-  returned point and exact height, and the published face ordinals.
+  returned ray axis and the witness's exact represented height, and the published face ordinals.
 - Authored gates read authenticated authored features only. They are the field's canonical selection at the
   ray axis, the endpoint fan, the path intervals and every path event.
 
@@ -1670,9 +1671,16 @@ Two steps cross the boundary, and both go through the authenticated vertex corre
 - The barycentric map carries the represented ray point onto its witness's authored triangle. The mapped
   point lies within the witness audit of the ray axis in XZ.
 
-In a mixed capture the raw fan must hold analytic triangles of one canonical owner with distinct keys. It need
-not be edge connected or free of overlap, because those are authored properties. The ray can have observed any
-member of the tie, so no member is skipped. Every member must have an authored face that can support and must
+In a mixed capture, triangle ray evidence binds by static handle, leaf and feature before capture collects the
+raw fan. A rounded hit distance can be identical for triangles at different exact heights. With leaf-only
+evidence, capture requires a unique upward triangle in the selected leaf intersected by the cast. A second
+candidate refuses with `RawAssociationAmbiguous`. A triangle identified by its feature stays in the fan
+when rounding puts the returned point just outside its exact projection. Other members must contain the
+ray axis at the exact height of the witness plane there.
+
+The mixed raw fan must hold analytic triangles of one canonical owner with distinct keys. It need
+not be edge connected or free of overlap, because those are authored properties. Every member at the
+witness height must have an authored face that can support and must
 reach the canonical face on its own. Coincident represented leaves therefore bind only when each belongs to
 the same continuous authored surface. An authored face can support when it has an upward source-certified
 normal and nonzero exact XZ area. A member whose authored face cannot support refuses the capture with
@@ -1703,8 +1711,8 @@ at most `MaxLayerCells` features before capture refuses with `CapacityExceeded`.
 Every callback consumes one path visit, including triangles outside the registration's fixed analytic
 selection. Only selected triangles bind to installed feature addresses in this query. Rows on other handles
 and rows that are not triangles cannot be authored faces of the field, so they never enter an authored fan.
-The raw binding retains the observed represented triangle with a separate canonical key, or the canonical
-member itself when it is in the raw fan. Format four stores the represented face ordinal.
+The raw binding retains the bound represented witness with a separate canonical key, or the proved canonical
+member itself when it is in the witness's exact-height raw fan. Format four stores the represented face ordinal.
 `ContactTerrainProfileEvidence` associates admitted original layer/cell addresses with those raw sources, without
 looking up a layer by resting-height proximity. Missing capability, source identity, ambiguous raw support or
 capacity has a structured `PhysicsNavDescentEvidenceException` reason. No partial evidence is published.

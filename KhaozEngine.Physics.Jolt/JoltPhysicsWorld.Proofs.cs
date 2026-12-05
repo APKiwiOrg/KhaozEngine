@@ -294,14 +294,19 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
 
     public PhysicsEvidenceStatus RaycastStaticEvidence(IPhysicsQueryLease lease, Vector3 origin, Vector3 direction,
         float maxDistance, out RayHit? hit, out int leaf) =>
-        RayProof(null, lease, origin, direction, maxDistance, out hit, out leaf);
+        RaycastStaticEvidence(lease, origin, direction, maxDistance, out hit, out leaf, out _);
+
+    public PhysicsEvidenceStatus RaycastStaticEvidence(IPhysicsQueryLease lease, Vector3 origin, Vector3 direction,
+        float maxDistance, out RayHit? hit, out int leaf, out int feature) =>
+        RayProof(null, lease, origin, direction, maxDistance, out hit, out leaf, out feature);
 
     internal PhysicsEvidenceStatus RayProof(JoltQueryView? view, IPhysicsQueryLease lease, Vector3 origin,
-        Vector3 direction, float maxDistance, out RayHit? hit, out int leaf)
+        Vector3 direction, float maxDistance, out RayHit? hit, out int leaf, out int feature)
     {
         using var read = EnterProof(view, lease);
         hit = null;
         leaf = -1;
+        feature = -1;
         var selection = Selection(view, QueryFilter.StaticsOnly);
         var input = _proofEvidence.ReadLive(selection);
         Span<int> candidates = stackalloc int[CandidateCapacity(input)];
@@ -323,6 +328,11 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         {
             ref readonly var source = ref input.Leaves[candidate];
             if ((ulong)source.LogicalBodyId != ray.logical_id || (uint)source.LeafId != ray.leaf_id) continue;
+            if (source.Represented is SnapshotMeshShape mesh && (ray.fields & (uint)khaoz_hit_field.KHAOZ_HIT_FEATURE) != 0)
+            {
+                if (ray.feature_id >= (uint)(mesh.Indices.Length / 3)) return PhysicsEvidenceStatus.Unavailable;
+                feature = (int)ray.feature_id;
+            }
             hit = new(ray.distance, Vector(ray.witness), Vector(ray.normal), new StaticHandle(source.LogicalBodyId));
             leaf = source.LeafId;
             return PhysicsEvidenceStatus.Complete;

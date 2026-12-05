@@ -2,7 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.Gpu.Internal;
-using Silk.NET.SPIRV;
+using BuiltIn = KhaozEngine.Tests.Gpu.SpirvBuiltIn;
+using Decoration = KhaozEngine.Tests.Gpu.SpirvDecoration;
+using ExecutionModel = KhaozEngine.Tests.Gpu.SpirvExecutionModel;
+using Op = KhaozEngine.Tests.Gpu.SpirvOpcode;
+using StorageClass = KhaozEngine.Tests.Gpu.SpirvStorageClass;
 
 namespace KhaozEngine.Tests.Render3D;
 

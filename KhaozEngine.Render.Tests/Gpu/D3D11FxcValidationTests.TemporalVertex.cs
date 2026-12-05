@@ -8,9 +8,19 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed partial class D3D11FxcValidationTests
 {
     [Theory]
-    [MemberData(nameof(TemporalVisibilityDxbcRealProgramTests.ActiveFragments), MemberType = typeof(TemporalVisibilityDxbcRealProgramTests))]
+    [MemberData(nameof(BundledTemporalVertexKeys))]
     public void BundledTemporalVertexInputUsesOnlyTheSystemVertexId(string id, string variant)
         => Assert.True(TemporalVertexInput(TemporalDxbcCapture.Program(id, variant).Vertex));
+
+    public static TheoryData<string, string> BundledTemporalVertexKeys()
+    {
+        var keys = new TheoryData<string, string>();
+        var production = TemporalSignatures().Select(row => ((string)row[0], (string)row[1]))
+            .Where(key => key.Item1.StartsWith("temporal.", StringComparison.Ordinal));
+        foreach (var (id, variant) in TemporalDxbcCapture.Roster().Union(production))
+            keys.Add(id, variant);
+        return keys;
+    }
 
     [Theory]
     [InlineData("TEXCOORD0")]

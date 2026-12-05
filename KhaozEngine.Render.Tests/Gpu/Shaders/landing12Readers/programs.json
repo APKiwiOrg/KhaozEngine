@@ -1,0 +1,17 @@
+{
+  "programs": [
+    { "id": "landing12Readers.coverage-instructions", "source": "coverage-instructions.slang", "compute": "computeMain", "computePreciseMath": true,
+      "variants": [{ "name": "float", "defines": { "COVERAGE_FLOAT_NOT_EQUAL": "1" } },
+                   { "name": "integer" },
+                   { "name": "vector", "defines": { "COVERAGE_VECTOR": "1" } }] },
+    { "id": "landing12Readers.coverage-profile", "source": "coverage-profile.slang", "compute": "computeMain", "computePreciseMath": true,
+      "variants": [{ "name": "extent-48", "defines": { "COVERAGE_EXTENT": "48u" } },
+                   { "name": "extent-96", "defines": { "COVERAGE_EXTENT": "96u" } }] },
+    { "id": "landing12Readers.metal-layout", "source": "metal-layout.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [{ "name": "dead-stripped", "defines": { "KHAOZ_METAL_DEAD_STRIPPED": "1" } },
+                   { "name": "storage", "defines": { "KHAOZ_METAL_STORAGE": "1" } },
+                   { "name": "resource-free-vertex" }] },
+    { "id": "landing12Readers.signature", "source": "signature.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
+    { "id": "landing12Readers.workgroup", "source": "workgroup.slang", "compute": "computeMain" }
+  ]
+}

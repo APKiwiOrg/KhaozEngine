@@ -9,98 +9,52 @@ using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11;
 using KhaozEngine.Gpu.D3D11.Internal;
-using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// DECISION S5, ENFORCED: run FXC on the HLSL the engine's own shader path emits, for every shipped program,
-    /// and assert the reflected vertex input signature has contiguous <c>TEXCOORD</c> indices from 0. Section 8.3
-    /// of <c>docs/design/D3D11-NATIVE-BACKEND-DESIGN-2026-08-02.md</c>.
-    ///
-    /// <para>
-    /// WHY THIS IS NOT A <c>[GpuFact]</c> AND NOT NAMED "Golden". It needs no device: FXC is a CPU compiler, and
-    /// the whole point is that HLSL which SPIRV-Cross emits happily and FXC rejects should fail on a Windows
-    /// runner with no GPU work at all. A <c>[GpuFact]</c> would gate it behind <c>KE_GPU_TESTS</c> and a live
-    /// device, and a name carrying "Golden" would put it in the matrix's golden filter, which is for device-backed
-    /// pixel comparisons. It is instead selected by name in <c>cross-platform-gpu.yml</c>'s incumbent Windows
-    /// leg, on every trigger, so it runs on every push that touches the path filter rather than only on the
-    /// weekly schedule.
-    /// </para>
-    /// <para>
-    /// OFF WINDOWS EVERY FXC CASE RETURNS EARLY, because <c>d3dcompiler</c> exists nowhere else. The
-    /// device-free incident coverage below it does NOT return early: those cases read the emitted HLSL rather
-    /// than compiling it, so they run on every leg and are what keeps the three workarounds asserted in the fast
-    /// loop as well as on Windows.
-    /// </para>
-    /// <para>
-    /// WHAT THE INCIDENTS WERE. SPIRV-Cross drops a vertex input the vertex stage does not read, and names
-    /// each survivor <c>TEXCOORD&lt;location&gt;</c>, so dropping the middle of a declared range holes the
-    /// emitted signature and FXC plus WARP miscompile it silently. The shadow depth vertex reads only Position
-    /// and IModel0 to 3, and building that pipeline corrupted WARP so the MAIN model and splat passes rendered no
-    /// colour. The terrain vertex had a fragment-unused interpolant below the live block, and the highest live
-    /// interpolant then read garbage, blowing the terrain to flat white. The overlay mesh vertex declared the
-    /// full ModelVertex stream and meant only Position and Color, holing its signature at TEXCOORD0 then
-    /// TEXCOORD2, and that one was caught by this gate's first Windows run before it could corrupt anything.
-    /// All three workarounds STAY: the native
-    /// backend uses the same SPIRV-Cross and the same FXC, so it inherits the same intolerance, and the Veldrid
-    /// leg ships alongside indefinitely.
-    /// </para>
-    /// </summary>
+    /// <summary>Runs FXC and checks the linkage of bundled Shader Model 5.0 programs without a device.</summary>
     public sealed partial class D3D11FxcValidationTests
     {
-        // ---- the Windows FXC leg -------------------------------------------------------------------------
+        static GpuShaderBundle Fixtures => GpuShaderBundle.FromAssembly(typeof(D3D11FxcValidationTests).Assembly);
 
-        /// <summary>
-        /// Every shipped graphics program compiles through the real path: cross-compiled under the pinned
-        /// options, FXC-compiled at <c>vs_5_0</c> and <c>ps_5_0</c>, and its reflected vertex input signature
-        /// checked for a hole. One test over the whole catalog rather than one per program, so a new renderer
-        /// cannot ship a program that nothing compiles.
-        /// </summary>
-        [Fact]
-        public void EveryHistoricalTemporalGraphicsProgram_SurvivesFxcWithAContiguousSignature()
+        public static TheoryData<string, string> FrozenTemporalKeys()
         {
-            if (!KhaozEngineD3D11.IsPlatformSupported) return;   // no d3dcompiler off Windows
-
-            var failures = new List<string>();
-            ShippedGraphicsProgram[] programs = HistoricalTemporalVisibilityPrograms.GraphicsPrograms().ToArray();
-            Assert.NotEmpty(programs);
-            foreach (ShippedGraphicsProgram program in programs)
-            {
-                try
-                {
-                    KhaozEngineD3D11.ValidateShaderPair(
-                        program.VertexGlsl, program.FragmentGlsl, program.Name);
-                }
-                catch (ShaderValidationException ex)
-                {
-                    failures.Add($"  {program.Name}: {ex.Message}");
-                }
-            }
-
-            Assert.True(failures.Count == 0,
-                "FXC rejected HLSL that SPIRV-Cross emitted, or a vertex input signature is holed. This is the "
-                + "class of failure that used to reach WARP and corrupt a frame instead of failing a build "
-                + "(decision S5).\n" + string.Join("\n", failures));
+            var keys = new TheoryData<string, string>();
+            foreach (var (id, variant) in TemporalFrozenOraclePrograms.Roster)
+                keys.Add(id, variant);
+            return keys;
         }
 
-        /// <summary>The shadow filter readback kernels, the shipped explicit filter and the gather candidate, which
-        /// <c>TemporalShadowGatherCompileTests</c> holds to SPIR-V, MSL and HLSL off Windows.</summary>
-        [Fact]
-        public void TheShadowFilterKernels_ExplicitAndGather_SurviveFxc()
+        [Theory, MemberData(nameof(FrozenTemporalKeys))]
+        public void EveryFrozenTemporalProgramSurvivesFxcWithAContiguousSignature(string id, string variant)
+        {
+            GpuShaderProgram program = TemporalFrozenOraclePrograms.Inputs()
+                .Single(input => input.Id == id && input.Variant == variant).Program;
+            if (!KhaozEngineD3D11.IsPlatformSupported) return;
+            var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
+            Assert.NotEmpty(compiled.VertexDxbc);
+            Assert.NotEmpty(compiled.FragmentDxbc);
+        }
+
+        [Theory]
+        [InlineData("cascade")]
+        [InlineData("gather")]
+        public void TheShadowFilterKernels_ExplicitAndGather_SurviveFxc(string variant)
         {
             if (!KhaozEngineD3D11.IsPlatformSupported) return;
-
-            KhaozEngineD3D11.ValidateShaderPair(ComputeShaders.FullscreenVert,
-                TemporalShadowGatherCompileTests.ShippedKernel, "shadow filter explicit");
-            KhaozEngineD3D11.ValidateShaderPair(ComputeShaders.FullscreenVert,
-                TemporalShadowGatherCompileTests.GatherKernel, "shadow filter gather");
+            var program = Fixtures.Get("landing12Scene.shadow-filter", variant);
+            var compiled = D3D11ShaderBuild.Program(program, D3D11ShaderDebug.Optimized, cache: null);
+            Assert.NotEmpty(compiled.VertexDxbc);
+            Assert.NotEmpty(compiled.FragmentDxbc);
         }
 
         [Theory]
         [MemberData(nameof(ShippedShaderBundles.ComputeCases), MemberType = typeof(ShippedShaderBundles))]
+        [InlineData("KhaozEngine.Render.Tests", "landing12Compute.reduce", "")]
+        [InlineData("KhaozEngine.Render.Tests", "landing12Compute.image-write", "")]
+        [InlineData("KhaozEngine.Render.Tests", "landing12Compute.fft-stage", "")]
         public void EveryBundledComputeVariant_SurvivesFxc(string assembly, string id, string variant)
         {
             if (!KhaozEngineD3D11.IsPlatformSupported) return;
@@ -111,7 +65,10 @@ namespace KhaozEngine.Tests.Gpu
         [SupportedOSPlatform("windows")]
         static void CompileBundledComputeOnWindows(string assembly, string id, string variant)
         {
-            var program = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assembly)).GetCompute(id, variant);
+            var bundle = assembly == "KhaozEngine.Render.Tests"
+                ? Fixtures
+                : GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assembly));
+            var program = bundle.GetCompute(id, variant);
             var compiled = D3D11ShaderBuild.Compute(program, D3D11ShaderDebug.Optimized, cache: null);
             Assert.NotEmpty(compiled.Dxbc);
 
@@ -133,65 +90,75 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!KhaozEngineD3D11.IsPlatformSupported) return;
 
-            var precise = new GpuShaderCompileOptions(true);
-            D3D11ShaderValidation.ValidatePair(PreciseMathShaders.Vertex, PreciseMathShaders.Fragment, precise);
-            D3D11ShaderValidation.ValidateCompute(PreciseMathShaders.Compute, precise);
+            var defaultCompute = Fixtures.GetCompute("landing12Compute.scalar-default");
+            var preciseCompute = Fixtures.GetCompute("landing12Compute.scalar-precise");
+            var defaultGraphics = Fixtures.Get("landing12Compute.vertex-default");
+            var preciseGraphics = Fixtures.Get("landing12Compute.vertex-precise");
+            Assert.Equal((false, true, false, true),
+                (defaultCompute.PreciseMath, preciseCompute.PreciseMath, defaultGraphics.VertexPreciseMath,
+                    preciseGraphics.VertexPreciseMath));
+
+            const uint flags = D3D11ShaderDebug.Optimized;
             string directory = Path.Combine(Path.GetTempPath(), "ke-precise-dxbc-" + Guid.NewGuid().ToString("N"));
             try
             {
                 var cache = new D3D11DxbcCache(directory);
                 var compute = new List<byte[]>();
                 var vertex = new List<byte[]>();
-                foreach (GpuShaderCompileOptions options in new[] { default, precise, default, precise })
+                foreach (var (computeProgram, graphicsProgram) in new[]
+                         {
+                             (defaultCompute, defaultGraphics), (preciseCompute, preciseGraphics),
+                             (defaultCompute, defaultGraphics), (preciseCompute, preciseGraphics),
+                         })
                 {
-                    compute.Add(D3D11ShaderBuild.Compute(PreciseMathShaders.Compute, D3D11ShaderDebug.Optimized,
-                        cache, options: options).Dxbc);
-                    vertex.Add(D3D11ShaderBuild.Pair(PreciseMathShaders.Vertex, PreciseMathShaders.Fragment,
-                        D3D11ShaderDebug.Optimized, cache, options: options).VertexDxbc);
+                    compute.Add(D3D11ShaderBuild.Compute(computeProgram, flags, cache).Dxbc);
+                    vertex.Add(D3D11ShaderBuild.Program(graphicsProgram, flags, cache).VertexDxbc);
                 }
                 Assert.Equal(compute[0], compute[2]);
                 Assert.Equal(compute[1], compute[3]);
+                // The vertex precision policy leaves the bundled fragment and its cache key identical.
                 Assert.Equal(vertex[0], vertex[2]);
                 Assert.Equal(vertex[1], vertex[3]);
-                Assert.Equal(6, Directory.GetFiles(directory).Length);
-                Assert.NotNull(cache.TryRead(D3D11ShaderKey.For(D3D11ShaderStage.Compute,
-                    D3D11ShaderDebug.Optimized, precise, PreciseMathShaders.Compute)));
-                Assert.NotNull(cache.TryRead(D3D11ShaderKey.For(D3D11ShaderStage.Fragment,
-                    D3D11ShaderDebug.Optimized, precise, PreciseMathShaders.Vertex, PreciseMathShaders.Fragment)));
+                Assert.Equal(5, Directory.GetFiles(directory).Length);
+                AssertCached(D3D11ShaderStage.Compute, preciseCompute.Compute, preciseCompute.PreciseMath);
+                AssertCached(D3D11ShaderStage.Fragment, preciseGraphics.Fragment, precise: false);
+
+                void AssertCached(D3D11ShaderStage stage, GpuShaderStageCode code, bool precise)
+                    => Assert.NotNull(cache.TryRead(D3D11ShaderKey.ForBundle(stage, flags,
+                        new GpuShaderCompileOptions(precise), code.EntryPoint, code.Hlsl)));
             }
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
         }
 
-        /// <summary>
-        /// The leg actually runs FXC rather than waving sources through, proved with HLSL that cross-compiles
-        /// fine and that FXC must reject. Without this, a validation that silently did nothing would pass every
-        /// case above and read as coverage.
-        /// </summary>
         [Fact]
         public void HlslThatFxcRejects_FailsTheLeg()
         {
-            if (!KhaozEngineD3D11.IsPlatformSupported) return;
+            var control = Fixtures.GetCompute("landing12Readers.workgroup");
+            Assert.Equal((1024u, 1u, 1u),
+                (control.ThreadGroupSizeX, control.ThreadGroupSizeY, control.ThreadGroupSizeZ));
+            string hlsl = Regex.Replace(control.Compute.Hlsl, @"(\[numthreads\(1024,\s*)1(,\s*1\)\])", "${1}2$2");
+            Assert.NotEqual(control.Compute.Hlsl, hlsl);
+            var stage = new GpuShaderStageCode(control.Compute.EntryPoint, control.Compute.Spirv, control.Compute.Msl, hlsl);
+            var mutated = new GpuComputeProgram(control.Id, control.Variant, stage, control.Bindings,
+                control.ThreadGroupSizeX, control.ThreadGroupSizeY, control.ThreadGroupSizeZ, control.PreciseMath);
+            if (KhaozEngineD3D11.IsPlatformSupported)
+                VerifyOversizedWorkgroupRefusal(control, mutated);
+        }
 
-            // A compute kernel whose workgroup size exceeds the Shader Model 5.0 limit of 1024 threads per group.
-            // Legal GLSL, legal SPIR-V, cross-compiles to legal-looking HLSL, and FXC refuses it. That makes it a
-            // genuine "SPIRV-Cross says yes and FXC says no" case rather than a syntax error either could catch.
-            const string tooManyThreads = @"#version 450
-layout(local_size_x = 1024, local_size_y = 2, local_size_z = 1) in;
-layout(set = 0, binding = 0) buffer Values { float Data[]; };
-void main() { Data[gl_GlobalInvocationID.x] = 1.0; }";
-
-            ShaderValidation.ValidateCompute(tooManyThreads, "oversized workgroup");   // the seam is happy
-            var error = Assert.Throws<ShaderValidationException>(
-                () => KhaozEngineD3D11.ValidateComputeShader(tooManyThreads, "oversized workgroup"));
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        [SupportedOSPlatform("windows")]
+        static void VerifyOversizedWorkgroupRefusal(GpuComputeProgram control, GpuComputeProgram mutated)
+        {
+            const uint flags = D3D11ShaderDebug.Optimized;
+            Assert.NotEmpty(D3D11ShaderBuild.Compute(control, flags, cache: null).Dxbc);
+            var error = Assert.Throws<ShaderValidationException>(() => D3D11ShaderBuild.Compute(mutated, flags, cache: null));
             Assert.Equal(ShaderValidationRefusal.D3D11FxcRejected, error.Reason);
-            Assert.Equal("oversized workgroup", error.Label);
+            Assert.Equal(mutated.Id + " [compute]", error.Label);
             Assert.Equal(GpuShaderStages.Compute, error.Stage);
             Assert.Equal("cs_5_0", error.Profile);
             Assert.True(error.HResult < 0);
             Assert.False(string.IsNullOrWhiteSpace(error.Diagnostic));
         }
-
-        // ---- the incidents, device-free on every leg -----------------------------------------------------
 
         [Fact]
         public void TheOverlayMeshVertexSink_KeepsTheEmittedInputSignatureGapFree()
@@ -206,66 +173,16 @@ void main() { Data[gl_GlobalInvocationID.x] = 1.0; }";
                 .Where(input => input.Name == "TEXCOORD").Select(input => input.Index).ToArray());
         }
 
-        /// <summary>Checks that the archived temporal GLSL keeps contiguous HLSL vertex semantics.</summary>
-        [Fact]
-        public void EveryCatalogProgram_EmitsAGapFreeVertexInputSignature()
-        {
-            var failures = new List<string>();
-            ShippedGraphicsProgram[] programs = HistoricalTemporalVisibilityPrograms.GraphicsPrograms().ToArray();
-            Assert.NotEmpty(programs);
-            foreach (ShippedGraphicsProgram program in programs)
-            {
-                CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
-                    program.VertexGlsl, program.FragmentGlsl, program.Name);
-
-                uint[] inputs = Semantics(pair.VertexSource, "SPIRV_Cross_Input");
-                var want = Enumerable.Range(0, inputs.Length).Select(i => (uint)i).ToArray();
-                if (!inputs.SequenceEqual(want))
-                {
-                    failures.Add($"  {program.Name}: found ["
-                        + string.Join(", ", inputs.Select(i => "TEXCOORD" + i.ToString(CultureInfo.InvariantCulture)))
-                        + "], expected contiguous from 0");
-                }
-            }
-
-            Assert.True(failures.Count == 0,
-                "A program's vertex input signature is holed, the same class of bug that corrupted WARP for the "
-                + "shadow and overlay mesh passes and blew the terrain to flat white before each got its own sink "
-                + "or ordering fix.\n" + string.Join("\n", failures));
-        }
-
-        /// <summary>
-        /// The parse the contiguity cases above rest on actually finds something, proved against a shader whose
-        /// signature is known by construction. A regex that silently matched nothing would make every contiguity
-        /// assertion above vacuous, and <c>Assert.NotEmpty</c> at each site would not say why.
-        /// </summary>
         [Fact]
         public void TheEmittedSignatureParse_ReadsTheSemanticsItClaimsTo()
         {
-            const string vert = @"#version 450
-layout(location = 0) in vec3 Position;
-layout(location = 1) in vec2 TexCoord;
-layout(location = 0) out vec2 vUv;
-void main() { vUv = TexCoord; gl_Position = vec4(Position, 1); }";
-            const string frag = @"#version 450
-layout(location = 0) in vec2 vUv;
-layout(location = 0) out vec4 oColor;
-void main() { oColor = vec4(vUv, 0, 1); }";
+            var program = Fixtures.Get("landing12Readers.signature");
 
-            CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(vert, frag, "parse probe");
-
-            Assert.Equal(new uint[] { 0, 1 }, Semantics(pair.VertexSource, "SPIRV_Cross_Input"));
-            Assert.Equal(new uint[] { 0 }, Semantics(pair.VertexSource, "SPIRV_Cross_Output"));
-            Assert.Equal(new uint[] { 0 }, Semantics(pair.FragmentSource, "SPIRV_Cross_Input"));
+            Assert.Equal(new uint[] { 0, 1 }, Semantics(program.Vertex.Hlsl, "VertexInput"));
+            Assert.Equal(new uint[] { 0 }, Semantics(program.Vertex.Hlsl, "Varyings"));
+            Assert.Equal(new uint[] { 0 }, Semantics(program.Fragment.Hlsl, "Varyings"));
         }
 
-        // ---- helpers -------------------------------------------------------------------------------------
-
-        // The TEXCOORD indices declared inside one of SPIRV-Cross's generated stage-interface structs, sorted.
-        // A text read of the EMITTED HLSL rather than a reflection of the compiled DXBC, deliberately: the
-        // reflection is Windows-only and the shipped checks use it, while this runs everywhere and is what keeps
-        // the three workarounds asserted in the fast loop. The struct body is taken up to its closing brace so a
-        // later struct's members cannot leak in.
         internal static uint[] Semantics(string hlsl, string structName)
         {
             int start = hlsl.IndexOf("struct " + structName, StringComparison.Ordinal);
@@ -278,16 +195,6 @@ void main() { oColor = vec4(vUv, 0, 1); }";
                 .Select(m => uint.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture))
                 .OrderBy(i => i)
                 .ToArray();
-        }
-
-        static void AssertContiguousFromZero(uint[] indices, string what, string why)
-        {
-            var want = Enumerable.Range(0, indices.Length).Select(i => (uint)i).ToArray();
-            Assert.True(indices.SequenceEqual(want),
-                $"{what} are not contiguous from 0: found "
-                + $"[{string.Join(", ", indices.Select(i => "TEXCOORD" + i.ToString(CultureInfo.InvariantCulture)))}], "
-                + $"expected [{string.Join(", ", want.Select(i => "TEXCOORD" + i.ToString(CultureInfo.InvariantCulture)))}]. "
-                + why);
         }
     }
 }

@@ -620,27 +620,12 @@ jobs:
     with:
       pr-stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
 
-  nav-pr:
-    name: Navigation
-    needs: [scope, native-build]
-    if: >-
-      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.pr-nav == 'true' &&
-      (needs.scope.outputs.native == 'false' || needs.native-build.result == 'success')
-    uses: ./.github/workflows/tooling-validation.yml
-    permissions:
-      contents: read
-      actions: read
-    with:
-      suite: nav
-      ref: ${{ github.sha }}
-      trusted-ref: ${{ github.sha }}
-      pr-route: nav
-      pr-stage-source: ${{ needs.scope.outputs.native == 'true' && 'current' || 'retained' }}
-
   tooling-pr:
     name: Tooling validation
-    needs: scope
-    if: needs.scope.outputs.pr-tooling == 'true'
+    needs: [scope, native-build]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' &&
+      (needs.scope.outputs.pr-nav == 'true' || needs.scope.outputs.pr-tooling == 'true')
     uses: ./.github/workflows/tooling-validation.yml
     permissions:
       contents: read
@@ -649,7 +634,10 @@ jobs:
       suite: renderer
       ref: ${{ github.sha }}
       trusted-ref: ${{ github.sha }}
-      pr-route: other
+      product-pr: true
+      pr-stage-source: >-
+        ${{ needs.scope.outputs.native == 'false' && 'retained' ||
+            needs.native-build.result == 'success' && 'current' || 'unavailable' }}
 
   native-pack:
     name: 'Package: native'
@@ -1159,8 +1147,10 @@ jobs:
 
   ci-passed:
     name: CI passed
-    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64]
-    if: always() && github.event.action != 'unlabeled'
+    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, gpu-pr, terrain-pr, tooling-pr]
+    if: >-
+      always() && (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' ||
+      github.event.label.name == 'ci/gpu-by-dispatch')
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
@@ -1183,11 +1173,19 @@ jobs:
         with:
           needs: ${{ toJSON(needs) }}
           allow-skipped: >-
-            ${{ needs.scope.result == 'success' && format('{0} {1} {2} {3}',
-                needs.scope.outputs.reuse == 'true' && 'linux' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false') && 'water-arm64' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build native-lint native-pack native-smoke native-smoke-unsupported' || '',
-                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64' || '') || '' }}
-          full: ${{ needs.scope.result == 'success' && needs.scope.outputs.reuse == 'true' && 'false' || needs.scope.outputs.full }}
+            ${{ needs.scope.result == 'success' && format('{0} {1} {2} {3} {4} {5} {6} {7}',
+                (needs.scope.outputs.reuse == 'true' || github.event.action == 'unlabeled') && 'linux' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.water == 'false' || github.event.action == 'unlabeled') && 'water-arm64' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false') && 'native-build' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.native == 'false' || github.event.action == 'unlabeled') && 'native-lint native-pack native-smoke native-smoke-unsupported' || '',
+                (needs.scope.outputs.reuse == 'true' || needs.scope.outputs.candidate == 'false') && 'native-gpu-linux-x64' || '',
+                (github.event_name == 'pull_request' && needs.scope.outputs.pr-gpu != 'true') && 'gpu-pr' || '',
+                (github.event_name == 'pull_request' && needs.scope.outputs.pr-terrain != 'true') && 'terrain-pr' || '',
+                (github.event_name == 'pull_request' && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '') || '' }}
+          # Standalone events instantiate only the skipped PR call wrappers.
+          allow-skipped-always: >-
+            ${{ github.event_name != 'pull_request' && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' || '[]' }}
+          # A full engine scope on a PR still has path-selected suites and PR-specific tiers.
+          full: ${{ (github.event_name == 'pull_request' || needs.scope.outputs.reuse == 'true') && 'false' || needs.scope.outputs.full }}
           segments: ${{ needs.scope.outputs.segments }}
           scope-reason: ${{ needs.scope.outputs.reason }}

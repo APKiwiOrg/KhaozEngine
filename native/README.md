@@ -849,7 +849,7 @@ package, with two uninterrupted runs and one restore in each worker mode.
 Cumulative distribution packs use the same complete four-RID stage. Set `KHAOZ_NATIVE_STAGE`
 to select an explicit stage. Otherwise `scripts/pack-local-feed.sh` looks under
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/` and populates
-a cache miss from matching artifacts in a Product CI attempt with a successful `CI passed` job.
+a cache miss from matching artifacts on a successful Product CI run.
 A pull request run counts only
 when its head repository is this repository, because a fork's pull request runs the fork's workflow
 and its logged checkout and uploads cannot be trusted. If the stage is unavailable,

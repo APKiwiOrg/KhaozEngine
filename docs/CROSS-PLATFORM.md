@@ -548,7 +548,7 @@ its Jolt canary, including the producer attempt and upload digest. Standalone pa
 hosted resolution and provider comparison receipts.
 
 The Sunday 18:00 UTC schedule still runs all backends in full, including both Vulkan validation
-tiers. The PR matrix reports its own results outside the Product CI aggregate.
+tiers. Product CI includes the selected PR matrix in its aggregate verdict.
 
 ### Metal provider comparison
 

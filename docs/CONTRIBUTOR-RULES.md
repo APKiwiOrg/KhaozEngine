@@ -426,8 +426,8 @@ on the exact tree. A manual Product CI run forces full validation.
 
 The hosted [native correctness workflows](CROSS-PLATFORM.md#other-native-correctness-workflows)
 use the same dependency scope on pull requests and main pushes. Scope explains a skip before
-the test jobs get runners. Staggered Sunday runs check all native cases. Product CI reports the
-only `CI passed` check and does not wait for native correctness.
+the test jobs get runners. Staggered Sunday runs check all native cases. Product CI includes the
+selected PR GPU, terrain and tooling jobs in its `CI passed` verdict.
 
 The release workflow `ci` retains its manual and tag paths. A manual run restores, builds, tests
 and packs, executes the three SQL Server jobs and never publishes. A tag push reuses the hosted
@@ -513,7 +513,7 @@ admit the bundled glibc files only on glibc hosts.
 The local-feed wrapper validates an explicit `KHAOZ_NATIVE_STAGE`. When unset, it looks in
 `${XDG_CACHE_HOME:-$HOME/.cache}/khaozengine/native-stage/<native-inputs-id>/`, keyed by the Git
 tree ID of `native/`. On a cache miss it uses `gh` to download and validate artifacts from the
-newest Product CI attempt with a passing `CI passed` job and matching inventory, then caches the verified stage.
+newest successful Product CI run with matching inventory, then caches the verified stage.
 A pull request artifact is eligible only if its head is reachable from the packing commit or a
 fetched ref from the canonical origin.
 `--dry-run` resolves and reports the stage and feed. If the stage is unavailable, dispatch

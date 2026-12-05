@@ -143,17 +143,17 @@ last passing ancestor. For GPU, only a passing push or schedule can be the compa
 since a dispatch can test a narrower scope. The Scope summary explains a skip before the test
 jobs get runners. Weekly full and manual paths run independently of Product CI.
 
-On pull requests targeting main, Product CI calls the scoped GPU, terrain and navigation workflows
-after resolving the native stages. The calls run after Scope and any required native build.
-The other tooling suites use a separate call after Scope. Pull requests targeting other branches
-omit these jobs. The primary matrices and test filters are the same as on the previous standalone
-pull request paths. GPU, terrain, navigation and the other tooling results contribute to the
-workflow conclusion independently of the `CI passed` aggregate.
+On pull requests targeting main, Product CI calls the scoped GPU, terrain and tooling workflows
+after Scope and any required native build. One tooling call selects navigation and the other
+suites from the same diff. Navigation consumes the physics stage. The other suites can still
+validate if the stage build fails. Pull requests targeting other branches omit these jobs.
+The primary matrices and test filters match the standalone pull request paths they replaced.
+Every selected lane contributes to `CI passed`.
 
 Scope resolves the Linux x64, macOS ARM64 and Windows x64 parts needed by the calls. If the run
 builds the native matrix, the calls consume its RID artifacts. Otherwise they use qualified retained
 parts for the same native tree, and a missing part selects the full native matrix. A hosted producer
-qualifies only when `CI passed` succeeded in the selected attempt. Each moved lane verifies the
+requires a successful Product CI run. Each moved lane verifies the
 producer upload and records its existing Jolt canary's loaded image path, RID, hash and ABI.
 
 ## Decision 5: product and release validation
@@ -201,8 +201,10 @@ stages. A full Product CI dispatch can produce fresh artifacts. Native build run
 driver rosters and sanitizer tests. The additional candidate build roots are included when Product
 CI requests its candidate gate. The foliage workflow builds the roots selected for foliage.
 
-The last job, `CI passed`, covers Scope, Linux, ARM64 water and the native jobs and writes the run
-summary. A passing full run records its tested tree. A main push or nightly can reuse a trusted, unexpired full pass for
+The last job, `CI passed`, waits on every job and writes the run summary. Pull requests use the
+scoped verdict because even a full engine build can hold or omit PR suites and validation tiers.
+On standalone events the PR call wrappers instantiate no test jobs. A passing full standalone
+run records its tested tree. A main push or nightly can reuse a trusted, unexpired full pass for
 the same tree. A recent conflicting full failure or inconclusive lookup blocks reuse. A reuse or
 partial run creates no new full-pass marker. Manual Product CI dispatch always runs the full suite.
 
@@ -319,8 +321,8 @@ labelled.
 
 Removing a skip label lets the lanes it guards run against the current PR diff, subject to normal
 scope and any remaining skip label. Adding a label starts no run. Removing an unrelated label
-starts no jobs. Label removals use separate concurrency groups and run only the released lanes
-and their prerequisites.
+starts no jobs. Label removals use separate concurrency groups. The released lanes and their
+prerequisites run and receive a scoped `CI passed` verdict.
 
 ## As implemented
 

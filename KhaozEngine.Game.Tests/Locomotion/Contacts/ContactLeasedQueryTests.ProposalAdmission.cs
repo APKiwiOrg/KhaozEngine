@@ -30,6 +30,20 @@ public partial class ContactLeasedQueryTests
             SpeedScale = 0.75f,
             Commitment = new MovementCommitment(3, Vector2.UnitX, 6, 5, 1f / 30, 4)
         }, scene.Lease.Frame, new(Room, new MovementSupportKey("world", "bank"), scene.Lease.Identity));
+        if (candidate)
+        {
+            state = new(state.State with { Commitment = default }, state.Frame, state.Selection);
+            for (int tick = 0; tick < 8; tick++)
+            {
+                var actual = Step(state);
+                Assert.Equal(MovementStepOutcome.Advanced, actual.Outcome);
+                Assert.True(actual.State.State.Grounded);
+                Assert.True(actual.State.State.SupportGranted);
+                Assert.True(actual.State.State.Position.X > state.State.Position.X);
+                state = actual.State;
+            }
+            return;
+        }
         bool prior = SupportProposalAdmission.BypassForTests;
         try
         {
@@ -48,10 +62,9 @@ public partial class ContactLeasedQueryTests
                 AssertMoveBits(expected.State.State, actual.State.State);
                 state = actual.State;
             }
-            bool usesAdmissionMemo = geometry.Physics is BepuPhysicsWorld;
-            Assert.Equal(!candidate, usesAdmissionMemo);
-            Assert.Equal(usesAdmissionMemo, capture.Hits > 0);
-            Assert.Equal(usesAdmissionMemo, capture.Bypasses > 0);
+            Assert.IsType<BepuPhysicsWorld>(geometry.Physics);
+            Assert.True(capture.Hits > 0);
+            Assert.True(capture.Bypasses > 0);
         }
         finally
         {

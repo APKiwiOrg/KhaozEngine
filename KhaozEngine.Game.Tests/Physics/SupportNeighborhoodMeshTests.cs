@@ -209,25 +209,13 @@ public class SupportNeighborhoodMeshTests
     [Fact]
     public void DegenerateTriangleIsNotAMember()
     {
-        // A level floor triangle (0) and a zero-area triangle (1) whose three collinear points lie on the floor right
-        // under the probe. The probe rests on the floor, so the zero-area triangle is in reach but has no surface.
         using var scene = new Scene();
         Vector3[] triangles = [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
             new(-0.5f, 0, -0.8f), new(-0.5f, 0, -0.2f), new(-0.5f, 0, -0.5f)];
-        if (scene.World is JoltPhysicsWorld)
-        {
-            var refusal = Assert.Throws<PhysicsWorldException>(() => AddMesh(scene, triangles));
-            Assert.Equal(PhysicsWorldFailureReason.MeshCookingTriangleLoss, refusal.Reason);
-            Assert.False(scene.World.Raycast(new(-0.5f, 1, -0.5f), -Vector3.UnitY, 2, out _));
-            return;
-        }
-        StaticHandle mesh = AddMesh(scene, triangles);
-        Query query = scene.Query(scene.World, Lowest(-0.5, FootProbe.Radius, -0.5), probe: FootProbe);
-
-        Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
-        SupportElement floor = Assert.Single(query.Elements);
-        Assert.Equal(mesh, floor.Static);
-        Assert.Equal(0, floor.ElementId);
+        var pose = Lowest(-0.5, FootProbe.Radius, -0.5);
+        using (var control = new Scene())
+            AssertOnlyAuthoredFloor(control, AddMesh(control, triangles[..3]), pose);
+        AssertOnlyAuthoredFloor(scene, AddMesh(scene, triangles), pose);
     }
 
     [Theory]
@@ -235,24 +223,47 @@ public class SupportNeighborhoodMeshTests
     [InlineData(1e-6f)]
     public void FarSliverDoesNotRefuse(float width)
     {
-        // A level floor triangle (0) under the probe, and a triangle (1) along the line x + z = 0.3 sqrt 2 at the
-        // height of the probe's sphere centre, 0.3 from the axis. Its bounds overlap the probe's, so it is read. Width
-        // 0 makes it collinear, a positive width a sliver toward the axis. Either way it is 0.1 beyond the 0.2 probe.
-        float span = (float)(0.3 * Math.Sqrt(2));
-        float y = FootProbe.Radius;
         using var scene = new Scene();
+        var triangles = FarSliverTriangles(width);
+        var pose = Lowest(0, FootProbe.Radius, 0);
+        if (width == 0)
+        {
+            using var control = new Scene();
+            AssertOnlyAuthoredFloor(control, AddMesh(control, triangles[..3]), pose);
+        }
+        AssertOnlyAuthoredFloor(scene, AddMesh(scene, triangles), pose);
+    }
+
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void PositiveAreaLossCannotPublishAPartialMesh(bool candidate)
+    {
+        // Adjacent authored X values at 0.5 collapse to the same 21-bit mesh coordinate across the floor's 2 m span.
         Vector3[] triangles = [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
-            new(span, y, 0), new(0, y, span), new(span / 2 - width, y, span / 2 - width)];
-        if (scene.World is JoltPhysicsWorld && width == 0)
+            new(0.5f, FootProbe.Radius, 0.5f), new(MathF.BitIncrement(0.5f), FootProbe.Radius, 0.5f),
+            new(0.5f, FootProbe.Radius, 0.75f)];
+        Assert.True(Vector3.Cross(triangles[4] - triangles[3], triangles[5] - triangles[3]).LengthSquared() > 0);
+        using var scene = new Scene(PhysicsBackendWorlds.Create(candidate, Vector3.Zero));
+        if (candidate)
         {
             var refusal = Assert.Throws<PhysicsWorldException>(() => AddMesh(scene, triangles));
             Assert.Equal(PhysicsWorldFailureReason.MeshCookingTriangleLoss, refusal.Reason);
             Assert.False(scene.World.Raycast(new(-0.5f, 1, -0.5f), -Vector3.UnitY, 2, out _));
-            return;
         }
-        StaticHandle mesh = AddMesh(scene, triangles);
-        Query query = scene.Query(scene.World, Lowest(0, FootProbe.Radius, 0), probe: FootProbe);
+        else AssertOnlyAuthoredFloor(scene, AddMesh(scene, triangles), Lowest(0, FootProbe.Radius, 0));
+    }
 
+    static Vector3[] FarSliverTriangles(float width)
+    {
+        float span = (float)(0.3 * Math.Sqrt(2));
+        float y = FootProbe.Radius;
+        return [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
+            new(span, y, 0), new(0, y, span), new(span / 2 - width, y, span / 2 - width)];
+    }
+
+    static void AssertOnlyAuthoredFloor(Scene scene, StaticHandle mesh, Pose pose)
+    {
+        Query query = scene.Query(scene.World, pose, probe: FootProbe);
         Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
         SupportElement floor = Assert.Single(query.Elements);
         Assert.Equal(mesh, floor.Static);

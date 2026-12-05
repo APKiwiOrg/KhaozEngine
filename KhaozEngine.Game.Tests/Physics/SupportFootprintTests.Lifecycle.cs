@@ -63,8 +63,12 @@ public partial class SupportFootprintTests
         view.Dispose();
         using var next = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         if (world is JoltPhysicsWorld)
+        {
             PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
                 () => capability.AssertFootprintCurrent(result, next));
+            var currentMetadata = SupportFootprintResult.Completed(view, next, 0, 0, default, default);
+            Assert.Throws<ObjectDisposedException>(() => capability.AssertFootprintCurrent(currentMetadata, next));
+        }
         else
             Assert.Throws<ObjectDisposedException>(() => capability.AssertFootprintCurrent(result, next));
         var foreign = new ForeignFootprintLease();

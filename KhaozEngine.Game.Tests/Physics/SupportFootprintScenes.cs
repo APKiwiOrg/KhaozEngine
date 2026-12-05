@@ -32,7 +32,7 @@ internal sealed partial class SupportFootprintScene(bool candidate = PhysicsBack
         return handle;
     }
 
-    readonly Dictionary<StaticHandle, IReadOnlyList<SupportFootprintCurvedProofOracle.InstalledPart>> authoredCurves = [];
+    readonly Dictionary<StaticHandle, IReadOnlyList<SupportFootprintCurvedProofOracle.InstalledPart>> installedCurves = [];
 
     internal StaticHandle InstallCurvedFixture(PhysicsShape shape, Pose pose)
     {
@@ -47,14 +47,14 @@ internal sealed partial class SupportFootprintScene(bool candidate = PhysicsBack
         StaticHandle owner = Install(shape, pose);
         var owned = parts.Select(part => part with { Tangent = part.Tangent with { Static = owner } }).ToArray();
         Assert.Equal(SupportFootprintCurvedProofOracle.Installed(World, owner), owned);
-        authoredCurves.Add(owner, owned);
+        installedCurves.Add(owner, owned);
         Curves.RemoveAll(part => part.Static == owner);
         Curves.AddRange(owned.Select(part => part.Tangent));
         return owner;
     }
 
     internal IReadOnlyList<SupportFootprintCurvedProofOracle.InstalledPart> CurvedParts(StaticHandle owner) =>
-        authoredCurves[owner];
+        installedCurves[owner];
 
     internal IPhysicsQueryLease AcquireQueryReadLease() => ((IPhysicsQueryLeaseSource)Physics).AcquireQueryReadLease();
 

@@ -20,11 +20,26 @@ public sealed class ConcurrentQueryParityTests
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         StaticHandle hull = Install(world);
         using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([hull]);
-        Func<IPhysicsWorld, IPhysicsQueryLease, string>[] queries = Queries();
+        AssertConcurrentResults(world, index => index % 2 == 0 ? world : view);
+    }
 
+    [Fact]
+    public void SelectedViewReadersReproduceSerialProofsUnderTheirOwnLeases()
+    {
+        using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        StaticHandle hull = Install(world);
+        using IPhysicsWorldQueryView view = world.CreateQueryViewExcludingStatics([hull]);
+        Assert.False(view.Raycast(new(-5f, 1f, 0f), -Vector3.UnitX, 8f, out _));
+        AssertConcurrentResults(view, _ => view);
+    }
+
+    static void AssertConcurrentResults(IPhysicsWorld leaseIssuer, Func<int, IPhysicsWorld> receiver)
+    {
+        var queries = Queries();
+        var source = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(leaseIssuer);
         string[] serial;
-        using (IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
-            serial = queries.Select((query, index) => query(index % 2 == 0 ? world : view, lease)).ToArray();
+        using (IPhysicsQueryLease lease = source.AcquireQueryReadLease())
+            serial = queries.Select((query, index) => query(receiver(index), lease)).ToArray();
         Assert.Contains(serial, s => s.Contains("Mesh contacts True", StringComparison.Ordinal));
 
         var results = new string[Readers][];
@@ -35,14 +50,13 @@ public sealed class ConcurrentQueryParityTests
             int slot = reader;
             threads[slot] = BoundedThread.Start(() =>
             {
-                var source = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world);
                 using IPhysicsQueryLease lease = source.AcquireQueryReadLease();
                 var answers = new string[queries.Length];
                 for (int i = 0; i < queries.Length; i++)
                 {
                     // Every reader holds its lease and starts each query together with the others.
                     BoundedThread.Arrive(barrier);
-                    answers[i] = queries[i](i % 2 == 0 ? world : view, lease);
+                    answers[i] = queries[i](receiver(i), lease);
                 }
                 results[slot] = answers;
             });
@@ -116,6 +130,9 @@ public sealed class ConcurrentQueryParityTests
         SupportFootprintResult result = Assert.IsAssignableFrom<IPhysicsSupportFootprint>(world)
             .QuerySupportFootprint(lease, SupportFootprintTests.Request(x, z), members, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+        Assert.Same(world, result.QueryWorld);
+        Assert.Same(lease, result.Lease);
+        Assert.True(result.Members > 0);
         return $"Footprint {result.Status} {result.Members} {result.Witnesses} {result.AxisVerdict} {result.FootVerdict} " +
             string.Join(";", members.Take(result.Members)) + " " +
             string.Join(",", joins.Take(result.Members * result.JoinWordsPerRow));
@@ -128,6 +145,8 @@ public sealed class ConcurrentQueryParityTests
         SupportNeighborhoodResult result = Assert.IsAssignableFrom<IPhysicsSupportNeighborhood>(world)
             .QuerySupportNeighborhood(lease, Capsule, Pose.At(position), 0.01f, elements, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+        Assert.Same(world, result.QueryWorld);
+        Assert.Same(lease, result.Lease);
         return $"Neighborhood {result.Status} {result.Elements} " + string.Join(";", elements.Take(result.Elements)) +
             " " + string.Join(",", joins.Take(result.Elements * result.JoinWordsPerRow));
     }

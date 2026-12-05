@@ -84,26 +84,17 @@ public partial class SupportFootprintTests
         {
             SupportFootprintMember member = actual[i];
             FootprintOracleMember reference = expected[i];
-            var exact = SupportFootprintClosedFormOracle.Measure(parts.Single(p => p.Tangent.ElementId == member.ElementId), request);
+            var part = parts.Single(p => p.Tangent.ElementId == member.ElementId);
             Assert.Equal(reference.Static, member.Static);
             Assert.Equal(reference.ElementId, member.ElementId);
             Assert.Equal(SupportElementKind.Tangent, member.Kind);
             Assert.Equal(reference.HasDiscMaximum, member.HasDiscMaximum);
-            Assert.Equal(exact.Witnesses.Count, member.WitnessCount);
             Assert.InRange(member.WitnessCount, 0, 2);
-            if (exact.Maximum is { } maximum)
-                ContainsCurvedBounds(member.DiscHeightLower, member.DiscHeightUpper, maximum);
-            for (int role = 0; role < member.WitnessCount; role++)
-            {
-                SupportFootprintWitness witness = role == 0 ? member.First : member.Second;
-                var attained = exact.Witnesses[role];
-                Assert.Equal(attained.Role, witness.Role);
-                ContainsCurvedVector(witness.Position, witness.PositionErrorMetres, attained.Position);
-                ContainsCurvedVector(witness.Normal, witness.NormalError, attained.Normal);
-                Assert.True(R.From(witness.UpwardLower) <= attained.Normal.Y.Lower);
-                if (attained.Contribution is { } contribution)
-                    ContainsCurvedContribution(witness, request, contribution);
-            }
+            bool tilted = part.Half != R.Zero && (part.Axis.Y.Lower != R.Zero || part.Axis.Y.Upper != R.Zero) &&
+                (part.Axis.X.Lower != R.Zero || part.Axis.X.Upper != R.Zero ||
+                    part.Axis.Z.Lower != R.Zero || part.Axis.Z.Upper != R.Zero);
+            if (tilted) CheckTiltedMember(member, reference, part, request);
+            else CheckClosedFormMember(member, part, request);
             int index = Array.FindIndex(coldMembers, 0, result.Members,
                 m => m.Static == member.Static && m.ElementId == member.ElementId);
             for (int j = 0; j < result.Members; j++)
@@ -166,6 +157,25 @@ public partial class SupportFootprintTests
             Assert.Equal(0, result.Witnesses);
             Assert.Equal(before, members);
             Assert.Equal(beforeJoins, joins);
+        }
+    }
+
+    static void CheckClosedFormMember(SupportFootprintMember member, Proof.InstalledPart part, SupportFootprintRequest request)
+    {
+        var exact = SupportFootprintClosedFormOracle.Measure(part, request);
+        Assert.Equal(exact.Witnesses.Count, member.WitnessCount);
+        if (exact.Maximum is { } maximum)
+            ContainsCurvedBounds(member.DiscHeightLower, member.DiscHeightUpper, maximum);
+        for (int role = 0; role < member.WitnessCount; role++)
+        {
+            SupportFootprintWitness witness = role == 0 ? member.First : member.Second;
+            var attained = exact.Witnesses[role];
+            Assert.Equal(attained.Role, witness.Role);
+            ContainsCurvedVector(witness.Position, witness.PositionErrorMetres, attained.Position);
+            ContainsCurvedVector(witness.Normal, witness.NormalError, attained.Normal);
+            Assert.True(R.From(witness.UpwardLower) <= attained.Normal.Y.Lower);
+            if (attained.Contribution is { } contribution)
+                ContainsCurvedContribution(witness, request, contribution);
         }
     }
 

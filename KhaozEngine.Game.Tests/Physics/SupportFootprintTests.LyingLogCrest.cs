@@ -24,15 +24,15 @@ public partial class SupportFootprintTests
                     yield return [capsule, radius, aboutX];
     }
 
-    public static IEnumerable<object[]> LyingLogCrestBackendRows() => PhysicsBackendWorlds.WithBackends(LyingLogCrestRows());
+    public static IEnumerable<object[]> LyingLogCrestBackendRows() => LyingLogRepresentations(LyingLogCrestRows());
 
     [Theory, MemberData(nameof(LyingLogCrestBackendRows)), Trait("Category", "PhysicsParity")]
-    public void LyingLogCrestRegionSupportsWithInstalledPoseOracle(bool capsule, float radius, bool aboutX, bool candidate)
+    public void LyingLogCrestRegionSupportsWithInstalledPoseOracle(bool capsule, float radius, bool aboutX, bool candidate, bool horizontal)
     {
         using var scene = new SupportFootprintScene(candidate);
         scene.Install(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, -0.1f, 0)));
         StaticHandle owner = InstallLyingLog(scene, capsule, radius,
-            ContactFollowupScenes.LogRotation(aboutX, candidate));
+            ContactFollowupScenes.LogRotation(aboutX, horizontal));
         using var lease = scene.AcquireQueryReadLease();
         var failures = new List<string>();
         for (int step = -12; step <= 12; step++)

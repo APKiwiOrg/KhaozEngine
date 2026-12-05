@@ -21,16 +21,16 @@ internal sealed partial class SupportFootprintScene
 
     void CaptureAuthored(JoltPhysicsWorld world, StaticHandle owner, PhysicsShape shape, Pose pose)
     {
-        var curved = SupportFootprintCurvedProofOracle.AuthoredJoltParts(shape, pose, owner);
-        if (curved.Count > 0)
+        var roster = JoltCurvedInstallationOracle.Flatten(shape);
+        var curvedLeaves = Enumerable.Range(0, roster.Count)
+            .Where(leaf => JoltCurvedInstallationOracle.IsCurved(roster[leaf].Shape)).ToHashSet();
+        if (curvedLeaves.Count > 0)
         {
-            authoredCurves.Add(owner, curved);
+            var curved = SupportFootprintCurvedProofOracle.RepresentedJoltParts(roster, pose, owner);
+            installedCurves.Add(owner, curved);
             Curves.AddRange(curved.Select(part => part.Tangent));
         }
-        var curvedLeaves = curved.Select(part => part.Tangent.ElementId / SupportNeighborhoodOracle.TangentLeafStride)
-            .ToHashSet();
-        int leaves = shape is CompoundShape compound ? compound.Children.Length : 1;
-        if (curvedLeaves.Count == leaves) return;
+        if (curvedLeaves.Count == roster.Count) return;
 
         foreach (var face in JoltFootprintOracle.CapturePolyhedra(world, owner, curvedLeaves))
         {
@@ -48,7 +48,7 @@ internal sealed partial class SupportFootprintScene
         CapturedFaces.RemoveAll(f => f.Face.Static == owner);
         if (Physics is JoltPhysicsWorld jolt)
         {
-            if (authoredCurves.ContainsKey(owner))
+            if (installedCurves.ContainsKey(owner))
                 throw new NotSupportedException("Curved fixtures require authored geometry to recapture their oracle.");
             foreach (var face in JoltFootprintOracle.CapturePolyhedra(jolt, owner, excludedLeaves: null))
             {

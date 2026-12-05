@@ -28,6 +28,9 @@ public partial class SupportFootprintTests
         using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease())
             cold = Capability(world).QuerySupportFootprint(lease, Request(), members, joins);
         var saved = members.Take(cold.Members).ToArray();
+        var revisions = Assert.IsAssignableFrom<IPhysicsStaticGeometrySource>(world);
+        long staticRevision = revisions.StaticGeometryGeneration;
+        Vector3 origin = world.Origin;
         switch (mutation)
         {
             case "step": world.Step(1f / 30); break;
@@ -46,13 +49,15 @@ public partial class SupportFootprintTests
         {
             using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
             bool noOp = mutation is "unchanged rebase" or "missing static removal";
-            if (world is BepuPhysicsWorld || !noOp) Assert.True(lease.GeometryGeneration > cold.GeometryGeneration);
-            else Assert.Equal(cold.GeometryGeneration, lease.GeometryGeneration);
+            if (!noOp) Assert.True(lease.GeometryGeneration > cold.GeometryGeneration);
+            Assert.Equal(staticRevision, revisions.StaticGeometryGeneration);
+            Assert.Equal(origin, lease.Origin);
             PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
                 () => Capability(world).AssertFootprintCurrent(cold, lease));
             var next = Capability(world).QuerySupportFootprint(lease, Request(), members, joins);
             Assert.Equal(CapsuleFeatureStatus.Complete, next.Status);
             Assert.Equal(saved, members.Take(next.Members));
+            Capability(world).AssertFootprintCurrent(next, lease);
             Assert.Equal(0, validations);
         }
         finally { ContactAllocationDiagnostics.SetObserver(null); }

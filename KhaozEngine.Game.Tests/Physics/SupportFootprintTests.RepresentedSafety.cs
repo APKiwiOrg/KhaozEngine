@@ -18,19 +18,19 @@ public partial class SupportFootprintTests
         scene.Install(new BoxShape(new(0.5f, 0.125f, 0.25f)), new(new(0, 0.125f, 0), yaw));
         scene.Install(new BoxShape(new(2, 0.125f, 2)), Pose.At(new(0, -0.625f, 0)));
         var query = new FootSupportQuery(new(-0.15f, 0), 0.25f, 0.15f, 0.4f, 0.4f, 0.66913056f);
-        using (var clear = scene.World.AcquireQueryReadLease())
-            Assert.Equal(SupportStatus.Walkable, FootSupport.Find(null, scene.World, clear, query).Status);
+        using (var clear = scene.AcquireQueryReadLease())
+            Assert.Equal(SupportStatus.Walkable, FootSupport.Find(null, scene.Physics, clear, query).Status);
         // The roof's top is above the raised proposal start. Its raw InvalidStart must prevent lower support.
         StaticHandle roof = scene.Install(new BoxShape(new(0.5f, 0.125f, 0.5f)), Pose.At(new(0, 0.75f, 0)));
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        var result = Capability(scene.World).QuerySupportFootprint(lease, FootSupport.DescribeFootprint(query), members, joins);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, FootSupport.DescribeFootprint(query), members, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         Assert.Equal(SupportProposalStatus.InvalidStart, result.AxisVerdict.Status);
         Assert.Equal(SupportProposalStatus.InvalidStart, result.FootVerdict.Status);
         SupportSample roofSample = SupportFootprintEquivalence.AssertMatchesReference(() =>
-            FootSupport.Find(null, scene.World, lease, query));
+            FootSupport.Find(null, scene.Physics, lease, query));
         Assert.Equal(SupportStatus.Refused, roofSample.Status);
         Assert.NotEqual(roof, roofSample.Static);
     }

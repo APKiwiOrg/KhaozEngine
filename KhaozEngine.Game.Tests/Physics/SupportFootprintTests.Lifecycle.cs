@@ -3,6 +3,7 @@ using System.Linq;
 using System.Numerics;
 using System.Threading;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -30,7 +31,8 @@ public partial class SupportFootprintTests
         using var selected = world.CreateQueryViewExcludingStatics([replacement]);
         using var next = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
         Assert.True(next.GeometryGeneration > first.GeometryGeneration);
-        Assert.Throws<InvalidOperationException>(() => capability.AssertFootprintCurrent(first, next));
+        PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
+            () => capability.AssertFootprintCurrent(first, next));
         var second = capability.QuerySupportFootprint(next, Request(), members, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, second.Status);
         Assert.Equal(1, second.Members);
@@ -60,9 +62,17 @@ public partial class SupportFootprintTests
         lease.Dispose();
         view.Dispose();
         using var next = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
-        Assert.Throws<ObjectDisposedException>(() => capability.AssertFootprintCurrent(result, next));
+        if (world is JoltPhysicsWorld)
+            PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
+                () => capability.AssertFootprintCurrent(result, next));
+        else
+            Assert.Throws<ObjectDisposedException>(() => capability.AssertFootprintCurrent(result, next));
         var foreign = new ForeignFootprintLease();
-        Assert.Throws<ArgumentException>(() => capability.AssertFootprintCurrent(result, foreign));
+        if (world is JoltPhysicsWorld)
+            PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
+                () => capability.AssertFootprintCurrent(result, foreign));
+        else
+            Assert.Throws<ArgumentException>(() => capability.AssertFootprintCurrent(result, foreign));
         Assert.Equal(0, foreign.Callbacks);
     }
 
@@ -72,10 +82,10 @@ public partial class SupportFootprintTests
         using var scene = new SupportFootprintScene();
         var floor = scene.Install(new BoxShape(new(2, 1, 2)), Pose.At(new(0, -1, 0)));
         var roof = scene.Install(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, 1.2f, 0)));
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        var result = Capability(scene.World).QuerySupportFootprint(lease, Request(), members, joins);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, Request(), members, joins);
         CheckQueryOracle(scene, Request(), result, members, joins);
         Assert.All(members.Take(result.Members), member => Assert.Equal(floor, member.Static));
         Assert.DoesNotContain(members.Take(result.Members), member => member.Static == roof);

@@ -1,5 +1,6 @@
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -21,7 +22,11 @@ public class StaticGeometryGenerationTests
         world.RemoveStatic(previouslyRemoved ? handle : new StaticHandle(-1));
 
         Assert.Equal(installed, ((IPhysicsStaticGeometrySource)world).StaticGeometryGeneration);
-        using (var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease()) Assert.True(lease.GeometryGeneration > read);
+        using var next = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
+        if (world is BepuPhysicsWorld) Assert.True(next.GeometryGeneration > read);
+        else Assert.Equal(read, next.GeometryGeneration);
+        next.AssertCurrent();
+        Assert.Equal(!previouslyRemoved, world.Raycast(new(0, 2, 0), -Vector3.UnitY, 4, out _));
     }
 
     [Fact]

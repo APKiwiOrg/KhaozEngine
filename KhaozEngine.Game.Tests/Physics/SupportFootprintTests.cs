@@ -321,13 +321,13 @@ public partial class SupportFootprintTests
     public void ResultFactoriesKeepCountsVerdictsAndTheOriginalLiveInterval()
     {
         using var scene = new SupportFootprintScene();
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
         var contact = new SupportProposalVerdict(SupportProposalStatus.Contact, 0.1, 0.100001);
-        SupportFootprintResult result = SupportFootprintResult.Completed(scene.World, lease, 256, 512, contact, default);
+        SupportFootprintResult result = SupportFootprintResult.Completed(scene.Physics, lease, 256, 512, contact, default);
         Assert.Equal(256, result.Members);
         Assert.Equal(512, result.Witnesses);
         Assert.Equal(4, result.JoinWordsPerRow);
-        Assert.Same(scene.World, result.QueryWorld);
+        Assert.Same(scene.Physics, result.QueryWorld);
         Assert.Same(lease.SourceWorld, result.SourceWorld);
         Assert.Same(lease, result.Lease);
         Assert.Equal(lease.GeometryGeneration, result.GeometryGeneration);
@@ -340,14 +340,14 @@ public partial class SupportFootprintTests
         Assert.Equal(0, refusal.Witnesses);
         Assert.Null(refusal.Lease);
         Assert.Equal(CapsuleFeatureStatus.Unresolved, default(SupportFootprintResult).Status);
-        Assert.Throws<ArgumentOutOfRangeException>(() => SupportFootprintResult.Completed(scene.World, lease, 257, 0, default, default));
-        Assert.Throws<ArgumentOutOfRangeException>(() => SupportFootprintResult.Completed(scene.World, lease, 1, 3, default, default));
+        Assert.Throws<ArgumentOutOfRangeException>(() => SupportFootprintResult.Completed(scene.Physics, lease, 257, 0, default, default));
+        Assert.Throws<ArgumentOutOfRangeException>(() => SupportFootprintResult.Completed(scene.Physics, lease, 1, 3, default, default));
         Assert.Throws<ArgumentOutOfRangeException>(() => SupportFootprintResult.Refused(CapsuleFeatureStatus.Complete));
         Assert.Throws<ArgumentOutOfRangeException>(() => SupportFootprintResult.Refused(CapsuleFeatureStatus.Unsupported, 1));
-        Assert.Throws<ArgumentException>(() => SupportFootprintResult.Completed(scene.World, lease, 0, 0,
+        Assert.Throws<ArgumentException>(() => SupportFootprintResult.Completed(scene.Physics, lease, 0, 0,
             contact with { LowestLower = double.NaN }, default));
         lease.Dispose();
-        Assert.ThrowsAny<InvalidOperationException>(() => SupportFootprintResult.Completed(scene.World, lease, 0, 0, default, default));
+        Assert.ThrowsAny<InvalidOperationException>(() => SupportFootprintResult.Completed(scene.Physics, lease, 0, 0, default, default));
     }
 
     [Theory]

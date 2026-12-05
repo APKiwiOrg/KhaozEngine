@@ -36,7 +36,7 @@ public sealed class SupportFootprintProofReuseGeometryTests
     public void InstalledLaneBandCStairsKeepTheirRepresentedPayloads(bool compound, bool rebase)
     {
         using var fixture = new CapturedStairSweepFixture(compound, Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2),
-            rebase ? new(1024, 2, -1024) : Vector3.Zero);
+            rebase ? new(1024, 2, -1024) : Vector3.Zero, candidate: false);
         Vector3 point = fixture.Rotate(new(0, 0.5f, -0.25f)) - fixture.World.Origin;
         Check(fixture.Scene.Physics, SupportFootprintTests.Request(point.X, point.Z, 0.15f, 0.70710677f,
             0.1 - fixture.World.Origin.Y, 0.9 - fixture.World.Origin.Y));
@@ -111,7 +111,7 @@ public sealed class SupportFootprintProofReuseGeometryTests
     [InlineData("gap-statics")]
     public void DirectOnlyEndpointContinuityIsRebuiltAfterTheHit(string partition)
     {
-        using var scene = JoinedEdgeContinuityTests.Partition(partition);
+        using var scene = JoinedEdgeContinuityTests.Partition(partition, candidate: false);
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
         IPhysicsSupportFootprintReuseSession? session = null;
         try

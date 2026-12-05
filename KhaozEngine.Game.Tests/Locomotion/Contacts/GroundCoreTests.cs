@@ -394,7 +394,8 @@ public class GroundCoreTests
         AssertFooting(GroundFooting.Walkable, result);
         Assert.False(result.Blocked, $"{result}");
         Assert.Equal(move, result.Achieved);
-        Assert.True(Math.Abs(result.Support.Height - 2 * 0.30f) <= result.Support.HeightError, $"{result}");
+        double upperTread = scene.TopHeightAt("step2", 0.35f, 0);
+        Assert.True(Math.Abs(result.Support.Height - upperTread) <= result.Support.HeightError, $"{result}");
         Assert.True(Math.Abs(result.Rise - budget) <= 1e-6, $"{result}");
     }
 

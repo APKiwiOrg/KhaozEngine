@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
+using KhaozEngine.Tests.Locomotion.Contacts;
 using KhaozEngine.Physics.Bepu;
 using Xunit;
 using B = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
@@ -23,15 +24,16 @@ public partial class SupportFootprintTests
                     yield return [capsule, radius, aboutX];
     }
 
-    [Theory]
-    [MemberData(nameof(LyingLogCrestRows))]
-    public void LyingLogCrestRegionSupportsWithInstalledPoseOracle(bool capsule, float radius, bool aboutX)
+    public static IEnumerable<object[]> LyingLogCrestBackendRows() => PhysicsBackendWorlds.WithBackends(LyingLogCrestRows());
+
+    [Theory, MemberData(nameof(LyingLogCrestBackendRows)), Trait("Category", "PhysicsParity")]
+    public void LyingLogCrestRegionSupportsWithInstalledPoseOracle(bool capsule, float radius, bool aboutX, bool candidate)
     {
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate);
         scene.Install(new BoxShape(new(2, 0.1f, 2)), Pose.At(new(0, -0.1f, 0)));
         StaticHandle owner = InstallLyingLog(scene, capsule, radius,
-            Quaternion.CreateFromAxisAngle(aboutX ? Vector3.UnitX : Vector3.UnitZ, MathF.PI / 2));
-        using var lease = scene.World.AcquireQueryReadLease();
+            ContactFollowupScenes.LogRotation(aboutX, candidate));
+        using var lease = scene.AcquireQueryReadLease();
         var failures = new List<string>();
         for (int step = -12; step <= 12; step++)
         {
@@ -49,7 +51,7 @@ public partial class SupportFootprintTests
             foreach (bool reference in new[] { false, true })
             {
                 using IDisposable? evaluation = reference ? SupportReferenceEvaluation.Begin() : null;
-                var sample = FootSupport.Find(null, scene.World, lease, query);
+                var sample = FootSupport.Find(null, scene.Physics, lease, query);
                 if (expected.Status == SupportStatus.Walkable && expected.Static == owner &&
                     sample.Status == SupportStatus.Walkable && sample.Static == owner &&
                     sample.FeatureId == expected.ElementId && sample.HeightError >= 0f && sample.HeightError <= ceiling &&

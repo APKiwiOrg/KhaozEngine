@@ -2,10 +2,12 @@
 // geometry: planes through installed float vertices evaluated in double, or closed forms of the installed curved
 // shapes. A sweep-dependent contact point is never pinned finer than half the contact skin.
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Locomotion.Contacts.FootSupportScenes;
@@ -83,7 +85,13 @@ public class FootSupportNeighborhoodTests
         (double Lo, double Hi) singlePlanes = AxisSidePlanes(one, ["roof"], side, x);
         (double Lo, double Hi) splitPlanes = AxisSidePlanes(two, ["left", "right"], side, x);
         double gap = Math.Max(singlePlanes.Hi, splitPlanes.Hi) - Math.Min(singlePlanes.Lo, splitPlanes.Lo);
-        if (variant == SceneVariant.Mesh && degrees == 45)
+        if (degrees == 45 && one.Physics is JoltPhysicsWorld)
+        {
+            Assert.Equal(RidgeLeftStatus(one.InstalledFaces("roof"), query.CosMaxSlope), single.Status);
+            Assert.Equal(RidgeLeftStatus(two.InstalledFaces("left"), query.CosMaxSlope), split.Status);
+            AssertHeightAgree(single, split, $"{degrees} degrees", gap);
+        }
+        else if (variant == SceneVariant.Mesh && degrees == 45)
         {
             // The independently rounded meshes have different installed upward components across the gate.
             Assert.All(one.InstalledFaces("roof").Where(f => f.Normal.X < 0 && f.Normal.Y > 0),
@@ -98,6 +106,15 @@ public class FootSupportNeighborhoodTests
         AssertWithin(singlePlanes, single);
         AssertWithin(splitPlanes, split);
     }
+
+    static SupportStatus RidgeLeftStatus(IEnumerable<OracleFace> faces, float cosMaxSlope) =>
+        Assert.Single(faces.Where(face => face.Normal.X < 0 && face.Normal.Y > 0).Select(face =>
+        {
+            var vertices = SupportFootprintExactOracle.Vertices(face);
+            var normal = InstalledPoseOracle.V.Cross(vertices[1] - vertices[0], vertices[2] - vertices[0]);
+            return normal.Y.Square() >= normal.LengthSquared * InstalledPoseOracle.R.From(cosMaxSlope).Square()
+                ? SupportStatus.Walkable : SupportStatus.Steep;
+        }).Distinct());
 
     // The span at the axis of every installed face of the named statics whose outward normal is the given direction
     // within binary32 rounding, evaluated in binary64.
@@ -254,7 +271,8 @@ public class FootSupportNeighborhoodTests
         var faces = new Vector3[12];
         for (int i = 0; i < 4; i++)
         {
-            scene.Top($"face{i}", apex, corners[i], corners[(i + 1) % 4]);
+            scene.Top($"face{i}", apex, corners[i], corners[(i + 1) % 4],
+                mesh: variant == SceneVariant.Mesh ? "apex" : null, triangle: i);
             FootSupportScene.Facing(apex, corners[i], corners[(i + 1) % 4], Vector3.UnitY).CopyTo(faces, 3 * i);
         }
         if (variant == SceneVariant.Mesh) scene.Mesh("apex", faces);
@@ -279,7 +297,7 @@ public class FootSupportNeighborhoodTests
         var triangles = new Vector3[12];
         for (int i = 0; i < 4; i++)
         {
-            scene.Top($"face{i}", Vector3.Zero, ring[i], ring[(i + 1) % 4]);
+            scene.Top($"face{i}", Vector3.Zero, ring[i], ring[(i + 1) % 4], mesh: "saddle", triangle: i);
             FootSupportScene.Facing(Vector3.Zero, ring[i], ring[(i + 1) % 4], Vector3.UnitY).CopyTo(triangles, 3 * i);
         }
         scene.Mesh("saddle", triangles);
@@ -323,6 +341,13 @@ public class FootSupportNeighborhoodTests
         FootSupportScene.Point axis = FootSupportScene.Point.Rotate(pose.Orientation, 0, 1, 0);
         FootSupportScene.Point centre = FootSupportScene.Point.Rotate(pose.Orientation, 0, length / 2.0, 0) +
             pose.Position;
+        if (leaning.Physics is JoltPhysicsWorld)
+        {
+            var shape = new CylinderShape(radius, length);
+            var basis = InstalledPoseOracle.JoltRepresented(pose.Orientation);
+            axis = new(basis.Y.AsSingle());
+            centre = new(SupportFootprintSourceFixture.PrimitiveCentre(shape, pose, basis).Position);
+        }
         // The upward unit normal perpendicular to the axis in the XY plane, and the side line through centre + r n.
         double norm = Math.Sqrt(axis.X * axis.X + axis.Y * axis.Y);
         double nx = axis.Y / norm, ny = -axis.X / norm;
@@ -344,7 +369,7 @@ public class FootSupportNeighborhoodTests
         using FootSupportScene scene = candidate
             ? new FootSupportScene(SceneVariant.Box, candidate: true).Add("log", cylinder,
                 new Pose(centre - Vector3.UnitX, new Quaternion(0.5f, 0.5f, -0.5f, 0.5f)))
-            : LyingLog(centre, radius, length);
+            : LyingLog(centre, radius, length, candidate);
         Pose pose = scene.PoseOf("log");
         StaticHandle owner = scene["log"];
         var parts = candidate ? SupportFootprintCurvedProofOracle.CapturedParts(scene.Physics, owner, cylinder, pose)

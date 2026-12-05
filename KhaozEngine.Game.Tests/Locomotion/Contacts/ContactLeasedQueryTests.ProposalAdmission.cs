@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using KhaozEngine.Tests.Physics;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
@@ -11,12 +13,14 @@ namespace KhaozEngine.Tests.Locomotion.Contacts;
 public partial class ContactLeasedQueryTests
 {
     // #1756. A cached rotational Boolean must leave the complete carried movement state unchanged.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ProposalAdmissionReuseKeepsEveryMovementStateBit(bool bank)
+    public static IEnumerable<object[]> ProposalAdmissionRows() => PhysicsBackendWorlds.WithBackends(
+        new object[][] { new object[] { false }, new object[] { true } });
+
+    [Theory, MemberData(nameof(ProposalAdmissionRows)), Trait("Category", "PhysicsParity")]
+    public void ProposalAdmissionReuseKeepsEveryMovementStateBit(bool bank, bool candidate)
     {
-        using var geometry = bank ? FootSupportScenes.Bank(SceneVariant.Box) : FootSupportScenes.Floor(SceneVariant.Box);
+        using var geometry = bank ? FootSupportScenes.Bank(SceneVariant.Box, candidate)
+            : FootSupportScenes.Floor(SceneVariant.Box, candidate: candidate);
         using var scene = new QueryScene(geometry);
         var state = new FramedMovementState(new MoveState
         {
@@ -44,8 +48,10 @@ public partial class ContactLeasedQueryTests
                 AssertMoveBits(expected.State.State, actual.State.State);
                 state = actual.State;
             }
-            Assert.True(capture.Hits > 0);
-            Assert.True(capture.Bypasses > 0);
+            bool usesAdmissionMemo = geometry.Physics is BepuPhysicsWorld;
+            Assert.Equal(!candidate, usesAdmissionMemo);
+            Assert.Equal(usesAdmissionMemo, capture.Hits > 0);
+            Assert.Equal(usesAdmissionMemo, capture.Bypasses > 0);
         }
         finally
         {

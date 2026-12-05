@@ -100,7 +100,7 @@ public partial class SupportFootprintTests
     [Fact]
     public void RotatedMeshVolumeEnclosesAllEightCorners()
     {
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate: false);
         var request = Request();
         Assert.True(SupportFootprintBounds.TryCreate(request, out var bounds));
         Quaternion rotation = Quaternion.CreateFromYawPitchRoll(0.47f, 0.63f, 0.79f);
@@ -132,17 +132,17 @@ public partial class SupportFootprintTests
         using var scene = new SupportFootprintScene();
         scene.Install(new TriangleMeshShape([new(-2, 0, -2), new(2, 0, -2), new(2, 0, 2), new(-2, 0, 2)],
             [0, 1, 2, 0, 2, 3]), new Pose(new(0, 0.125f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 0.65f)));
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
         var request = Request(x: x);
-        CheckQueryOracle(scene, request, Capability(scene.World).QuerySupportFootprint(lease, request, members, joins), members, joins);
+        CheckQueryOracle(scene, request, Capability(scene.Physics).QuerySupportFootprint(lease, request, members, joins), members, joins);
     }
 
     [Fact]
     public void AmbiguousInstalledHullRefusesWithoutPublishingFloor()
     {
-        using var scene = SupportFootprintScenes.HiddenCrate(FootprintPartition.Hulls);
+        using var scene = SupportFootprintScenes.HiddenCrate(FootprintPartition.Hulls, candidate: false);
         var simulation = SimulationOf(scene.World);
         var entry = HandlesOf(scene.World)[scene.Crate.Value];
         simulation.Statics.GetDescription(entry.Handle, out var description);
@@ -150,11 +150,11 @@ public partial class SupportFootprintTests
         ref var hull = ref simulation.Shapes.GetShape<BepuPhysics.Collidables.ConvexHull>(compound.Children[0].ShapeIndex.Index);
         hull.GetVertexIndicesForFace(0, out var indices);
         indices[1] = indices[0];
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = MemberSentinels(256);
         var before = (SupportFootprintMember[])members.Clone();
         var joins = Enumerable.Repeat(17UL, 1024).ToArray();
-        var result = Capability(scene.World).QuerySupportFootprint(lease, Request(), members, joins);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, Request(), members, joins);
         Assert.Equal(CapsuleFeatureStatus.Ambiguous, result.Status);
         Assert.Equal(before, members);
         Assert.All(joins, word => Assert.Equal(17UL, word));
@@ -198,11 +198,11 @@ public partial class SupportFootprintTests
     public void WarmFootprintQueryAllocatesNothing(FootprintPartition partition)
     {
         using var scene = SupportFootprintScenes.HiddenCrate(partition);
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var request = Request();
         var members = new SupportFootprintMember[256];
         var joins = new ulong[1024];
-        var capability = Capability(scene.World);
+        var capability = Capability(scene.Physics);
         SupportQueryDiagnostics.Enable(true);
         try
         {
@@ -220,8 +220,9 @@ public partial class SupportFootprintTests
             Assert.Equal(0, allocated);
             Assert.Equal(2, SupportQueryDiagnostics.Snapshot().Proposals);
             Assert.Equal(1, SupportQueryDiagnostics.Snapshot().Volumes);
-            object scratch = FootprintScratch(scene.World);
-            long payload = SupportCostScratch.Visit(scratch, new HashSet<object>(ReferenceEqualityComparer.Instance));
+            long? payload = scene.Physics is BepuPhysicsWorld control
+                ? SupportCostScratch.Visit(FootprintScratch(control), new HashSet<object>(ReferenceEqualityComparer.Instance))
+                : null;
             _output.WriteLine($"{partition} coldBytes={coldBytes} warmBytes={allocated} scratchPayloadBytes={payload} members={result.Members}");
         }
         finally { SupportQueryDiagnostics.Enable(false); }

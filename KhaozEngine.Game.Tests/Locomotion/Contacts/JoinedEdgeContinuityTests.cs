@@ -8,6 +8,7 @@ using System.Threading;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
@@ -43,32 +44,37 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         return new Pose(-BoxHalf.Y * up - BoxHalf.X * across, orientation);
     }
 
-    internal static FootSupportScene Partition(string partition) => partition switch
+    internal static FootSupportScene Partition(string partition, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) => (partition switch
     {
-        "one-polygon" => new FootSupportScene(SceneVariant.Box).Add("a", new BoxShape(BoxHalf), BoxPose()),
-        "one-mesh" => new FootSupportScene(SceneVariant.Mesh).Mesh("a", [.. TriangleA(), .. TriangleB()]),
-        "split-statics" => new FootSupportScene(SceneVariant.Mesh).Mesh("a", TriangleA()).Mesh("b", TriangleB()),
+        "one-polygon" => new FootSupportScene(SceneVariant.Box, candidate: candidate).Add("a", new BoxShape(BoxHalf), BoxPose()),
+        "one-mesh" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", [.. TriangleA(), .. TriangleB()]),
+        "split-statics" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", TriangleA()).Mesh("b", TriangleB()),
         // B moved 0.001 along +Z, beyond the unchanged 0.0001 join band, in one mesh or as its own static.
-        "gap-mesh" => new FootSupportScene(SceneVariant.Mesh).Mesh("a", [.. TriangleA(), .. GappedB()]),
-        "gap-statics" => new FootSupportScene(SceneVariant.Mesh).Mesh("a", TriangleA()).Mesh("b", GappedB()),
+        "gap-mesh" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", [.. TriangleA(), .. GappedB()]),
+        "gap-statics" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", TriangleA()).Mesh("b", GappedB()),
         // Three coplanar pieces over z [-1, -0.05], [-0.05, 0.05] and [0.05, 1], two triangles each, in one mesh.
         // Elements 0 and 1 are piece A, 2 and 3 piece B and 4 and 5 piece C.
-        "strip" => new FootSupportScene(SceneVariant.Mesh).Mesh("a", [
+        "strip" => new FootSupportScene(SceneVariant.Mesh, candidate: candidate).Mesh("a", [
             .. Up(V(0, -1), V(0, -0.05f), V(-1, -0.05f)), .. Up(V(-1, -1), V(0, -1), V(-1, -0.05f)),
             .. Up(V(-1, -0.05f), V(0, -0.05f), V(0, 0.05f)), .. Up(V(-1, -0.05f), V(0, 0.05f), V(-1, 0.05f)),
             .. Up(V(0, 0.05f), V(0, 1), V(-1, 0.05f)), .. Up(V(-1, 0.05f), V(0, 1), V(-1, 1))]),
         _ => throw new ArgumentOutOfRangeException(nameof(partition)),
-    };
+    }).CaptureFacesBeforeQueries();
 
     static Vector3[] GappedB() => Up(V(-1, 0.001f), V(0, 0.001f), V(0, 1));
 
     static string[] Statics(string partition) => partition is "split-statics" or "gap-statics" ? ["a", "b"] : ["a"];
 
     // The installed faces in binary64: the box from its float half extents and pose, a mesh from the backend.
-    static List<OracleFace> Faces(FootSupportScene scene, string partition, string name) =>
-        partition == "one-polygon"
-            ? SupportNeighborhoodOracle.Box(scene[name], BoxHalf, scene.PoseOf(name))
-            : scene.InstalledFaces(name);
+    static List<OracleFace> Faces(FootSupportScene scene, string partition, string name)
+    {
+        if (partition != "one-polygon") return scene.InstalledFaces(name);
+        Pose pose = scene.PoseOf(name);
+        return scene.Physics is JoltPhysicsWorld
+            ? [.. SupportNeighborhoodOracle.FixtureFaces(scene[name], new BoxShape(BoxHalf), pose,
+                InstalledPoseOracle.JoltRepresented(pose.Orientation))]
+            : SupportNeighborhoodOracle.Box(scene[name], BoxHalf, pose);
+    }
 
     static FootSupportQuery Query(Vector2 axis, float feetY) =>
         new(axis, feetY, FootRadius, Reach, Reach, CosMaxSlope);
@@ -271,7 +277,8 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         float startFeetY = (float)origin.Height;
         SupportSample start = Find(queries, from, startFeetY);
         Assert.Equal(SupportStatus.Walkable, start.Status);
-        Assert.True(Math.Abs((double)start.Height - origin.Height) <= start.HeightError);
+        Assert.True(Math.Abs((double)start.Height - origin.Height) <= start.HeightError,
+            $"Installed plane height {origin.Height:R} was outside support {start.Height:R} +/- {start.HeightError:R}.");
 
         GroundSeatResult seat = GroundSeat.Resolve(queries, start, from, startFeetY, to, Vector2.Normalize(to - from),
             FootRadius, Tuning, CosMaxSlope);
@@ -578,7 +585,8 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         // Another selected view over the same lease is another receiver, and another thread is not the interval's.
         SupportSample viewed = Read(view, lease, targetQuery);
         Assert.Equal(target, viewed);
-        Assert.Throws<InvalidOperationException>(() => SupportContinuity.IsContinuous(start, from, viewed, to, CosMaxSlope));
+        PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongReceiver,
+            () => SupportContinuity.IsContinuous(start, from, viewed, to, CosMaxSlope));
         Exception? foreign = null;
         var thread = new Thread(() =>
         {

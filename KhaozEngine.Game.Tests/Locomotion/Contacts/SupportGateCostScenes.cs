@@ -119,25 +119,25 @@ internal static class SupportGateCostScenes
     /// non-supporting member. It is kept out of <see cref="Rows"/> so the gate cost rows stay unchanged.</summary>
     internal static SupportCostRow ThinDeck { get; } = new("thin deck");
 
-    internal static SupportFootprintScene Build(SupportCostRow row)
+    internal static SupportFootprintScene Build(SupportCostRow row, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         if (row.Name == ThinDeck.Name)
         {
-            var deck = new SupportFootprintScene();
+            var deck = new SupportFootprintScene(candidate);
             deck.Install(new BoxShape(new(4, 0.125f, 2)), Pose.At(new(0, -0.125f, 0)));
             return deck;
         }
-        if (row.Name == "hidden crate") return SupportFootprintScenes.HiddenCrate(FootprintPartition.Boxes);
-        if (row.Name == "grid 100") return SupportFootprintScenes.Grid(100);
+        if (row.Name == "hidden crate") return SupportFootprintScenes.HiddenCrate(FootprintPartition.Boxes, candidate: candidate);
+        if (row.Name == "grid 100") return SupportFootprintScenes.Grid(100, candidate);
         if (row.Name.StartsWith("fan ", StringComparison.Ordinal))
-            return SupportFootprintScenes.Fan(int.Parse(row.Name.AsSpan(4)));
+            return SupportFootprintScenes.Fan(int.Parse(row.Name.AsSpan(4)), candidate);
         if (row.Name.StartsWith("cluster ", StringComparison.Ordinal))
         {
             string[] parts = row.Name.Split(' ');
             int count = int.Parse(parts[1]);
             if (parts[2] != "mesh") return SupportFootprintScenes.Cluster(count, false,
-                parts[2] == "compound" ? FootprintPartition.Compound : FootprintPartition.Boxes);
-            using SupportFootprintScene captured = SupportFootprintScenes.Cluster(count, false, FootprintPartition.Mesh);
+                parts[2] == "compound" ? FootprintPartition.Compound : FootprintPartition.Boxes, candidate);
+            using SupportFootprintScene captured = SupportFootprintScenes.Cluster(count, false, FootprintPartition.Mesh, candidate);
             var vertices = new List<Vector3>();
             var indices = new List<int>();
             foreach (OracleFace face in captured.Faces)
@@ -146,11 +146,11 @@ internal static class SupportGateCostScenes
                 foreach (OracleVector p in face.Vertices) vertices.Add(new((float)p.X, (float)p.Y, (float)p.Z));
                 indices.AddRange([first, first + 2, first + 1]);
             }
-            var oneMesh = new SupportFootprintScene();
+            var oneMesh = new SupportFootprintScene(candidate);
             oneMesh.Install(new TriangleMeshShape([.. vertices], [.. indices]), Pose.Identity);
             return oneMesh;
         }
-        var scene = new SupportFootprintScene();
+        var scene = new SupportFootprintScene(candidate);
         if (row.Name is "analytic only" or "explicit entry" or "explicit rounding handoff" or "explicit changed-axis rounding" or
             "explicit wade" or "explicit swim" or "explicit medium descent retry" or "explicit dry swim handoff" or
             "explicit dry wade handoff" or "slide opposing face" or "wall retry")
@@ -159,8 +159,8 @@ internal static class SupportGateCostScenes
             : row.Name.EndsWith("mesh", StringComparison.Ordinal) ? "mesh" : "box";
         if (row.Name.StartsWith("stairs ", StringComparison.Ordinal))
         {
-            Flat(scene, kind, -4, 0, 0);
-            for (int i = 0; i < 6; i++) Flat(scene, kind, i * 0.35f, (i + 1) * 0.35f, (i + 1) * 0.25f);
+            Flat(scene, kind, -4, 0, 0, candidate);
+            for (int i = 0; i < 6; i++) Flat(scene, kind, i * 0.35f, (i + 1) * 0.35f, (i + 1) * 0.25f, candidate);
         }
         else if (row.Name is "sphere" or "capsule" or "cylinder")
         {
@@ -174,15 +174,15 @@ internal static class SupportGateCostScenes
         }
         else
         {
-            Flat(scene, kind, -4, 4, 0);
-            if (row.Name == "analytic plus props") Flat(scene, "box", 2, 3, 0.1f);
+            Flat(scene, kind, -4, 4, 0, candidate);
+            if (row.Name == "analytic plus props") Flat(scene, "box", 2, 3, 0.1f, candidate);
             if (row.Name == "pushed seat")
             {
-                Flat(scene, "box", 0.3f, 3, 0.25f);
+                Flat(scene, "box", 0.3f, 3, 0.25f, candidate);
                 scene.Install(new BoxShape(new(4, 0.1f, 4)), Pose.At(new(0, 1.92f, 0)));
             }
             if (row.Name == "stacked irrelevant layers")
-                for (int i = 0; i < 8; i++) Flat(scene, "box", -4, 4, -3 - i * 2);
+                for (int i = 0; i < 8; i++) Flat(scene, "box", -4, 4, -3 - i * 2, candidate);
         }
         return scene;
     }

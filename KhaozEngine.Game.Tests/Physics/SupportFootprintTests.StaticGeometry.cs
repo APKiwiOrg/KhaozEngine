@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -43,8 +45,11 @@ public partial class SupportFootprintTests
         try
         {
             using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
-            Assert.True(lease.GeometryGeneration > cold.GeometryGeneration);
-            Assert.Throws<InvalidOperationException>(() => Capability(world).AssertFootprintCurrent(cold, lease));
+            bool noOp = mutation is "unchanged rebase" or "missing static removal";
+            if (world is BepuPhysicsWorld || !noOp) Assert.True(lease.GeometryGeneration > cold.GeometryGeneration);
+            else Assert.Equal(cold.GeometryGeneration, lease.GeometryGeneration);
+            PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
+                () => Capability(world).AssertFootprintCurrent(cold, lease));
             var next = Capability(world).QuerySupportFootprint(lease, Request(), members, joins);
             Assert.Equal(CapsuleFeatureStatus.Complete, next.Status);
             Assert.Equal(saved, members.Take(next.Members));
@@ -90,10 +95,12 @@ public partial class SupportFootprintTests
         try
         {
             using var lease = ((IPhysicsQueryLeaseSource)world).AcquireQueryReadLease();
-            Assert.Throws<InvalidOperationException>(() => Capability(world).AssertFootprintCurrent(cold, lease));
+            PhysicsEvidenceAssertions.Refuses(world, PhysicsEvidenceCurrentnessFailure.WrongLease,
+                () => Capability(world).AssertFootprintCurrent(cold, lease));
             var next = Capability(world).QuerySupportFootprint(lease, Request(), members, joins);
             Assert.Equal(CapsuleFeatureStatus.Complete, next.Status);
-            Assert.True(validations > 0);
+            if (world is BepuPhysicsWorld) Assert.True(validations > 0);
+            else Assert.Equal(0, validations);
             var top = members.Take(next.Members).Single(m => m.HasDiscMaximum);
             Assert.Equal(floor, top.Static);
             Assert.Equal(height, top.DiscHeightLower);

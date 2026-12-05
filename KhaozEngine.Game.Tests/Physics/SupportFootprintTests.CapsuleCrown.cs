@@ -22,7 +22,7 @@ public partial class SupportFootprintTests
     [InlineData(true, true)]
     public void CapsuleCrownAttainsTheGlobalHeightBeforeSideIsolation(bool aboutX, bool inverted)
     {
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate: false);
         float angle = inverted ? MathF.BitIncrement(MathF.PI / 2) : MathF.PI / 2;
         StaticHandle owner = InstallLyingLog(scene, true, 0.3f,
             Quaternion.CreateFromAxisAngle(aboutX ? Vector3.UnitX : Vector3.UnitZ, angle));

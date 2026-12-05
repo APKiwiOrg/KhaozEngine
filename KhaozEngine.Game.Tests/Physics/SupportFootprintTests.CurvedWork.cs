@@ -30,7 +30,7 @@ public partial class SupportFootprintTests
             return;
         }
 
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate);
         StaticHandle owner = scene.Install(new CylinderShape(0.3f, 2),
             new(new(0, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
         var request = Request(z: 0.1f, lower: -2, upper: 2, cosine: 0.4f);
@@ -261,7 +261,7 @@ public partial class SupportFootprintTests
             return;
         }
 
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate);
         scene.Install(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
         using var lease = scene.World.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
@@ -321,7 +321,7 @@ public partial class SupportFootprintTests
             return;
         }
 
-        using var scene = new SupportFootprintScene();
+        using var scene = new SupportFootprintScene(candidate);
         scene.Install(new SphereShape(0.25f), Pose.At(new(0, -0.25f, 0)));
         using var barrier = new System.Threading.Barrier(2);
         SupportCurvedWorkObservation[] observations = new SupportCurvedWorkObservation[2];

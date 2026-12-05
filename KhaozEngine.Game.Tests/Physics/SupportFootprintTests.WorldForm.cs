@@ -668,7 +668,7 @@ public partial class SupportFootprintTests
                 _height = (x, _) => row.HeightAt(x);
                 _normal = (x, _) => row.NormalAt(x);
             }
-            _scene = SupportGateCostScenes.Build(row);
+            _scene = SupportGateCostScenes.Build(row, candidate: false);
             World = _scene.World;
             _view = World.CreateQueryViewExcludingStatics([]);
             Query = row.Query;

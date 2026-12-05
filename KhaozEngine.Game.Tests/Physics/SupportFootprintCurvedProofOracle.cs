@@ -189,6 +189,26 @@ internal static partial class SupportFootprintCurvedProofOracle
         }
     }
 
+    internal static IReadOnlyList<InstalledPart> AuthoredJoltParts(PhysicsShape shape, Pose pose, StaticHandle owner)
+    {
+        if (shape is not CompoundShape compound) return Leaf(shape, pose, 0);
+        var parts = new List<InstalledPart>();
+        for (int leaf = 0; leaf < compound.Children.Length; leaf++)
+        {
+            var child = compound.Children[leaf];
+            parts.AddRange(Leaf(child.Shape, InstalledPoseOracle.Composed(child.Local, pose), leaf));
+        }
+        return parts;
+
+        IReadOnlyList<InstalledPart> Leaf(PhysicsShape source, Pose placed, int leaf)
+        {
+            if (source is not (SphereShape or CapsuleShape or CylinderShape)) return [];
+            var basis = InstalledPoseOracle.JoltRepresented(placed.Orientation);
+            Pose centre = SupportFootprintSourceFixture.PrimitiveCentre(source, placed, basis);
+            return Parts(owner, source, centre, basis.Y, leaf);
+        }
+    }
+
     internal static IReadOnlyList<InstalledPart> AuthoredParts(PhysicsShape shape, Pose pose, StaticHandle owner)
     {
         if (shape is CompoundShape compound)

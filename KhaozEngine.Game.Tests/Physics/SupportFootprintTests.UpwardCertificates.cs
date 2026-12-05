@@ -58,9 +58,9 @@ public partial class SupportFootprintTests
                 Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f)));
         else
             scene.Install(new BoxShape(new(1, 0.2f, 1)), Pose.At(new(0, -0.1f, 0)));
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
-        var result = Capability(scene.World).QuerySupportFootprint(lease, request, members, new ulong[1024]);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, request, members, new ulong[1024]);
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         var top = Assert.Single(members.Take(result.Members), member => member.HasDiscMaximum);
         Assert.Equal(1, top.UpwardLower);
@@ -81,9 +81,9 @@ public partial class SupportFootprintTests
             _ => new CylinderShape(0.25f, 1)
         };
         scene.Install(solid, Pose.At(new(0, -0.25f, 0)));
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256];
-        var result = Capability(scene.World).QuerySupportFootprint(lease, Request(cosine: 1), members, new ulong[1024]);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, Request(cosine: 1), members, new ulong[1024]);
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         var top = Assert.Single(members.Take(result.Members), member => member.HasDiscMaximum);
         Assert.Equal(1, top.UpwardLower);

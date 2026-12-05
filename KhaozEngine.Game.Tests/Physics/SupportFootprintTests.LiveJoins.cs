@@ -103,7 +103,7 @@ public partial class SupportFootprintTests
     public void SupportPathTakesTopologyJoinsBetweenWalkableFaces()
     {
         using var counters = new WorldFormCounters();
-        using var installed = new SupportFootprintScene();
+        using var installed = new SupportFootprintScene(candidate: false);
         // A convex ridge: two faces of one hull leaf, each about 26.6 degrees from level, share the edge along x = 0.
         installed.Install(new ConvexHullShape([new(-1, -0.5f, -1), new(-1, -0.5f, 1), new(1, -0.5f, -1),
             new(1, -0.5f, 1), new(0, 0, -1), new(0, 0, 1)]), Pose.Identity);
@@ -169,7 +169,7 @@ public partial class SupportFootprintTests
         Assert.Equal(GeometrySign.Unresolved,
             SupportNeighborhoodJoins.Joined(floor, unresolved, request.ContactBand, new()));
 
-        using var installed = new SupportFootprintScene();
+        using var installed = new SupportFootprintScene(candidate: false);
         IPhysicsSupportFootprint features = Capability(installed.Physics);
         using IPhysicsQueryLease lease = ((IPhysicsQueryLeaseSource)installed.Physics).AcquireQueryReadLease();
         (SupportPolygon, SupportFootprintMember)[] pair = [(floor, floorValue), (unresolved, wallValue)];

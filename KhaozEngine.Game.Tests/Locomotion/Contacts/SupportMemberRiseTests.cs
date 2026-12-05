@@ -302,8 +302,8 @@ public sealed class SupportMemberRiseTests(ITestOutputHelper output)
         double edge = 0.25 + 0.05 * Math.Sqrt(3), slabTop = edge + 0.05;
         StaticHandle slab = scene.Install(new BoxShape(new(0.15f, 0.01f, 0.2f)),
             Pose.At(new(0.47f, (float)slabTop - 0.01f, 0)));
-        using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
-        ContactQueryContext queries = DryQueries.For(null, null, scene.World, lease, Tuning);
+        using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
+        ContactQueryContext queries = DryQueries.For(null, null, scene.Physics, lease, Tuning);
         SupportSample start = Find(queries, new(0.1f, 0), 0.3f);
         Assert.Equal(box, start.Static);
         Assert.True(start.Normal.X > 0.4f, $"The start keeps the face normal {start.Normal}");

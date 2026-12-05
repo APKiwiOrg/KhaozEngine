@@ -35,9 +35,9 @@ internal static class CylinderAdmissionSnapshot
         return row.RootElement.GetProperty("Bits").GetRawText();
     }
 
-    internal static string Read(bool capsule, float x)
+    internal static string Read(bool capsule, float x, bool candidate)
     {
-        var (scene, _, _) = ContactFollowupScenes.Log(capsule, 0.3f, false);
+        var (scene, _, _) = ContactFollowupScenes.Log(capsule, 0.3f, false, candidate);
         using (scene)
         using (var lease = ((IPhysicsQueryLeaseSource)scene.Physics).AcquireQueryReadLease())
         {
@@ -50,6 +50,7 @@ internal static class CylinderAdmissionSnapshot
             var members = new SupportFootprintMember[256];
             var joins = new ulong[1024];
             result = ((IPhysicsSupportFootprint)scene.Physics).QuerySupportFootprint(lease, request, members, joins);
+            Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
             Assert.Same(scene.Physics, result.QueryWorld);
             Assert.Same(lease.SourceWorld, result.SourceWorld);
             Assert.Same(lease, result.Lease);

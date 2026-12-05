@@ -8,7 +8,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
 
-/// <summary>Simultaneous readers on one Bepu world must reproduce the serial answers exactly.</summary>
+/// <summary>Simultaneous readers on one physics world must reproduce the serial answers exactly.</summary>
 public sealed class ConcurrentQueryParityTests
 {
     const int Readers = 3;
@@ -35,7 +35,7 @@ public sealed class ConcurrentQueryParityTests
             int slot = reader;
             threads[slot] = BoundedThread.Start(() =>
             {
-                IPhysicsQueryLeaseSource source = (IPhysicsQueryLeaseSource)(slot == 0 ? world : view);
+                var source = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world);
                 using IPhysicsQueryLease lease = source.AcquireQueryReadLease();
                 var answers = new string[queries.Length];
                 for (int i = 0; i < queries.Length; i++)
@@ -47,7 +47,7 @@ public sealed class ConcurrentQueryParityTests
                 results[slot] = answers;
             });
         }
-        foreach (BoundedThread thread in threads) thread.Join();
+        BoundedThread.JoinAll(null, threads);
         foreach (string[] answers in results) Assert.Equal(serial, answers);
     }
 

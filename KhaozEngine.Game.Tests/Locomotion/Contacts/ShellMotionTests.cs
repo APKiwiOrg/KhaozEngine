@@ -86,16 +86,18 @@ public class ShellMotionTests
         Assert.InRange(sweep.Achieved.Y, 0.1f - 2 * Skin, 0.1f);
     }
 
-    // A gap of 0 starts exactly touching, where the sweep reports distance 0 with a zero normal.
+    // The face at one capsule radius gives exact tangency at x = 0.
     [Theory]
     [InlineData(Skin)]
     [InlineData(0f)]
     public void MovingParallelAlongAWallKeepsFullSpeed(float gap)
     {
-        using FootSupportScene scene = Wall();
+        float radius = Tuning.CapsuleRadius;
+        using FootSupportScene scene = Floor().Add("wall", new BoxShape(new(radius, 1.5f, 5)),
+            Pose.At(new(2 * radius, 1.5f, 0)));
         Vector2 move = new(0, 0.3f);
 
-        ShellSweep sweep = Sweep(scene.Physics, new Vector3(1f - 0.4f - gap, 0, -1), move);
+        ShellSweep sweep = Sweep(scene.Physics, new Vector3(-gap, 0, -1), move);
 
         Assert.Equal(move, sweep.Achieved);
         Assert.False(sweep.Blocked);

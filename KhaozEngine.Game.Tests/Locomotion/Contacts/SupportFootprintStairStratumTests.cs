@@ -172,7 +172,7 @@ public sealed class SupportFootprintStairStratumTests
             foreach (SupportCostRow row in SupportGateCostScenes.Rows().Select(r => (SupportCostRow)r[0]))
             {
                 using SupportFootprintScene scene = SupportGateCostScenes.Build(row);
-                using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+                using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
                 Func<float, float, float>? height = row.Analytic ? (x, _) => row.HeightAt(x) : null;
                 Func<float, float, Vector3>? normal = row.Analytic ? (x, _) => row.NormalAt(x) : null;
                 SupportQueryDiagnostics.Reset();
@@ -180,7 +180,7 @@ public sealed class SupportFootprintStairStratumTests
                 SupportFootprintEquivalence.AssertMatchesReference(() =>
                 {
                     SupportQueryCounts before = SupportQueryDiagnostics.Snapshot();
-                    SupportSample sample = FootSupport.Find(height, normal, scene.World, lease, row.Query);
+                    SupportSample sample = FootSupport.Find(height, normal, scene.Physics, lease, row.Query);
                     runs.Add(SupportQueryDiagnostics.Snapshot() - before);
                     return sample;
                 }, row.Name);
@@ -194,7 +194,7 @@ public sealed class SupportFootprintStairStratumTests
                     Assert.True(PreStratumExtrema.TryGetValue(row.Name, out int golden), row.Name);
                     Assert.Equal(golden, runs[0].Extrema);
                 }
-                SupportFootprintEquivalence.AssertMatchesReference(scene.World, lease,
+                SupportFootprintEquivalence.AssertMatchesReference(Assert.IsAssignableFrom<IPhysicsSupportFootprint>(scene.Physics), lease,
                     FootSupport.DescribeFootprint(row.Query), row.Name);
             }
         }

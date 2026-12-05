@@ -31,9 +31,9 @@ public partial class SupportFootprintTests
         StaticHandle owner = scene.InstallCurvedFixture(geometry, pose);
         var centre = scene.CurvedParts(owner)[0].Centre.Middle;
         var request = Request(x: (float)centre.X, z: (float)centre.Z, upper: 0, cosine: 1);
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = new SupportFootprintMember[256]; var joins = new ulong[1024];
-        var capability = Capability(scene.World);
+        var capability = Capability(scene.Physics);
         using var region = SupportAllocationRegion.Start(totalSize: 16 * 1024 * 1024);
         long coldBefore = GC.GetAllocatedBytesForCurrentThread();
         var cold = capability.QuerySupportFootprint(lease, request, members, joins);
@@ -62,10 +62,10 @@ public partial class SupportFootprintTests
         using var scene = new SupportFootprintScene();
         var owner = scene.InstallCurvedFixture(capsule ? new CapsuleShape(0.25f, 1) : new CylinderShape(0.25f, 1),
             new(new(0, -0.25f, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 6)));
-        using var lease = scene.World.AcquireQueryReadLease();
+        using var lease = scene.AcquireQueryReadLease();
         var members = MemberSentinels(256);
         var joins = Enumerable.Repeat(73UL, 1024).ToArray();
-        var result = Capability(scene.World).QuerySupportFootprint(lease, Request(), members, joins);
+        var result = Capability(scene.Physics).QuerySupportFootprint(lease, Request(), members, joins);
         Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
         var parts = scene.CurvedParts(owner);
         var expected = parts

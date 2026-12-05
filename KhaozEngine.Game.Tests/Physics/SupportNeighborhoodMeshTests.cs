@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
@@ -62,13 +63,12 @@ public class SupportNeighborhoodMeshTests
         Query query = Query.Run(stairs.Physics, stairs.Lease, pose, probe: probe);
 
         Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
-        StaticHandle mesh = stairs["stairs"];
-        List<OracleFace> faces = SupportNeighborhoodOracle.InstalledMesh(stairs.World, mesh);
+        List<OracleFace> faces = stairs.InstalledFaces("stairs");
         (OracleVector lower, OracleVector upper) = Segment(pose);
         SupportNeighborhoodOracle.AssertMatches(query.Elements, faces, lower, upper, radius, Band);
-        // The fifth tread's triangles: level, at the tread height, starting at the nosing.
-        OracleFace[] treads = [.. faces.Where(f => f.Vertices.All(v => v.Y == tread) &&
-            f.Vertices.Min(v => v.X) == nosing)];
+        // The floor uses two triangles, followed by two riser and two tread triangles per step.
+        const int fifthTread = 4 * 5;
+        OracleFace[] treads = [.. faces.Where(f => f.ElementId is fifthTread or fifthTread + 1)];
         Assert.Equal(2, treads.Length);
         Assert.Contains(treads, f => SupportNeighborhoodOracle.IndexOf(query.Elements, f) >= 0);
     }
@@ -212,8 +212,16 @@ public class SupportNeighborhoodMeshTests
         // A level floor triangle (0) and a zero-area triangle (1) whose three collinear points lie on the floor right
         // under the probe. The probe rests on the floor, so the zero-area triangle is in reach but has no surface.
         using var scene = new Scene();
-        StaticHandle mesh = AddMesh(scene, [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
-            new(-0.5f, 0, -0.8f), new(-0.5f, 0, -0.2f), new(-0.5f, 0, -0.5f)]);
+        Vector3[] triangles = [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
+            new(-0.5f, 0, -0.8f), new(-0.5f, 0, -0.2f), new(-0.5f, 0, -0.5f)];
+        if (scene.World is JoltPhysicsWorld)
+        {
+            var refusal = Assert.Throws<PhysicsWorldException>(() => AddMesh(scene, triangles));
+            Assert.Equal(PhysicsWorldFailureReason.MeshCookingTriangleLoss, refusal.Reason);
+            Assert.False(scene.World.Raycast(new(-0.5f, 1, -0.5f), -Vector3.UnitY, 2, out _));
+            return;
+        }
+        StaticHandle mesh = AddMesh(scene, triangles);
         Query query = scene.Query(scene.World, Lowest(-0.5, FootProbe.Radius, -0.5), probe: FootProbe);
 
         Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
@@ -233,8 +241,16 @@ public class SupportNeighborhoodMeshTests
         float span = (float)(0.3 * Math.Sqrt(2));
         float y = FootProbe.Radius;
         using var scene = new Scene();
-        StaticHandle mesh = AddMesh(scene, [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
-            new(span, y, 0), new(0, y, span), new(span / 2 - width, y, span / 2 - width)]);
+        Vector3[] triangles = [new(-1, 0, -1), new(1, 0, -1), new(-1, 0, 1),
+            new(span, y, 0), new(0, y, span), new(span / 2 - width, y, span / 2 - width)];
+        if (scene.World is JoltPhysicsWorld && width == 0)
+        {
+            var refusal = Assert.Throws<PhysicsWorldException>(() => AddMesh(scene, triangles));
+            Assert.Equal(PhysicsWorldFailureReason.MeshCookingTriangleLoss, refusal.Reason);
+            Assert.False(scene.World.Raycast(new(-0.5f, 1, -0.5f), -Vector3.UnitY, 2, out _));
+            return;
+        }
+        StaticHandle mesh = AddMesh(scene, triangles);
         Query query = scene.Query(scene.World, Lowest(0, FootProbe.Radius, 0), probe: FootProbe);
 
         Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);

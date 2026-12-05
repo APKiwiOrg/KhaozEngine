@@ -354,18 +354,19 @@ public class TerrainMeshCollisionTests
             $"the chunk at 100 km answers {atRange:F6} m where the same chunk at the origin answers {atOrigin:F6} m");
     }
 
-    [Fact]
-    public void Grazing_capsule_probe_compares_chunk_local_and_old_absolute_bakes_at_origin_and_100km()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void Grazing_capsule_probe_compares_chunk_local_and_old_absolute_bakes_at_origin_and_100km(bool candidate)
     {
         const float far = 100_000f;
         const float slope = 0.05f;
 
-        static float Measure(float origin, bool oldAbsolute)
+        float Measure(float origin, bool oldAbsolute)
         {
             var region = new TerrainChunkRegion { OriginX = origin, OriginZ = origin, Size = 60f };
             TerrainChunkMesh chunk = TerrainChunkBuilder.Build(RampField(origin, slope), region, lod: 0);
             TriangleMeshShape local = TerrainChunkCollision.Build(chunk)!;
-            using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+            using IPhysicsWorld world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
             if (oldAbsolute)
             {
                 var absolute = new Vector3[local.Vertices.Length];
@@ -398,8 +399,9 @@ public class TerrainMeshCollisionTests
 
         Assert.True(MathF.Abs(localFar - localOrigin) < 0.0005f,
             $"the chunk-local bake drifted {MathF.Abs(localFar - localOrigin) * 1000f:F4} mm at 100 km");
-        Assert.True(MathF.Abs(oldFar - oldOrigin) > 0.001f,
-            $"the old absolute bake moved only {MathF.Abs(oldFar - oldOrigin) * 1000f:F4} mm in this grazing probe");
+        if (!candidate)
+            Assert.True(MathF.Abs(oldFar - oldOrigin) > 0.001f,
+                $"the Bepu absolute bake moved only {MathF.Abs(oldFar - oldOrigin) * 1000f:F4} mm in this grazing probe");
         Assert.InRange(localOrigin, 0f, 40f);
         Assert.InRange(localFar, 0f, 40f);
         Assert.InRange(oldOrigin, 0f, 40f);

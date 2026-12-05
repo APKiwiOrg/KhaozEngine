@@ -1,8 +1,11 @@
 using System;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
+using KhaozEngine.Tests.Physics;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
@@ -95,7 +98,19 @@ public class FootSupportFootprintTests
         SupportSample sample = FootSupport.Find(null, scene.Physics, scene.Lease, Query,
             new SupportFootprintBounds(new(-2, -2, -2), new(2, 2, 2)));
         Assert.Equal(SupportStatus.Walkable, sample.Status);
-        Assert.True(Math.Abs(sample.Height - (double)-0.05f) <= sample.HeightError, $"{sample}");
+        double highest = -0.05f;
+        if (scene.Physics is JoltPhysicsWorld)
+        {
+            var vertices = scene.InstalledFaces("ramp").SelectMany(SupportFootprintExactOracle.Vertices).ToArray();
+            var height = vertices.Select(v => v.Y).Aggregate((a, b) => a >= b ? a : b);
+            var edge = vertices.Where(v => v.Y == height).ToArray();
+            Assert.Contains(edge, v => v.Z < InstalledPoseOracle.R.Zero);
+            Assert.Contains(edge, v => v.Z > InstalledPoseOracle.R.Zero);
+            Assert.All(edge, v => Assert.Equal(edge[0].X, v.X));
+            Assert.True(edge[0].X.Square() <= InstalledPoseOracle.R.From(Query.FootRadius).Square());
+            highest = SupportFootprintExactOracle.AsDouble(height);
+        }
+        Assert.True(Math.Abs(sample.Height - highest) <= sample.HeightError, $"{sample}");
     }
 
     // The 30 degree roof ridge is at x 0, height 0.5. At x -0.1 the left plane, 0.5 - 0.1 tan 30, decides the left
@@ -109,10 +124,7 @@ public class FootSupportFootprintTests
             new SupportFootprintBounds(new(-2, 0.45f, -2), new(2, 1, 2))));
         SupportSample sample = FootSupport.Find(null, scene.Physics, scene.Lease, query,
             new SupportFootprintBounds(new(-2, 0.4f, -2), new(2, 1, 2)));
-        // The installed left plane through the ridge and the eave, as Ridge builds them.
-        float angle = FootSupportScenes.Radians(30);
-        double eaveX = 2 * MathF.Cos(angle), eaveY = 0.5f - 2 * MathF.Sin(angle);
-        double plane = 0.5 - (double)0.1f * (0.5 - eaveY) / eaveX;
+        double plane = scene.TopHeightAt("roof", query.Axis.X, query.Axis.Y);
         Assert.Equal(SupportStatus.Walkable, sample.Status);
         Assert.True(Math.Abs(sample.Height - plane) <= sample.HeightError, $"{sample}");
     }

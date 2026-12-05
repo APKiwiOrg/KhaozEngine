@@ -21,7 +21,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
     internal const long PreAdmissionWitnessInteriorConsumed = 762;
 
     // Measured at 4cfa51b02 with qualified native library 4f1bb038.
-    private const long JoltInteriorConsumed = 780;
+    internal const long JoltInteriorConsumed = 780;
 
     [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     [Trait("Category", "PhysicsParity")]
@@ -110,7 +110,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
                 var targetQuery = query with { Axis = target };
                 var expected = candidate
                     ? ContactFollowupScenes.CapsuleLogSupport(obstacle, 0.3f, aboutX, targetQuery)
-                    : ContactFollowupScenes.LogSupport(true, 0.3f, aboutX, targetQuery);
+                    : ContactFollowupScenes.LogSupport(true, 0.3f, aboutX, targetQuery, candidate);
                 Assert.Equal(SupportStatus.Walkable, expected.Status);
                 var expectedTarget = new Vector3(target.X, (float)expected.Height, target.Y);
                 var feet = new Vector3(0, seat.Height, 0);
@@ -216,7 +216,7 @@ public sealed class ContactFollowupEndWorkTests(ITestOutputHelper output)
         else SupportQueryDiagnostics.SetCurvedWorkObserver(observe);
     }
 
-    static SupportStatus EndStatus(float x, bool candidate) => candidate
+    internal static SupportStatus EndStatus(float x, bool candidate) => candidate
         ? R.From(x) + R.From(0.2f) >= new R(-1, 2) ? SupportStatus.Walkable : SupportStatus.None
         : CylinderEndStatus(x);
 

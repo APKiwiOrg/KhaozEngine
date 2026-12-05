@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Physics;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 
 namespace KhaozEngine.Tests.Physics;
@@ -30,7 +31,16 @@ public class CapsuleContactCoverageTests
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Wall, Pose.Identity);
-        Captured result = Query(world, new CapsuleShape(1f, 2f), Pose.Identity);
+        var probe = new CapsuleShape(1f, 2f);
+        Captured result = Query(world, probe, Pose.Identity);
+        if (world is JoltPhysicsWorld)
+        {
+            Complete(result);
+            double separation = -((double)probe.Radius + Wall.HalfExtents.X);
+            Assert.Contains(result.Contacts, contact => Math.Abs(contact.Normal.X) > 0.99f &&
+                Math.Abs(contact.Separation - separation) <= result.Error);
+            return;
+        }
         Assert.False(result.Complete);
         Assert.Equal(0, result.Written);
         Assert.Equal(0, result.RequiredCapacity);
@@ -131,16 +141,18 @@ public class CapsuleContactCoverageTests
     public void CompoundChildSelectionIncludesThePositiveSeparationMargin()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+        const float childX = 0.401f, halfWidth = 0.1f;
         var compound = new CompoundShape(new[]
         {
-            new CompoundChild(new BoxShape(new Vector3(0.1f, 2f, 4f)),
-                Pose.At(new Vector3(0.401f, 1f, 0f))),
+            new CompoundChild(new BoxShape(new Vector3(halfWidth, 2f, 4f)),
+                Pose.At(new Vector3(childX, 1f, 0f))),
         });
+        double gap = (double)childX - halfWidth - Capsule.Radius;
         world.AddStatic(compound, Pose.Identity);
         Captured result = Query(world, Capsule, Pose.At(new Vector3(0f, 1f, 0f)));
         Complete(result);
         Assert.Contains(result.Contacts, c => c.ChildIndex == 0 && c.Normal.X < -0.99f &&
-            MathF.Abs(c.Separation - 0.001f) <= result.Error);
+            Math.Abs(c.Separation - gap) <= result.Error);
     }
 
     [Theory]
@@ -242,8 +254,14 @@ public class CapsuleContactCoverageTests
     public void UnsupportedLayerMaskCannotSilentlyClaimCompleteFiltering()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
-        Assert.Throws<NotSupportedException>(() =>
-            Query(world, Capsule, AtBed, filter: new QueryFilter(QueryMobility.All, 1u)));
+        QueryFilter filter = new(QueryMobility.All, 1u);
+        var error = Assert.ThrowsAny<NotSupportedException>(() => Query(world, Capsule, AtBed, filter: filter));
+        if (world is JoltPhysicsWorld)
+        {
+            var refusal = Assert.IsType<PhysicsContactCapabilityException>(error);
+            Assert.Equal(PhysicsContactCapabilityFailure.UnsupportedLayers, refusal.Reason);
+            Assert.Equal(filter.Layers, refusal.Layers);
+        }
     }
 
     [Theory]
@@ -260,16 +278,16 @@ public class CapsuleContactCoverageTests
     }
 
     [Theory]
-    [InlineData(0.5f, -0.1f)]
-    [InlineData(0.602f, 0.002f)]
-    public void CapsulePairMatchesAnalyticSeparation(float x, float separation)
+    [InlineData(0.5f)]
+    [InlineData(0.602f)]
+    public void CapsulePairMatchesAnalyticSeparation(float x)
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         world.AddStatic(Capsule, Pose.At(new Vector3(x, 1f, 0f)));
         Captured result = Query(world, Capsule, Pose.At(new Vector3(0f, 1f, 0f)));
         Complete(result);
         Assert.Contains(result.Contacts, c => c.Normal.X < -0.99f &&
-            MathF.Abs(c.Separation - separation) <= result.Error);
+            Math.Abs(c.Separation - ((double)x - 2 * Capsule.Radius)) <= result.Error);
     }
 
     [Fact]

@@ -94,7 +94,9 @@ public sealed class CertifiedMeshSweepTests
         world.AddStatic(new TriangleMeshShape([new(0, -2, -2), new(0, -2, 2), new(0, 2, -2)], [0, 1, 2]), Pose.Identity);
         // The rounded centroid continuation moves this isolated edge inward. The exact
         // original event exists at distance 2, but agreement has no event to enclose.
-        Refused(Read(world, new(2, -2.25f, 0), new(-4, 0, 0), length: 0));
+        CapsuleSweepResult edge = Read(world, new(2, -2.25f, 0), new(-4, 0, 0), length: 0);
+        if (world is BepuPhysicsWorld) Refused(edge);
+        else HitContains(edge, 2, 2);
         using var back = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         back.AddStatic(Quad(true), Pose.Identity);
         Refused(Read(back, new(-0.5f, 0.75f, -0.25f), Vector3.Zero));

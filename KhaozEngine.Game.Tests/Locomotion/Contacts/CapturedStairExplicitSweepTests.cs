@@ -33,7 +33,7 @@ public sealed partial class CapturedStairExplicitSweepTests(ITestOutputHelper ou
     public static IEnumerable<object[]> Traversals() => Installations()
         .SelectMany(row => new[] { row.Concat(new object[] { false }).ToArray(), row.Concat(new object[] { true }).ToArray() });
 
-    static CapturedStairSweepFixture Fixture(bool compound, bool rotated = false, bool translated = false, bool candidate = false) => new(compound,
+    static CapturedStairSweepFixture Fixture(bool compound, bool rotated = false, bool translated = false, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) => new(compound,
         rotated ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2) : Quaternion.Identity,
         translated ? new(16, 8, -16) : Vector3.Zero, candidate);
 

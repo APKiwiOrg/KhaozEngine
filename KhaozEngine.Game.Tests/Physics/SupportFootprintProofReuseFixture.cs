@@ -20,7 +20,7 @@ internal sealed class SupportFootprintProofReuseFixture : IDisposable
     internal SupportFootprintMember[] Members { get; } = new SupportFootprintMember[256];
     internal ulong[] Joins { get; } = new ulong[1024];
 
-    internal SupportFootprintProofReuseFixture(bool empty = false, bool candidate = false)
+    internal SupportFootprintProofReuseFixture(bool empty = false, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         Physics = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         if (!empty) Physics.AddStatic(new BoxShape(new(1, 0.1f, 1)), Pose.At(new(0, -0.1f, 0)));

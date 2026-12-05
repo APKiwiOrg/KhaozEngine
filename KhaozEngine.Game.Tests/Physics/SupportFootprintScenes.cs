@@ -13,7 +13,7 @@ namespace KhaozEngine.Tests.Physics;
 public enum FootprintPartition { Boxes, Hulls, Compound, Mesh }
 
 /// <summary>Independent geometry for footprint fixtures and their proof oracles.</summary>
-internal sealed partial class SupportFootprintScene(bool candidate = false) : IDisposable
+internal sealed partial class SupportFootprintScene(bool candidate = PhysicsBackendWorlds.DefaultIsCandidate) : IDisposable
 {
     internal IPhysicsWorld Physics { get; } = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
     internal List<CapturedPolyhedronFace> CapturedFaces { get; } = [];
@@ -68,7 +68,7 @@ internal sealed partial class SupportFootprintScene(bool candidate = false) : ID
 
 internal static partial class SupportFootprintScenes
 {
-    internal static SupportFootprintScene HiddenCrate(FootprintPartition partition, bool reverse = false, float slope = 60, bool candidate = false)
+    internal static SupportFootprintScene HiddenCrate(FootprintPartition partition, bool reverse = false, float slope = 60, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         var scene = new SupportFootprintScene(candidate);
         float angle = slope * MathF.PI / 180;
@@ -126,7 +126,7 @@ internal static partial class SupportFootprintScenes
         return scene;
     }
 
-    internal static SupportFootprintScene Fan(int count, bool candidate = false)
+    internal static SupportFootprintScene Fan(int count, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate)
     {
         if (count < 3) throw new ArgumentOutOfRangeException(nameof(count));
         var vertices = new Vector3[count * 3];

@@ -18,7 +18,7 @@ internal sealed record SupportEquivalenceQueryAnchor(string Row, Pose Pose, floa
 
 // Owns the historical questions independently of the support geometry oracle. The fixture has only integer
 // float encodings. Capture still compares the original answer fixture and never enables digest replacement.
-internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bool candidate = false,
+internal sealed class SupportEquivalenceQueryAnchors(bool verifyOnly = false, bool candidate = PhysicsBackendWorlds.DefaultIsCandidate,
     Action<IPhysicsWorld>? prepareFeatureWorld = null, Action<SupportHistoricalAnchor>? recordHistory = null,
     bool frozenHistory = false)
 {

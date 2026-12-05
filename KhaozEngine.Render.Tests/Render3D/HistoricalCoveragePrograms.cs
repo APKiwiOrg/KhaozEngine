@@ -1,7 +1,41 @@
-namespace KhaozEngine.Render3D.Internal;
+using System.Collections.Generic;
+using KhaozEngine.Render3D.Internal;
+using static KhaozEngine.Render3D.Internal.ShaderSources;
 
-internal static partial class ShaderSources
+namespace KhaozEngine.Tests.Render3D;
+
+/// <summary>Legacy GLSL pairs for the pinned SPIRV-Cross MSL archive.</summary>
+internal static class HistoricalCoveragePrograms
 {
+    public static IEnumerable<object[]> Programs()
+    {
+        yield return ["main", CoverageModelVert, ShaderSources.SkinnedModelFrag];
+        yield return ["dissolve", CoverageModelVert, ShaderSources.SkinnedModelDissolveFrag];
+        yield return ["motion", CoverageModelMotionVert, ShaderSources.SkinnedModelMotionFrag];
+        yield return ["motion-dissolve", CoverageModelMotionVert, ShaderSources.SkinnedModelDissolveMotionFrag];
+        yield return ["cascade", CoverageCascadeVert, ShaderSources.ShadowDepthFrag];
+        yield return ["cascade-dissolve", CoverageCascadeDissolveVert, ShaderSources.SkinnedShadowDepthDissolveFrag];
+        yield return ["cascade-complement", CoverageCascadeDissolveVert, ShaderSources.SkinnedShadowDepthDissolveInvertedFrag];
+        yield return ["point", CoveragePointVert, ShaderSources.PointShadowRigidFrag];
+        yield return ["point-dissolve", CoveragePointDissolveVert, ShaderSources.PointShadowSkinnedDissolveFrag];
+        yield return ["point-complement", CoveragePointDissolveVert, ShaderSources.PointShadowSkinnedDissolveInvertedFrag];
+        yield return ["outline-full", CoverageOutlineVert, ShaderSources.TargetOutlineFullMaskFrag];
+        yield return ["outline-visible", CoverageOutlineVert, ShaderSources.TargetOutlineVisibleMaskFrag];
+    }
+
+    const string PointShadowUniformBlockHead = @"layout(set=0, binding=0) uniform U {
+mat4 LightVp;             // world (render space) -> this face's atlas cell, clip-corrected by the caller
+vec4 LightPosRadius;      // xyz = light position in render space, w = light radius (the far plane)
+vec4 Noise;               // x = this light's dissolve noise scale, yzw = this frame's render origin
+";
+
+    const string PointShadowCasterUniformBlock = PointShadowUniformBlockHead + @"    vec4 Near;                // x = the light's near radius in metres (0 = nothing cleared), yzw unused
+vec4 ExclusionMin;        // xyz = low corner of the exclusion box in render space, w unused
+vec4 ExclusionMax;        // xyz = high corner. Low past high (the packed default) is the EMPTY box
+};
+";
+
+
     // One header decision chooses both the table and payload. No input assembler attributes are declared.
     internal const string CoveragePulling = @"
 layout(std430, set=2, binding=0) readonly buffer CoverageCurrent { uint coverageCurrent[]; };
@@ -149,4 +183,14 @@ void main() {
     vDissolveComplement = Dissolve.y;
 }";
 
+    internal static string CoverageModelMotionVert => ShaderText.BeforeEndOfMain(
+        ShaderText.After(CoverageModelVert, "layout(location=9) out vec3 vDissolve;", @"
+layout(set=3, binding=0) uniform MotionFrame {" + MotionFrameMembersGlsl + @"};
+layout(location=10) out vec4 vCurClip;
+layout(location=11) out vec4 vPrevClip;"), @"
+    mat4 previousModel = coverageSeedPrevious() ? Model : coveragePreviousModel;
+    vec4 previousWorld = coverageTransform(previousModel, vec4(coveragePreviousPosition(), 1.0));
+    vCurClip = coverageTransform(CurViewProj, world);
+    vPrevClip = MotionParams.x > 0.5 ? coverageTransform(PrevViewProj, previousWorld) : vCurClip;
+");
 }

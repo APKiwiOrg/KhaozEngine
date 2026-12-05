@@ -89,9 +89,14 @@ public sealed partial class ShaderManifestTests : IDisposable
     [InlineData(""" "compute": "computeMain\n" """, null)]
     [InlineData(""" "compute": 1 """, null)]
     [InlineData(""" "compute": "computeMain", "vertexPreciseMath": false """, null)]
-    [InlineData(""" "compute": "computeMain", "computePreciseMath": false """, null)]
+    [InlineData(""" "compute": "computeMain", "computePreciseMath": false """, "compute")]
+    [InlineData(""" "compute": "computeMain", "computePreciseMath": true """, "precise compute")]
+    [InlineData(""" "compute": "computeMain", "computePreciseMath": "true" """, null)]
+    [InlineData(""" "compute": "computeMain", "computePreciseMath": null """, null)]
+    [InlineData(""" "compute": "computeMain", "computePreciseMath": true, "computePreciseMath": false """, null)]
     [InlineData(""" "vertex": "v", "fragment": "f", "computePreciseMath": false """, null)]
     [InlineData(""" "vertex": "v", "fragment": "f", "vertexPreciseMath": "true" """, null)]
+    [InlineData(""" "vertex": "v", "fragment": "f", "vertexPreciseMath": true, "vertexPreciseMath": false """, null)]
     public void Only_a_complete_graphics_pair_or_a_compute_entry_is_valid(string fields, string? kind)
     {
         var path = Write($$"""{"programs": [{"id": "kernel", "source": "sprite.slang", {{fields}}}]}""");
@@ -108,7 +113,7 @@ public sealed partial class ShaderManifestTests : IDisposable
         if (kind == "graphics")
             Assert.Equal(new ManifestGraphicsStages("v", "f", false), program.Stages);
         else
-            Assert.Equal(new ManifestComputeStage("computeMain"), program.Stages);
+            Assert.Equal(new ManifestComputeStage("computeMain", kind == "precise compute"), program.Stages);
     }
 
     [Theory]

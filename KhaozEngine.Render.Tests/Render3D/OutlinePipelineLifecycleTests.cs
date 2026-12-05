@@ -242,8 +242,7 @@ public sealed class OutlinePipelineLifecycleTests
         var working = rig.Draw(rig.Resources);
         rig.Renderer.ReserveCoverage(1);
         var pulled = Assert.Single(rig.Factory.Pipelines, pipeline =>
-            pipeline.Request?.VertexGlsl == ShaderSources.CoverageOutlineVert
-            && pipeline.Request?.FragmentGlsl == ShaderSources.TargetOutlineVisibleMaskFrag);
+            pipeline.Request?.Program?.Id == "coverage.outline-visible");
         var refusal = new InvalidOperationException();
         (Action<Action?> Install, Func<bool> IsDisposed) selected = handle switch
         {

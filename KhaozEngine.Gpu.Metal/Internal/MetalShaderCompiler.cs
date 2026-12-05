@@ -135,7 +135,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         internal MetalComputeShader CreateComputeShader(GpuComputeProgram program)
         {
             MetalMslProgram msl = MetalBundledProgram.Msl(program);
-            MetalCompiledStage stage = CompileOnMacOs(msl, bundleProgramId: program.Id)[0];
+            MetalCompiledStage stage = CompileOnMacOs(msl, MetalBundledProgram.Options(program), bundleProgramId: program.Id)[0];
             try
             {
                 return MetalBundledProgram.ComputeShader(_liveness, stage, _tables.Canonical(msl.Table), program, _effective);
@@ -186,6 +186,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
         {
             string where = stage.Stage.ToString().ToLowerInvariant() + " stage '" + stage.EntryPointName + "'";
 
+            bool? fastMathEnabled = stage.Stage == MetalShaderStage.Compute && bundleProgramId is not null
+                ? options.GetFastMathEnabled() : null;
             MTLLibrary library = MTLLibrary.NewWithSource(
                 _device, NSString.FromManaged(stage.Msl), options, out NSError error);
 
@@ -224,7 +226,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                     };
                 }
 
-                return new MetalCompiledStage(stage.Stage, library, function);
+                return new MetalCompiledStage(stage.Stage, library, function) { NativeFastMathEnabled = fastMathEnabled };
             }
             catch
             {

@@ -199,7 +199,7 @@ namespace KhaozEngine.Tests.Gpu
             TraceCommand("draw", _currentPipeline, instanceStart, instanceCount);
             NoteDrawStep();
             NoteGraphicsReads();
-            if (CaptureInstancedBindings) NoteDrawBindings(vertexCount);
+            if (CaptureInstancedBindings) NoteDrawBindings(vertexCount, vertexStart);
             _draws++;
             Inner.Draw(vertexCount, instanceCount, vertexStart, instanceStart);
         }

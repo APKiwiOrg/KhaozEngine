@@ -12,16 +12,20 @@ internal sealed partial class ModelRenderer
     readonly Dictionary<ModelShaderOutputs, CompiledModelOutputShaders> _modelOutputShaders = new();
 
     internal void ReplaceAmbientOutput(in GpuOutputDescription outputs, bool enabled) =>
-        ReplaceModelOutputs(outputs, enabled, strictCoverage: true);
+        ReplaceAmbientOutput(outputs, enabled, out _);
 
-    void ReplaceModelOutputs(in GpuOutputDescription outputs, bool ambient, bool strictCoverage)
+    internal void ReplaceAmbientOutput(in GpuOutputDescription outputs, bool enabled, out bool coverageFailed) =>
+        ReplaceModelOutputs(outputs, enabled, strictCoverage: true, out coverageFailed);
+
+    void ReplaceModelOutputs(in GpuOutputDescription outputs, bool ambient, bool strictCoverage, out bool coverageFailed)
     {
+        coverageFailed = false;
         var old = new OpaqueOutputState(this);
         var key = ModelShaderOutputs.From(outputs);
         var restoreModelShaders = _modelOutputShaders.TryGetValue(key, out var retainedShaders)
             ? retainedShaders.CaptureRollback() : null;
         var rollbackVisibility = _visibilityShaders.CaptureRollback();
-        var rollbackCoverageVisibility = _coverageVisibility.CaptureRollback();
+        var rollbackCoverageVisibility = _coverageVisibility?.CaptureRollback();
         var rollbackLegacyDefaults = CaptureLegacyDefaultRollback();
         var rollbackFoliage = CaptureFoliageRollback();
         var rollbackTileDefaults = CaptureTileGroundDefaultRollback();
@@ -30,6 +34,7 @@ internal sealed partial class ModelRenderer
         var rollback = new ModelOutputRollback(_retired);
         if (!key.Motion) _motion = null;
         default(OpaqueOutputState).Restore(this);
+        bool buildingCoverage = false;
 
         try
         {
@@ -47,6 +52,7 @@ internal sealed partial class ModelRenderer
             new OpaqueOutputState(this).EnsureDeviceReady();
 
             // A normal rebuild can retire the optional coverage owner on refusal once every required route is ready.
+            buildingCoverage = true;
             _coverageReady = old.CoverageReady;
             _coverageRebuildPending = old.CoveragePending;
             BuildCoveragePipelines(_gd.Factory, outputs, strictCoverage);
@@ -54,6 +60,7 @@ internal sealed partial class ModelRenderer
         }
         catch
         {
+            coverageFailed = buildingCoverage;
             var failed = new OpaqueOutputState(this);
             ModelMotionResources? failedMotion = _motion;
             _motion = oldMotion;
@@ -62,7 +69,7 @@ internal sealed partial class ModelRenderer
             // A failed native shader can retain its compilation refusal even when disposal also fails.
             var detached = new List<IDisposable>();
             rollbackVisibility(detached);
-            rollbackCoverageVisibility(detached);
+            rollbackCoverageVisibility?.Invoke(detached);
             rollbackLegacyDefaults(detached);
             rollbackFoliage(detached);
             rollbackTileDefaults(detached);
@@ -117,13 +124,13 @@ internal sealed partial class ModelRenderer
             _modelOutputShaders.Remove(key);
         }
         _visibilityShaders.ReleaseAmbientVariants(_retired);
-        _coverageVisibility.ReleaseAmbientVariants(_retired);
+        _coverageVisibility?.ReleaseAmbientVariants(_retired);
     }
 
     void ReleaseOutputShaders()
     {
         _visibilityShaders.Release(_retired);
-        _coverageVisibility.Release(_retired);
+        _coverageVisibility?.Release(_retired);
         foreach (var shaders in _modelOutputShaders.Values) shaders.Release(_retired);
         _modelOutputShaders.Clear();
     }
@@ -140,7 +147,7 @@ internal sealed partial class ModelRenderer
         release.FreeEach(_motion, _coverageMotionShaders, _coverageDissolveMotionShaders, _coverageShaders,
             _coverageDissolveShaders, _coveragePull, _coverageCascadeSet, _coverageCascadeUniform, _coverageCascadeLayout);
         _visibilityShaders.Release(null, ref release);
-        _coverageVisibility.Release(null, ref release);
+        _coverageVisibility?.Release(null, ref release);
         foreach (var shaders in _modelOutputShaders.Values) shaders.Release(null, ref release);
     }
 

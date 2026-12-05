@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
@@ -70,13 +72,15 @@ public sealed partial class BundleBuildTests : IDisposable
         Assert.True(exit == 0, error);
         using var json = JsonDocument.Parse(bytes);
         var wire = Assert.Single(json.RootElement.GetProperty("programs").EnumerateArray());
-        Assert.Equal(2, json.RootElement.GetProperty("version").GetInt32());
+        Assert.Equal(3, json.RootElement.GetProperty("version").GetInt32());
         Assert.Equal("compute", wire.GetProperty("kind").GetString());
+        Assert.False(wire.GetProperty("computePreciseMath").GetBoolean());
         using var stream = new MemoryStream(bytes);
         var bundle = GpuShaderBundle.Load(stream, "compute-test");
         var program = bundle.GetCompute("storage", "wide");
         Assert.Same(program, Assert.Single(bundle.ComputePrograms));
         Assert.Empty(bundle.Programs);
+        Assert.False(program.PreciseMath);
         Assert.Equal(("storage", "wide", "computeMain"), (program.Id, program.Variant, program.Compute.EntryPoint));
         Assert.Equal((8u, 4u, 2u), (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ));
         Assert.Equal(
@@ -108,26 +112,75 @@ public sealed partial class BundleBuildTests : IDisposable
         Assert.Matches(@"\bImage\w*\s*:\s*register\(u1\)", program.Compute.Hlsl);
     }
 
-    private static void AssertComputeSpirv(ReadOnlySpan<byte> bytes)
+    [Fact]
+    public void Compute_precision_selects_a_different_stage_policy_without_changing_the_layout()
     {
+        var (exit, error, bytes) = Build(Path.Combine(AppContext.BaseDirectory, "Fixtures", "compute-precision"));
+
+        Assert.True(exit == 0, error);
+        using var json = JsonDocument.Parse(bytes);
+        Assert.Equal(new[] { false, true }, json.RootElement.GetProperty("programs").EnumerateArray()
+            .Select(entry => entry.GetProperty("computePreciseMath").GetBoolean()));
+        using var stream = new MemoryStream(bytes);
+        var bundle = GpuShaderBundle.Load(stream, "compute-precision-test");
+        var normal = bundle.GetCompute("contraction.default");
+        var precise = bundle.GetCompute("contraction.precise");
+        Assert.False(normal.PreciseMath);
+        Assert.True(precise.PreciseMath);
+        Assert.Equal(
+            ("B5A3C199FDAF16ED0DADD2E80218EB69BE97B7D58112D7E6BDE4478FB535BB52",
+             "BA2829FB363CB1172D230023191722BF79C10597A791C15ED704AE731B138920",
+             "3515E41B3783518843E7FFCF8A7BAEC259C4EE867641E40928A3517EBBE7B408"),
+            (Convert.ToHexString(SHA256.HashData(normal.Compute.Spirv.Span)),
+             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normal.Compute.Msl))),
+             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normal.Compute.Hlsl)))));
+        GpuShaderBinding[] bindings =
+        [
+            new("Input", 0, 0, GpuResourceKind.StructuredBufferReadOnly, 0, 0),
+            new("Output", 0, 1, GpuResourceKind.StructuredBufferReadWrite, 1, 0),
+        ];
+        foreach (var program in new[] { normal, precise })
+        {
+            Assert.Equal(bindings, program.Bindings);
+            Assert.Equal((8u, 4u, 2u), (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ));
+            Assert.Equal("computeMain", program.Compute.EntryPoint);
+            AssertComputeSpirv(program.Compute.Spirv.Span, expectNoContraction: program.PreciseMath);
+            Assert.Matches(@"\bcomputeMain\(", program.Compute.Msl);
+            Assert.Matches(@"\[numthreads\(8,\s*4,\s*2\)\]\s*void computeMain\(", program.Compute.Hlsl);
+        }
+    }
+
+    private static void AssertComputeSpirv(ReadOnlySpan<byte> bytes, bool? expectNoContraction = null)
+    {
+        const uint opDecorate = 71;
+        const uint opFAdd = 129;
+        const uint opFMul = 133;
+        const uint noContractionDecoration = 42;
         Assert.Equal(0x07230203u, BinaryPrimitives.ReadUInt32LittleEndian(bytes));
         var entries = new List<uint[]>();
         var modes = new List<uint[]>();
+        var noContraction = new HashSet<uint>();
+        var arithmetic = new List<(uint Opcode, uint Result)>();
         for (var offset = 20; offset < bytes.Length;)
         {
             var instruction = BinaryPrimitives.ReadUInt32LittleEndian(bytes[offset..]);
             var wordCount = (int)(instruction >> 16);
             Assert.InRange(wordCount, 1, (bytes.Length - offset) / 4);
-            if ((instruction & 0xffff) is 15 or 16 or 331)
+            uint opcode = instruction & 0xffff;
+            if (opcode is 15 or 16 or 331)
             {
                 var operands = new uint[wordCount - 1];
                 for (var i = 0; i < operands.Length; i++)
                     operands[i] = BinaryPrimitives.ReadUInt32LittleEndian(bytes[(offset + (i + 1) * 4)..]);
-                if ((instruction & 0xffff) == 15)
+                if (opcode == 15)
                     entries.Add(operands);
                 else
                     modes.Add(operands);
             }
+            if (opcode == opDecorate && wordCount == 3 && ReadWord(bytes, offset + 8) == noContractionDecoration)
+                noContraction.Add(ReadWord(bytes, offset + 4));
+            if (opcode is opFAdd or opFMul)
+                arithmetic.Add((opcode, ReadWord(bytes, offset + 8)));
             offset += wordCount * 4;
         }
 
@@ -137,6 +190,14 @@ public sealed partial class BundleBuildTests : IDisposable
         Assert.Equal(0u, entry[3]);
         var size = Assert.Single(modes, mode => mode[1] is 17 or 38);
         Assert.Equal(new[] { entry[1], 17u, 8u, 4u, 2u }, size);
+
+        if (expectNoContraction is { } expected)
+        {
+            var add = Assert.Single(arithmetic, operation => operation.Opcode == opFAdd);
+            var multiply = Assert.Single(arithmetic, operation => operation.Opcode == opFMul);
+            Assert.Equal(expected, noContraction.Contains(add.Result));
+            Assert.Equal(expected, noContraction.Contains(multiply.Result));
+        }
     }
 
     [Theory]

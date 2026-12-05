@@ -22184,17 +22184,19 @@ native error data, and `NativeDiagnosticMissing` distinguishes a nil native erro
 retaining `Stage` and `ResourceKind`. Native descriptor or state creation failures use
 `ShaderValidationStateException`, preserving `InvalidOperationException` catches and carrying `NativeClass`.
 
-A Metal resource combination that the selected device cannot create raises
-`MetalResourceUnsupportedException`, derived from `NotSupportedException`.
+The headless C++ Metal candidate reports unsupported texture format and usage pairs and sampler border
+colors through `MetalResourceUnsupportedException`, derived from `NotSupportedException`.
 `Backend` identifies Metal. `MetalResourceUnsupportedRefusal.TextureFormatUsage` carries the
 requested `Format` and `Usage`. `SamplerBorderColor` carries the requested description in `Sampler`.
 
 The Objective-C Metal provider relies on macOS for compiled-library caching.
-`KE_METAL_MSL_CACHE` controls that provider's emission cache. The internal C++ candidate keeps a
-device-owned cache of compiled stages keyed by source, entry name, stage and effective compile
-options. The Objective-C emission cache stores the engine's
-own half of the work, GLSL to SPIR-V and then SPIR-V to MSL, which nothing else caches and which cost 3,443 ms
-across the shipped set of 42 programs when measured. One file per program lands under
+`KE_METAL_MSL_CACHE` controls that provider's emission cache. The internal C++ candidate draws with Slang
+v3 graphics programs and keeps a device-owned cache of compiled stages keyed by source, entry name,
+stage and effective compile options. It refuses compiled compute programs with
+`CompiledProgramsUnavailable`. See the [Metal package README](../KhaozEngine.Gpu.Metal/README.md)
+for its rendering and readback limits. The Objective-C emission cache stores the engine's GLSL to SPIR-V
+and SPIR-V to MSL work, which cost 3,443 ms across the shipped set of 42 programs when measured.
+One file per program lands under
 `<local-app-data>/KhaozEngine/metal-msl/<engine version>/`, keyed on the shader sources, the pinned compile
 options, the engine version, the `Silk.NET.Shaderc` and `Silk.NET.SPIRV.Cross` versions that emitted the MSL
 and the module version ids of the two engine assemblies that produce the payload, and holds every stage's
@@ -27333,7 +27335,8 @@ using IGpuShaderSet shaders = device.Factory.CreateShaders(program);
 
 Resolve compute with `bundle.GetCompute(id, variant)` and pass its `GpuComputeProgram` to
 `device.Factory.CreateComputeShader(program)`. Use the returned shader in a `GpuComputePipelineDescription`.
-Its `ThreadGroupSizeX/Y/Z` come from the validated bundle.
+The program carries the validated `ThreadGroupSizeX/Y/Z` and the stored `PreciseMath` flag.
+The returned shader reports the workgroup dimensions.
 
 - The pipeline's resource layouts must match `program.Bindings` one to one: element M of the layout at set N is
   binding M of set N, of the binding's `GpuResourceKind`, with nothing extra. Anything else throws
@@ -27342,12 +27345,12 @@ Its `ThreadGroupSizeX/Y/Z` come from the validated bundle.
 - A missing, stale or malformed bundle refuses at load with `BundleMissing`, `BundleFormatUnsupported` (with
   `FormatVersion`) or `BundleCorrupt`, and an unknown id or variant with `BundleProgramUnknown` or
   `BundleVariantUnknown`. Looking up a key through the wrong typed getter refuses with
-  `BundleProgramKindMismatch`. The reader accepts v2 and requires rebuilding assemblies that embed v1.
+  `BundleProgramKindMismatch`. The reader requires v3. Rebuild assemblies that embed v1 or v2.
   The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists the identifiers.
 - A factory serving `SpriteBatch`, `GpuScaledCopy`, `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
   must implement or forward `CreateShaders(GpuShaderProgram)`, including when optional post effects are
-  disabled. A factory serving the FFT ocean must implement or forward `CreateComputeShader(GpuComputeProgram)`.
-  Either inherited factory default throws
+  disabled. A factory serving the FFT ocean or equipment carry must implement or forward
+  `CreateComputeShader(GpuComputeProgram)`. Either inherited factory default throws
   `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`, with reason
   `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`. A factory that can
   identify its backend and the operation includes `Backend` and `Command`.
@@ -27396,8 +27399,8 @@ separate multiply and add operations:
 
 ```csharp
 var precise = new GpuShaderCompileOptions(PreciseMath: true);
-ShaderValidation.ValidateCompute(computeGlsl, precise, "coverage kernel");
-ShaderValidation.ValidatePair(vertexGlsl, fragmentGlsl, precise, "coverage pair");
+ShaderValidation.ValidateCompute(computeGlsl, precise, "simulation kernel");
+ShaderValidation.ValidatePair(vertexGlsl, fragmentGlsl, precise, "precise vertex pair");
 using IGpuComputeShader compute = factory.CreateComputeShaderFromSpirv(computeGlsl, precise);
 using IGpuShaderSet pair = factory.CreateShadersFromSpirv(vertexGlsl, fragmentGlsl, precise);
 ```
@@ -27428,13 +27431,14 @@ while retaining MSL language 3.2 and the existing preserve-invariance policy. Gr
 with their default options. The process memo and SPIR-V, DXBC and MSL disk caches keep the two policies separate,
 including the whole paired-program identity where stages are emitted together.
 
-The default overloads retain optimized compilation. The option does not insert GLSL qualifiers or establish
-identical transcendental or denormal behavior across devices. Coverage kernels must opt in and author their
-position arithmetic as `precise`. External factories that have not implemented precision reject a precise
-request with `NotSupportedException` rather than silently ignoring it.
+The default overloads retain optimized compilation. Author the GLSL qualifiers wherever the algorithm
+requires separate operations. Transcendental and denormal behavior varies by device. External factories
+that support only default compilation refuse a precise request with `NotSupportedException`.
 
-Bundled compute uses default math. Slang graphics can opt in to
-[precise vertex math](SHADERS.md#precise-vertex-math).
+Slang programs can opt in to [precise compute math](SHADERS.md#precise-compute-math) or
+[precise vertex math](SHADERS.md#precise-vertex-math) in the manifest. Pass the loaded program to
+`CreateComputeShader(program)` or `CreateShaders(program)` to apply its per-stage policy.
+Equipment coverage uses both policies in its compiled [carry and pulled graphics programs](SHADERS.md#pulled-coverage).
 
 ### A shader source is compiled to SPIR-V once per process (17.37.0)
 

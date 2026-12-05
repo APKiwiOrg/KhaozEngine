@@ -14,7 +14,7 @@ namespace KhaozEngine.Tests.Gpu
 {
     public sealed partial class PreciseShaderCompileTests
     {
-        public static IEnumerable<object[]> CoverageGraphics() => CoverageGraphicsProgramTests.Programs();
+        public static IEnumerable<object[]> HistoricalCoverageGraphics() => HistoricalCoveragePrograms.Programs();
         public static IEnumerable<object[]> CarryKernels() => CoverageCarryKernelTests.Stages();
 
         [Fact]
@@ -22,15 +22,15 @@ namespace KhaozEngine.Tests.Gpu
         {
             Assert.Equal(new[] { "cascade", "cascade-complement", "cascade-dissolve", "dissolve", "main", "motion",
                 "motion-dissolve", "outline-full", "outline-visible", "point", "point-complement", "point-dissolve" },
-                CoverageGraphics().Select(p => (string)p[0]).Order());
+                HistoricalCoverageGraphics().Select(p => (string)p[0]).Order());
             Assert.Equal(new[] { "CoverageCarrySkin", "CoverageCarryTransport", "CoverageCarryBasis", "CoverageCarryGather", "CoverageCarryPublish" },
                 CoverageCarryShaders.Kernels.Select(k => k.Name));
             Assert.Equal(Enumerable.Range(0, CoverageCarryShaders.Kernels.Count), CarryKernels().Select(p => (int)p[0]));
         }
 
         [Theory]
-        [MemberData(nameof(CoverageGraphics))]
-        public void CoverageVerticesShipInlinablePreciseMetalHelpers(string name, string vertex, string fragment)
+        [MemberData(nameof(HistoricalCoverageGraphics))]
+        public void HistoricalCoverageVerticesKeepInlinablePreciseMetalHelpers(string name, string vertex, string fragment)
         {
             byte[] v = SpirvFrontEnd.ToSpirv(vertex, GpuShaderStages.Vertex, name, Precise);
             byte[] f = SpirvFrontEnd.ToSpirv(fragment, GpuShaderStages.Fragment, name);
@@ -43,16 +43,17 @@ namespace KhaozEngine.Tests.Gpu
 
         [Theory]
         [MemberData(nameof(CarryKernels))]
-        public void CarryKernelsShipInlinablePreciseMetalHelpers(int stage)
+        public void CarryKernelsShipPreciseMetalArithmetic(int stage)
         {
-            var kernel = CoverageCarryShaders.Kernels[stage];
-            byte[] spirv = SpirvFrontEnd.ToSpirv(kernel.Source, GpuShaderStages.Compute, kernel.Name, Precise);
-            string emitted = SpirvCrossCompile.ComputeToMsl(spirv, options: Precise).ComputeSource;
-            var built = MetalShaderBuild.Compute(kernel.Source, null, options: Precise);
-            Assert.Equal(emitted, built.Program.StageOf(MetalShaderStage.Compute).Msl);
-            Assert.Equal(SpirvLocalSize.Parse(spirv, kernel.Name), (built.X, built.Y, built.Z));
-            // Publication copies float words and reduces integer bounds, so it emits no arithmetic helpers.
-            AssertInlinableHelpers(emitted, expectHelpers: kernel.Name != "CoverageCarryPublish");
+            var program = CoverageCarryKernelTests.Program(stage);
+            var built = MetalBundledProgram.Msl(program);
+            string emitted = built.StageOf(MetalShaderStage.Compute).Msl;
+            Assert.Equal(program.Compute.Msl, emitted);
+            Assert.Equal(SpirvLocalSize.Parse(program.Compute.Spirv.ToArray(), program.Id),
+                (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ));
+            if (stage == 4) Assert.DoesNotContain("fma(", emitted);
+            else Assert.Contains("fma(", emitted);
+            Assert.DoesNotContain("[[clang::optnone]]", emitted);
         }
 
         void AssertInlinableHelpers(string msl, bool expectHelpers = true)

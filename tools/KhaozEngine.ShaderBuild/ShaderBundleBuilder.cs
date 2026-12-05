@@ -122,10 +122,10 @@ public static class ShaderBundleBuilder
     private static BundleComputeProgram BuildCompute(SlangCompiler compiler, string? validator,
         ManifestProgram program, ManifestVariant variant, ManifestComputeStage compute, TextWriter diagnostics)
     {
-        var built = BuildStage(compiler, validator, program, compute.Compute, "compute", variant, preciseMath: false, diagnostics);
+        var built = BuildStage(compiler, validator, program, compute.Compute, "compute", variant, compute.ComputePreciseMath, diagnostics);
         var size = ComputeWorkgroupReflection.RequireAgreement(compute.Compute, built.SpirvReflection, built.MetalReflection, built.HlslReflection);
         D3D11LinkageRules.RequireRegisters(built.Bindings);
-        return new BundleComputeProgram(program.Id, variant.Name, built.Bindings, size, built.Code);
+        return new BundleComputeProgram(program.Id, variant.Name, built.Bindings, compute.ComputePreciseMath, size, built.Code);
     }
 
     private static BuiltStage BuildStage(

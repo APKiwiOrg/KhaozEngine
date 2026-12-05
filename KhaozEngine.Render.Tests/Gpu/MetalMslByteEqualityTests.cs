@@ -166,7 +166,7 @@ namespace KhaozEngine.Tests.Gpu
             }
 
             // These sources carry authored precise qualifiers. Default options must still preserve the base emission.
-            foreach (object[] row in KhaozEngine.Tests.Render3D.CoverageGraphicsProgramTests.Programs())
+            foreach (object[] row in KhaozEngine.Tests.Render3D.HistoricalCoveragePrograms.Programs())
             {
                 string name = "Coverage." + (string)row[0];
                 CrossCompiledPair pair = SpirvCrossCompile.VertexFragmentToMsl(
@@ -175,9 +175,6 @@ namespace KhaozEngine.Tests.Gpu
                 emitted[name + ".vertex"] = Sha256(pair.VertexSource);
                 emitted[name + ".fragment"] = Sha256(pair.FragmentSource);
             }
-            foreach (var kernel in KhaozEngine.Render3D.CoverageCarryShaders.Kernels)
-                emitted[kernel.Name + ".compute"] = Sha256(SpirvCrossCompile.ComputeToMsl(
-                    SpirvFrontEnd.ToSpirv(kernel.Source, GpuShaderStages.Compute, kernel.Name)).ComputeSource);
 
             return emitted;
         }

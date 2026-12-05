@@ -14,12 +14,14 @@ namespace KhaozEngine.Tests.Render3D;
 
 public sealed class CoverageRecessionFixtureTests(ITestOutputHelper output)
 {
-    [Fact]
-    public void Native_publication_observer_reads_the_actual_per_draw_surface_windows()
+    [Theory]
+    [MemberData(nameof(CoverageRecessionPublicationGpuTests.ShadowCasterRoutes), MemberType = typeof(CoverageRecessionPublicationGpuTests))]
+    public void Native_publication_observer_reads_the_actual_per_draw_surface_windows(
+        float dissolve, bool invert, string expectedCascade, string expectedPoint)
     {
         using var device = new CoveragePublicationDevice();
         using var observed = new CoverageRecessionObservedDevice(device);
-        using var scene = new CoverageRecessionNativeScene(observed, new(4, 4), 1, true);
+        using var scene = new CoverageRecessionNativeScene(observed, new(4, 4), 1, true, dissolve, invert);
         using var recorded = new RecordingGpuCommandList(new NullGpuCommandList())
         { CaptureBindings = true, CaptureInstancedBindings = true, CapturePayloads = true };
         var evidence = new List<CoveragePassEvidence>();
@@ -31,10 +33,12 @@ public sealed class CoverageRecessionFixtureTests(ITestOutputHelper output)
         }
         var surface = scene.Owners[0].Request.Surface;
         Assert.NotEqual(surface.CurrentBase, surface.PreviousBase);
-        CoverageRecessionPublicationGpuTests.AssertDrawBindings(observed, recorded, scene, surface, evidence.Count);
+        CoverageRecessionPublicationGpuTests.AssertDrawBindings(
+            observed, recorded, scene, surface, evidence.Count, expectedCascade, expectedPoint);
         // A wrong previous word base must fail this reader even though the two slots share one buffer.
         Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => CoverageRecessionPublicationGpuTests.AssertDrawBindings(
-            observed, recorded, scene, surface with { PreviousBase = surface.CurrentBase }, evidence.Count));
+            observed, recorded, scene, surface with { PreviousBase = surface.CurrentBase }, evidence.Count,
+            expectedCascade, expectedPoint));
     }
 
     [Theory]

@@ -13,7 +13,7 @@ namespace KhaozEngine.Tests.Gpu
         const string ValidBundleJson = """
             {
               "format": "khaoz-shader-bundle",
-              "version": 2,
+              "version": 3,
               "slangc": "2026.23",
               "programs": [
                 {
@@ -48,9 +48,11 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Theory]
-        [InlineData("\"version\": 2", "\"version\": 3", 3)]
-        [InlineData("\"format\": \"khaoz-shader-bundle\"", "\"format\": \"other-bundle\"", 2)]
-        [InlineData("\"version\": 2,", "", null)]
+        [InlineData("\"version\": 3", "\"version\": 1", 1)]
+        [InlineData("\"version\": 3", "\"version\": 2", 2)]
+        [InlineData("\"version\": 3", "\"version\": 4", 4)]
+        [InlineData("\"format\": \"khaoz-shader-bundle\"", "\"format\": \"other-bundle\"", 3)]
+        [InlineData("\"version\": 3,", "", null)]
         public void Refuses_another_format_or_version(string field, string replacement, int? foundVersion)
         {
             var ex = Assert.Throws<ShaderValidationException>(
@@ -77,6 +79,7 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData("program kind missing")]
         [InlineData("unknown program kind")]
         [InlineData("graphics has compute stage")]
+        [InlineData("graphics has compute precision")]
         [InlineData("spirv not base64")]
         [InlineData("program repeated")]
         public void Refuses_a_malformed_bundle_as_corrupt(string defect)
@@ -88,6 +91,7 @@ namespace KhaozEngine.Tests.Gpu
                 "program kind missing" => ValidBundleJson.Replace("\"kind\": \"graphics\",", ""),
                 "unknown program kind" => ValidBundleJson.Replace("\"kind\": \"graphics\"", "\"kind\": \"vertex\""),
                 "graphics has compute stage" => ValidBundleJson.Replace("\"vertexPreciseMath\":", "\"compute\": null, \"vertexPreciseMath\":"),
+                "graphics has compute precision" => ValidBundleJson.Replace("\"vertexPreciseMath\":", "\"computePreciseMath\": false, \"vertexPreciseMath\":"),
                 "spirv not base64" => ValidBundleJson.Replace("\"AwIjBw==\"", "\"not base64!\""),
                 "program repeated" => WithFirstProgramRepeated(),
                 _ => throw new ArgumentOutOfRangeException(nameof(defect), defect, "No such defect."),
@@ -99,13 +103,18 @@ namespace KhaozEngine.Tests.Gpu
 
         [Theory]
         [InlineData(null, null)]
+        [InlineData("precise", null)]
         [InlineData("stale version", ShaderValidationRefusal.BundleFormatUnsupported)]
+        [InlineData("stale version with malformed entry", ShaderValidationRefusal.BundleFormatUnsupported)]
         [InlineData("duplicate version", ShaderValidationRefusal.BundleCorrupt)]
         [InlineData("duplicate compute entry point", ShaderValidationRefusal.BundleCorrupt)]
         [InlineData("duplicate binding slot", ShaderValidationRefusal.BundleCorrupt)]
         [InlineData("mixed stages", ShaderValidationRefusal.BundleCorrupt)]
         [InlineData("vertex precision", ShaderValidationRefusal.BundleCorrupt)]
-        [InlineData("compute precision", ShaderValidationRefusal.BundleCorrupt)]
+        [InlineData("missing compute precision", ShaderValidationRefusal.BundleCorrupt)]
+        [InlineData("nonboolean compute precision", ShaderValidationRefusal.BundleCorrupt)]
+        [InlineData("null compute precision", ShaderValidationRefusal.BundleCorrupt)]
+        [InlineData("duplicate compute precision", ShaderValidationRefusal.BundleCorrupt)]
         [InlineData("cross-kind id", ShaderValidationRefusal.BundleCorrupt)]
         [InlineData("zero axis", ShaderValidationRefusal.BundleCorrupt)]
         [InlineData("short triple", ShaderValidationRefusal.BundleCorrupt)]
@@ -136,13 +145,18 @@ namespace KhaozEngine.Tests.Gpu
             switch (defect)
             {
                 case "stale version":
-                    json["version"] = 1;
-                    programs.Remove(program);
-                    programs[0]!.AsObject().Remove("kind");
+                case "stale version with malformed entry":
+                    json["version"] = 2;
+                    program.Remove("computePreciseMath");
+                    if (defect == "stale version with malformed entry")
+                        program["workgroupSize"] = null;
                     break;
                 case "mixed stages": program["fragment"] = programs[0]!["fragment"]!.DeepClone(); break;
                 case "vertex precision": program["vertexPreciseMath"] = false; break;
-                case "compute precision": program["computePreciseMath"] = false; break;
+                case "precise": program["computePreciseMath"] = true; break;
+                case "missing compute precision": program.Remove("computePreciseMath"); break;
+                case "nonboolean compute precision": program["computePreciseMath"] = "true"; break;
+                case "null compute precision": program["computePreciseMath"] = null; break;
                 case "cross-kind id": program["id"] = "sprite"; break;
                 case "zero axis": program["workgroupSize"]![1] = 0; break;
                 case "short triple": program["workgroupSize"]!.AsArray().RemoveAt(2); break;
@@ -155,7 +169,8 @@ namespace KhaozEngine.Tests.Gpu
             string wire = json.ToJsonString();
             wire = defect switch
             {
-                "duplicate version" => wire.Replace("\"version\":2", "\"version\":1,\"version\":2", StringComparison.Ordinal),
+                "duplicate version" => wire.Replace("\"version\":3", "\"version\":2,\"version\":3", StringComparison.Ordinal),
+                "duplicate compute precision" => wire.Replace("\"computePreciseMath\":false", "\"computePreciseMath\":true,\"computePreciseMath\":false", StringComparison.Ordinal),
                 "duplicate compute entry point" => wire.Replace("\"entryPoint\":\"computeMain\"", "\"entryPoint\":\"other\",\"entryPoint\":\"computeMain\"", StringComparison.Ordinal),
                 "duplicate binding slot" => wire.Replace("\"name\":\"Tex\",\"set\":0", "\"name\":\"Tex\",\"set\":1,\"set\":0", StringComparison.Ordinal),
                 _ => wire,
@@ -163,14 +178,15 @@ namespace KhaozEngine.Tests.Gpu
             using var stream = Utf8(wire);
             if (reason is null)
             {
-                Assert.Single(GpuShaderBundle.Load(stream, "test").ComputePrograms);
+                var loaded = Assert.Single(GpuShaderBundle.Load(stream, "test").ComputePrograms);
+                Assert.Equal(defect == "precise", loaded.PreciseMath);
                 return;
             }
 
             var ex = Assert.Throws<ShaderValidationException>(() => GpuShaderBundle.Load(stream, "test"));
             Assert.Equal(reason, ex.Reason);
             Assert.Equal("test", ex.Label);
-            Assert.Equal(defect == "stale version" ? 1 : (int?)null, ex.FormatVersion);
+            Assert.Equal(reason == ShaderValidationRefusal.BundleFormatUnsupported ? 2 : (int?)null, ex.FormatVersion);
         }
 
         [Fact]
@@ -236,6 +252,7 @@ namespace KhaozEngine.Tests.Gpu
                 ["id"] = id,
                 ["variant"] = variant,
                 ["kind"] = "compute",
+                ["computePreciseMath"] = false,
                 ["bindings"] = new JsonArray(),
                 ["workgroupSize"] = new JsonArray(x, y, z),
                 ["compute"] = new JsonObject

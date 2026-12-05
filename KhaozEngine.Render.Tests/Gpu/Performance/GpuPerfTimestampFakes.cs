@@ -145,13 +145,15 @@ internal sealed class GpuPerfTimestampTestDevice : IGpuDevice, IGpuResourceFacto
     public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d) => _inner.Factory.CreateResourceLayout(d);
     public IGpuSampler CreateSampler(in GpuSamplerDescription d) => _inner.Factory.CreateSampler(d);
     public IGpuShaderSet CreateShadersFromSpirv(string v, string f) => _inner.Factory.CreateShadersFromSpirv(v, f);
-    public IGpuShaderSet CreateShaders(GpuShaderProgram program) => _inner.Factory.CreateShaders(program);
+    public IGpuShaderSet CreateShaders(GpuShaderProgram program) => (ProgramFactory ?? _inner.Factory).CreateShaders(program);
     public IGpuShaderSet CreateShadersFromSpirv(string v, string f, GpuShaderCompileOptions options)
         => (ProgramFactory ?? _inner.Factory).CreateShadersFromSpirv(v, f, options);
     public IGpuComputeShader CreateComputeShaderFromSpirv(string c) => (ProgramFactory ?? _inner.Factory).CreateComputeShaderFromSpirv(c);
     public IGpuComputeShader CreateComputeShaderFromSpirv(string c, GpuShaderCompileOptions options)
         => (ProgramFactory ?? _inner.Factory).CreateComputeShaderFromSpirv(c, options);
-    public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => _inner.Factory.CreateGraphicsPipeline(d);
+    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
+        => (ProgramFactory ?? _inner.Factory).CreateComputeShader(program);
+    public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => (ProgramFactory ?? _inner.Factory).CreateGraphicsPipeline(d);
     public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d) => (ProgramFactory ?? _inner.Factory).CreateComputePipeline(d);
     public bool TryReadBuffer(IGpuBuffer staging, IGpuFence completion, uint offsetBytes, Span<byte> destination)
     {

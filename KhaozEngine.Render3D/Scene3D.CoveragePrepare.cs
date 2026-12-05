@@ -118,7 +118,7 @@ public sealed partial class Scene3D
             {
                 // A first-use AO variant can fail after the other opaque outputs were prepared.
                 // Retry through the ordinary coverage pipeline before classifying the device.
-                RefuseAmbientOcclusion(error.InnerException!);
+                RefuseAmbientOcclusion(error.InnerException!, out _);
                 _model.ReserveCoverage(draws);
             }
             _targetOutlines.ReserveCoverage(Math.Max(draws, _meshOutlinePartCount));
@@ -145,14 +145,31 @@ public sealed partial class Scene3D
             }
             ReserveCoverageOutlineSurfaces();
         }
-        catch (Exception error) when (error is NotSupportedException or ShaderValidationException)
+        catch (Exception error) when (CoverageAdapterRefusal.CanFallback(error))
         { RefuseCoverageDevice(); }
+        catch
+        {
+            RollbackCoveragePreparation(releaseGraphics: true);
+            throw;
+        }
     }
 
-    void ValidateCoverageDeviceReadiness()
+    void RollbackCoveragePreparation(bool releaseGraphics)
     {
-        _model.CompleteCoverageOutputRebuild();
-        if (_model.CoverageRefused && _coverageBatch is { DeviceRefused: false }) RefuseCoverageDevice();
+        _coverageBatch?.AbandonRecording();
+        foreach (var host in _coverageHosts)
+        {
+            var p = host.Request;
+            p.Published = false;
+            p.OutputSlot = p.PreviousSlot = p.BindingStart = -1;
+            p.Surface = default;
+        }
+        if (releaseGraphics)
+        {
+            _model.ReleaseCoveragePulling();
+            _targetOutlines.DisposeCoveragePulling(_retired);
+            _pointShadows?.DisposeCoverage(_retired);
+        }
     }
 
     void RefuseCoverageDevice()

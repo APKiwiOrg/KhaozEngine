@@ -66,7 +66,7 @@ namespace KhaozEngine.Render3D
                     Attempted = "scene viewport preparation",
                 };
             _waterViewportPrepared = false;
-            EnsureSize(viewportWidth, viewportHeight);
+            EnsureSize(viewportWidth, viewportHeight, out _);
             _res.EnsureDistortion(_distortionSprites.Count > 0, DistortionQuality == DistortionQuality.Full ? 2 : 4);
             PrepareSubsystems(optics: true);
             _preparedWaterTargets = WaterTargetInputs(viewportWidth, viewportHeight);
@@ -154,10 +154,19 @@ namespace KhaozEngine.Render3D
         void EnsurePreparedRenderSize(int width, int height)
         {
             if (HasBoundWater()) VerifyPreparedWaterTargets(width, height);
-            EnsureSize(width, height);
-            // Legacy preparation and late settings may introduce a new output variant here. Propagate a
-            // compiler refusal before caster collection or skinned classification can retain coverage.
-            ValidateCoverageDeviceReadiness();
+            bool coverageFailed = false, joiningCoverage = false;
+            try
+            {
+                EnsureSize(width, height, out coverageFailed);
+                joiningCoverage = true;
+                _model.CompleteCoverageOutputRebuild();
+            }
+            catch when (coverageFailed || joiningCoverage)
+            {
+                RollbackCoveragePreparation(releaseGraphics: joiningCoverage);
+                throw;
+            }
+            if (_model.CoverageRefused && _coverageBatch is { DeviceRefused: false }) RefuseCoverageDevice();
             ValidateWaterColumnInputs();
             EnsureWaterCausticCapacity();
             PrepareWaterColumnColor();

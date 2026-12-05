@@ -71,7 +71,10 @@ namespace KhaozEngine.Gpu.Metal.Internal
             => FastMathEnabled && !(options.PreciseMath && stage is MetalShaderStage.Vertex or MetalShaderStage.Compute);
 
         internal static string IdentityFor(MetalShaderStage stage, GpuShaderCompileOptions options)
-            => FastMathEnabledFor(stage, options) == FastMathEnabled ? Identity : Identity.Replace(";fastMath=1", ";fastMath=0", System.StringComparison.Ordinal);
+            => IdentityFor(FastMathEnabledFor(stage, options));
+
+        internal static string IdentityFor(bool fastMathEnabled)
+            => fastMathEnabled == FastMathEnabled ? Identity : BuildIdentity(fastMathEnabled);
 
         /// <summary>Invariant position computation OFF, matching the incumbent.</summary>
         internal const bool PreserveInvariance = false;
@@ -82,11 +85,13 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// VALUES rather than typed out beside them, so a pin change moves every derived cache key by
         /// construction instead of by remembering.
         /// </summary>
-        internal static readonly string Identity =
-            "metal/compile"
+        internal static readonly string Identity = BuildIdentity(FastMathEnabled);
+
+        static string BuildIdentity(bool fastMathEnabled)
+            => "metal/compile"
             + ";languageVersion=" + LanguageVersionMajor.ToString(CultureInfo.InvariantCulture)
             + "." + LanguageVersionMinor.ToString(CultureInfo.InvariantCulture)
-            + ";fastMath=" + Bit(FastMathEnabled)
+            + ";fastMath=" + Bit(fastMathEnabled)
             + ";preserveInvariance=" + Bit(PreserveInvariance);
 
         // 1 / 0 rather than true / false, matching the sibling pins: nothing but a hash reads this token.

@@ -123,7 +123,7 @@ public sealed class CompiledSceneShaderTraceTests
         var shipped = bundle.GetCompute("ocean.row", "n32");
         var code = bundle.GetCompute("ocean.column", "n32").Compute;
         var substituted = new GpuComputeProgram(shipped.Id, shipped.Variant, code, shipped.Bindings,
-            shipped.ThreadGroupSizeX, shipped.ThreadGroupSizeY, shipped.ThreadGroupSizeZ);
+            shipped.ThreadGroupSizeX, shipped.ThreadGroupSizeY, shipped.ThreadGroupSizeZ, shipped.PreciseMath);
 
         var request = AssertBundledRefusal(backend, backend, CompiledSceneShaderRefusal.EmbeddedPayloadMismatch,
             factory => factory.CreateComputeShader(substituted));
@@ -154,7 +154,7 @@ public sealed class CompiledSceneShaderTraceTests
         const GpuBackendKind backend = GpuBackendKind.VulkanNative;
         var shipped = Render3DBundle.GetCompute("ocean.row", "n32");
         var unshipped = new GpuComputeProgram(shipped.Id, UnshippedVariant, shipped.Compute, shipped.Bindings,
-            shipped.ThreadGroupSizeX, shipped.ThreadGroupSizeY, shipped.ThreadGroupSizeZ);
+            shipped.ThreadGroupSizeX, shipped.ThreadGroupSizeY, shipped.ThreadGroupSizeZ, shipped.PreciseMath);
 
         var request = AssertBundledRefusal(backend, backend, CompiledSceneShaderRefusal.EmbeddedPayloadMismatch,
             factory => factory.CreateComputeShader(unshipped));

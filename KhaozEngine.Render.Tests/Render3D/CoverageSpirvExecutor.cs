@@ -336,6 +336,12 @@ internal sealed class CoverageSpirvExecutor
                 case 249: previous = label; pc = frame.Function.Labels[op[1]] - 1; break;
                 case 250:
                     previous = label; pc = frame.Function.Labels[Word(frame, op[1]) != 0 ? op[2] : op[3]] - 1; break;
+                case 251:
+                    uint selector = Word(frame, op[1]);
+                    uint target = op[2];
+                    for (int i = 3; i < op.Length; i += 2)
+                        if (op[i] == selector) { target = op[i + 1]; break; }
+                    previous = label; pc = frame.Function.Labels[target] - 1; break;
                 case 253: yield break;
                 case 254: frame.Result = Copy(Value(frame, op[1])); yield break;
                 case 12:

@@ -16,8 +16,17 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
     internal CoverageCarryTestDevice(bool compute = true, bool completion = true)
         => inner = new(GpuBackendKind.VulkanNative, capabilityOverride: new GpuCapabilities(false, true, "carry-test", supportsCompute: compute, supportsCompletionFences: completion));
     internal bool RefusePipeline;
+    internal ShaderValidationException? PipelineRejection;
     internal bool RefusePrecise;
-    internal int ResourceSetFailureAfter = -1;
+    internal bool RejectRawCompute;
+    internal bool RefuseDrain;
+    internal Action<IGpuBuffer>? FinishUpload;
+    internal Action<GpuComputeProgram>? FinishCompilation;
+    internal Func<GpuBufferDescription, IGpuBuffer>? AllocateBuffer;
+    internal Func<GpuResourceSetDescription, Set>? AllocateSet;
+    internal Func<GpuResourceLayoutDescription, GpuResourceLayoutDescription>? DescribeLayout;
+    internal readonly List<GpuComputeProgram> ComputePrograms = new();
+    internal readonly List<StageResource> StageResources = new();
     internal readonly Dictionary<IGpuBuffer, uint[]> Memory = new();
     internal readonly List<IGpuBuffer> Buffers = new();
     internal readonly List<Pipeline> Pipelines = new();
@@ -30,9 +39,16 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
     public bool SyncToVerticalBlank { get; set; }
     public void Submit(IGpuCommandList commands) => throw new NotSupportedException();
     public void Submit(IGpuCommandList commands, IGpuFence fence) => throw new NotSupportedException();
-    public void WaitForIdle() => WaitForIdleCalls++;
+    public void WaitForIdle()
+    {
+        WaitForIdleCalls++;
+        if (RefuseDrain) throw new InvalidOperationException();
+    }
     public void UpdateBuffer<T>(IGpuBuffer buffer, uint offset, ReadOnlySpan<T> data) where T : unmanaged
-        => MemoryMarshal.Cast<T, uint>(data).CopyTo(Memory[buffer].AsSpan((int)offset / 4));
+    {
+        MemoryMarshal.Cast<T, uint>(data).CopyTo(Memory[buffer].AsSpan((int)offset / 4));
+        FinishUpload?.Invoke(buffer);
+    }
     public void UpdateBuffer<T>(IGpuBuffer buffer, uint offset, T[] data) where T : unmanaged => UpdateBuffer<T>(buffer, offset, data.AsSpan());
     public void UpdateBuffer<T>(IGpuBuffer buffer, uint offset, in T data) where T : unmanaged
         => UpdateBuffer<T>(buffer, offset, MemoryMarshal.CreateReadOnlySpan(in data, 1));
@@ -48,7 +64,7 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
 
     public IGpuBuffer CreateBuffer(in GpuBufferDescription description)
     {
-        var buffer = inner.Factory.CreateBuffer(description);
+        var buffer = AllocateBuffer?.Invoke(description) ?? inner.Factory.CreateBuffer(description);
         Buffers.Add(buffer);
         Memory.Add(buffer, new uint[buffer.SizeInBytes / 4]);
         return buffer;
@@ -56,46 +72,83 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
     public IGpuTexture CreateTexture(in GpuTextureDescription description) => throw new NotSupportedException();
     public IGpuFramebuffer CreateFramebuffer(IGpuTexture? depth, params IGpuTexture[] colour) => throw new NotSupportedException();
     public IGpuSampler CreateSampler(in GpuSamplerDescription description) => throw new NotSupportedException();
-    public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription description) => new Layout(description);
+    public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription description)
+        => Track(new Layout(DescribeLayout?.Invoke(description) ?? description));
     public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription description)
     {
-        if (ResourceSetFailureAfter == 0) { ResourceSetFailureAfter = -1; throw new InvalidOperationException(); }
-        if (ResourceSetFailureAfter > 0) ResourceSetFailureAfter--;
-        return new Set(description);
+        return AllocateSet?.Invoke(description) ?? new Set(description);
     }
     public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => throw new NotSupportedException();
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => new Shader();
+    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => CreateRawShader(default);
     public IGpuComputeShader CreateComputeShaderFromSpirv(string source, GpuShaderCompileOptions options)
+        => CreateRawShader(options);
+
+    IGpuComputeShader CreateRawShader(GpuShaderCompileOptions options)
     {
-        if (RefusePrecise && options.PreciseMath)
+        if (RejectRawCompute) throw new InvalidOperationException("Coverage carry requires compiled programs.");
+        return CreateShader(options.PreciseMath);
+    }
+
+    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
+    {
+        ComputePrograms.Add(program);
+        RequirePrecise(program.PreciseMath);
+        return Track(new Shader(program, FinishCompilation));
+    }
+
+    IGpuComputeShader CreateShader(bool precise)
+    {
+        RequirePrecise(precise);
+        return new Shader(null, null);
+    }
+
+    void RequirePrecise(bool precise)
+    {
+        if (RefusePrecise && precise)
             throw new GpuShaderPolicyUnsupportedException(GpuShaderPolicyRefusal.PreciseMathUnavailable, GpuShaderStages.Compute);
-        return new Shader();
     }
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription description) => throw new NotSupportedException();
     public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription description)
     {
         if (RefusePipeline) throw new NotSupportedException();
-        var pipeline = new Pipeline(description);
+        if (description.Shader is Shader { Program: { } program })
+            GpuShaderBindingCheck.RequireMatches(program, Array.ConvertAll(description.ResourceLayouts,
+                static layout => ((Layout)layout).Description));
+        if (PipelineRejection is { } rejection) throw rejection;
+        var pipeline = Track(new Pipeline(description));
         Pipelines.Add(pipeline);
         return pipeline;
     }
     public IGpuCommandList CreateCommandList() => new Commands();
     public IGpuFence CreateFence() => throw new NotSupportedException();
 
-    internal sealed class Layout(GpuResourceLayoutDescription description) : IGpuResourceLayout
+    T Track<T>(T resource) where T : StageResource
+    {
+        StageResources.Add(resource);
+        return resource;
+    }
+    internal abstract class StageResource : IDisposable
+    {
+        internal bool Disposed { get; private set; }
+        public void Dispose() => Disposed = true;
+    }
+    internal sealed class Layout(GpuResourceLayoutDescription description) : StageResource, IGpuResourceLayout
     {
         internal GpuResourceLayoutDescription Description { get; } = description;
-        public void Dispose() { }
     }
-    internal sealed class Set(GpuResourceSetDescription description) : IGpuResourceSet
+    internal sealed class Set(GpuResourceSetDescription description, Action? beforeDispose = null) : IGpuResourceSet
     {
         internal GpuResourceSetDescription Description { get; } = description;
-        public void Dispose() { }
+        internal bool Disposed { get; private set; }
+        public void Dispose()
+        {
+            beforeDispose?.Invoke();
+            Disposed = true;
+        }
     }
-    internal sealed class Pipeline(GpuComputePipelineDescription description) : IGpuComputePipeline
+    internal sealed class Pipeline(GpuComputePipelineDescription description) : StageResource, IGpuComputePipeline
     {
         internal GpuComputePipelineDescription Description { get; } = description;
-        public void Dispose() { }
     }
     internal sealed class Fence : IGpuFence
     {
@@ -105,12 +158,16 @@ internal sealed class CoverageCarryTestDevice : IGpuDevice, IGpuResourceFactory
         public void Dispose() { }
     }
 
-    sealed class Shader : IGpuComputeShader
+    sealed class Shader(GpuComputeProgram? program, Action<GpuComputeProgram>? finish) : StageResource, IGpuComputeShader
     {
-        public uint ThreadGroupSizeX => 64;
-        public uint ThreadGroupSizeY => 1;
-        public uint ThreadGroupSizeZ => 1;
-        public void Dispose() { }
+        internal GpuComputeProgram? Program => program;
+        public uint ThreadGroupSizeX => program?.ThreadGroupSizeX ?? 64;
+        public uint ThreadGroupSizeY => program?.ThreadGroupSizeY ?? 1;
+        public uint ThreadGroupSizeZ => program?.ThreadGroupSizeZ ?? 1;
+        public void EnsureCompilationReady()
+        {
+            if (program is not null) finish?.Invoke(program);
+        }
     }
 
     internal sealed class Commands : IGpuCommandList

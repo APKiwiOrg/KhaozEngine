@@ -4,6 +4,8 @@ using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Physics.Jolt;
 
+internal readonly record struct JoltRebaseWork(int FullPlacements, int InventoryLeaves);
+
 public sealed partial class JoltPhysicsWorld
 {
     private Vector3 _origin;
@@ -22,15 +24,15 @@ public sealed partial class JoltPhysicsWorld
 
     public void Rebase(Vector3 newOrigin) => RebaseCore(newOrigin, out _);
 
-    internal int RebaseAndCountFullPlacementsForTests(Vector3 newOrigin)
+    internal JoltRebaseWork RebaseWithWorkForTests(Vector3 newOrigin)
     {
-        RebaseCore(newOrigin, out int fullPlacements);
-        return fullPlacements;
+        RebaseCore(newOrigin, out var work);
+        return work;
     }
 
-    private unsafe void RebaseCore(Vector3 newOrigin, out int fullPlacements)
+    private unsafe void RebaseCore(Vector3 newOrigin, out JoltRebaseWork work)
     {
-        fullPlacements = 0;
+        work = default;
         using var write = _gate.EnterWrite();
         RequireLive();
         Vector3 delta = _origin - newOrigin;
@@ -40,7 +42,7 @@ public sealed partial class JoltPhysicsWorld
             return;
 
         long generation = checked(_geometryGeneration + 1);
-        if (!_proofEvidence.TryStageRebase(newOrigin, generation, out var proof, out fullPlacements))
+        if (!_proofEvidence.TryStageRebase(newOrigin, generation, out var proof, out work))
             throw new PhysicsEvidencePublicationException(pendingTick: null, generation);
         _pendingReadback.Reserve(_evidence.Bodies.Length, _evidence.Contacts.Length);
         var bodies = _pendingReadback.Bodies.AsMemory(0, _evidence.Bodies.Length);

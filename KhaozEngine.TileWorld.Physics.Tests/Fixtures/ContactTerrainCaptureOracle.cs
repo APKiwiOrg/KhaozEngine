@@ -57,10 +57,8 @@ internal static class ContactTerrainCaptureOracle
             MovementSupportKey canonicalOwner = input.Owner;
             if (input.Analytic)
             {
-                if (input.Points.Length != 3) throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
-                var centre = new Vector2((float)input.Points.Average(p => p.X), (float)input.Points.Average(p => p.Z));
-                if (source.Describe(centre, out var feature) != MovementAvailability.Known ||
-                    !DescentAnalyticIdentity.Matches(input.Points, feature, input.Address.AuthoredDriftMetres))
+                if (!DescentAnalyticIdentity.TryAuthenticate(source, input.Owner, input.Address.Feature,
+                    input.Points, input.Address.AuthoredDriftMetres, out var feature))
                     throw Refuse(PhysicsNavDescentEvidenceReason.IdentityUnavailable);
                 key = feature.Key;
                 canonicalOwner = feature.Owner;

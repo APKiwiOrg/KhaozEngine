@@ -41,7 +41,7 @@ internal sealed class ContactVertexFanScene : IDisposable
 
     public void Dispose() { Context.Dispose(); _world.Dispose(); }
 
-    sealed class FanSource : IMovementAnalyticSupportSource
+    sealed class FanSource : IMovementAnalyticSupportSource, IMovementAnalyticCaptureSource
     {
         static readonly Vector2 Axis = new(0.125f, -3.875f);
         readonly MovementSurfaceFeature[] _features;
@@ -109,6 +109,14 @@ internal sealed class ContactVertexFanScene : IDisposable
             if (GetFeature(a, out var x) != MovementAvailability.Known || GetFeature(b, out var y) != MovementAvailability.Known) return false;
             Vector3[] first = [x.A, x.B, x.C], second = [y.A, y.B, y.C];
             return first.Count(p => second.Contains(p)) >= 2;
+        }
+
+        public MovementAvailability VisitCaptureCandidates(MovementSupportKey installedOwner, int feature,
+            MovementAnalyticSupportCandidateVisitor visitor)
+        {
+            if (installedOwner != new MovementSupportKey("world", "ground") || (uint)feature >= Installed.Length)
+                return MovementAvailability.Unresolved;
+            return visitor(Installed[feature].Key) ? MovementAvailability.Known : MovementAvailability.CapacityExceeded;
         }
     }
 }

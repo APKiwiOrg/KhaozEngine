@@ -123,6 +123,10 @@ triangle geometry and its canonical owner. `AreAdjacent` authenticates both keys
 never height similarity. An unknown address or a field without provenance returns unavailable evidence.
 `IMovementAnalyticSupportPin` provides the same facts within an authenticated movement read.
 
+`IMovementAnalyticCaptureSource` supplies the authoritative key or the complete candidate set for an installed
+owner and face address. Terrain capture authenticates the represented triangle against exactly one of those keys.
+The field's point selector continues to identify authored support at a specified axis.
+
 `IMovementAnalyticSupportCandidates` optionally accelerates source-topology lookup. A Known visitation must include
 every key that `AreAdjacent` could accept. It supplies candidates, never adjacency permission. Consumers still call
 the unchanged exact predicate and fall back to all pairs when no complete candidate capability is available.

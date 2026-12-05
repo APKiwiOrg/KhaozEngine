@@ -128,22 +128,56 @@ internal static class DescentIncidentFan
 
 internal static class DescentAnalyticIdentity
 {
+    internal static bool TryAuthenticate(IMovementAnalyticSupportSource source, MovementSupportKey installedOwner,
+        int address, PhysicsEvidencePoint[] points, float drift, out MovementSurfaceFeature feature)
+    {
+        feature = default;
+        if (points.Length != 3 || source is not IMovementAnalyticCaptureSource inventory) return false;
+        MovementSurfaceFeature match = default;
+        bool found = false, valid = true;
+        var status = inventory.VisitCaptureCandidates(installedOwner, address, Visit);
+        if (status != MovementAvailability.Known || !valid || !found) return false;
+        feature = match;
+        return true;
+
+        bool Visit(MovementSurfaceFeatureKey key)
+        {
+            if (source.GetFeature(key, out var next) != MovementAvailability.Known || !next.IsValid || next.Key != key)
+            {
+                valid = false;
+                return false;
+            }
+            int matchings = MatchCount(points, next, drift);
+            if (matchings == 0) return true;
+            if (matchings > 1 || found && next.Key != match.Key)
+            {
+                valid = false;
+                return false;
+            }
+            match = next;
+            found = true;
+            return true;
+        }
+    }
+
     internal static PhysicsEvidencePoint[] AuthoredPoints(MovementSurfaceFeature feature) =>
         [Point(feature.A), Point(feature.B), Point(feature.C)];
 
     private static PhysicsEvidencePoint Point(Vector3 point) => new(point.X, point.Y, point.Z);
 
-    internal static bool Matches(ReadOnlySpan<PhysicsEvidencePoint> points, MovementSurfaceFeature authored, float drift)
+    internal static bool Matches(ReadOnlySpan<PhysicsEvidencePoint> points, MovementSurfaceFeature authored, float drift) =>
+        MatchCount(points, authored, drift) == 1;
+
+    private static int MatchCount(ReadOnlySpan<PhysicsEvidencePoint> points, MovementSurfaceFeature authored, float drift)
     {
-        if (points.Length != 3 || !float.IsFinite(drift) || drift < 0) return false;
+        if (points.Length != 3 || !float.IsFinite(drift) || drift < 0) return 0;
         var bound = drift == 0 ? default : new DescentNumber(drift);
         var squared = drift == 0 ? default : bound * bound;
         int first = Candidates(points[0], authored, squared);
         int second = Candidates(points[1], authored, squared);
         int third = Candidates(points[2], authored, squared);
-        int matches = Match(1, 2, 4) + Match(1, 4, 2) + Match(2, 1, 4) +
+        return Match(1, 2, 4) + Match(1, 4, 2) + Match(2, 1, 4) +
             Match(2, 4, 1) + Match(4, 1, 2) + Match(4, 2, 1);
-        return matches == 1;
 
         int Match(int a, int b, int c) => (first & a) != 0 && (second & b) != 0 && (third & c) != 0 ? 1 : 0;
     }

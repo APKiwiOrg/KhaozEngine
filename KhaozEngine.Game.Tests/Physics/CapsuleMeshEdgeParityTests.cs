@@ -1,0 +1,33 @@
+using System.Numerics;
+using KhaozEngine.Physics;
+using Xunit;
+
+namespace KhaozEngine.Tests.Physics;
+
+public class CapsuleMeshEdgeParityTests
+{
+    [Theory]
+    [Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void FlatSeamHasOnlyFloorNormalsAndExposedEdgeRetainsItsNormal(bool candidate)
+    {
+        using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
+        Vector3[] vertices = [new(-4, 0, -4), new(-4, 0, 4), new(4, 0, 4), new(4, 0, -4)];
+        world.AddStatic(new TriangleMeshShape(vertices, [0, 2, 1, 0, 3, 2]), Pose.Identity);
+        var contacts = (IPhysicsCapsuleContacts)world;
+        var capsule = new CapsuleShape(0.3f, 0.9f);
+        var destination = new CapsuleContact[16];
+        var seam = contacts.QueryCapsuleContacts(capsule, Pose.At(new(0.02f, 0.751f, 0)), 0.002f, destination);
+        Assert.True(seam.Complete);
+        Assert.NotEqual(0, seam.Written);
+        Assert.All(destination[..seam.Written], contact => Assert.True(contact.Normal.Y > 0.9999f));
+
+        const float horizontalGap = 0.06f;
+        const float verticalGap = 0.29f;
+        var edge = contacts.QueryCapsuleContacts(capsule,
+            Pose.At(new(4 + horizontalGap, capsule.Length * 0.5f + verticalGap, 0)), 0.002f, destination);
+        Assert.True(edge.Complete);
+        var expected = Vector3.Normalize(new(horizontalGap, verticalGap, 0));
+        Assert.Contains(destination[..edge.Written], contact => Vector3.Dot(contact.Normal, expected) > 0.9999f);
+    }
+}

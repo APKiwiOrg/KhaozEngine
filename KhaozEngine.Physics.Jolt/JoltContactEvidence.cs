@@ -66,6 +66,9 @@ internal static class JoltContactEvidence
             foreach (var candidate in closest.Candidates)
             {
                 int id = candidate.FeatureId;
+                var seam = InteriorSeamTangent(installed!, candidate);
+                if (seam == GeometrySign.Unresolved) return false;
+                if (seam == GeometrySign.Positive) continue;
                 if (id < installed!.Faces.Length && !leaf.AuthoredFeatureIds.IsEmpty) id = leaf.AuthoredFeatureIds[id];
                 if (!Sample(candidate.Axis, candidate.Geometry, candidate.SquaredDistance, queryRadius,
                     id, samples, ref error)) return false;
@@ -109,6 +112,18 @@ internal static class JoltContactEvidence
                 id, samples, ref error)) return false;
         }
         return true;
+    }
+
+    private static GeometrySign InteriorSeamTangent(CapsuleFeatureMesh mesh, in CapsuleFeatureMeshCandidate candidate)
+    {
+        int stratum = candidate.FeatureId - mesh.Faces.Length;
+        if (stratum < 0 || candidate.Kind != CapsuleFeatureKind.FaceInterior) return GeometrySign.Zero;
+        int face = stratum < mesh.Edges.Length ? mesh.Edges[stratum].FirstFace
+            : mesh.VertexFaces[stratum - mesh.Edges.Length][0];
+        // An interior seam has a full planar neighborhood, so a lateral witness cannot be a minimum.
+        var offset = FeaturePoint.Subtract(candidate.Axis, candidate.Geometry);
+        var tangent = FeaturePoint.Cross(offset, mesh.Normals[face]);
+        return FeaturePoint.Dot(tangent, tangent).Sign;
     }
 
     private static bool? InsideExpandedBox(FeatureNumber x, FeatureNumber y, FeatureNumber z, FeatureNumber extent,

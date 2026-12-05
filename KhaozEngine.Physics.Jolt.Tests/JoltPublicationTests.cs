@@ -50,7 +50,7 @@ public sealed class JoltPublicationTests
         inject = false;
         world.Rebase(origin);
         Assert.Equal(origin, world.Origin);
-        Assert.Equal(staticGeneration + 1, world.StaticGeometryGeneration);
+        Assert.Equal(staticGeneration, world.StaticGeometryGeneration);
         Assert.Equal(1ul, world.CompletedTick);
         refuseLiveCopy = true;
         using var lease = world.AcquireQueryReadLease();

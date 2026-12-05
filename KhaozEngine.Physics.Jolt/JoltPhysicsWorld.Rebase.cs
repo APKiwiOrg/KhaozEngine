@@ -20,8 +20,17 @@ public sealed partial class JoltPhysicsWorld
         }
     }
 
-    public unsafe void Rebase(Vector3 newOrigin)
+    public void Rebase(Vector3 newOrigin) => RebaseCore(newOrigin, out _);
+
+    internal int RebaseAndCountFullPlacementsForTests(Vector3 newOrigin)
     {
+        RebaseCore(newOrigin, out int fullPlacements);
+        return fullPlacements;
+    }
+
+    private unsafe void RebaseCore(Vector3 newOrigin, out int fullPlacements)
+    {
+        fullPlacements = 0;
         using var write = _gate.EnterWrite();
         RequireLive();
         Vector3 delta = _origin - newOrigin;
@@ -31,8 +40,7 @@ public sealed partial class JoltPhysicsWorld
             return;
 
         long generation = checked(_geometryGeneration + 1);
-        long staticGeneration = checked(_staticGeneration + 1);
-        if (!_proofEvidence.TryStageRebase(newOrigin, generation, out var proof))
+        if (!_proofEvidence.TryStageRebase(newOrigin, generation, out var proof, out fullPlacements))
             throw new PhysicsEvidencePublicationException(pendingTick: null, generation);
         _pendingReadback.Reserve(_evidence.Bodies.Length, _evidence.Contacts.Length);
         var bodies = _pendingReadback.Bodies.AsMemory(0, _evidence.Bodies.Length);
@@ -53,7 +61,6 @@ public sealed partial class JoltPhysicsWorld
         (_completedReadback, _pendingReadback) = (_pendingReadback, _completedReadback);
         _evidence = new TickEvidence(_evidence.Tick, bodies, contacts);
         _geometryGeneration = generation;
-        _staticGeneration = staticGeneration;
         _origin = newOrigin;
     }
 }

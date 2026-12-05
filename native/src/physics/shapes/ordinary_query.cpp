@@ -1,6 +1,7 @@
 #include "physics/world/world.hpp"
 
 #include "physics/shapes/hull_partition_query.hpp"
+#include "physics/shapes/mesh_cast_clearance.hpp"
 
 #include "physics/world/fp_scope.hpp"
 
@@ -122,6 +123,19 @@ QueryIdentity identity(const BodyEntry& entry, const JPH::Body& body, JPH::SubSh
     return {leaf_id, feature, false, JPH::Vec3::sZero()};
 }
 
+bool separates_from_triangle(const khaoz_query& request, const BodyEntry& entry, const JPH::Body& body,
+                             const QueryIdentity& feature, JPH::Vec3Arg reported_normal, float half_height) {
+    const auto& geometry = *entry.shape.geometry;
+    const auto& leaf = geometry.leaves[feature.leaf];
+    if (geometry.leaves.size() != 1 || feature.feature >= geometry.triangles.size() ||
+        body.GetRotation() != JPH::Quat::sIdentity() || leaf.rotation != JPH::Quat::sIdentity() ||
+        leaf.position_com != JPH::Vec3::sZero() || to_quat(request.pose.orientation) != JPH::Quat::sIdentity())
+        return false;
+
+    return mesh_cast_has_clearance(request, geometry.triangles[feature.feature],
+                                   JPH::DVec3(body.GetCenterOfMassPosition()), reported_normal, half_height);
+}
+
 auto result_key(const khaoz_query_result& hit) {
     const auto bits = [](khaoz_vec3 value) {
         return std::tuple(std::bit_cast<uint32_t>(value.x), std::bit_cast<uint32_t>(value.y),
@@ -134,11 +148,20 @@ auto result_key(const khaoz_query_result& hit) {
 
 class NearestHit {
   public:
-    NearestHit(const khaoz_query& request, uint64_t generation) : request_(request) { result.generation = generation; }
+    NearestHit(const khaoz_query& request, uint64_t generation)
+        : request_(request), half_height_(request.kind == KHAOZ_QUERY_RAY ? 0.0f : 0.5f * request.length) {
+        result.generation = generation;
+    }
+
+    float half_height() const { return half_height_; }
 
     void add(const BodyEntry& entry, const JPH::Body& body, JPH::SubShapeID subshape, float distance,
              JPH::Vec3Arg witness, JPH::Vec3Arg normal, bool has_normal) {
         const auto feature = identity(entry, body, subshape, normal);
+        if (feature.mesh && distance == 0 && has_normal && request_.max_distance > 0 &&
+            request_.kind == KHAOZ_QUERY_CAPSULE_SWEEP &&
+            separates_from_triangle(request_, entry, body, feature, normal, half_height_))
+            return;
         if (!entry.shape.geometry->partitions.contains(feature.leaf))
             accept(entry, body, feature, distance, witness, normal, has_normal);
     }
@@ -189,6 +212,7 @@ class NearestHit {
     }
 
     const khaoz_query& request_;
+    float half_height_;
     float best_ = 0;
 };
 
@@ -316,7 +340,7 @@ bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, co
         JPH::SphereShape sphere(request.radius);
         std::optional<JPH::CapsuleShape> capsule;
         if (request.length > 0)
-            capsule.emplace(0.5f * request.length, request.radius);
+            capsule.emplace(nearest.half_height(), request.radius);
         const JPH::Shape* shape = capsule ? static_cast<const JPH::Shape*>(&*capsule) : &sphere;
         const auto transform =
             JPH::RMat44::sRotationTranslation(to_quat(request.pose.orientation).Normalized(), origin);

@@ -14,6 +14,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsTransientQueryLeaseSource
         {
             RequireLive();
             view?.ThrowIfDisposed();
+            SupportQueryDiagnostics.Record(SupportQueryCounter.PhysicsLeases);
             return new QueryLease(this, interval, view: view);
         }
         catch
@@ -37,6 +38,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsTransientQueryLeaseSource
                 holder.TransientLease = lease;
             }
             else lease.Begin(this, interval);
+            SupportQueryDiagnostics.Record(SupportQueryCounter.PhysicsLeases);
             return new(lease, lease.Acquisition);
         }
         catch

@@ -34,6 +34,8 @@ and tilted cylinders use circumscribed 32-sided caps. These helpers have no worl
 `Begin(string label)` enables fresh counters on the calling managed thread and suspends prior recorder
 callbacks. Closing restores its exact prior enablement, counters, routes, observations and callbacks, while
 preserving physical live retention balance across the scope boundary. Other threads are not enabled by this scope.
+Successful world and selected-view read leases count toward `PhysicsLeases` in the active capture.
+The counter includes transient leases used by the direct controller.
 
 These consumer-supplied functions run synchronously and close each complete source/reuse lifetime:
 
@@ -182,9 +184,10 @@ Ordinary column probes, support admission and movement do not request this capab
 - **`IPhysicsStaticGeometrySource.StaticGeometryGeneration`** - optional installer provenance marker.
   Bepu and its restricted views expose the existing static-support version. Static installation and
   live removal each advance it exactly once, before mutation. Removing a missing static preserves it.
-  Failed installation may conservatively advance it. Steps, dynamics, constraints and pure rebases preserve
-  the Bepu marker. Jolt advances its marker on static installation, live removal and rebases. This marker
-  does not replace the read lease's current `GeometryGeneration`.
+  Failed Bepu installation may conservatively advance it. Jolt advances its marker on successful
+  installation and live removal. Steps, dynamics, constraints and pure rebases
+  preserve the marker on both backends. A rebase advances the read lease's current
+  `GeometryGeneration` and publishes evidence in the new local frame.
 - **`IPhysicsStaticMutationSource` / `IPhysicsStaticMutationLease`** - optional exclusive writer intervals
   over a complete physics owner. `AcquireStaticMutationLease()` captures the exact owner and origin without
   advancing either geometry generation. Other readers and writers wait until disposal. The acquiring thread
@@ -205,6 +208,11 @@ Ordinary column probes, support admission and movement do not request this capab
   returned `CertifiedErrorMetres` against the caller's tolerance before using a complete result. Uncertain
   boundary contacts may appear within that error beyond the requested margin. Unsupported filters must
   be refused, never silently ignored. Use a query lease when composing several queries into one result.
+  Jolt discards lateral witnesses on proved coplanar interior seams and can publish lateral constraints
+  at exposed boundaries. For a closest pair strictly inside both segments, the seam edge lies in the
+  face by construction. Jolt tests the capsule axis against the face normal and resolves uncertain
+  signs from the represented axis, mesh vertices and placement. Endpoint witnesses use the undivided
+  edge projection when the divided witness leaves perpendicularity uncertain.
 - **`IPhysicsCapsuleSweep` / `SweepCapsuleCertified`** - optional closed-path sweep contract. Bepu has a
   [certified installed-family implementation](../KhaozEngine.Physics.Bepu/README.md), with bounded
   numerical/work domains and atomic refusal outside its proved cases. `CapsuleSweepResult` defaults to `Unresolved`
@@ -231,7 +239,8 @@ Ordinary column probes, support admission and movement do not request this capab
   names the need when known). A result is bound to its receiver and its original lease. Call
   `AssertFeatureCurrent(result, lease)` before publishing from it, and never consume it after the lease is
   disposed. A later lease of the same generation cannot revive it. Structural fields alone do not permit
-  movement. Support eligibility is the caller's decision.
+  movement. Support eligibility is the caller's decision. The
+  [mesh proof](../docs/design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md) describes each backend's candidate ordering.
 - **`IPhysicsSupportNeighborhood`** - optional support neighborhood capability, separate from
   `IPhysicsCapsuleFeatures` and bound to leases and receivers the same way.
   `QuerySupportNeighborhood(lease, probe, pose, bandMetres, elements, joins, filter)` publishes every front-facing element of every selected static whose separation from an upright probe may be

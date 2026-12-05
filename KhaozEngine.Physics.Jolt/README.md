@@ -18,6 +18,21 @@ The [consumer guide](../docs/USING-KHAOZENGINE.md#choose-a-physics-backend) list
 and NativeAOT support. See the [native physics contract](../native/README.md#physics-domain) for
 query behavior, installation limits and same-build checkpoint tooling.
 
+Rebasing advances the query geometry generation and publishes evidence in the new local frame. The
+static geometry generation describes installed statics and stays stable across that frame change.
+Rebase staging checks translated bounds against cached local box and mesh extents when their
+orientation stays fixed. It performs full placement admission when the cached bounds cannot prove enclosure.
+When translated rows match the current evidence inventory, the rebase stages those rows in the
+published leaf order. A stale inventory or a row mismatch takes the ordinary inventory admission path.
+Successful world and view read leases contribute to the active support query capture.
+
 Contact evidence reuses the world's query workspace on each reader thread. Warm reads
 reuse contact samples, capture scratch and closest-feature storage. Moving kinematic meshes
 reuse their placed vertex and normal buffers after topology has been captured.
+Contacts on coplanar interior mesh seams keep only perpendicular witnesses. A positive Gram determinant
+and two strictly interior closest parameters certify a witness orthogonal to both segments. The edge
+belongs to the face, so the witness is perpendicular to the face exactly when the capsule axis is
+tangent. When the interval test cannot decide, Jolt evaluates the axis dot product with the face normal
+using exact expansions over the represented axis, local triangle vertices and placement coefficients.
+Contact normals and separation still come from the bounded closest pair. For an endpoint against an
+edge, the proof can cross-multiply the edge projection. Exposed mesh boundaries can produce lateral contacts.

@@ -55,7 +55,10 @@ flowchart TD
 Ledge detection, jump targeting, line of sight, ground probes and move-and-slide use the seam's
 `Raycast`, `SweepCapsule` and `ComputePenetration` operations. A zero-distance capsule sweep hit means
 start contact. Its `Normal` is backend-defined and may be zero. Resolve start contact with
-`ComputePenetration` before treating a sweep normal as a wall or floor direction. The legacy mover also
+`ComputePenetration` before treating a sweep normal as a wall or floor direction. For an upright Jolt
+cast against an aligned mesh, a separating zero-distance candidate is discarded when a triangle
+support plane proves clearance throughout the cast. Genuine initial penetration and later hits
+remain available. The legacy mover also
 checks floor support from a clear pose before moving along a kinematic box top, so start contact can
 preserve support without blocking horizontal travel.
 
@@ -66,6 +69,15 @@ support witnesses and joins. Jolt audits installation against authored geometry,
 drift in compound leaves, and refuses a shape above the 1 mm installation error cap. An authored surface
 value is therefore compared against a proof interval widened by the audited error. Bepu validates coverage
 against its own trees and preserves exact authored containment where its representation is exact.
+
+For closest mesh features, Jolt excludes strictly more distant candidates using their squared-distance
+bounds. Bepu retains its source-order reduction policy. See the
+[finite mesh proof](design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md).
+
+For Jolt capsule contacts, endpoints strictly in front of a mesh face rule out an interior plane
+crossing. On a coplanar seam, a closest pair strictly inside both segments can provide a floor
+contact when the capsule axis lies parallel to the face. The represented axis and triangle placement
+settle tangency exactly when the interval sign is uncertain. The bounded witness supplies the contact.
 
 Only the owning `JoltPhysicsWorld` can create its evidence publisher or read its live rows. Inside an
 authenticated operation, the world checks the lease and selected view, then attaches the receiver, source,
@@ -82,6 +94,12 @@ geometry error keeps its closed proposal even when the reconstructed rim contact
 The descending probe cannot enter the cylinder side. The raw cap proof still requires closed-disc
 membership and supplies the normal bound for the slope test. Bepu retains its existing proposal
 evaluator and can miss the box endpoint contact.
+
+Jolt's stationary proposal check can select triangle candidates through the represented mesh's
+local bounds index when the installed mesh is aligned. Spatially disjoint triangles spend their
+original descendant budget without running the closest-feature solver. Candidate order and the
+closed sweep proof for each remaining triangle follow source order. Meshes outside the indexed
+admission domain use the exhaustive proof.
 
 ## Rigid bodies and constraints
 

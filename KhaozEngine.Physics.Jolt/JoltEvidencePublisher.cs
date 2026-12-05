@@ -10,7 +10,7 @@ namespace KhaozEngine.Physics.Jolt;
 
 public sealed partial class JoltPhysicsWorld
 {
-    private sealed class JoltEvidencePublisher(JoltPhysicsWorld owner)
+    private sealed partial class JoltEvidencePublisher(JoltPhysicsWorld owner)
     {
         private const int MaximumStockHullPoints = 256;
         private readonly object _sync = new();
@@ -18,6 +18,7 @@ public sealed partial class JoltPhysicsWorld
         private readonly Dictionary<ulong, JoltAuthoredSource[]> _sources = [];
         private readonly HashSet<ulong> _shapeTokens = [];
         private readonly Dictionary<(ulong Body, uint Leaf), ExpectedLeaf> _expected = [];
+        private readonly RebaseInventory _rebaseInventory = new();
         private PhysicsEvidenceSnapshot _staging = PhysicsEvidenceSnapshot.CreateStaging(owner);
         private khaoz_leaf_bounds[] _pendingBounds = [];
 
@@ -27,7 +28,8 @@ public sealed partial class JoltPhysicsWorld
 
         private sealed record InstalledShape(ulong Revision, InstalledFeature[] Features);
         private sealed record InstalledFeature(PhysicsShape Shape, int[][]? Faces, ReadOnlyMemory<int> FaceIds = default,
-            AuthoredHullAddresses? HullAddresses = null, AuthoredMeshInventory? MeshInventory = null)
+            AuthoredHullAddresses? HullAddresses = null, AuthoredMeshInventory? MeshInventory = null,
+            PhysicsAabb? LocalBounds = null)
         {
             internal AdmittedColliderLeaf Admitted;
             internal khaoz_leaf_bounds Placement;
@@ -57,6 +59,7 @@ public sealed partial class JoltPhysicsWorld
             _liveSnapshot.Stage(0, 0);
             _staging.Stage(0, 0);
             _expected.Clear();
+            _rebaseInventory.Invalidate();
         }
         private readonly record struct ExpectedLeaf(ColliderLeafKey Key, ulong Token, InstalledFeature Feature,
             uint Mobility, bool Root);
@@ -65,8 +68,14 @@ public sealed partial class JoltPhysicsWorld
             TryStageRows(owner.CopyPendingLeafBounds(pendingTick, ref _pendingBounds), generation, out snapshot);
 
         internal bool TryStageRebase(Vector3 origin, long generation,
-            [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot) =>
-            TryStageRows(owner.CopyRebaseLeafBounds(origin, ref _pendingBounds), generation, out snapshot);
+            [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot, out JoltRebaseWork work)
+        {
+            var rows = owner.CopyRebaseLeafBounds(origin, ref _pendingBounds);
+            return _liveAvailable && _liveGeneration == generation - 1 &&
+                _rebaseInventory.TryReuse(rows, generation, out var inventory, out var order)
+                ? TryStageReusedRows(rows, inventory, order, generation, out snapshot, out work)
+                : TryStageRows(rows, generation, out snapshot, out work, rebasing: true);
+        }
 
         internal PhysicsProofInput ReadLive(in PhysicsSelection selection)
         {
@@ -116,6 +125,7 @@ public sealed partial class JoltPhysicsWorld
                 return;
             }
             _liveSnapshot.Stage(0, 0);
+            _rebaseInventory.Invalidate();
             _liveAvailable = false;
             _liveGeneration = generation;
         }
@@ -128,6 +138,7 @@ public sealed partial class JoltPhysicsWorld
                 _liveGeneration = generation;
                 _liveSnapshot = snapshot;
                 _liveAvailable = true;
+                _rebaseInventory.Publish();
             }
         }
 
@@ -139,6 +150,7 @@ public sealed partial class JoltPhysicsWorld
             _sources.Clear();
             _expected.Clear();
             _shapeTokens.Clear();
+            _rebaseInventory.Release();
             _staging.Release();
             _pendingBounds = [];
             _liveSnapshot.Release();
@@ -147,8 +159,14 @@ public sealed partial class JoltPhysicsWorld
         }
 
         internal bool TryStageRows(ReadOnlySpan<khaoz_leaf_bounds> rows, long generation,
-            [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot)
+            [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot) =>
+            TryStageRows(rows, generation, out snapshot, out _);
+
+        private bool TryStageRows(ReadOnlySpan<khaoz_leaf_bounds> rows, long generation,
+            [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot, out JoltRebaseWork work, bool rebasing = false)
         {
+            work = default;
+            int fullPlacements = 0;
             snapshot = null;
             if (generation < 0) return false;
             const uint stationary = (uint)khaoz_mobility.KHAOZ_MOBILITY_STATIC;
@@ -162,6 +180,7 @@ public sealed partial class JoltPhysicsWorld
 
             _liveSnapshot.Reserve(rows.Length);
             var leaves = _staging.Stage(generation, rows.Length);
+            var inventory = _rebaseInventory.Stage(rows.Length);
             bool ordered = true;
             for (int i = 0; i < rows.Length; i++)
             {
@@ -169,14 +188,20 @@ public sealed partial class JoltPhysicsWorld
                 if (row.generation != (ulong)generation ||
                     !_expected.Remove((row.logical_id, row.leaf_id), out var installed) ||
                     installed.Token != row.shape || installed.Mobility != row.mobility ||
-                    !TryPlace(installed, row, out leaves[i]))
+                    !TryPlace(installed, row, out leaves[i], ref fullPlacements, rebasing))
                     return false;
+                inventory[i] = installed;
                 if (i > 0 && ordered)
                     ordered = rows[i - 1].logical_id < row.logical_id ||
                         rows[i - 1].logical_id == row.logical_id && rows[i - 1].leaf_id < row.leaf_id;
             }
-            if (!ordered) _staging.SortStagedLeaves();
+            if (!ordered)
+            {
+                _staging.SortStagedLeaves();
+                _rebaseInventory.SortPending();
+            }
             _staging.Index.Prepare(_liveSnapshot.Index);
+            work = new(fullPlacements, rows.Length);
             snapshot = _staging;
             return true;
         }
@@ -203,14 +228,23 @@ public sealed partial class JoltPhysicsWorld
             return true;
         }
 
-        private bool TryPlace(in ExpectedLeaf installed, in khaoz_leaf_bounds row, out AdmittedColliderLeaf leaf)
+        private bool TryPlace(in ExpectedLeaf installed, in khaoz_leaf_bounds row, out AdmittedColliderLeaf leaf,
+            ref int fullPlacements, bool rebasing)
         {
             var feature = installed.Feature;
-            leaf = feature.Admitted;
-            if (leaf.Represented is not null && SamePlacement(feature.Placement, row))
+            if (feature.Admitted.Represented is not null && SamePlacement(feature.Placement, row))
+            {
+                leaf = feature.Admitted;
                 return true;
-            if (!PhysicsEvidenceSnapshot.TryAdmitPlacement(ToLeaf(installed.Key, row, feature, installed.Root), feature.Admitted, out leaf))
-                return false;
+            }
+            var placement = ToLeaf(installed.Key, row, feature, installed.Root);
+            if (!rebasing || feature.LocalBounds is not { } local ||
+                !JoltRebasedLeafPlacement.TryPlace(placement, feature.Admitted, local, out leaf))
+            {
+                fullPlacements++;
+                if (!PhysicsEvidenceSnapshot.TryAdmitPlacement(placement, feature.Admitted, out leaf))
+                    return false;
+            }
             leaf = leaf with
             {
                 SupportFormCache = leaf.Dynamic ? null : feature.Admitted.SupportFormCache ?? new(),
@@ -269,7 +303,10 @@ public sealed partial class JoltPhysicsWorld
                 };
                 if (primitive is not null && count.vertex_entries == 0)
                 {
-                    features[i] = new(primitive, null);
+                    var localBounds = primitive is BoxShape box
+                        ? new PhysicsAabb(-box.HalfExtents, box.HalfExtents)
+                        : (PhysicsAabb?)null;
+                    features[i] = new(primitive, null, LocalBounds: localBounds);
                 }
                 else if (row.kind == (uint)khaoz_shape_kind.KHAOZ_SHAPE_HULL && row.convex_radius == 0 &&
                     count.feature_count <= faces.Length && count.vertex_entries <= vertices.Length)
@@ -355,6 +392,7 @@ public sealed partial class JoltPhysicsWorld
             if (rows.IsEmpty || rows.Length > int.MaxValue / 3 || inventory is not null && inventory.Faces != rows.Length) return false;
             var points = new Vector3[rows.Length * 3];
             var indices = new int[points.Length];
+            Vector3 minimum = Vector(rows[0].a), maximum = minimum;
             for (int i = 0; i < rows.Length; i++)
             {
                 var row = rows[i];
@@ -363,11 +401,14 @@ public sealed partial class JoltPhysicsWorld
                 points[first] = Vector(row.a);
                 points[first + 1] = Vector(row.b);
                 points[first + 2] = Vector(row.c);
+                minimum = Vector3.Min(minimum, Vector3.Min(points[first], Vector3.Min(points[first + 1], points[first + 2])));
+                maximum = Vector3.Max(maximum, Vector3.Max(points[first], Vector3.Max(points[first + 1], points[first + 2])));
                 indices[first] = first;
                 indices[first + 1] = first + 1;
                 indices[first + 2] = first + 2;
             }
-            mesh = new(new TriangleMeshShape(points, indices), null, MeshInventory: inventory);
+            mesh = new(new TriangleMeshShape(points, indices), null, MeshInventory: inventory,
+                LocalBounds: new(minimum, maximum));
             return true;
         }
 

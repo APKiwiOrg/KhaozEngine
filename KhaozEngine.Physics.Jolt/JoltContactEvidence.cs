@@ -36,7 +36,7 @@ internal static class JoltContactEvidence
             if (work < 0) return refused;
             var samples = workspace.Samples(i);
             if (!PhysicsLeafGeometry.TryMap(leaf, out var map) ||
-                !Collect(leaf, map, lower, upper, capsule.Radius, reach, workspace, samples, ref error) ||
+                !Collect(leaf, map, probeMap.Y, lower, upper, capsule.Radius, reach, workspace, samples, ref error) ||
                 !collected.TryAddLeaf(leaf.LogicalBodyId, leaf.Dynamic, leaf.LeafId, samples, leaf.ErrorMetres))
                 return refused;
         }
@@ -51,8 +51,8 @@ internal static class JoltContactEvidence
         _ => 1,
     };
 
-    private static bool Collect(in AdmittedColliderLeaf leaf, in InstalledPoseOperator map, FeaturePoint lower,
-        FeaturePoint upper, float radius, FeatureNumber reach, JoltContactWorkspace workspace,
+    private static bool Collect(in AdmittedColliderLeaf leaf, in InstalledPoseOperator map,
+        in FeaturePoint axisDirection, FeaturePoint lower, FeaturePoint upper, float radius, FeatureNumber reach, JoltContactWorkspace workspace,
         List<PhysicsContactSample> samples, ref float error)
     {
         FeatureNumber queryRadius = FeatureNumber.Exact(radius);
@@ -66,6 +66,9 @@ internal static class JoltContactEvidence
             foreach (var candidate in closest.Candidates)
             {
                 int id = candidate.FeatureId;
+                var seam = InteriorSeamTangent(installed!, candidate, map, axisDirection, workspace);
+                if (seam == GeometrySign.Unresolved) return false;
+                if (seam == GeometrySign.Positive) continue;
                 if (id < installed!.Faces.Length && !leaf.AuthoredFeatureIds.IsEmpty) id = leaf.AuthoredFeatureIds[id];
                 if (!Sample(candidate.Axis, candidate.Geometry, candidate.SquaredDistance, queryRadius,
                     id, samples, ref error)) return false;
@@ -109,6 +112,44 @@ internal static class JoltContactEvidence
                 id, samples, ref error)) return false;
         }
         return true;
+    }
+
+    private static GeometrySign InteriorSeamTangent(CapsuleFeatureMesh mesh, in CapsuleFeatureMeshCandidate candidate,
+        in InstalledPoseOperator map, in FeaturePoint axisDirection, JoltContactWorkspace workspace)
+    {
+        int stratum = candidate.FeatureId - mesh.Faces.Length;
+        if (stratum < 0 || candidate.Kind != CapsuleFeatureKind.FaceInterior) return GeometrySign.Zero;
+        bool isEdge = stratum < mesh.Edges.Length;
+        int face = isEdge ? mesh.Edges[stratum].FirstFace
+            : mesh.VertexFaces[stratum - mesh.Edges.Length][0];
+        // An interior seam has a full planar neighborhood, so a lateral witness cannot be a minimum.
+        var normal = mesh.Normals[face];
+        if (candidate.IsSegmentInteriorPair)
+        {
+            // The admitted edge lies in the face. At a strict interior minimum its independent
+            // direction and the axis span that plane exactly when the axis is tangent too.
+            var side = FeaturePoint.Dot(axisDirection, normal).Sign;
+            if (side == GeometrySign.Unresolved)
+                side = workspace.SeamPredicate.AxisAgainstFace(mesh, face, map, axisDirection);
+            return side == GeometrySign.Negative ? GeometrySign.Positive : side;
+        }
+
+        var offset = FeaturePoint.Subtract(candidate.Axis, candidate.Geometry);
+        var tangent = FeaturePoint.Cross(offset, normal);
+        GeometrySign sign = FeaturePoint.Dot(tangent, tangent).Sign;
+        if (sign != GeometrySign.Unresolved || !isEdge) return sign;
+
+        var edge = mesh.Edges[stratum];
+        var direction = mesh.EdgeDirection(edge.A, edge.B);
+        // Cross-multiply the edge projection so a non-dyadic parameter cannot obscure exact perpendicularity.
+        var fromStart = FeaturePoint.Subtract(candidate.Axis, mesh.Vertices[edge.A]);
+        FeatureNumber denominator = FeaturePoint.Dot(direction, direction);
+        if (denominator.Sign != GeometrySign.Positive) return GeometrySign.Unresolved;
+        FeatureNumber numerator = FeaturePoint.Dot(fromStart, direction);
+        var scaledOffset = FeaturePoint.Subtract(FeaturePoint.Scale(fromStart, denominator, exactZeroProducts: true),
+            FeaturePoint.Scale(direction, numerator, exactZeroProducts: true));
+        tangent = FeaturePoint.Cross(scaledOffset, normal, exactZeroProducts: true);
+        return FeaturePoint.Dot(tangent, tangent).Sign;
     }
 
     private static bool? InsideExpandedBox(FeatureNumber x, FeatureNumber y, FeatureNumber z, FeatureNumber extent,

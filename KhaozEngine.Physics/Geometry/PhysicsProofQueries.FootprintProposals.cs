@@ -145,15 +145,21 @@ internal static partial class PhysicsProofQueries
             var pose = _proposal.Start.Position;
             var filter = QueryFilter.StaticsOnly with { CullBackFaces = true };
             var sweep = scratch.ProposalSweep;
-            var stationary = SweepLeaf(leaf, dimensions, pose, Vector3.Zero, filter, ref work, sweep);
+            var stationary = SweepInitial(leaf, dimensions, pose, filter, ref work, sweep);
             if (stationary.Status == CapsuleSweepStatus.Clear) return true;
             if (stationary.Status == CapsuleSweepStatus.Unresolved) return false;
             var inner = new CapsuleQueryDimensions(FloatUlp.Down(dimensions.Radius), dimensions.Length);
-            _invalidStart |= SweepLeaf(leaf, inner, pose, Vector3.Zero, filter, ref work, sweep).Status == CapsuleSweepStatus.Hit;
+            _invalidStart |= SweepInitial(leaf, inner, pose, filter, ref work, sweep).Status == CapsuleSweepStatus.Hit;
             // A same-radius hit alone can only establish closed contact. The forward strata must prove its endpoint.
             needsInitialContact = !_invalidStart;
             return true;
         }
+
+        static CapsuleSweepResult SweepInitial(in AdmittedColliderLeaf leaf, in CapsuleQueryDimensions capsule,
+            Vector3 centre, QueryFilter filter, ref CapsuleSweepWork work, CapsuleSweepProofScratch scratch) =>
+            leaf.Represented is SnapshotMeshShape mesh
+                ? CapsuleLeafSweepProof.SweepStationaryMesh(leaf, mesh, capsule, centre, filter, ref work, scratch, out _)
+                : SweepLeaf(leaf, capsule, centre, Vector3.Zero, filter, ref work, scratch);
 
         bool Include(GeometrySign sign, GeometryInterval height, ref bool exactLeafStart, ref bool earlierLeafContact)
         {

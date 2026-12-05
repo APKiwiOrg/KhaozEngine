@@ -29,7 +29,6 @@ REPO = "APKiwiOrg/KhaozEngine"
 WORKFLOW = "product-ci.yml"
 PACKAGE_JOB = "Package: native"
 PACKAGE_ARTIFACT = "khaoz-native-package"
-PRODUCT_GATE = "CI passed"
 RID_ARTIFACTS = {f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIES}
 INVALID_INVENTORY = (OSError, ValueError, TypeError, KeyError, AttributeError)
 GITHUB_REQUEST_SECONDS = 60
@@ -102,18 +101,22 @@ class GitHubRequests:
 GITHUB = GitHubRequests()
 
 
-def completed_runs():
+def run_window_start():
     # Product CI retains the stage for seven days. Include a day for the run to finish.
-    since = datetime.now(timezone.utc).date() - timedelta(days=8)
+    return datetime.now(timezone.utc).date() - timedelta(days=8)
+
+
+def successful_runs():
+    since = run_window_start()
     try:
         response = GITHUB.run([
-            "gh", "run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--status", "completed",
+            "gh", "run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--status", "success",
             "--created", f">={since}", "--limit", "1000", "--json", "databaseId,createdAt,event,headSha",
         ], f"gh run list {REPO}/{WORKFLOW}", text=True)
         response.check_returncode()
         return sorted(json.loads(response.stdout), key=lambda run: (run["createdAt"], run["databaseId"]), reverse=True)
     except (*INVALID_INVENTORY, subprocess.CalledProcessError) as error:
-        raise StageUnavailable(f"Could not list completed Product CI runs: {error}") from error
+        raise StageUnavailable(f"Could not list successful Product CI runs: {error}") from error
 
 
 def trusted_run(run, native=NATIVE):
@@ -153,7 +156,8 @@ def checkout_identity(commit, native=NATIVE):
                            capture_output=True, text=True)
     if local.returncode == 0:
         tree = local.stdout.strip()
-        native_inputs = subprocess.check_output([*git, "rev-parse", "--verify", f"{commit}:native"], text=True).strip()
+        native_inputs = subprocess.run([*git, "rev-parse", "--verify", "--quiet", f"{commit}:native"],
+                                       capture_output=True, text=True, check=True).stdout.strip()
         parents = subprocess.check_output([*git, "show", "-s", "--format=%P", commit], text=True).split()
     else:
         entry = github_object(f"git/commits/{commit}")
@@ -164,6 +168,34 @@ def checkout_identity(commit, native=NATIVE):
         children = github_object(f"git/trees/{tree}")["tree"]
         native_inputs, = [item["sha"] for item in children if item["path"] == "native" and item["type"] == "tree"]
     return {"commit": commit, "tree": tree, "native_inputs": native_inputs}, parents
+
+
+def merged_heads(native_inputs, native):
+    git = git_command(native)
+    merges = subprocess.check_output([*git, "rev-list", "--min-parents=2", "--parents",
+                                      f"--since={run_window_start().isoformat()}T00:00:00Z", "HEAD"], text=True)
+    rows = [line.split() for line in merges.splitlines()]
+    trees = subprocess.run([*git, "cat-file", "--batch-check=%(objectname)"], capture_output=True, text=True,
+                           check=True, input="".join(f"{row[0]}:native\n" for row in rows)).stdout.splitlines()
+    return {parent for row, tree in zip(rows, trees) if tree == native_inputs for parent in row[1:]}
+
+
+def producer_candidate(run, native_inputs, native, merged):
+    head = run.get("headSha", "")
+    if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
+        return False
+    if run["event"] != "pull_request":
+        try:
+            return checkout_identity(head, native)[0]["native_inputs"] == native_inputs
+        except (*INVALID_INVENTORY, subprocess.CalledProcessError):
+            return False
+    # A pull request run packages its merge commit. Another head tree rules it out only when no recent merge of
+    # that head into the checkout carries the wanted tree, and an unknown head cannot rule it out.
+    git = git_command(native)
+    if subprocess.run([*git, "cat-file", "-e", f"{head}^{{commit}}"], stderr=subprocess.DEVNULL).returncode:
+        return True
+    tree = subprocess.run([*git, "rev-parse", "--verify", "--quiet", f"{head}:native"], capture_output=True, text=True)
+    return tree.stdout.strip() == native_inputs or head in merged
 
 
 def github_text(path):
@@ -207,7 +239,7 @@ def same_repository(metadata):
 
 def matches_run(metadata, run):
     expected = {"id": run["databaseId"], "head_sha": run["headSha"], "event": run["event"],
-                "path": f".github/workflows/{WORKFLOW}", "status": "completed"}
+                "path": f".github/workflows/{WORKFLOW}", "status": "completed", "conclusion": "success"}
     return all(metadata.get(key) == value for key, value in expected.items()) and same_repository(metadata)
 
 
@@ -226,9 +258,6 @@ def attempt_jobs(run):
     if not matches_run(selected, run) or selected.get("run_attempt") != attempt:
         return None
     jobs = jobs_in_attempt(run_id, attempt, run["headSha"])
-    aggregate = [job for job in jobs if job["name"] == PRODUCT_GATE]
-    if len(aggregate) != 1 or not successful_job(aggregate[0]):
-        return None
     return [job for job in jobs if successful_job(job)]
 
 
@@ -419,7 +448,8 @@ def check_stage(stage, domains, source):
     return stage
 
 
-def immutable_stage_inputs(run, jobs, scratch, native_inputs, *, rid=None, native=NATIVE, provenance=None):
+def immutable_stage_inputs(run, scratch, native_inputs, *, rid=None, native=NATIVE, provenance=None):
+    jobs = attempt_jobs(run)
     pack_job = producer(jobs, PACKAGE_JOB)
     rows = rows_for_job(pack_job)
     checkout = checkout_from_job(pack_job, rows)
@@ -478,17 +508,12 @@ def named_stage_inputs(run, scratch, native_inputs):
 
 def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, native=NATIVE, gpu_suite=None,
                  physics_qualification=None):
-    for run in completed_runs():
-        if not trusted_run(run, native):
+    merged = merged_heads(source["native_inputs"], native)
+    for run in successful_runs():
+        if not trusted_run(run, native) or not producer_candidate(run, source["native_inputs"], native, merged):
             continue
         run_id = run["databaseId"]
         pull_request = run["event"] == "pull_request"
-        try:
-            jobs = attempt_jobs(run)
-        except (*INVALID_INVENTORY, subprocess.CalledProcessError):
-            continue
-        if jobs is None:
-            continue
         cache.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".stage-", dir=cache.parent) as temp:
             scratch = Path(temp)
@@ -496,7 +521,7 @@ def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, n
                 immutable = rid is not None or pull_request or verify_repository
                 provenance = {}
                 if immutable:
-                    match = immutable_stage_inputs(run, jobs, scratch, source["native_inputs"], rid=rid, native=native,
+                    match = immutable_stage_inputs(run, scratch, source["native_inputs"], rid=rid, native=native,
                                                    provenance=provenance)
                 else:
                     match = named_stage_inputs(run, scratch, source["native_inputs"])
@@ -535,7 +560,7 @@ def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, n
                 receipt = qualification(rid, inventory[rid], source, provenance)
                 physics_qualification.write_text(json.dumps(receipt, indent=2) + "\n")
             return cache
-    raise StageUnavailable(f"No passing Product CI aggregate has an available stage for {source['native_inputs']}.")
+    raise StageUnavailable(f"No successful Product CI run has an available stage for {source['native_inputs']}.")
 
 
 def resolve(explicit, *, hosted_only=False, gpu_suite=None):

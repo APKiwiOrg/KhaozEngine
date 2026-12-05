@@ -620,20 +620,10 @@ if [ "${GH_FORBID:-}" = 1 ]; then
   touch "$GH_FIXTURE/unexpected-request"
   exit 2
 fi
-if [ "$1" = api ]; then
-  endpoint=${2#repos/APKiwiOrg/KhaozEngine/actions/runs/}
-  id=${endpoint%%/*}
-  case "$endpoint" in
-    "$id"|"$id/attempts/1") cat "$GH_FIXTURE/$id/attempt.json" ;;
-    "$id/attempts/1/jobs?per_page=100") cat "$GH_FIXTURE/$id/jobs.json" ;;
-    *) exit 2 ;;
-  esac
-  exit 0
-fi
 [ "$1" = run ]
 case "$2" in
   list)
-    [ "$3 $4 $5 $6 $7 $8" = '--repo APKiwiOrg/KhaozEngine --workflow product-ci.yml --status completed' ]
+    [ "$3 $4 $5 $6 $7 $8" = '--repo APKiwiOrg/KhaozEngine --workflow product-ci.yml --status success' ]
     cat "$GH_FIXTURE/runs.json"
     ;;
   download)
@@ -668,24 +658,6 @@ mkdir -p "$GH_FIXTURE/1/package" "$GH_FIXTURE/2/package" "$GH_FIXTURE/2/parts" \
   "$GH_FIXTURE/3/package" "$GH_FIXTURE/3/parts"
 printf '[{"databaseId":2,"createdAt":"2026-11-28T00:00:00Z","event":"push","headSha":"%s"},{"databaseId":1,"createdAt":"2026-11-30T00:00:00Z","event":"push","headSha":"%s"},{"databaseId":3,"createdAt":"2026-11-29T00:00:00Z","event":"push","headSha":"%s"}]\n' \
   "$build_commit" "$newer_commit" "$newer_commit" > "$GH_FIXTURE/runs.json"
-python3 -B - "$GH_FIXTURE" <<'PY'
-import json
-from pathlib import Path
-import sys
-
-root = Path(sys.argv[1])
-repository = dict(id=7, full_name='APKiwiOrg/KhaozEngine')
-for run in json.loads((root / 'runs.json').read_text()):
-    run_id = run['databaseId']
-    directory = root / str(run_id)
-    identity = dict(id=run_id, event=run['event'], head_sha=run['headSha'], run_attempt=1, status='completed',
-                    conclusion='failure' if run_id == 3 else 'success', path='.github/workflows/product-ci.yml',
-                    repository=repository, head_repository=repository)
-    gate = dict(id=10 + run_id, name='CI passed', run_id=run_id, run_attempt=1, head_sha=run['headSha'],
-                status='completed', conclusion='success')
-    (directory / 'attempt.json').write_text(json.dumps(identity))
-    (directory / 'jobs.json').write_text(json.dumps(dict(total_count=1, jobs=[gate])))
-PY
 cp "$stale_stage/inventory.json" "$GH_FIXTURE/1/package/"
 hosted_parts() {
   fixture=$1

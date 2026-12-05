@@ -1,17 +1,28 @@
 module "temporalVisibilityProbe.referenceFullscreen";
 
-import khaoz.fullscreen;
-
 public struct ReferenceFullscreenVaryings
 {
     [[vk::location(0)]] public float2 uv : TEXCOORD0;
     public float4 position : SV_Position;
 };
 
+// Reading VertexIndex directly avoids Slang's DrawParameters capability on Vulkan.
+[ForceInline]
+uint referenceVertexIndex(uint vertexId)
+{
+    __target_switch
+    {
+    case spirv:
+        return spirv_asm { result:$$uint = OpLoad builtin(VertexIndex:uint); };
+    default:
+        return vertexId;
+    }
+}
+
 [ForceInline]
 public ReferenceFullscreenVaryings referenceFullscreenTriangle(uint vertexId)
 {
-    uint index = proceduralVertexIndex(vertexId);
+    uint index = referenceVertexIndex(vertexId);
     float2 p = float2(float((index << 1u) & 2u), float(index & 2u));
     return { p, float4(p * 2.0 - 1.0, 0.0, 1.0) };
 }

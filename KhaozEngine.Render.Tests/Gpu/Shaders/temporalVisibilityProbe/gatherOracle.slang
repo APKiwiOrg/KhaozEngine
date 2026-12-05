@@ -1,3 +1,5 @@
+module "temporalVisibilityProbe.gatherOracle";
+
 import landing12Scene.gatherOracle;
 import temporalVisibilityProbe.referenceFullscreen;
 

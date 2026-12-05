@@ -125,17 +125,9 @@
     },
     {
       "id": "temporalVisibilityProbe.classifier",
-      "source": "decision.slang",
+      "source": "classifier.slang",
       "vertex": "vertexMain",
-      "fragment": "fragmentMain",
-      "variants": [
-        {
-          "name": "",
-          "defines": {
-            "KHAOZ_TEMPORAL_CASE_CLASSIFIER": "1"
-          }
-        }
-      ]
+      "fragment": "fragmentMain"
     },
     {
       "id": "temporalVisibilityProbe.unruled",

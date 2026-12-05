@@ -26,6 +26,12 @@
       <FixturePath>%(RecursiveDir)%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>
     <RenderShaderReferenceModule Include="landing12Graphics/outlineComposite.slang;landing12Graphics/outlineMasks.slang;landing12Graphics/outlineHull.slang;landing12Graphics/outlineReference.slang" />
+    <RenderShaderReferenceModule Include="landing12Scene/gatherOracle.slang" />
+    <RenderShaderReferenceModule Include="temporalVisibilityProbe/classifier.slang" />
+    <RenderShaderReferenceModule Include="temporalVisibilityProbe/gatherOracle.slang" />
+    <RenderShaderReferenceModule Include="temporalVisibilityProbe/halfMoment.slang" />
+    <RenderShaderReferenceModule Include="temporalVisibilityProbe/preciseLock.slang" />
+    <RenderShaderReferenceModule Include="temporalVisibilityProbe/referenceFullscreen.slang" />
     <RenderShaderFixture Include="../KhaozEngine.Render3D/Shaders/khaoz/atmosphere.slang;../KhaozEngine.Render3D/Shaders/khaoz/fullscreen.slang">
       <FixturePath>khaoz/%(Filename)%(Extension)</FixturePath>
     </RenderShaderFixture>

@@ -131,6 +131,7 @@ bool device::drain(const wait_budget& budget) {
         const submission_turn turn(*this, budget.bounded());
         if (!turn)
             return false;
+        submissions retired;
         std::unique_lock lock(state_, std::defer_lock);
         if (budget.bounded()) {
             if (!lock.try_lock())
@@ -140,9 +141,9 @@ bool device::drain(const wait_budget& budget) {
         }
 
         route().require_live();
-        const auto through = completed_value();
         prefix.reserve(pending_.size() + (setup_.work ? 1u : 0u));
-        auto setup = reserve_setup();
+        auto setup = reserve_setup(retired);
+        const auto through = completed_value();
         for (const auto& item : pending_)
             if (item->value > through)
                 prefix.push_back(item);

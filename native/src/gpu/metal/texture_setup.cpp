@@ -29,9 +29,10 @@ void device::queue_texture_upload(khaoz_gpu_handle id, std::shared_ptr<texture> 
     setup_bytes_ += bytes;
 }
 
-device::setup_commit device::reserve_setup() {
+device::setup_commit device::reserve_setup(submissions& retired) {
     if (!setup_.work)
         return {};
+    retire_completed(retired);
     auto item = next_submission();
     pending_.push_back(item);
     auto work = std::move(setup_.work);
@@ -53,9 +54,10 @@ void device::commit_setup(setup_commit setup) {
 void device::flush_setup_under_turn() {
     if (!setup_.work)
         return;
+    submissions retired;
     auto setup = [&] {
         const std::lock_guard lock(state_);
-        return reserve_setup();
+        return reserve_setup(retired);
     }();
     commit_setup(std::move(setup));
 }

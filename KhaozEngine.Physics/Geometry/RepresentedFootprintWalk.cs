@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace KhaozEngine.Physics.Geometry;
 
-internal readonly record struct FootprintFormAcquisition(ulong PlacementVersion, RepresentedSupportForm Form);
+internal readonly record struct FootprintFormAcquisition(ulong PlacementVersion, long FormIdentity);
 
 internal sealed class RepresentedFootprintWalk
 {
@@ -34,7 +34,7 @@ internal sealed class RepresentedFootprintWalk
         var form = leaf.SupportForm;
         if (form is not null && _observedStatic is { } target && leaf.LogicalBodyId == target.Value &&
             leaf.LeafId == _observedLeaf && !leaf.Dynamic)
-            Acquisition = new(leaf.PlacementVersion, form);
+            Acquisition = new(leaf.PlacementVersion, form.Identity);
         return form;
     }
 

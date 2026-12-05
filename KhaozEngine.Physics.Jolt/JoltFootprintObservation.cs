@@ -10,4 +10,4 @@ internal sealed record JoltFootprintObserver(
 internal readonly record struct JoltFootprintCompletion(SupportTiltedCurvedObservation Tilted,
     SupportCurvedWorkObservation CurvedWork, int RetainedMembers, JoltFootprintPublication? Publication);
 
-internal readonly record struct JoltFootprintPublication(long Generation, ulong PlacementVersion, object Form);
+internal readonly record struct JoltFootprintPublication(long Generation, ulong PlacementVersion, long FormIdentity);

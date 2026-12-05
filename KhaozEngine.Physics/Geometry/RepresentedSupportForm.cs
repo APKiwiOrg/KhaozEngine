@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace KhaozEngine.Physics.Geometry;
 
 internal sealed class RepresentedSupportForm
 {
+    private static long s_nextIdentity;
+
     private readonly InstalledSupportWorldFace?[] _faces;
     private readonly SupportCurvedLeaf[] _curves;
     private readonly CapsuleFeatureStatus _status;
@@ -20,6 +23,7 @@ internal sealed class RepresentedSupportForm
         _triangleCount = triangleCount;
     }
 
+    internal long Identity { get; } = Interlocked.Increment(ref s_nextIdentity);
     internal CapsuleFeaturePolyhedron? Solid { get; }
     internal int MaximumSources => _faces.Length + _curves.Length;
     internal ReadOnlySpan<SupportCurvedLeaf> Curves => _curves;

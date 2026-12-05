@@ -218,7 +218,7 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
             if (supplied is not null || observer is not null)
             {
                 var publication = observedWalk?.Acquisition is { } acquired
-                    ? new JoltFootprintPublication(lease.GeometryGeneration, acquired.PlacementVersion, acquired.Form)
+                    ? new JoltFootprintPublication(lease.GeometryGeneration, acquired.PlacementVersion, acquired.FormIdentity)
                     : (JoltFootprintPublication?)null;
                 completion = CopyFootprintCompletion(input.IsAvailable, workspace.Proof, result.Status, publication);
                 observed = completion;

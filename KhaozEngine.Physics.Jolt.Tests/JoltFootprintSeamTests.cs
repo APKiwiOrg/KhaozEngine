@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Native;
@@ -39,6 +40,7 @@ public sealed class JoltFootprintSeamTests
         Assert.Equal(completed, nested);
         var publication = Assert.IsType<JoltFootprintPublication>(completed.Publication);
         Assert.Equal(lease.GeometryGeneration, publication.Generation);
+        Assert.False(RuntimeHelpers.IsReferenceOrContainsReferences<JoltFootprintPublication>());
         Assert.Equal(CapsuleFeatureStatus.Complete, completed.CurvedWork.FootprintStatus);
         Assert.True(completed.CurvedWork.Consumed > 0);
         Assert.True(completed.Tilted.RootCellCount > 0 || completed.Tilted.AdmissionTotalCells > 0);
@@ -168,7 +170,9 @@ public sealed class JoltFootprintSeamTests
     public void NestedCaptureKeepsTheFirstPublishedFormForBothQueries()
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
-        var box = world.AddStatic(new BoxShape(new(1, .25f, 1)), Pose.At(new(0, -.25f, 0)));
+        var shape = new BoxShape(new(1, .25f, 1));
+        var box = world.AddStatic(shape, Pose.At(new(0, -.25f, 0)));
+        var distantBox = world.AddStatic(shape, Pose.At(new(10, -.25f, 0)));
         using var lease = world.AcquireQueryReadLease();
         var request = Request(0, 0);
         var outerMembers = new SupportFootprintMember[256];
@@ -207,7 +211,14 @@ public sealed class JoltFootprintSeamTests
         var second = Assert.IsType<JoltFootprintPublication>(Assert.IsType<JoltFootprintCompletion>(outer).Publication);
         Assert.Equal(lease.GeometryGeneration, first.Generation);
         Assert.Equal(first.PlacementVersion, second.PlacementVersion);
-        Assert.Same(first.Form, second.Form);
+        Assert.Equal(first.FormIdentity, second.FormIdentity);
+
+        world.ObserveFootprintForTests = world.ObserveFootprintForTests! with { Target = distantBox };
+        Assert.Equal(CapsuleFeatureStatus.Complete,
+            world.QuerySupportFootprint(lease, Request(10, 0), outerMembers, outerJoins).Status);
+        var different = Assert.IsType<JoltFootprintPublication>(Assert.IsType<JoltFootprintCompletion>(outer).Publication);
+        Assert.Equal(first.Generation, different.Generation);
+        Assert.NotEqual(first.FormIdentity, different.FormIdentity);
     }
 
     [NativeTheory]

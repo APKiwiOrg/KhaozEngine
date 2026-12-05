@@ -10,31 +10,48 @@ namespace KhaozEngine.Movement;
 internal static class DescentIncidentFan
 {
     internal static int SelectAuthored(DescentFace[] faces, List<int> incident, IMovementAnalyticSupportSource source,
-        Vector2 axis, int representedHit, ReadOnlySpan<int> candidates, PhysicsEvidencePoint[]?[] authored)
+        Vector2 axis, ReadOnlySpan<int> candidates, PhysicsEvidencePoint[]?[] authored, List<int> authoredIncident)
     {
         Validate(faces, incident, source, axis, null);
-        var hit = Points(faces, authored, representedHit);
-        if (!DescentGeometry.Contains(hit, axis.X, axis.Y)) throw Refuse();
+        if (source.Describe(axis, out var named) != MovementAvailability.Known || !named.IsValid) throw Refuse();
+        var namedPoints = DescentAnalyticIdentity.AuthoredPoints(named);
+        if (!DescentGeometry.Contains(namedPoints, axis.X, axis.Y)) throw Refuse();
         var at = new DescentPoint(axis.X, axis.Y);
-        var height = DescentGeometry.Height(hit, at);
-        incident.Clear();
+        var height = DescentGeometry.Height(namedPoints, at);
+        authoredIncident.Clear();
         foreach (int index in candidates)
         {
             if (!faces[index].Analytic || faces[index].Normal.Y <= 0) continue;
             var points = Points(faces, authored, index);
             if (DescentGeometry.Contains(points, axis.X, axis.Y) && DescentGeometry.Height(points, at).Equals(height))
-                incident.Add(index);
+                authoredIncident.Add(index);
         }
-        return Select(faces, incident, source, axis, authored);
+        Validate(faces, authoredIncident, source, axis, authored);
+        int canonical = FindCanonical(faces, authoredIncident, named);
+        foreach (int witness in incident)
+        {
+            var face = faces[witness];
+            if (face.CanonicalOwner != named.Owner) continue;
+            if (authoredIncident.Contains(witness)) return canonical;
+            foreach (int target in authoredIncident)
+                if (source.AreAdjacent(face.Key, faces[target].Key) && SharedEdge(
+                    Points(faces, authored, witness), Points(faces, authored, target), axis, face.AuthoredDriftMetres))
+                    return canonical;
+        }
+        throw Refuse();
     }
 
-    internal static int Select(DescentFace[] faces, List<int> incident, IMovementAnalyticSupportSource source,
-        Vector2 axis, PhysicsEvidencePoint[]?[]? authored = null)
+    internal static int Select(DescentFace[] faces, List<int> incident, IMovementAnalyticSupportSource source, Vector2 axis)
     {
         if (incident.Count == 0) throw Refuse();
         if (incident.Count == 1 && !faces[incident[0]].Analytic) return incident[0];
-        Validate(faces, incident, source, axis, authored);
+        Validate(faces, incident, source, axis, null);
         if (source.Describe(axis, out var named) != MovementAvailability.Known) throw Refuse();
+        return FindCanonical(faces, incident, named);
+    }
+
+    private static int FindCanonical(DescentFace[] faces, List<int> incident, MovementSurfaceFeature named)
+    {
         foreach (int f in incident)
         {
             var face = faces[f];
@@ -91,15 +108,16 @@ internal static class DescentIncidentFan
         DescentFace[] faces, PhysicsEvidencePoint[]?[]? authored, int index) =>
         authored?[index] is { } points ? points : faces[index].Points;
 
-    static bool SharedEdge(ReadOnlySpan<PhysicsEvidencePoint> a, ReadOnlySpan<PhysicsEvidencePoint> b, Vector2 axis)
+    static bool SharedEdge(ReadOnlySpan<PhysicsEvidencePoint> a, ReadOnlySpan<PhysicsEvidencePoint> b, Vector2 axis, float drift = 0)
     {
         for (int i = 0; i < a.Length; i++)
             for (int j = 0; j < b.Length; j++)
-                if (SharedSegment(a[i], a[(i + 1) % a.Length], b[j], b[(j + 1) % b.Length], axis)) return true;
+                if (SharedSegment(a[i], a[(i + 1) % a.Length], b[j], b[(j + 1) % b.Length], axis, drift)) return true;
         return false;
     }
 
-    static bool SharedSegment(PhysicsEvidencePoint a, PhysicsEvidencePoint b, PhysicsEvidencePoint c, PhysicsEvidencePoint d, Vector2 axis)
+    static bool SharedSegment(PhysicsEvidencePoint a, PhysicsEvidencePoint b, PhysicsEvidencePoint c, PhysicsEvidencePoint d,
+        Vector2 axis, float drift)
     {
         var x = new DescentNumber(b.X) - new DescentNumber(a.X);
         var z = new DescentNumber(b.Z) - new DescentNumber(a.Z);
@@ -113,13 +131,22 @@ internal static class DescentIncidentFan
             return (x * pz - z * px).Sign == 0 &&
                 (x.Sign != 0 ? x * py - y * px : z * py - y * pz).Sign == 0;
         }
-        if (!OnLine(c) || !OnLine(d) ||
-            (x * (new DescentNumber(axis.Y) - new DescentNumber(a.Z)) - z * (new DescentNumber(axis.X) - new DescentNumber(a.X))).Sign != 0) return false;
+        if (!OnLine(c) || !OnLine(d)) return false;
         var av = new DescentNumber(x.Sign != 0 ? a.X : a.Z); var bv = new DescentNumber(x.Sign != 0 ? b.X : b.Z);
         var cv = new DescentNumber(x.Sign != 0 ? c.X : c.Z); var dv = new DescentNumber(x.Sign != 0 ? d.X : d.Z);
         var start = Max(Min(av, bv), Min(cv, dv)); var end = Min(Max(av, bv), Max(cv, dv));
         var at = new DescentNumber(x.Sign != 0 ? axis.X : axis.Y);
-        return start < end && start <= at && at <= end;
+        if (start >= end) return false;
+        var px = new DescentNumber(axis.X) - new DescentNumber(a.X);
+        var pz = new DescentNumber(axis.Y) - new DescentNumber(a.Z);
+        if (drift == 0) return (x * pz - z * px).Sign == 0 && start <= at && at <= end;
+        var t0 = (start - av) / (bv - av);
+        var t1 = (end - av) / (bv - av);
+        var closest = Max(Min(t0, t1), Min(Max(t0, t1), (px * x + pz * z) / (x * x + z * z)));
+        var dx = px - x * closest;
+        var dz = pz - z * closest;
+        var max = new DescentNumber(drift);
+        return dx * dx + dz * dz <= max * max;
     }
     static DescentNumber Min(DescentNumber a, DescentNumber b) => a < b ? a : b;
     static DescentNumber Max(DescentNumber a, DescentNumber b) => a > b ? a : b;

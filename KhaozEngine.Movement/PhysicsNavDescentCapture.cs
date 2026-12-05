@@ -99,6 +99,7 @@ internal static class PhysicsNavDescentCapture
         var refs = new List<DescentColumnFace>();
         var raw = new List<DescentRawBinding>();
         var incident = new List<int>();
+        var authoredIncident = new List<int>();
         var observer = new PhysicsColumnEvidenceProbe(context.Physics, lease);
         var probe = new PhysicsColumnProbe(observer)
         {
@@ -197,14 +198,17 @@ internal static class PhysicsNavDescentCapture
                         if (sameHeight.CompareTo(highest) != 0) continue;
                         incident.Add(f);
                     }
+                    MovementSurfaceFeatureKey? canonicalKey = null;
                     if (authored is not null && faces[selected].Analytic)
                     {
                         var adjoining = index.Query(axis.X - maximumDrift, axis.Y - maximumDrift,
                             axis.X + maximumDrift, axis.Y + maximumDrift);
-                        selected = DescentIncidentFan.SelectAuthored(faces, incident, source, axis, selected, adjoining, authored);
+                        int canonical = DescentIncidentFan.SelectAuthored(faces, incident, source, axis, adjoining, authored, authoredIncident);
+                        if (incident.Contains(canonical)) selected = canonical;
+                        else canonicalKey = faces[canonical].Key;
                     }
                     else selected = DescentIncidentFan.Select(faces, incident, source, axis);
-                    raw.Add(new(x, z, ordinal, bits, selected));
+                    raw.Add(new(x, z, ordinal, bits, selected) { CanonicalKey = canonicalKey });
                 }
             }
             hooks?.Progress?.Invoke(ContactTerrainCaptureStage.Columns, z + 1, height);

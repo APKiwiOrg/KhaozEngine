@@ -80,6 +80,7 @@ internal static class ContactTerrainCaptureOracle
         var refs = new List<DescentColumnFace>();
         var raw = new List<DescentRawBinding>();
         var incident = new List<int>();
+        var authoredIncident = new List<int>();
         int[] candidates = authored is null ? [] : Enumerable.Range(0, faces.Length).ToArray();
         var observer = new PhysicsColumnEvidenceProbe(context.Physics, lease);
         var probe = new PhysicsColumnProbe(observer)
@@ -180,8 +181,13 @@ internal static class ContactTerrainCaptureOracle
                             if (faces[f].Normal.Y > 0 && DescentGeometry.Contains(faces[f].Points, axis.X, axis.Y) &&
                                 DescentGeometry.Height(faces[f].Points, new(axis.X, axis.Y)).Equals(highest))
                                 incident.Add(f);
-                        selected = DescentIncidentFan.SelectAuthored(faces, incident, source, axis, selected, candidates, authored);
-                        raw.Add(new(x, z, ordinal, bits, selected));
+                        int canonical = DescentIncidentFan.SelectAuthored(faces, incident, source, axis, candidates, authored, authoredIncident);
+                        var canonicalFace = faces[canonical];
+                        bool witnessed = canonicalFace.Normal.Y > 0 &&
+                            DescentGeometry.Contains(canonicalFace.Points, axis.X, axis.Y) &&
+                            DescentGeometry.Height(canonicalFace.Points, new(axis.X, axis.Y)).Equals(highest);
+                        raw.Add(new(x, z, ordinal, bits, witnessed ? canonical : selected)
+                            { CanonicalKey = witnessed ? null : canonicalFace.Key });
                         continue;
                     }
                     for (int f = 0; f < faces.Length; f++)

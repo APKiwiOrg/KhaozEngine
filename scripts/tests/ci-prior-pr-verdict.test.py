@@ -19,9 +19,9 @@ CURRENT = 999
 PR = 2089
 
 
-def run(run_id, *, day=1, number=PR, head=HEAD, status='completed', attempt=1):
+def run(run_id, *, day=1, number=PR, head=HEAD, status='completed', attempt=1, conclusion='success'):
     return dict(id=run_id, path=WORKFLOW, event='pull_request', run_attempt=attempt,
-                created_at=f'2026-12-{day:02d}T00:00:00Z', head_sha=head, status=status,
+                created_at=f'2026-12-{day:02d}T00:00:00Z', head_sha=head, status=status, conclusion=conclusion,
                 pull_requests=[] if number is None else [dict(number=number)])
 
 
@@ -31,7 +31,7 @@ def verdict(run_id, conclusion, *, attempt=1):
 
 
 class PriorVerdictTests(unittest.TestCase):
-    def lookup(self, runs, jobs, *, unavailable=None):
+    def lookup(self, runs, jobs, *, unavailable=None, publishing_attempt=None):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             fake = home / 'gh'
@@ -63,6 +63,22 @@ print(json.dumps(pages))
             fixture.write_text(json.dumps(stages))
             env = dict(os.environ, PATH=f'{home}{os.pathsep}{os.environ["PATH"]}', FIXTURE=str(fixture),
                        GITHUB_REPOSITORY=REPO)
+            if publishing_attempt is not None:
+                workflow = (ROOT / '.github/workflows/product-ci.yml').read_text().split('\n  ci-passed:\n', 1)[1]
+                marker = '      - name: Evaluate carried verdict\n'
+                self.assertIn(marker, workflow)
+                step = workflow.split(marker, 1)[1].split('\n      - ', 1)[0]
+                self.assertIn('if: github.event.action == \'unlabeled\'', step)
+                self.assertIn("needs: ${{ github.event.action != 'unlabeled' && toJSON(needs) || steps.carried-verdict.outputs.needs }}", workflow)
+                body = step.split('        run: |\n', 1)[1]
+                commands = '\n'.join(line[10:] for line in body.splitlines() if line.startswith('          '))
+                output = home / 'output'
+                result = subprocess.run(['bash', '-e', '-c', commands], cwd=ROOT, capture_output=True, text=True,
+                                        env=dict(env, GITHUB_RUN_ID=str(CURRENT), GITHUB_OUTPUT=str(output),
+                                                 GITHUB_RUN_ATTEMPT=str(publishing_attempt), PR_NUMBER=str(PR),
+                                                 PR_HEAD=HEAD, NEEDS='{"tooling-pr":{"result":"success"}}'))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return json.loads(output.read_text().removeprefix('needs='))
             return subprocess.run([sys.executable, '-B', str(SCRIPT), str(PR), HEAD, str(CURRENT)],
                                   cwd=ROOT, env=env, capture_output=True, text=True, check=False)
 
@@ -74,9 +90,9 @@ print(json.dumps(pages))
                 self.assertIn(f'https://github.com/{REPO}/actions/runs/10', result.stdout)
 
     def test_missing_verdict_is_a_refusal(self):
-        for runs, jobs in (([], {}), ([run(CURRENT)], {}), ([run(10)], {(10, 1): []})):
+        for runs in ([], [run(CURRENT)]):
             with self.subTest(runs=runs):
-                self.assertEqual(self.lookup(runs, jobs).returncode, 1)
+                self.assertEqual(self.lookup(runs, {}).returncode, 1)
 
     def test_unfinished_run_blocks_a_carried_success(self):
         for day, status, number in ((2, 'in_progress', PR), (1, 'queued', None)):
@@ -92,6 +108,35 @@ print(json.dumps(pages))
             with self.subTest(conclusion=conclusion):
                 jobs = {(10, 1): [verdict(10, 'success')], (11, 2): [verdict(11, conclusion, attempt=2)]}
                 self.assertEqual(self.lookup(runs, jobs).returncode, 2)
+
+    def test_newest_completed_run_without_a_verdict_cannot_carry_an_older_pass(self):
+        for conclusion, newest_jobs in (
+                ('cancelled', []), ('success', []),
+                ('success', [{**verdict(11, None, attempt=2), 'status': 'in_progress'}]),
+                ('success', [verdict(11, 'success', attempt=2),
+                             {**verdict(11, 'success', attempt=2), 'id': 211}])):
+            with self.subTest(conclusion=conclusion, newest_jobs=newest_jobs):
+                runs = [run(10), run(11, day=2, attempt=2, conclusion=conclusion)]
+                jobs = {(10, 1): [verdict(10, 'success')], (11, 2): newest_jobs}
+                result = self.lookup(runs, jobs)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('/actions/runs/11/attempts/2', result.stderr)
+
+    def test_newer_failed_run_cannot_carry_its_own_green_job(self):
+        result = self.lookup([run(11, conclusion='failure')], {(11, 1): [verdict(11, 'success')]})
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('/actions/runs/11/attempts/1', result.stderr)
+
+    def test_publishing_attempt_rechecks_after_a_prior_lookup_passed(self):
+        jobs = {(10, 1): [verdict(10, 'success')]}
+        self.assertEqual(self.lookup([run(10)], jobs).returncode, 0)
+        jobs[(11, 1)] = [verdict(11, 'failure')]
+        for attempt in (1, 2):
+            with self.subTest(attempt=attempt):
+                runs = [run(10), run(11, day=2, conclusion='failure'), run(CURRENT, day=3, status='in_progress')]
+                needs = self.lookup(runs, jobs, publishing_attempt=attempt)
+                self.assertEqual(needs['prior-verdict']['result'], 'failure')
+                self.assertEqual(needs['tooling-pr']['result'], 'success')
 
     def test_uses_the_newest_finished_carried_verdict(self):
         runs = [run(10), run(11, day=2), run(CURRENT, day=3, status='in_progress')]

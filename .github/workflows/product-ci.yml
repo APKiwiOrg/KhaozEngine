@@ -51,6 +51,7 @@ jobs:
       pr-terrain: ${{ steps.plan.outputs.pr-terrain }}
       pr-nav: ${{ steps.plan.outputs.pr-nav }}
       pr-tooling: ${{ steps.plan.outputs.pr-tooling }}
+      pr-tooling-suites: ${{ steps.plan.outputs.pr-tooling-suites }}
       pr-full: ${{ steps.plan.outputs.pr-full }}
       pr-full-skips: ${{ steps.plan.outputs.pr-full-skips }}
     steps:
@@ -113,6 +114,7 @@ jobs:
             echo "water=$(jq -r '.overlays | index("water-kernel") != null' <<< "$plan")"
             echo "physics=$(jq -r '.physics_rids | length > 0' <<< "$plan")"
             jq -r '.pr_routes | to_entries[] | "pr-\(.key)=\(.value)"' <<< "$plan"
+            echo "pr-tooling-suites=$(jq -c '.pr_tooling_suites' <<< "$plan")"
             echo "pr-full=$(jq -r '.pr_full' <<< "$plan")"
             echo "pr-full-skips=$(jq -c '.pr_full_skips' <<< "$plan")"
             jq -r '(.physics_rids + .pr_physics_rids) | unique[] | "retained-\(.)=true"' <<< "$plan"
@@ -645,7 +647,7 @@ jobs:
       ref: ${{ github.sha }}
       trusted-ref: ${{ github.sha }}
       product-pr: true
-      product-pr-full: ${{ needs.scope.outputs.pr-full == 'true' }}
+      product-pr-suites: ${{ needs.scope.outputs.pr-tooling-suites }}
       pr-stage-source: >-
         ${{ needs.scope.outputs.native == 'false' && 'retained' ||
             needs.native-build.result == 'success' && 'current' || 'unavailable' }}
@@ -1156,28 +1158,9 @@ jobs:
           dotnet tool restore
           sh native/scripts/generate-bindings.sh --check
 
-  prior-verdict:
-    name: Prior verdict
-    if: github.event.action == 'unlabeled'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Require the prior Product CI verdict
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID"
-
   ci-passed:
     name: CI passed
-    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, gpu-pr, terrain-pr, tooling-pr, prior-verdict]
+    needs: [scope, linux, water-arm64, native-build, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, gpu-pr, terrain-pr, tooling-pr]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1197,9 +1180,22 @@ jobs:
       - name: Compare packaged physics traces across RIDs
         if: needs.native-smoke.result == 'success' && contains(format(';{0};', needs.scope.outputs.native-domains), ';physics;')
         run: python3 -B native/scripts/check-physics-traces.py compare "$RUNNER_TEMP/physics-traces"
+      - name: Evaluate carried verdict
+        id: carried-verdict
+        if: github.event.action == 'unlabeled'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          result=success
+          python3 -B scripts/ci-prior-pr-verdict.py "$PR_NUMBER" "$PR_HEAD" "$GITHUB_RUN_ID" || result=failure
+          verdict=$(jq -c --arg result "$result" '.["prior-verdict"] = {result: $result}' <<< "$NEEDS")
+          echo "needs=$verdict" >> "$GITHUB_OUTPUT"
       - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@b1bed5d207afb9174432e91af30548f2c1e12143
         with:
-          needs: ${{ toJSON(needs) }}
+          needs: ${{ github.event.action != 'unlabeled' && toJSON(needs) || steps.carried-verdict.outputs.needs }}
           allow-skipped: >-
             ${{ (github.event.action == 'unlabeled' && github.event.label.name != 'ci/product-only' && github.event.label.name != 'ci/gpu-by-dispatch') &&
                 'scope linux water-arm64 native-build native-lint native-pack native-smoke native-smoke-unsupported native-gpu-linux-x64 gpu-pr terrain-pr tooling-pr' ||
@@ -1214,9 +1210,8 @@ jobs:
                 (github.event_name == 'pull_request' && needs.scope.outputs.pr-nav != 'true' && needs.scope.outputs.pr-tooling != 'true') && 'tooling-pr' || '') || '' }}
           # Standalone events instantiate only the skipped PR call wrappers.
           allow-skipped-always: >-
-            ${{ github.event_name != 'pull_request' && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation","prior-verdict","Prior verdict"]' ||
-                needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips ||
-                github.event.action != 'unlabeled' && '["prior-verdict","Prior verdict"]' || '[]' }}
+            ${{ github.event_name != 'pull_request' && '["gpu-pr","GPU","terrain-pr","Terrain format","tooling-pr","Tooling validation"]' ||
+                needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.pr-full-skips || '[]' }}
           full: >-
             ${{ needs.scope.outputs.reuse == 'true' && 'false' ||
                 github.event_name == 'pull_request' && (needs.scope.outputs.pr-full || 'false') || needs.scope.outputs.full }}

@@ -467,6 +467,74 @@ sys.exit(main())
                 else:
                     self.assertFalse(receipt.exists())
 
+    def test_expired_stage_on_retry_qualifies_another_producer_or_refuses(self):
+        job = self.publish(run_id=42)[f"Build: native-{RID}"]
+        fallback = self.publish(run_id=41)[f"Build: native-{RID}"]
+        expected_producer = dict(
+            repository="APKiwiOrg/KhaozEngine", workflow="product-ci.yml", run=41, attempt=1,
+            job=fallback, artifact=fallback + 100,
+            archive_sha256=sha256(self.hosted / f"actions_artifacts_{fallback + 100}_zip"),
+        )
+        qualified = self.temp / "hosted-qualification.json"
+        self.resolve("--physics-qualification", str(qualified), FIXTURE_HOSTED="true", FIXTURE_RUNS="[41]")
+        qualification_id = 999
+        qualification = self.hosted / f"actions_artifacts_{qualification_id}_zip"
+        with ZipFile(qualification, "w") as archive:
+            archive.write(qualified, f"{RID}.json")
+
+        original = json.loads((self.hosted / "actions_runs_42_attempts_1").read_text())
+        retry = {**original, "run_attempt": 2, "event": "pull_request", "status": "in_progress"}
+        (self.hosted / "actions_runs_42_attempts_2").write_text(json.dumps(retry))
+        (self.hosted / "actions_runs_42_attempts_2_jobs?per_page=100").write_text('{"total_count":0,"jobs":[]}')
+        event = self.temp / "event.json"
+        event.write_text(json.dumps({"pull_request": {"head": {"sha": self.commit}}}))
+        retained = self.hosted / "actions_runs_42_attempts_1_jobs?per_page=100"
+        current_jobs = retained.read_text()
+        log = self.hosted / f"actions_jobs_{job}_logs"
+        current_log = log.read_text()
+        recorded_artifact = job + 100
+        environment = dict(GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="2", GITHUB_EVENT_PATH=str(event),
+                           FIXTURE_RUNS="[41]")
+        for source in ("current", "retained"):
+            if source == "retained":
+                scope_job = next(row for row in json.loads(current_jobs)["jobs"] if row["id"] == job)
+                scope_job["name"] = "Scope"
+                scope_job["steps"].append({**scope_job["steps"][-1], "number": 5})
+                retained.write_text(json.dumps(dict(total_count=1, jobs=[scope_job])))
+                name = "physics-retained-stage-qualification"
+                rows = [f"##[group]{UPLOAD}", f"  name: {name}", "##[endgroup]",
+                        f"SHA256 digest of uploaded artifact is {sha256(qualification)}",
+                        f"Artifact {name} has been successfully uploaded! Final size is "
+                        f"{qualification.stat().st_size} bytes. Artifact ID is {qualification_id}"]
+                log.write_text(current_log.replace(f"khaoz-native-stage-{RID}", f"physics-retained-stage-{RID}")
+                               + "".join(f"2026-01-01T00:00:00Z {row}\n" for row in rows))
+                stage = self.temp / "retained-available"
+                copied = stage.with_suffix(".json")
+                self.assertEqual(self.resolve("--retained-physics-stage", str(stage), "--physics-qualification",
+                                              str(copied), **environment), stage / "lib" / RID)
+                self.assertEqual(json.loads(copied.read_text()), json.loads(qualified.read_text()))
+            expired = [(recorded_artifact, True), (recorded_artifact, False)]
+            if source == "retained":
+                expired.append((qualification_id, True))
+            for artifact, producer_available in expired:
+                with self.subTest(source=source, artifact=artifact, producer_available=producer_available):
+                    stage = self.temp / f"{source}-{artifact}-{producer_available}"
+                    receipt = stage.with_suffix(".json")
+                    result = self.resolve(f"--{source}-physics-stage", str(stage), "--physics-qualification", str(receipt),
+                                          FIXTURE_HOSTED=str(producer_available).lower(), **environment,
+                                          FIXTURE_FAILED_ENDPOINT=f"actions/artifacts/{artifact}/zip",
+                                          FIXTURE_FAILURES="Gone (HTTP 410)" if artifact == recorded_artifact
+                                          else "Not Found (HTTP 404)", code=0 if producer_available else 22)
+                    if producer_available:
+                        proof = json.loads(receipt.read_text())
+                        self.assertEqual(proof["sha256"], sha256(result / LIBRARIES[RID]))
+                        self.assertEqual(proof["producer"], expected_producer)
+                        self.assertEqual(proof["recovered_from"], source)
+                    else:
+                        self.assertIn("No successful Product CI run has an available stage", result)
+                        self.assertIn("Dispatch Product CI (product-ci.yml)", result)
+                        self.assertFalse(receipt.exists())
+
     def test_hosted_lookup_stops_after_persistent_transient_error(self):
         rid = "osx-arm64"
         job = self.publish()[f"Build: native-{rid}"]

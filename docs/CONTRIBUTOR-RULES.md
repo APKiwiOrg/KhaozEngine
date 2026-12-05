@@ -338,12 +338,15 @@ Canonical project selection uses actual file identity, never a basename match. O
 native engine shards never run or discover the tooling suite. `tooling-validation.yml` owns its free
 three-OS validation and the prerequisite gate for separately authorized renderer campaigns.
 Its `select` job is bounded at five minutes and watches the inputs of the free tooling suites
-on main pushes and pull requests. A new commit on a pull request cancels older runs in its PR group.
+on main pushes. For pull requests, Product CI Scope passes the selected suites to the callee and
+its result gate requires each caller-selected suite to succeed. A new commit on a pull request
+cancels older runs in its PR group.
 Main pushes, manual dispatches, reusable calls, label removals and reruns each have their own run
 group, so no later event can interrupt a renderer prerequisite and a retried older run cannot cancel
-the current commit's run. A Product CI label-removal verdict requires a green earlier verdict on the
-same pull request and head. It refuses while another matching run is unfinished, so a label change
-cannot mask a later failure. For fork runs without a pull request association, it matches the head SHA.
+the current commit's run. Before publishing a Product CI label-removal verdict, `CI passed` checks
+the newest completed run for the same pull request and head. That run and its latest attempt's
+`CI passed` job must both succeed. Any other matching unfinished run blocks the verdict. For fork
+runs without a pull request association, the lookup matches the head SHA.
 Product CI runs its registered tooling fixtures on a full or tooling selection.
 
 Every workflow job has a time limit, so a hung step stops long before the six hour default. The

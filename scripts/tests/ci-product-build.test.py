@@ -133,8 +133,10 @@ def check_pr_physics_routes():
          {'terrain', 'nav', 'tooling'}),
         ('unlabeled', [], 'unrelated', True, [], None, set()),
     ):
-        selected = select(full, segments, paths, kind, labels, removed)
+        selected, suites = select(full, segments, paths, kind, labels, removed)
         assert {name for name, reason in selected.items() if reason == 'selected'} == expected, selected
+        assert ('nav' in suites) == ('nav' in expected), suites
+        assert bool(set(suites) - {'nav'}) == ('tooling' in expected), suites
 
     with tempfile.TemporaryDirectory() as directory:
         event = Path(directory) / 'pr.json'
@@ -180,6 +182,16 @@ def check_physics_load_attestation(scratch):
         (None, 42, 'NATIVE_LOAD_PROOF_MISSING'),
     ):
         assert verify(receipt, proof, host, expected_run=expected_run) == [reason], (proof, expected_run)
+    receipt_path = scratch / 'qualification.json'
+    observation_path = scratch / 'observation.json'
+    observation_path.write_text(json.dumps(observation))
+    for attempt, recovered_from, expected in (('1', 'current', 1), ('2', 'current', 0), ('2', 'retained', 1)):
+        receipt_path.write_text(json.dumps({**receipt, 'recovered_from': recovered_from}))
+        env = dict(os.environ, KE_PHYSICS_STAGE_SOURCE='current', GITHUB_RUN_ID='43', GITHUB_RUN_ATTEMPT=attempt)
+        result = subprocess.run([sys.executable, '-B', str(path), str(receipt_path), '--observation',
+                                 str(observation_path), '--test-host', str(host)],
+                                env=env, capture_output=True, text=True, check=False)
+        assert result.returncode == expected, result.stderr
     loaded.write_bytes(b'a replacement native image')
     assert verify(receipt, observation, host, expected_run=42) == ['NATIVE_DIGEST_MISMATCH']
 

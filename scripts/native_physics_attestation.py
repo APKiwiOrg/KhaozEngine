@@ -39,7 +39,11 @@ def main():
     args = parser.parse_args()
     try:
         receipt = json.loads(args.receipt.read_text())
-        current = int(os.environ['GITHUB_RUN_ID']) if os.environ.get('KE_PHYSICS_STAGE_SOURCE') == 'current' else None
+        current = None
+        if os.environ.get('KE_PHYSICS_STAGE_SOURCE') == 'current':
+            recovered = receipt.get('recovered_from') == 'current' and int(os.environ['GITHUB_RUN_ATTEMPT']) > 1
+            if not recovered:
+                current = int(os.environ['GITHUB_RUN_ID'])
         if args.library and args.rid:
             if not verify_producer(receipt['producer'], current):
                 raise ValueError('NATIVE_PRODUCER_MISMATCH')

@@ -64,23 +64,25 @@ def prior_verdict(repo, number, head, current_run):
             raise ValueError('Invalid prior run ID')
         if run['status'] != 'completed':
             raise UnfinishedRun(run_id)
-    matching.sort(key=lambda run: (datetime.fromisoformat(run['created_at']), run['id']), reverse=True)
-    for run in matching:
-        run_id, attempt = run['id'], run['run_attempt']
-        if type(attempt) is not int or attempt <= 0:
-            raise ValueError('Invalid prior attempt ID')
-        jobs = read_rows(f'{prefix}/runs/{run_id}/attempts/{attempt}/jobs?per_page=100', 'jobs', deadline)
-        verdicts = [job for job in jobs if job['name'] == 'CI passed']
-        if len(verdicts) > 1:
-            raise ValueError('Ambiguous CI passed job')
-        if not verdicts:
-            continue
+    if not matching:
+        return None
+    latest = max(matching, key=lambda run: (datetime.fromisoformat(run['created_at']), run['id']))
+    run_id, attempt = latest['id'], latest['run_attempt']
+    if type(attempt) is not int or attempt <= 0:
+        raise ValueError('Invalid prior attempt ID')
+    if latest['conclusion'] != 'success':
+        return run_id, attempt, f"The prior Product CI run concluded {latest['conclusion']}."
+    jobs = read_rows(f'{prefix}/runs/{run_id}/attempts/{attempt}/jobs?per_page=100', 'jobs', deadline)
+    verdicts = [job for job in jobs if job['name'] == 'CI passed']
+    if len(verdicts) == 1:
         job, = verdicts
         if (job['run_id'], job['run_attempt'], job['head_sha']) != (run_id, attempt, head):
             raise ValueError('CI passed job belongs to another run, attempt or head')
         if job['status'] == 'completed' and job['conclusion']:
-            return run_id, attempt, job['conclusion']
-    return None
+            if job['conclusion'] == 'success':
+                return run_id, attempt, None
+            return run_id, attempt, f"The prior CI passed job concluded {job['conclusion']}."
+    return run_id, attempt, 'The prior attempt has no unique completed CI passed verdict.'
 
 
 def main():
@@ -106,10 +108,10 @@ def main():
         print(f'::error title=Prior verdict::PR {args.number} at {args.head} has no finished CI passed verdict.',
               file=sys.stderr)
         return 1
-    run_id, attempt, conclusion = verdict
+    run_id, attempt, refusal = verdict
     url = f'https://github.com/{repo}/actions/runs/{run_id}/attempts/{attempt}'
-    if conclusion != 'success':
-        print(f'::error title=Prior verdict::The prior CI passed job concluded {conclusion}. {url}', file=sys.stderr)
+    if refusal:
+        print(f'::error title=Prior verdict::{refusal} {url}', file=sys.stderr)
         return 2
     print(f'Carried successful CI passed verdict from {url}.')
     return 0

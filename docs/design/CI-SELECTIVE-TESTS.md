@@ -144,8 +144,9 @@ since a dispatch can test a narrower scope. The Scope summary explains a skip be
 jobs get runners. Weekly full and manual paths run independently of Product CI.
 
 On pull requests targeting main, Product CI calls the scoped GPU, terrain and tooling workflows
-after Scope and any required native build. One tooling call selects navigation and the other
-suites from the same diff. Navigation consumes the physics stage. The other suites can still
+after Scope and any required native build. Scope selects the tooling suites from its NUL-delimited
+diff. The tooling call requires every selected suite and its evidence uploads to succeed. A retry
+can replace evidence from the previous attempt. Navigation consumes the physics stage. The other suites can still
 validate if the stage build fails. Pull requests targeting other branches omit these jobs.
 The primary matrices and test filters match the standalone pull request paths they replaced.
 Every selected lane contributes to `CI passed`.
@@ -155,6 +156,8 @@ builds the native matrix, the calls consume its RID artifacts. Otherwise they us
 parts for the same native tree, and a missing part selects the full native matrix. A hosted producer
 requires a successful Product CI run. Each moved lane verifies the
 producer upload and records its existing Jolt canary's loaded image path, RID, hash and ABI.
+If a recorded artifact has expired on retry, the lane resolves another qualified producer by
+native tree and records the replacement receipt. A miss directs the operator to Product CI.
 
 ## Decision 5: product and release validation
 
@@ -333,12 +336,13 @@ labelled.
 
 Removing a skip label lets the lanes it guards run against the current PR diff, subject to normal
 scope and any remaining skip label. Adding a label starts no run. Label removals use separate
-concurrency groups. The released lanes receive a scoped `CI passed` verdict that requires the
-newest finished Product CI verdict for the same pull request and head SHA. When GitHub returns an
-empty pull request association list for a fork, the lookup matches by head SHA. Any other matching
-unfinished run blocks the lookup and is named in the failure. A missing, failed or unreadable prior
-verdict also fails the removal run. Removing an unrelated label starts no tests but publishes the
-same carried verdict. That keeps a label change from masking a failure on the head.
+concurrency groups. After the released lanes finish, `CI passed` looks up the newest completed
+Product CI run for the same pull request and head SHA on every attempt. Its latest attempt must
+have one completed, successful `CI passed` job and the run must have succeeded. When GitHub returns
+an empty pull request association list for a fork, the lookup matches by head SHA. Any other
+matching unfinished run blocks the lookup and is named in the failure. Removing an unrelated label
+starts only `CI passed`, which performs the same lookup. Like other pull request checks, a carried
+verdict is not re-tested when the base branch moves.
 
 ## As implemented
 

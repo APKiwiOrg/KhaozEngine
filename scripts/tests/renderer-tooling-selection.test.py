@@ -5,6 +5,8 @@ import importlib.util
 import os
 import pathlib
 import re
+import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -60,6 +62,82 @@ class SelectionTests(unittest.TestCase):
                                                      SELECTED=json.dumps({suite: 'true'}),
                                                      RESULTS=json.dumps({suite: {'result': outcome}})), check=False)
                     self.assertEqual(result.returncode, 0 if outcome == 'success' else 1, result.stderr)
+
+    def test_non_ascii_nav_path_reaches_selection_and_verdict(self):
+        product = (ROOT / '.github/workflows/product-ci.yml').read_text()
+        self.assertIn('product-pr-suites: ${{ needs.scope.outputs.pr-tooling-suites }}', product)
+        workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
+        select = workflow.split('      - id: select\n', 1)[1].split('\n  renderer:', 1)[0]
+        gate = workflow.split('      - name: Require completed tooling validation\n', 1)[1]
+
+        def commands(step):
+            return '\n'.join(line[10:] for line in step.split('        run: |\n', 1)[1].splitlines()
+                             if line.startswith('          '))
+
+        with tempfile.TemporaryDirectory() as directory:
+            repo = pathlib.Path(directory)
+            def git(*args):
+                return subprocess.check_output(['git', '-c', 'user.name=Fixture', '-c', 'user.email=ci@example.test',
+                                                '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false', *args],
+                                               cwd=repo, text=True).strip()
+
+            git('init', '-q')
+            git('commit', '--allow-empty', '-qm', 'Base')
+            base = git('rev-parse', 'HEAD')
+            changed = repo / 'tools/NavCapture.Research.Tests/Résumé.cs'
+            changed.parent.mkdir(parents=True)
+            changed.touch()
+            git('add', 'tools')
+            git('commit', '-qm', 'Change navigation research')
+            head = git('rev-parse', 'HEAD')
+            diff = runpy.run_path(str(ROOT / 'scripts/ci-product-build.py'))['pull_request_paths']
+            diff.__globals__['ROOT'] = repo
+            paths = diff(base)
+            self.assertEqual(paths, [changed.relative_to(repo).as_posix()])
+            planner = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))
+            event = repo / 'event.json'
+            event.write_text('{"action":"synchronize","pull_request":{"labels":[]}}')
+            plan = planner['plan_routes'](False, [], event, paths)
+            self.assertTrue(plan[0]['nav'])
+            suites = plan[5]
+            self.assertEqual(suites, ['nav'])
+            script = repo / 'scripts' / SCRIPT.name
+            script.parent.mkdir()
+            shutil.copyfile(SCRIPT, script)
+            props = 'test-shared/RendererPerfShared.props'
+            (repo / props).parent.mkdir()
+            shutil.copyfile(ROOT / props, repo / props)
+            output = repo / 'output'
+            env = dict(os.environ, SUITE='renderer', CALLER_EVENT='pull_request', BASE_SHA=base,
+                       PR_STAGE_SOURCE='retained', REQUESTED_SHA=head,
+                       CALL_SHA=head, TRUSTED_SHA=head, RUNNER_TEMP=directory, GITHUB_OUTPUT=str(output),
+                       PRODUCT_PR_SUITES=json.dumps(suites), REQUIRED='false', SELECT_RESULT='success',
+                       RENDERER_RESULT='skipped', SELECTED='{}', RESULTS='{"nav":{"result":"skipped"}}')
+            for source in ('product', 'standalone'):
+                with self.subTest(source=source):
+                    output.write_text('')
+                    selected = subprocess.run(['bash', '-e', '-c', commands(select)], cwd=repo, capture_output=True,
+                                              text=True, env=dict(env, PRODUCT_PR='true' if source == 'product' else '',
+                                                                  SELECTION_EVENT='pull_request' if source == 'product' else 'push'))
+                    self.assertEqual(selected.returncode, 0, selected.stderr)
+                    fields = dict(line.split('=', 1) for line in output.read_text().splitlines())
+                    roster = {'renderer', 'items', 'nav', 'coverage', 'physics-trace'}
+                    self.assertEqual({suite for suite in roster if fields[suite] == 'true'}, {'nav'})
+            for outcome in ('skipped', 'failure', 'cancelled', 'success'):
+                with self.subTest(outcome=outcome):
+                    completion = subprocess.run(['bash', '-e', '-c', commands(gate)], cwd=repo, capture_output=True,
+                                                text=True, env=dict(env, PRODUCT_PR='true',
+                                                                    RESULTS=json.dumps({'nav': {'result': outcome}})))
+                    self.assertEqual(completion.returncode, 0 if outcome == 'success' else 1, completion.stderr)
+
+    def test_every_tooling_evidence_upload_allows_selective_retry(self):
+        workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
+        uploads = re.findall(r'uses: actions/upload-artifact@[^\n]+\n(.*?)(?=\n  \w|\Z)', workflow, re.S)
+        self.assertEqual(len(uploads), 4)
+        for upload in uploads:
+            with self.subTest(upload=next(line.strip() for line in upload.splitlines() if 'name:' in line)):
+                self.assertIn('overwrite: ${{ github.run_attempt > 1 }}', upload)
+                self.assertIn('if-no-files-found: error', upload)
 
     def test_unknown_diff_runs_renderer_conservatively(self):
         self.assertEqual(len(self.select('--event', 'push', '--ref', A, '--unknown-diff')['include']), 3)
@@ -139,33 +217,32 @@ class SelectionTests(unittest.TestCase):
         commands = '\n'.join(line[10:] for line in body.splitlines() if line.startswith('          '))
         with tempfile.TemporaryDirectory() as directory:
             output = pathlib.Path(directory) / 'output'
-            head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-            for event, suite, product_pr, source, full in (
-                ('workflow_dispatch', 'items', '', '', ''),
-                ('workflow_dispatch', 'nav', '', '', ''),
-                ('workflow_dispatch', 'coverage', '', '', ''),
-                ('workflow_call', 'coverage', '', '', ''),
-                ('workflow_dispatch', 'physics-trace', '', '', ''),
-                ('workflow_call', 'physics-trace', '', '', ''),
-                ('workflow_dispatch', 'renderer', '', '', ''),
-                ('workflow_call', 'renderer', '', '', ''),
-                ('pull_request', 'renderer', 'true', 'current', ''),
-                ('pull_request', 'renderer', 'true', 'unavailable', ''),
-                ('pull_request', 'renderer', 'true', 'current', 'true'),
+            roster = {'renderer', 'items', 'nav', 'coverage', 'physics-trace'}
+            for event, suite, source, caller_suites in (
+                ('workflow_dispatch', 'items', '', []),
+                ('workflow_dispatch', 'nav', '', []),
+                ('workflow_dispatch', 'coverage', '', []),
+                ('workflow_call', 'coverage', '', []),
+                ('workflow_dispatch', 'physics-trace', '', []),
+                ('workflow_call', 'physics-trace', '', []),
+                ('workflow_dispatch', 'renderer', '', []),
+                ('workflow_call', 'renderer', '', []),
+                ('pull_request', 'renderer', 'current', sorted(roster)),
+                ('pull_request', 'renderer', 'unavailable', ['items', 'coverage']),
             ):
                 output.write_text('')
-                requested = head if full else A
+                product_pr = event == 'pull_request'
                 result = subprocess.run(['bash', '-c', commands], cwd=ROOT, capture_output=True, text=True,
-                                        env=dict(os.environ, SELECTION_EVENT=event, SUITE=suite,
-                                                 CALLER_EVENT=event, PRODUCT_PR=product_pr, PRODUCT_PR_FULL=full,
-                                                 PR_STAGE_SOURCE=source, BASE_SHA=head if full else '',
-                                                 REQUESTED_SHA=requested, CALL_SHA=requested if product_pr else B,
-                                                 TRUSTED_SHA=requested if product_pr or event == 'workflow_call' else '',
+                                        env=dict(os.environ, SELECTION_EVENT='workflow_call' if product_pr else event,
+                                                 SUITE=suite, CALLER_EVENT=event,
+                                                 PRODUCT_PR=str(product_pr).lower(), PRODUCT_PR_SUITES=json.dumps(caller_suites),
+                                                 PR_STAGE_SOURCE=source, BASE_SHA='', REQUESTED_SHA=A,
+                                                 CALL_SHA=A if product_pr else B,
+                                                 TRUSTED_SHA=A if product_pr or event == 'workflow_call' else '',
                                                  GITHUB_OUTPUT=str(output)), check=False)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 fields = dict(line.split('=', 1) for line in output.read_text().splitlines())
-                roster = {'renderer', 'items', 'nav', 'coverage', 'physics-trace'}
-                selected = roster if product_pr else {suite}
+                selected = set(caller_suites) if product_pr else {suite}
                 self.assertEqual({key for key in roster if fields[key] == 'true'}, selected)
                 for other in roster - selected:
                     self.assertEqual(fields[other], 'false')
@@ -173,7 +250,7 @@ class SelectionTests(unittest.TestCase):
                     self.assertEqual(json.loads(fields[other_matrix]), {'include': []})
             result = subprocess.run(['bash', '-c', commands], cwd=ROOT, capture_output=True, text=True,
                                     env=dict(os.environ, SELECTION_EVENT='workflow_call', SUITE='unknown',
-                                             PRODUCT_PR='', PRODUCT_PR_FULL='', PR_STAGE_SOURCE='',
+                                             PRODUCT_PR='', PRODUCT_PR_SUITES='[]', PR_STAGE_SOURCE='',
                                              REQUESTED_SHA=A, CALL_SHA=B, TRUSTED_SHA=A,
                                              GITHUB_OUTPUT=str(output)), check=False)
             self.assertNotEqual(result.returncode, 0)

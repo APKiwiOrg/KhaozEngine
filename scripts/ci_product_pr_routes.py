@@ -1,6 +1,5 @@
 """Route Product CI pull request calls and their current or retained stages."""
 
-import fnmatch
 import json
 from pathlib import Path
 import runpy
@@ -10,7 +9,7 @@ PRODUCT_HOLD = 'ci/product-only'
 GPU_HOLD = 'ci/gpu-by-dispatch'
 # GitHub reports the literal display name of a skipped matrix before expansion.
 FULL_PR_NON_TEST_SKIPS = (
-    'prior-verdict', 'Prior verdict', 'Terrain format / Scope',
+    'Terrain format / Scope',
     'GPU / Build: Linux x64 native stage', 'GPU / Build: macOS ARM64 native stage',
     'GPU / Build: Windows x64 native stage', 'GPU / Verify native stage for the Metal candidate',
     'GPU / Vulkan sync workflow',
@@ -25,11 +24,9 @@ def full_pr_verdict(full, event, labels):
 def select(full, segments, paths, event, labels, removed):
     segments = set(segments)
     full_verdict = full_pr_verdict(full, event, labels)
-    watched = runpy.run_path(str(Path(__file__).with_name('renderer-tooling-selection.py')))['watched_paths']
-
-    def affected(suites):
-        return full_verdict or paths is None or any(fnmatch.fnmatchcase(path, pattern)
-                                                    for suite in suites for pattern in watched(suite) for path in paths)
+    tooling = runpy.run_path(str(Path(__file__).with_name('renderer-tooling-selection.py')))
+    affected = [suite for suite in tooling['TOOLING_SUITES']
+                if full_verdict or paths is None or tooling['affected'](suite, paths)]
 
     def route(holds, in_scope):
         held = next((label for label in holds if label in labels), None)
@@ -39,19 +36,21 @@ def select(full, segments, paths, event, labels, removed):
             return 'label removal did not release this lane'
         return 'selected' if in_scope else 'outside changed path scope'
 
-    return {
+    reasons = {
         'gpu': route((PRODUCT_HOLD, GPU_HOLD), full or bool(segments & GPU_SEGMENTS)),
         'terrain': route((PRODUCT_HOLD,), full or 'tile-world-physics' in segments),
-        'nav': route((PRODUCT_HOLD,), affected(('nav',))),
-        'tooling': route((PRODUCT_HOLD,), affected(('renderer', 'items', 'coverage', 'physics-trace'))),
+        'nav': route((PRODUCT_HOLD,), 'nav' in affected),
+        'tooling': route((PRODUCT_HOLD,), any(suite != 'nav' for suite in affected)),
     }
+    suites = [suite for suite in affected if reasons['nav' if suite == 'nav' else 'tooling'] == 'selected']
+    return reasons, suites
 
 
 def plan_routes(full, segments, event_path, paths):
     event = json.loads(event_path.read_text())
     labels = {label['name'] for label in event['pull_request']['labels']}
-    reasons = select(full, segments, paths, event['action'], labels, (event.get('label') or {}).get('name', ''))
+    reasons, suites = select(full, segments, paths, event['action'], labels, (event.get('label') or {}).get('name', ''))
     routes = {name: reason == 'selected' for name, reason in reasons.items()}
     rids = (['linux-x64', 'osx-arm64', 'win-x64'] if routes['gpu'] or routes['terrain']
             else ['linux-x64'] if routes['nav'] else [])
-    return routes, reasons, rids, event['action'] != 'unlabeled', full_pr_verdict(full, event['action'], labels)
+    return routes, reasons, rids, event['action'] != 'unlabeled', full_pr_verdict(full, event['action'], labels), suites

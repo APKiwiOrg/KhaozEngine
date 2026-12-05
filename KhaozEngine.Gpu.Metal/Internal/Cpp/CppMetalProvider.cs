@@ -83,7 +83,7 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
 
         try
         {
-            var device = new CppMetalDevice(handle, observe);
+            var device = new CppMetalDevice(handle);
             if (observe) MetalDeviceObservation.ReportCreated(device, identity, DeviceLog);
             return new(device, null, null);
         }

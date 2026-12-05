@@ -9,6 +9,8 @@ namespace khaoz::gpu {
 
 class backend_device;
 
+enum class legacy_backend : uint8_t { vulkan, metal_unsupported, metal_native };
+
 class handles {
   public:
     khaoz_gpu_handle add_device(const std::shared_ptr<backend_device>& device,
@@ -18,10 +20,13 @@ class handles {
         return read_counters(device, [] {});
     }
 
-    bool is_metal_device(khaoz_gpu_handle id) const noexcept {
+    legacy_backend legacy_route(khaoz_gpu_handle id) const noexcept {
         const auto record = slots_.inspect(id);
-        return record && record->owner == 0 && record->kind() == abi_u32(KHAOZ_GPU_KIND_DEVICE) &&
-               record->has(handle_flag::metal_device);
+        if (!record || record->owner != 0 || record->kind() != abi_u32(KHAOZ_GPU_KIND_DEVICE))
+            return legacy_backend::vulkan;
+        if (record->has(handle_flag::native_metal_device))
+            return legacy_backend::metal_native;
+        return record->has(handle_flag::metal_device) ? legacy_backend::metal_unsupported : legacy_backend::vulkan;
     }
 
     template <class T> khaoz_gpu_handle add(khaoz_gpu_handle owner, khaoz_gpu_kind kind, std::shared_ptr<T> value) {
@@ -34,7 +39,7 @@ class handles {
                                 bool staging) {
         uint64_t properties = (uint64_t{length} << 32u) | abi_u32(kind);
         if (staging)
-            properties |= static_cast<uint16_t>(handle_flag::staging);
+            properties |= static_cast<uint32_t>(handle_flag::staging);
         std::lock_guard lock(mutex_);
         return slots_.add({owner, properties}, std::move(value));
     }
@@ -104,7 +109,7 @@ class handles {
 
     // The backend lifetime gate keeps the pool token attached while publishing the batch.
     void set_timestamp_batch_state(khaoz_gpu_handle id, uint32_t count, bool ended) noexcept {
-        const auto phase = ended ? static_cast<uint16_t>(handle_flag::timestamp_batch_ended) : 0u;
+        const auto phase = ended ? static_cast<uint32_t>(handle_flag::timestamp_batch_ended) : 0u;
         slots_.properties(id).store((uint64_t{count} << 32u) | phase | abi_u32(KHAOZ_GPU_KIND_TIMESTAMP_POOL));
     }
 
@@ -122,12 +127,12 @@ class handles {
     void set_device_fault(khaoz_gpu_handle id, device_fault_update update) noexcept {
         if (update.value == 0)
             return;
-        const auto loss = update.lost ? static_cast<uint16_t>(handle_flag::device_lost) : 0u;
+        const auto loss = update.lost ? static_cast<uint32_t>(handle_flag::device_lost) : 0u;
         auto& properties = slots_.properties(id);
         auto current = properties.load();
         const auto failure = (uint64_t{update.value} << 32u) | loss;
         do {
-            if ((current & static_cast<uint16_t>(handle_flag::device_lost)) != 0 ||
+            if ((current & static_cast<uint32_t>(handle_flag::device_lost)) != 0 ||
                 (!update.lost && (current >> 32u) != 0))
                 return;
         } while (!properties.compare_exchange_weak(current, failure | static_cast<uint32_t>(current)));

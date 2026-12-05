@@ -205,7 +205,8 @@ rules with their [pulled vertex programs](#pulled-coverage).
 The silhouette and target outline GPU parity tests draw through the production outline bundle and a separate
 [test fixture bundle family](../KhaozEngine.Render.Tests/Gpu/Shaders/landing12Graphics/programs.json). The reference
 compositor calculates its own fullscreen positions and UVs. The reference masks take the derivatives they need
-before fragment rejection. The parity tests read back both renders.
+before fragment rejection. The parity tests read back both renders. The test build records the reference modules'
+resolved Slang dependencies so the tests can enforce each module's allowlist, including transitive dependencies.
 
 ### Shadow casters
 

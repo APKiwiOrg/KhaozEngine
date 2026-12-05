@@ -29,6 +29,23 @@ internal sealed class StagedSlangSources
 
     public bool Contains(string relativePath) => _originals.ContainsKey(relativePath);
 
+    internal string? RelativeDependencyPath(string path, string canonicalRoot)
+    {
+        var fullPath = Path.GetFullPath(path, Root);
+        var relative = Path.GetRelativePath(Root, fullPath);
+        if (!Contains(relative))
+            relative = Path.GetRelativePath(canonicalRoot, fullPath);
+        return Contains(relative) ? relative : null;
+    }
+
+    // slangc writes canonical paths, including the target of a symlinked temporary directory.
+    internal static string CanonicalDirectory(DirectoryInfo directory)
+    {
+        if (directory.Parent is not { } parent) return directory.FullName;
+        var path = Path.Combine(CanonicalDirectory(parent), directory.Name);
+        return Directory.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
+    }
+
     public string MapDiagnostics(string diagnostics)
     {
         var lines = diagnostics.Replace("\r\n", "\n").Split('\n');

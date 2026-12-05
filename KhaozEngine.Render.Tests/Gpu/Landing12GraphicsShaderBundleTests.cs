@@ -1,15 +1,24 @@
 using System;
-using System.IO;
+using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
+using System.Text.Json;
 using KhaozEngine.Gpu;
-using KhaozEngine.Tests.Render3D;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
 
 public sealed class Landing12GraphicsShaderBundleTests
 {
+    static readonly Lazy<Dictionary<string, string[]>> ReferenceDependencies = new(() =>
+    {
+        var assembly = typeof(Landing12GraphicsShaderBundleTests).Assembly;
+        using var stream = assembly.GetManifestResourceStream(assembly.GetName().Name + ".reference-shader-dependencies.json");
+        Assert.NotNull(stream);
+        var report = JsonSerializer.Deserialize<Dictionary<string, string[]>>(stream);
+        Assert.NotNull(report);
+        return report;
+    });
+
     [Fact]
     public void TheGraphicsFixtureBundleContainsEveryDrawAndReferenceVariant()
     {
@@ -55,20 +64,22 @@ public sealed class Landing12GraphicsShaderBundleTests
     public static TheoryData<string, string[]> ReferenceModules => new()
     {
         { "landing12Graphics/outlineComposite.slang", [] },
-        { "landing12Graphics/outlineMasks.slang", ["landing12Graphics.outlineReference"] },
-        { "landing12Graphics/outlineHull.slang", ["landing12Graphics.outlineReference"] },
+        { "landing12Graphics/outlineMasks.slang", ["landing12Graphics/outlineReference.slang"] },
+        { "landing12Graphics/outlineHull.slang", ["landing12Graphics/outlineReference.slang"] },
         { "landing12Graphics/outlineReference.slang", [] },
     };
+
+    [Fact]
+    public void TheDependencyReportCoversEveryReferenceModule()
+    {
+        Assert.Equal(ReferenceModules.Select(row => (string)row[0]).Order(StringComparer.Ordinal),
+            ReferenceDependencies.Value.Keys.Order(StringComparer.Ordinal));
+    }
 
     [Theory, MemberData(nameof(ReferenceModules))]
     public void ReferenceShadersUseOnlyTheirAllowedDependencies(string file, string[] allowedModules)
     {
-        string path = Path.Combine(SourceSweep.RepositoryRoot(), "KhaozEngine.Render.Tests", "Gpu", "Shaders", file);
-        string source = SourceSweep.WithoutComments(File.ReadAllText(path));
-        foreach (Match dependency in Regex.Matches(source, @"\bimport\s+(?<module>[^;]+);|#\s*include\s*(?<module>[^\r\n]+)"))
-        {
-            string module = dependency.Groups["module"].Value.Trim();
-            Assert.True(allowedModules.Contains(module, StringComparer.Ordinal), $"{file} imports {module}.");
-        }
+        string[] unexpected = ReferenceDependencies.Value[file].Except(allowedModules, StringComparer.Ordinal).ToArray();
+        Assert.True(unexpected.Length == 0, $"{file} loads {string.Join(", ", unexpected)}.");
     }
 }

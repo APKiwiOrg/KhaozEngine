@@ -118,4 +118,34 @@
                                    Destination="%(_StagedPointShadowOracleLighting.FullPath)"
                                    Condition="'@(_StagedPointShadowOracleLighting)' != ''" />
   </Target>
+
+  <Target Name="_RecordRenderShaderReferenceModules">
+    <PropertyGroup>
+      <_RenderShaderReferenceModules>$(IntermediateOutputPath)reference-shader-modules.txt</_RenderShaderReferenceModules>
+      <_RenderShaderReferenceReport>$(IntermediateOutputPath)reference-shader-dependencies.json</_RenderShaderReferenceReport>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_RenderShaderReferenceModules)" Lines="@(RenderShaderReferenceModule)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <FileWrites Include="$(_RenderShaderReferenceModules);$(_RenderShaderReferenceReport)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_BuildRenderShaderReferenceDependencies" DependsOnTargets="_RecordRenderShaderReferenceModules"
+          Inputs="$(KhaozShaderBundle);$(_RenderShaderReferenceModules);$(MSBuildThisFileFullPath)"
+          Outputs="$(_RenderShaderReferenceReport)">
+    <PropertyGroup>
+      <_RenderShaderSlangcArgument Condition="'$(SLANGC)' != ''"> --slangc &quot;$(SLANGC)&quot;</_RenderShaderSlangcArgument>
+    </PropertyGroup>
+    <Exec Command="&quot;$(KhaozShaderDotnet)&quot; exec &quot;@(KhaozShaderBuildTool->'%(FullPath)')&quot; --manifest &quot;$(KhaozShaderManifest)&quot; --pins &quot;$(KhaozShaderPins)&quot; --out &quot;$(_RenderShaderReferenceReport)&quot; --module-dependencies &quot;$(_RenderShaderReferenceModules)&quot;$(_RenderShaderSlangcArgument)"
+          StandardOutputImportance="low" />
+  </Target>
+
+  <Target Name="_EmbedRenderShaderReferenceDependencies" AfterTargets="KhaozBuildShaders"
+          Condition="'$(DesignTimeBuild)' != 'true'" DependsOnTargets="_BuildRenderShaderReferenceDependencies">
+    <ItemGroup>
+      <EmbeddedResource Include="$(_RenderShaderReferenceReport)" LogicalName="$(AssemblyName).reference-shader-dependencies.json"
+                        WithCulture="false" Type="Non-Resx" />
+    </ItemGroup>
+  </Target>
 </Project>

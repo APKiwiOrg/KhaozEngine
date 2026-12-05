@@ -7,7 +7,7 @@ namespace KhaozEngine.ShaderBuild;
 internal static class Program
 {
     private const string Usage =
-        "usage: KhaozEngine.ShaderBuild --manifest <programs.json> --out <bundle.json> --pins <slangc.pins.json> [--slangc <path>] [--cache-dir <path>] [--strict-diagnostics true]";
+        "usage: KhaozEngine.ShaderBuild --manifest <programs.json> --out <output.json> --pins <slangc.pins.json> [--slangc <path>] [--cache-dir <path>] [--strict-diagnostics true] [--module-dependencies <module-list.txt>]";
 
     private static int Main(string[] args) => Run(args, Console.Out, Console.Error);
 
@@ -32,8 +32,11 @@ internal static class Program
                 pins,
                 options.GetValueOrDefault("--slangc") ?? environment(SlangcResolver.OverrideVariable),
                 SlangcResolver.DefaultCacheRoot(environment));
-            ShaderBundleBuilder.BuildToFile(manifest, slangc, pins.Version, environment, error,
-                bundle, options.GetValueOrDefault("--cache-dir"), options.ContainsKey("--strict-diagnostics"));
+            if (options.TryGetValue("--module-dependencies", out var modules))
+                SlangModuleDependencies.Write(manifest, modules, slangc.Executable, bundle);
+            else
+                ShaderBundleBuilder.BuildToFile(manifest, slangc, pins.Version, environment, error,
+                    bundle, options.GetValueOrDefault("--cache-dir"), options.ContainsKey("--strict-diagnostics"));
             output.WriteLine($"Wrote {bundle}");
             return 0;
         }
@@ -55,7 +58,8 @@ internal static class Program
             return null;
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
         for (var i = 0; i < args.Length; i += 2)
-            if (args[i] is not ("--manifest" or "--out" or "--pins" or "--slangc" or "--cache-dir" or "--strict-diagnostics")
+            if (args[i] is not ("--manifest" or "--out" or "--pins" or "--slangc" or "--cache-dir" or "--strict-diagnostics"
+                or "--module-dependencies")
                 || !options.TryAdd(args[i], args[i + 1]))
                 return null;
         return options;

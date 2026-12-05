@@ -29,7 +29,7 @@ internal readonly struct DescentAuthoredFace
             new(feature.A.X, feature.A.Z), new(feature.B.X, feature.B.Z), new(feature.C.X, feature.C.Z)).Sign != 0;
 
     internal bool Matches(MovementSurfaceFeature feature) =>
-        _normal == feature.Normal && DescentAnalyticIdentity.MatchesExactly(Points, feature);
+        _normal == feature.Normal && DescentAnalyticIdentity.SameVertices(Points, feature);
 
     internal bool IsSameFeature(DescentAuthoredFace other, int rotation) =>
         Key == other.Key && Owner == other.Owner && _normal == other._normal &&

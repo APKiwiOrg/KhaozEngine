@@ -12,15 +12,16 @@ internal sealed class DescentPathCandidateCapture(IPhysicsStaticEvidence provide
     Vector3 captureMinimum, Vector3 captureMaximum, int maximumFeatures, Func<int, PhysicsEvidenceFace> addressAt)
 {
     int _remaining = maximumFeatures;
-    readonly List<int> _endpointFan = [];
+    readonly List<int> _endpointFan = [], _retainedFan = [];
 
-    internal (int Witness, MovementSurfaceFeatureKey Key, PhysicsEvidenceFace Address) Select(DescentFace[] faces,
-        DescentAuthoredFace[] authored, List<int> incident, int selected, Vector2 axis, DescentFaceIndex index, double maximumAudit)
+    internal (MovementSurfaceFeatureKey Key, PhysicsEvidenceFace Address) Select(DescentFace[] faces,
+        DescentAuthoredFace[] authored, List<int> incident, Vector2 axis, DescentFaceIndex index, double maximumAudit)
     {
         var at = new DescentPoint(axis.X, axis.Y);
-        if (!IsOneSurface(faces, incident) || source.Describe(axis, out var named) != MovementAvailability.Known ||
-            !DescentAuthoredFace.Supports(named) || faces[incident[0]].CanonicalOwner != named.Owner)
-            throw Ambiguous();
+        if (!EveryMemberCanProve(faces, authored, incident) ||
+            source.Describe(axis, out var selection) != MovementAvailability.Known) throw Ambiguous();
+        if (!DescentAnalyticIdentity.TryConfirm(source, selection, out var named)) throw IdentityUnavailable();
+        if (!DescentAuthoredFace.Supports(named) || faces[incident[0]].CanonicalOwner != named.Owner) throw Ambiguous();
         var namedPoints = DescentAnalyticIdentity.AuthoredPoints(named);
         if (!DescentGeometry.Contains(namedPoints, axis.X, axis.Y)) throw Ambiguous();
         var height = DescentGeometry.Height(namedPoints, at);
@@ -28,12 +29,13 @@ internal sealed class DescentPathCandidateCapture(IPhysicsStaticEvidence provide
             Inside(height, lease.Origin.Y, captureMinimum.Y, captureMaximum.Y) &&
             Inside(at.Z, lease.Origin.Z, captureMinimum.Z, captureMaximum.Z);
 
-        // Independently packed leaves can overlap or part at the ray, so each physical candidate proves its own authored path.
-        int witness = -1, retainedCanonical = -1;
+        // The ray can have observed any member of the tie, and independently packed leaves can overlap or part there.
+        // No member is skipped. Each proves its own authored path to the same canonical address.
+        int retainedCanonical = -1;
+        bool reachedAny = false;
         PhysicsEvidenceFace canonical = default;
         foreach (int member in incident)
         {
-            if (!authored[member].SupportsPath) continue;
             PhysicsEvidenceFace reached;
             var points = authored[member].Points;
             if (retainedIsComplete && DescentGeometry.Contains(points, axis.X, axis.Y) &&
@@ -41,26 +43,27 @@ internal sealed class DescentPathCandidateCapture(IPhysicsStaticEvidence provide
             {
                 if (retainedCanonical < 0)
                     retainedCanonical = DescentAuthoredFan.SelectEndpoint(authored, index, source, axis, named, height,
-                        _endpointFan, maximumAudit);
+                        _retainedFan, maximumAudit);
+                if (!_retainedFan.Contains(member)) throw Ambiguous();
                 reached = addressAt(retainedCanonical);
             }
             else if (ConnectedFace(addressAt(member), faces[member], authored[member], axis, named, height) is { } connected)
                 reached = connected;
             else throw Ambiguous();
-            if (witness >= 0 && !SameAddress(canonical, reached)) throw Ambiguous();
+            if (reachedAny && !SameAddress(canonical, reached)) throw Ambiguous();
             canonical = reached;
-            if (witness < 0 || member == selected) witness = member;
+            reachedAny = true;
         }
-        if (witness < 0) throw Ambiguous();
-        return (witness, named.Key, canonical);
+        return (named.Key, canonical);
     }
 
-    static bool IsOneSurface(DescentFace[] faces, List<int> fan)
+    static bool EveryMemberCanProve(DescentFace[] faces, DescentAuthoredFace[] authored, List<int> fan)
     {
         for (int i = 0; i < fan.Count; i++)
         {
             var face = faces[fan[i]];
-            if (!face.Analytic || face.CanonicalOwner != faces[fan[0]].CanonicalOwner) return false;
+            if (!face.Analytic || !authored[fan[i]].SupportsPath ||
+                face.CanonicalOwner != faces[fan[0]].CanonicalOwner) return false;
             for (int j = 0; j < i; j++)
                 if (faces[fan[j]].Key == face.Key) return false;
         }

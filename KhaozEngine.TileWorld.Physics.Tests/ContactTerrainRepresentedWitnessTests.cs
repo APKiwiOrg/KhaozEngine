@@ -229,24 +229,71 @@ public sealed class ContactTerrainRepresentedWitnessTests
     public void DriftedWitnessAboveAnExactEndpointBindsItsAuthenticatedTriangle(bool changedEndpoint,
         PhysicsNavDescentEvidenceReason? refusal)
     {
-        const float axis = Drift / 4;
-        var left = ContactTerrainDistortedScene.Feature(0, -Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitZ);
-        var right = ContactTerrainDistortedScene.Feature(1, Vector3.UnitZ, Vector3.UnitX, -Vector3.UnitZ);
-        using var scene = new ContactTerrainDistortedScene([left, right],
-            [.. ContactTerrainDistortedScene.Represented(left, new(Drift / 2, Drift / 2, 0)),
-                .. ContactTerrainDistortedScene.Represented(right, Vector3.Zero)],
-            Drift, authoritative: true, leafDrifts: [Drift, 0],
-            describe: (at, face) => changedEndpoint && at == new Vector2(axis, 0) ? face with { B = face.B + Vector3.UnitX * (Drift / 2) } : face);
+        using var scene = ExactEndpoint(face => changedEndpoint ? face with { B = face.B + Vector3.UnitX * (Drift / 2) } : face);
         if (refusal is { } reason)
         {
-            var error = Assert.Throws<PhysicsNavDescentEvidenceException>(() => scene.Capture(Aperture(axis)));
+            var error = Assert.Throws<PhysicsNavDescentEvidenceException>(() => scene.Capture(Aperture(Drift / 4)));
             Assert.Equal(reason, error.Reason);
             return;
         }
-        var capture = scene.Capture(Aperture(axis));
+        var capture = scene.Capture(Aperture(Drift / 4));
         var raw = Assert.Single(capture.RawBindings.ToArray());
         Assert.Equal(scene.AuthoredKey(0), capture.Face(raw.Face).Key);
         Assert.Equal(scene.AuthoredKey(1), raw.CanonicalKey);
+    }
+
+    [Theory]
+    [InlineData("raised")]
+    [InlineData("owner")]
+    [InlineData("normal")]
+    [InlineData("unknown-key")]
+    public void SelectorResultMustEqualItsInventoryFeatureBeforeItDecidesTheEndpoint(string change)
+    {
+        var raise = new Vector3(0, Drift / 4, 0);
+        using var scene = ExactEndpoint(face => change switch
+        {
+            "raised" => face with { A = face.A + raise, B = face.B + raise, C = face.C + raise },
+            "owner" => face with { Owner = new("probe-world", "other-terrain") },
+            "normal" => face with { Normal = new(0.6f, 0.8f, 0) },
+            _ => face with { Key = face.Key with { Part = 7 } },
+        });
+        var error = Assert.Throws<PhysicsNavDescentEvidenceException>(() => scene.Capture(Aperture(Drift / 4)));
+        Assert.Equal(PhysicsNavDescentEvidenceReason.IdentityUnavailable, error.Reason);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ObservedHitWithoutAuthoredSupportCannotBeReplacedByACoincidentFace(bool downwardFirst)
+    {
+        // The downward-authored leaf is represented upward under the ray. The upward leaf is disconnected and covers the same point.
+        int downward = downwardFirst ? 0 : 1, upward = 1 - downward;
+        var authored = new MovementSurfaceFeature[2];
+        authored[downward] = ContactTerrainDistortedScene.Feature(downward, new(-Drift / 2, 0, -1), new(-Drift / 2, 0, 1),
+            new(-3 * Drift / 4, 0, 0)) with { Normal = -Vector3.UnitY };
+        authored[upward] = ContactTerrainDistortedScene.Feature(upward, new(-Drift / 32, 0, 1), Vector3.UnitX, new(-Drift / 32, 0, -1));
+        var represented = new Vector3[6];
+        new Vector3[] { new(Drift / 8, 0, 0), new(-Drift / 8, 0, 1), new(-Drift / 8, 0, -1) }.CopyTo(represented, 3 * downward);
+        ContactTerrainDistortedScene.Represented(authored[upward], Vector3.Zero).CopyTo(represented, 3 * upward);
+        var audits = new float[2];
+        audits[downward] = Drift;
+        using var scene = new ContactTerrainDistortedScene(authored, represented, Drift, authoritative: true,
+            adjacency: (_, _) => false, leafDrifts: audits);
+        const float half = Drift / 32;
+        var error = Assert.Throws<PhysicsNavDescentEvidenceException>(() =>
+            scene.Capture(new(-half, -half, half, half, 2 * half, 2, 4, 0.75f, 1, 8)));
+        Assert.Equal(PhysicsNavDescentEvidenceReason.RawAssociationAmbiguous, error.Reason);
+    }
+
+    static ContactTerrainDistortedScene ExactEndpoint(System.Func<MovementSurfaceFeature, MovementSurfaceFeature> describe)
+    {
+        var left = ContactTerrainDistortedScene.Feature(0, -Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitZ);
+        var right = ContactTerrainDistortedScene.Feature(1, Vector3.UnitZ, Vector3.UnitX, -Vector3.UnitZ);
+        return new ContactTerrainDistortedScene([left, right],
+            [.. ContactTerrainDistortedScene.Represented(left, new(Drift / 2, Drift / 2, 0)),
+                .. ContactTerrainDistortedScene.Represented(right, Vector3.Zero)],
+            Drift, authoritative: true, leafDrifts: [Drift, 0],
+            describe: (at, face) => at == new Vector2(Drift / 4, 0) ? describe(face) : face);
     }
 
     [Theory]

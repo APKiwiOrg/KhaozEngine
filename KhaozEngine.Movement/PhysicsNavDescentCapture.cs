@@ -202,10 +202,10 @@ internal static class PhysicsNavDescentCapture
                     MovementSurfaceFeatureKey? canonicalKey = null;
                     if (paths is not null && faces[selected].Analytic)
                     {
-                        var (witness, key, address) = paths.Select(faces, authored!, incident, selected, axis, index, maximumAudit);
+                        var (key, address) = paths.Select(faces, authored!, incident, axis, index, maximumAudit);
                         int canonical = incident.FindIndex(f => DescentPathCandidateCapture.SameAddress(observed[f].Address, address));
-                        selected = canonical >= 0 ? incident[canonical] : witness;
-                        if (canonical < 0) canonicalKey = key;
+                        if (canonical >= 0) selected = incident[canonical];
+                        else canonicalKey = key;
                     }
                     else selected = DescentIncidentFan.Select(faces, incident, source, axis);
                     raw.Add(new(x, z, ordinal, bits, selected) { CanonicalKey = canonicalKey });

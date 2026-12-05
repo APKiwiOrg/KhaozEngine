@@ -1671,17 +1671,24 @@ Two steps cross the boundary, and both go through the authenticated vertex corre
   point lies within the witness audit of the ray axis in XZ.
 
 In a mixed capture the raw fan must hold analytic triangles of one canonical owner with distinct keys. It need
-not be edge connected or free of overlap, because those are authored properties. Every member whose authored
-face can support must instead reach the canonical face on its own, so coincident represented leaves bind only
-when each belongs to the same continuous authored surface. An authored face can support when it has an upward
-source-certified normal and nonzero exact XZ area. A member whose authored face cannot support is never a
-witness, and a fan with no supporting member refuses. A represented vertical face can therefore connect an
-authored path, while the raw ray still needs an upward represented witness.
+not be edge connected or free of overlap, because those are authored properties. The ray can have observed any
+member of the tie, so no member is skipped. Every member must have an authored face that can support and must
+reach the canonical face on its own. Coincident represented leaves therefore bind only when each belongs to
+the same continuous authored surface. An authored face can support when it has an upward source-certified
+normal and nonzero exact XZ area. A member whose authored face cannot support refuses the capture with
+`RawAssociationAmbiguous`, even when another member at the same point could bind. The published ordinal moves
+from the observed triangle to the canonical member only when that member is in the raw fan and every member
+has reached it. A represented vertical face can still connect an authored path, because path faces are
+authored and never observed by the ray.
 
-The endpoint fan holds every supporting authored face that contains the ray axis at the height of the field's
-`Describe` member. It must certify as one incident component under the exact-capture rules and contain that
-member. The member's vertices and certified normal must equal the authenticated feature under its key. A
-different triangle under the same key refuses with `IdentityUnavailable`, whatever the row's audit.
+The field's `Describe` result decides nothing until it is confirmed. The inventory must resolve its key to a
+valid feature with the same key, owner, certified normal and vertices, in any vertex order. Any difference, or
+a key the inventory cannot resolve, refuses with `IdentityUnavailable`. Only the confirmed feature then
+decides whether the endpoint can support, whether it contains the ray axis, and the endpoint height. The
+endpoint fan holds every supporting authored face that contains the ray axis at that height. An installed row
+that carries the confirmed key is compared with the confirmed feature before any of those tests can drop it,
+and a different owner, normal or triangle refuses with `IdentityUnavailable` whatever the row's audit. The fan
+must certify as one incident component under the exact-capture rules and contain that row.
 
 A member reaches the canonical face directly when the endpoint lies inside the bake aperture and its authored
 triangle contains the ray axis at the endpoint height. Otherwise capture follows the straight authored segment
@@ -1694,9 +1701,10 @@ canonical owner, and the last fan must contain the canonical face.
 These additional faces participate only in the path proof. Across a bake, the path queries can visit
 at most `MaxLayerCells` features before capture refuses with `CapacityExceeded`.
 Every callback consumes one path visit, including triangles outside the registration's fixed analytic
-selection. Only selected triangles bind to installed feature addresses in this query. The raw binding retains
-an actual represented witness that reached the canonical face, with a separate canonical key when the
-canonical member is absent from the raw fan. Format four stores the represented face ordinal.
+selection. Only selected triangles bind to installed feature addresses in this query. Rows on other handles
+and rows that are not triangles cannot be authored faces of the field, so they never enter an authored fan.
+The raw binding retains the observed represented triangle with a separate canonical key, or the canonical
+member itself when it is in the raw fan. Format four stores the represented face ordinal.
 `ContactTerrainProfileEvidence` associates admitted original layer/cell addresses with those raw sources, without
 looking up a layer by resting-height proximity. Missing capability, source identity, ambiguous raw support or
 capacity has a structured `PhysicsNavDescentEvidenceException` reason. No partial evidence is published.

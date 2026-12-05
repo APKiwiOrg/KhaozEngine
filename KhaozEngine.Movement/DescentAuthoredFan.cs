@@ -39,16 +39,15 @@ internal static class DescentAuthoredFan
         }
         if (!IsCertified(faces, fan, source, at)) throw Ambiguous();
         foreach (int f in fan)
-        {
-            if (faces[f].Key != named.Key || faces[f].Owner != named.Owner) continue;
-            if (faces[f].Matches(named)) return f;
-            throw new PhysicsNavDescentEvidenceException(PhysicsNavDescentEvidenceReason.IdentityUnavailable,
-                PhysicsEvidenceStatus.Unavailable);
-        }
+            if (faces[f].Key == named.Key) return f;
         throw Ambiguous();
 
         void Add(int f)
         {
+            // The installed row under the named key is compared before eligibility, containment or height can drop it.
+            if (faces[f].Key == named.Key && (faces[f].Owner != named.Owner || !faces[f].Matches(named)))
+                throw new PhysicsNavDescentEvidenceException(PhysicsNavDescentEvidenceReason.IdentityUnavailable,
+                    PhysicsEvidenceStatus.Unavailable);
             if (!faces[f].SupportsPath) return;
             var points = faces[f].Points;
             if (DescentGeometry.Contains(points, axis.X, axis.Y) && DescentGeometry.Height(points, at).Equals(height))

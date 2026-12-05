@@ -57,6 +57,13 @@ internal static class DescentAnalyticIdentity
         }
     }
 
+    /// <summary>Accepts a field selection only when it equals the inventory's feature under the same key.</summary>
+    internal static bool TryConfirm(IMovementAnalyticSupportSource source, MovementSurfaceFeature selection,
+        out MovementSurfaceFeature feature) =>
+        source.GetFeature(selection.Key, out feature) == MovementAvailability.Known && feature.IsValid &&
+        feature.Key == selection.Key && feature.Owner == selection.Owner && feature.Normal == selection.Normal &&
+        SameVertices(AuthoredPoints(selection), feature);
+
     internal static PhysicsEvidencePoint[] AuthoredPoints(MovementSurfaceFeature feature) =>
         [Point(feature.A), Point(feature.B), Point(feature.C)];
 
@@ -86,6 +93,19 @@ internal static class DescentAnalyticIdentity
             if (!SamePoint(point, authored.A) && !SamePoint(point, authored.B) && !SamePoint(point, authored.C))
                 return false;
         return true;
+    }
+
+    internal static bool SameVertices(ReadOnlySpan<PhysicsEvidencePoint> points, MovementSurfaceFeature authored)
+    {
+        if (!MatchesExactly(points, authored)) return false;
+        bool a = false, b = false, c = false;
+        foreach (var point in points)
+        {
+            a |= SamePoint(point, authored.A);
+            b |= SamePoint(point, authored.B);
+            c |= SamePoint(point, authored.C);
+        }
+        return a && b && c;
     }
 
     private static bool SamePoint(PhysicsEvidencePoint point, Vector3 authored) =>

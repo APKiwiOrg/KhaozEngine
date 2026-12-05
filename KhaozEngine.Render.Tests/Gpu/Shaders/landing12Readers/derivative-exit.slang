@@ -65,9 +65,7 @@ float fragmentMain(float4 position : SV_Position) : SV_Target0
         if (uv.x < 0.5)
         {
             color = 0.0;
-#if !defined(NO_BREAK)
             break;
-#endif
         }
         color = readDepth(uv);
     } while (false);

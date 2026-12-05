@@ -472,7 +472,8 @@ with `ProgramId`, `Variant` and `EntryPoint`.
   guard checks every bundled ground and temporal fragment and every family that discards. Core Vulkan
   `OpImageGather` reads the base level without derivatives when its six-word instruction has only the
   required operands. Gather forms with image operands and other gather opcodes still require uniform
-  control flow.
+  control flow. Render test programs with the `landing12Readers.derivative-negative-*` prefix deliberately
+  violate the guard. Exclude those IDs from the [bundle-wide derivative scan](https://github.com/APKiwiOrg/KhaozEngine/issues/1984).
 - Each discard belongs in the fragment entry and immediately returns a zero-initialized target result.
   A shared helper returns its rejection decision to the entry. Metal can otherwise continue after the
   discard and leave stale attachment data. The emitted MSL guard checks every Render3D fragment variant

@@ -27,15 +27,16 @@ public static class SlangReflection
             using var metal = JsonDocument.Parse(metalJson);
             using var hlsl = JsonDocument.Parse(hlslJson);
             SlangResourcePlacement.RequireBindable(programId, entryPoint, spirv.RootElement, metal.RootElement, hlsl.RootElement);
-            var metalByName = ByName(metal);
-            var hlslByName = ByName(hlsl);
+            var spirvByName = ClassifyParameters(spirv, programId, variant, ref current);
+            var metalByName = ClassifyParameters(metal, programId, variant, ref current);
+            var hlslByName = ClassifyParameters(hlsl, programId, variant, ref current);
             var bindings = new List<BundleBinding>();
-            foreach (var (name, parameter) in ByName(spirv))
+            foreach (var (name, parameter) in spirvByName)
             {
                 current = name;
                 if (!metalByName.Remove(name, out var metalParameter) || !hlslByName.Remove(name, out var hlslParameter))
                     throw new FormatException("it is missing from the Metal or HLSL reflection");
-                bindings.Add(JoinOne(new(programId, variant, name), parameter, metalParameter, hlslParameter));
+                bindings.Add(JoinOne(name, parameter, metalParameter, hlslParameter));
             }
             current = metalByName.Keys.Concat(hlslByName.Keys).FirstOrDefault();
             if (current is not null)
@@ -74,25 +75,23 @@ public static class SlangReflection
         }
     }
 
-    private static BundleBinding JoinOne(ReflectedParameter parameter, JsonElement spirv, JsonElement metal, JsonElement hlsl)
+    private static BundleBinding JoinOne(string name, TargetParameter spirv, TargetParameter metal, TargetParameter hlsl)
     {
-        var resource = Classify(parameter, spirv.GetProperty("type"));
-        var metalResource = Classify(parameter, metal.GetProperty("type"));
-        var hlslResource = Classify(parameter, hlsl.GetProperty("type"));
-        if (resource != metalResource || resource != hlslResource)
+        var resource = spirv.Shape;
+        if (resource != metal.Shape || resource != hlsl.Shape)
             throw new FormatException("its reflected resource kind or shape differs across targets");
 
-        var (set, binding) = ReadSlot(spirv, "SPIR-V", "descriptorTableSlot", allowSets: true);
+        var (set, binding) = ReadSlot(spirv.Reflection, "SPIR-V", "descriptorTableSlot", allowSets: true);
         var metalTable = MetalTableFor(resource.Kind);
-        var (_, metalIndex) = ReadSlot(metal, "Metal", metalTable);
-        var (_, hlslIndex) = ReadSlot(hlsl, "HLSL", D3D11LinkageRules.RegisterFileFor(resource.Kind).Category);
+        var (_, metalIndex) = ReadSlot(metal.Reflection, "Metal", metalTable);
+        var (_, hlslIndex) = ReadSlot(hlsl.Reflection, "HLSL", D3D11LinkageRules.RegisterFileFor(resource.Kind).Category);
         if (metalTable == "constantBuffer" && metalIndex > MaxMetalBufferIndex)
             throw Refusal(
                 ShaderBuildFailure.MetalIndexInStreamRange,
-                parameter.Name,
+                name,
                 $"its Metal buffer index {metalIndex} is above {MaxMetalBufferIndex}, inside the vertex stream range",
                 null);
-        return new BundleBinding(parameter.Name, set, binding, resource.Kind, metalIndex, hlslIndex);
+        return new BundleBinding(name, set, binding, resource.Kind, metalIndex, hlslIndex);
     }
 
     private static (int Space, int Index) ReadSlot(
@@ -164,15 +163,19 @@ public static class SlangReflection
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The resource kind has no Metal argument table."),
     };
 
-    private static Dictionary<string, JsonElement> ByName(JsonDocument reflection)
+    private static Dictionary<string, TargetParameter> ClassifyParameters(
+        JsonDocument reflection, string programId, string variant, ref string? current)
     {
-        var byName = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        current = null;
+        var byName = new Dictionary<string, TargetParameter>(StringComparer.Ordinal);
         foreach (var parameter in reflection.RootElement.GetProperty("parameters").EnumerateArray())
         {
             var name = parameter.GetProperty("name").GetString();
             if (string.IsNullOrWhiteSpace(name))
                 throw new FormatException("a reflected parameter has no name");
-            if (!byName.TryAdd(name, parameter))
+            current = name;
+            var shape = Classify(new(programId, variant, name), parameter.GetProperty("type"));
+            if (!byName.TryAdd(name, new(parameter, shape)))
                 throw Refusal(ShaderBuildFailure.ManifestInvalid, name, "its name appears more than once in a target reflection", null);
         }
         return byName;
@@ -183,12 +186,13 @@ public static class SlangReflection
         { Parameter = parameter };
 
     private readonly record struct ResourceShape(BundleResourceKind Kind, string? BaseShape = null, bool Array = false, bool Multisample = false);
+    private readonly record struct TargetParameter(JsonElement Reflection, ResourceShape Shape);
 
     private readonly record struct ReflectedParameter(string ProgramId, string Variant, string Name)
     {
         internal ShaderBuildException Unsupported(string type)
             => new(ShaderBuildFailure.ResourceKindUnsupported,
-                $"Shader program '{ProgramId}' parameter '{Name}' has no bundle resource kind for {type}.")
+                $"Shader program '{ProgramId}' variant '{Variant}' parameter '{Name}' has no bundle resource kind for {type}.")
             { ProgramId = ProgramId, Variant = Variant, Parameter = Name };
     }
 }

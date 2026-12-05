@@ -12,10 +12,6 @@ public static class D3D11LinkageRules
 
     /// <summary>Refuses an entry point whose user varyings Direct3D 11 would match or link differently from Vulkan and Metal.</summary>
     public static void RequireVaryings(string entryPoint, string stage, string spirvReflectionJson)
-        => RequireVaryings(entryPoint, stage, spirvReflectionJson, programId: null, variant: "");
-
-    internal static void RequireVaryings(
-        string entryPoint, string stage, string spirvReflectionJson, string? programId, string variant)
     {
         using var reflection = JsonDocument.Parse(spirvReflectionJson);
         var point = reflection.RootElement.GetProperty("entryPoints").EnumerateArray()
@@ -30,9 +26,6 @@ public static class D3D11LinkageRules
 
         var inputs = leaves.Where(l => !l.IsOutput).ToList();
         var outputs = leaves.Where(l => l.IsOutput).ToList();
-        if (vertex && programId is not null)
-            foreach (var input in inputs.Where(l => l.IsUserVarying))
-                RequireVertexInputFormat(programId, variant, entryPoint, input);
         foreach (var leaf in (vertex ? inputs.Concat(outputs) : inputs).Where(l => l.IsUserVarying))
             if (leaf.Semantic != "TEXCOORD" || leaf.SemanticIndex != leaf.Location)
                 throw Refusal(entryPoint, leaf.Name, leaf.Semantic is null
@@ -45,20 +38,6 @@ public static class D3D11LinkageRules
         }
         else
             RequireLinkOrder(entryPoint, inputs, "fragment input");
-    }
-
-    private static void RequireVertexInputFormat(string programId, string variant, string entryPoint, Leaf input)
-    {
-        var type = input.Type;
-        var kind = type.GetProperty("kind").GetString();
-        if (kind == "vector" && type.GetProperty("elementCount").GetInt32() is >= 1 and <= 4)
-            type = type.GetProperty("elementType");
-        if (type.GetProperty("kind").ValueEquals("scalar") && type.GetProperty("scalarType").ValueEquals("float32"))
-            return;
-
-        throw new ShaderBuildException(ShaderBuildFailure.VertexInputFormatUnsupported,
-            $"Entry point '{entryPoint}' input '{input.Name}' must be a 32-bit float scalar or a vector of up to four 32-bit floats.")
-        { ProgramId = programId, Variant = variant, EntryPoint = entryPoint, Varying = input.Name };
     }
 
     // FXC's register order for vertex outputs split between out parameters and the return value is unverified.
@@ -166,7 +145,7 @@ public static class D3D11LinkageRules
         var semanticIndex = node.TryGetProperty("semanticIndex", out var index) ? index.GetInt32() : 0;
         var systemValue = semantic is not null && semantic.StartsWith("SV_", StringComparison.Ordinal);
         var leafName = node.TryGetProperty("name", out var named) ? named.GetString()! : "return value";
-        into.Add(new Leaf(leafName, location, semantic, semanticIndex, isOutput.Value, ownVarying && !systemValue, fromResult, type));
+        into.Add(new Leaf(leafName, location, semantic, semanticIndex, isOutput.Value, ownVarying && !systemValue, fromResult));
     }
 
     private static IEnumerable<(bool IsOutput, int Index)> VaryingBindings(JsonElement node)
@@ -186,5 +165,5 @@ public static class D3D11LinkageRules
         };
 
     private sealed record Leaf(string Name, int Location, string? Semantic, int SemanticIndex,
-        bool IsOutput, bool IsUserVarying, bool FromResult, JsonElement Type);
+        bool IsOutput, bool IsUserVarying, bool FromResult);
 }

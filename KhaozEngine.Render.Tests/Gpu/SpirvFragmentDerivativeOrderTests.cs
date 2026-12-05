@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using KhaozEngine.Gpu;
@@ -27,8 +28,9 @@ public sealed class SpirvFragmentDerivativeOrderTests
         var explicitSample = Bundle.Value.Get(Control + "exit", "explicit");
         Assert.Equal(lod, Instruction(explicitSample, Op.ImageSampleExplicitLod)[5]);
         Passes(explicitSample, Op.Switch, Op.BranchConditional, Op.ImageSampleExplicitLod);
-        Passes(Bundle.Value.Get(Control + "exit", "no-break"), Op.ImageSampleImplicitLod);
-        Rejects(Bundle.Value.Get(Negative + "exit", "implicit"), Op.Switch, Op.BranchConditional, Op.ImageSampleImplicitLod);
+        var implicitSample = Bundle.Value.Get(Negative + "exit", "implicit");
+        Passes(SpirvDerivativeControlMutations.SampleAfterReconvergence(implicitSample), Op.ImageSampleImplicitLod);
+        Rejects(implicitSample, Op.Switch, Op.BranchConditional, Op.ImageSampleImplicitLod);
     }
 
     [Theory]
@@ -76,24 +78,13 @@ public sealed class SpirvFragmentDerivativeOrderTests
     }
 
     [Theory]
-    [InlineData("inline")]
-    [InlineData("callee")]
-    public void AConstantInfiniteLoopCanPreventLanesFromReachingTheDerivative(string variant)
+    [InlineData("inline", false)]
+    [InlineData("callee", true)]
+    public void AConstantInfiniteLoopCanPreventLanesFromReachingTheDerivative(string variant, bool callee)
     {
-        var positive = Bundle.Value.Get(Control + "loop", variant);
-        var negative = SpirvDerivativeControlMutations.InfiniteLoopInsteadOfDiscard(Bundle.Value.Get(Negative + "loop", variant));
-        RequireLiteralBranch(positive, Op.ConstantFalse);
-        RequireLiteralBranch(negative, Op.ConstantTrue);
-        if (variant == "callee")
-        {
-            RequireOrder(positive, Op.FunctionCall, Fwidth, Op.LoopMerge);
-            RequireOrder(negative, Op.FunctionCall, Fwidth, Op.LoopMerge);
-        }
-        else
-        {
-            RequireOrder(positive, Op.BranchConditional, Op.LoopMerge, Fwidth);
-            RequireOrder(negative, Op.BranchConditional, Op.LoopMerge, Fwidth);
-        }
+        var carrier = Bundle.Value.Get(Negative + "loop", variant);
+        var positive = SpirvDerivativeControlMutations.LoopInsteadOfDiscard(carrier, callee, enter: false);
+        var negative = SpirvDerivativeControlMutations.LoopInsteadOfDiscard(carrier, callee, enter: true);
         Passes(positive, Fwidth);
         Rejects(negative, Fwidth);
     }
@@ -119,10 +110,29 @@ public sealed class SpirvFragmentDerivativeOrderTests
     [Fact]
     public void ACallerNeedsASingleReconvergedReturnFromItsHelper()
     {
-        Passes(Bundle.Value.Get(Control + "return"), Op.FunctionCall, Fwidth);
-        var negative = SpirvDerivativeControlMutations.EarlyReturnInsteadOfDiscard(Bundle.Value.Get(Negative + "return", "divergent"));
-        Assert.Equal(2, Instructions(negative).FindAll(instruction => instruction == Op.ReturnValue).Count);
-        Rejects(negative, Op.FunctionCall, Fwidth);
+        var carrier = Bundle.Value.Get(Negative + "return");
+        Passes(SpirvDerivativeControlMutations.ReturnInsteadOfDiscard(carrier, early: false), Fwidth);
+        Rejects(SpirvDerivativeControlMutations.ReturnInsteadOfDiscard(carrier, early: true), Fwidth);
+    }
+
+    [Fact]
+    public void ADiscardOnTheContinuingArmIsNotAnEarlyReturnCarrier()
+    {
+        var carrier = Bundle.Value.Get(Negative + "return");
+        byte[] bytes = carrier.Fragment.Spirv.ToArray();
+        var reader = new SpirvLocalSize.Instructions(bytes, carrier.Id);
+        int branch = 20;
+        while (reader.MoveNext() && reader.Opcode != (uint)Op.BranchConditional)
+            branch += reader.Current.Length * sizeof(uint);
+        Assert.InRange(branch, 20, bytes.Length - 4 * sizeof(uint));
+        uint trueTarget = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(branch + 8));
+        uint falseTarget = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(branch + 12));
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(branch + 8), falseTarget);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(branch + 12), trueTarget);
+
+        var fragment = new GpuShaderStageCode(carrier.Fragment.EntryPoint, bytes, carrier.Fragment.Msl, carrier.Fragment.Hlsl);
+        var moved = new GpuShaderProgram(carrier.Id, carrier.Variant, carrier.VertexPreciseMath, carrier.Vertex, fragment, carrier.Bindings);
+        Assert.ThrowsAny<XunitException>(() => SpirvDerivativeControlMutations.ReturnInsteadOfDiscard(moved, early: true));
     }
 
     [Fact]
@@ -202,16 +212,6 @@ public sealed class SpirvFragmentDerivativeOrderTests
             if (reader.Opcode == (uint)opcode)
                 matching.Add(reader.Current.ToArray());
         return Assert.Single(matching);
-    }
-
-    static void RequireLiteralBranch(GpuShaderProgram program, Op literal)
-    {
-        uint condition = Instruction(program, literal)[2];
-        var reader = new SpirvLocalSize.Instructions(program.Fragment.Spirv.Span, program.Id);
-        while (reader.MoveNext())
-            if (reader.Opcode == (uint)Op.BranchConditional && reader.Current[1] == condition)
-                return;
-        Assert.Fail($"{program.Id}/{program.Variant}: no branch uses {literal}.");
     }
 
     static void RequireSwitchDerivative(GpuShaderProgram program, bool afterMerge, bool sharedCase = false)

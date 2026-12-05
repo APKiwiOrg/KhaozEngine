@@ -41,21 +41,33 @@ public sealed partial class BundleBuildTests
         var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithParallelism(manifest, "1"));
 
         Assert.Equal((ShaderBuildFailure.CompileFailed, id, ""), (refusal.Failure, refusal.ProgramId, refusal.Variant));
+        if (id == "wrong-fragment-stage")
+            Assert.Equal("vertexMain", refusal.EntryPoint);
     }
 
-    [Fact]
-    public void A_combined_sampler_has_no_bundle_resource_kind()
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, "metal-only")]
+    public void A_combined_sampler_has_no_bundle_resource_kind(bool targetOnly, string variant)
     {
         const string source = VertexEntry + "\n" + """
+            #if defined(COMBINED)
             [[vk::binding(0, 0)]] Sampler2D<float4> Combined;
             [shader("fragment")]
             float4 fragmentMain() : SV_Target0 { return Combined.Sample(float2(0.5)); }
+            #else
+            [shader("fragment")]
+            float4 fragmentMain() : SV_Target0 { return float4(1.0); }
+            #endif
             """;
-        string manifest = WriteGraphicsDiagnosticFixture("combined-sampler", source);
+        string manifest = targetOnly
+            ? WriteGraphicsDiagnosticFixture("combined-sampler", source,
+                """, "variants": [{ "name": "metal-only", "fragmentTargetDefines": { "metal": { "COMBINED": "1" } } }]""")
+            : WriteGraphicsDiagnosticFixture("combined-sampler", "#define COMBINED 1\n" + source);
 
         var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithParallelism(manifest, "1"));
 
-        Assert.Equal((ShaderBuildFailure.ResourceKindUnsupported, "combined-sampler", "", "Combined"),
+        Assert.Equal((ShaderBuildFailure.ResourceKindUnsupported, "combined-sampler", variant, "Combined"),
             (refusal.Failure, refusal.ProgramId, refusal.Variant, refusal.Parameter));
     }
 
@@ -83,13 +95,39 @@ public sealed partial class BundleBuildTests
             (refusal.Failure, refusal.ProgramId, refusal.Variant, refusal.EntryPoint, refusal.Varying));
     }
 
-    string WriteGraphicsDiagnosticFixture(string id, string source)
+    [Theory]
+    [InlineData("int2", "SV_Target0", ShaderBuildFailure.VertexInputFormatUnsupported)]
+    [InlineData("float2", "TEXCOORD0", null)]
+    public void Vertex_input_classification_distinguishes_attributes_from_system_values(
+        string type, string semantic, ShaderBuildFailure? failure)
+    {
+        string source = $$"""
+            [shader("vertex")]
+            float4 vertexMain({{type}} p : {{semantic}}, uint vertex : SV_VertexID, uint instance : SV_InstanceID) : SV_Position
+            {
+                return float4(float2(p), float(vertex), float(instance));
+            }
+            """ + "\n" + FragmentEntry;
+        string manifest = WriteGraphicsDiagnosticFixture("vertex-semantics", source, """, "variants": [{ "name": "probe" }]""");
+
+        if (failure is null)
+        {
+            Assert.NotEmpty(BuildWithParallelism(manifest, "1"));
+            return;
+        }
+
+        var refusal = Assert.Throws<ShaderBuildException>(() => BuildWithParallelism(manifest, "1"));
+        Assert.Equal((failure.Value, "vertex-semantics", "probe", "vertexMain", "p"),
+            (refusal.Failure, refusal.ProgramId, refusal.Variant, refusal.EntryPoint, refusal.Varying));
+    }
+
+    string WriteGraphicsDiagnosticFixture(string id, string source, string options = "")
     {
         Directory.CreateDirectory(_folder);
         File.WriteAllText(Path.Combine(_folder, "source.slang"), source);
         string manifest = Path.Combine(_folder, "programs.json");
         File.WriteAllText(manifest, $$"""
-            { "programs": [ { "id": "{{id}}", "source": "source.slang", "vertex": "vertexMain", "fragment": "fragmentMain" } ] }
+            { "programs": [ { "id": "{{id}}", "source": "source.slang", "vertex": "vertexMain", "fragment": "fragmentMain"{{options}} } ] }
             """);
         return manifest;
     }

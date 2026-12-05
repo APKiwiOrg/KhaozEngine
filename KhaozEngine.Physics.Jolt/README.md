@@ -30,5 +30,7 @@ Contact evidence reuses the world's query workspace on each reader thread. Warm 
 reuse contact samples, capture scratch and closest-feature storage. Moving kinematic meshes
 reuse their placed vertex and normal buffers after topology has been captured.
 Contacts on coplanar interior mesh seams keep only perpendicular witnesses. When the rounded edge
-projection cannot settle perpendicularity, the proof uses the undivided source projection instead.
-Exposed mesh boundaries can produce lateral contacts.
+projection cannot settle perpendicularity, the proof uses undivided source data. For a closest pair
+interior to both segments, their two directions can prove perpendicularity by spanning the face plane.
+For an endpoint against an edge, the proof can cross-multiply the edge projection. Exposed mesh
+boundaries can produce lateral contacts.

@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using KhaozEngine.Physics;
 using Xunit;
@@ -9,21 +10,33 @@ public class CapsuleMeshEdgeParityTests
     [Theory]
     [Trait("Category", "PhysicsParity")]
     [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
-    public void APerpendicularContactOnANonDyadicMeshSeamIsComplete(bool candidate)
+    public void APerpendicularContactOnANonDyadicMeshSeamIsComplete(bool candidate) =>
+        AssertPerpendicularSeam(candidate, 3, new(0.625f, 0), Pose.At(new(1, 0.5625f, 1)),
+            static normal => Assert.Equal(Vector3.UnitY, normal));
+
+    [Theory]
+    [Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void APerpendicularSegmentInteriorContactOnAMeshSeamIsComplete(bool candidate) =>
+        AssertPerpendicularSeam(candidate, 4, new(0.625f, 3),
+            new Pose(new(1.5f, 0.5625f, 2), new(0.5f, 0.5f, 0.5f, 0.5f)),
+            static normal => Assert.True(normal.Y > 0.9999f));
+
+    private static void AssertPerpendicularSeam(bool candidate, float side, CapsuleShape capsule, Pose pose,
+        Action<Vector3> assertDirection)
     {
         using var world = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
-        Vector3[] points = [Vector3.Zero, new(0, 0, 3), new(3, 0, 3), new(3, 0, 0)];
+        Vector3[] points = [Vector3.Zero, new(0, 0, side), new(side, 0, side), new(side, 0, 0)];
         world.AddStatic(new TriangleMeshShape(points, [0, 2, 1, 0, 3, 2]), Pose.Identity);
         var contacts = (IPhysicsCapsuleContacts)world;
         var destination = new CapsuleContact[8];
-        var result = contacts.QueryCapsuleContacts(new CapsuleShape(0.625f, 0),
-            Pose.At(new(1, 0.5625f, 1)), 0, destination);
+        var result = contacts.QueryCapsuleContacts(capsule, pose, 0, destination);
 
         Assert.True(result.Complete);
         Assert.NotEqual(0, result.Written);
         Assert.All(destination[..result.Written], contact =>
         {
-            Assert.Equal(Vector3.UnitY, contact.Normal);
+            assertDirection(contact.Normal);
             Assert.InRange(-0.0625f, contact.Separation - result.CertifiedErrorMetres,
                 contact.Separation + result.CertifiedErrorMetres);
         });

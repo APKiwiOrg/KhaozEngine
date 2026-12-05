@@ -209,8 +209,8 @@ Ordinary column probes, support admission and movement do not request this capab
   boundary contacts may appear within that error beyond the requested margin. Unsupported filters must
   be refused, never silently ignored. Use a query lease when composing several queries into one result.
   Jolt discards lateral witnesses on proved coplanar interior seams and can publish lateral constraints
-  at exposed boundaries. An undivided edge projection can certify a perpendicular witness when its
-  projection parameter has no exact binary representation.
+  at exposed boundaries. It can certify perpendicular witnesses from undivided edge projections
+  or from the original directions of a segment-interior closest pair.
 - **`IPhysicsCapsuleSweep` / `SweepCapsuleCertified`** - optional closed-path sweep contract. Bepu has a
   [certified installed-family implementation](../KhaozEngine.Physics.Bepu/README.md), with bounded
   numerical/work domains and atomic refusal outside its proved cases. `CapsuleSweepResult` defaults to `Unresolved`

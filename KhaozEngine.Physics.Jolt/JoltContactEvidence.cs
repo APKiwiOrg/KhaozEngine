@@ -66,7 +66,7 @@ internal static class JoltContactEvidence
             foreach (var candidate in closest.Candidates)
             {
                 int id = candidate.FeatureId;
-                var seam = InteriorSeamTangent(installed!, candidate);
+                var seam = InteriorSeamTangent(installed!, candidate, lower, upper);
                 if (seam == GeometrySign.Unresolved) return false;
                 if (seam == GeometrySign.Positive) continue;
                 if (id < installed!.Faces.Length && !leaf.AuthoredFeatureIds.IsEmpty) id = leaf.AuthoredFeatureIds[id];
@@ -114,7 +114,8 @@ internal static class JoltContactEvidence
         return true;
     }
 
-    private static GeometrySign InteriorSeamTangent(CapsuleFeatureMesh mesh, in CapsuleFeatureMeshCandidate candidate)
+    private static GeometrySign InteriorSeamTangent(CapsuleFeatureMesh mesh, in CapsuleFeatureMeshCandidate candidate,
+        in FeaturePoint lower, in FeaturePoint upper)
     {
         int stratum = candidate.FeatureId - mesh.Faces.Length;
         if (stratum < 0 || candidate.Kind != CapsuleFeatureKind.FaceInterior) return GeometrySign.Zero;
@@ -128,9 +129,16 @@ internal static class JoltContactEvidence
         GeometrySign sign = FeaturePoint.Dot(tangent, tangent).Sign;
         if (sign != GeometrySign.Unresolved || !isEdge) return sign;
 
-        // Cross-multiply the edge projection so a non-dyadic parameter cannot obscure exact perpendicularity.
         var edge = mesh.Edges[stratum];
         var direction = mesh.EdgeDirection(edge.A, edge.B);
+        // A nonparallel interior pair is orthogonal to both source directions. Two independent
+        // directions tangent to the face span its plane, even if the divided witnesses are enclosed.
+        if (candidate.IsSegmentInteriorPair &&
+            FeaturePoint.Dot(FeaturePoint.Subtract(upper, lower), normal).Sign == GeometrySign.Zero &&
+            FeaturePoint.Dot(direction, normal).Sign == GeometrySign.Zero)
+            return GeometrySign.Zero;
+
+        // Cross-multiply the edge projection so a non-dyadic parameter cannot obscure exact perpendicularity.
         var fromStart = FeaturePoint.Subtract(candidate.Axis, mesh.Vertices[edge.A]);
         FeatureNumber denominator = FeaturePoint.Dot(direction, direction);
         if (denominator.Sign != GeometrySign.Positive) return GeometrySign.Unresolved;

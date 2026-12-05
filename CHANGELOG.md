@@ -152,6 +152,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   culling respects the authored front face. [Physics queries](docs/USING-KHAOZENGINE.md#3d-physics-khaozenginephysics)
 - The legacy mover keeps its support and moves across a kinematic box top when a sweep starts in contact.
   The fix applies to Bepu and Jolt. [Physics pipeline](docs/PHYSICS-PIPELINE.md)
+- Warm Jolt contact evidence, ground-excluding view sweeps and contacts on moving kinematic meshes no longer
+  allocate, including meshes whose contact proof refuses. Jolt capsule contacts on an uncached box include its
+  closest edge interior. [#2031](https://github.com/APKiwiOrg/KhaozEngine/issues/2031)
+  [#2054](https://github.com/APKiwiOrg/KhaozEngine/issues/2054)
+- Product CI, release, GPU dispatch and schedule, terrain, navigation and rebase lanes stage the verified native
+  library for their host, so their Jolt rows run beside Bepu. Release test builds stage it when they can and
+  otherwise build without it. A lane asked for Jolt with no library fails with the loader's typed refusal.
+  [Native-backed managed tests](native/README.md#native-backed-managed-tests)
 - The SQLite account store reports `AccountDataRefusal.UpdateReturnedNoRow` when an adopted table discards a
   whitelist change, ban or unban for an existing account. It rolls back trigger writes and returns `null` for a
   missing account. [#1718](https://github.com/APKiwiOrg/KhaozEngine/issues/1718)

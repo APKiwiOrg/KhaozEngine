@@ -14,7 +14,8 @@
     <ProjectReference Include="../KhaozEngine.TestSupport.Native/KhaozEngine.TestSupport.Native.csproj" />
   </ItemGroup>
   <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />
-  <Target Name="StageNativeTestFixtures" AfterTargets="StageNativeAssets">
+  <Target Name="StageNativeTestFixtures" AfterTargets="StageNativeAssets"
+          Condition="'$(KhaozNativeLibraryOnly)' != 'true'">
     <PropertyGroup>
       <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
       <_NativeTestAssetDirectory>$(TargetDir)NativeTestAssets</_NativeTestAssetDirectory>

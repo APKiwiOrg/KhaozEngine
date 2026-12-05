@@ -6,6 +6,17 @@ set -eu
 cd "$(dirname "$0")/.."
 target=${1:-KhaozEngine.slnx}
 if [ "$#" -gt 0 ]; then shift; fi
+if [ "${GITHUB_ACTIONS:-}" != true ] && [ -z "${KhaozNativeLibPath:-}" ] && [ -d native ]; then
+  python=python3
+  if [ "${OS:-}" = Windows_NT ]; then python=python; fi
+  if library=$("$python" -B scripts/resolve-native-stage.py --host --allow-local-build); then
+    printf 'Staging native physics from %s.\n' "$library"
+    set -- "$@" "-p:KhaozNativeLibPath=$library" -p:KhaozNativeLibraryOnly=true
+  else
+    status=$?
+    printf 'Native physics stage unavailable (exit %s). Building Release tests without it.\n' "$status" >&2
+  fi
+fi
 dotnet build "$target" -c Release "$@"
 normalized_target=$target
 case "${OS:-}" in

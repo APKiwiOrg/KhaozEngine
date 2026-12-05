@@ -80,6 +80,7 @@ public sealed partial class JoltPhysicsWorld
                 throw new ArgumentException($"StaticHandle {id} is not a live static.", nameof(excludedStatics));
             ids[i] = (ulong)id;
         }
+        Array.Sort(ids);
         return new JoltQueryView(this, ids);
     }
 

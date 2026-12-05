@@ -55,6 +55,69 @@ def check_solution_destination_alias(scratch):
     assert projects(alias / 'product.slnx') == selected['build_roots']
 
 
+def check_physics_stage_routing(matcher, rules, scratch):
+    for path in (
+        'native/src/physics/shapes/shape_store.hpp',
+        'native/src/abi/abi_version.cpp',
+        'native/include/khaoz/khaoz_core.h',
+    ):
+        full, segments, _ = matcher.select(rules, [path])
+        assert not full
+        assert {'physics', 'server', 'map-doc-physics', 'floating-point',
+                'tile-world-physics-floating-point'} <= set(segments), (path, segments)
+
+    full, segments, _ = matcher.select(rules, ['KhaozEngine.WorldMap/Source.cs'])
+    assert not full and 'physics' not in segments
+    plan_work = scratch / 'solutions'
+    linux = plan(False, ['physics'], plan_work)
+    water = plan(False, ['water-kernel'], plan_work)
+    assert linux['physics_rids'] == ['linux-x64']
+    assert water['physics_rids'] == ['linux-x64', 'osx-arm64']
+    assert plan(False, ['foundation'], plan_work)['physics_rids'] == []
+
+    fake = scratch / 'physics-resolver'
+    fake.write_text(
+        '#!/bin/sh\n'
+        'case "$*" in\n'
+        '    "--host --rid linux-x64") ;;\n'
+        '    *) exit 2 ;;\n'
+        'esac\n'
+        'if [ "$FIXTURE_RETAINED" = no ]; then exit 22; fi\n'
+        'printf "%s\\n" "$FIXTURE_STAGE/lib/linux-x64"\n'
+    )
+    fake.chmod(0o755)
+    stage = scratch / 'verified-stage'
+    (stage / 'lib/linux-x64').mkdir(parents=True)
+    (stage / 'inventory.json').touch()
+    for retained in ('yes', 'no'):
+        destination = scratch / f'retained-{retained}'
+        result = subprocess.run(
+            ['bash', 'scripts/ci-product-physics-stage.sh', str(destination)],
+            input=json.dumps(linux), text=True, capture_output=True, cwd=ROOT,
+            env={**os.environ, 'KE_NATIVE_STAGE_RESOLVER': str(fake),
+                 'FIXTURE_STAGE': str(stage), 'FIXTURE_RETAINED': retained},
+        )
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)['native'] == (retained == 'no')
+        assert (destination / 'linux-x64/inventory.json').is_file() == (retained == 'yes')
+
+
+def check_bench_physics_staging(workflow, graph):
+    action = 'uses: ./.github/actions/physics-test-stage'
+    staged = []
+    for name, body in re.findall(r'^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)', workflow, re.M | re.S):
+        test_calls = re.finditer(r'\bdotnet test ([\w./-]+\.csproj)\b', body)
+        for call in test_calls:
+            project = call[1]
+            if project in graph and graph[project] & {
+                'KhaozEngine.Physics.Bepu/KhaozEngine.Physics.Bepu.csproj',
+                'KhaozEngine.Physics.Jolt/KhaozEngine.Physics.Jolt.csproj',
+            }:
+                assert action in body[:call.start()], (name, project)
+                staged.append(name)
+    assert staged, 'Expected a GPU bench job with a physics-dependent test project'
+
+
 def check_registered_native_roots(scratch):
     build = runpy.run_path(str(ROOT / "scripts/ci-product-build.py"))
     load = runpy.run_path
@@ -86,6 +149,27 @@ def check_registered_native_roots(scratch):
 def projects(path):
     return [(path.parent / item.attrib['Path']).resolve().relative_to(ROOT).as_posix()
             for item in ET.parse(path).iter('Project')]
+
+
+def check_resolver_checkout_history():
+    consumers = re.compile(r'uses: \./[^\n]*physics-test-stage\b|scripts/(?:resolve-native-stage\.py|ci-product-physics-stage\.sh)\b')
+    problems = []
+    for name in ('ci', 'cross-platform-gpu', 'terrain-format', 'physics-rebase-perf',
+                 'tooling-validation', 'gpu-hosted-bench', 'product-ci'):
+        workflow = (ROOT / f'.github/workflows/{name}.yml').read_text().split('\njobs:\n', 1)[1]
+        assert consumers.search(workflow), name
+        for job, body in re.findall(r'^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)', workflow, re.M | re.S):
+            steps = re.split(r'(?=^      - )', body, flags=re.M)
+            for index, step in enumerate(steps):
+                if not consumers.search(step):
+                    continue
+                checkout = next((previous for previous in reversed(steps[:index])
+                                 if 'uses: actions/checkout@' in previous
+                                 and not re.search(r'^          path:', previous, re.M)), '')
+                if not re.search(r'^          fetch-depth: 0\s*$', checkout, re.M):
+                    problems.append(f'{name}.yml {job} must give the hosted resolver full checkout history')
+                break
+    assert not problems, '\n'.join(problems)
 
 
 def check_tooling_and_census_routes(matcher, rules):
@@ -230,6 +314,7 @@ def check_native_reference_growth(matcher, rules, manifest):
     outside = set(runpy.run_path(str(ROOT / 'scripts/outside-solution-projects.py'))['outside'](ROOT))
     graph = build['audit_inventory'](manifest, canonical, outside)
     assert build['audit_rules'](manifest, graph, full=True)
+    check_bench_physics_staging((ROOT / '.github/workflows/gpu-hosted-bench.yml').read_text(), graph)
 
     render, = manifest['render']['roots']
     driver, = manifest['compile-windows-console-driver']['roots']
@@ -496,11 +581,13 @@ def main():
     assert not rules.error, rules.error
     if args.candidate_scope_only:
         with tempfile.TemporaryDirectory() as directory:
+            check_physics_stage_routing(matcher, rules, Path(directory))
             check_candidate_native_plans(matcher, rules, Path(directory))
         return
     manifest = json.loads((ROOT / '.github/ci-projects.json').read_text())
     assert set(rules.segments) == set(manifest)
     check_tooling_and_census_routes(matcher, rules)
+    check_resolver_checkout_history()
     check_native_reference_growth(matcher, rules, manifest)
 
     for path in ('README.md', 'docs/CONTRIBUTOR-RULES.md'):
@@ -524,6 +611,7 @@ def main():
         check_gpu_scope(matcher, rules, manifest, set(canonical), scratch)
         check_native_call_sites(matcher, rules, manifest, scratch)
         check_registered_native_roots(scratch)
+        check_physics_stage_routing(matcher, rules, scratch)
         check_candidate_native_plans(matcher, rules, scratch)
         full = plan(True, [], scratch)
         roots = projects(scratch / 'product.slnx')
@@ -534,7 +622,7 @@ def main():
         assert sum(item['role'] == 'compile' for item in manifest.values()) - len(outside) == 12
         assert set(tests) == set(full['test_roots'])
         assert not set(tests) & set(outside)
-        assert len(projects(scratch / 'water.slnx')) == 2
+        assert len(projects(scratch / 'water.slnx')) == 3
         assert set(full['overlays']) == {'sql-accounts', 'sql-catalog', 'sql-server', 'water-kernel'}
 
         _, tokens, _ = matcher.select(rules, ['tools/Renderer.Perf.Tooling.Tests/Source.cs'])

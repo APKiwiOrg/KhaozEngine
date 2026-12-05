@@ -29,18 +29,19 @@ internal static partial class SupportCertification
         FootprintScope? scope = null)
     {
         ArgumentNullException.ThrowIfNull(lease);
-        return CertifyFootprint(capability, new PhysicsFootprintRead(lease), result, members, joins, axis,
+        return CertifyFootprint(capability, new PhysicsFootprintRead(lease), new PhysicsFootprintEvidence(result), members, joins, axis,
             cosMaxSlope, contributions, contexts, scope);
     }
 
     internal static int CertifyFootprint(IPhysicsSupportFootprint capability, in PhysicsFootprintRead lease,
-        in SupportFootprintResult result, ReadOnlySpan<SupportFootprintMember> members, ReadOnlySpan<ulong> joins,
+        in PhysicsFootprintEvidence evidence, ReadOnlySpan<SupportFootprintMember> members, ReadOnlySpan<ulong> joins,
         Vector2 axis, float cosMaxSlope, Span<FootprintContribution> contributions, Span<SupportContribution> contexts,
         FootprintScope? scope = null)
     {
         ArgumentNullException.ThrowIfNull(capability);
+        var result = evidence.Result;
         if (result.Status != CapsuleFeatureStatus.Complete) return -1;
-        lease.AssertFootprintCurrent(capability, result);
+        lease.AssertFootprintCurrent(capability, evidence);
         int count = result.Members, stride = result.JoinWordsPerRow;
         if (members.Length < count || contributions.Length < result.Witnesses || joins.Length < count * stride ||
             !contexts.IsEmpty && contexts.Length < count)

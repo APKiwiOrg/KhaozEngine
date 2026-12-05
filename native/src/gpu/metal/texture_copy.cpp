@@ -15,17 +15,22 @@ struct copy_side {
     auto layout() const noexcept { return image.layout(plane); }
 };
 
-void require_whole_shape(const copy_side& source, const copy_side& destination) {
-    const auto& src = source.image.desc;
-    const auto& dst = destination.image.desc;
-    if (src.width == dst.width && src.height == dst.height && src.mip_levels == dst.mip_levels &&
-        source.image.slices() == destination.image.slices() && src.format == dst.format)
-        return;
+[[noreturn]] void refuse_copy_shape(const copy_side& source, const copy_side& destination) {
     khaoz_gpu_refusal details{};
     details.reason = abi_u32(KHAOZ_GPU_REASON_RANGE);
     details.subject = destination.id;
     details.expected_owner = source.id;
-    throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "A whole Metal copy requires matching shapes"};
+    details.invalid_value = source.image.desc.format;
+    details.required_usage = destination.image.desc.format;
+    throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The Metal copy requires compatible texture shapes"};
+}
+
+void require_whole_shape(const copy_side& source, const copy_side& destination) {
+    const auto& src = source.image.desc;
+    const auto& dst = destination.image.desc;
+    if (src.width != dst.width || src.height != dst.height || src.mip_levels != dst.mip_levels ||
+        source.image.slices() != destination.image.slices() || src.format != dst.format)
+        refuse_copy_shape(source, destination);
 }
 
 void require_copy_region(const copy_side& side, const MTL::Size& extent) {
@@ -53,16 +58,20 @@ void require_copy_compatibility(const copy_side& source, const copy_side& destin
     if (dst.format.stencil && src.readback)
         refuse_texture_format(dst.desc, destination.id);
     if (src.staging_texel_bytes() != dst.staging_texel_bytes() ||
-        (src.image && dst.image && src.format.depth != dst.format.depth))
-        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_RANGE, "The Metal copy requires compatible pixel layouts",
-               destination.id);
+        (src.image && dst.image && src.format.metal != dst.format.metal))
+        refuse_copy_shape(source, destination);
 }
 
-void note_staging_use(std::vector<buffer_use>& uses, const copy_side& side) {
-    if (side.image.readback) {
-        const auto layout = side.layout();
-        uses.push_back({side.id, side.image.readback, {layout.offset, layout.size}});
-    }
+void note_staging_use(std::vector<buffer_use>& uses, const copy_side& side, const MTL::Size& extent,
+                      bool whole_subresource) {
+    if (!side.image.readback)
+        return;
+    const auto layout = side.layout();
+    const byte_range window = whole_subresource
+                                  ? byte_range{layout.offset, layout.size}
+                                  : byte_range{layout.offset, extent.width * side.image.staging_texel_bytes(),
+                                               layout.row_pitch, static_cast<uint32_t>(extent.height)};
+    uses.push_back({side.id, side.image.readback, window});
 }
 
 void encode_copy(MTL::BlitCommandEncoder& encoder, const copy_side& source, const copy_side& destination,
@@ -119,8 +128,9 @@ void record_copies(device& adapter, recording& work, std::span<const copy_job> j
         require_copy_region(job.destination, job.extent);
         require_copy_compatibility(job.source, job.destination);
         require_staging_alignment(job.source, job.destination);
-        note_staging_use(uses, job.source);
-        note_staging_use(uses, job.destination);
+        const bool staging_pair = job.source.image.readback && job.destination.image.readback;
+        note_staging_use(uses, job.source, job.extent, staging_pair);
+        note_staging_use(uses, job.destination, job.extent, staging_pair);
     }
     {
         const std::lock_guard lock(adapter.state());

@@ -1,10 +1,17 @@
 #include "gpu/metal/api.hpp"
+#include "gpu_metal_checkpoint_gate.hpp"
 #include "gpu_metal_event_gate.hpp"
 #include "gpu_metal_fixture.hpp"
 
 #include <array>
 #include <cstring>
 #include <future>
+#include <objc/objc.h>
+
+extern "C" id objc_initWeak(id*, id);
+extern "C" id objc_loadWeakRetained(id*);
+extern "C" void objc_destroyWeak(id*);
+extern "C" void objc_release(id);
 
 using namespace khaoz::gpu;
 using namespace khaoz::gpu::test;
@@ -22,6 +29,25 @@ class texture_setup_test_access {
 } // namespace khaoz::metal
 
 namespace {
+
+class weak_texture {
+  public:
+    explicit weak_texture(MTL::Texture& image) { objc_initWeak(&value_, static_cast<id>(&image)); }
+    ~weak_texture() { objc_destroyWeak(&value_); }
+    weak_texture(const weak_texture&) = delete;
+    weak_texture& operator=(const weak_texture&) = delete;
+
+    bool live() {
+        const auto retained = objc_loadWeakRetained(&value_);
+        if (retained == nullptr)
+            return false;
+        objc_release(retained);
+        return true;
+    }
+
+  private:
+    id value_{};
+};
 
 constexpr auto read_mode = abi_u32(KHAOZ_GPU_MAP_READ);
 constexpr auto write_mode = abi_u32(KHAOZ_GPU_MAP_WRITE);
@@ -256,14 +282,15 @@ TEST_SUITE("GpuMetal") {
         ok(khaoz_gpu_submit(device.owner, list, &fence, 1, nullptr));
         device.wait();
         const auto unarmed = device.fence();
-        {
-            const std::lock_guard lock(candidate->state());
-            auto attempt = std::async(std::launch::async, [&] {
-                return khaoz_gpu_texture_try_map(device.owner, staging, unarmed, read_mode, &mapped, nullptr);
-            });
-            CHECK(attempt.get() == KHAOZ_OK);
-            CHECK(mapped.data == nullptr);
-        }
+        std::unique_lock state(candidate->state());
+        auto attempt = std::async(std::launch::async, [&] {
+            return khaoz_gpu_texture_try_map(device.owner, staging, unarmed, read_mode, &mapped, nullptr);
+        });
+        const bool returned_without_gate = attempt.wait_for(schedule_guard) == std::future_status::ready;
+        state.unlock();
+        CHECK(returned_without_gate);
+        CHECK(attempt.get() == KHAOZ_OK);
+        CHECK(mapped.data == nullptr);
         ok(khaoz_gpu_texture_try_map(device.owner, staging, fence, read_mode, &mapped, nullptr));
         REQUIRE(mapped.data != nullptr);
         CHECK(first_word(mapped.data) == pixel);
@@ -274,24 +301,148 @@ TEST_SUITE("GpuMetal") {
         const metal_fixture device;
         const auto staging = image(device, staging_usage);
         const auto list = device.list();
+        const auto unrelated = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STAGING));
         const auto candidate = device_for(device.owner);
         const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
         shared_event_gate gate(candidate->adapter());
         ok(khaoz_gpu_commands_begin(device.owner, list, nullptr));
         list_for(device.owner, list)->work->commands->encodeWait(gate.event.get(), 1);
+        ok(khaoz_gpu_commands_update_buffer(device.owner, list, unrelated, 0, &pixel, sizeof(pixel), nullptr));
         ok(khaoz_gpu_commands_end(device.owner, list, nullptr));
         ok(khaoz_gpu_submit(device.owner, list, nullptr, 0, nullptr));
 
+        const auto backing = buffer_for(device.owner, unrelated);
+        const auto held = [&] {
+            const std::lock_guard lock(candidate->state());
+            return candidate->conflicting_work({unrelated, backing, {0, sizeof(pixel)}});
+        }();
+        REQUIRE(held != nullptr);
+        auto finished_or_waiting = dispatch_semaphore_create(0);
+        completion_wait_test_access::observe(*held->completion, finished_or_waiting);
+
         khaoz_gpu_texture_mapping mapped{};
-        ok(khaoz_gpu_texture_try_map(device.owner, staging, 0, write_mode, &mapped, nullptr));
+        auto attempt = std::async(std::launch::async, [&] {
+            const auto status = khaoz_gpu_texture_try_map(device.owner, staging, 0, write_mode, &mapped, nullptr);
+            dispatch_semaphore_signal(finished_or_waiting);
+            return status;
+        });
+        const auto timeout = std::chrono::duration_cast<std::chrono::nanoseconds>(schedule_guard).count();
+        const bool awakened =
+            dispatch_semaphore_wait(finished_or_waiting, dispatch_time(DISPATCH_TIME_NOW, timeout)) == 0;
+        const bool returned_before_release = awakened && !completion_wait_test_access::was_observed(*held->completion);
+        gate.release();
+        const auto status = attempt.get();
+        completion_wait_test_access::observe(*held->completion, nullptr);
+        dispatch_release(finished_or_waiting);
+        CHECK(returned_before_release);
+        ok(status);
         REQUIRE(mapped.data != nullptr);
         std::memcpy(mapped.data, &pixel, sizeof(pixel));
         ok(khaoz_gpu_texture_unmap(device.owner, staging, nullptr));
-        gate.release();
         ok(khaoz_gpu_texture_try_map(device.owner, staging, 0, read_mode, &mapped, nullptr));
         REQUIRE(mapped.data != nullptr);
         CHECK(first_word(mapped.data) == pixel);
         ok(khaoz_gpu_texture_unmap(device.owner, staging, nullptr));
+    }
+
+    TEST_CASE("MetalSetupDrainDoesNotWaitForTheStateGateDuringPublication") {
+        const metal_fixture device;
+        const auto target = image(device, sampled_usage);
+        const auto region = first_texel();
+        ok(khaoz_gpu_texture_update(device.owner, target, &region, &pixel, sizeof(pixel), nullptr));
+        const auto adapter = device_for(device.owner);
+        const completion_checkpoint_test_gate publication(adapter->test_checkpoints().before_publication);
+        uint32_t completed{1};
+        auto attempt = std::async(std::launch::async, [&] {
+            return khaoz_gpu_device_wait(device.owner, 1'000'000'000, &completed, nullptr);
+        });
+        const bool reached_publication = publication.entered();
+        std::unique_lock state(adapter->state());
+        publication.release();
+        const bool returned_without_gate = attempt.wait_for(schedule_guard) == std::future_status::ready;
+        state.unlock();
+        CHECK(reached_publication);
+        CHECK(returned_without_gate);
+        ok(attempt.get());
+        CHECK(completed == 0);
+        device.wait();
+    }
+
+    TEST_CASE("MetalHeldTextureCopyProtectsOnlyItsStagingRows") {
+        const metal_fixture device;
+        const auto source = image(device, sampled_usage);
+        const auto staging = image(device, staging_usage);
+        const auto list = device.list();
+        const auto candidate = device_for(device.owner);
+        const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+        shared_event_gate gate(candidate->adapter());
+        auto copy = record<khaoz_gpu_texture_copy_desc>();
+        copy.width = 1;
+        copy.height = 2;
+        ok(khaoz_gpu_commands_begin(device.owner, list, nullptr));
+        list_for(device.owner, list)->work->commands->encodeWait(gate.event.get(), 1);
+        ok(khaoz_gpu_commands_copy_texture(device.owner, list, source, staging, &copy, nullptr));
+        ok(khaoz_gpu_commands_end(device.owner, list, nullptr));
+        ok(khaoz_gpu_submit(device.owner, list, nullptr, 0, nullptr));
+
+        auto upload = first_texel();
+        upload.x = 1;
+        upload.height = 2;
+        constexpr std::array payload{pixel, 0xe529ab72u};
+        CHECK(khaoz_gpu_texture_update(device.owner, staging, &upload, payload.data(), sizeof(payload), nullptr) ==
+              KHAOZ_OK);
+        upload.x = 0;
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_texture_update(device.owner, staging, &upload, payload.data(), sizeof(payload), &refusal) ==
+              KHAOZ_ERROR_FAULTED);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_TEXTURE_BUSY));
+        CHECK(refusal.subject == staging);
+        gate.release();
+
+        khaoz_gpu_texture_mapping mapped{};
+        ok(khaoz_gpu_texture_try_map(device.owner, staging, 0, read_mode, &mapped, nullptr));
+        REQUIRE(mapped.data != nullptr);
+        const auto* bytes = static_cast<const std::byte*>(mapped.data);
+        CHECK(first_word(bytes + sizeof(pixel)) == payload[0]);
+        CHECK(first_word(bytes + mapped.row_pitch + sizeof(pixel)) == payload[1]);
+        ok(khaoz_gpu_texture_unmap(device.owner, staging, nullptr));
+    }
+
+    TEST_CASE("MetalSetupRetainsRevokedNativeTextureUntilRetirement") {
+        const metal_fixture device;
+        const auto target = image(device, sampled_usage);
+        const auto adapter = device_for(device.owner);
+        const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+        shared_event_gate gate(adapter->adapter());
+        const auto list = device.list();
+        ok(khaoz_gpu_commands_begin(device.owner, list, nullptr));
+        list_for(device.owner, list)->work->commands->encodeWait(gate.event.get(), 1);
+        ok(khaoz_gpu_commands_end(device.owner, list, nullptr));
+        ok(khaoz_gpu_submit(device.owner, list, nullptr, 0, nullptr));
+
+        const auto region = first_texel();
+        auto image_handle = texture_for(device.owner, target);
+        weak_texture native(*image_handle->image.get());
+        const std::weak_ptr<texture> explicit_owner = image_handle;
+        image_handle.reset();
+        ok(khaoz_gpu_texture_update(device.owner, target, &region, &pixel, sizeof(pixel), nullptr));
+        auto setup_commands = texture_setup_test_access::pending_commands(*adapter);
+        REQUIRE(setup_commands.get() != nullptr);
+        ok(khaoz_gpu_resource_destroy(device.owner, target, nullptr));
+        CHECK(native.live());
+        CHECK_FALSE(explicit_owner.expired());
+        uint32_t completed{1};
+        ok(khaoz_gpu_device_wait(device.owner, 0, &completed, nullptr));
+        CHECK(completed == 0);
+        CHECK(native.live());
+        CHECK_FALSE(explicit_owner.expired());
+
+        gate.release();
+        setup_commands->waitUntilCompleted();
+        setup_commands.reset();
+        device.wait();
+        CHECK(explicit_owner.expired());
+        CHECK_FALSE(native.live());
     }
 
     TEST_CASE("MetalAbandonsPendingTextureSetupOnDeviceDisposal") {

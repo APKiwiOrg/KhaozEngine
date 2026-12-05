@@ -112,16 +112,15 @@ std::shared_ptr<device> try_device_for(khaoz_gpu_handle owner) {
         gpu::registry().try_get<gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE));
 }
 
-std::unique_ptr<recording> device::open_recording(khaoz_gpu_handle list) {
+std::unique_ptr<recording> device::open_recording(khaoz_gpu_handle list, bool retains_resources) {
     route().require_live();
-    return std::make_unique<recording>(*queue_.get(), slots_, list);
+    return std::make_unique<recording>(*queue_.get(), slots_, list, retains_resources);
 }
 
 void device::close(khaoz_gpu_handle owner) {
     if (!activity_.close())
         return;
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-    setup_.work.reset();
     for (const auto& item : pending_) {
         if (!wait_budget(infinite_wait).wait(*item->completion, route()))
             break;
@@ -134,6 +133,8 @@ void device::close(khaoz_gpu_handle owner) {
             throw;
         }
     }();
+    setup_.work.reset();
+    setup_bytes_ = 0;
     completion_->stop();
     children.clear();
     patches_.clear();

@@ -207,7 +207,9 @@ if(BUILD_TESTING)
             MetalCombinedDepthTransferRefusalIdentifiesThePrivatePlane
             MetalCombinedDepthStagingExposesFivePackedBytesPerTexel MetalStagingTextureWritesAreVisibleWithPackedPitches
             MetalStagingTextureExcludesMapsCopiesAndSubmission MetalFencedTextureMapsDeclineAnOccupiedGateAndResetTarget
-            MetalTextureWriteMapDoesNotWaitForUnrelatedGpuWork MetalAbandonsPendingTextureSetupOnDeviceDisposal MetalPendingTextureUploadSurvivesLateResourceRelease)
+            MetalTextureWriteMapDoesNotWaitForUnrelatedGpuWork MetalSetupDrainDoesNotWaitForTheStateGateDuringPublication
+            MetalHeldTextureCopyProtectsOnlyItsStagingRows MetalSetupRetainsRevokedNativeTextureUntilRetirement
+            MetalAbandonsPendingTextureSetupOnDeviceDisposal MetalPendingTextureUploadSurvivesLateResourceRelease)
             khaoz_add_doctest("gpu.Metal.${case}" 1
                 --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")
         endforeach()

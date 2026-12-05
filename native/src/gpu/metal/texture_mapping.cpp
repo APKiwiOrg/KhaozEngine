@@ -12,13 +12,19 @@ constexpr auto read_write_mode = abi_u32(KHAOZ_GPU_MAP_READ_WRITE);
 
 class staging_write_lease {
   public:
-    explicit staging_write_lease(buffer& backing) : backing_(backing) { backing_.copying.store(true); }
-    ~staging_write_lease() { backing_.copying.store(false); }
+    staging_write_lease(std::mutex& state, const buffer_use& use) : state_(state), use_(use) {
+        use_.target->texture_writes.push_back(&use_.window);
+    }
+    ~staging_write_lease() {
+        const std::lock_guard lock(state_);
+        std::erase(use_.target->texture_writes, &use_.window);
+    }
     staging_write_lease(const staging_write_lease&) = delete;
     staging_write_lease& operator=(const staging_write_lease&) = delete;
 
   private:
-    buffer& backing_;
+    std::mutex& state_;
+    const buffer_use& use_;
 };
 
 void clear_map(buffer& backing, khaoz_gpu_handle id) {
@@ -37,7 +43,7 @@ khaoz_gpu_texture_mapping map_texture(device& adapter, staging_target target, ui
         const std::lock_guard lock(adapter.state());
         const auto metadata = registry().inspect(target.owner, use.id, KHAOZ_GPU_KIND_TEXTURE);
         require_map_closed(metadata.map_mode(), {use.id, mode});
-        if (backing.copying.load())
+        if (!backing.texture_writes.empty())
             require_map_closed(write_mode, {use.id, mode});
 
         const auto through = adapter.completed_value();
@@ -80,8 +86,7 @@ void write_staging_texture(device& adapter, staging_target target, const khaoz_g
     const auto layout = target.image.layout({region.mip_level, region.array_layer});
     const auto offset =
         layout.offset + region.y * layout.row_pitch + uint64_t{region.x} * target.image.staging_texel_bytes();
-    const buffer_use use{
-        target.id, target.image.readback, {offset, (region.height - 1) * layout.row_pitch + row_bytes}};
+    const buffer_use use{target.id, target.image.readback, {offset, row_bytes, layout.row_pitch, region.height}};
     const auto reserve = [&] {
         const std::lock_guard lock(adapter.state());
         registry().inspect(target.owner, target.id, KHAOZ_GPU_KIND_TEXTURE);
@@ -96,7 +101,7 @@ void write_staging_texture(device& adapter, staging_target target, const khaoz_g
             details.limit = busy->value;
             throw refusal_error{KHAOZ_ERROR_FAULTED, details, "The Metal GPU is using the staging texture"};
         }
-        return staging_write_lease(*use.target);
+        return staging_write_lease(adapter.state(), use);
     };
     const auto reserved = reserve();
     const auto* source = static_cast<const std::byte*>(data);

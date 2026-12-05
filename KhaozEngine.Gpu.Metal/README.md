@@ -29,12 +29,18 @@ closes the active encoder and uses a standalone pass. A pending clear stays defe
 blit, framebuffer change or recording end. Preserving resolve stores the original samples for later draws.
 The device-owned point and linear samplers wrap on all axes.
 
-Private textures can be 2D images, arrays, cubes or cube arrays. Whole copies visit every mip and slice,
-and subresource copies use the selected mip and layer on each side. Shared staging keeps packed rows and
+Private textures can be 2D images, arrays, cubes or cube arrays. Whole copies visit every mip and physical
+slice. A cube contributes six consecutive slices, and a cube readback can use a matching staging array.
+Private-to-Private copies require matching native pixel formats. Shared staging keeps packed rows and
 mip offsets, including five bytes per texel for D32FloatS8UInt. Private texture uploads join the setup batch
 that commits before the consuming recording or an ordinary drain. A direct staging upload is visible to
 the next map without a GPU submission. A fenced read reserves the texture after its fence and the
 texture's outstanding uses complete. An ordinary write map waits for that staging texture's own last use.
+Mixed Private and Shared copies protect each accessed staging row. A direct upload can write disjoint
+bytes in the same staging subresource.
+
+Headless `Present` checks disposal, `ResizeSwapchain` is a no-op, and `SyncToVerticalBlank` stores the
+requested value. Windowed drawable handling uses the managed provider.
 
 Raw GLSL, compute, timestamps and pipeline diagnostics have typed refusals. Combined depth and
 stencil transfers between a Private image and a staging buffer require a separate plane path.

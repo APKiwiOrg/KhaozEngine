@@ -39,30 +39,19 @@ internal sealed unsafe partial class CppMetalCommands
         ulong list = RequireRecording(command, device);
         if (region != null)
         {
-            RequireSubresource(sourceTexture, region->source_mip, region->source_layer, "source");
-            RequireSubresource(destinationTexture, region->target_mip, region->target_layer, "destination");
+            MetalTextureCopyPolicy.RequireSubresource(sourceTexture, sourceTexture.Slices, region->source_mip,
+                region->source_layer, "source");
+            MetalTextureCopyPolicy.RequireSubresource(destinationTexture, destinationTexture.Slices, region->target_mip,
+                region->target_layer, "destination");
         }
 
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_commands_copy_texture(device, list, source, destination, region, &refusal);
         switch ((khaoz_gpu_reason)refusal.reason)
         {
-            case KHAOZ_GPU_REASON_RANGE when region == null && refusal.subject == destination
-                && refusal.expected_owner == source:
-                throw new GpuTextureTransferArgumentException(GpuTextureTransferRefusal.TextureShapeMismatch,
-                    NativeGpuApi.Message(command), nameof(destination))
-                {
-                    SourceWidth = src.Width,
-                    SourceHeight = src.Height,
-                    SourceFormat = src.Format,
-                    SourceMipLevels = src.MipLevels,
-                    SourceArrayLayers = sourceTexture.ArrayLayers,
-                    DestinationWidth = dst.Width,
-                    DestinationHeight = dst.Height,
-                    DestinationFormat = dst.Format,
-                    DestinationMipLevels = dst.MipLevels,
-                    DestinationArrayLayers = destinationTexture.ArrayLayers,
-                };
+            case KHAOZ_GPU_REASON_RANGE when refusal.subject == destination && refusal.expected_owner == source:
+                throw MetalTextureCopyPolicy.ShapeMismatch(sourceTexture, sourceTexture.Slices, destinationTexture,
+                    destinationTexture.Slices);
             case KHAOZ_GPU_REASON_ALIGNMENT:
                 bool target = refusal.subject == destination;
                 MetalCopyAlignment.RequireAlignedOffset(refusal.binding, target ? "destination" : "source",
@@ -80,25 +69,6 @@ internal sealed unsafe partial class CppMetalCommands
                 };
         }
         Check(status, in refusal, command, refusal.subject == destination ? nameof(dst) : nameof(src), "texture");
-    }
-
-    static void RequireSubresource(CppMetalTexture texture, uint mipLevel, uint arrayLayer, string side)
-    {
-        if (mipLevel >= texture.MipLevels)
-            throw SubresourceOutOfRange(nameof(mipLevel), mipLevel);
-        if (arrayLayer >= texture.Slices)
-            throw SubresourceOutOfRange(nameof(arrayLayer), arrayLayer);
-
-        GpuTextureTransferRangeException SubresourceOutOfRange(string parameter, uint value)
-            => new(GpuTextureTransferRefusal.SubresourceOutOfRange, parameter, value,
-                "The selected Metal copy subresource is outside its texture.")
-            {
-                Side = side,
-                MipLevel = mipLevel,
-                ArrayLayer = arrayLayer,
-                MipLevels = texture.MipLevels,
-                ArrayLayers = texture.Slices,
-            };
     }
 
     public void ResolveTexture(IGpuTexture src, IGpuTexture dst) => ResolveTexture(src, dst, preserveSource: false);

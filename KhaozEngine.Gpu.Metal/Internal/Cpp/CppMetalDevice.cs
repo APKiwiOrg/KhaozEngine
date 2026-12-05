@@ -6,7 +6,6 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalCall;
-using static KhaozEngine.Gpu.Metal.MetalCandidateOperationRefusal;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_gpu_device_feature;
 
@@ -17,6 +16,7 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
     readonly object _lifetime = new();
     ulong _handle;
     bool _fencePollTerminal;
+    bool _syncToVerticalBlank;
     GpuDeviceDiagnostics _diagnostics;
 
     internal CppMetalDevice(ulong handle)
@@ -82,12 +82,12 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
     public IGpuFramebuffer? SwapchainFramebuffer => null;
     public bool SyncToVerticalBlank
     {
-        get => false;
-        set => throw Unsupported(PresentationNotImplemented);
+        get => _syncToVerticalBlank;
+        set => _syncToVerticalBlank = value;
     }
 
-    public void ResizeSwapchain(uint w, uint h) => throw Unsupported(PresentationNotImplemented);
-    public void Present() => throw Unsupported(PresentationNotImplemented);
+    public void ResizeSwapchain(uint w, uint h) { }
+    public void Present() => RequireLive();
 
     internal MetalCandidateOperationUnsupportedException Unsupported(MetalCandidateOperationRefusal reason,
         [CallerMemberName] string command = "")

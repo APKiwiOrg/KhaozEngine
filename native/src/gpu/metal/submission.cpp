@@ -4,26 +4,20 @@
 
 namespace khaoz::metal {
 
-device::submission_turn::submission_turn(device& owner, bool bounded) : owner_(owner) {
-    std::unique_lock lock(owner_.state_, std::defer_lock);
-    if (bounded) {
-        if (!lock.try_lock() || owner_.submitting_)
-            return;
-    } else {
-        lock.lock();
-        owner_.submit_available_.wait(lock, [&] { return !owner_.submitting_; });
-    }
-    entered_ = owner_.submitting_ = true;
-}
+device::submission_turn::submission_turn(device& owner, bool bounded)
+    : owner_(owner),
+      entered_(dispatch_semaphore_wait(owner.submit_gate_, bounded ? DISPATCH_TIME_NOW : DISPATCH_TIME_FOREVER) == 0) {}
 
 device::submission_turn::~submission_turn() {
-    if (!entered_)
-        return;
-    {
-        std::lock_guard lock(owner_.state_);
-        owner_.submitting_ = false;
-    }
-    owner_.submit_available_.notify_all();
+    if (entered_)
+        dispatch_semaphore_signal(owner_.submit_gate_);
+}
+
+std::shared_ptr<submission> device::next_submission() const {
+    const auto value = submitted_.load();
+    if (value == std::numeric_limits<uint64_t>::max())
+        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The Metal submission sequence is exhausted");
+    return std::make_shared<submission>(value + 1);
 }
 
 uint64_t device::completed_value() noexcept {
@@ -62,10 +56,7 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
         work = std::move(list.work);
         return;
     }
-    if (submitted_ == std::numeric_limits<uint64_t>::max())
-        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The Metal submission sequence is exhausted");
-
-    auto item = std::make_shared<submission>(submitted_ + 1);
+    auto item = next_submission();
     {
         std::lock_guard lock(state_);
         for (std::size_t i = 0; i < fences.size(); ++i) {
@@ -87,9 +78,7 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
             segment_owner_[work->segment] = item->value;
     }
 
-    const auto cancel_on_loss = [&] {
-        if (!route().lost())
-            return false;
+    if (!schedule(*work, item)) {
         {
             const std::lock_guard lock(state_);
             pending_.pop_back();
@@ -97,27 +86,9 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
                 segment_owner_[work->segment] = 0;
         }
         publication_changed_.notify_all();
-        return true;
-    };
-    if (cancel_on_loss())
         return;
-    const auto route = completion_;
-    const auto signal = item->completion;
-    const auto slot = work->slot;
-    work->commands->addCompletedHandler(^(MTL::CommandBuffer* finished) {
-      if (route->enabled() && finished->status() == MTL::CommandBufferStatusError) {
-          const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-          const auto* error = finished->error();
-          route->publish(error == nullptr ? -1 : static_cast<int32_t>(error->code()));
-      }
-      slot->release();
-      signal->signal();
-    });
-    if (cancel_on_loss())
-        return;
-    work->commands->commit();
+    }
 
-    test_checkpoints_.before_publication.pause();
     {
         std::lock_guard lock(state_);
         item->published = true;
@@ -129,32 +100,54 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
     test_checkpoints_.after_publication.pause();
 }
 
+bool device::schedule(recording& work, const std::shared_ptr<submission>& item) {
+    if (route().lost())
+        return false;
+    const auto completion = completion_;
+    const auto signal = item->completion;
+    const auto setup_keepalive = item->uploads.empty() ? std::shared_ptr<submission>{} : item;
+    const auto slot = work.slot;
+    work.commands->addCompletedHandler(^(MTL::CommandBuffer* finished) {
+      if (completion->enabled() && finished->status() == MTL::CommandBufferStatusError) {
+          const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+          const auto* error = finished->error();
+          completion->publish(error == nullptr ? -1 : static_cast<int32_t>(error->code()));
+      }
+      slot->release();
+      // A lost device can drop pending receipts before an unretained setup buffer completes.
+      static_cast<void>(setup_keepalive);
+      signal->signal();
+    });
+    if (route().lost())
+        return false;
+    work.commands->commit();
+    test_checkpoints_.before_publication.pause();
+    return true;
+}
+
 bool device::drain(const wait_budget& budget) {
     std::vector<std::shared_ptr<submission>> prefix;
-    while (true) {
+    {
+        const submission_turn turn(*this, budget.bounded());
+        if (!turn)
+            return false;
         std::unique_lock lock(state_, std::defer_lock);
         if (budget.bounded()) {
-            if (!lock.try_lock() || submitting_)
+            if (!lock.try_lock())
                 return false;
         } else {
             lock.lock();
-            submit_available_.wait(lock, [&] { return !submitting_; });
         }
 
-        if (setup_pending_.load()) {
-            lock.unlock();
-            const submission_turn turn(*this, budget.bounded());
-            if (!turn)
-                return false;
-            flush_setup_under_turn();
-            continue;
-        }
         route().require_live();
         const auto through = completed_value();
+        prefix.reserve(pending_.size() + (setup_.work ? 1u : 0u));
+        auto setup = reserve_setup();
         for (const auto& item : pending_)
             if (item->value > through)
                 prefix.push_back(item);
-        break;
+        lock.unlock();
+        commit_setup(std::move(setup));
     }
     for (const auto& item : prefix) {
         if (!budget.wait(*item->completion, route())) {

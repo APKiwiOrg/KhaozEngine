@@ -241,14 +241,17 @@ Color and depth targets open lazily. Clear-only passes flush before rebinding, b
 the list. The render route draws vertices and both index widths, with stream offsets and instancing.
 Private images support array and cube slices, mips, sampling and color and depth attachments. A standalone
 multisample color resolve optionally stores the source samples. Whole and subresource copies use the
-named mips and slices and the tightly packed software pitches of Shared staging buffers. Combined depth
-and stencil uses packed staging layouts. A transfer between those staging layouts and a Private image
+named mips and slices and the tightly packed software pitches of Shared staging buffers. A cube contributes
+six physical face slices, and whole copies match and traverse all physical slices. Private image copies
+check the native pixel format pair before encoding. Combined depth and stencil uses packed staging layouts. A transfer between those staging layouts and a Private image
 requires separate native planes.
 
 Private image uploads accumulate in the device setup batch. A submission commits setup in front of
-its own work, and a drain includes setup in the completion prefix. Healthy teardown abandons setup
-that never committed and waits for the submitted prefix. Direct staging uploads write Shared memory.
-Ordinary maps reserve the staging allocation before waiting. Fenced maps use the supplied completion
+its own work. A drain reserves one submitted prefix and its pending setup, then waits on that prefix within
+the supplied budget. A setup receipt retains its image and upload buffer through completion. Healthy
+teardown waits for the submitted prefix and abandons setup after revoking the device's handles.
+Direct staging uploads write Shared memory. A mixed image and staging copy tracks only the accessed rows,
+so an update in the row gaps can proceed. Ordinary maps reserve the staging allocation before waiting. Fenced maps use the supplied completion
 target and staging use history, and return a null pointer while either is pending. Compute, timestamps and
 pipeline diagnostics return typed refusals.
 The other RIDs report Metal unavailable. Legacy device creation selects Vulkan, and device-scoped

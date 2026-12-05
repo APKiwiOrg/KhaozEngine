@@ -41,6 +41,18 @@ class AttributionTests(unittest.TestCase):
         self.assertEqual("case", failures[0]["case_id"])
         self.assertEqual("unattributed", candidate_failures([row], "control")[0]["owner"])
 
+    def test_headless_presentation_and_window_admission_have_distinct_owners(self):
+        for command, reason, owner in (
+                ("Present", "PresentationNotImplemented", "T6 S4"),
+                ("ResizeSwapchain", "PresentationNotImplemented", "T6 S4"),
+                ("SyncToVerticalBlank", "PresentationNotImplemented", "T6 S4"),
+                ("CreateForWindow", "CandidateHeadlessOnly", "T8")):
+            with self.subTest(command=command):
+                boundary = json.dumps([{"reason": reason, "call": command}])
+                row = {"assembly": "KhaozEngine.Render.Tests", "method": "N.M", "test": "N.M",
+                       "execution": "execution", "case_id": "case", "outcome": "Failed", "boundary": [boundary]}
+                self.assertEqual(owner, candidate_failures([row], "candidate")[0]["owner"])
+
 
 class ReceiptTests(unittest.TestCase):
     assembly = "KhaozEngine.Render.Tests"
@@ -252,7 +264,7 @@ class ReceiptTests(unittest.TestCase):
         method = "MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand"
         cases = [(method, f'(command: "{command}", reason: {reason})') for command, reason in (
             ("CreateTexture", "ComputeNotImplemented"), ("CreateShadersFromSpirv", "GraphicsShaderNotImplemented"),
-            ("CreateComputeShaderFromSpirv", "ComputeNotImplemented"), ("ResizeSwapchain", "PresentationNotImplemented"))]
+            ("CreateComputeShaderFromSpirv", "ComputeNotImplemented"))]
         self.assertEqual([], self.replay("focused", cases)["problems"])
         without_storage = [case for case in cases if '"CreateTexture"' not in case[1]]
         missing = self.replay("focused", without_storage)

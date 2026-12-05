@@ -74,9 +74,10 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// <inheritdoc/>
         public GpuPixelFormat Format { get; }
 
-        /// <summary>The array layer count. Not on the seam's interface and needed by every subresource
-        /// calculation, so it is carried rather than re-derived.</summary>
+        /// <summary>The logical array length used to create the texture.</summary>
         internal uint ArrayLayers { get; }
+
+        internal uint SliceCount => (Usage & GpuTextureUsage.Cubemap) != 0 ? checked(ArrayLayers * 6) : ArrayLayers;
 
         /// <summary>The usage the texture was created with.</summary>
         internal GpuTextureUsage Usage { get; }
@@ -112,7 +113,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
 
         /// <summary>The shape <see cref="MetalStagingLayout"/> computes against. Meaningful on a staging texture
         /// only, and correct on any texture, because the arithmetic is a function of the description.</summary>
-        internal MetalStagingShape Shape => new(Width, Height, MipLevels, ArrayLayers, Format);
+        internal MetalStagingShape Shape => new(Width, Height, MipLevels, SliceCount, Format);
 
         /// <summary>Create one: a Private <c>MTLTexture</c>, or a Shared <c>MTLBuffer</c> for a staging
         /// texture.</summary>

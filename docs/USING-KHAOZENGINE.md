@@ -22154,7 +22154,9 @@ For a preserving resolve, pass `preserveSource: true` when subsequent draws need
 contents. The headless C++ Metal candidate uses the same standalone color resolve. Its staging texture
 maps expose packed mip-zero rows. Call `IGpuFencedReadback.MapForRead` with a completion fence covering
 the staging copy, then call `Unmap` when CPU access ends. Device-level Private image uploads are ordered
-with the next submission or idle drain.
+with the next submission or idle drain. For a Metal cube or cube array, copy layer indices address
+individual faces. A whole readback into staging uses a 2D array with six layers per cube. Metal
+checks the native formats of two Private images before encoding a copy.
 
 **A resource-set bind RECORDS and the next draw emits it**, which is worth knowing only because of what it
 means for a per-draw dynamic offset. Re-binding the same set with the same offset costs nothing at all, so a

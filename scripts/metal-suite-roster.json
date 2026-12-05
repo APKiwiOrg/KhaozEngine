@@ -19,6 +19,7 @@
     "KhaozEngine.Tests.Gpu.MetalConditionalTextureOrderGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalFoliagePipelineGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.",
+    "KhaozEngine.Tests.Gpu.MetalAttachmentParityGpuTests.",
     "KhaozEngine.Tests.Gpu.PreservingResolveGoldenTests.",
     "KhaozEngine.Tests.Gpu.StagingTextureAdmissionGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalResourceGpuTests.",
@@ -51,6 +52,18 @@
     ]
   },
   "positive": [
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalAttachmentParityGpuTests.HeadlessPresentationKeepsVsyncWithoutCreatingADrawable"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalAttachmentParityGpuTests.RegionalCopyRejectsAnIncompatibleNativePixelFormatBeforeBlitting"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalAttachmentParityGpuTests.WholeCubeCopyMovesAllFacesAndChecksThePhysicalSliceRange"
+    ],
     [
       "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.GeneratingAMipChainFillsLevelOneAndTheSubresourceCopyReadsIt"
@@ -195,6 +208,18 @@
       ]
     ],
     "render-2": [
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalAttachmentParityGpuTests.HeadlessPresentationKeepsVsyncWithoutCreatingADrawable"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalAttachmentParityGpuTests.RegionalCopyRejectsAnIncompatibleNativePixelFormatBeforeBlitting"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.MetalAttachmentParityGpuTests.WholeCubeCopyMovesAllFacesAndChecksThePhysicalSliceRange"
+      ],
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.MetalTransferGpuTests.GeneratingAMipChainFillsLevelOneAndTheSubresourceCopyReadsIt"
@@ -439,6 +464,18 @@
     },
     {
       "reason": [
+        "PresentationNotImplemented"
+      ],
+      "operation": [
+        "Present",
+        "ResizeSwapchain",
+        "SyncToVerticalBlank"
+      ],
+      "family": "headless-presentation",
+      "owner": "T6 S4"
+    },
+    {
+      "reason": [
         "PresentationNotImplemented",
         "CandidateHeadlessOnly"
       ],
@@ -580,6 +617,10 @@
     ]
   },
   "required_theory_rows": {
+    "KhaozEngine.Tests.Gpu.MetalAttachmentParityGpuTests.WholeCubeCopyMovesAllFacesAndChecksThePhysicalSliceRange": [
+      "(cubes: 1)",
+      "(cubes: 2)"
+    ],
     "KhaozEngine.Tests.Gpu.TemporalFollowLinesGpuTests.A_still_line_keeps_its_energy_beside_a_box_the_orthographic_camera_follows": [
       "(detail: Display)",
       "(detail: Fine)"
@@ -587,8 +628,7 @@
     "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand": [
       "(command: \"CreateTexture\", reason: ComputeNotImplemented)",
       "(command: \"CreateShadersFromSpirv\", reason: GraphicsShaderNotImplemented)",
-      "(command: \"CreateComputeShaderFromSpirv\", reason: ComputeNotImplemented)",
-      "(command: \"ResizeSwapchain\", reason: PresentationNotImplemented)"
+      "(command: \"CreateComputeShaderFromSpirv\", reason: ComputeNotImplemented)"
     ],
     "KhaozEngine.Tests.Gpu.MetalShaderGpuTests.BundledGraphicsRefusalNamesTheStageAndEntry": [
       "(expected: MetalLibraryRejected)",

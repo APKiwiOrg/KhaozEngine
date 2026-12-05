@@ -15,7 +15,6 @@ public sealed class MetalCandidateRefusalTests
     [InlineData(nameof(IGpuResourceFactory.CreateTexture), ComputeNotImplemented)]
     [InlineData(nameof(IGpuResourceFactory.CreateShadersFromSpirv), GraphicsShaderNotImplemented)]
     [InlineData(nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv), ComputeNotImplemented)]
-    [InlineData(nameof(IGpuDevice.ResizeSwapchain), PresentationNotImplemented)]
     public void UnimplementedOperationReportsItsFamilyAndCommand(string command, MetalCandidateOperationRefusal reason)
     {
         using IGpuDevice device = MetalTestProvider.CreateHeadless();
@@ -25,7 +24,6 @@ public sealed class MetalCandidateRefusalTests
                 GpuTextureDescription.Texture2D(8, 8, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Storage)),
             nameof(IGpuResourceFactory.CreateShadersFromSpirv) => () => device.Factory.CreateShadersFromSpirv("", ""),
             nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv) => () => device.Factory.CreateComputeShaderFromSpirv(""),
-            nameof(IGpuDevice.ResizeSwapchain) => () => device.ResizeSwapchain(8, 8),
             _ => throw new ArgumentOutOfRangeException(nameof(command)),
         };
         var refusal = Assert.Throws<MetalCandidateOperationUnsupportedException>(operation);

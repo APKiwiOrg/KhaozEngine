@@ -636,29 +636,21 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 : SlotWork.Full;
         }
 
-        // THE KIND CHECK AT THE BIND, which is pin 4's question asked one layer down. Row 11 compares a
-        // pipeline's whole declared layout array against the table's reflected one at creation, and that is the
-        // right place for it. This is the same disagreement seen through ONE binding, and it costs one enum
-        // compare: the space decides which of Metal's three argument tables the resource is written into, so a
-        // disagreement puts a texture where a buffer was expected and nothing downstream reports it.
-        static void RequireSpaceAgrees(in MetalIndexTableEntry entry, in MetalBoundResource bound, int slot,
+        internal static void RequireSpaceAgrees(in MetalIndexTableEntry entry, in MetalBoundResource bound, int slot,
             int binding, MetalShaderStage stage)
         {
             if (entry.Space == bound.Space) return;
 
             throw new MetalBindRecordsStateException(MetalBindRecordsRefusal.IndexSpaceMismatch,
-                "A native Metal bind at set " + slot.ToString(CultureInfo.InvariantCulture) + " binding "
-                + binding.ToString(CultureInfo.InvariantCulture) + " holds a resource resolved into the "
-                + bound.Space.Word() + " argument table, and the " + stage.ToString().ToLowerInvariant()
-                + " stage's binding table puts that element at [[" + entry.Space.Word() + "("
-                + entry.Index.ToString(CultureInfo.InvariantCulture) + ")]]. The set was built against a "
-                + "resource layout that disagrees with the shader's own reflection, which is what the pipeline's "
-                + "layout shape check refuses at creation. Binding it anyway would put a resource of one kind "
-                + "where another was expected, with nothing downstream to report it.")
+                $"Metal set {slot}, binding {binding}, uses the {bound.Space.Word()} namespace. "
+                + $"The {stage} shader expects {entry.Space.Word()} at argument {entry.Index}.")
             {
+                Backend = GpuBackendKind.MetalNative,
+                Command = stage == MetalShaderStage.Compute ? nameof(IGpuCommandList.Dispatch) : null,
+                Slot = (uint)slot,
                 Set = (uint)slot,
                 Binding = binding,
-                Stage = stage == MetalShaderStage.Vertex ? GpuShaderStages.Vertex : stage == MetalShaderStage.Fragment ? GpuShaderStages.Fragment : GpuShaderStages.Compute,
+                Stage = stage.ToGpu(),
                 ExpectedSpace = entry.Space.Word(),
                 ActualSpace = bound.Space.Word(),
                 ArgumentIndex = entry.Index,

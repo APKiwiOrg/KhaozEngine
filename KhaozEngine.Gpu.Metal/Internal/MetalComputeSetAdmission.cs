@@ -7,10 +7,12 @@ internal sealed class MetalComputeSetAdmission
 {
     readonly MetalResourceLayout[] _layouts;
     readonly uint[] _activeSlots;
+    readonly MetalShaderIndexTable _table;
 
     internal MetalComputeSetAdmission(MetalResourceLayout[] layouts, MetalShaderIndexTable table)
     {
         _layouts = layouts;
+        _table = table;
         var slots = new List<uint>();
         for (int set = 0; set < layouts.Length; set++)
         {
@@ -32,7 +34,19 @@ internal sealed class MetalComputeSetAdmission
             if (!bound.IsBound)
                 throw Refuse(GpuRecordingStateRefusal.ResourceSetNotBound, slot, "A required Metal compute set is unbound.");
             if (!Matches(_layouts[slot].Elements, bound.Layout.Span))
+            {
+                RequireSpacesAgree((int)slot, bound.Resources);
                 throw Refuse(GpuRecordingStateRefusal.ResourceSetIncompatible, slot, "The bound Metal compute set has a different layout.");
+            }
+        }
+    }
+
+    void RequireSpacesAgree(int slot, ReadOnlySpan<MetalBoundResource> resources)
+    {
+        for (int binding = 0; binding < resources.Length; binding++)
+        {
+            if (_table.TryGetIndex(slot, binding, MetalShaderStage.Compute, out MetalIndexTableEntry entry))
+                MetalBindRecords.RequireSpaceAgrees(entry, resources[binding], slot, binding, MetalShaderStage.Compute);
         }
     }
 

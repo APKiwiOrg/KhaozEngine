@@ -52,32 +52,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         internal MetalUniformRing? Ring => Resource.BindRing;
     }
 
-    /// <summary>
-    /// EVERYTHING A BIND NEEDS FROM A SET, AS PLAIN DATA, which is what a per-slot record in
-    /// <see cref="MetalBindRecords"/> holds instead of the set itself.
-    ///
-    /// <para><b>IDENTITY IS THE BINDINGS ARRAY, BY REFERENCE.</b> One <see cref="MetalResourceSet"/> builds
-    /// exactly one array at creation and never replaces it, so comparing arrays compares sets, exactly as the
-    /// Vulkan sibling compares <c>VkDescriptorSet</c> handles for the same reason. That is also what makes the
-    /// offsets-only arm safe: a slot whose recorded array IS the one already written into this encoder's
-    /// argument table needs its offsets moved and nothing else.</para>
-    ///
-    /// <para><b>IT IS A PROJECTION RATHER THAN THE OBJECT SO THE FLUSH IS DEVICE-FREE TESTABLE.</b> A
-    /// <see cref="MetalResourceSet"/> can only be built by resolving real <see cref="MetalBuffer"/>,
-    /// <see cref="MetalTexture"/> and <see cref="MetalSampler"/> wrappers, which need an <c>MTLDevice</c>. A
-    /// record holding this instead is driven by an ordinary <c>[Fact]</c> over
-    /// <see cref="MetalBoundResource"/>s built on any <see cref="IMetalBindable"/>, which is where the whole
-    /// schedule, the run cutting and the offset composition are actually checked.</para>
-    ///
-    /// <para><b>THE ARRAY IS HELD AND NEVER COPIED</b>, so a bind allocates nothing. Neither side mutates it: the
-    /// set writes it once at creation and a bind reads it.</para>
-    /// </summary>
-    /// <param name="Bindings">Every binding in DECLARATION order, which is binding order. Null means the slot
-    /// holds no set, which is the state clause 6's skip is about.</param>
-    /// <param name="HasDynamicElement">Whether any binding applies the caller's per-draw offset, computed once at
-    /// creation. What a non-zero dynamic offset is refused against: with no element to attach to, the offset
-    /// would be silently dropped and the draw would read the buffer's first slot.</param>
-    /// <param name="Layout">The immutable layout elements used to admit compute bindings.</param>
+    /// <summary>The resolved bindings and immutable layout elements retained by a recorded set.</summary>
     internal readonly record struct MetalBoundSet(MetalBoundResource[]? Bindings, bool HasDynamicElement,
         ReadOnlyMemory<GpuResourceLayoutElement> Layout = default)
     {
@@ -294,32 +269,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
             };
         }
 
-        /// <summary>
-        /// A TEXTURE HAS TO HAVE BEEN CREATED FOR THE DIRECTION THE ELEMENT DECLARES, which is the Vulkan
-        /// sibling's refusal in this backend's own terms. <c>VulkanResourceSet.ResolveImage</c> refuses a texture
-        /// with no view for the descriptor it is landing on, and every view there is created from the declared
-        /// usage bits at RESOURCE creation. Metal creates no views at all (M-M10), so what stands in for the
-        /// missing view is the <c>MTLTextureUsage</c> the texture was created with, which
-        /// <see cref="MetalFormats.ToTextureUsage"/> derives from the same seam bits: no
-        /// <see cref="GpuTextureUsage.Sampled"/> grants shader read access, and
-        /// <see cref="GpuTextureUsage.Storage"/> grants shader read and write access. Binding a texture into a table
-        /// without the bit it is read or written through is a validation abort under the debug layer M-T7 arms on
-        /// every run, and undefined behaviour without it.
-        /// <para>
-        /// THE MATRIX IS THE SIBLING'S, INCLUDING THE ONE ARM THAT LOOKS ODD HERE.
-        /// <see cref="GpuTextureUsage.GenerateMipmaps"/> admits a read-only binding, because Vulkan creates the
-        /// sampled view for it. On Metal it maps to no usage bit at all, so such a texture is created
-        /// <c>MTLTextureUsage.Unknown</c>, which Metal reads as "any usage" rather than "none": the binding is
-        /// legal for the same reason by a different mechanism, and diverging from the sibling here would refuse
-        /// something that works.
-        /// </para>
-        /// <para>
-        /// STATIC AND OVER THE SEAM'S OWN ENUMS, like <see cref="RequireWindowInBuffer"/>, so both directions run
-        /// under an ordinary <c>[Fact]</c> on a machine with no Metal at all.
-        /// </para>
-        /// </summary>
-        /// <exception cref="ArgumentException">The texture cannot be read, or cannot be written, the way the
-        /// element declares.</exception>
+        /// <summary>Requires sampled or mip-generation usage for a read-only bind and storage usage for a read-write bind.</summary>
         internal static void RequireTextureUsage(GpuResourceKind kind, GpuTextureUsage usage, string where,
             string? elementName = null, int? binding = null)
         {

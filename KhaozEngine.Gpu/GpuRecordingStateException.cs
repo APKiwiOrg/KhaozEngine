@@ -3,7 +3,7 @@ using System;
 namespace KhaozEngine.Gpu;
 
 /// <summary>A structured GpuRecordingState refusal. Existing InvalidOperationException catches remain valid.</summary>
-public sealed class GpuRecordingStateException : InvalidOperationException
+public class GpuRecordingStateException : InvalidOperationException
 {
     /// <summary>Construct a refusal with its required reason and original diagnostic data.</summary>
     public GpuRecordingStateException(GpuRecordingStateRefusal reason, string message)
@@ -18,6 +18,6 @@ public sealed class GpuRecordingStateException : InvalidOperationException
     /// <summary>The operation that was refused.</summary>
     public string? Command { get; init; }
 
-    /// <summary>The resource set or vertex input slot involved in a draw refusal.</summary>
+    /// <summary>The resource set or vertex input slot involved in the refusal.</summary>
     public uint? Slot { get; init; }
 }

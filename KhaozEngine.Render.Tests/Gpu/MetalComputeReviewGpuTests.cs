@@ -62,11 +62,15 @@ public sealed class MetalComputeReviewGpuTests
 
     [GpuFact]
     public void DispatchRefusesAnUnboundActiveSet()
-        => CheckSetRefusal(incompatible: false, GpuRecordingStateRefusal.ResourceSetNotBound);
+        => CheckSetRefusal(incompatibleKind: null, GpuRecordingStateRefusal.ResourceSetNotBound);
 
     [GpuFact]
     public void DispatchRefusesAnIncompatibleActiveSet()
-        => CheckSetRefusal(incompatible: true, GpuRecordingStateRefusal.ResourceSetIncompatible);
+        => CheckSetRefusal(GpuResourceKind.StructuredBufferReadWrite, GpuRecordingStateRefusal.ResourceSetIncompatible);
+
+    [GpuFact]
+    public void DispatchReportsAnActiveSetInTheWrongArgumentSpace()
+        => CheckSetRefusal(GpuResourceKind.Sampler, GpuRecordingStateRefusal.ResourceSetIncompatible);
 
     [GpuFact]
     public void DispatchNeedsOnlyTheSetsUsedByTheKernel()
@@ -136,7 +140,7 @@ public sealed class MetalComputeReviewGpuTests
         }
     }
 
-    static void CheckSetRefusal(bool incompatible, GpuRecordingStateRefusal expected)
+    static void CheckSetRefusal(GpuResourceKind? incompatibleKind, GpuRecordingStateRefusal expected)
     {
         if (!Available()) return;
 
@@ -145,21 +149,39 @@ public sealed class MetalComputeReviewGpuTests
         using IGpuComputeShader shader = factory.CreateComputeShader(
             GpuShaderBundle.FromAssembly(typeof(MetalComputeReviewGpuTests).Assembly).GetCompute("metal-dispatch"));
         using IGpuResourceLayout pipelineLayout = StorageBufferLayout(factory, dynamic: true);
-        using IGpuResourceLayout separateLayout = StorageBufferLayout(factory, dynamic: false);
+        using IGpuResourceLayout separateLayout = factory.CreateResourceLayout(new(
+            new GpuResourceLayoutElement("Data", incompatibleKind ?? GpuResourceKind.StructuredBufferReadWrite,
+                GpuShaderStages.Compute)));
         using IGpuComputePipeline pipeline = factory.CreateComputePipeline(new(shader, pipelineLayout));
         using IGpuBuffer output = factory.CreateBuffer(new(64 * 4, GpuBufferUsage.StructuredBufferReadWrite, sizeof(uint)));
         using IGpuResourceSet matching = factory.CreateResourceSet(new(pipelineLayout, output));
-        using IGpuResourceSet nonmatching = factory.CreateResourceSet(new(separateLayout, output));
+        IGpuBindableResource wrongResource = incompatibleKind == GpuResourceKind.Sampler ? device.PointSampler : output;
+        using IGpuResourceSet nonmatching = factory.CreateResourceSet(new(separateLayout, wrongResource));
         using IGpuCommandList commands = factory.CreateCommandList();
 
         commands.Begin();
         commands.SetComputePipeline(pipeline);
-        if (incompatible) commands.SetComputeResourceSet(0, nonmatching);
-        var refusal = Assert.Throws<GpuRecordingStateException>(() => commands.Dispatch(1, 1, 1));
+        if (incompatibleKind.HasValue) commands.SetComputeResourceSet(0, nonmatching);
+        Exception? error = Record.Exception(() => commands.Dispatch(1, 1, 1));
+        bool carriesMetalDetails = incompatibleKind == GpuResourceKind.Sampler && !MetalTestProvider.IsCandidate;
+        var refusal = carriesMetalDetails
+            ? Assert.IsAssignableFrom<GpuRecordingStateException>(error)
+            : Assert.IsType<GpuRecordingStateException>(error);
         Assert.Equal(expected, refusal.Reason);
         Assert.Equal(nameof(IGpuCommandList.Dispatch), refusal.Command);
         Assert.Equal(GpuBackendKind.MetalNative, refusal.Backend);
         Assert.Equal(0u, refusal.Slot);
+        if (carriesMetalDetails)
+        {
+            var metal = Assert.IsType<MetalBindRecordsStateException>(error);
+            Assert.Equal(MetalBindRecordsRefusal.IndexSpaceMismatch, metal.Reason);
+            Assert.Equal(0u, metal.Set);
+            Assert.Equal(0, metal.Binding);
+            Assert.Equal(GpuShaderStages.Compute, metal.Stage);
+            Assert.Equal("buffer", metal.ExpectedSpace);
+            Assert.Equal("sampler", metal.ActualSpace);
+            Assert.Equal(0, metal.ArgumentIndex);
+        }
         commands.SetComputeResourceSet(0, matching);
         commands.Dispatch(1, 1, 1);
         commands.End();

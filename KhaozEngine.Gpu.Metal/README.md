@@ -53,7 +53,10 @@ and causes each new encoder to receive its own pipeline and argument state. Stor
 2D or array textures with shader read and write access. Before opening or changing a compute encoder, both
 Metal providers require each set used by the compiled kernel. An unbound active slot reports
 `ResourceSetNotBound`. A layout with a different binding count, resource kind, stage visibility or dynamic
-offset flag reports `ResourceSetIncompatible`. Both refusals identify `Dispatch` and the logical set slot. Dynamic offsets add the declared byte window to the recording's
+offset flag reports `ResourceSetIncompatible`. Both refusals identify `Dispatch` and the logical set slot.
+The managed provider also exposes the original `MetalBindRecordsStateException` and its argument identifiers
+when an active binding uses the wrong Metal namespace. The exception exposes the portable reason through
+`GpuRecordingStateException`. Dynamic offsets add the declared byte window to the recording's
 captured ring segment. Encoded accesses keep that segment in use through completion.
 
 Raw GLSL, timestamps and pipeline diagnostics have typed refusals. Combined depth and
@@ -1208,8 +1211,8 @@ action waiting for a pass, so a blit opened over it would read the attachment as
 overwritten by the clear at `End`. `CopyTexture`, `CopyTextureSubresource` and the swapchain copy end that pass
 first, which is the same empty clear pass `End` and a framebuffer change use, and does nothing when no clear is
 pending. Direct3D 11 records its clear at the call, and Vulkan defers a clear until its pass opens and flushes it
-before a copy, so the three backends agree. `GenerateMipmaps` does not
-flush a pending clear yet ([#1432](https://github.com/APKiwiOrg/KhaozEngine/issues/1432)).
+before a copy, so the three backends agree. `GenerateMipmaps` applies a clear owed to the source
+base level before generating its mip chain. Mip generation on an independent texture leaves the clear pending.
 
 `CopyTextureSubresource` rejects an out-of-range mip as `mipLevel` and an out-of-range array layer as
 `arrayLayer`, so callers can identify which index needs correcting from `ArgumentOutOfRangeException.ParamName`.

@@ -236,6 +236,7 @@ namespace KhaozEngine.Tests.Gpu
             var refusal = Assert.Throws<MetalBindRecordsStateException>(
                 () => records.Flush(ref sink, Encoder, Epoch, segment: 0));
             Assert.Equal(MetalBindRecordsRefusal.PipelineTableMissing, refusal.Reason);
+            Assert.Equal(GpuRecordingStateRefusal.BindingPipelineTableMissing, ((GpuRecordingStateException)refusal).Reason);
             Assert.IsAssignableFrom<InvalidOperationException>(refusal);
 
             // The failed draw still owes its bind, which succeeds once its pipeline is supplied.
@@ -262,6 +263,7 @@ namespace KhaozEngine.Tests.Gpu
             var refusal = Assert.Throws<MetalBindRecordsStateException>(
                 () => records.Flush(ref sink, IntPtr.Zero, Epoch, segment: 0));
             Assert.Equal(MetalBindRecordsRefusal.EncoderMissing, refusal.Reason);
+            Assert.Equal(GpuRecordingStateRefusal.BindingEncoderMissing, ((GpuRecordingStateException)refusal).Reason);
 
             Assert.True(records.IsDirty(0));
             records.Flush(ref sink, Encoder, Epoch, segment: 0);

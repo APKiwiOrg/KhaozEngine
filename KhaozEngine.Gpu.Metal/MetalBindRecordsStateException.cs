@@ -1,18 +1,22 @@
-using System;
-
 namespace KhaozEngine.Gpu.Metal;
 
 /// <summary>A structured MetalBindRecords refusal.</summary>
-public sealed class MetalBindRecordsStateException : InvalidOperationException
+public sealed class MetalBindRecordsStateException : GpuRecordingStateException
 {
     /// <summary>Creates a refusal with its required reason and existing diagnostic data.</summary>
-    public MetalBindRecordsStateException(MetalBindRecordsRefusal reason, string message) : base(message)
+    public MetalBindRecordsStateException(MetalBindRecordsRefusal reason, string message)
+        : base(reason switch
+        {
+            MetalBindRecordsRefusal.EncoderMissing => GpuRecordingStateRefusal.BindingEncoderMissing,
+            MetalBindRecordsRefusal.PipelineTableMissing => GpuRecordingStateRefusal.BindingPipelineTableMissing,
+            _ => GpuRecordingStateRefusal.ResourceSetIncompatible,
+        }, message)
     {
         Reason = reason;
     }
 
     /// <summary>The rule that refused the operation.</summary>
-    public MetalBindRecordsRefusal Reason { get; }
+    public new MetalBindRecordsRefusal Reason { get; }
 
     /// <summary>Set associated with the refused operation, when applicable.</summary>
     public uint? Set { get; init; }

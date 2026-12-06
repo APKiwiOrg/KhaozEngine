@@ -45,12 +45,14 @@ internal sealed record VulkanShaderIdentity(string Source, string Artifact, stri
                           Bundled("fragment", program.Fragment.Spirv.Span, program.Fragment.Spirv.Span)], flags);
 
     internal static VulkanShaderIdentity Program(GpuComputeProgram program, ReadOnlySpan<byte> artifact)
-        => CreateBundled([Bundled("compute", program.Compute.Spirv.Span, artifact)],
-            $"{BundleFrontend},program={program.Id},variant={program.Variant}" + (program.PreciseMath ? ",precise=1" : ""),
-            preciseCompute: program.PreciseMath);
+        => ComputeProgram(program, artifact, $"{BundleFrontend},program={program.Id},variant={program.Variant}");
 
-    internal static VulkanShaderIdentity CandidateProgram(GpuComputeProgram program)
-        => CreateBundled([Bundled("compute", program.Compute.Spirv.Span, program.Compute.Spirv.Span)], BundleFrontend);
+    internal static VulkanShaderIdentity CandidateProgram(GpuComputeProgram program, ReadOnlySpan<byte> artifact)
+        => ComputeProgram(program, artifact, BundleFrontend);
+
+    static VulkanShaderIdentity ComputeProgram(GpuComputeProgram program, ReadOnlySpan<byte> artifact, string flags)
+        => CreateBundled([Bundled("compute", program.Compute.Spirv.Span, artifact)],
+            flags + (program.PreciseMath ? ",precise=1" : ""), preciseCompute: program.PreciseMath);
 
     static VulkanShaderIdentity CreateBundled(ImmutableArray<GpuPipelineStageIdentity> stages, string flags,
         bool preciseCompute = false)

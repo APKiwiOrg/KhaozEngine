@@ -46,7 +46,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 ColourSpace: format.ColourSpace,
                 Extent: ChooseExtent(surface, requested),
                 PresentMode: ChoosePresentMode(surface.PresentModes, syncToVerticalBlank),
-                // DEPARTURE ONE. See the type remarks.
+                // Design V-W2: the surface's own transform, not the incumbent's hardcoded identity.
                 PreTransform: surface.CurrentTransform,
                 CompositeAlpha: VulkanSwapchainSpec.Opaque,
                 Usage: usage,
@@ -119,8 +119,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             if (syncToVerticalBlank)
             {
-                // FIFO_RELAXED UNDER A VSYNC REQUEST. See the type remarks: this permits tearing on a late frame
-                // and is reproduced deliberately, because the pacing work is where it gets decided.
+                // Design V-W1: FIFO_RELAXED can tear on a late frame and stays reproduced until pacing decides it.
                 return Has(supported, PresentModeKHR.FifoRelaxedKhr)
                     ? PresentModeKHR.FifoRelaxedKhr
                     : PresentModeKHR.FifoKhr;

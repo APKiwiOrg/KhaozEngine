@@ -204,26 +204,25 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// </summary>
         internal void RecordSubmitted(int slot, ulong value) => _lastSubmitted[slot] = value;
 
-        /// <summary>
-        /// Hand every pool to <paramref name="retired"/>, held behind <see cref="HighestSubmitted"/>. The owner's
-        /// disposal (a command list's, or the setup buffer's <see cref="VulkanSetupCommands.Retire"/>), and the
-        /// only place these pools are ever destroyed.
-        /// <para>
-        /// ONE ENTRY PER POOL rather than one entry closing over the array, because the retire list invokes its
-        /// callbacks outside its own lock and a callback that threw part way through a loop would leak the pools
-        /// after it. Each entry is one <c>vkDestroyCommandPool</c>, which frees the buffer allocated from it too.
-        /// </para>
-        /// </summary>
-        /// <param name="retired">The device's deferred-disposal list.</param>
-        internal void RetireInto(VulkanRetireList retired)
+        /// <summary>Defers each pool destroy until the last submission using the ring completes.</summary>
+        internal void RetireInto(VulkanRetireList retired, VulkanCloseSequence? close = null)
         {
             ArgumentNullException.ThrowIfNull(retired);
 
             ulong value = HighestSubmitted;
             for (int i = 0; i < _pools.Length; i++)
             {
-                ulong pool = _pools[i];
-                retired.Retire(value, () => _api.DestroyPool(pool));
+                try
+                {
+                    ulong pool = _pools[i];
+                    retired.Retire(value, () => _api.DestroyPool(pool));
+                }
+                catch (Exception error)
+                {
+                    retired.RecordFailedRelease(error);
+                    if (close is null) throw;
+                    close.Record("retire_setup_command_pools", error);
+                }
             }
         }
 

@@ -276,21 +276,31 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             ReleaseSurface();
         }
 
-        internal void CloseDeviceObjects(Action? waitForDevice = null)
+        internal void CloseDeviceObjects(Action? waitForDevice = null, VulkanCloseSequence? close = null)
         {
             lock (_submitLock)
             {
                 if (_disposed) return;
 
-                DrainForRetirement();
+                DrainForRetirement(closing: close is not null);
                 waitForDevice?.Invoke();
-                RetireGeneration();
-                _ring.Dispose();
-                (_swapchains as IDisposable)?.Dispose();
+                if (close is null)
+                {
+                    RetireGeneration();
+                    _ring.Dispose();
+                    (_swapchains as IDisposable)?.Dispose();
+                }
+                else
+                {
+                    close.Release("release_swapchain_generation", () => RetireGeneration(close));
+                    close.Release("release_acquire_semaphores", () => _ring.Dispose(close));
+                    close.Release("release_swapchain_fences", () => _swapchains.ReleaseCloseFences(close));
+                }
                 _disposed = true;
             }
 
-            _orphan.Release();
+            if (close is null) _orphan.Release();
+            else close.Release("release_orphan_attachment", _orphan.Release);
             _orphanLive = false;
         }
 
@@ -409,22 +419,22 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             return false;
         }
 
-        void DrainForRetirement()
+        void DrainForRetirement(bool closing = false)
         {
             _drain();
             _generation?.DrainPresents();
 
             ulong abandonedSignal = _swapchainSubmitted ? _frame.Signal : _frame.Wait;
-            if (abandonedSignal != 0) _swapchains.ConsumeAbandonedSemaphore(abandonedSignal);
+            if (abandonedSignal != 0) _swapchains.ConsumeAbandonedSemaphore(abandonedSignal, releaseFence: !closing);
 
             ForgetHeldImage();
         }
 
-        void RetireGeneration()
+        void RetireGeneration(VulkanCloseSequence? close = null)
         {
             VulkanSwapchainGeneration? dying = _generation;
             _generation = null;
-            dying?.Dispose();
+            dying?.Dispose(close);
         }
 
         // THE HELD IMAGE AND THE FRAME'S SEMAPHORE PAIR, ABANDONED, and EVERY path that retires a generation goes

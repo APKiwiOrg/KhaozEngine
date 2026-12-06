@@ -1660,11 +1660,13 @@ logs one warning when opening a device on that path. Vulkan does not guarantee t
 presentation engine references without the maintenance extension. The fallback cannot qualify a paired
 window-system run. [Vulkan swapchain semaphore reuse](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html)
 
-Device loss ends presentation. Terminal close releases owned device objects, the swapchain, the device
-and its surface before returning the instance lease. Pipeline cache persistence is best effort. A close
-failure that leaves the surface owned raises `VulkanResultRefusal.PresentationCloseInconclusive` and
-keeps the Silk host alive. If device destruction fails first, close retains both the surface and the
-instance lease.
+Device loss ends presentation and still permits destruction of owned native objects. After the drain,
+windowed close attempts independent child releases in dependency order. It destroys the device only
+after all mandatory children have been released, then destroys the surface and returns the instance
+lease. Pipeline cache persistence is best effort. Unresolved child or device ownership retains the
+device, surface, instance lease and Silk host with `VulkanResultRefusal.PresentationCloseInconclusive`.
+A failed surface release after device destruction retains the surface, instance lease and host.
+Retry of an inconclusive close is deferred. [Vulkan device destruction](https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroyDevice.html)
 
 **A creation that fails at a creatable extent takes the old generation with it, and keeping it would be the
 bug.** `vkCreateSwapchainKHR` retires the swapchain handed to it as `oldSwapchain` as an effect of the CALL

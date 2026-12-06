@@ -30,7 +30,7 @@ internal sealed unsafe partial class VulkanSwapchainApi
         if (!_liveness.IsDead) CheckCompletion(_vk.QueueWaitIdle(_queue), "vkQueueWaitIdle (present retirement)");
     }
 
-    public void ConsumeAbandonedSemaphore(ulong semaphore)
+    public void ConsumeAbandonedSemaphore(ulong semaphore, bool releaseFence = true)
     {
         if (_liveness.IsDead) return;
         if (_abandonedWaitFence.Handle == 0) _abandonedWaitFence = CreateCompletionFence();
@@ -48,6 +48,8 @@ internal sealed unsafe partial class VulkanSwapchainApi
         }
 
         WaitForCompletion(_abandonedWaitFence, "vkWaitForFences (abandoned swapchain semaphore)");
+        if (!releaseFence) return;
+
         DestroyPresentFence(_abandonedWaitFence.Handle);
         _abandonedWaitFence = default;
         _abandonedWaitQueued = false;

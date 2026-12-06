@@ -1,14 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Probes.VulkanWindow;
+using KhaozEngine.Windowing;
 using Silk.NET.Core.Contexts;
 using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.KHR;
+using Silk.NET.Windowing;
 using Xunit;
 using Semaphore = Silk.NET.Vulkan.Semaphore;
 
@@ -51,31 +54,57 @@ public sealed class VulkanWindowCloseTests
         Assert.Equal((int)result, close.Error.Result);
     }
 
-    [Fact]
-    public void ChildCleanupFailureStillReleasesTheDeviceSurfaceAndInstance()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("vkDestroySampler")]
+    [InlineData("vkDestroyPipelineCache")]
+    public void DeviceDestructionRequiresEveryMandatoryChildRelease(string? failingCall)
     {
         using var driver = new CloseDriver(Result.Success);
         VulkanDeviceFixture fixture = Open(driver, out var lease, out _);
-        var failure = new InvalidOperationException();
-        fixture.PipelineApi.OnDestroyCache = () => throw failure;
+        fixture.ResourceApi.FailOn = failingCall;
+        if (failingCall == "vkDestroyPipelineCache")
+            fixture.PipelineApi.OnDestroyCache = () => throw new OutOfMemoryException();
 
-        Assert.Same(failure, Record.Exception(fixture.Dispose));
+        Exception? error = Record.Exception(fixture.Dispose);
 
-        Assert.True(fixture.Semaphore.Disposed);
-        Assert.False(driver.DeviceAlive);
-        Assert.False(driver.SurfaceAlive);
-        Assert.False(driver.InstanceAlive);
         Assert.False(driver.DestroyedWithDependents);
-        Assert.True(lease.IsReleased);
+        Assert.True(fixture.Semaphore.Disposed);
+        if (failingCall is null)
+        {
+            Assert.Null(error);
+            Assert.False(driver.DeviceAlive);
+            Assert.False(driver.SurfaceAlive);
+            Assert.False(driver.InstanceAlive);
+            Assert.True(lease.IsReleased);
+            return;
+        }
+
+        Assert.Equal(failingCall == "vkDestroySampler", fixture.ResourceApi.Live.Count > 0);
+        if (failingCall == "vkDestroySampler") Assert.Single(fixture.ResourceApi.Live);
+        Assert.Equal(failingCall == "vkDestroyPipelineCache", fixture.PipelineApi.DestroyedCaches.Count == 0);
+        var refusal = Assert.IsType<VulkanResultException>(error);
+        Assert.Equal(VulkanResultRefusal.PresentationCloseInconclusive, refusal.Reason);
+        Assert.Equal(failingCall, refusal.Call);
+        Assert.Equal(2UL, refusal.DeviceHandle);
+        Assert.Equal(GpuWindowKind.X11, refusal.WindowKind);
+        Assert.True(driver.DeviceAlive);
+        Assert.True(driver.SurfaceAlive);
+        Assert.True(driver.InstanceAlive);
+        Assert.False(lease.IsReleased);
     }
 
-    [Fact]
-    public void FailedSurfaceReleaseKeepsTheInstanceAndReportsInconclusiveClose()
+    [Theory]
+    [InlineData(Result.Success)]
+    [InlineData(Result.ErrorDeviceLost)]
+    public void FailedSurfaceReleaseReportsTheRefusalAndAnyDeviceLoss(Result waitResult)
     {
-        using var driver = new CloseDriver(Result.Success) { FailSurfaceRelease = true };
+        using var driver = new CloseDriver(waitResult) { FailSurfaceRelease = true };
         VulkanDeviceFixture fixture = Open(driver, out var lease, out _);
+        var host = DispatchProxy.Create<IWindow, CloseHost>();
+        var window = new AppWindow(host, fixture.Device);
 
-        var failure = Assert.Throws<VulkanResultException>(fixture.Dispose);
+        var failure = Assert.Throws<VulkanResultException>(window.Dispose);
         var subsequent = Assert.Throws<VulkanResultException>(fixture.Dispose);
 
         Assert.Equal(VulkanResultRefusal.PresentationCloseInconclusive, failure.Reason);
@@ -88,6 +117,39 @@ public sealed class VulkanWindowCloseTests
         Assert.True(driver.InstanceAlive);
         Assert.False(driver.DestroyedWithDependents);
         Assert.False(lease.IsReleased);
+        Assert.True(((CloseHost)(object)host).Alive);
+
+        SmokeClose close = SmokeClose.Read(validationClosed: false, fixture.Device, failure);
+        Assert.False(close.Closed);
+        Assert.Equal(1, close.ExitCode);
+        if (waitResult == Result.Success)
+        {
+            Assert.Equal("vkDestroySurfaceKHR", close.Error?.Call);
+            Assert.Null(close.CleanupError);
+            return;
+        }
+
+        Assert.Equal("vkWaitForFences (present)", close.Error?.Call);
+        Assert.Equal((int)waitResult, close.Error?.Result);
+        Assert.Equal("vkDestroySurfaceKHR", close.CleanupError?.Call);
+        Assert.Equal(nameof(VulkanResultRefusal.PresentationCloseInconclusive), close.CleanupError?.Reason);
+        Assert.Null(close.CleanupError?.Result);
+    }
+
+    public class CloseHost : DispatchProxy
+    {
+        internal bool Alive { get; private set; } = true;
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method?.Name == nameof(IDisposable.Dispose))
+            {
+                Alive = false;
+                return null;
+            }
+
+            throw new InvalidOperationException(method?.Name);
+        }
     }
 
     [Fact]
@@ -128,6 +190,8 @@ public sealed class VulkanWindowCloseTests
             VulkanAcquireMode.Semaphore, GpuWindowKind.X11, ownership);
         var fixture = new VulkanDeviceFixture(windowed: window, liveness: liveness, loss: loss,
             instance: lease, device: device);
+        driver.HasOtherDeviceChildren = () => fixture.ResourceApi.Live.Count != 0
+            || fixture.PipelineApi.DestroyedCaches.Count == 0;
         using var list = fixture.OpenList(new FakeVulkanRenderApi());
         list.SetFramebuffer(fixture.Device.SwapchainFramebuffer!);
         list.End();
@@ -150,6 +214,7 @@ public sealed class VulkanWindowCloseTests
         internal bool InstanceAlive { get; private set; } = true;
         internal bool DestroyedWithDependents { get; private set; }
         internal bool FailSurfaceRelease { get; init; }
+        internal Func<bool> HasOtherDeviceChildren { get; set; } = () => false;
         internal bool HasSwapchainObjects => _swapchain != 0 && _views.Count > 0 && _fences.Count > 0
             && _semaphores.Count > 0;
 
@@ -188,7 +253,7 @@ public sealed class VulkanWindowCloseTests
                 ["vkDestroyDevice"] = new DestroyParent((_, _) =>
                 {
                     DestroyedWithDependents |= !DeviceAlive || _swapchain != 0 || _views.Count != 0
-                        || _fences.Count != 0 || _semaphores.Count != 0;
+                        || _fences.Count != 0 || _semaphores.Count != 0 || HasOtherDeviceChildren();
                     DeviceAlive = false;
                 }),
                 ["vkDestroyInstance"] = new DestroyParent((_, _) =>

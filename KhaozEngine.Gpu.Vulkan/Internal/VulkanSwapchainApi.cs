@@ -253,13 +253,17 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             return Interpret(result, "vkQueuePresentKHR");
         }
 
-        public void Dispose()
+        public void Dispose() => ReleaseFences(null);
+
+        public void ReleaseCloseFences(VulkanCloseSequence close) => ReleaseFences(close);
+
+        void ReleaseFences(VulkanCloseSequence? close)
         {
             if (_disposed) return;
             _disposed = true;
 
-            DestroyPresentFence(_acquireFence.Handle);
-            DestroyPresentFence(_abandonedWaitFence.Handle);
+            VulkanCloseSequence.Release(close, "vkDestroyFence (acquire)", DestroyPresentFence, _acquireFence.Handle);
+            VulkanCloseSequence.Release(close, "vkDestroyFence (abandoned wait)", DestroyPresentFence, _abandonedWaitFence.Handle);
             _acquireFence = default;
             _abandonedWaitFence = default;
         }

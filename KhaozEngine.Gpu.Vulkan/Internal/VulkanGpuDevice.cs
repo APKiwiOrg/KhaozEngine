@@ -512,8 +512,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         {
             _pipelines.DestroyAll();
 
-            log.Debug("The native Vulkan device tore down " + _pipelines.Describe() + ".");
+            ReportPipelineTeardownDiagnostics();
         }
+
+        void ReportPipelineTeardownDiagnostics()
+            => log.Debug("The native Vulkan device tore down " + _pipelines.Describe() + ".");
 
         // Says how many VkShaderModules the device destroyed, which is a count of DISTINCT SPIR-V rather than of
         // IGpuShaderSet objects: the shipped programs share stages heavily, so the two numbers differ on purpose

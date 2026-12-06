@@ -37,6 +37,7 @@ sealed class SmokeReceipt(string provider)
     public bool Closed { get; set; }
     public object? Validation { get; set; }
     public SmokeFailure? Error { get; set; }
+    public SmokeFailure? CleanupError { get; set; }
     public List<CapturedFrame> Frames { get; } = [];
 }
 
@@ -72,6 +73,7 @@ static class Program
         string operation = "open";
         VulkanValidationPump? pump = null;
         VulkanGpuDevice? managedDevice = null;
+        Exception? cleanupError = null;
         bool layer = false;
         try
         {
@@ -142,21 +144,30 @@ static class Program
                 if (physical) Console.WriteLine("operation=close");
                 Save(args[2], receipt);
             }
-            SmokeClose close = SmokeClose.Read(pump?.TestClosed == true, managedDevice);
-            receipt.Closed = close.Closed;
-            receipt.Error = close.Error;
         }
         catch (Exception error)
         {
-            operation = smoke?.Operation ?? operation;
-            var driver = error as VulkanResultException;
-            string? call = driver?.Call ?? (error as VulkanValidationException)?.Site
-                ?? (error as VulkanPresentationException)?.Command;
-            receipt.Error = new(operation, call, driver?.ResultCode, error.GetType().Name);
+            if (operation == "close" || error is VulkanResultException
+                { Reason: VulkanResultRefusal.PresentationCloseInconclusive })
+            {
+                operation = "close";
+                cleanupError = error;
+            }
+            else
+            {
+                receipt.Error = SmokeFailure.FromException(smoke?.Operation ?? operation, error);
+            }
             Console.Error.WriteLine(error);
         }
         finally
         {
+            if (operation == "close")
+            {
+                SmokeClose close = SmokeClose.Read(pump?.TestClosed == true, managedDevice, cleanupError);
+                receipt.Closed = close.Closed;
+                receipt.Error = close.Error;
+                receipt.CleanupError = close.CleanupError;
+            }
             receipt.Validation = new
             {
                 mode = pump?.Mode.ToString(),
@@ -166,6 +177,6 @@ static class Program
             };
             Save(args[2], receipt);
         }
-        return receipt.Error is null && receipt.Closed ? 0 : 1;
+        return new SmokeClose(receipt.Closed, receipt.Error, receipt.CleanupError).ExitCode;
     }
 }

@@ -165,15 +165,21 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         }
 
         /// <summary>Releases generation resources after the boundary drains graphics, acquisitions and presents.</summary>
-        public void Dispose()
+        public void Dispose() => Dispose(null);
+
+        internal void Dispose(VulkanCloseSequence? close)
         {
             if (_disposed) return;
             _disposed = true;
 
-            for (int i = 0; i < _views.Length; i++) _api.DestroyImageView(_views[i]);
-            for (int i = 0; i < _renderFinished.Length; i++) _api.DestroySemaphore(_renderFinished[i]);
-            _presentation.DestroyFences();
-            _api.DestroySwapchain(Handle);
+            bool viewsReleased = true;
+            foreach (ulong view in _views)
+                viewsReleased &= VulkanCloseSequence.Release(close, "vkDestroyImageView", _api.DestroyImageView, view);
+            foreach (ulong semaphore in _renderFinished)
+                VulkanCloseSequence.Release(close, "vkDestroySemaphore", _api.DestroySemaphore, semaphore);
+            _presentation.DestroyFences(close);
+            if (viewsReleased)
+                VulkanCloseSequence.Release(close, "vkDestroySwapchainKHR", _api.DestroySwapchain, Handle);
         }
     }
 }

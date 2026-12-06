@@ -358,7 +358,7 @@ namespace KhaozEngine.Tests.Gpu
 
         public void WaitForPresentQueueIdle() => _queuedPresents.RemoveAll(present => present.Fence == 0);
 
-        public void ConsumeAbandonedSemaphore(ulong semaphore)
+        public void ConsumeAbandonedSemaphore(ulong semaphore, bool releaseFence = true)
         {
             if (PendingAbandonedSemaphore == semaphore) PendingAbandonedSemaphore = 0;
         }

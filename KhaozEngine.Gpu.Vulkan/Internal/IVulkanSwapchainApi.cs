@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
@@ -160,6 +161,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         void ResetPresentFence(ulong fence);
         void DestroyPresentFence(ulong fence);
         void WaitForPresentQueueIdle();
-        void ConsumeAbandonedSemaphore(ulong semaphore);
+        void ConsumeAbandonedSemaphore(ulong semaphore, bool releaseFence = true);
+
+        void ReleaseCloseFences(VulkanCloseSequence close)
+        {
+            if (this is IDisposable disposable) disposable.Dispose();
+        }
     }
 }

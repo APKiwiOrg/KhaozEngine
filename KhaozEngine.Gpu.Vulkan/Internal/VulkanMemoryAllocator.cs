@@ -255,14 +255,16 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// free the same object.
         /// </para>
         /// </summary>
-        public void Dispose()
+        public void Dispose() => Dispose(null);
+
+        internal void Dispose(VulkanCloseSequence? close)
         {
             lock (_gate)
             {
                 if (_closed) return;
                 _closed = true;
 
-                Release(static chunk => chunk.Destroy());
+                Release(static chunk => chunk.Destroy(), close);
             }
         }
 
@@ -382,15 +384,25 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
         // Shared by Dispose and Abandon: end every chunk with the given form, decrementing the live count for
         // each one this call actually ended, and leave the pools empty.
-        int Release(Func<VulkanMemoryChunk, bool> end)
+        int Release(Func<VulkanMemoryChunk, bool> end, VulkanCloseSequence? close = null)
         {
+            bool End(VulkanMemoryChunk chunk)
+            {
+                try { return end(chunk); }
+                catch (Exception error) when (close is not null)
+                {
+                    close.Record("vkFreeMemory", error);
+                    return false;
+                }
+            }
+
             int ended = 0;
 
             foreach (List<VulkanMemoryChunk> chunks in _pools.Values)
             {
                 for (int i = 0; i < chunks.Count; i++)
                 {
-                    if (end(chunks[i]))
+                    if (End(chunks[i]))
                     {
                         _memoryDiagnostics.ReleaseChunk(chunks[i].Size);
                         ended++;
@@ -400,7 +412,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             for (int i = 0; i < _dedicated.Count; i++)
             {
-                if (end(_dedicated[i]))
+                if (End(_dedicated[i]))
                 {
                     _memoryDiagnostics.ReleaseChunk(_dedicated[i].Size);
                     ended++;

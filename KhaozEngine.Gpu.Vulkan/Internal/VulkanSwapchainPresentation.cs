@@ -46,12 +46,13 @@ internal sealed class VulkanSwapchainPresentation(IVulkanSwapchainApi api, int i
         }
     }
 
-    internal void DestroyFences()
+    internal void DestroyFences(VulkanCloseSequence? close)
     {
         if (_slots is null) return;
 
         foreach (PresentSlot slot in _slots)
-            if (slot.Fence != 0) api.DestroyPresentFence(slot.Fence);
+            if (slot.Fence != 0)
+                VulkanCloseSequence.Release(close, "vkDestroyFence (present)", api.DestroyPresentFence, slot.Fence);
     }
 
     struct PresentSlot

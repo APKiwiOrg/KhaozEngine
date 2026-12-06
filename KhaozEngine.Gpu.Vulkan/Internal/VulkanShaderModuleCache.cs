@@ -102,12 +102,13 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// Destroy every shared module. Called ONCE, from the device's teardown window. Returns how many were
         /// destroyed, which is <see cref="DistinctModuleCount"/> before the call.
         /// </summary>
-        internal int DestroyAll()
+        internal int DestroyAll(VulkanCloseSequence? close = null)
         {
             lock (_gate)
             {
-                int destroyed = _byHash.Count;
-                foreach (ulong handle in _byHash.Values) _api.DestroyShaderModule(handle);
+                int destroyed = 0;
+                foreach (ulong handle in _byHash.Values)
+                    if (VulkanCloseSequence.Release(close, "vkDestroyShaderModule", _api.DestroyShaderModule, handle)) destroyed++;
                 _byHash.Clear();
                 return destroyed;
             }

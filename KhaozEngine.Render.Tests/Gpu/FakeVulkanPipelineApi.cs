@@ -84,8 +84,8 @@ namespace KhaozEngine.Tests.Gpu
         /// <inheritdoc/>
         public void DestroyCache(ulong cache)
         {
-            _destroyedCaches.Add(cache);
             OnDestroyCache?.Invoke();
+            _destroyedCaches.Add(cache);
         }
 
         /// <inheritdoc/>

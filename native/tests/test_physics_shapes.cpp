@@ -600,6 +600,42 @@ TEST_SUITE("physics_shapes") {
         CHECK(hit.fields == 0);
     }
 
+    TEST_CASE("CompoundFaceDiscoveryIncludesClosedEndpointsAndShallowOverlaps") {
+        ShapeWorld world;
+        auto transform = identity;
+        khaoz_vec3 offset{4, 0, -2048};
+        SUBCASE("identity compound") {}
+        SUBCASE("quarter-turn compound") {
+            transform.orientation = {0, 0.70710677f, 0, 0.70710677f};
+            offset = {2048, 0, 4};
+        }
+        const std::array leaves{
+            khaoz_shape_leaf_desc{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {offset, identity.orientation}, {0.5f, 4, 0.5f}},
+            khaoz_shape_leaf_desc{
+                KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {{-offset.x, 0, -offset.z}, identity.orientation}, {0.5f, 4, 0.5f}},
+        };
+        const auto placed = add_leaves(world, body(1, transform), leaves);
+        const khaoz_selection selection{nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        const khaoz_query sweep{
+            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{5, 0, -2048}, identity.orientation}, {-1, 0, 0}, 0.25f, 0.25f, 0.5f};
+        auto penetration = sweep;
+        penetration.kind = KHAOZ_QUERY_CAPSULE_PENETRATION;
+        penetration.pose.position.x = 4.7499f;
+        const std::array requests{sweep, penetration};
+        std::array<khaoz_query_result, 2> hits{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, requests.data(), 2, hits.data(), 2, &counts) == KHAOZ_OK);
+        for (const auto& hit : hits) {
+            CHECK((hit.fields & KHAOZ_HIT_NORMAL) != 0);
+            CHECK(hit.leaf_id == 0);
+            CHECK(hit.normal.x == 1);
+            CHECK(hit.normal.y == 0);
+            CHECK(hit.normal.z == 0);
+        }
+        CHECK(hits[0].distance == sweep.max_distance);
+        CHECK(hits[1].distance == 4.75f - penetration.pose.position.x);
+    }
+
     TEST_CASE("QuarterTurnBoxKeepsTangentClearanceOnItsAlignedFace") {
         ShapeWorld world;
         constexpr khaoz_quat quarter_turn{0, 0.70710677f, 0, 0.70710677f};

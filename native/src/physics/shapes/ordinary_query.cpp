@@ -6,6 +6,7 @@
 #include "physics/world/fp_scope.hpp"
 
 #include <Jolt/Physics/Body/Body.inl>
+#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseQuery.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/RayCast.h>
@@ -51,8 +52,6 @@ template <class FindBody> class SelectionFilter final : public JPH::BodyFilter {
         : selection_(selection), find_body_(find_body), exclusions_(sorted_exclusions(selection)) {}
 
     void only_statics(bool value) { only_statics_ = value; }
-
-    void bounds(JPH::AABox value) { bounds_ = value; }
 
     void swept_bounds(JPH::AABox bounds, JPH::Vec3Arg delta) {
         bounds.Encapsulate(JPH::AABox(bounds.mMin + delta, bounds.mMax + delta));
@@ -191,17 +190,27 @@ BoxFaceHit box_face_hit(const khaoz_query& request, const JPH::Body& body, const
     return {};
 }
 
-JPH::AABox capsule_endpoint_bounds(const khaoz_query& request, float half_height) {
-    const auto center = JPH::DVec3(to_vec(request.pose.position)) +
-                        JPH::DVec3(to_vec(request.direction)) * double(request.max_distance);
-    const auto half = JPH::DVec3::sReplicate(request.radius) + JPH::DVec3(0, half_height, 0);
-    auto lower = (center - half).ToVec3RoundDown(), upper = (center + half).ToVec3RoundUp();
-    const float infinity = std::numeric_limits<float>::infinity();
+JPH::AABox box_candidate_bounds(const khaoz_query& request, float half_height) {
+    const auto start = JPH::DVec3(to_vec(request.pose.position));
+    const auto end = request.kind == KHAOZ_QUERY_CAPSULE_PENETRATION
+                         ? start
+                         : start + JPH::DVec3(to_vec(request.direction)) * double(request.max_distance);
+    // The primitive installation cap covers displacement of the ideal box from Jolt's represented bounds.
+    constexpr double placement_pad = 0.001;
+    const auto half = JPH::DVec3::sReplicate(double(request.radius) + placement_pad) + JPH::DVec3(0, half_height, 0);
+    auto lower = (JPH::DVec3::sMin(start, end) - half).ToVec3RoundDown();
+    auto upper = (JPH::DVec3::sMax(start, end) + half).ToVec3RoundUp();
+    constexpr float limit = std::numeric_limits<float>::max();
     for (uint32_t axis = 0; axis < 3; ++axis) {
-        lower.SetComponent(axis, std::nextafter(lower[axis], -infinity));
-        upper.SetComponent(axis, std::nextafter(upper[axis], infinity));
+        lower.SetComponent(axis, std::nextafter(lower[axis], -limit));
+        upper.SetComponent(axis, std::nextafter(upper[axis], limit));
     }
     return {lower, upper};
+}
+
+uint32_t box_feature(JPH::Vec3Arg local_normal) {
+    const auto axis = uint32_t(local_normal.Abs().GetHighestComponentIndex());
+    return 2 * axis + (local_normal[axis] < 0 ? 1u : 0u);
 }
 
 QueryIdentity identity(const BodyEntry& entry, const JPH::Body& body, JPH::SubShapeID subshape, JPH::Vec3Arg normal) {
@@ -236,8 +245,7 @@ QueryIdentity identity(const BodyEntry& entry, const JPH::Body& body, JPH::SubSh
             }
         }
     } else if (leaf.solver->GetSubType() == JPH::EShapeSubType::Box) {
-        const auto axis = uint32_t(local_normal.Abs().GetHighestComponentIndex());
-        feature = 2 * axis + (local_normal[axis] < 0 ? 1u : 0u);
+        feature = box_feature(local_normal);
     }
     return {leaf_id, feature, false, JPH::Vec3::sZero()};
 }
@@ -277,7 +285,8 @@ class NearestHit {
     void add(const BodyEntry& entry, const JPH::Body& body, JPH::SubShapeID subshape, float distance,
              JPH::Vec3Arg witness, JPH::Vec3Arg normal, bool has_normal) {
         const auto feature = identity(entry, body, subshape, normal);
-        if (add_box_face(entry, body, subshape, feature))
+        if (box_face_hit(request_, body, entry.shape.geometry->leaves[feature.leaf], half_height_).status !=
+            BoxFaceStatus::unclassified)
             return;
         if (feature.mesh && distance == 0 && has_normal && request_.max_distance > 0 &&
             request_.kind == KHAOZ_QUERY_CAPSULE_SWEEP &&
@@ -287,8 +296,17 @@ class NearestHit {
             accept(entry, body, feature, distance, witness, normal, has_normal);
     }
 
-    void add_endpoint_box(const BodyEntry& entry, const JPH::Body& body, JPH::SubShapeID subshape) {
-        add_box_face(entry, body, subshape, identity(entry, body, subshape, JPH::Vec3::sZero()));
+    void add_box_faces(const BodyEntry& entry, const JPH::Body& body) {
+        const auto& leaves = entry.shape.geometry->leaves;
+        for (uint32_t id = 0; id < leaves.size(); ++id) {
+            const auto& leaf = leaves[id];
+            const auto hit = box_face_hit(request_, body, leaf, half_height_);
+            if (hit.status == BoxFaceStatus::hit) {
+                const auto rotation = body.GetRotation() * leaf.rotation;
+                const auto face = box_feature(rotation.InverseRotate(hit.normal));
+                accept(entry, body, {id, face, false, JPH::Vec3::sZero()}, hit.distance, hit.point, hit.normal, true);
+            }
+        }
     }
 
     void add_partitions(const BodyEntry& entry, const JPH::Body& body, const PartitionedBody& installed) {
@@ -305,14 +323,6 @@ class NearestHit {
     bool valid = true;
 
   private:
-    bool add_box_face(const BodyEntry& entry, const JPH::Body& body, JPH::SubShapeID subshape,
-                      const QueryIdentity& feature) {
-        const auto hit = box_face_hit(request_, body, entry.shape.geometry->leaves[feature.leaf], half_height_);
-        if (hit.status == BoxFaceStatus::hit)
-            accept(entry, body, identity(entry, body, subshape, hit.normal), hit.distance, hit.point, hit.normal, true);
-        return hit.status != BoxFaceStatus::unclassified;
-    }
-
     void accept(const BodyEntry& entry, const JPH::Body& body, const QueryIdentity& feature, float distance,
                 JPH::Vec3Arg witness, JPH::Vec3Arg normal, bool has_normal) {
         if (!std::isfinite(distance) || !finite(from_vec(witness)) || (has_normal && !normal.IsNormalized())) {
@@ -426,19 +436,27 @@ template <class FindBody> class OverlapCollector final : public QueryCollector<J
     bool penetration_;
 };
 
-template <class FindBody>
-class EndpointBoxCollector final : public QueryCollector<JPH::TransformedShapeCollector, FindBody> {
+template <class FindBody> class BoxFaceCollector final : public JPH::CollideShapeBodyCollector {
   public:
-    EndpointBoxCollector(NearestHit& nearest, const FindBody& find_body)
-        : QueryCollector<JPH::TransformedShapeCollector, FindBody>(nearest, find_body) {}
+    BoxFaceCollector(NearestHit& nearest, const JPH::BodyLockInterface& locks, const FindBody& lookup,
+                     const SelectionFilter<FindBody>& selection)
+        : nearest_(nearest), locks_(locks), lookup_(lookup), selection_(selection) {}
 
-    void AddHit(const JPH::TransformedShape& shape) override {
-        if (shape.mShape->GetSubType() != JPH::EShapeSubType::Box)
+    void AddHit(const JPH::BodyID& id) override {
+        const JPH::BodyLockRead lock(locks_, id);
+        if (!lock.SucceededAndIsInBroadPhase())
             return;
-        const auto* entry = this->find_body_(this->body_->GetUserData());
-        if (entry)
-            this->nearest_.add_endpoint_box(*entry, *this->body_, shape.mSubShapeIDCreator.GetID());
+        const auto& body = lock.GetBody();
+        const auto* entry = lookup_(body.GetUserData());
+        if (entry && selection_.allows(body, *entry))
+            nearest_.add_box_faces(*entry, body);
     }
+
+  private:
+    NearestHit& nearest_;
+    const JPH::BodyLockInterface& locks_;
+    const FindBody& lookup_;
+    const SelectionFilter<FindBody>& selection_;
 };
 
 bool valid_query(const khaoz_query& query) {
@@ -513,16 +531,10 @@ bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, co
                                                                    direction * request.max_distance);
             SweepCollector collector(nearest, lookup, origin, request.max_distance);
             solver.CastShape(cast, settings, origin, collector, {}, {}, selection);
-            if (upright_box_probe(request) &&
-                (nearest.result.fields == 0 || nearest.result.distance == request.max_distance)) {
-                // Jolt can drop the last fraction before the narrow-phase collector sees it.
-                const auto endpoint = capsule_endpoint_bounds(request, nearest.half_height());
-                if (finite(from_vec(endpoint.mMin)) && finite(from_vec(endpoint.mMax))) {
-                    selection.bounds(endpoint);
-                    EndpointBoxCollector boxes(nearest, lookup);
-                    solver.CollectTransformedShapes(endpoint, boxes, {}, {}, selection);
-                }
-            }
+        }
+        if (upright_box_probe(request)) {
+            BoxFaceCollector boxes(nearest, physics.GetBodyLockInterface(), lookup, selection);
+            physics.GetBroadPhaseQuery().CollideAABox(box_candidate_bounds(request, nearest.half_height()), boxes);
         }
     }
     output = nearest.result;

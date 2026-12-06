@@ -338,13 +338,7 @@ void recover_window(const window& wnd, khaoz_gpu_handle device) {
     check_native(khaoz_gpu_resource_destroy(device, list, &refusal), refusal, "release frame command list");
 }
 
-void print_admission(khaoz_gpu_handle token, VkDriverId expected) {
-    const auto device = khaoz::vulkan::device_for(token);
-    const auto& physical = device->physical;
-    require(physical.driver_id == expected, "The candidate selected an unexpected Vulkan driver");
-    require(physical.presentation.has_value() && device->present_queue() != VK_NULL_HANDLE,
-            "The candidate did not open a presenting queue");
-    const auto& admitted = *physical.presentation;
+void print_admission(const khaoz::vulkan::adapter& physical, const khaoz::vulkan::surface_admission& admitted) {
     std::cout << "candidate-api=" << physical.properties.apiVersion
               << " driver-version=" << physical.properties.driverVersion << " driver-id=" << physical.driver_id
               << " uuid=";
@@ -356,9 +350,6 @@ void print_admission(khaoz_gpu_handle token, VkDriverId expected) {
     for (const auto& family : admitted.support)
         std::cout << "vkGetPhysicalDeviceSurfaceSupportKHR family=" << family.family
                   << " graphics-compute=" << family.graphics_compute << " present=" << family.presents << std::endl;
-    const auto info = device->describe();
-    require(info.validation_armed != 0, "The candidate did not arm Vulkan validation");
-    require(info.validation_errors == 0, "Vulkan validation reported errors during candidate admission");
 }
 
 } // namespace
@@ -379,8 +370,16 @@ int main(int argc, char** argv) {
         check_native(khaoz_gpu_device_create_windowed(&request, &token, &refusal), refusal,
                      "khaoz_gpu_device_create_windowed");
         try {
-            print_admission(token, expected);
+            const auto device = khaoz::vulkan::device_for(token);
+            const auto& physical = device->physical;
+            require(physical.driver_id == expected, "The candidate selected an unexpected Vulkan driver");
+            require(physical.presentation.has_value() && device->present_queue() != VK_NULL_HANDLE,
+                    "The candidate did not open a presenting queue");
             admitted = true;
+            print_admission(physical, physical.presentation.value());
+            const auto info = device->describe();
+            require(info.validation_armed != 0, "The candidate did not arm Vulkan validation");
+            require(info.validation_errors == 0, "Vulkan validation reported errors during candidate admission");
             recover_window(wnd, token);
         } catch (...) {
             close_window_device(token);
@@ -394,8 +393,8 @@ int main(int argc, char** argv) {
                   << " validation-warnings=" << sink.warnings.load() << std::endl;
         return 0;
     } catch (const std::exception& error) {
-        std::cerr << "candidate-admission=unqualified " << error.what() << " validation-errors=" << sink.errors.load()
-                  << std::endl;
+        std::cerr << (admitted ? "candidate-frame=failed " : "candidate-admission=unqualified ") << error.what()
+                  << " validation-errors=" << sink.errors.load() << std::endl;
         return admitted ? frame_failure_exit : EXIT_FAILURE;
     }
 }

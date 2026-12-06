@@ -518,7 +518,7 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
         body_order_.added(id);
         const auto token = bodies_.insert({id, install.logical_id, shape, install.layer_mask,
                                            initial ? initial->sleep_threshold : -1.0f, install.mass, next_body_order_++,
-                                           std::move(placement_errors)});
+                                           install.pose, std::move(placement_errors)});
         if (token != reserved)
             throw BodyInstallRefusal{KHAOZ_ERROR_INTERNAL};
         solver.AddBody(id, initial ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);

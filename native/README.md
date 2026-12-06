@@ -749,13 +749,28 @@ capsule-feature address. Public records and locomotion continue to use represent
 [Evidence and certification](../docs/PHYSICS-PIPELINE.md#evidence-and-certification)
 
 Jolt publishes the original authored triangle index for each retained mesh face. Exact zero-area faces and
-same-winding duplicates are omitted before packing. A remaining face below Jolt's mesh area threshold,
-or one lost during packing, causes an atomic cooking refusal. Between the mesh area threshold and the
-closest-point threshold (squared cross-product lengths of 1e-12 and 1e-10), rays and sphere casts test
-face interiors. Jolt's closest-point paths fall back to edges and vertices. For sphere-triangle contact,
-restricting the closest point to the perimeter can overestimate the distance by up to the triangle's
-inradius, below 1 mm in this area range. This can change the contact normal or omit an interior contact
-with a small probe.
+same-winding duplicates are omitted before packing. A remaining face refuses the whole mesh if its
+binary32 edge cross product has squared length at most 1e-12, before or after packing, or packing
+loses its identity or winding.
+
+Raw queries operate at the scale of the decoded triangle. Let `N` be its edge cross product and
+`h = |N| / longest edge` its smallest altitude.
+
+- A ray can miss the interior when `range * abs(dot(unit direction, N)) < 1e-12`. At normal
+  incidence this is the range times the cross length. Shorter rays and grazing angles reduce it.
+- A moving sphere can pass the plane and still get only an edge or vertex hit. Jolt skips the
+  plane test for cross length below 1e-6 or normal sweep displacement at most 1e-6. On a skinny
+  face its barycentric test can also reject the interior when the binary32 Gram determinant of its
+  chosen edges is at most 1e-6 times their squared lengths multiplied together.
+- Sphere overlaps, sphere contacts and casts starting within one radius of the plane use a
+  closest-point test. Below squared cross length 1e-10 it searches the perimeter. Even above that
+  threshold, binary32 region tests can classify an interior point on a skinny face as an edge or
+  vertex. A radius small compared with `h` can reach the face while missing every edge. For a
+  closest point restricted to the nearest perimeter, the geometric distance overestimate is at
+  most the inradius, which is less than `h`. A perimeter contact can also change the normal.
+
+Certified support evidence and geometric proofs use the represented triangles directly and do
+not depend on raw face-interior hits.
 
 The primitive installation audit uses the exact rotations of the normalized authored body and leaf
 quaternions. It encloses displacement to both the published pose and Jolt's composed collision transform,
@@ -766,9 +781,10 @@ ideal box face planes for every authored quarter turn.
 
 The checkpoint area captures a world between steps for restore by the exact same native build and
 schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
-the completed tick, the primitive installation bounds and Jolt solver state. This solver state is specific
-to the build that wrote it. Restore validates the saved bounds and reconstructs the solver at its saved
-pose without treating that pose as a new authored placement.
+the completed tick and Jolt solver state. Schema 6 saves each body's original authored pose and its
+primitive installation bounds. Restore stages the original pose with the saved shape and recomputes
+those bounds against Jolt's installation transforms. A mismatch refuses the checkpoint before world
+publication. The saved current solver pose and state restore independently, including after a rebase.
 Restore accepts only trusted snapshots the engine emitted. Keep restore outside untrusted network,
 content and save ingestion. Build and schema checks establish compatibility, and the unkeyed checksum
 detects corruption. The host establishes checkpoint provenance separately.

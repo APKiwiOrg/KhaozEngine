@@ -248,23 +248,6 @@ bool keep_primitive_error(const Dyadic& squared_distance, const Dyadic& scale, f
 
 } // namespace
 
-bool valid_primitive_placement(const RepresentedGeometry& geometry, std::span<const float> errors) {
-    if (std::ranges::none_of(geometry.records, is_primitive))
-        return errors.empty();
-    if (errors.size() != geometry.records.size())
-        return false;
-    for (const auto& row : geometry.records) {
-        const float error = errors[row.leaf_id];
-        if (is_primitive(row)) {
-            if (!std::isfinite(error) || error < row.max_vertex_error || error > float(max_audit_error))
-                return false;
-        } else if (error != 0) {
-            return false;
-        }
-    }
-    return true;
-}
-
 std::vector<float> certify_primitive_placement(const PreparedShape& shape, const BodyInstall& install,
                                                const JPH::Body& body) {
     const auto& geometry = *shape.geometry;

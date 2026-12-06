@@ -283,6 +283,49 @@ TEST_SUITE("physics_shapes") {
         check_only_existing_leaf(world, existing);
     }
 
+    TEST_CASE("SkinnyMeshFaceSupportsSphereCastAndOverlapAtItsAltitude") {
+        ShapeWorld world;
+        constexpr float width = 0x1p-12f;
+        const std::array points{khaoz_vec3{0, 0, 0}, khaoz_vec3{1, 0, 0}, khaoz_vec3{2, 0, width}};
+        const std::array indices{0u, 1u, 2u};
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_MESH, 0, 3, 0, 3, identity, {}};
+        const khaoz_shape_desc desc{&leaf, points.data(), indices.data(), 1, 3, 3};
+        const auto mesh = body(3);
+        khaoz_installed_shape installed{};
+        khaoz_operation_error error{};
+        REQUIRE(khaoz_physics_install_shape(world.token, &desc, &mesh, &installed, &error) == KHAOZ_OK);
+        khaoz_geometry_triangle triangle{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_shape_geometry(world.token, installed.shape, KHAOZ_GEOMETRY_TRIANGLE, &triangle, 1,
+                                             &counts) == KHAOZ_OK);
+        REQUIRE(counts.written == 1);
+        const auto ab = khaoz::physics::to_vec(triangle.b) - khaoz::physics::to_vec(triangle.a);
+        const auto ac = khaoz::physics::to_vec(triangle.c) - khaoz::physics::to_vec(triangle.a);
+        const auto normal = ab.Cross(ac);
+        REQUIRE(normal.LengthSq() > 1e-10f);
+        const float altitude = normal.Length() / std::max({ab.Length(), ac.Length(), (ab - ac).Length()});
+        constexpr float radius = width;
+        REQUIRE(radius >= altitude);
+        const khaoz_selection selection{nullptr, installed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        for (bool overlapping : {false, true}) {
+            CAPTURE(overlapping);
+            const float height = overlapping ? radius / 2 : 2 * radius;
+            const khaoz_query query{KHAOZ_QUERY_CAPSULE_SWEEP,
+                                    0,
+                                    {{1, height, width / 4}, identity.orientation},
+                                    {0, -1, 0},
+                                    overlapping ? 0.0f : 0.25f,
+                                    radius,
+                                    0};
+            khaoz_query_result hit{};
+            REQUIRE(khaoz_physics_query(world.token, &selection, &query, 1, &hit, 1, &counts) == KHAOZ_OK);
+            REQUIRE((hit.fields & KHAOZ_HIT_WITNESS) != 0);
+            CHECK(hit.logical_id == mesh.logical_id);
+            CHECK(hit.feature_id == triangle.feature_id);
+            CHECK(std::hypot(hit.witness.x - 1, hit.witness.y, hit.witness.z - width / 4) <= altitude);
+        }
+    }
+
     TEST_CASE("QuarterTurnPlacementEnclosesTheIdealBoxCorner") {
         constexpr float half_extent = 2048;
         const khaoz_shape_leaf_desc leaf{

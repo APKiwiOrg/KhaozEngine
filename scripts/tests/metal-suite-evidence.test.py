@@ -67,8 +67,7 @@ class AttributionTests(unittest.TestCase):
                 self.assertEqual(owner, candidate_failures([row], "candidate")[0]["owner"])
 
     def test_legacy_compute_failure_is_not_evidence_that_compute_is_unavailable(self):
-        for command, expected in (("CreateComputeShaderFromSpirv", "M0 L12"), ("CreateTexture", "T6 S5"),
-                                  ("CreateResourceSet", "T6 S5")):
+        for command, expected in (("CreateTexture", "T6 S5"), ("CreateResourceSet", "T6 S5")):
             with self.subTest(command=command):
                 boundary = json.dumps([{"reason": "ComputeNotImplemented", "call": command}])
                 row = {"assembly": "KhaozEngine.Render.Tests", "method": "N.M", "test": "N.M",
@@ -295,6 +294,14 @@ class ReceiptTests(unittest.TestCase):
         missing = self.replay("render-1", both[:1])
         self.assertFalse(any(missing["census"].values()))
         self.assertIn("REQUIRED_METAL_ORACLE_MISSING", missing["problems"])
+
+    def test_candidate_render_shard_requires_the_timestamp_admission_check(self):
+        timestamp = ("MetalCandidateRefusalTests.TimestampCapabilityAgreesWithPoolAdmission", "")
+        present = self.replay("render-2", [(self.live, ""), timestamp])
+        missing = self.replay("render-2", [(self.live, "")])
+        self.assertFalse(any(missing["census"].values()))
+        self.assertEqual({(self.assembly, "KhaozEngine.Tests.Gpu." + timestamp[0])},
+                         set(map(tuple, missing["missing"])) - set(map(tuple, present["missing"])))
 
     def test_dropping_a_candidate_storage_dependency_row_fails_the_receipt(self):
         method = "BundledComputeGpuTests.DependentStorageDispatchesPreserveEarlierReadsAndWrites"

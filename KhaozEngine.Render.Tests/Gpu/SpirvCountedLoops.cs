@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Silk.NET.SPIRV;
 using Block = KhaozEngine.Tests.Gpu.SpirvFragmentModule.Block;
 using Function = KhaozEngine.Tests.Gpu.SpirvFragmentModule.Function;
+using Op = KhaozEngine.Tests.Gpu.SpirvOpcode;
 
 namespace KhaozEngine.Tests.Gpu;
 

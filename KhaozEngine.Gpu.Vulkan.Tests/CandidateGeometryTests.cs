@@ -180,8 +180,8 @@ public sealed partial class CandidateTests
         }, GpuReadback.ToRgba(device, output, 4, 2));
     }
 
-    static GpuShaderProgram GeometryProgram(string variant = "")
-        => GpuShaderBundle.FromAssembly(typeof(CandidateTests).Assembly).Get("draw-geometry", variant);
+    static GpuShaderProgram GeometryProgram()
+        => GpuShaderBundle.FromAssembly(typeof(CandidateTests).Assembly).Get("draw-geometry");
 
     static IGpuPipeline CreateGeometryPipeline(IGpuResourceFactory factory, GpuPixelFormat? depth = null)
     {

@@ -15,8 +15,8 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
     {
         var api = new ReflectionApi();
         var options = new D3D11DiagnosticOptions(true, D3D11RecordMode.Immediate, true, false);
-        var vertex = D3D11ShaderEvidence.Capture("vertex source", new byte[] { 1, 2, 3 }, "vertex", 0, options, api);
-        var pixel = D3D11ShaderEvidence.Capture("pixel source", new byte[] { 1, 2, 3 }, "pixel", 0, options, api);
+        var vertex = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "vertex source"), new byte[] { 1, 2, 3 }, "vertex", 0, options, api);
+        var pixel = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "pixel source"), new byte[] { 1, 2, 3 }, "pixel", 0, options, api);
         var live = new DeviceLiveness();
         var vertexHandle = new NativeHandle();
         using var shaders = new D3D11ShaderSet(live, vertexHandle, new NativeHandle(), new byte[] { 1, 2, 3 }, vertex, pixel);
@@ -63,24 +63,24 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
     {
         var options = new D3D11DiagnosticOptions(true, D3D11RecordMode.Deferred, false, false);
         var api = new ReflectionApi { Failure = new InvalidOperationException("native reflection failure") };
-        var failed = D3D11ShaderEvidence.Capture("source", new byte[] { 1, 2, 3 }, "compute", 0, options, api);
+        var failed = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "source"), new byte[] { 1, 2, 3 }, "compute", 0, options, api);
         Assert.Equal(GpuDiagnosticStatus.Invalid, failed.Status);
         Assert.Same(api.Failure, Assert.Single(failed.Failures).Error);
         api.Failure = null;
         api.Empty = true;
-        var empty = D3D11ShaderEvidence.Capture("source", new byte[] { 1, 2, 3 }, "compute", 0, options, api);
+        var empty = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "source"), new byte[] { 1, 2, 3 }, "compute", 0, options, api);
         Assert.Equal(GpuDiagnosticStatus.Unsupported, empty.Status);
         Assert.Contains("no shader statistics", empty.Reason);
-        var disabled = D3D11ShaderEvidence.Capture("source", new byte[] { 1, 2, 3 }, "compute", 0,
+        var disabled = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "source"), new byte[] { 1, 2, 3 }, "compute", 0,
             options with { Reflection = false }, api);
         Assert.Equal(GpuDiagnosticStatus.Unsupported, disabled.Status);
         Assert.Equal(2, api.Reads);
-        var invalid = D3D11ShaderEvidence.Capture("source", [], "compute", 0, options, api);
+        var invalid = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "source"), [], "compute", 0, options, api);
         Assert.Equal(GpuDiagnosticStatus.Invalid, invalid.Status);
         Assert.Equal(2, api.Reads);
         Assert.NotEqual(failed.Configuration, disabled.Configuration);
         api.Failure = new NotSupportedException("missing reflection entry point");
-        var unavailable = D3D11ShaderEvidence.Capture("source", new byte[] { 1, 2, 3 }, "compute", 0, options, api);
+        var unavailable = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "source"), new byte[] { 1, 2, 3 }, "compute", 0, options, api);
         Assert.Equal(GpuDiagnosticStatus.Invalid, unavailable.Status);
         Assert.Same(api.Failure, Assert.Single(unavailable.Failures).Error);
     }
@@ -163,9 +163,9 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
     {
         var api = new ReflectionApi();
         var options = new D3D11DiagnosticOptions(false, D3D11RecordMode.Deferred, false, false);
-        var vertex = D3D11ShaderEvidence.Capture("vertex", new byte[] { 1, 2, 3 }, "vertex", 0, options, api);
+        var vertex = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "vertex"), new byte[] { 1, 2, 3 }, "vertex", 0, options, api);
         api.Failure = new InvalidOperationException("pixel reflection failed natively");
-        var pixel = D3D11ShaderEvidence.Capture("pixel", new byte[] { 1, 2, 3 }, "pixel", 0, options with { Reflection = true }, api);
+        var pixel = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "pixel"), new byte[] { 1, 2, 3 }, "pixel", 0, options with { Reflection = true }, api);
         var live = new DeviceLiveness();
         using var shaders = new D3D11ShaderSet(live, new NativeHandle(), new NativeHandle(), new byte[] { 1, 2, 3 }, vertex, pixel);
         using var pipeline = new D3D11GraphicsPipeline(live, new GpuPipelineDescription { ShaderSet = shaders }, new GraphicsApi());

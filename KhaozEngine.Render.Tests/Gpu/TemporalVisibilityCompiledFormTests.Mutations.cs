@@ -3,8 +3,8 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using KhaozEngine.Tests.Render3D;
-using Silk.NET.SPIRV;
 using Xunit;
+using Op = KhaozEngine.Tests.Gpu.SpirvOpcode;
 
 namespace KhaozEngine.Tests.Gpu;
 

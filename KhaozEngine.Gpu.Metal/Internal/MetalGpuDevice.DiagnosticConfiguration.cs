@@ -10,7 +10,7 @@ internal sealed partial class MetalGpuDevice : IGpuDeviceDiagnosticConfiguration
     public GpuEffectiveDiagnosticConfiguration DiagnosticConfiguration => _diagnosticConfiguration
         ?? throw new InvalidOperationException("This device did not use explicit frozen diagnostic settings.");
     [SupportedOSPlatform("macos")]
-    static GpuEffectiveDiagnosticConfiguration EffectiveConfiguration(MTLDevice device, MetalHeadlessDiagnosticSettings settings, string? cache)
+    static GpuEffectiveDiagnosticConfiguration EffectiveConfiguration(MTLDevice device, MetalHeadlessDiagnosticSettings settings)
         => settings.EffectiveConfiguration(device.RegistryId(), device.ClassName().Contains("Debug", StringComparison.Ordinal),
-            cache, settings.CompileCache);
+            stageCache: null);
 }

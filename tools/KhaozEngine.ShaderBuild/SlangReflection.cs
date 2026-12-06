@@ -14,10 +14,10 @@ public static class SlangReflection
     /// <summary>Validates the named program's resources and returns bindings sorted by set, then binding.</summary>
     public static IReadOnlyList<BundleBinding> Join(
         string programId, string spirvJson, string metalJson, string hlslJson)
-        => Join(programId, spirvJson, metalJson, hlslJson, entryPoint: null);
+        => Join(programId, spirvJson, metalJson, hlslJson, entryPoint: null, variant: "");
 
     internal static IReadOnlyList<BundleBinding> Join(
-        string programId, string spirvJson, string metalJson, string hlslJson, string? entryPoint)
+        string programId, string spirvJson, string metalJson, string hlslJson, string? entryPoint, string variant)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(programId);
         string? current = null;
@@ -27,10 +27,11 @@ public static class SlangReflection
             using var metal = JsonDocument.Parse(metalJson);
             using var hlsl = JsonDocument.Parse(hlslJson);
             SlangResourcePlacement.RequireBindable(programId, entryPoint, spirv.RootElement, metal.RootElement, hlsl.RootElement);
-            var metalByName = ByName(metal);
-            var hlslByName = ByName(hlsl);
+            var spirvByName = ClassifyParameters(spirv, programId, variant, entryPoint, ref current);
+            var metalByName = ClassifyParameters(metal, programId, variant, entryPoint, ref current);
+            var hlslByName = ClassifyParameters(hlsl, programId, variant, entryPoint, ref current);
             var bindings = new List<BundleBinding>();
-            foreach (var (name, parameter) in ByName(spirv))
+            foreach (var (name, parameter) in spirvByName)
             {
                 current = name;
                 if (!metalByName.Remove(name, out var metalParameter) || !hlslByName.Remove(name, out var hlslParameter))
@@ -74,18 +75,16 @@ public static class SlangReflection
         }
     }
 
-    private static BundleBinding JoinOne(string name, JsonElement spirv, JsonElement metal, JsonElement hlsl)
+    private static BundleBinding JoinOne(string name, TargetParameter spirv, TargetParameter metal, TargetParameter hlsl)
     {
-        var resource = Classify(spirv.GetProperty("type"));
-        var metalResource = Classify(metal.GetProperty("type"));
-        var hlslResource = Classify(hlsl.GetProperty("type"));
-        if (resource != metalResource || resource != hlslResource)
+        var resource = spirv.Shape;
+        if (resource != metal.Shape || resource != hlsl.Shape)
             throw new FormatException("its reflected resource kind or shape differs across targets");
 
-        var (set, binding) = ReadSlot(spirv, "SPIR-V", "descriptorTableSlot", allowSets: true);
+        var (set, binding) = ReadSlot(spirv.Reflection, "SPIR-V", "descriptorTableSlot", allowSets: true);
         var metalTable = MetalTableFor(resource.Kind);
-        var (_, metalIndex) = ReadSlot(metal, "Metal", metalTable);
-        var (_, hlslIndex) = ReadSlot(hlsl, "HLSL", D3D11LinkageRules.RegisterFileFor(resource.Kind).Category);
+        var (_, metalIndex) = ReadSlot(metal.Reflection, "Metal", metalTable);
+        var (_, hlslIndex) = ReadSlot(hlsl.Reflection, "HLSL", D3D11LinkageRules.RegisterFileFor(resource.Kind).Category);
         if (metalTable == "constantBuffer" && metalIndex > MaxMetalBufferIndex)
             throw Refusal(
                 ShaderBuildFailure.MetalIndexInStreamRange,
@@ -121,22 +120,24 @@ public static class SlangReflection
         return (space, index);
     }
 
-    private static ResourceShape Classify(JsonElement type) => type.GetProperty("kind").GetString() switch
+    private static ResourceShape Classify(ReflectedParameter parameter, JsonElement type) => type.GetProperty("kind").GetString() switch
     {
         "constantBuffer" => new(BundleResourceKind.UniformBuffer),
         "samplerState" => new(BundleResourceKind.Sampler),
-        "resource" => ClassifyResource(type),
-        var kind => throw new FormatException($"its reflected type '{kind}' has no bundle resource kind"),
+        "resource" => ClassifyResource(parameter, type),
+        var kind => throw parameter.Unsupported($"reflected type '{kind}'"),
     };
 
-    private static ResourceShape ClassifyResource(JsonElement type)
+    private static ResourceShape ClassifyResource(ReflectedParameter parameter, JsonElement type)
     {
         var shape = type.GetProperty("baseShape").GetString();
         var access = type.TryGetProperty("access", out var reflectedAccess) ? reflectedAccess.GetString() : "read";
         var array = HasFlag(type, "array");
         var multisample = HasFlag(type, "multisample");
-        if (HasFlag(type, "combined") || HasFlag(type, "feedback"))
-            throw new FormatException("combined texture samplers and feedback textures have no bundle resource kind");
+        if (HasFlag(type, "combined"))
+            throw parameter.Unsupported("combined texture sampler");
+        if (HasFlag(type, "feedback"))
+            throw parameter.Unsupported("feedback texture");
 
         var kind = (shape, access) switch
         {
@@ -145,7 +146,7 @@ public static class SlangReflection
             ("texture1D" or "texture2D" or "texture3D" or "textureCube", "read") => BundleResourceKind.TextureReadOnly,
             ("texture1D" or "texture2D" or "texture3D", "write" or "readWrite")
                 when !multisample && (!array || shape != "texture3D") => BundleResourceKind.TextureReadWrite,
-            _ => throw new FormatException($"its reflected resource shape '{shape}' with access '{access}' has no bundle resource kind"),
+            _ => throw parameter.Unsupported($"reflected resource shape '{shape}' with access '{access}'"),
         };
         return new ResourceShape(kind, shape, array, multisample);
     }
@@ -162,15 +163,19 @@ public static class SlangReflection
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The resource kind has no Metal argument table."),
     };
 
-    private static Dictionary<string, JsonElement> ByName(JsonDocument reflection)
+    private static Dictionary<string, TargetParameter> ClassifyParameters(
+        JsonDocument reflection, string programId, string variant, string? entryPoint, ref string? current)
     {
-        var byName = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        current = null;
+        var byName = new Dictionary<string, TargetParameter>(StringComparer.Ordinal);
         foreach (var parameter in reflection.RootElement.GetProperty("parameters").EnumerateArray())
         {
             var name = parameter.GetProperty("name").GetString();
             if (string.IsNullOrWhiteSpace(name))
                 throw new FormatException("a reflected parameter has no name");
-            if (!byName.TryAdd(name, parameter))
+            current = name;
+            var shape = Classify(new(programId, variant, name, entryPoint), parameter.GetProperty("type"));
+            if (!byName.TryAdd(name, new(parameter, shape)))
                 throw Refusal(ShaderBuildFailure.ManifestInvalid, name, "its name appears more than once in a target reflection", null);
         }
         return byName;
@@ -181,6 +186,15 @@ public static class SlangReflection
         { Parameter = parameter };
 
     private readonly record struct ResourceShape(BundleResourceKind Kind, string? BaseShape = null, bool Array = false, bool Multisample = false);
+    private readonly record struct TargetParameter(JsonElement Reflection, ResourceShape Shape);
+
+    private readonly record struct ReflectedParameter(string ProgramId, string Variant, string Name, string? EntryPoint)
+    {
+        internal ShaderBuildException Unsupported(string type)
+            => new(ShaderBuildFailure.ResourceKindUnsupported,
+                $"Shader program '{ProgramId}' variant '{Variant}' parameter '{Name}' has no bundle resource kind for {type}.")
+            { ProgramId = ProgramId, Variant = Variant, Parameter = Name, EntryPoint = EntryPoint };
+    }
 }
 
 /// <summary>The resource kinds a bundle binding takes, named as the engine's GpuResourceKind members.</summary>

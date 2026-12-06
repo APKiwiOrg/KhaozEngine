@@ -143,7 +143,6 @@ namespace KhaozEngine.Render3D.Rendering
 
         readonly IGpuShaderProgramSource _modelPrograms;
         readonly IGpuDevice _gd;
-        readonly ModelVisibilityShaders _visibilityShaders = new(releaseOnFallback: false);
         readonly AtmosphereBindings _atmosphere;
         readonly bool _ownsAtmosphere;
         readonly IGpuBuffer _ubo;

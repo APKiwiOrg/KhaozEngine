@@ -46,7 +46,7 @@ internal sealed partial class WaterCausticRenderer : IDisposable
         EnsureSlots(bodies.Length);
 
         Vector3 sun = Vector3.Normalize(lightDirection);
-        Vector3 still = WaterRefractionShaderSource.SunTravel(sun);
+        Vector3 still = WaterRefractionMath.SunTravel(sun);
         WaterSurfaceWindow window = plan.Window;
         int instances = 0;
         for (int i = 0; i < bodies.Length; i++)

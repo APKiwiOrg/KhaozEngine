@@ -50,14 +50,6 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         [Theory]
-        [MemberData(nameof(Twins))]
-        public void EachHalfProgramValidates(string name, string full, string half)
-        {
-            Assert.NotEqual(full, half);
-            ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, half, name + "Half");
-        }
-
-        [Theory]
         [InlineData(GpuBackendKind.MetalNative, "Fused")]
         [InlineData(GpuBackendKind.MetalNative, "Split")]
         [InlineData(GpuBackendKind.VulkanNative, "Fused")]

@@ -53,20 +53,12 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
     }
 
     readonly Lazy<GpuDeviceContext> _gpu = new(() => GpuDeviceContext.CreateHeadless());
-    readonly Lazy<View> _shipped, _frozen, _translated;
+    readonly Lazy<View> _shipped, _frozen;
 
     public TemporalDetailExactCostFixture()
     {
         _shipped = new(() => new View(Submitted.Record(Device, recordSets: false)));
         _frozen = new(() =>
-        {
-            var precision = TemporalResolvePrecisionPolicy.For(Device);
-            var inputs = Enum.GetValues<TemporalDetailFrozenPrograms.Role>()
-                .Select(role => TemporalFrozenOraclePrograms.Detail(role, precision));
-            var original = new TemporalFrozenOracleDraws().UseOn(Device, inputs, original: true);
-            return new View(original, TemporalDetailFrozenPrograms.Resolve(precision), TemporalDetailStores.SeparateForTests);
-        });
-        _translated = new(() =>
         {
             var precision = TemporalResolvePrecisionPolicy.For(Device);
             return new View(Submitted.Record(Device, recordSets: false), TemporalDetailFrozenPrograms.Resolve(precision),
@@ -85,14 +77,13 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
     }
     internal View Shipped => _shipped.Value;
     internal View Frozen => _frozen.Value;
-    internal View Translated => _translated.Value;
     internal TemporalSubmittedPrograms Submitted { get; } = new();
 
     /// <summary>Start a row on both views at one frame index and jitter phase, with no history.</summary>
-    internal void Reset(TemporalUpscale preset, bool shadowed, bool qualify = false)
+    internal void Reset(TemporalUpscale preset, bool shadowed)
     {
         _ = Device;
-        View[] views = qualify ? [Shipped, Frozen, Translated] : [Shipped, Frozen];
+        View[] views = [Shipped, Frozen];
         long latest = views.Max(view => view.Frame.Scene.CurrentFrameView.FrameIndex);
         int phases = TemporalJitter.PhaseCount(TemporalSettings.DisplayOverInternal(preset));
         long first = latest + 2;
@@ -112,7 +103,6 @@ public sealed class TemporalDetailExactCostFixture : IDisposable
 
     public void Dispose()
     {
-        if (_translated.IsValueCreated) _translated.Value.Dispose();
         if (_frozen.IsValueCreated) _frozen.Value.Dispose();
         if (_shipped.IsValueCreated) _shipped.Value.Dispose();
         if (_gpu.IsValueCreated) _gpu.Value.Dispose();

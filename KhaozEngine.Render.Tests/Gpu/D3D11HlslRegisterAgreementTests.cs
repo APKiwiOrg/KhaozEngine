@@ -9,85 +9,53 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// THE TEST ROW 8 DID NOT HAVE, and the one that would have caught the toolchain swap turning the Windows leg
-    /// black before a runner did. Decision S2 says the emitted HLSL numbers its own registers and the CPU side
-    /// has to agree exactly, and <c>D3D11RegisterNumberingTests</c> pins the CPU half against a transcribed
-    /// table. Nothing pinned the OTHER half. So when the swap moved the emission from a per-file counter to the
-    /// module's raw <c>Binding</c> decoration, both halves stayed internally consistent, every shipped shader
-    /// still compiled, and 165 pixel assertions went red at once with no compile error anywhere.
-    /// <para>
-    /// WHAT IT ASSERTS. For every shipped program, the registers the emitted HLSL actually names are exactly the
-    /// registers <see cref="D3D11RegisterScheme"/> assigns for that program's reflected layouts. Two independent
-    /// derivations of one numbering, compared over the real shipped set rather than a sample:
-    /// <see cref="HlslRegisterRemap"/> walks the module's resources in <c>(set, binding)</c> order, and the
-    /// register scheme walks the reflected layout array in set and declaration order. They agree or the pixels
-    /// are wrong.
-    /// </para>
-    /// <para>
-    /// IT READS THE EMITTED TEXT, deliberately, rather than asserting the remap against itself. The failure being
-    /// guarded is precisely that SPIRV-Cross ignores what the engine computed, which no assertion over engine
-    /// types can see. A regex over <c>register(xN)</c> is crude and is the point: it is what FXC will read.
-    /// </para>
-    /// <para>
-    /// A UNION OVER BOTH STAGES, because each stage emits only the resources it references while the layouts
-    /// describe the whole program. <c>Water</c>'s vertex stage names five of the program's seven registers and
-    /// its fragment stage all seven, so neither stage alone equals the scheme's set and the union does.
-    /// </para>
-    /// <para>
-    /// DEVICE-FREE, like both halves it compares. The SPIRV-Cross native ships per RID, so this is a plain
-    /// <c>[Fact]</c> on every leg rather than a <c>[GpuFact]</c> behind a device.
-    /// </para>
-    /// </summary>
+    /// <summary>Checks emitted HLSL registers against the Direct3D 11 layout scheme without a device.</summary>
     public sealed class D3D11HlslRegisterAgreementTests
     {
         [Theory]
-        [InlineData(false, false)]
-        [InlineData(false, true)]
-        [InlineData(true, false)]
-        [InlineData(true, true)]
-        public void LegacyGlsl_WaterOptics_AppendsAfterAtmosphereWithoutMovingExistingRegisters(bool triangle, bool clipmap)
+        [InlineData("water.surface")]
+        [InlineData("water.clipmap")]
+        [InlineData("water.triangle")]
+        [InlineData("water.clipmap-triangle")]
+        public void BundledWaterOpticsAppendsAfterAtmosphereWithoutMovingExistingRegisters(string id)
         {
-            var source = triangle ? FrozenWaterShaders.TriangleFragment
-                : FrozenWaterShaders.SurfaceFragment;
-            CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
-                clipmap ? FrozenWaterShaders.ClipmapVertex
-                    : FrozenWaterShaders.SurfaceVertex, source, "WaterOptics");
-            GpuResourceLayoutElement[] elements = pair.Reflection.ResourceLayouts[0].Elements;
-            Assert.Equal(17, elements.Length);
-            // Reflected texture and sampler names may be empty. Binding position, kind and emitted register bind.
-            Assert.Equal(new[] { GpuResourceKind.TextureReadOnly, GpuResourceKind.Sampler,
-                GpuResourceKind.TextureReadOnly, GpuResourceKind.Sampler, GpuResourceKind.TextureReadOnly,
-                GpuResourceKind.Sampler, GpuResourceKind.UniformBuffer, GpuResourceKind.UniformBuffer,
-                GpuResourceKind.TextureReadOnly, GpuResourceKind.Sampler, GpuResourceKind.TextureReadOnly,
-                GpuResourceKind.Sampler, GpuResourceKind.TextureReadOnly, GpuResourceKind.Sampler,
-                GpuResourceKind.UniformBuffer, GpuResourceKind.TextureReadOnly, GpuResourceKind.Sampler },
-                elements.Select(e => e.Kind));
-            Assert.All(elements[12..], e => Assert.Equal(GpuShaderStages.Fragment, e.Stages));
-            var problems = new List<string>();
-            Compare("WaterOptics", pair.Reflection, problems, pair.VertexSource, pair.FragmentSource);
-            Assert.Empty(problems);
-            Assert.Contains("register(t4)", pair.FragmentSource);
-            Assert.Contains("register(s4)", pair.FragmentSource);
-            Assert.Contains("register(t5)", pair.FragmentSource);
-            Assert.Contains("register(s5)", pair.FragmentSource);
-            Assert.Contains("register(b2)", pair.FragmentSource);
-            Assert.Contains("register(t6)", pair.FragmentSource);
-            Assert.Contains("register(s6)", pair.FragmentSource);
+            var program = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For("KhaozEngine.Render3D")).Get(id);
+            const GpuResourceKind t = GpuResourceKind.TextureReadOnly;
+            const GpuResourceKind s = GpuResourceKind.Sampler;
+            const GpuResourceKind b = GpuResourceKind.UniformBuffer;
+            (string Name, GpuResourceKind Kind, int Register)[] expected =
+            [
+                ("BathyTex", t, 0), ("BathySamp", s, 0), ("OceanMap", t, 1), ("OceanSamp", s, 1),
+                ("DepthTex", t, 2), ("Samp", s, 2), ("Water", b, 0), ("Atmosphere", b, 1),
+                ("AtmoSkyView", t, 3), ("AtmoSkySampler", s, 3), ("OpticsTex", t, 4), ("OpticsSamp", s, 4),
+                ("ColumnShadowAtlas", t, 5), ("ColumnShadowSampler", s, 5), ("WaterLitFrame", b, 2),
+                ("ColumnSceneColor", t, 6), ("ColumnColorSampler", s, 6),
+            ];
+            Assert.Equal(expected.Select((slot, index) => (0, index, slot.Name, slot.Kind, slot.Register)),
+                program.Bindings.Select(binding => (binding.Set, binding.Binding, binding.Name, binding.Kind, binding.HlslRegister)));
+            var elements = expected.Select((slot, index) => new GpuResourceLayoutElement(slot.Name, slot.Kind,
+                index <= 3 || index == 6 ? GpuShaderStages.Vertex | GpuShaderStages.Fragment : GpuShaderStages.Fragment,
+                dynamic: index == 6)).ToArray();
+            using var layout = new D3D11ResourceLayout(new GpuResourceLayoutDescription(elements));
+            D3D11RegisterScheme.RequireBundleRegisters(program, [layout]);
+
+            AssertStageRegisters(program.Vertex.Hlsl, new[] { 0, 1, 2, 3, 6 }.Select(i => expected[i]));
+            // Depth, optics and scene colour use texel loads. Their sampler slots remain part of the layout.
+            AssertStageRegisters(program.Fragment.Hlsl, expected.Where((_, index) => index is not (5 or 11 or 16)));
+            var fragmentSlots = new SpirvStageLayout(program.Fragment.Spirv.Span).ActiveBindings();
+            Assert.Equal(new[] { (0u, 12u), (0u, 13u), (0u, 14u), (0u, 15u) },
+                fragmentSlots.Where(slot => slot.Set == 0 && slot.Binding >= 12));
+            Assert.DoesNotContain(new SpirvStageLayout(program.Vertex.Spirv.Span).ActiveBindings(),
+                slot => slot.Set == 0 && slot.Binding >= 12);
         }
 
-        [Fact]
-        public void EveryHistoricalTemporalGraphicsProgram_EmitsTheRegistersTheRegisterSchemeAssigns()
+        static void AssertStageRegisters(string hlsl, IEnumerable<(string Name, GpuResourceKind Kind, int Index)> expected)
         {
-            var problems = new List<string>();
-            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
-            {
-                CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
-                    program.VertexGlsl, program.FragmentGlsl, program.Name);
-                Compare(program.Name, pair.Reflection, problems, pair.VertexSource, pair.FragmentSource);
-            }
-
-            Assert.True(problems.Count == 0, Report(problems));
+            var slots = expected.Select(binding => (binding.Name, Register:
+                new D3D11RegisterSlot(D3D11RegisterScheme.FileFor(binding.Kind), (uint)binding.Index).ToString())).ToArray();
+            Assert.Equal(slots.Select(slot => slot.Register).Order(StringComparer.Ordinal),
+                RegisterPattern.Matches(hlsl).Select(match => match.Groups[1].Value).Order(StringComparer.Ordinal));
+            Assert.All(slots, slot => Assert.Matches($@"\b{Regex.Escape(slot.Name)}(?:_\d+)?\s*:\s*register\({slot.Register}\)", hlsl));
         }
 
         [Theory]
@@ -111,21 +79,6 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(SchemeRegisters(layouts).Where(register => register != unused), emitted);
         }
 
-        static void Compare(string name, ShaderReflection reflection, List<string> problems, params string[] stages)
-        {
-            var emitted = new SortedSet<string>(StringComparer.Ordinal);
-            foreach (string stage in stages)
-                foreach (Match match in RegisterPattern.Matches(stage))
-                    emitted.Add(match.Groups[1].Value);
-
-            SortedSet<string> assigned = SchemeRegisters(reflection.ResourceLayouts);
-            if (emitted.SetEquals(assigned)) return;
-
-            problems.Add($"  {name}:\n"
-                + $"    emitted   {string.Join(" ", emitted)}\n"
-                + $"    assigned  {string.Join(" ", assigned)}");
-        }
-
         // Every register the CPU side would bind for this program, through the real numbering function. The
         // layouts arrive in set order and the scheme's per-set base is the running total of the earlier ones,
         // which is the same accumulation a pipeline does over its ResourceLayouts array.
@@ -144,13 +97,6 @@ namespace KhaozEngine.Tests.Gpu
 
             return registers;
         }
-
-        static string Report(List<string> problems) =>
-            "The emitted HLSL names registers the Direct3D 11 register scheme does not assign, or misses ones it "
-            + "does. Every shader still compiles and every pixel is wrong, so this is the failure the golden "
-            + "suite reports as a black frame on the Windows leg alone. Either HlslRegisterRemap stopped "
-            + "installing the numbering, or a SPIRV-Cross upgrade stopped consulting it.\n"
-            + string.Join("\n", problems);
 
         static readonly Regex RegisterPattern =
             new(@"register\(([btsu]\d+)\)", RegexOptions.Compiled | RegexOptions.CultureInvariant);

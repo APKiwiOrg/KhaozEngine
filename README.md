@@ -9,13 +9,12 @@ KhaozEngine is a 2D and 3D game engine for C# and .NET 10. It renders through it
 Vulkan backends and ships as focused NuGet packages, so a game takes only what it needs and a headless server
 takes no renderer at all.
 
-Four games are built on it: Hardpoint, Nullwake, SpaceGame and Grimhollow. A fix made once in the engine
-reaches all four.
+Four games use the engine and share its fixes through their NuGet references.
 
 ## What's in it
 
 - **Rendering.** Engine-owned GPU backends behind one seam: Metal on macOS, Direct3D 11 on Windows and Vulkan
-  on Linux, with shaders written once in GLSL and cross-compiled for each. A batched 2D renderer with crisp
+  on Linux, with shaders authored in Slang and built for all three backends. A batched 2D renderer with crisp
   HiDPI text, and a stylized 3D renderer with glTF meshes, skinning, shadows, post effects and particles.
 - **Input you can test.** One window class owns the raw device read. Everything above it reads an immutable
   input snapshot, so every input and routing path runs in unit tests without a window. Rebindable action maps,
@@ -78,7 +77,7 @@ Most projects need one reference. Each umbrella package carries no code of its o
 | [`KhaozEngine.Foundation`](KhaozEngine.Foundation/README.md) | A gameplay logic library or tool: the GPU-free foundation only |
 
 ```xml
-<PackageReference Include="KhaozEngine.Game3D" Version="24.12.0" />
+<PackageReference Include="KhaozEngine.Game3D" Version="25.0.0" />
 ```
 
 Granular packages can be referenced directly or added beside an umbrella, for example `KhaozEngine.Game2D`
@@ -136,12 +135,8 @@ dependencies also target `net8.0` so they can run on Azure Functions. How render
 
 ## Built with KhaozEngine
 
-| Game | Kind |
-|---|---|
-| Hardpoint | 3D |
-| Nullwake | 2D |
-| SpaceGame | 2D, with a deterministic lockstep simulation |
-| Grimhollow | 3D tile-grid MMO |
+The four games include a 3D reference game, a 2D reference game, a 2D game with deterministic lockstep
+simulation and a 3D tile-grid MMO.
 
 ## License
 

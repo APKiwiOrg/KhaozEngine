@@ -48,11 +48,6 @@ internal sealed class CoverageSpirvExecutor
     internal IEnumerable<FunctionCount> InstructionProfile => functions.Values
         .Select(f => new FunctionCount(f.Name, f.Calls, f.Instructions, f.ExactInstructions));
 
-    internal CoverageSpirvExecutor(string source, string name, IReadOnlyList<uint[]> buffers)
-        : this(SpirvFrontEnd.ToSpirv(source, GpuShaderStages.Compute, name,
-            new GpuShaderCompileOptions(PreciseMath: true)), buffers)
-    { }
-
     internal CoverageSpirvExecutor(byte[] module, IReadOnlyList<uint[]> buffers)
     {
         this.buffers = buffers;

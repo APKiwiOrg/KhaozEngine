@@ -22,11 +22,6 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     public sealed class VulkanPipelineBindTests
     {
-        const string VertGlsl =
-            "#version 450\nlayout(location=0) in vec3 P;\nvoid main(){gl_Position=vec4(P,1);}";
-        const string FragGlsl = "#version 450\nlayout(location=0) out vec4 C;\nvoid main(){C=vec4(1);}";
-        const string ComputeGlsl = "#version 450\nlayout(local_size_x=8) in;\nvoid main(){}";
-
         /// <summary>
         /// A GRAPHICS BIND EMITS ONE <c>vkCmdBindPipeline</c> AT THE GRAPHICS BIND POINT, on the buffer the list
         /// is recording into.
@@ -71,7 +66,7 @@ namespace KhaozEngine.Tests.Gpu
             {
                 GpuResourceLayoutDescription shape = UniformShape("A");
                 var first = (VulkanGraphicsPipeline)Graphics(fixture, owned, shape);
-                var second = (VulkanGraphicsPipeline)Graphics(fixture, owned, TextureShape());
+                var second = (VulkanGraphicsPipeline)Graphics(fixture, owned, TextureShape(), "fragment-texture-sampler");
 
                 Assert.NotEqual(first.PipelineLayout, second.PipelineLayout);
 
@@ -466,9 +461,11 @@ namespace KhaozEngine.Tests.Gpu
                 new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment));
 
         static IGpuPipeline Graphics(VulkanResourceFixture fixture, List<IDisposable> owned,
-            in GpuResourceLayoutDescription shape)
+            in GpuResourceLayoutDescription shape, string variant = "vertex-uniform")
         {
-            IGpuShaderSet shaders = fixture.Factory.CreateShadersFromSpirv(VertGlsl, FragGlsl);
+            var program = GpuShaderBundle.FromAssembly(typeof(VulkanPipelineBindTests).Assembly)
+                .Get("landing12Vulkan.graphics", variant);
+            IGpuShaderSet shaders = fixture.Factory.CreateShaders(program);
             owned.Add(shaders);
 
             IGpuResourceLayout layout = fixture.Factory.CreateResourceLayout(shape);
@@ -493,7 +490,9 @@ namespace KhaozEngine.Tests.Gpu
 
         static IGpuComputePipeline Compute(VulkanResourceFixture fixture, List<IDisposable> owned)
         {
-            IGpuComputeShader shader = fixture.Factory.CreateComputeShaderFromSpirv(ComputeGlsl);
+            var program = GpuShaderBundle.FromAssembly(typeof(VulkanPipelineBindTests).Assembly)
+                .GetCompute("landing12Vulkan.compute", "x8");
+            IGpuComputeShader shader = fixture.Factory.CreateComputeShader(program);
             owned.Add(shader);
 
             IGpuComputePipeline pipeline = fixture.Factory.CreateComputePipeline(

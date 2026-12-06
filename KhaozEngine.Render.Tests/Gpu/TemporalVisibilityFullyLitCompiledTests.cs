@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 
@@ -39,30 +38,25 @@ public sealed class TemporalVisibilityFullyLitCompiledTests
     }
 
     [Theory]
-    [MemberData(nameof(Programs))]
-    public void CertifiedModulesHaveNoVisibilityReadsDecisionHelperOrGathers(string name)
+    [InlineData("temporal.resolve")]
+    [InlineData("temporal.accumulate")]
+    [InlineData("temporal.accumulate-display")]
+    [InlineData("temporal.debug")]
+    [InlineData("temporal.probe")]
+    public void CertifiedModulesHaveNoVisibilityReadsDecisionHelperOrGathers(string id)
     {
-        ShippedGraphicsProgram program = HistoricalTemporalVisibilityPrograms.GraphicsPrograms().Single(p => p.Name == name);
-        byte[] vertex = SpirvFrontEnd.ToSpirv(program.VertexGlsl, GpuShaderStages.Vertex, name);
-        byte[] fragment = SpirvFrontEnd.ToSpirv(program.FragmentGlsl, GpuShaderStages.Fragment, name);
-        foreach (string source in new[]
-        {
-            SpirvCrossCompile.VertexFragmentToMsl(vertex, fragment, name).FragmentSource,
-            SpirvCrossCompile.VertexFragmentToHlsl(vertex, fragment, name).FragmentSource,
-        })
+        var bundle = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For("KhaozEngine.Render3D"));
+        GpuShaderProgram program = bundle.Get(id, "certified");
+        foreach (string source in new[] { program.Fragment.Msl, program.Fragment.Hlsl })
         {
             Assert.DoesNotContain("KeyShadowVisibility", source, StringComparison.Ordinal);
+            Assert.DoesNotContain("VisibilityHistory", source, StringComparison.Ordinal);
             Assert.DoesNotContain("temporalVisibilityReleases", source, StringComparison.Ordinal);
             Assert.DoesNotContain("temporalVisibilityChange(", source, StringComparison.Ordinal);
             Assert.DoesNotContain("stored00", source, StringComparison.Ordinal);
+            Assert.DoesNotContain(".gather", source, StringComparison.OrdinalIgnoreCase);
         }
-        for (int offset = 20; offset < fragment.Length;)
-        {
-            uint word = BitConverter.ToUInt32(fragment, offset);
-            Assert.NotEqual(96u, word & 0xffffu); // OpImageGather belongs only to the visibility decision.
-            int words = (int)(word >> 16);
-            Assert.True(words > 0);
-            offset += 4 * words;
-        }
+        Assert.DoesNotContain(TemporalBundledSpirv.Failure.GatherFootprint,
+            TemporalBundledSpirv.Inspect(program, program.Fragment.Spirv.Span));
     }
 }

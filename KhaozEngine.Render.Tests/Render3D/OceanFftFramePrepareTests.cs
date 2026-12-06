@@ -125,7 +125,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             using var device = new OpenListTrackingGpuDevice();
             bool refuse = false;
-            using var decorator = new ShaderOverrideGpuDevice(device, source => source, computeRefusal: program =>
+            using var decorator = new ShaderOverrideGpuDevice(device, computeRefusal: program =>
                 refuse && program.Id == "ocean.column"
                     ? new GpuCompiledShaderUnsupportedException(GpuCompiledShaderRefusal.CompiledProgramsUnavailable,
                         program.Id, program.Variant, typeof(ShaderOverrideGpuDevice))

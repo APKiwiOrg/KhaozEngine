@@ -22,7 +22,7 @@ public sealed class ShaderCutPixelIdentityGpuTests
         var oracle = GpuShaderBundle.FromAssembly(typeof(ShaderCutPixelIdentityGpuTests).Assembly)
             .Get("groundOracle.tile-uncached");
         bool usedOracle = false;
-        using var baseline = new ShaderOverrideGpuDevice(context.GpuDevice, static source => source, programRewrite: program =>
+        using var baseline = new ShaderOverrideGpuDevice(context.GpuDevice, programRewrite: program =>
         {
             if (program is not { Id: "ground.tile-motion", Variant: "visibility4" }) return program;
             usedOracle = true;

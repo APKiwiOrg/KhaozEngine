@@ -18,8 +18,7 @@ public sealed partial class MetalReadFootprintEquivalenceTests
         var table = f.Pipeline.Table;
         var layouts = new GpuResourceLayoutDescription[table.Layouts.Count];
         for (int i = 0; i < layouts.Length; i++) layouts[i] = table.Layouts[i];
-        var frameOnly = MetalShaderIndexTable.Build(layouts,
-            [new(MetalShaderStage.Vertex, [new(0, 0)])], "read coverage");
+        var frameOnly = MetalBindProgram.BufferTable(layouts, (0, 0, MetalShaderStage.Vertex, 0));
         var binds = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
         var reads = new MetalRecordedReads();
         var set = MetalBindProgram.Set(new MetalBoundResource(MetalIndexSpace.Buffer, f.Uniform, 0, 64, true),
@@ -122,6 +121,9 @@ public sealed partial class MetalReadFootprintEquivalenceTests
     public void RepeatedAndChangedDrawStateMatchesTheByteOracleAcrossAMidPassPrefix()
     {
         using var f = new MetalReadFootprintDrawFixture(16);
+        Assert.True(f.Pipeline.Table.TryGetIndex(0, MetalBindProgram.MaterialBinding, MetalShaderStage.Vertex,
+            out MetalIndexTableEntry materialSlot));
+        Assert.Equal(new MetalIndexTableEntry(MetalIndexSpace.Buffer, 1), materialSlot);
         f.List.EarlySubmission = new(new FakeMetalEarlyFrameApi(), f.Harness.SubmitLock);
         f.Begin();
         var resources = new[] { f.Vertices.CpuResource, f.Instances.CpuResource, f.Uniform.CpuResource,

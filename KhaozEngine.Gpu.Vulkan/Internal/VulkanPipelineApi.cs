@@ -30,8 +30,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// </summary>
     internal sealed unsafe class VulkanPipelineApi : IVulkanPipelineApi, IVulkanPipelineDiagnosticsSource
     {
-        // glslang names a GLSL module's entry point "main", and slangc does the same for SPIR-V because the shader
-        // build never passes -fvk-use-entrypoint-name. A UTF-8 literal so no marshalling happens per pipeline.
+        // Slang uses "main" for SPIR-V unless the build passes -fvk-use-entrypoint-name.
         internal static ReadOnlySpan<byte> SpirvEntryPoint => "main\0"u8;
 
         const ColorComponentFlags AllChannels =

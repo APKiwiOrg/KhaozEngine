@@ -5,8 +5,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal;
 
 internal sealed record D3D11HeadlessDiagnosticSettings(GpuPipelineDiagnosticRequest Diagnostics,
     D3D11AdapterRequest Adapter, string? AdapterKey, uint CreationFlags, uint ShaderFlags,
-    D3D11RecordMode RecordMode, bool RealDrain, int FramesInFlight, string? ShaderCache,
-    bool CompileCache) : IGpuHeadlessDiagnosticSettings
+    D3D11RecordMode RecordMode, bool RealDrain, int FramesInFlight, string? ShaderCache) : IGpuHeadlessDiagnosticSettings
 {
     public GpuBackendKind Backend => GpuBackendKind.Direct3D11Native;
     public IGpuHeadlessDiagnosticSettings WithDiagnostics(GpuPipelineDiagnosticRequest request)
@@ -33,6 +32,6 @@ internal sealed record D3D11HeadlessDiagnosticSettings(GpuPipelineDiagnosticRequ
             D3D11ShaderDebug.Resolve(debug, out _), D3D11RecordModes.Resolve(Read(D3D11RecordModes.EnvVarName), out _),
             D3D11RealDrain.Resolve(Read(D3D11RealDrain.EnvVarName), out _),
             D3D11FramesInFlight.Resolve(Read(D3D11FramesInFlight.EnvVarName), out _),
-            Read(D3D11DxbcCache.EnvVarName), SpirvCompileCache.IsEnabled(Read(SpirvCompileCache.DisableVariable)));
+            Read(D3D11DxbcCache.EnvVarName));
     }
 }

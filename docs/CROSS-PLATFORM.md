@@ -1,14 +1,10 @@
 # Cross-platform desktop GPU
 
 KhaozEngine's custom stack (Render2D / Render3D) runs on the engine's own graphics backends. Each desktop OS
-gets one, and the GPU golden-snapshot net verifies rendering on each one through a CI matrix. The Veldrid
-incumbent that used to sit behind all three was deleted in `18.0.0`
-([#687](https://github.com/APKiwiOrg/KhaozEngine/issues/687)), and the shader toolchain it left behind was
-swapped out in the same release ([#691](https://github.com/APKiwiOrg/KhaozEngine/issues/691)). `Veldrid.SPIRV`
-is gone. The runtime toolchain for GLSL shaders is `Silk.NET.Shaderc` (glslang, the GLSL to SPIR-V front end)
-plus `Silk.NET.SPIRV.Cross` (the MSL and HLSL back end), confined to `KhaozEngine.Gpu`. Slang programs,
-including Render3D's lit models, shadow casters, post-processing passes and ocean FFT, compile at build time
-into bundles the owning assemblies embed. [SHADERS.md](SHADERS.md) lists the bundled programs.
+gets one, and the GPU golden-snapshot net verifies rendering on each one through a CI matrix. The
+Veldrid incumbent was removed in 18.0.0. The engine builds Slang shaders into bundles embedded in the
+owning assemblies. Vulkan consumes bundled SPIR-V, Metal compiles bundled MSL and Direct3D 11 compiles
+bundled HLSL with FXC. [Shader programs and loading](SHADERS.md) describes the shared contract.
 
 ## Equipment coverage verification boundary
 
@@ -586,7 +582,7 @@ for the committed native inputs. Golden bakes use the control.
 
 The `vulkan-suite-*` artifacts separate the setup probe from the suite. Executed GPU results name
 their test process and must match that process's provider, device and native library proof. The
-audit redirects Vulkan library resolution and preserves Shaderc's normal resolution. It records
+audit redirects Vulkan library resolution. It records
 each instance's validation layer and synchronization feature, the device's driver version and
 the active validation messenger's mode and subscription masks. The receipt matches each suite
 pump to its messenger, instance and devices through teardown. The messenger must subscribe to
@@ -600,7 +596,8 @@ The receipt matches those fields against the TRX and requires distinct execution
 use serializable discovery arguments, including stable case names for fixtures built during execution.
 The WorldMap GUI consumer tests use stock registration in both arms and the receipt lists them as
 control-only. The comparison roster names required GPU facts and exact assembly, method and
-reason triples for permitted skips, including the candidate's 4x MSAA skips. A filed control
+reason triples for permitted skips, including the candidate's 4x MSAA skips and its scene shader
+reuse checks, which read control shader caches the C++ candidates do not expose. A filed control
 validation finding is reported against its issue only for the named test and VUID within the recorded
 count limit. An unrecognized skip, a missing host proof, a validation tier mismatch or an incomplete
 census fails the receipt and the shard check. The failed test boundary preserves typed refusals
@@ -653,8 +650,7 @@ below). Each sharded leg runs as jobs named `<os> / <backend> / <shard>`:
 
 - `rest` runs every test project in `KhaozEngine.slnx` except `KhaozEngine.Render.Tests` and any named projects
   taken by another shard, through a solution derived at run time. A new test project defaults to `rest` with
-  no edit. It also runs the once-per-leg steps (the FXC validation on Windows, the Vulkan device limits and
-  the shader cache verification). On Windows every non-Render pass, sharded or not, runs one test project at
+  no edit. It also runs FXC validation on Windows and the Vulkan device limit checks. On Windows every non-Render pass, sharded or not, runs one test project at
   a time with MSBuild `-m:1`, preserving parallel collections within each assembly. Even after Catalog moved
   out, four concurrent hosts
   let MapDoc, MapEditor and Movement overlap Exchange's loopback HTTP tests in run `39078676061`.
@@ -707,9 +703,11 @@ references ([#1472](https://github.com/APKiwiOrg/KhaozEngine/issues/1472)). A re
 `KhaozEngine.Render.Tests`, a `projects-N` shard builds its named projects, and `rest` builds its non-Render
 test projects. Windows and Vulkan `rest` also build `Render.Tests` for the FXC and shader-cache checks.
 Unsharded paths still restore and build `KhaozEngine.slnx`. Build selection leaves test selection and both
-coverage guards unchanged. Reduced solutions explicitly preserve Release on their project references with
-`ShouldUnsetParentConfigurationAndPlatform=false`. Otherwise MSBuild resets unlisted references to their
-default configuration, which is Debug. A build guard rejects any Debug output on the fresh CI checkout.
+coverage guards unchanged. `scripts/build-release-tests.sh` preserves Release on every project reference with
+`ShouldUnsetParentConfigurationAndPlatform=false`. Otherwise MSBuild resets references the built solution does
+not list to their default configuration, which is Debug. Reduced shard solutions leave out most references,
+and the full solution leaves out `native/KhaozEngine.Native.csproj` so its pack skips the staged native
+package. A build guard rejects any Debug output on the fresh CI shard checkout.
 Native matrix and sync builds use `scripts/build-release-tests.sh`, including reduced shard solutions.
 Engine shards do not build the outside-solution renderer tooling or its offline verifier. The explicit
 `Renderer.Perf.Tooling.Tests` target owns that process-test prerequisite.
@@ -1005,33 +1003,17 @@ A custom `renderTestFilter` can omit this control from the matrix selection, so 
 requesting a filtered strict proof. The separate sync job retains the control in its fixed subset.
 
 **A dispatch can run the whole matrix with the GPU shader caches OFF** (`disableGpuDiskCache`, default
-false). The three backends' DISK caches are one mechanism, `KhaozEngine.Gpu/Internal/GpuDiskCache`, reached through
-`KE_METAL_MSL_CACHE`, `KE_D3D11_SHADER_CACHE`, `KE_VULKAN_SPIRV_CACHE` and `KE_VULKAN_PIPELINE_CACHE`. Each takes a directory path
-verbatim, treats blank as the default location under local app data, and recognises five disable words
-(`off`, `0`, `false`, `no`, `none`, trimmed and case-insensitive), which is why anything else, a typo included,
-is read as a directory name and caches happily under it. The input sets every backend cache to `off` on every leg and on
-the sync job, so a cacheless run is uniform and nothing in it is left comparing a cacheless leg against a
-cached one. Empty is the shipped default rather than a third state, so every push, the cron and every dispatch
-that leaves the box unticked behave exactly as before the input existed.
-Since [#640](https://github.com/APKiwiOrg/KhaozEngine/issues/640) the same value also sets `KE_SPIRV_CACHE`,
-which is not a disk cache at all: it is the process-wide memo in front of glslang, so it holds nothing across
-boots and cannot serve the stale entry #614 is looking for. It is on the switch because it CAN serve one bad
-emission to every test in a process, which a cacheless A/B has to be able to rule out, and because a run
-described as cacheless that still memoized would be describing itself falsely.
+false). It disables both backend disk caches through
+`KE_D3D11_SHADER_CACHE` and `KE_VULKAN_PIPELINE_CACHE`. Both accept a directory path or one of
+`off`, `0`, `false`, `no` and `none` to disable the cache. Blank values use the default local-app-data
+location. The Vulkan pipeline cache is driver-produced data. Shader module reuse within a Vulkan device
+is keyed by the effective SPIR-V bytes.
 
-A normal Vulkan dispatch also verifies its front-end disk cache in three fresh test processes. Each requests
-the same raw vertex and fragment shader pair twice with the process memo disabled. The compiler counters
-must show two stage compiles on the first cold request, zero in the warm process, and two per request when
-the disk cache is disabled. Scene construction has its own zero-GLSL-compile checks on shared and fresh
-devices. `disableGpuDiskCache` skips the separate cache-on exercise so its requested run stays cacheless.
-The cacheless dispatch exists for [#614](https://github.com/APKiwiOrg/KhaozEngine/issues/614), where the metal-native leg fails
-roughly one varying GPU test per boot on the hosted paravirtual adapter, bit-identically wrong when it is
-wrong, while the same commit passes on real Metal locally. A warm
-cache entry read back on an unhealthy boot would be a stable wrong answer, and an adapter fault would not have
-to be, so running the same commit cacheless is what tells those apart. Measured end to end on real Metal: cold
-with the cache on writes 32 `.kemsl` entries and costs about 3 s of emission, warm costs 140 ms and writes
-nothing, and warm with `off` set costs the full 3 s again and does not touch one of the 32 entries, which is
-what "neither read nor written" looks like from outside the process.
+The prior cacheless investigation for [#614](https://github.com/APKiwiOrg/KhaozEngine/issues/614) measured
+the retired Metal source-emission cache. With its historical harness on real Metal, the cold run
+wrote 32 entries in about 3 s of emission and a warm run took 140 ms. The current Metal path
+compiles bundled MSL to native libraries. Scene construction checks validate which bundled programs
+were submitted, and native cache tests cover the DXBC and Vulkan pipeline caches.
 
 Historically the test step filtered every leg to `FullyQualifiedName~Golden`, so any `[GpuFact]` class
 without "Golden" in its name never ran on ANY backend (`Scene3DTextureUnloadTests`, `WaterQueueTests`,
@@ -1136,44 +1118,15 @@ Software rasterizers on the runners (no real GPU):
   adapter is present. The leg does not ride that accident: it pins `KE_D3D11_ADAPTER=warp`, so the rasterizer
   under the Windows family is stated rather than inherited from the runner image.
 
-**The Linux natives have to sit NEXT TO the assemblies, not under `runtimes/`.** Silk.NET resolving through its
-own native-context search cuts both ways. `Silk.NET.Core`'s path resolver asks
-`Microsoft.DotNet.PlatformAbstractions` for the current runtime identifier and then probes
-`runtimes/<rid>/native` under the app base, and on Linux that identifier is the DISTRO rid
-(`ubuntu.24.04-x64` on the runner), never the portable `linux-x64` the packages actually ship under. Both
-bridges between the two are gone: deps.json has carried no rid fallback graph since .NET 8, and the resolver's
-own guess only understands rids beginning `osx` or `win`. macOS and Windows therefore resolve out of `runtimes/`
-and Linux cannot, which is how `18.0.0`'s shaderc front end threw `Could not load from any of the possible
-library names` on every Linux test that compiles a shader
-([#691](https://github.com/APKiwiOrg/KhaozEngine/issues/691)) while the other two legs loaded the same package
-fine. `Directory.Build.targets` copies the host rid's native assets flat into the output on Linux builds, which
-is the first place the resolver looks, and the leg asserts they arrived in a step of its own straight after the
-build, because the failure otherwise reads as a shader bug rather than a packaging one.
+**Linux native assets are staged beside the assemblies.** Silk.NET probes its distro-specific
+`runtimes/<rid>/native` directory, while packages provide assets under portable RIDs. The shared
+`KhaozEngine.HostNatives.targets` copies the portable host assets beside the apphost, where Silk can find
+GLFW and OpenAL Soft. Foundation ships this rule through `build/` and `buildTransitive/`. The leaf
+packages that carry native assets also link it for consumers that skip the umbrellas.
+[Linux publishing](USING-KHAOZENGINE.md#linux-the-natives-land-next-to-your-assemblies-1800)
 
-**The CONSUMER half is the same rule, shipped.** A repo-local target reaches nothing downstream, so a Linux
-build of any game on `Game2D`/`Game3D` had the identical hole, and GLFW and OpenAL Soft had always had it: the
-toolchain swap only made it visible, because it put a Silk binding on the path of every test that compiles a
-shader. Since `18.0.0` the rule lives in `KhaozEngine.Foundation/build/KhaozEngine.HostNatives.targets`, which
-ships in the Foundation package under both `build/` and `buildTransitive/` and is what `Directory.Build.targets`
-imports for the engine's own projects, so there is one copy of it
-([#722](https://github.com/APKiwiOrg/KhaozEngine/issues/722)). Getting it to a consumer took one more thing than
-packing it: every umbrella `ProjectReference` used to pack with `exclude="Build,Analyzers"`, the
-`ProjectReference` default, which had been quietly dropping Foundation's whole `build/` folder on the floor for
-any head that referenced `Game2D`/`Game3D`/`Server` rather than `Foundation` itself. Those three edges now pin
-`PrivateAssets="contentfiles;analyzers"`. Validated against a scratch console app on `Game3D` in an amd64
-ubuntu container: without the rule it dies in `SpirvFrontEnd..cctor`, with it the four natives are flat beside
-the apphost on `build`, on `publish` and on `publish -r linux-x64`, and shaderc, SPIRV-Cross, GLFW and OpenAL
-Soft all load.
-
-**A consumer that skips the umbrellas is covered too, since
-[#723](https://github.com/APKiwiOrg/KhaozEngine/issues/723).** `Foundation` is not in the dependency closure of
-`KhaozEngine.Gpu`, `KhaozEngine.Windowing` or `KhaozEngine.Audio`, so a project that references one of those
-directly and takes no umbrella (a Linux shader tool on `Gpu` alone is the worked example) got none of this and
-died the same way. Those three now pack the SAME physical rule file under their own `<PackageId>.targets` name,
-which NuGet auto-imports with no `Import` line. Still one copy on disk, asserted by
-`HostNativesFlattenTests`, and no `PrivateAssets` moved, so nothing about asset flow changed. A consumer on both
-a package and an umbrella lands two copies of byte-identical targets, and a redefined target is an override
-rather than an error.
+The historical GLSL compiler startup failure in [#691](https://github.com/APKiwiOrg/KhaozEngine/issues/691)
+exposed the same resolver mismatch. Current graphics uses embedded shader bundles.
 
 Net result: **all three legs are blocking, none of them informational** - `metal-native` (macOS),
 `direct3d11-native` (Windows/WARP) and `vulkan-native` (Linux/lavapipe). The RASTERIZERS are long validated,
@@ -1357,18 +1310,13 @@ Slang programs follow the [shader authoring rules](SHADERS.md#writing-a-program)
 Metal buffer indices and Direct3D 11 registers and graphics varyings. Bundled compute also requires the same
 literal workgroup size on all three targets.
 
-Shaderc compiles GLSL to SPIR-V for Vulkan. SPIRV-Cross translates that SPIR-V to MSL for Metal and HLSL
-for Direct3D 11, where FXC compiles the HLSL.
 The three backends do NOT fail the same way, so a shader that renders correctly on Metal can be silently wrong on
 D3D11 or Vulkan. The golden matrix above has caught the failures below.
 
-- **Keep a fragment shader's input interpolants CONTIGUOUS from location 0.** If a fragment declares an `in`
-  interpolant it never reads, SPIRV-Cross drops it and leaves a HOLE in the pixel-input signature (e.g.
-  `vWorldPos`@3 then `vTint`@5, with location 4 absent). On D3D11/WARP that gap misaligns the interpolant
-  registers and the highest live interpolant reads garbage. A gap in the legacy terrain splat shader rendered
-  the terrain flat white on WARP, while Metal and Vulkan tolerated it.
-  Declare only the interpolants the fragment uses, contiguous from 0. If the paired vertex shader emits extra
-  interpolants, number them above the fragment's live block. Disabling FXC optimization leaves the signature gap.
+- **Keep fragment input interpolants contiguous from location 0.** The legacy terrain splat shader
+  rendered flat white when the historical GLSL translator dropped an unused interpolant. A gap misaligned
+  the remaining interpolant registers on D3D11/WARP. In Slang, declare the fragment's live interpolants
+  contiguously from zero. Give any extra vertex outputs locations above the fragment's live block.
 - **Keep vertex input and fragment interpolant signatures contiguous.** A hole in the original cascade
   vertex input signature corrupted WARP draws later in the frame. Cascade and point shadow stages use
   a negligible `1e-30` scale on unused vertex attributes so FXC retains the full input layout. Inverted
@@ -1391,17 +1339,16 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   [Windows FXC run 42442873750, job 128615660172](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/42442873750/job/128615660172),
   captured by FXC 10.1 on `windows-2025-vs2026` image `20261103.298.1`.
   Existing temporal DXBC fixtures keep their empty stale-source allowance.
-- **Emitted MSL ends the fragment at a discard.** GLSL's `discard` terminates the invocation, but SPIRV-Cross
-  emits a bare `discard_fragment()`, and the rest of `main0` kept running on the discarded fragment. Once a
+- **Emitted MSL ends the fragment at a discard.** In the historical GLSL path, SPIRV-Cross emitted a bare
+  `discard_fragment()`, and the rest of `main0` kept running on the discarded fragment. Once a
   shader grew, discarded pixels held stale memory in every colour attachment on Apple GPUs, with Metal shader
-  validation clean, and the failures moved with unrelated code (issue #1411). `MslDiscardTermination` adds an
-  entry-point return on the GLSL path, and `MslCrossCompilePin.DiscardHandling` keeps cached emissions apart.
+  validation clean, and the failures moved with unrelated code (issue #1411).
   Bundled Slang fragments discard in the entry and immediately return zero for every target. Helpers report a
   rejection to the entry. `MslDiscardTerminationTests` checks every Render3D fragment variant against an
   independent roster, including routes with zero discards. It also checks that the pulled point shadow shader
   exits its entry at every discard.
-- **Sampling textures in binding order is retired.** Native Metal authors resource indices through
-  `MslIndexRemap`. The higher-binding-first conditional pixel-readback case in
+- **Texture sampling order follows the shader.** Metal uses the argument indices stored in the bundle.
+  The higher-binding-first conditional pixel-readback case in
   `MetalConditionalTextureOrderGpuTests` verifies both runtime branches. Samples can be conditional
   and ordered as the shader needs. Existing shipped shaders may keep their historical sequence.
 - **TAA key-shadow visibility is a format and capability contract.** Key shadows use the same explicit 16-fetch
@@ -1462,8 +1409,7 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   Veldrid's per-kind declaration count and SPIRV-Cross's emission disagree: a fragment function reading set 1
   alone was emitted at `buffer(0)` and written at `buffer(1)`, so it read a slot nothing wrote. Measured 2026-08
   on an M2 Max, two of the three multi-uniform-buffer shapes bound correctly on that backend and only the third
-  failed, and the engine's own native Metal backend binds all three, because it authors the index rather than
-  counting one. That backend was deleted in `18.0.0` and the rule was lifted by
+  failed. The native Metal backend binds all three using the indices stored in each compiled bundle. That backend was deleted in `18.0.0` and the rule was lifted by
   [#604](https://github.com/APKiwiOrg/KhaozEngine/issues/604), which unfolded the splat and GPU-skinning
   combined buffers and deleted the `MslBindingOrder.CheckPrefix` validation that enforced it, then by
   [#727](https://github.com/APKiwiOrg/KhaozEngine/issues/727), which unfolded the tile-ground one, and finally by
@@ -1476,17 +1422,19 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   so this is no longer a naming trap, but the underlying lesson stands: the original splat tests asserted no
   throw with no pixel readback, so the D3D11 leg ran them and still let the white-terrain bug through.
 
-When a backend-specific render bug reproduces ONLY on the CI rasterizer (WARP / lavapipe), dump the SPIRV-Cross
-output locally to read what that backend's compiler receives:
+For a backend-specific failure, inspect the payload in the owning project's generated
+`obj/Release/net10.0/khaoz.shaders.json` after a normal Release build. Select the program id and variant,
+then the affected stage. Its `hlsl` and `msl` fields contain source text, `entryPoint` names the native
+function and `spirv` contains base64-encoded bytes. Decode those bytes before passing them to
+`spirv-dis`. For example, extract the fragment HLSL for the default blit:
+
 ```bash
-KE_WRITE_SHADER_CORPUS=1 KE_SHADER_CORPUS_DUMP=/tmp/shaders dotnet test KhaozEngine.Render.Tests --filter ShaderCorpus
+jq -r '.programs[] | select(.id == "post.blit" and .variant == "") | .fragment.hlsl' KhaozEngine.Render3D/obj/Release/net10.0/khaoz.shaders.json
 ```
 
-That drops the emitted HLSL and MSL for every shipped program as files under that directory, alongside the
-SPIR-V each was cross-compiled from. It is a pure cross-compile with no device, so it runs on any OS and
-produces byte-identical text to what FXC sees on Windows, which is what lets you diff a broken shader's
-signature against a working sibling. Bisect with many cheap Windows-only `cross-platform-gpu`
-`workflow_dispatch` runs, and restore the full three-backend matrix only to verify the final fix.
+For a shipped assembly, use `GpuShaderBundle.FromAssembly` to select the same key and stage.
+The historical [shader corpus](../KhaozEngine.Render.Tests/Gpu/shader-corpus/README.md) preserves
+legacy emissions and layout comparisons. Use the bundled payload for current compiler or binding analysis.
 
 ## Remaining productization gaps
 
@@ -1496,10 +1444,7 @@ This release delivers the **verification mechanism**, not a finished cross-platf
    (no window), so they need no windowing natives. The stock window provider uses Silk.NET.Windowing (GLFW), which
    bundles its natives per-RID across desktop, so a shipped windowed game needs no hand-bundled SDL2 (no
    `brew install sdl2` on macOS). The [SDL3 candidate](../KhaozEngine.Windowing/README.md#native-desktop-provider)
-   uses the platform domain in the native RID asset. The shader toolchain's natives ride along per-RID the same way, as
-   `Silk.NET.Shaderc.Native` and `Silk.NET.SPIRV.Cross.Native`, and they cover eight RIDs including
-   `linux-arm64`, which the outgoing `libveldrid-spirv` did not. No Veldrid package is left in the graph at
-   all. The remaining work is run-verifying the windowed path on Windows/Linux hardware (the headless matrix
+   uses the platform domain in the native RID asset. The remaining work is run-verifying the windowed path on Windows/Linux hardware (the headless matrix
    above does not open a window).
 2. **There is no OpenGL backend and there is not going to be one.** The engine never wrote one, the incumbent's
    was never verified, and `OpenGL` is a RETIRED `GpuBackendKind` member since `18.0.0`: the token still parses,

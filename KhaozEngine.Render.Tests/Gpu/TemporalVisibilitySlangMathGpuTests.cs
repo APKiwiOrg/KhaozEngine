@@ -33,8 +33,7 @@ public sealed class TemporalVisibilitySlangMathGpuTests(ITestOutputHelper output
         float expectedMoment = value * motion;
         if (device.Backend == GpuBackendKind.MetalNative)
         {
-            using var legacy = factory.CreateShadersFromSpirv(TemporalVisibilityFrozenDClosure.FullscreenVertex,
-                LegacyMetalMoment);
+            using var legacy = factory.CreateShaders(TemporalVisibilityProbePrograms.Program("half-moment"));
             float[] reference = Draw(legacy);
             Assert.Equal(1.0f, reference[3]);
             expectedMoment = reference[2];
@@ -75,15 +74,4 @@ public sealed class TemporalVisibilitySlangMathGpuTests(ITestOutputHelper output
             return TemporalTextureIo.Read(device, target);
         }
     }
-
-    const string LegacyMetalMoment = """
-        #version 450
-        #extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
-        layout(set=0, binding=0) uniform Probe { vec4 testValues; vec4 dimensions; };
-        layout(location=0) out vec4 result;
-        void main() {
-            float16_t moment = float16_t(testValues.x) * float16_t(testValues.y);
-            result = vec4(0.0, 0.0, float(moment), 1.0);
-        }
-        """;
 }

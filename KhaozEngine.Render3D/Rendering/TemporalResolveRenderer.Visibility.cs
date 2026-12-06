@@ -11,7 +11,6 @@ namespace KhaozEngine.Render3D.Rendering;
 internal struct TemporalVisibilityUniforms
 {
     internal const uint SizeInBytes = 16;
-    internal const string GlslMembers = "vec4 PreviousJitter;";
     public Vector4 PreviousJitter;
 }
 

@@ -186,9 +186,8 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 created.TimestampApi = timestamps;
                 if (settings is not null)
                 {
-                    var cache = MetalMslCache.Open(settings.MslCache);
-                    created._diagnosticConfiguration = EffectiveConfiguration(device, settings, cache?.DirectoryPath);
-                    created._factory.Configure(settings, created._diagnosticConfiguration, cache);
+                    created._diagnosticConfiguration = EffectiveConfiguration(device, settings);
+                    created._factory.Configure(created._diagnosticConfiguration);
                 }
 
                 // THE SHARED SAMPLER PAIR, from MetalSharedSamplers and not from the engine's same-named

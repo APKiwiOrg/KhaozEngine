@@ -78,13 +78,6 @@ public sealed class TemporalLockReleaseProbeTextTests
     }
 
     [Fact]
-    public void ProbeProgramsCompileForEveryBackend()
-    {
-        foreach ((string name, string source) in TemporalLockReleaseProbe.Sources)
-            ShaderValidation.ValidatePair(ShaderSources.FullscreenVert, source, "lock release probe " + name);
-    }
-
-    [Fact]
     public void CasesMeetEveryBranchAndStayOffDenormals()
     {
         int size = TemporalLockReleaseProbeGpuTests.Size;

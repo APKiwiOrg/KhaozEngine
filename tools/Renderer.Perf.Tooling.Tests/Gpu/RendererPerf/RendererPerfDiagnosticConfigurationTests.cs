@@ -24,7 +24,6 @@ public sealed partial class RendererPerfDiagnosticConfigurationTests
         Assert.True(replay.Diagnostics.CompilerMetadata);
         Assert.False(replay.Diagnostics.RuntimeInvocations);
         Assert.Equal(production.FramesInFlight, replay.FramesInFlight);
-        Assert.Equal(production.SpirvCache, replay.SpirvCache);
         Assert.Equal(count, reads.Count);
         Assert.All(reads.Values, n => Assert.Equal(1, n));
     }
@@ -72,7 +71,7 @@ public sealed partial class RendererPerfDiagnosticConfigurationTests
         var native = new CompilerApi(); var reflection = new ReflectionApi();
         var compiler = new D3D11ShaderCompiler(new DeviceLiveness(), native, null, settings.ShaderFlags,
             settings.CompilerOptions(false), reflection);
-        using var shader = (D3D11ComputeShader)compiler.CreateComputeShader("void main() {}");
+        using var shader = (D3D11ComputeShader)compiler.CreateComputeShader(RendererPerfToolPrograms.Compute("grid-1"));
         shader.EnsureReady();
         Assert.Equal(settings.ShaderFlags, native.Flags);
         Assert.False(shader.DiagnosticEvidence!.ReflectionRequested);
@@ -80,7 +79,7 @@ public sealed partial class RendererPerfDiagnosticConfigurationTests
         var replay = (D3D11HeadlessDiagnosticSettings)settings.WithDiagnostics(new(true, false));
         var diagnostic = new D3D11ShaderCompiler(new DeviceLiveness(), native, null, replay.ShaderFlags,
             replay.CompilerOptions(false), reflection);
-        using var second = (D3D11ComputeShader)diagnostic.CreateComputeShader("void main() {}");
+        using var second = (D3D11ComputeShader)diagnostic.CreateComputeShader(RendererPerfToolPrograms.Compute("grid-1"));
         second.EnsureReady();
         Assert.Equal(1, reflection.Reads);
         Assert.True(second.DiagnosticEvidence!.ReflectionRequested);
@@ -112,17 +111,18 @@ public sealed partial class RendererPerfDiagnosticConfigurationTests
         var settings = MetalHeadlessDiagnosticSettings.Resolve(new(false, false), _ => null, default);
         var replay = (MetalHeadlessDiagnosticSettings)settings.WithDiagnostics(new(true, false));
         Assert.Equal(settings.Device, replay.Device); Assert.Equal(settings.Validation, replay.Validation);
-        Assert.Equal(settings.MslCache, replay.MslCache); Assert.Equal(settings.FramesInFlight, replay.FramesInFlight);
+        Assert.Equal(settings.FramesInFlight, replay.FramesInFlight);
         Assert.Throws<NotSupportedException>(() => settings.WithDiagnostics(new(false, true)));
     }
 
     sealed class CompilerApi : ID3D11ShaderCompilerApi
     {
         internal uint Flags;
-        public D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache)
-        { Flags = flags; return new([1], [2]); }
-        public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache)
-        { Flags = flags; return new([1], 1, 1, 1); }
+        public D3D11CompiledCompute Compute(GpuComputeProgram program, uint flags, D3D11DxbcCache? cache)
+        {
+            Flags = flags;
+            return new([1], program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
+        }
         public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache) => throw new InvalidOperationException();
         public object CreateShader(byte[] dxbc, D3D11ShaderStage stage) => new ShaderHandle();
         sealed class ShaderHandle : IDisposable { public void Dispose() { } }

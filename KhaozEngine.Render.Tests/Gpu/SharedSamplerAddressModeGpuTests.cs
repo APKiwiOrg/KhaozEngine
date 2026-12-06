@@ -32,19 +32,6 @@ namespace KhaozEngine.Tests.Gpu
     {
         const uint Size = 8;
 
-        /// <summary>Samples the 2x1 source at a FIXED coordinate a full texture past the last texel centre. The
-        /// coordinate is a literal so the derivatives are zero and the tap is on mip 0, and it is the same for
-        /// every fragment so any pixel of the readback answers the question.</summary>
-        const string PastTheEdgeFrag = @"#version 450
-layout(set = 0, binding = 0) uniform texture2D Src;
-layout(set = 0, binding = 1) uniform sampler Samp;
-layout(location = 0) out vec4 oColor;
-
-void main() {
-    oColor = texture(sampler2D(Src, Samp), vec2(1.25, 0.5));
-}
-";
-
         [GpuFact]
         public void TheDevicesSharedLinearSamplerWrapsPastTheLastTexel()
         {
@@ -66,7 +53,9 @@ void main() {
                 new GpuResourceLayoutElement("Samp", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));
             using IGpuResourceSet set = f.CreateResourceSet(new GpuResourceSetDescription(
                 layout, src, dev.LinearSampler));
-            using IGpuShaderSet shaders = f.CreateShadersFromSpirv(ComputeShaders.FullscreenVert, PastTheEdgeFrag);
+            var program = GpuShaderBundle.FromAssembly(typeof(SharedSamplerAddressModeGpuTests).Assembly)
+                .Get("landing12Graphics.sampler-wrap");
+            using IGpuShaderSet shaders = f.CreateShaders(program);
             using IGpuPipeline pipe = f.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendFactor = Vector4.Zero,

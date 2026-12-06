@@ -31,6 +31,14 @@ public sealed class RendererPerfBaselineFixture : IDisposable
     internal RendererPerfBaselineLeg Censored(string leg)
         => Create(leg, "censored-" + leg, "full", 17, "censored");
 
+    static string HistoricalSource(string stage) => stage switch
+    {
+        "compute" => "#version 450\nlayout(local_size_x=8) in; void main() {}",
+        "vertex" => "#version 450\nvoid main(){ gl_Position=vec4(0,0,0,1); }",
+        "fragment" => "#version 450\nlayout(location=0) out vec4 c; void main(){ c=vec4(1); }",
+        _ => throw new ArgumentOutOfRangeException(nameof(stage)),
+    };
+
     internal RendererPerfBaselineLeg Create(string leg, string unit, string preset, int billed, string? fault = null)
     {
         bool rehearsal = preset.StartsWith("rehearsal", StringComparison.Ordinal);
@@ -85,15 +93,24 @@ public sealed class RendererPerfBaselineFixture : IDisposable
         var backend = windows ? GpuBackendKind.Direct3D11Native : GpuBackendKind.VulkanNative;
         var production = RendererPerfCompilerFixture.Configuration with { Backend = backend, PipelineStatisticsSupported = false, Driver = report.Identity.Driver };
         var diagnostic = production with { Requested = new(true, false), CompilerMetadataEnabled = windows };
-        var shaders = inventory.Shaders.Select(s => s with
-        { Stages = [.. s.Stages.Select(t => t with { Stage = windows && t.Stage == "fragment" ? "pixel" : t.Stage })] }).ToImmutableArray();
+        // The baseline golden is a GLSL-era report, including its detached shader witnesses.
+        var shaders = inventory.Shaders.Select(shader => shader with
+        {
+            BundleProgram = null,
+            Stages = [.. shader.Stages.Select(stage => stage with
+            {
+                Stage = windows && stage.Stage == "fragment" ? "pixel" : stage.Stage,
+                EntryPoint = "main",
+                Source = HistoricalSource(stage.Stage)
+            })]
+        }).ToImmutableArray();
         var recipes = inventory.Recipes.Select(r => r with { CodeGenerationSha256 = GpuDiagnosticIdentityEncoding.CodeGeneration(backend, []) })
             .Select(r => r with { RecipeSha256 = RendererPerfConstructionEncoding.Digest(r, shaders, inventory.Layouts) }).ToImmutableArray();
         GpuPipelineConstructionIdentity Witness(RendererPerfPipelineOccurrence occurrence, GpuEffectiveDiagnosticConfiguration configuration)
         {
             var recipe = recipes[occurrence.RecipeId];
             var stages = shaders[recipe.ShaderId].Stages.Select(s => new GpuPipelineStageIdentity(s.Stage, s.EntryPoint,
-                GpuDiagnosticIdentityEncoding.Text(s.Source, "glsl.utf8/1"), null,
+                GpuDiagnosticIdentityEncoding.Text(s.Source, RendererPerfCompiledStages.Glsl), null,
                 GpuDiagnosticIdentityEncoding.Text("synthetic artifact " + s.Source, windows ? "dxbc.bytes/1" : "spirv.bytes/1"))).ToImmutableArray();
             string layout = RendererPerfConstructionResolvedIdentity.Layout(recipe, inventory.Layouts);
             string prefix = windows ? "d3d11" : "vulkan";
@@ -102,6 +119,7 @@ public sealed class RendererPerfBaselineFixture : IDisposable
                 SourceSha256 = GpuDiagnosticIdentityEncoding.Stages("source", stages),
                 ShaderArtifactSha256 = GpuDiagnosticIdentityEncoding.Stages("artifact", stages),
                 Stages = stages,
+                CompilerFlags = "synthetic optimized",
                 LayoutSha256 = GpuDiagnosticIdentityEncoding.Known(layout, prefix + ".layout/1"),
                 CodeGenerationSha256 = recipe.CodeGenerationSha256,
                 DiagnosticConfigurationSha256 = GpuDiagnosticIdentityEncoding.Configuration(configuration)

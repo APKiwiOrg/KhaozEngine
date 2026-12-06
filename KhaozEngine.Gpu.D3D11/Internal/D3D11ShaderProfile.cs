@@ -40,8 +40,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// <summary>The compute profile.</summary>
         internal const string Compute = "cs_5_0";
 
-        /// <summary>The entry point every emitted module declares. SPIRV-Cross names the entry point <c>main</c>
-        /// on the HLSL side too, matching the GLSL convention the whole seam uses.</summary>
+        /// <summary>The conventional entry point for standalone FXC inputs.</summary>
         internal const string EntryPoint = "main";
 
         internal static GpuShaderStages? StageFor(string profile) => profile switch

@@ -12,10 +12,6 @@ namespace KhaozEngine.Tests.Gpu
     /// <summary>Verifies the split's submitted size and certification variants and their compiled reconstruction paths.</summary>
     public sealed class TemporalAccumulateAtDisplaySizeTests
     {
-        [Fact]
-        public void TheFullProgramValidates() => ShaderValidation.ValidatePair(ShaderSources.FullscreenVert,
-            ShaderSources.TemporalAccumulateAtDisplaySizeFrag, "TemporalAccumulateAtDisplaySize");
-
         [Theory]
         [InlineData(2560, 1440, 2560, 1440, false)]
         [InlineData(3456, 2234, 3342, 2160, true)]   // Native under the default render cap

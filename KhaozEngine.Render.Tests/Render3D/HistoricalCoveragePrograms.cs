@@ -79,7 +79,7 @@ CoverageVertex coverageVertex() {
 }
 ";
 
-    internal static readonly string CoverageModelVert = SkinnedModelVert[..SkinnedModelVert.IndexOf("// This CASTER", System.StringComparison.Ordinal)]
+    static readonly string CoverageModelHeader = SkinnedModelVert[..SkinnedModelVert.IndexOf("// This CASTER", System.StringComparison.Ordinal)]
         + CoveragePulling + @"
 layout(location=0) out vec3 vNormalW;
 layout(location=1) out vec4 vColor;
@@ -90,7 +90,9 @@ layout(location=5) out vec4 vEmissive;
 layout(location=6) out vec4 vSpecParams;
 layout(location=7) out vec4 vTangent;
 layout(location=8) out float vDynamic;
-layout(location=9) out vec3 vDissolve;
+layout(location=9) out vec3 vDissolve;";
+
+    const string CoverageModelBody = @"
 void main() {
     CoverageVertex v = coverageVertex();
     vec4 world = coverageTransform(Model, vec4(v.position, 1.0));
@@ -102,7 +104,9 @@ void main() {
     vTangent = vec4(mat3(Model) * v.tangent.xyz, v.tangent.w);
     vDynamic = P[3].x;
     vDissolve = vec3(P[3].z, P[3].w, P[3].y);
-}";
+";
+
+    internal static readonly string CoverageModelVert = CoverageModelHeader + CoverageModelBody + "}";
 
     internal const string CoverageOutlineVert = @"#version 450
 layout(set=0, binding=0) uniform Draw { mat4 ViewProj; mat4 World; vec4 Params; vec4 RenderOrigin; };
@@ -183,14 +187,13 @@ void main() {
     vDissolveComplement = Dissolve.y;
 }";
 
-    internal static string CoverageModelMotionVert => ShaderText.BeforeEndOfMain(
-        ShaderText.After(CoverageModelVert, "layout(location=9) out vec3 vDissolve;", @"
+    internal static readonly string CoverageModelMotionVert = CoverageModelHeader + @"
 layout(set=3, binding=0) uniform MotionFrame {" + MotionFrameMembersGlsl + @"};
 layout(location=10) out vec4 vCurClip;
-layout(location=11) out vec4 vPrevClip;"), @"
+layout(location=11) out vec4 vPrevClip;" + CoverageModelBody + @"
     mat4 previousModel = coverageSeedPrevious() ? Model : coveragePreviousModel;
     vec4 previousWorld = coverageTransform(previousModel, vec4(coveragePreviousPosition(), 1.0));
     vCurClip = coverageTransform(CurViewProj, world);
     vPrevClip = MotionParams.x > 0.5 ? coverageTransform(PrevViewProj, previousWorld) : vCurClip;
-");
+}";
 }

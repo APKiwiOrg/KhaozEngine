@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Gpu;
 /// <summary>Real draw recording with padded mesh and instance streams, without a native device.</summary>
 internal sealed class MetalReadFootprintDrawFixture : IDisposable
 {
-    static readonly MetalShaderIndexTable Table = MetalBindProgram.Table();
+    static readonly MetalShaderIndexTable BundledTable = MetalBindProgram.BundledTable();
     internal readonly MetalRingHarness Harness = new();
     internal readonly MetalCommandList List;
     internal readonly MetalBuffer Vertices, Instances, Uniform, Material, Indices;
@@ -36,15 +36,15 @@ internal sealed class MetalReadFootprintDrawFixture : IDisposable
         Set = MetalBindProgram.Set(
             new MetalBoundResource(MetalIndexSpace.Buffer, Uniform, 0, 64, true),
             new(MetalIndexSpace.Buffer, Material, 0, freshSlices ? 256u : 32u, true));
-        var table = Table;
+        var table = BundledTable;
         StaticSets = [];
         if (freshSlices)
         {
             var staticLayout = new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Static", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex));
-            table = MetalShaderIndexTable.Build([Table.Layouts[0], staticLayout],
-                [new(MetalShaderStage.Vertex, [new(0, 0), new(1, 0)]),
-                    new(MetalShaderStage.Fragment, [new(0, 0), new(0, 1)])], "fresh ring slices");
+            table = MetalBindProgram.BufferTable([BundledTable.Layouts[0], staticLayout],
+                (0, 0, MetalShaderStage.Vertex, 0), (1, 0, MetalShaderStage.Vertex, 2),
+                (0, 0, MetalShaderStage.Fragment, 0), (0, 1, MetalShaderStage.Fragment, 1));
             var buffer = Harness.NewBuffer(1024, GpuBufferUsage.UniformBuffer);
             StaticSets = [MetalBindProgram.Set(new MetalBoundResource(MetalIndexSpace.Buffer, buffer, 0, 64, false)),
                 MetalBindProgram.Set(new MetalBoundResource(MetalIndexSpace.Buffer, buffer, 256, 64, false))];

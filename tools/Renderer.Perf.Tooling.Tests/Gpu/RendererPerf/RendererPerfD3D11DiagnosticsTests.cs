@@ -16,7 +16,7 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
     {
         var api = new ReflectionApi();
         var options = new D3D11DiagnosticOptions(true, D3D11RecordMode.Deferred, false, false);
-        var evidence = D3D11ShaderEvidence.Capture("compute source", new byte[] { 1, 2, 3 }, "compute", 0x8000,
+        var evidence = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "compute source"), new byte[] { 1, 2, 3 }, "compute", 0x8000,
             options, api);
         using var shader = new D3D11ComputeShader(new DeviceLiveness(), new NativeHandle(), new byte[] { 1, 2, 3 },
             8, 4, 2, evidence);

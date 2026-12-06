@@ -13,6 +13,7 @@ internal static class RendererPerfExecutable
 {
     internal const string Render2DBundleKey = "bundle.KhaozEngine.Render2D";
     internal const string Render3DBundleKey = "bundle.KhaozEngine.Render3D";
+    internal const string ToolBundleKey = "bundle.Renderer.Perf.Tooling.Tests";
     static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
     static readonly Lazy<SortedDictionary<string, string>> Sources = new(() =>
         new SortedDictionary<string, string>(ShaderBytesByName().ToDictionary(p => p.Key,
@@ -30,8 +31,8 @@ internal static class RendererPerfExecutable
             .Where(f => f.FieldType == typeof(string) && (f.IsLiteral || f.IsInitOnly)
                 && !f.Name.StartsWith("Temporal", StringComparison.Ordinal)))
             result.Add(typeof(ShaderSources).FullName + "." + field.Name, (string)field.GetValue(null)!);
-        foreach (string name in new[] { "chain.comp", "stream.comp", "fma.comp", "dependent.comp", "fullscreen.vert", "fullscreen.frag", "depth-read.frag" })
-            result.Add("control." + name, RendererPerfControlShaders.Source(name));
+        foreach (var (name, source) in RendererPerfControlShaders.Sources())
+            result.Add(name, source);
         var bytes = ShaderBundlesByName();
         foreach (var (name, source) in result)
             bytes.Add(name, Encoding.UTF8.GetBytes(source));
@@ -42,6 +43,7 @@ internal static class RendererPerfExecutable
     {
         [Render2DBundleKey] = ReadShaderBundle(typeof(SpriteBatch).Assembly),
         [Render3DBundleKey] = ReadShaderBundle(typeof(Render3DShaderBundle).Assembly),
+        [ToolBundleKey] = ReadShaderBundle(typeof(RendererPerfToolPrograms).Assembly),
     };
 
     static byte[] ReadShaderBundle(Assembly assembly)

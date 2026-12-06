@@ -63,7 +63,7 @@ internal static class RendererPerfControls
             Depth = GpuPixelFormat.D32FloatS8UInt,
             MainClear = new[] { .02f, .03f, .06f, 0f },
             MotionClear = 65504f,
-            DepthValidation = "cold texelFetch into RGBA8, outside all timed spans",
+            DepthValidation = "cold depth texel load into RGBA8, outside all timed spans",
             Seed,
             ArithmeticInvocations,
             Shaders = RendererPerfControlShaders.Digest,
@@ -100,7 +100,7 @@ internal static class RendererPerfControls
     }
     internal static ImmutableDictionary<string, RendererPerfMetric> AchievedRates(RendererPerfControlReport report)
     {
-        var facts = Definition(report.Control.Id);
+        var facts = RendererPerfHistoricalControls.RecordedOrLive(report.Control);
         if (report.Control.Version != "1" || report.Control.WorkSha256 != facts.WorkSha256
             || !((report.Control.WarmupFrames == 64 && report.Control.MeasuredFrames == 128)
                 || (report.Control.WarmupFrames == 32 && report.Control.MeasuredFrames == 64))

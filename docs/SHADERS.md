@@ -1,12 +1,11 @@
 # Shaders
 
-The programs listed below are written in Slang and compiled at build time into one bundle per owning assembly.
-The bundle carries SPIR-V, MSL and HLSL for every program plus its binding table, and the runtime reads it with
-`GpuShaderBundle.FromAssembly`. Game repos and players need no shader tool: the bundle ships inside the engine
-assembly. Every other engine program is still GLSL 450, compiled at load through the runtime toolchain that
-[DEPENDENCY-SEAMS.md](DEPENDENCY-SEAMS.md#gpu-backend-packages-and-decision-p2) describes, and moves to Slang
-family by family. [CROSS-PLATFORM.md](CROSS-PLATFORM.md#authoring-shaders-that-pass-on-all-three-backends)
-holds the cross-backend rules for GLSL shaders.
+Engine and custom programs are authored in Slang and compiled at build time. Each owning assembly
+embeds a bundle with SPIR-V, MSL, HLSL and the reflected binding table. Load it with
+`GpuShaderBundle.FromAssembly` and pass a typed graphics or compute program to the factory.
+Port legacy GLSL to Slang and rebuild the assembly that embeds it. The shader build tool and its pinned
+Slang compiler run on the build host. Vulkan loads the bundled SPIR-V, while Direct3D 11 and Metal compile
+the bundled HLSL and MSL with their native compilers.
 
 ## Engine programs
 
@@ -55,7 +54,6 @@ The solid transition blends its uniform fill over the final image. The crossfade
 with the final blit's vertical flip and uses the transition's cover as its opacity. The motion-vectors view uses
 the same flip to align its motion target with the final image and tests the background sentinel in the U channel.
 The temporal resolve and its supporting passes use the shared bundled fullscreen vertex stage.
-GLSL graphics programs go through `CreateShadersFromSpirv`.
 
 ### Atmosphere and backgrounds
 
@@ -202,6 +200,16 @@ Both visible masks compute the depth slope before discarding pixels. They store 
 the composite and use the slope bias for the hardware depth test. The coverage masks use these same
 rules with their [pulled vertex programs](#pulled-coverage).
 
+The silhouette and target outline GPU parity tests draw through the production outline bundle and a separate
+[test fixture bundle family](../KhaozEngine.Render.Tests/Gpu/Shaders/landing12Graphics/programs.json). The reference
+compositor calculates its own fullscreen positions and UVs. The reference masks take the derivatives they need
+before fragment rejection. The parity tests read back both renders.
+
+The test build records resolved Slang dependencies for the outline references in `landing12Graphics`, the
+gather helper in `landing12Scene`, and the classifier, gather, half-moment, precise-lock and fullscreen references
+in `temporalVisibilityProbe`. The independence tests apply each module's fixture-only allowlist to its transitive
+dependencies.
+
 ### Shadow casters
 
 The cascade programs cover rigid solid, dissolve and cutout, and skinned solid and dissolve. The point
@@ -262,6 +270,11 @@ storage descriptors and one dynamic uniform descriptor for that set, even when a
 binding unread. Uniform slots are 256 bytes apart with an 80-byte bound range. Model motion reads
 the preceding submitted records using the previous base and matrix, or uses the current matrix when
 seeding correspondence.
+
+The device projection test pairs each of the seven shipped pulled vertex stages with its own bundled
+flat readback fragment. It verifies the fixture key and both stage payloads at the backend factory.
+The fragment consumes the full varying signature and stores interpolated depth and the relevant flat
+depth and motion channels.
 
 ### Coverage carry
 
@@ -457,7 +470,8 @@ with `ProgramId`, `Variant` and `EntryPoint`.
   guard checks every bundled ground and temporal fragment and every family that discards. Core Vulkan
   `OpImageGather` reads the base level without derivatives when its six-word instruction has only the
   required operands. Gather forms with image operands and other gather opcodes still require uniform
-  control flow.
+  control flow. Render test programs with the `landing12Readers.derivative-negative-*` prefix deliberately
+  violate the guard. Exclude those IDs from the [bundle-wide derivative scan](https://github.com/APKiwiOrg/KhaozEngine/issues/1984).
 - Each discard belongs in the fragment entry and immediately returns a zero-initialized target result.
   A shared helper returns its rejection decision to the entry. Metal can otherwise continue after the
   discard and leave stale attachment data. The emitted MSL guard checks every Render3D fragment variant
@@ -590,9 +604,17 @@ with `ResourcePlacementUnsupported`, `ProgramId`, `Parameter` and `EntryPoint`. 
 variant also carries `Variant`, empty for a program without variants, because defines can select the declaration.
 
 The join matches globals by name. Each target must describe the same kind and shape and assign one slot
-in the table or file for that kind. Array textures occupy one slot. Descriptor arrays, nested global resources,
-texel buffers, other unsupported resource shapes and missing or conflicting slots are refused with
-`ManifestInvalid` naming the global parameter. The vertex and fragment stages must reflect the same table.
+in the table or file for that kind. Array textures occupy one slot. Combined samplers, feedback textures,
+descriptor arrays, texel buffers and other shapes without a bundle resource kind are refused with
+`ResourceKindUnsupported`, `ProgramId`, `Variant`, `Parameter` and `EntryPoint` when known.
+Nested global resources and missing or conflicting slots are refused with `ManifestInvalid` naming the
+global parameter. The vertex and fragment stages must reflect the same table.
+
+Vertex attributes use 32-bit float scalars or vectors of two to four 32-bit floats. The build checks the
+SPIR-V vertex entry's input variables that lack a built-in decoration. Slang can retain additional inputs in
+Metal and HLSL under the same defines, so each target's structured reflection also supplies its varying
+inputs. The check skips system values and outputs. A refusal carries `VertexInputFormatUnsupported`,
+`ProgramId`, `Variant`, `EntryPoint`, `Target` and the input name or location in `Varying`.
 
 `GpuShaderBundle.FromAssembly(assembly)` reads the `<AssemblyName>.khaoz.shaders.json` resource, and
 `GpuShaderBundle.Load(stream, origin)` reads any stream. Every refusal is a `ShaderValidationException`:
@@ -615,7 +637,9 @@ program entries. Rebuild every assembly with an embedded v1 or v2 bundle for the
 `KhaozEngine.Render.Tests/Gpu/shader-bundle-hashes/<assembly>.sha256.txt`. In the same directory,
 `<assembly>/<family>.sha256.txt` pins every program, variant, stage and payload in a family. The family
 name is the part of a program ID before its first dot, or the whole ID when it has no dot. The test checks
-every embedding assembly and requires the family files to cover its payloads exactly.
+every embedding assembly and requires the family files to cover its payloads exactly. It also compares the
+shipped assembly roster with declared shader manifests and available binaries from managed runtime package
+projects, including projects outside the Render.Tests dependency graph.
 A pass on macOS, Linux and Windows proves the bundles are byte-identical across hosts.
 After a deliberate shader change, run the goldens on all three backends first, then
 `scripts/update-shader-bundle-hashes.sh`, and read the diff: a moved line names the program, stage and
@@ -836,8 +860,8 @@ Backend factories can also supply `Backend` and `Command`.
   before creating a precise compute module. The shader reports the program's X, Y and Z workgroup sizes and the
   device retains the module until teardown. Compute pipeline creation checks the program's bindings against
   the declared layouts before obtaining the native pipeline layout.
-- Metal compiles each stage's bundled MSL at runtime with `newLibraryWithSource`, under the same pinned options
-  as the GLSL path (language 3.2, fast math by default, preserve invariance off). It resolves each function
+- Metal compiles each stage's bundled MSL at runtime with `newLibraryWithSource`, with language 3.2, fast math by default
+  and preserve invariance off. It resolves each function
   by its bundled Slang entry point name. macOS caches compiled libraries across processes, so the bundle
   contains source. `CreateComputeShader(GpuComputeProgram)` compiles one compute stage and retains the three
   baked workgroup dimensions for dispatch. Default compute enables fast math. Precise compute disables it.
@@ -850,7 +874,7 @@ Backend factories can also supply `Backend` and `Command`.
 - Direct3D 11 compiles each stage's bundled HLSL at runtime with FXC (`vs_5_0`, `ps_5_0` and `cs_5_0`),
   from its Slang entry point name. Each stage's DXBC goes through the disk cache under its own key, which
   covers the stage's HLSL, entry point, profile and effective flags, so two programs with the same stage share
-  one entry. The vertex input signature gets the same contiguous `TEXCOORD` check as a GLSL pair.
+  one entry. The compiled vertex input signature must have contiguous `TEXCOORD` indices.
   `CreateComputeShader(GpuComputeProgram)` exposes the three baked workgroup dimensions. Default compute uses
   the ordinary FXC flags. Precise compute adds IEEE strictness. Shader creation queues the compile, and
   pipeline creation validates the layouts and registers without joining it. Sharing a queued compute result
@@ -971,8 +995,13 @@ or pass `--update` to regenerate them after an authoring change.
 The standalone render test fixture uses the same module. Separate test variants substitute point loads
 for the previous visibility or stored-depth gathers. The frozen GLSL assets record the compiler inputs for
 original D, D-prime, and pre-fold Fine. The renderer selects its temporal programs from the Render3D bundle,
-including test substitutions by role. Test devices can compile an original frozen GLSL input at the factory
-boundary and compare its submitted draw with the translated oracle.
+including test substitutions by role. The live Fine test compares its submitted draws and stores against
+the archive. Hosted run 47085417480 records the original-source qualification on all three backends.
+
+The live form tests read the bundle's SPIR-V, MSL and HLSL. Vulkan preserves the rounded Lanczos angle and
+its square with `NoContraction` for history confidence. The lock release keeps its twelve ordered barriers
+in the qualified fallback. The depth store uses integer texture loads, so its declared sampler keeps its
+layout slot even though the emitted fragment does not use it.
 
 The Windows FXC step compiles both stages of each active temporal capture role with the stored HLSL entry
 points and native optimized SM 5.0 settings. To capture the fragment listings, dispatch `cross-platform-gpu.yml`
@@ -988,23 +1017,21 @@ layouts come from the Render3D bundle, which also supplies the renderer performa
 
 ### Precise vertex math
 
-A manifest program with `"vertexPreciseMath": true` gets the same precise policy as a precise GLSL pair:
+A manifest program with `"vertexPreciseMath": true` uses precise arithmetic in its vertex stage.
 
 - The build step compiles that program's vertex stage with `-fp-mode precise -O0` for every target.
   The setting is scoped to that vertex stage, so the fragment stage and other programs keep their own
   compile settings and bytes.
 - `-fp-mode precise` alone changes nothing in slangc 2026.23 output and emits no float-controls execution
   mode, so only `-O0` changes the compiled bytes. Vulkan therefore declares `SignedZeroInfNanPreserve 32` on
-  the vertex entry point before module creation, through the same `SpirvPreciseMath.Declare` the GLSL path
-  uses. The pipeline's construction identity digests those declared bytes as the stage artifact, since they
+  the vertex entry point before module creation, through `SpirvPreciseMath.Declare`. The pipeline's construction identity digests those declared bytes as the stage artifact, since they
   are what the driver compiles, and keeps the bundled bytes as the stage source.
 - A Vulkan device without float controls refuses the program with `GpuShaderPolicyUnsupportedException` and
   reason `FloatControlsUnavailable`.
-- Metal compiles the precise vertex stage with fast math off, as it does a precise GLSL vertex stage.
+- Metal compiles the precise vertex stage with fast math off.
   Metal can still contract operations within an expression. Pulled coverage uses FMA with negative
   zero to round each product before its ordered additions. The fragment stage keeps fast math on.
-- Direct3D 11 compiles the precise vertex stage with the FXC `IeeeStrictness` flag, as it does a precise GLSL
-  vertex stage. Pulled coverage also marks each product and sum `precise` so FXC preserves its
+- Direct3D 11 compiles the precise vertex stage with the FXC `IeeeStrictness` flag. Pulled coverage also marks each product and sum `precise` so FXC preserves its
   operation boundaries. The flag is part of that stage's cache key.
 
 ### Precise compute math
@@ -1029,7 +1056,7 @@ module or lacks required operands reports `SpirvInstructionMalformed` with `Labe
 
 ### Construction identity
 
-The construction identity of a pipeline built from a program records the bundled source in place of GLSL.
+Pipeline construction identity records the bundled source and the backend's effective input.
 Vulkan records the bundled SPIR-V (`khaozengine.bundle-spirv/1`) as the source, the SPIR-V handed to the
 driver (`spirv.bytes/1`) as the artifact. Managed Vulkan includes the program id and variant in its
 compiler flags. The per-device module cache keys on the bytes passed to the driver, including declared
@@ -1056,17 +1083,15 @@ The frontend marker identifies the compiled source route. The JSON envelope has 
 ### Factory request observation
 
 The managed Direct3D 11, Vulkan and Metal factories have an internal shader request observer for render
-tests. Each graphics or compute request goes through it once, including GLSL calls that forward default
-compile options. Registration is scoped to the test and restored on exit. An active observer sees the
-backend, compile route, options, program id and variant where available, and the entry point and digest
+tests. Each compiled graphics or compute request goes through it once. Registration is scoped to the test and restored on exit. An active observer sees the
+backend, compile policy, program id and variant, and the entry point and digest
 of each target payload before the backend compiles, checks a cache or queues work. The observer is unset
 by default, so ordinary factory calls do not calculate request digests.
 
 The bundled-only trace checks the requested program key and target payload against shipped embedded
-entries. It records refusals before throwing, so a caught GLSL request still fails the trace. This covers
+entries, including their precision policy. It records refusals before throwing, so a caller cannot swallow a trace failure. This covers
 eager and discarded shader requests before they contribute to a pipeline's construction identity.
 `Golden3D_TexturedMeshUsesOnlyBundledShaders` runs the textured mesh golden under this guard through
 capture, device drain and disposal. Every request must use the resolved backend and match the key,
 entry points and payloads of an expected Render3D graphics program. The test requires the full default
-roster used by the scene, including eager terrain, outline and `water.surface` requests. A raw request,
-compute request or backend fallback fails the companion. The golden still compares the rendered grid.
+roster used by the scene, including eager terrain, outline and `water.surface` requests. A compute request or backend fallback fails the companion. The golden still compares the rendered grid.

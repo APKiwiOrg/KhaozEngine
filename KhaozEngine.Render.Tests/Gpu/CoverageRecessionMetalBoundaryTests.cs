@@ -176,7 +176,7 @@ public sealed class CoverageRecessionMetalBoundaryTests(ITestOutputHelper output
 
     internal static MetalGraphicsPipeline Pipeline(MetalRingHarness harness, GpuOutputDescription outputs)
     {
-        var table = MetalShaderIndexTable.Build([], [], "clear-attribution");
+        var table = MetalShaderIndexTable.FromEntries([], "clear-attribution");
         var shaders = new MetalShaderSet(harness.Liveness,
             [new(MetalShaderStage.Vertex, default, default), new(MetalShaderStage.Fragment, default, default)], table);
         var description = new GpuPipelineDescription

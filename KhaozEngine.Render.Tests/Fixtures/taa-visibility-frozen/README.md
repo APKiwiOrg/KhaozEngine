@@ -12,7 +12,7 @@ These are the legacy compiler inputs behind the temporal visibility equivalence 
 | Both clip splices | `TemporalVisibilityFrozenDLaterChanges.WithPrecisionFloor` applied to the two D locks at `591577cfe`. These compose the A/B precision-floor controls. |
 | `decision.frag.glsl` | `TemporalVisibilityEquivalenceProbe.DSource` at `591577cfe`, including its case inputs, the temporal common and tuning constants, the frozen D visibility loop and its two output planes. |
 | `decision-fxc.frag.glsl` | `D3D11FxcValidationTests.DHelperProgram`, the source pinned beside the historical `DecisionHelper.d.dxbc.gz` listing. |
-| Five `*-metal-proxy.glsl.gz` inputs | The old full and half split accumulators at both sizes and the standalone decision, with the historical Metal current-load block. Their unmodified GLSL inputs match the corresponding historical shipped FXC source pins. The headless tests reproduce the substitution and grade the stored proxy inputs through Shaderc. |
+| Five `*-metal-proxy.glsl.gz` inputs | The old full and half split accumulators at both sizes and the standalone decision, with the historical Metal current-load block. Their unmodified GLSL inputs match the corresponding historical shipped FXC source pins. They preserve the proxy source inputs for the recorded historical measurement. |
 
 The declarations, whitespace and order belong to the original compiler inputs. The freeze preserves the resource binding shapes and LF UTF-8 bytes. The test loader assembles the original variants from fixture files.
 
@@ -26,11 +26,9 @@ Metal payloads and the original full precision on Vulkan and Direct3D 11. The Fi
 variant remains distinct. D and D-prime share the prepare and depth store. Their resolve and both
 accumulate roles keep separate precise and ordered lock helpers.
 
-The capture runs only when `KE_CAPTURE_TEMPORAL_ORACLES` names an output archive and the Render test
-filter selects `TemporalFrozenOracleProgramTests`. It writes a companion `temporal-oracles.provenance.json`
-when the archive is named `temporal-oracles.json.gz`. The record pins the compiler assemblies and native
-binaries used for capture, their options, the decompressed bundle bytes and the composed GLSL inputs.
+The companion `temporal-oracles.provenance.json` pins the original compiler, native binaries,
+options, decompressed bundle bytes and composed GLSL inputs. The captures are immutable evidence.
 The test loader verifies the decompressed v2 payload against the pin, then carries its graphics
 records verbatim in a v3 envelope for the production reader. The fixture tests compare every loaded
-key, binding and stage payload with the archive. Device tests compare draws against the same-backend
-GLSL references and identify the pipeline submitted for each role.
+key, binding and stage payload with the archive. Device tests compare draws made with the archived programs against the active programs on the same backend
+and identify the pipeline submitted for each role. Hosted run 47085417480 qualified the archive against the original live GLSL path.

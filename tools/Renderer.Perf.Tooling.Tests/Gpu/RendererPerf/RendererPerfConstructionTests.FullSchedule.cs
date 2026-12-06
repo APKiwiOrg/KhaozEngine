@@ -38,10 +38,12 @@ public sealed partial class RendererPerfConstructionTests
         ];
         string[] sources = lengths.Select((length, id) =>
         {
-            string prefix = "#version 450\nlayout(local_size_x = 128) in; // source " + id + "\n";
+            string prefix = FormattableString.Invariant($"Retained stage {id}\n");
             return prefix + new string('x', length - prefix.Length);
         }).ToArray();
-        using var native = new RendererPerfConstructionFixture();
+        var computeProgram = RendererPerfToolPrograms.Compute("grid-128");
+        var graphicsProgram = RendererPerfToolPrograms.Graphics("uniform");
+        using var native = new RendererPerfConstructionFixture { ActualBackend = GpuBackendKind.MetalNative };
         var capture = new RendererPerfConstructionCapture(Manifest("full"));
         for (int op = 0; op < 43; op++)
         {
@@ -55,10 +57,20 @@ public sealed partial class RendererPerfConstructionTests
             for (int n = 0; n < 72; n++)
             {
                 var ids = stages[n];
-                // Distinct managed strings still identify the same exact source bytes.
                 string first = new(sources[ids[0]].AsSpan());
-                if (ids.Length == 1) compute[n] = device.Factory.CreateComputeShaderFromSpirv(first);
-                else shaders[n] = device.Factory.CreateShadersFromSpirv(first, new(sources[ids[1]].AsSpan()));
+                if (ids.Length == 1)
+                {
+                    var payload = RendererPerfFixturePayloads.RetainedText(computeProgram.Compute, first);
+                    compute[n] = device.Factory.CreateComputeShader(new GpuComputeProgram(computeProgram.Id, computeProgram.Variant,
+                        payload, computeProgram.Bindings, computeProgram.ThreadGroupSizeX, computeProgram.ThreadGroupSizeY, computeProgram.ThreadGroupSizeZ));
+                }
+                else
+                {
+                    var vertex = RendererPerfFixturePayloads.RetainedText(graphicsProgram.Vertex, first);
+                    var fragment = RendererPerfFixturePayloads.RetainedText(graphicsProgram.Fragment, new(sources[ids[1]].AsSpan()));
+                    shaders[n] = device.Factory.CreateShaders(new GpuShaderProgram(graphicsProgram.Id, graphicsProgram.Variant,
+                        graphicsProgram.VertexPreciseMath, vertex, fragment, graphicsProgram.Bindings));
+                }
             }
             int[] graphics = Enumerable.Range(0, 72).Where(n => stages[n].Length == 2).ToArray();
             for (int n = 0; n < 92; n++)

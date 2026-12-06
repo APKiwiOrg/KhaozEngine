@@ -46,6 +46,9 @@ public sealed class ShaderTargetsTests : IClassFixture<ShaderTargetsTests.Shader
         var dependencies = XDocument.Load(nuspec).Descendants().Where(element => element.Name.LocalName == "dependency")
             .Select(element => (string?)element.Attribute("id"));
         Assert.DoesNotContain("KhaozEngine.ShaderBuild", dependencies);
+        Assert.DoesNotContain(package.Entries, entry => entry.Name.StartsWith("KhaozEngine.ShaderBuild.", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(Directory.EnumerateFiles(Path.GetDirectoryName(_project.Assembly)!),
+            path => Path.GetFileName(path).StartsWith("KhaozEngine.ShaderBuild.", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(package.Entries, entry => entry.Name == "programs.json" || entry.Name.EndsWith(".slang", StringComparison.Ordinal));
     }
 

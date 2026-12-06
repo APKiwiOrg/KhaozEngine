@@ -8,13 +8,6 @@ namespace KhaozEngine.Tests.Gpu;
 internal sealed record TemporalDecisionDrawIdentity(GpuShaderProgram? Program, GpuShaderRequestStage Vertex,
     GpuShaderRequestStage Fragment)
 {
-    internal static TemporalDecisionDrawIdentity Legacy(GpuBackendKind backend, string vertex, string fragment)
-    {
-        string entry = backend == GpuBackendKind.MetalNative ? "main0" : "main";
-        return new(null, new(GpuShaderStages.Vertex, entry, GpuDiagnosticIdentityEncoding.Text(vertex, "glsl.utf8/1")),
-            new(GpuShaderStages.Fragment, entry, GpuDiagnosticIdentityEncoding.Text(fragment, "glsl.utf8/1")));
-    }
-
     internal static TemporalDecisionDrawIdentity Bundled(GpuBackendKind backend, GpuShaderProgram program) =>
         new(program, GpuShaderRequestObservation.BundleStage(backend, GpuShaderStages.Vertex, program.Vertex),
             GpuShaderRequestObservation.BundleStage(backend, GpuShaderStages.Fragment, program.Fragment));

@@ -15,14 +15,11 @@ public sealed class RendererPerfIdentityCheckoutTests
         var checkout = new RendererPerfCheckout(Root());
         // Include composed shader fragments and uniform declarations, not only complete programs.
         string[] sources = checkout.Git("ls-files", "-z", "--",
-            "KhaozEngine.Render3D/Internal/ShaderSources*.cs").Split('\0', StringSplitOptions.RemoveEmptyEntries);
+            "test-shared/FrozenRender3DShaders/*.cs").Split('\0', StringSplitOptions.RemoveEmptyEntries);
         Assert.NotEmpty(sources);
         string[] inputs = [.. sources,
             .. checkout.Git("ls-files", "-z", "--", "KhaozEngine.Render3D/Shaders")
                 .Split('\0', StringSplitOptions.RemoveEmptyEntries),
-            "KhaozEngine.Render3D/Internal/TemporalResolveUniforms.cs",
-            "KhaozEngine.Render3D/Internal/CascadeShadowSelectionSource.cs",
-            "KhaozEngine.Render3D/Internal/WaterRefractionShaderSource.cs",
             // Test-side frozen copies and snippets compared byte for byte against the sources above.
             "KhaozEngine.Render.Tests/Gpu/TemporalVisibilityFrozenD.cs",
             "KhaozEngine.Render.Tests/Gpu/TemporalVisibilityFrozenDMask.cs",
@@ -33,6 +30,7 @@ public sealed class RendererPerfIdentityCheckoutTests
             "KhaozEngine.Render.Tests/Gpu/WaterPipelineEmissionTests.cs",
             .. checkout.Git("ls-files", "-z", "--",
                 "tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/controls/*.glsl",
+                "tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/Shaders/control*.slang",
                 "tools/Renderer.Perf.Tests/authorized/*.json").Split('\0', StringSplitOptions.RemoveEmptyEntries)];
         Assert.All(inputs, input => Assert.True(File.Exists(Path.Combine(Root(), input)), input));
         string[] attributes = checkout.Git(["check-attr", "-z", "text", "eol", "--", .. inputs])

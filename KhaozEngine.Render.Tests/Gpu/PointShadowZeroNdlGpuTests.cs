@@ -60,11 +60,7 @@ public sealed class PointShadowZeroNdlGpuTests
     {
         using var context = GpuDeviceContext.CreateHeadless();
         var restored = new HashSet<(string Id, string Variant)>();
-        using var ungated = new ShaderOverrideGpuDevice(context.GpuDevice, static source =>
-        {
-            Assert.DoesNotContain("PointShadowMap", source, StringComparison.Ordinal);
-            return source;
-        }, programRewrite: program =>
+        using var ungated = new ShaderOverrideGpuDevice(context.GpuDevice, programRewrite: program =>
         {
             if (!program.Bindings.Any(binding => binding.Name is "PointShadowMap" or "PointShadowTransientMap"))
                 return program;

@@ -1,0 +1,22 @@
+{
+  "programs": [
+    {
+      "id": "landing12Vulkan.graphics", "source": "positionColor.slang", "vertex": "vertexMain", "fragment": "fragmentMain",
+      "variants": [
+        { "name": "" },
+        { "name": "half-color", "defines": { "FRAGMENT_COLOR": "0.5" } },
+        { "name": "vertex-uniform", "defines": { "VERTEX_UNIFORM": "1" } },
+        { "name": "vertex-three-uniforms", "defines": { "VERTEX_UNIFORM": "1", "EXTRA_VERTEX_UNIFORMS": "1" } },
+        { "name": "fragment-texture-sampler", "defines": { "FRAGMENT_TEXTURE_SAMPLER": "1" } }
+      ]
+    },
+    {
+      "id": "landing12Vulkan.compute", "source": "emptyCompute.slang", "compute": "computeMain",
+      "variants": [
+        { "name": "" },
+        { "name": "x8", "defines": { "WORKGROUP_Y": "1", "WORKGROUP_Z": "1" } },
+        { "name": "compute-uniform", "defines": { "COMPUTE_UNIFORM": "1" } }
+      ]
+    }
+  ]
+}

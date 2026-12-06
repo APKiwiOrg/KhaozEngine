@@ -18,22 +18,6 @@ namespace KhaozEngine.Tests.Gpu;
 [Collection("GraphicsBackendGlobalState")]
 public sealed class MetalCandidateRefusalTests
 {
-    [MetalCandidateTheory]
-    [InlineData(nameof(IGpuResourceFactory.CreateShadersFromSpirv), GraphicsShaderNotImplemented)]
-    [InlineData(nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv), ComputeNotImplemented)]
-    public void UnimplementedOperationReportsItsFamilyAndCommand(string command, MetalCandidateOperationRefusal reason)
-    {
-        using IGpuDevice device = MetalTestProvider.CreateHeadless();
-        Action operation = command switch
-        {
-            nameof(IGpuResourceFactory.CreateShadersFromSpirv) => () => device.Factory.CreateShadersFromSpirv("", ""),
-            nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv) => () => device.Factory.CreateComputeShaderFromSpirv(""),
-            _ => throw new ArgumentOutOfRangeException(nameof(command)),
-        };
-        var refusal = Assert.Throws<MetalCandidateOperationUnsupportedException>(operation);
-        Assert.Equal((reason, command, GpuBackendKind.MetalNative), (refusal.Reason, refusal.Command, refusal.Backend));
-    }
-
     [MetalCandidateFact]
     public void TimestampCapabilityAgreesWithPoolAdmission()
     {

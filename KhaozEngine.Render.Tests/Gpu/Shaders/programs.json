@@ -1,5 +1,5 @@
 {
-  "include": ["causticFixtures/programs.json", "compute-precision/programs.json", "coverageCarryProbe/programs.json", "coverageProjectionProbe/programs.json", "groundOracle/programs.json", "litPacking/programs.json", "modelOutputs/programs.json", "pointShadowOracle/programs.json", "resourceProbe/programs.json", "temporalDetailFixture/programs.json", "temporalVisibilityProbe/programs.json", "waterOptics/programs.json"],
+  "include": ["causticFixtures/programs.json", "compute-precision/programs.json", "coverageCarryProbe/programs.json", "coverageProjectionProbe/programs.json", "groundOracle/programs.json", "landing12Compute/programs.json", "landing12D3D11/programs.json", "landing12Graphics/programs.json", "landing12Metal/programs.json", "landing12Readers/programs.json", "landing12Scene/programs.json", "landing12Vulkan/programs.json", "landing12Water/programs.json", "litPacking/programs.json", "modelOutputs/programs.json", "pointShadowOracle/programs.json", "resourceProbe/programs.json", "temporalDetailFixture/programs.json", "temporalVisibilityProbe/programs.json", "waterOptics/programs.json"],
   "programs": [
     { "id": "sprite", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain" },
     { "id": "sprite-precise", "source": "sprite.slang", "vertex": "vertexMain", "fragment": "fragmentMain", "vertexPreciseMath": true },

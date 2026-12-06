@@ -19,12 +19,8 @@ internal static class RendererPerfReplayGraph
             return resource;
         }
         var shaderRecipe = inventory.Shaders[recipe.ShaderId];
-        var stages = shaderRecipe.Stages;
-        IDisposable shader = shaderRecipe.BundleProgram is { } reference
-            ? Create("shader", () => CreateBundledShader(factory, shaderRecipe, reference, recipe.Kind, backend, programSource))
-            : recipe.Kind == RendererPerfPipelineKind.Compute
-                ? Create("shader", () => factory.CreateComputeShaderFromSpirv(stages[0].Source))
-                : Create("shader", () => factory.CreateShadersFromSpirv(stages[0].Source, stages[1].Source));
+        var reference = shaderRecipe.BundleProgram ?? throw new RendererPerfReplayException(shaderRecipe.Id, backend);
+        var shader = Create("shader", () => CreateBundledShader(factory, shaderRecipe, reference, recipe.Kind, backend, programSource));
         var layouts = recipe.LayoutIds.Select(id => Create("layout", () => factory.CreateResourceLayout(
             new GpuResourceLayoutDescription(inventory.Layouts[id].Elements.ToArray())))).ToArray();
         if (recipe.Kind == RendererPerfPipelineKind.Compute)

@@ -66,13 +66,14 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
     static string[] Statics(string partition) => partition is "split-statics" or "gap-statics" ? ["a", "b"] : ["a"];
 
     // The installed faces in binary64: the box from its float half extents and pose, a mesh from the backend.
-    static List<OracleFace> Faces(FootSupportScene scene, string partition, string name)
+    static List<OracleFace> Faces(FootSupportScene scene, string partition, string name, bool authored)
     {
         if (partition != "one-polygon") return scene.InstalledFaces(name);
         Pose pose = scene.PoseOf(name);
         return scene.Physics is JoltPhysicsWorld
-            ? [.. SupportNeighborhoodOracle.FixtureFaces(scene[name], new BoxShape(BoxHalf), pose,
+            ? authored ? [.. SupportNeighborhoodOracle.FixtureFaces(scene[name], new BoxShape(BoxHalf), pose,
                 InstalledPoseOracle.JoltRepresented(pose.Orientation))]
+                : scene.InstalledFaces(name)
             : SupportNeighborhoodOracle.Box(scene[name], BoxHalf, pose);
     }
 
@@ -87,12 +88,12 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
     internal readonly record struct Expected(double Height, StaticHandle Static, int ElementId);
 
     internal static Expected Oracle(FootSupportScene scene, string partition, Vector2 axis, double radius = FootRadius,
-        double cosine = 0)
+        double cosine = 0, bool authored = false)
     {
         cosine = cosine == 0 ? CosMaxSlope : cosine;
         Expected best = new(double.NegativeInfinity, default, -1);
         foreach (string name in Statics(partition))
-            foreach (OracleFace face in Faces(scene, partition, name))
+            foreach (OracleFace face in Faces(scene, partition, name, authored))
             {
                 OracleVector[] v = face.Vertices;
                 OracleVector n = OracleVector.Cross(v[1] - v[0], v[2] - v[0]);
@@ -100,7 +101,9 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
                 if (!(Math.Abs(n.Y) / length >= cosine)) continue;
                 double gx = -n.X / n.Y, gz = -n.Z / n.Y;
                 double Plane(double x, double z) => v[0].Y + gx * (x - v[0].X) + gz * (z - v[0].Z);
-                double? maximum = DiscMaximum(v, axis, radius, gx, gz, Plane);
+                double? maximum = partition == "one-polygon" && scene.Physics is JoltPhysicsWorld && !authored
+                    ? SupportFootprintExactOracle.Disc(face, axis.X, axis.Y, InstalledPoseOracle.R.From(radius))?.Maximum.Middle
+                    : DiscMaximum(v, axis, radius, gx, gz, Plane);
                 if (maximum is not double top) continue;
                 double height = Math.Min(top, Plane(axis.X, axis.Y));
                 if (height > best.Height) best = new(height, face.Static, face.ElementId);
@@ -273,7 +276,14 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         if (reverse) (from, to) = (to, from);
         Expected origin = Oracle(scene, partition, from), expected = Oracle(scene, partition, to);
         double longitudinal = (double)to.Y + Math.Sqrt((double)FootRadius * FootRadius - (double)to.X * to.X);
-        Assert.InRange(Math.Abs(expected.Height - 0.7f * longitudinal), 0, 1e-6);
+        if (partition == "one-polygon" && scene.Physics is JoltPhysicsWorld)
+        {
+            double drift = scene.InstallationDrift(scene["a"]);
+            AssertAuthoredHeight(scene, partition, from, origin.Height, drift);
+            double authored = AssertAuthoredHeight(scene, partition, to, expected.Height, drift);
+            Assert.InRange(Math.Abs(authored - 0.7f * longitudinal), 0, 1e-6);
+        }
+        else Assert.InRange(Math.Abs(expected.Height - 0.7f * longitudinal), 0, 1e-6);
         float startFeetY = (float)origin.Height;
         SupportSample start = Find(queries, from, startFeetY);
         Assert.Equal(SupportStatus.Walkable, start.Status);
@@ -304,6 +314,17 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         Assert.Equal(0f, seat.DiscreteStep);
         Assert.True(Math.Abs((double)seat.FeetY - expected.Height) <= seat.Support.HeightError,
             $"{seat.FeetY:R} against {expected.Height:R} within {seat.Support.HeightError:R}");
+    }
+
+    static double AssertAuthoredHeight(FootSupportScene scene, string partition, Vector2 axis,
+        double represented, double drift)
+    {
+        // The aperture moves by at most the placement bound, and the axis-plane cap also depends on grade.
+        double heightDrift = drift * (1 + Math.Sqrt(2) * 0.7f);
+        double lower = Oracle(scene, partition, axis, FootRadius - drift, authored: true).Height - heightDrift;
+        double upper = Oracle(scene, partition, axis, FootRadius + drift, authored: true).Height + heightDrift;
+        Assert.InRange(represented, lower, upper);
+        return Oracle(scene, partition, axis, authored: true).Height;
     }
 
     // A 0.001 crack and a transitive A-B-C chain both leave the selected pair without a direct join, so the crossing

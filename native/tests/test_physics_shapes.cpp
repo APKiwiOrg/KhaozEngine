@@ -219,6 +219,65 @@ TEST_SUITE("physics_shapes") {
         }
     }
 
+    TEST_CASE("SmallMeshTriangleKeepsItsAuthoredAddressAndCollides") {
+        ShapeWorld world;
+        constexpr float leg = 0x1p-11f;
+        const std::array points{khaoz_vec3{0, 0, 0},   khaoz_vec3{leg, 0, 0}, khaoz_vec3{0, 0, leg},
+                                khaoz_vec3{leg, 0, 0}, khaoz_vec3{0, 0, leg}, khaoz_vec3{0, 0, 0}};
+        const std::array<uint32_t, 9> indices{0, 0, 1, 0, 1, 2, 3, 4, 5};
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_MESH, 0, 6, 0, 9, identity, {}};
+        const khaoz_shape_desc desc{&leaf, points.data(), indices.data(), 1, 6, 9};
+        const auto mesh = body(3);
+        khaoz_installed_shape installed{};
+        khaoz_operation_error error{};
+        REQUIRE(khaoz_physics_install_shape(world.token, &desc, &mesh, &installed, &error) == KHAOZ_OK);
+
+        khaoz_counts counts{};
+        khaoz_geometry_triangle triangle{};
+        REQUIRE(khaoz_physics_shape_geometry(world.token, installed.shape, KHAOZ_GEOMETRY_TRIANGLE, &triangle, 1,
+                                             &counts) == KHAOZ_OK);
+        REQUIRE(counts.written == 1);
+        CHECK(triangle.feature_id == 1);
+
+        const khaoz_selection selection{nullptr, installed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        const khaoz_query ray{KHAOZ_QUERY_RAY,
+                              KHAOZ_QUERY_CULL_BACK_FACES,
+                              {{leg / 4, 1, leg / 4}, identity.orientation},
+                              {0, -1, 0},
+                              2,
+                              0,
+                              0};
+        khaoz_query_result hit{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &ray, 1, &hit, 1, &counts) == KHAOZ_OK);
+        REQUIRE(hit.fields != 0);
+        CHECK(hit.feature_id == triangle.feature_id);
+        CHECK(hit.distance == doctest::Approx(1));
+        CHECK(hit.normal.y == doctest::Approx(1));
+    }
+
+    TEST_CASE("BaseAuthoredPrimitivePublishesItsPlacementDrift") {
+        ShapeWorld world;
+        constexpr khaoz_pose tilt{{0, 0, 0}, {0, 0, 0.25881904f, 0.965925f}};
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_CYLINDER, 0, 0, 0, 0, identity, {0.5f, 2, 0}};
+        const khaoz_shape_desc desc{&leaf, nullptr, nullptr, 1, 0, 0};
+        const auto cylinder = body(3, tilt);
+        khaoz_installed_shape installed{};
+        khaoz_operation_error error{};
+        REQUIRE(khaoz_physics_install_shape(world.token, &desc, &cylinder, &installed, &error) == KHAOZ_OK);
+
+        khaoz_counts counts{};
+        khaoz_geometry_leaf geometry{};
+        REQUIRE(khaoz_physics_shape_geometry(world.token, installed.shape, KHAOZ_GEOMETRY_LEAF, &geometry, 1,
+                                             &counts) == KHAOZ_OK);
+        khaoz_leaf_bounds live{};
+        REQUIRE(khaoz_physics_read(world.token, installed.generation, KHAOZ_RECORD_LIVE_LEAF_BOUNDS, &live, 1,
+                                   &counts) == KHAOZ_OK);
+        const float z = tilt.orientation.z, w = tilt.orientation.w;
+        const float x = -(2 * z) * w, y = 1 - (2 * z) * z;
+        const double drift = std::hypot(double(x) - live.pose.position.x, double(y) - live.pose.position.y);
+        CHECK(geometry.max_vertex_error >= drift);
+    }
+
     TEST_CASE("DecodedMeshAuditRefusesDriftWithoutPublishing") {
         ShapeWorld world;
         const auto existing = add_box(world, body(3));

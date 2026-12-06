@@ -18,6 +18,11 @@ The [consumer guide](../docs/USING-KHAOZENGINE.md#choose-a-physics-backend) list
 and NativeAOT support. See the [native physics contract](../native/README.md#physics-domain) for
 query behavior, installation limits and same-build checkpoint tooling.
 
+Static evidence reports mesh packing and primitive placement drift through `PhysicsEvidenceFace.AuthoredDriftMetres`.
+Mesh feature IDs follow the authored triangle indices across omitted zero-area triangles and exact duplicates.
+See [Evidence and certification](../docs/PHYSICS-PIPELINE.md#evidence-and-certification) for how to compare
+authored geometry to an installed proof.
+
 Rebasing advances the query geometry generation and publishes evidence in the new local frame. The
 static geometry generation describes installed statics and stays stable across that frame change.
 Rebase staging checks translated bounds against cached local box and mesh extents when their

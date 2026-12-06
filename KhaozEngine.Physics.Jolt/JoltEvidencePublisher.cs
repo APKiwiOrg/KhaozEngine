@@ -329,7 +329,8 @@ public sealed partial class JoltPhysicsWorld
                 else if (row.kind == (uint)khaoz_shape_kind.KHAOZ_SHAPE_MESH && row.convex_radius == 0 &&
                     count.feature_count == triangles.Length && count.vertex_entries == 0)
                 {
-                    if (!TryMesh(i, triangles, source?[i].Mesh, out var mesh)) return false;
+                    if (count.feature_count != triangles.Length || !TryMesh(i, triangles, source?[i].Mesh, out var mesh))
+                        return false;
                     features[i] = mesh;
                     triangles = [];
                 }
@@ -397,14 +398,18 @@ public sealed partial class JoltPhysicsWorld
             AuthoredMeshInventory? inventory, [NotNullWhen(true)] out InstalledFeature? mesh)
         {
             mesh = null;
-            if (rows.IsEmpty || rows.Length > int.MaxValue / 3 || inventory is not null && inventory.Faces != rows.Length) return false;
+            if (rows.IsEmpty || rows.Length > int.MaxValue / 3) return false;
             var points = new Vector3[rows.Length * 3];
             var indices = new int[points.Length];
+            int[]? featureIds = rows[^1].feature_id == rows.Length - 1 ? null : new int[rows.Length];
             Vector3 minimum = Vector(rows[0].a), maximum = minimum;
             for (int i = 0; i < rows.Length; i++)
             {
                 var row = rows[i];
-                if (row.leaf_id != leaf || row.feature_id != i) return false;
+                if (row.leaf_id != leaf || row.feature_id > int.MaxValue ||
+                    (i > 0 && row.feature_id <= rows[i - 1].feature_id) ||
+                    (inventory is not null && row.feature_id >= inventory.Faces)) return false;
+                if (featureIds is not null) featureIds[i] = (int)row.feature_id;
                 int first = i * 3;
                 points[first] = Vector(row.a);
                 points[first + 1] = Vector(row.b);
@@ -415,7 +420,7 @@ public sealed partial class JoltPhysicsWorld
                 indices[first + 1] = first + 1;
                 indices[first + 2] = first + 2;
             }
-            mesh = new(new TriangleMeshShape(points, indices), null, MeshInventory: inventory,
+            mesh = new(new TriangleMeshShape(points, indices), null, featureIds, MeshInventory: inventory,
                 LocalBounds: new(minimum, maximum));
             return true;
         }

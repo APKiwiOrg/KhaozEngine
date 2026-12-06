@@ -748,6 +748,11 @@ addresses are available to internal grading queries through a parallel output, w
 capsule-feature address. Public records and locomotion continue to use represented feature identities.
 [Evidence and certification](../docs/PHYSICS-PIPELINE.md#evidence-and-certification)
 
+Jolt publishes the original authored triangle index for each retained mesh face. Exact zero-area faces and
+same-winding duplicates are omitted before packing. A positive-area face that the codec collapses causes an
+atomic cooking refusal. The primitive installation audit includes the staged body and leaf rotations and
+the centre shift for base-authored cylinders.
+
 ### Checkpoint area
 
 The checkpoint area captures a world between steps for restore by the exact same native build and

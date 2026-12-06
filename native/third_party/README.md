@@ -52,9 +52,12 @@ body and preserves the timer and activation state. Jolt caches contact points an
 in body-local space. The engine shifts its retained world-space contact witnesses separately.
 The [Jolt solver trace patch](patches/jolt-solver-trace.patch) observes sorted contact constraints at the
 velocity solver and exposes the retained normal of a distance constraint to the engine trace.
-The solver trace patch follows the rebase patch. The upstream file manifest stays pinned to the archive.
-Each patch has a [rebase](patches/jolt-rebase.files.sha256) or [solver trace](patches/jolt-solver-trace.files.sha256)
-post-patch inventory. Offline verification reverses the patches in order from last to first, verifying each
+The [Jolt mesh area patch](patches/jolt-mesh-area.patch) lets the engine use its exact mesh area test at
+installation while keeping Jolt's packed-coordinate validation. The solver trace patch follows the rebase
+patch, and the mesh area patch follows the solver trace patch. The upstream file manifest stays pinned to the
+archive. Each patch has a post-patch inventory for [rebase](patches/jolt-rebase.files.sha256),
+[solver trace](patches/jolt-solver-trace.files.sha256) or [mesh area](patches/jolt-mesh-area.files.sha256).
+Offline verification reverses the patches in order from last to first, verifying each
 intermediate state and the upstream hashes. Refresh applies the patches after checking the archive files.
 
 ## Redistribution notices

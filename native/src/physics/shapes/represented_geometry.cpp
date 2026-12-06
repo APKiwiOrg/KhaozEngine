@@ -48,8 +48,8 @@ struct MeshAudit {
     const JPH::MeshShape& mesh;
     std::span<const khaoz_vec3> points;
     std::span<const uint32_t> indices;
-    std::span<khaoz_geometry_triangle> triangles;
-    std::vector<bool> seen;
+    std::vector<khaoz_geometry_triangle>& triangles;
+    std::vector<bool> expected;
     float& max_error;
     uint32_t block_bits = 0;
     uint32_t count = 0;
@@ -77,7 +77,7 @@ struct MeshAudit {
         for (int i = 0; i < size; ++i) {
             const auto id = prefix.PushID(uint32_t(i), triangle_bits).GetID();
             const uint32_t feature = mesh.GetTriangleUserData(id);
-            if (feature >= triangles.size() || seen[feature]) {
+            if (feature >= expected.size() || !expected[feature]) {
                 valid = false;
                 return;
             }
@@ -96,8 +96,8 @@ struct MeshAudit {
                 valid = false;
                 return;
             }
-            seen[feature] = true;
-            triangles[feature] = {0, feature, from_vec(a), from_vec(b), from_vec(c)};
+            expected[feature] = false;
+            triangles.push_back({0, feature, from_vec(a), from_vec(b), from_vec(c)});
             ++count;
         }
     }
@@ -163,6 +163,57 @@ class MeshTreeStream final : public JPH::StreamOut {
 
 } // namespace
 
+bool audit_primitive_placement(const PlacedGeometry& placed, const khaoz_pose& authored_body,
+                               std::span<khaoz_geometry_leaf> records) {
+    const auto body_basis = JPH::Mat44::sRotation(to_quat(authored_body.orientation));
+    const auto body_position = to_vec(authored_body.position);
+    for (auto& row : records) {
+        if (row.kind == KHAOZ_SHAPE_HULL || row.kind == KHAOZ_SHAPE_MESH)
+            continue;
+        const auto& leaf = placed.geometry->leaves[row.leaf_id];
+        const auto& source = placed.geometry->source.leaves[row.leaf_id];
+        const auto local_basis = JPH::Mat44::sRotation(to_quat(source.pose.orientation));
+        const auto local_position = to_vec(source.pose.position);
+        const auto installed = JPH::Mat44::sRotation(placed.rotation * leaf.rotation);
+        const auto center = placed.center + placed.rotation * leaf.position_com;
+        const auto bounds = leaf.solver->GetLocalBounds();
+        const double authored_half = double(source.parameters.y) * 0.5;
+        const double half_delta = authored_half - double(row.parameters.y) * 0.5;
+        std::array<std::array<double, 3>, 3> basis{}, difference{};
+        std::array<double, 3> translation{};
+        for (uint32_t axis = 0; axis < 3; ++axis) {
+            translation[axis] = double(body_position[axis]) - center[axis];
+            for (uint32_t column = 0; column < 3; ++column) {
+                const double b = body_basis.GetColumn3(column)[axis];
+                translation[axis] += b * local_position[column];
+                for (uint32_t j = 0; j < 3; ++j)
+                    basis[axis][j] += b * local_basis.GetColumn3(j)[column];
+            }
+            if (row.kind == KHAOZ_SHAPE_CYLINDER)
+                translation[axis] += basis[axis][1] * authored_half;
+            for (uint32_t j = 0; j < 3; ++j)
+                difference[axis][j] = basis[axis][j] - installed.GetColumn3(j)[axis];
+        }
+        double drift = 0;
+        for (uint32_t corner = 0; corner < 8; ++corner) {
+            auto offset = translation;
+            for (uint32_t column = 0; column < 3; ++column) {
+                const bool high = (corner & (1u << column)) != 0;
+                const double extent = high ? bounds.mMax[column] : bounds.mMin[column];
+                for (uint32_t axis = 0; axis < 3; ++axis) {
+                    offset[axis] += difference[axis][column] * extent;
+                    if (column == 1)
+                        offset[axis] += basis[axis][column] * (high ? half_delta : -half_delta);
+                }
+            }
+            drift = std::max(drift, std::hypot(offset[0], offset[1], offset[2]));
+        }
+        if (!keep_error(drift, row.max_vertex_error))
+            return false;
+    }
+    return true;
+}
+
 bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const khaoz_pose& represented,
                      float& error) {
     if (!valid_pose(requested))
@@ -189,15 +240,18 @@ bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const
 }
 
 bool audit_mesh(const JPH::MeshShape& mesh, std::span<const khaoz_vec3> points, std::span<const uint32_t> indices,
-                RepresentedGeometry& geometry, float& error) {
-    const auto count = indices.size() / 3;
+                std::vector<bool> expected, size_t count, RepresentedGeometry& geometry, float& error) {
     if (mesh.GetStats().mNumTriangles != count)
         return false;
-    geometry.triangles.resize(count);
-    MeshAudit audit{mesh, points, indices, geometry.triangles, std::vector<bool>(count), error};
+    geometry.triangles.reserve(count);
+    MeshAudit audit{mesh, points, indices, geometry.triangles, std::move(expected), error};
     MeshTreeStream stream(audit);
     mesh.SaveBinaryState(stream);
-    return stream.complete() && audit.valid && audit.count == count;
+    if (!stream.complete() || !audit.valid || audit.count != count)
+        return false;
+    std::sort(geometry.triangles.begin(), geometry.triangles.end(),
+              [](const auto& a, const auto& b) { return a.feature_id < b.feature_id; });
+    return true;
 }
 
 bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> points, RepresentedGeometry& geometry,

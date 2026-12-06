@@ -87,8 +87,9 @@ public class FootSupportNeighborhoodTests
         double gap = Math.Max(singlePlanes.Hi, splitPlanes.Hi) - Math.Min(singlePlanes.Lo, splitPlanes.Lo);
         if (degrees == 45 && one.Physics is JoltPhysicsWorld)
         {
-            Assert.Equal(RidgeLeftStatus(one.InstalledFaces("roof"), query.CosMaxSlope), single.Status);
-            Assert.Equal(RidgeLeftStatus(two.InstalledFaces("left"), query.CosMaxSlope), split.Status);
+            Assert.Equal(InstalledGrade(one.InstalledFaces("roof"), single, query.CosMaxSlope), single.Status);
+            Assert.Equal(InstalledGrade(two.InstalledFaces("left").Concat(two.InstalledFaces("right")),
+                split, query.CosMaxSlope), split.Status);
             AssertHeightAgree(single, split, $"{degrees} degrees", gap);
         }
         else if (variant == SceneVariant.Mesh && degrees == 45)
@@ -107,14 +108,14 @@ public class FootSupportNeighborhoodTests
         AssertWithin(splitPlanes, split);
     }
 
-    static SupportStatus RidgeLeftStatus(IEnumerable<OracleFace> faces, float cosMaxSlope) =>
-        Assert.Single(faces.Where(face => face.Normal.X < 0 && face.Normal.Y > 0).Select(face =>
-        {
-            var vertices = SupportFootprintExactOracle.Vertices(face);
-            var normal = InstalledPoseOracle.V.Cross(vertices[1] - vertices[0], vertices[2] - vertices[0]);
-            return normal.Y.Square() >= normal.LengthSquared * InstalledPoseOracle.R.From(cosMaxSlope).Square()
-                ? SupportStatus.Walkable : SupportStatus.Steep;
-        }).Distinct());
+    static SupportStatus InstalledGrade(IEnumerable<OracleFace> faces, SupportSample sample, float cosMaxSlope)
+    {
+        OracleFace face = Assert.Single(faces, value => value.Static == sample.Static && value.ElementId == sample.FeatureId);
+        var normal = SupportFootprintExactOracle.Normal(SupportFootprintExactOracle.Vertices(face));
+        Assert.True(normal.Y > InstalledPoseOracle.R.Zero);
+        return normal.Y.Square() >= normal.LengthSquared * InstalledPoseOracle.R.From(cosMaxSlope).Square()
+            ? SupportStatus.Walkable : SupportStatus.Steep;
+    }
 
     // The span at the axis of every installed face of the named statics whose outward normal is the given direction
     // within binary32 rounding, evaluated in binary64.
@@ -341,21 +342,43 @@ public class FootSupportNeighborhoodTests
         FootSupportScene.Point axis = FootSupportScene.Point.Rotate(pose.Orientation, 0, 1, 0);
         FootSupportScene.Point centre = FootSupportScene.Point.Rotate(pose.Orientation, 0, length / 2.0, 0) +
             pose.Position;
+        StaticHandle handle = leaning["cylinder"];
+        SupportSample sample = Find(leaning, Query(-0.25f, 0, 1));
         if (leaning.Physics is JoltPhysicsWorld)
         {
             var shape = new CylinderShape(radius, length);
             var basis = InstalledPoseOracle.JoltRepresented(pose.Orientation);
             axis = new(basis.Y.AsSingle());
             centre = new(SupportFootprintSourceFixture.PrimitiveCentre(shape, pose, basis).Position);
+            var faces = new List<PhysicsEvidenceFace>();
+            var evidence = (IPhysicsStaticEvidence)leaning.Physics;
+            Assert.Equal(PhysicsEvidenceStatus.Complete, evidence.CaptureStaticEvidence(leaning.Lease, new(-2), new(2),
+                1, (in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> _) => { faces.Add(face); return true; }));
+            PhysicsEvidenceFace installed = Assert.Single(faces);
+            Assert.Equal(handle, installed.Static);
+            Assert.Equal(PhysicsEvidenceKind.Cylinder, installed.Kind);
+            var installedAxis = new FootSupportScene.Point(InstalledPoseOracle.JoltRepresented(installed.Pose.Orientation).Y.AsSingle());
+            var (represented, installedNormal) = CylinderSide(installedAxis, new(installed.Pose.Position), radius);
+            var (authored, authoredNormal) = CylinderSide(axis, centre, radius);
+            AssertSupport(SupportStatus.Steep, represented, handle, sample);
+            Assert.InRange(Math.Abs(authored - represented), 0,
+                installed.AuthoredDriftMetres / Math.Min(installedNormal, authoredNormal));
+            return;
         }
+        var (expected, ny) = CylinderSide(axis, centre, radius);
+        Assert.True(ny > 0 && ny < CosMaxSlope, $"The side normal Y {ny} is steep.");
+        AssertSupport(SupportStatus.Steep, expected, handle, sample);
+    }
+
+    static (double Height, double NormalY) CylinderSide(FootSupportScene.Point axis, FootSupportScene.Point centre,
+        float radius)
+    {
         // The upward unit normal perpendicular to the axis in the XY plane, and the side line through centre + r n.
         double norm = Math.Sqrt(axis.X * axis.X + axis.Y * axis.Y);
         double nx = axis.Y / norm, ny = -axis.X / norm;
         double lineX = centre.X + radius * nx, lineY = centre.Y + radius * ny;
         const float x = -0.25f;
-        double expected = lineY + (x - lineX) * axis.Y / axis.X;
-        Assert.True(ny > 0 && ny < CosMaxSlope, $"The side normal Y {ny} is steep.");
-        AssertSupport(SupportStatus.Steep, expected, leaning["cylinder"], Find(leaning, Query(x, 0, 1)));
+        return (lineY + (x - lineX) * axis.Y / axis.X, ny);
     }
 
     // A log of radius 0.3 lying along X. Its top line is a walkable tangent element at its centre plus the radius.
@@ -452,6 +475,9 @@ public class FootSupportNeighborhoodTests
     {
         using FootSupportScene whole = PartitionedTerrain(1), quarters = PartitionedTerrain(4),
             each = PartitionedTerrain(TerrainTriangles);
+        var wholeDrift = TerrainDrift(whole, 1);
+        var quarterDrift = TerrainDrift(quarters, 4);
+        var triangleDrift = TerrainDrift(each, TerrainTriangles);
         int walkable = 0;
         for (int i = -15; i <= 15; i++)
             for (int j = -15; j <= 15; j++)
@@ -461,9 +487,60 @@ public class FootSupportNeighborhoodTests
                 SupportSample reference = Find(whole, query);
                 Assert.True(reference.Status != SupportStatus.Refused, $"{query.Axis}: {reference}");
                 if (reference.Status == SupportStatus.Walkable) walkable++;
-                AssertAgree(reference, Find(quarters, query), $"Four pieces at {query.Axis}");
-                AssertAgree(reference, Find(each, query), $"One static per triangle at {query.Axis}");
+                SupportSample split = Find(quarters, query), singleTriangles = Find(each, query);
+                AssertPartitionAgreement(whole, quarters, wholeDrift, quarterDrift, query, reference, split,
+                    $"Four pieces at {query.Axis}");
+                AssertPartitionAgreement(whole, each, wholeDrift, triangleDrift, query, reference, singleTriangles,
+                    $"One static per triangle at {query.Axis}");
             }
         Assert.True(walkable > 0);
+    }
+
+    static Dictionary<StaticHandle, float>? TerrainDrift(FootSupportScene scene, int pieces) =>
+        scene.Physics is JoltPhysicsWorld ? Enumerable.Range(0, pieces).Select(i => scene[$"piece{i}"])
+            .ToDictionary(handle => handle, scene.InstallationDrift) : null;
+
+    static void AssertPartitionAgreement(FootSupportScene whole, FootSupportScene partition,
+        Dictionary<StaticHandle, float>? wholeDrift, Dictionary<StaticHandle, float>? partitionDrift,
+        FootSupportQuery query, SupportSample reference, SupportSample actual, string label)
+    {
+        double drift = TerrainPlacementDrift(wholeDrift, reference) + TerrainPlacementDrift(partitionDrift, actual);
+        double gap = TerrainHeightAllowance(query, reference, actual, drift);
+        if (gap == 0 || reference.Status == actual.Status)
+        {
+            AssertAgree(reference, actual, label, gap);
+            return;
+        }
+
+        // Packing can swap winners where the authored height intervals of two grades overlap.
+        Assert.True(reference.Status is SupportStatus.Walkable or SupportStatus.Steep, label);
+        Assert.True(actual.Status is SupportStatus.Walkable or SupportStatus.Steep, label);
+        Assert.Equal(InstalledGrade(whole.InstalledFaces("piece0"), reference, query.CosMaxSlope), reference.Status);
+        var owner = Assert.IsType<StaticHandle>(actual.Static);
+        var name = Enumerable.Range(0, partitionDrift!.Count).Select(i => $"piece{i}")
+            .Single(piece => partition[piece] == owner);
+        Assert.Equal(InstalledGrade(partition.InstalledFaces(name), actual, query.CosMaxSlope), actual.Status);
+        AssertHeightAgree(reference, actual, label, gap);
+    }
+
+    static double TerrainPlacementDrift(Dictionary<StaticHandle, float>? drift, SupportSample sample)
+    {
+        if (drift is null || sample.Status is not (SupportStatus.Walkable or SupportStatus.Steep)) return 0;
+        return drift[Assert.IsType<StaticHandle>(sample.Static)];
+    }
+
+    static double TerrainHeightAllowance(FootSupportQuery query, SupportSample a, SupportSample b, double drift)
+    {
+        if (drift == 0) return 0;
+        double grade = Math.Sqrt(Math.Pow((TerrainHeight(0.5f, 0) - TerrainHeight(0.25f, 0)) / 0.25, 2) + 0.6 * 0.6);
+        double r = query.FootRadius;
+        bool OnRim(SupportSample sample)
+        {
+            double x = (double)sample.Witness.X - query.Axis.X, z = (double)sample.Witness.Z - query.Axis.Y;
+            return Math.Abs(Math.Sqrt(x * x + z * z) - r) <= drift;
+        }
+        // A displaced edge can move a tangent circle intersection by the half-chord of the expanded disc.
+        double chord = OnRim(a) || OnRim(b) ? Math.Sqrt(drift * (2 * r + drift)) : 0;
+        return drift + grade * (drift + chord);
     }
 }

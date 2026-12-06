@@ -36,8 +36,7 @@ $hive = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
     [Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
 $drivers = $null
 $layers = $null
-$qualified = $false
-$frameFailure = $false
+$failed = @()
 try {
     $drivers = $hive.CreateSubKey('SOFTWARE\Khronos\Vulkan\Drivers')
     $layers = $hive.CreateSubKey('SOFTWARE\Khronos\Vulkan\ExplicitLayers')
@@ -75,23 +74,25 @@ try {
             Tee-Object -FilePath $path -Append
         if ($receipt.Candidate -eq 3) {
             'profile=candidate-frame-failed' | Tee-Object -FilePath $path -Append
-            $frameFailure = $true
         } elseif (-not $receipt.Loader) {
             'profile=unproven-loader' | Tee-Object -FilePath $path -Append
         } elseif ($receipt.Raw -eq 0 -and $receipt.Candidate -eq 0) {
             'profile=qualified' | Tee-Object -FilePath $path -Append
-            $qualified = $true
         } elseif ($receipt.Raw -in @(0, 1) -and $receipt.Candidate -in @(0, 1)) {
             'profile=unqualified' | Tee-Object -FilePath $path -Append
         }
         if ($receipt.Raw -notin @(0, 1) -or $receipt.Candidate -notin @(0, 1, 3)) {
             throw "A $profile window probe failed to run"
         }
+        if (-not ($receipt.Loader -and $receipt.Raw -eq 0 -and $receipt.Candidate -eq 0)) { $failed += $profile }
     }
 } finally {
     if ($layers) { $layers.Dispose() }
     if ($drivers) { $drivers.Dispose() }
     $hive.Dispose()
 }
-if ($frameFailure -or -not $qualified) { exit 1 }
+if ($failed.Count -ne 0) {
+    "unqualified-profiles=$($failed -join ',')"
+    exit 1
+}
 exit 0

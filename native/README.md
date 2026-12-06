@@ -298,8 +298,7 @@ session reports one, clean close, frame counters and validation status. It verif
 colors from fenced staging before present, including the sampled-image route used by frame taps,
 and proves that refusing the old staging extent after resize leaves its pixels intact. It reports
 row pitch and channel bytes separately from present progress and matching completion at close.
-A failure after candidate admission
-fails the hosted job independently of other driver profiles. The probe keeps its window
+The probe keeps its window
 and validation sink alive for one owner-thread close retry. If retry fails, the process exits before
 unwinding its SDL host. Headless Weston does a round
 trip resize because xdg-shell leaves unminimize to the compositor. The deterministic fixtures cover
@@ -308,7 +307,8 @@ manifest at a time and the pinned Khronos validation manifest in the 64-bit regi
 the elevated loader ignores path overrides. The loader witness uses a headless instance and
 device, so it can prove the manifest, loaded driver DLL and active validation layer even when WSI
 discovery refuses. A profile qualifies when that witness and both window probes pass under the
-same registration.
+same registration. The job fails unless every pinned driver qualifies, so one driver's pass never
+hides another driver's failure.
 
 On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
 system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or

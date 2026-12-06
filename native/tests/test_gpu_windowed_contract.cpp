@@ -7,6 +7,7 @@
 #include <array>
 #include <bit>
 #include <cstring>
+#include <ostream>
 #include <string_view>
 
 namespace {

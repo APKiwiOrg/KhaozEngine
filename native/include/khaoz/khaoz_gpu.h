@@ -813,6 +813,15 @@ typedef struct khaoz_gpu_attachment_store_desc {
     uint32_t discard_stencil;
 } khaoz_gpu_attachment_store_desc;
 
+typedef struct khaoz_gpu_attachment_clear_state {
+    uint32_t size;
+    uint32_t version;
+    uint64_t consumed_batches;
+    uint64_t pending_color_mask;
+    uint32_t pending_depth_stencil;
+    uint32_t reserved;
+} khaoz_gpu_attachment_clear_state;
+
 typedef struct khaoz_gpu_color_clear_desc {
     uint32_t size;
     uint32_t version;
@@ -903,6 +912,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_clear_color(khaoz_gpu_handl
                                                                  khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_clear_depth(khaoz_gpu_handle device, khaoz_gpu_handle commands,
                                                                  float depth, khaoz_gpu_refusal* refusal);
+/* Read the open or sealed Metal recording without encoding work. Failures preserve state. */
+KHAOZ_API khaoz_status KHAOZ_CALL
+khaoz_gpu_commands_read_attachment_clear_state(khaoz_gpu_handle device, khaoz_gpu_handle commands,
+                                               khaoz_gpu_attachment_clear_state* state, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_set_pipeline(khaoz_gpu_handle device, khaoz_gpu_handle commands,
                                                                   khaoz_gpu_handle pipeline,
                                                                   khaoz_gpu_refusal* refusal);

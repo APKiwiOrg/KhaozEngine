@@ -27802,6 +27802,10 @@ compiler metadata disabled retain compute limits and omit counter metadata. An u
 `GpuTimestampRefusal.TimestampUnsupported`. It remains a `NotSupportedException`. The optional timestamp
 command defaults also throw, so existing factories and command lists stay source compatible.
 
+Coverage timing on both Metal providers can attribute pending attachment clears to the command scope
+whose render encoder consumes them. A clear stays with its original request until it is replaced or
+encoded. See [coverage verification](EQUIPMENT-COVERAGE.md#verification-boundaries) for the interval fields.
+
 Allocate a fixed caller-owned ring once, with one `IGpuTimestampPool` per retained frame and preallocated
 tick arrays and frame IDs. Each pool's `Capacity` is fixed. Poll retained pools once on later frames. Reuse a
 pool only after its `TryResolve` returns `Ready` or `Invalid`. When every pool is pending, record no

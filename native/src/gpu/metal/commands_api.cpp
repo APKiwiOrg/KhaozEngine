@@ -4,6 +4,18 @@
 using namespace khaoz::gpu;
 using namespace khaoz::metal;
 
+khaoz_gpu_attachment_clear_state device::read_attachment_clear_state(attachment_clear_target target) {
+    const device_activity::lease active(activity());
+    require_call(target.owner);
+    if (!active)
+        refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", target.owner);
+    const auto list = list_for(target.owner, target.commands);
+    if (!list->work)
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_RECORDING, "No Metal recording is available",
+               target.commands);
+    return list->work->render.pass.attachment_clear_state();
+}
+
 // The legacy ABI accepts opaque handles and fixed-width offsets in this order.
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)
 khaoz_status khaoz::metal::legacy::commands_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,

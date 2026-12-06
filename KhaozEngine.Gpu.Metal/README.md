@@ -23,6 +23,9 @@ each binding, and pipeline creation refuses a layout that omits a required stage
 argument. The missing argument has a [structured refusal](../KhaozEngine.Gpu/README.md#refusals) with its
 stage, Metal namespace and physical index. The recording captures the uniform segment, preserves draw order
 and keeps encoded resources alive through completion.
+The shader set retains its bundle program identity for submitted-draw comparisons. The test suite
+compares ordinary and prepared foliage, cascade and point shadows, fused and split temporal resolves,
+and the coverage carry and pulling programs on both Metal providers.
 
 It renders color and depth passes at the selected device's supported sample counts. A color resolve
 closes the active encoder and uses a standalone pass. A pending clear stays deferred until a draw,
@@ -31,6 +34,10 @@ only when it changes the target or store intent and has a clear to apply. Dispat
 generation on an independent texture preserve the clear. Mip generation applies a clear owed to its source
 base level before the blit. Preserving resolve stores the original samples for later draws.
 The device-owned point and linear samplers wrap on all axes.
+
+The coverage pass recorder reads pending clears and the count of clear-bearing encoders opened by
+the current recording. Both Metal providers expose this observation through the same internal seam.
+It attributes a clear to the scope that consumes it, including clears flushed during `End`.
 
 Private textures can be 2D images, arrays, cubes or cube arrays. Whole copies visit every mip and physical
 slice. A cube contributes six consecutive slices, and a cube readback can use a matching staging array.

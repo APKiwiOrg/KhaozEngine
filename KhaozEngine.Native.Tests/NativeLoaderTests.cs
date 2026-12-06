@@ -325,6 +325,13 @@ public sealed class NativeLoaderTests
                 nameof(khaoz_gpu_attachment_store_desc.discard_color_mask),
                 nameof(khaoz_gpu_attachment_store_desc.discard_depth),
                 nameof(khaoz_gpu_attachment_store_desc.discard_stencil)]);
+            CheckGpuLayout<khaoz_gpu_attachment_clear_state>(native, ref member,
+                [nameof(khaoz_gpu_attachment_clear_state.size),
+                nameof(khaoz_gpu_attachment_clear_state.version),
+                nameof(khaoz_gpu_attachment_clear_state.consumed_batches),
+                nameof(khaoz_gpu_attachment_clear_state.pending_color_mask),
+                nameof(khaoz_gpu_attachment_clear_state.pending_depth_stencil),
+                nameof(khaoz_gpu_attachment_clear_state.reserved)]);
             CheckGpuLayout<khaoz_gpu_color_clear_desc>(native, ref member,
                 [nameof(khaoz_gpu_color_clear_desc.size),
                 nameof(khaoz_gpu_color_clear_desc.version),

@@ -1993,8 +1993,10 @@ It uses an orphan of the same color format while the drawable is suspended or th
 Close retains all outstanding presentation ownership until the matching fences and graphics work
 complete. `VulkanResultRefusal.PresentationCloseInconclusive` leaves the device and host lease
 live for owner-thread retry. `GpuDeviceContext.Dispose` exposes that exception in the
-`gpu.context.dispose.native` failure of `GpuDiagnosticFailureException`. Window integration must
-keep the window alive while that close remains pending.
+`gpu.context.dispose.native` failure of `GpuDiagnosticFailureException`. A timeout waiting for an
+unused acquire reports `vkWaitSemaphores` and the `Timeout` result token. A post-drain registry
+allocation failure reports `detach_device` with null `ResultCode` and `ResultToken`. Window
+integration must keep the window alive while close remains pending.
 
 Headless `Present()` advances the uniform segment and releases retired resources once their
 submissions complete. The next recorded uniform write uses the segment opened by `Present()`.

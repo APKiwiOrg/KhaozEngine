@@ -98,7 +98,7 @@ void device::recreate_window_generation(const window_options& options, bool init
     const std::lock_guard state(mutex);
     frames.applied = options;
     frames.format = generation->format;
-    frames.invalidated = false;
+    frames.invalidated = options.pixels.available && generation->handle == VK_NULL_HANDLE;
     frames.driver_result = VK_SUCCESS;
     if (generation->handle != VK_NULL_HANDLE) {
         frames.generation = std::move(generation);
@@ -171,34 +171,44 @@ void device::collect_window_generations() {
         return;
     query_completion(submitted_.load());
     retire_recordings(completed());
-    std::erase_if(retiring, [&](const auto& item) {
-        if (item->graphics_through > completed())
-            return false;
-        const auto result = item->complete_presents(0);
-        if (result == VK_TIMEOUT)
-            return false;
-        queue_check(result, {"vkWaitForFences", "Could not check a retired window present"});
-        return item.use_count() == 1;
-    });
+    for (auto item = retiring.begin(); item != retiring.end();) {
+        if ((*item)->graphics_through <= completed()) {
+            const auto result = (*item)->complete_presents(0);
+            if (result != VK_TIMEOUT) {
+                queue_check(result, {"vkWaitForFences", "Could not check a retired window present"});
+                if (item->use_count() == 1) {
+                    item = retiring.erase(item);
+                    continue;
+                }
+            }
+        }
+        ++item;
+    }
+}
+
+void device::refuse_window_close_allocation_failure() const {
+    if (window_frames_.close_pending)
+        refuse_window_close_retry(VK_SUCCESS, "detach_device");
+}
+
+void device::refuse_window_close_retry(VkResult result, const char* call) const {
+    khaoz_gpu_refusal details{};
+    details.reason = KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE;
+    details.subject = token_;
+    details.actual_kind = window_kind_;
+    details.driver_result = result;
+    details.driver_call = call;
+    throw gpu::refusal_error{KHAOZ_ERROR_FAULTED, details, "Window presentation could not finish closing"};
 }
 
 void device::close_window_frames() {
-    auto inconclusive = [&](VkResult result, const char* call) {
-        khaoz_gpu_refusal details{};
-        details.reason = KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE;
-        details.subject = token_;
-        details.actual_kind = window_kind_;
-        details.driver_result = result;
-        details.driver_call = call;
-        throw gpu::refusal_error{KHAOZ_ERROR_FAULTED, details, "Window presentation could not be drained for close"};
-    };
     const auto finish_loss = [&] {
         {
             const std::lock_guard queue(submission_gate);
         }
         const auto result = api.vkDeviceWaitIdle(handle);
         if (result != VK_SUCCESS && result != VK_ERROR_DEVICE_LOST)
-            inconclusive(result, "vkDeviceWaitIdle");
+            refuse_window_close_retry(result, "vkDeviceWaitIdle");
     };
     const auto accept = [&](VkResult result, const char* call) {
         if (result == VK_ERROR_DEVICE_LOST) {
@@ -207,7 +217,7 @@ void device::close_window_frames() {
             return false;
         }
         if (result != VK_SUCCESS)
-            inconclusive(result, call);
+            refuse_window_close_retry(result, call);
         return true;
     };
     if (is_lost()) {
@@ -231,14 +241,14 @@ void device::close_window_frames() {
             return;
         }
         if (result != VK_SUCCESS)
-            inconclusive(result, "vkDeviceWaitIdle");
+            refuse_window_close_retry(result, "vkDeviceWaitIdle");
         if (window_frames_.current != nullptr && window_frames_.last_writer == 0)
-            inconclusive(prior_failure, "vkQueueSubmit2");
+            refuse_window_close_retry(prior_failure, "vkQueueSubmit2");
         observe_completion(submitted_.load());
     }
     try {
         if (!wait_for_timeline({submitted_.load(), window_wait_ns}))
-            inconclusive(VK_TIMEOUT, "vkWaitSemaphores");
+            refuse_window_close_retry(VK_TIMEOUT, "vkWaitSemaphores");
     } catch (const gpu::refusal_error& error) {
         if (error.details.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE)
             throw;

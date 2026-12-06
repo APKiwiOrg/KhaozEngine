@@ -84,6 +84,7 @@ if(BUILD_TESTING)
         WindowFrameHostReentryCanReadStateWhileQueueAdmissionIsReserved
         WindowFrameRecoversFromAnOutOfDateFirstAcquire WindowFrameBoundsAnOutOfDateReacquireAndOffersAnOrphan
         WindowFrameSuboptimalAcquireKeepsTheRenderableImage WindowFrameRetirementWaitsForTheMatchingPresent
+        WindowFramePollFailurePreservesPendingRetirement
         WindowFrameZeroExtentRestoresAtTheSameSize WindowFrameHiddenHostDoesNotAcquireBeforeItsFirstConfigure
         WindowFrameCoalescesExtentAndVsyncBeforeAcquiring
         WindowFrameFailedReplacementNeverReusesTheRetiredOldSwapchain WindowFrameIncompatibleReplacementPreservesTheFramebufferFormat

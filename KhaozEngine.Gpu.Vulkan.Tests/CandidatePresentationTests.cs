@@ -15,6 +15,8 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
+    enum WindowFrameFixture : uint { Rendering = 4, HeldAcquire = 5, DetachAllocationFailure = 6 }
+
     [NativeFact]
     [Trait("VulkanFixture", "Window")]
     public Task ManagedWindowPresentRoutesTheBorrowedFramebufferAndRejectsStaleRecordings()
@@ -24,6 +26,11 @@ public sealed partial class CandidateTests
     [Trait("VulkanFixture", "Window")]
     public Task ManagedWindowClosePreservesTheDeviceForContextRetry()
         => RunWindowFrameFixture("window-close-fixture");
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Window")]
+    public Task ManagedWindowDetachAllocationFailureRetainsDeviceForRetry()
+        => RunWindowFrameFixture("window-detach-fixture");
 
     static async Task RunWindowFrameFixture(string scenario)
     {
@@ -49,7 +56,7 @@ public sealed partial class CandidateTests
         }
     }
 
-    static unsafe int VerifyWindowFrameFixture(bool closeHeld)
+    static unsafe int VerifyWindowFrameFixture(WindowFrameFixture scenario)
     {
         nint fixture = NativeLibraryGate.Require();
         var begin = (delegate* unmanaged[Cdecl]<uint, void>)
@@ -57,15 +64,15 @@ public sealed partial class CandidateTests
         var open = (delegate* unmanaged[Cdecl]<khaoz_gpu_device_windowed_desc*, ulong*, khaoz_gpu_refusal*, int>)
             NativeLibrary.GetExport(fixture, "khaoz_test_create_windowed");
         var end = (delegate* unmanaged[Cdecl]<void>)NativeLibrary.GetExport(fixture, "khaoz_test_end_window_admission");
-        begin(closeHeld ? 5u : 4u);
+        begin((uint)scenario);
         try
         {
             var provider = new CppVulkanProvider(createWindow: (request, device, refusal) => open(request, device, refusal));
             var request = new GpuWindowHostRequest(WindowRequest());
             using var device = Assert.IsType<CppGpuDevice>(provider.OpenWindowFixture(in request).Device);
-            if (closeHeld)
+            if (scenario != WindowFrameFixture.Rendering)
             {
-                VerifyWindowCloseRetry(device, fixture);
+                VerifyWindowCloseRetry(device, fixture, scenario == WindowFrameFixture.HeldAcquire);
                 return 0;
             }
             var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(device.SwapchainFramebuffer);
@@ -116,22 +123,29 @@ public sealed partial class CandidateTests
         }
     }
 
-    static unsafe void VerifyWindowCloseRetry(CppGpuDevice device, nint fixture)
+    static unsafe void VerifyWindowCloseRetry(CppGpuDevice device, nint fixture, bool heldAcquire)
     {
         var complete = (delegate* unmanaged[Cdecl]<void>)
             NativeLibrary.GetExport(fixture, "khaoz_test_complete_window_acquire");
+        var released = (delegate* unmanaged[Cdecl]<uint>)
+            NativeLibrary.GetExport(fixture, "khaoz_test_window_admission_released");
         var context = new GpuDeviceContext(device, null, null,
             new GpuBackendSelection(device.Backend, GpuBackendSource.UserPreference, null), ownsDevice: true);
         try
         {
             ulong handle = device.Handle;
             var failure = Assert.Throws<GpuDiagnosticFailureException>(context.Dispose);
-            var close = Assert.IsType<VulkanResultException>(Assert.Single(failure.Failures).Error);
+            var closeFailure = Assert.Single(failure.Failures);
+            Assert.Equal("gpu.context.dispose.native", closeFailure.Stage);
+            var close = Assert.IsType<VulkanResultException>(closeFailure.Error);
             Assert.Equal(VulkanResultRefusal.PresentationCloseInconclusive, close.Reason);
             Assert.Equal(GpuWindowKind.X11, close.WindowKind);
             Assert.Equal(handle, close.DeviceHandle);
-            Assert.Equal(2, close.ResultCode);
+            Assert.Equal(heldAcquire ? "vkWaitSemaphores" : "detach_device", close.Call);
+            Assert.Equal(heldAcquire ? 2 : (int?)null, close.ResultCode);
+            Assert.Equal(heldAcquire ? "Timeout" : null, close.ResultToken);
             Assert.Equal(handle, device.Handle);
+            Assert.Equal(0u, released());
         }
         finally
         {
@@ -139,6 +153,7 @@ public sealed partial class CandidateTests
             context.Dispose();
         }
         Assert.True(device.IsDisposed);
+        Assert.Equal(1u, released());
     }
 
     static IGpuCommandList RecordClear(IGpuDevice device, IGpuFramebuffer framebuffer)

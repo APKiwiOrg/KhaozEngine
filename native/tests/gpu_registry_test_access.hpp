@@ -31,6 +31,11 @@ class registry_test_access {
     static khaoz_gpu_device_counters read_counters(const handles& owner, khaoz_gpu_handle device, auto before_sample) {
         return owner.read_counters(device, std::move(before_sample));
     }
+
+    static void fail_next_owned_reserve(handles& owner) {
+        std::lock_guard lock(owner.mutex_);
+        owner.slots_.fail_next_owned_reserve_ = true;
+    }
 };
 
 } // namespace khaoz::gpu

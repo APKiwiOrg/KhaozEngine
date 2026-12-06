@@ -246,7 +246,8 @@ enum khaoz_gpu_reason {
     /* A window adapter needs a matching completion mechanism. actual_kind identifies the window kind. */
     KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION = 143,
     /* The device and window lease remain live. */
-    /* subject is the device. actual_kind, driver_call and driver_result identify the drain failure. */
+    /* subject is the device. actual_kind, driver_call and driver_result identify the close failure. */
+    /* After a registry allocation failure, driver_call is detach_device and driver_result is zero. */
     KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE = 144
 };
 

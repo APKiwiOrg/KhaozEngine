@@ -172,6 +172,58 @@ TEST_SUITE("GpuVulkanWindowFrames") {
               driver.admission.recorded_lifecycle().end());
     }
 
+    TEST_CASE("WindowFramePollFailurePreservesPendingRetirement") {
+        frame_driver driver;
+        opened_window window(driver);
+        const auto initial = window.snapshot();
+        const auto retire = [&](uint32_t offset) {
+            const auto chain = driver.acquired_chain;
+            const auto writer = window.record_clear(initial.framebuffer);
+            window.submit(writer);
+            REQUIRE(khaoz_gpu_resource_destroy(window.token, writer, nullptr) == KHAOZ_OK);
+            driver.hold_next_present = true;
+            window.configure(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, initial.width + offset, initial.height);
+            window.present();
+            REQUIRE(driver.held_present != VK_NULL_HANDLE);
+            return std::pair{chain, driver.held_present};
+        };
+        const auto [ready, ready_fence] = retire(1);
+        const auto [held, held_fence] = retire(2);
+        const auto [failed, failed_fence] = retire(3);
+        driver.present_fences.at(ready_fence).completed = true;
+        driver.fail_next_fence_poll = failed_fence;
+
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_device_frame_boundary(window.token, &refusal) == KHAOZ_ERROR_OUT_OF_MEMORY);
+        CHECK(refusal.driver_result == VK_ERROR_OUT_OF_HOST_MEMORY);
+        CHECK(driver.live_chains.contains(held));
+        CHECK(driver.live_chains.contains(failed));
+        bool retry_boundary = false;
+        SUBCASE("collect again") { retry_boundary = true; }
+        SUBCASE("close immediately") {}
+        if (retry_boundary) {
+            window.present();
+            CHECK_FALSE(driver.live_chains.contains(ready));
+            driver.present_fences.at(failed_fence).completed = true;
+            window.present();
+            CHECK_FALSE(driver.live_chains.contains(failed));
+            CHECK(driver.live_chains.contains(held));
+        }
+
+        CHECK(window.close(&refusal) == KHAOZ_ERROR_FAULTED);
+        CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE);
+        CHECK(driver.live_chains.contains(held));
+        const auto lifecycle = driver.admission.recorded_lifecycle();
+        CHECK(std::ranges::find(lifecycle, step::release) == lifecycle.end());
+        driver.present_fences.at(held_fence).completed = true;
+        if (!retry_boundary)
+            driver.present_fences.at(failed_fence).completed = true;
+        REQUIRE(window.close() == KHAOZ_OK);
+        CHECK(driver.live_chains.empty());
+        CHECK_FALSE(driver.unsafe_release);
+        CHECK(driver.admission.recorded_lifecycle().back() == step::release);
+    }
+
     TEST_CASE("WindowFrameZeroExtentRestoresAtTheSameSize") {
         frame_driver driver;
         driver.admission.pixels.width = driver.caps.currentExtent.width;
@@ -179,7 +231,9 @@ TEST_SUITE("GpuVulkanWindowFrames") {
         const opened_window window(driver);
         const auto initial = window.snapshot();
         SUBCASE("published zero extent") { window.configure(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, 0, initial.height); }
-        SUBCASE("surface zero extent") {
+        bool publish_restore = true;
+        SUBCASE("surface zero extent without a restore notification") {
+            publish_restore = false;
             driver.caps.currentExtent = {0, 0};
             driver.next_present_result = VK_ERROR_OUT_OF_DATE_KHR;
             window.submit(window.record_clear(initial.framebuffer));
@@ -204,7 +258,7 @@ TEST_SUITE("GpuVulkanWindowFrames") {
         if (!driver.admission.pixels.available) {
             driver.admission.pixels.available = true;
             ++driver.admission.pixels.sequence;
-        } else {
+        } else if (publish_restore) {
             window.configure(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, initial.width, initial.height);
         }
         window.present();

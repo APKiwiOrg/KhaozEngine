@@ -97,6 +97,12 @@ void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurface
     VkSurfaceCapabilitiesKHR caps{0, 0, {}, {}, {}, 0, 0, VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR, 0, 0};
     check(instance_api.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(adapter, surface, &caps),
           {"vkGetPhysicalDeviceSurfaceCapabilitiesKHR", "Could not query the swapchain capabilities"});
+    extent = choose_extent(caps, options.pixels);
+    const bool drawable = options.pixels.available && extent.width != 0 && extent.height != 0;
+    if (!drawable && stable_format) {
+        format = *stable_format;
+        return;
+    }
     std::vector<VkSurfaceFormatKHR> formats;
     check(enumerate(formats,
                     [&](auto* count, auto* values) {
@@ -105,8 +111,7 @@ void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurface
           {"vkGetPhysicalDeviceSurfaceFormatsKHR", "Could not query swapchain formats"});
     const auto selected = choose_format(formats, stable_format);
     format = selected.engine;
-    extent = choose_extent(caps, options.pixels);
-    if (!options.pixels.available || extent.width == 0 || extent.height == 0)
+    if (!drawable)
         return;
 
     std::vector<VkPresentModeKHR> modes;

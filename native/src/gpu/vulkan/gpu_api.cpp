@@ -3,6 +3,7 @@
 #include "gpu/presentation/windowed_api.hpp"
 
 #include <limits>
+#include <new>
 
 using namespace khaoz::gpu;
 using khaoz::vulkan::deliver_validation_on_exit;
@@ -123,6 +124,10 @@ khaoz_status khaoz::vulkan::legacy::device_destroy(khaoz_gpu_handle id, khaoz_gp
         auto children = [&] {
             try {
                 return registry().detach_device(id);
+            } catch (const std::bad_alloc&) {
+                device->cancel_close();
+                device->refuse_window_close_allocation_failure();
+                throw;
             } catch (...) {
                 device->cancel_close();
                 throw;

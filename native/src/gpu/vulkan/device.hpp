@@ -267,6 +267,7 @@ class device final : public gpu::backend_device {
     };
     void* map_staging(submission_admission admission, std::shared_ptr<buffer> target, staging_map_request request);
     void close(device_state_lock& lock);
+    void refuse_window_close_allocation_failure() const;
     void cancel_close() {
         validation_.cancel_teardown();
         activity_.reopen();
@@ -350,6 +351,7 @@ class device final : public gpu::backend_device {
     void collect_window_generations();
     void ensure_window_orphan();
     void close_window_frames();
+    [[noreturn]] void refuse_window_close_retry(VkResult result, const char* call) const;
     struct timeline_wait {
         uint64_t cutoff;
         uint64_t timeout_ns;

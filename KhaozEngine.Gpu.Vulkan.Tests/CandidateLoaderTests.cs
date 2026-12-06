@@ -125,9 +125,11 @@ public sealed partial class CandidateTests
         if (args[0].StartsWith("texture-probe-", StringComparison.Ordinal))
             return VerifyTextureAdmission(args[0]);
         if (args[0] == "window-frame-fixture")
-            return VerifyWindowFrameFixture(closeHeld: false);
+            return VerifyWindowFrameFixture(WindowFrameFixture.Rendering);
         if (args[0] == "window-close-fixture")
-            return VerifyWindowFrameFixture(closeHeld: true);
+            return VerifyWindowFrameFixture(WindowFrameFixture.HeldAcquire);
+        if (args[0] == "window-detach-fixture")
+            return VerifyWindowFrameFixture(WindowFrameFixture.DetachAllocationFailure);
         if (args[0] == "testkit-default")
         {
             _ = KhaozEngine.Gpu.TestKit.GpuTestGate.SkipReason();

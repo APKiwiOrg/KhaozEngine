@@ -59,6 +59,7 @@ struct frame_driver {
     std::vector<VkSwapchainKHR> old_chains;
     VkSwapchainKHR acquired_chain{};
     VkFence held_present{};
+    VkFence fail_next_fence_poll{};
     VkSemaphore held_acquire{};
     uintptr_t chain_token{99};
     uintptr_t fence_token{1000};
@@ -458,6 +459,10 @@ struct frame_driver {
         if (timeout != 0 && active->next_fence_wait != VK_SUCCESS)
             return std::exchange(active->next_fence_wait, VK_SUCCESS);
         for (const auto fence : std::span{fences, count}) {
+            if (timeout == 0 && fence == active->fail_next_fence_poll) {
+                active->fail_next_fence_poll = VK_NULL_HANDLE;
+                return VK_ERROR_OUT_OF_HOST_MEMORY;
+            }
             if (!active->present_fences.at(fence).completed)
                 return VK_TIMEOUT;
         }

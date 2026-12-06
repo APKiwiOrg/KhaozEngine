@@ -242,22 +242,25 @@ Graphics timelines track acquire semaphore reuse, recording retirement and aband
 waits. The frame route requires KHR or EXT swapchain maintenance with its matching instance
 dependencies and device feature. A render-finished semaphore belongs to its image. The matching
 present fence gates reuse and generation retirement alongside all graphics use and recording
-references. Out-of-date and surface-lost presents still enqueue their waits. An out-of-memory
+references. A fence poll error preserves the remaining retirements for a retry. Out-of-date and
+surface-lost presents still enqueue their waits. An out-of-memory
 enqueue rejection keeps the graphics signal available for retry.
 
 An out-of-date acquire allows one recreate and reacquire at a boundary. Suboptimal acquire keeps
 the drawable for its frame. Out-of-date and suboptimal presents request recreation. Either a zero
 surface extent or an explicit unavailable drawable suspends swapchain use and exposes a one-pixel
-render target with the same format. A positive extent or newer host drawable sequence restores the
-swapchain even at the previous size. The latest extent and VSync request wins. Passing an old
+render target with the same format. If the host still reports an available drawable while Vulkan
+reports zero extent, each next boundary checks the surface once. It can restore at the previous size
+without a new host notification. The latest extent and VSync request wins. Passing an old
 swapchain to Vulkan retires it even on failure, and a retry omits that handle. An incompatible
 replacement format stays on the orphan path until the stable format returns. Surface loss leaves
 orphan rendering available and ends WSI for that device. Device loss latches and allows terminal
 cleanup, including the instance surface.
 
 Window close withdraws acquisition and waits for graphics and each outstanding present outside
-the device and queue gates. Inconclusive completion returns
-`KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE`, retaining the device token, surface and host lease.
+the device and queue gates. Inconclusive completion or a post-drain registry allocation failure
+returns `KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE`, retaining the device token, surface and host
+lease. A registry allocation failure reports `detach_device` in `driver_call` and zero in `driver_result`.
 Retry destroy on the owner thread and keep the host window alive until it succeeds. Windowed
 capability stays gated by profile qualification.
 
@@ -282,7 +285,9 @@ The standalone probe records the selected WSI extension, adapter and queues, acq
 matching completion and validation sink evidence. The engine probe calls the windowed native export
 and records the selected adapter, actual surface support results, queue indices, format and mode
 counts, shader-free clears and presents across resize and restore, a minimize transition when the
-session reports one, clean close, frame counters and validation status. Headless Weston does a round
+session reports one, clean close, frame counters and validation status. The probe keeps its window
+and validation sink alive for one owner-thread close retry. If retry fails, the process exits before
+unwinding its SDL host. Headless Weston does a round
 trip resize because xdg-shell leaves unminimize to the compositor. The deterministic fixtures cover
 zero extent and same-size restore. The hosted Windows job temporarily registers one verified ICD
 manifest at a time and the pinned Khronos validation manifest in the 64-bit registry because

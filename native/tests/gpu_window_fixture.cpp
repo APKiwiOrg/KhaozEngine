@@ -1,6 +1,7 @@
 #include "gpu_window_frame_driver.hpp"
 
 #include "gpu/presentation/windowed_api.hpp"
+#include "gpu_registry_test_access.hpp"
 
 namespace {
 
@@ -23,9 +24,16 @@ khaoz_gpu_handle open_fixture(const khaoz_gpu_device_windowed_desc& request, dev
 } // namespace
 
 extern "C" KHAOZ_API void KHAOZ_CALL khaoz_test_begin_window_admission(uint32_t scenario) {
-    if (scenario == 4 || scenario == 5) {
+    if (scenario >= 4 && scenario <= 6) {
         auto& active = frames.emplace();
         active.hold_next_acquire = scenario == 5;
+        if (scenario == 6) {
+            active.complete_on_submit = false;
+            active.on_timeline_wait = [](uint64_t through) {
+                frame_driver::active->completed = through;
+                registry_test_access::fail_next_owned_reserve(registry());
+            };
+        }
         return;
     }
     auto& active = driver.emplace();
@@ -50,6 +58,10 @@ extern "C" KHAOZ_API khaoz_status KHAOZ_CALL khaoz_test_create_windowed(const kh
 }
 
 extern "C" KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_window_admission_released() {
+    if (frames) {
+        const auto steps = frames->admission.recorded_lifecycle();
+        return !steps.empty() && steps.back() == step::release ? 1u : 0u;
+    }
     if (!driver || fixture_device != 0 || driver->idle_attempted)
         return 0;
     const auto steps = driver->recorded_lifecycle();

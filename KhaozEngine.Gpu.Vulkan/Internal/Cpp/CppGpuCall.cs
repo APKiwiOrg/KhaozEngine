@@ -76,8 +76,8 @@ internal static unsafe class CppGpuCall
                 VulkanResultRefusal.PresentationCloseInconclusive, message)
             {
                 Call = Marshal.PtrToStringUTF8((nint)refusal.driver_call),
-                ResultCode = refusal.driver_result,
-                ResultToken = VulkanResultCodes.Token(refusal.driver_result),
+                ResultCode = refusal.driver_result != 0 ? refusal.driver_result : null,
+                ResultToken = refusal.driver_result != 0 ? VulkanResultCodes.Token(refusal.driver_result) : null,
                 DeviceHandle = refusal.subject,
                 WindowKind = CppGpuPresentationRefusal.WindowKind(refusal.actual_kind),
             },

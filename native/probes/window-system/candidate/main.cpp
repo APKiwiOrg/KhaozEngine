@@ -2,6 +2,7 @@
 #include "probe.hpp"
 
 #include <atomic>
+#include <cstdlib>
 #include <iomanip>
 #include <iostream>
 
@@ -54,13 +55,35 @@ khaoz_gpu_device_windowed_desc request_for(const window& wnd, validation_sink& s
     return request;
 }
 
+void report_native(khaoz_status status, const khaoz_gpu_refusal& refusal, const char* operation) {
+    std::cerr << "candidate-operation=" << operation << " status=" << status << " reason=" << refusal.reason
+              << " kind=" << refusal.actual_kind << " value=" << refusal.invalid_value
+              << " driver-result=" << refusal.driver_result
+              << " driver-call=" << (refusal.driver_call == nullptr ? "none" : refusal.driver_call) << std::endl;
+}
+
 void check_native(khaoz_status status, const khaoz_gpu_refusal& refusal, const char* operation) {
+    if (status == KHAOZ_OK)
+        return;
+    report_native(status, refusal, operation);
+    throw std::runtime_error(operation);
+}
+
+void close_window_device(khaoz_gpu_handle token) noexcept {
+    constexpr auto operation = "khaoz_gpu_device_destroy";
+    khaoz_gpu_refusal refusal{};
+    auto status = khaoz_gpu_device_destroy(token, &refusal);
+    if (status != KHAOZ_OK && refusal.reason == KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE) {
+        report_native(status, refusal, operation);
+        std::cerr << "candidate-close=retrying" << std::endl;
+        SDL_PumpEvents();
+        status = khaoz_gpu_device_destroy(token, &refusal);
+    }
     if (status != KHAOZ_OK) {
-        std::cerr << "candidate-operation=" << operation << " status=" << status << " reason=" << refusal.reason
-                  << " kind=" << refusal.actual_kind << " value=" << refusal.invalid_value
-                  << " driver-result=" << refusal.driver_result
-                  << " driver-call=" << (refusal.driver_call == nullptr ? "none" : refusal.driver_call) << std::endl;
-        throw std::runtime_error(operation);
+        report_native(status, refusal, operation);
+        std::cerr << "candidate-close=abandoned" << std::endl;
+        // The live Vulkan borrower still holds the SDL window and validation context.
+        std::_Exit(EXIT_FAILURE);
     }
 }
 
@@ -224,10 +247,10 @@ int main(int argc, char** argv) {
             print_admission(token, expected);
             recover_window(wnd, token);
         } catch (...) {
-            check_native(khaoz_gpu_device_destroy(token, &refusal), refusal, "khaoz_gpu_device_destroy");
+            close_window_device(token);
             throw;
         }
-        check_native(khaoz_gpu_device_destroy(token, &refusal), refusal, "khaoz_gpu_device_destroy");
+        close_window_device(token);
         std::cout << "candidate-close=completed" << std::endl;
         require(sink.errors == 0, "Vulkan validation reported errors during candidate teardown");
         std::cout << "candidate-admission=observed validation-errors=" << sink.errors.load()

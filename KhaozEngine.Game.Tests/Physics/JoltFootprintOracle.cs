@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -13,6 +14,17 @@ internal sealed record CapturedPolyhedronFace(OracleFace Face, V[] Real, float I
 
 internal static class JoltFootprintOracle
 {
+    internal static void AssertAtomicMeshCookingRefusal(JoltPhysicsWorld world, Func<StaticHandle> install)
+    {
+        var geometry = (IPhysicsStaticGeometrySource)world;
+        long generation = geometry.StaticGeometryGeneration;
+        Assert.Empty(world.CopyLiveLeafBounds());
+        var refusal = Assert.Throws<PhysicsWorldException>(() => install());
+        Assert.Equal(PhysicsWorldFailureReason.MeshCookingTriangleLoss, refusal.Reason);
+        Assert.Equal(generation, geometry.StaticGeometryGeneration);
+        Assert.Empty(world.CopyLiveLeafBounds());
+    }
+
     internal static List<CapturedPolyhedronFace> CapturePolyhedra(JoltPhysicsWorld world, StaticHandle owner,
         IReadOnlySet<int>? excludedLeaves)
     {

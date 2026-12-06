@@ -82,7 +82,15 @@ public class FootSupportFootprintTests
     [Fact]
     public void RingOnlyMemberNeverPublishesSupport()
     {
-        using var scene = new FootSupportScene(SceneVariant.Mesh).Flat("ring", 0.20004f, 0.20006f, -0.001f, 0.001f, 0);
+        using var scene = new FootSupportScene(SceneVariant.Mesh);
+        float halfWidth = 0.001f;
+        if (scene.Physics is JoltPhysicsWorld jolt)
+        {
+            JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt,
+                () => scene.Flat("ring", 0.20004f, 0.20006f, -halfWidth, halfWidth, 0)["ring"]);
+            halfWidth = 0.1f;
+        }
+        scene.Flat("ring", 0.20004f, 0.20006f, -halfWidth, halfWidth, 0);
         Assert.Equal(SupportStatus.None, FootSupport.Find(null, null, scene.Physics, scene.Lease, Query).Status);
     }
 

@@ -69,17 +69,19 @@ preserve support without blocking horizontal travel.
 
 Proofs certify the geometry represented by the installed shape, including sweeps, incident faces,
 support witnesses and joins. Jolt audits installation against authored geometry, including placement
-drift in compound leaves and the primitive placement changes from quaternion normalization and cylinder
-recentering. It refuses a shape above the 1 mm installation error cap. Compare an authored surface
+drift in compound leaves and cylinder recentering. For primitives the reference uses the exact normalized
+authored rotations. The bound encloses the displacement to both the published pose and Jolt's float
+collision transform, including residue against ideal box face planes for every authored quarter turn.
+It refuses a shape above the 1 mm installation error cap. Compare an authored surface
 value against the represented proof interval with an allowance derived from the audited spatial bound
 and the surface geometry. An exact grade comparison uses the represented slope. Bepu validates coverage
 against its own trees and preserves exact authored containment where its representation is exact.
 
 Jolt mesh cooking omits exactly collinear triangles and same-winding duplicates with identical vertices.
 Each retained triangle keeps its original authored triangle index, including across gaps left by omission.
-Positive-area triangles survive the area filter regardless of size. The packed-coordinate validation
-and decoded mesh audit must still preserve their geometry and winding, or installation refuses before
-publishing any part of the mesh.
+Every remaining triangle must pass Jolt's face-area rule before and after packing. The codec must
+preserve its corners and the decoded mesh audit must preserve its winding, or installation refuses
+before publishing any part of the mesh.
 
 For closest mesh features, Jolt excludes strictly more distant candidates using their squared-distance
 bounds. A shared edge is decided against the represented coordinates. If the closest witness or its

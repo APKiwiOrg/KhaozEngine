@@ -75,7 +75,6 @@ JPH::RefConst<JPH::Shape> cook_mesh(std::span<const khaoz_vec3> points, std::spa
 
     JPH::MeshShapeSettings settings;
     settings.mPerTriangleUserData = true;
-    settings.mCheckTriangleArea = false;
     settings.mTriangleVertices.reserve(points.size());
     for (const auto point : points)
         settings.mTriangleVertices.emplace_back(point.x, point.y, point.z);
@@ -99,7 +98,9 @@ JPH::RefConst<JPH::Shape> cook_mesh(std::span<const khaoz_vec3> points, std::spa
     const JPH::TriangleCodecIndexed8BitPackSOA4Flags::ValidationContext packed(settings.mIndexedTriangles,
                                                                                settings.mTriangleVertices);
     if (std::any_of(settings.mIndexedTriangles.begin(), settings.mIndexedTriangles.end(),
-                    [&packed](const auto& triangle) { return packed.IsDegenerate(triangle); })) {
+                    [&settings, &packed](const auto& triangle) {
+                        return triangle.IsDegenerate(settings.mTriangleVertices) || packed.IsDegenerate(triangle);
+                    })) {
         refusal = KHAOZ_SHAPE_REFUSAL_COOKING_TRIANGLE_LOSS;
         return {};
     }
@@ -109,12 +110,12 @@ JPH::RefConst<JPH::Shape> cook_mesh(std::span<const khaoz_vec3> points, std::spa
         return {};
     }
     const auto* mesh = static_cast<const JPH::MeshShape*>(result.Get().GetPtr());
+    refusal = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED;
     if (mesh->GetCenterOfMass() != JPH::Vec3::sZero() ||
-        !audit_mesh(*mesh, points, indices, std::move(expected), settings.mIndexedTriangles.size(), geometry,
-                    max_error)) {
-        refusal = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED;
+        !audit_mesh(*mesh, points, indices, std::move(expected), settings.mIndexedTriangles.size(), geometry, max_error,
+                    refusal))
         return {};
-    }
+    refusal = KHAOZ_SHAPE_REFUSAL_NONE;
     return mesh;
 }
 
@@ -407,8 +408,8 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
 
 void UnassignedBodyDeleter::operator()(JPH::Body* body) const noexcept { bodies->DestroyBodyWithoutID(body); }
 
-UnassignedBody stage_body(JPH::BodyInterface& bodies, PreparedShape& shape, const BodyInstall& install,
-                          const khaoz_rigid_motion* initial) {
+UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape, const BodyInstall& install,
+                          const khaoz_rigid_motion* initial, BodyPoseSource source) {
     const FpScope fp;
     const auto motion = motion_type(install.mobility);
     if (!valid_body_install(install))
@@ -418,8 +419,9 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, PreparedShape& shape, cons
             .status = KHAOZ_ERROR_UNSUPPORTED, .reason = static_cast<uint32_t>(KHAOZ_SHAPE_REFUSAL_UNSUPPORTED_SHAPE)}};
 
     const auto layer = motion == JPH::EMotionType::Static ? static_layer : moving_layer;
-    JPH::BodyCreationSettings settings(shape.solver.GetPtr(), to_vec(install.pose.position),
-                                       to_quat(install.pose.orientation).Normalized(), motion, layer);
+    const auto orientation = to_quat(install.pose.orientation);
+    const auto rotation = source == BodyPoseSource::authored ? orientation.Normalized() : orientation;
+    JPH::BodyCreationSettings settings(shape.solver.GetPtr(), to_vec(install.pose.position), rotation, motion, layer);
     settings.mFriction = install.friction;
     settings.mRestitution = install.restitution;
     settings.mUserData = install.logical_id;
@@ -469,9 +471,6 @@ UnassignedBody stage_body(JPH::BodyInterface& bodies, PreparedShape& shape, cons
                                 shape.solver->GetCenterOfMass()};
     if (!valid_bounds(body->GetWorldSpaceBounds()) || !capture_leaf_bounds(nullptr, placed, 0))
         throw BodyInstallRefusal{KHAOZ_ERROR_INVALID_ARGUMENT};
-    if (!audit_primitive_placement(placed, install.pose, shape.geometry->records))
-        throw BodyInstallRefusal{BodyInstallRefusal::Detail{.status = KHAOZ_ERROR_UNSUPPORTED,
-                                                            .reason = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED}};
     return body;
 }
 
@@ -483,7 +482,8 @@ const BodyEntry* World::find_body(uint64_t logical_id) const noexcept {
     return body;
 }
 
-khaoz_token World::install_body(PreparedShape& shape, const BodyInstall& install, const khaoz_rigid_motion* initial) {
+khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& install,
+                                const khaoz_rigid_motion* initial) {
     const FpScope fp;
     if (faulted_)
         throw BodyInstallRefusal{KHAOZ_ERROR_FAULTED};
@@ -499,6 +499,7 @@ khaoz_token World::install_body(PreparedShape& shape, const BodyInstall& install
 
     auto& solver = physics_.GetBodyInterface();
     auto staged = stage_body(solver, shape, install, initial);
+    auto placement_errors = certify_primitive_placement(shape, install, *staged);
     bodies_.reserve_new_slots(slots.new_slots());
     logical_ids_.reserve(logical_ids_.size() + 1);
     const bool partitioned = !shape.geometry->partitions.empty();
@@ -515,9 +516,9 @@ khaoz_token World::install_body(PreparedShape& shape, const BodyInstall& install
         const auto* body = staged.release();
         const auto id = body->GetID();
         body_order_.added(id);
-        const auto token =
-            bodies_.insert({id, install.logical_id, shape, install.layer_mask,
-                            initial ? initial->sleep_threshold : -1.0f, install.mass, next_body_order_++});
+        const auto token = bodies_.insert({id, install.logical_id, shape, install.layer_mask,
+                                           initial ? initial->sleep_threshold : -1.0f, install.mass, next_body_order_++,
+                                           install.pose, std::move(placement_errors)});
         if (token != reserved)
             throw BodyInstallRefusal{KHAOZ_ERROR_INTERNAL};
         solver.AddBody(id, initial ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);

@@ -72,7 +72,7 @@ public sealed partial class JoinedEdgeContinuityTests(ITestOutputHelper output)
         Pose pose = scene.PoseOf(name);
         return scene.Physics is JoltPhysicsWorld
             ? authored ? [.. SupportNeighborhoodOracle.FixtureFaces(scene[name], new BoxShape(BoxHalf), pose,
-                InstalledPoseOracle.JoltRepresented(pose.Orientation))]
+                InstalledPoseOracle.NormalizedIdeal(pose.Orientation))]
                 : scene.InstalledFaces(name)
             : SupportNeighborhoodOracle.Box(scene[name], BoxHalf, pose);
     }

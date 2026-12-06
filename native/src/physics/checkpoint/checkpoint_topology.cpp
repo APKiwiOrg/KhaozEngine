@@ -153,14 +153,11 @@ void World::save_bodies(CheckpointWriter& out) const {
                                          body.GetFriction(), body.GetRestitution(), entry->mass};
         out(token, entry->id.GetIndex(), entry->insertion_order, entry->sleep_threshold);
         body_install(out, install);
+        out(entry->install_pose);
         save_shape(out, entry->shape.geometry->source);
-        if (!entry->shape.geometry->partitions.empty()) {
-            const auto partition =
-                std::ranges::find(partitioned_bodies_, entry->logical_id, &PartitionedBody::logical_id);
-            if (partition == partitioned_bodies_.end())
-                throw std::logic_error("Missing partitioned body placement.");
-            out(partition->install_pose, from_vec(partition->install_center), from_quat(partition->install_rotation));
-        }
+        out.count(entry->primitive_placement_errors.size());
+        for (float drift : entry->primitive_placement_errors)
+            out(drift);
     }
 
     JPH::BodyIDVector active;
@@ -207,9 +204,24 @@ void World::restore_bodies(CheckpointReader& in) {
         entry.logical_id = install.logical_id;
         entry.layer_mask = install.layer_mask;
         entry.mass = install.mass;
+        in(entry.install_pose);
         entry.shape = restore_shape(in);
+        std::vector<float> saved_errors(in.count(sizeof(float), entry.shape.geometry->records.size()));
+        for (float& drift : saved_errors)
+            in(drift);
         const khaoz_rigid_motion motion{{}, {}, entry.sleep_threshold};
-        auto body = stage_body(solver, entry.shape, install, &motion);
+        {
+            auto original = install;
+            original.pose = entry.install_pose;
+            const auto installed = stage_body(solver, entry.shape, original, &motion);
+            entry.primitive_placement_errors = certify_primitive_placement(entry.shape, original, *installed);
+            if (entry.primitive_placement_errors != saved_errors)
+                throw InvalidCheckpoint{};
+            if (!entry.shape.geometry->partitions.empty())
+                partitioned_bodies_.push_back(
+                    {entry.logical_id, original.pose, installed->GetCenterOfMassPosition(), installed->GetRotation()});
+        }
+        auto body = stage_body(solver, entry.shape, install, &motion, BodyPoseSource::checkpoint);
         if (!solver.AssignBodyID(body.get(), entry.id))
             throw InvalidCheckpoint{};
         solver.AddBody(body.release()->GetID(), JPH::EActivation::DontActivate);
@@ -217,18 +229,9 @@ void World::restore_bodies(CheckpointReader& in) {
         auto* slot = bodies_.restore_slot(token);
         if (!slot || !logical_ids_.emplace(entry.logical_id, token).second)
             throw InvalidCheckpoint{};
-        *slot = entry;
+        *slot = std::move(entry);
         checkpoint_bindings_.emplace(source, token);
         checkpoint_bindings_.emplace(shape_token(source), shape_token(token));
-        if (!entry.shape.geometry->partitions.empty()) {
-            khaoz_pose install_pose;
-            khaoz_pose solver_pose;
-            in(install_pose, solver_pose);
-            if (!valid_pose(install_pose) || !valid_pose(solver_pose))
-                throw InvalidCheckpoint{};
-            partitioned_bodies_.push_back(
-                {entry.logical_id, install_pose, to_vec(solver_pose.position), to_quat(solver_pose.orientation)});
-        }
     }
 
     // Recreate the vacant Jolt slots so the next ordinary allocation gets the same ID and sequence.

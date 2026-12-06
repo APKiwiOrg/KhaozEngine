@@ -92,6 +92,32 @@ khaoz_token CheckpointWorld::add_box(uint64_t logical_id) const {
     return apply(KHAOZ_OP_ADD_STATIC_BOX, box);
 }
 
+struct CheckpointSections {
+    std::span<uint8_t> payload;
+    std::span<uint8_t> digest;
+};
+
+CheckpointSections checkpoint_sections(std::vector<uint8_t>& bytes) {
+    using namespace khaoz::physics;
+    const std::span packet(bytes);
+    constexpr size_t footer = sizeof(uint32_t) + sizeof(uint64_t);
+    std::span<uint8_t> payload, digest;
+    for (size_t offset = 2 * sizeof(uint32_t); offset + footer < packet.size(); ++offset) {
+        const auto candidate = packet.subspan(offset + footer);
+        CheckpointReader header(packet.subspan(offset, footer));
+        uint32_t length{};
+        uint64_t hash{};
+        header(length, hash);
+        if (length == candidate.size() && hash == checkpoint_checksum(candidate)) {
+            payload = candidate;
+            digest = packet.subspan(offset + sizeof(length), sizeof(hash));
+            break;
+        }
+    }
+    REQUIRE_FALSE(payload.empty());
+    return {payload, digest};
+}
+
 class FailingRecorderAllocation final : public std::pmr::memory_resource {
   public:
     FailingRecorderAllocation() : previous_(std::pmr::set_default_resource(this)) {}
@@ -176,6 +202,62 @@ TEST_SUITE("physics_checkpoint") {
         CHECK(counts.written == 0);
     }
 
+    TEST_CASE("RebasedTiltedCylinderRestoresItsInstallationEvidence") {
+        const CheckpointWorld source;
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_CYLINDER, 0, 0, 0, 0, {{}, {0, 0, 0, 1}}, {0.5f, 2, 0}};
+        const khaoz_shape_desc desc{&leaf, nullptr, nullptr, 1, 0, 0};
+        const khaoz_body_install body{11, {{}, {0, 0, 0.17364818f, 0.98480775f}}, KHAOZ_MOBILITY_STATIC, 1, 1, 0, 0};
+        khaoz_installed_shape installed{};
+        khaoz_operation_error error{};
+        REQUIRE(khaoz_physics_install_shape(source.token, &desc, &body, &installed, &error) == KHAOZ_OK);
+        REQUIRE(khaoz_physics_rebase(source.token, {65536, 0, 0}) == KHAOZ_OK);
+
+        const auto bytes = read_checkpoint(source.token);
+        khaoz_token rebound_world = 0;
+        REQUIRE(khaoz_physics_checkpoint_restore(bytes.data(), uint32_t(bytes.size()), &rebound_world) == KHAOZ_OK);
+        const CheckpointWorld restored(rebound_world);
+        khaoz_token rebound_shape = 0;
+        REQUIRE(khaoz_physics_checkpoint_rebind(restored.token, installed.shape, &rebound_shape) == KHAOZ_OK);
+        khaoz_geometry_leaf original{}, round_trip{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_shape_geometry(source.token, installed.shape, KHAOZ_GEOMETRY_LEAF, &original, 1,
+                                             &counts) == KHAOZ_OK);
+        REQUIRE(khaoz_physics_shape_geometry(restored.token, rebound_shape, KHAOZ_GEOMETRY_LEAF, &round_trip, 1,
+                                             &counts) == KHAOZ_OK);
+        CHECK(round_trip.max_vertex_error == original.max_vertex_error);
+
+        khaoz_leaf_bounds actual{}, recovered{};
+        REQUIRE(khaoz_physics_read(source.token, installed.generation + 1, KHAOZ_RECORD_LIVE_LEAF_BOUNDS, &actual, 1,
+                                   &counts) == KHAOZ_OK);
+        REQUIRE(khaoz_physics_read(restored.token, installed.generation + 1, KHAOZ_RECORD_LIVE_LEAF_BOUNDS, &recovered,
+                                   1, &counts) == KHAOZ_OK);
+        CHECK(recovered.pose.position.x == actual.pose.position.x);
+        CHECK(recovered.pose.position.y == actual.pose.position.y);
+        CHECK(recovered.pose.position.z == actual.pose.position.z);
+
+        REQUIRE(original.max_vertex_error > 0);
+        auto inconsistent = bytes;
+        const auto [payload, digest] = checkpoint_sections(inconsistent);
+        khaoz::physics::CheckpointWriter saved;
+        saved(uint32_t{1}, original.max_vertex_error);
+        const auto bound = std::ranges::search(payload, saved.bytes());
+        REQUIRE_FALSE(bound.empty());
+        REQUIRE(std::ranges::search(bound.end(), payload.end(), saved.bytes().begin(), saved.bytes().end()).empty());
+        std::fill(bound.begin() + sizeof(uint32_t), bound.end(), uint8_t{0});
+        khaoz::physics::CheckpointWriter sealed;
+        sealed(khaoz::physics::checkpoint_checksum(payload));
+        std::ranges::copy(sealed.bytes(), digest.begin());
+        khaoz_token rejected = 0;
+        const auto status =
+            khaoz_physics_checkpoint_restore(inconsistent.data(), uint32_t(inconsistent.size()), &rejected);
+        const auto reason = khaoz_physics_checkpoint_failure();
+        if (rejected != 0)
+            CHECK(khaoz_physics_world_destroy(rejected) == KHAOZ_OK);
+        CHECK(status == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(reason == KHAOZ_CHECKPOINT_CORRUPT);
+        CHECK(rejected == 0);
+    }
+
     TEST_CASE("RecorderAllocationFailureReleasesJoltBodyLocks") {
         const CheckpointWorld world;
         REQUIRE(world.add_box(11) != 0);
@@ -255,22 +337,7 @@ TEST_SUITE("physics_checkpoint") {
         using khaoz::physics::checkpoint_checksum;
         using khaoz::physics::CheckpointReader;
         using khaoz::physics::CheckpointWriter;
-        const std::span packet(bytes);
-        constexpr size_t footer = sizeof(uint32_t) + sizeof(uint64_t);
-        std::span<uint8_t> payload, digest;
-        for (size_t offset = 2 * sizeof(uint32_t); offset + footer < packet.size(); ++offset) {
-            const auto candidate = packet.subspan(offset + footer);
-            CheckpointReader header(packet.subspan(offset, footer));
-            uint32_t length{};
-            uint64_t hash{};
-            header(length, hash);
-            if (length == candidate.size() && hash == checkpoint_checksum(candidate)) {
-                payload = candidate;
-                digest = packet.subspan(offset + sizeof(length), sizeof(hash));
-                break;
-            }
-        }
-        REQUIRE_FALSE(payload.empty());
+        const auto [payload, digest] = checkpoint_sections(bytes);
         CheckpointWriter prefix;
         prefix(joint, constraint.logical_id, constraint.a.body, constraint.b.body);
         const auto row = std::ranges::search(payload, prefix.bytes());

@@ -5,6 +5,7 @@ using System.Numerics;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Physics;
 using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Physics.Jolt;
 using Xunit;
 using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
 
@@ -185,13 +186,21 @@ public partial class SupportFootprintTests
 
         using var scene = new SupportFootprintScene();
         float ringX = 0.2f + 0.00005f;
-        StaticHandle slope = scene.Install(new TriangleMeshShape(
-            [new(0.1998f, 0.1f - 0.25f * 0.1998f, -0.001f),
-                new(0.1998f, 0.1f - 0.25f * 0.1998f, 0.001f),
-                new(ringX, 0.1f - 0.25f * ringX, 0)], [0, 2, 1]), Pose.Identity);
-        StaticHandle context = scene.Install(new TriangleMeshShape(
-            [new(ringX, 0.05f - 0.00001f, -0.001f), new(0.20009f, 0.05f - 0.00001f, -0.001f),
-                new(ringX, 0.05f + 0.00001f, 0.001f)], [0, 1, 2]), Pose.Identity);
+        TriangleMeshShape Slope(float halfWidth) => new(
+            [new(0.1998f, 0.1f - 0.25f * 0.1998f, -halfWidth), new(0.1998f, 0.1f - 0.25f * 0.1998f, halfWidth),
+                new(ringX, 0.1f - 0.25f * ringX, 0)], [0, 2, 1]);
+        TriangleMeshShape Context(float halfWidth) => new(
+            [new(ringX, 0.05f - 0.00001f, -halfWidth), new(0.20009f, 0.05f - 0.00001f, -halfWidth),
+                new(ringX, 0.05f + 0.00001f, halfWidth)], [0, 1, 2]);
+        float span = 0.001f;
+        if (scene.Physics is JoltPhysicsWorld jolt)
+        {
+            JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => scene.Install(Slope(span), Pose.Identity));
+            JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => scene.Install(Context(span), Pose.Identity));
+            span = 0.05f;
+        }
+        StaticHandle slope = scene.Install(Slope(span), Pose.Identity);
+        StaticHandle context = scene.Install(Context(span), Pose.Identity);
         FootSupportQuery query = PlateQuery();
         SupportFootprintRequest request = FootSupport.DescribeFootprint(query);
         if (scene.Physics is BepuPhysicsWorld)

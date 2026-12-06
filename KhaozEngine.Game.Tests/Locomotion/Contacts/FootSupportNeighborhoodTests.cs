@@ -11,6 +11,8 @@ using KhaozEngine.Physics.Jolt;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 using static KhaozEngine.Tests.Locomotion.Contacts.FootSupportScenes;
+using Bounds = KhaozEngine.Tests.Physics.SupportFootprintExactOracle.Bounds;
+using R = KhaozEngine.Tests.Physics.InstalledPoseOracle.R;
 
 namespace KhaozEngine.Tests.Locomotion.Contacts;
 
@@ -111,9 +113,14 @@ public class FootSupportNeighborhoodTests
     static SupportStatus InstalledGrade(IEnumerable<OracleFace> faces, SupportSample sample, float cosMaxSlope)
     {
         OracleFace face = Assert.Single(faces, value => value.Static == sample.Static && value.ElementId == sample.FeatureId);
+        return InstalledGrade(face, cosMaxSlope);
+    }
+
+    static SupportStatus InstalledGrade(OracleFace face, float cosMaxSlope)
+    {
         var normal = SupportFootprintExactOracle.Normal(SupportFootprintExactOracle.Vertices(face));
-        Assert.True(normal.Y > InstalledPoseOracle.R.Zero);
-        return normal.Y.Square() >= normal.LengthSquared * InstalledPoseOracle.R.From(cosMaxSlope).Square()
+        Assert.True(normal.Y > R.Zero);
+        return normal.Y.Square() >= normal.LengthSquared * R.From(cosMaxSlope).Square()
             ? SupportStatus.Walkable : SupportStatus.Steep;
     }
 
@@ -346,10 +353,12 @@ public class FootSupportNeighborhoodTests
         SupportSample sample = Find(leaning, Query(-0.25f, 0, 1));
         if (leaning.Physics is JoltPhysicsWorld)
         {
-            var shape = new CylinderShape(radius, length);
-            var basis = InstalledPoseOracle.JoltRepresented(pose.Orientation);
-            axis = new(basis.Y.AsSingle());
-            centre = new(SupportFootprintSourceFixture.PrimitiveCentre(shape, pose, basis).Position);
+            var basis = InstalledPoseOracle.NormalizedIdeal(pose.Orientation);
+            var authoredAxis = SupportNeighborhoodOracle.ToOracleVector(basis.Y);
+            var authoredCentre = SupportNeighborhoodOracle.ToOracleVector(InstalledPoseOracle.V.From(pose.Position) +
+                basis.Y * R.From(length / 2.0));
+            axis = new(authoredAxis.X, authoredAxis.Y, authoredAxis.Z);
+            centre = new(authoredCentre.X, authoredCentre.Y, authoredCentre.Z);
             var faces = new List<PhysicsEvidenceFace>();
             var evidence = (IPhysicsStaticEvidence)leaning.Physics;
             Assert.Equal(PhysicsEvidenceStatus.Complete, evidence.CaptureStaticEvidence(leaning.Lease, new(-2), new(2),
@@ -478,6 +487,10 @@ public class FootSupportNeighborhoodTests
         var wholeDrift = TerrainDrift(whole, 1);
         var quarterDrift = TerrainDrift(quarters, 4);
         var triangleDrift = TerrainDrift(each, TerrainTriangles);
+        var wholeFaces = TerrainFaces(whole, 1);
+        var quarterFaces = TerrainFaces(quarters, 4);
+        var triangleFaces = TerrainFaces(each, TerrainTriangles);
+        var oracle = wholeDrift is null ? null : new TerrainWinnerOracle();
         int walkable = 0;
         for (int i = -15; i <= 15; i++)
             for (int j = -15; j <= 15; j++)
@@ -488,9 +501,16 @@ public class FootSupportNeighborhoodTests
                 Assert.True(reference.Status != SupportStatus.Refused, $"{query.Axis}: {reference}");
                 if (reference.Status == SupportStatus.Walkable) walkable++;
                 SupportSample split = Find(quarters, query), singleTriangles = Find(each, query);
-                AssertPartitionAgreement(whole, quarters, wholeDrift, quarterDrift, query, reference, split,
+                if (oracle is not null)
+                {
+                    var request = FootSupport.DescribeFootprint(query);
+                    oracle.AssertWinner(whole, wholeFaces!, request, reference);
+                    oracle.AssertWinner(quarters, quarterFaces!, request, split);
+                    oracle.AssertWinner(each, triangleFaces!, request, singleTriangles);
+                }
+                AssertPartitionAgreement(wholeDrift, quarterDrift, query, reference, split,
                     $"Four pieces at {query.Axis}");
-                AssertPartitionAgreement(whole, each, wholeDrift, triangleDrift, query, reference, singleTriangles,
+                AssertPartitionAgreement(wholeDrift, triangleDrift, query, reference, singleTriangles,
                     $"One static per triangle at {query.Axis}");
             }
         Assert.True(walkable > 0);
@@ -500,8 +520,130 @@ public class FootSupportNeighborhoodTests
         scene.Physics is JoltPhysicsWorld ? Enumerable.Range(0, pieces).Select(i => scene[$"piece{i}"])
             .ToDictionary(handle => handle, scene.InstallationDrift) : null;
 
-    static void AssertPartitionAgreement(FootSupportScene whole, FootSupportScene partition,
-        Dictionary<StaticHandle, float>? wholeDrift, Dictionary<StaticHandle, float>? partitionDrift,
+    static OracleFace[]? TerrainFaces(FootSupportScene scene, int pieces) =>
+        scene.Physics is JoltPhysicsWorld ? Enumerable.Range(0, pieces).SelectMany(i => scene.InstalledFaces($"piece{i}"))
+            .ToArray() : null;
+
+    sealed class TerrainWinnerOracle
+    {
+        readonly SupportFootprintMember[] _members = new SupportFootprintMember[SupportFootprintResult.MaximumElements];
+        readonly ulong[] _joins = new ulong[SupportFootprintResult.MaximumElements *
+            SupportFootprintResult.JoinWordsFor(SupportFootprintResult.MaximumElements)];
+        readonly FootprintContribution[] _certificates = new FootprintContribution[SupportFootprintResult.MaximumWitnesses];
+        enum Join { Separate, Possible, Required }
+
+        readonly Dictionary<(OracleFace, OracleFace, float), Join> _geometricJoins = new();
+
+        internal void AssertWinner(FootSupportScene scene, OracleFace[] faces,
+            SupportFootprintRequest request, SupportSample sample)
+        {
+            double radius = (double)request.Radius + request.ContactBand;
+            var expected = faces.Where(face =>
+                !face.Vertices.All(v => v.X < request.Axis.X - radius) &&
+                !face.Vertices.All(v => v.X > request.Axis.X + radius) &&
+                !face.Vertices.All(v => v.Z < request.Axis.Y - radius) &&
+                !face.Vertices.All(v => v.Z > request.Axis.Y + radius))
+                .Select(face => SupportFootprintOracle.Polygon(face, request)).OfType<FootprintOracleMember>()
+                .ToDictionary(member => (member.Static, member.ElementId));
+
+            var provider = (IPhysicsSupportFootprint)scene.Physics;
+            var result = provider.QuerySupportFootprint(scene.Lease, request, _members, _joins, QueryFilter.StaticsOnly);
+            Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+            var actual = _members.AsSpan(0, result.Members).ToArray();
+            Assert.Equal(expected.Keys.OrderBy(k => k.Static.Value).ThenBy(k => k.ElementId),
+                actual.Select(m => (m.Static, m.ElementId)).OrderBy(k => k.Static.Value).ThenBy(k => k.ElementId));
+            var polygons = actual.Select(m => expected[(m.Static, m.ElementId)]).ToArray();
+            var grades = polygons.Select(p => InstalledGrade(p.Face!, request.CosMaxSlope)).ToArray();
+            var heights = new Dictionary<int, Bounds>();
+            for (int i = 0; i < polygons.Length; i++)
+            {
+                var polygon = polygons[i];
+                Assert.Equal(polygon.HasDiscMaximum, actual[i].HasDiscMaximum);
+                Bounds height = polygon.PlaneBounds!.Value;
+                bool suppressed = false;
+                for (int j = 0; j < polygons.Length; j++)
+                {
+                    if (i == j) continue;
+                    Join expectedJoin = ClassifyJoin(polygon.Face!, polygons[j].Face!, request.ContactBand);
+                    bool reported = (_joins[i * result.JoinWordsPerRow + j / 64] & (1UL << (j % 64))) != 0;
+                    if (expectedJoin != Join.Possible) Assert.Equal(expectedJoin == Join.Required, reported);
+                    suppressed |= expectedJoin == Join.Required &&
+                        grades[i] == SupportStatus.Steep && grades[j] == SupportStatus.Walkable;
+                    if (reported && grades[i] == grades[j])
+                        height = Min(height, polygons[j].PlaneBounds!.Value);
+                }
+                if (!suppressed && polygon.MaximumBounds is { } maximum) heights.Add(i, Min(height, maximum));
+            }
+            int count = SupportCertification.CertifyFootprint(provider, scene.Lease, result, _members, _joins,
+                request.Axis, request.CosMaxSlope, _certificates);
+            Assert.True(count >= 0);
+            Assert.Equal(heights.Keys.Order(), _certificates.Take(count).Select(row => row.MemberIndex).Order());
+            foreach (var row in _certificates.AsSpan(0, count))
+            {
+                var interval = heights[row.MemberIndex];
+                Assert.Equal(grades[row.MemberIndex], row.Contribution.Kind == CertifiedSupportKind.Walkable
+                    ? SupportStatus.Walkable : SupportStatus.Steep);
+                Assert.True(R.From(row.Contribution.Lower) <= interval.Upper && interval.Lower <= R.From(row.Contribution.Upper),
+                    $"{request.Axis}: {row.Contribution.FeatureId} at {interval.Middle:R} against [{row.Contribution.Lower:R}, {row.Contribution.Upper:R}]");
+            }
+
+            var candidates = _certificates.Take(count).Where(row => row.Contribution.Upper >= request.BandLower &&
+                row.Contribution.Lower <= request.BandUpper).OrderByDescending(row =>
+                (row.Contribution.Lower + row.Contribution.Upper) * 0.5)
+                .ThenByDescending(row => row.Contribution.Kind == CertifiedSupportKind.Walkable)
+                .ThenBy(row => WitnessDistanceSquared(row.Contribution.Witness, request.Axis))
+                .ThenBy(row => _members[row.MemberIndex].Static.Value).ToArray();
+            if (candidates.Length == 0)
+            {
+                Assert.Equal(SupportStatus.None, sample.Status);
+                return;
+            }
+            var winner = candidates[0];
+            var kind = winner.Contribution.Kind;
+            Assert.Equal(kind == CertifiedSupportKind.Walkable ? SupportStatus.Walkable : SupportStatus.Steep, sample.Status);
+            Assert.Equal(_members[winner.MemberIndex].Static, sample.Static);
+            Assert.Equal(winner.Contribution.FeatureId, sample.FeatureId);
+            Assert.True(sample.Height - (double)sample.HeightError <= winner.Contribution.Lower &&
+                winner.Contribution.Upper <= (double)sample.Height + sample.HeightError);
+        }
+
+        Join ClassifyJoin(OracleFace first, OracleFace second, float band)
+        {
+            var key = (first, second, band);
+            if (_geometricJoins.TryGetValue(key, out Join join)) return join;
+            if (SupportFootprintOracle.Joined(first, second, band)) join = Join.Required;
+            // A conservative distance lower bound can reach the band for disjoint, nearly coplanar triangles.
+            else if (Below(first, second, band) && Below(second, first, band) && BoundsMeet(first, second, band))
+                join = Join.Possible;
+            else join = Join.Separate;
+            _geometricJoins.Add(key, join);
+            return join;
+        }
+
+        static bool Below(OracleFace face, OracleFace plane, double band) =>
+            face.Vertices.All(v => OracleVector.Dot(plane.Normal, v - plane.Vertices[0]) <= band);
+
+        static bool BoundsMeet(OracleFace first, OracleFace second, double band)
+        {
+            static double Gap(OracleFace a, OracleFace b, Func<OracleVector, double> coordinate) =>
+                Math.Max(0, Math.Max(a.Vertices.Min(coordinate) - b.Vertices.Max(coordinate),
+                    b.Vertices.Min(coordinate) - a.Vertices.Max(coordinate)));
+            double x = Gap(first, second, v => v.X), y = Gap(first, second, v => v.Y), z = Gap(first, second, v => v.Z);
+            return x * x + y * y + z * z <= band * band;
+        }
+
+        static Bounds Min(Bounds a, Bounds b) =>
+            new(a.Lower <= b.Lower ? a.Lower : b.Lower, a.Upper <= b.Upper ? a.Upper : b.Upper);
+
+        static double WitnessDistanceSquared(Vector3 witness, Vector2 axis)
+        {
+            double x = (double)witness.X - axis.X, z = (double)witness.Z - axis.Y;
+            return x * x + z * z;
+        }
+    }
+
+    static void AssertPartitionAgreement(Dictionary<StaticHandle, float>? wholeDrift,
+        Dictionary<StaticHandle, float>? partitionDrift,
         FootSupportQuery query, SupportSample reference, SupportSample actual, string label)
     {
         double drift = TerrainPlacementDrift(wholeDrift, reference) + TerrainPlacementDrift(partitionDrift, actual);
@@ -512,14 +654,8 @@ public class FootSupportNeighborhoodTests
             return;
         }
 
-        // Packing can swap winners where the authored height intervals of two grades overlap.
         Assert.True(reference.Status is SupportStatus.Walkable or SupportStatus.Steep, label);
         Assert.True(actual.Status is SupportStatus.Walkable or SupportStatus.Steep, label);
-        Assert.Equal(InstalledGrade(whole.InstalledFaces("piece0"), reference, query.CosMaxSlope), reference.Status);
-        var owner = Assert.IsType<StaticHandle>(actual.Static);
-        var name = Enumerable.Range(0, partitionDrift!.Count).Select(i => $"piece{i}")
-            .Single(piece => partition[piece] == owner);
-        Assert.Equal(InstalledGrade(partition.InstalledFaces(name), actual, query.CosMaxSlope), actual.Status);
         AssertHeightAgree(reference, actual, label, gap);
     }
 

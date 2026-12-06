@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
-using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Xunit;
 
@@ -14,6 +13,8 @@ internal static class PackageableShaderCompilerBoundary
 {
     static readonly string[] CompilerAssemblies =
         ["Veldrid", "Silk.NET.Shaderc", "Silk.NET.SPIRV", "KhaozEngine.ShaderBuild"];
+    static readonly string[] NativeCompilerFamilies =
+        ["shaderc", "spirv-cross", "spirv_cross", "glslang", "slang", "slangc"];
     static readonly string[] RequiredRuntimeAssemblies =
         ["KhaozEngine.Gpu", "KhaozEngine.Gpu.D3D11", "KhaozEngine.Gpu.Metal", "KhaozEngine.Gpu.Vulkan",
             "KhaozEngine.Render2D", "KhaozEngine.Render3D"];
@@ -21,29 +22,22 @@ internal static class PackageableShaderCompilerBoundary
 
     internal static void AssertClean(string configuration, bool fullSolution)
     {
-        string root = RepoRoot();
-        var packages = Directory.EnumerateDirectories(root)
-            .SelectMany(directory => Directory.EnumerateFiles(directory, "*.csproj"))
-            .Select(path => (Path: path, Project: XDocument.Load(path)))
-            .Where(item => IsRuntimePackage(item.Project))
-            .ToArray();
-        string[] names = packages.Select(item => Path.GetFileNameWithoutExtension(item.Path)).ToArray();
+        string root = RuntimePackageProject.RepoRoot();
+        var packages = RuntimePackageProject.Discover().ToArray();
+        string[] names = packages.Select(package => package.Name).ToArray();
         Assert.All(RequiredRuntimeAssemblies, name => Assert.Contains(name, names));
 
         string defaultFramework = XDocument.Load(Path.Combine(root, "Directory.Build.props"))
             .Descendants("TargetFramework").First().Value;
         var offenders = new List<string>();
-        foreach (var (path, project) in packages)
+        foreach (var package in packages)
         {
-            string name = project.Descendants("AssemblyName").FirstOrDefault()?.Value ?? Path.GetFileNameWithoutExtension(path);
-            string directory = Path.GetDirectoryName(path)!;
-            string output = Path.Combine(directory, "bin", configuration);
-            string[] artifacts = Directory.Exists(output)
-                ? Directory.GetFiles(output, name + ".dll", SearchOption.AllDirectories)
-                : [];
+            string name = package.Name;
+            string output = package.BuildOutput(configuration);
+            string[] artifacts = package.Assemblies(configuration);
             if (fullSolution)
             {
-                foreach (string framework in TargetFrameworks(project, defaultFramework))
+                foreach (string framework in TargetFrameworks(package.Project, defaultFramework))
                     if (!File.Exists(Path.Combine(output, framework, name + ".dll")))
                         offenders.Add($"{name} has no {configuration}/{framework} assembly. Build the complete solution for the package boundary check.");
             }
@@ -64,15 +58,6 @@ internal static class PackageableShaderCompilerBoundary
         }
         Assert.True(offenders.Count == 0, string.Join(Environment.NewLine, offenders));
     }
-
-    static string RepoRoot([CallerFilePath] string source = "")
-        => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "../.."));
-
-    static bool IsRuntimePackage(XDocument project)
-        => project.Descendants("PackageId").Any()
-        && !project.Descendants("IsPackable").Any(element => element.Value == "false")
-        && !project.Descendants("IncludeBuildOutput").Any(element => element.Value == "false")
-        && !project.Descendants("OutputType").Any(element => element.Value is "Exe" or "WinExe");
 
     static string[] TargetFrameworks(XDocument project, string defaultFramework)
         => (project.Descendants("TargetFrameworks").FirstOrDefault()?.Value
@@ -95,9 +80,27 @@ internal static class PackageableShaderCompilerBoundary
                 && metadata.GetString(type.Namespace) == "KhaozEngine.Gpu.Internal")
                 yield return FrontEndType;
         }
+
+        var importedLibraries = metadata.MethodDefinitions
+            .Select(handle => metadata.GetMethodDefinition(handle).GetImport().Module)
+            .Where(handle => !handle.IsNil)
+            .Select(handle => metadata.GetString(metadata.GetModuleReference(handle).Name))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (string library in importedLibraries)
+        {
+            if (IsNativeCompiler(library)) yield return library;
+        }
     }
 
     static bool IsCompiler(string name)
         => CompilerAssemblies.Any(prefix => name.Equals(prefix, StringComparison.OrdinalIgnoreCase)
             || name.StartsWith(prefix + ".", StringComparison.OrdinalIgnoreCase));
+
+    static bool IsNativeCompiler(string library)
+    {
+        string name = Path.GetFileName(library.Replace('\\', '/')).ToLowerInvariant();
+        if (name.StartsWith("lib", StringComparison.Ordinal)) name = name[3..];
+        return NativeCompilerFamilies.Any(family => name == family || name.StartsWith(family + ".", StringComparison.Ordinal)
+            || name.StartsWith(family + "-", StringComparison.Ordinal) || name.StartsWith(family + "_", StringComparison.Ordinal));
+    }
 }

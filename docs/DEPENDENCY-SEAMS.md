@@ -1946,7 +1946,7 @@ dimensions. Both Vulkan providers and the managed Metal and Direct3D 11 provider
 [precise compute policy](SHADERS.md#precise-compute-math) at native compilation.
 [Shader loading](SHADERS.md#loading-a-program) covers the target-specific checks.
 
-`GpuPublicApiTests.PackageableRuntimeAssemblies_DoNotReferenceSourceShaderCompilers` checks packageable runtime assemblies for source-compiler references. The factory contract in
+`GpuPublicApiTests.PackageableRuntimeAssemblies_DoNotReferenceSourceShaderCompilers` checks packageable runtime assemblies for managed source-compiler references and direct native compiler imports. The factory contract in
 `VulkanResourceCreationTests` requires the two typed shader creators.
 
 The backend packages reference their own platform libraries. Direct3D 11 calls `Vortice.D3DCompiler`

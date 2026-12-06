@@ -637,7 +637,9 @@ program entries. Rebuild every assembly with an embedded v1 or v2 bundle for the
 `KhaozEngine.Render.Tests/Gpu/shader-bundle-hashes/<assembly>.sha256.txt`. In the same directory,
 `<assembly>/<family>.sha256.txt` pins every program, variant, stage and payload in a family. The family
 name is the part of a program ID before its first dot, or the whole ID when it has no dot. The test checks
-every embedding assembly and requires the family files to cover its payloads exactly.
+every embedding assembly and requires the family files to cover its payloads exactly. It also compares the
+shipped assembly roster with declared shader manifests and available binaries from managed runtime package
+projects, including projects outside the Render.Tests dependency graph.
 A pass on macOS, Linux and Windows proves the bundles are byte-identical across hosts.
 After a deliberate shader change, run the goldens on all three backends first, then
 `scripts/update-shader-bundle-hashes.sh`, and read the diff: a moved line names the program, stage and

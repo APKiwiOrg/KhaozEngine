@@ -1,8 +1,6 @@
 # KhaozEngine security baseline
 
-Evergreen reference for the engine's security posture. The point is that every game on KhaozEngine
-(Hardpoint, Nullwake, SpaceGame, and future ones) inherits one documented threat model and one
-layered-defense story instead of re-deriving it per game.
+Every game built on KhaozEngine shares this documented threat model and layered security posture.
 
 Audience: the engine maintainer and game authors, not end users. A security reviewer should be able
 to check each claim here against the code. Where a claim names a package or file, that is the place

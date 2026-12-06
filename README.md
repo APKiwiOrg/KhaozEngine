@@ -9,8 +9,7 @@ KhaozEngine is a 2D and 3D game engine for C# and .NET 10. It renders through it
 Vulkan backends and ships as focused NuGet packages, so a game takes only what it needs and a headless server
 takes no renderer at all.
 
-Four games are built on it: Hardpoint, Nullwake, SpaceGame and Grimhollow. A fix made once in the engine
-reaches all four.
+Four games use the engine and share its fixes through their NuGet references.
 
 ## What's in it
 
@@ -136,12 +135,8 @@ dependencies also target `net8.0` so they can run on Azure Functions. How render
 
 ## Built with KhaozEngine
 
-| Game | Kind |
-|---|---|
-| Hardpoint | 3D |
-| Nullwake | 2D |
-| SpaceGame | 2D, with a deterministic lockstep simulation |
-| Grimhollow | 3D tile-grid MMO |
+The four games include a 3D reference game, a 2D reference game, a 2D game with deterministic lockstep
+simulation and a 3D tile-grid MMO.
 
 ## License
 

@@ -303,7 +303,7 @@ held per-pass frame by the 2 GiB unit budget divided by 16,944 frames.
 The recorder builds its metric keys once per recorder, and the codec encodes each layout's sorted order once,
 so report bytes are identical to encoding the same metrics as a map.
 
-Shader identities hash the exact UTF-8 bytes of the live Slang control sources
+Shader identities hash the exact UTF-8 bytes of the recorded source witnesses and live Slang control sources
 and the raw embedded bundle bytes for SpriteBatch (`bundle.KhaozEngine.Render2D`), Render3D
 (`bundle.KhaozEngine.Render3D`) and the renderer tooling assembly. The tooling bundle owns the executable
 control programs and the construction and replay fixtures. Each live control work hash includes its

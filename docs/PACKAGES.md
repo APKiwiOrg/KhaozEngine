@@ -32,8 +32,9 @@ A granular package can be referenced on its own or beside an umbrella, for examp
 `Netcode.LiteNetLib` for a 2D multiplayer game.
 
 A common split is a game head that references `Game2D` or `Game3D` and a gameplay logic library that references
-only `Foundation`. The logic then tests headless and a server can share it. Hardpoint is built that way, and
-SpaceGame keeps its deterministic lockstep simulation in a separate project on the foundation packages.
+only `Foundation`. The logic then tests headless and a server can share it. The 3D reference game uses that
+split. A 2D consumer keeps its deterministic lockstep simulation in a separate project on the foundation
+packages.
 
 ## Core
 

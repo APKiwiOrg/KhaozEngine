@@ -595,7 +595,8 @@ The receipt matches those fields against the TRX and requires distinct execution
 use serializable discovery arguments, including stable case names for fixtures built during execution.
 The WorldMap GUI consumer tests use stock registration in both arms and the receipt lists them as
 control-only. The comparison roster names required GPU facts and exact assembly, method and
-reason triples for permitted skips, including the candidate's 4x MSAA skips. A filed control
+reason triples for permitted skips, including the candidate's 4x MSAA skips and its scene shader
+reuse checks, which read control shader caches the C++ candidates do not expose. A filed control
 validation finding is reported against its issue only for the named test and VUID within the recorded
 count limit. An unrecognized skip, a missing host proof, a validation tier mismatch or an incomplete
 census fails the receipt and the shard check. The failed test boundary preserves typed refusals

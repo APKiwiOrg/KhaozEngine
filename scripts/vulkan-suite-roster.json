@@ -434,6 +434,15 @@
       ]
     },
     {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "Scene shader reuse checks require the control provider's shader cache evidence.",
+      "provider": "candidate",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_fresh_device_reuses_bundled_programs_with_its_own_pipelines",
+        "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_second_scene_on_the_same_device_reuses_compiled_shader_inputs"
+      ]
+    },
+    {
       "assembly": "KhaozEngine.Game.Tests",
       "reason": "measurement, not an assertion: see the procedure above, it needs an engine edit to mean anything",
       "methods": [

@@ -274,8 +274,8 @@ class ReceiptTests(unittest.TestCase):
         self.assertFalse(any(missing["census"].values()))
         self.assertIn("REQUIRED_METAL_ORACLE_MISSING", missing["problems"])
 
-    def test_candidate_render_shard_requires_the_timestamp_refusal(self):
-        timestamp = ("MetalCandidateRefusalTests.TimestampRefusalUsesTheSharedContract", "")
+    def test_candidate_render_shard_requires_the_timestamp_admission_check(self):
+        timestamp = ("MetalCandidateRefusalTests.TimestampCapabilityAgreesWithPoolAdmission", "")
         present = self.replay("render-2", [(self.live, ""), timestamp])
         missing = self.replay("render-2", [(self.live, "")])
         self.assertFalse(any(missing["census"].values()))

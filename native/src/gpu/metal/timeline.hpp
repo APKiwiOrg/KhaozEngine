@@ -5,6 +5,7 @@
 #include <atomic>
 #include <dispatch/dispatch.h>
 #include <limits>
+#include <mutex>
 
 namespace khaoz::metal {
 
@@ -34,8 +35,11 @@ class device_activity {
   public:
     class lease {
       public:
-        explicit lease(device_activity& activity) noexcept;
-        ~lease();
+        explicit lease(device_activity& activity) noexcept : activity_(activity), entered_(activity.enter()) {}
+        ~lease() {
+            if (entered_)
+                activity_.leave();
+        }
         lease(const lease&) = delete;
         lease& operator=(const lease&) = delete;
         explicit operator bool() const noexcept { return entered_; }
@@ -47,6 +51,8 @@ class device_activity {
 
     bool close() noexcept;
     void cancel_close() noexcept;
+    bool enter() noexcept;
+    void leave() noexcept;
     bool closing() const noexcept { return (count_.load() & closed_bit) != 0; }
 
   private:
@@ -57,6 +63,7 @@ class device_activity {
 
 class completion_route {
   public:
+    void bind(khaoz_gpu_handle owner) noexcept;
     void publish(int32_t code) noexcept;
     void stop() noexcept { enabled_.store(false); }
     bool enabled() const noexcept { return enabled_.load(); }
@@ -64,6 +71,8 @@ class completion_route {
     void require_live() const;
 
   private:
+    std::mutex publication_;
+    khaoz_gpu_handle owner_{};
     std::atomic_int32_t code_{};
     std::atomic_bool enabled_{true};
 };

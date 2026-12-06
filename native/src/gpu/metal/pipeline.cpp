@@ -193,16 +193,13 @@ khaoz_status khaoz::metal::legacy::graphics_pipeline_create_v2(khaoz_gpu_handle 
                                                                const khaoz_gpu_graphics_pipeline_desc* input,
                                                                const khaoz_gpu_pipeline_witness_desc* witness,
                                                                khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal) {
-    if (witness == nullptr)
-        return graphics_pipeline_create(owner, input, id, refusal);
     clear_if_present(id);
-    return with_device(owner, refusal, [&](auto&) {
-        khaoz_gpu_refusal details{};
-        details.reason = abi_u32(KHAOZ_GPU_REASON_DIAGNOSTICS_UNAVAILABLE);
-        details.subject = owner;
-        details.binding = abi_u32(KHAOZ_GPU_DIAGNOSTIC_BACKEND_UNAVAILABLE);
-        details.invalid_value = abi_u32(KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA);
-        throw refusal_error{KHAOZ_ERROR_UNSUPPORTED, details,
-                            "The Metal candidate does not collect pipeline construction witnesses"};
+    return with_device(owner, refusal, [&](auto& device) {
+        auto& result = output(id);
+        const auto& request = descriptor(input);
+        auto construction = read_pipeline_witness(descriptor(witness), witness_flag_encoding::json_escaped);
+        auto pipeline = std::make_shared<graphics_pipeline>(device.adapter(), owner, request);
+        pipeline->witness = std::move(construction);
+        result = registry().add(owner, KHAOZ_GPU_KIND_GRAPHICS_PIPELINE, pipeline);
     });
 }

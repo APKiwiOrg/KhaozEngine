@@ -57,7 +57,7 @@ struct batch_refusal {
 } // namespace
 
 void validate_timestamp_marker(const timestamp_record_request& marker, const timestamp_batch& batch,
-                               bool list_tail_armed) {
+                               timestamp_recording_info recording) {
     const auto pool = marker.pool_token;
     const auto value = marker.value;
     if (marker.operation == KHAOZ_GPU_TIMESTAMP_BEGIN) {
@@ -69,6 +69,9 @@ void validate_timestamp_marker(const timestamp_record_request& marker, const tim
         return;
     }
 
+    const bool arming_again = marker.operation == KHAOZ_GPU_TIMESTAMP_ARM_FINAL && recording.tail_armed;
+    if (arming_again && recording.tail_precedes_recording_check)
+        refuse_batch(KHAOZ_GPU_REASON_TIMESTAMP_TAIL_ARMED, pool, "The recording already has a final timestamp");
     if (batch.phase != timestamp_phase::recording)
         refuse_batch(KHAOZ_GPU_REASON_TIMESTAMP_NOT_RECORDING, pool, "The timestamp batch is not recording");
     if (batch.commands != marker.target.commands || batch.recording != marker.recording_id)
@@ -77,7 +80,7 @@ void validate_timestamp_marker(const timestamp_record_request& marker, const tim
 
     const batch_refusal location{batch.count, value, batch.next};
     if (marker.operation == KHAOZ_GPU_TIMESTAMP_ARM_FINAL) {
-        if (list_tail_armed)
+        if (arming_again)
             refuse_batch(KHAOZ_GPU_REASON_TIMESTAMP_TAIL_ARMED, pool, "The recording already has a final timestamp");
         const auto final_index = batch.count - 1;
         if (value != final_index)
@@ -201,7 +204,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_commands_timestamps(khaoz_gpu_handle owner, kh
                                               recording.id,
                                               static_cast<khaoz_gpu_timestamp_operation>(request.operation),
                                               request.value};
-        validate_timestamp_marker(marker, pool->snapshot(), recording.tail_armed);
+        validate_timestamp_marker(marker, pool->snapshot(), recording);
         backend->record_timestamps(marker);
     });
 }

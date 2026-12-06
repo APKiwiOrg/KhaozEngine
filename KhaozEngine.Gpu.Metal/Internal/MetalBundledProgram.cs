@@ -23,15 +23,17 @@ internal static class MetalBundledProgram
     /// <summary>A shader set over compiled stages that keeps the program for pipeline creation's binding check.</summary>
     internal static MetalShaderSet ShaderSet(IDeviceLiveness liveness, MetalCompiledStage[] stages,
         MetalShaderIndexTable table, GpuShaderProgram program, GpuEffectiveDiagnosticConfiguration? effective)
+        => new(liveness, stages, table, Evidence(program, effective)) { Program = program };
+
+    internal static MetalShaderEvidence[] Evidence(GpuShaderProgram program, GpuEffectiveDiagnosticConfiguration? effective)
     {
         GpuShaderCompileOptions options = Options(program);
         MetalMslStage[] msl = Stages(program);
-        MetalShaderEvidence[] evidence =
+        return
         [
             MetalShaderEvidence.Bundled(msl[0], program, effective, options),
             MetalShaderEvidence.Bundled(msl[1], program, effective, options),
         ];
-        return new MetalShaderSet(liveness, stages, table, evidence) { Program = program };
     }
 
     /// <summary>Wrap the compiled kernel with its bundled bindings, workgroup dimensions and source identity.</summary>
@@ -40,10 +42,13 @@ internal static class MetalBundledProgram
     {
         bool fastMathEnabled = stage.NativeFastMathEnabled
             ?? throw new InvalidOperationException("Bundled compute requires the native Metal fast math option to be recorded.");
-        var evidence = MetalShaderEvidence.Bundled(Stage(program), program, effective, fastMathEnabled);
+        var evidence = Evidence(program, effective, fastMathEnabled);
         return new MetalComputeShader(liveness, stage, table, program.ThreadGroupSizeX, program.ThreadGroupSizeY,
             program.ThreadGroupSizeZ, evidence) { Program = program };
     }
+
+    internal static MetalShaderEvidence Evidence(GpuComputeProgram program, GpuEffectiveDiagnosticConfiguration? effective,
+        bool fastMathEnabled) => MetalShaderEvidence.Bundled(Stage(program), program, effective, fastMathEnabled);
 
     static MetalMslStage Stage(GpuComputeProgram program)
         => new(MetalShaderStage.Compute, program.Compute.EntryPoint, program.Compute.Msl);

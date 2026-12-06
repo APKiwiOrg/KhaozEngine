@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using KhaozEngine.Gpu.Internal;
 
 namespace KhaozEngine.Gpu.Metal.Internal;
@@ -10,6 +11,18 @@ internal sealed record MetalHeadlessDiagnosticSettings(GpuPipelineDiagnosticRequ
     public IGpuHeadlessDiagnosticSettings WithDiagnostics(GpuPipelineDiagnosticRequest request)
         => request.RuntimeInvocations ? throw new NotSupportedException("Metal has no runtime invocation route.") : this with { Diagnostics = request };
     public IGpuHeadlessDiagnosticSettings WithAdapter(string adapterKey) => this with { AdapterKey = adapterKey };
+
+    internal GpuEffectiveDiagnosticConfiguration EffectiveConfiguration(ulong registryId, bool debugLayer, string? stageCache)
+    {
+        string key = "registry:" + registryId.ToString("x16", CultureInfo.InvariantCulture);
+        if (AdapterKey is { } pinned && pinned != key) throw new InvalidOperationException("The Metal registry ID differs from the frozen adapter.");
+        GpuDiagnosticOption[] cache = stageCache is null ? [] : [new("cache.msl", stageCache)];
+        return new(GpuBackendKind.MetalNative, key, "Metal driver version unavailable, OS=" + Environment.OSVersion.VersionString,
+            Diagnostics, Diagnostics.CompilerMetadata, false, debugLayer, Validation.ShaderValidationArmed, false, false, 0,
+            [new("frontend", "khaozengine.shader-bundle/1"), new("msl.compile", MslCompilePin.Identity)],
+            [.. cache, new("drain", "shared-event"), new("frames-in-flight", FramesInFlight.ToString(CultureInfo.InvariantCulture)),
+             new("recording", "metal-native")]);
+    }
     internal static MetalHeadlessDiagnosticSettings Resolve(GpuPipelineDiagnosticRequest request, Func<string, string?> read,
         MetalValidationArming validation)
     {

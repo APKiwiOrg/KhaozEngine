@@ -216,10 +216,11 @@ TEST_SUITE("GpuMetal") {
         CHECK(info.legacy.max_render_texture_dimension >= 4);
         CHECK(info.max_fragment_storage_buffers >= 3);
         CHECK(info.max_storage_buffer_range_bytes == 0);
-        CHECK(info.features == (abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES) | abi_u32(KHAOZ_GPU_FEATURE_SHADOW_MAPS) |
-                                abi_u32(KHAOZ_GPU_FEATURE_COMPUTE)));
+        CHECK((info.features & ~abi_u32(KHAOZ_GPU_FEATURE_TIMESTAMPS)) ==
+              (abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES) | abi_u32(KHAOZ_GPU_FEATURE_SHADOW_MAPS) |
+               abi_u32(KHAOZ_GPU_FEATURE_COMPUTE)));
         CHECK((info.sample_count_mask & 5u) == 5u);
-        CHECK(info.timestamp_valid_bits == 0);
+        CHECK(info.timestamp_valid_bits == ((info.features & abi_u32(KHAOZ_GPU_FEATURE_TIMESTAMPS)) != 0 ? 64 : 0));
         CHECK(info.timestamp_period_bits == 0);
         CHECK(info.diagnostics_available == 0);
         CHECK(info.storage_texture_formats == 0);
@@ -266,10 +267,14 @@ TEST_SUITE("GpuMetal") {
         device.close();
     }
 
-    TEST_CASE("MetalDeviceRefusesFrozenDiagnosticRequests") {
+    TEST_CASE("MetalDeviceFreezesCompilerMetadataAndRefusesRuntimeCapture") {
         auto request = metal_request();
-        SUBCASE("compiler metadata") { request.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA; }
-        SUBCASE("runtime invocations") { request.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS; }
+        request.diagnostic_features = KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
+        {
+            metal_device device(request);
+            device.close();
+        }
+        request.diagnostic_features |= KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS;
         khaoz_gpu_handle token{123};
         khaoz_gpu_refusal refusal{};
         CHECK(khaoz_gpu_device_create_v2(&request, &token, &refusal) == KHAOZ_ERROR_UNSUPPORTED);

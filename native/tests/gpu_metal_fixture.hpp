@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gpu/device_open.hpp"
 #include "gpu_test_device.hpp"
 
 namespace khaoz::gpu::test {
@@ -13,11 +14,14 @@ template <class T> T record() {
 
 class metal_fixture {
   public:
-    explicit metal_fixture(uint32_t depth = 0) {
+    explicit metal_fixture(uint32_t depth = 0) : metal_fixture(device_open_options{depth}) {}
+
+    explicit metal_fixture(device_open_options options) {
         auto request = record<khaoz_gpu_device_diagnostic_desc>();
         request.legacy = record<khaoz_gpu_device_desc>();
         request.backend = abi_u32(KHAOZ_GPU_BACKEND_METAL);
-        request.frames_in_flight = depth;
+        request.frames_in_flight = options.frames_in_flight;
+        request.diagnostic_features = options.diagnostic_features;
         ok(khaoz_gpu_device_create_v2(&request, &owner, nullptr));
     }
 

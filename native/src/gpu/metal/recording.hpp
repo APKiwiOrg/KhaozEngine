@@ -2,6 +2,7 @@
 
 #include "compute_recording.hpp"
 #include "render_recording.hpp"
+#include "timestamps.hpp"
 
 #include <vector>
 
@@ -50,6 +51,7 @@ struct recording {
     std::vector<buffer_use> uses;
     render_recording render;
     compute_recording compute;
+    std::shared_ptr<timestamp_recording> timestamps;
     uint32_t segment{};
     bool tracks_segment{true};
     bool sealed{};
@@ -57,6 +59,7 @@ struct recording {
 
 struct command_list {
     std::unique_ptr<recording> work;
+    uint64_t recording_id{};
     recording& require_recording(khaoz_gpu_handle id) const;
     void require_seal(khaoz_gpu_handle id) const;
 };

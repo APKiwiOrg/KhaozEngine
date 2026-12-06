@@ -38,7 +38,8 @@ internal sealed class MetalPipelineDiagnostics
             string.Join(" | ", stages.Select(s => s.Stage + ": " + s.Configuration)), x, y, z, stageIdentities);
     }
 
-    internal GpuPipelineCompilerReport Read(bool invalid)
+    internal GpuPipelineCompilerReport Read(bool invalid, Func<MetalComputeLimits>? readLimits = null,
+        Func<MetalCounterMetadata>? readCounters = null)
     {
         const string unavailable = "The source-compilation path retains no native Metal compiler artifact, physical registers or spills. "
             + "MSL is source. Counter availability and compute limits are not compiler statistics or measured occupancy.";
@@ -51,11 +52,13 @@ internal sealed class MetalPipelineDiagnostics
         string reason = unavailable + (missingIdentity ? " Construction identity is missing or invalid." : "");
         var width = Missing("threads", "No compute pipeline limit was queried.");
         var maximum = width;
-        if (_readLimits is not null)
+        readLimits ??= _readLimits;
+        readCounters ??= _readCounters;
+        if (readLimits is not null)
         {
             try
             {
-                var limits = _readLimits();
+                var limits = readLimits();
                 if (limits.Width == 0 || limits.MaximumThreads == 0)
                     throw new InvalidOperationException("Metal returned a zero compute execution-width or threadgroup limit.");
                 width = Limit(limits.Width, "MTLComputePipelineState.threadExecutionWidth");
@@ -70,10 +73,10 @@ internal sealed class MetalPipelineDiagnostics
             }
         }
         var statistics = ImmutableArray.CreateBuilder<GpuPipelineStatistic>();
-        if (_readCounters is not null)
+        if (readCounters is not null)
         {
             MetalCounterMetadata counters;
-            try { counters = _readCounters(); }
+            try { counters = readCounters(); }
             catch (Exception e) { counters = new([], [], e is NotSupportedException ? GpuDiagnosticStatus.Unsupported : GpuDiagnosticStatus.Invalid, e.Message); }
             if (counters.Status == GpuDiagnosticStatus.Invalid) status = counters.Status;
             if (counters.Reason is not null) reason += " " + counters.Reason;

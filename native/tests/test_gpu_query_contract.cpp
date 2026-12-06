@@ -494,8 +494,12 @@ TEST_SUITE("GpuQueryContract") {
     TEST_CASE("DiagnosticCreationValidatesModeBeforeBackendDispatch") {
         auto desc = record<khaoz_gpu_device_diagnostic_desc>();
         desc.legacy = record<khaoz_gpu_device_desc>();
-        desc.legacy.validation = abi_u32(KHAOZ_GPU_VALIDATION_PROBE) + 1;
         desc.backend = KHAOZ_GPU_BACKEND_METAL;
+        SUBCASE("invalid validation mode") { desc.legacy.validation = abi_u32(KHAOZ_GPU_VALIDATION_PROBE) + 1; }
+        SUBCASE("Metal settings flag on Vulkan") {
+            desc.backend = KHAOZ_GPU_BACKEND_VULKAN;
+            desc.diagnostic_features = abi_u32(KHAOZ_GPU_DIAGNOSTIC_METAL_EXPLICIT_SETTINGS);
+        }
         khaoz_gpu_handle device{123};
         khaoz_gpu_refusal refusal{};
         CHECK(khaoz_gpu_device_create_v2(&desc, &device, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);

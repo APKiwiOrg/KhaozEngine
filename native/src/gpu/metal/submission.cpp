@@ -78,6 +78,7 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
             segment_owner_[work->segment] = item->value;
     }
 
+    item->timestamp_keepalive = work->timestamps;
     if (!schedule(*work, item)) {
         {
             const std::lock_guard lock(state_);
@@ -92,6 +93,8 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
     {
         std::lock_guard lock(state_);
         item->published = true;
+        if (work->timestamps)
+            work->timestamps->submission->store(item->value);
         submitted_ = item->value;
         for (const auto& completion : fences)
             completion->target = item->value;
@@ -107,6 +110,7 @@ bool device::schedule(recording& work, const std::shared_ptr<submission>& item) 
     const auto signal = item->completion;
     const auto setup_keepalive = item->uploads.empty() ? std::shared_ptr<submission>{} : item;
     const auto slot = work.slot;
+    const auto timestamp_keepalive = item->timestamp_keepalive ? item : std::shared_ptr<submission>{};
     work.commands->addCompletedHandler(^(MTL::CommandBuffer* finished) {
       if (completion->enabled() && finished->status() == MTL::CommandBufferStatusError) {
           const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
@@ -116,6 +120,8 @@ bool device::schedule(recording& work, const std::shared_ptr<submission>& item) 
       slot->release();
       // A lost device can drop pending receipts before an unretained setup buffer completes.
       static_cast<void>(setup_keepalive);
+      if (timestamp_keepalive)
+          timestamp_keepalive->timestamp_keepalive.reset();
       signal->signal();
     });
     if (route().lost())

@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
@@ -9,7 +8,7 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
 internal sealed unsafe partial class CppMetalCommands(CppMetalDevice owner, ulong handle)
-    : CppMetalResource(owner, handle, "command list"), IGpuCommandList
+    : CppMetalResource(owner, handle, "command list"), IGpuCommandList, IGpuCommandListTimestampEnd
 {
     public void Begin()
     {
@@ -69,14 +68,4 @@ internal sealed unsafe partial class CppMetalCommands(CppMetalDevice owner, ulon
         Check(status, in refusal, nameof(CopyBuffer), refusal.subject == targetHandle ? nameof(dst) : nameof(src), "buffer");
     }
 
-    public void BeginTimestamps(IGpuTimestampPool pool, uint count) => throw TimestampsUnsupported();
-    public void WriteTimestamp(IGpuTimestampPool pool, uint index) => throw TimestampsUnsupported();
-    public void EndTimestamps(IGpuTimestampPool pool) => throw TimestampsUnsupported();
-
-    GpuTimestampUnsupportedException TimestampsUnsupported([CallerMemberName] string command = "")
-    {
-        _ = RequireHandle(command);
-        Owner.RequireLive();
-        return NativeGpuTimestampRefusal.Unsupported(Owner.Backend, command, "The Metal candidate does not record timestamps.");
-    }
 }

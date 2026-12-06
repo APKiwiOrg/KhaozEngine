@@ -156,7 +156,7 @@ void device::record_timestamps(const gpu::timestamp_record_request& request) {
     gpu::registry().inspect(request.target.owner, request.pool_token, KHAOZ_GPU_KIND_TIMESTAMP_POOL);
     const auto pool = std::static_pointer_cast<vulkan_timestamp_pool>(request.pool);
     auto& work = *list->active;
-    gpu::validate_timestamp_marker(request, pool->snapshot(), work.timestamp_tail_armed());
+    gpu::validate_timestamp_marker(request, pool->snapshot(), {list->recording_id, work.timestamp_tail_armed()});
     switch (request.operation) {
     case KHAOZ_GPU_TIMESTAMP_BEGIN:
     case KHAOZ_GPU_TIMESTAMP_WRITE: {

@@ -1069,6 +1069,8 @@ are `frontend=khaozengine.shader-bundle/1` and the `msl.compile` pin, including 
 setting for compute. The stage artifact stays
 `Unsupported`, because the runtime compile retains no native artifact. A bundled compute pipeline records one
 `compute` stage with the Slang entry point name, program id, variant and X, Y and Z workgroup dimensions.
+Metal percent-escapes `%`, `,`, `=`, `;` and `|` inside bundle names in compiler flags. This preserves
+the ordinal program and variant pair even when a name contains a field or stage separator.
 
 On Direct3D 11 each stage's source digest is its bundled HLSL (`khaozengine.bundle-hlsl/1`), its artifact digest
 is the DXBC handed to the device, its entry point is the Slang entry point name, and the code-generation

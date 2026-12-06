@@ -1,6 +1,6 @@
 #include "dispatch.hpp"
+#include "gpu/diagnostic_json.hpp"
 #include "gpu/legacy_vulkan.hpp"
-#include "pipeline_diagnostic_json.hpp"
 
 #include <optional>
 #include <set>

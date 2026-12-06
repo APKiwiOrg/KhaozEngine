@@ -11,7 +11,7 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_device_feature;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
-internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback
+internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, IGpuDeviceDiagnosticConfiguration
 {
     readonly object _lifetime = new();
     ulong _handle;
@@ -19,10 +19,11 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
     bool _syncToVerticalBlank;
     GpuDeviceDiagnostics _diagnostics;
 
-    internal CppMetalDevice(ulong handle)
+    internal CppMetalDevice(ulong handle, GpuEffectiveDiagnosticConfiguration? configuration = null)
     {
         _handle = handle;
         Identity = handle;
+        FrozenDiagnosticConfiguration = configuration;
         Check(Describe(out var info, out var refusal), in refusal, nameof(khaoz_gpu_device_describe_v3));
         uint features = info.features;
         bool Has(khaoz_gpu_device_feature feature) => (features & (uint)feature) != 0;
@@ -52,6 +53,9 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
     }
 
     internal ulong Identity { get; }
+    internal GpuEffectiveDiagnosticConfiguration? FrozenDiagnosticConfiguration { get; }
+    public GpuEffectiveDiagnosticConfiguration DiagnosticConfiguration => FrozenDiagnosticConfiguration
+        ?? throw new InvalidOperationException("This device did not use explicit frozen diagnostic settings.");
     internal ulong HandleOrZero => Volatile.Read(ref _handle);
     internal bool FencePollTerminal => Volatile.Read(ref _fencePollTerminal);
 
@@ -97,33 +101,6 @@ internal sealed unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedRead
     }
 
     internal void RequireLive() => _ = RequireHandle();
-
-    internal IGpuTimestampPool CreateTimestampPool(uint capacity)
-    {
-        const string command = nameof(CreateTimestampPool);
-        lock (_lifetime)
-        {
-            ObjectDisposedException.ThrowIf(_handle == 0, this);
-            var request = new khaoz_gpu_timestamp_pool_desc
-            {
-                size = (uint)sizeof(khaoz_gpu_timestamp_pool_desc),
-                version = KHAOZ_GPU_DESCRIPTOR_VERSION,
-                capacity = capacity,
-            };
-            khaoz_gpu_refusal refusal;
-            ulong pool;
-            int status = khaoz_gpu_timestamp_pool_create(_handle, &request, &pool, &refusal);
-            if (status == 0)
-                Check(khaoz_gpu_resource_destroy(_handle, pool, &refusal), in refusal, command);
-            else if (NativeGpuTimestampRefusal.Translate(in refusal, Backend, command,
-                         NativeGpuApi.Message(command), nameof(capacity)) is { } translated)
-                throw translated;
-            else if (!NativeGpuApi.IsUnsupported(status, in refusal))
-                Check(status, in refusal, command);
-
-            throw NativeGpuTimestampRefusal.Unsupported(Backend, command, "The Metal candidate has no managed timestamp pool.");
-        }
-    }
 
     public void Dispose() => Dispose(null);
 

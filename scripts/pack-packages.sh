@@ -23,7 +23,9 @@ export KHAOZ_NATIVE_STAGE
 native_domains=$(python3 -B native/scripts/check-native-abi.py --list-domains)
 # MSBuild separates property assignments at unescaped semicolons.
 native_domains=$(printf '%s' "$native_domains" | sed 's/;/%3B/g')
-dotnet pack KhaozEngine.slnx "$@"
+# MSBuild unsets Configuration on references the solution does not list, so a no-build pack would read Debug outputs.
+# https://learn.microsoft.com/dotnet/api/microsoft.build.tasks.assignprojectconfiguration.shouldunsetparentconfigurationandplatform
+dotnet pack KhaozEngine.slnx "$@" -p:ShouldUnsetParentConfigurationAndPlatform=false
 dotnet pack tools/Coverage.Verify/Coverage.Verify.csproj "$@"
 dotnet pack native/KhaozEngine.Native.csproj "$@" \
   -p:KhaozNativeStage="$KHAOZ_NATIVE_STAGE" -p:KhaozNativeDomains="$native_domains"

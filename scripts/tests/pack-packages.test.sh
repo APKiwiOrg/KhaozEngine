@@ -51,7 +51,7 @@ pack "$relative_stage"
 expected_domains=$(awk '$2 != "core" { print $2 }' "$root/native/areas.txt" | LC_ALL=C sort -u | paste -sd ';' -)
 expected_domains=$(printf '%s' "$expected_domains" | sed 's/;/%3B/g')
 cat > "$fixture/expected" <<EOF
-pack KhaozEngine.slnx -c Release -o $PACK_OUTPUT --no-build
+pack KhaozEngine.slnx -c Release -o $PACK_OUTPUT --no-build -p:ShouldUnsetParentConfigurationAndPlatform=false
 pack tools/Coverage.Verify/Coverage.Verify.csproj -c Release -o $PACK_OUTPUT --no-build
 pack native/KhaozEngine.Native.csproj -c Release -o $PACK_OUTPUT --no-build -p:KhaozNativeStage=$stage -p:KhaozNativeDomains=$expected_domains
 EOF

@@ -1659,7 +1659,7 @@ overlaps between any pair. Point-only neighbours can join through other members 
 alone never certifies an edge. Capture then binds the field's canonical `Describe` member within that
 component. Missing canonical identity, disconnected owners and gaps separating the incident component refuse.
 
-A capture is mixed when any analytic triangle in the bake aperture reports positive installation drift. A mixed
+A capture is mixed when any analytic triangle in the bake aperture reports positive authored drift. A mixed
 capture keeps two frames apart, and each gate reads one of them.
 
 - Physical gates read represented geometry only. They are cell clipping, classification and coverage, the

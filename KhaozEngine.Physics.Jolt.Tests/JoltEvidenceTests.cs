@@ -242,7 +242,7 @@ public sealed class JoltEvidenceTests
 
         int Intercept(bool shape, uint kind, void* payload, int status, ref khaoz_counts counts)
         {
-            if (!inject || shape || kind != (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS)
+            if (!inject || shape || kind != (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE)
                 return status;
             if (fault == "missing")
             {
@@ -251,13 +251,13 @@ public sealed class JoltEvidenceTests
                     counts.required--;
                     return status;
                 }
-                ((khaoz_leaf_bounds*)payload)[0] = currentRows[0];
+                ((khaoz_leaf_evidence*)payload)[0].bounds = currentRows[0];
                 counts.required = counts.written = 1;
                 return 0;
             }
             if (payload is not null && status == 0)
             {
-                ref var first = ref ((khaoz_leaf_bounds*)payload)[0];
+                ref var first = ref ((khaoz_leaf_evidence*)payload)[0].bounds;
                 if (fault == "inward") first.minimum.x = 0;
                 else if (fault == "stale") first.generation--;
             }

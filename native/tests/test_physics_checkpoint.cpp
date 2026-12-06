@@ -204,13 +204,14 @@ TEST_SUITE("physics_checkpoint") {
 
     TEST_CASE("RebasedTiltedCylinderRestoresItsInstallationEvidence") {
         const CheckpointWorld source;
+        REQUIRE(khaoz_physics_rebase(source.token, {16, 0, 0}) == KHAOZ_OK);
         const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_CYLINDER, 0, 0, 0, 0, {{}, {0, 0, 0, 1}}, {0.5f, 2, 0}};
         const khaoz_shape_desc desc{&leaf, nullptr, nullptr, 1, 0, 0};
         const khaoz_body_install body{11, {{}, {0, 0, 0.17364818f, 0.98480775f}}, KHAOZ_MOBILITY_STATIC, 1, 1, 0, 0};
         khaoz_installed_shape installed{};
         khaoz_operation_error error{};
         REQUIRE(khaoz_physics_install_shape(source.token, &desc, &body, &installed, &error) == KHAOZ_OK);
-        REQUIRE(khaoz_physics_rebase(source.token, {65536, 0, 0}) == KHAOZ_OK);
+        REQUIRE(khaoz_physics_rebase(source.token, {65552, 0, 0}) == KHAOZ_OK);
 
         const auto bytes = read_checkpoint(source.token);
         khaoz_token rebound_world = 0;
@@ -234,6 +235,17 @@ TEST_SUITE("physics_checkpoint") {
         CHECK(recovered.pose.position.x == actual.pose.position.x);
         CHECK(recovered.pose.position.y == actual.pose.position.y);
         CHECK(recovered.pose.position.z == actual.pose.position.z);
+
+        khaoz_leaf_evidence far{}, restored_far{};
+        REQUIRE(khaoz_physics_read(source.token, installed.generation + 1, KHAOZ_RECORD_LIVE_LEAF_EVIDENCE, &far, 1,
+                                   &counts) == KHAOZ_OK);
+        REQUIRE(khaoz_physics_read(restored.token, installed.generation + 1, KHAOZ_RECORD_LIVE_LEAF_EVIDENCE,
+                                   &restored_far, 1, &counts) == KHAOZ_OK);
+        const double z = body.pose.orientation.z, w = body.pose.orientation.w;
+        const auto authored_x = -2 * z * w / (z * z + w * w);
+        const auto displacement = std::abs(double(actual.pose.position.x) + 65536 - authored_x);
+        CHECK(far.authored_drift >= displacement);
+        CHECK(restored_far.authored_drift == far.authored_drift);
 
         REQUIRE(original.max_vertex_error > 0);
         auto inconsistent = bytes;

@@ -153,10 +153,10 @@ void World::save_bodies(CheckpointWriter& out) const {
                                          body.GetFriction(), body.GetRestitution(), entry->mass};
         out(token, entry->id.GetIndex(), entry->insertion_order, entry->sleep_threshold);
         body_install(out, install);
-        out(entry->install_pose);
+        out(entry->install_pose, entry->installation->origin);
         save_shape(out, entry->shape.geometry->source);
-        out.count(entry->primitive_placement_errors.size());
-        for (float drift : entry->primitive_placement_errors)
+        out.count(entry->installation->errors.size());
+        for (float drift : entry->installation->errors)
             out(drift);
     }
 
@@ -204,7 +204,10 @@ void World::restore_bodies(CheckpointReader& in) {
         entry.logical_id = install.logical_id;
         entry.layer_mask = install.layer_mask;
         entry.mass = install.mass;
-        in(entry.install_pose);
+        khaoz_vec3 install_origin;
+        in(entry.install_pose, install_origin);
+        if (!finite(install_origin))
+            throw InvalidCheckpoint{};
         entry.shape = restore_shape(in);
         std::vector<float> saved_errors(in.count(sizeof(float), entry.shape.geometry->records.size()));
         for (float& drift : saved_errors)
@@ -214,8 +217,10 @@ void World::restore_bodies(CheckpointReader& in) {
             auto original = install;
             original.pose = entry.install_pose;
             const auto installed = stage_body(solver, entry.shape, original, &motion);
-            entry.primitive_placement_errors = certify_primitive_placement(entry.shape, original, *installed);
-            if (entry.primitive_placement_errors != saved_errors)
+            entry.installation = std::make_shared<InstallPlacement>(
+                InstallPlacement{install_origin, from_vec(installed->GetCenterOfMassPosition()),
+                                 certify_install_placement(entry.shape, original, *installed)});
+            if (entry.installation->errors != saved_errors)
                 throw InvalidCheckpoint{};
             if (!entry.shape.geometry->partitions.empty())
                 partitioned_bodies_.push_back(
@@ -354,7 +359,7 @@ bool World::restored_spring_motors_match() const {
 
 void World::save_tick(CheckpointWriter& out) const {
     const auto& tick = completed_;
-    out(tick.id, tick.leaves.empty() ? generation_ : tick.leaves.front().generation);
+    out(tick.id, tick.leaves.empty() ? generation_ : tick.leaves.front().bounds.generation);
     out.count(tick.bodies.size());
     for (const auto& row : tick.bodies)
         body_record(out, row);
@@ -373,8 +378,15 @@ void World::save_tick(CheckpointWriter& out) const {
         const bool shared = live && live->shape.geometry == placed.geometry;
         out(placed.logical_id, placed.shape, from_vec(placed.center), from_quat(placed.rotation), placed.mobility,
             placed.layer_mask, uint8_t(shared));
-        if (!shared)
+        if (!shared) {
             save_shape(out, placed.geometry->source);
+            if (placed.installation) {
+                out(placed.installation->origin, placed.installation->center);
+                out.count(placed.installation->errors.size());
+                for (float error : placed.installation->errors)
+                    out(error);
+            }
+        }
     }
 }
 
@@ -418,12 +430,31 @@ void World::restore_tick(CheckpointReader& in) {
                 throw InvalidCheckpoint{};
             placed.geometry = live->shape.geometry;
             placed.shape_center_of_mass = live->shape.solver->GetCenterOfMass();
+            if (placed.mobility == KHAOZ_MOBILITY_STATIC)
+                placed.installation = live->installation;
         } else {
             auto shape = restore_shape(in);
             placed.shape_center_of_mass = shape.solver->GetCenterOfMass();
             placed.geometry = std::move(shape.geometry);
+            if (placed.mobility == KHAOZ_MOBILITY_STATIC) {
+                InstallPlacement installation{};
+                in(installation.origin, installation.center);
+                if (!finite(installation.origin) || !finite(installation.center))
+                    throw InvalidCheckpoint{};
+                const auto& records = placed.geometry->records;
+                const auto errors = in.count(sizeof(float), records.size());
+                if (errors != records.size())
+                    throw InvalidCheckpoint{};
+                installation.errors.resize(errors);
+                for (float& error : installation.errors) {
+                    in(error);
+                    if (!(error >= 0))
+                        throw InvalidCheckpoint{};
+                }
+                placed.installation = std::make_shared<InstallPlacement>(std::move(installation));
+            }
         }
-        if (!capture_leaf_bounds(&tick.leaves, placed, leaf_generation))
+        if (!capture_leaf_bounds(&tick.leaves, placed, leaf_generation, origin_))
             throw InvalidCheckpoint{};
         tick.leaf_placements.push_back(std::move(placed));
     }

@@ -795,7 +795,10 @@ Its closed aperture prunes before leaf filtering. Node
 visits and intersecting leaf callbacks are capped independently of the 4,096 selected candidates. Inventory
 scans, including unbounded queries, refuse when they exceed their scan budget.
 A prepared step or rebase stages the matching evidence before publishing the new generation. A live
-generation mismatch makes represented evidence unavailable. Footprint reads materialize support forms for selected placements on demand, so a warmed rebase can republish validated
+generation mismatch makes represented evidence unavailable. The leaf evidence records pair the placement
+with current-frame authored drift. Static bounds combine the installation audit with the change in
+represented translation, using the origin at installation to measure accumulated rounding. Shape
+geometry records retain the installation audit. Footprint reads materialize support forms for selected placements on demand, so a warmed rebase can republish validated
 bounds without rebuilding every static's support geometry.
 The transient footprint read keeps its acquisition token alongside the public result. Continuity evidence
 retains both so a later lease over the same generation cannot authenticate an earlier read.
@@ -842,10 +845,11 @@ ideal box face planes for every authored quarter turn.
 
 The checkpoint area captures a world between steps for restore by the exact same native build and
 schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
-the completed tick and Jolt solver state. Schema 6 saves each body's original authored pose and its
-primitive installation bounds. Restore stages the original pose with the saved shape and recomputes
-those bounds against Jolt's installation transforms. A mismatch refuses the checkpoint before world
-publication. The saved current solver pose and state restore independently, including after a rebase.
+the completed tick and Jolt solver state. Schema 7 saves each body's original authored pose, its
+installation origin and its audited installation bounds. Restore stages the original pose with the
+saved shape and recomputes those bounds against Jolt's installation transforms. A mismatch refuses
+the checkpoint before world publication. The saved current solver pose and state restore independently,
+including after a rebase. The restored evidence derives the current bound from both placements.
 Restore accepts only trusted snapshots the engine emitted. Keep restore outside untrusted network,
 content and save ingestion. Build and schema checks establish compatibility, and the unkeyed checksum
 detects corruption. The host establishes checkpoint provenance separately.

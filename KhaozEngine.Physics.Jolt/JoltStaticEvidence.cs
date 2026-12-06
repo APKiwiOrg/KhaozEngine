@@ -26,11 +26,12 @@ internal sealed class JoltStaticEvidence
     }
 
     internal PhysicsEvidenceStatus Capture(scoped in PhysicsProofInput input,
-        in PhysicsAabb bounds, int limit, PhysicsEvidenceVisitor visitor)
+        in PhysicsAabb bounds, float maximumAuthoredDrift, int limit, PhysicsEvidenceVisitor visitor)
     {
+        if (!float.IsFinite(maximumAuthoredDrift)) return PhysicsEvidenceStatus.Unresolved;
         int remaining = MaximumWork, indexRemaining = MaximumIndexedTriangles;
         Span<int> candidates = Buffer(ref _leafCandidates, Math.Min(input.Leaves.Length, remaining));
-        var broadBounds = Expand(bounds, PhysicsCandidateIndex.MaximumError);
+        var broadBounds = Expand(bounds, MathF.Max(PhysicsCandidateIndex.MaximumError, maximumAuthoredDrift));
         var status = input.CollectStaticEvidence(broadBounds, candidates, ref remaining, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return status;
         foreach (int candidate in candidates[..count])

@@ -13,7 +13,7 @@ public enum PhysicsEvidenceStatus : byte { Unavailable, Complete, Unsupported, U
 public readonly record struct PhysicsEvidenceFace(StaticHandle Static, int Leaf, int Feature,
     PhysicsEvidenceKind Kind, Pose Pose, float Radius, float HalfLength)
 {
-    /// <summary>The audited authored-to-represented installation drift in metres.</summary>
+    /// <summary>The audited authored-to-represented drift in the current physics frame, in metres.</summary>
     public float AuthoredDriftMetres { get; init; }
 }
 public delegate bool PhysicsEvidenceVisitor(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> vertices);

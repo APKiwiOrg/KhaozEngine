@@ -127,9 +127,10 @@ public sealed class JoltSurvivorPublicationTests
                 ((khaoz_geometry_triangle*)payload)->feature_id++;
                 faultsObserved++;
             }
-            if (shapeGeometry || kind != (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS) return status;
-            foreach (ref var row in new Span<khaoz_leaf_bounds>(payload, checked((int)counts.written)))
+            if (shapeGeometry || kind != (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE) return status;
+            foreach (ref var evidence in new Span<khaoz_leaf_evidence>(payload, checked((int)counts.written)))
             {
+                ref var row = ref evidence.bounds;
                 if (row.logical_id != (ulong)target.Value || row.leaf_id != (compound ? 1u : 0u)) continue;
                 switch (fault)
                 {

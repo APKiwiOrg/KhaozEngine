@@ -45,7 +45,9 @@ selected leaf requires the general proof.
 An identity-box-only selection retains its wider query domain after removal or exclusion of general
 leaves. Selected leaf coordinates still have to be within the stored coordinate limit.
 
-Static evidence reports mesh packing and primitive placement drift through `PhysicsEvidenceFace.AuthoredDriftMetres`.
+Static evidence reports mesh packing and placement drift in the current frame through
+`PhysicsEvidenceFace.AuthoredDriftMetres`. A rebase measures the translation from the installation
+frame and expands the capture aperture when the bound grows beyond the installation allowance.
 Mesh feature IDs follow the authored triangle indices across omitted zero-area triangles and exact duplicates.
 See [Evidence and certification](../docs/PHYSICS-PIPELINE.md#evidence-and-certification) for how to compare
 authored geometry to an installed proof.

@@ -11545,7 +11545,8 @@ using IPhysicsWorld physics = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
 Construct one world per installation and pass it to movement and streaming as `IPhysicsWorld`.
 An explicit Jolt choice either constructs Jolt or throws `PhysicsBackendUnavailableException`.
 Branch on `Reason` to distinguish `UnsupportedRid`, `LoadFailed` (missing or unloadable library),
-`MissingExport` (including a library built without physics) and `AbiMismatch`. The exception
+`MissingExport` (including a library built without physics), `AbiMismatch` and `MissingEvidenceRecords`
+(a matching ABI library without the required physics evidence records). The exception
 carries `RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the loader can read the latter.
 
 For NativeAOT, the published physics probe and package smoke qualify Jolt. Publishing BepuPhysics

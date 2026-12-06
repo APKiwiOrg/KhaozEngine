@@ -3,9 +3,10 @@ using System.Numerics;
 
 namespace KhaozEngine.Physics.Geometry;
 
-internal sealed class PhysicsLeafBoundsTree
+internal sealed class PhysicsLeafBoundsTree(bool indexAuthoredBounds)
 {
     private Node[] _nodes = [];
+    private PhysicsAabb[] _authoredBounds = [];
     private ColliderLeafKey[] _keys = [];
     private Entry[] _entries = [];
     private int[] _inadmissible = [];
@@ -38,6 +39,7 @@ internal sealed class PhysicsLeafBoundsTree
         Array.Resize(ref _entries, count);
         Array.Resize(ref _inadmissible, count);
         Array.Resize(ref _nodes, 2 * count - 1);
+        if (indexAuthoredBounds) Array.Resize(ref _authoredBounds, _nodes.Length);
     }
 
     internal void Prepare(ReadOnlySpan<AdmittedColliderLeaf> leaves, PhysicsLeafBoundsTree? prior)
@@ -74,13 +76,20 @@ internal sealed class PhysicsLeafBoundsTree
             if (!PhysicsCandidateIndex.IsAdmissible(leaves[i]))
                 _inadmissible[_inadmissibleCount++] = i;
 
+        int authoredCount = indexAuthoredBounds ? (_dynamicRoot < 0 ? _nodeCount : _dynamicRoot) : 0;
         for (int i = _nodeCount - 1; i >= 0; i--)
         {
             ref var node = ref _nodes[i];
             var bounds = node.Leaf >= 0 ? leaves[node.Leaf].Bounds : Union(_nodes[i + 1].Bounds, _nodes[node.Right].Bounds);
             node = node with { Bounds = bounds };
+            if (i < authoredCount)
+                _authoredBounds[i] = node.Leaf >= 0 ? AuthoredBounds(leaves[node.Leaf]) :
+                    Union(_authoredBounds[i + 1], _authoredBounds[node.Right]);
         }
     }
+
+    private static PhysicsAabb AuthoredBounds(in AdmittedColliderLeaf leaf) =>
+        float.IsFinite(leaf.AuthoredDriftMetres) ? leaf.Bounds.ExpandOutward(leaf.AuthoredDriftMetres) : PhysicsAabb.AllFinite;
 
     internal bool Admits(ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsSelection selection) =>
         _inadmissibleCount <= CapsuleGeneralSweepPolicy.MaximumUnproved && ExcludesUnproved(leaves, selection);
@@ -120,29 +129,32 @@ internal sealed class PhysicsLeafBoundsTree
         count = 0;
         var work = new TraversalWork(remaining, remaining);
         bool complete = _staticRoot < 0 ||
-            Visit(_staticRoot, leaves, bounds, selection, candidates, candidates.Length, ref count, ref work);
+            Visit(_staticRoot, leaves, bounds, selection, candidates, candidates.Length, ref count, ref work, _authoredBounds);
         remaining -= work.Nodes;
         return complete;
     }
 
     private bool Visit(int index, ReadOnlySpan<AdmittedColliderLeaf> leaves, in PhysicsAabb bounds,
-        in PhysicsSelection selection, Span<int> candidates, int limit, ref int count, ref TraversalWork work)
+        in PhysicsSelection selection, Span<int> candidates, int limit, ref int count, ref TraversalWork work,
+        ReadOnlySpan<PhysicsAabb> authoredBounds = default)
     {
         if (work.Nodes == work.MaximumNodes) return false;
         work.Nodes++;
         ref readonly var node = ref _nodes[index];
-        if (!node.Bounds.Intersects(bounds)) return true;
+        var indexed = authoredBounds.IsEmpty ? node.Bounds : authoredBounds[index];
+        if (!indexed.Intersects(bounds)) return true;
         if (node.Leaf >= 0)
         {
             if (++work.Callbacks > work.MaximumCallbacks) return false;
             if (!selection.Allows(leaves[node.Leaf])) return true;
+            if (!authoredBounds.IsEmpty && !float.IsFinite(leaves[node.Leaf].AuthoredDriftMetres)) return false;
             if (count == limit) return false;
             if (count < candidates.Length) candidates[count] = node.Leaf;
             count++;
             return true;
         }
-        return Visit(index + 1, leaves, bounds, selection, candidates, limit, ref count, ref work) &&
-            Visit(node.Right, leaves, bounds, selection, candidates, limit, ref count, ref work);
+        return Visit(index + 1, leaves, bounds, selection, candidates, limit, ref count, ref work, authoredBounds) &&
+            Visit(node.Right, leaves, bounds, selection, candidates, limit, ref count, ref work, authoredBounds);
     }
 
     private bool Matches(ReadOnlySpan<AdmittedColliderLeaf> leaves)

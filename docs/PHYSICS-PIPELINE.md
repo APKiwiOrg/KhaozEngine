@@ -153,10 +153,17 @@ Jolt attempts an exact supporting-side check at a face, edge or vertex when the 
 decide. The bounded closest pair supplies any published contact. If the exact check stays undecided,
 Jolt refuses the whole receipt.
 
-Static evidence publishes the authored-to-represented installation drift as `PhysicsEvidenceFace.AuthoredDriftMetres`.
-Its aperture includes possible authored boundary touches within that drift. Jolt rounds the broad search outward
-and filters represented triangle bounds using the leaf's audited gap. The published coordinates still
-describe the actual collider, and the represented-to-collider error keeps its independent meaning.
+Static evidence publishes the authored-to-represented drift in the current frame as
+`PhysicsEvidenceFace.AuthoredDriftMetres`. Jolt adds the displacement caused by rebasing to the
+installation audit. It compares the current and original represented translations in absolute space,
+so repeated shifts account for accumulated rounding and an exact shift keeps the installation bound.
+The drift travels with the staged placement and its generation. Static evidence widens each
+leaf's bounds outward by its authored drift and unions them through the static tree. Each capture
+traverses those bounds, including drift above 1 mm. Ordinary queries traverse the represented
+bounds. The triangle search and final boundary test use the individual leaf's bound. A selected
+static with a bound beyond the evidence field's finite range makes the capture unresolved. The published
+coordinates still describe the actual collider, and the represented-to-collider error keeps its
+independent meaning.
 Jolt's static ray evidence carries the selected mesh feature with the static handle and leaf. Mixed descent
 capture binds that address before forming the fan at the witness's exact represented height, since distinct
 triangles can share a rounded hit distance. Leaf-only evidence requires a unique eligible triangle in the cast.

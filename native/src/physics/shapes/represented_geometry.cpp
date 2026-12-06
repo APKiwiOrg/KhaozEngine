@@ -179,21 +179,22 @@ bool is_primitive(const khaoz_geometry_leaf& row) {
     return row.kind != KHAOZ_SHAPE_HULL && row.kind != KHAOZ_SHAPE_MESH;
 }
 
-struct PrimitiveReference {
+struct AuthoredLeafReference {
     Dyadic scale;
     ExactVector origin;
     std::array<ExactVector, 3> axes;
     ExactVector length_change;
     bool independent_length_change;
 
-    PrimitiveReference(const ExactRotation& parent, JPH::Vec3Arg position, const khaoz_shape_leaf_desc& source,
-                       const khaoz_geometry_leaf& row)
+    AuthoredLeafReference(const ExactRotation& parent, JPH::Vec3Arg position, const khaoz_shape_leaf_desc& source,
+                          const khaoz_geometry_leaf& row, JPH::Vec3Arg local_center)
         : independent_length_change(row.kind == KHAOZ_SHAPE_CAPSULE && source.parameters.y != row.parameters.y) {
         const ExactRotation local(to_quat(source.pose.orientation));
         scale = parent.norm * local.norm;
         const auto rotate = [&](JPH::Vec3Arg axis) { return parent.forward(local.forward(exact(axis))); };
         axes = {rotate(JPH::Vec3::sAxisX()), rotate(JPH::Vec3::sAxisY()), rotate(JPH::Vec3::sAxisZ())};
-        origin = exact(position) * scale + parent.forward(exact(to_vec(source.pose.position))) * local.norm;
+        origin = exact(position) * scale + parent.forward(exact(to_vec(source.pose.position))) * local.norm +
+                 rotate(local_center);
         const Dyadic half(0.5f);
         if (row.kind == KHAOZ_SHAPE_CYLINDER)
             origin = origin + axes[1] * (Dyadic(source.parameters.y) * half);
@@ -231,6 +232,17 @@ struct PrimitiveReference {
     }
 };
 
+float outward_distance(const Dyadic& squared_distance, const Dyadic& scale_squared) {
+    const double distance = std::sqrt(squared_distance.approximate_quotient(scale_squared));
+    if (distance > std::numeric_limits<float>::max())
+        return std::numeric_limits<float>::infinity();
+    float rounded = float(distance);
+    // The quotient seeds the bound. The exact square decides its outward rounding.
+    while (std::isfinite(rounded) && (squared_distance - Dyadic(rounded) * Dyadic(rounded) * scale_squared).sign() > 0)
+        rounded = std::nextafter(rounded, std::numeric_limits<float>::infinity());
+    return rounded;
+}
+
 bool keep_primitive_error(const Dyadic& squared_distance, const Dyadic& scale, float& error) {
     if (squared_distance.sign() == 0)
         return true;
@@ -238,61 +250,75 @@ bool keep_primitive_error(const Dyadic& squared_distance, const Dyadic& scale, f
     const Dyadic squared_millimetres(millimetres_per_metre * millimetres_per_metre);
     if ((squared_distance * squared_millimetres - scale_squared).sign() > 0)
         return false;
-    float rounded = float(std::sqrt(squared_distance.approximate_quotient(scale_squared)));
-    // The quotient seeds the bound. The exact square decides its outward rounding.
-    while ((squared_distance - Dyadic(rounded) * Dyadic(rounded) * scale_squared).sign() > 0)
-        rounded = std::nextafter(rounded, std::numeric_limits<float>::infinity());
-    error = std::max(error, rounded);
+    error = std::max(error, outward_distance(squared_distance, scale_squared));
     return true;
 }
 
 } // namespace
 
-std::vector<float> certify_primitive_placement(const PreparedShape& shape, const BodyInstall& install,
-                                               const JPH::Body& body) {
+InstallPlacement certify_install_placement(const PreparedShape& shape, const BodyInstall& install,
+                                           const JPH::Body& body, khaoz_vec3 origin) {
     const auto& geometry = *shape.geometry;
-    if (std::ranges::none_of(geometry.records, is_primitive))
-        return {};
+    const auto body_center = body.GetCenterOfMassPosition();
+    InstallPlacement placement{install.pose, origin, from_vec(body_center), {}};
+    const bool stationary = install.mobility == KHAOZ_MOBILITY_STATIC;
+    if (!stationary && std::ranges::none_of(geometry.records, is_primitive))
+        return placement;
     const auto source_rotation = to_quat(install.pose.orientation);
     const auto body_position = to_vec(install.pose.position);
     const auto body_rotation = body.GetRotation();
-    const auto body_center = body.GetCenterOfMassPosition();
     const auto collision_body = JPH::Mat44::sRotationTranslation(body_rotation, body_center);
     std::optional<ExactRotation> authored_body;
-    std::vector<float> errors(geometry.records.size());
+    placement.errors.resize(geometry.records.size());
     for (const auto& row : geometry.records) {
-        if (!is_primitive(row))
+        const bool primitive = is_primitive(row);
+        if (!primitive && !stationary)
             continue;
         const auto& leaf = geometry.leaves[row.leaf_id];
         const auto& source = geometry.source.leaves[row.leaf_id];
-        auto& error = errors[row.leaf_id];
+        auto& error = placement.errors[row.leaf_id];
         error = row.max_vertex_error;
+        const auto local_center = primitive ? JPH::Vec3::sZero() : leaf.solver->GetCenterOfMass();
         if (source_rotation == JPH::Quat::sIdentity() && body_rotation == source_rotation &&
             to_quat(source.pose.orientation) == source_rotation && leaf.rotation == source_rotation &&
             body_center == body_position && leaf.position_com == JPH::Vec3::sZero() &&
-            to_vec(source.pose.position) == JPH::Vec3::sZero() && source.parameters.y == row.parameters.y &&
-            row.kind != KHAOZ_SHAPE_CYLINDER)
+            local_center == JPH::Vec3::sZero() && to_vec(source.pose.position) == JPH::Vec3::sZero() &&
+            source.parameters.y == row.parameters.y && row.kind != KHAOZ_SHAPE_CYLINDER)
             continue;
 
         if (!authored_body)
             authored_body.emplace(source_rotation);
-        const PrimitiveReference reference(*authored_body, body_position, source, row);
+        const AuthoredLeafReference reference(*authored_body, body_position, source, row, local_center);
         const auto center = body_center + body_rotation * leaf.position_com;
         const std::array transforms{JPH::Mat44::sRotationTranslation(body_rotation * leaf.rotation, center),
                                     collision_body *
                                         JPH::Mat44::sRotationTranslation(leaf.rotation, leaf.position_com)};
-        const auto upper = leaf.solver->GetLocalBounds().mMax;
+        const auto bounds = leaf.solver->GetLocalBounds();
+        const auto upper = JPH::Vec3::sMax(bounds.mMax.Abs(), bounds.mMin.Abs());
         std::array extents{Dyadic(upper.GetX()), Dyadic(upper.GetY()), Dyadic(upper.GetZ())};
         if (row.kind == KHAOZ_SHAPE_CAPSULE)
             extents[1] = Dyadic(row.parameters.x) + Dyadic(row.parameters.y) * Dyadic(0.5f);
+        float extra = 0;
         for (const auto& transform : transforms) {
-            if (!finite(from_vec(transform.GetTranslation())) ||
-                !keep_primitive_error(reference.squared_displacement(transform, extents), reference.scale, error))
+            if (!finite(from_vec(transform.GetTranslation())))
                 throw BodyInstallRefusal{BodyInstallRefusal::Detail{
                     .status = KHAOZ_ERROR_UNSUPPORTED, .reason = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED}};
+            const auto squared = reference.squared_displacement(transform, extents);
+            if (!primitive) {
+                extra = std::max(extra, outward_distance(squared, reference.scale * reference.scale));
+            } else if (!keep_primitive_error(squared, reference.scale, error)) {
+                throw BodyInstallRefusal{BodyInstallRefusal::Detail{
+                    .status = KHAOZ_ERROR_UNSUPPORTED, .reason = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED}};
+            }
+        }
+        if (extra > 0) {
+            const double total = double(error) + extra;
+            error = total > std::numeric_limits<float>::max() ? std::numeric_limits<float>::infinity() : float(total);
+            if (std::isfinite(error) && double(error) <= total)
+                error = std::nextafter(error, std::numeric_limits<float>::infinity());
         }
     }
-    return errors;
+    return placement;
 }
 
 bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const khaoz_pose& represented,
@@ -432,13 +458,19 @@ bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> po
 }
 
 PlacedGeometry BodyEntry::place(const JPH::Body& body, khaoz_token token) const {
-    return {shape.geometry,     body.GetCenterOfMassPosition(),
-            body.GetRotation(), logical_id,
-            shape_token(token), mobility(body),
-            layer_mask,         body.GetShape()->GetCenterOfMass()};
+    return {shape.geometry,
+            body.GetCenterOfMassPosition(),
+            body.GetRotation(),
+            logical_id,
+            shape_token(token),
+            mobility(body),
+            layer_mask,
+            body.GetShape()->GetCenterOfMass(),
+            body.IsStatic() ? installation : nullptr};
 }
 
-bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>* records, const PlacedGeometry& placed, uint64_t generation) {
+bool capture_leaf_bounds(std::vector<khaoz_leaf_evidence>* records, const PlacedGeometry& placed, uint64_t generation,
+                         khaoz_vec3 origin) {
     const auto& leaves = placed.geometry->leaves;
     if (records && records->size() > UINT32_MAX - leaves.size())
         return false;
@@ -466,18 +498,36 @@ bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>* records, const PlacedGe
         if (!finite(minimum) || !finite(maximum) || !finite(from_vec(center)) || !rotation.IsNormalized())
             return false;
         if (records)
-            records->push_back({placed.logical_id,
-                                placed.shape,
-                                generation,
-                                id,
-                                placed.mobility,
-                                {from_vec(center), from_quat(rotation)},
-                                minimum,
-                                maximum,
-                                placed.layer_mask});
+            records->push_back({{placed.logical_id,
+                                 placed.shape,
+                                 generation,
+                                 id,
+                                 placed.mobility,
+                                 {from_vec(center), from_quat(rotation)},
+                                 minimum,
+                                 maximum,
+                                 placed.layer_mask},
+                                static_authored_drift(placed, id, center, origin),
+                                0});
         ++id;
     }
     return true;
+}
+
+khaoz_status copy_leaf_bounds(std::span<const khaoz_leaf_evidence> records, void* dst, uint32_t cap,
+                              khaoz_counts& counts) {
+    counts.required = uint32_t(records.size());
+    if (cap < counts.required)
+        return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
+    if (!records.empty() && !dst)
+        return KHAOZ_ERROR_INVALID_ARGUMENT;
+    auto* output = static_cast<std::byte*>(dst);
+    for (const auto& record : records) {
+        std::memcpy(output, &record.bounds, sizeof(record.bounds));
+        output += sizeof(record.bounds);
+    }
+    counts.written = counts.required;
+    return KHAOZ_OK;
 }
 
 khaoz_status World::shape_geometry(khaoz_token shape, GeometryRecordKind kind, void* dst, uint32_t cap,
@@ -498,11 +548,11 @@ khaoz_status World::shape_geometry(khaoz_token shape, GeometryRecordKind kind, v
             return status;
         auto* output = static_cast<char*>(dst);
         for (const auto& row : geometry.records) {
-            if (entry->primitive_placement_errors.empty() || !is_primitive(row))
+            if (entry->installation->errors.empty() || !is_primitive(row))
                 continue;
             std::memcpy(output + row.leaf_id * sizeof(khaoz_geometry_leaf) +
                             offsetof(khaoz_geometry_leaf, max_vertex_error),
-                        &entry->primitive_placement_errors[row.leaf_id], sizeof(float));
+                        &entry->installation->errors[row.leaf_id], sizeof(float));
         }
         return KHAOZ_OK;
     }

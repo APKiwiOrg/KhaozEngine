@@ -24,13 +24,13 @@ public sealed class JoltPublicationTests
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default,
             (bool shape, uint kind, void* payload, int status, ref khaoz_counts counts) =>
             {
-                if (refuseLiveCopy && !shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS)
+                if (refuseLiveCopy && !shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE)
                     return (int)khaoz_status_code.KHAOZ_ERROR_INTERNAL;
                 if (!inject) return status;
                 if (fault == "manifest") return LoseRecord(fault, shape, kind, payload, status, ref counts);
-                if (!shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS && payload is not null && status == 0)
+                if (!shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_REBASE_LEAF_EVIDENCE && payload is not null && status == 0)
                 {
-                    ref var row = ref *(khaoz_leaf_bounds*)payload;
+                    ref var row = ref ((khaoz_leaf_evidence*)payload)->bounds;
                     row.minimum.x = row.pose.position.x;
                 }
                 return status;
@@ -101,7 +101,7 @@ public sealed class JoltPublicationTests
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default,
             (bool shape, uint kind, void* payload, int status, ref khaoz_counts counts) =>
             {
-                if (reject && !shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_BOUNDS &&
+                if (reject && !shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_EVIDENCE &&
                     payload is not null && status == 0)
                     counts.written--;
                 return status;

@@ -6,6 +6,7 @@ set(shapes_fp_boundaries
 target_sources(khaoz_native_physics_objects PRIVATE
     "${PROJECT_SOURCE_DIR}/src/abi/shapes_abi.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/represented_geometry.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/static_placement_drift.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/box_face_bounds.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/box_face_query.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/authored_hull.cpp"

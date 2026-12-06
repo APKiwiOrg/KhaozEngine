@@ -58,10 +58,11 @@ public sealed class JoltAdapterSeamTests
             if (!inject || payload == null || status != 0) return status;
             if (shape && kind == (uint)khaoz_geometry_kind.KHAOZ_GEOMETRY_TRIANGLE && fault == "triangle identity")
                 ((khaoz_geometry_triangle*)payload)->feature_id++;
-            if (shape || kind != (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS) return status;
-            var rows = new Span<khaoz_leaf_bounds>(payload, checked((int)counts.written));
-            foreach (ref var row in rows)
+            if (shape || kind != (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE) return status;
+            var rows = new Span<khaoz_leaf_evidence>(payload, checked((int)counts.written));
+            foreach (ref var evidence in rows)
             {
+                ref var row = ref evidence.bounds;
                 if (row.logical_id != (ulong)target.Value || row.leaf_id != 0) continue;
                 if (fault == "registration") row.shape = 0;
                 if (fault == "generation") row.generation--;

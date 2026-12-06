@@ -181,7 +181,7 @@ public sealed partial class JoltPhysicsWorld
         if (reader.BaseStream.Position != reader.BaseStream.Length)
             throw Corrupt();
         RestoreAuthoredSources();
-        if (!_proofEvidence.TryStageRows(CopyLiveLeafBounds(), _geometryGeneration, out var staged))
+        if (!_proofEvidence.TryStageRows(CopyLiveLeafEvidence(), _geometryGeneration, out var staged))
             throw new PhysicsEvidencePublicationException(tick, _geometryGeneration);
         var bodies = CopyTick(tick, khaoz_record_kind.KHAOZ_RECORD_BODY, ref _completedReadback.Bodies);
         var contacts = CopyTick(tick, khaoz_record_kind.KHAOZ_RECORD_CONTACT, ref _completedReadback.Contacts);

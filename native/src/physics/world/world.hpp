@@ -92,8 +92,7 @@ struct BodyEntry {
     float sleep_threshold = -1;
     float mass = 0;
     uint64_t insertion_order = 0;
-    khaoz_pose install_pose{};
-    std::vector<float> primitive_placement_errors{};
+    std::shared_ptr<const InstallPlacement> installation;
 
     PlacedGeometry place(const JPH::Body& body, khaoz_token token) const;
 };
@@ -106,6 +105,9 @@ enum class RecordKind : uint8_t {
     contact = KHAOZ_RECORD_CONTACT,
     leaf_bounds = KHAOZ_RECORD_LEAF_BOUNDS,
     live_leaf_bounds = KHAOZ_RECORD_LIVE_LEAF_BOUNDS,
+    leaf_evidence = KHAOZ_RECORD_LEAF_EVIDENCE,
+    live_leaf_evidence = KHAOZ_RECORD_LIVE_LEAF_EVIDENCE,
+    rebase_leaf_evidence = KHAOZ_RECORD_REBASE_LEAF_EVIDENCE,
 };
 
 enum class CheckpointShapeRecord : uint8_t {
@@ -181,10 +183,11 @@ class World {
     void remove_body_constraints(khaoz_token body);
     bool capture_bodies();
     bool capture_solve_order();
-    bool capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation,
+    bool capture_leaves(std::vector<khaoz_leaf_evidence>& records, uint64_t generation,
                         std::vector<PlacedGeometry>* placements = nullptr) const;
-    khaoz_status stage_rebased_bodies(JPH::Vec3Arg delta, JPH::BodyIDVector* ids,
-                                      std::vector<khaoz_leaf_bounds>* leaves) const;
+    khaoz_status stage_rebased_bodies(khaoz_vec3 origin, JPH::Vec3Arg delta, JPH::BodyIDVector* ids,
+                                      std::vector<khaoz_leaf_evidence>* leaves) const;
+    khaoz_status preview_rebase_rows(khaoz_vec3 origin, std::vector<khaoz_leaf_evidence>& leaves) const;
     const BodyEntry* find_body(uint64_t logical_id) const noexcept;
     khaoz_token install_body(const PreparedShape& shape, const BodyInstall& install, const khaoz_rigid_motion* motion);
 
@@ -196,7 +199,7 @@ class World {
         size_t solve_order_count = 0;
 
         auto solved_contacts() const noexcept { return std::span(solve_order).first(solve_order_count); }
-        std::vector<khaoz_leaf_bounds> leaves;
+        std::vector<khaoz_leaf_evidence> leaves;
         std::vector<PlacedGeometry> leaf_placements;
     };
 

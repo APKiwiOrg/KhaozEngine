@@ -500,7 +500,7 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
 
     auto& solver = physics_.GetBodyInterface();
     auto staged = stage_body(solver, shape, install, initial);
-    auto placement_errors = certify_primitive_placement(shape, install, *staged);
+    auto placement = std::make_shared<InstallPlacement>(certify_install_placement(shape, install, *staged, origin_));
     bodies_.reserve_new_slots(slots.new_slots());
     logical_ids_.reserve(logical_ids_.size() + 1);
     const bool partitioned = !shape.geometry->partitions.empty();
@@ -519,7 +519,7 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
         body_order_.added(id);
         const auto token = bodies_.insert({id, install.logical_id, shape, install.layer_mask,
                                            initial ? initial->sleep_threshold : -1.0f, install.mass, next_body_order_++,
-                                           install.pose, std::move(placement_errors)});
+                                           std::move(placement)});
         if (token != reserved)
             throw BodyInstallRefusal{KHAOZ_ERROR_INTERNAL};
         solver.AddBody(id, initial ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);

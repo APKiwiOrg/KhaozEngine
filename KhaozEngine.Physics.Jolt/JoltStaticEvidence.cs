@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Physics.Geometry;
-using FloatUlp = KhaozEngine.Physics.FloatSteps.FloatUlp;
 
 namespace KhaozEngine.Physics.Jolt;
 
@@ -30,8 +29,7 @@ internal sealed class JoltStaticEvidence
     {
         int remaining = MaximumWork, indexRemaining = MaximumIndexedTriangles;
         Span<int> candidates = Buffer(ref _leafCandidates, Math.Min(input.Leaves.Length, remaining));
-        var broadBounds = Expand(bounds, PhysicsCandidateIndex.MaximumError);
-        var status = input.CollectStaticEvidence(broadBounds, candidates, ref remaining, out int count);
+        var status = input.CollectStaticEvidence(bounds, candidates, ref remaining, out int count);
         if (status != PhysicsEvidenceStatus.Complete) return status;
         foreach (int candidate in candidates[..count])
         {
@@ -109,7 +107,7 @@ internal sealed class JoltStaticEvidence
         {
             // Charge the same index size on cold and warm captures so cache residency never changes admission.
             if (!Spend(ref indexRemaining, triangles)) return PhysicsEvidenceStatus.Unresolved;
-            var aperture = Expand(bounds, leaf.AuthoredDriftMetres);
+            var aperture = bounds.ExpandOutward(leaf.AuthoredDriftMetres);
             var placement = map;
             if (leaf.Basis is null && leaf.ExactMap is null &&
                 RepresentedMeshBoundsIndex.TryTranslateBoundsToLocal(aperture.Lower, aperture.Upper,
@@ -179,24 +177,4 @@ internal sealed class JoltStaticEvidence
 
     private static (double A, double B) Nearest(double minA, double maxA, double minB, double maxB) =>
         maxA < minB ? (maxA, minB) : maxB < minA ? (minA, maxB) : default;
-
-    private static PhysicsAabb Expand(in PhysicsAabb bounds, float drift) => new(
-        new(RoundDown((double)bounds.Lower.X - drift), RoundDown((double)bounds.Lower.Y - drift),
-            RoundDown((double)bounds.Lower.Z - drift)),
-        new(RoundUp((double)bounds.Upper.X + drift), RoundUp((double)bounds.Upper.Y + drift),
-            RoundUp((double)bounds.Upper.Z + drift)));
-
-    private static float RoundDown(double value)
-    {
-        if (value <= -float.MaxValue) return -float.MaxValue;
-        float rounded = (float)value;
-        return rounded > value ? FloatUlp.Down(rounded) : rounded;
-    }
-
-    private static float RoundUp(double value)
-    {
-        if (value >= float.MaxValue) return float.MaxValue;
-        float rounded = (float)value;
-        return rounded < value ? FloatUlp.Up(rounded) : rounded;
-    }
 }

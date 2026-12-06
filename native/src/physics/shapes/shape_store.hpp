@@ -82,6 +82,13 @@ struct PreparedShape {
     std::shared_ptr<const RepresentedGeometry> geometry;
 };
 
+struct InstallPlacement {
+    khaoz_pose pose;
+    khaoz_vec3 origin;
+    khaoz_vec3 center;
+    std::vector<float> errors;
+};
+
 struct PlacedGeometry {
     std::shared_ptr<const RepresentedGeometry> geometry;
     JPH::RVec3 center;
@@ -91,6 +98,7 @@ struct PlacedGeometry {
     uint32_t mobility;
     uint32_t layer_mask;
     JPH::Vec3 shape_center_of_mass;
+    std::shared_ptr<const InstallPlacement> installation{};
 };
 
 using BodyInstall = khaoz_body_install;
@@ -129,7 +137,11 @@ enum class BodyPoseSource : uint8_t { authored, checkpoint };
 
 UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape, const BodyInstall& install,
                           const khaoz_rigid_motion* motion = nullptr, BodyPoseSource source = BodyPoseSource::authored);
-bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>* records, const PlacedGeometry& placed, uint64_t generation);
+bool capture_leaf_bounds(std::vector<khaoz_leaf_evidence>* records, const PlacedGeometry& placed, uint64_t generation,
+                         khaoz_vec3 origin = {});
+float static_authored_drift(const PlacedGeometry& placed, uint32_t leaf, JPH::Vec3Arg center, khaoz_vec3 origin);
+khaoz_status copy_leaf_bounds(std::span<const khaoz_leaf_evidence> records, void* dst, uint32_t cap,
+                              khaoz_counts& counts);
 
 struct PartitionedHullCook {
     JPH::RefConst<JPH::Shape> shape;
@@ -140,8 +152,8 @@ struct PartitionedHullCook {
 
 PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, RepresentedGeometry& geometry);
 bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const khaoz_pose& represented, float& error);
-std::vector<float> certify_primitive_placement(const PreparedShape& shape, const BodyInstall& install,
-                                               const JPH::Body& body);
+InstallPlacement certify_install_placement(const PreparedShape& shape, const BodyInstall& install,
+                                           const JPH::Body& body, khaoz_vec3 origin);
 bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> points, RepresentedGeometry& geometry,
                 float& error);
 bool audit_mesh(const JPH::MeshShape& mesh, std::span<const khaoz_vec3> points, std::span<const uint32_t> indices,

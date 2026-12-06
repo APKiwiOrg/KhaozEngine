@@ -9,7 +9,7 @@ public sealed partial class JoltPhysicsWorld
 {
     private sealed partial class JoltEvidencePublisher
     {
-        private bool TryStageReusedRows(ReadOnlySpan<khaoz_leaf_bounds> rows, ReadOnlySpan<ExpectedLeaf> inventory,
+        private bool TryStageReusedRows(ReadOnlySpan<khaoz_leaf_evidence> rows, ReadOnlySpan<ExpectedLeaf> inventory,
             ReadOnlySpan<int> order, long generation, ref JoltRebaseProfile profile,
             [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot, out JoltRebaseWork work)
         {
@@ -47,7 +47,7 @@ public sealed partial class JoltPhysicsWorld
                 return _pending.AsSpan(0, count);
             }
 
-            internal bool TryReuse(ReadOnlySpan<khaoz_leaf_bounds> rows, long generation,
+            internal bool TryReuse(ReadOnlySpan<khaoz_leaf_evidence> rows, long generation,
                 out ReadOnlySpan<ExpectedLeaf> inventory, out ReadOnlySpan<int> order)
             {
                 inventory = default;
@@ -58,7 +58,7 @@ public sealed partial class JoltPhysicsWorld
                 mapping.Fill(-1);
                 for (int i = 0; i < rows.Length; i++)
                 {
-                    ref readonly var row = ref rows[i];
+                    ref readonly var row = ref rows[i].bounds;
                     int ordinal = At(published, row, i);
                     if (ordinal < 0 || mapping[ordinal] >= 0) return false;
                     ref readonly var expected = ref published[ordinal];

@@ -260,12 +260,15 @@ InstallPlacement certify_install_placement(const PreparedShape& shape, const Bod
                                            const JPH::Body& body, khaoz_vec3 origin) {
     const auto& geometry = *shape.geometry;
     const auto body_center = body.GetCenterOfMassPosition();
-    InstallPlacement placement{install.pose, origin, from_vec(body_center), {}};
+    InstallPlacement placement{install.pose, origin, from_vec(body_center), {}, {}};
+    const auto body_position = to_vec(install.pose.position);
+    const auto frame = to_vec(origin);
+    for (uint32_t axis = 0; axis < 3; ++axis)
+        placement.authored_absolute_position[axis] = AbsoluteCoordinate::sum(body_position[axis], frame[axis]);
     const bool stationary = install.mobility == KHAOZ_MOBILITY_STATIC;
     if (!stationary && std::ranges::none_of(geometry.records, is_primitive))
         return placement;
     const auto source_rotation = to_quat(install.pose.orientation);
-    const auto body_position = to_vec(install.pose.position);
     const auto body_rotation = body.GetRotation();
     const auto collision_body = JPH::Mat44::sRotationTranslation(body_rotation, body_center);
     std::optional<ExactRotation> authored_body;
@@ -466,7 +469,8 @@ PlacedGeometry BodyEntry::place(const JPH::Body& body, khaoz_token token) const 
             mobility(body),
             layer_mask,
             body.GetShape()->GetCenterOfMass(),
-            body.IsStatic() ? installation : nullptr};
+            body.IsStatic() ? installation : nullptr,
+            from_vec(body.GetCenterOfMassPosition())};
 }
 
 bool capture_leaf_bounds(std::vector<khaoz_leaf_evidence>* records, const PlacedGeometry& placed, uint64_t generation,

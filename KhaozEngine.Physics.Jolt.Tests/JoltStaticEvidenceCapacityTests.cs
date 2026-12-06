@@ -31,14 +31,31 @@ public sealed class JoltStaticEvidenceCapacityTests
         Assert.Equal(1, Assert.Single(candidates[..count]));
         Assert.Equal(PhysicsEvidenceStatus.Complete, input.Collect(bounds, candidates, out count));
         Assert.Equal(0, count);
+    }
 
-        static AdmittedColliderLeaf Leaf(int id, float x, float drift)
-        {
-            var center = new Vector3(x, 0, 0);
-            var box = new BoxShape(Vector3.One);
-            return new(new(id, 0, 1, Pose.At(center), box, default, center - Vector3.One, center + Vector3.One, 0, true)
-                { AuthoredDriftMetres = drift }, box);
-        }
+    [NativeFact]
+    public void ExcludingARemoteUnboundedLeafPreservesBranchPruning()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var snapshot = PhysicsEvidenceSnapshot.CreateStaging(world);
+        var leaves = snapshot.Stage(1, 4);
+        for (int i = 0; i < leaves.Length; i++)
+            leaves[i] = Leaf(i, 16 * i, i == 3 ? float.PositiveInfinity : 0);
+        snapshot.Index.Prepare();
+        var input = new PhysicsProofInput(snapshot, new(1, QueryFilter.StaticsOnly, new[] { 3 }, SourceWorld: world));
+        Span<int> selected = stackalloc int[1];
+        int work = 5;
+        Assert.Equal(PhysicsEvidenceStatus.Complete, input.CollectStaticEvidence(new(new(-2), new(2)), selected, ref work, out int count));
+        Assert.Equal(1, count);
+        Assert.Equal(0, selected[0]);
+    }
+
+    private static AdmittedColliderLeaf Leaf(int id, float x, float drift)
+    {
+        var center = new Vector3(x, 0, 0);
+        var box = new BoxShape(Vector3.One);
+        return new(new(id, 0, 1, Pose.At(center), box, default, center - Vector3.One, center + Vector3.One, 0, true)
+            { AuthoredDriftMetres = drift }, box);
     }
 
     [NativeFact]

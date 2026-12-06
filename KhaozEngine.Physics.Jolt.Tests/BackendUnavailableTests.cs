@@ -16,14 +16,23 @@ public sealed class BackendUnavailableTests
     [NativeTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public unsafe void WorldCreationRequiresEvidenceRecordSupport(bool supported)
+    public void WorldCreationRequiresEvidenceRecordSupport(bool supported) =>
+        CheckEvidenceSupport(supported ? null : khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE);
+
+    [NativeTheory]
+    [InlineData((int)khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_EVIDENCE)]
+    [InlineData((int)khaoz_leaf_record_kind.KHAOZ_RECORD_REBASE_LEAF_EVIDENCE)]
+    public void WorldCreationRequiresTickAndPreviewEvidence(int missing) =>
+        CheckEvidenceSupport((khaoz_leaf_record_kind)missing);
+
+    private static unsafe void CheckEvidenceSupport(khaoz_leaf_record_kind? missing)
     {
         JoltPhysicsWorld Create() => JoltPhysicsWorld.Create(JoltWorldOptions.Default,
             (bool shape, uint kind, void* destination, int status, ref khaoz_counts counts) =>
-                !supported && !shape && kind == (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE
+                !shape && kind == (uint?)missing
                     ? (int)khaoz_status_code.KHAOZ_ERROR_UNSUPPORTED : status);
 
-        if (!supported)
+        if (missing.HasValue)
         {
             var refusal = Assert.Throws<PhysicsBackendUnavailableException>(() =>
             {

@@ -164,9 +164,15 @@ class World {
                                   uint32_t unavailable_identity = 0);
     static void register_world(std::shared_ptr<World> world, khaoz_token& token);
     void save_topology(CheckpointWriter& out) const;
-    void restore_topology(CheckpointReader& in);
+    struct StaticCheckpointPose {
+        JPH::BodyID id;
+        khaoz_vec3 body_position;
+        khaoz_vec3 center;
+        JPH::Quat rotation;
+    };
+    void restore_topology(CheckpointReader& in, std::vector<StaticCheckpointPose>& statics);
     void save_bodies(CheckpointWriter& out) const;
-    void restore_bodies(CheckpointReader& in);
+    void restore_bodies(CheckpointReader& in, std::vector<StaticCheckpointPose>& statics);
     void save_constraints(CheckpointWriter& out) const;
     void restore_constraints(CheckpointReader& in);
     bool restored_spring_motors_match() const;
@@ -211,6 +217,8 @@ class World {
     HandleTable<BodyEntry, HandleKind::body> bodies_;
     HandleTable<std::shared_ptr<ConstraintEntry>, HandleKind::constraint> constraints_;
     khaoz_vec3 origin_{};
+    khaoz_vec3 tick_origin_{};
+    std::vector<khaoz_vec3> tick_rebases_;
     std::vector<std::pair<JPH::BodyID, JPH::Vec3>> incoming_bounces_;
     std::unordered_map<uint64_t, khaoz_token> logical_ids_;
     std::vector<PartitionedBody> partitioned_bodies_;

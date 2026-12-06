@@ -12,7 +12,7 @@ using IPhysicsWorld physics = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
 ```
 
 The factory requires the native library, the matching ABI, the physics exports and support for
-the leaf evidence records. It reports
+the completed tick, live and rebase preview leaf evidence records. It probes all three on the empty world and reports
 unavailable backends through `PhysicsBackendUnavailableException`. The world supports selected
 query views, authenticated read leases, floating-origin rebases and certified collision queries.
 The [consumer guide](../docs/USING-KHAOZENGINE.md#choose-a-physics-backend) lists the refusal reasons

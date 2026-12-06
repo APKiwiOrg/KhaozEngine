@@ -848,12 +848,14 @@ ideal box face planes for every authored quarter turn.
 
 The checkpoint area captures a world between steps for restore by the exact same native build and
 schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
-the completed tick and Jolt solver state. Schema 8 saves the authored installation pose, origin and
-audited bounds for live bodies and for statics held only by the completed tick. Restore stages the
-original pose with the saved shape and recomputes the installation bounds and static orientation.
-It also checks the saved installation centre of a detached static. Any mismatch refuses the checkpoint
-before world publication. The saved current solver pose and state restore independently,
-including after a rebase. The restored evidence derives the current bound from both placements.
+the completed tick and Jolt solver state. Schema 9 retains each authored installation position in local and
+exact absolute coordinates. Restore recovers the installation frame from these inputs, recooks each
+shape and stages its original pose. It checks the saved frame, represented centre and installation audit.
+After Jolt restores the solver state, each live static must match its recertified rotation and saved
+current pose and centre. A shared completed static must also match that final solver transform.
+For a removed static, the completed solver centre and the ordered rebase inputs since that tick
+reproduce the binary32 translations, including rounding at each shift. Restore checks the resulting
+frame, centre and body pose before publishing evidence. A new completed tick replaces the replay inputs.
 Restore accepts only trusted snapshots the engine emitted. Keep restore outside untrusted network,
 content and save ingestion. Build and schema checks establish compatibility, and the unkeyed checksum
 detects corruption. The host establishes checkpoint provenance separately.

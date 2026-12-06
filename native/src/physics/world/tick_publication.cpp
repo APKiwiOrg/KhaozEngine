@@ -206,6 +206,8 @@ khaoz_status World::publish(uint64_t pending, bool accept, uint64_t& completed) 
     writer_ = 0;
     if (accept) {
         std::swap(completed_, pending_);
+        tick_origin_ = origin_;
+        tick_rebases_.clear();
         completed = completed_.id;
         ++generation_;
     } else {

@@ -8,10 +8,10 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
 
 Custom GPU factories and decorators used by `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
 must implement or forward `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` for the bundled graphics
-programs. Scene construction makes zero GLSL compiles. It loads bundled shaders for lit models, splat and
+programs. Scene construction loads bundled shaders for lit models, splat and
 plain tile ground, shadow casters, the silhouette hull, target outline masks and composite, and `water.surface`.
 Relief and hex tile ground, clipmap, triangle-optics and bounded water, and caustics load on demand.
-See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-shader-bundles-gpushaderbundle-createshaders-24120).
+See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-shader-bundles).
 The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3D passes, including effects,
   overlays, ground decals and AO blob shadows.
 
@@ -1990,10 +1990,8 @@ The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3
     path when no action is live). Callable on a remote character's brain too (no ownership state) -
     `ReplicatedCharacterAnimators.BrainFor(id)` reaches it.
 
-Renderer deps (the GPU backends, the `Silk.NET.Shaderc` and `Silk.NET.SPIRV.Cross` shader toolchain,
-SharpGLTF) are confined to this package via
-`KhaozEngine.Gpu`. See
-`docs/USING-KHAOZENGINE.md`.
+Render3D references the GPU seam and uses SharpGLTF for glTF loading. The application selects a GPU
+backend. [Dependency seams](../docs/DEPENDENCY-SEAMS.md)
 
 ## Host coverage sidecars
 
@@ -2208,7 +2206,8 @@ Forward those descriptors with the captured palette and transforms. Altered or s
 [attachment coverage adapter](../KhaozEngine.Attachments.Render3D/README.md#table-coverage-preparation)
 provides complete equipment snapshots and the explicit uncovered-current-pose fallback contract.
 
-The internal `CoverageCarryBatch` records five compute dispatches with the precise position policy: current-pose skinning,
+The internal `CoverageCarryBatch` records five [compiled compute dispatches](../docs/SHADERS.md#coverage-carry)
+with the precise position policy: current-pose skinning,
 frozen refinement and scalar transport, face basis construction, ordered attribute gathering,
 then final publication with tight bounds. Uncovered records are complete before refinement reports a
 failure. Gathering writes private complete candidates and actor error flags. The final dispatch reads the
@@ -2245,7 +2244,8 @@ registration or logical history commit. Coverage polls completions at scene begi
 `Begin()` without a host submission retains the ordinary route.
 
 Every material slice of an admitted actor reads one final indexed surface in colour/depth, temporal motion,
-directional cascades, point shadows and full/visible outlines. `UseGpuSkinning` continues to select the
+directional cascades, point shadows and full/visible outlines through the
+[bundled pulled coverage programs](../docs/SHADERS.md#pulled-coverage). `UseGpuSkinning` continues to select the
 ordinary route, while admitted coverage uses the common surface on either setting. Per-draw model, tint,
 material, dissolve and complement stay with that actor and material slice. Ordinary GPU skinning and
 coverage use disjoint header windows within one recording, so a later actor cannot replace an earlier
@@ -2293,11 +2293,12 @@ reservations can be reused by compatible cold replacements without growing surfa
 Cold coverage preparation queues each complete compiler batch before an explicit CPU-only readiness join.
 The graphics owners are all constructed before their joins, including shadows and outlines. Only then are
 readiness and host publication advertised. New output variants follow the same transaction, after the
-scene has queued every renderer for that output rebuild. Deferred compiler refusals latch `UnsupportedAdapter` and preserve ordinary current skin. Failed or replaced owners
-are disposed before use or retired behind completion when an earlier frame may reference them. No native
-realization or GPU wait is added by the join, and ready warm frames do not join again.
-When legacy preparation or later settings defer target changes until rendering, a sizing-time refusal
-cancels coverage before caster collection and skinned classification. Ordinary current skin still draws.
+scene has queued every renderer for that output rebuild. For carry, the batch also realizes each
+compute shader before committing its candidate. Failed or replaced owners are disposed before use
+or retired behind completion when an earlier frame may reference them. Ready warm frames reuse their programs.
+Graphics and carry use the same [coverage refusal policy](../docs/EQUIPMENT-COVERAGE.md#runtime-carry-refusal-and-history).
+Capability and native pipeline refusals take the ordinary-skin route. Bundled source and layout
+failures propagate with their diagnostics, including when deferred target sizing joins a variant.
 
 Missing compute, completion fences or precise pipeline support returns `UnsupportedAdapter`. Exhausted
 reservations or output slots return `CapacityExceeded` with counts and limits. Both select ordinary current

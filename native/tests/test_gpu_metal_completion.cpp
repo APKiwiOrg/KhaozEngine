@@ -1,7 +1,11 @@
 #include "gpu/metal/api.hpp"
+#include "gpu_metal_checkpoint_gate.hpp"
+#include "gpu_metal_event_gate.hpp"
+#include "gpu_registry_test_access.hpp"
 #include "gpu_test_device.hpp"
 
 #include <array>
+#include <bit>
 #include <chrono>
 #include <future>
 
@@ -10,45 +14,11 @@ using namespace khaoz::gpu::test;
 using namespace khaoz::metal;
 
 namespace khaoz::metal {
-
-constexpr auto schedule_guard = std::chrono::seconds(5);
-
-class completion_checkpoint_test_gate {
-  public:
-    explicit completion_checkpoint_test_gate(test_checkpoint& checkpoint) : checkpoint_(checkpoint) {
-        checkpoint_.observer_.store(&observation_);
+struct timestamp_pool_test_access {
+    static uint64_t exchange_first_counter(timestamp_pool& pool, uint64_t value) noexcept {
+        return std::exchange(*static_cast<uint64_t*>(pool.result_->contents()), value);
     }
-
-    ~completion_checkpoint_test_gate() {
-        checkpoint_.observer_.store(nullptr);
-        dispatch_release(observation_.entered);
-        dispatch_release(observation_.resume);
-    }
-
-    completion_checkpoint_test_gate(const completion_checkpoint_test_gate&) = delete;
-    completion_checkpoint_test_gate& operator=(const completion_checkpoint_test_gate&) = delete;
-
-    bool entered() const {
-        const auto timeout = std::chrono::duration_cast<std::chrono::nanoseconds>(schedule_guard).count();
-        return dispatch_semaphore_wait(observation_.entered, dispatch_time(DISPATCH_TIME_NOW, timeout)) == 0;
-    }
-
-    void release() const { dispatch_semaphore_signal(observation_.resume); }
-
-  private:
-    test_checkpoint& checkpoint_;
-    test_checkpoint::observation observation_{dispatch_semaphore_create(0), dispatch_semaphore_create(0)};
 };
-
-class completion_wait_test_access {
-  public:
-    static void observe(completion_signal& signal, dispatch_semaphore_t entered) {
-        signal.wait_observer_.store(entered);
-    }
-
-    static bool was_observed(const completion_signal& signal) { return signal.wait_observer_.load() == nullptr; }
-};
-
 } // namespace khaoz::metal
 
 namespace {
@@ -80,32 +50,197 @@ class metal_completion_fixture {
     void end() const { ok(khaoz_gpu_commands_end(owner, commands, nullptr)); }
     void submit() const { ok(khaoz_gpu_submit(owner, commands, &fence, 1, nullptr)); }
 
+    khaoz_gpu_handle timestamps() const {
+        const khaoz_gpu_timestamp_pool_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 2};
+        khaoz_gpu_handle pool{};
+        khaoz_gpu_refusal refusal{};
+        const auto status = khaoz_gpu_timestamp_pool_create(owner, &desc, &pool, &refusal);
+        if (status == KHAOZ_ERROR_UNSUPPORTED) {
+            CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_TIMESTAMP_UNAVAILABLE));
+            return 0;
+        }
+        ok(status);
+        return pool;
+    }
+
+    void arm_timestamp_tail(khaoz_gpu_handle pool) const {
+        khaoz_gpu_timestamp_command_desc marker{sizeof(marker), KHAOZ_GPU_DESCRIPTOR_VERSION, pool, 0, 0};
+        const auto mark = [&](khaoz_gpu_timestamp_operation operation, uint32_t value) {
+            marker.operation = abi_u32(operation);
+            marker.value = value;
+            ok(khaoz_gpu_commands_timestamps(owner, commands, &marker, nullptr));
+        };
+        mark(KHAOZ_GPU_TIMESTAMP_BEGIN, 2);
+        mark(KHAOZ_GPU_TIMESTAMP_WRITE, 0);
+        mark(KHAOZ_GPU_TIMESTAMP_ARM_FINAL, 1);
+    }
+
     khaoz_gpu_handle owner{};
     khaoz_gpu_handle commands{};
     khaoz_gpu_handle fence{};
 };
 
-struct shared_event_gate {
-    NS::SharedPtr<MTL::SharedEvent> event;
-
-    explicit shared_event_gate(MTL::Device& adapter) : event(NS::TransferPtr(adapter.newSharedEvent())) {
-        REQUIRE(event.get() != nullptr);
-    }
-
-    ~shared_event_gate() {
-        if (event)
-            event->setSignaledValue(1);
-    }
-
-    void release() {
-        event->setSignaledValue(1);
-        event.reset();
-    }
-};
-
 } // namespace
 
 TEST_SUITE("GpuMetal") {
+    TEST_CASE("MetalTimestampLossDuringClockSamplingSkipsTheCounterRead") {
+        metal_completion_fixture device;
+        const auto pool = device.timestamps();
+        if (pool == 0)
+            return;
+        device.begin();
+        device.arm_timestamp_tail(pool);
+        device.end();
+        device.submit();
+        uint32_t idle{};
+        ok(khaoz_gpu_device_wait(device.owner, forever, &idle, nullptr));
+        REQUIRE(idle == 1);
+
+        const auto owner = device_for(device.owner);
+        const auto native_pool =
+            registry().get<khaoz::gpu::timestamp_pool>(device.owner, pool, KHAOZ_GPU_KIND_TIMESTAMP_POOL);
+        completion_checkpoint_test_gate clock(owner->timestamp_checkpoints().clock_sampled);
+        completion_checkpoint_test_gate buffer(owner->timestamp_checkpoints().counter_read);
+        std::array<uint64_t, 2> ticks{23, 29};
+        const khaoz_gpu_timestamp_resolve_desc resolve{sizeof(resolve), KHAOZ_GPU_DESCRIPTOR_VERSION, device.fence,
+                                                       ticks.data(), static_cast<uint32_t>(ticks.size())};
+        khaoz_gpu_timestamp_resolve_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0};
+        khaoz_gpu_refusal refusal{};
+        auto poll = std::async(std::launch::async, [&] {
+            return khaoz_gpu_timestamp_try_resolve(device.owner, pool, &resolve, &result, &refusal);
+        });
+        const bool sampling_observed = clock.entered();
+        owner->route().publish(4);
+        clock.release();
+        CHECK(poll.get() == KHAOZ_ERROR_FAULTED);
+        REQUIRE(sampling_observed);
+        CHECK_FALSE(buffer.try_entered());
+        CHECK(native_pool->snapshot().phase == timestamp_phase::pending);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
+        CHECK((ticks == std::array<uint64_t, 2>{23, 29}));
+    }
+
+    TEST_CASE("MetalTimestampTailUsesThePoolsPreparedStageDescriptor") {
+        metal_completion_fixture device;
+        const auto owner = device_for(device.owner);
+        if (!owner->adapter().supportsCounterSampling(MTL::CounterSamplingPointAtStageBoundary))
+            return;
+        const auto pool = device.timestamps();
+        if (pool == 0)
+            return;
+        device.begin();
+        device.arm_timestamp_tail(pool);
+        completion_checkpoint_test_gate descriptor(owner->timestamp_checkpoints().descriptor_requested);
+        device.end();
+        CHECK_FALSE(descriptor.try_entered());
+        device.submit();
+        uint32_t idle{};
+        ok(khaoz_gpu_device_wait(device.owner, forever, &idle, nullptr));
+        CHECK(idle == 1);
+    }
+
+    TEST_CASE("MetalTimestampTailResolvesAndRejectsCompletionLoss") {
+        metal_completion_fixture device;
+        const auto pool = device.timestamps();
+        if (pool == 0)
+            return;
+        device.begin();
+        device.arm_timestamp_tail(pool);
+        const auto unused = device.timestamps();
+        REQUIRE(unused != 0);
+        const khaoz_gpu_timestamp_command_desc arm{sizeof(arm), KHAOZ_GPU_DESCRIPTOR_VERSION, unused,
+                                                   abi_u32(KHAOZ_GPU_TIMESTAMP_ARM_FINAL), 1};
+        khaoz_gpu_refusal refusal{};
+        CHECK(khaoz_gpu_commands_timestamps(device.owner, device.commands, &arm, &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_TIMESTAMP_TAIL_ARMED));
+        device.end();
+        device.submit();
+        uint32_t idle{};
+        ok(khaoz_gpu_device_wait(device.owner, forever, &idle, nullptr));
+        REQUIRE(idle == 1);
+
+        std::array<uint64_t, 3> ticks{23, 23, 23};
+        const khaoz_gpu_timestamp_resolve_desc resolve{sizeof(resolve), KHAOZ_GPU_DESCRIPTOR_VERSION, device.fence,
+                                                       ticks.data(), static_cast<uint32_t>(ticks.size())};
+        khaoz_gpu_timestamp_resolve_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0};
+        ok(khaoz_gpu_timestamp_try_resolve(device.owner, pool, &resolve, &result, nullptr));
+        REQUIRE(result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_READY));
+        CHECK(ticks[0] == 0);
+        CHECK(ticks[1] >= ticks[0]);
+        CHECK(ticks[2] == 23);
+        CHECK(std::bit_cast<double>(result.period_bits) > 0);
+
+        device_for(device.owner)->route().publish(4);
+        ticks.fill(23);
+        khaoz_status status{};
+        const auto poll = [&] {
+            status = khaoz_gpu_timestamp_try_resolve(device.owner, pool, &resolve, &result, &refusal);
+        };
+        REQUIRE(registry_test_access::completes_with_gate_held(registry(), poll));
+        CHECK(status == KHAOZ_ERROR_FAULTED);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
+        CHECK((ticks == std::array<uint64_t, 3>{23, 23, 23}));
+    }
+
+    TEST_CASE("MetalTimestampInvalidSampleRemainsTerminal") {
+        metal_completion_fixture device;
+        const auto pool = device.timestamps();
+        if (pool == 0)
+            return;
+        device.begin();
+        device.arm_timestamp_tail(pool);
+        device.end();
+        device.submit();
+        uint32_t idle{};
+        ok(khaoz_gpu_device_wait(device.owner, forever, &idle, nullptr));
+        REQUIRE(idle == 1);
+
+        const auto native_pool =
+            registry().get<khaoz::gpu::timestamp_pool>(device.owner, pool, KHAOZ_GPU_KIND_TIMESTAMP_POOL);
+        auto& actual = static_cast<khaoz::metal::timestamp_pool&>(*native_pool);
+        const auto sample = timestamp_pool_test_access::exchange_first_counter(actual, MTL::CounterErrorValue);
+        std::array<uint64_t, 2> ticks{23, 29};
+        const khaoz_gpu_timestamp_resolve_desc resolve{sizeof(resolve), KHAOZ_GPU_DESCRIPTOR_VERSION, device.fence,
+                                                       ticks.data(), static_cast<uint32_t>(ticks.size())};
+        khaoz_gpu_timestamp_resolve_result result{sizeof(result), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, 0, 0};
+        ok(khaoz_gpu_timestamp_try_resolve(device.owner, pool, &resolve, &result, nullptr));
+        CHECK(result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_INVALID));
+        CHECK(result.period_bits == 0);
+        CHECK((ticks == std::array<uint64_t, 2>{23, 29}));
+
+        static_cast<void>(timestamp_pool_test_access::exchange_first_counter(actual, sample));
+        ok(khaoz_gpu_timestamp_try_resolve(device.owner, pool, &resolve, &result, nullptr));
+        CHECK(result.status == abi_u32(KHAOZ_GPU_TIMESTAMP_INVALID));
+        CHECK(result.period_bits == 0);
+        CHECK((ticks == std::array<uint64_t, 2>{23, 29}));
+    }
+
+    TEST_CASE("MetalTimestampSubmissionRetainsARevokedPoolThroughCompletion") {
+        const auto autorelease = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+        metal_completion_fixture device;
+        const auto pool = device.timestamps();
+        if (pool == 0)
+            return;
+        shared_event_gate gate(device_for(device.owner)->adapter());
+        device.begin();
+        list_for(device.owner, device.commands)->work->commands->encodeWait(gate.event.get(), 1);
+        device.arm_timestamp_tail(pool);
+        const std::weak_ptr lifetime =
+            registry().get<khaoz::gpu::timestamp_pool>(device.owner, pool, KHAOZ_GPU_KIND_TIMESTAMP_POOL);
+        ok(khaoz_gpu_resource_destroy(device.owner, pool, nullptr));
+        CHECK_FALSE(lifetime.expired());
+        device.end();
+        device.submit();
+        const bool retained = !lifetime.expired();
+        gate.release();
+        uint32_t idle{};
+        ok(khaoz_gpu_device_wait(device.owner, forever, &idle, nullptr));
+        CHECK(idle == 1);
+        CHECK(retained);
+        CHECK(lifetime.expired());
+    }
+
     TEST_CASE("MetalHeldCopyDoesNotBlockCompletionProbesOrFenceReset") {
         const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
         metal_completion_fixture device;

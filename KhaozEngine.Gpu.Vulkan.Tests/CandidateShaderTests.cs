@@ -38,34 +38,6 @@ public sealed partial class CandidateTests
         AssertValidated(device);
     }
 
-    [NativeTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void RefusedLegacyShaderRequestsRemainObservable(bool compute)
-    {
-        using var device = Open();
-        var options = new GpuShaderCompileOptions(true);
-        GpuShaderRequest request = ObserveShaderRequest(() =>
-        {
-            var error = Assert.Throws<VulkanFeatureException>(() =>
-            {
-                if (compute)
-                    device.Factory.CreateComputeShaderFromSpirv("compute source", options);
-                else
-                    device.Factory.CreateShadersFromSpirv("vertex source", "fragment source", options);
-            });
-            Assert.Equal(VulkanFeatureRefusal.CandidateFeatureUnavailable, error.Reason);
-            Assert.Equal(compute ? nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv)
-                : nameof(IGpuResourceFactory.CreateShadersFromSpirv), error.FeatureName);
-        });
-        Assert.Equal(GpuBackendKind.VulkanNative, request.Backend);
-        Assert.Equal(GpuShaderRequestRoute.LegacyGlsl, request.Route);
-        Assert.Equal(options, request.Options);
-        Assert.Equal(compute ? new[] { GpuShaderStages.Compute } : new[] { GpuShaderStages.Vertex, GpuShaderStages.Fragment },
-            request.Stages.Select(stage => stage.Stage));
-        AssertValidated(device);
-    }
-
     [NativeFact]
     public void InvalidCompiledComputeEntryRemainsObservable()
     {

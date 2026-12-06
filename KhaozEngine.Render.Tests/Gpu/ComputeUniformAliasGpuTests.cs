@@ -12,22 +12,6 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class ComputeUniformAliasGpuTests(ITestOutputHelper output)
 {
     const int Size = 16;
-    const string Vert = """
-        #version 450
-        layout(set = 0, binding = 0) uniform Params { vec4 Tint; };
-        layout(location = 0) out vec4 colour;
-        void main() {
-            vec2 p = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-            gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-            colour = Tint;
-        }
-        """;
-    const string Frag = """
-        #version 450
-        layout(location = 0) in vec4 colour;
-        layout(location = 0) out vec4 result;
-        void main() { result = colour; }
-        """;
 
     [GpuTheory]
     [InlineData(false)]
@@ -43,7 +27,8 @@ public sealed class ComputeUniformAliasGpuTests(ITestOutputHelper output)
         using var framebuffer = factory.CreateFramebuffer(null, target);
         using var layout = factory.CreateResourceLayout(new(new GpuResourceLayoutElement(
             "Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex)));
-        using var shaders = factory.CreateShadersFromSpirv(Vert, Frag);
+        var program = GpuShaderBundle.FromAssembly(typeof(ComputeUniformAliasGpuTests).Assembly).Get("landing12Compute.uniform-alias");
+        using var shaders = factory.CreateShaders(program);
         using var pipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
         {
             BlendFactor = Vector4.Zero,

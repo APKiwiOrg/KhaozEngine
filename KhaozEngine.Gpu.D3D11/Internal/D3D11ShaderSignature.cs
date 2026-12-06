@@ -33,7 +33,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     /// <summary>Rejects gaps in user vertex semantics that FXC and WARP can miscompile.</summary>
     internal static class D3D11ShaderSignature
     {
-        /// <summary>The semantic SPIRV-Cross emits for a user vertex input.</summary>
+        /// <summary>The semantic expected for a bundled vertex attribute.</summary>
         internal const string UserSemantic = "TEXCOORD";
 
         /// <summary>
@@ -52,13 +52,13 @@ namespace KhaozEngine.Gpu.D3D11.Internal
 
             throw new ShaderValidationException(ShaderValidationRefusal.D3D11UserSemanticHole,
                 $"{label}: the compiled vertex input signature is {problem}. FXC and WARP can miscompile gaps. "
-                + "Use live reads to keep intermediate inputs in the signature, as in ShaderSources.Shadow.cs "
+                + "Use live reads to keep intermediate inputs in the signature, as in Shaders/shadow/cascade.slang "
                 + "and Shaders/ground/splat.slang. Keep the engine vertex layout aligned with the mesh streams.")
             {
                 Label = label,
                 Semantic = UserSemantic,
                 FirstMissingIndex = FirstMissingIndex(signature),
-                RepairSourcePaths = Array.AsReadOnly(new[] { "ShaderSources.Shadow.cs", "Shaders/ground/splat.slang" }),
+                RepairSourcePaths = Array.AsReadOnly(new[] { "Shaders/shadow/cascade.slang", "Shaders/ground/splat.slang" }),
             };
         }
 

@@ -43,7 +43,7 @@ public sealed partial class RendererPerfConstructionTests
             if (capture.Failure is null)
             {
                 var device = RendererPerfDevice.Wrap(native, Recorder(), capture);
-                using var shader = device.Factory.CreateComputeShaderFromSpirv(ComputeSource);
+                using var shader = device.Factory.CreateComputeShader(ComputeProgram);
                 for (int n = 0; n < 256 && capture.Failure is null; n++) device.Factory.CreateComputePipeline(new(shader)).Dispose();
             }
             capture.EndOperation();

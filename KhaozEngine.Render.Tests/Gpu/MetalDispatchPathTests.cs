@@ -36,21 +36,11 @@ namespace KhaozEngine.Tests.Gpu
         readonly MetalRingHarness _harness = new();
         readonly List<MetalCommandList> _lists = new();
 
-        // THE KERNEL, whose workgroup size is read out of the SPIR-V module by the shipped path rather than
-        // declared alongside it, which is what makes the threadgroup-size row a statement about where the number
-        // CAME FROM. Built once for the assembly, because the cross-compile is the expensive part.
-        const string KernelGlsl = @"#version 450
-layout(local_size_x = 8, local_size_y = 4, local_size_z = 2) in;
-layout(set = 0, binding = 0) uniform Params { vec4 Tint; };
-layout(set = 0, binding = 1) buffer Out { vec4 Values[]; };
-void main() { Values[gl_GlobalInvocationID.x] = Tint; }
-";
+        static readonly GpuComputeProgram Kernel =
+            GpuShaderBundle.FromAssembly(typeof(MetalDispatchPathTests).Assembly).GetCompute("landing12Metal.dispatch");
 
-        static readonly (MetalMslProgram Program, uint X, uint Y, uint Z) Kernel =
-            MetalShaderBuild.Compute(KernelGlsl, null, "MetalDispatchPathKernel");
-
-        // The graphics table, for the two rows that need a draw to put a render encoder in the way.
-        static readonly MetalShaderIndexTable GraphicsTable = MetalBindProgram.Table();
+        static readonly MetalShaderIndexTable KernelTable = MetalBundledProgram.Msl(Kernel).Table;
+        static readonly MetalShaderIndexTable GraphicsTable = MetalBindProgram.BundledTable();
 
         /// <summary>
         /// A DISPATCH OPENS A COMPUTE ENCODER, AND OPENING IT IS WHAT ENDS THE RENDER PASS (M-A5). Nothing in the
@@ -155,13 +145,11 @@ void main() { Values[gl_GlobalInvocationID.x] = Tint; }
         /// </summary>
         [Theory]
         [InlineData(2u, 3u, 5u)]
-        [InlineData(uint.MaxValue, 0u, uint.MaxValue)]
         public void ADispatchCarriesTheKernelsOwnThreadgroupSize(uint x, uint y, uint z)
         {
             (MetalCommandList list, FakeMetalEncoderCalls calls, _, _) = NewList();
 
-            // The premise, read off the module rather than assumed: the GLSL declares 8 by 4 by 2.
-            Assert.Equal((8u, 4u, 2u), (Kernel.X, Kernel.Y, Kernel.Z));
+            Assert.Equal((8u, 4u, 2u), (Kernel.ThreadGroupSizeX, Kernel.ThreadGroupSizeY, Kernel.ThreadGroupSizeZ));
 
             list.Begin();
             list.SetComputePipeline(ComputePipeline());
@@ -170,6 +158,21 @@ void main() { Values[gl_GlobalInvocationID.x] = Tint; }
             Assert.Equal(new FakeMetalDispatchCall(x, y, z, 8, 4, 2), calls.Dispatches[0].Call);
 
             list.End();
+        }
+
+        [Theory]
+        [InlineData(uint.MaxValue, 0u, 1u)]
+        [InlineData(1u, uint.MaxValue, 0u)]
+        [InlineData(0u, 1u, uint.MaxValue)]
+        public void AZeroGroupAxisRecordsNoDispatch(uint x, uint y, uint z)
+        {
+            (MetalCommandList list, FakeMetalEncoderCalls calls, _, _) = NewList();
+            list.Begin();
+            list.SetComputePipeline(ComputePipeline());
+            list.Dispatch(x, y, z);
+            list.End();
+
+            Assert.Empty(calls.Dispatches);
         }
 
         /// <summary>
@@ -239,11 +242,11 @@ void main() { Values[gl_GlobalInvocationID.x] = Tint; }
             return (list, calls, render, compute);
         }
 
-        // The compute pipeline, over the real kernel table and the real workgroup size read out of its module.
         MetalComputePipeline ComputePipeline()
             => new(_harness.Liveness,
                 new MetalComputeShader(
-                    _harness.Liveness, default, Kernel.Program.Table, Kernel.X, Kernel.Y, Kernel.Z),
+                    _harness.Liveness, default, KernelTable,
+                    Kernel.ThreadGroupSizeX, Kernel.ThreadGroupSizeY, Kernel.ThreadGroupSizeZ),
                 [],
                 default);
 

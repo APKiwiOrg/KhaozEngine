@@ -156,23 +156,24 @@
   "shared_shader_helpers": [
     "KhaozEngine.Render3D.Rendering.CompiledModelOutputShaders.Select",
     "KhaozEngine.Render3D.Rendering.ModelVisibilityShaders.TrySelect",
-    "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShaders",
-    "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShadersFromSpirv"
+    "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShaders"
   ],
   "parity_families": [
-    {"family": "compute", "owner": "S3", "reason": ["CandidateFeatureUnavailable", "CompiledProgramsUnavailable", "PreciseMathUnavailable"], "operation": ["CreateComputeShader", "CreateComputeShaderFromSpirv", "CreateComputePipeline", "SetComputePipeline", "SetComputeResourceSet", "Dispatch"]},
+    {"family": "compute", "owner": "S3", "reason": ["CandidateFeatureUnavailable", "CompiledProgramsUnavailable"], "operation": ["CreateComputeShader", "CreateComputePipeline", "SetComputePipeline", "SetComputeResourceSet", "Dispatch"]},
     {"family": "compute", "owner": "S3", "reason": ["CandidateFeatureUnavailable"], "feature": ["StructuredBufferReadWrite", "StorageImage", "Compute", "TextureReadWrite"]},
     {"family": "textures-msaa", "owner": "S4", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateTexture", "CreateFramebuffer", "ResolveTexture", "ResolveTexturePreserving"]},
     {"family": "shadow-capability", "owner": "S4", "reason": ["CandidateFeatureUnavailable"], "feature": ["ShadowMaps", "SupportsShadowMaps"]},
     {"family": "frame-boundary", "owner": "S2 cut 3", "reason": ["CandidateFeatureUnavailable"], "operation": ["Present"]},
     {"family": "queries-diagnostics", "owner": "S6", "reason": ["TimestampUnsupported"]},
     {"family": "queries-diagnostics", "owner": "S6", "reason": ["CandidateFeatureUnavailable"], "feature": ["PipelineExecutables", "DeviceCounters", "PipelineDiagnostics", "Timestamps", "pipeline diagnostics"]},
-    {"family": "foliage", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Rendering.ModelRenderer.EnsureFoliage", "KhaozEngine.Render3D.Rendering.ModelRenderer.EnsurePreparedFoliagePipeline", "KhaozEngine.Render3D.Rendering.ModelRenderer.OpaqueFoliagePipeline", "KhaozEngine.Render3D.Rendering.Foliage"]},
     {
       "family": "foliage",
       "owner": "S7",
       "operation": ["CreateShaders", "vkCreateShaderModule"],
       "caller_prefix": [
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.EnsureFoliage",
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.EnsurePreparedFoliagePipeline",
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.OpaqueFoliagePipeline",
         "KhaozEngine.Render3D.Rendering.ModelRenderer.BuildFoliageColourPipeline",
         "KhaozEngine.Render3D.Rendering.ModelRenderer.<EnsureFoliagePipeline>",
         "KhaozEngine.Render3D.Rendering.ModelRenderer.<EnsurePreparedFoliagePipeline>",
@@ -182,9 +183,19 @@
         "KhaozEngine.Render3D.Rendering.PointShadowRenderer.CreateFoliagePreparation"
       ]
     },
-    {"family": "temporal", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Rendering.Temporal"]},
-    {"family": "coverage", "owner": "S7", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"], "caller_prefix": ["KhaozEngine.Render3D.Coverage", "KhaozEngine.Render3D.Rendering.ModelRenderer.CreateCoverage"]},
-    {"family": "legacy-shaders", "owner": "L12", "reason": ["CandidateFeatureUnavailable"], "operation": ["CreateShadersFromSpirv"]},
+    {"family": "temporal", "owner": "S7", "operation": ["CreateShaders", "vkCreateShaderModule"], "caller_prefix": ["KhaozEngine.Render3D.Rendering.Temporal"]},
+    {
+      "family": "coverage",
+      "owner": "S7",
+      "operation": ["CreateShaders", "vkCreateShaderModule"],
+      "caller_prefix": [
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.ReserveCoverage",
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.ReserveCoverageShadows",
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.BuildCoverageMotionPipelines",
+        "KhaozEngine.Render3D.Rendering.PointShadowRenderer.ReserveCoverage",
+        "KhaozEngine.Render3D.Rendering.TargetOutlineRenderer.ReserveCoverage"
+      ]
+    },
     {"family": "metal", "owner": "Task 6", "reason": ["CandidateFeatureUnavailable"], "feature": ["Metal", "MetalNative"]}
   ],
   "skips": [
@@ -389,6 +400,23 @@
     },
     {
       "assembly": "KhaozEngine.Render.Tests",
+      "reason": "Requires the explicitly selected Metal candidate.",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_fence_stays_pending_during_healthy_device_disposal",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateCannotCreateACocoaDevice",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DiagnosticSettingsFreezeTheRequestedEvidence",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedDeviceRevokesFactoryAdmission",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.EscapedBundleVariantKeepsItsConstructionIdentity",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ForeignDiagnosticSettingsUseTheBackendArgumentContract",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampCapabilityAgreesWithPoolAdmission",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
       "reason": "the VulkanNative device reports SupportedMsaaSampleCounts = One, without the 4 this test asks for, so AntiAliasing.ResolveFor would downgrade the request and the test would measure a different sample count",
       "provider": "candidate",
       "requires_missing_msaa": true,
@@ -404,6 +432,15 @@
         "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryOnAWallFlickersLessThanMsaa4xAtNative",
         "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.ASlowPanOverThinGeometryOnAWallFlickersLessThanMsaa4xAtQuality",
         "KhaozEngine.Tests.Gpu.TemporalStabilityGpuTests.TheMotionClarityTablePrintsEveryRun"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "Scene shader reuse checks require the control provider's shader cache evidence.",
+      "provider": "candidate",
+      "methods": [
+        "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_fresh_device_reuses_bundled_programs_with_its_own_pipelines",
+        "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_second_scene_on_the_same_device_reuses_compiled_shader_inputs"
       ]
     },
     {
@@ -631,14 +668,6 @@
     },
     {
       "assembly": "KhaozEngine.Render.Tests",
-      "reason": "Water compile phase proof requires Windows FXC.",
-      "methods": [
-        "KhaozEngine.Tests.Gpu.WaterOpticsCompilePhaseTests.BundledWaterPair_RecordsFxCompilation",
-        "KhaozEngine.Tests.Gpu.WaterOpticsCompilePhaseTests.LegacyGlslWaterPair_RecordsCompilerPhases"
-      ]
-    },
-    {
-      "assembly": "KhaozEngine.Render.Tests",
       "reason": "the visibility DXBC dump needs FXC, which runs on Windows only",
       "methods": [
         "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpVisibilityDisassembly"
@@ -792,7 +821,6 @@
     },
     {
       "assembly": "KhaozEngine.Showcase.Tests",
-      "provider": "candidate",
       "reason": "Requires a supported RID with no staged native library.",
       "methods": [
         "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.ExplicitJoltSelectionRefusesAMissingLibrary"

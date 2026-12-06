@@ -39,4 +39,10 @@ struct completion_test_checkpoints {
     test_checkpoint waiting_for_publication;
 };
 
+struct timestamp_test_checkpoints {
+    test_checkpoint descriptor_requested;
+    test_checkpoint clock_sampled;
+    test_checkpoint counter_read;
+};
+
 } // namespace khaoz::metal

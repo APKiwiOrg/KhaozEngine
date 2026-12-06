@@ -27,12 +27,6 @@ namespace KhaozEngine.Tests.Gpu
     /// the entire diagnostic. A descriptor missing an attribute the vertex function declares is the cheapest way
     /// to make it say so, and it proves the out-parameter shape carries a real message rather than a nil.</para>
     ///
-    /// <para><b>THE SHADERS ARE WRITTEN HERE RATHER THAN TAKEN FROM THE CATALOG</b>, because a pipeline needs a
-    /// vertex layout that MATCHES its vertex function and the shipped-program catalog carries GLSL without the
-    /// layouts its renderers pair with it. The resource layouts, by contrast, are built FROM the reflection the
-    /// shader set carries, which is how a test declares an array 2.2b's shape check will accept without
-    /// hand-copying it.</para>
-    ///
     /// <para>Dormant off macOS rather than skipped, which is phase 3's row-19 lesson: under
     /// <c>KE_GPU_TESTS=1</c> the Vulkan and Direct3D 11 legs run this assembly in strict mode where a skip is a
     /// failure.</para>
@@ -56,7 +50,8 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuDevice device = CreateHeadless();
             IGpuResourceFactory factory = device.Factory;
 
-            using IGpuShaderSet shaders = factory.CreateShadersFromSpirv(StreamVert, StreamFrag);
+            using IGpuShaderSet shaders = factory.CreateShaders(
+                GpuShaderBundle.FromAssembly(typeof(MetalPipelineGpuTests).Assembly).Get("landing12Metal.pipeline-stream"));
             var metal = (MetalShaderSet)shaders;
 
             List<IGpuResourceLayout> layouts = ReflectedLayouts(factory, metal);
@@ -100,7 +95,8 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuDevice device = CreateHeadless();
             IGpuResourceFactory factory = device.Factory;
 
-            using IGpuShaderSet shaders = factory.CreateShadersFromSpirv(FullscreenVert, FullscreenFrag);
+            using IGpuShaderSet shaders = factory.CreateShaders(
+                GpuShaderBundle.FromAssembly(typeof(MetalPipelineGpuTests).Assembly).Get("landing12Metal.pipeline-fullscreen"));
             var metal = (MetalShaderSet)shaders;
 
             // A SHADER THAT REFERENCES NOTHING REFLECTS ZERO SETS since the toolchain swap landed #599 (the
@@ -149,7 +145,8 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuDevice device = CreateHeadless();
             IGpuResourceFactory factory = device.Factory;
 
-            using IGpuShaderSet shaders = factory.CreateShadersFromSpirv(StreamVert, StreamFrag);
+            using IGpuShaderSet shaders = factory.CreateShaders(
+                GpuShaderBundle.FromAssembly(typeof(MetalPipelineGpuTests).Assembly).Get("landing12Metal.pipeline-stream"));
             var metal = (MetalShaderSet)shaders;
 
             List<IGpuResourceLayout> layouts = ReflectedLayouts(factory, metal);
@@ -193,7 +190,8 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuDevice device = CreateHeadless();
             IGpuResourceFactory factory = device.Factory;
 
-            using IGpuShaderSet shaders = factory.CreateShadersFromSpirv(FullscreenVert, FullscreenFrag);
+            using IGpuShaderSet shaders = factory.CreateShaders(
+                GpuShaderBundle.FromAssembly(typeof(MetalPipelineGpuTests).Assembly).Get("landing12Metal.pipeline-fullscreen"));
 
             List<IGpuResourceLayout> layouts = ReflectedLayouts(factory, (MetalShaderSet)shaders);
             try
@@ -232,7 +230,8 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuDevice device = CreateHeadless();
             IGpuResourceFactory factory = device.Factory;
 
-            using IGpuComputeShader shader = factory.CreateComputeShaderFromSpirv(ComputeSrc);
+            using IGpuComputeShader shader = factory.CreateComputeShader(
+                GpuShaderBundle.FromAssembly(typeof(MetalPipelineGpuTests).Assembly).GetCompute("landing12Metal.pipeline-compute"));
             var metal = (MetalComputeShader)shader;
 
             List<IGpuResourceLayout> layouts = ReflectedLayouts(factory, metal.Table);
@@ -309,51 +308,6 @@ namespace KhaozEngine.Tests.Gpu
                 Outputs = new GpuOutputDescription(
                     depth, GpuPixelFormat.B8G8R8A8UNorm, GpuPixelFormat.R16G16B16A16Float),
             };
-
-        const string FullscreenVert = @"#version 450
-void main()
-{
-    vec2 p = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}";
-
-        const string FullscreenFrag = @"#version 450
-layout(location=0) out vec4 Colour;
-void main() { Colour = vec4(0.0, 1.0, 0.0, 1.0); }";
-
-        // Three attributes across two buffers, plus a vertex-stage uniform block, which is the shape M-B2 exists
-        // for: the streams take the top of the buffer space and the uniform block takes the bottom.
-        const string StreamVert = @"#version 450
-layout(location=0) in vec3 Position;
-layout(location=1) in vec2 Uv;
-layout(location=2) in vec4 InstanceTint;
-layout(set=0, binding=0) uniform FrameBlock { mat4 ViewProjection; };
-layout(location=0) out vec2 vUv;
-layout(location=1) out vec4 vTint;
-void main()
-{
-    vUv = Uv;
-    vTint = InstanceTint;
-    gl_Position = ViewProjection * vec4(Position, 1.0);
-}";
-
-        const string StreamFrag = @"#version 450
-layout(location=0) in vec2 vUv;
-layout(location=1) in vec4 vTint;
-layout(set=0, binding=1) uniform texture2D Albedo;
-layout(set=0, binding=2) uniform sampler AlbedoSampler;
-layout(location=0) out vec4 Colour;
-layout(location=1) out vec4 Normal;
-void main()
-{
-    Colour = texture(sampler2D(Albedo, AlbedoSampler), vUv) * vTint;
-    Normal = vec4(0.0, 0.0, 1.0, 1.0);
-}";
-
-        const string ComputeSrc = @"#version 450
-layout(local_size_x=64) in;
-layout(set=0, binding=0) buffer Values { float Data[]; };
-void main() { Data[gl_GlobalInvocationID.x] = Data[gl_GlobalInvocationID.x] * 2.0; }";
 
         static IGpuDevice CreateHeadless() => new MetalBackendProvider().CreateHeadless().Device;
 

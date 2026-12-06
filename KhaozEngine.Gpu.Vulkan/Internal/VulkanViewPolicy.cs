@@ -59,9 +59,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <summary><c>VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT</c>.</summary>
         Uniform = 1 << 4,
 
-        /// <summary><c>VK_BUFFER_USAGE_STORAGE_BUFFER_BIT</c>, which BOTH structured kinds take (V-C4). There is
-        /// no read-only storage-buffer bit in Vulkan, and no RAW byte-address forcing either: that is an HLSL
-        /// artefact of what SPIRV-Cross emits and has no analogue here.</summary>
+        /// <summary>The Vulkan storage-buffer bit shared by both structured buffer kinds.</summary>
         Storage = 1 << 5,
 
         /// <summary><c>VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT</c>.</summary>

@@ -53,8 +53,10 @@ khaoz_status khaoz::gpu::create_device_v2(const khaoz_gpu_device_diagnostic_desc
         static_cast<void>(descriptor(&request.legacy));
         auto& token = output(id);
         token = 0;
-        constexpr auto features =
+        auto features =
             abi_u32(KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA) | abi_u32(KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS);
+        if (request.backend == abi_u32(KHAOZ_GPU_BACKEND_METAL))
+            features |= abi_u32(KHAOZ_GPU_DIAGNOSTIC_METAL_EXPLICIT_SETTINGS);
         if (request.legacy.validation > abi_u32(KHAOZ_GPU_VALIDATION_PROBE) ||
             request.backend > abi_u32(KHAOZ_GPU_BACKEND_METAL) || (request.diagnostic_features & ~features) != 0)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,

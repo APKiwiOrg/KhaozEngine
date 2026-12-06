@@ -36,9 +36,10 @@ public static class ShaderBundleBuilder
         try
         {
             var sources = new StagedSlangSources(Path.GetDirectoryName(Path.GetFullPath(manifestPath))!, work);
+            var stagedManifest = sources.ResolveProgramSources(manifest);
             using var cache = SlangStageCache.Open(cacheDirectory, sources, slangcVersion, slangc);
             var compiler = new SlangCompiler(slangc.Executable, sources, work, diagnostics, cache);
-            var programs = ShaderVariantCompiler.Compile(manifest, degree, diagnostics,
+            var programs = ShaderVariantCompiler.Compile(stagedManifest, degree, diagnostics,
                 (program, variant, buffered) => BuildVariant(compiler, validator, program, variant, buffered), strictDiagnostics);
             var bundle = BundleWriter.Write(slangcVersion, programs);
             publish?.Invoke(bundle);
@@ -92,6 +93,7 @@ public static class ShaderBundleBuilder
                 Variant = variant.Name,
                 Parameter = refusal.Parameter,
                 EntryPoint = refusal.EntryPoint,
+                Target = refusal.Target,
                 Varying = refusal.Varying,
             };
         }
@@ -122,10 +124,10 @@ public static class ShaderBundleBuilder
     private static BundleComputeProgram BuildCompute(SlangCompiler compiler, string? validator,
         ManifestProgram program, ManifestVariant variant, ManifestComputeStage compute, TextWriter diagnostics)
     {
-        var built = BuildStage(compiler, validator, program, compute.Compute, "compute", variant, preciseMath: false, diagnostics);
+        var built = BuildStage(compiler, validator, program, compute.Compute, "compute", variant, compute.ComputePreciseMath, diagnostics);
         var size = ComputeWorkgroupReflection.RequireAgreement(compute.Compute, built.SpirvReflection, built.MetalReflection, built.HlslReflection);
         D3D11LinkageRules.RequireRegisters(built.Bindings);
-        return new BundleComputeProgram(program.Id, variant.Name, built.Bindings, size, built.Code);
+        return new BundleComputeProgram(program.Id, variant.Name, built.Bindings, compute.ComputePreciseMath, size, built.Code);
     }
 
     private static BuiltStage BuildStage(
@@ -134,13 +136,19 @@ public static class ShaderBundleBuilder
     {
         var source = program.Source;
         var spirv = compiler.Compile(source, entryPoint, stage, SlangTarget.Spirv, variant, preciseMath, diagnostics, validator);
-        var metal = compiler.Compile(source, entryPoint, stage, SlangTarget.Metal, variant, preciseMath, diagnostics);
-        var hlsl = compiler.Compile(source, entryPoint, stage, SlangTarget.Hlsl, variant, preciseMath, diagnostics);
+        if (stage == "vertex")
+            VertexInputFormats.RequireSpirv(spirv.Code, program.Id, variant.Name, entryPoint);
         if (stage is "vertex" or "fragment")
             D3D11LinkageRules.RequireVaryings(entryPoint, stage, spirv.Reflection);
+        var metal = compiler.Compile(source, entryPoint, stage, SlangTarget.Metal, variant, preciseMath, diagnostics);
+        if (stage == "vertex")
+            VertexInputFormats.RequireReflectedInputs(metal.Reflection, program.Id, variant.Name, entryPoint, SlangTarget.Metal);
+        var hlsl = compiler.Compile(source, entryPoint, stage, SlangTarget.Hlsl, variant, preciseMath, diagnostics);
+        if (stage == "vertex")
+            VertexInputFormats.RequireReflectedInputs(hlsl.Reflection, program.Id, variant.Name, entryPoint, SlangTarget.Hlsl);
         var msl = RequireEntryPoint(entryPoint, SlangTarget.Metal, metal.Text);
         var hlslText = RequireEntryPoint(entryPoint, SlangTarget.Hlsl, hlsl.Text);
-        var bindings = SlangReflection.Join(program.Id, spirv.Reflection, metal.Reflection, hlsl.Reflection, entryPoint);
+        var bindings = SlangReflection.Join(program.Id, spirv.Reflection, metal.Reflection, hlsl.Reflection, entryPoint, variant.Name);
         return new BuiltStage(new BundleStage(entryPoint, spirv.Code, msl, hlslText), bindings,
             spirv.Reflection, metal.Reflection, hlsl.Reflection);
     }

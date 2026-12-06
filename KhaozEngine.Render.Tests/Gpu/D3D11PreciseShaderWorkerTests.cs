@@ -10,6 +10,9 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class D3D11PreciseShaderWorkerTests
 {
+    const uint IeeeStrictness = 0x00002000;
+    static GpuShaderBundle Fixtures => GpuShaderBundle.FromAssembly(typeof(D3D11PreciseShaderWorkerTests).Assembly);
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
@@ -24,34 +27,51 @@ public sealed class D3D11PreciseShaderWorkerTests
         var compiler = Compiler(build, cache);
         try
         {
-            if (cached)
-            {
-                Assert.True(cache.TryWrite(Key(compute, default), new byte[] { 0 }));
-                Assert.True(cache.TryWrite(Key(compute, new(true)), new byte[] { 1 }));
-            }
-            // Hold the first compile until both requests are queued. A missing policy in the flight key
-            // would deterministically serve its bytes to the second request, even with several workers.
+            // Give both active flights the same program key and HLSL to isolate FXC policy.
             if (compute)
             {
-                using var ordinary = (D3D11ComputeShader)compiler.CreateComputeShader("compute");
-                using var precise = (D3D11ComputeShader)compiler.CreateComputeShader("compute", new(true));
+                var ordinaryProgram = Fixtures.GetCompute("landing12Compute.scalar-default");
+                var preciseFixture = Fixtures.GetCompute("landing12Compute.scalar-precise");
+                var preciseProgram = new GpuComputeProgram(ordinaryProgram.Id, ordinaryProgram.Variant,
+                    ordinaryProgram.Compute, ordinaryProgram.Bindings, ordinaryProgram.ThreadGroupSizeX,
+                    ordinaryProgram.ThreadGroupSizeY, ordinaryProgram.ThreadGroupSizeZ, preciseFixture.PreciseMath);
+                var keys = (
+                    Key(D3D11ShaderStage.Compute, ordinaryProgram.Compute, 0),
+                    Key(D3D11ShaderStage.Compute, preciseProgram.Compute, IeeeStrictness));
+                SeedCache(cache, keys, cached);
+
+                using var ordinary = (D3D11ComputeShader)compiler.CreateComputeShader(ordinaryProgram);
+                using var precise = (D3D11ComputeShader)compiler.CreateComputeShader(preciseProgram);
                 release.Set();
                 Assert.Equal(new byte[] { 0 }, ordinary.Bytecode.ToArray());
                 Assert.Equal(new byte[] { 1 }, precise.Bytecode.ToArray());
                 Assert.Contains("Flags1=0x00002000", precise.DiagnosticEvidence!.Flags);
+                Assert.Same(ordinaryProgram, ordinary.Program);
+                Assert.Same(preciseProgram, precise.Program);
+                AssertCache(cache, keys);
             }
             else
             {
-                using var ordinary = compiler.CreateShaderSet("vertex", "pixel");
-                using var precise = compiler.CreateShaderSet("vertex", "pixel", new(true));
+                var ordinaryProgram = Fixtures.Get("landing12Compute.vertex-default");
+                var preciseFixture = Fixtures.Get("landing12Compute.vertex-precise");
+                var preciseProgram = new GpuShaderProgram(ordinaryProgram.Id, ordinaryProgram.Variant,
+                    preciseFixture.VertexPreciseMath, ordinaryProgram.Vertex, ordinaryProgram.Fragment, ordinaryProgram.Bindings);
+                var keys = (
+                    Key(D3D11ShaderStage.Vertex, ordinaryProgram.Vertex, 0),
+                    Key(D3D11ShaderStage.Vertex, preciseProgram.Vertex, IeeeStrictness));
+                SeedCache(cache, keys, cached);
+
+                using var ordinary = compiler.CreateShaderSet(ordinaryProgram);
+                using var precise = compiler.CreateShaderSet(preciseProgram);
                 release.Set();
                 Assert.Equal(new byte[] { 0 }, ordinary.VertexShaderBytecode.ToArray());
                 Assert.Equal(new byte[] { 1 }, precise.VertexShaderBytecode.ToArray());
                 Assert.Contains("Flags1=0x00002000", ((D3D11ShaderSet)precise).VertexEvidence!.Flags);
                 Assert.Contains("Flags1=0x00000000", ((D3D11ShaderSet)precise).PixelEvidence!.Flags);
+                Assert.Same(ordinaryProgram, ((D3D11ShaderSet)ordinary).Program);
+                Assert.Same(preciseProgram, ((D3D11ShaderSet)precise).Program);
+                AssertCache(cache, keys);
             }
-            Assert.Equal(new byte[] { 0 }, cache.TryRead(Key(compute, default)));
-            Assert.Equal(new byte[] { 1 }, cache.TryRead(Key(compute, new(true))));
         }
         finally
         {
@@ -68,22 +88,25 @@ public sealed class D3D11PreciseShaderWorkerTests
         string directory = Path.Combine(Path.GetTempPath(), "ke-precise-retry-" + Guid.NewGuid().ToString("N"));
         var cache = new D3D11DxbcCache(directory);
         using var release = new ManualResetEventSlim(true);
-        var build = new BuildApi(release) { FailNext = true };
+        var failure = new ShaderValidationException("synthetic compile failure");
+        var build = new BuildApi(release) { Failure = failure };
         var compiler = Compiler(build, cache);
         try
         {
             if (compute)
             {
-                using var failed = (D3D11ComputeShader)compiler.CreateComputeShader("compute", new(true));
-                Assert.Throws<ShaderValidationException>(() => failed.Bytecode);
-                using var retry = (D3D11ComputeShader)compiler.CreateComputeShader("compute", new(true));
+                var program = Fixtures.GetCompute("landing12Compute.scalar-precise");
+                using var failed = (D3D11ComputeShader)compiler.CreateComputeShader(program);
+                Assert.Same(failure, Assert.Throws<ShaderValidationException>(() => failed.Bytecode));
+                using var retry = (D3D11ComputeShader)compiler.CreateComputeShader(program);
                 Assert.Equal(new byte[] { 1 }, retry.Bytecode.ToArray());
             }
             else
             {
-                using var failed = compiler.CreateShaderSet("vertex", "pixel", new(true));
-                Assert.Throws<ShaderValidationException>(() => failed.VertexShaderBytecode);
-                using var retry = compiler.CreateShaderSet("vertex", "pixel", new(true));
+                var program = Fixtures.Get("landing12Compute.vertex-precise");
+                using var failed = compiler.CreateShaderSet(program);
+                Assert.Same(failure, Assert.Throws<ShaderValidationException>(() => failed.VertexShaderBytecode));
+                using var retry = compiler.CreateShaderSet(program);
                 Assert.Equal(new byte[] { 1 }, retry.VertexShaderBytecode.ToArray());
             }
         }
@@ -94,37 +117,49 @@ public sealed class D3D11PreciseShaderWorkerTests
         new(new DeviceLiveness(), new DeviceApi(build), cache, 0,
             new(false, D3D11RecordMode.Deferred, false, false), null!);
 
-    static string Key(bool compute, GpuShaderCompileOptions options) => compute
-        ? D3D11ShaderKey.For(D3D11ShaderStage.Compute, 0, options, "compute")
-        : D3D11ShaderKey.For(D3D11ShaderStage.Vertex, 0, options, "vertex", "pixel");
+    static string Key(D3D11ShaderStage stage, GpuShaderStageCode code, uint flags) =>
+        D3D11ShaderKey.ForBundle(stage, flags, default, code.EntryPoint, code.Hlsl);
+
+    static void SeedCache(D3D11DxbcCache cache, (string Ordinary, string Precise) keys, bool cached)
+    {
+        if (!cached) return;
+        Assert.True(cache.TryWrite(keys.Ordinary, [0]));
+        Assert.True(cache.TryWrite(keys.Precise, [1]));
+    }
+
+    static void AssertCache(D3D11DxbcCache cache, (string Ordinary, string Precise) keys)
+    {
+        Assert.Equal(new byte[] { 0 }, cache.TryRead(keys.Ordinary));
+        Assert.Equal(new byte[] { 1 }, cache.TryRead(keys.Precise));
+    }
 
     sealed class DeviceApi(BuildApi build) : ID3D11ShaderCompilerApi
     {
         public ID3D11ShaderBuildApi Compilation => build;
-        public D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache) => throw new InvalidOperationException();
-        public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache) => throw new InvalidOperationException();
         public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache) => throw new InvalidOperationException();
         public object CreateShader(byte[] dxbc, D3D11ShaderStage stage) => throw new InvalidOperationException();
     }
 
     sealed class BuildApi(ManualResetEventSlim release) : ID3D11ShaderBuildApi
     {
-        internal bool FailNext;
-        public D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache) => Pair(vertex, pixel, flags, cache, default);
-        public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache) => Compute(source, flags, cache, default);
-        public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache) => throw new InvalidOperationException();
-        public D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache, GpuShaderCompileOptions options)
-            => new(Compile(false, cache!, options), new byte[] { 2 });
-        public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache, GpuShaderCompileOptions options)
-            => new(Compile(true, cache!, options), 1, 1, 1);
-        byte[] Compile(bool compute, D3D11DxbcCache cache, GpuShaderCompileOptions options)
+        internal ShaderValidationException? Failure;
+
+        public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache)
+            => new(Compile(D3D11ShaderStage.Vertex, program.Vertex,
+                D3D11ShaderCompileFlags.For(D3D11ShaderStage.Vertex, flags, new(program.VertexPreciseMath)), cache!), [2]);
+
+        public D3D11CompiledCompute Compute(GpuComputeProgram program, uint flags, D3D11DxbcCache? cache)
+            => new(Compile(D3D11ShaderStage.Compute, program.Compute, flags, cache!),
+                program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
+
+        byte[] Compile(D3D11ShaderStage stage, GpuShaderStageCode code, uint flags, D3D11DxbcCache cache)
         {
             release.Wait();
-            if (FailNext) { FailNext = false; throw new ShaderValidationException("synthetic compile failure"); }
-            string key = Key(compute, options);
+            if (Interlocked.Exchange(ref Failure, null) is { } failure) throw failure;
+            string key = Key(stage, code, flags);
             byte[]? bytes = cache.TryRead(key);
             if (bytes is not null) return bytes;
-            bytes = [options.PreciseMath ? (byte)1 : (byte)0];
+            bytes = [(flags & IeeeStrictness) != 0 ? (byte)1 : (byte)0];
             Assert.True(cache.TryWrite(key, bytes));
             return bytes;
         }

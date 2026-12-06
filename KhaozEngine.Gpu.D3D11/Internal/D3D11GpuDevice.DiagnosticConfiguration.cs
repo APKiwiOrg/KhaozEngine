@@ -26,9 +26,8 @@ internal sealed partial class D3D11GpuDevice : IGpuDeviceDiagnosticConfiguration
             settings.Diagnostics, settings.Diagnostics.CompilerMetadata, settings.Diagnostics.RuntimeInvocations,
             debugLayer, false, true, false, 0,
             [new("d3d.flags1", settings.ShaderFlags.ToString("X8", CultureInfo.InvariantCulture)), new("d3d.flags2", "0"),
-             new("d3d.profiles", "vs_5_0,ps_5_0,cs_5_0"), new("entry", "main"), new("frontend", SpirvFrontEndPin.Identity),
-             new("hlsl", HlslCrossCompilePin.Identity), new("toolchain", SpirvToolchainVersion.Identity)],
-            [new("cache.dxbc", cache ?? "disabled"), new("cache.spirv.memo", settings.CompileCache.ToString()),
+             new("d3d.profiles", "vs_5_0,ps_5_0,cs_5_0"), new("frontend", "khaozengine.shader-bundle/1")],
+            [new("cache.dxbc", cache ?? "disabled"),
              new("device.creation-flags", nativeCreationFlags.ToString("X8", CultureInfo.InvariantCulture)),
              new("drain", settings.RealDrain.ToString()), new("frames-in-flight", settings.FramesInFlight.ToString(CultureInfo.InvariantCulture)),
              new("recording", settings.RecordMode.ToString())]);

@@ -14,27 +14,12 @@ namespace KhaozEngine.Gpu.Metal.Internal
     /// <param name="Library">The <c>MTLLibrary</c> this stage's MSL compiled to, at +1.</param>
     /// <param name="Function">The entry-point <c>MTLFunction</c> inside it, at +1.</param>
     internal readonly record struct MetalCompiledStage(
-        MetalShaderStage Stage, MTLLibrary Library, MTLFunction Function);
+        MetalShaderStage Stage, MTLLibrary Library, MTLFunction Function)
+    {
+        internal bool? NativeFastMathEnabled { get; init; }
+    }
 
-    /// <summary>
-    /// The seam's <see cref="IGpuShaderSet"/>: a vertex and fragment pair as compiled Metal functions, plus the
-    /// binding table read off the emission they were compiled from.
-    ///
-    /// <para>
-    /// ONE LIBRARY PER STAGE, WHICH IS FORCED RATHER THAN CHOSEN. SPIRV-Cross emits each stage as its own
-    /// translation unit and names BOTH entry points <c>main0</c>, so compiling the two texts into one library is
-    /// a duplicate-symbol error. The device measured it: <c>definition with same mangled name 'main0' as another
-    /// definition</c>. The incumbent has the same shape for the same reason.
-    /// </para>
-    /// <para>
-    /// THE TABLE TRAVELS WITH THE SHADER SET rather than being rebuilt at pipeline creation, because it is a
-    /// property of the EMISSION and the emission happens here. Row 10
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/576) content-deduplicates it and hangs it off the
-    /// pipeline, and row 11 (https://github.com/APKiwiOrg/KhaozEngine/issues/577) calls
-    /// <c>MetalShaderIndexTable.RequireLayoutShape</c> against the layout array the pipeline declares. Neither
-    /// re-reads the MSL.
-    /// </para>
-    /// </summary>
+    /// <summary>Owns the compiled stage functions and the Metal argument table.</summary>
     internal sealed class MetalShaderSet : IGpuShaderSetProgram, IMetalOwnedResource
     {
         readonly IDeviceLiveness _liveness;
@@ -58,7 +43,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// 13.</summary>
         internal MetalShaderIndexTable Table { get; }
 
-        /// <summary>The compiled program this set was loaded from, or null for a GLSL pair.</summary>
+        /// <summary>The bundled program represented by this set, when available.</summary>
         internal GpuShaderProgram? Program { get; init; }
         GpuShaderProgram? IGpuShaderSetProgram.Program => Program;
 

@@ -28,6 +28,7 @@ public sealed class TileWorldWaterTopologyScene : IDisposable
     const float DeepMetres = 0.30f;
     const float VisibleInfluence = 0.08f;
 
+    readonly WaterOpticsCaptureDirectory _capturesDirectory = new("ke-water-topology-");
     GpuDeviceContext? _gpu;
     IGpuTexture? _target;
     IGpuFramebuffer? _framebuffer;
@@ -39,9 +40,7 @@ public sealed class TileWorldWaterTopologyScene : IDisposable
 
     public string Backend => Device().Backend.ToString();
     public string DeviceName => Device().Capabilities.DeviceName;
-    public string DirectoryPath => Path.Combine(
-        Environment.GetEnvironmentVariable("KE_WATER_OPTICS_OUTPUT") is { Length: > 0 } root
-            ? root : "/tmp/khaozengine-water-triangles/task-5", "topology", Backend);
+    public string DirectoryPath => Path.Combine(_capturesDirectory.Root, "topology", Backend);
 
     internal TileWaterTopologyCapture Result(TileWaterTopologyCase c)
     {
@@ -415,11 +414,15 @@ public sealed class TileWorldWaterTopologyScene : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _gpu?.GpuDevice.WaitForIdle();
-        _commands?.Dispose();
-        _scene?.Dispose();
-        _framebuffer?.Dispose();
-        _target?.Dispose();
-        _gpu?.Dispose();
+        try
+        {
+            _gpu?.GpuDevice.WaitForIdle();
+            _commands?.Dispose();
+            _scene?.Dispose();
+            _framebuffer?.Dispose();
+            _target?.Dispose();
+            _gpu?.Dispose();
+        }
+        finally { _capturesDirectory.Dispose(); }
     }
 }

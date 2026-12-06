@@ -7,28 +7,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// Proof test (b) for the compute seam, and the one that matters most: a compute pass writes a storage texture
-    /// and a GRAPHICS pass then samples it, on a real device, readback-verified. That handoff is exactly what a
-    /// GPU-generated map (an FFT ocean's displacement/normal cascade, a baked spectrum, a procedural mask) does every
-    /// frame, and it is the one place where Metal, Vulkan and Direct3D11 handle the hazard by three different
-    /// mechanisms, none of them a call the caller makes.
-    ///
-    /// The pattern this test pins down, per the ordering contract on <see cref="IGpuCommandList"/>:
-    /// <list type="bullet">
-    ///   <item>the texture is created <c>Storage | Sampled</c> (on Vulkan the Sampled flag is what ARMS the
-    ///   automatic layout restore, so a Storage-only texture would silently not get one),</item>
-    ///   <item>the dispatch and the draw are recorded in ONE command list (Vulkan's restore is per-command-list
-    ///   state, so splitting it across two lists silently skips the barrier),</item>
-    ///   <item>the compute resource set is left bound and the pipeline simply switched (all three backends cope:
-    ///   Vulkan queues the restore, Metal ends the compute encoder, Direct3D11 unbinds the UAV as the SRV binds).</item>
-    /// </list>
-    ///
-    /// The pattern is exact by construction: the compute shader stores <c>x / 255.0</c> and <c>y / 255.0</c>, which
-    /// re-quantize to exactly <c>x</c> and <c>y</c> in UNorm8, so both readbacks assert every texel rather than a
-    /// tolerance. The fragment shader derives its UV from <c>gl_FragCoord</c>, which is top-left origin on all three
-    /// backends, so the assertion is immune to their clip-space Y disagreement.
-    /// </summary>
+    /// <summary>Verifies the per-texel result when a graphics pass samples a compute-written storage texture in the same command list.</summary>
     public sealed class ComputeTextureHandoffGpuTests
     {
         const uint Size = 64;
@@ -58,7 +37,8 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuBuffer sizeBuf = f.CreateBuffer(new GpuBufferDescription(16, GpuBufferUsage.UniformBuffer));
             dev.UpdateBuffer(sizeBuf, 0, new SizeParams { Size = Size });
 
-            using IGpuComputeShader computeShader = f.CreateComputeShaderFromSpirv(ComputeShaders.WriteImage);
+            var bundle = GpuShaderBundle.FromAssembly(typeof(ComputeTextureHandoffGpuTests).Assembly);
+            using IGpuComputeShader computeShader = f.CreateComputeShader(bundle.GetCompute("landing12Compute.image-write"));
             Assert.Equal(8u, computeShader.ThreadGroupSizeX);
             Assert.Equal(8u, computeShader.ThreadGroupSizeY);
 
@@ -75,7 +55,7 @@ namespace KhaozEngine.Tests.Gpu
                 new GpuResourceLayoutElement("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));
             using IGpuResourceSet drawSet = f.CreateResourceSet(new GpuResourceSetDescription(
                 drawLayout, storage, dev.PointSampler, sizeBuf));
-            using IGpuShaderSet drawShaders = f.CreateShadersFromSpirv(ComputeShaders.FullscreenVert, ComputeShaders.SampleFrag);
+            using IGpuShaderSet drawShaders = f.CreateShaders(bundle.Get("landing12Compute.image-sample"));
             using IGpuPipeline drawPipe = f.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendFactor = Vector4.Zero,

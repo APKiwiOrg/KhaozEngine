@@ -1,8 +1,8 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11.Internal;
-using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
 using Xunit;
 using Xunit.Abstractions;
@@ -18,32 +18,42 @@ public sealed partial class CoverageGpuArithmeticTests(ITestOutputHelper output)
     {
         uint[] inputs = CoverageGpuArithmeticProbe.Inputs();
         AssertPinnedWords(inputs, CoverageGpuArithmeticProbe.Reference(inputs));
-        byte[] spirv = SpirvFrontEnd.ToSpirv(CoverageGpuArithmeticProbe.Source, GpuShaderStages.Compute,
-            CoverageGpuArithmeticProbe.Name, Precise);
-        int missingFlushOrNoContractionSites = CoverageArithmeticSpirvAudit.MissingSites(spirv, output);
-        Assert.Equal(0, missingFlushOrNoContractionSites);
-        byte[] unqualified = SpirvFrontEnd.ToSpirv(CoverageGpuArithmeticProbe.Source.Replace("precise ", "", StringComparison.Ordinal),
-            GpuShaderStages.Compute, "coverage unqualified control", Precise);
+        GpuComputeProgram program = CoverageGpuArithmeticProbe.Program();
+        byte[] spirv = program.Compute.Spirv.ToArray();
+        Assert.Equal(0, CoverageArithmeticSpirvAudit.MissingSites(spirv, output));
+        var words = MemoryMarshal.Cast<byte, uint>(spirv.AsSpan());
+        var filtered = new uint[words.Length];
+        words[..5].CopyTo(filtered);
+        int written = 5;
+        for (int at = 5; at < words.Length;)
+        {
+            int length = (int)(words[at] >> 16);
+            if ((words[at] & 65535) != 71 || words[at + 2] != 42)
+            {
+                words.Slice(at, length).CopyTo(filtered.AsSpan(written));
+                written += length;
+            }
+            at += length;
+        }
+        byte[] unqualified = MemoryMarshal.AsBytes(filtered.AsSpan(0, written)).ToArray();
         Assert.True(CoverageArithmeticSpirvAudit.MissingSites(unqualified, output) > 0);
-        string hlsl = SpirvCrossCompile.ComputeToHlsl(spirv, options: Precise).ComputeSource;
-        string msl = SpirvCrossCompile.ComputeToMsl(spirv, options: Precise).ComputeSource;
+        string hlsl = program.Compute.Hlsl;
+        string msl = program.Compute.Msl;
+        Assert.True(program.PreciseMath);
         Assert.Contains("precise float ", hlsl);
-        Assert.Contains("spvFAdd", msl);
-        Assert.Contains("spvFSub", msl);
-        Assert.Contains("return fma(l, r, T(-0.0));", msl);
+        Assert.Contains("fma(", msl);
         Assert.False(MslCompilePin.FastMathEnabledFor(MetalShaderStage.Compute, Precise));
         Assert.Equal(0x00002000u, D3D11ShaderCompileFlags.For(D3D11ShaderStage.Compute, 0, Precise));
-        Assert.Equal(Silk.NET.Shaderc.OptimizationLevel.Zero, SpirvFrontEndPin.OptimizationFor(Precise));
-        ShaderValidation.ValidateCompute(CoverageGpuArithmeticProbe.Source, Precise, CoverageGpuArithmeticProbe.Name);
         string? directory = Environment.GetEnvironmentVariable("KE_SHADER_CORPUS_DUMP");
         if (!string.IsNullOrEmpty(directory))
         {
             Directory.CreateDirectory(directory);
             File.WriteAllBytes(Path.Combine(directory, "CoverageArithmetic.compute.spirv"), spirv);
+            File.WriteAllBytes(Path.Combine(directory, "CoverageArithmetic.unqualified.spirv"), unqualified);
             File.WriteAllText(Path.Combine(directory, "CoverageArithmetic.compute.hlsl"), hlsl);
             File.WriteAllText(Path.Combine(directory, "CoverageArithmetic.compute.msl"), msl);
         }
-        output.WriteLine("Shaderc Zero, HLSL precise, FXC IEEE_STRICTNESS=0x2000, MSL fast math off");
+        output.WriteLine("Bundled SPIR-V NoContraction, HLSL precise, FXC IEEE_STRICTNESS=0x2000, MSL fast math off");
     }
 
     internal static void AssertPinnedWords(uint[] inputs, uint[] words)

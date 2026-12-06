@@ -93,8 +93,9 @@ namespace KhaozEngine.Render3D
             return (vw, vh, vw <= maxW && vh <= maxH ? 1f : ViewportMath.Fit(vw, vh, maxW, maxH));
         }
 
-        void EnsureSize(int viewportW, int viewportH)
+        void EnsureSize(int viewportW, int viewportH, out bool coverageFailed)
         {
+            coverageFailed = false;
             LatchResolveForRender();   // whether this render resolves, before anything is sized (Scene3D.TemporalResolve.cs)
             var (tw, th) = ComputeTargetSize(Post, viewportW, viewportH);
             bool wantMips = WantsMipDownsample(Post, viewportW, viewportH);
@@ -131,11 +132,13 @@ namespace KhaozEngine.Render3D
             if (_mrtOutputsPending)
             {
                 RebuildMrtRenderers();
-                if (_model.AmbientOutputActive) _model.ReplaceAmbientOutput(_res.ModelFB.Outputs, enabled: false);
-                else _model.SetOutputs(_res.ModelFB.Outputs);
+                if (_model.AmbientOutputActive)
+                    _model.ReplaceAmbientOutput(_res.ModelFB.Outputs, enabled: false, out coverageFailed);
+                else
+                    _model.SetOutputs(_res.ModelFB.Outputs, out coverageFailed);
                 _mrtOutputsPending = false;
             }
-            ConfigureAmbientOcclusion();
+            ConfigureAmbientOcclusion(out coverageFailed);
             // Aspect uses the true viewport (the post target is blit-stretched to fill it), not the clamped target.
             Camera.AspectRatio = viewportH > 0 ? (float)viewportW / viewportH : Camera.AspectRatio;
         }

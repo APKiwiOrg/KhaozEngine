@@ -37,9 +37,8 @@ namespace KhaozEngine.Tests.Gpu
             IGpuResourceFactory factory = device.Factory;
             using IGpuTimestampPool pool = factory.CreateTimestampPool(2);
             using IGpuFence completion = factory.CreateFence();
-            using IGpuComputeShader shader = factory.CreateComputeShaderFromSpirv(@"#version 450
-layout(local_size_x = 1) in;
-void main() { }");
+            var program = GpuShaderBundle.FromAssembly(typeof(D3D11TimestampTests).Assembly).GetCompute("landing12Compute.timestamp");
+            using IGpuComputeShader shader = factory.CreateComputeShader(program);
             using IGpuComputePipeline pipeline = factory.CreateComputePipeline(new GpuComputePipelineDescription(shader));
             using IGpuCommandList commands = factory.CreateCommandList();
             commands.Begin();

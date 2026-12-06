@@ -1,5 +1,7 @@
 # The Veldrid removal: shader toolchain, owner golden families, and the delete
 
+> Historical design. The runtime GLSL route described here was retired. See the [current shader path](../SHADERS.md).
+
 Design for MF1, the closing act named in section 19 of
 [METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md](METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md). Phase 4 of the staged
 native GPU backend program ([#420](https://github.com/APKiwiOrg/KhaozEngine/issues/420)) built the last native

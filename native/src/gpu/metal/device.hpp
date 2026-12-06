@@ -2,6 +2,7 @@
 
 #include "gpu/backend_device.hpp"
 #include "recording.hpp"
+#include "shader_program.hpp"
 #include "test_checkpoint.hpp"
 #include "timeline.hpp"
 #include "uniform_upload.hpp"
@@ -17,30 +18,60 @@ struct submission {
     uint64_t value;
     std::shared_ptr<completion_signal> completion = std::make_shared<completion_signal>();
     std::vector<buffer_use> uses;
-    bool published{};
+    std::vector<texture_upload> uploads;
+    std::shared_ptr<timestamp_recording> timestamp_keepalive;
+    std::atomic_bool published{};
 };
 
 class device final : public gpu::backend_device {
   public:
     explicit device(uint32_t frames_in_flight) : frames_in_flight_(frames_in_flight) {}
 
+    ~device() override { dispatch_release(submit_gate_); }
+
     gpu::backend_kind backend() const noexcept override { return gpu::backend_kind::metal; }
     gpu::legacy_backend legacy_route() const noexcept override { return gpu::legacy_backend::metal_native; }
     void require_call(khaoz_gpu_handle owner) override;
+    gpu::resolve_textures inspect_resolve(gpu::resolve_recording recording,
+                                          const khaoz_gpu_texture_resolve_desc& request) override;
+    void resolve(gpu::resolve_recording recording, const khaoz_gpu_texture_resolve_desc& request) override;
     khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner) override;
+    khaoz_gpu_handle create_timestamp_pool(gpu::timestamp_pool_request request) override;
+    gpu::timestamp_recording_info inspect_timestamp_recording(gpu::timestamp_recording_target target) override;
+    void record_timestamps(const gpu::timestamp_record_request& request) override;
+    gpu::timestamp_read try_resolve_timestamps(const gpu::timestamp_poll_request& request) override;
+    bool acquire_timestamp_call() noexcept override { return activity_.enter(); }
+    void release_timestamp_call() noexcept override { activity_.leave(); }
+    void finish_timestamp_tail(recording& work);
+    void freeze_pipeline_diagnostics(uint32_t flags) override;
+    gpu::diagnostic_read read_pipeline_diagnostics(const gpu::diagnostic_request& request) override;
+
+    khaoz_gpu_handle create_shader_program(khaoz_gpu_handle owner, khaoz_gpu_kind kind,
+                                           const gpu::shader_program_request& request) override;
+
+    khaoz_gpu_handle create_compute_pipeline(khaoz_gpu_handle owner,
+                                             const gpu::compute_pipeline_request& request) override;
+    void set_compute_pipeline(khaoz_gpu_handle owner, khaoz_gpu_handle commands, khaoz_gpu_handle pipeline) override;
+    void set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                                  const gpu::resource_set_binding& binding) override;
+    gpu::dispatch_groups compute_dispatch_limits(khaoz_gpu_handle owner, khaoz_gpu_handle commands) override;
+    void dispatch_compute(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
+                          const gpu::dispatch_groups& groups) override;
 
     void open(const khaoz_gpu_device_desc& request);
     void report_identity(khaoz_gpu_handle owner, const khaoz_gpu_device_desc& request) const;
     void close(khaoz_gpu_handle owner);
 
     MTL::Device& adapter() const noexcept { return *device_.get(); }
-    std::unique_ptr<recording> open_recording(khaoz_gpu_handle list);
+    std::unique_ptr<recording> open_recording(khaoz_gpu_handle list, bool retains_resources = true);
     uint32_t frame_count() const noexcept { return frames_in_flight_; }
+    uint32_t uniform_alignment() const noexcept { return uniform_alignment_; }
     device_activity& activity() noexcept { return activity_; }
     completion_route& route() const noexcept { return *completion_; }
     std::mutex& state() noexcept { return state_; }
     uniform_upload& partial_uniform_upload() noexcept { return uniform_upload_; }
     completion_test_checkpoints& test_checkpoints() noexcept { return test_checkpoints_; }
+    timestamp_test_checkpoints& timestamp_checkpoints() noexcept { return timestamp_checkpoints_; }
 
     uint32_t claim_segment();
     uint32_t current_segment() const noexcept { return current_segment_; }
@@ -49,21 +80,28 @@ class device final : public gpu::backend_device {
     void wait_for(const std::shared_ptr<submission>& item) const;
     bool drain(const wait_budget& budget);
     void submit(command_list& list, khaoz_gpu_handle owner, std::span<const khaoz_gpu_handle> fence_ids);
+    void queue_texture_upload(khaoz_gpu_handle id, std::shared_ptr<texture> target,
+                              const khaoz_gpu_texture_region& region, MTL::Buffer& upload, uint64_t pitch);
+    void flush_texture_setup();
     void write(const buffer_use& use, const void* data);
     void write_all(khaoz_gpu_handle owner, const buffer_use& use, const void* data);
     void unmap_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle id);
     void release_child(khaoz_gpu_handle owner, khaoz_gpu_handle id);
 
   private:
+    friend class texture_setup_test_access;
+
     class submission_turn {
       public:
-        explicit submission_turn(device& owner);
+        explicit submission_turn(device& owner, bool bounded = false);
+        explicit operator bool() const noexcept { return entered_; }
         ~submission_turn();
         submission_turn(const submission_turn&) = delete;
         submission_turn& operator=(const submission_turn&) = delete;
 
       private:
         device& owner_;
+        bool entered_{};
     };
 
     struct uniform_patch {
@@ -71,26 +109,44 @@ class device final : public gpu::backend_device {
         std::vector<std::byte> bytes;
     };
 
+    struct setup_commit {
+        std::shared_ptr<submission> item;
+        std::unique_ptr<recording> work;
+    };
+
     using submissions = std::list<std::shared_ptr<submission>>;
+    void flush_setup_under_turn();
+    setup_commit reserve_setup(submissions& retired);
+    void commit_setup(setup_commit setup);
+    std::shared_ptr<submission> next_submission() const;
+    bool schedule(recording& work, const std::shared_ptr<submission>& item);
+    void commit(command_list& list, std::span<const khaoz_gpu_handle> fence_ids,
+                std::span<const std::shared_ptr<fence>> fences);
     void retire_completed(submissions& retired) noexcept;
     void apply_patches(uint32_t segment, std::list<uniform_patch>& applied);
 
     const uint32_t frames_in_flight_;
+    uint32_t uniform_alignment_{16};
     NS::SharedPtr<MTL::Device> device_;
     NS::SharedPtr<MTL::CommandQueue> queue_;
     uniform_upload uniform_upload_;
+    shader_cache programs_;
     std::shared_ptr<command_slots> slots_ = std::make_shared<command_slots>();
     khaoz_gpu_device_info_v3 info_{};
+    timestamp_support timestamps_;
+    bool compiler_metadata_{true};
 
     device_activity activity_;
     std::shared_ptr<completion_route> completion_ = std::make_shared<completion_route>();
     completion_test_checkpoints test_checkpoints_;
+    timestamp_test_checkpoints timestamp_checkpoints_;
     std::mutex state_;
-    std::condition_variable submit_available_;
+    dispatch_semaphore_t submit_gate_{dispatch_semaphore_create(1)};
     std::condition_variable publication_changed_;
-    bool submitting_{};
     submissions pending_;
-    uint64_t submitted_{};
+    command_list setup_;
+    uint64_t setup_bytes_{};
+    std::atomic_uint64_t submitted_{};
     uint64_t completed_{};
     uint32_t next_segment_{1 % frames_in_flight_};
     uint32_t current_segment_{};

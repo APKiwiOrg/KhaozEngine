@@ -1,7 +1,7 @@
 #include "compiler_read_progress.hpp"
 #include "dispatch.hpp"
+#include "gpu/diagnostic_json.hpp"
 #include "gpu/legacy_vulkan.hpp"
-#include "pipeline_diagnostic_json.hpp"
 
 #include <algorithm>
 #include <cmath>

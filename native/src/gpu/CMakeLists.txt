@@ -9,7 +9,7 @@ target_link_libraries(khaoz_native_gpu_deps PUBLIC ${CMAKE_DL_LIBS})
 target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
 target_sources(khaoz_native_objects PRIVATE
     shader_api.cpp compute_api.cpp frame_boundary_api.cpp capability_api.cpp resolve_api.cpp
-    timestamp_api.cpp diagnostics_api.cpp device_api.cpp legacy_api.cpp
+    timestamp_api.cpp diagnostics_api.cpp diagnostic_json.cpp device_api.cpp legacy_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
     vulkan/adapter.cpp vulkan/device.cpp vulkan/device_activity.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
     vulkan/submission.cpp vulkan/frame_boundary.cpp vulkan/validation.cpp
@@ -23,7 +23,7 @@ target_sources(khaoz_native_objects PRIVATE
     vulkan/resource_descriptor_api.cpp vulkan/resource_layout.cpp vulkan/resource_set.cpp vulkan/descriptor_pools.cpp
     vulkan/image_layout_tracker.cpp vulkan/sampler.cpp vulkan/texture.cpp vulkan/texture_api.cpp vulkan/texture_recording.cpp
     vulkan/texture_mipmaps.cpp vulkan/texture_resolve.cpp vulkan/texture_support.cpp vulkan/timestamp_pool.cpp
-    vulkan/pipeline_diagnostics.cpp vulkan/pipeline_diagnostic_json.cpp)
+    vulkan/pipeline_diagnostics.cpp)
 
 if(APPLE)
     add_subdirectory(metal)
@@ -193,12 +193,33 @@ if(BUILD_TESTING)
 
     if(APPLE)
         target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_metal_buffer_queue.cpp)
-        target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_metal_completion.cpp)
+        target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_metal_completion.cpp
+            ../../tests/test_gpu_metal_graphics.cpp ../../tests/test_gpu_metal_transfers.cpp
+            ../../tests/test_gpu_metal_compute.cpp)
         target_include_directories(khaoz_native_tests SYSTEM PRIVATE "${vendor}/metal-cpp")
         foreach(case MetalHeldCopyDoesNotBlockCompletionProbesOrFenceReset
             MetalCompletionProbesDeclineAnOccupiedStateGate MetalLossLatchesTheFirstFaultAndRevokesSubmission
             MetalTeardownDrainsTheHeldCommitBeforeRevokingChildren MetalWrappedUniformReplaysDeferredWritesAfterUnmap
-            MetalWrappedUniformWaitsForAnEarlierCompletionReceipt)
+            MetalWrappedUniformWaitsForAnEarlierCompletionReceipt MetalMslProgramDistinguishesSourceEntryAndStage
+            MetalUndeclaredFragmentTextureReportsItsArgumentIdentity
+            MetalReflectedArgumentsSampleMipsWithTheRecordedUniformSegment MetalWholeTextureCopyRequiresMatchingMipCounts
+            MetalClearOnlyPassStoresBeforeChangingTheAttachment MetalOffscreenDrawReadsBackAfterResourcesAreRevoked
+            MetalDepthClearControlsAnOffscreenDraw MetalResolvesMultisampledColorAndPreservesTheSource
+            MetalFramebufferBindsCloseComputeOnlyForAnOwedClear MetalComputeDispatchRequiresRecordingAndPipeline MetalComputePipelineChecksLocalSizeAndReflectedLayout
+            MetalComputeGuardsRequiredSetAndDynamicWindow MetalComputeHandoffsRetainStateAndOrderBlits
+            MetalComputeReadsCapturedUniformWindowsInReverseSubmitOrder MetalComputeDispatchAdmitsTheFullUnsignedGroupRange
+            MetalCombinedDepthTransferRefusalIdentifiesThePrivatePlane
+            MetalCombinedDepthStagingExposesFivePackedBytesPerTexel MetalStagingTextureWritesAreVisibleWithPackedPitches
+            MetalStagingTextureExcludesMapsCopiesAndSubmission MetalFencedTextureMapsDeclineAnOccupiedGateAndResetTarget
+            MetalTextureWriteMapDoesNotWaitForUnrelatedGpuWork MetalSetupDrainDoesNotWaitForTheStateGateDuringPublication
+            MetalHeldTextureCopyProtectsOnlyItsStagingRows MetalSetupRetainsRevokedNativeTextureUntilRetirement
+            MetalTimestampTailResolvesAndRejectsCompletionLoss
+            MetalTimestampLossDuringClockSamplingSkipsTheCounterRead MetalTimestampTailUsesThePoolsPreparedStageDescriptor
+            MetalTimestampInvalidSampleRemainsTerminal MetalTimestampSubmissionRetainsARevokedPoolThroughCompletion
+            MetalPipelineCopiesItsWitnessAndBoundsDiagnosticEnumeration
+            MetalRawAndBudgetedReadsNameTheSameFrozenHardwareSchema
+            MetalSetupOnlyFlushRetiresThePreviousCompletedUpload
+            MetalAbandonsPendingTextureSetupOnDeviceDisposal MetalPendingTextureUploadSurvivesLateResourceRelease)
             khaoz_add_doctest("gpu.Metal.${case}" 1
                 --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")
         endforeach()
@@ -206,7 +227,7 @@ if(BUILD_TESTING)
             MetalStagingLeaseAndReadAdmission MetalDrainAndLateChildRelease MetalUniformCopiesUseCapturedSegments
             MetalQueueCapacityRefusesAnotherUnsubmittedBuffer MetalUniformUpdatesAndCopiesFollowListOrder
             MetalDeviceOpensHeadlesslyWithOnlyImplementedCapabilities MetalLegacyRoutesRefuseUnsupportedOperations
-            MetalDeviceRefusesFrozenDiagnosticRequests MetalDeviceRefusesPerDeviceValidation
+            MetalDeviceFreezesCompilerMetadataAndRefusesRuntimeCapture MetalDeviceRefusesPerDeviceValidation
             MetalDeviceRefusesAnAdapterSelectorWithoutCallingIt)
             khaoz_add_doctest("gpu.Metal.${case}" 1 TARGET khaoz_native_gpu_tests
                 --case-sensitive=true --test-suite=GpuMetal "--test-case=${case}")

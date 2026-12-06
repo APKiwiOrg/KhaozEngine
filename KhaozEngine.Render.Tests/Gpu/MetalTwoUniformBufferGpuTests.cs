@@ -97,7 +97,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!MetalDormancy.NativeDeviceAvailable(_out)) return;
 
-            Color native = MeasureOnNative(TwoInVertexVert, TwoInVertexFrag, GpuShaderStages.Vertex,
+            Color native = MeasureOnNative("", GpuShaderStages.Vertex,
                 GpuShaderStages.Vertex);
 
             Assert.Equal(Yellow, native);
@@ -119,7 +119,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!MetalDormancy.NativeDeviceAvailable(_out)) return;
 
-            Color native = MeasureOnNative(FragmentOnlyVert, FragmentOnlyFrag,
+            Color native = MeasureOnNative("fragment",
                 GpuShaderStages.Vertex | GpuShaderStages.Fragment, GpuShaderStages.Fragment);
 
             Assert.Equal(Yellow, native);
@@ -151,7 +151,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!MetalDormancy.NativeDeviceAvailable(_out)) return;
 
-            Color native = MeasureOnNative(SplitStageVert, SplitStageFrag, GpuShaderStages.Vertex,
+            Color native = MeasureOnNative("split", GpuShaderStages.Vertex,
                 GpuShaderStages.Fragment);
 
             // THIS ROW USED TO TAKE A SECOND MEASUREMENT on the incumbent, behind a validation stand-down: the
@@ -196,8 +196,9 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void TheSplitStageProgramNowAgreesWithTheCount_BecauseTheIndexIsAuthored()
         {
-            MetalShaderIndexTable table = MetalShaderBuild.Pair(SplitStageVert, SplitStageFrag, null,
-                "MM6SplitStage").Table;
+            var program = GpuShaderBundle.FromAssembly(typeof(MetalTwoUniformBufferGpuTests).Assembly)
+                .Get("two-uniforms", "split");
+            MetalShaderIndexTable table = MetalBundledProgram.Msl(program).Table;
 
             Assert.True(table.TryGetIndex(1, 0, MetalShaderStage.Fragment, out MetalIndexTableEntry emitted),
                 "the fragment stage has no entry for set 1 binding 0, so this program is not the shape MM6's "
@@ -224,12 +225,14 @@ namespace KhaozEngine.Tests.Gpu
         // THE NATIVE BACKEND, NAMED RATHER THAN RESOLVED, and asserted to be what came back. A selection that
         // quietly fell back to something else would measure that instead and report it as the native backend,
         // which is the one failure this row could not see from its own output.
-        Color MeasureOnNative(string vertex, string fragment, GpuShaderStages first, GpuShaderStages second)
+        Color MeasureOnNative(string variant, GpuShaderStages first, GpuShaderStages second)
         {
             using GpuDeviceContext native = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
             Assert.Equal(GpuBackendKind.MetalNative, native.Backend);
 
-            Color measured = Measure(native.GpuDevice, vertex, fragment, first, second);
+            var program = GpuShaderBundle.FromAssembly(typeof(MetalTwoUniformBufferGpuTests).Assembly)
+                .Get("two-uniforms", variant);
+            Color measured = Measure(native.GpuDevice, program, first, second);
             _out.WriteLine($"native Metal ({native.Capabilities.DeviceName}): {Describe(measured)}");
             return measured;
         }
@@ -239,7 +242,7 @@ namespace KhaozEngine.Tests.Gpu
         /// backends. Everything that differs between them is behind <see cref="IGpuDevice"/>, which is what makes
         /// the A and the B of this measurement comparable at all.
         /// </summary>
-        static Color Measure(IGpuDevice gd, string vertexGlsl, string fragmentGlsl, GpuShaderStages firstStages,
+        static Color Measure(IGpuDevice gd, GpuShaderProgram program, GpuShaderStages firstStages,
             GpuShaderStages secondStages)
         {
             IGpuResourceFactory f = gd.Factory;
@@ -267,7 +270,7 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuResourceSet secondSet = f.CreateResourceSet(
                 new GpuResourceSetDescription(secondLayout, second));
 
-            using IGpuShaderSet shaders = f.CreateShadersFromSpirv(vertexGlsl, fragmentGlsl);
+            using IGpuShaderSet shaders = f.CreateShaders(program);
             using IGpuPipeline pipeline = f.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 BlendFactor = Vector4.Zero,
@@ -342,65 +345,5 @@ namespace KhaozEngine.Tests.Gpu
         // The full-screen triangle every fullscreen pass in this engine uses, in clip space, so one texel answers
         // for the whole draw.
         static ReadOnlySpan<float> FullScreenTriangle => [-1f, -1f, 3f, -1f, -1f, 3f];
-
-        // ---- The two programs --------------------------------------------------------------------------------
-
-        // MM6's first shape: BOTH uniform buffers referenced by the VERTEX function, at two sets. The fragment
-        // function reads no resource at all, so the vertex stage is the only place a mis-bind can come from.
-        const string TwoInVertexVert = @"#version 450
-layout(set = 0, binding = 0) uniform First { vec4 A; };
-layout(set = 1, binding = 0) uniform Second { vec4 B; };
-layout(location = 0) in vec2 Pos;
-layout(location = 0) out vec4 vTint;
-void main()
-{
-    gl_Position = vec4(Pos, 0.0, 1.0);
-    vTint = vec4(A.r, B.g, A.g + B.r, 1.0);
-}
-";
-
-        const string TwoInVertexFrag = @"#version 450
-layout(location = 0) in vec4 vTint;
-layout(location = 0) out vec4 oColour;
-void main() { oColour = vTint; }
-";
-
-        // MM6's second shape: set 0 read by BOTH stages, set 1 referenced ONLY by the fragment function. The
-        // vertex stage reads its buffer for the clip w, which is a use no compiler can drop and which fails
-        // visibly (a collapsed triangle) rather than silently.
-        const string FragmentOnlyVert = @"#version 450
-layout(set = 0, binding = 0) uniform First { vec4 A; };
-layout(location = 0) in vec2 Pos;
-void main() { gl_Position = vec4(Pos, 0.0, A.a); }
-";
-
-        const string FragmentOnlyFrag = @"#version 450
-layout(set = 0, binding = 0) uniform First { vec4 A; };
-layout(set = 1, binding = 0) uniform Second { vec4 B; };
-layout(location = 0) out vec4 oColour;
-void main() { oColour = vec4(A.r, B.g, A.g + B.r, 1.0); }
-";
-
-        // MM6's third shape, the one the record failed in: each stage references exactly ONE of the two buffers,
-        // so the fragment stage's own numbering starts at the set-1 buffer while a count over the declared array
-        // does not. The first buffer travels to the fragment as an interpolant because the fragment function may
-        // not reference it without dissolving the case.
-        const string SplitStageVert = @"#version 450
-layout(set = 0, binding = 0) uniform First { vec4 A; };
-layout(location = 0) in vec2 Pos;
-layout(location = 0) out vec4 vFirst;
-void main()
-{
-    gl_Position = vec4(Pos, 0.0, 1.0);
-    vFirst = A;
-}
-";
-
-        const string SplitStageFrag = @"#version 450
-layout(set = 1, binding = 0) uniform Second { vec4 B; };
-layout(location = 0) in vec4 vFirst;
-layout(location = 0) out vec4 oColour;
-void main() { oColour = vec4(vFirst.r, B.g, vFirst.g + B.r, 1.0); }
-";
     }
 }

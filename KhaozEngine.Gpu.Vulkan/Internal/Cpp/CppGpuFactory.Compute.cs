@@ -14,6 +14,12 @@ internal sealed unsafe partial class CppGpuFactory
     {
         ArgumentNullException.ThrowIfNull(program);
         GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, program);
+        if (program.PreciseMath && !device.Capabilities.SupportsShaderFloatControls)
+            throw new GpuShaderPolicyUnsupportedException(GpuShaderPolicyRefusal.FloatControlsUnavailable, GpuShaderStages.Compute);
+
+        ReadOnlySpan<byte> spirv = program.Compute.Spirv.Span;
+        if (program.PreciseMath)
+            spirv = SpirvPreciseMath.Declare(spirv.ToArray());
 
         var bindings = new khaoz_gpu_shader_binding_v2[program.Bindings.Count];
         for (int index = 0; index < bindings.Length; index++)
@@ -23,10 +29,10 @@ internal sealed unsafe partial class CppGpuFactory
                 (khaoz_gpu_resource_kind)binding.Kind, (uint)KHAOZ_GPU_SHADER_COMPUTE, (uint)binding.MetalIndex);
         }
 
-        var identity = VulkanShaderIdentity.CandidateProgram(program);
+        var identity = VulkanShaderIdentity.CandidateProgram(program, spirv);
         var (status, handle, refusal) = NativeGpuShader.CreateCompute(device.Handle, KHAOZ_GPU_SHADER_PAYLOAD_SPIRV,
-            program.Compute.Spirv.Span, VulkanPipelineApi.SpirvEntryPoint[..^1], bindings,
-            (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ), preciseMath: false);
+            spirv, VulkanPipelineApi.SpirvEntryPoint[..^1], bindings,
+            (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ), program.PreciseMath);
         if (NativeGpuApi.IsUnsupported(status, in refusal))
             throw new GpuCompiledShaderUnsupportedException(GpuCompiledShaderRefusal.CompiledProgramsUnavailable,
                 program.Id, program.Variant, GetType());

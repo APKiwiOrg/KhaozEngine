@@ -20,7 +20,7 @@ internal sealed class RendererPerfCompilerPublicationFixture : IDisposable
     internal readonly System.Threading.CancellationTokenSource Cancellation = new();
     internal long Now = 100;
     internal Action<string>? Boundary;
-    internal RendererPerfCompilerPublicationFixture(RendererPerfReport? report = null, bool unsupported = false, string? directory = null, bool splitSources = false)
+    internal RendererPerfCompilerPublicationFixture(RendererPerfReport? report = null, bool unsupported = false, string? directory = null, bool splitSources = false, Action<int>? operationStarted = null)
     {
         _ownsDirectory = directory is null;
         Directory = directory ?? Path.Combine(Path.GetTempPath(), "renderer-cold-publication-" + Guid.NewGuid().ToString("N"));
@@ -32,13 +32,16 @@ internal sealed class RendererPerfCompilerPublicationFixture : IDisposable
         for (int op = 0; op < 1 + Report.Manifest.Blocks.Length + Report.Manifest.Controls.Length; op++)
         {
             capture.BeginOperation(op);
+            operationStarted?.Invoke(op);
             var recorder = new RendererPerfRecorder(1, RendererPerfLayout.TotalOnly, [], () => 0, 1000);
             var device = RendererPerfDevice.Wrap(production, recorder, capture);
             using var layout = device.Factory.CreateResourceLayout(new([new("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Compute | GpuShaderStages.Vertex)]));
-            using var shader = device.Factory.CreateComputeShaderFromSpirv("#version 450\nlayout(local_size_x=8) in; void main() {}" + (splitSources ? "\n// operation " + op : ""));
+            string computeId = splitSources ? FormattableString.Invariant($"perf.fixture-compute-uniform-operation-{op}")
+                : "perf.fixture-compute-uniform";
+            using var shader = device.Factory.CreateComputeShader(RendererPerfToolPrograms.Bundle.GetCompute(computeId));
             using var a = device.Factory.CreateComputePipeline(new(shader, layout));
             using var unused = device.Factory.CreateComputePipeline(new(shader, layout));
-            using var graphics = device.Factory.CreateShadersFromSpirv("#version 450\nvoid main(){ gl_Position=vec4(0,0,0,1); }", "#version 450\nlayout(location=0) out vec4 c; void main(){ c=vec4(1); }");
+            using var graphics = device.Factory.CreateShaders(RendererPerfToolPrograms.Graphics("uniform"));
             using var pipeline = device.Factory.CreateGraphicsPipeline(new GpuPipelineDescription
             {
                 ShaderSet = graphics,
@@ -82,7 +85,7 @@ internal sealed class RendererPerfCompilerPublicationFixture : IDisposable
         using var provider = new BackendProviderScope(GpuBackendKind.VulkanNative, new Provider(Diagnostic));
         using var context = GpuDeviceContext.CreateHeadless(GpuBackendKind.VulkanNative);
         return RendererPerfColdCollector.Collect(Inventory, Report.Manifest.Schedule, context, Report.Compiler.Production!, budget ?? Budget,
-            publication.ReserveReport, publication.CommitReportBytes);
+            publication.ReserveReport, publication.CommitReportBytes, RendererPerfReplayPrograms.Source);
     }
     internal RendererPerfPublicationResult Publish(RendererPerfPublicationWriter writer)
     {

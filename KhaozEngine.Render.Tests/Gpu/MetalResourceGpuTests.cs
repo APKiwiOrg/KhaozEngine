@@ -192,8 +192,6 @@ namespace KhaozEngine.Tests.Gpu
                 GpuTextureDescription.Texture2D(64, 64, GpuPixelFormat.R32Float, GpuTextureUsage.DepthStencil),
                 GpuTextureDescription.Texture2D(64, 64, GpuPixelFormat.D32FloatS8UInt,
                     GpuTextureUsage.DepthStencil),
-                GpuTextureDescription.Texture2D(64, 64, GpuPixelFormat.R8G8B8A8UNorm,
-                    GpuTextureUsage.Sampled | GpuTextureUsage.Storage),
                 new GpuTextureDescription(64, 64, GpuPixelFormat.R8G8B8A8UNorm,
                     GpuTextureUsage.Sampled | GpuTextureUsage.GenerateMipmaps, mipLevels: 7),
                 GpuTextureDescription.Texture2DArray(32, 32, GpuPixelFormat.R8G8B8A8UNorm,
@@ -212,6 +210,18 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.Equal(shape.MipLevels, texture.MipLevels);
                 Assert.Equal(shape.Format, texture.Format);
             }
+        }
+
+        [GpuFact]
+        public void SampledStorageTextureKeepsItsDeclaredShape()
+        {
+            if (!Available()) return;
+            using IGpuDevice device = CreateHeadless();
+            var description = GpuTextureDescription.Texture2D(64, 64, GpuPixelFormat.R8G8B8A8UNorm,
+                GpuTextureUsage.Sampled | GpuTextureUsage.Storage);
+            using IGpuTexture texture = device.Factory.CreateTexture(description);
+            Assert.Equal((description.Width, description.Height, description.MipLevels, description.Format),
+                (texture.Width, texture.Height, texture.MipLevels, texture.Format));
         }
 
         /// <summary>
@@ -622,24 +632,8 @@ namespace KhaozEngine.Tests.Gpu
             first.Unmap(staging);
         }
 
-        /// <summary>
-        /// EVERY MEMBER OF THIS FACTORY IS LIVE, which is what rows 11 and 12 landing together made true and
-        /// what this row asserts in place of the ledger it used to walk.
-        ///
-        /// <para><b>IT WAS A not-yet PROBE AND IT IS NOW A liveness PROBE, because the thing it probed stopped
-        /// existing.</b> Through rows 7, 9, 10, 11 and 12 this test walked forward one member at a time,
-        /// asserting that whatever still refused named its row and named every landed row as live. Row 12 filled
-        /// the last refusing member, so <c>MetalResourceFactory.NotBuiltYet</c> and both of its row constants
-        /// were retired with it: there is no refusal message left on this factory to assert the shape of.</para>
-        ///
-        /// <para><b>SO IT DISCRIMINATES ON THE REGRESSION INSTEAD, and that is the whole point of keeping it.</b>
-        /// Each of the twelve members is either CREATED or driven into the named refusal its live implementation
-        /// really has, and every message this row collects is checked for the not-yet wording. A member that
-        /// regressed to a not-built throw would still throw, would still be an exception this row could catch,
-        /// and a test that only asserted "it threw something" would pass. This one fails.</para>
-        /// </summary>
         [GpuFact]
-        public void EveryFactoryMember_IsLive()
+        public void GraphicsFactoryMembersAreLive()
         {
             if (!Available()) return;
 
@@ -672,39 +666,50 @@ namespace KhaozEngine.Tests.Gpu
             // ROW 12's FRAMEBUFFER, created over the colour texture above and then driven into its own refusal.
             using (IGpuFramebuffer fb = factory.CreateFramebuffer(null, colour)) Assert.NotNull(fb);
 
-            // The four members whose refusals are worth NAMING, because each one reads nothing like an unbuilt
-            // path: an empty GLSL source fails in the front end, a pipeline with no program says so, and a
-            // framebuffer with no attachment at all has no render area to derive.
             var missingGraphics = Assert.Throws<GpuResourceOwnershipArgumentException>(
                 () => factory.CreateGraphicsPipeline(default));
-            var missingCompute = Assert.Throws<GpuResourceOwnershipArgumentException>(
-                () => factory.CreateComputePipeline(default));
             var noAttachments = Assert.Throws<GpuFramebufferException>(() => factory.CreateFramebuffer(null));
             Assert.Equal(GpuResourceOwnershipRefusal.MissingResource, missingGraphics.Reason);
-            Assert.Equal(GpuResourceOwnershipRefusal.MissingResource, missingCompute.Reason);
             Assert.Equal(GpuFramebufferRefusal.NoAttachments, noAttachments.Reason);
-            string[] refusals =
-            [
-                Refusal(() => factory.CreateShadersFromSpirv("", "")),
-                Refusal(() => factory.CreateComputeShaderFromSpirv("")),
-                missingGraphics.Message,
-                missingCompute.Message,
-                noAttachments.Message,
-            ];
 
-            foreach (string refusal in refusals) _output.WriteLine(refusal);
+            var program = GpuShaderBundle.FromAssembly(typeof(MetalResourceGpuTests).Assembly).Get("msaa-solid");
+            using IGpuShaderSet shaders = factory.CreateShaders(program);
+            shaders.EnsureCompilationReady();
 
-            Assert.Contains("GLSL to SPIR-V failed", refusals[0], StringComparison.Ordinal);
-            Assert.Contains("GLSL to SPIR-V failed", refusals[1], StringComparison.Ordinal);
+        }
 
+        [GpuFact]
+        public void ComputeFactoryCreatesABundledShader()
+        {
+            if (!Available()) return;
 
-            // AND THE DISCRIMINATING HALF. Every one of those is a LIVE refusal, so none of them may carry the
-            // not-yet wording, and neither may a member that regressed into one.
-            foreach (string refusal in refusals)
-            {
-                Assert.DoesNotContain("is not built yet", refusal, StringComparison.Ordinal);
-                Assert.DoesNotContain("goes through Veldrid", refusal, StringComparison.Ordinal);
-            }
+            using IGpuDevice device = CreateHeadless();
+            var program = GpuShaderBundle.FromAssembly(typeof(MetalResourceGpuTests).Assembly).GetCompute("shared-scratch");
+            using IGpuComputeShader shader = device.Factory.CreateComputeShader(program);
+            Assert.Equal(program.ThreadGroupSizeX, shader.ThreadGroupSizeX);
+            var missing = Assert.Throws<GpuResourceOwnershipArgumentException>(
+                () => device.Factory.CreateComputePipeline(default));
+            Assert.Equal(GpuResourceOwnershipRefusal.MissingResource, missing.Reason);
+        }
+
+        [GpuFact]
+        public void WholeCopyRejectsMismatchedMipCountsBeforeReadback()
+        {
+            if (!Available()) return;
+
+            using IGpuDevice device = CreateHeadless();
+            var factory = device.Factory;
+            using IGpuTexture source = factory.CreateTexture(new GpuTextureDescription(
+                4, 4, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled, mipLevels: 2));
+            using IGpuTexture staging = factory.CreateTexture(GpuTextureDescription.Texture2D(
+                4, 4, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Staging));
+            using IGpuCommandList commands = factory.CreateCommandList();
+            commands.Begin();
+            var failure = Assert.Throws<GpuTextureTransferArgumentException>(() => commands.CopyTexture(source, staging));
+            Assert.Equal(GpuTextureTransferRefusal.TextureShapeMismatch, failure.Reason);
+            Assert.Equal(source.MipLevels, failure.SourceMipLevels);
+            Assert.Equal(staging.MipLevels, failure.DestinationMipLevels);
+            commands.End();
         }
 
         static IGpuDevice CreateHeadless() => MetalTestProvider.CreateHeadless();

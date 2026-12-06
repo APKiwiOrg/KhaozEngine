@@ -1,11 +1,16 @@
 using System;
+using System.Collections.Immutable;
+using KhaozEngine.Gpu.Metal.Internal.ObjC;
 
 namespace KhaozEngine.Gpu.Metal.Internal;
 
 /// <summary>Hash the resolved Metal state, not native handles or mutable caller descriptions.</summary>
 internal static class MetalPipelineIdentity
 {
-    internal static string Layout(MetalResourceLayout[] layouts) => MetalShaderKey.Digest(w =>
+    internal static string Layout(MetalResourceLayout[] layouts)
+        => LayoutDescriptions(Array.ConvertAll(layouts, layout => layout.Description));
+
+    internal static string LayoutDescriptions(GpuResourceLayoutDescription[] layouts) => MetalShaderKey.Digest(w =>
     {
         w.Write(layouts.Length);
         foreach (var layout in layouts)
@@ -25,10 +30,15 @@ internal static class MetalPipelineIdentity
             WriteShader(w, shader); w.Write(layout); w.Write(x); w.Write(y); w.Write(z);
         });
 
-    internal static string Graphics(MetalGraphicsPipelinePlan plan, string layout) => MetalShaderKey.Digest(w =>
+    internal static string Graphics(MetalGraphicsPipelinePlan plan, string layout)
+        => Graphics(plan.Shaders.Evidence, layout, new(plan.Streams, plan.Attributes, plan.State,
+            plan.ColourAttachments, plan.DepthFormat, plan.StencilFormat, plan.SampleCount));
+
+    internal static string Graphics(ImmutableArray<MetalShaderEvidence> shaders, string layout,
+        MetalGraphicsIdentityState plan) => MetalShaderKey.Digest(w =>
     {
         w.Write("metal-graphics,no-specialization,dynamic-viewport-scissor");
-        foreach (var shader in plan.Shaders.Evidence) WriteShader(w, shader);
+        foreach (var shader in shaders) WriteShader(w, shader);
         w.Write(layout); w.Write(plan.Streams.Length);
         foreach (var s in plan.Streams)
         {
@@ -65,3 +75,7 @@ internal static class MetalPipelineIdentity
         writer.Write(MetalShaderKey.HashUtf8(shader.Msl)); writer.Write(shader.Configuration);
     }
 }
+
+internal readonly record struct MetalGraphicsIdentityState(MetalVertexStream[] Streams, MetalVertexAttribute[] Attributes,
+    MetalPipelineState State, MetalColourAttachmentState[] ColourAttachments, MTLPixelFormat? DepthFormat,
+    MTLPixelFormat? StencilFormat, int SampleCount);

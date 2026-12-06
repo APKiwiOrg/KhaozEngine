@@ -231,6 +231,16 @@ TEST_SUITE("GpuDevice") {
               KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DESCRIPTOR));
         CHECK(pipeline == 0);
+        constexpr std::string_view escaped{R"({"CompilerFlags":"\""})"};
+        std::array<uint8_t, escaped.size()> escaped_bytes{};
+        std::ranges::copy(escaped, escaped_bytes.begin());
+        const khaoz_gpu_pipeline_witness_desc escaped_witness{sizeof(escaped_witness), KHAOZ_GPU_DESCRIPTOR_VERSION,
+                                                              escaped_bytes.data(),
+                                                              static_cast<uint32_t>(escaped_bytes.size())};
+        CHECK(khaoz_gpu_graphics_pipeline_create_v2(device.id, &graphics, &escaped_witness, &pipeline, &refusal) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_INVALID_ARGUMENT));
+        CHECK(pipeline == 0);
         ok(khaoz_gpu_graphics_pipeline_create(device.id, &graphics, &pipeline, nullptr));
         CHECK(pipeline != 0);
 

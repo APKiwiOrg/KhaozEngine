@@ -8,113 +8,12 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// WHAT THE BIND FLUSH ACTUALLY EMITS, DEVICE-FREE: which calls, at which indices, with which handles and
-    /// which offsets. Decisions M-R6, M-R7 and M-M4 of
-    /// <c>docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md</c>, work-breakdown row 13
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/579).
-    ///
-    /// <para>
-    /// IT BINDS THROUGH A REAL INDEX TABLE READ OUT OF A REAL MSL EMISSION (2.2b), which is the whole reason
-    /// these can be device-free and still mean something. <c>MetalShaderBuild</c> is the device-free half of the
-    /// shader path, so the table here is built by the shipped mechanism from the shipped cross-compiler, and the
-    /// partial-stage case the flush has to get right (a stage with no entry for an element) arrives from the
-    /// emission rather than from a fixture that decided it.
-    /// </para>
-    /// <para>
-    /// THE FAILURE THIS CATCHES IS A WRONG PIXEL WITH NO ERROR ATTACHED. Metal reports nothing when a resource is
-    /// bound at the wrong index, when a stage is bound something it does not read, or when a composed offset
-    /// walks into the next frame's segment: the first two are the class that produced 7.25.0, 7.51.2 and the
-    /// splat terrain, and the third is silent by construction because <c>setBufferOffset:</c> carries no length.
-    /// </para>
-    /// </summary>
+    /// <summary>Checks emitted Metal bindings and offsets using bundled index tables.</summary>
     public sealed class MetalBindFlushTests
     {
         readonly ITestOutputHelper _output;
 
         public MetalBindFlushTests(ITestOutputHelper output) => _output = output;
-
-        /// <summary>
-        /// M-R6, WHICH IS THE ROW'S HEADLINE. A full activation is ONE ARRAY CALL PER (kind, stage), not one call
-        /// per resource per stage. The incumbent emitted the latter, which is the #418 fan-out defect arriving on a
-        /// second API, and the vendored fork's binding layer does not declare a single array setter, so this is
-        /// the shape the design says had to be written rather than copied.
-        /// </summary>
-        [Fact]
-        public void AFullActivationIsOneArrayCallPerKindPerStage()
-        {
-            using var harness = new MetalRingHarness();
-            var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
-            var calls = new FakeMetalEncoderCalls();
-            var sink = new FakeMetalEncoderSink(calls);
-
-            records.SetIndexTable(MetalBindProgram.Table());
-            records.Record(0, MetalBindProgram.Set(harness), 0);
-            records.Flush(ref sink, Encoder, Epoch, segment: 0);
-
-            foreach (FakeMetalArrayWrite write in calls.ArrayWrites)
-            {
-                _output.WriteLine($"{write.Stage} {write.Space} [{write.FirstIndex}..{write.EndIndex - 1}]");
-            }
-
-            // The shape section 6.3 names: one buffer call on the vertex stage, and one buffer, one texture and
-            // one sampler call on the fragment stage.
-            Assert.Equal(1, Writes(calls, MetalShaderStage.Vertex, MetalIndexSpace.Buffer));
-            Assert.Equal(0, Writes(calls, MetalShaderStage.Vertex, MetalIndexSpace.Texture));
-            Assert.Equal(0, Writes(calls, MetalShaderStage.Vertex, MetalIndexSpace.Sampler));
-            Assert.Equal(1, Writes(calls, MetalShaderStage.Fragment, MetalIndexSpace.Buffer));
-            Assert.Equal(1, Writes(calls, MetalShaderStage.Fragment, MetalIndexSpace.Texture));
-            Assert.Equal(1, Writes(calls, MetalShaderStage.Fragment, MetalIndexSpace.Sampler));
-
-            Assert.Equal(4, calls.ArgumentTableWrites);
-            Assert.Empty(calls.OffsetWrites);
-        }
-
-        /// <summary>
-        /// 2.2b's RULE, AND THE ONE MOST EASILY GOT WRONG: an element with no entry for a stage is NOT bound for
-        /// that stage. It is not a miss to work around and not a zero to fall back to, because the cross-compiler
-        /// omits an argument a stage does not reference, so the element genuinely is not in that stage's
-        /// signature. Binding one anyway is what an index-counting backend does that produces the off-by-one.
-        /// <para>
-        /// THE FIXTURE'S VERTEX STAGE READS BINDING 0 AND NOTHING ELSE, so the vertex buffer run must cover
-        /// exactly ONE index, and the texture and sampler must reach the fragment stage alone. Over the shipped
-        /// corpus 95 of 254 stage/element slots are unreferenced, so this is the common case rather than the
-        /// corner.
-        /// </para>
-        /// </summary>
-        [Fact]
-        public void AStageWithNoEntryForAnElementIsNotBoundForIt()
-        {
-            using var harness = new MetalRingHarness();
-            MetalShaderIndexTable table = MetalBindProgram.Table();
-
-            // The premise, read off the table itself rather than assumed: the vertex stage really does reference
-            // only the frame UBO, and the fragment stage really does reference all four.
-            Assert.True(table.TryGetIndex(0, MetalBindProgram.FrameBinding, MetalShaderStage.Vertex, out _));
-            Assert.False(table.TryGetIndex(0, MetalBindProgram.MaterialBinding, MetalShaderStage.Vertex, out _));
-            Assert.False(table.TryGetIndex(0, MetalBindProgram.TextureBinding, MetalShaderStage.Vertex, out _));
-            Assert.False(table.TryGetIndex(0, MetalBindProgram.SamplerBinding, MetalShaderStage.Vertex, out _));
-            Assert.True(table.TryGetIndex(0, MetalBindProgram.TextureBinding, MetalShaderStage.Fragment, out _));
-
-            var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
-            var calls = new FakeMetalEncoderCalls();
-            var sink = new FakeMetalEncoderSink(calls);
-
-            records.SetIndexTable(table);
-            records.Record(0, MetalBindProgram.Set(harness), 0);
-            records.Flush(ref sink, Encoder, Epoch, segment: 0);
-
-            FakeMetalArrayWrite vertexBuffers = Single(calls, MetalShaderStage.Vertex, MetalIndexSpace.Buffer);
-            Assert.Single(vertexBuffers.Objects);
-
-            table.TryGetIndex(0, MetalBindProgram.FrameBinding, MetalShaderStage.Vertex,
-                out MetalIndexTableEntry frame);
-            Assert.Equal((uint)frame.Index, vertexBuffers.FirstIndex);
-
-            // AND THE FRAGMENT STAGE GETS BOTH BUFFERS, which is what makes the assertion above a statement about
-            // visibility rather than about the set being short.
-            Assert.Equal(2, Single(calls, MetalShaderStage.Fragment, MetalIndexSpace.Buffer).Objects.Length);
-        }
 
         /// <summary>
         /// M-R7. A slot whose ONLY change is its dynamic offset emits one <c>setBufferOffset:</c> per VISIBLE
@@ -133,7 +32,7 @@ namespace KhaozEngine.Tests.Gpu
             using var harness = new MetalRingHarness();
             var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
             MetalBoundSet set = MetalBindProgram.Set(harness);
-            MetalShaderIndexTable table = MetalBindProgram.Table();
+            MetalShaderIndexTable table = MetalBindProgram.BundledTable();
 
             var calls = new FakeMetalEncoderCalls();
             var sink = new FakeMetalEncoderSink(calls);
@@ -185,7 +84,7 @@ namespace KhaozEngine.Tests.Gpu
             var scope = new MetalEncoderScope(sink);
             scope.BeginRecording(new IntPtr(0x100));
 
-            records.SetIndexTable(MetalBindProgram.Table());
+            records.SetIndexTable(MetalBindProgram.BundledTable());
             records.Record(0, set, 0);
 
             IntPtr first = scope.EnsureRenderEncoder(Descriptor);
@@ -240,7 +139,7 @@ namespace KhaozEngine.Tests.Gpu
                 new MetalBoundResource(MetalIndexSpace.Sampler, new FakeMetalBindable(0x5A11), 0, 0, false));
 
             var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
-            MetalShaderIndexTable table = MetalBindProgram.Table();
+            MetalShaderIndexTable table = MetalBindProgram.BundledTable();
             var calls = new FakeMetalEncoderCalls();
             var sink = new FakeMetalEncoderSink(calls);
 
@@ -293,7 +192,7 @@ namespace KhaozEngine.Tests.Gpu
             var calls = new FakeMetalEncoderCalls();
             var sink = new FakeMetalEncoderSink(calls);
 
-            records.SetIndexTable(MetalBindProgram.Table());
+            records.SetIndexTable(MetalBindProgram.BundledTable());
             records.Record(0, set, 0);
             records.Flush(ref sink, Encoder, Epoch, segment: 0);
             Assert.NotEmpty(calls.ArrayWrites);
@@ -332,7 +231,7 @@ namespace KhaozEngine.Tests.Gpu
                 new MetalBoundResource(MetalIndexSpace.Buffer, frame, 0, 64, AppliesCallerOffset: true));
 
             var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
-            MetalShaderIndexTable table = MetalBindProgram.Table();
+            MetalShaderIndexTable table = MetalBindProgram.BundledTable();
             var calls = new FakeMetalEncoderCalls();
             var sink = new FakeMetalEncoderSink(calls);
 
@@ -379,7 +278,7 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.Equal(MetalBindProgram.DeviceOffsetAlignment, records.OffsetAlignment);
 
-            records.SetIndexTable(MetalBindProgram.Table());
+            records.SetIndexTable(MetalBindProgram.BundledTable());
 
             // THE POSITIVE CONTROL FIRST, in the same shape: an offset ON a multiple composes and emits.
             records.Record(0, set, MetalBindProgram.DeviceOffsetAlignment);
@@ -412,69 +311,39 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(0, records.StagedEntries);
         }
 
-        /// <summary>
-        /// THE OFFSETS-ONLY ARM DOES NOT SURVIVE A DISPOSAL, which is the one shape the array-reference compare
-        /// cannot see. A binding holds the WRAPPER and reads its handle and its ring through the wrapper's own
-        /// disposal guard at every bind, so a resource released between two draws changes both values while the
-        /// bindings ARRAY stays the identical object. A slot rebound with a moved dynamic offset therefore looks
-        /// exactly like the shadow pass's own shape, and taking the derived arm there would compose an offset off
-        /// the unringed branch (no frame base, no window check) and send <c>setBufferOffset:</c> to a table index
-        /// still holding the released buffer, which Metal accepts without a word.
-        /// <para>
-        /// SO THE FALLBACK IS THE FULL ARM AND THE FULL ARM'S NIL IS THE DEGRADATION row 10's correction
-        /// promised. What the driver ends up with is an unbound index rather than a moved window on a freed
-        /// allocation.
-        /// </para>
-        /// </summary>
         [Fact]
         public void ARingBackedBufferDisposedBetweenTwoDrawsFallsBackToTheFullArm()
         {
             using var harness = new MetalRingHarness();
-            MetalBuffer frame = harness.NewBuffer(64, GpuBufferUsage.UniformBuffer);
-            MetalBuffer material = harness.NewBuffer(32, GpuBufferUsage.UniformBuffer);
-
-            MetalBoundSet set = MetalBindProgram.Set(
-                new MetalBoundResource(MetalIndexSpace.Buffer, frame, 0, 64, AppliesCallerOffset: true),
-                new MetalBoundResource(MetalIndexSpace.Buffer, material, 0, 32, AppliesCallerOffset: false),
-                new MetalBoundResource(MetalIndexSpace.Texture, new FakeMetalBindable(0x7E11), 0, 0, false),
-                new MetalBoundResource(MetalIndexSpace.Sampler, new FakeMetalBindable(0x5A11), 0, 0, false));
+            MetalBoundSet set = MetalBindProgram.Set(harness);
+            var frame = Assert.IsType<MetalBuffer>(set.Resources[MetalBindProgram.FrameBinding].Resource);
 
             var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
-            MetalShaderIndexTable table = MetalBindProgram.Table();
-            var calls = new FakeMetalEncoderCalls();
-            var sink = new FakeMetalEncoderSink(calls);
+            records.SetIndexTable(MetalBindProgram.BundledTable());
+            var activation = new FakeMetalEncoderCalls();
+            var sink = new FakeMetalEncoderSink(activation);
 
-            records.SetIndexTable(table);
             records.Record(0, set, 0);
             records.Flush(ref sink, Encoder, Epoch, segment: 0);
 
+            IntPtr frameHandle = set.Resources[MetalBindProgram.FrameBinding].Handle;
+            IntPtr materialHandle = set.Resources[MetalBindProgram.MaterialBinding].Handle;
+            Assert.NotEqual(IntPtr.Zero, frameHandle);
             Assert.NotNull(frame.Ring);
-            int arraysAfterActivation = calls.ArrayWrites.Count;
+            AssertBufferWrite(activation, MetalShaderStage.Vertex, frameHandle, materialHandle);
+            AssertBufferWrite(activation, MetalShaderStage.Fragment, frameHandle, materialHandle);
 
-            // THE DISPOSAL IS THE ONLY THING THAT HAPPENS BETWEEN THE TWO DRAWS. The set is the same object and
-            // the recorded array is the same array.
             harness.DisposeWithoutRelease(frame);
             Assert.Null(frame.Ring);
 
+            var rebind = new FakeMetalEncoderCalls();
+            sink = new FakeMetalEncoderSink(rebind);
             records.Record(0, set, 128);
             records.Flush(ref sink, Encoder, Epoch, segment: 0);
 
-            // NEVER A BARE setBufferOffset:, and a full re-activation instead.
-            Assert.Empty(calls.OffsetWrites);
-            Assert.Equal(arraysAfterActivation + 4, calls.ArrayWrites.Count);
-
-            // AND THE SINK SAW A NIL, which is the unbound index the degradation is.
-            FakeMetalArrayWrite vertex = calls.ArrayWrites
-                .Last(w => w.Stage == MetalShaderStage.Vertex && w.Space == MetalIndexSpace.Buffer);
-
-            Assert.Equal(IntPtr.Zero, Assert.Single(vertex.Objects));
-
-            FakeMetalArrayWrite fragment = calls.ArrayWrites
-                .Last(w => w.Stage == MetalShaderStage.Fragment && w.Space == MetalIndexSpace.Buffer);
-
-            Assert.True(table.TryGetIndex(0, MetalBindProgram.FrameBinding, MetalShaderStage.Fragment,
-                out MetalIndexTableEntry frameEntry));
-            Assert.Equal(IntPtr.Zero, fragment.Objects[frameEntry.Index - (int)fragment.FirstIndex]);
+            Assert.Empty(rebind.OffsetWrites);
+            AssertBufferWrite(rebind, MetalShaderStage.Vertex, IntPtr.Zero, materialHandle);
+            AssertBufferWrite(rebind, MetalShaderStage.Fragment, IntPtr.Zero, materialHandle);
         }
 
         /// <summary>
@@ -606,61 +475,62 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(6, calls.ArrayWrites.Skip(afterRefusal).Sum(w => w.Objects.Length));
         }
 
-        /// <summary>
-        /// DOOR TWO: a throw AFTER an earlier stage emitted never reaches the trailing record-update loop, so
-        /// <c>EmittedBindings</c> still names the OLD set while the encoder's table holds the NEW one's
-        /// resources. The next bind of the old set then derives the offsets-only arm and moves an offset on a
-        /// table entry holding a different buffer, which renders wrong with nothing reported: Metal's
-        /// <c>setBufferOffset:</c> takes an index and an offset and asks no questions about what is at that
-        /// index.
-        /// <para>
-        /// THE SEQUENCE IS BIND A, DRAW, BIND B, DRAW-THAT-THROWS, BIND A, DRAW. B's vertex stage emits cleanly
-        /// because the fixture's vertex function reads only the frame UBO, and its fragment stage is where the
-        /// refused window is, so the throw genuinely lands with one stage already written.
-        /// </para>
-        /// </summary>
         [Fact]
-        public void ASetReboundAfterAFlushThrewMidWayTakesTheFullArmAndNotTheOffsetsOnlyOne()
+        public void ACompiledSetRetryRestoresOriginalBuffersAfterTheSinkRefusesTheSecondStage()
         {
-            using var harness = new MetalRingHarness();
-            MetalBoundSet setA = MetalBindProgram.Set(harness);
-
-            MetalBuffer frame = harness.NewBuffer(64, GpuBufferUsage.UniformBuffer);
-            MetalBuffer material = harness.NewBuffer(32, GpuBufferUsage.UniformBuffer);
-
-            // B's MATERIAL BINDING IS THE REFUSED ONE, and the fixture's material is read by the FRAGMENT stage
-            // alone, so the vertex stage lands its array call before the fragment stage throws.
-            MetalBoundSet setB = MetalBindProgram.Set(
-                new MetalBoundResource(MetalIndexSpace.Buffer, frame, 0, 64, AppliesCallerOffset: true),
-                new MetalBoundResource(MetalIndexSpace.Buffer, material, 0, 512, AppliesCallerOffset: false),
-                new MetalBoundResource(MetalIndexSpace.Texture, new FakeMetalBindable(0x7E11), 0, 0, false),
-                new MetalBoundResource(MetalIndexSpace.Sampler, new FakeMetalBindable(0x5A11), 0, 0, false));
-
+            MetalBoundSet original = BufferSet(0xA1, 0xA2);
+            MetalBoundSet replacement = BufferSet(0xB1, 0xB2);
             var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
-            var calls = new FakeMetalEncoderCalls();
-            var sink = new FakeMetalEncoderSink(calls);
+            records.SetIndexTable(MetalBindProgram.BundledTable());
 
-            records.SetIndexTable(MetalBindProgram.Table());
-            records.Record(0, setA, 0);
+            IntPtr originalFrame = original.Resources[MetalBindProgram.FrameBinding].Handle;
+            IntPtr originalMaterial = original.Resources[MetalBindProgram.MaterialBinding].Handle;
+            IntPtr replacementFrame = replacement.Resources[MetalBindProgram.FrameBinding].Handle;
+            IntPtr replacementMaterial = replacement.Resources[MetalBindProgram.MaterialBinding].Handle;
+            var activation = new FakeMetalEncoderCalls();
+            var sink = new FakeMetalEncoderSink(activation);
+            records.Record(0, original, 0);
+            records.Flush(ref sink, Encoder, Epoch, segment: 0);
+            AssertBufferWrite(activation, MetalShaderStage.Vertex, originalFrame, originalMaterial);
+            AssertBufferWrite(activation, MetalShaderStage.Fragment, originalFrame, originalMaterial);
+
+            var failure = new InvalidOperationException();
+            MetalShaderStage? firstStage = null;
+            var rejected = new FakeMetalEncoderCalls
+            {
+                BeforeArrayWrite = stage =>
+                {
+                    firstStage ??= stage;
+                    if (stage != firstStage) throw failure;
+                },
+            };
+            sink = new FakeMetalEncoderSink(rejected);
+            records.Record(0, replacement, 0);
+            var caught = Assert.Throws<InvalidOperationException>(() => records.Flush(ref sink, Encoder, Epoch, segment: 0));
+            Assert.Same(failure, caught);
+            var writtenStage = Assert.Single(rejected.ArrayWrites.Select(write => write.Stage).Distinct());
+            AssertBufferWrite(rejected, writtenStage, replacementFrame, replacementMaterial);
+
+            var retry = new FakeMetalEncoderCalls();
+            sink = new FakeMetalEncoderSink(retry);
+            records.Record(0, original, 128);
             records.Flush(ref sink, Encoder, Epoch, segment: 0);
 
-            records.Record(0, setB, 0);
-            Assert.Throws<GpuDynamicBindingRangeException>(
-                () => records.Flush(ref sink, Encoder, Epoch, segment: 0));
+            Assert.Empty(retry.OffsetWrites);
+            AssertBufferWrite(retry, MetalShaderStage.Vertex, originalFrame, originalMaterial);
+            AssertBufferWrite(retry, MetalShaderStage.Fragment, originalFrame, originalMaterial);
 
-            // THE VERTEX STAGE REALLY DID LAND, which is what makes this row about a stale record rather than
-            // about a flush that changed nothing.
-            Assert.Equal(2, Writes(calls, MetalShaderStage.Vertex, MetalIndexSpace.Buffer));
-            Assert.False(records.IsEmittedIn(0, Epoch));
+            static MetalBoundSet BufferSet(int frame, int material) => MetalBindProgram.Set(
+                new MetalBoundResource(MetalIndexSpace.Buffer, new FakeMetalBindable(frame), 0, 64, true),
+                new MetalBoundResource(MetalIndexSpace.Buffer, new FakeMetalBindable(material), 0, 32, false));
+        }
 
-            int arraysBefore = calls.ArrayWrites.Count;
-
-            records.Record(0, setA, 128);
-            records.Flush(ref sink, Encoder, Epoch, segment: 0);
-
-            // A FULL REBIND, and emphatically not two setBufferOffset: calls against a table holding B.
-            Assert.Empty(calls.OffsetWrites);
-            Assert.Equal(arraysBefore + 4, calls.ArrayWrites.Count);
+        static void AssertBufferWrite(FakeMetalEncoderCalls calls, MetalShaderStage stage,
+            IntPtr frame, IntPtr material)
+        {
+            FakeMetalArrayWrite write = Single(calls, stage, MetalIndexSpace.Buffer);
+            Assert.Equal(0u, write.FirstIndex);
+            Assert.Equal(new[] { frame, material }, write.Objects);
         }
 
         static int Writes(FakeMetalEncoderCalls calls, MetalShaderStage stage, MetalIndexSpace space)

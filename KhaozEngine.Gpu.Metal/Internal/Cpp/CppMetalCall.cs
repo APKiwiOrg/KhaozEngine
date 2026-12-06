@@ -35,6 +35,12 @@ internal static unsafe class CppMetalCall
                 ActualOwner = refusal.actual_owner,
             },
             KHAOZ_GPU_REASON_STALE => Released(command, ResourceKind(refusal.expected_kind, kind), message),
+            KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE => new MetalResourceUnsupportedException(
+                MetalResourceUnsupportedRefusal.TextureFormatUsage, message)
+            {
+                Format = (GpuPixelFormat)refusal.invalid_value,
+                Usage = (GpuTextureUsage)refusal.required_usage,
+            },
             KHAOZ_GPU_REASON_STAGING => StagingRequired(parameter, message),
             KHAOZ_GPU_REASON_ALREADY_MAPPED => new GpuStagingMapStateException(GpuStagingMapRefusal.AlreadyMapped, message)
             {
@@ -72,12 +78,23 @@ internal static unsafe class CppMetalCall
         };
     }
 
-    static MetalQueueException DriverFailure(MetalQueueRefusal reason, string command, in khaoz_gpu_refusal refusal,
-        string message) => new(reason, command, message)
+    static Exception DriverFailure(MetalQueueRefusal reason, string command, in khaoz_gpu_refusal refusal, string message)
+        => DriverFailure(reason, command, message, Marshal.PtrToStringUTF8((nint)refusal.driver_call), refusal.driver_result);
+
+    internal static Exception DriverFailure(MetalQueueRefusal reason, string command, string message,
+        string? operation, int result)
+    {
+        const string timestampPrefix = "Timestamp.";
+        if (reason == MetalQueueRefusal.NativeCallFailed && operation?.StartsWith(timestampPrefix, StringComparison.Ordinal) == true)
+            return new MetalTimestampAdapterStateException(MetalTimestampAdapterRefusal.NativeTimestampResourceUnavailable, message)
+            { ResourceKind = operation[timestampPrefix.Length..] };
+
+        return new MetalQueueException(reason, command, message)
         {
-            DriverCall = Marshal.PtrToStringUTF8((nint)refusal.driver_call),
-            DriverErrorCode = refusal.driver_result == 0 ? null : refusal.driver_result,
+            DriverCall = operation,
+            DriverErrorCode = result == 0 ? null : result,
         };
+    }
 
     internal static GpuResourceOwnershipDisposedException Released(string command, string kind, string message)
         => new(GpuResourceOwnershipRefusal.NativeHandleReleased, kind, message)
@@ -93,6 +110,8 @@ internal static unsafe class CppMetalCall
         KHAOZ_GPU_KIND_BUFFER => "buffer",
         KHAOZ_GPU_KIND_COMMANDS => "command list",
         KHAOZ_GPU_KIND_FENCE => "fence",
+        KHAOZ_GPU_KIND_COMPUTE_PROGRAM => "compute shader",
+        KHAOZ_GPU_KIND_COMPUTE_PIPELINE => "compute pipeline",
         _ => fallback,
     };
 }

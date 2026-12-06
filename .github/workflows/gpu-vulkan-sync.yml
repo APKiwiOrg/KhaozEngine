@@ -132,14 +132,7 @@ jobs:
           KE_VULKAN_DEVICE: llvmpipe
           KE_VULKAN_REQUIRED: '1'
           KE_VULKAN_VALIDATION: sync
-          # THE SAME ONE VALUE THE MATRIX LEGS READ (#614). This job is part of the run, so a cacheless dispatch
-          # that left it caching would make the dispatch's own description false, which is the same objection
-          # this file already records against an artifact whose name is false. Only the Vulkan variable can do
-          # anything here. Both its shader front-end cache and pipeline cache take the same switch.
           KE_VULKAN_PIPELINE_CACHE: ${{ env.GPU_DISK_CACHE }}
-          KE_VULKAN_SPIRV_CACHE: ${{ env.GPU_DISK_CACHE }}
-          # The in-memory front-end memo, off on the same terms as the matrix legs (#640).
-          KE_SPIRV_CACHE: ${{ env.GPU_DISK_CACHE }}
         # pipefail explicitly, for the reason the matrix job's test step states: this is a gating command and
         # its exit code must not depend on an implicit shell option.
         #

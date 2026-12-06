@@ -5,51 +5,9 @@ using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>
-/// The current visibility mask of every internal texel, computed inline through the shipped mask functions
-/// (<see cref="ShaderSources.TemporalVisibilityMaskGlsl"/>) from this frame's depth and motion, in D's 3x3 order and
-/// clamp, one texel per fragment into a single-float target. <see cref="MaskAtGlsl"/> is also the equivalence oracle's
-/// way to the mask it hands the shipped decision.
-/// </summary>
+/// <summary>Draws the bundled visibility-mask probe into a single-float target.</summary>
 internal sealed class TemporalVisibilityMaskProbe : IDisposable
 {
-    /// <summary>The mask at a texel, read from <c>MotionTex</c> and <c>SceneDepth</c> as D's own loop reads them, and
-    /// reduced by the shipped functions. A program that includes it declares both textures, <c>LinearClamp</c> and
-    /// <c>CurrentDepth</c>, and includes <see cref="ShaderSources.TemporalVisibilityMaskGlsl"/> first.</summary>
-    internal const string MaskAtGlsl = @"
-uint inlineVisibilityMask(ivec2 centre, ivec2 last) {
-    float centreDepth = temporalViewDepth(texelFetch(sampler2D(MotionTex, LinearClamp), centre, 0).rg,
-        texelFetch(sampler2D(SceneDepth, LinearClamp), centre, 0).r);
-    uint accepted = 0u;
-    for (int y = -1; y <= 1; y++) {
-        for (int x = -1; x <= 1; x++) {
-            ivec2 at = clamp(centre + ivec2(x, y), ivec2(0), last);
-            float depth = temporalViewDepth(texelFetch(sampler2D(MotionTex, LinearClamp), at, 0).rg,
-                texelFetch(sampler2D(SceneDepth, LinearClamp), at, 0).r);
-            accepted |= temporalVisibilityCurrentBit(depth, centreDepth, (y + 1) * 3 + (x + 1));
-        }
-    }
-    return temporalVisibilityCurrentMask(accepted, centreDepth);
-}
-";
-
-    const string Header = @"
-layout(set=0,binding=0) uniform texture2D SceneDepth;
-layout(set=0,binding=1) uniform texture2D MotionTex;
-layout(set=0,binding=2) uniform sampler LinearClamp;
-layout(set=0,binding=3) uniform Probe { vec4 CurrentDepth; vec4 Sizes; };
-";
-
-    const string Main = @"
-layout(location=0) out float oMask;
-void main() {
-    oMask = float(inlineVisibilityMask(ivec2(gl_FragCoord.xy), ivec2(Sizes.xy) - 1));
-}
-";
-
-    internal static string FragmentSource => "#version 450\n" + Header + ShaderSources.TemporalCommonGlsl
-        + ShaderSources.TemporalResolveTuningGlsl + ShaderSources.TemporalVisibilityMaskGlsl + MaskAtGlsl + Main;
-
     readonly IGpuDevice _gd;
     readonly List<IDisposable> _owned = [];
     readonly IGpuResourceLayout _layout;

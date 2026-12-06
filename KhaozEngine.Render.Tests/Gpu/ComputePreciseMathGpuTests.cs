@@ -1,53 +1,44 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Primitives;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
+    [Collection("NativeDeviceLifecycle")]
     public sealed class ComputePreciseMathGpuTests
     {
+        const int GroupWidth = 8;
+        const uint Poison = 0xdeadbeefu;
+        const uint NegativeZero = 0x80000000u;
+
+        internal static GpuComputeProgram Program(bool precise)
+            => GpuShaderBundle.FromAssembly(typeof(ComputePreciseMathGpuTests).Assembly)
+                .GetCompute(precise ? "compute-precision.precise" : "compute-precision.default");
+
+        internal static GpuResourceLayoutDescription Layout => new(
+            new GpuResourceLayoutElement("InputBuf", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Compute),
+            new GpuResourceLayoutElement("ResultBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute));
+
         [GpuFact]
         public void DynamicArithmeticPreservesIeeeZeroNaNAndInfinity()
         {
-            using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
-            IGpuDevice device = gpu.GpuDevice;
-            IGpuResourceFactory factory = device.Factory;
-            var words = new uint[PreciseMathShaders.IeeeRows.Length * 3];
-            var poison = new uint[PreciseMathShaders.IeeeRows.Length];
-            Array.Fill(poison, 0xdeadbeefu);
-            for (int i = 0; i < poison.Length; i++)
+            var words = new uint[3 * GroupWidth * 4];
+            for (int i = 0; i < PreciseMathShaders.IeeeRows.Length; i++)
             {
                 var row = PreciseMathShaders.IeeeRows[i];
-                words[i * 3] = row.Op;
-                words[i * 3 + 1] = row.Left;
-                words[i * 3 + 2] = row.Right;
+                words[i * 4] = row.Op;
+                words[i * 4 + 1] = row.Left;
+                words[i * 4 + 2] = row.Right;
             }
-            using IGpuBuffer inputs = factory.CreateBuffer(new GpuBufferDescription(
-                (uint)words.Length * sizeof(uint), GpuBufferUsage.StructuredBufferReadOnly, sizeof(uint)));
-            using IGpuBuffer results = factory.CreateBuffer(new GpuBufferDescription(
-                (uint)poison.Length * sizeof(uint), GpuBufferUsage.StructuredBufferReadWrite, sizeof(uint)));
-            device.UpdateBuffer(inputs, 0, words);
-            device.UpdateBuffer(results, 0, poison);
-            using IGpuResourceLayout layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
-                new GpuResourceLayoutElement("InputBuf", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Compute),
-                new GpuResourceLayoutElement("ResultBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
-            using IGpuResourceSet set = factory.CreateResourceSet(new GpuResourceSetDescription(layout, inputs, results));
-            using IGpuComputeShader shader = factory.CreateComputeShaderFromSpirv(
-                PreciseMathShaders.IeeeCompute, new GpuShaderCompileOptions(PreciseMath: true));
-            using IGpuComputePipeline pipeline = factory.CreateComputePipeline(new GpuComputePipelineDescription(shader, layout));
-            using IGpuCommandList commands = factory.CreateCommandList();
-            commands.Begin();
-            commands.SetComputePipeline(pipeline);
-            commands.SetComputeResourceSet(0, set);
-            commands.Dispatch((uint)poison.Length, 1, 1);
-            commands.End();
-            device.Submit(commands);
-            device.WaitForIdle();
-            uint[] actual = GpuReadback.ReadBuffer<uint>(device, results, poison.Length);
-            for (int i = 0; i < actual.Length; i++)
+
+            using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
+            uint[] actual = RunCompute(gpu.GpuDevice, Program(precise: true), words, expectedPrecise: true);
+            for (int i = 0; i < PreciseMathShaders.IeeeRows.Length; i++)
             {
                 uint? expected = PreciseMathShaders.IeeeRows[i].Result;
                 Assert.True(expected.HasValue ? actual[i] == expected.Value
@@ -56,22 +47,113 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
+        [GpuTheory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void BundledComputeUsesItsPolicyForRuntimeMultiplyAdd(bool precise)
+        {
+            using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
+            var words = new uint[GroupWidth * 4];
+            for (int i = 0; i < GroupWidth; i++)
+            {
+                words[i * 4] = 3;
+                words[i * 4 + 1] = 0x40c00000u;
+                words[i * 4 + 2] = 0x40e00000u;
+                words[i * 4 + 3] = 0x3f800000u;
+            }
+            // The exact product is 1 - 2^-46. Rounded before adding -1, it yields +0.
+            words[5] = 0x3f800001u;
+            words[6] = 0x3f7ffffeu;
+            words[7] = 0xbf800000u;
+            uint[] actual = RunCompute(gpu.GpuDevice, Program(precise), words, expectedPrecise: precise);
+            Assert.Equal(0x422c0000u, actual[0]);
+            Assert.True(precise ? actual[1] == 0u : actual[1] is 0u or 0xa8800000u,
+                $"Runtime multiply-add produced {actual[1]:x8} for PreciseMath={precise}.");
+            for (int i = 2; i < actual.Length; i++)
+                Assert.Equal(0x422c0000u, actual[i]);
+        }
+
         [GpuFact]
-        public void ComputeAndVertexKeepSeparateMultiplyAdd()
+        public void ScalarMultiplyAddPreservesNegativeZero()
+        {
+            using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
+            var program = GpuShaderBundle.FromAssembly(typeof(ComputePreciseMathGpuTests).Assembly)
+                .GetCompute("landing12Compute.scalar-precise");
+            uint[] actual = RunCompute(gpu.GpuDevice, program, [NegativeZero, 0x3f800000u, NegativeZero],
+                expectedPrecise: true, wordsPerResult: 3, groupWidth: 1);
+            Assert.Equal(NegativeZero, Assert.Single(actual));
+        }
+
+        static uint[] RunCompute(IGpuDevice device, GpuComputeProgram program, uint[] words, bool expectedPrecise,
+            int wordsPerResult = 4, uint groupWidth = GroupWidth)
+        {
+            Assert.Equal(expectedPrecise, program.PreciseMath);
+            IGpuResourceFactory factory = device.Factory;
+            var poison = new uint[words.Length / wordsPerResult];
+            Array.Fill(poison, Poison);
+            using IGpuBuffer inputs = factory.CreateBuffer(new GpuBufferDescription(
+                (uint)words.Length * sizeof(uint), GpuBufferUsage.StructuredBufferReadOnly, sizeof(uint)));
+            using IGpuBuffer results = factory.CreateBuffer(new GpuBufferDescription(
+                (uint)poison.Length * sizeof(uint), GpuBufferUsage.StructuredBufferReadWrite, sizeof(uint)));
+            device.UpdateBuffer(inputs, 0, words);
+            device.UpdateBuffer(results, 0, poison);
+            using IGpuResourceLayout layout = factory.CreateResourceLayout(Layout);
+            using IGpuResourceSet set = factory.CreateResourceSet(new GpuResourceSetDescription(layout, inputs, results));
+            using IGpuComputeShader shader = factory.CreateComputeShader(program);
+            Assert.Equal((groupWidth, 1u, 1u), (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
+            using IGpuComputePipeline pipeline = factory.CreateComputePipeline(new GpuComputePipelineDescription(shader, layout));
+            var identity = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline).ConstructionIdentity;
+            AssertEffectivePolicy(device.Backend, identity, expectedPrecise);
+            using IGpuCommandList commands = factory.CreateCommandList();
+            commands.Begin();
+            commands.SetComputePipeline(pipeline);
+            commands.SetComputeResourceSet(0, set);
+            commands.Dispatch((uint)poison.Length / groupWidth, 1, 1);
+            commands.End();
+            device.Submit(commands);
+            device.WaitForIdle();
+            return GpuReadback.ReadBuffer<uint>(device, results, poison.Length);
+        }
+
+        static void AssertEffectivePolicy(GpuBackendKind backend, GpuPipelineConstructionIdentity identity, bool precise)
+        {
+            switch (backend)
+            {
+                case GpuBackendKind.VulkanNative:
+                    var stage = Assert.Single(identity.Stages);
+                    Assert.Equal(!precise, stage.SourceSha256.Sha256 == stage.ShaderArtifactSha256.Sha256);
+                    break;
+                case GpuBackendKind.MetalNative:
+                    Assert.Contains(precise ? ";fastMath=0;" : ";fastMath=1;", identity.CompilerFlags);
+                    break;
+                case GpuBackendKind.Direct3D11Native:
+                    const string prefix = "Flags1=0x";
+                    int start = identity.CompilerFlags.IndexOf(prefix, StringComparison.Ordinal);
+                    Assert.True(start >= 0);
+                    uint flags = Convert.ToUInt32(identity.CompilerFlags.Substring(start + prefix.Length, 8), 16);
+                    Assert.Equal(precise, (flags & 0x00002000u) != 0);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(backend), backend, null);
+            }
+        }
+
+        [GpuFact]
+        public void VertexKeepsSeparateMultiplyAdd()
+            => VerifyVertexMultiplyAdd([0x3f800001u, 0x3f7ffffeu, 0xbf800000u], [0, 255, 0, 255], verifyCompilePolicy: true);
+
+        [GpuFact]
+        public void VertexMultiplyAddPreservesNegativeZero()
+            => VerifyVertexMultiplyAdd([NegativeZero, 0x3f800000u, NegativeZero], [0, 0, 255, 255], verifyCompilePolicy: false);
+
+        static void VerifyVertexMultiplyAdd(uint[] words, byte[] expected, bool verifyCompilePolicy)
         {
             using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
             IGpuDevice device = gpu.GpuDevice;
-            Assert.True(device.Capabilities.SupportsCompute);
             IGpuResourceFactory factory = device.Factory;
             using IGpuBuffer inputs = factory.CreateBuffer(new GpuBufferDescription(
                 3 * sizeof(uint), GpuBufferUsage.StructuredBufferReadOnly, sizeof(uint)));
-            using IGpuBuffer results = factory.CreateBuffer(new GpuBufferDescription(
-                sizeof(uint), GpuBufferUsage.StructuredBufferReadWrite, sizeof(uint)));
-            device.UpdateBuffer(inputs, 0, new uint[] { 0x3f800001u, 0x3f7ffffeu, 0xbf800000u });
-            using IGpuResourceLayout computeLayout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
-                new GpuResourceLayoutElement("InputBuf", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Compute),
-                new GpuResourceLayoutElement("ResultBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
-            using IGpuResourceSet computeSet = factory.CreateResourceSet(new GpuResourceSetDescription(computeLayout, inputs, results));
+            device.UpdateBuffer(inputs, 0, words);
             using IGpuResourceLayout vertexLayout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("InputBuf", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Vertex)));
             using IGpuResourceSet vertexSet = factory.CreateResourceSet(new GpuResourceSetDescription(vertexLayout, inputs));
@@ -79,13 +161,20 @@ namespace KhaozEngine.Tests.Gpu
                 16, 16, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer framebuffer = factory.CreateFramebuffer(null, target);
 
-            foreach (GpuShaderCompileOptions options in new[] { default, new GpuShaderCompileOptions(true), default, new GpuShaderCompileOptions(true) })
+            var bundle = GpuShaderBundle.FromAssembly(typeof(ComputePreciseMathGpuTests).Assembly);
+            var precise = bundle.Get("landing12Compute.vertex-precise");
+            Assert.True(precise.VertexPreciseMath);
+            GpuShaderProgram[] programs = [precise];
+            if (verifyCompilePolicy)
             {
-                using IGpuComputeShader compute = factory.CreateComputeShaderFromSpirv(PreciseMathShaders.Compute, options);
-                using IGpuShaderSet pair = factory.CreateShadersFromSpirv(PreciseMathShaders.Vertex, PreciseMathShaders.Fragment, options);
-                if (!options.PreciseMath) continue;
-                device.UpdateBuffer(results, 0, new uint[] { 0xdeadbeefu });
-                using IGpuComputePipeline computePipeline = factory.CreateComputePipeline(new GpuComputePipelineDescription(compute, computeLayout));
+                var ordinary = bundle.Get("landing12Compute.vertex-default");
+                Assert.False(ordinary.VertexPreciseMath);
+                programs = [ordinary, precise, ordinary, precise];
+            }
+            foreach (GpuShaderProgram program in programs)
+            {
+                using IGpuShaderSet pair = verifyCompilePolicy ? CreateGraphicsShaders(device, program) : factory.CreateShaders(program);
+                if (!program.VertexPreciseMath) continue;
                 using IGpuPipeline graphicsPipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
                 {
                     BlendFactor = Vector4.Zero,
@@ -100,9 +189,6 @@ namespace KhaozEngine.Tests.Gpu
                 });
                 using IGpuCommandList commands = factory.CreateCommandList();
                 commands.Begin();
-                commands.SetComputePipeline(computePipeline);
-                commands.SetComputeResourceSet(0, computeSet);
-                commands.Dispatch(1, 1, 1);
                 commands.SetFramebuffer(framebuffer);
                 commands.ClearColorTarget(0, Color.Black);
                 commands.SetPipeline(graphicsPipeline);
@@ -112,12 +198,43 @@ namespace KhaozEngine.Tests.Gpu
                 device.Submit(commands);
                 device.WaitForIdle();
 
-                uint[] result = GpuReadback.ReadBuffer<uint>(device, results, 1);
-                Assert.Equal(0u, result[0]);
                 byte[] rgba = GpuReadback.ToRgba(device, target, 16, 16);
                 int center = (8 * 16 + 8) * 4;
                 byte[] centerRgba = { rgba[center], rgba[center + 1], rgba[center + 2], rgba[center + 3] };
-                Assert.Equal(new byte[] { 0, 255, 0, 255 }, centerRgba);
+                Assert.Equal(expected, centerRgba);
+            }
+        }
+
+        static IGpuShaderSet CreateGraphicsShaders(IGpuDevice device, GpuShaderProgram program)
+        {
+            if (!OperatingSystem.IsMacOS() || device is not MetalGpuDevice metal)
+                return device.Factory.CreateShaders(program);
+
+            IGpuShaderSet? pair = null;
+            try
+            {
+                var observed = MetalLibraryCompileObservation.Capture(metal.Handle.Handle,
+                    () => pair = device.Factory.CreateShaders(program));
+                var expected = new Dictionary<string, bool>(StringComparer.Ordinal)
+                {
+                    [program.Vertex.Msl] = !program.VertexPreciseMath,
+                    [program.Fragment.Msl] = true,
+                };
+                var observedSources = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var options in observed)
+                {
+                    Assert.NotEqual(IntPtr.Zero, options.Handle);
+                    Assert.True(expected.TryGetValue(options.Source, out bool fastMath));
+                    Assert.Equal(fastMath, options.FastMathEnabled);
+                    observedSources.Add(options.Source);
+                }
+                Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), observedSources.Order(StringComparer.Ordinal));
+                return pair!;
+            }
+            catch
+            {
+                pair?.Dispose();
+                throw;
             }
         }
     }

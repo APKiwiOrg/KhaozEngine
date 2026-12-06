@@ -39,22 +39,14 @@ These graph rules are not just prose. Headless architecture tests in `KhaozEngin
   Foundation umbrella stays GPU-free, `App` never references `Gui`), the locked ProjectReference membership of the four umbrellas, opt-in backends staying out of
   every umbrella's transitive closure, the `Microsoft.AspNetCore.App` framework reference staying in its two web
   packages (`AspNetCoreFramework_IsContainedToWebPackages`), the INVERSE rule for the three native GPU backends (every umbrella that
-  carries `Gpu` must carry all three, since 18.0.0), `Render3D` staying seams-only and ECS-free, and the repository-wide
-  one-shader-toolchain rule (`NoTwoShaderToolchains`, which since 18.0.0 subsumes the narrower per-backend
-  no-`Veldrid`-package guard it replaced).
-- `GpuPublicApiTests.cs` - reflection guards that walk the public and protected surface of `KhaozEngine.Gpu` and
-  fail if a toolchain type leaks through it, proving the GPU seam keeps the SHADER TOOLCHAIN contained. Keeping
-  the toolchain off the seam is the whole of what the rule guards since 18.0.0: the backend that used to sit
-  behind the seam was deleted, and the toolchain it left behind was swapped for `Silk.NET.Shaderc` plus
-  `Silk.NET.SPIRV.Cross`, so the walk that names Veldrid types can no longer fail and is kept as the pattern for
-  whatever the toolchain is. `ArchitectureTests.NoTwoShaderToolchains` is the live half, and it refuses the
-  package rather than the type. The same walk runs over `KhaozEngine.Gpu.D3D11` for `Veldrid`, `Vortice` and
-  `SharpGen`, and the live half of that one is `Vortice` and `SharpGen`: a Direct3D type in a public signature
-  would load a Windows-only assembly on a platform that has none. A third guard reads each native backend's own
-  assembly references, which is the only way to catch a type crossing through an INTERNAL API that no surface
-  scan looks at. Its `Veldrid` rows are kept deliberately even though nothing in the graph can fail them now,
-  because the walk is the pattern a future toolchain leak is caught by and rewriting it from scratch later is
-  the expensive half.
+  carries `Gpu` must carry all three, since 18.0.0), and `Render3D` staying seams-only and ECS-free.
+- Product CI checks shader compiler declarations in all MSBuild files before scope selection and verifies the
+  selected solution's resolved package dependencies after restore. The runtime package graph excludes the
+  retired GLSL toolchain and the Slang build tool.
+- `GpuPublicApiTests.cs` checks the public GPU interface and backend types. The packageable
+  assembly guard inspects compiled metadata for source-compiler references. Full-solution builds
+  require every managed runtime package's artifact. Selective builds check the available artifacts
+  and require the GPU and rendering assemblies needed by the render test host.
 
 **"The incumbent", throughout the GPU packages and the GPU test assembly, means the Veldrid backend deleted in
 `18.0.0`.** Each of the four GPU package READMEs says so at its head. `KhaozEngine.Render.Tests` has no README
@@ -82,7 +74,7 @@ asset with Jolt linked inside the physics domain. Only engine-owned records and 
 
 | Area | Seam (dependency-free) | Backend(s) | Third-party library |
 |---|---|---|---|
-| GPU / rendering | `KhaozEngine.Gpu` (`GpuDeviceContext` + `GpuInterfaces`, `GpuBackendSelector`, `GpuBackendProviders` / `IGpuBackendProvider`, and `GpuRecording`, the mandatory open-recording gate described below). It builds NO device of its own since 18.0.0 | THREE engine-owned native backends, all of which ship outside the seam and all of which are carried by the `Game2D` / `Game3D` umbrellas since 18.0.0: `KhaozEngine.Gpu.D3D11` (`KhaozEngineD3D11.Register()`), `KhaozEngine.Gpu.Vulkan` (`KhaozEngineVulkan.Register()`) and `KhaozEngine.Gpu.Metal` (`KhaozEngineMetal.Register()`), plus any other registered out-of-package provider. `KhaozEngine.Windowing.GpuBackends` registers the running platform's one, and `AppWindow` calls it at boot | Silk.NET.Shaderc and Silk.NET.SPIRV.Cross (+ their `.Native` blobs and the shared Silk.NET.SPIRV enums) in the seam, as the SHADER TOOLCHAIN and nothing else, replacing Veldrid.SPIRV in 18.0.0, plus Vortice.Direct3D11 for the driver-threading probe. Vortice.Direct3D11 + Vortice.D3DCompiler in the D3D11 backend and Silk.NET.Vulkan (+ its KHR and EXT extension packages) in the Vulkan one. The Metal backend declares NO third-party binding at all: its Objective-C interop is engine-owned `libobjc` and `Metal.framework` P/Invoke. None of the three declares a shader toolchain package of its own |
+| GPU / rendering | `KhaozEngine.Gpu` (`GpuDeviceContext` + `GpuInterfaces`, `GpuBackendSelector`, `GpuBackendProviders` / `IGpuBackendProvider`, and `GpuRecording`, the mandatory open-recording gate described below). It builds NO device of its own since 18.0.0 | THREE engine-owned native backends, all of which ship outside the seam and all of which are carried by the `Game2D` / `Game3D` umbrellas since 18.0.0: `KhaozEngine.Gpu.D3D11` (`KhaozEngineD3D11.Register()`), `KhaozEngine.Gpu.Vulkan` (`KhaozEngineVulkan.Register()`) and `KhaozEngine.Gpu.Metal` (`KhaozEngineMetal.Register()`), plus any other registered out-of-package provider. `KhaozEngine.Windowing.GpuBackends` registers the running platform's one, and `AppWindow` calls it at boot | The runtime consumes [build-time shader bundles](SHADERS.md). The GPU seam uses Vortice.Direct3D11 for its driver-threading probe. Vortice.Direct3D11 + Vortice.D3DCompiler in the D3D11 backend and Silk.NET.Vulkan (+ its KHR and EXT extension packages) in the Vulkan one. The Metal backend declares NO third-party binding at all: its Objective-C interop is engine-owned `libobjc` and `Metal.framework` P/Invoke. |
 | 3D physics | `KhaozEngine.Physics` (`IPhysicsWorld`, value-type shapes/poses/queries, and since the floating-origin release also the default-method `Origin` / `CanRebase` / `Rebase(newOrigin)`, so an existing implementer keeps compiling and correctly reports that it cannot rebase - the seam learns a plain `Vector3`, never a frame type, and keeps its zero project references) | `KhaozEngine.Physics.Bepu` (`BepuPhysicsWorld`, which overrides all three: bulk direct pose writes plus broadphase refits over every allocated body set and the statics, so sleeping bodies, contacts and constraints all survive a shift) | BepuPhysics v2 |
 | Native 3D physics | `KhaozEngine.Physics` (`IPhysicsWorld`) | Opt-in `KhaozEngine.Physics.Jolt` references `KhaozEngine.Native` for the [native physics domain](../native/README.md#physics-domain) and its RID assets | Jolt, statically linked into the native runtime |
 | Netcode transport | `KhaozEngine.Netcode` (`INetTransport` incl. the default-method `Stats` -> `NetTransportStats`, `LoopbackTransport`). `Send` BORROWS its payload span for the call only, so an implementation that needs the bytes afterwards copies them, which is what lets `NetServer.Broadcast` frame once and hand the same span to every peer. `Disconnect(id, reason)` is implemented by both in-tree transports rather than left to its reason-dropping default | `KhaozEngine.Netcode.LiteNetLib` (fills `Stats` via `EnableStatistics`, passes the span to `NetPeer.Send`, which copies) | LiteNetLib |
@@ -90,7 +82,7 @@ asset with Jolt linked inside the physics domain. Only engine-owned records and 
 | Durable mutation journal | `KhaozEngine.WorldStore.Journal` (`IMutationJournalStore`, `IMutationJournalMaintenance`, additive `IMutationJournalAgeMaintenance` and `IMutationJournalStreamListing`, immutable values, canonical fingerprints, checked recovery, `InMemoryMutationJournalStore`, and bounded `MutationJournalExecutor`) | `WorldStore.Sqlite.SqliteMutationJournalStore`, `WorldStore.SqlServer.SqlServerMutationJournalStore`. Games own event meanings, reducers, live-state application, projection codecs, and admin authorization | Microsoft.Data.Sqlite / SqlClient only in the provider packages |
 | Connect-time gate | `KhaozEngine.Netcode` (`IConnectionAuthenticator` + optional `IConnectionDisplayName` and `IConnectionPersistenceKey`, `AllowAllAuthenticator`, the layer codec `HandshakeToken` - `Wrap` / `TryUnwrap` plus the structured reject tokens `ke:banned`, `ke:incompatible-version:` and `ke:world-mismatch:`, plus the content catalog door's two PREFIXES `ke:content-mismatch:` and `ke:content-client-too-old:`, which `Catalog.Netcode.ContentRefusal` builds from and `NetWorld.WorldClient` recognizes without referencing the catalog - and `ConnectionGate.Wrap` / `BuildToken`, which compose the three decorators `VersionGateAuthenticator`, `WorldIdentityGateAuthenticator` and `BanGateAuthenticator` around the head's own token gate, and build the matching client token while all decorators preserve both verified claim companions) | the game's own `IConnectionAuthenticator` is the innermost layer and the only thing that knows what a token MEANS. Promoted out of a game into the engine in 17.40.0, which is why `KhaozEngine.NetWorld.ProtocolHandshake` and `VersionCheckingAuthenticator` are FORWARDERS now (`WrapToken` / `TryUnwrapToken` / `IncompatibleReason` onto `HandshakeToken`, the authenticator onto `VersionGateAuthenticator`): they keep their `NetWorld` names and their wire bytes, so no consumer moves, and `KhaozEngine.TileWorld.Netcode` reaches the same codec without referencing `NetWorld` | (no extra dep) |
 | Commerce wallet | `KhaozEngine.Commerce` (`IWalletStore`, `IGrantScheduleStore`, `IEntitlementValidator`, `InMemoryWalletStore`) | `Commerce.Sqlite` (`SqliteWalletStore`, on `KhaozEngine.Sqlite`'s `SqliteStoreConnection` like every other SQLite store), `Commerce.SqlServer` (`SqlServerWalletStore`) | Microsoft.Data.Sqlite / SqlClient |
-| Account registry | `KhaozEngine.Accounts` (`IAccountStore`: find-or-create from a verified `AccountSignIn`, read, keyset listing in ordinal order, the filed-ban list, and the whitelist and ban writes, none of which creates a row. The `AccountRecord`, `AccountBan` and `AccountSignIn` values, and `AccountStoreRules`, the subject minting, reserved `guest:` prefix and length rules every engine store applies alike. The STORE mints the subject, so a game adapter over its own schema can mint a provider-neutral id) | `InMemoryAccountStore` ships in the seam package as the reference and test store. `AccountBanStore` in the same package is the ONE `IBanStore` over any account store (see the ban row below). The two durable backends are OPT-IN siblings in no umbrella: `KhaozEngine.Accounts.Sqlite` (`SqliteAccountStore`, over `KhaozEngine.Sqlite`'s `SqliteStoreConnection` like every other SQLite store in the engine) and `KhaozEngine.Accounts.SqlServer` (`SqlServerAccountStore`, a fresh pooled connection per call and a lazy first-call bootstrap under `AutoCreate` or `ValidateOnly`), both on Grimhollow's flat `accounts` layout under a configurable table name so that database is adopted in place. The SQL Server leg of the conformance suite is gated on `KE_ACCOUNTS_SQLSERVER`, which CI's `accounts-sqlserver` job sets against a SQL Server service. A game adapter over its own schema implements the seam directly. The shared `AccountStoreConformance` suite in `KhaozEngine.Accounts.Tests` is the contract every engine backend runs, one subclass each | Microsoft.Data.Sqlite / SqlClient, only in the two provider packages. The seam package itself takes no third-party dependency and no SQL |
+| Account registry | `KhaozEngine.Accounts` (`IAccountStore`: find-or-create from a verified `AccountSignIn`, read, keyset listing in ordinal order, the filed-ban list, and the whitelist and ban writes, none of which creates a row. The `AccountRecord`, `AccountBan` and `AccountSignIn` values, and `AccountStoreRules`, the subject minting, reserved `guest:` prefix and length rules every engine store applies alike. The STORE mints the subject, so a game adapter over its own schema can mint a provider-neutral id) | `InMemoryAccountStore` ships in the seam package as the reference and test store. `AccountBanStore` in the same package is the ONE `IBanStore` over any account store (see the ban row below). The two durable backends are OPT-IN siblings in no umbrella: `KhaozEngine.Accounts.Sqlite` (`SqliteAccountStore`, over `KhaozEngine.Sqlite`'s `SqliteStoreConnection` like every other SQLite store in the engine) and `KhaozEngine.Accounts.SqlServer` (`SqlServerAccountStore`, a fresh pooled connection per call and a lazy first-call bootstrap under `AutoCreate` or `ValidateOnly`), both on the tile-grid MMO's flat `accounts` layout under a configurable table name so that database is adopted in place. The SQL Server leg of the conformance suite is gated on `KE_ACCOUNTS_SQLSERVER`, which CI's `accounts-sqlserver` job sets against a SQL Server service. A game adapter over its own schema implements the seam directly. The shared `AccountStoreConformance` suite in `KhaozEngine.Accounts.Tests` is the contract every engine backend runs, one subclass each | Microsoft.Data.Sqlite / SqlClient, only in the two provider packages. The seam package itself takes no third-party dependency and no SQL |
 | Persistence enumeration | `KhaozEngine.WorldStore` (`IEnumerableWorldStore`, `WorldStoreEntry`) | `InMemoryWorldStore`, `SqliteWorldStore`, `SqlServerWorldStore` (all three implement it). Two engine boot paths feature-detect it and no-op without it: `CellPersistence.PreloadAsync` for cells, `StatePersistence<TState>.PrewarmHintsAsync` for the player resume hints | (no extra dep, streaming `EnumerateAsync(keyPrefix?)`) |
 | Server ban list | ONE seam, `IBanStore` (+ `BanRecord`, `InMemoryBanStore`), consulted live on the host thread. It lives in the `KhaozEngine.Netcode` ASSEMBLY under its shipped `KhaozEngine.NetWorld` names, and `NetWorld` type-forwards all three, so a consumer naming `KhaozEngine.NetWorld.IBanStore` compiles and binds unchanged while `TileWorld.Netcode` takes it without referencing `NetWorld`. The DOOR is `KhaozEngine.Netcode.BanGateAuthenticator(inner, IBanStore)`, which refuses a banned account with `HandshakeToken.BannedReason` before a player entity exists at all. Its `Func<string, bool>` constructor stays for a head whose ban list is not a store | `WorldStoreBanStore` (persists over any `IWorldStore` keyspace `ban:{accountId}`, stays in `NetWorld` because it needs `WorldStore`). A float head hands ONE store to the gate and to `banStore:`, where `WorldServer` and `ShardedWorldServer` check it at JOIN and send the typed `Banned` notice when `ServerAdmin.BanAsync` kicks a live session. `WorldClient` maps both paths to terminal `DisconnectReason.Banned`. A tile head hands the same store to `TileWorldServerConfig.BanStore`, read at the door, at the join and once per tick over every live session, which it closes with the `ke:banned` notice token. `KhaozEngine.Accounts.AccountBanStore` adapts the account store to this seam, so the account row is the only place a ban is filed: a game on that seam hands the one `AccountBanStore` to the door, `banStore:`, `TileWorldServerConfig.BanStore` and `ServerAdmin(bans:)`, and must not also wire `WorldStoreBanStore`, whose `ban:{accountId}` keys would be a second list | (no extra dep, sync `IsBanned` via in-memory cache, `LoadAsync()` at startup) |
 | Player persistence, the record-agnostic core | `KhaozEngine.WorldStore` (`IPersistenceHost<TState>`, the head's side: `PlayerJoined` / `PlayerLeaving` / `SetPlayerState` / `JoinedSlots` / `TryGetAccountId` / `TrySetPersistenceKeyResolver` / `TryGetPersistenceKey` / `TryGetPlayerState`, plus the join-seed pair `SetPositionHintProvider` + `TryGetConfiguredSpawn` as default interface methods. Plus `PersistenceBinding<TState>` - `PositionOf` / `Encode` / `Decode` (`RecordDecoder<TState>`) / `Validate` - which is the whole of what a movement model contributes) | `StatePersistence<TState>` (+ `PersistenceCoreConfig` and `PositionHintCache` / `PositionHintProvider` behind the join seed) installs the optional pre-spawn resolver, then owns the interval, the dirty pass, the per-session load guard, the per-key write ordering, quarantine, the guest policy and the rejoin hints for every head in the fleet | (no extra dep. `KhaozEngine.WorldStore` stays zero-dependency: the core's own log lines leave through `PersistenceCoreConfig.Diagnostic`, an `Action<string, Exception?>` a head wires to its own logging) |
@@ -125,7 +117,7 @@ asset with Jolt linked inside the physics domain. Only engine-owned records and 
 | Bug report issues | `KhaozEngine.BugReports.Relay.IGitHubIssueClient` creates an issue, adds a comment or redacts and closes an issue through `UpdateIssueAsync`, preserving labels and returning Updated, Gone or Moved. The update member defaults to a named `NotSupportedException`. `IssuePageUrl` constructs the operator's deletion URL, defaulting to null when unavailable. API failures throw `GitHubApiException` | In-package `GitHubAppIssueClient`, with a host-owned `HttpClient` and GitHub App credentials | none. BCL HTTP and cryptography, with `KhaozEngine.Http` for token exchange retry only |
 | Social / presence | `KhaozEngine.Social` (`ISocialProvider`, whose `TryInitialize` must be re-attemptable on the same instance and whose `IsConnected` is the RECOVERABLE way to report a dropped connection where a throw is the terminal one, value types, `NullSocialProvider` no-op, `SocialPresenceController` + `SocialPresenceState`/`SocialPresenceOptions`) | `KhaozEngine.Social.Discord` (`DiscordSocialProvider`) | none - hand-rolled Discord IPC over `System.IO.Pipes` / `System.Net.Sockets` (no third-party lib) |
 | Player identity | `KhaozEngine.Identity` (`IIdentityProvider`, `IIdentityValidator` + `IdentityValidation` - the three-outcome result of `ValidateDetailedAsync`, so a backend can report a provider outage instead of flattening it onto a refused credential, `ITokenCache` + `FileTokenCache`, `IBrowserLauncher`, `ILoopbackListener`, shared `Interactive.SystemBrowserLauncher` and `Interactive.HttpLoopbackListener` adapters, `IdentitySession` orchestrator, `SessionToken` HMAC, `SignInException` - the shared base a backend's own sign-in failure derives from, so a consumer catches one type across every provider, with its `SignInRefusal` reason, and the `/auth/exchange` wire DTOs `AuthExchangeRequest`, `AuthExchangeResponse` and `AuthExchangeStatuses` a client and an auth service share) | `KhaozEngine.Identity.Oidc` (`OidcClientProvider`, `OidcTokenValidator`, legacy adapter wrappers), `KhaozEngine.Identity.Discord` (`DiscordClientProvider`, `DiscordTokenValidator`) | Microsoft.IdentityModel.Protocols.OpenIdConnect + Microsoft.IdentityModel.JsonWebTokens (Oidc only). Discord backend has no third-party lib (plain HTTP token-introspection call) |
-| Sign-in exchange | `KhaozEngine.Identity.Exchange` (`AuthExchange`, the pure decision behind `/auth/exchange`: any `IIdentityValidator` keyed by provider id, any `IAccountStore`, a signing key of at least `SigningSecret.MinimumBytes`, and the fixed shape, provider deadline, find-or-create, admissible-subject, ban-then-whitelist and mint sequence. `AuthExchangeResult` with `AuthExchangeOutcome` and the log-only `AuthExchangeCause`, `AuthExchangeOptions`, `AuthAdmission.Decide`, and `IAuthExchangePolicy` + `SessionClaims`, the game's display name and token claims hooks, which cannot reorder the gate) | the game's own `IAuthExchangePolicy` (the reference consumer's character shell and v3 persistence key), or the defaults (Grimhollow's provider-subject name fallback and v2). The HTTP handler is `KhaozEngine.Identity.Exchange.AspNetCore`, a separate package over the core (`MapAuthExchange`, `AddAuthExchangeHosting`, `TrustedProxyNetworks`, `AuthExchangeClientKey`), so the core stays testable with no web server | (no extra dep in the core. Engine edges to `Identity`, `Accounts` and `Netcode` only, and no HTTP type. The handler takes the `Microsoft.AspNetCore.App` shared framework through a `FrameworkReference` and no package) |
+| Sign-in exchange | `KhaozEngine.Identity.Exchange` (`AuthExchange`, the pure decision behind `/auth/exchange`: any `IIdentityValidator` keyed by provider id, any `IAccountStore`, a signing key of at least `SigningSecret.MinimumBytes`, and the fixed shape, provider deadline, find-or-create, admissible-subject, ban-then-whitelist and mint sequence. `AuthExchangeResult` with `AuthExchangeOutcome` and the log-only `AuthExchangeCause`, `AuthExchangeOptions`, `AuthAdmission.Decide`, and `IAuthExchangePolicy` + `SessionClaims`, the game's display name and token claims hooks, which cannot reorder the gate) | the game's own `IAuthExchangePolicy` (the reference consumer's character shell and v3 persistence key), or the defaults (the tile-grid MMO's provider-subject name fallback and v2). The HTTP handler is `KhaozEngine.Identity.Exchange.AspNetCore`, a separate package over the core (`MapAuthExchange`, `AddAuthExchangeHosting`, `TrustedProxyNetworks`, `AuthExchangeClientKey`), so the core stays testable with no web server | (no extra dep in the core. Engine edges to `Identity`, `Accounts` and `Netcode` only, and no HTTP type. The handler takes the `Microsoft.AspNetCore.App` shared framework through a `FrameworkReference` and no package) |
 | Windowing / input | `AppWindow` in `KhaozEngine.Windowing` reads raw input. Consumers read immutable `InputState` through `InputManager` and `Pointer`, and request rumble through `AppWindow.Rumble`. Both desktop providers expose no stock rumble motors | Silk.NET and GLFW by default. `KE_WINDOW_PROVIDER=native` selects the SDL3 candidate | Windowing uses the internal interop assembly in `KhaozEngine.Native` for the candidate |
 | glTF load | `KhaozEngine.Render3D` `GltfLoader` (returns engine `GltfMesh`/`AnimationClip`/`Skeleton`) | (containment, in loader) | SharpGLTF |
 | Visual image decode | `KhaozEngine.Render2D` `ImageRgba` and `ImageDecodeAdmission` | `RuntimeImageCodec` freezes the [codec selection](../KhaozEngine.Render2D/README.md#visual-image-decoding) at the first decode or codec-specific budget preflight. Native is the default on the four supported desktop RIDs | Render2D references the internal interop assembly in `KhaozEngine.Native` |
@@ -1021,7 +1013,7 @@ expose hidden geometry. The shipped adapter implements the full colour and shado
 An older custom scene can still host the default empty `TileWorldViewOptions.PropLayers`, while an opted-in
 large-world view reports the missing capability at construction instead of drawing a partial horizon. Defaults
 rather than abstract
-members because two implementations sit outside this repo's control (a consumer's own, and Grimhollow's test
+members because two implementations sit outside this repo's control (a consumer's own, and the tile-grid MMO's test
 fake), and the alternative is a compile break in a downstream game for a feature it has not adopted. The seam
 still adds no rendering policy of its own. `Scene3DTileWorldScene` forwards the draw members straight through and
 adapts `CreatePropClusterOwner` onto Terrain.Render3D's `PropClusterRenderer`. The mesher takes a second, smaller seam for the same headless reason,
@@ -1904,8 +1896,8 @@ through `KhaozEngineMetal.Register()` under `GpuBackendKind.MetalNative`, which 
 `metal-native` and `mtl-native` tokens, so the backend is selectable by name
 (`KE_GRAPHICS_BACKEND=metal-native`) and a machine that cannot run it arrives through the reported fallback.
 Neither `IGpuDevice` nor `IGpuCommandList` has an unbuilt member left: it creates devices headless and windowed,
-compiles GLSL through SPIR-V to MSL, builds pipelines from a per-program binding table whose indices it AUTHORED
-into that MSL, records and submits against an `MTLSharedEvent` timeline, draws, dispatches, and presents through a
+compiles bundled MSL and builds pipelines using the stored Metal argument indices, records and submits
+against an `MTLSharedEvent` timeline, draws, dispatches, and presents through a
 `CAMetalLayer`. **Since 17.40.0 the OS probe selects it on macOS**, and since 18.0.0 there is nothing behind
 it: a process that has not referenced the package has no provider to select and fails to create a device. The
 `metal-native` CI leg verifies the committed `metal-native` goldens on real Apple hardware, a family this
@@ -1945,159 +1937,28 @@ Everything else is the pattern as before. The surface is pinned member by member
 to `KhaozEngine.TestSupport.Gpu` for the third shared ring adapter, and it declares no shader-toolchain
 package.
 
-### What the backend package may reference, and the one edge it may NOT
+### GPU backend packages and decision P2
 
-`KhaozEngine.Gpu.D3D11` references `KhaozEngine.Gpu`, `KhaozEngine.Diagnostics` (so the support probe can say
-WHY a machine is unsupported instead of answering a bare false), `Vortice.Direct3D11` and `Vortice.D3DCompiler`.
-It declares NO SHADER-TOOLCHAIN package, and that is decision P2 rather than an accident of ordering. P2 was
-written as "no `Veldrid` package" when `KhaozEngine.Gpu` still built a Veldrid device and `Veldrid.SPIRV` was
-the toolchain. Both of those are gone since 18.0.0, and what the decision was actually protecting is the
-sentence above: the toolchain edge lives in ONE package.
+The Direct3D 11, Vulkan and Metal backends consume the compiled graphics and compute records defined
+by `KhaozEngine.Gpu`. Vulkan loads bundled SPIR-V, Metal compiles bundled MSL and Direct3D 11 passes
+bundled HLSL to FXC. Each backend uses the bundle's binding table and validated compute workgroup
+dimensions. Both Vulkan providers and the managed Metal and Direct3D 11 providers apply the bundle's
+[precise compute policy](SHADERS.md#precise-compute-math) at native compilation.
+[Shader loading](SHADERS.md#loading-a-program) covers the target-specific checks.
 
-The shader path needs glslang and, for Direct3D 11 and Metal, SPIRV-Cross. They arrive as `Silk.NET.Shaderc`
-and `Silk.NET.SPIRV.Cross` (plus `Silk.NET.SPIRV` for the enums the two join on, and a `.Native` package
-behind each), and until 18.0.0 they arrived as the single `Veldrid.SPIRV` package.
-Referencing any of them from a backend would be the obvious shortcut and is rejected twice over: a toolchain
-package inside a backend is a dependency no guard would think to look for, and it would scatter the next
-toolchain swap across every backend package instead of keeping it in one.
-The edge stays in `KhaozEngine.Gpu` behind internal helpers plus `InternalsVisibleTo`, which is where it already
-belongs: this package owns `ShaderValidation`, which uses precisely that static API with no device in existence.
+`GpuPublicApiTests.PackageableRuntimeAssemblies_DoNotReferenceSourceShaderCompilers` checks packageable runtime assemblies for managed source-compiler references and direct native compiler imports. The factory contract in
+`VulkanResourceCreationTests` requires the two typed shader creators.
 
-**THE RULE OUTLIVED THE BACKEND IT WAS WRITTEN AGAINST, and that is the point.** It was risk R7 of the removal
-design: an engine that deletes the Veldrid incumbent and then lets `Veldrid.SPIRV` creep back out across three
-backend packages has swapped one containment problem for a worse one, because the toolchain edge is the harder
-of the two to see. `18.0.0` deleted the incumbent
-([#687](https://github.com/APKiwiOrg/KhaozEngine/issues/687)) and left the toolchain exactly where it was, one
-seat in `KhaozEngine.Gpu`. The swap that replaced it
-([#691](https://github.com/APKiwiOrg/KhaozEngine/issues/691), row 8 of
-[#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683)) landed in the same release and was a change to one
-half of one file, which is the containment paying for itself. The two guards below are what held it there.
-`ArchitectureTests.NoTwoShaderToolchains` is the third and the one that matters most now: with no Veldrid
-assembly left in the graph, an IL walk for Veldrid types can only pass, so the live guard is the one that
-refuses the PACKAGE. It has to, because two copies of glslang in one process corrupt each other, which makes
-"reference both for a moment and compare them" a thing that cannot be done at all rather than a thing that is
-merely untidy.
+The backend packages reference their own platform libraries. Direct3D 11 calls `Vortice.D3DCompiler`
+through `D3D11Fxc`, with the call and DXBC vertex signature reflection behind the Windows boundary.
+The off-Windows test verifies that key generation, cache access and signature policy load no Direct3D
+interop. The [build-only tool edge](#shader-build-tool-a-build-only-edge) supplies Slang.
 
-**AND THAT SEAM IS TWO MEMBERS NOW RATHER THAN ONE, which is decision V-S3** (section 12.3 of
-[design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md](design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md), landed
-by [#526](https://github.com/APKiwiOrg/KhaozEngine/issues/526)). `Internal/SpirvFrontEnd` is the glslang half
-(GLSL 450 to SPIR-V, under `Internal/SpirvFrontEndPin`) and `Internal/SpirvCrossCompile` is the SPIRV-Cross half.
-
-**THE BACK-END HALF EMITS TWO LANGUAGES NOW, and it has three consumers rather than two** (decision M-S1,
-section 12.1 of
-[design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md](design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md), landed by
-[#575](https://github.com/APKiwiOrg/KhaozEngine/issues/575)). `SpirvCrossCompile` emits SPIR-V to HLSL under
-`Internal/HlslCrossCompilePin` and SPIR-V to MSL under `Internal/MslCrossCompilePin`, as two pairs of members in
-one file rather than a second file, because the SPIRV-Cross replacement
-([#462](https://github.com/APKiwiOrg/KhaozEngine/issues/462)) has to stay one seat. The two pins are separate
-because they freeze different option sets and drift independently.
-
-BOTH HALVES INSTALL A NUMBERING between parsing and emitting, and that is the seam's own shape rather than a
-detail of either backend. SPIRV-Cross left to itself numbers a resource from a counter of its own: the module's
-raw `Binding` decoration on the HLSL path, and a per-stage running count over whatever that stage declares on
-the MSL path. Neither is what a backend binds against, so the engine states the number instead of accepting it.
-
-- `Internal/HlslRegisterRemap` installs the register numbering the Direct3D 11 backend binds against, per
-  `(stage, set, binding)`. 18.0.0 had to make explicit what `Veldrid.SPIRV` had been doing inside the library.
-- `Internal/MslIndexRemap` installs the `[[buffer(n)]]`, `[[texture(n)]]` and `[[sampler(n)]]` indices the
-  native Metal backend binds against, through `spvc_compiler_msl_add_resource_binding`
-  ([#693](https://github.com/APKiwiOrg/KhaozEngine/issues/693)). Until 18.0.0 the Metal backend READ its indices
-  back out of the emitted MSL and joined each argument to a declared element through that stage's SPIR-V
-  decorations, because the outgoing `libveldrid-spirv` exported no entry point that could pin one. That parse
-  and that join are deleted.
-
-The two rules are deliberately the same rule. Walk every resource the program declares in ascending
-`(set, binding)`, take the next index from the counter its register file or argument table chooses, and run the
-counters across the WHOLE program rather than per set or per stage, so one element has one number in every stage
-that reads it. Each pin records which numbering its emission carries (`registers=perFile`, `indices=authored`),
-because the numbering is in the bytes and in no SPIRV-Cross option, so a cache key would not otherwise move when
-it changed.
-
-The MSL half asks one question after the emission that the HLSL half does not: `spvc_compiler_msl_is_resource_used`,
-per `(stage, set, binding)`, which is how the backend knows which elements a stage actually carries an argument
-for. An element with no argument in a stage is not bound for that stage. It also refuses an emission needing one
-of SPIRV-Cross's own helper buffers (`spvc_compiler_msl_needs_*`), because those are numbered from the top of
-the buffer table, where decision M-B2 pins the vertex streams, and carry no `(set, binding)` for anything to see
-them by.
-
-- `KhaozEngine.Gpu.D3D11` reaches both halves, because DXBC is a function of both.
-- `KhaozEngine.Gpu.Metal` reaches both halves too, and that is the Direct3D 11 shape rather than the Vulkan one:
-  its sources are GLSL and Metal consumes MSL. It reaches one member more than its Direct3D 11 sibling,
-  `Internal/MslIndexRemap`, whose scheme it calls a second time to derive its own binding table from the
-  reflected layouts. One rule, called from both sides, rather than two derivations to keep in step.
-  `Internal/SpirvResourceDecorations`, the `(id, set, binding)` walk the deleted id join used, is no longer
-  reached from this backend at all, and `MetalShaderArchitectureTests` asserts its absence.
-  `KhaozEngine.Gpu`'s own `Internal/MslBindingOrder` still reads it, from inside the package rather than across
-  the seam, which is what lets `ShaderValidation` join an emitted Metal argument back to its declared
-  `(set, binding)`. That is its last shipped caller and it leaves with
-  [#604](https://github.com/APKiwiOrg/KhaozEngine/issues/604).
-- `KhaozEngine.Gpu.Vulkan` reaches the FRONT END ONLY, because Vulkan consumes SPIR-V and
-  `vkCreateShaderModule` takes the bytes verbatim, so nothing on that backend's shader path is cross-compiled.
-
-Those one-sided edges are asserted rather than intended, and they need their own assertions because the two
-scans below cannot see them: every half lives in the same assembly, so a Vulkan call into `SpirvCrossCompile`
-would compile, would add no package reference of its own, and would read identically to every package-level and
-assembly-level check. `VulkanShaderFrontEndOnlyTests` reads that backend's `TypeRef` table off disk instead, and
-asserts it names `SpirvFrontEnd` and no back-end type. `MetalShaderArchitectureTests` does the Metal half as a
-MEMBER check rather than a type check, because that backend names `SpirvCrossCompile` legitimately and
-`VertexFragmentToHlsl` is one letter away from `VertexFragmentToMsl` across the same grant. What both buy is
-that the SPIRV-Cross migration stays a change to one half of one file.
-
-```
-KhaozEngine.Gpu.D3D11 -> Vortice.Direct3D11, Vortice.D3DCompiler   (its subject matter)
-KhaozEngine.Gpu.D3D11 -> any shader toolchain package              (never, asserted two ways)
-```
-
-`Vortice.D3DCompiler` is CALLED from exactly ONE type, `Internal/D3D11Fxc`, which compiles emitted HLSL to DXBC
-and reflects a vertex module's input signature. One further type names it without calling it:
-`Internal/D3D11ShaderDebug` takes its two FXC flag values from `Vortice.D3DCompiler.ShaderFlags` in `const uint`
-initializers, so the compiler folds them to literals and the built assembly carries the numbers rather than the
-type. Both shapes are covered by the same load-path guard, `D3D11InteropLoad.AssertNotLoaded`, which asserts the
-interop is absent from the process rather than reasoning about which reference survived compilation. Everything
-else in the shader path (the target profiles, the cache key, the disk cache and the holed-signature rule) names
-no Direct3D type at all, and all of it is tested headlessly on macOS and Linux. One FXC call site is also what lets
-`KhaozEngineD3D11.ValidateShaderPair` be a genuine check rather than a second implementation: it compiles under
-the same profile, the same flags and the same pinned cross-compile options as the shipped path, so it cannot
-drift into validating a shader nobody ships.
-
-Two ways, because one of them alone would not bind. `ArchitectureTests.ThirdPartyHomes` reads the project
-files and maps the five shader-toolchain package ids to `KhaozEngine.Gpu` alone, which catches the deliberate
-edit, and `ArchitectureTests.NoTwoShaderToolchains` rejects a `Veldrid` package id anywhere in the tree, which
-is the one-toolchain rule stated as the only id it can currently name. Neither can
-catch the subtler failure, because a toolchain assembly is in a backend's transitive closure through
-`KhaozEngine.Gpu` whatever the project file says, so an INTERNAL helper signature mentioning a toolchain type
-would compile, would put that assembly's reference in the backend's IL, and would be invisible to every
-public-surface scan there is.
-`GpuPublicApiTests.NativeGpuBackend_ReferencesNoVeldridAssembly`
-reflects over the built assembly's references and closed exactly that gap while Veldrid was the toolchain. It
-can only pass now, and it is kept because deleting it would delete the record of WHY the three natives are
-shaped as they are, which is risk R7 of
-[design/VELDRID-REMOVAL-DESIGN-2026-08-22.md](design/VELDRID-REMOVAL-DESIGN-2026-08-22.md) and the reason that
-reasoning is written down HERE rather than only in a test name. The rule it enforced is why the toolchain
-helper's whole contract is expressed in engine mirrors (`CrossCompiledPair` / `ShaderReflection` over
-`GpuVertexElement` and `GpuResourceLayoutDescription`) rather than in the toolchain's own types: a backend that
-could name a toolchain type would have no reason to accept a mirror, the mirrors would rot, and the next
-toolchain swap would stop being a change to one half of one file. Both are theories over all three native
-backend packages.
-
-The same `InternalsVisibleTo` carries the other internal the backend needs, `IGpuDeviceLifecycle`: a natively
-created device implements it to get the disposal latch the deleted Veldrid wrapper introduced in 2025, so a
-resource wrapper disposed after the device no-ops instead of calling into freed driver objects.
-
-**THE RUNTIME TOOLCHAIN IS LEAVING, and P2 is what makes that a contained change.** Engine programs move to Slang
-compiled at build time ([SHADERS.md](SHADERS.md)), one family at a time. Bundled programs reach the backend
-through `CreateShaders(GpuShaderProgram)` or `CreateComputeShader(GpuComputeProgram)`. Vulkan loads bundled
-SPIR-V directly, Metal compiles bundled MSL and Direct3D 11 hands bundled HLSL to FXC. The backends read the
-bundle's binding table and use its validated workgroup dimensions for compute. The remaining GLSL programs
-use the runtime toolchain above, including `HlslRegisterRemap` and `MslIndexRemap`. When the last family moves, `Silk.NET.Shaderc` and
-`Silk.NET.SPIRV.Cross` leave `KhaozEngine.Gpu` and no backend changes, because none of them ever referenced
-the toolchain. The build-time
-compiler is not a package edge at all: it is slangc behind the
-[build-only tool edge](#shader-build-tool-a-build-only-edge).
+`InternalsVisibleTo` also exposes `IGpuDeviceLifecycle` to the backends so resources disposed after
+their device can skip calls into released driver objects.
 
 ### The shared-internal seam: four types all three backends now sit on
 
-The shader toolchain above was the FIRST thing the backends shared. It is not the only thing any more.
 [#531](https://github.com/APKiwiOrg/KhaozEngine/issues/531) re-assessed every candidate once a third backend
 existed and moved two of them into `KhaozEngine.Gpu/Internal/`, on the same `InternalsVisibleTo` grants, so the
 edge shape is unchanged and only its contents grew. That ruling and its three written refusals are the row 18
@@ -2330,21 +2191,15 @@ contains two texture-space mis-binds: a model pass reading the normal texture th
 and a crease term reading depth data. These historical failures do not impose sampling order on the native
 backend.
 
-**The engine's own native Metal backend (`GpuBackendKind.MetalNative`) never had the defect**, and since
-`18.0.0` it cannot: it AUTHORS the index (`Internal/MslIndexRemap`, row 10, #693) rather than reading one back
-out of the emission, so the writer's number and the reader's number are the same number by construction instead
-of by agreement. The constructed counter-example above, a fragment reading set 1 alone, is emitted at
-`buffer(1)` now, which is where a declaration-order count always said it was. All three shapes read correct
-bytes there. The measurement is
-`../KhaozEngine.Render.Tests/Gpu/MetalTwoUniformBufferGpuTests.cs`, three pixel-readback `[GpuFact]`s plus a
-device-free row pinning the two numbers against each other, and section 2.3a of
-`design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md` carries the values and the reasoning.
+**The native Metal backend binds resources at the per-stage indices stored in the shader bundle.**
+The build writes those indices into the MSL arguments and the binding table. The fragment that reads set 1
+alone reads `buffer(1)`. `MetalTwoUniformBufferGpuTests` checks all three layouts by reading rendered pixels.
 
 **Conditional texture sampling is proven on native Metal.**
 `../KhaozEngine.Render.Tests/Gpu/MetalConditionalTextureOrderGpuTests.cs` samples a higher binding first
 inside a runtime branch, then samples a lower binding. Pixel readback checks both branch outcomes against
 distinct red and green textures. The native path returns the declared textures regardless of sample order.
-The sample-every-texture-in-binding-order restriction is retired. Authored-index validation remains active.
+The sample-every-texture-in-binding-order restriction is retired. The bundled index table supplies the slots for both branches.
 
 **One historical signature is NOT explained by that mechanism and was not reproduced.** The original
 vertex-stage report is a bone-palette array losing everything past element 0 rather than a second buffer
@@ -2371,11 +2226,10 @@ branch afterwards for the same reason.
   uniform buffers in ONE set. The vertex reads `ViewProj` out of the frame block, so pixel-parity with the CPU
   path is by construction. (`VBlock` was `{ Model; P; bones[128] }` when #604 landed. #407 later took the palette
   out of it too, see below.)
-- **The shipped validation that enforced the rule.** `MslBindingOrder.CheckPrefix`, which required each stage's
-  resources to be a PREFIX of the layout's per index space, is deleted. `MslBindingOrder.CheckStage` STAYS and
-  is not part of what retired: it pins the agreement between the Metal index order an emission carries and the
-  binding order the layout is walked in, which is the property the authored-index scheme produces and the native
-  backend's binding table depends on.
+- **Historical validation.** The uniform-buffer split removed `MslBindingOrder.CheckPrefix`, which required
+  each stage's resources to form a prefix within each Metal index space. The bundled shader path then retired
+  `MslBindingOrder.CheckStage`. Metal now binds the stage slots carried by the compiled program and validates
+  the pipeline layout against the bundle bindings.
 
 **AND THE TILE-GROUND PASS FOLLOWED, which is where the combined shape ran out.** It appended its per-material
 params after the frame block in one binding-0 block, exactly as the splat pass had, and
@@ -2404,11 +2258,9 @@ blocks are described where they live: `../KhaozEngine.Render3D/Rendering/Particl
 per-sprite values ride an instanced vertex-attribute stream instead of a second buffer is a bandwidth argument
 that survives #604 untouched.
 
-**Texture sampling order is unrestricted on native Metal.** The conditional pixel-readback proof above
-retires the old rule separately from #604's uniform-buffer work. `MslBindingOrder.CheckStage` checks
-that authored indices reached emission. It does not require unconditional texture samples or matching
-sample/declaration order. Existing passes can retain their current sample sequence without imposing it
-on new shaders.
+**Texture sampling order is unrestricted on native Metal.** Metal binds the bundle's stored argument indices,
+so shader control flow can select which bound textures to sample and in which order. The conditional
+pixel-readback test above checks both branch outcomes.
 
 ## GPU seam contract: `DepthClipEnabled` binds on every backend, Metal included (17.39.0)
 

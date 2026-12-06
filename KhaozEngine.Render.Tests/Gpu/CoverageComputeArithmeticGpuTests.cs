@@ -28,8 +28,7 @@ public sealed class CoverageComputeArithmeticGpuTests(ITestOutputHelper output)
             new GpuResourceLayoutElement("InputBuf", GpuResourceKind.StructuredBufferReadOnly, GpuShaderStages.Compute),
             new GpuResourceLayoutElement("ResultBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute)));
         using IGpuResourceSet set = factory.CreateResourceSet(new GpuResourceSetDescription(layout, source, result));
-        using IGpuComputeShader shader = factory.CreateComputeShaderFromSpirv(
-            CoverageGpuArithmeticProbe.Source, new GpuShaderCompileOptions(PreciseMath: true));
+        using IGpuComputeShader shader = factory.CreateComputeShader(CoverageGpuArithmeticProbe.Program());
         using IGpuComputePipeline pipeline = factory.CreateComputePipeline(new GpuComputePipelineDescription(shader, layout));
         using IGpuCommandList commands = factory.CreateCommandList();
         commands.Begin();

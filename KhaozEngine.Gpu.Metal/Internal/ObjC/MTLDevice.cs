@@ -75,6 +75,10 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
     /// <param name="Handle">The Objective-C object, or <see cref="IntPtr.Zero"/> for nil.</param>
     internal readonly partial record struct MTLDevice(IntPtr Handle)
     {
+        [SupportedOSPlatform("macos")]
+        internal MTLSize MaxThreadsPerThreadgroup()
+            => ObjCMsgSend.SendMTLSize(Handle, ObjCRuntime.Sel("maxThreadsPerThreadgroup"));
+
         /// <summary>True when there is no device. What a Mac with no usable Metal device answers, and the floor
         /// the incumbent's own support check stops at.</summary>
         internal bool IsNull => Handle == IntPtr.Zero;
@@ -197,17 +201,15 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
             return new MTLRenderPipelineState(state);
         }
 
-        /// <summary>
-        /// <c>-newComputePipelineStateWithFunction:error:</c>: a +1 pipeline state the caller releases, or nil
-        /// with <paramref name="error"/> describing why. The function route rather than the descriptor one, for
-        /// the reason <see cref="MTLComputePipelineState"/> carries.
-        /// </summary>
+        /// <summary>Creates a compute state and returns its borrowed binding reflection.</summary>
         [SupportedOSPlatform("macos")]
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        internal MTLComputePipelineState NewComputePipelineState(MTLFunction function, out NSError error)
+        internal MTLComputePipelineState NewComputePipelineState(MTLFunction function, out IntPtr reflection,
+            out NSError error)
         {
-            IntPtr state = ObjCMsgSend.SendPtrPtrOutPtr(Handle,
-                ObjCRuntime.Sel("newComputePipelineStateWithFunction:error:"), function.Handle, out IntPtr raw);
+            const nuint bindingInfo = 1;
+            IntPtr state = ObjCMsgSend.SendPtrPtrNUIntOutPtrOutPtr(Handle,
+                ObjCRuntime.Sel("newComputePipelineStateWithFunction:options:reflection:error:"),
+                function.Handle, bindingInfo, out reflection, out IntPtr raw);
 
             error = new NSError(raw);
             return new MTLComputePipelineState(state);

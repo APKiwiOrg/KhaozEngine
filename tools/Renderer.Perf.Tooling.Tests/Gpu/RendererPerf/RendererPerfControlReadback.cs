@@ -44,8 +44,7 @@ internal static class RendererPerfControlReadback
         using var color = f.CreateTexture(GpuTextureDescription.Texture2D(depth.Width, depth.Height,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         using var target = f.CreateFramebuffer(null, color);
-        using var shader = f.CreateShadersFromSpirv(RendererPerfControlShaders.Source("fullscreen.vert"),
-            RendererPerfControlShaders.Source("depth-read.frag"));
+        using var shader = f.CreateShaders(RendererPerfControlShaders.Graphics("depth-read"));
         using var layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
             new GpuResourceLayoutElement("Depth", GpuResourceKind.TextureReadOnly, GpuShaderStages.Fragment),
             new GpuResourceLayoutElement("Point", GpuResourceKind.Sampler, GpuShaderStages.Fragment)));

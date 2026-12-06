@@ -1,7 +1,11 @@
 # Public renderer controls
 
-These shaders and native workloads are test-harness inputs. They do not change production rendering or
-create an execution authorization. `RendererPerfControls.Create` accepts a matching version, work digest
+The test harness runs the compiled Slang programs in [the control manifest](../Shaders/programs.json).
+The GLSL files in this directory and the captured SPIR-V, HLSL and MSL in `glsl-emissions.zip` are frozen
+evidence. The archive also holds the exact control corpus and definitions from the published GLSL-era
+baselines. `published-authority.zip` contains the exact manifests from their authorization commits.
+The [historical verification coverage](../../../../../docs/RENDERER-PERFORMANCE.md#raw-artifact-and-strict-reader)
+describes the checks on these archives. `RendererPerfControls.Create` accepts a matching version, work digest
 and the existing full or pilot frame counts. `RendererPerfNativeSession` retains the production host,
 outer timestamps, completion fences and final short batch. No second measurement loop exists here.
 
@@ -50,7 +54,7 @@ Arithmetic controls hash every uploaded seed byte. Generation, cold upload and o
 the same private read-only seed data. A change to any input bit changes the authorized work identity.
 
 `RendererPerfControlShaderTests` validates SPIR-V, HLSL and MSL without a device and checks retained
-stores and arithmetic. The existing D3D11 validator also runs FXC when the test executes on Windows.
+stores and arithmetic. The Windows test runs FXC against the bundled HLSL. Device tests check one untimed dispatch or graphics frame per shader-backed control family.
 The corpus describes intermediate compiler work, not physical registers, runtime occupancy or native
 instruction scheduling. Native correctness and achieved rates require the separately approved pilot.
 

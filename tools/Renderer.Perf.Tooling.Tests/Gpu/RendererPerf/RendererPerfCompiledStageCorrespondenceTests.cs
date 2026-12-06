@@ -133,7 +133,7 @@ public sealed class RendererPerfCompiledStageCorrespondenceTests
     static GpuPipelineConstructionIdentity WitnessMetalCompute(GpuComputeProgram program)
     {
         var stage = new MetalMslStage(MetalShaderStage.Compute, program.Compute.EntryPoint, program.Compute.Msl);
-        var evidence = MetalShaderEvidence.Bundled(stage, program, null);
+        var evidence = MetalShaderEvidence.Bundled(stage, program, null, fastMathEnabled: true);
         string layout = MetalPipelineIdentity.Layout([]);
         (uint x, uint y, uint z) = (program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ);
         return new MetalPipelineDiagnostics([evidence], MetalPipelineIdentity.Compute(evidence, layout, x, y, z), layout,

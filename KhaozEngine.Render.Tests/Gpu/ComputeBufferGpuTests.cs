@@ -7,7 +7,7 @@ namespace KhaozEngine.Tests.Gpu
     /// <summary>
     /// Proof test (a) for the compute seam: a real storage-buffer job on a real device, readback-verified against an
     /// exact expected value. A two-pass parallel reduction of 4096 unsigned integers, which exercises the whole
-    /// compute surface at once: a compute shader from GLSL, a compute pipeline, read-write storage buffers, workgroup
+    /// compute surface at once: a bundled compute shader, a compute pipeline, read-write storage buffers, workgroup
     /// shared memory plus <c>barrier()</c>, two dependent dispatches, and <see cref="GpuReadback.ReadBuffer{T}"/>.
     ///
     /// Unsigned integers, not floats, so the assertion is exact: 1 + 2 + ... + 4096 == 8390656 regardless of the
@@ -24,6 +24,9 @@ namespace KhaozEngine.Tests.Gpu
         const uint Groups = Count / GroupSize;                 // 16 per-group partials
         const uint ExpectedSum = Count * (Count + 1) / 2;      // 8390656
 
+        static GpuComputeProgram ReduceProgram()
+            => GpuShaderBundle.FromAssembly(typeof(ComputeBufferGpuTests).Assembly).GetCompute("landing12Compute.reduce");
+
         [StructLayout(LayoutKind.Sequential)]
         struct ReduceParams
         {
@@ -39,7 +42,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(dev.Capabilities.SupportsCompute, $"{dev.Backend} reports no compute support");
 
             IGpuResourceFactory f = dev.Factory;
-            using IGpuComputeShader shader = f.CreateComputeShaderFromSpirv(ComputeShaders.Reduce);
+            using IGpuComputeShader shader = f.CreateComputeShader(ReduceProgram());
             Assert.Equal(GroupSize, shader.ThreadGroupSizeX);   // read off the module, not restated by the caller
 
             using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
@@ -96,7 +99,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(dev.Capabilities.SupportsCompute, $"{dev.Backend} reports no compute support");
             IGpuResourceFactory f = dev.Factory;
 
-            using IGpuComputeShader shader = f.CreateComputeShaderFromSpirv(ComputeShaders.Reduce);
+            using IGpuComputeShader shader = f.CreateComputeShader(ReduceProgram());
             using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Params", GpuResourceKind.UniformBuffer, GpuShaderStages.Compute, dynamic: true),
                 new GpuResourceLayoutElement("SrcBuf", GpuResourceKind.StructuredBufferReadWrite, GpuShaderStages.Compute),

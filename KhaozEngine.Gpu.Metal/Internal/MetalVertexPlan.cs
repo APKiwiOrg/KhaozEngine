@@ -32,47 +32,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
     internal readonly record struct MetalVertexAttribute(
         uint AttributeIndex, uint BufferIndex, GpuVertexElementFormat Format, uint OffsetBytes);
 
-    /// <summary>
-    /// THE VERTEX INPUT STATE, COMPUTED FROM THE SEAM'S OWN LAYOUTS AND M-B2's NUMBERING, WITH NO DEVICE
-    /// ANYWHERE. What <c>MetalGraphicsPipeline</c> writes into an <c>MTLVertexDescriptor</c>, and what row 14
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/580) reads to bind a stream at the matching index.
-    ///
-    /// <para><b>THE ATTRIBUTE INDEX COUNTS ACROSS ALL SLOTS, NOT WITHIN ONE.</b> Slot 1's first element continues
-    /// where slot 0's last one left off, because SPIRV-Cross emits <c>[[attribute(n)]]</c> from the GLSL
-    /// <c>location</c>, which is a single flat sequence over every vertex input the shader declares and knows
-    /// nothing about which buffer an attribute arrives in. Both siblings apply the same rule from the same shared
-    /// GLSL (<c>VulkanVertexInput</c>'s location, <c>D3D11InputLayoutPlan</c>'s semantic index), the incumbent's
-    /// own <c>element</c> counter does the same thing, and getting it wrong reads the instance buffer's first
-    /// attribute as the vertex buffer's second.</para>
-    ///
-    /// <para><b>OFFSETS ARE PACKED AND STRIDES ARE DECLARED-OR-COMPUTED.</b> The seam has no per-element offset,
-    /// so an element sits immediately after the one before it in the same slot. A layout declaring a non-zero
-    /// <see cref="GpuVertexLayoutDescription.Stride"/> keeps it, which is how an interleaved buffer with padding
-    /// survives, and a zero stride is the sum of that slot's element sizes, which is what almost every shipped
-    /// call site relies on.</para>
-    ///
-    /// <para><b>A STEP RATE ABOVE 1 IS HONOURED HERE, UNLIKE ON VULKAN.</b> Metal's
-    /// <c>MTLVertexBufferLayoutDescriptor</c> has a real <c>stepRate</c>, so a divisor needs no extension and
-    /// nothing is refused. <c>VulkanVertexInput.RequireExpressibleRate</c> refuses one because Vulkan's core
-    /// vertex input rate is two-valued, which is a genuine difference between the two APIs rather than a
-    /// divergence between the two backends. Every shipped instance stream declares a rate of exactly 1
-    /// anyway.</para>
-    ///
-    /// <para><b>THE EMPTY CASE IS THE FULLSCREEN ONE AND IS LEGAL.</b> A pass that builds its geometry from
-    /// <c>gl_VertexIndex</c> declares no vertex layouts at all, which yields no streams and no attributes. Six
-    /// shipped renderers are in that shape.</para>
-    ///
-    /// <para><b>THE NUMBERING ITSELF IS NOT HERE, AND THAT IS THE POINT.</b> Every buffer index below comes from
-    /// <see cref="MetalVertexStreamIndex"/>, the one type both readers of M-B2's numbering share: this plan
-    /// writes the <c>MTLVertexDescriptor</c>'s layout index and row 13's flush writes the
-    /// <c>setVertexBuffers:</c> bind index, and a device reports NOTHING when the two disagree. Two independent
-    /// subtractions that happened to agree today is exactly the shape M-B2 exists to remove, so this file
-    /// performs none of its own.</para>
-    ///
-    /// <para><b>AND M-B2's NO-COLLISION ASSERTION LIVES HERE rather than on that type</b>, because it is row 11's
-    /// claim rather than the numbering's: it needs a PIPELINE's stream count and its binding table together,
-    /// neither of which a shared index mapping has any business knowing.</para>
-    /// </summary>
+    /// <summary>Assigns sequential Metal attribute positions across vertex buffer slots.</summary>
     internal static class MetalVertexPlan
     {
         /// <summary>

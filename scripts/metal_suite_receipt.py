@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 from gpu_suite_stage import check_loaded, host_library
+from metal_suite_contracts import classify_contracts
 from vulkan_suite_attribution import classify
 from vulkan_suite_results import discoveries, reconcile, result_rows
 
@@ -177,6 +178,7 @@ def required_oracles(provider, scope, rows, discovery):
 
 def case_evidence(executed, hosts, recordings, provider, tier, required, problems):
     device_free, unproven, proofs = [], [], {}
+    verified = set()
     for row in executed:
         identity = (row["assembly"], row["method"])
         if row["assembly"] not in instrumented_hosts(provider):
@@ -194,6 +196,7 @@ def case_evidence(executed, hosts, recordings, provider, tier, required, problem
         proof = payloads[0] if len(payloads) == 1 else {}
         devices = proof.get("devices", [])
         if devices or provider == "candidate" or identity in required:
+            previous_problems = len(problems)
             if proof.get("sink") is not True or not recorded_event(
                     recordings[host], proof.get("validationEvent"), "case", devices):
                 problems.append("METAL_VALIDATION_SINK_UNPROVEN")
@@ -203,10 +206,13 @@ def case_evidence(executed, hosts, recordings, provider, tier, required, problem
                 if not recorded_device_open(recordings[host], provider, device):
                     problems.append("METAL_BACKEND_DIAGNOSTICS_UNPROVEN")
                 check_case_device(device, provider, tier, problems)
-            proofs[row["assembly"], row["case_id"]] = devices
+            key = row["assembly"], row["case_id"]
+            proofs[key] = devices
+            if devices and len(problems) == previous_problems:
+                verified.add(key)
     if unproven:
         problems.append("METAL_RESULT_HOST_UNPROVEN")
-    return proofs, device_free, unproven
+    return proofs, device_free, unproven, verified
 
 
 def attach_unsupported_proofs(failures, devices):
@@ -245,13 +251,16 @@ def receipt(provider, directory, results, discovery, tier, scope, qualification)
     if dormant:
         problems.append("REQUIRED_METAL_ORACLE_DORMANT")
 
-    devices, device_free, unproven = case_evidence(executed, hosts, recordings, provider, tier, required, problems)
+    devices, device_free, unproven, verified = case_evidence(executed, hosts, recordings, provider, tier, required, problems)
     failures = candidate_failures(rows, provider)
+    failures, known, invalid_known = classify_contracts(provider, ROSTER, rows, failures, devices, verified)
+    if invalid_known:
+        problems.append("METAL_KNOWN_FAILURE_UNPROVEN")
     if provider == "candidate":
         attach_unsupported_proofs(failures, devices)
         if totals["NotExecuted"]:
             problems.append("UNPROVEN_CANDIDATE_SKIP")
-    if totals["Failed"]:
+    if failures:
         problems.append("METAL_CASE_FAILED")
     if any(outcome not in COMPLETE | {"NotExecuted"} for outcome in totals):
         problems.append("METAL_CASE_INCOMPLETE")
@@ -269,13 +278,16 @@ def receipt(provider, directory, results, discovery, tier, scope, qualification)
     if provider == "candidate" and control_only:
         problems.append("CONTROL_ONLY_CASE_ON_CANDIDATE")
 
+    for case in known:
+        totals[case["transport_outcome"]] -= 1
+        totals["KnownFailure"] += 1
     return {"provider": provider, "tier": tier, "scope": scope, "native": qualification, "expected": sum(expected.values()),
-            "executed": len(executed), "outcomes": dict(totals), "census": census, "required": sorted(required),
+            "executed": len(executed), "outcomes": dict(+totals), "census": census, "required": sorted(required),
             "missing": missing, "dormant": dormant, "unproven": unproven, "device_loss": loss,
             "hosts": [{"assembly": assembly, "pid": pid, **proof} for (assembly, pid), proof in hosts.items()],
             "devices": [{"assembly": assembly, "case_id": case_id, "observations": observed}
                         for (assembly, case_id), observed in devices.items()],
-            "device_free_cases": device_free, "case_failures": failures,
+            "device_free_cases": device_free, "case_failures": failures, "known_control_failures": known,
             "control_only_hosts": sorted(set(ROSTER["control_only_hosts"]) & {row["assembly"] for row in rows}),
             "control_only_cases": ROSTER["control_only_cases"],
             "control_only_executed": [{"assembly": row["assembly"], "test": row["test"], "outcome": row["outcome"]}

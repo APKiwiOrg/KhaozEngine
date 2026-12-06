@@ -1,8 +1,6 @@
 # KhaozEngine security baseline
 
-Evergreen reference for the engine's security posture. The point is that every game on KhaozEngine
-(Hardpoint, Nullwake, SpaceGame, and future ones) inherits one documented threat model and one
-layered-defense story instead of re-deriving it per game.
+Every game built on KhaozEngine shares this documented threat model and layered security posture.
 
 Audience: the engine maintainer and game authors, not end users. A security reviewer should be able
 to check each claim here against the code. Where a claim names a package or file, that is the place
@@ -26,10 +24,9 @@ The engine reaches platform APIs and bundled native code through narrow seams:
 |---|---|---|
 | Silk.NET + GLFW (natives bundled per-RID) | `KhaozEngine.Windowing` (`AppWindow` only) | OS window + input events |
 | The platform graphics driver (Metal, Direct3D 11, Vulkan) | `KhaozEngine.Gpu.Metal` / `.D3D11` / `.Vulkan`, behind `KhaozEngine.Gpu` (the only graphics-API-aware layer) | GPU command submission |
-| `libshaderc_shared` (via `Silk.NET.Shaderc` + `.Native`) | `KhaozEngine.Gpu` shader path | GLSL to SPIR-V compile at load |
-| `libspirv-cross` (via `Silk.NET.SPIRV.Cross` + `.Native`) | `KhaozEngine.Gpu` shader path | SPIR-V to MSL / HLSL cross-compile at load |
+| Metal shader library compiler and FXC | `KhaozEngine.Gpu.Metal` and `.D3D11` | Native compilation of MSL and HLSL stages from shader bundles |
 | Silk.NET.OpenAL | `KhaozEngine.Audio` | audio device output |
-| `khaoz_native`, engine-owned C++ with vendored Vulkan headers, volk, VMA and metal-cpp | `KhaozEngine.Native` interop and the opt-in headless Vulkan and Metal candidates | In-process device creation and Vulkan resource management, compiled SPIR-V admission, submission and readback |
+| `khaoz_native`, engine-owned C++ with vendored Vulkan headers, volk, VMA and metal-cpp | `KhaozEngine.Native` interop and the opt-in headless Vulkan and Metal candidates | In-process device creation and graphics resource management, compiled SPIR-V and bundled MSL admission, submission and readback |
 | `khaoz_native` physics domain, engine-owned C++ with statically linked Jolt | `KhaozEngine.Physics.Jolt` through `KhaozEngine.Native` | Collision geometry installation, rigid-body simulation and queries, and checkpoint capture and restore |
 
 A memory-safety bug in this code can affect the game process. Consumers republish to pick up fixes
@@ -361,9 +358,9 @@ The posture is defense in depth: no single control is the whole story.
    the threat model. They are primitives the game wires up, not automatic guarantees.
 
 3. **Patched dependencies via self-contained publish.** Each game ships as a self-contained build: its
-   own pinned .NET runtime plus the native libs (GLFW, the platform's graphics loader, the two shader
-   toolchain blobs, OpenAL) for its RID. That is
-   what makes the residual native surface patchable: when a runtime or native-lib CVE lands, the game
+   own pinned .NET runtime plus native libraries such as GLFW, the platform graphics loader and OpenAL
+   for its RID. Shader bundles carry the target payloads and binding table. When a runtime or native-library
+   CVE lands, the game
    re-publishes a self-contained build to pick up the fix and ships it (the signed updater is the
    delivery mechanism). Adoption path: a game bumps its `KhaozEngine.*` pin and re-publishes; the runtime
    version travels with the publish, not the engine packages. If a head single-file publishes

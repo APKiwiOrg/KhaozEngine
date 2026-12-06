@@ -6,7 +6,7 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
 {
     /// <summary>
     /// An <c>MTLComputePipelineState</c> handle. Arrives at +1 from
-    /// <c>-newComputePipelineStateWithFunction:error:</c> and is released once by its wrapper.
+    /// <c>-newComputePipelineStateWithFunction:options:reflection:error:</c> and is released once by its wrapper.
     ///
     /// <para><b>THERE IS NO <c>MTLComputePipelineDescriptor</c> IN THIS FOLDER, AND ITS ABSENCE IS AN ARGUMENT
     /// RATHER THAN A GAP.</b> Metal offers two routes to this object: from a function, and from a descriptor
@@ -29,15 +29,6 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
     /// function route is not merely as good as the descriptor route here, it is the arm that removes a failure
     /// mode. Taking it drops the descriptor, the buffer-descriptor array and the counter in one move.</para>
     ///
-    /// <para>
-    /// WHAT IS DELIBERATELY NOT CLAIMED is which qualifier SPIRV-Cross emits for which kind. The natural
-    /// argument (a uniform emits as <c>constant</c>, a read-only storage buffer as <c>const device</c>, a
-    /// read-write one as plain <c>device</c>, so the inference and the incumbent's table agree) rests on
-    /// knowledge of the cross-compiler that nothing in this repo can cite: no emitted MSL is committed here, so
-    /// there is no artifact a reader could check it against. The deferral argument above needs none of it and is
-    /// what this decision rests on.
-    /// </para>
-    ///
     /// <para><b>WHAT WOULD REOPEN IT.</b> A reason to set something the function cannot imply: a
     /// <c>maxTotalThreadsPerThreadgroup</c> cap, or
     /// <c>threadGroupSizeIsMultipleOfThreadExecutionWidth</c>. Neither has a seam member behind it today, and
@@ -49,6 +40,10 @@ namespace KhaozEngine.Gpu.Metal.Internal.ObjC
         /// <summary>True when the device would not make a compute pipeline state, which always comes with an
         /// <c>NSError</c>.</summary>
         internal bool IsNull => Handle == IntPtr.Zero;
+
+        [SupportedOSPlatform("macos")]
+        internal nuint MaxTotalThreadsPerThreadgroup()
+            => ObjCMsgSend.SendNUInt(Handle, ObjCRuntime.Sel("maxTotalThreadsPerThreadgroup"));
 
         /// <summary>Release this pipeline state.</summary>
         [SupportedOSPlatform("macos")]

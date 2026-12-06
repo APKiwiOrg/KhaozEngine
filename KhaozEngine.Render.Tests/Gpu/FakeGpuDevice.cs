@@ -175,7 +175,7 @@ namespace KhaozEngine.Tests.Gpu
         internal bool StrictBufferDisposal { get; set; }
         internal List<FakeFramebuffer> Framebuffers { get; } = new();
 
-        /// <summary>Every graphics pipeline request with the GLSL source carried by its real shader-set handle.</summary>
+        /// <summary>Every graphics pipeline request with the identity carried by its shader-set handle.</summary>
         internal List<FakeGraphicsPipelineRequest> GraphicsPipelines { get; } = new();
         /// <summary>Every sampler this factory has handed out, in creation order. See <see cref="Textures"/>.</summary>
         internal List<FakeSampler> Samplers { get; } = new();
@@ -276,16 +276,6 @@ namespace KhaozEngine.Tests.Gpu
             ResourceSets.Add(set);
             return set;
         }
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
-        {
-            if (FragmentShaderCreationFailure?.Invoke(fragGlsl) is { } failure) throw failure;
-            ShaderRequests.Add(new FakeShaderRequest(vertGlsl, fragGlsl));
-            if (ThrowOnShaderCreate == ShaderRequests.Count)
-                throw new InvalidOperationException("planned shader creation failure");
-            var shaders = new FakeShaderSet(vertGlsl, fragGlsl);
-            ShaderSets.Add(shaders);
-            return shaders;
-        }
         public IGpuShaderSet CreateShaders(GpuShaderProgram program)
         {
             if (CompiledShaderCreationFailure?.Invoke(program) is { } failure) throw failure;
@@ -298,7 +288,7 @@ namespace KhaozEngine.Tests.Gpu
             return shaders;
         }
 
-        // A compiled program has no GLSL, so its request carries a label no GLSL source can equal.
+        // Include the stage in the request label so graphics stages remain distinct.
         static string ProgramLabel(GpuShaderProgram program, GpuShaderStageCode stage) => $"program {program.Id} {stage.EntryPoint}";
 
         /// <summary>Every shader set handed out, in request order, so a test can ask whether its owner freed it.</summary>
@@ -337,11 +327,6 @@ namespace KhaozEngine.Tests.Gpu
         /// generations.</summary>
         internal List<NullGpuCommandList> CommandLists { get; } = new();
 
-        // The three the fake device reports it cannot do. Each throws the same way the real factory does, so a
-        // renderer that forgot to gate on the capability fails here rather than silently taking a path the
-        // counting harness was never meant to measure.
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
-            => throw new NotSupportedException("FakeGpuDevice reports SupportsCompute = false.");
         public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
             => throw new NotSupportedException("FakeGpuDevice reports SupportsCompute = false.");
         public IGpuFence CreateFence()

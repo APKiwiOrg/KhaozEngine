@@ -6,21 +6,9 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>End-to-end smoke of the engine GPU abstraction on the real device (Metal on the dev box): create
-    /// a device, a buffer, a render-target texture + framebuffer, a passthrough graphics pipeline (built via
-    /// <see cref="IGpuResourceFactory.CreateShadersFromSpirv(string, string)"/>), and a command list; record + submit an empty
-    /// clear pass; read back one pixel; dispose. Proves the platform's backend actually works through the seam.
-    /// Runs only with <c>KE_GPU_TESTS=1</c>.</summary>
+    /// <summary>Exercises resource creation, bundled pipeline creation, submission and pixel readback on a real device.</summary>
     public class GpuDeviceSmokeTests
     {
-        const string Vert = @"#version 450
-layout(location=0) in vec2 Pos;
-void main() { gl_Position = vec4(Pos, 0.0, 1.0); }";
-
-        const string Frag = @"#version 450
-layout(location=0) out vec4 o;
-void main() { o = vec4(0.0, 1.0, 0.0, 1.0); }";
-
         [GpuFact]
         public void Device_CreatesResources_BuildsPipeline_And_SubmitsClearPass()
         {
@@ -52,8 +40,9 @@ void main() { o = vec4(0.0, 1.0, 0.0, 1.0); }";
             using IGpuTexture staging = f.CreateTexture(GpuTextureDescription.Texture2D(
                 w, h, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Staging));
 
-            // A trivial passthrough pipeline using CreateShadersFromSpirv.
-            using IGpuShaderSet shaders = f.CreateShadersFromSpirv(Vert, Frag);
+            var program = GpuShaderBundle.FromAssembly(typeof(GpuDeviceSmokeTests).Assembly)
+                .Get("landing12Graphics.device-smoke");
+            using IGpuShaderSet shaders = f.CreateShaders(program);
             using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription());
             var pd = new GpuPipelineDescription
             {
@@ -66,16 +55,7 @@ void main() { o = vec4(0.0, 1.0, 0.0, 1.0); }";
                     new GpuVertexLayoutDescription(new GpuVertexElement("Pos", GpuVertexElementFormat.Float2)),
                 },
                 ShaderSet = shaders,
-                // THE EMPTY LAYOUT IS DECLARED RATHER THAN DROPPED, and the local above was always built for
-                // this. These shaders bind no resources, and the SPIR-V reflection still reports ONE resource
-                // layout for them, an empty one. The native Metal backend's binding table is keyed on
-                // (set, binding, stage) read out of the shader's own decorations, so it requires the declared
-                // array to be the same SHAPE as the reflection it built the table from, and a pipeline declaring
-                // zero layouts against a reflection reporting one is refused at creation. Declaring the empty
-                // layout is what this pipeline always meant, and declaring it obliges the draw to bind one, which
-                // is why the empty set below is not decoration. One declared layout, one bound set, on every
-                // backend. See https://github.com/APKiwiOrg/KhaozEngine/issues/599 for the trailing-empty-set
-                // trim that removes the ceremony, which lands with the toolchain swap.
+                // A resource-free bundle permits an empty trailing layout, which the draw binds as an empty set.
                 ResourceLayouts = new[] { layout },
                 Outputs = fb.Outputs,
             };

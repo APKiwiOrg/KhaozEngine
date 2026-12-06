@@ -262,13 +262,13 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuDevice device = CreateHeadless();
             var metalDevice = (MetalGpuDevice)device;
 
-            const string vertex = "#version 450\nvoid main() { gl_Position = vec4(0.0); }\n";
-            const string fragment = "#version 450\nlayout(location = 0) out vec4 c;\nvoid main() { c = vec4(1.0); }\n";
+            var program = GpuShaderBundle.FromAssembly(typeof(MetalResourceSetGpuTests).Assembly)
+                .Get("landing12Metal.canonical-table");
 
             Assert.Equal(0, metalDevice.IndexTables.Count);
 
-            using IGpuShaderSet first = device.Factory.CreateShadersFromSpirv(vertex, fragment);
-            using IGpuShaderSet second = device.Factory.CreateShadersFromSpirv(vertex, fragment);
+            using IGpuShaderSet first = device.Factory.CreateShaders(program);
+            using IGpuShaderSet second = device.Factory.CreateShaders(program);
 
             MetalShaderIndexTable mine = ((MetalShaderSet)first).Table;
             MetalShaderIndexTable theirs = ((MetalShaderSet)second).Table;
@@ -294,12 +294,15 @@ namespace KhaozEngine.Tests.Gpu
                 new GpuBufferDescription(256, GpuBufferUsage.UniformBuffer));
 
             IGpuResourceSet set = factory.CreateResourceSet(new GpuResourceSetDescription(layout, frame));
-            var metal = (MetalResourceSet)set;
+            using IGpuCommandList list = factory.CreateCommandList();
+            list.Begin();
+            list.SetGraphicsResourceSet(0, set);
 
-            Assert.False(metal.IsDisposed);
             set.Dispose();
             set.Dispose();
-            Assert.True(metal.IsDisposed);
+            var refusal = Assert.Throws<GpuResourceOwnershipDisposedException>(() => list.SetGraphicsResourceSet(0, set));
+            Assert.Equal(GpuResourceOwnershipRefusal.NativeHandleReleased, refusal.Reason);
+            list.End();
 
             // The buffer is still usable, and a second set over it still resolves, so nothing was released with
             // the first one.

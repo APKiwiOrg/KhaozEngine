@@ -73,24 +73,19 @@ flowchart LR
     GM --> LM["Scene3D.LoadMesh"] --> VB["GPU vertex + index buffers<br/>handle = MeshHandle"]
 ```
 
-**Shaders are authored once and every backend gets its own form from that one source.** The owning assemblies
-embed the Slang bundles that slangc builds from the [shader manifests](SHADERS.md#engine-programs).
+The owning assemblies embed the Slang bundles that slangc builds from the [shader manifests](SHADERS.md#engine-programs).
+Factories load the bundled program and binding table for the selected backend.
 The Render3D bundle supplies graphics programs for post processing, physical atmosphere LUTs,
 sky, starfield, opaque ambient occlusion, ground decals, effects, lit models and shadow casters.
 `OceanFftProducer` uses compiled compute variants for the row and column passes. The column pass
 writes the map that the water draw samples on the same list.
-The remaining Render3D GLSL lives in the `ShaderSources` partials and cross-compiles at load.
 
 ```mermaid
 flowchart LR
     SLANG["Slang<br/>(authored once)"] -->|slangc at build time| BUNDLE["Embedded graphics and compute bundle<br/>SPIR-V + MSL + HLSL + bindings<br/>Workgroup size for compute"]
-    BUNDLE --> BSPV["SPIR-V (Vulkan)"]
-    BUNDLE -->|newLibraryWithSource| BMSL["MSL (Metal)"]
-    BUNDLE -->|FXC| BHLSL["HLSL (D3D11)"]
-    GLSL["GLSL #version 450"] --> SPV["SPIR-V at load<br/>via Silk.NET.Shaderc"]
-    SPV -->|Silk.NET.SPIRV.Cross| MSL["MSL (Metal)"]
-    SPV -->|Silk.NET.SPIRV.Cross| HLSL["HLSL (D3D11)"]
-    SPV --> VSPV["SPIR-V (Vulkan)"]
+    BUNDLE -->|SPIR-V| BSPV["VkShaderModule (Vulkan)"]
+    BUNDLE -->|Compile MSL| BMSL["MTLLibrary (Metal)"]
+    BUNDLE -->|Compile HLSL with FXC| BHLSL["DXBC (D3D11)"]
 ```
 
 ## The same path in words
@@ -128,8 +123,8 @@ flowchart LR
    user preference, then the OS probe, with a fallback if that backend cannot create a device), and `GpuCapabilities`
    /`GpuClip` fold per-backend clip-Y and depth-range differences in so the renderers stay backend-agnostic.
 6. The seam drives the chosen engine-owned backend (`KhaozEngine.Gpu.Metal` / `.D3D11` / `.Vulkan`). Bundled
-   programs load the backend payload from the owning assembly. The runtime GLSL path compiles to SPIR-V
-   at load and emits MSL or HLSL for Metal or Direct3D 11.
+   programs load the backend payload from the owning assembly. Vulkan consumes SPIR-V directly, Metal compiles
+   the bundled MSL and Direct3D 11 compiles the bundled HLSL with FXC.
 7. The GPU runs the vertex shader (world x view x proj), rasterizes to triangles + fragments, runs the fragment
    shader (lit / cel / textured), and writes the framebuffer. `AppWindow` calls `Present()` to put the
    swapchain image on screen.
@@ -398,11 +393,9 @@ attempt after a failed drain, and releases independent samplers and pipelines im
 The compiled water column reads the model frame's shadow prefix. Both compiled receivers use the same
 clip-space projection, Y flip, atlas margin and depth checks, and cascade PCF. Each receiver transforms
 its own offset sample into clip space and rejects non-positive W before projecting.
-The Slang and remaining GLSL receivers follow the same cascade coverage and blend policy. The water
-refraction module provides the refractive index and sun-travel function. The [bundle tables](SHADERS.md#bundle-hashes)
-pin the SPIR-V, MSL and HLSL payloads for compiled programs. The GLSL source and emission tables pin
-the runtime-compiled paths. Regenerate them with the matching equality tests through `build-slot`
-and review each table diff.
+The compiled receivers share the cascade coverage and blend policy. The water refraction module
+provides the refractive index and sun-travel function. The [bundle hashes](SHADERS.md#bundle-hashes)
+pin the SPIR-V, MSL and HLSL payloads for the delivered programs.
 The point-shadow exact-zero banded-NdotL gate deliberately changes the lit fragments' source while preserving
 every contributing term. GPU comparisons against the ungated arithmetic hold the atlas and all main
 attachments byte for byte. Native Metal's [frame submission](METAL-FRAME-SUBMISSION.md) also defines the
@@ -499,11 +492,9 @@ Set 0 appends `WaterVolumes` at binding 15 for rigid, foliage and CPU-skinned re
 and 6 for splat and tile ground, with `CausticMap` and `CausticSampler` on the next two bindings. The opaque foliage
 subset closes its gaps, placing the three at 10, 11 and 12. Appending preserves existing binding numbers.
 Direct3D 11 numbers registers across sets, so later sets' texture and sampler registers each move up by one.
-Bundled models, ground and foliage use `khaoz.watervolumes` for these reads across their variants.
+Bundled models, ground, foliage and pulled coverage use `khaoz.watervolumes` for these reads across their variants.
 Their visibility output uses the same `sampleKeyShadow` result as lighting.
-Pulled coverage uses the GLSL lighting helpers. The GLSL variants keep each
-bound resource live in the emitted shader so optimization preserves the register layout. Scene and standalone
-lit renderer construction require `GpuCapabilities.MaxFragmentStorageBuffers >= 3` before GPU allocation,
+Scene and standalone lit renderer construction require `GpuCapabilities.MaxFragmentStorageBuffers >= 3` before GPU allocation,
 even without opted-in water.
 Lower reports throw `LitReceiverNotSupportedException` with
 `LitReceiverRefusal.FragmentStorageBufferLimitInsufficient`, `RequiredCount`, `AvailableCount` and
@@ -725,12 +716,12 @@ cannot dispose an outgoing handle, the renderer keeps ownership for a later disp
 | Frame loop + window + swapchain | `KhaozEngine.Windowing/AppWindow.cs` (`Run`, `GpuDeviceContext.CreateForWindow`, `Present`) |
 | 3D submission API | `KhaozEngine.Render3D/Scene3D.cs` (`LoadMesh`, `Begin`, `Draw`) + `Render3DSurface.cs` |
 | Water optical beds | `KhaozEngine.Render3D/Scene3D.WaterOptics.cs`, `WaterOpticsField.cs`, `WaterOpticsTriangleField.cs`, `Shaders/khaoz/wateroptics.slang`, `Shaders/khaoz/wateropticstriangles.slang` |
-| Underwater key lighting | `KhaozEngine.Render3D/Scene3D.WaterVolumes.cs`, `Rendering/ModelRenderer.WaterVolumes.cs`, `Internal/WaterVolumeClusterBuilder.cs`, `Internal/ShaderSources.Underwater.cs` |
+| Underwater key lighting | `KhaozEngine.Render3D/Scene3D.WaterVolumes.cs`, `Rendering/ModelRenderer.WaterVolumes.cs`, `Internal/WaterVolumeClusterBuilder.cs`, `Shaders/khaoz/watervolumes.slang` |
 | 3D instanced draws + post | `KhaozEngine.Render3D/Rendering/` (`ModelRenderer`), `PixelPostProcessSettings.cs` |
 | Model materials and texture residency | `KhaozEngine.Render3D/Scene3D.MaterialTextureResidency.cs`, `Scene3D.MaterialMeshes.cs`, `Scene3D.SurfaceMapUpload.cs`, `Rendering/ModelRenderer.MaterialSampling.cs`, `Models/MaterialImageSource.cs`, `Models/MaterialImageCache.cs`, `Models/GltfLoader.MaterialMapReading.cs` |
 | Terrain splat pipeline | `KhaozEngine.Render3D/Shaders/ground/splat.slang`, `Scene3D.cs` (`LoadSplatMaterial`), `KhaozEngine.Terrain.Render3D/TerrainScene3D.cs` (`LoadTerrainMaterial`) |
 | 2D batching | `KhaozEngine.Render2D/SpriteBatch.cs` + `Render2DSurface.cs` |
 | The backend seam | `KhaozEngine.Gpu/GpuDeviceContext.cs`, `GpuBackendSelector.cs`, `GpuCapabilities.cs`, `GpuClip.cs` |
 | Backend implementations | `KhaozEngine.Gpu.Metal/`, `KhaozEngine.Gpu.D3D11/`, `KhaozEngine.Gpu.Vulkan/` |
-| Shader source | `KhaozEngine.Render3D/Internal/ShaderSources.*.cs` (GLSL), [shader manifests](SHADERS.md#engine-programs) (Slang) |
+| Shader source | [Slang manifests and program sources](SHADERS.md#engine-programs) |
 | Geometry sources | `KhaozEngine.Render3D/MeshPrimitives.cs`, `MeshBuilder.cs`, `GltfLoader` |

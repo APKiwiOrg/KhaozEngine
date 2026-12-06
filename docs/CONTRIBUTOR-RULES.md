@@ -507,7 +507,8 @@ call `scripts/pack-packages.sh`, which packs the solution, `tools/Coverage.Verif
 `KhaozEngine.Native`. Build those two outside-solution projects before using `--no-build`.
 The distribution pack verifies `KHAOZ_NATIVE_STAGE` against the current committed `native/` tree
 and exports the verified absolute path before running any `dotnet pack` command. A complete stage
-covers all four shipping RIDs.
+covers all four shipping RIDs. Pass `-o` or `--output` to the distribution pack. It checks the resulting
+NuGet archives for ShaderBuild and shader compiler payloads before the caller publishes them.
 `build/ToolPackages.targets` applies one native RID list to every framework-dependent .NET tool
 package. It keeps native payloads under `runtimes/<rid>/native`, keeps managed platform-specific
 dependencies, and omits XML documentation from the tool payload. During the distribution pack it

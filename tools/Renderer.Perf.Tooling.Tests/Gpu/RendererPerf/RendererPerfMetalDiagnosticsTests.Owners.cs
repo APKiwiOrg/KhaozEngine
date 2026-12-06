@@ -137,8 +137,8 @@ public sealed partial class RendererPerfMetalDiagnosticsTests
     public void Compute_identity_hashes_source_emission_layout_local_size_and_compile_configuration()
     {
         var live = new DeviceLiveness();
-        var table = MetalShaderIndexTable.Build([], [], "empty");
-        var evidence = MetalShaderEvidence.Capture(new(MetalShaderStage.Compute, "entry", "msl"), "glsl");
+        var table = MetalShaderIndexTable.FromEntries([], "empty");
+        var evidence = MetalShaderEvidence.Bundled(new(MetalShaderStage.Compute, "entry", "msl"), "diagnostic-fixture", "", null, MslCompilePin.Identity);
         string Identity(MetalShaderEvidence e, uint x = 8)
         {
             using var shader = new MetalComputeShader(live, default, table, x, 1, 1, e);
@@ -167,10 +167,10 @@ public sealed partial class RendererPerfMetalDiagnosticsTests
         var live = new DeviceLiveness();
         var evidence = new[]
         {
-            MetalShaderEvidence.Capture(new(MetalShaderStage.Vertex, "v", "vertex msl"), "vertex glsl"),
-            MetalShaderEvidence.Capture(new(MetalShaderStage.Fragment, "f", "fragment msl"), "fragment glsl")
+            MetalShaderEvidence.Bundled(new(MetalShaderStage.Vertex, "v", "vertex msl"), "diagnostic-fixture", "", null, MslCompilePin.Identity),
+            MetalShaderEvidence.Bundled(new(MetalShaderStage.Fragment, "f", "fragment msl"), "diagnostic-fixture", "", null, MslCompilePin.Identity)
         };
-        using var shaders = new MetalShaderSet(live, [], MetalShaderIndexTable.Build([], [], "empty"), evidence);
+        using var shaders = new MetalShaderSet(live, [], MetalShaderIndexTable.FromEntries([], "empty"), evidence);
         var d = new GpuPipelineDescription
         {
             ShaderSet = shaders,

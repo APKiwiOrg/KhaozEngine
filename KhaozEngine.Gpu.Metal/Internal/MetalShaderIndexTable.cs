@@ -8,75 +8,10 @@ using KhaozEngine.Gpu.Internal;
 
 namespace KhaozEngine.Gpu.Metal.Internal
 {
-    /// <summary>Which declared element, for which stage, one table entry answers for.</summary>
-    /// <param name="Set">The layout's position in the pipeline's layout array, which is the SPIR-V
-    /// <c>DescriptorSet</c> decoration.</param>
-    /// <param name="Binding">The element's position within that layout, which is the <c>Binding</c>
-    /// decoration.</param>
-    /// <param name="Stage">Which stage's argument table the index is in. An element the emission gave that stage
-    /// no argument for has NO entry, which is what the stage half of this key decides. Since 18.0.0 it does not
-    /// decide the INDEX: an element's index is authored once for the whole program.</param>
     internal readonly record struct MetalIndexTableKey(int Set, int Binding, MetalShaderStage Stage);
-
-    /// <summary>Where the engine told the emission to put one element.</summary>
-    /// <param name="Space">Which of the three argument tables.</param>
-    /// <param name="Index">The index within that table.</param>
     internal readonly record struct MetalIndexTableEntry(MetalIndexSpace Space, int Index);
 
-    /// <summary>Which declared resources one emitted stage carries an argument for, as
-    /// <c>SpirvCrossCompile</c> asked SPIRV-Cross after the emission.</summary>
-    /// <param name="Stage">Which stage these belong to.</param>
-    /// <param name="Used">The <c>(set, binding)</c> pairs that stage emitted an argument for.</param>
-    internal readonly record struct MetalStageResourceUse(
-        MetalShaderStage Stage, IReadOnlyList<MslResourceRef> Used);
-
-    /// <summary>
-    /// THE PER-PROGRAM BINDING TABLE, KEYED ON <c>(set, binding, stage)</c>, AND THE WHOLE OF WHAT M-B1 MEANS
-    /// (decision M-B1, re-adjudicated in section 2.2b of
-    /// <c>docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md</c> and closed by row 10 of
-    /// <c>docs/design/VELDRID-REMOVAL-DESIGN-2026-08-22.md</c>). Metal has no binding decorations, so the index a
-    /// resource lands at is a fact about the EMISSION and nothing else.
-    ///
-    /// <para>
-    /// 18.0.0 STATES THAT FACT INSTEAD OF DISCOVERING IT (#693). <see cref="MslIndexRemap"/> assigns every
-    /// resource the program declares an index before the emission and installs it through
-    /// <c>spvc_compiler_msl_add_resource_binding</c>, so this table is BUILT FROM THE ASSIGNMENT rather than read
-    /// back out of the text. What that deleted, in one move: the parse of each entry point's argument list, the
-    /// SPIR-V decoration walk that resolved each <c>_&lt;id&gt;</c> argument name to a declared element, and the
-    /// whole question of whether the two agree. There is nothing left to join.
-    /// </para>
-    /// <para>
-    /// THE FIVE REFUSALS THE JOIN OWNED COLLAPSE TO THREE, and the two that went are the two that can no longer
-    /// happen. An argument name that is not <c>_&lt;id&gt;</c> and an id carrying no decorations were both
-    /// failures to RESOLVE an argument, and nothing resolves an argument any more. What is left is structural and
-    /// still throws with Label, Stage, Set and Binding: a <c>(set, binding)</c> outside the declared layout array,
-    /// a binding outside that set's elements, and two entries on one <c>(set, binding, stage)</c>. Reason is
-    /// MetalSetIndexInvalid, MetalBindingIndexInvalid or MetalResourceUseDuplicate respectively. The kind check
-    /// went with them for a better reason than disuse: the space an element binds in is now DERIVED from its
-    /// kind, so an element in the wrong space is unconstructible rather than merely rejected.
-    /// </para>
-    /// <para>
-    /// AN ELEMENT WITH NO ENTRY FOR A STAGE IS NOT BOUND FOR THAT STAGE, unchanged, and still correct by
-    /// construction rather than a gap. SPIRV-Cross omits an argument a stage does not reference, and the
-    /// engine asks it which ones those were (<see cref="MslIndexRemap.UsedBy"/>) rather than inferring it from a
-    /// text it no longer reads. Over the shipped set 95 of 254 stage/element slots are unreferenced, so this is
-    /// the common case rather than the corner.
-    /// </para>
-    /// <para>
-    /// AND AN ELEMENT'S INDEX NO LONGER DEPENDS ON THE STAGE. The authored scheme numbers across the union of
-    /// both stages, so the same element is at the same index in the vertex and the fragment argument table. The
-    /// stage stays in the key because the binder resolves through it and because PRESENCE is still per stage,
-    /// but a whole class of "right index, wrong stage" defect is gone by construction.
-    /// </para>
-    /// <para>
-    /// WHAT LATER ROWS ADD. Row 10 of the Metal program (https://github.com/APKiwiOrg/KhaozEngine/issues/576)
-    /// landed the content deduplication: <see cref="MetalIndexTableCache"/> keys on <see cref="ContentKey"/>,
-    /// every table handed out goes through it at shader-set creation, and <see cref="SameIndicesAs"/> is the
-    /// handle compare that buys. Row 13 (https://github.com/APKiwiOrg/KhaozEngine/issues/579) binds through
-    /// <see cref="TryGetIndex"/>, one array call per (kind, stage), and invalidates a pipeline switch through
-    /// <see cref="SameIndicesAs"/>. Neither changes what this holds.
-    /// </para>
-    /// </summary>
+    /// <summary>Maps bundled binding positions to the Metal argument table and index for each stage.</summary>
     internal sealed class MetalShaderIndexTable
     {
         const int MaxBundledBufferIndex = 15;
@@ -84,7 +19,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         readonly Dictionary<MetalIndexTableKey, MetalIndexTableEntry> _entries;
         readonly GpuResourceLayoutDescription[] _layouts;
 
-        MetalShaderIndexTable(Dictionary<MetalIndexTableKey, MetalIndexTableEntry> entries,
+        internal MetalShaderIndexTable(Dictionary<MetalIndexTableKey, MetalIndexTableEntry> entries,
             GpuResourceLayoutDescription[] layouts)
         {
             _entries = entries;
@@ -96,162 +31,20 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// memory of it.</summary>
         internal IReadOnlyList<GpuResourceLayoutDescription> Layouts => _layouts;
 
-        /// <summary>How many (element, stage) pairs the emission actually referenced. The census the index-table
-        /// test asserts over, and the number a diagnostic line quotes.</summary>
-        internal int Count => _entries.Count;
-
-        /// <summary>
-        /// Build the table for one program from the AUTHORED assignment plus each stage's use list.
-        /// <para>
-        /// THE INDEX COMES FROM THE LAYOUTS ALONE, which is what makes this reproducible without the emission.
-        /// <see cref="MslIndexRemap.Assign"/> is a pure function of the reflected resources, so the same layouts
-        /// give the same indices on every call, in every process, forever. The use lists carry the only thing
-        /// the layouts cannot answer: which stage emitted an argument for what.
-        /// </para>
-        /// </summary>
-        /// <param name="layouts">The reflection's resource layouts, in set order.</param>
-        /// <param name="stages">Each stage, with the resources its emission carries an argument for.</param>
-        /// <param name="label">A name for the program, carried in <see cref="ShaderValidationException.Label"/>.</param>
-        /// <exception cref="ShaderValidationException">A use list names a set or a binding the layout array does
-        /// not declare, or two entries land on one <c>(set, binding, stage)</c>. Reason is MetalSetIndexInvalid,
-        /// MetalBindingIndexInvalid or MetalResourceUseDuplicate, with Label, Stage, Set and Binding.</exception>
-        internal static MetalShaderIndexTable Build(GpuResourceLayoutDescription[] layouts,
-            IReadOnlyList<MetalStageResourceUse> stages, string label)
+        internal MetalShaderIndexTable WithActiveComputeArguments(HashSet<MetalIndexTableEntry> active)
         {
-            ArgumentNullException.ThrowIfNull(layouts);
-            ArgumentNullException.ThrowIfNull(stages);
-
-            Dictionary<(uint Set, uint Binding), MetalIndexTableEntry> authored = Authored(layouts);
             var entries = new Dictionary<MetalIndexTableKey, MetalIndexTableEntry>();
+            foreach (var entry in _entries)
+                if (active.Contains(entry.Value)) entries.Add(entry.Key, entry.Value);
 
-            foreach (MetalStageResourceUse stage in stages)
-            {
-                foreach (MslResourceRef used in stage.Used)
-                {
-                    string where = $"{label} [{Name(stage.Stage)}] set={Text(used.Set)} binding={Text(used.Binding)}";
+            foreach (MetalIndexTableEntry argument in active.Except(entries.Values))
+                throw MetalComputeBindingReflection.UnknownArgument((uint)argument.Index, (uint)argument.Space);
 
-                    if (used.Set < 0 || used.Set >= layouts.Length)
-                    {
-                        throw new ShaderValidationException(ShaderValidationRefusal.MetalSetIndexInvalid,
-                        where + ": " +
-                            $"it names a set past the {Text(layouts.Length)} layouts the reflection declares. Set "
-                            + "N is the layout at slot N, and that positional assumption is checked here rather "
-                            + "than assumed.")
-                        {
-                            Label = label,
-                            Stage = stage.Stage.ToGpu(),
-                            Set = used.Set,
-                            Binding = used.Binding,
-                            LayoutCount = layouts.Length,
-                        };
-                    }
-
-                    GpuResourceLayoutElement[] elements = layouts[used.Set].Elements;
-                    if (used.Binding < 0 || used.Binding >= elements.Length)
-                    {
-                        throw new ShaderValidationException(ShaderValidationRefusal.MetalBindingIndexInvalid,
-                        where + ": " +
-                            $"it names a binding in a set that declares {Text(elements.Length)} elements. Binding "
-                            + "M is that layout's element M, and that positional assumption is checked here too.")
-                        {
-                            Label = label,
-                            Stage = stage.Stage.ToGpu(),
-                            Set = used.Set,
-                            Binding = used.Binding,
-                            ElementCount = elements.Length,
-                        };
-                    }
-
-                    var key = new MetalIndexTableKey(used.Set, used.Binding, stage.Stage);
-                    MetalIndexTableEntry entry = authored[((uint)used.Set, (uint)used.Binding)];
-                    if (!entries.TryAdd(key, entry))
-                    {
-                        throw new ShaderValidationException(ShaderValidationRefusal.MetalResourceUseDuplicate,
-                        where + ": " +
-                            "this stage's use list names it twice. One element is one argument in one stage, so a "
-                            + "repeat means the list did not come from an emission.")
-                        {
-                            Label = label,
-                            Stage = stage.Stage.ToGpu(),
-                            Set = used.Set,
-                            Binding = used.Binding,
-                        };
-                    }
-                }
-            }
-
-            return new MetalShaderIndexTable(entries, layouts);
+            return entries.Count == _entries.Count ? this : new MetalShaderIndexTable(entries, _layouts);
         }
 
-        /// <summary>
-        /// REBUILD A TABLE THAT WAS ALREADY BUILT ONCE, from a cache payload rather than from an emission
-        /// (<see cref="MetalMslCacheEntry"/>, pin 6 of 2.2b).
-        /// <para>
-        /// THE PAYLOAD NO LONGER CARRIES AN INDEX, and that is 18.0.0's change to this member. An index is a pure
-        /// function of the layouts, which the payload does carry, so storing one would only create a second
-        /// authority able to disagree with the scheme: a file written under one numbering and served under
-        /// another binds every resource one slot out, silently. What the payload carries is the
-        /// <c>(set, binding, stage)</c> triples, which is exactly the part no scheme can derive, and the indices
-        /// are recomputed here through the same <see cref="Build"/> the emission path uses.
-        /// </para>
-        /// <para>
-        /// THE STRUCTURAL CHECKS ARE STILL THE POINT, because a payload is a file and a file can be wrong in ways
-        /// an emission cannot. A triple naming a set past the layout array, a binding past that set's elements,
-        /// or two triples on one key throws exactly as it would have thrown in <see cref="Build"/>. The caller
-        /// treats that throw as corruption, which is a miss and a delete rather than a wrong table.
-        /// </para>
-        /// <para>
-        /// THE STAGE SET IS CHECKED TOO, AND CROSS-CHECKED AGAINST THE TRIPLES, which the layouts cannot do for
-        /// it. The SOURCES a payload carries are what decide which stages exist, so the two halves of one payload
-        /// have to agree: a compute payload carrying a fragment entry, or a graphics payload with one stage where
-        /// the emission always produces a pair, is a file nothing this engine wrote could have produced.
-        /// </para>
-        /// </summary>
-        /// <param name="used">The cached <c>(set, binding, stage)</c> triples, in any order.</param>
-        /// <param name="layouts">The cached reflection layouts, in set order.</param>
-        /// <param name="stages">The stages the payload carries a source for. A compute program is exactly one
-        /// <see cref="MetalShaderStage.Compute"/>, a graphics program exactly
-        /// <see cref="MetalShaderStage.Vertex"/> and <see cref="MetalShaderStage.Fragment"/>.</param>
-        /// <param name="label">A name for the program, carried in <see cref="ShaderValidationException.Label"/>.</param>
-        /// <exception cref="ShaderValidationException">The payload's triples, stages and layouts do not
-        /// agree.</exception>
-        internal static MetalShaderIndexTable FromCache(IReadOnlyList<MetalIndexTableKey> used,
-            GpuResourceLayoutDescription[] layouts, IReadOnlySet<MetalShaderStage> stages, string label)
-        {
-            ArgumentNullException.ThrowIfNull(used);
-            ArgumentNullException.ThrowIfNull(layouts);
-            ArgumentNullException.ThrowIfNull(stages);
-
-            RequireProgramShape(stages, label);
-
-            var byStage = new Dictionary<MetalShaderStage, List<MslResourceRef>>();
-            foreach (MetalIndexTableKey key in used)
-            {
-                if (!stages.Contains(key.Stage))
-                {
-                    throw new ShaderValidationException(ShaderValidationRefusal.MetalCachedStageMissing,
-                        $"{label} [{Name(key.Stage)}] set={Text(key.Set)} binding={Text(key.Binding)}" + ": " +
-                        "the cached triple names a stage the payload carries no source for. The element it names "
-                        + "was read out of an emission this payload does not contain.")
-                    {
-                        Label = label,
-                        Stage = key.Stage.ToGpu(),
-                        Set = key.Set,
-                        Binding = key.Binding,
-                    };
-                }
-
-                if (!byStage.TryGetValue(key.Stage, out List<MslResourceRef>? list))
-                    byStage[key.Stage] = list = [];
-                list.Add(new MslResourceRef(key.Set, key.Binding));
-            }
-
-            var rebuilt = new List<MetalStageResourceUse>(byStage.Count);
-            foreach ((MetalShaderStage stage, List<MslResourceRef> list) in byStage)
-                rebuilt.Add(new MetalStageResourceUse(stage, list));
-
-            return Build(layouts, rebuilt, label);
-        }
+        /// <summary>The number of binding and stage pairs recorded in the table.</summary>
+        internal int Count => _entries.Count;
 
         /// <summary>Build the table for a compiled program from its bundled bindings, every binding visible to both stages.</summary>
         internal static MetalShaderIndexTable FromEntries(IReadOnlyList<GpuShaderBinding> bindings, string label)
@@ -341,72 +134,6 @@ namespace KhaozEngine.Gpu.Metal.Internal
             var layouts = new GpuResourceLayoutDescription[sets.Count];
             for (int set = 0; set < sets.Count; set++) layouts[set] = new GpuResourceLayoutDescription([.. sets[set]]);
             return new MetalShaderIndexTable(entries, layouts);
-        }
-
-        /// <summary>
-        /// THE AUTHORED ASSIGNMENT, DERIVED FROM THE LAYOUTS, which is the whole of what row 10 replaced a parse
-        /// with. <see cref="MslIndexRemap"/> holds the rule and <c>SpirvCrossCompile</c> installs it on the
-        /// compiler before emitting, so this call reproduces the numbering the emitted MSL actually carries.
-        /// Two derivations of one scheme would be a thing to keep in step: there is one, called from both sides.
-        /// </summary>
-        static Dictionary<(uint Set, uint Binding), MetalIndexTableEntry> Authored(
-            GpuResourceLayoutDescription[] layouts)
-        {
-            var kinds = new Dictionary<(uint Set, uint Binding), GpuResourceKind>();
-            for (int set = 0; set < layouts.Length; set++)
-            {
-                GpuResourceLayoutElement[] elements = layouts[set].Elements ?? [];
-                for (int binding = 0; binding < elements.Length; binding++)
-                    kinds[((uint)set, (uint)binding)] = elements[binding].Kind;
-            }
-
-            var authored = new Dictionary<(uint Set, uint Binding), MetalIndexTableEntry>(kinds.Count);
-            foreach (MslIndexAssignment assignment in MslIndexRemap.Assign(kinds))
-            {
-                authored[(assignment.Set, assignment.Binding)] =
-                    new MetalIndexTableEntry(SpaceOf(assignment.Space), (int)assignment.Index);
-            }
-
-            return authored;
-        }
-
-        // The one place the engine's two spellings of Metal's three argument tables meet. MslIndexRemap's lives
-        // in KhaozEngine.Gpu, beside the emitter that installs the indices, and MetalIndexSpace lives here,
-        // beside the binder that reads them. MetalIndexSpaceAgreementTests pins the kind-to-space rule they each
-        // state, so this mapping stays a rename rather than a second opinion.
-        static MetalIndexSpace SpaceOf(MslIndexSpace space) => space switch
-        {
-            MslIndexSpace.Buffer => MetalIndexSpace.Buffer,
-            MslIndexSpace.Texture => MetalIndexSpace.Texture,
-            MslIndexSpace.Sampler => MetalIndexSpace.Sampler,
-            _ => throw new ArgumentOutOfRangeException(nameof(space), space,
-                "this MslIndexSpace has no Metal argument table. The two enums are the same three spaces, so a "
-                + "new member on one is an engine change that has to visit the other."),
-        };
-
-        // THE TWO SHAPES A METAL PROGRAM CAN HAVE, and there is no third. A compute kernel is one compute stage,
-        // dispatched on its own encoder. A graphics program is a vertex and fragment PAIR, because the authored
-        // indices are assigned across the pair at once and neither half's emission exists without the other. A
-        // payload of any other shape did not come from MetalShaderBuild, so refusing it here is refusing a file
-        // rather than refusing a program.
-        static void RequireProgramShape(IReadOnlySet<MetalShaderStage> stages, string label)
-        {
-            bool compute = stages.Contains(MetalShaderStage.Compute);
-            bool pair = stages.Contains(MetalShaderStage.Vertex) && stages.Contains(MetalShaderStage.Fragment);
-            if (compute ? stages.Count == 1 : pair && stages.Count == 2) return;
-
-            throw new ShaderValidationException(ShaderValidationRefusal.MetalProgramStageShapeInvalid,
-                $"{label}: the cached payload carries "
-                + $"{stages.Count.ToString(CultureInfo.InvariantCulture)} stage(s) ["
-                + string.Join(", ", stages.Select(Name))
-                + "], which is neither of the two shapes a Metal program has. A compute program is exactly one "
-                + "compute stage and a graphics program is exactly a vertex and fragment pair, because the pair "
-                + "is cross-compiled together and its indices are assigned across both at once.")
-            {
-                Label = label,
-                StageCount = stages.Count,
-                Stages = stages.Aggregate(GpuShaderStages.None, (all, stage) => all | stage.ToGpu()),
-            };
         }
 
         /// <summary>
@@ -619,8 +346,6 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 }
             }
         }
-
-        static string Name(MetalShaderStage stage) => stage.ToString().ToLowerInvariant();
 
         static string Text(int value) => value.ToString(CultureInfo.InvariantCulture);
 

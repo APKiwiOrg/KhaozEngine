@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Render3D;
+using KhaozEngine.Tests.Gpu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D;
@@ -70,22 +71,8 @@ public sealed class CoverageNativeDirectionTests
 
     static uint[] Execute(uint[] input)
     {
-        string source = """
-            #version 450
-            layout(local_size_x = 64) in;
-            layout(set=0,binding=0) buffer WorkBuf { uint CovWorkWords[]; };
-            """ + CoverageCarryArithmeticShader.Source + CoverageCarryUnitShader.Source + """
-            void main() {
-                if (gl_GlobalInvocationID.x != 0u) return;
-                vec3 unit;
-                vec3 value = vec3(uintBitsToFloat(CovWorkWords[0]),uintBitsToFloat(CovWorkWords[1]),uintBitsToFloat(CovWorkWords[2]));
-                uint code = covDirectionUnit(value,unit);
-                CovWorkWords[4] = floatBitsToUint(unit.x); CovWorkWords[5] = floatBitsToUint(unit.y); CovWorkWords[6] = floatBitsToUint(unit.z);
-                CovWorkWords[3] = code;
-            }
-            """;
         uint[] words = [.. input, uint.MaxValue, uint.MaxValue, uint.MaxValue, uint.MaxValue];
-        new CoverageSpirvExecutor(source, "native unit", new[] { words }).Run(1);
+        new CoverageSpirvExecutor(CoverageGpuArithmeticProbe.Program("unit").Compute.Spirv.ToArray(), new[] { words }).Run(1);
         return words[3..];
     }
 

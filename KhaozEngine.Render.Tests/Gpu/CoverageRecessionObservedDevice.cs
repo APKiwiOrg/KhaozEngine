@@ -39,10 +39,9 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
     internal readonly Dictionary<IGpuPipeline, GpuPipelineDescription> Pipelines = [];
     internal readonly Dictionary<IGpuShaderSet, GpuShaderProgram> CompiledGraphics = [];
     internal readonly Dictionary<IGpuTexture, GpuTextureDescription> TextureDescriptions = [];
-    readonly Dictionary<IGpuShaderSet, (string Vertex, string Fragment)> shaderPairs = [];
     internal readonly Dictionary<IGpuShaderSet, GpuShaderCompileOptions> ShaderOptions = [];
-    internal readonly List<(string Source, GpuShaderCompileOptions Options)> ComputeShaders = [];
-    readonly Dictionary<IGpuComputeShader, int> carryShaders = [];
+    internal readonly Dictionary<IGpuComputeShader, GpuComputeProgram> CompiledCompute = [];
+    internal readonly Dictionary<IGpuComputePipeline, GpuComputeProgram> ComputePipelines = [];
     internal readonly Dictionary<IGpuComputePipeline, int> CarryStages = [];
     internal readonly List<(string Vertex, GpuShaderCompileOptions Options)> GraphicsShaders = [];
     public GpuBackendKind Backend => inner.Backend;
@@ -112,18 +111,6 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
         try { var set = Track(inner.Factory.CreateResourceSet(d)); Sets.Add(set, d); return set; }
         catch (Exception error) { Capture(nameof(CreateResourceSet), error); throw; }
     }
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => CreateShadersFromSpirv(vertex, fragment, default);
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment, GpuShaderCompileOptions options)
-    {
-        GraphicsShaders.Add((vertex, options));
-        IGpuShaderSet shaders;
-        try
-        {
-            shaders = inner.Factory.CreateShadersFromSpirv(vertex, fragment, options);
-        }
-        catch (Exception error) { Capture(nameof(CreateShadersFromSpirv), error); throw; }
-        Track(shaders); shaderPairs.Add(shaders, (vertex, fragment)); ShaderOptions.Add(shaders, options); return shaders;
-    }
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
         try
@@ -135,21 +122,15 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
         }
         catch (Exception error) { Capture(nameof(CreateShaders), error); throw; }
     }
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => CreateComputeShaderFromSpirv(source, default);
-    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program) => Track(inner.Factory.CreateComputeShader(program));
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source, GpuShaderCompileOptions options)
+    public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
     {
-        ComputeShaders.Add((source, options));
-        IGpuComputeShader shader;
         try
         {
-            shader = inner.Factory.CreateComputeShaderFromSpirv(source, options);
+            var shader = Track(inner.Factory.CreateComputeShader(program));
+            CompiledCompute.Add(shader, program);
+            return shader;
         }
-        catch (Exception error) { Capture(nameof(CreateComputeShaderFromSpirv), error); throw; }
-        Track(shader);
-        for (int stage = 0; stage < CoverageCarryShaders.StageCount; stage++)
-            if (source == CoverageCarryShaders.Kernels[stage].Source) carryShaders.Add(shader, stage);
-        return shader;
+        catch (Exception error) { Capture(nameof(CreateComputeShader), error); throw; }
     }
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
     {
@@ -161,7 +142,12 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
         IGpuComputePipeline pipeline;
         try { pipeline = Track(inner.Factory.CreateComputePipeline(d)); }
         catch (Exception error) { Capture(nameof(CreateComputePipeline), error); throw; }
-        if (carryShaders.TryGetValue(d.Shader, out int stage)) CarryStages.Add(pipeline, stage);
+        if (CompiledCompute.TryGetValue(d.Shader, out var program))
+        {
+            ComputePipelines.Add(pipeline, program);
+            for (int stage = 0; stage < CoverageCarryShaders.StageCount; stage++)
+                if (program.Id == CoverageCarryShaders.Kernels[stage].ProgramId) CarryStages.Add(pipeline, stage);
+        }
         return pipeline;
     }
     public IGpuCommandList CreateCommandList()
@@ -183,29 +169,39 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
     internal (bool Coverage, bool Precise) DrawPolicy(IGpuPipeline pipeline)
     {
         var shaders = Pipelines[pipeline].ShaderSet;
-        string? vertex = shaderPairs.GetValueOrDefault(shaders).Vertex;
-        return (vertex == ShaderSources.CoverageModelVert || vertex == ShaderSources.CoverageModelMotionVert
-            || vertex == ShaderSources.CoverageCascadeVert || vertex == ShaderSources.CoverageCascadeDissolveVert
-            || vertex == ShaderSources.CoveragePointVert || vertex == ShaderSources.CoveragePointDissolveVert
-            || vertex == ShaderSources.CoverageOutlineVert, ShaderOptions[shaders].PreciseMath);
+        return (Pass(shaders) is not null, ShaderOptions[shaders].PreciseMath);
     }
 
     internal string? Pass(RecordingGpuCommandList.DrawBindings draw)
     {
-        if (draw.Pipeline is null) return null;
-        if (!shaderPairs.TryGetValue(Pipelines[draw.Pipeline].ShaderSet, out var pair)) return null;
-        if (pair.Vertex == ShaderSources.CoverageModelMotionVert) return "motion";
-        if (pair.Vertex == ShaderSources.CoverageModelVert) return "colour-depth";
-        if (pair.Vertex == ShaderSources.CoverageCascadeVert || pair.Vertex == ShaderSources.CoverageCascadeDissolveVert) return "cascade";
-        if (pair.Vertex == ShaderSources.CoveragePointVert || pair.Vertex == ShaderSources.CoveragePointDissolveVert) return "point";
-        if (pair.Vertex == ShaderSources.CoverageOutlineVert)
-            return pair.Fragment == ShaderSources.TargetOutlineFullMaskFrag ? "full" : "visible";
-        return null;
+        return draw.Pipeline is null ? null : Pass(Pipelines[draw.Pipeline].ShaderSet);
     }
+
+    internal void AssertBoundProgram(RecordingGpuCommandList.DrawBindings draw, string id, string variant)
+    {
+        var actual = CompiledGraphics[Pipelines[draw.Pipeline!].ShaderSet];
+        Assert.Equal((id, variant), (actual.Id, actual.Variant));
+        Assert.Same(Render3DShaderBundle.Get(id, variant), actual);
+    }
+
+    string? Pass(IGpuShaderSet shaders) => CompiledGraphics.GetValueOrDefault(shaders)?.Id switch
+    {
+        "coverage.model-motion" or "coverage.model-dissolve-motion" => "motion",
+        "coverage.model" or "coverage.model-dissolve" => "colour-depth",
+        "coverage.cascade" or "coverage.cascade-dissolve" or "coverage.cascade-dissolve-inverted" => "cascade",
+        "coverage.point" or "coverage.point-dissolve" or "coverage.point-dissolve-inverted" => "point",
+        "coverage.outline-full" => "full",
+        "coverage.outline-visible" => "visible",
+        _ => null,
+    };
 
     internal void AssertPulling(RecordingGpuCommandList recorded, RecordingGpuCommandList.DrawBindings draw, CoverageSurfaceRange surface)
     {
         var pipeline = Pipelines[draw.Pipeline!];
+        var program = CompiledGraphics[pipeline.ShaderSet];
+        Assert.True(program.VertexPreciseMath);
+        Assert.Empty(pipeline.VertexLayouts);
+        Assert.Equal(0u, draw.VertexStart);
         int slot = Array.FindIndex(pipeline.ResourceLayouts.ToArray(), l => Layouts[l].Elements[0].Name == "CoverageCurrent");
         Assert.True(slot >= 0);
         var bound = draw.Sets[(uint)slot];
@@ -213,6 +209,8 @@ internal sealed class CoverageRecessionObservedDevice(IGpuDevice inner) : IGpuDe
         Assert.Same(surface.Current, resources[0]); Assert.Same(surface.Previous, resources[3]);
         Assert.Same(surface.Indices, resources[1]);
         var range = Assert.IsType<GpuBufferRange>(resources[2]);
+        Assert.Equal(80u, range.Size);
+        Assert.Equal(0u, bound.DynamicOffset % 256);
         uint offset = range.Offset + bound.DynamicOffset;
         var bytes = new byte[range.Size];
         int overlaps = 0;

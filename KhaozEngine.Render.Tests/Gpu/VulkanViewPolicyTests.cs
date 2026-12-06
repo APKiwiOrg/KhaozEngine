@@ -210,11 +210,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True((vertex & VulkanBufferBinding.Vertex) != 0);
         }
 
-        /// <summary>
-        /// BOTH STRUCTURED KINDS TAKE THE ONE STORAGE-BUFFER BIT (V-C4). Vulkan has no read-only storage-buffer
-        /// bit, and there is no RAW byte-address forcing either: that is an HLSL artefact of what SPIRV-Cross emits
-        /// for a GLSL storage block and has no analogue here.
-        /// </summary>
+        /// <summary>Checks that both structured buffer kinds use the Vulkan storage-buffer flag.</summary>
         [Theory]
         [InlineData(GpuBufferUsage.StructuredBufferReadOnly)]
         [InlineData(GpuBufferUsage.StructuredBufferReadWrite)]

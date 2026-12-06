@@ -33,7 +33,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             using var harness = new MetalRingHarness();
             var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
-            records.SetIndexTable(MetalBindProgram.Table());
+            records.SetIndexTable(MetalBindProgram.BundledTable());
             records.Record(0, MetalBindProgram.Set(harness), 0);
 
             Assert.True(records.IsDirty(0));
@@ -52,7 +52,7 @@ namespace KhaozEngine.Tests.Gpu
             using var harness = new MetalRingHarness();
             var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
             MetalBoundSet set = MetalBindProgram.Set(harness);
-            records.SetIndexTable(MetalBindProgram.Table());
+            records.SetIndexTable(MetalBindProgram.BundledTable());
 
             records.Record(0, set, 0);
             int capacityAfterFirstRecord = records.SlotCapacity;
@@ -90,7 +90,7 @@ namespace KhaozEngine.Tests.Gpu
             using var harness = new MetalRingHarness();
             var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
             MetalBoundSet set = MetalBindProgram.Set(harness);
-            records.SetIndexTable(MetalBindProgram.Table());
+            records.SetIndexTable(MetalBindProgram.BundledTable());
 
             var calls = new FakeMetalEncoderCalls();
             var sink = new FakeMetalEncoderSink(calls);
@@ -129,8 +129,8 @@ namespace KhaozEngine.Tests.Gpu
             var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
             var cache = new MetalIndexTableCache();
 
-            MetalShaderIndexTable first = cache.Canonical(MetalBindProgram.Table());
-            MetalShaderIndexTable second = cache.Canonical(MetalBindProgram.Table());
+            MetalShaderIndexTable first = cache.Canonical(MetalBindProgram.BundledTable());
+            MetalShaderIndexTable second = cache.Canonical(MetalBindProgram.BundledTable());
 
             // The positive control: two independent builds really are two objects, and the cache is what makes
             // the comparison a handle compare that can answer yes.
@@ -169,7 +169,7 @@ namespace KhaozEngine.Tests.Gpu
             var calls = new FakeMetalEncoderCalls();
             var sink = new FakeMetalEncoderSink(calls);
 
-            records.SetIndexTable(MetalBindProgram.Table());
+            records.SetIndexTable(MetalBindProgram.BundledTable());
             records.Record(0, set, 0);
             records.Flush(ref sink, Encoder, Epoch, segment: 0);
 
@@ -177,7 +177,7 @@ namespace KhaozEngine.Tests.Gpu
 
             // A DIFFERENT INSTANCE IS A DIFFERENT TABLE, which is what SameIndicesAs answers and which is the
             // safe direction for a table built outside the cache: invalidate too much rather than too little.
-            Assert.True(records.SetIndexTable(MetalBindProgram.Table()));
+            Assert.True(records.SetIndexTable(MetalBindProgram.BundledTable()));
             Assert.True(records.IsDirty(0));
             Assert.False(records.IsEmittedIn(0, Epoch));
 
@@ -240,7 +240,7 @@ namespace KhaozEngine.Tests.Gpu
 
             // The failed draw still owes its bind, which succeeds once its pipeline is supplied.
             Assert.True(records.IsDirty(0));
-            records.SetIndexTable(MetalBindProgram.Table());
+            records.SetIndexTable(MetalBindProgram.BundledTable());
             records.Flush(ref sink, Encoder, Epoch, segment: 0);
             Assert.False(records.IsDirty(0));
             Assert.True(records.IsEmittedIn(0, Epoch));
@@ -256,7 +256,7 @@ namespace KhaozEngine.Tests.Gpu
             var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
             var sink = new FakeMetalEncoderSink(new FakeMetalEncoderCalls());
 
-            records.SetIndexTable(MetalBindProgram.Table());
+            records.SetIndexTable(MetalBindProgram.BundledTable());
             records.Record(0, MetalBindProgram.Set(harness), 0);
 
             var refusal = Assert.Throws<MetalBindRecordsStateException>(
@@ -281,7 +281,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Throws<ArgumentOutOfRangeException>(
                 () => records.Record(MetalBindRecords.MaxSlot + 1, set, 0));
 
-            records.SetIndexTable(MetalBindProgram.Table());
+            records.SetIndexTable(MetalBindProgram.BundledTable());
             records.Record(MetalBindRecords.MaxSlot, set, 0);
             Assert.Equal((int)MetalBindRecords.MaxSlot + 1, records.RecordedSlotCount);
             Assert.NotNull(records.IndexTable);

@@ -5,7 +5,7 @@ using KhaozEngine.Diagnostics;
 
 namespace KhaozEngine.Gpu.Metal.Internal;
 
-internal readonly record struct MetalDeviceIdentity(string? DeviceClass, int AppleFamily);
+internal readonly record struct MetalDeviceIdentity(string? DeviceClass, int AppleFamily, ulong? RegistryId = null);
 
 internal sealed record MetalDeviceOpen(string Id, string Device, string Adapter, string? DeviceClass, int AppleFamily,
     string ValidationClass, string? Fault, bool ApiValidationRequested, bool ShaderValidationRequested, bool CaptureRequested);

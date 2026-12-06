@@ -11,30 +11,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// DECISION M-B2 AND THE PLAN IT NUMBERS, device-free, on every <c>dotnet test</c>. Section 8.3 of
-    /// <c>docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md</c>, work-breakdown row 11
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/577).
-    ///
-    /// <para><b>THE CORPUS ROW IS THE ONE THE DESIGN NAMES, and it is a MEASUREMENT rather than a
-    /// restatement.</b> 8.3 argues that vertex streams pinned at the top cannot collide with resource buffers
-    /// growing from 0, and that argument is easy to believe from the arithmetic, which is exactly how an
-    /// inherited assumption survives the change that breaks it. So the assertion is taken against the indices the
-    /// emission actually chose, over every shipped program, and it REPORTS the headroom so a corpus creeping
-    /// upward is visible before it collides rather than after.</para>
-    ///
-    /// <para><b>THE INDICES COME OUT OF THE TABLE AND NEVER OUT OF DECLARED VISIBILITY.</b>
-    /// <c>GpuResourceLayoutElement.Stages</c> says which stages an element is MEANT to be visible to, and
-    /// SPIRV-Cross omits an argument a stage never references, so an element declared vertex-visible and never
-    /// read contributes no index and cannot collide with anything. Row 10's handoff pins that distinction and
-    /// this file is where it is honoured.</para>
-    ///
-    /// <para><b>THE PLAN ROWS BELOW ARE THE OTHER HALF OF THE SAME PROPERTY.</b> The scheme only works if the
-    /// <c>MTLVertexDescriptor</c>'s layout index and the index a stream is bound at are the same number, so the
-    /// plan is asserted to produce ONE buffer index per slot that both the attribute and the stream carry. The
-    /// incumbent computes it twice from <c>NonVertexBufferCount</c>, and getting the two out of step is what
-    /// binds a vertex buffer where a uniform should be.</para>
-    /// </summary>
+    /// <summary>Checks that Metal vertex streams agree with the vertex descriptor and avoid the bundled resource slots.</summary>
     public sealed class MetalVertexInputTests
     {
         readonly ITestOutputHelper _output;
@@ -164,18 +141,9 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void AFragmentStageBufferAtTheSameIndex_DoesNotCollide()
         {
-            // 31 uniform buffers so the one the FRAGMENT stage reads is authored at buffer index 30, which is
-            // where stream 0 sits. The vertex stage reads none of them, so the two numberings never meet.
             var kinds = new GpuResourceKind[31];
             Array.Fill(kinds, GpuResourceKind.UniformBuffer);
-
-            MetalShaderIndexTable table = MetalShaderIndexTable.Build(
-                Layout(kinds),
-                new[]
-                {
-                    new MetalStageResourceUse(MetalShaderStage.Fragment, new[] { new MslResourceRef(0, 30) }),
-                },
-                "fragment only");
+            var table = MetalBindProgram.BufferTable(Layout(kinds), (0, 30, MetalShaderStage.Fragment, 30));
 
             MetalVertexPlan.RequireNoCollision(2, table, "two streams");
         }
@@ -184,7 +152,7 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void MoreStreamsThanTheTableHas_IsRefusedOnItsOwn()
         {
-            MetalShaderIndexTable table = MetalShaderIndexTable.Build([], [], "stream count");
+            MetalShaderIndexTable table = MetalShaderIndexTable.FromEntries([], "stream count");
             MetalVertexPlan.RequireNoCollision(31, table, "too many");
 
             ShaderValidationRangeException error = Assert.Throws<ShaderValidationRangeException>(
@@ -318,23 +286,11 @@ namespace KhaozEngine.Tests.Gpu
                 () => MetalFormats.VertexElementSize((GpuVertexElementFormat)99));
         }
 
-        // A table whose VERTEX stage reads one uniform buffer at the given index. Hand-built for the reason
-        // MetalShaderIndexTableRefusalTests gives: no shipped program can reach the shapes below.
-        // Since 18.0.0 an index cannot be handed to the table: MslIndexRemap assigns it by walking the layout in
-        // ascending (set, binding) with a counter per argument table, so the way to reach index N is to declare N
-        // uniform buffers in front of the one this stage reads.
         static MetalShaderIndexTable VertexTableAt(int index)
         {
             var kinds = new GpuResourceKind[index + 1];
             Array.Fill(kinds, GpuResourceKind.UniformBuffer);
-
-            return MetalShaderIndexTable.Build(
-                Layout(kinds),
-                new[]
-                {
-                    new MetalStageResourceUse(MetalShaderStage.Vertex, new[] { new MslResourceRef(0, index) }),
-                },
-                "hand-built");
+            return MetalBindProgram.BufferTable(Layout(kinds), (0, index, MetalShaderStage.Vertex, index));
         }
 
         static GpuResourceLayoutDescription[] Layout(params GpuResourceKind[] kinds)

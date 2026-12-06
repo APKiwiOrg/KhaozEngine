@@ -20,16 +20,18 @@ internal sealed partial class PointShadowRenderer
             throw new GpuShaderPolicyUnsupportedException(GpuShaderPolicyRefusal.PreciseMathUnavailable, GpuShaderStages.Vertex);
         if (_coveragePull is null)
         {
+            var plain = Render3DShaderBundle.Get("coverage.point");
+            var dissolve = Render3DShaderBundle.Get("coverage.point-dissolve");
+            var inverted = Render3DShaderBundle.Get("coverage.point-dissolve-inverted");
             var pull = new CoveragePulledResources(_gd, resource => _retired.Add(resource));
             var factory = _gd.Factory;
-            // Coverage consumes the skinned caster bindings, which exclude the rigid interior cut.
             var shaders = new IGpuShaderSet[3];
             var pipelines = new IGpuPipeline[3];
             try
             {
-                shaders[0] = factory.CreateShadersFromSpirv(ShaderSources.CoveragePointVert, ShaderSources.PointShadowRigidFrag, new(PreciseMath: true));
-                shaders[1] = factory.CreateShadersFromSpirv(ShaderSources.CoveragePointDissolveVert, ShaderSources.PointShadowSkinnedDissolveFrag, new(PreciseMath: true));
-                shaders[2] = factory.CreateShadersFromSpirv(ShaderSources.CoveragePointDissolveVert, ShaderSources.PointShadowSkinnedDissolveInvertedFrag, new(PreciseMath: true));
+                shaders[0] = factory.CreateShaders(plain);
+                shaders[1] = factory.CreateShaders(dissolve);
+                shaders[2] = factory.CreateShaders(inverted);
                 for (int i = 0; i < 3; i++) pipelines[i] = factory.CreateGraphicsPipeline(new()
                 {
                     BlendAttachments = [GpuBlendAttachment.OverrideBlend],
@@ -45,9 +47,7 @@ internal sealed partial class PointShadowRenderer
             }
             catch
             {
-                foreach (var pipeline in pipelines) pipeline?.Dispose();
-                foreach (var shader in shaders) shader?.Dispose();
-                pull.Dispose();
+                ResourceConstruction.TryRelease(() => ResourceRelease.DisposeAll([.. pipelines, .. shaders, pull]));
                 throw;
             }
             _coveragePull = pull; _coverageShaders = shaders; _coveragePipelines = pipelines;
@@ -58,12 +58,8 @@ internal sealed partial class PointShadowRenderer
     internal void CompleteCoverageCompilation()
     {
         if (_coverageCompilationReady) return;
-        try
-        {
-            foreach (var shaders in _coverageShaders) shaders.EnsureCompilationReady();
-            _coverageCompilationReady = true;
-        }
-        catch { DisposeCoverage(); throw; }
+        foreach (var shaders in _coverageShaders) shaders.EnsureCompilationReady();
+        _coverageCompilationReady = true;
     }
 
     internal void ReserveCoverageSurface(int slot, in CoverageSurfaceRange surface) => _coveragePull!.ReserveSurface(slot, surface);
@@ -95,7 +91,7 @@ internal sealed partial class PointShadowRenderer
         CoveragePullObserverForTests?.Invoke("point", new(draw));
     }
 
-    void DisposeCoverage(GpuRetireQueue? retired = null)
+    internal void DisposeCoverage(GpuRetireQueue? retired = null)
     {
         var release = new ResourceRelease();
         ReleaseCoverage(ref release, retired);

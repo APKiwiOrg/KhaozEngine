@@ -48,7 +48,7 @@ public sealed partial class RendererPerfConstructionTests
         IGpuComputeShader? shader = null;
         var construction = Assert.Throws<GpuDiagnosticFailureException>(() => Session(native, capture, new(() => 0, 1000), (d, _) =>
         {
-            shader = d.Factory.CreateComputeShaderFromSpirv(ComputeSource); throw original;
+            shader = d.Factory.CreateComputeShader(ComputeProgram); throw original;
         }));
         Assert.Same(original, Assert.Single(construction.Failures).Error);
         // This only succeeds if the actual constructor catch ended its operation.

@@ -60,6 +60,8 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
+      - name: 'Test: shader package declarations'
+        run: python3 -B scripts/check-shader-package-graph.py
       - id: scope
         uses: APKiwiOrg/ci-workflows/.github/actions/ci-scope@b1bed5d207afb9174432e91af30548f2c1e12143
       - id: tested
@@ -282,6 +284,7 @@ jobs:
           mkdir -p local-feed
           touch obj/ci-product/build-start
           dotnet restore obj/ci-product/product.slnx
+          python3 -B scripts/check-shader-package-graph.py --solution obj/ci-product/product.slnx
           dotnet build obj/ci-product/product.slnx -c Release --no-restore -p:ShouldUnsetParentConfigurationAndPlatform=false
           debug_outputs=$(find . -type d -path '*/bin/Debug' -prune -print)
           if [[ -n "$debug_outputs" ]]; then
@@ -689,6 +692,7 @@ jobs:
           dotnet pack KhaozEngine.Physics -c Release -o "$KHAOZENGINE_FEED"
           dotnet pack KhaozEngine.Physics.Bepu -c Release -o "$KHAOZENGINE_FEED"
           dotnet pack KhaozEngine.Physics.Jolt -c Release -o "$KHAOZENGINE_FEED"
+          python3 -B scripts/check-shader-package-graph.py --packed-output "$KHAOZENGINE_FEED"
           cp "$stage/inventory.json" "$output/"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

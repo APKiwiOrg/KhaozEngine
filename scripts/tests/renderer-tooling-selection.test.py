@@ -38,7 +38,73 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(len(rows), 6)
         self.assertEqual({row['ref'] for row in rows}, {A, B})
         self.assertEqual({row['os'] for row in rows}, {'ubuntu-26.04', 'windows-latest', 'macos-26'})
-        self.assertEqual(len(self.select('--event', 'workflow_call', '--suite', 'renderer', '--ref', A, '--trusted-ref', A)['include']), 3)
+        self.assertEqual({(row['ref'], row.get('controls_required', True)) for row in rows},
+                         {(A, True), (B, False)})
+        same = self.select('--event', 'workflow_call', '--suite', 'renderer', '--ref', A, '--trusted-ref', A)['include']
+        self.assertEqual(len(same), 3)
+        self.assertTrue(all(row['controls_required'] for row in same))
+        for event in ('workflow_dispatch', 'push', 'pull_request'):
+            direct = self.select('--event', event, '--ref', A, '--unknown-diff')['include']
+            self.assertEqual(len(direct), 3)
+            self.assertTrue(all(row['controls_required'] for row in direct))
+
+    def test_renderer_control_gate_respects_checked_out_authorization_capability(self):
+        workflow = (ROOT / '.github/workflows/tooling-validation.yml').read_text()
+        block = workflow.split("      - name: 'Test: renderer-controls'\n", 1)[1].split('\n      - ', 1)[0]
+        body = block.split('        run: |\n', 1)[1]
+        commands = '\n'.join(line[10:] for line in body.splitlines() if line.startswith('          '))
+        fake_dotnet = """
+function dotnet {
+    Write-Output 'control theories invoked'
+    New-Item -ItemType Directory -Path TestResults -Force | Out-Null
+    Set-Content TestResults/control-output.trx $env:CONTROL_TRX
+    $global:LASTEXITCODE = 0
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*args):
+                return subprocess.check_output(['git', *args], cwd=directory, text=True).strip()
+
+            git('init', '--quiet')
+            git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                'commit', '--quiet', '--no-gpg-sign', '--allow-empty', '-m', 'Legacy renderer tests')
+            legacy = git('rev-parse', 'HEAD')
+            tests_file = pathlib.Path(directory) / 'tools/Renderer.Perf.Tooling.Tests/Subfolder/Controls.cs'
+            tests_file.parent.mkdir(parents=True)
+            tests_file.write_text(
+                'public void Compiled_compute_control_retains_its_native_output() {}\n'
+                'public void Compiled_graphics_control_retains_its_native_output() {}\n')
+            git('add', '--', str(tests_file))
+            git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                'commit', '--quiet', '--no-gpg-sign', '-m', 'Control theories')
+            capable = git('rev-parse', 'HEAD')
+            tests_file.write_text('public void Compiled_compute_control_retains_its_native_output() {}\n')
+            git('add', '--', str(tests_file))
+            git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                'commit', '--quiet', '--no-gpg-sign', '-m', 'Incomplete control theories')
+            partial = git('rev-parse', 'HEAD')
+
+            for name, event, requested, trusted, checkout, total, passed, skipped, invoked, success in [
+                    ('legacy authorization', 'workflow_call', legacy, capable, legacy, 0, 0, 0, False, True),
+                    ('capable authorization', 'workflow_call', capable, legacy, capable, 9, 9, 0, True, True),
+                    ('capable authorization with a skip', 'workflow_call', capable, legacy, capable, 9, 8, 1, True, False),
+                    ('incomplete authorization', 'workflow_call', partial, capable, partial, 7, 7, 0, True, False),
+                    ('trusted ref missing controls', 'workflow_call', capable, legacy, legacy, 0, 0, 0, True, False),
+                    ('direct ref missing controls', 'workflow_dispatch', legacy, '', legacy, 0, 0, 0, True, False),
+                    ('same requested and trusted ref', 'workflow_call', legacy, legacy, legacy, 0, 0, 0, True, False)]:
+                with self.subTest(row=name):
+                    rows = self.select('--event', event, '--ref', requested, '--trusted-ref', trusted)['include']
+                    row = next(row for row in rows if row['ref'] == checkout)
+                    git('checkout', '--quiet', checkout)
+                    trx = (f'<TestRun><ResultSummary><Counters total="{total}" passed="{passed}" '
+                           f'notExecuted="{skipped}" failed="0" /></ResultSummary></TestRun>')
+                    result = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-Command', fake_dotnet + commands],
+                                            cwd=directory, capture_output=True, text=True, check=False,
+                                            env=dict(os.environ, CONTROL_TRX=trx,
+                                                     CONTROLS_REQUIRED=str(row.get('controls_required', True)).lower()))
+                    self.assertEqual('control theories invoked' in result.stdout, invoked, result.stderr)
+                    self.assertEqual(result.returncode == 0, success, result.stderr)
+        self.assertIn('CONTROLS_REQUIRED: ${{ matrix.controls_required }}', block)
 
     def test_explicit_inputs_refuse_mutable_refs_and_unknown_suites(self):
         for ref in ['main', '', 'a' * 39]:

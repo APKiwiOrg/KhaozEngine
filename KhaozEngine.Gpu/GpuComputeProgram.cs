@@ -4,14 +4,15 @@ using System.Linq;
 
 namespace KhaozEngine.Gpu;
 
-/// <summary>A compiled compute program with its bindings and workgroup dimensions.</summary>
+/// <summary>A compiled compute program with its arithmetic policy, bindings and workgroup dimensions.</summary>
 public sealed class GpuComputeProgram
 {
     internal GpuComputeProgram(string id, string variant, GpuShaderStageCode compute,
-        IEnumerable<GpuShaderBinding> bindings, uint x, uint y, uint z)
+        IEnumerable<GpuShaderBinding> bindings, uint x, uint y, uint z, bool preciseMath = false)
     {
         Id = id;
         Variant = variant;
+        PreciseMath = preciseMath;
         Compute = compute;
         Bindings = bindings.OrderBy(b => b.Set).ThenBy(b => b.Binding).ToImmutableArray();
         (ThreadGroupSizeX, ThreadGroupSizeY, ThreadGroupSizeZ) = (x, y, z);
@@ -22,6 +23,9 @@ public sealed class GpuComputeProgram
 
     /// <summary>The variant name, empty for the default variant.</summary>
     public string Variant { get; }
+
+    /// <summary>Whether the compute stage compiles with precise arithmetic.</summary>
+    public bool PreciseMath { get; }
 
     /// <summary>The compute stage.</summary>
     public GpuShaderStageCode Compute { get; }

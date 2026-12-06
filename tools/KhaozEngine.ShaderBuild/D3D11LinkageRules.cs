@@ -164,5 +164,6 @@ public static class D3D11LinkageRules
             Varying = varying,
         };
 
-    private sealed record Leaf(string Name, int Location, string? Semantic, int SemanticIndex, bool IsOutput, bool IsUserVarying, bool FromResult);
+    private sealed record Leaf(string Name, int Location, string? Semantic, int SemanticIndex,
+        bool IsOutput, bool IsUserVarying, bool FromResult);
 }

@@ -1,7 +1,9 @@
 using System;
 using System.Linq;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Primitives;
 using Xunit;
 
@@ -9,6 +11,18 @@ namespace KhaozEngine.Tests.Gpu
 {
     public sealed class MetalTimestampTests
     {
+        [Theory]
+        [InlineData("SampleBuffer")]
+        [InlineData("ResultContents")]
+        [InlineData("BlitEncoder")]
+        public void CandidateTimestampResourceFailurePreservesTheMetalRefusal(string resource)
+        {
+            var failure = Assert.IsType<MetalTimestampAdapterStateException>(CppMetalCall.DriverFailure(
+                MetalQueueRefusal.NativeCallFailed, "timestamps", "unavailable", "Timestamp." + resource, 0));
+            Assert.Equal(MetalTimestampAdapterRefusal.NativeTimestampResourceUnavailable, failure.Reason);
+            Assert.Equal(resource, failure.ResourceKind);
+        }
+
         [Theory]
         [InlineData(true, false)]
         [InlineData(true, true)]

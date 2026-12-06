@@ -176,7 +176,8 @@ public sealed partial class CandidateTests
         using var device = Open();
         var program = new GpuComputeProgram("compute-layout-mismatch", "", LoadCompiledProgram().Fragment,
             [new("Constants", 2, 3, GpuResourceKind.UniformBuffer, 0, 0)], 1, 1, 1);
-        using var shader = new CppGpuComputeShader((CppGpuDevice)device, 0, program, VulkanShaderIdentity.CandidateProgram(program));
+        var identity = VulkanShaderIdentity.CandidateProgram(program, program.Compute.Spirv.Span);
+        using var shader = new CppGpuComputeShader((CppGpuDevice)device, 0, program, identity);
         var failure = Assert.Throws<ShaderValidationException>(() => device.Factory.CreateComputePipeline(new(shader)));
         Assert.Equal(ShaderValidationRefusal.BundleLayoutMismatch, failure.Reason);
         Assert.Equal(program.Id, failure.Label);

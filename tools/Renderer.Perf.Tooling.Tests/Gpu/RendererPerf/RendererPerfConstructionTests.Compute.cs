@@ -240,14 +240,14 @@ public sealed partial class RendererPerfConstructionTests
         string spirv = Convert.ToBase64String(bytes);
         string Entry(string variant) => $$"""
             {
-              "id": "step", "variant": "{{variant}}", "kind": "compute", "workgroupSize": [8, 4, 2],
+              "id": "step", "variant": "{{variant}}", "kind": "compute", "computePreciseMath": false, "workgroupSize": [8, 4, 2],
               "bindings": [{ "name": "Params", "set": 0, "binding": 0, "kind": "UniformBuffer", "metal": 0, "hlsl": 0 }],
               "compute": { "entryPoint": "stepMain", "spirv": "{{spirv}}", "msl": "kernel void stepMain() {}",
                 "hlsl": "[numthreads(8,4,2)] void stepMain() {}" }
             }
             """;
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes($$"""
-            {"format":"khaoz-shader-bundle","version":2,"slangc":"2026.23","programs":[{{Entry("")}},{{Entry("wide")}}]}
+            {"format":"khaoz-shader-bundle","version":3,"slangc":"2026.23","programs":[{{Entry("")}},{{Entry("wide")}}]}
             """));
         return GpuShaderBundle.Load(stream, "renderer-perf compute fixture");
     }

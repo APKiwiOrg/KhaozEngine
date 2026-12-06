@@ -5,9 +5,10 @@ different toolchains in separate processes.
 
 - `corpus.veldrid-spirv.txt` is the **outgoing** toolchain: `Veldrid.SPIRV` 1.0.15, taken at commit
   `5d839de4` while it was still referenced.
-- `corpus.khaoz-shaders-migration.txt` is the **incoming** toolchain: `Silk.NET.Shaderc` + `Silk.NET.SPIRV.Cross` 2.23.0.
+- `corpus.khaoz-shaders-migration.txt` records the second historical toolchain: `Silk.NET.Shaderc` + `Silk.NET.SPIRV.Cross` 2.23.0.
 
-`corpus.txt` retains the archived temporal GLSL and the raw compute corpus. Slang payloads use the
+`corpus.txt` retains the archived temporal GLSL and the historical compute corpus. Historical SPIRV-Cross
+MSL pins have archived pulled graphics GLSL pairs as provenance. Slang payloads use the
 [bundle hash tables](../shader-bundle-hashes) by assembly and family. Render3D's ground table covers
 splat, plain tile, relief and hex relief. Its foliage table covers ordinary and prepared colour with reduced
 opaque and motion variants, both cascade caster pairs and the prepared point caster. The Windows opaque
@@ -21,6 +22,12 @@ keep their own source and listing hashes.
 Its water table covers the surface and caustic draws. [Bundle hashes](../../../docs/SHADERS.md#bundle-hashes)
 describes the checks and update procedure.
 
+The Render3D coverage table pins 24 pulled graphics keys and all five precise carry kernels. The test
+bundle's `compute-precision` child pairs default and precise variants from one source. Its
+`coverageCarryProbe` child exercises the carry arithmetic using the same shared modules as the
+production kernels. The `coverageProjectionProbe` child supplies readback fragments for the shipped
+cascade and motion vertices.
+
 The comparison had to happen this way. Section 2.3 result 4 of
 `docs/design/VELDRID-REMOVAL-DESIGN-2026-08-22.md` measured that the two libraries corrupt each other
 when both are loaded into one process: both statically link glslang and SPIRV-Tools, the second one
@@ -28,26 +35,10 @@ loaded interposes on the first, and the incumbent then reads shuffle operands ou
 memory or aborts. So the obvious instrument, a test asserting new equals old, is poisoned by its own
 existence. Two processes and a diff is what is left.
 
-## Regenerating
+## Recorded evidence
 
-Regenerate `corpus.txt` after changing the GLSL corpus inputs.
-
-```bash
-KE_WRITE_SHADER_CORPUS=1 dotnet test KhaozEngine.Render.Tests --filter ShaderCorpus
-```
-
-Add `KE_SHADER_CORPUS_DUMP=<dir>` to also drop all emitted artefacts as files under that
-directory. That is what makes a toolchain comparison readable at all: the tables carry hashes, and a
-moved hash cannot tell a one-word header change apart from a permuted binding. The dump is not
-committed.
-
-The archived GLSL corpus reproduces the former Metal current-load policy before MSL emission.
-Its SPIR-V and HLSL rows retain the gathered program. The active temporal stages come from the
-[target-specific Slang build](../../../docs/SHADERS.md#temporal-resolve).
-
-`corpus.veldrid-spirv.txt` **cannot be regenerated.** The toolchain that produced it is not
-referenced anywhere in the tree any more. To retake it, check out `5d839de4` into a throwaway
-worktree and run the command above there. `ShaderCorpusTests` fails if the file goes missing.
+The tables record historical emissions. The installed compiler used for each table is described
+below. Shipped payload identity is covered by `ShaderBundleHashTests`.
 
 ## What the row-8 comparison found
 
@@ -71,10 +62,9 @@ The other 36 modules also changed code: the newer glslang contracts multiply-add
 moves 183 `OpFMul` to 156 and 207 `OpExtInst` to 241). Total emission across the whole set grew 368
 bytes, 0.09 %.
 
-That is a compiler version difference and **not** an optimisation level difference. Optimisation is
-pinned explicitly at `OptimizationLevel.Performance` on `SpirvFrontEndPin`, which is the level
-section 2.3 result 3 measured the incumbent to have been using all along. Two different levels cannot
-leave 42 of 78 modules byte-identical apart from one header word.
+Both archived captures used performance optimisation. The Shaderc path explicitly selected
+`OptimizationLevel.Performance`, which section 2.3 result 3 also measured for the incumbent. The compiler
+version change left 42 of 78 modules byte-identical apart from one header word.
 
 **MSL.** 36 of 78 unchanged, and the split is by stage rather than by program: vertex text carries
 over byte-identical while fragment text moves a few bytes either way (`Beam.fragment` MSL 1523 to
@@ -90,9 +80,9 @@ decoration, so `Water`'s uniform block at `binding = 6` emitted as `register(b6)
 `s1`, `s3`, `s5`. The outgoing toolchain re-numbered every resource into a per-file counter first
 (`b0`, and `s0`, `s1`, `s2`), which is what `D3D11RegisterScheme` binds against, so the swap left the
 CPU side binding a texture at `t0` that the shader reads at `t1`. Every shader still compiled and the
-Windows leg went black: 165 pixel assertions, no compile error. `HlslRegisterRemap` installs the
-per-file numbering explicitly, and `D3D11HlslRegisterAgreementTests` now compares the registers the
-emitted text names against the ones the register scheme assigns, over every shipped program.
+Windows leg went black: 165 pixel assertions with no compile error. The historical fix used
+`HlslRegisterRemap` to assign the per-file numbering. Today `D3D11HlslRegisterAgreementTests` checks the
+registers in bundled HLSL against the backend's register scheme.
 
 **Layout.** All 86 hashes moved and not one shape did.
 `ShaderCorpusTests.TheLayoutsReflectedByBothToolchains_HaveTheSameShapeOnceNamesAreStripped` asserts

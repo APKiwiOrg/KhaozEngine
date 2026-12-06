@@ -3,49 +3,7 @@ using KhaozEngine.Gpu.Internal;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
-    /// <summary>
-    /// <see cref="IGpuResourceFactory"/> for the native Vulkan backend: the one place a native resource is created,
-    /// and therefore the one place decision V-M11's eager views and decision V-F7's resting layouts are handed out.
-    /// Work-breakdown row 9 (https://github.com/APKiwiOrg/KhaozEngine/issues/519).
-    ///
-    /// <para><b>EVERY CREATION IS EAGER AND COMPLETE.</b> A buffer arrives with its memory bound and, for a uniform
-    /// buffer, its ring cut. A texture arrives with every image view it will ever need, its canonical resting
-    /// layout assigned, and its first-ever transition plus its creation-time clear already appended to the device's
-    /// setup command buffer. Nothing here defers work to the draw path, which is what makes "no view factory
-    /// reachable from the recording type" enforceable rather than aspirational.</para>
-    ///
-    /// <para><b>AND NO CREATION SUBMITS ANYTHING TO THE QUEUE (V-M10).</b> The incumbent's texture constructor
-    /// issues a whole <c>vkQueueSubmit</c> for the clear and another for the sampled transition, so loading a scene
-    /// with two hundred textures is two hundred submissions before a frame is drawn. Here they are appended and
-    /// flushed lazily. See <see cref="VulkanSetupCommands"/>.</para>
-    ///
-    /// <para><b>EVERY MEMBER OF THE SEAM IS NOW BUILT, and this paragraph is the ledger of which row built
-    /// which.</b> Row 9 owns buffers, textures, samplers, command lists and fences, row 10
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/520) added RESOURCE LAYOUTS and RESOURCE SETS (a
-    /// content-deduplicated <c>VkDescriptorSetLayout</c> and one <c>VkDescriptorSet</c> allocated and written
-    /// once). Row 12 (https://github.com/APKiwiOrg/KhaozEngine/issues/522) added FRAMEBUFFERS, which are the one
-    /// creation here that makes no native object at all (V-A1), row 16
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/526) added SHADER SETS and COMPUTE SHADERS (GLSL to
-    /// SPIR-V through the engine's own front end, then <c>vkCreateShaderModule</c> over the bytes verbatim, with
-    /// the modules shared by SPIR-V hash), and row 13
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/523) added both PIPELINES, which are the last two and are
-    /// what closes the list. <c>D3D11ResourceFactory</c> established the naming discipline that got this factory
-    /// here, and <c>VulkanResourceCreationTests</c> keeps the pair of sets that tracked it honest: the refusal
-    /// half is empty now, which is the fact worth stating rather than a reason to delete the assertion.</para>
-    ///
-    /// <para><b>AND THE DESCRIPTOR SUBSYSTEM IS HELD HERE RATHER THAN ON THE RESOURCE OWNER, WHICH IS DECISION
-    /// V-D2 (6.3).</b> The recording type's field graph legitimately reaches a <see cref="VulkanResourceOwner"/>
-    /// through the staging block lifetime edge, so a descriptor pool hung off that record would sit on the far
-    /// side of the one allowance the unreachability walk makes, and the architecture test would keep passing
-    /// while a draw could allocate a descriptor set. This factory is already on that test's forbidden list, so
-    /// <see cref="VulkanDescriptors"/> lives here and on the device and nowhere a recorder can see.</para>
-    ///
-    /// <para><b>CREATION IS FREE-THREADED, WITH TWO SHORT LOCKS UNDERNEATH IT (V-W8).</b> Vulkan has no
-    /// <c>DriverConcurrentCreates</c> analogue to ask about, so there is no creation gate here at all. What is
-    /// genuinely shared is the block allocator, which takes its own lock around a suballocation, and the SETUP
-    /// COMMAND BUFFER, which takes the third short lock around the append a texture makes. Neither is held across
-    /// a creation call and neither is held when this factory returns.</para>
-    /// </summary>
+    /// <summary>Creates Vulkan resources and pipelines, sharing shader modules by SPIR-V content.</summary>
     internal sealed class VulkanResourceFactory : IGpuResourceFactory
     {
         readonly VulkanResourceOwner _owner;
@@ -53,8 +11,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly VulkanSetupCommands _setup;
         readonly VulkanDescriptors _descriptors;
         readonly VulkanShaderModuleCache _modules;
-        readonly SpirvBytesCache? _spirvBytes;
-        readonly SpirvCompileCache? _compileCache;
         readonly VulkanPipelines _pipelines;
         readonly Func<IGpuCommandList> _createCommandList;
         readonly Func<IGpuFence> _createFence;
@@ -87,17 +43,15 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// rather than those two numbers so a factory that has to validate against a third later needs no signature
         /// change.</param>
         /// <param name="minUniformBufferOffsetAlignment">The device limit the ring stride is rounded to.</param>
-        /// <param name="spirvBytes">The opened front-end disk cache, or null for no cache.</param>
         /// <param name="createTimestampApi">Creates a separate native adapter and scratch for each pool.</param>
-        /// <param name="compileCache">An explicit device-owned frontend memo.</param>
         /// <param name="timestamps">The selected queue's timestamp probe.</param>
         internal VulkanResourceFactory(VulkanResourceOwner owner, VulkanRingAllocator rings,
             VulkanSetupCommands setup, VulkanDescriptors descriptors, VulkanShaderModuleCache modules,
             VulkanPipelines pipelines, Func<IGpuCommandList> createCommandList, Func<IGpuFence> createFence,
             in GpuCapabilities capabilities,
             ulong minUniformBufferOffsetAlignment = VulkanRingStride.OffsetAlignmentFloor,
-            SpirvBytesCache? spirvBytes = null, Func<IVulkanTimestampApi>? createTimestampApi = null,
-            VulkanTimestampSupport timestamps = default, SpirvCompileCache? compileCache = null)
+            Func<IVulkanTimestampApi>? createTimestampApi = null,
+            VulkanTimestampSupport timestamps = default)
         {
             ArgumentNullException.ThrowIfNull(owner);
             ArgumentNullException.ThrowIfNull(rings);
@@ -113,8 +67,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _setup = setup;
             _descriptors = descriptors;
             _modules = modules;
-            _spirvBytes = spirvBytes;
-            _compileCache = compileCache;
             _pipelines = pipelines;
             _createCommandList = createCommandList;
             _createFence = createFence;
@@ -243,29 +195,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             => _descriptors.CreateSet(d);
 
         /// <inheritdoc/>
-        /// <remarks>
-        /// THERE IS NO CROSS-COMPILATION HERE AND THAT IS THE HEADLINE (V-S1). The seam's name says "FromSpirv"
-        /// and on this backend it is literal: the engine's own front end turns each GLSL 450 source into SPIR-V
-        /// and <c>vkCreateShaderModule</c> takes the bytes verbatim. No HLSL, no FXC, no register numbering and no
-        /// reflection read back off the module.
-        /// <para>
-        /// THE MODULES ARE SHARED BY SPIR-V HASH (V-S7), so eleven fullscreen post programs name ONE vertex
-        /// module, and <c>IGpuShaderSet.Dispose</c> destroys nothing. See <see cref="VulkanShaderModuleCache"/>.
-        /// </para>
-        /// </remarks>
-        /// <exception cref="ShaderValidationException">A source failed to compile to SPIR-V.</exception>
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
-            => CreateShadersFromSpirv(vertGlsl, fragGlsl, default);
-
-        /// <inheritdoc/>
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions vertexOptions)
-        {
-            GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, vertGlsl, fragGlsl, vertexOptions);
-            RequirePrecise(vertexOptions, GpuShaderStages.Vertex);
-            return new VulkanShaderSet(_modules, vertGlsl, fragGlsl, bytesCache: _spirvBytes, compileCache: _compileCache, options: vertexOptions);
-        }
-
-        /// <inheritdoc/>
         public IGpuShaderSet CreateShaders(GpuShaderProgram program)
         {
             ArgumentNullException.ThrowIfNull(program);
@@ -279,25 +208,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         {
             ArgumentNullException.ThrowIfNull(program);
             GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, program);
+            RequirePrecise(new GpuShaderCompileOptions(program.PreciseMath), GpuShaderStages.Compute);
             return VulkanComputeShader.FromSpirv(_modules, program);
-        }
-
-        /// <inheritdoc/>
-        /// <remarks>The compute twin, with the workgroup size read out of the module itself rather than taken
-        /// from a caller. There is no capability gate in front of it, because this backend's
-        /// <see cref="GpuCapabilities.SupportsCompute"/> is unconditionally true, for the same reason
-        /// <see cref="CreateFence"/> has none.</remarks>
-        /// <exception cref="ShaderValidationException">The source failed to compile to SPIR-V, or declares no
-        /// resolvable workgroup size.</exception>
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
-            => CreateComputeShaderFromSpirv(computeGlsl, default);
-
-        /// <inheritdoc/>
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl, GpuShaderCompileOptions options)
-        {
-            GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, computeGlsl, options);
-            RequirePrecise(options, GpuShaderStages.Compute);
-            return new VulkanComputeShader(_modules, computeGlsl, bytesCache: _spirvBytes, compileCache: _compileCache, options: options);
         }
 
         void RequirePrecise(GpuShaderCompileOptions options, GpuShaderStages stage)

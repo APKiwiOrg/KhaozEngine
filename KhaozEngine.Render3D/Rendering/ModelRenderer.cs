@@ -143,7 +143,6 @@ namespace KhaozEngine.Render3D.Rendering
 
         readonly IGpuShaderProgramSource _modelPrograms;
         readonly IGpuDevice _gd;
-        readonly ModelVisibilityShaders _visibilityShaders = new(releaseOnFallback: false);
         readonly AtmosphereBindings _atmosphere;
         readonly bool _ownsAtmosphere;
         readonly IGpuBuffer _ubo;
@@ -380,8 +379,10 @@ namespace KhaozEngine.Render3D.Rendering
         }
 
         /// <summary>Rebuild pipelines for a new model framebuffer while retaining the previous graph until publication.</summary>
-        public void SetOutputs(GpuOutputDescription modelOutputs) =>
-            ReplaceModelOutputs(modelOutputs, AmbientDiffuseTarget.IsAttached(modelOutputs), strictCoverage: false);
+        public void SetOutputs(GpuOutputDescription modelOutputs) => SetOutputs(modelOutputs, out _);
+
+        internal void SetOutputs(GpuOutputDescription modelOutputs, out bool coverageFailed) =>
+            ReplaceModelOutputs(modelOutputs, AmbientDiffuseTarget.IsAttached(modelOutputs), strictCoverage: false, out coverageFailed);
 
         void BuildPipelines(IGpuResourceFactory factory, GpuOutputDescription modelOutputs, ModelOutputRollback rollback)
         {

@@ -93,11 +93,13 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void The_shipped_compute_bundles_contain_every_ocean_variant_and_no_other_kernels()
+        public void The_shipped_compute_bundles_contain_exactly_the_ocean_and_coverage_kernels()
         {
-            var expected = from id in Passes
-                           from resolution in BundledResolutions
-                           select $"KhaozEngine.Render3D:{id}:n{resolution}";
+            var ocean = from id in Passes
+                        from resolution in BundledResolutions
+                        select $"KhaozEngine.Render3D:{id}:n{resolution}";
+            var coverage = CoverageCarryKernelTests.ProgramIds.Select(id => $"KhaozEngine.Render3D:{id}:");
+            var expected = ocean.Concat(coverage);
             var discovered = ShippedShaderBundles.ComputeEntries()
                 .Select(entry => $"{entry.Assembly}:{entry.Program.Id}:{entry.Program.Variant}");
             Assert.Equal(expected.Order(StringComparer.Ordinal), discovered.Order(StringComparer.Ordinal));
@@ -123,7 +125,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             using var device = new OpenListTrackingGpuDevice();
             bool refuse = false;
-            using var decorator = new ShaderOverrideGpuDevice(device, source => source, computeRefusal: program =>
+            using var decorator = new ShaderOverrideGpuDevice(device, computeRefusal: program =>
                 refuse && program.Id == "ocean.column"
                     ? new GpuCompiledShaderUnsupportedException(GpuCompiledShaderRefusal.CompiledProgramsUnavailable,
                         program.Id, program.Variant, typeof(ShaderOverrideGpuDevice))

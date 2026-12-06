@@ -1,7 +1,6 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
-using KhaozEngine.Gpu.D3D11.Internal;
-using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Render3D.Internal;
 using Vortice.D3DCompiler;
 using Xunit.Abstractions;
@@ -57,15 +56,7 @@ bool temporalVisibilityReleases(vec2 uv, ivec2 centre, ivec2 last, vec2 previous
 }
 ";
 
-        [SupportedOSPlatform("windows")]
-        internal static string Disassemble(string fragment, string label)
-        {
-            CrossCompiledPair hlsl = SpirvCrossCompile.GlslPairToHlsl(ShaderSources.FullscreenVert, fragment, label);
-            byte[] dxbc = D3D11Fxc.Compile(hlsl.FragmentSource, D3D11ShaderProfile.Fragment, D3D11ShaderDebug.Optimized,
-                label);
-            return Disassemble(dxbc);
-        }
-
+        [MethodImpl(MethodImplOptions.NoInlining)]
         [SupportedOSPlatform("windows")]
         internal static unsafe string Disassemble(ReadOnlySpan<byte> dxbc)
         {

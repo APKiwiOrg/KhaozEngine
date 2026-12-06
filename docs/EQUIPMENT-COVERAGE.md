@@ -311,28 +311,35 @@ raw coordinates, directions and later intermediates without assuming normalized 
 palette returns `UnsupportedTransform` before dispatch and uses ordinary current skin. This can refuse
 a finite reference result. It neither clamps the pose nor fabricates a GPU raw record.
 
-Carry and pulling graphics variants request the public `GpuShaderCompileOptions(PreciseMath: true)`
-and author GLSL `precise` operations. The option preserves operation order and disables the applicable
-backend fast-math/contraction optimizations. Default shader compilation and cache identity are unchanged.
-Metal's pinned precise add, subtract and multiply helpers use `[[clang::always_inline]]` instead of
-`[[clang::optnone]]` to avoid unoptimized per-operation calls. Fast math remains disabled, and the
-signed-zero corrections and helper bodies stay fixed. Unknown helper forms still refuse compilation.
-Unsupported precise requests refuse through the existing typed shader/capability families. Graphics
-owners publish readiness only after successful construction and CPU compilation, and release partial resources on failure.
-A sticky graphics refusal also suppresses coverage rebuilds when ordinary temporal, HDR or MSAA outputs change. This is not
-a promise of identical transcendental or denormal behavior on all devices. See the
-[GPU precision contract](USING-KHAOZENGINE.md#precise-compute-and-vertex-arithmetic).
+The [compiled carry programs](SHADERS.md#coverage-carry) set `computePreciseMath`. Pulled graphics
+set `vertexPreciseMath`. Each stage preserves the rounding required by that path, and Metal carries
+explicit rounding boundaries where native compilation could otherwise fuse operations. Unsupported
+requests refuse through the typed shader capability contract, and a candidate becomes available
+after its deferred shader work completes. A sticky graphics refusal suppresses coverage rebuilds
+when ordinary temporal, HDR or MSAA outputs change. See the
+[GPU precision contract](USING-KHAOZENGINE.md#precise-compute-and-vertex-arithmetic) for backend behavior.
 
-Deferred backends expose the CPU-only join through `IGpuShaderSet.EnsureCompilationReady` and its compute
-sibling. Coverage queues each cold batch first. All graphics owners are constructed before joining their
-programs, and no host surface is published until every required join succeeds. Output variants use the
-same refusal transaction, and join only after the scene has queued every renderer's programs for that
-output rebuild. A compiler failure latches `UnsupportedAdapter` and draws ordinary current skin.
+For deferred coverage graphics, `IGpuShaderSet.EnsureCompilationReady` joins CPU compilation after all
+graphics owners have queued their programs. The deferred graphics preparation leaves native realization
+to the consuming boundary. Output variants use the same refusal transaction and join after the scene
+queues all programs for the output rebuild.
 Legacy parameterless preparation and settings changed after preparation can introduce a variant at render
-target sizing. That refusal is propagated before caster collection and draw classification, cancelling the
-pending surfaces before any coverage command is recorded.
-Native realization remains at the deferred backend's consuming boundary. Ready warm frames never rejoin,
-and the join adds no GPU wait or new compiler work. Cold-frame latency has not been measured here.
+target sizing. A coverage error from sizing or from the deferred join cancels pending surfaces before the
+scene records carry, including when every submission fence is occupied. A failed synchronous output
+replacement restores the previous model pipelines and leaves the requested outputs pending for retry.
+
+The carry batch queues every compute shader, joins CPU compilation with `EnsureCompilationReady` and
+realizes each shader with `EnsureDeviceReady` before committing the pipeline candidate. Coverage
+publishes a host surface only after its required joins succeed. Warm frames reuse ready programs
+without a join. The joins add no compiler work or
+inter-dispatch GPU wait. Cold-frame latency has not been measured here.
+
+The engine validates bundled coverage programs offline and tests them on every backend. A runtime
+source compilation or layout failure exposes a program defect. It propagates with its original
+diagnostics after rollback, so a later frame can retry. Graphics and carry latch `UnsupportedAdapter`
+for capability refusals, rejection of a compiled Metal pipeline, and successful FXC compilation
+that yields no bytecode. Those outcomes prevent the adapter from running the coverage program, so
+the scene draws ordinary current skin.
 
 Output storage reserves `K = D + 2` equal slots per actor, where `D` is the resolved frames-in-flight
 depth. These cover in-flight surfaces, their predecessor and a pending write. Pending output never

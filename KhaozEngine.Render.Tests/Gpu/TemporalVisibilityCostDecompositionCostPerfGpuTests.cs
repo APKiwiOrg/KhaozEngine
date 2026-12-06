@@ -47,7 +47,7 @@ public sealed class TemporalVisibilityCostDecompositionCostPerfGpuTests(ITestOut
     {
         using var context = GpuDeviceContext.CreateHeadless();
         IGpuDevice device = context.GpuDevice;
-        using var forwarding = new ShaderOverrideGpuDevice(device, static source => source,
+        using var forwarding = new ShaderOverrideGpuDevice(device,
             programRewrite: program => forwardsProduction && program.Id == "temporalFrozen.resolve"
                 ? Render3DShaderBundle.Get("temporal.resolve", "checked") : program);
         Variant frozen = Assert.Single(Variants, variant => variant.RequiresFrozenDraw);

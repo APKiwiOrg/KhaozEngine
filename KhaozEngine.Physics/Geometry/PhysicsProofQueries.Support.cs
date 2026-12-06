@@ -103,14 +103,16 @@ internal static partial class PhysicsProofQueries
             return CapsuleFeatureStatus.Unresolved;
         if (!scratch.RepresentedWalk.ReusesGeometry) scratch.PolygonPool.Reset();
         int work = count;
-        var evaluated = CollectFootprint(input.Leaves, retained, scratch, geometry, bounds, ref work);
+        int meshRemaining = UncachedFootprintFaces.MaximumMeshWork;
+        var evaluated = CollectFootprint(input.Leaves, retained, scratch, geometry, bounds, ref work, ref meshRemaining);
         if (evaluated == CapsuleFeatureStatus.Complete && count > 0 && scratch.BeginBelowBandPass())
-            evaluated = CollectFootprint(input.Leaves, retained, scratch, geometry, bounds, ref work);
+            evaluated = CollectFootprint(input.Leaves, retained, scratch, geometry, bounds, ref work, ref meshRemaining);
         return evaluated;
     }
 
     static CapsuleFeatureStatus CollectFootprint(ReadOnlySpan<AdmittedColliderLeaf> leaves, ReadOnlySpan<int> candidates,
-        SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry, PhysicsAabb bounds, ref int work)
+        SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry, PhysicsAabb bounds, ref int work,
+        ref int meshRemaining)
     {
         ReadOnlySpan<double> low = [bounds.Lower.X, bounds.Lower.Y, bounds.Lower.Z];
         ReadOnlySpan<double> high = [bounds.Upper.X, bounds.Upper.Y, bounds.Upper.Z];
@@ -119,7 +121,8 @@ internal static partial class PhysicsProofQueries
             ref readonly var leaf = ref leaves[candidates[i]];
             if (scratch.WorkFailed) return CapsuleFeatureStatus.Unsupported;
             var owner = new StaticHandle(leaf.LogicalBodyId);
-            if (StreamedFootprintForm(leaf, scratch) is { } form)
+            var form = StreamedFootprintForm(leaf, scratch);
+            if (form is { UsesIndexedMesh: false })
             {
                 var admitted = form.Charge(ref work);
                 if (admitted != CapsuleFeatureStatus.Complete) return admitted;
@@ -127,9 +130,10 @@ internal static partial class PhysicsProofQueries
                 if (streamed != CapsuleFeatureStatus.Complete) return streamed;
                 continue;
             }
-            if (StreamsUncachedFaces(leaf, scratch))
+            if (form is not null || StreamsUncachedFaces(leaf, scratch))
             {
-                var admitted = UncachedFootprintFaces.Prepare(leaf, scratch, geometry, low, high, ref work, out var faces);
+                var admitted = UncachedFootprintFaces.Prepare(leaf, scratch, geometry, bounds, ref meshRemaining,
+                    out var faces);
                 if (admitted != CapsuleFeatureStatus.Complete) return admitted;
                 var streamed = scratch.CollectUncachedFaces(faces);
                 if (streamed != CapsuleFeatureStatus.Complete) return streamed;

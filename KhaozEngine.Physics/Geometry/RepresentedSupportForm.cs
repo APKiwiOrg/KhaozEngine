@@ -25,7 +25,8 @@ internal sealed class RepresentedSupportForm
 
     internal long Identity { get; } = Interlocked.Increment(ref s_nextIdentity);
     internal CapsuleFeaturePolyhedron? Solid { get; }
-    internal int MaximumSources => _faces.Length + _curves.Length;
+    internal int MaximumSources => UsesIndexedMesh ? _triangleCount : _faces.Length + _curves.Length;
+    internal bool UsesIndexedMesh => _triangleCount > SupportFootprintResult.MaximumElements;
     internal ReadOnlySpan<SupportCurvedLeaf> Curves => _curves;
 
     internal CapsuleFeatureStatus Charge(ref int work)
@@ -101,7 +102,9 @@ internal sealed class RepresentedSupportForm
         in InstalledPoseOperator map, SupportPolygonPool pool, StaticHandle owner)
     {
         int total = mesh.Indices.Length / 3;
-        var faces = new InstalledSupportWorldFace?[Math.Min(total, PhysicsCandidateIndex.MaximumWork)];
+        if (total > SupportFootprintResult.MaximumElements)
+            return new(CapsuleFeatureStatus.Complete, [], [], triangleCount: total);
+        var faces = new InstalledSupportWorldFace?[total];
         for (int face = 0; face < faces.Length; face++)
         {
             int id = leaf.AuthoredFeatureIds.IsEmpty ? face : leaf.AuthoredFeatureIds[face];

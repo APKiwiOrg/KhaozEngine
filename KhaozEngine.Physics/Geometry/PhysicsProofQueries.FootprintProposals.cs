@@ -17,6 +17,7 @@ internal static partial class PhysicsProofQueries
         var foot = new DownwardProposal(request.FootProposal);
         var sweepWork = new CapsuleSweepWork();
         int work = candidates.Length;
+        int meshRemaining = UncachedFootprintFaces.MaximumMeshWork;
         ReadOnlySpan<double> low = [bounds.Lower.X, bounds.Lower.Y, bounds.Lower.Z];
         ReadOnlySpan<double> high = [bounds.Upper.X, bounds.Upper.Y, bounds.Upper.Z];
         for (int i = 0; i < candidates.Length; i++)
@@ -26,12 +27,12 @@ internal static partial class PhysicsProofQueries
             bool footRelevant = foot.CanReach(leaf.Bounds);
             if (!axisRelevant && !footRelevant) continue;
             var form = StreamedFootprintForm(leaf, scratch);
-            bool uncached = form is null && StreamsUncachedFaces(leaf, scratch);
+            bool uncached = form?.UsesIndexedMesh ?? StreamsUncachedFaces(leaf, scratch);
             UncachedFootprintFaces faces = default;
             CapsuleFeatureStatus captured;
-            if (form is not null) captured = form.Charge(ref work);
-            else if (uncached)
-                captured = UncachedFootprintFaces.Prepare(leaf, scratch, geometry, low, high, ref work, out faces);
+            if (uncached)
+                captured = UncachedFootprintFaces.Prepare(leaf, scratch, geometry, bounds, ref meshRemaining, out faces);
+            else if (form is not null) captured = form.Charge(ref work);
             else
             {
                 if (!scratch.RepresentedWalk.ReusesGeometry) scratch.PolygonPool.Reset();
@@ -158,7 +159,8 @@ internal static partial class PhysicsProofQueries
         static CapsuleSweepResult SweepInitial(in AdmittedColliderLeaf leaf, in CapsuleQueryDimensions capsule,
             Vector3 centre, QueryFilter filter, ref CapsuleSweepWork work, CapsuleSweepProofScratch scratch) =>
             leaf.Represented is SnapshotMeshShape mesh
-                ? CapsuleLeafSweepProof.SweepStationaryMesh(leaf, mesh, capsule, centre, filter, ref work, scratch, out _)
+                ? CapsuleLeafSweepProof.SweepStationaryMesh(leaf, mesh, capsule, centre, filter, ref work, scratch, out _,
+                    excludeBackFaces: true)
                 : SweepLeaf(leaf, capsule, centre, Vector3.Zero, filter, ref work, scratch);
 
         bool Include(GeometrySign sign, GeometryInterval height, ref bool exactLeafStart, ref bool earlierLeafContact)

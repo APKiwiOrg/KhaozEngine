@@ -29,6 +29,11 @@ When translated rows match the current evidence inventory, the rebase stages tho
 published leaf order. A stale inventory or a row mismatch takes the ordinary inventory admission path.
 Successful world and view read leases contribute to the active support query capture.
 
+Large support meshes use the represented triangle bounds index to crop proposals and footprint members
+before polygon construction. Downward proposals can pass a back-facing triangle when the stationary
+capsule axis is proved entirely behind it. Raw mesh rays keep their one-sided behaviour. See the
+[physics pipeline](../docs/PHYSICS-PIPELINE.md#evidence-and-certification).
+
 Contact evidence reuses the world's query workspace on each reader thread. Warm reads
 reuse contact samples, capture scratch and closest-feature storage. Moving kinematic meshes
 reuse their placed vertex and normal buffers after topology has been captured.

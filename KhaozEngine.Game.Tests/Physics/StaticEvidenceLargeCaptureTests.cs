@@ -10,8 +10,8 @@ namespace KhaozEngine.Tests.Physics;
 
 public class StaticEvidenceLargeCaptureTests
 {
-    // #1697. Complete enumeration is bounded by emitted features, not the unrelated local-sweep budget.
     [Fact]
+    [Trait("Issue", "1697")]
     public void CompleteCaptureRetainsEveryOverlappingStaticAndTheLastNonstandableFace()
     {
         const int boxes = 4096, required = boxes * 6 + 1;
@@ -36,8 +36,10 @@ public class StaticEvidenceLargeCaptureTests
         faces.Clear();
         var shortBudget = ((IPhysicsStaticEvidence)world).CaptureStaticEvidence(lease, new(-1, -5, -1), new(1, 5, 1), required - 1, Visit);
         Assert.Equal(PhysicsEvidenceStatus.CapacityExceeded, shortBudget);
-        Assert.Equal(required - 1, faces.Count);
-        // The observed callback prefix remains provisional because the result did not certify Complete.
+        if (world is JoltPhysicsWorld)
+            Assert.Empty(faces);
+        else
+            Assert.Equal(required - 1, faces.Count);
 
         bool Visit(in PhysicsEvidenceFace face, ReadOnlySpan<PhysicsEvidencePoint> points)
         {

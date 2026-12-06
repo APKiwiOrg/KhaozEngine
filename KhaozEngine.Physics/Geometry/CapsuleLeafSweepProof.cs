@@ -17,7 +17,7 @@ internal static class CapsuleLeafSweepProof
 
     internal static CapsuleSweepResult SweepStationaryMesh(in AdmittedColliderLeaf leaf, SnapshotMeshShape mesh,
         in CapsuleQueryDimensions capsule, Vector3 centre, QueryFilter filter, ref CapsuleSweepWork work,
-        CapsuleSweepProofScratch scratch, out int evaluatedTriangles)
+        CapsuleSweepProofScratch scratch, out int evaluatedTriangles, bool excludeBackFaces = false)
     {
         evaluatedTriangles = 0;
         if (!PhysicsLeafGeometry.TryMap(leaf, out var map)) return default;
@@ -41,7 +41,7 @@ internal static class CapsuleLeafSweepProof
             evaluatedTriangles++;
             if (!result.Add(CapsuleTriangleProof.Sweep(triangle, null, 0, centre, capsule.Radius,
                     capsule.Length * 0.5f, Vector3.Zero, filter, CapsuleGeneralSweepPolicy.MaximumErrorMetres,
-                    ref work, scratch)))
+                    ref work, scratch, excludeStationaryBackFace: excludeBackFaces)))
                 return default;
         }
         return ChargeSkipped(triangles - nextTriangle, ref work) ? result.Publish() : default;

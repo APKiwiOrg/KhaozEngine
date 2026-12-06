@@ -13,6 +13,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <string>
 #include <unordered_map>
@@ -102,6 +103,7 @@ bool capture_body_record(const JPH::Body& body, khaoz_body_record& record);
 enum class RecordKind : uint8_t {
     unsupported = 0,
     body = KHAOZ_RECORD_BODY,
+    live_origin = KHAOZ_RECORD_LIVE_ORIGIN,
     contact = KHAOZ_RECORD_CONTACT,
     leaf_bounds = KHAOZ_RECORD_LEAF_BOUNDS,
     live_leaf_bounds = KHAOZ_RECORD_LIVE_LEAF_BOUNDS,
@@ -218,7 +220,7 @@ class World {
     HandleTable<std::shared_ptr<ConstraintEntry>, HandleKind::constraint> constraints_;
     khaoz_vec3 origin_{};
     khaoz_vec3 tick_origin_{};
-    std::vector<khaoz_vec3> tick_rebases_;
+    std::optional<khaoz_vec3> tick_rebase_;
     std::vector<std::pair<JPH::BodyID, JPH::Vec3>> incoming_bounces_;
     std::unordered_map<uint64_t, khaoz_token> logical_ids_;
     std::vector<PartitionedBody> partitioned_bodies_;

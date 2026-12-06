@@ -156,9 +156,9 @@ The drift travels with the staged placement and its generation. Static evidence 
 finite leaf bound outward by its authored drift and unions the results through the static tree. Each capture
 traverses those bounds, including drift above 1 mm. Ordinary queries traverse the represented
 bounds. The triangle search and final boundary test use the individual leaf's bound. A selected
-static with a bound beyond the evidence field's finite range makes the capture unresolved. The view checks
-these statics separately within its work limit so an excluded leaf cannot widen a spatial branch. The published
-coordinates still describe the actual collider, and the represented-to-collider error keeps its
+static with a bound beyond the evidence field's finite range makes the capture unresolved. Selection
+checks these statics under a separate admission limit. Excluded leaves preserve the spatial traversal
+budget. The published coordinates still describe the actual collider, and the represented-to-collider error keeps its
 independent meaning.
 Jolt's static ray evidence carries the selected mesh feature with the static handle and leaf. Mixed descent
 capture binds that address before forming the fan at the witness's exact represented height, since distinct

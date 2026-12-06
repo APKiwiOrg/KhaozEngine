@@ -848,14 +848,16 @@ ideal box face planes for every authored quarter turn.
 
 The checkpoint area captures a world between steps for restore by the exact same native build and
 schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
-the completed tick and Jolt solver state. Schema 9 retains each authored installation position in local and
+the completed tick and Jolt solver state. Schema 10 retains each authored installation position in local and
 exact absolute coordinates. Restore recovers the installation frame from these inputs, recooks each
 shape and stages its original pose. It checks the saved frame, represented centre and installation audit.
 After Jolt restores the solver state, each live static must match its recertified rotation and saved
 current pose and centre. A shared completed static must also match that final solver transform.
-For a removed static, the completed solver centre and the ordered rebase inputs since that tick
-reproduce the binary32 translations, including rounding at each shift. Restore checks the resulting
-frame, centre and body pose before publishing evidence. A new completed tick replaces the replay inputs.
+Each accepted rebase folds the previous shift into the completed solver centres in binary32 order.
+The checkpoint keeps their common frame and at most one pending shift, including for removed statics.
+A new completed tick clears the shift. Restore checks the resulting frame, centre and body pose before
+publishing evidence. The managed adapter reads one `khaoz_vec3` through `KHAOZ_RECORD_LIVE_ORIGIN`
+at the restored live generation and verifies the envelope origin against it.
 Restore accepts only trusted snapshots the engine emitted. Keep restore outside untrusted network,
 content and save ingestion. Build and schema checks establish compatibility, and the unkeyed checksum
 detects corruption. The host establishes checkpoint provenance separately.

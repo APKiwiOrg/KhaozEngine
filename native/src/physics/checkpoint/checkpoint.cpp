@@ -9,7 +9,7 @@ namespace khaoz::physics {
 namespace {
 
 constexpr uint32_t magic = 0x50434a4b;
-constexpr uint32_t schema = 9;
+constexpr uint32_t schema = 10;
 constexpr std::string_view build = KHAOZ_CHECKPOINT_BUILD " " __DATE__ " " __TIME__;
 constexpr size_t header_size = 3 * sizeof(uint32_t) + build.size() + sizeof(uint64_t);
 

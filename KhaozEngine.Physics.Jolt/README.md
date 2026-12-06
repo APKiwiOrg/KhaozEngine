@@ -17,7 +17,8 @@ unavailable backends through `PhysicsBackendUnavailableException`. The world sup
 query views, authenticated read leases, floating-origin rebases and certified collision queries.
 The [consumer guide](../docs/USING-KHAOZENGINE.md#choose-a-physics-backend) lists the refusal reasons
 and NativeAOT support. See the [native physics contract](../native/README.md#physics-domain) for
-query behavior, installation limits and same-build checkpoint tooling.
+query behavior, installation limits and same-build checkpoint tooling. Restore checks the envelope origin against
+the live native frame before publishing any query evidence.
 
 Ordinary upright capsule queries use ideal aligned planes for interior box faces when the stored
 body and leaf quaternions each describe a cube rotation. An authored quarter turn qualifies only if

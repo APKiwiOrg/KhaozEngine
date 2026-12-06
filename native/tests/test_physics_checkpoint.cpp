@@ -92,6 +92,22 @@ khaoz_token CheckpointWorld::add_box(uint64_t logical_id) const {
     return apply(KHAOZ_OP_ADD_STATIC_BOX, box);
 }
 
+khaoz_token restore_world(const std::vector<uint8_t>& checkpoint) {
+    khaoz_token token = 0;
+    REQUIRE(khaoz_physics_checkpoint_restore(checkpoint.data(), uint32_t(checkpoint.size()), &token) == KHAOZ_OK);
+    return token;
+}
+
+void check_same_placement(const khaoz_leaf_evidence& actual, const khaoz_leaf_evidence& expected) {
+    const auto coordinates = [](const khaoz_pose& pose) {
+        const auto& [x, y, z] = pose.position;
+        const auto& [qx, qy, qz, qw] = pose.orientation;
+        return std::array{x, y, z, qx, qy, qz, qw};
+    };
+    CHECK(coordinates(actual.bounds.pose) == coordinates(expected.bounds.pose));
+    CHECK(actual.authored_drift == expected.authored_drift);
+}
+
 struct CheckpointSections {
     std::span<uint8_t> payload;
     std::span<uint8_t> digest;
@@ -212,6 +228,40 @@ TEST_SUITE("physics_checkpoint") {
         khaoz_counts counts{};
         REQUIRE(khaoz_physics_read(world.token, 3, KHAOZ_RECORD_LIVE_LEAF_EVIDENCE, &row, 1, &counts) == KHAOZ_OK);
         CHECK(row.authored_drift >= std::abs(double(row.bounds.pose.position.x) + far_x - install_x));
+
+        const CheckpointWorld restored(restore_world(read_checkpoint(world.token)));
+        khaoz_leaf_evidence recovered{};
+        REQUIRE(khaoz_physics_read(restored.token, 3, KHAOZ_RECORD_LIVE_LEAF_EVIDENCE, &recovered, 1, &counts) ==
+                KHAOZ_OK);
+        check_same_placement(recovered, row);
+    }
+
+    TEST_CASE("DetachedBoxCheckpointBoundsItsReplayAndPreservesSequentialRounding") {
+        const CheckpointWorld world;
+        REQUIRE(khaoz_physics_rebase(world.token, {16, 0, 0}) == KHAOZ_OK);
+        const auto body = world.add_box(11);
+        uint64_t pending = 0, completed = 0;
+        REQUIRE(khaoz_physics_step_prepare(world.token, 1.0f / 60, 1, &pending) == KHAOZ_OK);
+        REQUIRE(khaoz_physics_publish(world.token, pending, 1, &completed) == KHAOZ_OK);
+        world.apply(KHAOZ_OP_REMOVE_STATIC, khaoz_remove_static{{body, 0, 0}, 11});
+        REQUIRE(khaoz_physics_rebase(world.token, {0x1p30f, 0, 0}) == KHAOZ_OK);
+        const auto first_shift = read_checkpoint(world.token);
+        const CheckpointWorld control(restore_world(first_shift));
+        REQUIRE(khaoz_physics_rebase(control.token, {}) == KHAOZ_OK);
+        REQUIRE(khaoz_physics_rebase(world.token, {}) == KHAOZ_OK);
+        const auto second_shift = read_checkpoint(world.token);
+        CHECK(second_shift.size() <= first_shift.size());
+        const CheckpointWorld restored(restore_world(second_shift));
+
+        khaoz_counts counts{};
+        khaoz_leaf_evidence expected{}, actual{};
+        REQUIRE(khaoz_physics_read(control.token, completed, KHAOZ_RECORD_LEAF_EVIDENCE, &expected, 1, &counts) ==
+                KHAOZ_OK);
+        REQUIRE(khaoz_physics_read(restored.token, completed, KHAOZ_RECORD_LEAF_EVIDENCE, &actual, 1, &counts) ==
+                KHAOZ_OK);
+        CHECK(expected.bounds.pose.position.x == 0);
+        CHECK(expected.authored_drift >= 16);
+        check_same_placement(actual, expected);
     }
 
     TEST_CASE("RebasedTiltedCylinderRestoresItsInstallationEvidence") {

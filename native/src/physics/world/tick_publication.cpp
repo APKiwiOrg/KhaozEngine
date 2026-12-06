@@ -207,7 +207,7 @@ khaoz_status World::publish(uint64_t pending, bool accept, uint64_t& completed) 
     if (accept) {
         std::swap(completed_, pending_);
         tick_origin_ = origin_;
-        tick_rebases_.clear();
+        tick_rebase_.reset();
         completed = completed_.id;
         ++generation_;
     } else {
@@ -233,13 +233,16 @@ khaoz_status World::read(uint64_t tick, RecordKind record_kind, void* dst, uint3
                    ? copy_records(std::span<const khaoz_leaf_evidence>(leaves), request.rows, cap, counts)
                    : status;
     }
-    if (record_kind == RecordKind::live_leaf_bounds || record_kind == RecordKind::live_leaf_evidence) {
+    if (record_kind == RecordKind::live_leaf_bounds || record_kind == RecordKind::live_leaf_evidence ||
+        record_kind == RecordKind::live_origin) {
         if (faulted_)
             return KHAOZ_ERROR_FAULTED;
         if (pending_.id != 0)
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         if (tick != generation_)
             return KHAOZ_ERROR_STALE_HANDLE;
+        if (record_kind == RecordKind::live_origin)
+            return copy_records(std::span(&origin_, 1), dst, cap, counts);
         const FpScope fp;
         std::vector<khaoz_leaf_evidence> leaves;
         if (!capture_leaves(leaves, generation_))

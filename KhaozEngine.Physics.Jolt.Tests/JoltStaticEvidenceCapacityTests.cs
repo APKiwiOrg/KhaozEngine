@@ -34,20 +34,27 @@ public sealed class JoltStaticEvidenceCapacityTests
     }
 
     [NativeFact]
-    public void ExcludingARemoteUnboundedLeafPreservesBranchPruning()
+    public void ExcludingARemoteUnboundedLeafPreservesBranchPruning() => CheckPruning(0, true);
+
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExcludedLeafPreservesFiveVisitsAroundTheThirdLeaf(bool unbounded) => CheckPruning(2, unbounded);
+
+    private static void CheckPruning(int local, bool unbounded)
     {
         using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
         var snapshot = PhysicsEvidenceSnapshot.CreateStaging(world);
         var leaves = snapshot.Stage(1, 4);
         for (int i = 0; i < leaves.Length; i++)
-            leaves[i] = Leaf(i, 16 * i, i == 3 ? float.PositiveInfinity : 0);
+            leaves[i] = Leaf(i, 16 * (i - local), i == 3 && unbounded ? float.PositiveInfinity : 0);
         snapshot.Index.Prepare();
         var input = new PhysicsProofInput(snapshot, new(1, QueryFilter.StaticsOnly, new[] { 3 }, SourceWorld: world));
         Span<int> selected = stackalloc int[1];
         int work = 5;
         Assert.Equal(PhysicsEvidenceStatus.Complete, input.CollectStaticEvidence(new(new(-2), new(2)), selected, ref work, out int count));
         Assert.Equal(1, count);
-        Assert.Equal(0, selected[0]);
+        Assert.Equal(local, selected[0]);
     }
 
     private static AdmittedColliderLeaf Leaf(int id, float x, float drift)

@@ -3,6 +3,7 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Tests.Movement;
+using KhaozEngine.Tests.Physics;
 using KhaozEngine.Tests.TileWorld.Physics.Fixtures;
 using Xunit;
 
@@ -31,12 +32,21 @@ public class ContactTerrainVertexFanTests
         var evidence = capture.DescentEvidence!;
         Assert.Equal(shiftedRayAxis ? 1 : 256, evidence.RawCount);
         Assert.True(evidence.TryRaw(0, 0, BitConverter.SingleToInt32Bits(0), out var binding));
+        Assert.Equal(MovementAvailability.Known, scene.Source.Describe(new(0.125f, -3.875f), out var named));
+        bool candidate = PhysicsBackendWorlds.DefaultIsCandidate;
+        if (candidate)
+        {
+            // Jolt keeps its represented witness as the raw face and names the authored triangle separately.
+            Assert.Equal(8589934654, named.Key.Address); // Tile (2, 62).
+            Assert.Equal(0, named.Key.Part);
+            Assert.Equal(named.Key, binding.CanonicalKey);
+            return;
+        }
         // The one-cell capture retains fewer mesh chunks, so only the full capture has ordinal 7940.
         if (!shiftedRayAxis) Assert.Equal(7940, binding.Face);
         var selected = evidence.Face(binding.Face);
         Assert.Equal(8589934654, selected.Key.Address); // Tile (2, 62).
         Assert.Equal(0, selected.Key.Part);
-        Assert.Equal(MovementAvailability.Known, scene.Source.Describe(new(0.125f, -3.875f), out var named));
         Assert.Equal(named.Key, selected.Key);
         if (!shiftedRayAxis) Assert.False(scene.Source.AreAdjacent(evidence.Face(7810).Key, evidence.Face(7938).Key));
     }

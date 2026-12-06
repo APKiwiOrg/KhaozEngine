@@ -153,10 +153,11 @@ Static evidence publishes the authored-to-represented drift in the current frame
 installation audit. It compares the current and original represented translations in absolute space,
 so repeated shifts account for accumulated rounding and an exact shift keeps the installation bound.
 The drift travels with the staged placement and its generation. Static evidence widens each
-leaf's bounds outward by its authored drift and unions them through the static tree. Each capture
+finite leaf bound outward by its authored drift and unions the results through the static tree. Each capture
 traverses those bounds, including drift above 1 mm. Ordinary queries traverse the represented
 bounds. The triangle search and final boundary test use the individual leaf's bound. A selected
-static with a bound beyond the evidence field's finite range makes the capture unresolved. The published
+static with a bound beyond the evidence field's finite range makes the capture unresolved. The view checks
+these statics separately within its work limit so an excluded leaf cannot widen a spatial branch. The published
 coordinates still describe the actual collider, and the represented-to-collider error keeps its
 independent meaning.
 Jolt's static ray evidence carries the selected mesh feature with the static handle and leaf. Mixed descent

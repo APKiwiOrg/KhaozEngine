@@ -127,6 +127,11 @@ khaoz_status World::rebase(khaoz_vec3 new_origin, const RebaseReadback* readback
             return KHAOZ_ERROR_INVALID_ARGUMENT;
     }
 
+    if (!staged.leaf_placements.empty())
+        tick_rebases_.push_back(new_origin);
+    else
+        tick_origin_ = new_origin;
+
     try {
         physics_.GetBodyInterface().TranslateRigidBodies(ids.data(), int(ids.size()), delta);
         constraints_.for_each([&](const auto& entry) {

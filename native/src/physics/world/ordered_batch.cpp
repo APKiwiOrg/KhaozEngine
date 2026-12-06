@@ -20,7 +20,7 @@ constexpr uint32_t default_layer = 1;
 struct AddBox {
     UnassignedBody body;
     PreparedShape shape;
-    std::shared_ptr<InstallPlacement> installation;
+    std::shared_ptr<const InstallPlacement> installation;
     LogicalBodies::node_type logical_key;
 };
 
@@ -114,7 +114,7 @@ struct BatchPreflight {
         return decode_payload(view, command, payload);
     }
 
-    khaoz_status add_box(const khaoz_operation& command) {
+    khaoz_status add_box(const khaoz_operation& command, khaoz_vec3 origin) {
         khaoz_static_box payload{};
         if (!decode(command, payload))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
@@ -140,7 +140,8 @@ struct BatchPreflight {
         try {
             auto shape = prepare_box(payload.half_extents);
             auto body = stage_body(bodies, shape, install);
-            auto placement = std::make_shared<InstallPlacement>(certify_install_placement(shape, install, *body, {}));
+            auto placement =
+                std::make_shared<InstallPlacement>(certify_install_placement(shape, install, *body, origin));
             auto node = detached_keys.extract(detached_keys.emplace(payload.logical_id, token).first);
             staged.emplace_back(AddBox{std::move(body), std::move(shape), std::move(placement), std::move(node)});
         } catch (const BodyInstallRefusal& refusal) {
@@ -482,7 +483,7 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
         khaoz_status status;
         switch (command.tag) {
         case KHAOZ_OP_ADD_STATIC_BOX:
-            status = preflight.add_box(command);
+            status = preflight.add_box(command, origin_);
             break;
         case KHAOZ_OP_REMOVE_STATIC:
             status = preflight.remove_body(command, true);
@@ -526,7 +527,6 @@ khaoz_status World::apply(const khaoz_batch_view& batch, khaoz_operation_error& 
             khaoz_status status = KHAOZ_OK;
             if (auto* add = std::get_if<AddBox>(&entry)) {
                 error = {add->logical_key.key(), 0, index, 0};
-                add->installation->origin = origin_;
                 status = execute_add(preflight.bodies, bodies_, logical_ids_, *add, outputs[index], body_order_,
                                      next_body_order_++);
             } else if (const auto* remove = std::get_if<RemoveBody>(&entry)) {

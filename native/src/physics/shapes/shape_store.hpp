@@ -1,11 +1,13 @@
 #pragma once
 
 #include "khaoz/khaoz_dynamics.h"
+#include "physics/shapes/absolute_coordinate.hpp"
 #include "physics/shapes/box_face_bounds.hpp"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Collision/Shape/Shape.h>
 
+#include <array>
 #include <cstring>
 #include <exception>
 #include <map>
@@ -87,6 +89,7 @@ struct InstallPlacement {
     khaoz_vec3 origin;
     khaoz_vec3 center;
     std::vector<float> errors;
+    std::array<AbsoluteCoordinate, 3> authored_absolute_position;
 };
 
 struct PlacedGeometry {
@@ -99,6 +102,7 @@ struct PlacedGeometry {
     uint32_t layer_mask;
     JPH::Vec3 shape_center_of_mass;
     std::shared_ptr<const InstallPlacement> installation{};
+    khaoz_vec3 tick_solver_center{};
 };
 
 using BodyInstall = khaoz_body_install;

@@ -9,26 +9,14 @@
 namespace khaoz::physics {
 namespace {
 
-struct ExactSum {
-    double head;
-    double tail;
-};
-
-ExactSum sum(float a, float b) {
-    // A binary64 sum can lose the smaller binary32 addend when their exponents are far apart.
-    const double head = double(a) + b;
-    const double offset = head - a;
-    return {head, (double(a) - (head - offset)) + (double(b) - offset)};
-}
-
 double squared_frame_shift(JPH::Vec3Arg point, khaoz_vec3 origin, JPH::Vec3Arg initial_point,
                            khaoz_vec3 initial_origin) {
     const auto frame = to_vec(origin), initial_frame = to_vec(initial_origin);
     const auto shift = [&](uint32_t axis) {
         if (frame[axis] == initial_frame[axis])
             return std::abs(double(point[axis]) - initial_point[axis]);
-        const auto current = sum(point[axis], frame[axis]);
-        const auto initial = sum(initial_point[axis], initial_frame[axis]);
+        const auto current = AbsoluteCoordinate::sum(point[axis], frame[axis]);
+        const auto initial = AbsoluteCoordinate::sum(initial_point[axis], initial_frame[axis]);
         return std::abs(current.head - initial.head) + std::abs(current.tail - initial.tail);
     };
     const double x = shift(0), y = shift(1), z = shift(2);

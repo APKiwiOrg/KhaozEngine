@@ -30,12 +30,10 @@ internal sealed class JoltWorldGate
         var native = NativeWorldHandle.Create(descriptor);
         try
         {
-            const uint kind = (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE;
-            khaoz_counts counts = default;
-            int status = native.Read(0, (khaoz_record_kind)kind, null, 0, &counts);
-            if (evidenceReadInterceptor is not null)
-                status = evidenceReadInterceptor(false, kind, null, status, ref counts);
-            if (status == 0 && counts.written == 0 && counts.required == 0)
+            khaoz_rebase_evidence preview = new() { origin = new() { x = 1 } };
+            if (Supports(khaoz_leaf_record_kind.KHAOZ_RECORD_LEAF_EVIDENCE, null) &&
+                Supports(khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE, null) &&
+                Supports(khaoz_leaf_record_kind.KHAOZ_RECORD_REBASE_LEAF_EVIDENCE, &preview))
                 return native;
 
             var probe = NativeLibraryGate.Probe();
@@ -46,6 +44,15 @@ internal sealed class JoltWorldGate
         {
             native.Dispose();
             throw;
+        }
+
+        bool Supports(khaoz_leaf_record_kind kind, void* request)
+        {
+            khaoz_counts counts = default;
+            int status = native.Read(0, (khaoz_record_kind)kind, request, 0, &counts);
+            if (evidenceReadInterceptor is not null)
+                status = evidenceReadInterceptor(false, (uint)kind, null, status, ref counts);
+            return status == 0 && counts.written == 0 && counts.required == 0;
         }
     }
 

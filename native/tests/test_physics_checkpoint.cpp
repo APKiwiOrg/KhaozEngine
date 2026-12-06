@@ -202,6 +202,18 @@ TEST_SUITE("physics_checkpoint") {
         CHECK(counts.written == 0);
     }
 
+    TEST_CASE("OrderedBoxInstallInARebasedFrameEnclosesItsAbsoluteDisplacement") {
+        const CheckpointWorld world;
+        constexpr float install_x = 16, far_x = 0x1p30f;
+        REQUIRE(khaoz_physics_rebase(world.token, {install_x, 0, 0}) == KHAOZ_OK);
+        world.add_box(11);
+        REQUIRE(khaoz_physics_rebase(world.token, {far_x, 0, 0}) == KHAOZ_OK);
+        khaoz_leaf_evidence row{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_read(world.token, 3, KHAOZ_RECORD_LIVE_LEAF_EVIDENCE, &row, 1, &counts) == KHAOZ_OK);
+        CHECK(row.authored_drift >= std::abs(double(row.bounds.pose.position.x) + far_x - install_x));
+    }
+
     TEST_CASE("RebasedTiltedCylinderRestoresItsInstallationEvidence") {
         const CheckpointWorld source;
         REQUIRE(khaoz_physics_rebase(source.token, {16, 0, 0}) == KHAOZ_OK);
@@ -250,12 +262,36 @@ TEST_SUITE("physics_checkpoint") {
         REQUIRE(original.max_vertex_error > 0);
         auto inconsistent = bytes;
         const auto [payload, digest] = checkpoint_sections(inconsistent);
-        khaoz::physics::CheckpointWriter saved;
-        saved(uint32_t{1}, original.max_vertex_error);
-        const auto bound = std::ranges::search(payload, saved.bytes());
-        REQUIRE_FALSE(bound.empty());
-        REQUIRE(std::ranges::search(bound.end(), payload.end(), saved.bytes().begin(), saved.bytes().end()).empty());
-        std::fill(bound.begin() + sizeof(uint32_t), bound.end(), uint8_t{0});
+        using khaoz::physics::CheckpointWriter;
+        CheckpointWriter before, after;
+        bool last = false;
+        SUBCASE("installation audit") {
+            before(uint32_t{1}, original.max_vertex_error);
+            after(uint32_t{1}, 0.0f);
+        }
+        SUBCASE("installation frame") {
+            before(body.pose, khaoz_vec3{16, 0, 0});
+            after(body.pose, khaoz_vec3{15, 0, 0});
+        }
+        SUBCASE("current frame") {
+            before(installed.generation + 1, khaoz_vec3{65552, 0, 0});
+            after(installed.generation + 1, khaoz_vec3{65551, 0, 0});
+        }
+        SUBCASE("final solver rotation") {
+            before(actual.pose.orientation);
+            after(khaoz_quat{0, 0, 0, 1});
+            last = true;
+        }
+        auto field = std::ranges::search(payload, before.bytes());
+        REQUIRE_FALSE(field.empty());
+        for (;;) {
+            auto next = std::ranges::search(field.end(), payload.end(), before.bytes().begin(), before.bytes().end());
+            if (next.empty())
+                break;
+            REQUIRE(last);
+            field = next;
+        }
+        std::ranges::copy(after.bytes(), field.begin());
         khaoz::physics::CheckpointWriter sealed;
         sealed(khaoz::physics::checkpoint_checksum(payload));
         std::ranges::copy(sealed.bytes(), digest.begin());
@@ -305,7 +341,8 @@ TEST_SUITE("physics_checkpoint") {
         khaoz::physics::CheckpointWriter original, displaced;
         original(install_origin, initial.pose.position);
         const auto moved = retained.bounds.pose.position;
-        displaced(install_origin, khaoz_vec3{moved.x + 65536, moved.y, moved.z});
+        SUBCASE("installation centre") { displaced(install_origin, khaoz_vec3{moved.x + 65536, moved.y, moved.z}); }
+        SUBCASE("installation frame") { displaced(khaoz_vec3{15, 0, 0}, initial.pose.position); }
         const auto placement = std::ranges::search(payload, original.bytes());
         REQUIRE_FALSE(placement.empty());
         REQUIRE(std::ranges::search(placement.end(), payload.end(), original.bytes().begin(), original.bytes().end())

@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
@@ -27,8 +26,8 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
     // version and a terrain Drop payload binds a digest of that block, so the test rebinds both to 24.2.0 before
     // hashing and the pins stay the base commit's raw file hashes across version bumps. A failing row means the bake
     // or one of these fixtures changed. Do not re-pin it to the new output. Restore the fixture, or treat the row as a
-    // bake change. The 30 rows without terrain Drops are one file on Arm64 and x64. A terrain Drop row holds its Arm64
-    // file here and its x64 file in X64TerrainDrops.
+    // bake change. The 30 rows without terrain Drops are one file on every platform. A terrain Drop row holds its macOS
+    // file here and its Linux file in LinuxTerrainDrops.
     const string BaseEngineVersion = "24.2.0";
     public static TheoryData<string, WaterTraversalMode, string, string> Baselines => new()
     {
@@ -80,9 +79,9 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
     };
 
     // A bake payload carries the baking machine's float decisions, and a terrain Drop payload adds canonical physical
-    // evidence, so the 15 terrain Drop files differ between Arm64 and x64 while the other 30 do not. These are the x64
-    // files, baked at the same commit e937df491 as the Arm64 rows above.
-    static readonly Dictionary<(string World, WaterTraversalMode Mode), string> X64TerrainDrops = new()
+    // evidence, so the 15 terrain Drop files differ between macOS and Linux while the other 30 do not. Linux bakes the
+    // same files on Arm64 and x64. These are the Linux files, baked at the same commit e937df491 as the macOS rows above.
+    static readonly Dictionary<(string World, WaterTraversalMode Mode), string> LinuxTerrainDrops = new()
     {
         [("census-bank", WaterTraversalMode.SurfaceSwimmer)] = "d8eb923011e42b58bdb2a9ef48a947147a968cc3a308e448808b943137fda2fb",
         [("census-bank", WaterTraversalMode.WadeOnly)] = "d3c98c1c9dcff17fbeb457e2e44f545a53d08a7c279af2a83270e4df9b1bb485",
@@ -101,13 +100,8 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
         [("terrain-pool", WaterTraversalMode.DryOnly)] = "df4e84735bd3d01ee94146f605bb7752c1214f163c68e59a30f6259ceb9f512e",
     };
 
-    static string TerrainDropPin(string world, WaterTraversalMode mode, string arm64) =>
-        RuntimeInformation.ProcessArchitecture switch
-        {
-            Architecture.Arm64 => arm64,
-            Architecture.X64 => X64TerrainDrops[(world, mode)],
-            var other => throw new InvalidOperationException($"No terrain Drop bake is pinned for {other}."),
-        };
+    static string TerrainDropPin(string world, WaterTraversalMode mode, string macOS) =>
+        OperatingSystem.IsMacOS() ? macOS : LinuxTerrainDrops[(world, mode)];
 
     public static IEnumerable<object[]> BakeCases()
     {

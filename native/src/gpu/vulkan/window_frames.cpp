@@ -57,10 +57,16 @@ void device::configure_window_frames(bool vsync) {
 void device::start_window_frames() {
     if (window_frames_.generation == nullptr)
         return;
-    window_frames_.framebuffer_token =
-        gpu::registry().add(token_, KHAOZ_GPU_KIND_FRAMEBUFFER, std::make_shared<framebuffer>());
-    const owner_call opening{window_frames_.owner_call_active};
-    acquire_window_frame();
+    try {
+        window_frames_.framebuffer_token =
+            gpu::registry().add(token_, KHAOZ_GPU_KIND_FRAMEBUFFER, std::make_shared<framebuffer>());
+        const owner_call opening{window_frames_.owner_call_active};
+        acquire_window_frame();
+    } catch (...) {
+        gpu::registry().rollback_presentation({.device = token_, .framebuffer = window_frames_.framebuffer_token});
+        release();
+        throw;
+    }
 }
 
 khaoz_gpu_presentation_snapshot device::presentation_snapshot() const {

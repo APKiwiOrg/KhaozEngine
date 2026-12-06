@@ -15,6 +15,8 @@ struct frame_commands {
 };
 
 struct frame_driver {
+    static constexpr uint32_t image_count = 2;
+
     window_driver admission;
     std::vector<uint32_t> acquired;
     std::vector<uint32_t> presented;
@@ -45,7 +47,9 @@ struct frame_driver {
     VkQueue presented_queue{};
     VkSemaphore acquire_signal{};
     VkSemaphore present_signal{};
-    std::array<VkSemaphore, 2> pending_present_waits{};
+    std::array<VkSemaphore, image_count> pending_present_waits{};
+    std::unordered_map<VkSemaphore, uint64_t> pending_acquire_waits;
+    uint64_t submitted{};
     uint64_t completed{};
     uint64_t final_writer{};
     uint64_t present_wait{};
@@ -53,14 +57,18 @@ struct frame_driver {
     unsigned destroyed_chains{};
     uintptr_t semaphore_token{400};
     uintptr_t pool_token{500};
+    bool complete_on_submit{true};
     bool acquire_timeout{};
     bool poll_before_ready{};
     bool fail_writer{};
     void (*on_acquire)(){};
     void (*on_present)(){};
+    void (*on_timeline_wait)(uint64_t){};
     static inline thread_local frame_driver* active{};
 
     frame_driver() {
+        // Teardown can run while the startup fixture refuses host allocations.
+        destroyed_views.reserve(image_count);
         active = this;
         admission.pixels = {320, 240, true, 0};
         admission.presentation_proc = device_proc;
@@ -95,10 +103,10 @@ struct frame_driver {
     }
 
     static VKAPI_ATTR VkResult VKAPI_CALL images(VkDevice, VkSwapchainKHR, uint32_t* count, VkImage* out) {
-        *count = 2;
+        *count = image_count;
         if (out != nullptr) {
-            out[0] = image(0);
-            out[1] = image(1);
+            for (uint32_t index = 0; index < image_count; ++index)
+                out[index] = image(index);
         }
         return VK_SUCCESS;
     }
@@ -184,9 +192,11 @@ struct frame_driver {
             return timeout == 0 ? VK_NOT_READY : VK_TIMEOUT;
         if (self.poll_before_ready && timeout == 0)
             return VK_NOT_READY;
-        if (self.final_writer != 0 || self.acquire_signal != VK_NULL_HANDLE)
+        const auto pending = self.pending_acquire_waits.find(signal);
+        if (self.final_writer != 0 || self.acquire_signal != VK_NULL_HANDLE ||
+            (pending != self.pending_acquire_waits.end() && pending->second > self.completed))
             return VK_ERROR_INITIALIZATION_FAILED;
-        *index = static_cast<uint32_t>(self.acquired.size() % 2);
+        *index = static_cast<uint32_t>(self.acquired.size() % image_count);
         self.acquired.push_back(*index);
         self.acquire_signal = signal;
         return VK_SUCCESS;
@@ -195,6 +205,16 @@ struct frame_driver {
     static VKAPI_ATTR VkResult VKAPI_CALL completion(VkDevice, VkSemaphore, uint64_t* value) {
         *value = active->completed;
         return VK_SUCCESS;
+    }
+
+    static VKAPI_ATTR VkResult VKAPI_CALL wait_for_completion(VkDevice, const VkSemaphoreWaitInfo* wait, uint64_t) {
+        auto& self = *active;
+        if (wait->semaphoreCount != 1 || wait->pSemaphores[0] != timeline() || wait->pValues[0] > self.submitted)
+            return VK_ERROR_INITIALIZATION_FAILED;
+        const auto required = wait->pValues[0];
+        if (self.completed < required && self.on_timeline_wait != nullptr)
+            self.on_timeline_wait(required);
+        return self.completed >= required ? VK_SUCCESS : VK_TIMEOUT;
     }
 
     static VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSubmitInfo2* info_data,
@@ -245,12 +265,16 @@ struct frame_driver {
                 return VK_ERROR_INITIALIZATION_FAILED;
             if (self.final_writer == 0 ? !self.consume(waited) : waited != VK_NULL_HANDLE)
                 return VK_ERROR_INITIALIZATION_FAILED;
+            if (waited != VK_NULL_HANDLE)
+                self.pending_acquire_waits.insert_or_assign(waited, signal_value);
             self.final_writer = signal_value;
             self.written.push_back(render.view);
         } else if (waited != VK_NULL_HANDLE) {
             return VK_ERROR_INITIALIZATION_FAILED;
         }
-        self.completed = signal_value;
+        self.submitted = signal_value;
+        if (self.complete_on_submit)
+            self.completed = self.submitted;
         return VK_SUCCESS;
     }
 
@@ -283,6 +307,7 @@ struct frame_driver {
         static const std::pair<std::string_view, PFN_vkVoidFunction> commands[]{
             {"vkAcquireNextImageKHR", window_driver::command(acquire)},
             {"vkGetSemaphoreCounterValue", window_driver::command(completion)},
+            {"vkWaitSemaphores", window_driver::command(wait_for_completion)},
             {"vkQueueSubmit2", window_driver::command(submit)},
             {"vkQueuePresentKHR", window_driver::command(present)},
             {"vkCreateSwapchainKHR", window_driver::command(create_swapchain)},

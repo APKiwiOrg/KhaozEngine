@@ -46,10 +46,14 @@ if(BUILD_TESTING)
     add_executable(khaoz_gpu_cold_owner_tests ../../tests/doctest_main.cpp ../../tests/test_gpu_cold_owner.cpp)
     target_include_directories(khaoz_gpu_cold_owner_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_gpu_cold_owner_tests PRIVATE
-        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
+        khaoz_native_objects khaoz_native_gpu_deps khaoz_native_doctest khaoz_native_warnings)
     khaoz_add_doctest(gpu.Abi.ColdLegacyCallsPreserveAdmissionBeforeRegistryAllocation 1
         TARGET khaoz_gpu_cold_owner_tests --case-sensitive=true
         --test-case=ColdLegacyCallsPreserveAdmissionBeforeRegistryAllocation)
+    khaoz_add_doctest(gpu.Abi.WindowStartupRevokesBothTokensUnderHostAllocationFailure 1
+        TARGET khaoz_gpu_cold_owner_tests --case-sensitive=true
+        --test-case=WindowStartupRevokesBothTokensUnderHostAllocationFailure)
+    set_tests_properties(gpu.Abi.WindowStartupRevokesBothTokensUnderHostAllocationFailure PROPERTIES TIMEOUT 15)
 
     target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_descriptor_retention.cpp
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp
@@ -72,7 +76,8 @@ if(BUILD_TESTING)
             --case-sensitive=true --test-suite=GpuVulkanWindowLifetime "--test-case=${case}")
     endforeach()
     foreach(case WindowFramePreservesAnUnusedAcquire WindowFrameOffscreenWorkDoesNotConsumeTheAcquire
-        WindowFramePresentsAfterTheLastImageWriterOnEitherQueue WindowFrameRejectsARecordedImageAfterItWasPresented
+        WindowFramePresentsAfterTheLastImageWriterOnEitherQueue WindowFrameWaitsBeforeReusingAnAcquireSemaphore
+        WindowFrameRejectsARecordedImageAfterItWasPresented
         WindowFrameCannotBindUntilItHasAnAcquiredImage WindowFrameSnapshotUsesSurfaceExtentAndKeepsItsBorrowedToken
         WindowPresentationSnapshotRejectsAnInvalidHeader WindowFrameRejectedWriterLeavesAcquireAvailableForRetry WindowFrameHostReentryCanReadStateWhileQueueAdmissionIsReserved)
         khaoz_add_doctest("gpu.Abi.${case}" 1

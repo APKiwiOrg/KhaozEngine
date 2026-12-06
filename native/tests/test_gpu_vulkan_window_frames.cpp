@@ -142,6 +142,30 @@ TEST_SUITE("GpuVulkanWindowFrames") {
         CHECK(driver.written.back() == frame_driver::view(0));
     }
 
+    TEST_CASE("WindowFrameWaitsBeforeReusingAnAcquireSemaphore") {
+        frame_driver driver;
+        driver.complete_on_submit = false;
+        const opened_window window(driver);
+        static constexpr uint64_t frames_to_wrap = frame_driver::image_count + 1;
+        driver.on_timeline_wait = [](uint64_t through) {
+            auto& state = *frame_driver::active;
+            CHECK(through == 1);
+            CHECK(state.completed == 0);
+            CHECK(state.submitted == frames_to_wrap);
+            state.completed = through;
+        };
+
+        for (uint64_t frame = 0; frame < frames_to_wrap; ++frame) {
+            window.submit(window.record_clear(window.snapshot().framebuffer));
+            window.present();
+        }
+        const auto wrapped = window.snapshot();
+        CHECK(wrapped.acquisitions == frames_to_wrap + 1);
+        CHECK(wrapped.presents == frames_to_wrap);
+        CHECK((wrapped.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0);
+        CHECK(driver.completed == 1);
+    }
+
     TEST_CASE("WindowFrameRejectsARecordedImageAfterItWasPresented") {
         frame_driver driver;
         const opened_window window(driver);

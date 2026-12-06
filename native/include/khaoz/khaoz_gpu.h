@@ -984,6 +984,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v3(khaoz_gpu_handle device, khaoz_gpu_device_info_v3* info,
                                                                khaoz_gpu_refusal* refusal);
 /* Present the window frame if written, then collect completed work and recycle frame storage. */
+/* The Vulkan window owner thread runs the window frame boundary. */
+/* Host reentry may read presentation and diagnostics. */
+/* Nested boundary and destroy calls refuse with KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY. */
+/* During raw present, queue admission gives the same refusal and bounded waits succeed with completed set to zero. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary(khaoz_gpu_handle device, khaoz_gpu_refusal* refusal);
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle device, uint64_t timeout_ns,
                                                         uint32_t* completed, khaoz_gpu_refusal* refusal);

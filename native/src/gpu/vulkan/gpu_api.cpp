@@ -39,14 +39,7 @@ khaoz_gpu_handle open_vulkan_device(const khaoz_gpu_device_desc& request, device
     }();
     if (!windowed)
         return token;
-    try {
-        device->start_window_frames();
-    } catch (...) {
-        auto children = registry().detach_device(token);
-        children.clear();
-        device->release();
-        throw;
-    }
+    device->start_window_frames();
     device->deliver_validation();
     return token;
 }

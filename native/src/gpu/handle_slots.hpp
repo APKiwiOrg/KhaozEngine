@@ -106,6 +106,8 @@ class handle_slots {
     }
 
   private:
+    friend class registry_test_access;
+
     static constexpr uint64_t prefix = 0x4700000000000000ULL;
     static constexpr uint64_t prefix_mask = 0xff00000000000000ULL;
     static constexpr uint32_t index_bits = 24;

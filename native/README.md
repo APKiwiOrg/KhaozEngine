@@ -224,6 +224,8 @@ extent or clamps the requested pixels to the surface bounds, and prefers linear 
 sRGB nonlinear color space. It requests color attachment and transfer destination usage. Capture
 support is reported from the surface's transfer source usage. The frame route keeps capture disabled.
 A generation owns its swapchain, image views and synchronization, and borrows the swapchain images.
+If initial acquisition fails, startup revokes its reserved framebuffer and device tokens without allocating,
+then releases the generation, surface and host lease outside the registry lock.
 `khaoz_gpu_device_read_presentation` reports the borrowed device-owned framebuffer, extent, color
 format, configured VSync, drawable and capture flags, generation and publication sequence, and
 acquire, writer and present counts. Headless and admission-only devices have no presentation framebuffer.

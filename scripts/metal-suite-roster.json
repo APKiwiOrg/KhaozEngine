@@ -503,13 +503,6 @@
   },
   "parity_families": [
     {
-      "family": "legacy-shader-producers",
-      "owner": "M0 L12",
-      "reason": ["GraphicsShaderNotImplemented"],
-      "operation": ["CreateShadersFromSpirv"],
-      "caller_chain": ["KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShaders"]
-    },
-    {
       "family": "foliage",
       "owner": "T6 S7",
       "reason": [

@@ -13,9 +13,6 @@ def parity_family(refusal, rules, shared_helpers=()):
             continue
         if "caller_prefix" in rule and not producer.startswith(tuple(rule["caller_prefix"])):
             continue
-        if "caller_chain" in rule and not any(frame and frame.startswith(tuple(rule["caller_chain"]))
-                                              for frame in callers):
-            continue
         return rule["family"], rule["owner"]
     return "unattributed", "unattributed"
 

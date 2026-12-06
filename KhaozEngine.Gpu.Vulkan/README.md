@@ -99,6 +99,31 @@ reasoning is what makes the code readable. Nothing selects it any more.
 > Two of the five rollout gates are still open and still carry an instrument: gate 3's `sync` validation job and
 > gate 5's human windowed pass, which no CI leg can stand in for. The flip did not close them.
 
+## Windowed candidate
+
+The C++ candidate's application comparison uses the existing Silk.NET GLFW host on X11, Wayland and Win32.
+The [hosted profile table](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) records the driver
+pairs that require matched `AppWindow` receipts. The managed provider is the default. While application
+qualification is pending, the comparison executable can opt in explicitly and ordinary candidate windowed
+creation reports a typed refusal.
+
+The host creates, pumps and destroys the OS window on the owner thread. Vulkan borrows the HWND and its
+actual HINSTANCE, the Xlib display and XID, or the Wayland display and surface. The owner keeps the pair
+live through partial initialization, swapchain recreation, matching presentation completion and final
+GPU close. The lease supplies instance extensions and creates the surface with the instance's
+`vkGetInstanceProcAddr` and allocator. GPU owns the returned surface, using the paired destroy operation
+where the host supplies one. A callback or UI operation runs on the owner thread outside device, queue and
+registry gates. Drawable availability is distinct from pixel dimensions. Restore, expose and pixel size
+changes publish a new sequence, including same-size restore. A hidden Wayland window stays unavailable
+until shown so construction can return before the first configure.
+
+The native platform-handle tag is reserved for M4. M4 owns SDL lease acquisition through the platform
+registry, refusal to destroy a leased window, and gating `SDL_Quit` on the last lease. An inconclusive
+GPU close keeps the device, pending presentation ownership and host lease for retry. M4 owns the
+provider-neutral `AppWindow` path that defers window destruction and retries close on the owner thread.
+T8 owns Cocoa main-thread content-view and Metal layer handling and keeps SDL's view and backing layer
+intact. T9 owns packaged native proof and the Windows player run.
+
 ## The spec
 
 Everything this package will become is specified in

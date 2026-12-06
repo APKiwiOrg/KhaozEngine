@@ -1194,6 +1194,18 @@ typedef struct khaoz_gpu_presentation_snapshot {
     uint32_t reserved;
 } khaoz_gpu_presentation_snapshot;
 
+typedef struct khaoz_gpu_presentation_snapshot_v2 {
+    khaoz_gpu_presentation_snapshot legacy;
+    uint64_t present_attempts;
+    int32_t present_result;
+    uint32_t graphics_queue_family;
+    uint32_t present_queue_family;
+    uint32_t driver_id;
+    uint32_t api_version;
+    uint32_t present_mode;
+    uint8_t driver_uuid[16];
+} khaoz_gpu_presentation_snapshot_v2;
+
 typedef struct khaoz_gpu_timestamp_pool_desc {
     uint32_t size;
     uint32_t version;
@@ -1331,7 +1343,7 @@ typedef struct khaoz_gpu_pipeline_witness_desc {
 /* Validate both headers. Diagnostic requests are frozen before opening the selected backend. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_device_diagnostic_desc* request,
                                                              khaoz_gpu_handle* device, khaoz_gpu_refusal* refusal);
-/* Initialize size and version before calling. Failure leaves the record untouched. */
+/* The v2 legacy header takes the enclosing size. Absent queues and present mode are UINT32_MAX. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_presentation(khaoz_gpu_handle device,
                                                                      khaoz_gpu_presentation_snapshot* snapshot,
                                                                      khaoz_gpu_refusal* refusal);

@@ -60,6 +60,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     Adopt(made, imageIndex: 0);
                     RetireGeneration();
                     _generation = made;
+                    ++SwapchainGeneration;
                     ForgetHeldImage();
 
                     if (_mode == VulkanAcquireMode.Semaphore) _ring.Rebuild(made.ImageCount);

@@ -301,6 +301,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     compileCache: settings is null ? null : new SpirvCompileCache(settings.CompileCache, SpirvCompileCache.DefaultCapacity));
 
                 pipelineDiagnostics.BindOwner(created.RequireCompilerOwner);
+                if (window is not null && VulkanValidationPump.TestPumps is not null)
+                    created.WindowDriver = VulkanWindowDriver.Read(vk, handles[chosen]);
                 created.DiagnosticAdapterIdentity = read.PipelineCacheIdentity;
                 created.DiagnosticValidationRequest = instance.Validation;
                 created._diagnosticConfiguration = effective;

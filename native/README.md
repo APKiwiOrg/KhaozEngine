@@ -159,7 +159,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (20), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (22), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -234,6 +234,12 @@ copyable. An orphan is uncopyable. Headless and admission-only devices have no p
 framebuffer. `khaoz_gpu_device_configure_presentation` publishes extent, VSync and capture intent
 independently for the owner thread to apply at the next frame boundary.
 
+Set the snapshot size and version before reading. The v2 record starts with the original snapshot
+and uses the enclosing size. It adds the actual queue families, driver UUID, driver ID, Vulkan API
+version, active present mode, and the count and last result of real present calls. The older
+recovery result can change separately when the device acquires or recreates. An absent queue
+family or present mode reports `UINT32_MAX`. A refusal preserves the caller's output.
+
 `khaoz_gpu_commands_copy_swapchain_color` copies the acquired image bound by that recording.
 The list and destination belong to the same device. The destination matches the image's extent
 and color format and has one mip and one sample. The copy ends rendering and applies any pending
@@ -283,7 +289,7 @@ hook or the instance's destroy command. The lease rolls back a published hold or
 failure. Providers clean up unpublished work. Only success transfers the resource into its GPU owner.
 
 The [dispatch-only Vulkan window-system probe](../.github/workflows/vulkan-window-system-probe.yml) checks
-Xlib/Xvfb and Wayland/headless Weston on hosted Linux x64 and ARM64, and pinned lavapipe and
+Xlib/Xvfb and native Wayland through Weston nested under Xvfb on hosted Linux x64 and arm64. It checks pinned lavapipe and
 SwiftShader profiles on hosted Windows. Select `vulkan-window-system-probe` in the `legs` input to `cross-platform-gpu.yml`.
 Probe dispatches use an independent concurrency group. Linux installs from a fixed Ubuntu snapshot and
 checks the loader, lavapipe, validation layer and manifest digests for its architecture.
@@ -300,15 +306,14 @@ and proves that refusing the old staging extent after resize leaves its pixels i
 row pitch and channel bytes separately from present progress and matching completion at close.
 The probe keeps its window
 and validation sink alive for one owner-thread close retry. If retry fails, the process exits before
-unwinding its SDL host. Headless Weston does a round
-trip resize because xdg-shell leaves unminimize to the compositor. The deterministic fixtures cover
+unwinding its SDL host. Weston does a round-trip resize because xdg-shell leaves unminimize to the compositor. The deterministic fixtures cover
 zero extent and same-size restore. The hosted Windows job temporarily registers one verified ICD
 manifest at a time and the pinned Khronos validation manifest in the 64-bit registry because
 the elevated loader ignores path overrides. The loader witness uses a headless instance and
 device, so it can prove the manifest, loaded driver DLL and active validation layer even when WSI
-discovery refuses. A profile qualifies when that witness and both window probes pass under the
-same registration. The job fails unless every pinned driver qualifies, so one driver's pass never
-hides another driver's failure.
+discovery refuses. The same session then runs the [matched AppWindow comparison](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification).
+Profile qualification requires both native probes and the application comparison. The Windows
+profiles also require the loader witness under the same registration. Every pinned profile must qualify.
 
 On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
 system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or

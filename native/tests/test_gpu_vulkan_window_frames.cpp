@@ -73,6 +73,7 @@ TEST_SUITE("GpuVulkanWindowFrames") {
         SUBCASE("out-of-date present") { driver.next_present_result = VK_ERROR_OUT_OF_DATE_KHR; }
         const opened_window window(driver);
         const auto initial = window.snapshot();
+        const auto expected_present = driver.next_present_result;
         const auto old = driver.acquired_chain;
         const auto writer = window.record_clear(initial.framebuffer);
         window.submit(writer);
@@ -82,6 +83,13 @@ TEST_SUITE("GpuVulkanWindowFrames") {
         driver.hold_next_present = true;
         window.present();
         const auto replacement = window.snapshot();
+        khaoz_gpu_presentation_snapshot_v2 observation{};
+        observation.legacy.size = sizeof(observation);
+        observation.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        REQUIRE(khaoz_gpu_device_read_presentation(window.token, &observation.legacy, nullptr) == KHAOZ_OK);
+        CHECK(observation.present_attempts == 1);
+        CHECK(observation.present_result == expected_present);
+        CHECK(observation.legacy.generation == replacement.generation);
         CHECK(replacement.generation > initial.generation);
         CHECK(driver.completed == driver.submitted);
         CHECK(driver.live_chains.contains(old));

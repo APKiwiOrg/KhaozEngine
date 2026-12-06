@@ -447,7 +447,7 @@ namespace KhaozEngine.Windowing
         {
             if (_shown) return;
             if (UsesNativeWindow) ShowNativeWindow();
-            else SilkWindow.IsVisible = true;
+            else ShowSilkWindow();
             _shown = true;
         }
 

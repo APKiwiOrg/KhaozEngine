@@ -241,6 +241,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         }
 
         /// <inheritdoc/>
+        internal int? LastQueuePresent { get; private set; }
+
         public VulkanPresentOutcome Present(ulong swapchain, uint imageIndex, ulong waitSemaphore)
         {
             var chain = new SwapchainKHR(swapchain);
@@ -255,7 +257,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 pSwapchains: &chain,
                 pImageIndices: &index);
 
-            return Interpret(_swapchain.QueuePresent(_queue, in info), "vkQueuePresentKHR");
+            Result result = _swapchain.QueuePresent(_queue, in info);
+            LastQueuePresent = (int)result;
+            return Interpret(result, "vkQueuePresentKHR");
         }
 
         /// <summary>Destroy the stall mode's fence, if one was ever made. Every other object this type creates

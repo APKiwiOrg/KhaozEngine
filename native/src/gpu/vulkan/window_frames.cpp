@@ -1,6 +1,8 @@
 #include "dispatch.hpp"
 #include "swapchain_generation.hpp"
 
+#include <algorithm>
+#include <cstring>
 #include <utility>
 
 namespace khaoz::vulkan {
@@ -106,6 +108,29 @@ khaoz_gpu_presentation_snapshot device::presentation_snapshot() const {
             flags,
             frames.driver_result,
             0};
+}
+
+khaoz_gpu_presentation_snapshot_v2 device::presentation_observation() const {
+    auto observation = khaoz_gpu_presentation_snapshot_v2{
+        .legacy = presentation_snapshot(),
+        .present_attempts = window_frames_.present_attempts,
+        .present_result = window_frames_.present_result,
+        .graphics_queue_family = UINT32_MAX,
+        .present_queue_family = UINT32_MAX,
+        .driver_id = abi_u32(physical.driver_id),
+        .api_version = physical.properties.apiVersion,
+        .present_mode = UINT32_MAX,
+        .driver_uuid = {},
+    };
+    observation.legacy.size = sizeof(observation);
+    if (physical.presentation) {
+        observation.graphics_queue_family = physical.presentation->graphics_family;
+        observation.present_queue_family = physical.presentation->present_family;
+    }
+    if (window_frames_.generation)
+        observation.present_mode = abi_u32(window_frames_.generation->present_mode);
+    std::ranges::copy(physical.driver_uuid, observation.driver_uuid);
+    return observation;
 }
 
 std::shared_ptr<const framebuffer> device::resolve_framebuffer(khaoz_gpu_handle id) const {
@@ -297,6 +322,8 @@ VkResult device::present_acquired_frame() {
     queue.lock();
     state.lock();
     frames.queue_present_active = false;
+    ++frames.present_attempts;
+    frames.present_result = result;
     // Out-of-date and surface-lost still enqueue the present wait and its completion fence.
     if (result != VK_ERROR_OUT_OF_HOST_MEMORY && result != VK_ERROR_OUT_OF_DEVICE_MEMORY) {
         image.present_pending = result != VK_ERROR_DEVICE_LOST;
@@ -364,15 +391,35 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_read_presentation(khaoz_gpu_handle owne
     using namespace khaoz::gpu;
     return khaoz::vulkan::with_owner(owner, refusal, [&] {
         const auto backend = registry().get<backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE);
-        static_cast<void>(descriptor(snapshot));
+        uint32_t size{};
+        if (snapshot != nullptr)
+            std::memcpy(&size, snapshot, sizeof(size));
+        const bool extended = size == sizeof(khaoz_gpu_presentation_snapshot_v2);
+        if (!extended)
+            static_cast<void>(descriptor(snapshot));
+        else if (snapshot->version != KHAOZ_GPU_DESCRIPTOR_VERSION)
+            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_DESCRIPTOR, "Invalid GPU descriptor version");
         if (backend->backend() != backend_kind::vulkan) {
             backend->require_call(owner);
-            *snapshot = khaoz::vulkan::empty_snapshot();
+            if (extended) {
+                khaoz_gpu_presentation_snapshot_v2 absent{};
+                absent.legacy = khaoz::vulkan::empty_snapshot();
+                absent.legacy.size = sizeof(absent);
+                absent.graphics_queue_family = absent.present_queue_family = absent.present_mode = UINT32_MAX;
+                std::memcpy(static_cast<void*>(snapshot), &absent, sizeof(absent));
+            } else {
+                *snapshot = khaoz::vulkan::empty_snapshot();
+            }
             return;
         }
         const auto device = khaoz::vulkan::vulkan_device(backend);
         std::lock_guard state(device->mutex);
         device->require_live();
-        *snapshot = device->presentation_snapshot();
+        if (extended) {
+            const auto observation = device->presentation_observation();
+            std::memcpy(static_cast<void*>(snapshot), &observation, sizeof(observation));
+        } else {
+            *snapshot = device->presentation_snapshot();
+        }
     });
 }

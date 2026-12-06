@@ -30,6 +30,11 @@ _Static_assert(_Generic(&khaoz_gpu_commands_copy_swapchain_color,
 _Static_assert(_Generic(((khaoz_gpu_presentation_snapshot*)0)->driver_result, int32_t: 1, default: 0),
                "signed presentation driver result");
 
+_Static_assert(_Generic(((khaoz_gpu_presentation_snapshot_v2*)0)->present_result, int32_t: 1, default: 0),
+               "signed native present result");
+_Static_assert(_Generic(&((khaoz_gpu_presentation_snapshot_v2*)0)->driver_uuid, uint8_t (*)[16]: 1, default: 0),
+               "native driver UUID");
+
 #include <stddef.h>
 
 typedef struct fixture_record {
@@ -179,6 +184,16 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_gpu_abi_layout(uint32_t member) {
         offsetof(khaoz_gpu_presentation_snapshot, flags),
         offsetof(khaoz_gpu_presentation_snapshot, driver_result),
         offsetof(khaoz_gpu_presentation_snapshot, reserved),
+        sizeof(khaoz_gpu_presentation_snapshot_v2),
+        offsetof(khaoz_gpu_presentation_snapshot_v2, legacy),
+        offsetof(khaoz_gpu_presentation_snapshot_v2, present_attempts),
+        offsetof(khaoz_gpu_presentation_snapshot_v2, present_result),
+        offsetof(khaoz_gpu_presentation_snapshot_v2, graphics_queue_family),
+        offsetof(khaoz_gpu_presentation_snapshot_v2, present_queue_family),
+        offsetof(khaoz_gpu_presentation_snapshot_v2, driver_id),
+        offsetof(khaoz_gpu_presentation_snapshot_v2, api_version),
+        offsetof(khaoz_gpu_presentation_snapshot_v2, present_mode),
+        offsetof(khaoz_gpu_presentation_snapshot_v2, driver_uuid),
         sizeof(khaoz_gpu_presentation_config),
         offsetof(khaoz_gpu_presentation_config, size),
         offsetof(khaoz_gpu_presentation_config, version),

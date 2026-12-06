@@ -1596,6 +1596,41 @@ internal partial struct khaoz_gpu_presentation_snapshot
     public uint reserved;
 }
 
+internal partial struct khaoz_gpu_presentation_snapshot_v2
+{
+    public khaoz_gpu_presentation_snapshot legacy;
+
+    [NativeTypeName("uint64_t")]
+    public ulong present_attempts;
+
+    [NativeTypeName("int32_t")]
+    public int present_result;
+
+    [NativeTypeName("uint32_t")]
+    public uint graphics_queue_family;
+
+    [NativeTypeName("uint32_t")]
+    public uint present_queue_family;
+
+    [NativeTypeName("uint32_t")]
+    public uint driver_id;
+
+    [NativeTypeName("uint32_t")]
+    public uint api_version;
+
+    [NativeTypeName("uint32_t")]
+    public uint present_mode;
+
+    [NativeTypeName("uint8_t[16]")]
+    public _driver_uuid_e__FixedBuffer driver_uuid;
+
+    [InlineArray(16)]
+    public partial struct _driver_uuid_e__FixedBuffer
+    {
+        public byte e0;
+    }
+}
+
 internal partial struct khaoz_gpu_timestamp_pool_desc
 {
     [NativeTypeName("uint32_t")]

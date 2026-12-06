@@ -188,6 +188,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         internal bool HasImage => _heldImage != NoImage;
 
         /// <summary>The current generation's image count, or 0 while imageless. For the tests.</summary>
+        internal ulong SwapchainGeneration { get; private set; }
+        internal ulong QueuePresentCount { get; private set; }
+        internal int? LastQueuePresent => (_swapchains as VulkanSwapchainApi)?.LastQueuePresent;
+        internal int? ActivePresentMode => (int?)_generation?.Spec.PresentMode;
         internal int ImageCount => _generation?.ImageCount ?? 0;
 
         /// <summary>The acquire ring, for the tests that assert V-F5's counter indexing.</summary>
@@ -401,6 +405,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 // INSIDE THE LOCK WITH THE PRESENT ITSELF, so the pair a submit on another thread could take is
                 // cleared in the same critical section that consumed it.
                 ForgetHeldImage();
+                ++QueuePresentCount;
             }
 
             // CHECKED (V-W7). The incumbent ignored this result entirely, so it could never learn that the surface

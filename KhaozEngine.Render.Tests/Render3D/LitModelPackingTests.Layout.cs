@@ -94,7 +94,8 @@ public sealed partial class LitModelPackingTests
     }
 
     public static IEnumerable<object[]> FoliageVertexKeys() => BundledRender3DFragmentKeys.FoliageKeys()
-        .Where(key => key.Id is "foliage.lit" or "foliage.lit-motion" or "foliage.prepared-lit" or "foliage.prepared-lit-motion")
+        .Where(key => key.Id is "foliage.lit" or "foliage.lit-motion" or "foliage.opaque" or "foliage.opaque-motion"
+            or "foliage.prepared-lit" or "foliage.prepared-lit-motion" or "foliage.prepared-opaque" or "foliage.prepared-opaque-motion")
         .Select(key => new object[] { key.Id, key.Variant });
 
     [Theory, MemberData(nameof(FoliageVertexKeys))]

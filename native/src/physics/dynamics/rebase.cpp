@@ -116,21 +116,19 @@ khaoz_status World::rebase(khaoz_vec3 new_origin, const RebaseReadback* readback
         if (!translate(row.witness_a, delta) || !translate(row.witness_b, delta))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
     staged.leaves.clear();
+    const auto previous_shift = to_vec(tick_origin_) - to_vec(origin_);
     for (size_t index = 0; index < staged.bodies.size(); ++index) {
         auto& row = staged.bodies[index];
         auto& placed = staged.leaf_placements[index];
         if (row.logical_id != placed.logical_id)
             return KHAOZ_ERROR_INTERNAL;
+        if (tick_rebase_)
+            placed.tick_solver_center = from_vec(to_vec(placed.tick_solver_center) + previous_shift);
         placed.center += delta;
         row.pose.position = from_vec(placed.center - placed.rotation * placed.shape_center_of_mass);
         if (!finite(row.pose.position) || !capture_leaf_bounds(&staged.leaves, placed, generation_ + 1, new_origin))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
     }
-
-    if (!staged.leaf_placements.empty())
-        tick_rebases_.push_back(new_origin);
-    else
-        tick_origin_ = new_origin;
 
     try {
         physics_.GetBodyInterface().TranslateRigidBodies(ids.data(), int(ids.size()), delta);
@@ -139,6 +137,13 @@ khaoz_status World::rebase(khaoz_vec3 new_origin, const RebaseReadback* readback
                 entry->anchor->TranslatePositionInternal(delta);
         });
         std::swap(completed_, staged);
+        if (completed_.leaf_placements.empty()) {
+            tick_origin_ = new_origin;
+            tick_rebase_.reset();
+        } else {
+            tick_origin_ = origin_;
+            tick_rebase_ = new_origin;
+        }
         origin_ = new_origin;
         ++generation_;
         copy_completed();

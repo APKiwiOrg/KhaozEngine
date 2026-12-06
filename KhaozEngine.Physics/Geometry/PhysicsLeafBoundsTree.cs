@@ -167,8 +167,7 @@ internal sealed class PhysicsLeafBoundsTree(bool indexAuthoredBounds)
         in PhysicsSelection selection, Span<int> candidates, ref int remaining, out int count)
     {
         count = 0;
-        if (_unboundedCount > remaining) return false;
-        remaining -= _unboundedCount;
+        if (_unboundedCount > PhysicsCandidateIndex.MaximumStaticEvidenceWork) return false;
         foreach (int index in _unbounded.AsSpan(0, _unboundedCount))
             if (selection.Allows(leaves[index])) return false;
 

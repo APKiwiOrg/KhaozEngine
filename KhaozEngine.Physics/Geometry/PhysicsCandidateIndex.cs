@@ -55,6 +55,7 @@ internal sealed class PhysicsCandidateIndex(PhysicsEvidenceSnapshot snapshot, bo
     private PhysicsLeafBoundsTree? _tree;
 
     internal const int MaximumWork = 4096;
+    internal const int MaximumStaticEvidenceWork = 262_144;
     internal const float MaximumError = 0.001f;
 
     internal bool IsIndexed => _tree?.Ready == true;

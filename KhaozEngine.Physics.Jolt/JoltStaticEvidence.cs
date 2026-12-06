@@ -7,7 +7,7 @@ namespace KhaozEngine.Physics.Jolt;
 
 internal sealed class JoltStaticEvidence
 {
-    internal const int MaximumWork = 262_144;
+    internal const int MaximumWork = PhysicsCandidateIndex.MaximumStaticEvidenceWork;
     private const int MaximumIndexedTriangles = 1_048_576;
 
     private readonly record struct Feature(PhysicsEvidenceFace Face, PhysicsEvidencePoint[] Points);

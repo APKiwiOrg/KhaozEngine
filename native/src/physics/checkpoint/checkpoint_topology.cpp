@@ -160,10 +160,9 @@ bool rigid_constraint_settings(std::span<const uint8_t> bytes, uint32_t kind) {
 void World::save_topology(CheckpointWriter& out) const {
     const auto& settings = physics_.GetPhysicsSettings();
     out(generation_, origin_, next_body_order_, settings.mTimeBeforeSleep, settings.mPointVelocitySleepThreshold);
-    out(tick_origin_);
-    out.count(tick_rebases_.size());
-    for (const auto frame : tick_rebases_)
-        out(frame);
+    out(tick_origin_, uint8_t(tick_rebase_.has_value()));
+    if (tick_rebase_)
+        out(*tick_rebase_);
     save_bodies(out);
     save_constraints(out);
 }
@@ -177,12 +176,13 @@ void World::restore_topology(CheckpointReader& in, std::vector<StaticCheckpointP
         !std::isfinite(settings.mPointVelocitySleepThreshold) || settings.mPointVelocitySleepThreshold <= 0)
         throw InvalidCheckpoint{};
     physics_.SetPhysicsSettings(settings);
-    in(tick_origin_);
-    if (!finite(tick_origin_))
+    uint8_t has_rebase;
+    in(tick_origin_, has_rebase);
+    if (!finite(tick_origin_) || has_rebase > 1 || has_rebase > generation_)
         throw InvalidCheckpoint{};
     origin_ = tick_origin_;
-    tick_rebases_.resize(in.count(sizeof(khaoz_vec3), generation_));
-    for (auto& frame : tick_rebases_) {
+    if (has_rebase != 0) {
+        auto& frame = tick_rebase_.emplace();
         in(frame);
         const auto shift = to_vec(origin_) - to_vec(frame);
         if (!finite(frame) || !finite(from_vec(shift)) || shift == JPH::Vec3::sZero())
@@ -483,11 +483,8 @@ void World::restore_tick(CheckpointReader& in) {
             Token::check(placed.shape, HandleKind::shape, checkpoint_source_) != KHAOZ_OK)
             throw InvalidCheckpoint{};
         placed.center = to_vec(placed.tick_solver_center);
-        auto frame = to_vec(tick_origin_);
-        for (const auto origin : tick_rebases_) {
-            placed.center += frame - to_vec(origin);
-            frame = to_vec(origin);
-        }
+        if (tick_rebase_)
+            placed.center += to_vec(tick_origin_) - to_vec(*tick_rebase_);
         const auto& body = tick.bodies[row];
         placed.rotation = to_quat(body.pose.orientation);
         if (placed.logical_id != body.logical_id || placed.center != to_vec(pose.position) ||
@@ -531,7 +528,7 @@ void World::restore_tick(CheckpointReader& in) {
         tick.leaf_placements.push_back(std::move(placed));
     }
     tick_origin_ = origin_;
-    tick_rebases_.clear();
+    tick_rebase_.reset();
 }
 
 } // namespace khaoz::physics

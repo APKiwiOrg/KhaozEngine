@@ -581,7 +581,7 @@ for the committed native inputs. Golden bakes use the control.
 
 The `vulkan-suite-*` artifacts separate the setup probe from the suite. Executed GPU results name
 their test process and must match that process's provider, device and native library proof. The
-audit redirects Vulkan library resolution and preserves Shaderc's normal resolution. It records
+audit redirects Vulkan library resolution. It records
 each instance's validation layer and synchronization feature, the device's driver version and
 the active validation messenger's mode and subscription masks. The receipt matches each suite
 pump to its messenger, instance and devices through teardown. The messenger must subscribe to
@@ -648,8 +648,7 @@ below). Each sharded leg runs as jobs named `<os> / <backend> / <shard>`:
 
 - `rest` runs every test project in `KhaozEngine.slnx` except `KhaozEngine.Render.Tests` and any named projects
   taken by another shard, through a solution derived at run time. A new test project defaults to `rest` with
-  no edit. It also runs the once-per-leg steps (the FXC validation on Windows, the Vulkan device limits and
-  the shader cache verification). On Windows every non-Render pass, sharded or not, runs one test project at
+  no edit. It also runs FXC validation on Windows and the Vulkan device limit checks. On Windows every non-Render pass, sharded or not, runs one test project at
   a time with MSBuild `-m:1`, preserving parallel collections within each assembly. Even after Catalog moved
   out, four concurrent hosts
   let MapDoc, MapEditor and Movement overlap Exchange's loopback HTTP tests in run `39078676061`.
@@ -1406,8 +1405,7 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   Veldrid's per-kind declaration count and SPIRV-Cross's emission disagree: a fragment function reading set 1
   alone was emitted at `buffer(0)` and written at `buffer(1)`, so it read a slot nothing wrote. Measured 2026-08
   on an M2 Max, two of the three multi-uniform-buffer shapes bound correctly on that backend and only the third
-  failed, and the engine's own native Metal backend binds all three, because it authors the index rather than
-  counting one. That backend was deleted in `18.0.0` and the rule was lifted by
+  failed. The native Metal backend binds all three using the indices stored in each compiled bundle. That backend was deleted in `18.0.0` and the rule was lifted by
   [#604](https://github.com/APKiwiOrg/KhaozEngine/issues/604), which unfolded the splat and GPU-skinning
   combined buffers and deleted the `MslBindingOrder.CheckPrefix` validation that enforced it, then by
   [#727](https://github.com/APKiwiOrg/KhaozEngine/issues/727), which unfolded the tile-ground one, and finally by

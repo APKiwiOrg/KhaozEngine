@@ -8,10 +8,10 @@ in the `KhaozEngine.Render3D.Ecs` arm under the same namespace, so a render-only
 
 Custom GPU factories and decorators used by `Render3DSurface`, `Render3DPreview` or `Render3DSnapshot`
 must implement or forward `IGpuResourceFactory.CreateShaders(GpuShaderProgram)` for the bundled graphics
-programs. Scene construction makes zero GLSL compiles. It loads bundled shaders for lit models, splat and
+programs. Scene construction loads bundled shaders for lit models, splat and
 plain tile ground, shadow casters, the silhouette hull, target outline masks and composite, and `water.surface`.
 Relief and hex tile ground, clipmap, triangle-optics and bounded water, and caustics load on demand.
-See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-shader-bundles-gpushaderbundle-createshaders-24120).
+See the [compiled shader bundle contract](../docs/USING-KHAOZENGINE.md#compiled-shader-bundles).
 The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3D passes, including effects,
   overlays, ground decals and AO blob shadows.
 
@@ -1990,10 +1990,8 @@ The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3
     path when no action is live). Callable on a remote character's brain too (no ownership state) -
     `ReplicatedCharacterAnimators.BrainFor(id)` reaches it.
 
-Renderer deps (the GPU backends, the `Silk.NET.Shaderc` and `Silk.NET.SPIRV.Cross` shader toolchain,
-SharpGLTF) are confined to this package via
-`KhaozEngine.Gpu`. See
-`docs/USING-KHAOZENGINE.md`.
+Render3D references the GPU seam and uses SharpGLTF for glTF loading. The application selects a GPU
+backend. [Dependency seams](../docs/DEPENDENCY-SEAMS.md)
 
 ## Host coverage sidecars
 

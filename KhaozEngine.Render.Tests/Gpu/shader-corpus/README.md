@@ -5,10 +5,10 @@ different toolchains in separate processes.
 
 - `corpus.veldrid-spirv.txt` is the **outgoing** toolchain: `Veldrid.SPIRV` 1.0.15, taken at commit
   `5d839de4` while it was still referenced.
-- `corpus.khaoz-shaders-migration.txt` is the **incoming** toolchain: `Silk.NET.Shaderc` + `Silk.NET.SPIRV.Cross` 2.23.0.
+- `corpus.khaoz-shaders-migration.txt` records the second historical toolchain: `Silk.NET.Shaderc` + `Silk.NET.SPIRV.Cross` 2.23.0.
 
-`corpus.txt` retains the archived temporal GLSL and the raw compute corpus. Historical SPIRV-Cross
-MSL pins still use the archived pulled graphics GLSL pairs. Slang payloads use the
+`corpus.txt` retains the archived temporal GLSL and the historical compute corpus. Historical SPIRV-Cross
+MSL pins have archived pulled graphics GLSL pairs as provenance. Slang payloads use the
 [bundle hash tables](../shader-bundle-hashes) by assembly and family. Render3D's ground table covers
 splat, plain tile, relief and hex relief. Its foliage table covers ordinary and prepared colour with reduced
 opaque and motion variants, both cascade caster pairs and the prepared point caster. The Windows opaque

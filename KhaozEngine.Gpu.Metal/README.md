@@ -97,10 +97,8 @@ for qualified library staging and test receipts.
 > Row 7 added the command list and wired the timeline to it: a fresh `MTLCommandBuffer` per `Begin`, the
 > one-encoder-at-a-time lifecycle, and a submit that flushes the pending setup batch, then signals, attaches
 > the handler and commits under one lock.
-> Row 9 added the shader path: `CreateShadersFromSpirv` and `CreateComputeShaderFromSpirv` compile GLSL to
-> `MTLLibrary` and `MTLFunction` per stage, and build the per-program binding table from the indices the engine
-> authored into that MSL. See
-> [The shader path, and where a binding index comes from](#the-shader-path-and-where-a-binding-index-comes-from).
+> Row 9 added shader library creation. The current path compiles the bundle's MSL and looks up the stored entry
+> point for each stage. [Shader path](#the-shader-path-and-where-a-binding-index-comes-from)
 > Row 12 added framebuffers and the deferred render pass: `CreateFramebuffer`, `SetFramebuffer`, both clears and
 > both scissor members. A recording can bind a target and clear it, and the clear lands on the attachment it
 > names. See [Render passes: a descriptor per pass, and one index the incumbent got
@@ -124,11 +122,6 @@ for qualified library staging and test receipts.
 > Row 15 made it WINDOWED: the `CAMetalLayer`, the drawable, the present, the queued resize and a vsync toggle
 > that always applies, so `IGpuDevice` has no unbuilt member left. See [The swapchain: a layer, a drawable, and
 > a present that cannot be skipped silently](#the-swapchain-a-layer-a-drawable-and-a-present-that-cannot-be-skipped-silently).
-> [#592](https://github.com/APKiwiOrg/KhaozEngine/issues/592) added the EMISSION cache, which is the one M-S7's
-> `.metallib` was refused in favour of: a warm start reads every program's MSL and its binding table off disk
-> instead of running glslang and SPIRV-Cross, 3,443 ms of cold emission against 13 ms over the shipped corpus.
-> See [The shader path, and where a binding index comes
-> from](#the-shader-path-and-where-a-binding-index-comes-from).
 
 Spec, decisions and the nineteen-row work breakdown:
 [docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md](../docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md).
@@ -1293,13 +1286,8 @@ carry a different one per stage. The design's own named fallback applies instead
 filed as [#586](https://github.com/APKiwiOrg/KhaozEngine/issues/586). Finding that at a spike rather than at
 the first golden run is the whole reason the spike was scheduled ahead of everything that depends on it.
 
-**Then the same join was tried on the other key, and it reaches everything.** Argument names are SPIRV-Cross's
-spelling of the SPIR-V id, and the descriptor decorations behind that id survive the debug-info stripping that
-removes the names, so a join keyed on the id rather than on the name matches 159 of 159 with no failure class.
-It changes no binding today, because the id join and the incumbent's arithmetic agree on every argument in the
-shipped set, and the test records WHY: the condition that makes them disagree (a stage skipping a same-kind
-element ahead of a referenced one) does not occur once, so the fallback is safe on evidence rather than on the
-absence of an alternative. That test is the tripwire on the first shader to change it.
+The historical SPIR-V id join matched 159 of 159 arguments for that corpus. Current Metal binds the
+per-stage slots carried by the shader bundle.
 
 ## The interop, and where an error shows up
 

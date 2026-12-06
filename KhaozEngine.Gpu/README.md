@@ -5,11 +5,8 @@ validation for engine renderers. Devices come from the `KhaozEngine.Gpu.Metal`, 
 `KhaozEngine.Gpu.Vulkan` backend packages. The `Game2D` and `Game3D` umbrellas carry this package and all three
 backends.
 
-**"The incumbent" below always means the Veldrid backend deleted in 18.0.0**, whichever of its three graphics
-APIs the sentence is about. It is cited in the past tense, because what it did is what several members here
-were shaped to reproduce or to diverge from, and that reasoning is what makes the seam readable. Nothing
-selects it any more, and no Veldrid package is left in the graph: the shader toolchain it left behind became
-`Silk.NET.Shaderc` plus `Silk.NET.SPIRV.Cross` in the same release.
+**"The incumbent" below means the Veldrid backend removed in 18.0.0.** The current backends consume
+typed programs from compiled Slang bundles.
 
 What it owns today:
 

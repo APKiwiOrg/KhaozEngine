@@ -3,49 +3,7 @@ using KhaozEngine.Gpu.Internal;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
-    /// <summary>
-    /// <see cref="IGpuResourceFactory"/> for the native Vulkan backend: the one place a native resource is created,
-    /// and therefore the one place decision V-M11's eager views and decision V-F7's resting layouts are handed out.
-    /// Work-breakdown row 9 (https://github.com/APKiwiOrg/KhaozEngine/issues/519).
-    ///
-    /// <para><b>EVERY CREATION IS EAGER AND COMPLETE.</b> A buffer arrives with its memory bound and, for a uniform
-    /// buffer, its ring cut. A texture arrives with every image view it will ever need, its canonical resting
-    /// layout assigned, and its first-ever transition plus its creation-time clear already appended to the device's
-    /// setup command buffer. Nothing here defers work to the draw path, which is what makes "no view factory
-    /// reachable from the recording type" enforceable rather than aspirational.</para>
-    ///
-    /// <para><b>AND NO CREATION SUBMITS ANYTHING TO THE QUEUE (V-M10).</b> The incumbent's texture constructor
-    /// issues a whole <c>vkQueueSubmit</c> for the clear and another for the sampled transition, so loading a scene
-    /// with two hundred textures is two hundred submissions before a frame is drawn. Here they are appended and
-    /// flushed lazily. See <see cref="VulkanSetupCommands"/>.</para>
-    ///
-    /// <para><b>EVERY MEMBER OF THE SEAM IS NOW BUILT, and this paragraph is the ledger of which row built
-    /// which.</b> Row 9 owns buffers, textures, samplers, command lists and fences, row 10
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/520) added RESOURCE LAYOUTS and RESOURCE SETS (a
-    /// content-deduplicated <c>VkDescriptorSetLayout</c> and one <c>VkDescriptorSet</c> allocated and written
-    /// once). Row 12 (https://github.com/APKiwiOrg/KhaozEngine/issues/522) added FRAMEBUFFERS, which are the one
-    /// creation here that makes no native object at all (V-A1), row 16
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/526) added SHADER SETS and COMPUTE SHADERS (GLSL to
-    /// SPIR-V through the engine's own front end, then <c>vkCreateShaderModule</c> over the bytes verbatim, with
-    /// the modules shared by SPIR-V hash), and row 13
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/523) added both PIPELINES, which are the last two and are
-    /// what closes the list. <c>D3D11ResourceFactory</c> established the naming discipline that got this factory
-    /// here, and <c>VulkanResourceCreationTests</c> keeps the pair of sets that tracked it honest: the refusal
-    /// half is empty now, which is the fact worth stating rather than a reason to delete the assertion.</para>
-    ///
-    /// <para><b>AND THE DESCRIPTOR SUBSYSTEM IS HELD HERE RATHER THAN ON THE RESOURCE OWNER, WHICH IS DECISION
-    /// V-D2 (6.3).</b> The recording type's field graph legitimately reaches a <see cref="VulkanResourceOwner"/>
-    /// through the staging block lifetime edge, so a descriptor pool hung off that record would sit on the far
-    /// side of the one allowance the unreachability walk makes, and the architecture test would keep passing
-    /// while a draw could allocate a descriptor set. This factory is already on that test's forbidden list, so
-    /// <see cref="VulkanDescriptors"/> lives here and on the device and nowhere a recorder can see.</para>
-    ///
-    /// <para><b>CREATION IS FREE-THREADED, WITH TWO SHORT LOCKS UNDERNEATH IT (V-W8).</b> Vulkan has no
-    /// <c>DriverConcurrentCreates</c> analogue to ask about, so there is no creation gate here at all. What is
-    /// genuinely shared is the block allocator, which takes its own lock around a suballocation, and the SETUP
-    /// COMMAND BUFFER, which takes the third short lock around the append a texture makes. Neither is held across
-    /// a creation call and neither is held when this factory returns.</para>
-    /// </summary>
+    /// <summary>Creates Vulkan resources and pipelines, sharing shader modules by SPIR-V content.</summary>
     internal sealed class VulkanResourceFactory : IGpuResourceFactory
     {
         readonly VulkanResourceOwner _owner;

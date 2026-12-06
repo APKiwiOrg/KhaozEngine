@@ -15,7 +15,7 @@ reaches all four.
 ## What's in it
 
 - **Rendering.** Engine-owned GPU backends behind one seam: Metal on macOS, Direct3D 11 on Windows and Vulkan
-  on Linux, with shaders written once in GLSL and cross-compiled for each. A batched 2D renderer with crisp
+  on Linux, with shaders authored in Slang and built for all three backends. A batched 2D renderer with crisp
   HiDPI text, and a stylized 3D renderer with glTF meshes, skinning, shadows, post effects and particles.
 - **Input you can test.** One window class owns the raw device read. Everything above it reads an immutable
   input snapshot, so every input and routing path runs in unit tests without a window. Rebindable action maps,
@@ -78,7 +78,7 @@ Most projects need one reference. Each umbrella package carries no code of its o
 | [`KhaozEngine.Foundation`](KhaozEngine.Foundation/README.md) | A gameplay logic library or tool: the GPU-free foundation only |
 
 ```xml
-<PackageReference Include="KhaozEngine.Game3D" Version="24.12.0" />
+<PackageReference Include="KhaozEngine.Game3D" Version="25.0.0" />
 ```
 
 Granular packages can be referenced directly or added beside an umbrella, for example `KhaozEngine.Game2D`

@@ -11,45 +11,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// DECISION M-T3, AS AN ASSERTION RATHER THAN A DETECTOR, over every shipped program, device-free, on every
-    /// <c>dotnet test</c>, taken before the first golden run. Section 2.2b of
-    /// <c>docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md</c> is the ruling this guards.
-    ///
-    /// <para>
-    /// WHAT SEPARATES THIS FROM <see cref="MetalMslAuthoredIndexTests"/>, which asserts the same properties. That
-    /// one RE-IMPLEMENTS the join inside the test, because it was measuring whether a mechanism could exist. This
-    /// one drives the SHIPPED mechanism, <c>MetalShaderBuild</c> and <c>MetalShaderIndexTable</c>, over the same
-    /// corpus. A test that re-implements what it checks passes forever while the shipped path rots beside it,
-    /// which is the failure phase 2's byte-equality header records in its own words. Both are kept: the spike is
-    /// the ruling's evidence and this is the ruling's guard.
-    /// </para>
-    /// <para>
-    /// THE FAILURE THIS CATCHES IS "EVERYTHING COMPILES AND EVERY PIXEL IS WRONG", which is what
-    /// <c>ShaderValidation.CheckMslBufferSlots</c> and the Vulkan binding-table test both exist for, arriving
-    /// through the one door Metal leaves open. Three recorded production incidents (7.25.0's model pass reading
-    /// the normal texture through the albedo sampler, 7.51.2's crease term reading depth data, and the splat
-    /// terrain reading the frame UBO's bytes through the params UBO) are the shape, and every one of them was a
-    /// silent wrong render rather than an error.
-    /// </para>
-    /// <para>
-    /// FOUR OF THE FIVE ASSERTIONS ARE ENFORCED BY THE MECHANISM ITSELF, so this exercises them by running it: a
-    /// name that is not <c>_&lt;id&gt;</c>, an id with no decorations in that stage's module, a
-    /// <c>(set, binding)</c> outside the declared array, a kind that does not match its index space, and two
-    /// arguments resolving to one element all THROW inside <c>MetalShaderIndexTable.Build</c>. The refusals are
-    /// driven directly in <see cref="MetalShaderIndexTableRefusalTests"/>. What this file adds on top is the
-    /// census, so an emptied catalog cannot satisfy the assertions by having nothing to check, and the sixth
-    /// assertion below, which no mechanism enforces.
-    /// </para>
-    /// <para>
-    /// THE SIXTH ASSERTION IS THE INCUMBENT COMPARISON, and 2.2b keeps it through the rollout window on purpose.
-    /// Over the shipped set the table and <c>MTLResourceLayout</c>'s per-kind declaration-order arithmetic agree
-    /// on every argument, so "this backend changes no binding" is a checked fact rather than a claim, and the
-    /// golden family sees exactly one variable move on the day the backend lands. It is the one assertion a
-    /// legitimate future divergence retires, and retiring it is a deliberate act with a recorded reason rather
-    /// than a number to update.
-    /// </para>
-    /// </summary>
+    /// <summary>Checks bundled Metal index tables against reflected bindings and emitted argument slots.</summary>
     public sealed class MetalShaderIndexTableTests
     {
         [Theory]

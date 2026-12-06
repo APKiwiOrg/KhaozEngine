@@ -15,10 +15,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// PORT. What is new is V-D4 below and the enforcement in
     /// <c>VulkanRecordingUnreachabilityTests</c>.</para>
     ///
-    /// <para><b>SEPARATE <c>SAMPLED_IMAGE</c> AND <c>SAMPLER</c>, NEVER <c>COMBINED_IMAGE_SAMPLER</c></b>, which
-    /// the engine's shared GLSL sources already assume by declaring <c>texture2D</c> and <c>sampler</c>
-    /// separately. Structured read-only and read-write both map to <c>STORAGE_BUFFER</c>, because the seam's
-    /// distinction between them is an ACCESS statement the shader makes and Vulkan carries the access on the
+    /// <para>Slang texture and sampler declarations use separate Vulkan descriptor bindings.
+    /// Both storage buffer kinds use <c>STORAGE_BUFFER</c> because access is a statement the shader makes and Vulkan carries the access on the
     /// shader's own declaration rather than on the descriptor.</para>
     ///
     /// <para><b>AND EVERY UNIFORM BUFFER BECOMES <c>UNIFORM_BUFFER_DYNAMIC</c> (V-D4), NOT ONLY THE ONES THE

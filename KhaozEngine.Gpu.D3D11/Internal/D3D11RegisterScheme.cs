@@ -81,41 +81,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         };
     }
 
-    /// <summary>
-    /// DECISION S2, AND THE ONE PLACE IT IS WRITTEN DOWN. The emitted HLSL numbers its own registers and the CPU
-    /// side has to agree exactly, or every shader compiles, every draw succeeds and every pixel is wrong. That
-    /// failure has no symptom a test of anything else can catch, which is why this is a pure function over engine
-    /// types with a device-free table test over every layout the renderers declare.
-    /// <para>
-    /// THE RULE, in full. WITHIN one layout, each element takes the next index from a counter chosen by its KIND,
-    /// in DECLARATION order:
-    /// </para>
-    /// <list type="bullet">
-    /// <item><description><see cref="GpuResourceKind.UniformBuffer"/> to <c>bN</c>.</description></item>
-    /// <item><description><see cref="GpuResourceKind.Sampler"/> to <c>sN</c>.</description></item>
-    /// <item><description><see cref="GpuResourceKind.TextureReadOnly"/> and
-    /// <see cref="GpuResourceKind.StructuredBufferReadOnly"/> SHARE the <c>tN</c> counter.</description></item>
-    /// <item><description><see cref="GpuResourceKind.TextureReadWrite"/> and
-    /// <see cref="GpuResourceKind.StructuredBufferReadWrite"/> SHARE the <c>uN</c> counter.</description></item>
-    /// </list>
-    /// <para>
-    /// ACROSS layouts, the sets flatten in PIPELINE-ARRAY order, per file: set <c>k</c>'s base for a file is the
-    /// sum of every earlier set's count for that file. The GLSL <c>set=</c> number does NOT decide the base, and
-    /// that is not a hypothetical: <c>SpriteBatch</c> deliberately declares its texture and sampler at
-    /// <c>set = 0</c> and its view-projection UBO at <c>set = 1</c>, so any rule phrased as "set 0 comes first"
-    /// is already false in shipped code. The pipeline's <c>ResourceLayouts</c> array is the authority, and the
-    /// slot a set is bound at indexes into that same array.
-    /// </para>
-    /// <para>
-    /// The sharing is the part that surprises people, so it is worth naming WHY. SPIRV-Cross emits a GLSL storage
-    /// block as a <c>ByteAddressBuffer</c> or an <c>RWByteAddressBuffer</c>, and those occupy <c>t</c> and <c>u</c>
-    /// alongside textures rather than a space of their own. Decision C2 keeps the RAW view forcing for exactly
-    /// that reason, so the two halves agree by construction.
-    /// </para>
-    /// <para>
-    /// Bundled HLSL registers are checked against this numbering before pipeline creation.
-    /// </para>
-    /// </summary>
+    /// <summary>Derives HLSL register indices from resource kind and pipeline layout order.</summary>
     internal static class D3D11RegisterScheme
     {
         /// <summary>

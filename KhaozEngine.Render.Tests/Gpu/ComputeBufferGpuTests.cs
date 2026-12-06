@@ -7,7 +7,7 @@ namespace KhaozEngine.Tests.Gpu
     /// <summary>
     /// Proof test (a) for the compute seam: a real storage-buffer job on a real device, readback-verified against an
     /// exact expected value. A two-pass parallel reduction of 4096 unsigned integers, which exercises the whole
-    /// compute surface at once: a compute shader from GLSL, a compute pipeline, read-write storage buffers, workgroup
+    /// compute surface at once: a bundled compute shader, a compute pipeline, read-write storage buffers, workgroup
     /// shared memory plus <c>barrier()</c>, two dependent dispatches, and <see cref="GpuReadback.ReadBuffer{T}"/>.
     ///
     /// Unsigned integers, not floats, so the assertion is exact: 1 + 2 + ... + 4096 == 8390656 regardless of the

@@ -31,8 +31,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// memory of it.</summary>
         internal IReadOnlyList<GpuResourceLayoutDescription> Layouts => _layouts;
 
-        /// <summary>How many (element, stage) pairs the emission actually referenced. The census the index-table
-        /// test asserts over, and the number a diagnostic line quotes.</summary>
+        /// <summary>The number of binding and stage pairs recorded in the table.</summary>
         internal int Count => _entries.Count;
 
         /// <summary>Build the table for a compiled program from its bundled bindings, every binding visible to both stages.</summary>

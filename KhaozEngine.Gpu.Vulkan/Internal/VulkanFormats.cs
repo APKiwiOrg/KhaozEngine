@@ -116,8 +116,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             VulkanDescriptorType.UniformBufferDynamic => DescriptorType.UniformBufferDynamic,
             VulkanDescriptorType.StorageBuffer => DescriptorType.StorageBuffer,
             VulkanDescriptorType.StorageBufferDynamic => DescriptorType.StorageBufferDynamic,
-            // SEPARATE from the sampler, never COMBINED_IMAGE_SAMPLER, which the shared GLSL sources already
-            // assume by declaring texture2D and sampler separately.
             VulkanDescriptorType.SampledImage => DescriptorType.SampledImage,
             VulkanDescriptorType.StorageImage => DescriptorType.StorageImage,
             VulkanDescriptorType.Sampler => DescriptorType.Sampler,

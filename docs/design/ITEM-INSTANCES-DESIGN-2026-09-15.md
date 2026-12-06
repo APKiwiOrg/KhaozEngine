@@ -3396,8 +3396,7 @@ primitive, or by a decode of the server's own durable bytes, and by nothing else
 
 That makes the whole class of "craft a payload, send it, get the item" unreachable rather than mitigated,
 which is worth more than any validation. Test: 17.13, an architecture test asserting that no
-client-to-server message route in the tile netcode carries a payload-shaped field, in the spirit of
-`ArchitectureTests.NoTwoShaderToolchains` (AGENTS.md).
+client-to-server message route in the tile netcode carries a payload-shaped field.
 
 ### 15.4 Stacking through unknown fields
 

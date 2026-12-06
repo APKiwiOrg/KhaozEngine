@@ -360,9 +360,9 @@ The posture is defense in depth: no single control is the whole story.
    the threat model. They are primitives the game wires up, not automatic guarantees.
 
 3. **Patched dependencies via self-contained publish.** Each game ships as a self-contained build: its
-   own pinned .NET runtime plus the native libs (GLFW, the platform's graphics loader, the two shader
-   toolchain blobs, OpenAL) for its RID. That is
-   what makes the residual native surface patchable: when a runtime or native-lib CVE lands, the game
+   own pinned .NET runtime plus native libraries such as GLFW, the platform graphics loader and OpenAL
+   for its RID. Shader bundles carry the target payloads and binding table. When a runtime or native-library
+   CVE lands, the game
    re-publishes a self-contained build to pick up the fix and ships it (the signed updater is the
    delivery mechanism). Adoption path: a game bumps its `KhaozEngine.*` pin and re-publishes; the runtime
    version travels with the publish, not the engine packages. If a head single-file publishes

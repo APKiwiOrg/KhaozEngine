@@ -39,29 +39,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             => SemanticName + SemanticIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    /// <summary>
-    /// The vertex input layout, computed from the pipeline's vertex layouts alone. Built at
-    /// <c>CreateGraphicsPipeline</c> and stored on the pipeline, because that is the one moment the compiled
-    /// vertex shader bytecode is in hand, and Direct3D 11 validates an input layout against a real vertex shader
-    /// signature at creation.
-    /// <para>
-    /// EVERY ELEMENT IS A <c>TEXCOORD</c>, AND THAT IS NOT LAZINESS. The engine's GLSL binds vertex inputs by
-    /// LOCATION, and SPIRV-Cross emits each location as <c>TEXCOORD&lt;location&gt;</c> in the HLSL it produces.
-    /// The incumbent already declared every element with the texture-coordinate semantic for the same reason, so
-    /// the semantic name carries no meaning and the INDEX carries all of it. The index therefore counts across all
-    /// buffer slots in array order rather than restarting per slot: slot 1's first element continues where slot 0
-    /// left off, exactly as a second GLSL location would.
-    /// </para>
-    /// <para>
-    /// WHY THE CONTIGUITY MATTERS, and it is two shipped incidents rather than a style preference. SPIRV-Cross
-    /// DROPS a vertex input the shader never reads, so a shader that reads locations 0 and 5 to 8 emits a
-    /// signature holed at 1 to 4. Building a pipeline against that on WARP corrupted the context so unrelated
-    /// passes rendered no colour, and the interpolant twin turned terrain flat white. The enforcement (an FXC leg
-    /// plus a reflected-signature assertion at validation and at pipeline realization) belongs to the shader path.
-    /// This type's job is to make the CPU side's numbering contiguous from zero by construction, so a hole can
-    /// only ever come from the shader.
-    /// </para>
-    /// </summary>
+    /// <summary>Assigns contiguous TEXCOORD indices across vertex buffers to match the bundled HLSL signature.</summary>
     internal static class D3D11InputLayoutPlan
     {
         /// <summary>The only semantic name the engine emits. See the type remarks.</summary>

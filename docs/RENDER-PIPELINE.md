@@ -73,8 +73,8 @@ flowchart LR
     GM --> LM["Scene3D.LoadMesh"] --> VB["GPU vertex + index buffers<br/>handle = MeshHandle"]
 ```
 
-**Shaders are authored once and every backend gets its own form from that one source.** The owning assemblies
-embed the Slang bundles that slangc builds from the [shader manifests](SHADERS.md#engine-programs).
+The owning assemblies embed the Slang bundles that slangc builds from the [shader manifests](SHADERS.md#engine-programs).
+Factories load the bundled program and binding table for the selected backend.
 The Render3D bundle supplies graphics programs for post processing, physical atmosphere LUTs,
 sky, starfield, opaque ambient occlusion, ground decals, effects, lit models and shadow casters.
 `OceanFftProducer` uses compiled compute variants for the row and column passes. The column pass

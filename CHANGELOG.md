@@ -4,9 +4,35 @@ All notable changes to KhaozEngine. One shared version line `<KhaozEngineVersion
 governs every package, including the four umbrella metapackages. Planned work lives in the repo's GitHub
 Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
-## 24.12.0
+## 25.0.0
 
-2026-12-04
+2026-12-06
+
+- **Breaking.** GPU factories accept compiled shader programs. Removed `CreateShadersFromSpirv`,
+  `CreateComputeShaderFromSpirv`, `ShaderValidation.ValidatePair`, `ShaderValidation.ValidateCompute`,
+  `KhaozEngineD3D11.ValidateShaderPair`, `KhaozEngineD3D11.ValidateComputeShader` and the runtime GLSL
+  compiler, cross-compilers and reflector.
+  Port custom shader source to Slang, build its manifest into a v3 bundle, and load it with
+  `GpuShaderBundle.FromAssembly`. Pass `Get(id, variant)` to `CreateShaders(GpuShaderProgram)` and
+  `GetCompute(id, variant)` to `CreateComputeShader(GpuComputeProgram)`. Rebuild assemblies carrying
+  older bundles and implement or forward the typed calls in custom factories.
+- Removed the source-only `ShaderValidationRefusal` reasons
+  `CrossCompileFailed`, `CrossContextCreationFailed`, `CrossNativeCallFailed`,
+  `FrontEndCompileFailed`, `FrontEndCompilerInitializationFailed`, `FrontEndNativeCompileFailed`,
+  `FrontEndOptionsInitializationFailed`, `FrontEndResultMissing`, `MetalBindingOrderMismatch`,
+  `MetalBufferKindOrderMismatch`, `MetalCachedStageMissing`, `MetalEntryArgumentsMissing`,
+  `MetalEntryArgumentsUnclosed`, `MetalEntryNameUnreadable`, `MetalEntryPointMissing`,
+  `MetalHelperBufferUnnumbered`, `MetalProgramStageShapeInvalid`, `MetalResourceUseListMissing`,
+  `MetalSetIndexInvalid`, `ReflectionResourceKindUnsupported`, `ReflectionVertexFormatUnsupported` and
+  `PreciseMslHelperUnsupported`. Surviving reasons keep their numeric values. Also removed
+  `D3D11ShaderPlatformException` and `D3D11ShaderPlatformRefusal.FxcUnavailableOnPlatform`, and
+  `MetalCandidateOperationRefusal.GraphicsShaderNotImplemented`.
+- ShaderBuild reports `ShaderBuildFailure.ResourceKindUnsupported` and
+  `ShaderBuildFailure.VertexInputFormatUnsupported` for unsupported resource kinds and vertex attribute
+  formats. The failures identify the program, variant and offending input or resource.
+- Removed `Silk.NET.Shaderc`, `Silk.NET.Shaderc.Native`, `Silk.NET.SPIRV`,
+  `Silk.NET.SPIRV.Cross` and `Silk.NET.SPIRV.Cross.Native` from the package graph. Slang is a build tool.
+  Vulkan loads bundled SPIR-V, Direct3D 11 compiles bundled HLSL to DXBC and Metal compiles bundled MSL.
 
 - The Metal package includes an internal headless C++ candidate backed by the exact-version
   `KhaozEngine.Native` package. The candidate opens the default Apple device, renders graphics from v3

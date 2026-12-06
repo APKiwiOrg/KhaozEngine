@@ -6,49 +6,7 @@ using KhaozEngine.Gpu.Metal.Internal.ObjC;
 
 namespace KhaozEngine.Gpu.Metal.Internal
 {
-    /// <summary>
-    /// THE SEAM'S <see cref="IGpuResourceFactory"/>, and as of row 12 EVERY member of it is live.
-    ///
-    /// <para><b>THE not-yet LEDGER IS GONE FROM THIS TYPE, which is the discipline rather than a cleanup.</b> This
-    /// file carried a <c>NotBuiltYet</c> helper and one row constant per refusing member, and the rule was that a
-    /// row filling a member deletes its entry. Row 12 filled the last one, so the helper and both constants went
-    /// with it: a refusal nothing can reach is a claim that this factory is unfinished, and a reader who
-    /// found it would be misled by it. <c>MetalCommandList.Unbuilt.cs</c> carried the same kind of ledger until
-    /// row 14 filled its last member and deleted the file, so no ledger of that sort is left in the package.</para>
-    ///
-    /// <para><b>WHAT IS LIVE HERE IS BUFFERS, TEXTURES, SAMPLERS AND FENCES.</b> Every one of those is a plain
-    /// object with no encoder, no pipeline and no shader behind it, which is exactly the boundary section 18 draws
-    /// around this row so it can parallelise with the command list. <see cref="CreateCommandList"/> is live too,
-    /// and it is the one member here the resource row does not own: row 7 built the list and this hands it out.</para>
-    ///
-    /// <para><b>AND SHADERS ARE LIVE AS OF ROW 9</b> (https://github.com/APKiwiOrg/KhaozEngine/issues/575), which
-    /// is the row that had to land before pipelines because a pipeline is created from a library and a function.
-    /// Both shader members run the whole device-free path (GLSL to SPIR-V, SPIR-V to MSL under the pin, the
-    /// entry-point read, the id-keyed binding join) and then make two native calls.</para>
-    ///
-    /// <para><b>LAYOUTS AND SETS ARE LIVE AS OF ROW 10</b> (https://github.com/APKiwiOrg/KhaozEngine/issues/576),
-    /// and they are the two members here that touch NOTHING native at all: Metal has no layout object and this
-    /// backend declines argument buffers (M-B6), so both are resolved managed data and both bodies are plain.</para>
-    ///
-    /// <para><b>AND BOTH PIPELINES ARE LIVE AS OF ROW 11</b> (https://github.com/APKiwiOrg/KhaozEngine/issues/577),
-    /// the row that consumes rows 9 and 10 together: a pipeline is created from the shader set's functions and
-    /// checked against the declared layouts, and it is the only caller of
-    /// <c>MetalShaderIndexTable.RequireLayoutShape</c>.</para>
-    ///
-    /// <para><b>AND THE FRAMEBUFFER THEY DRAW INTO IS LIVE AS OF ROW 12</b>
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/578), which is the member that closed this type's ledger.
-    /// It aggregates borrowed texture handles and creates nothing native at all.</para>
-    ///
-    /// <para><b>CREATION IS FREE-THREADED AND TAKES NO LOCK AT ALL (M-W8).</b> An <c>MTLDevice</c> is documented
-    /// thread-safe and none of these calls touches shared state: the setup command buffer is the only thing in
-    /// this row with a lock, and creation never appends to it because texture creation issues no command buffer
-    /// (M-M9).</para>
-    ///
-    /// <para><b>EVERY BODY OPENS AN AUTORELEASE POOL (M-N5).</b> A descriptor is an autoreleased object in every
-    /// case where it is not created through <c>alloc</c>, and the class lookups underneath these calls return
-    /// autoreleased objects too. <c>MetalAutoreleaseArchitectureTests</c> walks the IL rather than trusting this
-    /// paragraph.</para>
-    /// </summary>
+    /// <summary>Creates Metal resources and pipelines from engine descriptions and bundled programs.</summary>
     internal sealed class MetalResourceFactory : IGpuResourceFactory
     {
         readonly MetalGpuDevice _device;

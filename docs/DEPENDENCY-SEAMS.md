@@ -39,9 +39,10 @@ These graph rules are not just prose. Headless architecture tests in `KhaozEngin
   Foundation umbrella stays GPU-free, `App` never references `Gui`), the locked ProjectReference membership of the four umbrellas, opt-in backends staying out of
   every umbrella's transitive closure, the `Microsoft.AspNetCore.App` framework reference staying in its two web
   packages (`AspNetCoreFramework_IsContainedToWebPackages`), the INVERSE rule for the three native GPU backends (every umbrella that
-  carries `Gpu` must carry all three, since 18.0.0), `Render3D` staying seams-only and ECS-free, and the repository-wide
-  one-shader-toolchain rule (`NoTwoShaderToolchains`, which since 18.0.0 subsumes the narrower per-backend
-  no-`Veldrid`-package guard it replaced).
+  carries `Gpu` must carry all three, since 18.0.0), and `Render3D` staying seams-only and ECS-free.
+- Product CI checks shader compiler declarations in all MSBuild files before scope selection and verifies the
+  selected solution's resolved package dependencies after restore. The runtime package graph excludes the
+  retired GLSL toolchain and the Slang build tool.
 - `GpuPublicApiTests.cs` checks the public GPU interface and backend types. The packageable
   assembly guard inspects compiled metadata for source-compiler references. Full-solution builds
   require every managed runtime package's artifact. Selective builds check the available artifacts
@@ -73,7 +74,7 @@ asset with Jolt linked inside the physics domain. Only engine-owned records and 
 
 | Area | Seam (dependency-free) | Backend(s) | Third-party library |
 |---|---|---|---|
-| GPU / rendering | `KhaozEngine.Gpu` (`GpuDeviceContext` + `GpuInterfaces`, `GpuBackendSelector`, `GpuBackendProviders` / `IGpuBackendProvider`, and `GpuRecording`, the mandatory open-recording gate described below). It builds NO device of its own since 18.0.0 | THREE engine-owned native backends, all of which ship outside the seam and all of which are carried by the `Game2D` / `Game3D` umbrellas since 18.0.0: `KhaozEngine.Gpu.D3D11` (`KhaozEngineD3D11.Register()`), `KhaozEngine.Gpu.Vulkan` (`KhaozEngineVulkan.Register()`) and `KhaozEngine.Gpu.Metal` (`KhaozEngineMetal.Register()`), plus any other registered out-of-package provider. `KhaozEngine.Windowing.GpuBackends` registers the running platform's one, and `AppWindow` calls it at boot | The runtime consumes [build-time shader bundles](SHADERS.md). The GPU seam uses Vortice.Direct3D11 for its driver-threading probe. Its declared package graph includes the legacy Silk.NET shader compiler packages. Vortice.Direct3D11 + Vortice.D3DCompiler in the D3D11 backend and Silk.NET.Vulkan (+ its KHR and EXT extension packages) in the Vulkan one. The Metal backend declares NO third-party binding at all: its Objective-C interop is engine-owned `libobjc` and `Metal.framework` P/Invoke. None of the three declares a shader toolchain package of its own |
+| GPU / rendering | `KhaozEngine.Gpu` (`GpuDeviceContext` + `GpuInterfaces`, `GpuBackendSelector`, `GpuBackendProviders` / `IGpuBackendProvider`, and `GpuRecording`, the mandatory open-recording gate described below). It builds NO device of its own since 18.0.0 | THREE engine-owned native backends, all of which ship outside the seam and all of which are carried by the `Game2D` / `Game3D` umbrellas since 18.0.0: `KhaozEngine.Gpu.D3D11` (`KhaozEngineD3D11.Register()`), `KhaozEngine.Gpu.Vulkan` (`KhaozEngineVulkan.Register()`) and `KhaozEngine.Gpu.Metal` (`KhaozEngineMetal.Register()`), plus any other registered out-of-package provider. `KhaozEngine.Windowing.GpuBackends` registers the running platform's one, and `AppWindow` calls it at boot | The runtime consumes [build-time shader bundles](SHADERS.md). The GPU seam uses Vortice.Direct3D11 for its driver-threading probe. Vortice.Direct3D11 + Vortice.D3DCompiler in the D3D11 backend and Silk.NET.Vulkan (+ its KHR and EXT extension packages) in the Vulkan one. The Metal backend declares NO third-party binding at all: its Objective-C interop is engine-owned `libobjc` and `Metal.framework` P/Invoke. |
 | 3D physics | `KhaozEngine.Physics` (`IPhysicsWorld`, value-type shapes/poses/queries, and since the floating-origin release also the default-method `Origin` / `CanRebase` / `Rebase(newOrigin)`, so an existing implementer keeps compiling and correctly reports that it cannot rebase - the seam learns a plain `Vector3`, never a frame type, and keeps its zero project references) | `KhaozEngine.Physics.Bepu` (`BepuPhysicsWorld`, which overrides all three: bulk direct pose writes plus broadphase refits over every allocated body set and the statics, so sleeping bodies, contacts and constraints all survive a shift) | BepuPhysics v2 |
 | Native 3D physics | `KhaozEngine.Physics` (`IPhysicsWorld`) | Opt-in `KhaozEngine.Physics.Jolt` references `KhaozEngine.Native` for the [native physics domain](../native/README.md#physics-domain) and its RID assets | Jolt, statically linked into the native runtime |
 | Netcode transport | `KhaozEngine.Netcode` (`INetTransport` incl. the default-method `Stats` -> `NetTransportStats`, `LoopbackTransport`). `Send` BORROWS its payload span for the call only, so an implementation that needs the bytes afterwards copies them, which is what lets `NetServer.Broadcast` frame once and hand the same span to every peer. `Disconnect(id, reason)` is implemented by both in-tree transports rather than left to its reason-dropping default | `KhaozEngine.Netcode.LiteNetLib` (fills `Stats` via `EnableStatistics`, passes the span to `NetPeer.Send`, which copies) | LiteNetLib |
@@ -1958,7 +1959,6 @@ their device can skip calls into released driver objects.
 
 ### The shared-internal seam: four types all three backends now sit on
 
-The shader toolchain above was the FIRST thing the backends shared. It is not the only thing any more.
 [#531](https://github.com/APKiwiOrg/KhaozEngine/issues/531) re-assessed every candidate once a third backend
 existed and moved two of them into `KhaozEngine.Gpu/Internal/`, on the same `InternalsVisibleTo` grants, so the
 edge shape is unchanged and only its contents grew. That ruling and its three written refusals are the row 18
@@ -2191,21 +2191,15 @@ contains two texture-space mis-binds: a model pass reading the normal texture th
 and a crease term reading depth data. These historical failures do not impose sampling order on the native
 backend.
 
-**The engine's own native Metal backend (`GpuBackendKind.MetalNative`) never had the defect**, and since
-`18.0.0` it cannot: it AUTHORS the index (`Internal/MslIndexRemap`, row 10, #693) rather than reading one back
-out of the emission, so the writer's number and the reader's number are the same number by construction instead
-of by agreement. The constructed counter-example above, a fragment reading set 1 alone, is emitted at
-`buffer(1)` now, which is where a declaration-order count always said it was. All three shapes read correct
-bytes there. The measurement is
-`../KhaozEngine.Render.Tests/Gpu/MetalTwoUniformBufferGpuTests.cs`, three pixel-readback `[GpuFact]`s plus a
-device-free row pinning the two numbers against each other, and section 2.3a of
-`design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md` carries the values and the reasoning.
+**The native Metal backend binds resources at the per-stage indices stored in the shader bundle.**
+The build writes those indices into the MSL arguments and the binding table. The fragment that reads set 1
+alone reads `buffer(1)`. `MetalTwoUniformBufferGpuTests` checks all three layouts by reading rendered pixels.
 
 **Conditional texture sampling is proven on native Metal.**
 `../KhaozEngine.Render.Tests/Gpu/MetalConditionalTextureOrderGpuTests.cs` samples a higher binding first
 inside a runtime branch, then samples a lower binding. Pixel readback checks both branch outcomes against
 distinct red and green textures. The native path returns the declared textures regardless of sample order.
-The sample-every-texture-in-binding-order restriction is retired. Authored-index validation remains active.
+The sample-every-texture-in-binding-order restriction is retired. The bundled index table supplies the slots for both branches.
 
 **One historical signature is NOT explained by that mechanism and was not reproduced.** The original
 vertex-stage report is a bone-palette array losing everything past element 0 rather than a second buffer

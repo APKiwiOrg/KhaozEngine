@@ -63,7 +63,8 @@ IN THE SOFTWARE.
 - **Licence:** [MIT](https://github.com/sebh/UnrealEngineSkyAtmosphere/blob/master/LICENSE).
 - **Used by:** `KhaozEngine.Render3D` physical atmosphere (20.34.0), principally
   `AtmosphereModel.Scattering.cs`, `AtmosphereModel.cs`, the Slang transport in
-  `Shaders/khaoz/atmosphere.slang` and the remaining GLSL mirrors in `Internal/ShaderSources.Atmosphere.cs`.
+  `Shaders/khaoz/atmosphere.slang` and the frozen test mirrors in
+  `test-shared/FrozenRender3DShaders/ShaderSources.Atmosphere.cs`.
 - **What was ported:** transport math from `IntegrateScatteredLuminance` and `NewMultiScattCS` in
   `Resources/RenderSkyRayMarching.hlsl`, including throughput-weighted analytic segment accumulation,
   source transmittance, direct ground bounce, unit isotropic response, equal-solid-angle directional averaging

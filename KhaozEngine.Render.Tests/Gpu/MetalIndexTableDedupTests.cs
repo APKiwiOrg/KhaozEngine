@@ -11,32 +11,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// THE CONTENT DEDUPLICATION OF ROW 10 (https://github.com/APKiwiOrg/KhaozEngine/issues/576), DEVICE-FREE.
-    /// Decision M-R9 of <c>docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md</c>.
-    ///
-    /// <para>
-    /// WHAT THE ROW IS FOR. A pipeline switch invalidates a recorded slot only where the incoming program's index
-    /// table maps that slot's elements to different indices than the outgoing one did, and Metal's argument tables
-    /// are absolute and per encoder so the bound resources are otherwise still there. Every table built is a fresh
-    /// object, so without deduplication that comparison is a reference test which is NEVER equal: every pipeline
-    /// switch invalidates everything, which is exactly what <c>MTLCommandList.SetPipelineCore</c> already does by
-    /// clearing its whole active-set array. This file is what says the comparison can be a handle compare.
-    /// </para>
-    /// <para>
-    /// THE EQUIVALENCE IS THE LOAD-BEARING ASSERTION, not the hit rate. Two tables sharing an instance must be
-    /// interchangeable through every member of the type, so the row that matters is the one walking every pair of
-    /// shipped programs that dedup onto one instance and checking that their entries and their layout shapes
-    /// really do agree. The hit rate is reported rather than asserted at a number, because it is a property of the
-    /// shader catalog rather than of the mechanism.
-    /// </para>
-    /// <para>
-    /// NO DEVICE ANYWHERE. <c>MetalShaderBuild</c> is the device-free half of the shader path, so the whole of
-    /// this runs on the free Linux leg on every <c>dotnet test</c>, which is where a dedup that started merging
-    /// tables it should not has to be caught: on a device it would present as a pipeline switch failing to rebind
-    /// a resource, which is a wrong pixel with no error attached.
-    /// </para>
-    /// </summary>
+    /// <summary>Checks that shared Metal index tables are interchangeable across pipeline switches.</summary>
     public sealed class MetalIndexTableDedupTests
     {
         readonly ITestOutputHelper _output;

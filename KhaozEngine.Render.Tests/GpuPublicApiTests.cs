@@ -370,7 +370,7 @@ public class GpuPublicApiTests
         var leaks = new List<string>();
 
         // GetExportedTypes returns exactly the types visible outside the assembly, including nested public types.
-        // A genuinely internal type (e.g. SpirvFrontEnd) is absent, and a public type in an Internal namespace
+        // An internal type is absent, and a public type in an Internal namespace
         // is present and therefore still checked.
         foreach (Type t in assembly.GetExportedTypes())
         {

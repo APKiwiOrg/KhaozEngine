@@ -134,28 +134,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(1, calls.ArgumentTableWrites);
         }
 
-        /// <summary>
-        /// EVERY SHIPPED GRAPHICS PROGRAM, ACTIVATED IN FULL, AGAINST THE CALL COUNT ITS OWN BINDING TABLE
-        /// PREDICTS. M-R6's law is one array call per CONTIGUOUS RUN of indices within a (space, stage), so the
-        /// number this asserts is derived from the TABLE: walk every (slot, binding, stage) the emission
-        /// references, group the indices by (stage, space), and count the runs. That number is what the flush
-        /// must emit, exactly.
-        ///
-        /// <para><b>IT WAS A CEILING AND A CEILING IS A TAUTOLOGY HERE, WHICH IS WHY IT IS AN EQUALITY NOW.</b>
-        /// The first version asserted <c>calls &lt;= 6 + holes</c> with the hole count computed as
-        /// <c>calls - distinctPairs</c>. Substituting one into the other reduces it to
-        /// <c>distinctPairs &lt;= 6</c>, which is true for EVERY possible emission by construction: two stages
-        /// times three argument tables is six pairs and a flush cannot produce a seventh whatever it does.
-        /// Reverting <see cref="MetalArgumentBatch"/> to one call per entry would have kept it green. Reading the
-        /// hole count off the indices instead makes the assertion a statement about the run cutter, and the
-        /// corpus-level check at the bottom is the same statement said once more in the direction that cannot be
-        /// satisfied by accident.</para>
-        ///
-        /// <para><b>THE HOLE COUNT IS STILL A MEASUREMENT AND IS STILL REPORTED RATHER THAN FROZEN</b>, because
-        /// it is a property of what SPIRV-Cross emits for the shipped shaders and can move on a deliberate
-        /// <c>Veldrid.SPIRV</c> bump. What changed is that the assertion no longer reads it back out of the thing
-        /// it is meant to be checking.</para>
-        /// </summary>
+        /// <summary>Checks the native array writes against the contiguous index runs in the shipped bundle tables.</summary>
         [Fact]
         public void EveryShippedProgramEmitsExactlyTheArrayCallsItsTableRunsPredict()
         {

@@ -15,9 +15,7 @@ namespace KhaozEngine.Gpu
         public uint SizeInBytes { get; }
         /// <summary>How the buffer is used.</summary>
         public GpuBufferUsage Usage { get; }
-        /// <summary>For a structured buffer, the per-element stride in bytes (0 otherwise). Advisory only on the
-        /// Direct3D11 path, which binds every structured buffer as a RAW (byte-address) view to match what
-        /// SPIRV-Cross emits for a GLSL storage block; the size must be a multiple of 4 either way.</summary>
+        /// <summary>The structured element stride in bytes, or zero for other buffers. Direct3D 11 uses byte-address views and requires a four-byte-aligned buffer size.</summary>
         public uint StructureByteStride { get; }
 
         public GpuBufferDescription(uint sizeInBytes, GpuBufferUsage usage, uint structureByteStride = 0)
@@ -460,15 +458,7 @@ namespace KhaozEngine.Gpu
         public GpuOutputDescription Outputs;
     }
 
-    /// <summary>Describes a compute pipeline: the compiled compute shader plus the resource layouts (binding sets,
-    /// in set order). It carries no thread-group size:
-    /// the engine reads that off the shader module instead (see <see cref="IGpuComputeShader.ThreadGroupSizeX"/>),
-    /// so there is no second copy of the workgroup size to disagree with the GLSL.
-    ///
-    /// Deliberately separate from <see cref="GpuPipelineDescription"/>: a compute pipeline has no vertex layout, no
-    /// blend/depth/raster state, and no render-target outputs, and the two produce different handle types
-    /// (<see cref="IGpuComputePipeline"/> vs <see cref="IGpuPipeline"/>) so a compute pipeline cannot be bound for
-    /// a draw.</summary>
+    /// <summary>Describes a compiled compute shader and its resource layouts in binding-set order.</summary>
     public readonly struct GpuComputePipelineDescription
     {
         /// <summary>The compiled compute shader (from <see cref="IGpuResourceFactory.CreateComputeShader(GpuComputeProgram)"/>).</summary>

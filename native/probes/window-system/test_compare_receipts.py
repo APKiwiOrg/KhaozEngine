@@ -29,7 +29,7 @@ def receipt(provider):
         "instanceFeatures": {"apiVersion": (1 << 22) | (3 << 12),
                              "surfaceExtension": "VK_KHR_xlib_surface", "surface": True, "syncValidation": True},
         "deviceFeatures": {"swapchain": True, "dynamicRendering": True, "synchronization2": True,
-                           "timelineSemaphore": True, "presentFence": None},
+                           "timelineSemaphore": True, "presentFence": "VK_KHR_swapchain_maintenance1"},
         "artifacts": dict.fromkeys(("smoke", "native", "loader", "icd", "icdManifest", "validation",
                                     "validationManifest", "vulkanManaged", "windowing"),
                                    "a" * 64),
@@ -76,6 +76,21 @@ class ComparisonTests(unittest.TestCase):
     def test_matched_comparison_accepts_different_native_row_padding(self):
         self.candidate["frames"][0]["rowPitch"] += 32
         self.assertEqual(self.check(self.candidate), [])
+
+    def test_admitted_managed_queue_idle_fallback_cannot_qualify(self):
+        self.assertEqual(self.check(self.candidate), [])
+        self.control["deviceFeatures"]["presentFence"] = None
+        self.assertEqual(self.check(self.candidate), ["managed:device-features"])
+
+    def test_present_fence_witness_must_name_a_maintenance_extension(self):
+        self.assertEqual(self.check(self.candidate), [])
+        for provider in (self.control, self.candidate):
+            with self.subTest(provider=provider["provider"]):
+                features = provider["deviceFeatures"]
+                witness = features["presentFence"]
+                features["presentFence"] = "VK_KHR_swapchain"
+                self.assertEqual(self.check(self.candidate), [f"{provider['provider']}:device-features"])
+                features["presentFence"] = witness
 
     def test_broken_receipts_fail_the_named_contract(self):
         cases = {

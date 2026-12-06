@@ -76,7 +76,7 @@ def matches_inputs(receipt, expected, profile, kind):
             and integer(receipt.get("apiVersion"), VULKAN_13))
 
 
-def check_features(receipt, provider, kind):
+def check_features(receipt, kind):
     instance = receipt.get("instanceFeatures") or {}
     if (not integer(instance.get("apiVersion"), VULKAN_13)
             or instance.get("surfaceExtension") != SURFACE_EXTENSIONS[kind]
@@ -84,7 +84,7 @@ def check_features(receipt, provider, kind):
         yield "instance-features"
     device = receipt.get("deviceFeatures") or {}
     if (any(device.get(key) is not True for key in ("swapchain", "dynamicRendering", "synchronization2", "timelineSemaphore"))
-            or (provider == "cpp" and device.get("presentFence") not in PRESENT_FENCES)):
+            or device.get("presentFence") not in PRESENT_FENCES):
         yield "device-features"
 
 
@@ -125,7 +125,7 @@ def check_receipt(receipt, provider, profile, kind, minimize, expected):
     tag = {"Win32": 1, "X11": 2, "Wayland": 3}[kind]
     if (receipt.get("profile"), receipt.get("windowKind"), receipt.get("windowHandleTag")) != (profile, kind, tag):
         yield "window"
-    yield from check_features(receipt, provider, kind)
+    yield from check_features(receipt, kind)
     if not all(integer(receipt.get(key), 0) and receipt[key] < 0xffffffff for key in ("graphicsQueue", "presentQueue")):
         yield "queues"
     if receipt.get("validation") != {"mode": "Sync", "layer": LAYER, "closed": True, "errors": 0}:

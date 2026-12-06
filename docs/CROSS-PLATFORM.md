@@ -596,7 +596,9 @@ Stage the branch in Product CI before dispatching the probe. Each hosted applica
 RID part for the committed native inputs. Both receipts must match the expected checkout, ABI, loaded library digest
 and pinned driver. A local diagnostic build can exercise the same path. Qualification requires the verified stage.
 The comparison records instance and device features, captured pixels and an accepted present for each designated frame.
-It checks the active mode against the supported modes of that generation, including the preference for mailbox or
+Each provider must report the KHR or EXT swapchain maintenance extension it enabled. The managed provider's
+queue idle fallback is for older drivers and cannot qualify on the pinned profiles.
+The checker compares the active mode against the supported modes of that generation, including the preference for mailbox or
 immediate when VSync is off. Silk keeps the borrowed host live through final GPU close.
 Win32 also requires observed iconification and a real present after restore. Xvfb without a window manager and Weston supply no portable iconification witness. The job
 records that gap and relies on the native fixture for zero extent and same-size restore. Display

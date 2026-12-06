@@ -7,130 +7,17 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// PIN 1 OF SECTION 2.2b, DRIVEN, AS 18.0.0 LEFT IT: <b>the binding table fails LOUDLY and never falls back.</b>
-    /// Every way it can fail throws at shader-set creation, device-free, naming the program and the stage.
-    ///
-    /// <para>
-    /// SEVEN REFUSALS BECAME SIX, AND THE THREE THAT WENT ARE THE THREE THAT CANNOT HAPPEN ANY MORE. Row 10
-    /// (#693) authored the indices instead of parsing them out of the emitted MSL, so an argument name that is
-    /// not <c>_&lt;id&gt;</c>, a SPIR-V id carrying no decorations in that stage's module, and a malformed index
-    /// attribute are all failures to RESOLVE an argument, and nothing resolves an argument any more. The kind
-    /// check went too, for a better reason than disuse: the index space is DERIVED from the element's kind now,
-    /// so a resource in the wrong space is unconstructible rather than merely rejected.
-    /// </para>
-    /// <para>
-    /// WHAT IS LEFT IS STRUCTURAL, AND IT IS STILL THE MOST IMPORTANT PROPERTY IN THE ROW. A use list naming a
-    /// set or a binding the layouts do not declare, or naming one element twice in one stage, is a payload or a
-    /// caller that does not match the reflection, and a table built from it binds a resource where another was
-    /// expected. 2.2b's ruling is unchanged: throw rather than fall back to a count, because a silent recovery
-    /// reintroduces the incumbent's failure mode inside the mechanism that replaced it, and it is exactly the
-    /// kind of helpful edit a later reader adds in good faith.
-    /// </para>
-    /// <para>
-    /// AND THE ENTRY-POINT PARSE STILL HAS FOUR OF ITS OWN, because the NAME is still read out of the emission
-    /// (M-S5). It is the only thing that is.
-    /// </para>
-    /// <para>
-    /// HAND-BUILT INPUTS RATHER THAN SHIPPED SHADERS, deliberately. Every shipped program builds cleanly (that is
-    /// <see cref="MetalShaderIndexTableTests"/>'s subject), so a refusal can only be reached by constructing the
-    /// shape, and constructing it is also the clearest statement of what each refusal MEANS.
-    /// </para>
-    /// </summary>
+    /// <summary>Metal layout compatibility and canonical cache identity.</summary>
     public sealed class MetalShaderIndexTableRefusalTests
     {
-        /// <summary>
-        /// THE POSITIVE CONTROL FOR ALL THREE, and the row that states what "authored" means. The index a table
-        /// records is the one <c>MslIndexRemap</c>'s scheme assigns, which is a per-space counter walked in
-        /// ascending <c>(set, binding)</c> and is NOT the binding number: the layout below puts a second uniform
-        /// buffer at binding 2, behind a texture at binding 1, so it lands at <c>buffer(1)</c> while the texture
-        /// lands at <c>texture(0)</c>. Three different numbers for one element, and the table carries the one the
-        /// emission was told to use.
-        /// </summary>
-        [Fact]
-        public void ACleanBuild_RecordsTheAuthoredIndexRatherThanTheBindingNumber()
-        {
-            MetalShaderIndexTable table = MetalShaderIndexTable.Build(
-                Layout(GpuResourceKind.UniformBuffer, GpuResourceKind.TextureReadOnly,
-                    GpuResourceKind.UniformBuffer),
-                Used((Set: 0, Binding: 0), (Set: 0, Binding: 1), (Set: 0, Binding: 2)),
-                "hand-built");
-
-            Assert.True(table.TryGetIndex(0, 0, MetalShaderStage.Fragment, out MetalIndexTableEntry first));
-            Assert.Equal(new MetalIndexTableEntry(MetalIndexSpace.Buffer, 0), first);
-
-            Assert.True(table.TryGetIndex(0, 1, MetalShaderStage.Fragment, out MetalIndexTableEntry texture));
-            Assert.Equal(new MetalIndexTableEntry(MetalIndexSpace.Texture, 0), texture);
-
-            Assert.True(table.TryGetIndex(0, 2, MetalShaderStage.Fragment, out MetalIndexTableEntry second));
-            Assert.Equal(new MetalIndexTableEntry(MetalIndexSpace.Buffer, 1), second);
-
-            // AND A STAGE WITH NO ENTRY IS NOT BOUND FOR THAT STAGE, which is correct by construction rather than
-            // a gap: SPIRV-Cross omits an argument a stage does not reference, and the engine asks it which.
-            Assert.False(table.TryGetIndex(0, 0, MetalShaderStage.Vertex, out _));
-        }
-
-        /// <summary>
-        /// TWO UNIFORM BUFFERS IN ONE LAYOUT GET TWO DISTINCT BUFFER INDICES, BY CONSTRUCTION. That is the shape
-        /// https://github.com/APKiwiOrg/KhaozEngine/issues/604 exists for: the incumbent's per-kind declaration
-        /// count is what made a second uniform buffer per pipeline unsafe, and an authored scheme states the two
-        /// indices instead of counting to them. This row does NOT lift #604's shipped validation, which is that
-        /// issue's own change, and it is the device-free evidence that the numbering half of it is already done.
-        /// </summary>
-        [Fact]
-        public void TwoUniformBuffersInOneLayout_GetTwoDistinctAuthoredBufferIndices()
-        {
-            MetalShaderIndexTable table = MetalShaderIndexTable.Build(
-                Layout(GpuResourceKind.UniformBuffer, GpuResourceKind.UniformBuffer),
-                Used((Set: 0, Binding: 0), (Set: 0, Binding: 1)),
-                "two-ubo");
-
-            Assert.True(table.TryGetIndex(0, 0, MetalShaderStage.Fragment, out MetalIndexTableEntry first));
-            Assert.True(table.TryGetIndex(0, 1, MetalShaderStage.Fragment, out MetalIndexTableEntry second));
-
-            Assert.Equal(MetalIndexSpace.Buffer, first.Space);
-            Assert.Equal(MetalIndexSpace.Buffer, second.Space);
-            Assert.NotEqual(first.Index, second.Index);
-            Assert.Equal(0, first.Index);
-            Assert.Equal(1, second.Index);
-        }
-
-        /// <summary>
-        /// AND THE SAME HOLDS ACROSS TWO SETS, which is the splat terrain's own shape: set 0 read by the vertex
-        /// alone and set 1 by the fragment alone. The two uniform buffers still get distinct indices, and each
-        /// stage's table carries only what that stage reads.
-        /// </summary>
-        [Fact]
-        public void TwoUniformBuffersAcrossTwoSetsReadByDifferentStages_KeepDistinctIndices()
-        {
-            MetalShaderIndexTable table = MetalShaderIndexTable.Build(
-                new[]
-                {
-                    new GpuResourceLayoutDescription(Elements(GpuResourceKind.UniformBuffer)),
-                    new GpuResourceLayoutDescription(Elements(GpuResourceKind.UniformBuffer)),
-                },
-                new[]
-                {
-                    new MetalStageResourceUse(MetalShaderStage.Vertex, new[] { new MslResourceRef(0, 0) }),
-                    new MetalStageResourceUse(MetalShaderStage.Fragment, new[] { new MslResourceRef(1, 0) }),
-                },
-                "split-sets");
-
-            Assert.True(table.TryGetIndex(0, 0, MetalShaderStage.Vertex, out MetalIndexTableEntry vertex));
-            Assert.True(table.TryGetIndex(1, 0, MetalShaderStage.Fragment, out MetalIndexTableEntry fragment));
-
-            Assert.Equal(new MetalIndexTableEntry(MetalIndexSpace.Buffer, 0), vertex);
-            Assert.Equal(new MetalIndexTableEntry(MetalIndexSpace.Buffer, 1), fragment);
-            Assert.False(table.TryGetIndex(1, 0, MetalShaderStage.Vertex, out _));
-            Assert.False(table.TryGetIndex(0, 0, MetalShaderStage.Fragment, out _));
-        }
-
         [Fact]
         public void ADeclaredLayoutArrayOfADifferentShape_IsRefusedByTheShapeCheck()
         {
-            MetalShaderIndexTable table = MetalShaderIndexTable.Build(
-                Layout(GpuResourceKind.UniformBuffer, GpuResourceKind.TextureReadOnly),
-                Used((Set: 0, Binding: 0)), "hand-built");
+            MetalShaderIndexTable table = MetalShaderIndexTable.FromEntries(
+                [
+                    new("frame", 0, 0, GpuResourceKind.UniformBuffer, 0, 0),
+                    new("surface", 0, 1, GpuResourceKind.TextureReadOnly, 0, 0),
+                ], "shape");
 
             table.RequireLayoutShape(Layout(GpuResourceKind.UniformBuffer, GpuResourceKind.TextureReadOnly), "ok");
 
@@ -194,27 +81,7 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>A table over the given layout whose fragment stage references element 0 and nothing else. The
         /// first kind has to be a buffer kind, because the assertions above read a buffer index.</summary>
         static MetalShaderIndexTable OneEntry(params GpuResourceKind[] kinds)
-            => MetalShaderIndexTable.Build(Layout(kinds), Used((Set: 0, Binding: 0)), "hand-built");
-
-        static MetalShaderIndexTable Build(GpuResourceLayoutDescription[] layouts,
-            MetalStageResourceUse[] used)
-            => MetalShaderIndexTable.Build(layouts, used, "hand-built");
-
-        /// <summary>One fragment stage using the given elements, which is the shape every refusal above is built
-        /// on: the stage half of the key is never what is under test here.</summary>
-        static MetalStageResourceUse[] Used(params (int Set, int Binding)[] elements)
-        {
-            var refs = new MslResourceRef[elements.Length];
-            for (int i = 0; i < elements.Length; i++)
-                refs[i] = new MslResourceRef(elements[i].Set, elements[i].Binding);
-            return new[] { new MetalStageResourceUse(MetalShaderStage.Fragment, refs) };
-        }
-
-        /// <summary>A fragment entry point of the shape SPIRV-Cross emits, carrying the given argument text
-        /// verbatim. The return type between the keyword and the name is not decoration: it is why the name is
-        /// read backwards from the parenthesis rather than forwards from the keyword.</summary>
-        static string EntryPoint(params string[] arguments)
-            => "fragment main0_out main0(" + string.Join(", ", arguments) + ")\n{\n    return out;\n}\n";
+            => MetalBindProgram.BufferTable(Layout(kinds), (0, 0, MetalShaderStage.Fragment, 0));
 
         static GpuResourceLayoutDescription[] Layout(params GpuResourceKind[] kinds)
             => new[] { new GpuResourceLayoutDescription(Elements(kinds)) };

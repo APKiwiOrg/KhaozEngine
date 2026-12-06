@@ -19,14 +19,12 @@ internal sealed class PostTraceFactory(IGpuResourceFactory inner,
     public IGpuSampler CreateSampler(in GpuSamplerDescription d) => inner.CreateSampler(d);
     public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d) => inner.CreateResourceLayout(d);
     public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => inner.CreateResourceSet(d);
-    public IGpuShaderSet CreateShadersFromSpirv(string v, string f) => inner.CreateShadersFromSpirv(v, f);
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
         GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, program);
         return inner.CreateShaders(program);
     }
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) => inner.CreateGraphicsPipeline(d);
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => inner.CreateComputeShaderFromSpirv(source);
     public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
     {
         GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, program);

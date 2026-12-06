@@ -35,26 +35,10 @@ loaded interposes on the first, and the incumbent then reads shuffle operands ou
 memory or aborts. So the obvious instrument, a test asserting new equals old, is poisoned by its own
 existence. Two processes and a diff is what is left.
 
-## Regenerating
+## Recorded evidence
 
-Regenerate `corpus.txt` after changing the GLSL corpus inputs.
-
-```bash
-KE_WRITE_SHADER_CORPUS=1 dotnet test KhaozEngine.Render.Tests --filter ShaderCorpus
-```
-
-Add `KE_SHADER_CORPUS_DUMP=<dir>` to also drop all emitted artefacts as files under that
-directory. That is what makes a toolchain comparison readable at all: the tables carry hashes, and a
-moved hash cannot tell a one-word header change apart from a permuted binding. The dump is not
-committed.
-
-The archived GLSL corpus reproduces the former Metal current-load policy before MSL emission.
-Its SPIR-V and HLSL rows retain the gathered program. The active temporal stages come from the
-[target-specific Slang build](../../../docs/SHADERS.md#temporal-resolve).
-
-`corpus.veldrid-spirv.txt` **cannot be regenerated.** The toolchain that produced it is not
-referenced anywhere in the tree any more. To retake it, check out `5d839de4` into a throwaway
-worktree and run the command above there. `ShaderCorpusTests` fails if the file goes missing.
+The tables record historical emissions. The installed compiler used for each table is described
+below. Shipped payload identity is covered by `ShaderBundleHashTests`.
 
 ## What the row-8 comparison found
 

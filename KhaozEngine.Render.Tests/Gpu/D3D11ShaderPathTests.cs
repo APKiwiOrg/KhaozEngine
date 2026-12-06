@@ -93,8 +93,6 @@ namespace KhaozEngine.Tests.Gpu
 
         // ---- the cache key (S4) --------------------------------------------------------------------------
 
-        const string VertGlsl = "#version 450\nlayout(location=0) in vec3 P;\nvoid main(){gl_Position=vec4(P,1);}";
-        const string FragGlsl = "#version 450\nlayout(location=0) out vec4 C;\nvoid main(){C=vec4(1);}";
 
         [Theory]
         [InlineData("hlsl")]
@@ -115,7 +113,6 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.Equal(original, D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, 0u, default, "vertexMain", hlsl));
             Assert.NotEqual(original, variant);
-            Assert.NotEqual(original, D3D11ShaderKey.For(D3D11ShaderStage.Vertex, 0u, hlsl));
         }
 
         /// <summary>The engine version rides the key AND the cache directory, so an upgrade cannot inherit a
@@ -243,7 +240,7 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal("ShadowDepth", ex.Label);
             Assert.Equal("TEXCOORD", ex.Semantic);
             Assert.Equal(1, ex.FirstMissingIndex);
-            Assert.Equal(new[] { "ShaderSources.Shadow.cs", "Shaders/ground/splat.slang" }, ex.RepairSourcePaths);
+            Assert.Equal(new[] { "Shaders/shadow/cascade.slang", "Shaders/ground/splat.slang" }, ex.RepairSourcePaths);
         }
 
         /// <summary>A hole anywhere fails, including one that only misses the last index of a run.</summary>
@@ -294,7 +291,7 @@ namespace KhaozEngine.Tests.Gpu
             _ = D3D11ShaderDebug.Resolve("1", out _);
             _ = D3D11ShaderDebug.Optimized;
             _ = D3D11ShaderDebug.DebugBuild;
-            _ = D3D11ShaderKey.For(D3D11ShaderStage.Vertex, D3D11ShaderDebug.Optimized, VertGlsl, FragGlsl);
+            _ = D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, D3D11ShaderDebug.Optimized, default, "vertexMain", "float4 vertexMain() : SV_Position { return 0; }");
             _ = D3D11DxbcCache.Resolve("off");
             using (var temp = new TempCacheDirectory())
             {

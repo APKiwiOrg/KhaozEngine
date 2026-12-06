@@ -12,7 +12,7 @@ public sealed partial class PreciseShaderCompileTests
     [Fact]
     public void Compiler_context_copy_preserves_every_public_identifier()
     {
-        var original = new ShaderValidationException(ShaderValidationRefusal.PreciseMslHelperUnsupported, "original");
+        var original = new ShaderValidationException(ShaderValidationRefusal.BundleLayoutMismatch, "original");
         var properties = typeof(ShaderValidationException).GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
         Assert.Equal(new[] { nameof(ShaderValidationException.Reason) },
             properties.Where(p => !p.CanWrite).Select(p => p.Name).Order(StringComparer.Ordinal));

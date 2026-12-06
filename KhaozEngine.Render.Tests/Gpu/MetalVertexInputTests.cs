@@ -164,18 +164,9 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void AFragmentStageBufferAtTheSameIndex_DoesNotCollide()
         {
-            // 31 uniform buffers so the one the FRAGMENT stage reads is authored at buffer index 30, which is
-            // where stream 0 sits. The vertex stage reads none of them, so the two numberings never meet.
             var kinds = new GpuResourceKind[31];
             Array.Fill(kinds, GpuResourceKind.UniformBuffer);
-
-            MetalShaderIndexTable table = MetalShaderIndexTable.Build(
-                Layout(kinds),
-                new[]
-                {
-                    new MetalStageResourceUse(MetalShaderStage.Fragment, new[] { new MslResourceRef(0, 30) }),
-                },
-                "fragment only");
+            var table = MetalBindProgram.BufferTable(Layout(kinds), (0, 30, MetalShaderStage.Fragment, 30));
 
             MetalVertexPlan.RequireNoCollision(2, table, "two streams");
         }
@@ -184,7 +175,7 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void MoreStreamsThanTheTableHas_IsRefusedOnItsOwn()
         {
-            MetalShaderIndexTable table = MetalShaderIndexTable.Build([], [], "stream count");
+            MetalShaderIndexTable table = MetalShaderIndexTable.FromEntries([], "stream count");
             MetalVertexPlan.RequireNoCollision(31, table, "too many");
 
             ShaderValidationRangeException error = Assert.Throws<ShaderValidationRangeException>(
@@ -318,23 +309,11 @@ namespace KhaozEngine.Tests.Gpu
                 () => MetalFormats.VertexElementSize((GpuVertexElementFormat)99));
         }
 
-        // A table whose VERTEX stage reads one uniform buffer at the given index. Hand-built for the reason
-        // MetalShaderIndexTableRefusalTests gives: no shipped program can reach the shapes below.
-        // Since 18.0.0 an index cannot be handed to the table: MslIndexRemap assigns it by walking the layout in
-        // ascending (set, binding) with a counter per argument table, so the way to reach index N is to declare N
-        // uniform buffers in front of the one this stage reads.
         static MetalShaderIndexTable VertexTableAt(int index)
         {
             var kinds = new GpuResourceKind[index + 1];
             Array.Fill(kinds, GpuResourceKind.UniformBuffer);
-
-            return MetalShaderIndexTable.Build(
-                Layout(kinds),
-                new[]
-                {
-                    new MetalStageResourceUse(MetalShaderStage.Vertex, new[] { new MslResourceRef(0, index) }),
-                },
-                "hand-built");
+            return MetalBindProgram.BufferTable(Layout(kinds), (0, index, MetalShaderStage.Vertex, index));
         }
 
         static GpuResourceLayoutDescription[] Layout(params GpuResourceKind[] kinds)

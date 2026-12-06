@@ -5,7 +5,7 @@ using KhaozEngine.Gpu;
 namespace KhaozEngine.Tests.Gpu;
 
 /// <summary>A real device with a test-owned shader oracle at its factory boundary.</summary>
-internal sealed class ShaderOverrideGpuDevice(IGpuDevice inner, Func<string, string> rewrite,
+internal sealed class ShaderOverrideGpuDevice(IGpuDevice inner,
     Func<GpuResourceLayoutDescription, GpuResourceLayoutDescription>? layoutRewrite = null,
     Func<GpuResourceSetDescription, GpuResourceSetDescription>? setRewrite = null,
     Func<GpuBufferDescription, GpuBufferDescription>? bufferRewrite = null,
@@ -15,8 +15,7 @@ internal sealed class ShaderOverrideGpuDevice(IGpuDevice inner, Func<string, str
     Action<GpuPipelineDescription, IGpuPipeline>? pipelineCreated = null,
     Func<GpuComputeProgram, Exception?>? computeRefusal = null,
     Func<GpuShaderProgram, GpuShaderProgram>? programRewrite = null,
-    Action<GpuShaderProgram, IGpuShaderSet>? shaderCreated = null,
-    Func<GpuShaderProgram, (string Vertex, string Fragment)?>? originalStages = null) : IGpuDevice, IGpuResourceFactory
+    Action<GpuShaderProgram, IGpuShaderSet>? shaderCreated = null) : IGpuDevice, IGpuResourceFactory
 {
     public GpuBackendKind Backend => inner.Backend;
     public GpuCapabilities Capabilities => inner.Capabilities;
@@ -69,19 +68,13 @@ internal sealed class ShaderOverrideGpuDevice(IGpuDevice inner, Func<string, str
         setCreated?.Invoke(description, set);
         return set;
     }
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) =>
-        inner.Factory.CreateShadersFromSpirv(rewrite(vertex), rewrite(fragment));
-
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
         var selected = programRewrite?.Invoke(program) ?? program;
-        var shaders = originalStages?.Invoke(selected) is { } original
-            ? inner.Factory.CreateShadersFromSpirv(original.Vertex, original.Fragment)
-            : inner.Factory.CreateShaders(selected);
+        var shaders = inner.Factory.CreateShaders(selected);
         shaderCreated?.Invoke(selected, shaders);
         return shaders;
     }
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => inner.Factory.CreateComputeShaderFromSpirv(rewrite(source));
     public IGpuComputeShader CreateComputeShader(GpuComputeProgram program) => computeRefusal?.Invoke(program) is { } refusal
         ? throw refusal
         : inner.Factory.CreateComputeShader(program);

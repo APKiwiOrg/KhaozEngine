@@ -537,11 +537,6 @@ namespace KhaozEngine.Tests.Gpu
                 // creation that makes no native object at all: no VkFramebuffer and no VkRenderPass (V-A1).
                 nameof(IGpuResourceFactory.CreateFramebuffer),
 
-                // And row 16 (https://github.com/APKiwiOrg/KhaozEngine/issues/526) took these two, which is the
-                // shortest move in the program: Vulkan consumes SPIR-V, so the whole path is the engine's own
-                // front end plus vkCreateShaderModule over the bytes verbatim.
-                nameof(IGpuResourceFactory.CreateShadersFromSpirv),
-                nameof(IGpuResourceFactory.CreateComputeShaderFromSpirv),
                 nameof(IGpuResourceFactory.CreateShaders),
                 nameof(IGpuResourceFactory.CreateComputeShader),
 
@@ -561,6 +556,13 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.Equal(declared, built.Concat(refusing).OrderBy(n => n, StringComparer.Ordinal).ToArray());
             Assert.Empty(built.Intersect(refusing, StringComparer.Ordinal));
+
+            var shaders = typeof(IGpuResourceFactory).GetMethods()
+                .Where(method => method.ReturnType == typeof(IGpuShaderSet) || method.ReturnType == typeof(IGpuComputeShader))
+                .OrderBy(method => method.Name, StringComparer.Ordinal).ToArray();
+            Assert.Collection(shaders,
+                method => Assert.Equal(typeof(GpuComputeProgram), Assert.Single(method.GetParameters()).ParameterType),
+                method => Assert.Equal(typeof(GpuShaderProgram), Assert.Single(method.GetParameters()).ParameterType));
         }
 
         /// <summary>

@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class MetalShaderRefusalTests
 {
-    static MetalShaderIndexTable EmptyTable() => MetalShaderIndexTable.Build([], [], "empty");
+    static MetalShaderIndexTable EmptyTable() => MetalShaderIndexTable.FromEntries([], "empty");
 
     [Fact]
     public void MissingAndReleasedFunctionsAreDistinctWithoutADevice()

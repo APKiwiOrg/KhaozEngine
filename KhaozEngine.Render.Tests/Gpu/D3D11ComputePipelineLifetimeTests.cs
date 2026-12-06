@@ -320,8 +320,6 @@ public sealed class D3D11ComputePipelineLifetimeTests
 
         internal NativeHandle? Handle { get; private set; }
 
-        public D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache) => throw new NotSupportedException();
-        public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache) => throw new NotSupportedException();
         public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache) => throw new NotSupportedException();
 
         public D3D11CompiledCompute Compute(GpuComputeProgram program, uint flags, D3D11DxbcCache? cache)

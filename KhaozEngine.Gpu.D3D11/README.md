@@ -1079,17 +1079,10 @@ reusable CPU arena and replay as `UpdateSubresource`, since Direct3D 11 permits 
 buffer. Static and load-time `DEFAULT` buffers keep `UpdateSubresource`, and structured buffers keep `DEFAULT`
 plus a full-range RAW view.
 
-## The shader path: GLSL to HLSL to our own FXC call
+## Compiling bundled HLSL with FXC
 
-**GLSL 450 stays the single source for GLSL pairs, and the backend calls FXC itself.** `CreateShadersFromSpirv` and
-`CreateComputeShaderFromSpirv` cross-compile through the internal SPIRV-Cross helper in `KhaozEngine.Gpu`,
-whose signatures are engine types, then compile the emitted HLSL to `vs_5_0` / `ps_5_0` / `cs_5_0` with
-`Vortice.D3DCompiler` at optimization level 3. DXC is not an alternative and not a preference: DXC emits DXIL,
-Direct3D 11 consumes DXBC, and there is no supported DXC path to DXBC, so Shader Model 6.x is unreachable from
-this backend at all. `SpirvLocalSize` still hand-parses the workgroup size out of the module, because D3D11
-takes it from the module while the seam's `IGpuComputeShader.ThreadGroupSize*` has to report it.
-
-A bundled graphics or compute program passes its build-time HLSL and Slang entry points to the same FXC call.
+The backend passes each bundled HLSL stage and its entry point to FXC through `Vortice.D3DCompiler`.
+The profiles are `vs_5_0`, `ps_5_0` and `cs_5_0`, producing the DXBC required by Direct3D 11.
 Bundled compute reports the bundle's validated group dimensions and applies IEEE strictness when the program
 requests [precise compute math](../docs/SHADERS.md#precise-compute-math).
 Its pipeline checks the HLSL registers against the layout rule. Read-only textures and structured buffers
@@ -1126,27 +1119,11 @@ are captured even if nobody joins it. No worker creates native objects, and firs
 or device loss refuses before native creation. A pipeline disposed during its first shader join also refuses
 before native shader creation or binding. The compute shader remains caller-owned.
 
-**The cross-compile options are pinned, and the emitted HLSL is hashed.** `HlslCrossCompilePin` states the exact
-option set every HLSL emission in the engine runs under, with the citation from the Veldrid fork behind it, and a
-device-free test hashes the emitted HLSL of all 34 shipped graphics programs and 8 compute kernels against a
-checked-in table. The table is baked from THIS path, so what it pins is drift away from that bake rather than
-agreement with the deleted Veldrid path. Agreement was measured once, at review time on 2026-08-03: all 34
-graphics programs emitted byte-identical HLSL under both, which is what lets the committed Direct3D 11 goldens
-carry over without a rebake. The table is what keeps that true afterwards. One program's hashes moving is a
-shader edit. Thirty moving at once is an option drift, which is exactly what the table exists to catch. `KE_UPDATE_HLSL_HASHES=1` re-bakes the table, which is a test-maintenance knob for a deliberate shader
-or option change and is never set on CI, where the whole point is that the table does not move on its own.
-
-**Compiled modules are cached on disk.** Keyed on the whole program's GLSL sources, the FXC profile, the FXC
-flags, the pinned cross-compile options, the `Silk.NET.Shaderc` and `Silk.NET.SPIRV.Cross` versions that
-emitted the HLSL ([#610](https://github.com/APKiwiOrg/KhaozEngine/issues/610), read off the assemblies the
-process loaded rather than out of the props file) and the engine version, under
-`<local-app-data>/KhaozEngine/d3d11-dxbc/<engine version>/`. The key covers the WHOLE program rather than one
-stage, because a pair is cross-compiled together and the emitted vertex HLSL is a function of the fragment source
-too. Every failure is a miss: a cache that cannot be read or written is a slower start and nothing else. Set
-`KE_D3D11_SHADER_CACHE` to a directory to relocate it, or to any of `off`, `0`, `false`, `no` or `none`
-(case-insensitive, whitespace trimmed) to compile fresh every time. The disable words are a set rather than `off`
-alone because any OTHER value is taken as a directory path verbatim, so a narrower vocabulary would quietly turn
-`KE_D3D11_SHADER_CACHE=0` into a cache directory named `0` beside whatever the process's working directory is.
+**Compiled modules are cached on disk.** Each stage key covers its HLSL, entry point, FXC profile,
+effective flags and the engine version. The default directory is
+`<local-app-data>/KhaozEngine/d3d11-dxbc/<engine version>/`. Set `KE_D3D11_SHADER_CACHE` to a directory
+to relocate it, or to `off`, `0`, `false`, `no` or `none` to compile fresh. An unreadable or unwritable
+cache leaves compilation available.
 
 **Per-stage FXC timings are opt-in internal diagnostics.** Engine tests create `D3D11ShaderCompileDiagnostics`,
 activate `diagnostics.Use()`
@@ -1158,7 +1135,7 @@ FXC attempts, their summed milliseconds and the elapsed span from first start to
 current timestamp while attempts remain active). Cache hits never increase concurrency. The wire capture
 fact prints these totals beside its phase table and prints start/end offsets for the slowest attempts.
 The HLSL hash can be matched against the shader corpus. Timings
-exclude GLSL/SPIR-V cross-compilation, diagnostic fingerprinting, cache I/O and native shader creation.
+exclude diagnostic fingerprinting, cache I/O and native shader creation.
 DXBC hits record zero FXC time with unavailable HLSL length/hash, without recreating HLSL to fill diagnostics.
 Failed FXC attempts are recorded while their original exceptions propagate. With no active scope, calls return
 before clock reads, encoding or hashing and allocate nothing. Snapshots can be read safely while compilation
@@ -1172,20 +1149,10 @@ effort: one that will not delete is skipped on its own and nothing propagates. O
 swept, never a directory `KE_D3D11_SHADER_CACHE` names, which is taken verbatim with no version segment and
 whose neighbours are the caller's own files.
 
-**A holed vertex input signature fails loudly instead of corrupting a frame.** SPIRV-Cross drops a vertex input
-the vertex stage does not read, and names each survivor `TEXCOORD<location>`, so dropping the middle of a
-declared range holes the emitted signature, and FXC plus WARP miscompile a holed signature silently. It has cost
-this engine two production incidents: the shadow depth pass corrupted WARP so the main model and splat passes
-rendered no colour, and the terrain blew to flat white. The shader path checks every module it compiles.
-Pipeline creation checks the vertex bytecode again so it also covers modules loaded from the disk cache.
-The Windows tests exercise the GLSL validation APIs and compile the bundled programs' emitted HLSL with FXC.
+**A holed vertex input signature is refused.** FXC and WARP can miscompile a missing index in
+the middle of a `TEXCOORD` sequence. The shader build checks the compiled vertex signature, including
+cache hits. Windows tests compile the bundled HLSL with real FXC and check the emitted signature.
 
-Those two validation entry points are the half `KhaozEngine.Gpu`'s own `ShaderValidation` cannot cover: it
-cross-compiles to both shipped shading languages and stops, so it has never compiled the HLSL it produced, which is
-precisely how both incidents got past it. They are Windows-only (FXC is `d3dcompiler`), so gate the call on
-`KhaozEngineD3D11.IsPlatformSupported` and run both. Calling off Windows throws
-`D3D11ShaderPlatformException` with `FxcUnavailableOnPlatform`, `Compiler`, `RequiredOperatingSystem`,
-`SupportProbe` and `PortableValidator`. Compiler and signature failures remain `ShaderValidationException`.
 `D3D11FxcRejected` carries `Label`, `Profile`, the native `HResult` and `Diagnostic`.
 `D3D11UserSemanticHole` carries `Label`, `Semantic`, `FirstMissingIndex` when there is a hole, and the
 read-only `RepairSourcePaths` snapshot pointing to `ShaderSources.Shadow.cs` and `Shaders/ground/splat.slang`.

@@ -89,8 +89,8 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
         {
             release.Wait();
             return new(new([1, 2, 3], [1, 2, 3]),
-                D3D11ShaderEvidence.Capture("vertex", new byte[] { 1, 2, 3 }, "vertex", 0, options, reflection),
-                D3D11ShaderEvidence.Capture("pixel", new byte[] { 1, 2, 3 }, "pixel", 0, options, reflection));
+                D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "vertex"), new byte[] { 1, 2, 3 }, "vertex", 0, options, reflection),
+                D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "pixel"), new byte[] { 1, 2, 3 }, "pixel", 0, options, reflection));
         });
         using var shaders = new D3D11ShaderSet(live, preparation,
             _ => new(new NativeHandle(), new NativeHandle()));

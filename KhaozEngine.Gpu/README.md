@@ -553,40 +553,8 @@ What it owns today:
   loads graphics programs and refuses compiled compute programs with `CompiledProgramsUnavailable`.
   See the [Metal package README](../KhaozEngine.Gpu.Metal/README.md) for graphics and readback limits.
   [docs/SHADERS.md](../docs/SHADERS.md) owns the authoring, build and loading rules.
-- **Runtime GLSL compilation is memoized across devices** (since 17.37.0,
-  [#640](https://github.com/APKiwiOrg/KhaozEngine/issues/640)). `CreateShadersFromSpirv` and
-  `CreateComputeShaderFromSpirv` use a process-wide memo in front of glslang, keyed by source, stage
-  and compile options. Each caller gets its own copy of the SPIR-V so it cannot mutate the stored module.
-  The 512-module capacity bounds retained source text and code. Concurrent inserts can exceed it because
-  the capacity check and insertion are separate. Later misses compile without inserting or evicting.
-  `KE_SPIRV_CACHE` switches it off with the same five disable words the
-  three backends' shader DISK caches take (`off`, `0`, `false`, `no`, `none`). Disable both layers to force
-  runtime GLSL requests through the compiler.
-- **Per-shader precise math** - pass `new GpuShaderCompileOptions(PreciseMath: true)` to
-  `CreateComputeShaderFromSpirv(source, options)` or `CreateShadersFromSpirv(vertex, fragment, vertexOptions)`.
-  Author GLSL `precise` on the arithmetic whose operation order matters. The option preserves that dataflow
-  with shaderc optimization Zero and SPIR-V `NoContraction`, HLSL `precise` and FXC IEEE strictness, and MSL
-  invariant arithmetic helpers with Metal fast math off for the requested compute or vertex stage. Fragment
-  compilation stays at its default policy. Precise Metal emission backports the negative-zero seeds in
-  SPIRV-Cross 2.23.0 multiplication helpers. It recognises only the pinned and already-corrected bodies,
-  and refuses a changed helper. Removal is tracked in [#1495](https://github.com/APKiwiOrg/KhaozEngine/issues/1495).
-  Pinned add, subtract and multiply templates ship with `[[clang::always_inline]]` rather than
-  `[[clang::optnone]]` to avoid unoptimized calls. Fast math remains disabled for precise stages,
-  preserving their arithmetic policy without changing helper bodies or signed-zero corrections.
-  Precise SPIR-V declares `SignedZeroInfNanPreserve 32` with `SPV_KHR_float_controls` on every entry point.
-  Vulkan float controls are core below the backend's Vulkan 1.3 floor, with no device enable bit.
-  `GpuCapabilities.SupportsShaderFloatControls` reports the Vulkan property
-  `shaderSignedZeroInfNanPreserveFloat32`. Vulkan shader creation refuses a precise request without it.
-  Other APIs leave this Vulkan-specific capability false. Every compiler cache separates default and precise
-  requests, including the revised IEEE-preservation policy identity.
-  Validation accepts the same options through `ShaderValidation.ValidateCompute` and `ValidatePair`.
-  The option adds no source qualifiers and promises no cross-device transcendental or denormal equivalence.
-  Factories without precision support throw `GpuShaderPolicyUnsupportedException`, derived from
-  `NotSupportedException`, with `PreciseMathUnavailable`. Vulkan reports `FloatControlsUnavailable` when its
-  float-control property is absent. `Stage` names the refused compute or vertex stage.
-  [Equipment coverage](../docs/EQUIPMENT-COVERAGE.md#runtime-carry-refusal-and-history) requests this
-  policy for its carry and pulling graphics variants. Its native correctness and cost acceptance remain
-  separate from headless compiler and scheduling evidence.
+- **Precise math** follows the compiled program's vertex or compute policy. See the
+  [shader guide](../docs/SHADERS.md#precise-vertex-math) for native compile flags and device refusals.
 - **Native readiness.** `IGpuPipeline.EnsureDeviceReady()` realizes a deferred graphics pipeline, and
   `IGpuComputeShader.EnsureDeviceReady()` realizes a deferred compute shader. Both complete native creation
   without recording commands. Use them before publishing a replacement that needs to preserve a working
@@ -598,8 +566,8 @@ What it owns today:
   first, then join it inside the caller's optional-feature transaction. This moves the first-consumer wait
   to preparation. It adds no GPU wait and is not a warm draw or dispatch readiness poll. Synchronously
   compiled backends keep their existing behavior through the default no-op implementation.
-- **Compute** (since 15.2.0) - `IGpuResourceFactory.CreateComputeShaderFromSpirv(computeGlsl)` compiles a GLSL 450
-  compute source into an `IGpuComputeShader`, and `CreateComputePipeline(in GpuComputePipelineDescription)` builds an
+- **Compute** uses `IGpuResourceFactory.CreateComputeShader(GpuComputeProgram)` to create an
+  `IGpuComputeShader`. `CreateComputePipeline(in GpuComputePipelineDescription)` builds an
   `IGpuComputePipeline` over it plus its resource layouts. Both handle types are separate from the graphics
   `IGpuShaderSet` / `IGpuPipeline`, so a compute pipeline bound for a draw is a compile error. `IGpuCommandList`
   gains `SetComputePipeline`, `SetComputeResourceSet` (plain and dynamic-offset), `Dispatch(x, y, z)`, and
@@ -614,9 +582,7 @@ What it owns today:
     ([#602](https://github.com/APKiwiOrg/KhaozEngine/issues/602)). An offset that is not is an
     `ArgumentOutOfRangeException` naming the side it came from. The size is unconstrained.
   - **Read workgroup dimensions from the shader.** `IGpuComputeShader.ThreadGroupSizeX/Y/Z` reports the
-    validated bundle triple for a compiled program or the SPIR-V module's `LocalSize` for a GLSL program.
-    Metal uses the dimensions at dispatch, so C# needs no copy of them. Omitting the workgroup layout from
-    GLSL compiles in a 1x1x1 default and dispatches one invocation per group.
+    bundle's validated workgroup dimensions. Metal uses them at dispatch.
   - **Ordering rules, since there is no barrier call.** Compute writes a storage texture that a graphics pass then
     samples: record BOTH in the SAME command list and create the texture `Storage | Sampled`. A dispatch or a draw
     that reads a storage buffer an earlier dispatch in the SAME command list wrote sees the write, with no drain
@@ -633,35 +599,8 @@ What it owns today:
     `IGpuCommandList.CopyTextureSubresource(src, srcMip, srcLayer, dst, dstMip, dstLayer, w, h)` seeds the second
     one's base level per array layer; `GenerateMipmaps` then fills the rest. Both go in the same list as the
     dispatch and cost no extra drain - a transfer is where every backend synchronises anyway.
-- **`ShaderValidation`** - `ValidatePair(vertexGlsl, fragmentGlsl, label?)` compiles a GLSL 450 vertex/fragment
-  pair to SPIR-V and cross-compiles it to every backend target (HLSL and MSL) with NO `GraphicsDevice`,
-  so a shader syntax error or a backend miscompile is caught in a fast GPU-free test loop instead of at first run
-  on a real device of that backend. `ValidateCompute(computeGlsl, label?)` is the single-stage sibling for a
-  compute shader. A compile failure throws `ShaderValidationException` with `Reason`, `Label`, `Stage` and
-  `Target`. `FrontEndCompileFailed` retains its native cause and diagnostic. `CrossCompileFailed` retains the
-  inner validation refusal. BOTH ALSO CHECK THE METAL BINDING ORDER (17.36.0, and `ValidateCompute` alone since 16.3.0),
-  which is not a compile failure anywhere and is the one shader bug that renders a wrong picture instead of
-  throwing. Metal has no binding decorations, so the cross-compiler assigns each resource an index of its own in
-  first-reference order while the deleted Veldrid Metal backend bound a resource set by counting the layout in
-  binding order, and a helper function that reads binding 1 before anything reads binding 0 silently swaps the two on
-  Metal with Vulkan and Direct3D11 perfectly correct. One check runs over the emitted Metal, per stage:
-  - **Index order, per stage, over buffers AND textures AND samplers.** Each emitted argument is joined back to
-    the `(set, binding)` you declared through that stage's own SPIR-V decorations, so a swap between two
-    resources OF THE SAME KIND is caught as well (two storage buffers are both `device T&` in Metal, which is
-    why the 16.3.0 kind comparison could not see it). `MetalBindingOrderMismatch` carries both pairs in
-    `DeclaredSet` / `DeclaredBinding` and `EmittedSet` / `EmittedBinding`, plus `ArgumentIndex` and `ExpectedIndex`. Since 18.0.0 the engine AUTHORS each Metal argument index by walking the
-    reflected layout in binding order, and the native Metal backend binds against that same scheme, so this
-    confirms the authored scheme reached the emission rather than constraining how the shader is written.
-
-  **A second, pair-wide check lived here until #604.** It required every stage's resources to be a PREFIX of
-  the layout's per index space, which is what the retired Veldrid Metal backend's one-counter-per-kind count
-  over the whole layout needed. It served the engine's one-uniform-buffer-per-pipeline rule and retired with it
-  ([#604](https://github.com/APKiwiOrg/KhaozEngine/issues/604)), so a pipeline whose two stages read disjoint
-  uniform buffers validates clean now.
-
-  It degrades rather than false-positives: an index space carrying an argument the join cannot resolve is
-  dropped silently instead of guessed at. The engine's shader-source tests and custom GLSL tests can use
-  this device-free check. Bundled Slang goes through the shader build step and exact pipeline layout checks.
+- **Shader validation** starts with the [build-time shader manifest](../docs/SHADERS.md#the-manifest) and continues
+  through compiled bundle loading and backend pipeline admission. See [refusals](#refusals).
 
 This package builds NO device since 18.0.0, and the containment is complete: the resource, command and device
 surface is the engine-owned `IGpuDevice` / `IGpuResourceFactory` / `IGpuCommandList` interface set, the backend
@@ -704,8 +643,7 @@ exception type. Message text is developer prose. Branch on the reason and read t
 
 `ShaderValidationException` keeps its `Exception` base and message-only constructors. Engine callers fill
 `ShaderValidationRefusal` and the applicable identifiers. `RepairSourcePaths` copies supplied paths into an
-exception-owned read-only snapshot, including when consumer code initializes it. `CrossCompileFailed` retains its inner refusal,
-and `FrontEndCompileFailed` retains the actual compiler failure. `ShaderValidationArgumentException`,
+exception-owned read-only snapshot, including when consumer code initializes it. `ShaderValidationArgumentException`,
 `ShaderValidationRangeException` and `ShaderValidationStateException` derive from the original
 `ArgumentException`, `ArgumentOutOfRangeException` and `InvalidOperationException` bases and require a reason.
 The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumentException`, retaining
@@ -742,33 +680,17 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `ShaderValidationException`, `ShaderValidationRefusal.BundleVariantUnknown` | Refuses a bundle lookup of a variant the program does not have. | `Label` (the program id) |
 | `ShaderValidationException`, `ShaderValidationRefusal.ComputeLocalSizeMissing` | Refuses a compute module without a literal local-size execution mode. | `Label` |
 | `ShaderValidationException`, `ShaderValidationRefusal.ComputeLocalSizeSpecialized` | Refuses a compute local size requiring specialization constant evaluation. | `Label`, `ExecutionMode` |
-| `ShaderValidationException`, `ShaderValidationRefusal.CrossCompileFailed` | Refuses a shader translation after a structured cross-compiler failure is caught. | `Label`, `Stage`, `Target`, `InnerException` |
-| `ShaderValidationException`, `ShaderValidationRefusal.CrossContextCreationFailed` | Refuses a SPIRV-Cross context that cannot be created. | `Label`, `Operation`, `ResultCode` |
-| `ShaderValidationException`, `ShaderValidationRefusal.CrossNativeCallFailed` | Refuses a failed SPIRV-Cross native operation. | `Label`, `Operation`, `ResultCode`, `Diagnostic` |
 | `ShaderValidationException`, `ShaderValidationRefusal.D3D11FxcOutputEmpty` | Refuses successful FXC compilation that produced no bytecode. | `Label`, `Profile`, `Stage` |
 | `ShaderValidationException`, `ShaderValidationRefusal.D3D11FxcRejected` | Refuses emitted HLSL rejected by FXC. | `Label`, `Profile`, `Stage`, `HResult`, `Diagnostic` |
 | `ShaderValidationException`, `ShaderValidationRefusal.D3D11RegisterMismatch` | Refuses a Direct3D 11 pipeline whose compiled program names an HLSL register for a binding other than the one the layout rule gives its set and binding. Runs after the `BundleLayoutMismatch` check passes. | `Label` (the program id), `Set`, `Binding` (the first mismatched binding in set then binding order), `Stage` for compute |
 | `ShaderValidationException`, `ShaderValidationRefusal.D3D11UserSemanticHole` | Refuses a holed user-semantic sequence that the native compiler can miscompile. | `Label`, `Semantic`, `FirstMissingIndex`, `RepairSourcePaths` |
 | `ShaderValidationException`, `ShaderValidationRefusal.D3D11VertexModuleEmpty` | Refuses reflection of an empty compiled vertex module. | `Label` |
 | `ShaderValidationException`, `ShaderValidationRefusal.D3D11VertexReflectionFailed` | Refuses a vertex module whose compiled signature cannot be reflected. | `Label`, `Diagnostic`, `InnerException` |
-| `ShaderValidationException`, `ShaderValidationRefusal.FrontEndCompileFailed` | Refuses GLSL source that fails compilation to SPIR-V. | `Label`, `Stage`, `Target`, `Diagnostic` |
-| `ShaderValidationStateException`, `ShaderValidationRefusal.FrontEndCompilerInitializationFailed` | Refuses a front-end compiler initialization that returns null. | `NativeObjectKind` |
-| `ShaderValidationStateException`, `ShaderValidationRefusal.FrontEndNativeCompileFailed` | Refuses a failed native front-end compile result. | `Status`, `Diagnostic` |
-| `ShaderValidationStateException`, `ShaderValidationRefusal.FrontEndOptionsInitializationFailed` | Refuses front-end compile options initialization that returns null. | `NativeObjectKind` |
-| `ShaderValidationStateException`, `ShaderValidationRefusal.FrontEndResultMissing` | Refuses front-end compilation that returns no native result. | `NativeOperation` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalBindingIndexInvalid` | Refuses an emitted resource use naming an undeclared binding. | `Label`, `Stage`, `Set`, `Binding`, `ElementCount` |
-| `ShaderValidationException`, `ShaderValidationRefusal.MetalBindingOrderMismatch` | Refuses a Metal resource argument whose index disagrees with authored binding order. | `Label`, `Stage`, `Space`, `ArgumentIndex`, `DeclaredSet`, `DeclaredBinding`, `EmittedSet`, `EmittedBinding`, `ExpectedIndex` |
-| `ShaderValidationException`, `ShaderValidationRefusal.MetalBufferKindOrderMismatch` | Refuses emitted Metal buffer kinds that disagree with reflected binding order. | `Label`, `Slot`, `DeclaredBufferKind`, `EmittedKind` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalBundleBufferIndexOutOfRange` | Refuses a bundled Metal buffer index outside 0 through 15. | `Label` (program id), `Set`, `Binding`, `ArgumentIndex`, `Stage` for bundled compute |
-| `ShaderValidationException`, `ShaderValidationRefusal.MetalCachedStageMissing` | Refuses a cached resource use whose stage has no source payload. | `Label`, `Stage`, `Set`, `Binding` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalComputePipelineRejected` | Refuses a compute pipeline rejected by the native Metal device. | `PipelineKind`, `Diagnostic`, `NativeDiagnosticMissing` |
 | `ShaderValidationStateException`, `ShaderValidationRefusal.MetalDepthStateUnavailable` | Refuses a nil native depth-stencil state during pipeline construction. | `NativeClass` |
-| `ShaderValidationException`, `ShaderValidationRefusal.MetalEntryArgumentsMissing` | Refuses an emitted Metal entry point without an argument list. | `Label`, `Stage` |
-| `ShaderValidationException`, `ShaderValidationRefusal.MetalEntryArgumentsUnclosed` | Refuses an emitted Metal entry point with an unclosed argument list. | `Label`, `Stage` |
-| `ShaderValidationException`, `ShaderValidationRefusal.MetalEntryNameUnreadable` | Refuses an emitted Metal entry point whose function name cannot be read. | `Label`, `Stage` |
-| `ShaderValidationException`, `ShaderValidationRefusal.MetalEntryPointMissing` | Refuses emitted MSL with no entry point for the requested stage. | `Label`, `Stage`, `EntryPointKeyword` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalGraphicsPipelineRejected` | Refuses a graphics pipeline rejected by the native Metal device. | `PipelineKind`, `Diagnostic`, `NativeDiagnosticMissing` |
-| `ShaderValidationException`, `ShaderValidationRefusal.MetalHelperBufferUnnumbered` | Refuses a Metal helper buffer or memory argument outside the authored index scheme. | `Label`, `Stage`, `HelperKind`, `Policy` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalLayoutCountMismatch` | Refuses a pipeline layout array whose length differs from shader reflection. | `Label`, `DeclaredLayoutCount`, `ReflectedLayoutCount` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalLayoutElementCountMismatch` | Refuses a resource layout whose element count differs from shader reflection. | `Label`, `Set`, `DeclaredElementCount`, `ReflectedElementCount` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalLayoutKindMismatch` | Refuses a resource layout whose element kind differs from shader reflection. | `Label`, `Set`, `Binding`, `DeclaredKind`, `ReflectedKind` |
@@ -776,10 +698,7 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalLibraryRejected` | Refuses emitted MSL rejected by the native Metal library compiler. | `Label`, `Stage`, `EntryPoint`, `Diagnostic`, `NativeDiagnosticMissing`, `SourceOrigin` |
 | `ShaderValidationStateException`, `ShaderValidationRefusal.MetalNativeClassUnavailable` | Refuses shader or pipeline descriptor creation when the Objective-C class is unavailable. | `NativeClass` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalProgramStageMissing` | Refuses a Metal program stage that the program does not contain. | `Stage` |
-| `ShaderValidationException`, `ShaderValidationRefusal.MetalProgramStageShapeInvalid` | Refuses a Metal program that is neither a compute stage nor a vertex and fragment pair. | `Label`, `StageCount`, `Stages` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalResourceUseDuplicate` | Refuses a repeated logical resource use or two bundled bindings that share one Metal argument slot. | `Label`, `Set`, `Binding`, `Stage` for emitted per-stage uses and bundled compute. Physical slot collisions also carry `Space` and `ArgumentIndex`. |
-| `ShaderValidationException`, `ShaderValidationRefusal.MetalResourceUseListMissing` | Refuses a cross-compiled Metal stage with no resource-use list. | `Label`, `Stage` |
-| `ShaderValidationException`, `ShaderValidationRefusal.MetalSetIndexInvalid` | Refuses an emitted resource use naming an undeclared set. | `Label`, `Stage`, `Set`, `LayoutCount`, `Binding` |
 | `ShaderValidationException`, `ShaderValidationRefusal.MetalVertexBufferCollision` | Refuses a reflected vertex resource buffer colliding with vertex stream indices. | `Label`, `Set`, `Binding`, `ArgumentIndex`, `StreamCount`, `LowestStreamIndex`, `BufferTableSize`, `Policy` |
 | `ShaderValidationArgumentException`, `ShaderValidationRefusal.SpirvLengthInvalid` | Refuses an incomplete five-word SPIR-V header or a partial word before Vulkan rewriting or module creation. | `ParamName`, `ByteLength`, `WordBytes` |
 | `ShaderValidationArgumentException`, `ShaderValidationRefusal.ProgramStageMismatch` | Refuses a typed stage in the wrong position in a native program. | `Stage`, `ExpectedStage` |
@@ -791,8 +710,6 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `ShaderValidationArgumentException`, `ShaderValidationRefusal.MetalBindingIndexInvalid` | Refuses an active Metal pipeline argument omitted by the bundled binding table. | `Stage`, `MetalNamespace` (0 for buffer, 1 for texture, 2 for sampler or `UInt32.MaxValue` outside those namespaces), `MetalIndex`. `Set` and `Binding` are null. |
 | `ShaderValidationArgumentException`, `ShaderValidationRefusal.MetalBindingNamespaceMismatch` or `MetalBindingIndexDuplicate` | Refuses a Metal argument namespace that conflicts with the resource kind or an index repeated within that namespace. These checks apply to MSL payloads. | `Stage` (binding visibility), `Set`, `Binding`, `ResourceKind`, `MetalNamespace`, `MetalIndex` |
 | `ShaderValidationRangeException`, `ShaderValidationRefusal.MetalVertexStreamCountInvalid` | Refuses a vertex stream count outside the Metal argument table capacity. | `ParamName`, `ActualValue`, `Label`, `StreamCount`, `BufferTableSize` |
-| `ShaderValidationException`, `ShaderValidationRefusal.ReflectionResourceKindUnsupported` | Refuses a reflected resource kind absent from the GPU contract mirror. | `Label`, `NativeResourceKind`, `SourceDeclaration` |
-| `ShaderValidationException`, `ShaderValidationRefusal.ReflectionVertexFormatUnsupported` | Refuses a reflected vertex input format absent from the GPU contract mirror. | `Label`, `NativeBaseType`, `ComponentCount` |
 | `ShaderValidationException`, `ShaderValidationRefusal.SpirvInstructionMalformed` | Refuses a truncated or non-advancing SPIR-V instruction. | `Label`, `WordOffset`, `WordCount`, `ModuleWordCount` |
 | `ShaderValidationException`, `ShaderValidationRefusal.SpirvLengthInvalid` | Refuses bytes that cannot form the required SPIR-V word or module layout. | `Label`, `ByteLength`, `MinimumHeaderBytes`, `WordBytes` |
 | `ShaderValidationException`, `ShaderValidationRefusal.SpirvMagicInvalid` | Refuses a SPIR-V module with the wrong magic number. | `Label`, `ActualMagic`, `ExpectedMagic` |

@@ -16,7 +16,7 @@ public sealed class FoliageNativeMutationGpuTests
         using var context = GpuDeviceContext.CreateHeadless();
         Assert.Equal(GpuBackendKind.Direct3D11Native, context.GpuDevice.Backend);
         bool patched = false;
-        using var changed = new ShaderOverrideGpuDevice(context.GpuDevice, static source => source, programRewrite: program =>
+        using var changed = new ShaderOverrideGpuDevice(context.GpuDevice, programRewrite: program =>
         {
             if (program.Id is not ("foliage.opaque" or "foliage.opaque-motion")) return program;
             var source = program.Vertex;

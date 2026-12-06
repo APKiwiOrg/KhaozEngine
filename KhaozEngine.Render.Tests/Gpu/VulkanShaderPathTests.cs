@@ -5,7 +5,6 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Render3D.Internal;
-using Silk.NET.Shaderc;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -13,18 +12,6 @@ namespace KhaozEngine.Tests.Gpu
     /// <summary>Device-free checks for Vulkan shader admission, module sharing and lifetime.</summary>
     public sealed class VulkanShaderPathTests
     {
-        const string VertGlsl =
-            "#version 450\nlayout(location=0) in vec3 P;\nvoid main(){gl_Position=vec4(P,1);}";
-
-        // ---- the pinned front-end options (V-S2) ---------------------------------------------------------
-
-        // ---- module dedup (V-S7) -------------------------------------------------------------------------
-
-        /// <summary>
-        /// TWO PROGRAMS SHARING A STAGE SHARE ITS <c>VkShaderModule</c>, which is the whole of decision V-S7's
-        /// module half. Asserted on the HANDLE and on the number of native creates, because a cache that returned
-        /// the right handle after creating a second module would leak one for the device's life.
-        /// </summary>
         [Fact]
         public void TwoProgramsWithTheSameVertexPayload_ShareOneModule()
         {

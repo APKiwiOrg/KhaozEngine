@@ -23,7 +23,7 @@ public sealed class GroundIndexReusePixelIdentityGpuTests
     {
         using var context = GpuDeviceContext.CreateHeadless();
         var oracle = new GroundUploadOracle();
-        using var baseline = new ShaderOverrideGpuDevice(context.GpuDevice, source => source,
+        using var baseline = new ShaderOverrideGpuDevice(context.GpuDevice,
             bufferRewrite: oracle.Resize, uploadRewrite: oracle.Restore);
         var meshes = Geometry(smooth, feather, steep);
         Assert.NotEmpty(meshes);

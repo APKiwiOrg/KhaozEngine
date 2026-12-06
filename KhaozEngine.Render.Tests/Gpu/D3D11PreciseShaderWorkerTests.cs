@@ -136,8 +136,6 @@ public sealed class D3D11PreciseShaderWorkerTests
     sealed class DeviceApi(BuildApi build) : ID3D11ShaderCompilerApi
     {
         public ID3D11ShaderBuildApi Compilation => build;
-        public D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache) => throw new InvalidOperationException();
-        public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache) => throw new InvalidOperationException();
         public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache) => throw new InvalidOperationException();
         public object CreateShader(byte[] dxbc, D3D11ShaderStage stage) => throw new InvalidOperationException();
     }
@@ -145,12 +143,6 @@ public sealed class D3D11PreciseShaderWorkerTests
     sealed class BuildApi(ManualResetEventSlim release) : ID3D11ShaderBuildApi
     {
         internal ShaderValidationException? Failure;
-        public D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache) => throw new InvalidOperationException();
-        public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache) => throw new InvalidOperationException();
-        public D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache, GpuShaderCompileOptions options)
-            => throw new InvalidOperationException();
-        public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache, GpuShaderCompileOptions options)
-            => throw new InvalidOperationException();
 
         public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache)
             => new(Compile(D3D11ShaderStage.Vertex, program.Vertex,

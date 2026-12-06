@@ -30,16 +30,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     [SupportedOSPlatform("windows")]
     internal static class D3D11Fxc
     {
-        /// <summary>
-        /// Compile <paramref name="hlsl"/> to DXBC for <paramref name="profile"/> under <paramref name="flags"/>.
-        /// <paramref name="label"/> is carried in ShaderValidationException.Label, because the seam's
-        /// <c>CreateShadersFromSpirv</c> takes two GLSL strings and no name, so a raw FXC message would identify
-        /// nothing out of roughly fifty sources.
-        /// </summary>
-        /// <exception cref="ShaderValidationException">FXC rejected the emitted HLSL. Diagnostic carries FXC's
-        /// native error data, with line numbers in the emitted source. Reason is D3D11FxcRejected, with Label,
-        /// Profile and HResult.
-        /// </exception>
+        /// <summary>Compiles HLSL to DXBC using the default test entry point.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static byte[] Compile(string hlsl, string profile, uint flags, string label)
             => Compile(hlsl, profile, flags, label, D3D11ShaderProfile.EntryPoint);
@@ -57,7 +48,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             try
             {
                 // The ANSI marshalling passes the char count as the byte count, which holds while emitted HLSL
-                // (SPIRV-Cross or slangc) stays ASCII. That HLSL is self-contained, and FXC wants null, not empty, defines.
+                // from slangc stays ASCII. That HLSL is self-contained, and FXC wants null, not empty, defines.
                 SharpGen.Runtime.Result result = Compiler.Compile(
                     hlsl, null!, null!, entryPoint, label, profile,
                     (ShaderFlags)flags, out code, out errors);

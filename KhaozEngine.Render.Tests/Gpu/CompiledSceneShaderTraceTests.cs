@@ -47,33 +47,36 @@ public sealed class CompiledSceneShaderTraceTests
     }
 
     [Theory]
-    [InlineData(GpuBackendKind.VulkanNative, false)]
-    [InlineData(GpuBackendKind.VulkanNative, true)]
-    [InlineData(GpuBackendKind.Direct3D11Native, false)]
-    [InlineData(GpuBackendKind.Direct3D11Native, true)]
-    [InlineData(GpuBackendKind.MetalNative, false)]
-    [InlineData(GpuBackendKind.MetalNative, true)]
-    public void Bundled_request_records_the_embedded_target_payload_before_backend_work(GpuBackendKind backend, bool compute)
+    [InlineData(GpuBackendKind.VulkanNative, "post.blit", "", false, false)]
+    [InlineData(GpuBackendKind.VulkanNative, "ocean.row", "n32", true, false)]
+    [InlineData(GpuBackendKind.VulkanNative, "coverage.carry-basis", "", true, true)]
+    [InlineData(GpuBackendKind.Direct3D11Native, "post.blit", "", false, false)]
+    [InlineData(GpuBackendKind.Direct3D11Native, "ocean.row", "n32", true, false)]
+    [InlineData(GpuBackendKind.Direct3D11Native, "coverage.carry-basis", "", true, true)]
+    [InlineData(GpuBackendKind.MetalNative, "post.blit", "", false, false)]
+    [InlineData(GpuBackendKind.MetalNative, "ocean.row", "n32", true, false)]
+    [InlineData(GpuBackendKind.MetalNative, "coverage.carry-basis", "", true, true)]
+    public void Bundled_request_records_the_embedded_target_payload_before_backend_work(GpuBackendKind backend,
+        string id, string variant, bool compute, bool precise)
     {
         IGpuResourceFactory factory = FactoryWithoutDevice(backend);
         var bundle = Render3DBundle;
         var trace = new CompiledSceneShaderTrace(backend);
-        var graphics = bundle.Get("post.blit");
-        var computeProgram = bundle.GetCompute("ocean.row", "n32");
+        var graphics = compute ? null : bundle.Get(id, variant);
+        var computeProgram = compute ? bundle.GetCompute(id, variant) : null;
         Action create = compute
-            ? () => factory.CreateComputeShader(computeProgram)
-            : () => factory.CreateShaders(graphics);
+            ? () => factory.CreateComputeShader(computeProgram!)
+            : () => factory.CreateShaders(graphics!);
         trace.Run(() => Assert.Throws<BackendWorkStoppedException>(create),
             beforeBackend: _ => throw new BackendWorkStoppedException());
 
         var request = Assert.Single(trace.Requests);
         Assert.Equal(backend, request.Backend);
         Assert.Equal(GpuShaderRequestRoute.Bundled, request.Route);
-        Assert.Equal(compute ? "ocean.row" : "post.blit", request.ProgramId);
-        Assert.Equal(compute ? "n32" : "", request.Variant);
+        Assert.Equal((id, variant, precise), (request.ProgramId, request.Variant, request.Options.PreciseMath));
         GpuShaderRequestStage[] expected = compute
-            ? [TargetStage(backend, GpuShaderStages.Compute, computeProgram.Compute)]
-            : [TargetStage(backend, GpuShaderStages.Vertex, graphics.Vertex),
+            ? [TargetStage(backend, GpuShaderStages.Compute, computeProgram!.Compute)]
+            : [TargetStage(backend, GpuShaderStages.Vertex, graphics!.Vertex),
                TargetStage(backend, GpuShaderStages.Fragment, graphics.Fragment)];
         Assert.Equal(expected, request.Stages.ToArray());
         Assert.All(request.Stages, stage => Assert.Equal(GpuDiagnosticStatus.Available, stage.Payload.Status));

@@ -12,27 +12,6 @@ internal sealed record VulkanShaderIdentity(string Source, string Artifact, stri
 {
     const string BundleFrontend = "khaozengine.shader-bundle/1";
 
-    static GpuPipelineStageIdentity Stage(string stage, string source, ReadOnlySpan<byte> artifact)
-        => new(stage, "main", GpuDiagnosticIdentityEncoding.Text(source, "glsl.utf8/1"), null,
-            GpuDiagnosticIdentityEncoding.Bytes(artifact, "spirv.bytes/1"));
-    static GpuDiagnosticDigest Options() => GpuDiagnosticIdentityEncoding.CodeGeneration(GpuBackendKind.VulkanNative,
-        [new("frontend", SpirvFrontEndPin.Identity), new("toolchain", SpirvToolchainVersion.Identity)]);
-    internal static VulkanShaderIdentity Compute(string source, ReadOnlySpan<byte> artifact, string label)
-    {
-        ImmutableArray<GpuPipelineStageIdentity> stages = [Stage("compute", source, artifact)];
-        return Create(stages, label);
-    }
-    internal static VulkanShaderIdentity Graphics(string vertex, string fragment, byte[] vertexArtifact,
-        byte[] fragmentArtifact, string label) => Create([Stage("vertex", vertex, vertexArtifact),
-            Stage("fragment", fragment, fragmentArtifact)], label);
-    static VulkanShaderIdentity Create(ImmutableArray<GpuPipelineStageIdentity> stages, string label)
-    {
-        RequireRetainable(checked(GpuDiagnosticIdentityEncoding.Utf8.GetByteCount(SpirvFrontEndPin.Identity) + 7
-            + GpuDiagnosticIdentityEncoding.Utf8.GetByteCount(label)));
-        return new(GpuDiagnosticIdentityEncoding.Stages("source", stages).Sha256 ?? "",
-            GpuDiagnosticIdentityEncoding.Stages("artifact", stages).Sha256 ?? "", SpirvFrontEnd.OptionsIdentity(label), stages, Options());
-    }
-
     internal static VulkanShaderIdentity Program(GpuShaderProgram program, ReadOnlySpan<byte> vertexArtifact)
         => GraphicsProgram(program, vertexArtifact, $"{BundleFrontend},program={program.Id},variant={program.Variant}"
             + (program.VertexPreciseMath ? ",precise=1" : ""));

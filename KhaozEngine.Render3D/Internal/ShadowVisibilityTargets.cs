@@ -32,15 +32,4 @@ internal static class ShadowVisibilityTargets
         return false;
     }
 
-    /// <summary>Export the already sampled signal, or a harmless output discarded by destination-preserving blending.</summary>
-    internal static string Fragment(string program, bool motion, bool preserve = false)
-    {
-        program = ShaderText.After(program, "layout(location=2) out vec4 oDepth;",
-            $"\nlayout(location={Attachment(motion)}) out float oKeyVisibility;");
-        return preserve
-            ? ShaderText.BeforeEndOfMain(program, "    oKeyVisibility = 0.0;\n")
-            : ShaderText.After(program,
-                "float keyShadow = sampleKeyShadow(ShadowMap, ShadowSamp, vWorldPos, Ngeo, ndlKeyForShadow);",
-                "\n    oKeyVisibility = keyShadow;");
-    }
 }

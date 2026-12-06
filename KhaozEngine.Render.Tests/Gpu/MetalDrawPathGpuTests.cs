@@ -260,7 +260,8 @@ namespace KhaozEngine.Tests.Gpu
             const uint Elements = 256;
             const uint Bytes = Elements * sizeof(uint);
 
-            using IGpuComputeShader shader = factory.CreateComputeShaderFromSpirv(FillComputeSrc);
+            var bundle = GpuShaderBundle.FromAssembly(typeof(MetalDrawPathGpuTests).Assembly);
+            using IGpuComputeShader shader = factory.CreateComputeShader(bundle.GetCompute("metal-dispatch"));
             var metalShader = (MetalComputeShader)shader;
 
             var layouts = new List<IGpuResourceLayout>();
@@ -354,8 +355,9 @@ namespace KhaozEngine.Tests.Gpu
             const uint Elements = 64;
             const uint Bytes = Elements * sizeof(uint);
 
-            using IGpuComputeShader fill = factory.CreateComputeShaderFromSpirv(FillComputeSrc);
-            using IGpuComputeShader doubler = factory.CreateComputeShaderFromSpirv(DoubleComputeSrc);
+            var bundle = GpuShaderBundle.FromAssembly(typeof(MetalDrawPathGpuTests).Assembly);
+            using IGpuComputeShader fill = factory.CreateComputeShader(bundle.GetCompute("metal-dispatch"));
+            using IGpuComputeShader doubler = factory.CreateComputeShader(bundle.GetCompute("metal-dispatch", "multiply"));
 
             var layouts = new List<IGpuResourceLayout>();
             foreach (GpuResourceLayoutDescription reflected in ((MetalComputeShader)fill).Table.Layouts)
@@ -487,18 +489,6 @@ namespace KhaozEngine.Tests.Gpu
             _output.WriteLine("dormant: this machine cannot run the native Metal backend (" + missing + ").");
             return false;
         }
-
-        // A kernel whose workgroup size is DECLARED in the module, which is the number the dispatch has to carry.
-        const string FillComputeSrc = @"#version 450
-layout(local_size_x = 64) in;
-layout(set=0, binding=0) buffer Data { uint Values[]; };
-void main() { Values[gl_GlobalInvocationID.x] = gl_GlobalInvocationID.x * 2u; }";
-
-        // Reads what the first kernel wrote and doubles it, which is what makes the pair DEPENDENT.
-        const string DoubleComputeSrc = @"#version 450
-layout(local_size_x = 64) in;
-layout(set=0, binding=0) buffer Data { uint Values[]; };
-void main() { Values[gl_GlobalInvocationID.x] = Values[gl_GlobalInvocationID.x] * 2u; }";
 
         /// <summary>
         /// THE GEOMETRY THE PROBE IS BUILT ON, in one place so the four groups and the four instance tints are

@@ -91,7 +91,7 @@ public sealed class TemporalDetailExactCostGpuTests(TemporalDetailExactCostFixtu
         var precision = TemporalResolvePrecisionPolicy.For(device);
         var references = QualifiedRoles.Select(role => TemporalFrozenOraclePrograms.Detail(role, precision)).ToArray();
         string update = references.Single(input => input.Id == "temporalFrozen.fine-update").Id;
-        var forwarding = new ShaderOverrideGpuDevice(device, source => source,
+        var forwarding = new ShaderOverrideGpuDevice(device,
             programRewrite: program => program.Id == update ? Render3DShaderBundle.Get("temporal.detail-update") : program);
         var submitted = new TemporalSubmittedPrograms();
         using var view = new TemporalDetailExactCostFixture.View(submitted.Record(forwarding, recordSets: false),

@@ -57,6 +57,15 @@ namespace KhaozEngine.Tests.Gpu
 
         internal static MetalShaderIndexTable BundledTable() => MetalBundledProgram.Msl(BundledProgram()).Table;
 
+        internal static MetalShaderIndexTable BufferTable(GpuResourceLayoutDescription[] layouts,
+            params (int Set, int Binding, MetalShaderStage Stage, int Index)[] entries)
+        {
+            var table = new System.Collections.Generic.Dictionary<MetalIndexTableKey, MetalIndexTableEntry>();
+            foreach (var (set, binding, stage, index) in entries)
+                table.Add(new(set, binding, stage), new(MetalIndexSpace.Buffer, index));
+            return new MetalShaderIndexTable(table, layouts);
+        }
+
         /// <summary>
         /// A set matching that program's layout: two ring-backed buffers from <paramref name="harness"/> and a
         /// fabricated texture and sampler. Binding 0 applies the caller's per-draw offset, which is the one thing

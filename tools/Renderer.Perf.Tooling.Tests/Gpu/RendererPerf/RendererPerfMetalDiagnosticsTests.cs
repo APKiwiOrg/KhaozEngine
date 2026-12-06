@@ -15,8 +15,8 @@ public sealed partial class RendererPerfMetalDiagnosticsTests
     public void Thread_width_is_a_limit_not_occupancy()
     {
         var live = new DeviceLiveness();
-        var table = MetalShaderIndexTable.Build([], [], "empty");
-        var evidence = MetalShaderEvidence.Capture(new(MetalShaderStage.Compute, "kernel_entry", "emitted MSL"), "abc");
+        var table = MetalShaderIndexTable.FromEntries([], "empty");
+        var evidence = MetalShaderEvidence.Bundled(new(MetalShaderStage.Compute, "kernel_entry", "abc"), "diagnostic-fixture", "", null, MslCompilePin.Identity);
         using var shader = new MetalComputeShader(live, default, table, 8, 4, 2, evidence);
         int reads = 0;
         using var pipeline = new MetalComputePipeline(live, shader, [], default,
@@ -53,8 +53,8 @@ public sealed partial class RendererPerfMetalDiagnosticsTests
     public void Empty_sources_are_invalid_and_never_gain_available_empty_byte_hashes()
     {
         var live = new DeviceLiveness();
-        var evidence = MetalShaderEvidence.Capture(new(MetalShaderStage.Compute, "main", ""), "");
-        using var shader = new MetalComputeShader(live, default, MetalShaderIndexTable.Build([], [], "empty"), 1, 1, 1, evidence);
+        var evidence = MetalShaderEvidence.Bundled(new(MetalShaderStage.Compute, "main", ""), "diagnostic-fixture", "", null, MslCompilePin.Identity);
+        using var shader = new MetalComputeShader(live, default, MetalShaderIndexTable.FromEntries([], "empty"), 1, 1, 1, evidence);
         using var pipeline = new MetalComputePipeline(live, shader, [], default);
         var report = pipeline.ReadCompilerReport();
         Assert.Equal(GpuDiagnosticStatus.Invalid, report.Status);
@@ -155,8 +155,8 @@ public sealed partial class RendererPerfMetalDiagnosticsTests
         var native = new MetalTimestampTestNative { CounterSets = [new("Vendor set", ["Cycles"])], FailSamples = true };
         var api = new MetalTimestampApi(native);
         var live = new DeviceLiveness();
-        using var shader = new MetalComputeShader(live, default, MetalShaderIndexTable.Build([], [], "empty"), 8, 1, 1,
-            MetalShaderEvidence.Capture(new(MetalShaderStage.Compute, "entry", "msl"), "source"));
+        using var shader = new MetalComputeShader(live, default, MetalShaderIndexTable.FromEntries([], "empty"), 8, 1, 1,
+            MetalShaderEvidence.Bundled(new(MetalShaderStage.Compute, "entry", "msl"), "diagnostic-fixture", "", null, MslCompilePin.Identity));
         using var pipeline = new MetalComputePipeline(live, shader, [], default, readCounters: api.ReadCounterMetadata);
         Assert.Equal(0, native.MetadataReads);
         var report = pipeline.ReadCompilerReport();
@@ -211,8 +211,8 @@ public sealed partial class RendererPerfMetalDiagnosticsTests
     public void Compute_query_failures_do_not_erase_identity_or_invent_available_limits()
     {
         var live = new DeviceLiveness();
-        using var shader = new MetalComputeShader(live, default, MetalShaderIndexTable.Build([], [], "empty"), 8, 1, 1,
-            MetalShaderEvidence.Capture(new(MetalShaderStage.Compute, "entry", "msl"), "source"));
+        using var shader = new MetalComputeShader(live, default, MetalShaderIndexTable.FromEntries([], "empty"), 8, 1, 1,
+            MetalShaderEvidence.Bundled(new(MetalShaderStage.Compute, "entry", "msl"), "diagnostic-fixture", "", null, MslCompilePin.Identity));
         using var failed = new MetalComputePipeline(live, shader, [], default,
             () => throw new InvalidOperationException("native pipeline limit query failed"));
         var report = failed.ReadCompilerReport();

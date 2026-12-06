@@ -1275,40 +1275,6 @@ jobs:
       # guest leg, because a guest owned no family and could only have verified references being replaced
       # mid-run. From 17.41.0 every leg owns the family it reads (row 2 of #683), so every leg is a bake leg
       # and the condition is gone with the goldenGuest column it read.
-      # Once per leg, on the primary entry, which is the `rest` shard when the full suite is sharded (#1438).
-      - name: Vulkan shader cache cold warm and disabled verification
-        if: github.event_name == 'workflow_dispatch' && matrix.backend == 'vulkan-native' && matrix.primary == '1' && matrix.provider != 'candidate' && !inputs.disableGpuDiskCache
-        env:
-          KE_GPU_TESTS: '1'
-          KE_GRAPHICS_BACKEND: vulkan-native
-          KE_SPIRV_CACHE: 'off'
-          KE_VULKAN_PIPELINE_CACHE: 'off'
-        shell: bash
-        run: |
-          set -o pipefail
-          mkdir -p TestResults
-          spirv_probe_cache=$(mktemp -d)
-          trap 'rm -rf "$spirv_probe_cache"' EXIT
-          probe() {
-            dotnet test KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj -c Release --no-build --no-restore --filter FullyQualifiedName~Repeated_raw_shader_requests_report_glsl_compiles --logger "console;verbosity=detailed" 2>&1 | tee "TestResults/spirv-cache-$1.log"
-          }
-          for pass in cold warm; do
-            KE_VULKAN_SPIRV_CACHE="$spirv_probe_cache" probe "$pass"
-          done
-          KE_VULKAN_SPIRV_CACHE=off probe disabled
-          python3 - <<'PY'
-          import pathlib, re
-          def counts(mode):
-              output = pathlib.Path(f"TestResults/spirv-cache-{mode}.log").read_text()
-              match = re.search(r"Initial raw shader GLSL compiles: (\d+)\. Second raw shader GLSL compiles: (\d+)\.", output)
-              assert match, f"Missing compiler counters for {mode}"
-              return tuple(map(int, match.groups()))
-          cold, warm, disabled = counts("cold"), counts("warm"), counts("disabled")
-          assert cold == (2, 0), ("cold", cold)
-          assert warm == (0, 0), ("warm", warm)
-          assert disabled == (2, 2), ("disabled", disabled)
-          print(f"SPIR-V compile counters: cold={cold}, warm={warm}, disabled={disabled}")
-          PY
 
       - name: Run test suite
         # Named, because the shard report below records this step's outcome and the per-backend `full suite`

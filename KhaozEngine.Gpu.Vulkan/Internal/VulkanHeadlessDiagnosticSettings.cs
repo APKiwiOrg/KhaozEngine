@@ -5,7 +5,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal;
 
 internal sealed record VulkanHeadlessDiagnosticSettings(GpuPipelineDiagnosticRequest Diagnostics,
     VulkanDeviceRequest Device, string? AdapterKey, VulkanValidationMode Validation, int FramesInFlight,
-    string? PipelineCache, string? SpirvCache, bool CompileCache) : IGpuHeadlessDiagnosticSettings
+    string? PipelineCache) : IGpuHeadlessDiagnosticSettings
 {
     public GpuBackendKind Backend => GpuBackendKind.VulkanNative;
     public IGpuHeadlessDiagnosticSettings WithDiagnostics(GpuPipelineDiagnosticRequest request)
@@ -28,7 +28,6 @@ internal sealed record VulkanHeadlessDiagnosticSettings(GpuPipelineDiagnosticReq
         return new(request, VulkanPhysicalDeviceSelection.Parse(Read(VulkanPhysicalDeviceSelection.EnvVarName)), null,
             VulkanValidation.Parse(Read(VulkanValidation.EnvVarName), out _),
             VulkanFramesInFlight.Resolve(Read(VulkanFramesInFlight.EnvVarName), out _),
-            Read(VulkanPipelineCacheFile.EnvVarName), Read(SpirvBytesCache.EnvVarName),
-            SpirvCompileCache.IsEnabled(Read(SpirvCompileCache.DisableVariable)));
+            Read(VulkanPipelineCacheFile.EnvVarName));
     }
 }

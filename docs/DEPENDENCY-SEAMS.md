@@ -1945,157 +1945,24 @@ Everything else is the pattern as before. The surface is pinned member by member
 to `KhaozEngine.TestSupport.Gpu` for the third shared ring adapter, and it declares no shader-toolchain
 package.
 
-### What the backend package may reference, and the one edge it may NOT
+### GPU backend packages and decision P2
 
-`KhaozEngine.Gpu.D3D11` references `KhaozEngine.Gpu`, `KhaozEngine.Diagnostics` (so the support probe can say
-WHY a machine is unsupported instead of answering a bare false), `Vortice.Direct3D11` and `Vortice.D3DCompiler`.
-It declares NO SHADER-TOOLCHAIN package, and that is decision P2 rather than an accident of ordering. P2 was
-written as "no `Veldrid` package" when `KhaozEngine.Gpu` still built a Veldrid device and `Veldrid.SPIRV` was
-the toolchain. Both of those are gone since 18.0.0, and what the decision was actually protecting is the
-sentence above: the toolchain edge lives in ONE package.
+The Direct3D 11, Vulkan and Metal backends consume the compiled graphics and compute records defined
+by `KhaozEngine.Gpu`. Vulkan loads bundled SPIR-V, Metal compiles bundled MSL and Direct3D 11 passes
+bundled HLSL to FXC. Each backend uses the bundle's binding table and validated compute workgroup
+dimensions. [Shader loading](SHADERS.md#loading-a-program) covers the target-specific checks.
 
-The shader path needs glslang and, for Direct3D 11 and Metal, SPIRV-Cross. They arrive as `Silk.NET.Shaderc`
-and `Silk.NET.SPIRV.Cross` (plus `Silk.NET.SPIRV` for the enums the two join on, and a `.Native` package
-behind each), and until 18.0.0 they arrived as the single `Veldrid.SPIRV` package.
-Referencing any of them from a backend would be the obvious shortcut and is rejected twice over: a toolchain
-package inside a backend is a dependency no guard would think to look for, and it would scatter the next
-toolchain swap across every backend package instead of keeping it in one.
-The edge stays in `KhaozEngine.Gpu` behind internal helpers plus `InternalsVisibleTo`, which is where it already
-belongs: this package owns `ShaderValidation`, which uses precisely that static API with no device in existence.
+`GpuPublicApiTests.RuntimeGpuAssemblies_DoNotReferenceSourceShaderCompilers` checks the GPU and native
+backend assemblies for runtime source-compiler references. The factory contract in
+`VulkanResourceCreationTests` requires the two typed shader creators.
 
-**THE RULE OUTLIVED THE BACKEND IT WAS WRITTEN AGAINST, and that is the point.** It was risk R7 of the removal
-design: an engine that deletes the Veldrid incumbent and then lets `Veldrid.SPIRV` creep back out across three
-backend packages has swapped one containment problem for a worse one, because the toolchain edge is the harder
-of the two to see. `18.0.0` deleted the incumbent
-([#687](https://github.com/APKiwiOrg/KhaozEngine/issues/687)) and left the toolchain exactly where it was, one
-seat in `KhaozEngine.Gpu`. The swap that replaced it
-([#691](https://github.com/APKiwiOrg/KhaozEngine/issues/691), row 8 of
-[#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683)) landed in the same release and was a change to one
-half of one file, which is the containment paying for itself. The two guards below are what held it there.
-`ArchitectureTests.NoTwoShaderToolchains` is the third and the one that matters most now: with no Veldrid
-assembly left in the graph, an IL walk for Veldrid types can only pass, so the live guard is the one that
-refuses the PACKAGE. It has to, because two copies of glslang in one process corrupt each other, which makes
-"reference both for a moment and compare them" a thing that cannot be done at all rather than a thing that is
-merely untidy.
+The backend packages reference their own platform libraries. Direct3D 11 calls `Vortice.D3DCompiler`
+through `D3D11Fxc`, with the call and DXBC vertex signature reflection behind the Windows boundary.
+The off-Windows test verifies that key generation, cache access and signature policy load no Direct3D
+interop. The [build-only tool edge](#shader-build-tool-a-build-only-edge) supplies Slang.
 
-**AND THAT SEAM IS TWO MEMBERS NOW RATHER THAN ONE, which is decision V-S3** (section 12.3 of
-[design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md](design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md), landed
-by [#526](https://github.com/APKiwiOrg/KhaozEngine/issues/526)). `Internal/SpirvFrontEnd` is the glslang half
-(GLSL 450 to SPIR-V, under `Internal/SpirvFrontEndPin`) and `Internal/SpirvCrossCompile` is the SPIRV-Cross half.
-
-**THE BACK-END HALF EMITS TWO LANGUAGES NOW, and it has three consumers rather than two** (decision M-S1,
-section 12.1 of
-[design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md](design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md), landed by
-[#575](https://github.com/APKiwiOrg/KhaozEngine/issues/575)). `SpirvCrossCompile` emits SPIR-V to HLSL under
-`Internal/HlslCrossCompilePin` and SPIR-V to MSL under `Internal/MslCrossCompilePin`, as two pairs of members in
-one file rather than a second file, because the SPIRV-Cross replacement
-([#462](https://github.com/APKiwiOrg/KhaozEngine/issues/462)) has to stay one seat. The two pins are separate
-because they freeze different option sets and drift independently.
-
-BOTH HALVES INSTALL A NUMBERING between parsing and emitting, and that is the seam's own shape rather than a
-detail of either backend. SPIRV-Cross left to itself numbers a resource from a counter of its own: the module's
-raw `Binding` decoration on the HLSL path, and a per-stage running count over whatever that stage declares on
-the MSL path. Neither is what a backend binds against, so the engine states the number instead of accepting it.
-
-- `Internal/HlslRegisterRemap` installs the register numbering the Direct3D 11 backend binds against, per
-  `(stage, set, binding)`. 18.0.0 had to make explicit what `Veldrid.SPIRV` had been doing inside the library.
-- `Internal/MslIndexRemap` installs the `[[buffer(n)]]`, `[[texture(n)]]` and `[[sampler(n)]]` indices the
-  native Metal backend binds against, through `spvc_compiler_msl_add_resource_binding`
-  ([#693](https://github.com/APKiwiOrg/KhaozEngine/issues/693)). Until 18.0.0 the Metal backend READ its indices
-  back out of the emitted MSL and joined each argument to a declared element through that stage's SPIR-V
-  decorations, because the outgoing `libveldrid-spirv` exported no entry point that could pin one. That parse
-  and that join are deleted.
-
-The two rules are deliberately the same rule. Walk every resource the program declares in ascending
-`(set, binding)`, take the next index from the counter its register file or argument table chooses, and run the
-counters across the WHOLE program rather than per set or per stage, so one element has one number in every stage
-that reads it. Each pin records which numbering its emission carries (`registers=perFile`, `indices=authored`),
-because the numbering is in the bytes and in no SPIRV-Cross option, so a cache key would not otherwise move when
-it changed.
-
-The MSL half asks one question after the emission that the HLSL half does not: `spvc_compiler_msl_is_resource_used`,
-per `(stage, set, binding)`, which is how the backend knows which elements a stage actually carries an argument
-for. An element with no argument in a stage is not bound for that stage. It also refuses an emission needing one
-of SPIRV-Cross's own helper buffers (`spvc_compiler_msl_needs_*`), because those are numbered from the top of
-the buffer table, where decision M-B2 pins the vertex streams, and carry no `(set, binding)` for anything to see
-them by.
-
-- `KhaozEngine.Gpu.D3D11` reaches both halves, because DXBC is a function of both.
-- `KhaozEngine.Gpu.Metal` reaches both halves too, and that is the Direct3D 11 shape rather than the Vulkan one:
-  its sources are GLSL and Metal consumes MSL. It reaches one member more than its Direct3D 11 sibling,
-  `Internal/MslIndexRemap`, whose scheme it calls a second time to derive its own binding table from the
-  reflected layouts. One rule, called from both sides, rather than two derivations to keep in step.
-  `Internal/SpirvResourceDecorations`, the `(id, set, binding)` walk the deleted id join used, is no longer
-  reached from this backend at all, and `MetalShaderArchitectureTests` asserts its absence.
-  `KhaozEngine.Gpu`'s own `Internal/MslBindingOrder` still reads it, from inside the package rather than across
-  the seam, which is what lets `ShaderValidation` join an emitted Metal argument back to its declared
-  `(set, binding)`. That is its last shipped caller and it leaves with
-  [#604](https://github.com/APKiwiOrg/KhaozEngine/issues/604).
-- `KhaozEngine.Gpu.Vulkan` reaches the FRONT END ONLY, because Vulkan consumes SPIR-V and
-  `vkCreateShaderModule` takes the bytes verbatim, so nothing on that backend's shader path is cross-compiled.
-
-Those one-sided edges are asserted rather than intended, and they need their own assertions because the two
-scans below cannot see them: every half lives in the same assembly, so a Vulkan call into `SpirvCrossCompile`
-would compile, would add no package reference of its own, and would read identically to every package-level and
-assembly-level check. `VulkanShaderFrontEndOnlyTests` reads that backend's `TypeRef` table off disk instead, and
-asserts it names `SpirvFrontEnd` and no back-end type. `MetalShaderArchitectureTests` does the Metal half as a
-MEMBER check rather than a type check, because that backend names `SpirvCrossCompile` legitimately and
-`VertexFragmentToHlsl` is one letter away from `VertexFragmentToMsl` across the same grant. What both buy is
-that the SPIRV-Cross migration stays a change to one half of one file.
-
-```
-KhaozEngine.Gpu.D3D11 -> Vortice.Direct3D11, Vortice.D3DCompiler   (its subject matter)
-KhaozEngine.Gpu.D3D11 -> any shader toolchain package              (never, asserted two ways)
-```
-
-`Vortice.D3DCompiler` is CALLED from exactly ONE type, `Internal/D3D11Fxc`, which compiles emitted HLSL to DXBC
-and reflects a vertex module's input signature. One further type names it without calling it:
-`Internal/D3D11ShaderDebug` takes its two FXC flag values from `Vortice.D3DCompiler.ShaderFlags` in `const uint`
-initializers, so the compiler folds them to literals and the built assembly carries the numbers rather than the
-type. Both shapes are covered by the same load-path guard, `D3D11InteropLoad.AssertNotLoaded`, which asserts the
-interop is absent from the process rather than reasoning about which reference survived compilation. Everything
-else in the shader path (the target profiles, the cache key, the disk cache and the holed-signature rule) names
-no Direct3D type at all, and all of it is tested headlessly on macOS and Linux. One FXC call site is also what lets
-`KhaozEngineD3D11.ValidateShaderPair` be a genuine check rather than a second implementation: it compiles under
-the same profile, the same flags and the same pinned cross-compile options as the shipped path, so it cannot
-drift into validating a shader nobody ships.
-
-Two ways, because one of them alone would not bind. `ArchitectureTests.ThirdPartyHomes` reads the project
-files and maps the five shader-toolchain package ids to `KhaozEngine.Gpu` alone, which catches the deliberate
-edit, and `ArchitectureTests.NoTwoShaderToolchains` rejects a `Veldrid` package id anywhere in the tree, which
-is the one-toolchain rule stated as the only id it can currently name. Neither can
-catch the subtler failure, because a toolchain assembly is in a backend's transitive closure through
-`KhaozEngine.Gpu` whatever the project file says, so an INTERNAL helper signature mentioning a toolchain type
-would compile, would put that assembly's reference in the backend's IL, and would be invisible to every
-public-surface scan there is.
-`GpuPublicApiTests.NativeGpuBackend_ReferencesNoVeldridAssembly`
-reflects over the built assembly's references and closed exactly that gap while Veldrid was the toolchain. It
-can only pass now, and it is kept because deleting it would delete the record of WHY the three natives are
-shaped as they are, which is risk R7 of
-[design/VELDRID-REMOVAL-DESIGN-2026-08-22.md](design/VELDRID-REMOVAL-DESIGN-2026-08-22.md) and the reason that
-reasoning is written down HERE rather than only in a test name. The rule it enforced is why the toolchain
-helper's whole contract is expressed in engine mirrors (`CrossCompiledPair` / `ShaderReflection` over
-`GpuVertexElement` and `GpuResourceLayoutDescription`) rather than in the toolchain's own types: a backend that
-could name a toolchain type would have no reason to accept a mirror, the mirrors would rot, and the next
-toolchain swap would stop being a change to one half of one file. Both are theories over all three native
-backend packages.
-
-The same `InternalsVisibleTo` carries the other internal the backend needs, `IGpuDeviceLifecycle`: a natively
-created device implements it to get the disposal latch the deleted Veldrid wrapper introduced in 2025, so a
-resource wrapper disposed after the device no-ops instead of calling into freed driver objects.
-
-**THE RUNTIME TOOLCHAIN IS LEAVING, and P2 is what makes that a contained change.** Engine programs move to Slang
-compiled at build time ([SHADERS.md](SHADERS.md)), one family at a time. Bundled programs reach the backend
-through `CreateShaders(GpuShaderProgram)` or `CreateComputeShader(GpuComputeProgram)`. Vulkan loads bundled
-SPIR-V, Metal compiles bundled MSL and Direct3D 11 hands bundled HLSL to FXC. The backends read the
-bundle's binding table and use its validated workgroup dimensions for compute. The managed backends
-apply the bundle's [precise compute policy](SHADERS.md#precise-compute-math) at native compilation.
-The remaining GLSL programs use the runtime toolchain above, including `HlslRegisterRemap` and
-`MslIndexRemap`. When the last family moves, `Silk.NET.Shaderc` and
-`Silk.NET.SPIRV.Cross` leave `KhaozEngine.Gpu` and no backend changes, because none of them ever referenced
-the toolchain. The build-time
-compiler is not a package edge at all: it is slangc behind the
-[build-only tool edge](#shader-build-tool-a-build-only-edge).
+`InternalsVisibleTo` also exposes `IGpuDeviceLifecycle` to the backends so resources disposed after
+their device can skip calls into released driver objects.
 
 ### The shared-internal seam: four types all three backends now sit on
 

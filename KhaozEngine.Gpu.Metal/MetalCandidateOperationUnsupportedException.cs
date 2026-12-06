@@ -9,8 +9,7 @@ public enum MetalCandidateOperationRefusal
     BufferTransferNotImplemented,
     TextureTransferNotImplemented,
     GraphicsResourcesNotImplemented,
-    GraphicsShaderNotImplemented,
-    ComputeNotImplemented,
+    ComputeNotImplemented = 5,
     DiagnosticsNotImplemented,
     PresentationNotImplemented,
 }

@@ -1115,44 +1115,15 @@ Software rasterizers on the runners (no real GPU):
   adapter is present. The leg does not ride that accident: it pins `KE_D3D11_ADAPTER=warp`, so the rasterizer
   under the Windows family is stated rather than inherited from the runner image.
 
-**The Linux natives have to sit NEXT TO the assemblies, not under `runtimes/`.** Silk.NET resolving through its
-own native-context search cuts both ways. `Silk.NET.Core`'s path resolver asks
-`Microsoft.DotNet.PlatformAbstractions` for the current runtime identifier and then probes
-`runtimes/<rid>/native` under the app base, and on Linux that identifier is the DISTRO rid
-(`ubuntu.24.04-x64` on the runner), never the portable `linux-x64` the packages actually ship under. Both
-bridges between the two are gone: deps.json has carried no rid fallback graph since .NET 8, and the resolver's
-own guess only understands rids beginning `osx` or `win`. macOS and Windows therefore resolve out of `runtimes/`
-and Linux cannot, which is how `18.0.0`'s shaderc front end threw `Could not load from any of the possible
-library names` on every Linux test that compiles a shader
-([#691](https://github.com/APKiwiOrg/KhaozEngine/issues/691)) while the other two legs loaded the same package
-fine. `Directory.Build.targets` copies the host rid's native assets flat into the output on Linux builds, which
-is the first place the resolver looks, and the leg asserts they arrived in a step of its own straight after the
-build, because the failure otherwise reads as a shader bug rather than a packaging one.
+**Linux native assets are staged beside the assemblies.** Silk.NET probes its distro-specific
+`runtimes/<rid>/native` directory, while packages provide assets under portable RIDs. The shared
+`KhaozEngine.HostNatives.targets` copies the portable host assets beside the apphost, where Silk can find
+GLFW and OpenAL Soft. Foundation ships this rule through `build/` and `buildTransitive/`. The leaf
+packages that carry native assets also link it for consumers that skip the umbrellas.
+[Linux publishing](USING-KHAOZENGINE.md#linux-the-natives-land-next-to-your-assemblies-1800)
 
-**The CONSUMER half is the same rule, shipped.** A repo-local target reaches nothing downstream, so a Linux
-build of any game on `Game2D`/`Game3D` had the identical hole, and GLFW and OpenAL Soft had always had it: the
-toolchain swap only made it visible, because it put a Silk binding on the path of every test that compiles a
-shader. Since `18.0.0` the rule lives in `KhaozEngine.Foundation/build/KhaozEngine.HostNatives.targets`, which
-ships in the Foundation package under both `build/` and `buildTransitive/` and is what `Directory.Build.targets`
-imports for the engine's own projects, so there is one copy of it
-([#722](https://github.com/APKiwiOrg/KhaozEngine/issues/722)). Getting it to a consumer took one more thing than
-packing it: every umbrella `ProjectReference` used to pack with `exclude="Build,Analyzers"`, the
-`ProjectReference` default, which had been quietly dropping Foundation's whole `build/` folder on the floor for
-any head that referenced `Game2D`/`Game3D`/`Server` rather than `Foundation` itself. Those three edges now pin
-`PrivateAssets="contentfiles;analyzers"`. Validated against a scratch console app on `Game3D` in an amd64
-ubuntu container: without the rule it dies in `SpirvFrontEnd..cctor`, with it the four natives are flat beside
-the apphost on `build`, on `publish` and on `publish -r linux-x64`, and shaderc, SPIRV-Cross, GLFW and OpenAL
-Soft all load.
-
-**A consumer that skips the umbrellas is covered too, since
-[#723](https://github.com/APKiwiOrg/KhaozEngine/issues/723).** `Foundation` is not in the dependency closure of
-`KhaozEngine.Gpu`, `KhaozEngine.Windowing` or `KhaozEngine.Audio`, so a project that references one of those
-directly and takes no umbrella (a Linux shader tool on `Gpu` alone is the worked example) got none of this and
-died the same way. Those three now pack the SAME physical rule file under their own `<PackageId>.targets` name,
-which NuGet auto-imports with no `Import` line. Still one copy on disk, asserted by
-`HostNativesFlattenTests`, and no `PrivateAssets` moved, so nothing about asset flow changed. A consumer on both
-a package and an umbrella lands two copies of byte-identical targets, and a redefined target is an override
-rather than an error.
+The historical GLSL compiler startup failure in [#691](https://github.com/APKiwiOrg/KhaozEngine/issues/691)
+exposed the same resolver mismatch. Current graphics uses embedded shader bundles.
 
 Net result: **all three legs are blocking, none of them informational** - `metal-native` (macOS),
 `direct3d11-native` (Windows/WARP) and `vulkan-native` (Linux/lavapipe). The RASTERIZERS are long validated,
@@ -1365,8 +1336,8 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   [Windows FXC run 42442873750, job 128615660172](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/42442873750/job/128615660172),
   captured by FXC 10.1 on `windows-2025-vs2026` image `20261103.298.1`.
   Existing temporal DXBC fixtures keep their empty stale-source allowance.
-- **Emitted MSL ends the fragment at a discard.** GLSL's `discard` terminates the invocation, but SPIRV-Cross
-  emits a bare `discard_fragment()`, and the rest of `main0` kept running on the discarded fragment. Once a
+- **Emitted MSL ends the fragment at a discard.** In the historical GLSL path, SPIRV-Cross emitted a bare
+  `discard_fragment()`, and the rest of `main0` kept running on the discarded fragment. Once a
   shader grew, discarded pixels held stale memory in every colour attachment on Apple GPUs, with Metal shader
   validation clean, and the failures moved with unrelated code (issue #1411).
   Bundled Slang fragments discard in the entry and immediately return zero for every target. Helpers report a
@@ -1471,10 +1442,7 @@ This release delivers the **verification mechanism**, not a finished cross-platf
    (no window), so they need no windowing natives. The stock window provider uses Silk.NET.Windowing (GLFW), which
    bundles its natives per-RID across desktop, so a shipped windowed game needs no hand-bundled SDL2 (no
    `brew install sdl2` on macOS). The [SDL3 candidate](../KhaozEngine.Windowing/README.md#native-desktop-provider)
-   uses the platform domain in the native RID asset. The shader toolchain's natives ride along per-RID the same way, as
-   `Silk.NET.Shaderc.Native` and `Silk.NET.SPIRV.Cross.Native`, and they cover eight RIDs including
-   `linux-arm64`, which the outgoing `libveldrid-spirv` did not. No Veldrid package is left in the graph at
-   all. The remaining work is run-verifying the windowed path on Windows/Linux hardware (the headless matrix
+   uses the platform domain in the native RID asset. The remaining work is run-verifying the windowed path on Windows/Linux hardware (the headless matrix
    above does not open a window).
 2. **There is no OpenGL backend and there is not going to be one.** The engine never wrote one, the incumbent's
    was never verified, and `OpenGL` is a RETIRED `GpuBackendKind` member since `18.0.0`: the token still parses,

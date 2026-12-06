@@ -599,9 +599,8 @@ across command lists still requires a submit boundary and a wait. The production
 submission pattern. A device-free test asserts that neither seam grew a barrier member.
 
 **Structured buffers keep the RAW byte-address treatment**, created by the resource path and consumed unchanged
-here. SPIRV-Cross emits a GLSL storage block as a `ByteAddressBuffer` or an `RWByteAddressBuffer`, never a
-`StructuredBuffer<T>`, so `StructureByteStride` stays advisory and both views are raw. That treatment was kept
-identical to the incumbent, which is why the ocean's existing kernels work.
+here. The bundled HLSL declares storage as `ByteAddressBuffer` or `RWByteAddressBuffer`.
+Both views are raw and `StructureByteStride` remains advisory.
 
 **A resolve is one `ResolveSubresource` at subresource 0 on both sides**, which is the whole of what the seam can
 express: `ResolveTexture` takes two bare textures with no mip, no layer and no region. `GenerateMipmaps` goes
@@ -800,14 +799,13 @@ alone, so it is tested without a device on every platform. Creating the objects 
 framebuffer creates and owns NOTHING, since its views already live on its attachments. A `GpuBufferRange` in a
 `CreateResourceSet` description resolves to a buffer plus an offset plus a size at SET creation, never at draw
 time, and both structured buffer kinds keep a full-range RAW byte-address view over a `DEFAULT`-usage buffer
-with `StructureByteStride` advisory, because SPIRV-Cross emits a GLSL storage block as a `ByteAddressBuffer`.
+with `StructureByteStride` advisory. This matches the byte-address declarations in the bundled HLSL.
 
 **Registers are assigned per kind, in declaration order, and flattened in pipeline-array order.**
 `UniformBuffer` takes `bN`, `Sampler` takes `sN`, `TextureReadOnly` and `StructuredBufferReadOnly` SHARE `tN`,
 and `TextureReadWrite` and `StructuredBufferReadWrite` SHARE `uN`. Across a pipeline's `ResourceLayouts` array,
-each set's base for a file is the sum of the earlier sets' counts for that file. The GLSL `set=` number decides
-nothing. A device-free table test covers every layout the renderers declare, because a numbering error compiles,
-draws and renders every pixel wrong.
+each set's base for a register file is the sum of the earlier sets' counts for that file. The backend checks
+the registers in the bundle against this layout rule. A device-free table test covers the renderer layouts.
 
 **Pipeline creation stores a managed plan without joining shader compiles.** First bind realizes and retains
 the blend, depth-stencil, rasterizer and input-layout objects through the existing native creation gate.

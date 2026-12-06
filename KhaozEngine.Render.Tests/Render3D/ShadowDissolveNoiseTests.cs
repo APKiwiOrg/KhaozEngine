@@ -1,7 +1,9 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -102,11 +104,21 @@ namespace KhaozEngine.Tests.Render3D
         }
 
         [Fact]
-        public void The_shader_literal_matches_the_promoted_constant()
+        [Trait("Issue", "391")]
+        public void BundledColourDissolveScaleMatchesTheCascadeCap()
         {
-            // The GLSL sources splice BaseScaleGlsl in as text, so the two spellings of the one number can drift.
-            Assert.Equal(ShadowDissolveNoise.BaseScale,
-                float.Parse(FrozenShaderConstants.ShadowDissolveScale, CultureInfo.InvariantCulture), 5);
+            string hlsl = Render3DShaderBundle.Get("model.rigid-dissolve").Fragment.Hlsl;
+            const string setup = @"(?m)^[ \t]*float\s+dissolveMask(?:_\d+)?\s*\(float3\s+(?<world>\w+)\)\s*\{"
+                + @"\s*float3\s+(?<noise>\w+)\s*=\s*\k<world>\s*\*\s*(?<scale>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)[fF]?\s*;"
+                + @"\s*float3\s+\w+\s*=\s*floor\(\s*\k<noise>\s*\)\s*;";
+            Match input = Assert.Single(Regex.Matches(hlsl, setup).Cast<Match>());
+            Assert.Equal(ShadowDissolveNoise.BaseScale, float.Parse(input.Groups["scale"].Value, CultureInfo.InvariantCulture));
+        }
+
+        [Fact]
+        public void FrozenColourDissolveKeepsItsRecordedScale()
+        {
+            Assert.Contains("dnoise((vWorldPos + RenderOrigin.xyz) * 6.0)", ShaderSources.ModelDissolveFrag, StringComparison.Ordinal);
         }
 
         [Fact]

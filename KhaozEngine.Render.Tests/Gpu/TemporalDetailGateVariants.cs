@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -8,7 +7,7 @@ namespace KhaozEngine.Tests.Gpu;
 // rule, so the gate study can regenerate that gate's row.
 public enum TemporalDetailGate { Production, Narrower, Wider, Original, MarksOnly }
 
-/// <summary>Diagnostic interventions in the test source seam. The shipped gate and setting stay unchanged.</summary>
+/// <summary>Selects bundled temporal detail gate variants for diagnostic comparisons.</summary>
 internal static class TemporalDetailGateVariants
 {
     // Test-process selection reaches every fixture and resolve-only rig. No engine setting is added.
@@ -25,25 +24,4 @@ internal static class TemporalDetailGateVariants
         }
     }
 
-    internal static string Rewrite(string source, TemporalDetailGate gate)
-    {
-        if (gate == TemporalDetailGate.Production) gate = Selected;
-        if (gate == TemporalDetailGate.Production || !source.Contains(FrozenTemporalDetailSource.GateGlsl, StringComparison.Ordinal))
-            return source;
-        string replacement = gate switch
-        {
-            TemporalDetailGate.Narrower => FrozenTemporalDetailSource.GateGlsl
-                .Replace($"const uint distrustMask = {TemporalDetailMath.DistrustMask}u;", "const uint distrustMask = 1u;", StringComparison.Ordinal)
-                .Replace(" && !(locked && motion <= ShimmerStillPixels)", "", StringComparison.Ordinal),
-            TemporalDetailGate.Original => FrozenTemporalDetailSource.GateGlsl
-                .Replace($"const uint distrustMask = {TemporalDetailMath.DistrustMask}u;", "const uint distrustMask = 3u;", StringComparison.Ordinal),
-            TemporalDetailGate.MarksOnly => FrozenTemporalDetailSource.GateGlsl
-                .Replace($"const uint distrustMask = {TemporalDetailMath.DistrustMask}u;", "const uint distrustMask = 3u;", StringComparison.Ordinal)
-                .Replace(" && !(locked && motion <= ShimmerStillPixels)", "", StringComparison.Ordinal),
-            TemporalDetailGate.Wider => FrozenTemporalDetailSource.GateGlsl
-                .Replace($"const uint distrustMask = {TemporalDetailMath.DistrustMask}u;", "const uint distrustMask = 31u;", StringComparison.Ordinal),
-            _ => throw new ArgumentOutOfRangeException(nameof(gate)),
-        };
-        return source.Replace(FrozenTemporalDetailSource.GateGlsl, replacement, StringComparison.Ordinal);
-    }
 }

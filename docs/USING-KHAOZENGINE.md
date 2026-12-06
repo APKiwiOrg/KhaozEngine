@@ -239,8 +239,8 @@ the window opens, so the richer path is wired in the reference head too.
 ### Publishing (self-contained, single-file)
 
 Publish each game **self-contained** for its RID (`dotnet publish -c Release -r <rid> --self-contained`): the
-game ships its own pinned .NET runtime plus the native libs (GLFW, the platform's own graphics loader, the
-`libshaderc_shared` and `libspirv-cross` shader toolchain, OpenAL, and `khaoz_native` with its
+game ships its own pinned .NET runtime plus native assets such as GLFW, the graphics loader,
+OpenAL and `khaoz_native` with its
 adjacent `THIRD-PARTY-NOTICES.txt`) so a runtime or
 native-lib CVE is patched by re-publishing, not by waiting on an engine package bump. See
 [SECURITY-BASELINE.md](SECURITY-BASELINE.md).
@@ -254,7 +254,7 @@ payloads (`osx-arm64`, `win-x64`, `linux-x64`, `linux-arm64`). See the
 [Showcase source staging](../KhaozEngine.Showcase/README.md).
 
 If you also single-file publish (`PublishSingleFile=true`), the native libs **must stay loose** next to the
-exe. KhaozEngine reaches GLFW, the graphics loaders, `libshaderc_shared`, `libspirv-cross`, OpenAL and `khaoz_native` through
+exe. KhaozEngine reaches GLFW, the graphics loaders, OpenAL and `khaoz_native` through
 native libraries the runtime locates by probing the apphost
 directory. .NET's default for single-file is `IncludeNativeLibrariesForSelfExtract=true`, which packs them into
 the self-extracting exe where Silk.NET's loader can't find them, so the game dies at boot with *"Couldn't find a
@@ -264,15 +264,9 @@ inherited. The default is a no-op unless you set `PublishSingleFile=true`.
 
 ### Linux: the natives land next to your assemblies (18.0.0)
 
-Nothing to do, but worth knowing why your Linux `bin/` has a few `.so` files loose in it. Silk.NET does not
-reach GLFW, OpenAL Soft, `libshaderc_shared` or `libspirv-cross` through `[DllImport]`, so the .NET host's own
-`deps.json` native resolution never runs for them. `Silk.NET.Core` probes `runtimes/<rid>/native` itself, and on
-Linux the rid it asks for is the DISTRO one (`ubuntu.24.04-x64`), never the portable `linux-x64` the packages
-ship under. Both bridges are gone: `deps.json` has carried no rid fallback graph since .NET 8, and Silk's own
-fallback guess only understands rids beginning `osx` or `win`. So a Linux app built the ordinary way finds
-none of them, and dies at the first shader compile with `Could not load from any of the possible library names`
-out of `SpirvFrontEnd`'s static constructor
-([#722](https://github.com/APKiwiOrg/KhaozEngine/issues/722)).
+Silk.NET resolves GLFW and OpenAL Soft through its own native-context search. On Linux, Silk
+probes `runtimes/<distro rid>/native`, while the packages ship assets under portable RIDs such as
+`linux-x64`. Copying the native files beside the apphost gives its resolver a matching path.
 
 `KhaozEngine.Foundation` ships a targets file that copies the host rid's native assets flat into your output
 directory, which is the first place Silk's resolver looks. It rides in on `Game2D`, `Game3D`, `Server` or a
@@ -22768,27 +22762,21 @@ They carry the requested and required profiles, missing stage flags, or field an
 `D3D11CompilerEvidenceDisposedException` carries `PipelineUnavailable` and `ObjectName`. The original exception
 base types and the actual native failure occurrences remain available.
 
-What they add over the seam's validator is the FXC compile itself plus one assertion FXC makes possible: the
-compiled vertex input signature must have contiguous `TEXCOORD` indices from 0. SPIRV-Cross DROPS a vertex input
-your vertex stage never reads, so declaring locations 0 to 11 and reading only 0 and 5 to 8 emits a holed
-signature, and FXC plus WARP miscompile a holed signature without saying so. The fixes are in the GLSL and there
-are two shapes: read every declared input with a negligible live weight so none is dropped, or order your
-interpolants so the fragment-used ones form a gap-free prefix. The same check runs at pipeline creation on that
-backend, so a shader that gets past you fails by name rather than by rendering wrongly.
+Author the vertex input and fragment interpolant layouts in Slang with contiguous Direct3D 11
+user semantics. Keep any intermediate inputs live or place unused interpolants beyond the fragment's
+live prefix. A hole in the historical terrain signature produced a flat white image on WARP.
+The backend checks the FXC vertex signature at compilation and when admitting it to a pipeline.
+See the [Direct3D 11 varying rules](SHADERS.md#direct3d-11-varyings).
 
 **`KE_D3D11_DEBUG=1` changes how shaders are compiled.** It compiles every shader with debug information and no
 optimization, so a RenderDoc or PIX capture's disassembly maps back to the emitted HLSL instead of to optimized
 instructions. Expect slower shaders. It is a capture lever, not a setting. **The same variable also switches on
 the Direct3D debug layer** (see the diagnostics section below), so one variable gets you both halves of a
-diagnostic session rather than two names to remember. Shader compilation is still the only half with an
-observable effect today, because nothing creates a native device yet.
+diagnostic session. The debug layer enables validation when the native device is created.
 
-**`KE_D3D11_SHADER_CACHE` controls the compiled-shader cache.** Compiled modules are cached on disk under
-`<local-app-data>/KhaozEngine/d3d11-dxbc/<engine version>/`, keyed on the shader sources, the compile target, the
-compile flags, the `Silk.NET.Shaderc` and `Silk.NET.SPIRV.Cross` versions that cross-compiled them and the
-engine version, so only the first start on a given engine version pays for the compile. The toolchain's own
-versions are in the key because the pinned options freeze what it is ASKED for and not what it emits, so bumping
-either package without bumping the engine would otherwise keep serving the previous cross-compiler's bytes.
+**`KE_D3D11_SHADER_CACHE` controls the compiled-shader cache.** Direct3D 11 saves DXBC under
+`<local-app-data>/KhaozEngine/d3d11-dxbc/<engine version>/`. Each stage key covers its bundled HLSL,
+entry point, FXC target profile, effective flags and engine version.
 Point the variable at a directory to relocate it (a CI workspace, or a machine whose local app data is not
 writable), or set it to any of `off`, `0`, `false`, `no` or `none` to compile fresh every time, which is what to
 do when you are chasing a shader miscompile and want to be sure of what ran. Any other value is a directory path,

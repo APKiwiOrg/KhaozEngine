@@ -1137,14 +1137,12 @@ splits them and both of the seam's depth formats are combined ones. The sample c
 `VkPipelineMultisampleStateCreateInfo.rasterizationSamples`, because the rendering create-info has no
 sample-count field.
 
-**Vertex input comes from the caller's own layouts and nothing is reflected off the module.** The Direct3D 11
-backend has to reflect its compiled vertex signature, because SPIRV-Cross invents a `TEXCOORD<location>` semantic
-per location and drops any input the shader never reads. Here the `GpuVertexLayoutDescription` list IS the input
-state, so there is one source of truth. Two rules are worth knowing:
+**Managed Vulkan takes vertex input state from the caller's layouts.**
+The `GpuVertexLayoutDescription` list supplies the locations, formats and strides. The Direct3D 11 backend
+also checks the vertex signature FXC compiled from the bundled HLSL.
 
 - **Locations count across ALL slots, not within one.** Slot 1's first element continues where slot 0's last one
-  left off, because a GLSL `location` is a flat sequence over every vertex input the shader declares and knows
-  nothing about which buffer an attribute arrives in. Restarting per slot reads the instance stream's first
+  left off. Vertex locations form one sequence across the stream bindings. Restarting per slot reads the instance stream's first
   attribute as the vertex buffer's second, which renders plausible garbage rather than throwing.
 - **Offsets pack within their own slot, and a declared stride wins.** The seam has no per-element offset, so an
   element sits immediately after the one before it in the same slot. A non-zero `Stride` is kept, which is how an

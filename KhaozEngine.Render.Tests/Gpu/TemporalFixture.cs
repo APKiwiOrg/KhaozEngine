@@ -94,6 +94,7 @@ public sealed class TemporalFixture : IDisposable
     void Render(Action<Scene3D, int> draw, GpuFrameSubmission? submission = null,
         Action<IGpuCommandList>? begin = null, Action<IGpuCommandList>? end = null)
     {
+        MetalSuiteObservation.ObserveDeviceUse(_ownedGpu?.GpuDevice ?? Device);
         int n = _frame++ - _skippedPhases;
         Scene.Begin();
         Scene.EffectTimeSeconds = n / 60f;

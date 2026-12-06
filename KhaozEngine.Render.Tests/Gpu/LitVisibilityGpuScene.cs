@@ -43,7 +43,11 @@ public sealed class LitVisibilityGpuScene : IDisposable
 
     void Ensure()
     {
-        if (_scene is not null) return;
+        if (_scene is not null)
+        {
+            MetalSuiteObservation.ObserveDeviceUse(_gpu!.GpuDevice);
+            return;
+        }
         GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
         using var construction = new ResourceConstruction(gpu.GpuDevice.WaitForIdle);
         construction.Own(gpu);

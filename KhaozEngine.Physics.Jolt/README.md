@@ -18,9 +18,10 @@ The [consumer guide](../docs/USING-KHAOZENGINE.md#choose-a-physics-backend) list
 and NativeAOT support. See the [native physics contract](../native/README.md#physics-domain) for
 query behavior, installation limits and same-build checkpoint tooling.
 
-Ordinary upright capsule queries use the plane of an axis-aligned box for interior face contacts,
-including closing contacts at the sweep endpoint. In certified sweeps, the general radius,
-half-length and query coordinate limits apply when a selected leaf requires the general proof.
+Ordinary upright capsule queries use the plane of a box for interior face contacts when the installed
+body and leaf rotation matrices are exact signed permutations of the coordinate axes. This includes
+closing contacts at the sweep endpoint. In certified sweeps, the general radius, half-length and query
+coordinate limits apply when a selected leaf requires the general proof.
 An identity-box-only selection retains its wider query domain after removal or exclusion of general
 leaves. Selected leaf coordinates still have to be within the stored coordinate limit.
 

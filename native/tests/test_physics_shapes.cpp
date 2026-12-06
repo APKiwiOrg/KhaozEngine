@@ -15,6 +15,7 @@
 #include <limits>
 #include <memory>
 #include <shared_mutex>
+#include <span>
 
 namespace {
 
@@ -38,13 +39,27 @@ khaoz_body_install body(uint64_t id, khaoz_pose pose = identity) {
     return {id, pose, KHAOZ_MOBILITY_STATIC, 1, 1, 0, 0};
 }
 
-khaoz_installed_shape add_box(const ShapeWorld& world, const khaoz_body_install& install, khaoz_vec3 half = {1, 1, 1}) {
-    const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, identity, half};
-    const khaoz_shape_desc desc{&leaf, nullptr, nullptr, 1, 0, 0};
+khaoz_installed_shape add_leaves(const ShapeWorld& world, const khaoz_body_install& install,
+                                 std::span<const khaoz_shape_leaf_desc> leaves) {
+    const khaoz_shape_desc desc{leaves.data(), nullptr, nullptr, uint32_t(leaves.size()), 0, 0};
     khaoz_installed_shape result{};
     khaoz_operation_error error{};
     REQUIRE(khaoz_physics_install_shape(world.token, &desc, &install, &result, &error) == KHAOZ_OK);
     return result;
+}
+
+khaoz_installed_shape add_box(const ShapeWorld& world, const khaoz_body_install& install, khaoz_vec3 half = {1, 1, 1}) {
+    const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, identity, half};
+    return add_leaves(world, install, std::span(&leaf, 1));
+}
+
+khaoz_selection shifted_compound(const ShapeWorld& world, float shift) {
+    const std::array leaves{
+        khaoz_shape_leaf_desc{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {{shift, 0, 0}, identity.orientation}, {1, 1, 1}},
+        khaoz_shape_leaf_desc{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {{-shift, 8, 0}, identity.orientation}, {1, 1, 1}},
+    };
+    const auto placed = add_leaves(world, body(1, {{16384, 0, 0}, identity.orientation}), leaves);
+    return {nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
 }
 
 void check_only_existing_leaf(const ShapeWorld& world, const khaoz_installed_shape& existing) {
@@ -508,6 +523,81 @@ TEST_SUITE("physics_shapes") {
         CHECK(hit.normal.x == 0);
         CHECK(hit.normal.y == 1);
         CHECK(hit.normal.z == 0);
+    }
+
+    TEST_CASE("CompoundBoxPreservesOverlapFromAnInwardLeafOffset") {
+        ShapeWorld world;
+        constexpr float shift = 0x1p-12f;
+        const auto selection = shifted_compound(world, -shift);
+        khaoz_query request{
+            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{16382.75f, 0, 0}, identity.orientation}, {0, 0, 1}, 0.25f, 0.25f, 0.5f};
+        khaoz_counts counts{};
+        khaoz_query_result hit{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &request, 1, &hit, 1, &counts) == KHAOZ_OK);
+        CHECK((hit.fields & KHAOZ_HIT_NORMAL) != 0);
+        CHECK(hit.distance == 0);
+        CHECK(hit.normal.x == -1);
+        request.kind = KHAOZ_QUERY_CAPSULE_PENETRATION;
+        REQUIRE(khaoz_physics_query(world.token, &selection, &request, 1, &hit, 1, &counts) == KHAOZ_OK);
+        CHECK((hit.fields & KHAOZ_HIT_NORMAL) != 0);
+        CHECK(hit.distance == shift);
+        CHECK(hit.normal.x == -1);
+    }
+
+    TEST_CASE("CompoundBoxPreservesEndpointClearanceFromAnOutwardLeafOffset") {
+        ShapeWorld world;
+        const auto selection = shifted_compound(world, 0x1p-12f);
+        const khaoz_query sweep{
+            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{16382.5f, 0, 0}, identity.orientation}, {1, 0, 0}, 0.25f, 0.25f, 0.5f};
+        khaoz_counts counts{};
+        khaoz_query_result hit{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+        CHECK(hit.fields == 0);
+    }
+
+    TEST_CASE("BoxSweepRetainsOverlapWhenTheStoredRotationsNearlyCancel") {
+        ShapeWorld world;
+        constexpr khaoz_quat body_rotation{0, 0, 0.605186522f, 0.796083689f};
+        constexpr khaoz_quat leaf_rotation{0, 0, -0.605186582f, 0.796083748f};
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {{0, 0, 0}, leaf_rotation}, {1, 16384, 4}};
+        const auto placed = add_leaves(world, body(1, {{0, 0, 0}, body_rotation}), std::span(&leaf, 1));
+        const khaoz_selection selection{nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        khaoz_query request{
+            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{1.25f, 8192, 0}, identity.orientation}, {0, 0, 1}, 0.25f, 0.25f, 0.5f};
+        khaoz_counts counts{};
+        khaoz_query_result hit{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &request, 1, &hit, 1, &counts) == KHAOZ_OK);
+        CHECK((hit.fields & KHAOZ_HIT_NORMAL) != 0);
+        CHECK(hit.distance == 0);
+        CHECK(hit.normal.x > 0);
+        request.kind = KHAOZ_QUERY_CAPSULE_PENETRATION;
+        REQUIRE(khaoz_physics_query(world.token, &selection, &request, 1, &hit, 1, &counts) == KHAOZ_OK);
+        CHECK((hit.fields & KHAOZ_HIT_NORMAL) != 0);
+        CHECK(hit.distance > 0);
+        CHECK(hit.normal.x > 0);
+    }
+
+    TEST_CASE("ExactAxisPermutationsRetainClosedFaceContact") {
+        ShapeWorld world;
+        constexpr khaoz_quat body_rotation{0, 0, 1, 0};
+        constexpr khaoz_quat leaf_rotation{0.5f, 0.5f, 0.5f, 0.5f};
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {{0, 0, 0}, leaf_rotation}, {1, 2, 3}};
+        const auto placed = add_leaves(world, body(1, {{0, 0, 0}, body_rotation}), std::span(&leaf, 1));
+        const khaoz_selection selection{nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        khaoz_query sweep{
+            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{-3.5f, 0, 0}, identity.orientation}, {1, 0, 0}, 0.25f, 0.25f, 0.5f};
+        khaoz_counts counts{};
+        khaoz_query_result hit{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+        REQUIRE((hit.fields & KHAOZ_HIT_NORMAL) != 0);
+        CHECK(hit.distance == sweep.max_distance);
+        CHECK(hit.normal.x == -1);
+        CHECK(hit.normal.y == 0);
+        CHECK(hit.normal.z == 0);
+        sweep.pose.position.x += sweep.max_distance;
+        sweep.direction = {0, 0, 1};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+        CHECK(hit.fields == 0);
     }
 }
 

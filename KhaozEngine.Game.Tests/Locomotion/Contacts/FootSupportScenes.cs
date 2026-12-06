@@ -59,9 +59,7 @@ internal sealed class FootSupportScene : IDisposable
         {
             Vector3 centre = top + Vector3.Transform(new Vector3(0, -thickness / 2, 0), tilt);
             var half = new Vector3(halfLength, thickness / 2, halfWidth);
-            StaticHandle box = Physics.AddStatic(new BoxShape(half), new Pose(centre, tilt));
-            _statics.Add(name, box);
-            _faces.Add(name, () => SupportNeighborhoodOracle.Box(box, half, new Pose(centre, tilt)));
+            RegisterBox(name, half, new Pose(centre, tilt));
             // Support uses the represented binary32 matrix, followed by exact affine arithmetic.
             var matrix = Physics is BepuPhysicsWorld ? InstalledPoseOracle.Represented(tilt) :
                 InstalledPoseOracle.JoltRepresented(tilt);
@@ -74,6 +72,29 @@ internal sealed class FootSupportScene : IDisposable
         Vector3[] quad = Quad(Corner(-halfLength, -halfWidth), Corner(halfLength, -halfWidth),
             Corner(-halfLength, halfWidth), Corner(halfLength, halfWidth));
         return Mesh(name, quad).Top(name, quad[3], quad[4], quad[5], mesh: name, triangle: 1);
+    }
+
+    /// <summary>Installs a wall facing -X at <paramref name="x"/> from Y 0 to <paramref name="height"/>.</summary>
+    internal FootSupportScene Wall(string name, float x, float thickness, float height = 3, float halfWidth = 5)
+    {
+        var face = new Vector3(x, height / 2, 0);
+        if (_variant != SceneVariant.Box || Physics is not JoltPhysicsWorld)
+            return Slab(name, face, MathF.PI / 2, height / 2, halfWidth, thickness);
+
+        // A float quarter-turn leaves Jolt's represented plane slightly tilted.
+        var half = new Vector3(thickness / 2, height / 2, halfWidth);
+        var pose = Pose.At(face + new Vector3(half.X, 0, 0));
+        RegisterBox(name, half, pose);
+        V Corner(float y, float z) => V.From(pose.Position) + V.From(new Vector3(-half.X, y, z));
+        _tops.Add(name, [Corner(half.Y, -halfWidth), Corner(half.Y, halfWidth), Corner(-half.Y, halfWidth)]);
+        return this;
+    }
+
+    void RegisterBox(string name, Vector3 half, Pose pose)
+    {
+        StaticHandle box = Physics.AddStatic(new BoxShape(half), pose);
+        _statics.Add(name, box);
+        _faces.Add(name, () => SupportNeighborhoodOracle.Box(box, half, pose));
     }
 
     /// <summary>Evaluates the named represented plane at the given axis with exact arithmetic.</summary>
@@ -381,13 +402,6 @@ internal static class FootSupportScenes
         Vector3 a = new(-14, -14 * grade, -4), b = new(14, 14 * grade, -4), c = new(0, 0, 12);
         return new FootSupportScene(SceneVariant.Mesh).Mesh("incline", [a, b, c]).Top("incline", a, b, c, mesh: "incline");
     }
-
-    /// <summary>A wall whose face stands at x <paramref name="x"/>, facing -X, from Y 0 to
-    /// <paramref name="height"/> over z in [-<paramref name="halfWidth"/>, <paramref name="halfWidth"/>]. The box
-    /// variant is <paramref name="thickness"/> deep toward +X. The mesh variant is the face alone.</summary>
-    internal static FootSupportScene Wall(this FootSupportScene scene, string name, float x, float thickness,
-        float height = 3, float halfWidth = 5) =>
-        scene.Slab(name, new Vector3(x, height / 2, 0), MathF.PI / 2, height / 2, halfWidth, thickness);
 
     /// <summary>A sphere "sphere" of <paramref name="radius"/> at <paramref name="centre"/>. The box variant is the
     /// curved primitive. The mesh variant is a UV sphere of 8 rings and 16 segments wound outward, with a pole

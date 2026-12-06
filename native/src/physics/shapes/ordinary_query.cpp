@@ -98,30 +98,12 @@ struct BoxFaceHit {
     JPH::Vec3 normal = JPH::Vec3::sZero();
 };
 
-std::optional<JPH::Vec3> world_box_half(const RepresentedLeaf& leaf, JPH::QuatArg rotation) {
-    if (leaf.solver->GetSubType() != JPH::EShapeSubType::Box)
-        return {};
-    const auto half = static_cast<const JPH::BoxShape&>(*leaf.solver).GetHalfExtent();
-    if (rotation == JPH::Quat::sIdentity())
-        return half;
-
-    // Cube rotations have one, two or four equal-magnitude nonzero quaternion components.
-    // Their rigid axes are exact even when Jolt's float matrix has off-axis residue.
-    const auto magnitude = rotation.GetXYZW().Abs();
-    const float largest = magnitude.ReduceMax();
-    int nonzero = 0;
-    for (uint32_t i = 0; i < 4; ++i) {
-        if (magnitude[i] != 0 && magnitude[i] != largest)
-            return {};
-        nonzero += magnitude[i] != 0 ? 1 : 0;
-    }
-    if (nonzero == 3)
-        return {};
-    JPH::Vec3 world_half = JPH::Vec3::sZero();
-    world_half.SetComponent(rotation.RotateAxisX().Abs().GetHighestComponentIndex(), half.GetX());
-    world_half.SetComponent(rotation.RotateAxisY().Abs().GetHighestComponentIndex(), half.GetY());
-    world_half.SetComponent(rotation.RotateAxisZ().Abs().GetHighestComponentIndex(), half.GetZ());
-    return world_half;
+bool signed_axis_permutation(JPH::Mat44Arg rotation) {
+    const auto unit_axis = [](JPH::Vec3Arg axis) {
+        return axis == JPH::Vec3::sAxisX() || axis == JPH::Vec3::sAxisY() || axis == JPH::Vec3::sAxisZ();
+    };
+    const auto x = rotation.GetAxisX().Abs(), y = rotation.GetAxisY().Abs(), z = rotation.GetAxisZ().Abs();
+    return unit_axis(x) && unit_axis(y) && unit_axis(z) && x + y + z == JPH::Vec3::sOne();
 }
 
 bool upright_box_probe(const khaoz_query& request) {
@@ -131,20 +113,28 @@ bool upright_box_probe(const khaoz_query& request) {
 
 BoxFaceHit box_face_hit(const khaoz_query& request, const JPH::Body& body, const RepresentedLeaf& leaf,
                         float half_height) {
-    if (!upright_box_probe(request))
-        return {};
-    const auto rotation = body.GetRotation();
-    const auto half = world_box_half(leaf, rotation * leaf.rotation);
-    if (!half)
+    if (!upright_box_probe(request) || leaf.solver->GetSubType() != JPH::EShapeSubType::Box)
         return {};
 
-    const auto center = JPH::DVec3(body.GetCenterOfMassPosition() + rotation * leaf.position_com);
-    const auto start = JPH::DVec3(to_vec(request.pose.position)) - center;
+    // Jolt composes the stored matrices. Multiplying the quaternions first can erase a real tilt.
+    const auto body_rotation = JPH::Mat44::sRotation(body.GetRotation());
+    const auto leaf_rotation = JPH::Mat44::sRotation(leaf.rotation);
+    if (!signed_axis_permutation(body_rotation) || !signed_axis_permutation(leaf_rotation))
+        return {};
+    const auto rotation = body_rotation.Multiply3x3(leaf_rotation);
+    const auto local_half = static_cast<const JPH::BoxShape&>(*leaf.solver).GetHalfExtent();
+    const auto half =
+        JPH::DVec3(rotation.GetAxisX().Abs() * local_half.GetX() + rotation.GetAxisY().Abs() * local_half.GetY() +
+                   rotation.GetAxisZ().Abs() * local_half.GetZ());
+
+    const auto body_center = JPH::DVec3(body.GetCenterOfMassPosition());
+    const auto leaf_offset = JPH::DVec3(body_rotation.Multiply3x3(leaf.position_com));
+    const auto start = (JPH::DVec3(to_vec(request.pose.position)) - body_center) - leaf_offset;
     const bool penetration = request.kind == KHAOZ_QUERY_CAPSULE_PENETRATION;
     const double range = penetration ? 0 : request.max_distance;
     const auto direction = penetration ? JPH::DVec3::sZero() : JPH::DVec3(to_vec(request.direction));
     const double radius = request.radius;
-    const auto expanded = JPH::DVec3(*half) + JPH::DVec3(0, half_height, 0);
+    const auto expanded = half + JPH::DVec3(0, half_height, 0);
 
     // An upright capsule is a sphere against a box extended by the axis half-length.
     // A supporting plane gives first contact only when the projected point is in the face interior.
@@ -166,12 +156,13 @@ BoxFaceHit box_face_hit(const khaoz_query& request, const JPH::Body& body, const
         if (gap == 0 && (penetration || (range > 0 && closing <= 0)))
             return {BoxFaceStatus::clear};
 
-        auto point = JPH::DVec3::sClamp(position, -JPH::DVec3(*half), JPH::DVec3(*half));
-        point.SetComponent(axis, sign * (*half)[axis]);
+        auto point = JPH::DVec3::sClamp(position, -half, half);
+        point.SetComponent(axis, sign * half[axis]);
         auto normal = JPH::Vec3::sZero();
         normal.SetComponent(axis, static_cast<float>(sign));
         const double distance = penetration ? -gap : travel;
-        return {BoxFaceStatus::hit, static_cast<float>(distance), JPH::Vec3(center + point), normal};
+        return {BoxFaceStatus::hit, static_cast<float>(distance), JPH::Vec3(body_center + (leaf_offset + point)),
+                normal};
     }
     return {};
 }

@@ -55,8 +55,10 @@ flowchart TD
 Ledge detection, jump targeting, line of sight, ground probes and move-and-slide use the seam's
 `Raycast`, `SweepCapsule` and `ComputePenetration` operations. A zero-distance capsule sweep hit means
 start contact. Its `Normal` is backend-defined and may be zero. Resolve start contact with
-`ComputePenetration` before treating a sweep normal as a wall or floor direction. For an upright capsule at the interior of an
-axis-aligned Jolt box face, the raw query uses the face plane for distance and normal. This includes
+`ComputePenetration` before treating a sweep normal as a wall or floor direction. For an upright
+capsule at the interior of a Jolt box face, the raw query uses the face plane when the stored body
+and leaf rotation matrices each map the coordinate axes exactly onto signed coordinate axes. It
+applies the leaf offset relative to the query before rounding the output witness. This includes
 closing contact at the requested endpoint. A positive-range sweep skips an initial face touch when
 motion is tangent or separating, and keeps genuine initial penetration. Edges and corners still use
 their geometric contact directions. For an upright Jolt cast against an aligned mesh, a separating

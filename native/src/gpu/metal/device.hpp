@@ -19,6 +19,7 @@ struct submission {
     std::shared_ptr<completion_signal> completion = std::make_shared<completion_signal>();
     std::vector<buffer_use> uses;
     std::vector<texture_upload> uploads;
+    std::shared_ptr<timestamp_recording> timestamp_keepalive;
     std::atomic_bool published{};
 };
 
@@ -35,6 +36,15 @@ class device final : public gpu::backend_device {
                                           const khaoz_gpu_texture_resolve_desc& request) override;
     void resolve(gpu::resolve_recording recording, const khaoz_gpu_texture_resolve_desc& request) override;
     khaoz_gpu_device_info_v3 describe_capabilities(khaoz_gpu_handle owner) override;
+    khaoz_gpu_handle create_timestamp_pool(gpu::timestamp_pool_request request) override;
+    gpu::timestamp_recording_info inspect_timestamp_recording(gpu::timestamp_recording_target target) override;
+    void record_timestamps(const gpu::timestamp_record_request& request) override;
+    gpu::timestamp_read try_resolve_timestamps(const gpu::timestamp_poll_request& request) override;
+    bool acquire_timestamp_call() noexcept override { return activity_.enter(); }
+    void release_timestamp_call() noexcept override { activity_.leave(); }
+    void finish_timestamp_tail(recording& work);
+    void freeze_pipeline_diagnostics(uint32_t flags) override;
+    gpu::diagnostic_read read_pipeline_diagnostics(const gpu::diagnostic_request& request) override;
 
     khaoz_gpu_handle create_shader_program(khaoz_gpu_handle owner, khaoz_gpu_kind kind,
                                            const gpu::shader_program_request& request) override;
@@ -61,6 +71,7 @@ class device final : public gpu::backend_device {
     std::mutex& state() noexcept { return state_; }
     uniform_upload& partial_uniform_upload() noexcept { return uniform_upload_; }
     completion_test_checkpoints& test_checkpoints() noexcept { return test_checkpoints_; }
+    timestamp_test_checkpoints& timestamp_checkpoints() noexcept { return timestamp_checkpoints_; }
 
     uint32_t claim_segment();
     uint32_t current_segment() const noexcept { return current_segment_; }
@@ -122,10 +133,13 @@ class device final : public gpu::backend_device {
     shader_cache programs_;
     std::shared_ptr<command_slots> slots_ = std::make_shared<command_slots>();
     khaoz_gpu_device_info_v3 info_{};
+    timestamp_support timestamps_;
+    bool compiler_metadata_{true};
 
     device_activity activity_;
     std::shared_ptr<completion_route> completion_ = std::make_shared<completion_route>();
     completion_test_checkpoints test_checkpoints_;
+    timestamp_test_checkpoints timestamp_checkpoints_;
     std::mutex state_;
     dispatch_semaphore_t submit_gate_{dispatch_semaphore_create(1)};
     std::condition_variable publication_changed_;

@@ -78,12 +78,23 @@ internal static unsafe class CppMetalCall
         };
     }
 
-    static MetalQueueException DriverFailure(MetalQueueRefusal reason, string command, in khaoz_gpu_refusal refusal,
-        string message) => new(reason, command, message)
+    static Exception DriverFailure(MetalQueueRefusal reason, string command, in khaoz_gpu_refusal refusal, string message)
+        => DriverFailure(reason, command, message, Marshal.PtrToStringUTF8((nint)refusal.driver_call), refusal.driver_result);
+
+    internal static Exception DriverFailure(MetalQueueRefusal reason, string command, string message,
+        string? operation, int result)
+    {
+        const string timestampPrefix = "Timestamp.";
+        if (reason == MetalQueueRefusal.NativeCallFailed && operation?.StartsWith(timestampPrefix, StringComparison.Ordinal) == true)
+            return new MetalTimestampAdapterStateException(MetalTimestampAdapterRefusal.NativeTimestampResourceUnavailable, message)
+            { ResourceKind = operation[timestampPrefix.Length..] };
+
+        return new MetalQueueException(reason, command, message)
         {
-            DriverCall = Marshal.PtrToStringUTF8((nint)refusal.driver_call),
-            DriverErrorCode = refusal.driver_result == 0 ? null : refusal.driver_result,
+            DriverCall = operation,
+            DriverErrorCode = result == 0 ? null : result,
         };
+    }
 
     internal static GpuResourceOwnershipDisposedException Released(string command, string kind, string message)
         => new(GpuResourceOwnershipRefusal.NativeHandleReleased, kind, message)

@@ -159,7 +159,7 @@ while it lives. Destroy joins the follower and releases the device before destro
 
 ## ABI ownership
 
-`include/khaoz/khaoz_core.h` defines the library-wide ABI version (19), fixed-width status type, Cdecl
+`include/khaoz/khaoz_core.h` defines the library-wide ABI version (20), fixed-width status type, Cdecl
 entry points and thread-local UTF-8 diagnostics. Error codes carry the stable failure contract.
 `khaoz_last_error_message` returns the full byte count excluding NUL. A non-null destination with
 positive capacity gets a NUL-terminated byte prefix. The diagnostic store substitutes an ASCII
@@ -252,8 +252,13 @@ the supplied budget. A setup receipt retains its image and upload buffer through
 teardown waits for the submitted prefix and abandons setup after revoking the device's handles.
 Direct staging uploads write Shared memory. A mixed image and staging copy tracks only the accessed rows,
 so an update in the row gaps can proceed. Ordinary maps reserve the staging allocation before waiting. Fenced maps use the supplied completion
-target and staging use history, and return a null pointer while either is pending. Timestamps and pipeline
-diagnostics return typed refusals.
+target and staging use history, and return a null pointer while either is pending. Metal advertises timestamps
+after creating a sample buffer on an adapter with a timestamp counter and a usable sampling boundary.
+Timestamp markers close active encoders. A final-on-End marker follows owed clears and render finalization.
+The submission keeps each pool's native resources alive until completion. An enabled Metal timestamp
+capability reports 64 valid bits and zero in `timestamp_period_bits`, which means calibration is per batch.
+Each Ready resolve supplies that batch's positive period. Vulkan's enabled capability and Ready resolves
+both carry its fixed nonzero period.
 The other RIDs report Metal unavailable. Legacy device creation selects Vulkan, and device-scoped
 operations route by the token's owner.
 
@@ -388,21 +393,30 @@ both record headers. A short span is refused before polling. Pending and Invalid
 and report zero period. Ready copies the ended batch only, with a zero first tick and positive finite
 nanoseconds per tick encoded as IEEE binary64 bits. Terminal data remains stable until the next
 begin. A busy registry can report Pending without waiting. A published device fault takes
-precedence over contention. Backends recheck loss after polling and before reading ticks.
+precedence over contention. Backends recheck loss after polling and before reading ticks. Metal rechecks
+again after sampling the end clocks, before reading its counter buffer or making the batch terminal.
 Resolving retains the device through publication and pool release. Validation queued by a
 poll is delivered at a later blocking boundary.
 
 `khaoz_gpu_device_create_v2` freezes the optional compiler metadata and runtime invocation request
 and the uniform frame depth before opening the selected backend. Its sized
-`khaoz_gpu_device_diagnostic_desc` has a nested legacy descriptor with its own required header.
+`khaoz_gpu_device_diagnostic_desc` has a nested legacy descriptor with its own required header. Metal
+uses `KHAOZ_GPU_DIAGNOSTIC_METAL_EXPLICIT_SETTINGS` to distinguish frozen settings from an ordinary
+headless open. Frozen Metal devices expose counter metadata only when
+`KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA` is also set. Compute limits remain available in both modes.
 `khaoz_gpu_pipeline_read_diagnostics` reads graphics or compute pipeline evidence outside measured
 frames. The shared entry admits up to 1 MiB of bytes, 1 to 64 executables, up to 256 statistics
 per executable, a total no greater than the product of those row limits, 1 to 256 UTF-8 bytes
 per text field, 1 to 16,384 UTF-8 bytes for compiler flags and 1 to 4 enumeration attempts.
 Backends enforce those limits before allocating or filling native arrays. Zero byte capacity
-permits a refusal or a known size query without materializing evidence. Compiler reports use
-the public `GpuPipelineCompilerReport` member names, numeric enum values and detached text.
-The ABI's Available status means a snapshot was published. A complete enumeration with zero
+permits a refusal or a known size query without materializing evidence. Vulkan compiler reports use
+the public `GpuPipelineCompilerReport` member names, numeric enum values and detached text. Metal
+publishes a bounded hardware metadata object with `schema` equal to `khaoz.metal.hardware-metadata/1`.
+The `timestampStatus`, counter `sets` and sampling `points` members appear only when counter metadata
+is enabled. Compute snapshots also include `executionWidth` and `maximumThreads`. Its managed provider
+combines those facts with the pipeline's retained construction identity. Metal's compiler metadata
+request enables no native executable statistics or runtime invocation capture.
+The ABI's Available status means a snapshot was published. A complete Vulkan enumeration with zero
 statistics publishes an Unsupported compiler report that retains its executable rows. The result
 reports the availability reason, written bytes and required bytes when known. On this raw read, failed calls and
 unavailable results leave the byte span unchanged. The Vulkan candidate reports support in
@@ -410,8 +424,9 @@ unavailable results leave the byte span unchanged. The Vulkan candidate reports 
 feature. `khaoz_gpu_device_describe_diagnostics` reports the adapter UUID, driver version and
 actual capture flags. Compiler capture must be requested before opening the device.
 
-`khaoz_gpu_pipeline_read_budgeted_diagnostics` uses the same report format with a separate
-counts record. The count flags identify observed totals, whether the executable total is
+`khaoz_gpu_pipeline_read_budgeted_diagnostics` uses the same backend-specific payload as the raw read
+with a separate counts record. Metal publishes a complete snapshot and its counts together, or refuses
+with the caller's bytes intact. Vulkan count flags identify observed totals, whether the executable total is
 definitive, and any refused index or count. Its Available result may carry an incomplete
 Invalid report with admitted executable and statistic rows. Device loss during enumeration publishes this snapshot and its counts before returning
 the typed device-loss refusal. A malformed or non-finite vendor statistic contributes an
@@ -420,15 +435,19 @@ byte length. For an incomplete report the result reason remains available even w
 text does not fit in the JSON. The original read refuses an invalid metric with QueryFailed before serializing
 that metric, and leaves the byte span untouched when enumeration fails.
 
-`khaoz_gpu_graphics_pipeline_create_v2` requires and copies a witness into the compiled
-pipeline. The witness is an opaque compact UTF-8 JSON object of at most 32 KiB with an
-unescaped `CompilerFlags` string. The transport accepts unescaped member names and
-object, array, string, unsigned 32-bit integer and null values. It admits up to eight value
-levels and a `CompilerFlags` string of at most 16,384 UTF-8 bytes. The caller owns the schema
-and correspondence to the compiled pipeline. The managed Vulkan candidate supplies a
-`GpuPipelineConstructionIdentity`.
+Vulkan and Metal `khaoz_gpu_graphics_pipeline_create_v2` require and copy a witness into the compiled
+pipeline. The witness is a compact UTF-8 JSON object of at most 32 KiB. The transport accepts unescaped
+member names and object, array, string, unsigned 32-bit integer and null values. It admits up to eight value
+levels and a `CompilerFlags` string of at most 16,384 decoded UTF-8 bytes. Vulkan requires literal
+`CompilerFlags`. Metal accepts JSON escapes and valid surrogate pairs, preserving the original JSON bytes.
+The caller owns the schema
+and correspondence to the compiled pipeline. The managed Vulkan and Metal candidates supply a
+`GpuPipelineConstructionIdentity` for graphics creation. If the Metal flags exceed the wire budget,
+the native witness uses `metal.compiler-flags.sha256:` followed by the SHA-256 of the managed flag text
+in UTF-8. The managed construction identity keeps the full flags and bundle names. The Metal compute
+wrapper retains its identity in managed memory.
 The legacy creation entry accepts no witness. Construction reads can report the required size
-without copying it. Compiler reads include the same witness and retain vendor statistic types and text.
+without copying it. Vulkan compiler reads include the same witness and retain vendor statistic types and text.
 The reader reports `NotRequested`, `DeviceUnsupported`, `CaptureMissing`, `QueryFailed`
 or `LimitExceeded` when it cannot publish evidence. Capture pipelines use Vulkan's
 `VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR` flag. Vulkan has no runtime invocation capture.

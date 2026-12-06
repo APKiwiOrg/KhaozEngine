@@ -428,6 +428,7 @@ What it owns today:
   the selected queue's counter bits and the device period. Direct3D 11 probes timestamp and disjoint
   query creation on the actual device. Metal probes the timestamp counter set, supported sampling
   boundaries and sample-buffer creation. Its tick period comes from correlated CPU/GPU hardware clocks.
+  The headless C++ Metal candidate uses the same probe and reports its period per resolved batch.
   Marker cost is part of instrumented GPU time and is never subtracted.
   `CreateTimestampPool(capacity)` and the
   optional command defaults throw `NotSupportedException` without support. A fixed-capacity
@@ -916,6 +917,9 @@ measured frames. These contracts do not add members to `IGpuPipeline`, `IGpuComp
 Vulkan and D3D11 compiler capture require an explicitly requested diagnostic device. Metal retains
 source identity and cold capability/limit evidence without enabling reflection or capture. Its native
 compiler artifact, physical register, spill and occupancy fields remain unavailable with reasons.
+The headless C++ Metal candidate exposes construction identities and cold compiler reports for bundled
+graphics and compute pipelines. Explicit Metal settings can disable counter metadata independently of
+compute pipeline limits.
 
 `GpuDeviceContext.ResolveHeadlessDiagnosticSettings(backend, request)` uses the optional
 `IGpuHeadlessDiagnosticProvider` route to freeze backend, adapter, compiler, cache, validation,

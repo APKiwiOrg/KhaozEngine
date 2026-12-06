@@ -36,7 +36,8 @@ internal sealed unsafe partial class CppMetalFactory
             CppMetalCall.Check(status, in refusal, command, nameof(program), "compute shader");
         }
 
-        return new CppMetalComputeShader(device, handle, program, table);
+        var evidence = MetalBundledProgram.Evidence(program, device.FrozenDiagnosticConfiguration, !code.PreciseMath);
+        return new CppMetalComputeShader(device, handle, program, table, evidence);
     }
 
     public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
@@ -57,6 +58,10 @@ internal sealed unsafe partial class CppMetalFactory
 
         GpuShaderBindingCheck.RequireMatches(shader.Program, descriptions);
         shader.Table.RequireLayoutShape(descriptions, MetalComputePipeline.Label);
+        string identityLayout = MetalPipelineIdentity.LayoutDescriptions(descriptions);
+        var (x, y, z) = (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ);
+        var construction = new MetalPipelineDiagnostics([shader.Evidence],
+            MetalPipelineIdentity.Compute(shader.Evidence, identityLayout, x, y, z), identityLayout, x: x, y: y, z: z);
         var (status, pipeline, refusal) = NativeGpuCompute.CreatePipeline(owner, program, handles);
         if (status != 0)
         {
@@ -69,19 +74,21 @@ internal sealed unsafe partial class CppMetalFactory
             CppMetalCall.Check(status, in refusal, command, "description", "compute pipeline");
         }
 
-        return new CppMetalComputePipeline(device, pipeline);
+        return new CppMetalComputePipeline(device, pipeline, shader, construction);
     }
 }
 
 internal sealed class CppMetalComputeShader(CppMetalDevice owner, ulong handle, GpuComputeProgram program,
-    MetalShaderIndexTable table) : CppMetalResource(owner, handle, "compute shader"), IGpuComputeShader
+    MetalShaderIndexTable table, MetalShaderEvidence evidence) : CppMetalResource(owner, handle, "compute shader"), IGpuComputeShader
 {
     internal GpuComputeProgram Program { get; } = program;
     internal MetalShaderIndexTable Table { get; } = table;
+    internal MetalShaderEvidence Evidence { get; } = evidence;
     public uint ThreadGroupSizeX => Program.ThreadGroupSizeX;
     public uint ThreadGroupSizeY => Program.ThreadGroupSizeY;
     public uint ThreadGroupSizeZ => Program.ThreadGroupSizeZ;
 }
 
-internal sealed class CppMetalComputePipeline(CppMetalDevice owner, ulong handle)
-    : CppMetalResource(owner, handle, "compute pipeline"), IGpuComputePipeline;
+internal sealed class CppMetalComputePipeline(CppMetalDevice owner, ulong handle, CppMetalComputeShader shader,
+    MetalPipelineDiagnostics diagnostics)
+    : CppMetalDiagnosticPipeline(owner, handle, "compute pipeline", shader, diagnostics, compute: true), IGpuComputePipeline;

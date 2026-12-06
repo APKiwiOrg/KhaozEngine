@@ -1,4 +1,6 @@
 using System;
+using System.Text;
+using System.Text.Json;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Metal.Internal.Cpp.CppMetalResource;
@@ -29,10 +31,13 @@ internal sealed unsafe partial class CppMetalFactory
         shaders.Table.RequireLayoutShape(descriptions, label);
         MetalVertexPlan.RequireNoCollision(d.VertexLayouts?.Count ?? 0, shaders.Table, label);
         MetalVertexStream[] streams = MetalVertexPlan.Build(d.VertexLayouts, out var attributes);
-        _ = MetalPipelineSpecs.ResolveState(d);
-        _ = MetalPipelineSpecs.ResolveColourAttachments(d, label);
-        _ = MetalPipelineSpecs.ResolveDepthFormat(d.Outputs);
-        _ = MetalPipelineSpecs.ResolveStencilFormat(d.Outputs);
+        var state = new MetalGraphicsIdentityState(streams, attributes, MetalPipelineSpecs.ResolveState(d),
+            MetalPipelineSpecs.ResolveColourAttachments(d, label), MetalPipelineSpecs.ResolveDepthFormat(d.Outputs),
+            MetalPipelineSpecs.ResolveStencilFormat(d.Outputs), d.Outputs.SampleCount);
+        string identityLayout = MetalPipelineIdentity.LayoutDescriptions(descriptions);
+        var diagnostics = new MetalPipelineDiagnostics(shaders.Evidence,
+            MetalPipelineIdentity.Graphics(shaders.Evidence, identityLayout, state), identityLayout);
+        byte[] witnessJson = SerializeWitness(diagnostics.ConstructionIdentity);
 
         var bindings = Array.ConvertAll(streams, stream => new khaoz_gpu_vertex_binding
         {
@@ -57,6 +62,7 @@ internal sealed unsafe partial class CppMetalFactory
         fixed (khaoz_gpu_vertex_binding* vertexBindings = bindings)
         fixed (khaoz_gpu_vertex_attribute* vertexAttributes = fields)
         fixed (khaoz_gpu_pipeline_attachment* colorAttachments = attachments)
+        fixed (byte* witnessBytes = witnessJson)
         {
             var desc = new khaoz_gpu_graphics_pipeline_desc
             {
@@ -90,13 +96,34 @@ internal sealed unsafe partial class CppMetalFactory
 
             khaoz_gpu_refusal refusal;
             ulong result;
-            int status = khaoz_gpu_graphics_pipeline_create(owner, &desc, &result, &refusal);
+            var witness = new khaoz_gpu_pipeline_witness_desc
+            {
+                size = (uint)sizeof(khaoz_gpu_pipeline_witness_desc),
+                version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+                json = witnessBytes,
+                json_bytes = (uint)witnessJson.Length,
+            };
+            int status = khaoz_gpu_graphics_pipeline_create_v2(owner, &desc, &witness, &result, &refusal);
             if (status != 0 && NativeGpuShaderRefusal.TranslateMetalPipeline(in refusal,
                     NativeGpuApi.Message(command), shaders.Program, nameof(d)) is { } apple)
                 throw apple;
             CppMetalCall.Check(status, in refusal, command, nameof(d), "graphics pipeline");
-            return new CppMetalPipeline(device, result, d.Rasterizer.ScissorTestEnabled);
+            return new CppMetalPipeline(device, result, d.Rasterizer.ScissorTestEnabled, shaders, diagnostics);
         }
+    }
+
+    static byte[] SerializeWitness(GpuPipelineConstructionIdentity identity)
+    {
+        const int maxFlagsBytes = 16_384;
+        const int maxDocumentBytes = 32_768;
+        if (Encoding.UTF8.GetByteCount(identity.CompilerFlags) <= maxFlagsBytes)
+        {
+            byte[] document = JsonSerializer.SerializeToUtf8Bytes(identity);
+            if (document.Length <= maxDocumentBytes) return document;
+        }
+
+        var flags = GpuDiagnosticIdentityEncoding.Text(identity.CompilerFlags, "metal.compiler-flags.utf8/1");
+        return JsonSerializer.SerializeToUtf8Bytes(identity with { CompilerFlags = "metal.compiler-flags.sha256:" + flags.Sha256 });
     }
 
     static khaoz_gpu_pipeline_attachment DescribeAttachment(GpuPixelFormat format, in GpuBlendAttachment blend)
@@ -115,8 +142,9 @@ internal sealed unsafe partial class CppMetalFactory
         };
 }
 
-internal sealed class CppMetalPipeline(CppMetalDevice owner, ulong handle, bool scissorEnabled)
-    : CppMetalResource(owner, handle, "graphics pipeline"), IGpuPipeline
+internal sealed class CppMetalPipeline(CppMetalDevice owner, ulong handle, bool scissorEnabled, CppMetalShaderSet shaders,
+    MetalPipelineDiagnostics diagnostics)
+    : CppMetalDiagnosticPipeline(owner, handle, "graphics pipeline", shaders, diagnostics, compute: false), IGpuPipeline
 {
     internal bool ScissorEnabled { get; } = scissorEnabled;
 }

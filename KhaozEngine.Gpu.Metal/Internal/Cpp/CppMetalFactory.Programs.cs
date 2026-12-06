@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Immutable;
 using System.Text;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
@@ -37,7 +38,8 @@ internal sealed unsafe partial class CppMetalFactory
                 throw translated;
             CppMetalCall.Check(status, in refusal, command, nameof(program));
         }
-        return new CppMetalShaderSet(device, handle, program, table);
+        return new CppMetalShaderSet(device, handle, program, table,
+            [.. MetalBundledProgram.Evidence(program, device.FrozenDiagnosticConfiguration)]);
     }
 
     static NativeGpuShader.StageCode Stage(GpuShaderStageCode stage, bool precise)
@@ -45,10 +47,11 @@ internal sealed unsafe partial class CppMetalFactory
 }
 
 internal sealed class CppMetalShaderSet(CppMetalDevice owner, ulong handle, GpuShaderProgram program,
-    MetalShaderIndexTable table) : CppMetalResource(owner, handle, "shader set"), IGpuShaderSet
+    MetalShaderIndexTable table, ImmutableArray<MetalShaderEvidence> evidence) : CppMetalResource(owner, handle, "shader set"), IGpuShaderSet
 {
     internal GpuShaderProgram Program { get; } = program;
     internal MetalShaderIndexTable Table { get; } = table;
+    internal ImmutableArray<MetalShaderEvidence> Evidence { get; } = evidence;
 
     public void EnsureCompilationReady() => _ = RequireHandle(nameof(EnsureCompilationReady));
 }

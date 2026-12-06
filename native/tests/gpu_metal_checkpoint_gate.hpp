@@ -29,6 +29,8 @@ class completion_checkpoint_test_gate {
         return dispatch_semaphore_wait(observation_.entered, dispatch_time(DISPATCH_TIME_NOW, timeout)) == 0;
     }
 
+    bool try_entered() const { return dispatch_semaphore_wait(observation_.entered, DISPATCH_TIME_NOW) == 0; }
+
     void release() const { dispatch_semaphore_signal(observation_.resume); }
 
   private:

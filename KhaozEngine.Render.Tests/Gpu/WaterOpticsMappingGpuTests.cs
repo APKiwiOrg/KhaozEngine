@@ -68,7 +68,8 @@ public sealed partial class WaterOpticsTriangleGpuTests
                 ActualDepthBits = actual.Select(BitConverter.SingleToUInt32Bits)
             });
         }
-        string directory = "/tmp/khaozengine-water-triangles/shared-predicate-mapping";
+        using var capturesDirectory = new WaterOpticsCaptureDirectory("ke-water-mapping-");
+        string directory = Path.Combine(capturesDirectory.Root, "shared-predicate-mapping");
         Directory.CreateDirectory(directory);
         File.WriteAllText(Path.Combine(directory, "mapping-readback.json"), JsonSerializer.Serialize(evidence,
             new JsonSerializerOptions { WriteIndented = true }));

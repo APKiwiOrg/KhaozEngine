@@ -1,4 +1,7 @@
 #include "timeline.hpp"
+#include "gpu/handles.hpp"
+
+#include <bit>
 
 #include <algorithm>
 #include <chrono>
@@ -42,19 +45,18 @@ bool completion_signal::wait(dispatch_time_t deadline) const noexcept {
     return dispatch_group_wait(group_, deadline) == 0;
 }
 
-device_activity::lease::lease(device_activity& activity) noexcept : activity_(activity) {
-    auto count = activity_.count_.load();
+bool device_activity::enter() noexcept {
+    auto count = count_.load();
     while ((count & closed_bit) == 0) {
-        if (activity_.count_.compare_exchange_weak(count, count + 1)) {
-            entered_ = true;
-            break;
-        }
+        if (count_.compare_exchange_weak(count, count + 1))
+            return true;
     }
+    return false;
 }
 
-device_activity::lease::~lease() {
-    if (entered_ && activity_.count_.fetch_sub(1) == closed_bit + 1)
-        activity_.idle_.signal();
+void device_activity::leave() noexcept {
+    if (count_.fetch_sub(1) == closed_bit + 1)
+        idle_.signal();
 }
 
 bool device_activity::close() noexcept {
@@ -71,9 +73,21 @@ void device_activity::cancel_close() noexcept {
     count_.store(0);
 }
 
+void completion_route::bind(khaoz_gpu_handle owner) noexcept {
+    const std::lock_guard lock(publication_);
+    owner_ = owner;
+    if (owner != 0)
+        gpu::registry().set_device_fault(owner, {std::bit_cast<uint32_t>(code_.load()), true});
+}
+
 void completion_route::publish(int32_t code) noexcept {
-    int32_t expected = 0;
-    code_.compare_exchange_strong(expected, code == 0 ? -1 : code);
+    const std::lock_guard lock(publication_);
+    if (!enabled() || lost())
+        return;
+    const auto fault = code == 0 ? -1 : code;
+    if (owner_ != 0)
+        gpu::registry().set_device_fault(owner_, {std::bit_cast<uint32_t>(fault), true});
+    code_.store(fault);
 }
 
 void completion_route::require_live() const {

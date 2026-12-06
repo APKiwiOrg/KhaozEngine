@@ -4,6 +4,7 @@ using System.Runtime.Versioning;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_gpu_diagnostic_feature;
 using static KhaozEngine.Native.Interop.khaoz_gpu_reason;
 
 namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
@@ -30,20 +31,18 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
             "The Metal candidate can create headless devices.") { Backend = GpuBackendKind.MetalNative, WindowKind = request.Window.Kind };
 
     public IGpuHeadlessDiagnosticSettings ResolveHeadlessSettings(GpuPipelineDiagnosticRequest request)
-        => throw new MetalCandidateOperationUnsupportedException(
-            MetalCandidateOperationRefusal.DiagnosticsNotImplemented, nameof(ResolveHeadlessSettings));
+        => MetalHeadlessDiagnosticSettings.Resolve(request, Environment.GetEnvironmentVariable, MetalValidationReader.Current());
 
     public GpuProviderDevice CreateHeadless(IGpuHeadlessDiagnosticSettings settings)
     {
-        if (settings is not MetalHeadlessDiagnosticSettings)
+        if (settings is not MetalHeadlessDiagnosticSettings frozen)
             throw new GpuBackendCreationArgumentException(GpuBackendCreationRefusal.ForeignDiagnosticSettings,
                 "Settings are not owned by the Metal backend.", nameof(settings))
             {
                 ActualType = settings?.GetType(),
                 ExpectedBackend = GpuBackendKind.MetalNative,
             };
-        throw new MetalCandidateOperationUnsupportedException(
-            MetalCandidateOperationRefusal.DiagnosticsNotImplemented, nameof(CreateHeadless));
+        return Open(frozen.Device, frozen.FramesInFlight, MetalDeviceObservation.IsActive, frozen);
     }
 
     public GpuProviderDevice CreateHeadless() => OpenHeadless(observe: true);
@@ -52,7 +51,8 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
         => Open(MetalDeviceSelection.FromEnvironment(), MetalFramesInFlight.FromEnvironment(out _),
             observe && MetalDeviceObservation.IsActive);
 
-    static GpuProviderDevice Open(MetalDeviceRequest selection, int framesInFlight, bool observe)
+    static GpuProviderDevice Open(MetalDeviceRequest selection, int framesInFlight, bool observe,
+        MetalHeadlessDiagnosticSettings? frozen = null)
     {
         if (!OperatingSystem.IsMacOS()) throw MetalBackendProvider.PlatformRefusalForTests("headless");
         if (selection.Kind != MetalDeviceRequestKind.Default)
@@ -75,15 +75,19 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
             },
             backend = (uint)khaoz_gpu_backend.KHAOZ_GPU_BACKEND_METAL,
             frames_in_flight = checked((uint)framesInFlight),
+            diagnostic_features = FrozenDiagnosticFeatures(frozen),
         };
         ulong handle = 0;
         khaoz_gpu_refusal refusal;
-        int status = CppMetalIdentity.Open(in request, &handle, &refusal, observe, out var identity);
+        int status = CppMetalIdentity.Open(in request, &handle, &refusal, observe || frozen is not null, out var identity);
         if (status != 0) throw CreationRefusal(in refusal);
 
         try
         {
-            var device = new CppMetalDevice(handle);
+            var configuration = frozen?.EffectiveConfiguration(
+                identity.RegistryId ?? throw new InvalidOperationException("The Metal provider did not report its registry ID."),
+                identity.DeviceClass?.Contains("Debug", StringComparison.Ordinal) == true, "device-memory", compileCache: false);
+            var device = new CppMetalDevice(handle, configuration);
             if (observe) MetalDeviceObservation.ReportCreated(device, identity, DeviceLog);
             return new(device, null, null);
         }
@@ -92,6 +96,15 @@ internal sealed unsafe class CppMetalProvider : IGpuBackendProvider, IGpuHeadles
             khaoz_gpu_device_destroy(handle, &refusal);
             throw;
         }
+    }
+
+    static uint FrozenDiagnosticFeatures(MetalHeadlessDiagnosticSettings? settings)
+    {
+        if (settings is null) return 0;
+        var features = KHAOZ_GPU_DIAGNOSTIC_METAL_EXPLICIT_SETTINGS;
+        if (settings.Diagnostics.CompilerMetadata) features |= KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA;
+        if (settings.Diagnostics.RuntimeInvocations) features |= KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS;
+        return (uint)features;
     }
 
     [SupportedOSPlatform("macos")]

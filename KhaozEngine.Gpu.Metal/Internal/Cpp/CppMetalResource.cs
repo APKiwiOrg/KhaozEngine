@@ -13,6 +13,7 @@ internal abstract class CppMetalResource(CppMetalDevice owner, ulong handle, str
 
     protected CppMetalDevice Owner { get; } = owner;
     protected ulong HandleOrZero => Volatile.Read(ref _handle);
+    internal bool IsDisposed => HandleOrZero == 0;
 
     internal ulong RequireHandle(string command)
     {
@@ -20,14 +21,14 @@ internal abstract class CppMetalResource(CppMetalDevice owner, ulong handle, str
         return value != 0 ? value : throw Released(command, kind, "The Metal resource has been released.");
     }
 
-    internal ulong RequireOwner(CppMetalDevice expected, string command, string parameter)
+    internal ulong RequireOwner(CppMetalDevice expected, string command, string parameter, string? context = null)
     {
         ulong value = RequireHandle(command);
         if (ReferenceEquals(Owner, expected)) return value;
         throw new GpuResourceOwnershipArgumentException(GpuResourceOwnershipRefusal.DifferentDevice,
             "The Metal resource was created on another device.", parameter)
         {
-            Context = command,
+            Context = context ?? command,
             ExpectedBackend = GpuBackendKind.MetalNative,
             ActualType = GetType(),
             ResourceKind = kind,

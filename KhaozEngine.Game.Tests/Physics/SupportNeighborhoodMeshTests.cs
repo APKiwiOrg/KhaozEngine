@@ -234,7 +234,10 @@ public class SupportNeighborhoodMeshTests
         if (width > 0 && scene.World is JoltPhysicsWorld jolt)
         {
             JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => AddMesh(scene, triangles));
-            AssertOnlyAuthoredFloor(scene, AddMesh(scene, triangles[..3]), pose);
+            StaticHandle mixed = AddMesh(scene, FarSliverTriangles(1f / 1024));
+            var installed = JoltFootprintOracle.CapturePolyhedra(jolt, mixed, null);
+            Assert.Contains(installed, polygon => polygon.Face.ElementId == 1);
+            AssertOnlyAuthoredFloor(scene, mixed, pose);
             return;
         }
         if (width == 0)

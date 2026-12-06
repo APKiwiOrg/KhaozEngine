@@ -520,9 +520,9 @@ public class FootSupportNeighborhoodTests
         scene.Physics is JoltPhysicsWorld ? Enumerable.Range(0, pieces).Select(i => scene[$"piece{i}"])
             .ToDictionary(handle => handle, scene.InstallationDrift) : null;
 
-    static Dictionary<(StaticHandle Static, int Element), OracleFace>? TerrainFaces(FootSupportScene scene, int pieces) =>
+    static OracleFace[]? TerrainFaces(FootSupportScene scene, int pieces) =>
         scene.Physics is JoltPhysicsWorld ? Enumerable.Range(0, pieces).SelectMany(i => scene.InstalledFaces($"piece{i}"))
-            .ToDictionary(face => (face.Static, face.ElementId)) : null;
+            .ToArray() : null;
 
     sealed class TerrainWinnerOracle
     {
@@ -530,27 +530,62 @@ public class FootSupportNeighborhoodTests
         readonly ulong[] _joins = new ulong[SupportFootprintResult.MaximumElements *
             SupportFootprintResult.JoinWordsFor(SupportFootprintResult.MaximumElements)];
         readonly FootprintContribution[] _certificates = new FootprintContribution[SupportFootprintResult.MaximumWitnesses];
-        readonly (OracleFace Face, SupportStatus Grade, Bounds Height)?[] _planes =
-            new (OracleFace, SupportStatus, Bounds)?[SupportFootprintResult.MaximumElements];
+        enum Join { Separate, Possible, Required }
 
-        internal void AssertWinner(FootSupportScene scene, Dictionary<(StaticHandle Static, int Element), OracleFace> faces,
+        readonly Dictionary<(OracleFace, OracleFace, float), Join> _geometricJoins = new();
+
+        internal void AssertWinner(FootSupportScene scene, OracleFace[] faces,
             SupportFootprintRequest request, SupportSample sample)
         {
+            double radius = (double)request.Radius + request.ContactBand;
+            var expected = faces.Where(face =>
+                !face.Vertices.All(v => v.X < request.Axis.X - radius) &&
+                !face.Vertices.All(v => v.X > request.Axis.X + radius) &&
+                !face.Vertices.All(v => v.Z < request.Axis.Y - radius) &&
+                !face.Vertices.All(v => v.Z > request.Axis.Y + radius))
+                .Select(face => SupportFootprintOracle.Polygon(face, request)).OfType<FootprintOracleMember>()
+                .ToDictionary(member => (member.Static, member.ElementId));
+
             var provider = (IPhysicsSupportFootprint)scene.Physics;
             var result = provider.QuerySupportFootprint(scene.Lease, request, _members, _joins, QueryFilter.StaticsOnly);
             Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+            var actual = _members.AsSpan(0, result.Members).ToArray();
+            Assert.Equal(expected.Keys.OrderBy(k => k.Static.Value).ThenBy(k => k.ElementId),
+                actual.Select(m => (m.Static, m.ElementId)).OrderBy(k => k.Static.Value).ThenBy(k => k.ElementId));
+            var polygons = actual.Select(m => expected[(m.Static, m.ElementId)]).ToArray();
+            var grades = polygons.Select(p => InstalledGrade(p.Face!, request.CosMaxSlope)).ToArray();
+            var heights = new Dictionary<int, Bounds>();
+            for (int i = 0; i < polygons.Length; i++)
+            {
+                var polygon = polygons[i];
+                Assert.Equal(polygon.HasDiscMaximum, actual[i].HasDiscMaximum);
+                Bounds height = polygon.PlaneBounds!.Value;
+                bool suppressed = false;
+                for (int j = 0; j < polygons.Length; j++)
+                {
+                    if (i == j) continue;
+                    Join expectedJoin = ClassifyJoin(polygon.Face!, polygons[j].Face!, request.ContactBand);
+                    bool reported = (_joins[i * result.JoinWordsPerRow + j / 64] & (1UL << (j % 64))) != 0;
+                    if (expectedJoin != Join.Possible) Assert.Equal(expectedJoin == Join.Required, reported);
+                    suppressed |= expectedJoin == Join.Required &&
+                        grades[i] == SupportStatus.Steep && grades[j] == SupportStatus.Walkable;
+                    if (reported && grades[i] == grades[j])
+                        height = Min(height, polygons[j].PlaneBounds!.Value);
+                }
+                if (!suppressed && polygon.MaximumBounds is { } maximum) heights.Add(i, Min(height, maximum));
+            }
             int count = SupportCertification.CertifyFootprint(provider, scene.Lease, result, _members, _joins,
                 request.Axis, request.CosMaxSlope, _certificates);
             Assert.True(count >= 0);
-            for (int i = 0; i < result.Members; i++)
-            {
-                var member = _members[i];
-                var face = faces[(member.Static, member.ElementId)];
-                _planes[i] = face.Normal.Y > 0 ? (face, InstalledGrade(face, request.CosMaxSlope),
-                    SupportFootprintExactOracle.Plane(face, request.Axis.X, request.Axis.Y)) : null;
-            }
+            Assert.Equal(heights.Keys.Order(), _certificates.Take(count).Select(row => row.MemberIndex).Order());
             foreach (var row in _certificates.AsSpan(0, count))
-                AssertContribution(row, result, request);
+            {
+                var interval = heights[row.MemberIndex];
+                Assert.Equal(grades[row.MemberIndex], row.Contribution.Kind == CertifiedSupportKind.Walkable
+                    ? SupportStatus.Walkable : SupportStatus.Steep);
+                Assert.True(R.From(row.Contribution.Lower) <= interval.Upper && interval.Lower <= R.From(row.Contribution.Upper),
+                    $"{request.Axis}: {row.Contribution.FeatureId} at {interval.Middle:R} against [{row.Contribution.Lower:R}, {row.Contribution.Upper:R}]");
+            }
 
             var candidates = _certificates.Take(count).Where(row => row.Contribution.Upper >= request.BandLower &&
                 row.Contribution.Lower <= request.BandUpper).OrderByDescending(row =>
@@ -572,23 +607,29 @@ public class FootSupportNeighborhoodTests
                 winner.Contribution.Upper <= (double)sample.Height + sample.HeightError);
         }
 
-        void AssertContribution(FootprintContribution row, SupportFootprintResult result, SupportFootprintRequest request)
+        Join ClassifyJoin(OracleFace first, OracleFace second, float band)
         {
-            var plane = _planes[row.MemberIndex]!.Value;
-            Assert.Equal(plane.Grade, row.Contribution.Kind == CertifiedSupportKind.Walkable ? SupportStatus.Walkable : SupportStatus.Steep);
-            var disc = SupportFootprintExactOracle.Disc(plane.Face, request.Axis.X, request.Axis.Y, R.From(request.Radius));
-            Assert.NotNull(disc);
-            Bounds height = Min(plane.Height, disc.Value.Maximum);
-            for (int j = 0; j < result.Members; j++)
-            {
-                if (j == row.MemberIndex || _planes[j] is not { } other ||
-                    (_joins[row.MemberIndex * result.JoinWordsPerRow + j / 64] & (1UL << (j % 64))) == 0) continue;
-                Assert.False(plane.Grade == SupportStatus.Steep && other.Grade == SupportStatus.Walkable);
-                if (plane.Grade == other.Grade) height = Min(height, other.Height);
-            }
-            Assert.True(R.From(row.Contribution.Lower) <= height.Upper && height.Lower <= R.From(row.Contribution.Upper),
-                $"{request.Axis}: {plane.Face.Static}/{plane.Face.ElementId} at {height.Middle:R} " +
-                $"against [{row.Contribution.Lower:R}, {row.Contribution.Upper:R}]");
+            var key = (first, second, band);
+            if (_geometricJoins.TryGetValue(key, out Join join)) return join;
+            if (SupportFootprintOracle.Joined(first, second, band)) join = Join.Required;
+            // A conservative distance lower bound can reach the band for disjoint, nearly coplanar triangles.
+            else if (Below(first, second, band) && Below(second, first, band) && BoundsMeet(first, second, band))
+                join = Join.Possible;
+            else join = Join.Separate;
+            _geometricJoins.Add(key, join);
+            return join;
+        }
+
+        static bool Below(OracleFace face, OracleFace plane, double band) =>
+            face.Vertices.All(v => OracleVector.Dot(plane.Normal, v - plane.Vertices[0]) <= band);
+
+        static bool BoundsMeet(OracleFace first, OracleFace second, double band)
+        {
+            static double Gap(OracleFace a, OracleFace b, Func<OracleVector, double> coordinate) =>
+                Math.Max(0, Math.Max(a.Vertices.Min(coordinate) - b.Vertices.Max(coordinate),
+                    b.Vertices.Min(coordinate) - a.Vertices.Max(coordinate)));
+            double x = Gap(first, second, v => v.X), y = Gap(first, second, v => v.Y), z = Gap(first, second, v => v.Z);
+            return x * x + y * y + z * z <= band * band;
         }
 
         static Bounds Min(Bounds a, Bounds b) =>

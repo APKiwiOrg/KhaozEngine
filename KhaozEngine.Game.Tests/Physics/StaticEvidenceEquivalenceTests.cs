@@ -253,23 +253,23 @@ public class StaticEvidenceEquivalenceTests
         }
     }
 
-    // Both triangle patterns use compression-grid endpoints so every authored coordinate is exact on Jolt.
+    // Box corners are compression-grid endpoints, so every authored coordinate is exact on Jolt. Distinct corner
+    // triples keep all 32 faces, because Jolt omits exact duplicates.
     static TriangleMeshShape EndpointMesh()
     {
+        var corners = new Vector3[8];
+        for (int corner = 0; corner < corners.Length; corner++)
+            corners[corner] = new((corner & 1) == 0 ? -1 : 1, (corner & 2) == 0 ? 0 : 1, (corner & 4) == 0 ? -1 : 1);
         var vertices = new Vector3[32 * 3];
         var indices = new int[vertices.Length];
-        Vector3 a = new(-1, 0, -1), b = new(1, 0, -1), c = new(-1, 0, 1), d = new(1, 0, 1);
-        for (int triangle = 0; triangle < 32; triangle++)
-        {
-            int i = triangle * 3;
-            bool first = triangle % 2 == 0;
-            vertices[i] = first ? a : b;
-            vertices[i + 1] = first ? b : d;
-            vertices[i + 2] = c;
-            indices[i] = i;
-            indices[i + 1] = i + 1;
-            indices[i + 2] = i + 2;
-        }
+        int i = 0;
+        for (int a = 0; a < corners.Length && i < vertices.Length; a++)
+            for (int b = a + 1; b < corners.Length && i < vertices.Length; b++)
+                for (int c = b + 1; c < corners.Length && i < vertices.Length; c++, i += 3)
+                {
+                    (vertices[i], vertices[i + 1], vertices[i + 2]) = (corners[a], corners[b], corners[c]);
+                    (indices[i], indices[i + 1], indices[i + 2]) = (i, i + 1, i + 2);
+                }
         return new(vertices, indices);
     }
 

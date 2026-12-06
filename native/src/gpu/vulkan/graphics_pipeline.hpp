@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gpu/diagnostic_json.hpp"
 #include "resource_layout.hpp"
 #include "shader_program.hpp"
 #include "vertex_pipeline_input.hpp"
@@ -48,11 +49,6 @@ struct graphics_pipeline_outputs {
     uint32_t sample_count{1};
 };
 
-struct pipeline_witness {
-    std::string json;
-    uint32_t compiler_flags_bytes{};
-};
-
 class graphics_pipeline {
   public:
     graphics_pipeline(const VolkDeviceTable& api, VkDevice device, std::shared_ptr<const pipeline_layout> layout,
@@ -65,7 +61,7 @@ class graphics_pipeline {
     VkPipeline handle{};
     const std::shared_ptr<const pipeline_layout> layout;
     const graphics_pipeline_outputs outputs;
-    pipeline_witness witness;
+    gpu::pipeline_witness witness;
     const VkPipelineCreateFlags capture_flags;
 
   private:

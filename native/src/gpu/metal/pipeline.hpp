@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gpu/diagnostic_json.hpp"
 #include "resources.hpp"
 #include "shader_program.hpp"
 
@@ -15,6 +16,7 @@ struct graphics_pipeline {
     graphics_pipeline(MTL::Device& adapter, khaoz_gpu_handle owner, const khaoz_gpu_graphics_pipeline_desc& desc);
 
     NS::SharedPtr<MTL::RenderPipelineState> render;
+    gpu::pipeline_witness witness;
     NS::SharedPtr<MTL::DepthStencilState> depth;
     std::vector<std::shared_ptr<const resource_layout>> layouts;
     std::vector<vertex_stream> streams;

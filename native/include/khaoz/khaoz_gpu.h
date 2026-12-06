@@ -411,7 +411,7 @@ typedef struct khaoz_gpu_device_info_v3 {
     /* Bit values are sample counts supported across the engine's render targets. */
     uint32_t sample_count_mask;
     uint32_t timestamp_valid_bits;
-    /* IEEE binary64 nanoseconds per tick. Both timestamp fields are zero when unavailable. */
+    /* Fixed IEEE binary64 nanoseconds per tick. Metal calibrates this value in each resolve result. */
     uint64_t timestamp_period_bits;
     /* Nonzero when the selected device can capture pipeline executable statistics. */
     uint32_t diagnostics_available;
@@ -1185,9 +1185,6 @@ typedef struct khaoz_gpu_pipeline_witness_desc {
 /* Validate both headers. Diagnostic requests are frozen before opening the selected backend. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_v2(const khaoz_gpu_device_diagnostic_desc* request,
                                                              khaoz_gpu_handle* device, khaoz_gpu_refusal* refusal);
-/* Requires and copies the compact UTF-8 JSON witness described in native/README.md. */
-/* The caller supplies the schema and construction correspondence. The parser admits up to eight value levels. */
-/* The document limit is 32 KiB, and the unescaped CompilerFlags string is limited to 16,384 UTF-8 bytes. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_timestamp_pool_create(khaoz_gpu_handle device,
                                                                   const khaoz_gpu_timestamp_pool_desc* request,
                                                                   khaoz_gpu_handle* pool, khaoz_gpu_refusal* refusal);
@@ -1215,6 +1212,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_diagnostics(khaoz_gpu_handle device,
                                                                         khaoz_gpu_device_diagnostic_info* info,
                                                                         khaoz_gpu_refusal* refusal);
+/* Copies the caller's compact UTF-8 JSON witness. The document is limited to 32 KiB and eight value levels. */
+/* The unescaped CompilerFlags string is limited to 16,384 UTF-8 bytes. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create_v2(khaoz_gpu_handle device,
                                                                         const khaoz_gpu_graphics_pipeline_desc* desc,
                                                                         const khaoz_gpu_pipeline_witness_desc* witness,

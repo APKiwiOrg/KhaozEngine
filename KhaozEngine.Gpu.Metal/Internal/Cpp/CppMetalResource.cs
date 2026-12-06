@@ -13,6 +13,7 @@ internal abstract class CppMetalResource(CppMetalDevice owner, ulong handle, str
 
     protected CppMetalDevice Owner { get; } = owner;
     protected ulong HandleOrZero => Volatile.Read(ref _handle);
+    internal bool IsDisposed => HandleOrZero == 0;
 
     internal ulong RequireHandle(string command)
     {

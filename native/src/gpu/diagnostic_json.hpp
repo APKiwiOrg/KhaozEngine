@@ -1,15 +1,20 @@
 #pragma once
 
 #include "gpu/query_contract.hpp"
-#include "graphics_pipeline.hpp"
 
 #include <array>
 #include <charconv>
 #include <exception>
+#include <string>
 #include <string_view>
 #include <utility>
 
-namespace khaoz::vulkan {
+namespace khaoz::gpu {
+
+struct pipeline_witness {
+    std::string json;
+    uint32_t compiler_flags_bytes{};
+};
 
 pipeline_witness read_pipeline_witness(const khaoz_gpu_pipeline_witness_desc& witness);
 bool diagnostic_utf8(std::string_view text) noexcept;
@@ -44,4 +49,4 @@ class diagnostic_json {
     std::vector<uint8_t> bytes_;
 };
 
-} // namespace khaoz::vulkan
+} // namespace khaoz::gpu

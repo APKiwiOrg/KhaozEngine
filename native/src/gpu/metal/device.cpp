@@ -52,6 +52,11 @@ void device::open(const khaoz_gpu_device_desc& request) {
 
     info_.features = gpu::abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES) | gpu::abi_u32(KHAOZ_GPU_FEATURE_SHADOW_MAPS) |
                      gpu::abi_u32(KHAOZ_GPU_FEATURE_COMPUTE);
+    timestamps_ = timestamp_support::probe(adapter());
+    if (timestamps_.usable()) {
+        info_.features |= gpu::abi_u32(KHAOZ_GPU_FEATURE_TIMESTAMPS);
+        info_.timestamp_valid_bits = 64;
+    }
     info_.legacy.sampler_anisotropy = 1;
     info_.legacy.max_color_attachments = color_attachment_limit;
     info_.legacy.max_render_texture_dimension = texture_extent_limit;
@@ -73,6 +78,9 @@ void device::report_identity(khaoz_gpu_handle owner, const khaoz_gpu_device_desc
     const gpu::validation_delivery delivery{owner};
     const auto* name = object_getClassName(static_cast<id>(device_.get()));
     request.validation_sink(request.validation_context, 0, 0, "MetalDeviceClass", name);
+    char registry_id[17]{};
+    static_cast<void>(std::to_chars(registry_id, registry_id + 16, device_->registryID(), 16));
+    request.validation_sink(request.validation_context, 0, 0, "MetalDeviceRegistryId", registry_id);
     constexpr auto first = static_cast<unsigned>(MTL::GPUFamilyApple1);
     constexpr auto last = static_cast<unsigned>(MTL::GPUFamilyApple11);
     unsigned family = 0;
@@ -93,9 +101,11 @@ khaoz_gpu_handle open_gpu_device(const khaoz_gpu_device_desc& request, gpu::devi
     candidate->freeze_pipeline_diagnostics(options.diagnostic_features);
     candidate->open(request);
     const auto handle = gpu::registry().add_device(candidate);
+    candidate->route().bind(handle);
     try {
         candidate->report_identity(handle, request);
     } catch (...) {
+        candidate->route().bind(0);
         gpu::registry().detach_device(handle);
         throw;
     }
@@ -127,9 +137,11 @@ void device::close(khaoz_gpu_handle owner) {
             break;
     }
     auto children = [&] {
+        completion_->bind(0);
         try {
             return gpu::registry().detach_device(owner);
         } catch (...) {
+            completion_->bind(owner);
             activity_.cancel_close();
             throw;
         }
@@ -142,6 +154,7 @@ void device::close(khaoz_gpu_handle owner) {
     pending_.clear();
     uniform_upload_.reset();
     programs_.reset();
+    timestamps_ = {};
     queue_.reset();
     device_.reset();
     route().require_live();

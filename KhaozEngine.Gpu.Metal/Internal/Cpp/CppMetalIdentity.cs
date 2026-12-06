@@ -34,6 +34,8 @@ internal static unsafe class CppMetalIdentity
             return identity with { DeviceClass = value };
         if (kind == "MetalDeviceAppleFamily" && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int family))
             return identity with { AppleFamily = family };
+        if (kind == "MetalDeviceRegistryId" && ulong.TryParse(value, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ulong registryId))
+            return identity with { RegistryId = registryId };
         return identity;
     }
 

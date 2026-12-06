@@ -33,6 +33,8 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
     static readonly Vector3 FieldOrigin = new(-6, 0, -6);
     static readonly Vector2 FieldSize = new(12);
 
+    readonly string _outputRoot = Environment.GetEnvironmentVariable("KE_WATER_OPTICS_OUTPUT") is { Length: > 0 } root
+        ? Path.GetFullPath(root) : OutputDirectory;
     GpuDeviceContext? _gpu;
     Scene3D? _scene;
     FlyCamera3D? _camera;
@@ -50,7 +52,7 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
     public double DeviceCreationMs { get; private set; }
     public double SceneConstructionIncludingShaderCompilationMs { get; private set; }
     public double FieldConstructionAndUploadMs { get; private set; }
-    public string DirectoryPath => Path.Combine(OutputDirectory, Backend);
+    public string DirectoryPath => Path.Combine(_outputRoot, Backend);
     IGpuDevice Device { get { EnsureScene(); return _gpu!.GpuDevice; } }
 
     public IReadOnlyDictionary<WaterOpticsFullRenderMode, WaterOpticsFullCapture> Captures

@@ -33,6 +33,7 @@ class timestamp_pool {
 struct timestamp_recording_info {
     uint64_t id;
     bool tail_armed;
+    bool tail_precedes_recording_check{};
 };
 
 struct timestamp_pool_request {
@@ -55,7 +56,7 @@ struct timestamp_record_request {
 };
 
 void validate_timestamp_marker(const timestamp_record_request& marker, const timestamp_batch& batch,
-                               bool list_tail_armed);
+                               timestamp_recording_info recording);
 
 struct timestamp_poll_request {
     khaoz_gpu_handle owner;

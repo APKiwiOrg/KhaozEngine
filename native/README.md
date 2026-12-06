@@ -252,8 +252,11 @@ the supplied budget. A setup receipt retains its image and upload buffer through
 teardown waits for the submitted prefix and abandons setup after revoking the device's handles.
 Direct staging uploads write Shared memory. A mixed image and staging copy tracks only the accessed rows,
 so an update in the row gaps can proceed. Ordinary maps reserve the staging allocation before waiting. Fenced maps use the supplied completion
-target and staging use history, and return a null pointer while either is pending. Timestamps and pipeline
-diagnostics return typed refusals.
+target and staging use history, and return a null pointer while either is pending. Metal advertises timestamps
+after creating a sample buffer on an adapter with a timestamp counter and a usable sampling boundary.
+Timestamp markers close active encoders. A final-on-End marker follows owed clears and render finalization.
+The submission keeps each pool's native resources alive until completion. Metal calibrates the period per
+batch, so the capability record reports the counter width and the resolve record supplies the period.
 The other RIDs report Metal unavailable. Legacy device creation selects Vulkan, and device-scoped
 operations route by the token's owner.
 
@@ -400,8 +403,12 @@ frames. The shared entry admits up to 1 MiB of bytes, 1 to 64 executables, up to
 per executable, a total no greater than the product of those row limits, 1 to 256 UTF-8 bytes
 per text field, 1 to 16,384 UTF-8 bytes for compiler flags and 1 to 4 enumeration attempts.
 Backends enforce those limits before allocating or filling native arrays. Zero byte capacity
-permits a refusal or a known size query without materializing evidence. Compiler reports use
-the public `GpuPipelineCompilerReport` member names, numeric enum values and detached text.
+permits a refusal or a known size query without materializing evidence. Vulkan compiler reports use
+the public `GpuPipelineCompilerReport` member names, numeric enum values and detached text. Metal
+publishes a bounded hardware metadata object with `timestampStatus`, counter `sets`, sampling `points`
+and the compute-only `executionWidth` and `maximumThreads` fields. Its managed provider combines those
+facts with the pipeline's retained construction identity. Metal's compiler metadata request enables no
+native executable statistics or runtime invocation capture.
 The ABI's Available status means a snapshot was published. A complete enumeration with zero
 statistics publishes an Unsupported compiler report that retains its executable rows. The result
 reports the availability reason, written bytes and required bytes when known. On this raw read, failed calls and
@@ -425,8 +432,9 @@ pipeline. The witness is an opaque compact UTF-8 JSON object of at most 32 KiB w
 unescaped `CompilerFlags` string. The transport accepts unescaped member names and
 object, array, string, unsigned 32-bit integer and null values. It admits up to eight value
 levels and a `CompilerFlags` string of at most 16,384 UTF-8 bytes. The caller owns the schema
-and correspondence to the compiled pipeline. The managed Vulkan candidate supplies a
-`GpuPipelineConstructionIdentity`.
+and correspondence to the compiled pipeline. The managed Vulkan and Metal candidates supply a
+`GpuPipelineConstructionIdentity` for graphics creation. The Metal compute wrapper retains its identity
+in managed memory.
 The legacy creation entry accepts no witness. Construction reads can report the required size
 without copying it. Compiler reads include the same witness and retain vendor statistic types and text.
 The reader reports `NotRequested`, `DeviceUnsupported`, `CaptureMissing`, `QueryFailed`

@@ -54,6 +54,18 @@
   "positive": [
     [
       "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.ComputeTimestampGpuTests.PassBoundaryQueriesEitherResolveOrReportUnsupported"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.ComputeTimestampGpuTests.RepeatedResolveReturnsTheSameResult"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.ComputeTimestampGpuTests.CompletedFrameTailIsLastAndTicksAreNonDecreasing"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalBundledComputeOptionsGpuTests.Bundled_compute_forwards_its_fast_math_policy_to_the_native_library_compile"
     ],
     [
@@ -554,8 +566,7 @@
     },
     {
       "reason": [
-        "TimestampUnsupported",
-        "DiagnosticsNotImplemented"
+        "TimestampUnsupported"
       ],
       "family": "timestamps-and-diagnostics",
       "owner": "T6 S6"
@@ -610,6 +621,14 @@
   "candidate_positive": [
     [
       "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DiagnosticSettingsFreezeTheRequestedEvidence"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument"
     ],
     [
@@ -626,7 +645,7 @@
     ],
     [
       "KhaozEngine.Render.Tests",
-      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampRefusalUsesTheSharedContract"
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampCapabilityAgreesWithPoolAdmission"
     ],
     [
       "KhaozEngine.Render.Tests",
@@ -663,7 +682,7 @@
       ],
       [
         "KhaozEngine.Render.Tests",
-        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampRefusalUsesTheSharedContract"
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampCapabilityAgreesWithPoolAdmission"
       ],
       [
         "KhaozEngine.Render.Tests",
@@ -672,6 +691,9 @@
     ]
   },
   "candidate_methods": [
+    "KhaozEngine.Tests.Gpu.ComputeTimestampGpuTests.PassBoundaryQueriesEitherResolveOrReportUnsupported",
+    "KhaozEngine.Tests.Gpu.ComputeTimestampGpuTests.RepeatedResolveReturnsTheSameResult",
+    "KhaozEngine.Tests.Gpu.ComputeTimestampGpuTests.CompletedFrameTailIsLastAndTicksAreNonDecreasing",
     "KhaozEngine.Tests.Gpu.MetalBundledComputeOptionsGpuTests.Bundled_compute_forwards_its_fast_math_policy_to_the_native_library_compile",
     "KhaozEngine.Tests.Gpu.ComputePreciseMathGpuTests.DynamicArithmeticPreservesIeeeZeroNaNAndInfinity",
     "KhaozEngine.Tests.Gpu.ComputePreciseMathGpuTests.BundledComputeUsesItsPolicyForRuntimeMultiplyAdd",
@@ -706,7 +728,6 @@
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.ProviderSelectionComesFromOneExplicitValue",
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.TestProcessCannotSelectBothProviders",
       "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateCannotCreateACocoaDevice",
-      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DiagnosticSettingsRefuseWithTheirOwnReason",
       "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ForeignDiagnosticSettingsUseTheBackendArgumentContract"
     ],
     "KhaozEngine.TileEdit.Tests": [

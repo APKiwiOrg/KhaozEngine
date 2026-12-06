@@ -1,7 +1,9 @@
 using System;
+using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Gpu.Metal;
+using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.TestKit;
 using Xunit;
 using static KhaozEngine.Gpu.Metal.MetalCandidateOperationRefusal;
@@ -28,13 +30,58 @@ public sealed class MetalCandidateRefusalTests
     }
 
     [MetalCandidateFact]
-    public void TimestampRefusalUsesTheSharedContract()
+    public void TimestampCapabilityAgreesWithPoolAdmission()
     {
         using IGpuDevice device = MetalTestProvider.CreateHeadless();
+        using var withoutObservation = MetalDeviceObservation.Use(null);
+        using IGpuDevice control = new MetalBackendProvider().CreateHeadless().Device;
+        Assert.Equal(control.Capabilities.SupportsTimestamps, device.Capabilities.SupportsTimestamps);
+        if (device.Capabilities.SupportsTimestamps)
+        {
+            using var pool = device.Factory.CreateTimestampPool(2);
+            Assert.Equal(2u, pool.Capacity);
+            return;
+        }
+
         var failure = Assert.Throws<GpuTimestampUnsupportedException>(() => device.Factory.CreateTimestampPool(2));
         Assert.Equal(GpuTimestampRefusal.TimestampUnsupported, failure.Reason);
         Assert.Equal(GpuBackendKind.MetalNative, failure.Backend);
         Assert.Equal(nameof(IGpuResourceFactory.CreateTimestampPool), failure.Command);
+    }
+
+    [MetalCandidateFact]
+    public void TimestampTailRefusalsLeaveTheRecordingAdmitted()
+    {
+        using IGpuDevice device = MetalTestProvider.CreateHeadless();
+        if (!device.Capabilities.SupportsTimestamps) return;
+        using var pool = device.Factory.CreateTimestampPool(2);
+        using var unused = device.Factory.CreateTimestampPool(2);
+        using var commands = device.Factory.CreateCommandList();
+        using var fence = device.Factory.CreateFence();
+        var tail = Assert.IsAssignableFrom<IGpuCommandListTimestampEnd>(commands);
+        Assert.Equal(GpuRecordingStateRefusal.CommandOutsideRecording,
+            Assert.Throws<GpuRecordingStateException>(() => tail.FinishTimestampsOnEnd(pool, 1)).Reason);
+        commands.Begin();
+        commands.BeginTimestamps(pool, 2);
+        var finalIndex = Assert.Throws<GpuTimestampRangeException>(() => tail.FinishTimestampsOnEnd(pool, 0));
+        Assert.Equal(GpuTimestampRefusal.FinalIndexRequired, finalIndex.Reason);
+        Assert.Equal(1u, finalIndex.FinalIndex);
+        Assert.Equal(2u, finalIndex.Count);
+        Assert.Null(finalIndex.ActualValue);
+        Assert.Equal(GpuTimestampRefusal.TailPrefixIncomplete,
+            Assert.Throws<GpuTimestampStateException>(() => tail.FinishTimestampsOnEnd(pool, 1)).Reason);
+        commands.WriteTimestamp(pool, 0);
+        tail.FinishTimestampsOnEnd(pool, 1);
+        Assert.Equal(GpuTimestampRefusal.TailAlreadyArmed,
+            Assert.Throws<GpuTimestampStateException>(() => tail.FinishTimestampsOnEnd(unused, 1)).Reason);
+        Assert.Equal(GpuTimestampRefusal.ManualFinalizationWhileArmed,
+            Assert.Throws<GpuTimestampStateException>(() => commands.EndTimestamps(pool)).Reason);
+        commands.End();
+        var refused = Assert.Throws<GpuTimestampArgumentException>(() => pool.TryResolve(fence, new ulong[1], out _));
+        Assert.Equal((GpuTimestampRefusal.OutputTooSmall, 1, 2u), (refused.Reason, refused.SuppliedCount, refused.RequiredCount));
+        device.Submit(commands, fence);
+        device.WaitForIdle();
+        Assert.Equal(GpuTimestampStatus.Ready, pool.TryResolve(fence, new ulong[2], out _));
     }
 
     [MetalCandidateFact]
@@ -119,15 +166,60 @@ public sealed class MetalCandidateRefusalTests
     }
 
     [MetalCandidateFact]
-    public void DiagnosticSettingsRefuseWithTheirOwnReason()
+    public void DiagnosticSettingsFreezeTheRequestedEvidence()
     {
         var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(
             GpuBackendProviders.Require(GpuBackendKind.MetalNative));
-        var failure = Assert.Throws<MetalCandidateOperationUnsupportedException>(
-            () => provider.ResolveHeadlessSettings(new(true, false)));
-        Assert.Equal(DiagnosticsNotImplemented, failure.Reason);
-        Assert.Equal(nameof(IGpuHeadlessDiagnosticProvider.ResolveHeadlessSettings), failure.Command);
+        var request = new GpuPipelineDiagnosticRequest(true, false);
+        var settings = provider.ResolveHeadlessSettings(request);
+        using var device = provider.CreateHeadless(settings).Device;
+        var configuration = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(device).DiagnosticConfiguration;
+        Assert.Equal(request, configuration.Requested);
+        Assert.True(configuration.CompilerMetadataEnabled);
+        Assert.False(configuration.RuntimeInvocationsEnabled);
+        Assert.Throws<NotSupportedException>(() => settings.WithDiagnostics(new(false, true)));
+
+        var replaySettings = settings.WithDiagnostics(new(false, false)).WithAdapter(configuration.AdapterKey);
+        using var replay = provider.CreateHeadless(replaySettings).Device;
+        var replayConfiguration = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(replay).DiagnosticConfiguration;
+        Assert.Equal(configuration.AdapterKey, replayConfiguration.AdapterKey);
+        Assert.Equal(configuration.ValidationEnabled, replayConfiguration.ValidationEnabled);
+        Assert.False(replayConfiguration.CompilerMetadataEnabled);
+
+        var program = ComputePreciseMathGpuTests.Program(precise: true);
+        using var layout = device.Factory.CreateResourceLayout(ComputePreciseMathGpuTests.Layout);
+        using var shader = device.Factory.CreateComputeShader(program);
+        using var pipeline = device.Factory.CreateComputePipeline(new(shader, layout));
+        var diagnostics = Assert.IsAssignableFrom<IGpuPipelineDiagnostics>(pipeline);
+        var identity = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline).ConstructionIdentity;
+        var report = diagnostics.ReadCompilerReport();
+        Assert.Equal(GpuDiagnosticStatus.Unsupported, report.Status);
+        Assert.Equal(identity, report.Identity);
+        var executable = Assert.Single(report.Executables);
+        Assert.Equal(GpuDiagnosticStatus.Unsupported, executable.PhysicalRegisters.Status);
+        Assert.Equal(GpuDiagnosticProvenance.HardwareLimit, executable.ExecutionWidth.Provenance);
+        Assert.Equal(GpuDiagnosticStatus.Available, executable.ExecutionWidth.Status);
+        Assert.Contains(executable.Statistics, statistic => statistic.Name == "timestamp-counters-usable");
+
+        using var withoutObservation = MetalDeviceObservation.Use(null);
+        using var control = new MetalBackendProvider().CreateHeadless(settings.WithAdapter(configuration.AdapterKey)).Device;
+        using var controlLayout = control.Factory.CreateResourceLayout(ComputePreciseMathGpuTests.Layout);
+        using var controlShader = control.Factory.CreateComputeShader(program);
+        using var controlPipeline = control.Factory.CreateComputePipeline(new(controlShader, controlLayout));
+        var controlReport = Assert.IsAssignableFrom<IGpuPipelineDiagnostics>(controlPipeline).ReadCompilerReport();
+        var controlExecutable = Assert.Single(controlReport.Executables);
+        Assert.Equal(controlReport.Status, report.Status);
+        Assert.Equal(controlExecutable.ExecutionWidth, executable.ExecutionWidth);
+        Assert.Equal(controlExecutable.MaximumThreadsPerGroup, executable.MaximumThreadsPerGroup);
+        Assert.Equal(controlExecutable.Statistics.Select(CounterIdentity), executable.Statistics.Select(CounterIdentity));
+
+        pipeline.Dispose();
+        Assert.Equal(GpuDiagnosticStatus.Invalid, diagnostics.ReadCompilerReport().Status);
+        Assert.Equal(identity, diagnostics.ReadCompilerReport().Identity);
     }
+
+    static (string, GpuDiagnosticStatus, GpuDiagnosticProvenance, GpuDiagnosticValue?) CounterIdentity(GpuPipelineStatistic statistic)
+        => (statistic.Name, statistic.Metric.Status, statistic.Metric.Provenance, statistic.Metric.Value);
 
     [MetalCandidateFact]
     public void ForeignDiagnosticSettingsUseTheBackendArgumentContract()

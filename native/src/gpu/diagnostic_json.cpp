@@ -1,10 +1,10 @@
-#include "pipeline_diagnostic_json.hpp"
+#include "diagnostic_json.hpp"
 #include "gpu/dispatch.hpp"
 
 #include <algorithm>
 #include <optional>
 
-namespace khaoz::vulkan {
+namespace khaoz::gpu {
 namespace {
 
 constexpr char hex[] = "0123456789abcdef";
@@ -188,4 +188,4 @@ void diagnostic_json::quote(std::string_view value) {
     append("\"");
 }
 
-} // namespace khaoz::vulkan
+} // namespace khaoz::gpu

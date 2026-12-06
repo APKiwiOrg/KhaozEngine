@@ -24,16 +24,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         string? DescribeFault();
     }
 
-    /// <summary>
-    /// DECISION V-G4: the device-loss latch. One per device. It is handed a <c>VkResult</c> at each of the sites
-    /// that can see a loss, and on the first one that IS a loss it records the result and the site, appends
-    /// whatever <see cref="IVulkanDeviceFault"/> can add, flips <see cref="DeviceLiveness"/> so every later
-    /// destroy is a no-op, and exposes the reason through <see cref="HeaderValue"/>, which
-    /// <c>VulkanGpuDevice.Diagnostics</c> reads into the telemetry session header. That closes #427 for the
-    /// Vulkan leg on the day the backend lands, which is the correct time: retrofitting the reporting after the
-    /// first field crash wastes the crash.
-    /// </summary>
-    ///
+    /// <summary>Records the first device loss and ends operational liveness.</summary>
     /// <para><b>EVERY RESULT IS CHECKED IN EVERY CONFIGURATION, and that is the whole reason this is not built on
     /// the incumbent's shape.</b> <c>VulkanUtil.CheckResult</c> is <c>[Conditional("DEBUG")]</c>, so a Release
     /// build checks nothing and a latch hanging off it would never fire in the only configuration anybody ships.
@@ -177,8 +168,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
             _log.Error($"The native Vulkan device was LOST, first noticed at {Site} (the call returned "
                 + $"{VulkanResultCodes.Token(result)}). {detail ?? "The driver offers no fault detail, which "
-                    + "means VK_EXT_device_fault is not enabled on this device."} Every later destroy on this "
-                + "device is now a no-op, fences read as signaled, and drains do nothing. This reason is in the "
+                    + "means VK_EXT_device_fault is not enabled on this device."} Fences read as signaled and later operational drains do nothing. "
+                + "This reason is in the "
                 + "telemetry session header for this run.");
             return true;
         }

@@ -45,6 +45,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly Semaphore _timeline;
         readonly VulkanDeviceLossLatch _loss;
         readonly IDeviceLiveness _liveness;
+        readonly IDeviceLiveness _ownership;
 
         /// <param name="vk">The instance's loaded API.</param>
         /// <param name="device">The device that owns every pool made here and outlives them all.</param>
@@ -52,9 +53,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <param name="queueFamily">The family that queue came from, which pools are created against.</param>
         /// <param name="timeline">The device's ONE timeline semaphore, signalled by every submission.</param>
         /// <param name="loss">The device's loss latch, which every result here is checked against.</param>
-        /// <param name="liveness">The device's liveness token, which gates the destroy.</param>
+        /// <param name="liveness">The device's operational liveness.</param>
+        /// <param name="ownership">The lifetime of the command pools' native device.</param>
         internal VulkanCommandApi(Vk vk, Device device, Queue queue, uint queueFamily, Semaphore timeline,
-            VulkanDeviceLossLatch loss, IDeviceLiveness liveness)
+            VulkanDeviceLossLatch loss, IDeviceLiveness liveness, IDeviceLiveness? ownership = null)
         {
             ArgumentNullException.ThrowIfNull(vk);
             ArgumentNullException.ThrowIfNull(loss);
@@ -67,6 +69,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _timeline = timeline;
             _loss = loss;
             _liveness = liveness;
+            _ownership = ownership ?? liveness;
         }
 
         /// <inheritdoc/>
@@ -225,7 +228,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         public void DestroyPool(ulong pool)
         {
-            if (_liveness.IsDead) return;
+            if (_ownership.IsDead) return;
 
             _vk.DestroyCommandPool(_device, new CommandPool(pool), null);
         }

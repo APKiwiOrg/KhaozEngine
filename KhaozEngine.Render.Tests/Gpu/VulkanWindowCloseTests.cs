@@ -1,0 +1,193 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Gpu.Vulkan;
+using KhaozEngine.Gpu.Vulkan.Internal;
+using Silk.NET.Core.Contexts;
+using Silk.NET.Vulkan;
+using Silk.NET.Vulkan.Extensions.KHR;
+using Xunit;
+using Semaphore = Silk.NET.Vulkan.Semaphore;
+
+namespace KhaozEngine.Tests.Gpu;
+
+[Trait("Issue", "2120")]
+public sealed class VulkanWindowCloseTests
+{
+    [Theory]
+    [InlineData(Result.Success)]
+    [InlineData(Result.ErrorDeviceLost)]
+    public void CloseReleasesNativeOwnershipEvenWhenThePresentWaitReportsDeviceLoss(Result result)
+    {
+        using var driver = new CloseDriver(result);
+        VulkanDeviceFixture fixture = Open(driver, out var lease, out var loss);
+
+        fixture.Dispose();
+        fixture.Dispose();
+
+        Assert.Equal(result, loss.ObservedResult);
+        Assert.True(fixture.Semaphore.Disposed);
+        Assert.False(driver.DeviceAlive);
+        Assert.False(driver.SurfaceAlive);
+        Assert.False(driver.InstanceAlive);
+        Assert.False(driver.DestroyedWithDependents);
+        Assert.True(lease.IsReleased);
+    }
+
+    [Fact]
+    public void InconclusivePresentWaitRetainsNativeOwnershipAndReportsTheDriverResult()
+    {
+        using var driver = new CloseDriver(Result.ErrorOutOfHostMemory);
+        VulkanDeviceFixture fixture = Open(driver, out var lease, out var loss);
+
+        var failure = Assert.Throws<VulkanResultException>(fixture.Dispose);
+
+        Assert.Equal(VulkanResultRefusal.PresentationCloseInconclusive, failure.Reason);
+        Assert.Equal((int)Result.ErrorOutOfHostMemory, failure.ResultCode);
+        Assert.Equal("vkWaitForFences (present)", failure.Call);
+        Assert.Equal(2UL, failure.DeviceHandle);
+        Assert.Equal(GpuWindowKind.X11, failure.WindowKind);
+        Assert.True(driver.DeviceAlive);
+        Assert.True(driver.SurfaceAlive);
+        Assert.True(driver.InstanceAlive);
+        Assert.True(driver.HasSwapchainObjects);
+        Assert.False(lease.IsReleased);
+        Assert.False(loss.IsLost);
+    }
+
+    static VulkanDeviceFixture Open(CloseDriver driver, out VulkanInstanceLease<VulkanInstance> lease,
+        out VulkanDeviceLossLatch loss)
+    {
+        var vk = new Vk(driver);
+        var instance = new VulkanInstance(vk, new Instance(1), 0, default, null, [], default);
+        var owner = new VulkanInstanceRefCount<VulkanInstance>(_ => instance, entry => entry.Dispose());
+        lease = owner.Acquire(new VulkanInstanceKey(true, GpuWindowKind.X11, VulkanValidationMode.Off));
+        var device = new Device(2);
+        var liveness = new DeviceLiveness();
+        var ownership = new DeviceLiveness();
+        loss = new VulkanDeviceLossLatch(liveness);
+        var surfaces = new FakeVulkanSurfaceApi { OnDestroySurface = driver.DestroySurface };
+        var api = new VulkanSwapchainApi(vk, device, new Queue(3), loss, liveness, true, new KhrSwapchain(driver), ownership);
+        var window = new VulkanWindowedParts(surfaces, api, FakeVulkanSurfaceApi.Handle, new(1280, 720), true,
+            VulkanAcquireMode.Semaphore, GpuWindowKind.X11, ownership);
+        var fixture = new VulkanDeviceFixture(windowed: window, liveness: liveness, loss: loss,
+            instance: lease, device: device);
+        using var list = fixture.OpenList(new FakeVulkanRenderApi());
+        list.SetFramebuffer(fixture.Device.SwapchainFramebuffer!);
+        list.End();
+        fixture.Device.Submit(list);
+        fixture.Device.Present();
+        return fixture;
+    }
+
+    sealed unsafe class CloseDriver : INativeContext
+    {
+        readonly Dictionary<string, Delegate> _calls;
+        readonly HashSet<ulong> _views = [];
+        readonly HashSet<ulong> _fences = [];
+        readonly HashSet<ulong> _semaphores = [];
+        ulong _next = 10;
+        ulong _presentFence;
+        ulong _swapchain;
+        internal bool DeviceAlive { get; private set; } = true;
+        internal bool SurfaceAlive { get; private set; } = true;
+        internal bool InstanceAlive { get; private set; } = true;
+        internal bool DestroyedWithDependents { get; private set; }
+        internal bool HasSwapchainObjects => _swapchain != 0 && _views.Count > 0 && _fences.Count > 0
+            && _semaphores.Count > 0;
+
+        internal CloseDriver(Result waitResult)
+        {
+            _calls = new()
+            {
+                ["vkCreateSwapchainKHR"] = new Create((_, _, _, handle) => { *handle = _swapchain = _next++; return Result.Success; }),
+                ["vkGetSwapchainImagesKHR"] = new Images((_, _, count, images) =>
+                {
+                    *count = 3;
+                    if (images is not null)
+                        for (uint i = 0; i < *count; i++) images[i] = new Image(100 + i);
+                    return Result.Success;
+                }),
+                ["vkCreateImageView"] = CreateTracked(_views),
+                ["vkCreateSemaphore"] = CreateTracked(_semaphores),
+                ["vkCreateFence"] = CreateTracked(_fences),
+                ["vkAcquireNextImageKHR"] = new Acquire((_, _, _, _, _, index) => { *index = 0; return Result.Success; }),
+                ["vkQueuePresentKHR"] = new Present((_, info) =>
+                {
+                    _presentFence = ((SwapchainPresentFenceInfoKHR*)info->PNext)->PFences[0].Handle;
+                    return Result.Success;
+                }),
+                ["vkWaitForFences"] = new Wait((_, _, fence, _, _) => fence->Handle == _presentFence ? waitResult : Result.Success),
+                ["vkQueueSubmit"] = new Submit((_, _, _, _) => Result.Success),
+                ["vkDeviceWaitIdle"] = new WaitIdle(_ => Result.Success),
+                ["vkDestroyImageView"] = DestroyTracked(_views),
+                ["vkDestroySemaphore"] = DestroyTracked(_semaphores),
+                ["vkDestroyFence"] = DestroyTracked(_fences),
+                ["vkDestroySwapchainKHR"] = new Destroy((_, handle, _) =>
+                {
+                    DestroyedWithDependents |= !DeviceAlive || !SurfaceAlive || _views.Count != 0 || handle != _swapchain;
+                    _swapchain = 0;
+                }),
+                ["vkDestroyDevice"] = new DestroyParent((_, _) =>
+                {
+                    DestroyedWithDependents |= !DeviceAlive || _swapchain != 0 || _views.Count != 0
+                        || _fences.Count != 0 || _semaphores.Count != 0;
+                    DeviceAlive = false;
+                }),
+                ["vkDestroyInstance"] = new DestroyParent((_, _) =>
+                {
+                    DestroyedWithDependents |= !InstanceAlive || DeviceAlive || SurfaceAlive;
+                    InstanceAlive = false;
+                }),
+            };
+        }
+
+        Create CreateTracked(HashSet<ulong> handles) => (_, _, _, handle) =>
+        {
+            *handle = _next++;
+            handles.Add(*handle);
+            return Result.Success;
+        };
+
+        Destroy DestroyTracked(HashSet<ulong> handles)
+            => (_, handle, _) => DestroyedWithDependents |= !DeviceAlive || !handles.Remove(handle);
+
+        internal void DestroySurface()
+        {
+            DestroyedWithDependents |= !SurfaceAlive || DeviceAlive || _swapchain != 0;
+            SurfaceAlive = false;
+        }
+
+        public nint GetProcAddress(string proc, int? slot = null)
+            => TryGetProcAddress(proc, out nint address, slot) ? address : throw new EntryPointNotFoundException(proc);
+
+        public bool TryGetProcAddress(string proc, out nint addr, int? slot = null)
+        {
+            addr = _calls.TryGetValue(proc, out Delegate? call) ? Marshal.GetFunctionPointerForDelegate(call) : 0;
+            return addr != 0;
+        }
+
+        public void Dispose() { }
+
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        delegate Result Create(Device device, void* info, AllocationCallbacks* allocator, ulong* handle);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        delegate Result Images(Device device, SwapchainKHR swapchain, uint* count, Image* images);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        delegate Result Acquire(Device device, SwapchainKHR swapchain, ulong timeout, Semaphore semaphore, Fence fence, uint* index);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        delegate Result Present(Queue queue, PresentInfoKHR* info);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        delegate Result Wait(Device device, uint count, Fence* fences, uint waitAll, ulong timeout);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        delegate Result Submit(Queue queue, uint count, SubmitInfo* submits, Fence fence);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        delegate Result WaitIdle(Device device);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        delegate void Destroy(Device device, ulong handle, AllocationCallbacks* allocator);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        delegate void DestroyParent(nint handle, AllocationCallbacks* allocator);
+    }
+}

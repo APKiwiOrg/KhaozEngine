@@ -16,33 +16,38 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly KhrSwapchain _swapchain;
         readonly VulkanDeviceLossLatch _loss;
         readonly IDeviceLiveness _liveness;
+        readonly IDeviceLiveness _ownership;
 
         Fence _acquireFence;
         bool _disposed;
 
         internal VulkanSwapchainApi(Vk vk, Instance instance, Device device, Queue queue,
-            VulkanDeviceLossLatch loss, IDeviceLiveness liveness, bool supportsPresentFences)
+            VulkanDeviceLossLatch loss, IDeviceLiveness liveness, bool supportsPresentFences, IDeviceLiveness ownership)
+            : this(vk, device, queue, loss, liveness, supportsPresentFences, LoadSwapchain(vk, instance, device), ownership)
         {
-            ArgumentNullException.ThrowIfNull(vk);
-            ArgumentNullException.ThrowIfNull(loss);
-            ArgumentNullException.ThrowIfNull(liveness);
+        }
 
+        internal VulkanSwapchainApi(Vk vk, Device device, Queue queue, VulkanDeviceLossLatch loss,
+            IDeviceLiveness liveness, bool supportsPresentFences, KhrSwapchain swapchain, IDeviceLiveness? ownership = null)
+        {
             _vk = vk;
             _device = device;
             _queue = queue;
             _loss = loss;
             _liveness = liveness;
+            _ownership = ownership ?? liveness;
             SupportsPresentFences = supportsPresentFences;
-
-            if (!vk.TryGetDeviceExtension(instance, device, out KhrSwapchain swapchain))
-            {
-                throw new NotSupportedException(
-                    "The native Vulkan backend could not load VK_KHR_swapchain from its device. The headless path "
-                    + "enables no device extension at all (V-N6), so this is a headless device being asked to "
-                    + "present. Windowed devices are created with the extension from the start.");
-            }
-
             _swapchain = swapchain;
+        }
+
+        static KhrSwapchain LoadSwapchain(Vk vk, Instance instance, Device device)
+        {
+            if (vk.TryGetDeviceExtension(instance, device, out KhrSwapchain swapchain)) return swapchain;
+
+            throw new NotSupportedException(
+                "The native Vulkan backend could not load VK_KHR_swapchain from its device. The headless path "
+                + "enables no device extension at all (V-N6), so this is a headless device being asked to "
+                + "present. Windowed devices are created with the extension from the start.");
         }
 
         /// <inheritdoc/>
@@ -114,7 +119,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         public void DestroySwapchain(ulong swapchain)
         {
-            if (swapchain == 0 || _liveness.IsDead) return;
+            if (swapchain == 0 || _ownership.IsDead) return;
 
             _swapchain.DestroySwapchain(_device, new SwapchainKHR(swapchain), null);
         }
@@ -138,7 +143,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         public void DestroyImageView(ulong view)
         {
-            if (view == 0 || _liveness.IsDead) return;
+            if (view == 0 || _ownership.IsDead) return;
 
             _vk.DestroyImageView(_device, new ImageView(view), null);
         }
@@ -160,7 +165,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         public void DestroySemaphore(ulong semaphore)
         {
-            if (semaphore == 0 || _liveness.IsDead) return;
+            if (semaphore == 0 || _ownership.IsDead) return;
 
             _vk.DestroySemaphore(_device, new Semaphore(semaphore), null);
         }

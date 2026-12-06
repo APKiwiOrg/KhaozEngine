@@ -39,7 +39,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
         bool _disposed;
 
-        VulkanInstance(Vk api, Instance handle, uint apiVersion, VulkanInstanceValidation validation,
+        internal VulkanInstance(Vk api, Instance handle, uint apiVersion, VulkanInstanceValidation validation,
             VulkanDebugMessenger? messenger, string[] extensions, VulkanSurfaceMaintenance surfaceMaintenance)
         {
             Api = api;

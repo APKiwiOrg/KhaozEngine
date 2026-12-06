@@ -120,9 +120,9 @@ The Silk comparison witnesses positive framebuffer publication on show, presenta
 restore and VSync changes, Win32 iconification and restore, and final GPU close with the borrowed host still live.
 The M4 lease publishes a new sequence on restore, expose and pixel size changes, including same-size restore.
 The native platform-handle tag is reserved for M4. M4 owns SDL lease acquisition through the platform
-registry, refusal to destroy a leased window, and gating `SDL_Quit` on the last lease. An inconclusive
-GPU close keeps the device, pending presentation ownership and host lease for retry. M4 owns the
-provider-neutral `AppWindow` path that defers window destruction and retries close on the owner thread.
+registry, refusal to destroy a leased window, and gating `SDL_Quit` on the last lease. If GPU close is
+inconclusive, Silk `AppWindow.Dispose` keeps its GLFW window and GPU context alive and propagates the
+Vulkan close result. M4 owns the provider-neutral owner-thread retry path.
 T8 owns Cocoa main-thread content-view and Metal layer handling and keeps SDL's view and backing layer
 intact. T9 owns packaged native proof and the Windows player run.
 
@@ -283,10 +283,9 @@ nothing in this engine uses them.
 **A device loss reports why, at the site that noticed.** Every `VkResult` is checked in EVERY configuration,
 which is the one thing this backend could not inherit: the incumbent's `CheckResult` was
 `[Conditional("DEBUG")]`, so a latch built on its shape would never have fired in a Release build. On
-`VK_ERROR_DEVICE_LOST` the call's name and the result are latched immediately, the liveness token flips so every
-later destroy is a no-op, and the reason reaches you two ways: an ERROR line in the session log and the
-`deviceLossReason` field of the telemetry session header. There is no recovery path, which is what the liveness
-token makes safe. Teardown calls `vkDeviceWaitIdle` FIRST, before anything is destroyed.
+`VK_ERROR_DEVICE_LOST`, the liveness token stops operational work and the result and call site appear in the
+session log and the telemetry header's `deviceLossReason`. The managed windowed device keeps native ownership
+through terminal teardown and releases its children after the close drain.
 
 ## Optional compiler and memory diagnostics
 
@@ -1652,12 +1651,21 @@ native call, nothing that can block, so a window callback on any thread is safe.
 swapchain's present mode in place, so vsync is a full recreate here rather than the argument of a present call
 it is on Direct3D 11. The incumbent ignored `vkQueuePresentKHR`'s result entirely.
 
-**Recreation and close drain graphics work and pending presents before releasing a generation's swapchain,
-image views and semaphores.** Where the windowed device supports swapchain maintenance, each present attaches
-its image's completion fence. Present results such as out-of-date and surface loss still enqueue the wait.
-Without the feature, retirement waits on the present queue. If a frame abandons a successfully acquired image,
-a queue submission consumes the acquire signal before the acquire semaphore is destroyed. A submitted frame
-that closes before present drains its render-finished signal the same way. Recreation publishes the replacement views on the same framebuffer before destroying the old views.
+Recreation and close drain graphics work and pending presents before releasing a generation's swapchain,
+image views and semaphores. With swapchain maintenance, each present attaches its image's completion fence.
+Out-of-date and surface-lost results still enqueue the wait. An out-of-memory result leaves the fence unarmed.
+A wait-only queue submission consumes the acquire signal for an unused image or the render-finished signal
+for a submitted frame abandoned before present. Recreation publishes the replacement views on the same
+framebuffer before destroying the old views.
+
+The managed provider keeps older windowed drivers usable with a best-effort present queue idle fallback and
+logs one warning when opening a device on that path. Vulkan does not guarantee that queue idle releases
+presentation engine references without the maintenance extension. The fallback cannot qualify a paired
+window-system run. [Vulkan swapchain semaphore reuse](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html)
+
+Device loss ends presentation and releases owned device objects, the swapchain, the device and its surface
+before returning the instance lease. Other close drain failures raise
+`VulkanResultRefusal.PresentationCloseInconclusive` and retain ownership.
 
 **A creation that fails at a creatable extent takes the old generation with it, and keeping it would be the
 bug.** `vkCreateSwapchainKHR` retires the swapchain handed to it as `oldSwapchain` as an effect of the CALL
@@ -2255,7 +2263,7 @@ or if the version check succeeds and the loader lacks `vkCreateInstance`,
 | `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceFaulted` | Refuses a candidate operation when the device cannot proceed. | `Call` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionFenceArmed` | Refuses a candidate submit that uses an armed completion fence. | `Call`, `FenceHandle` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionWaitInconclusive` | Refuses a candidate drain when the wait was inconclusive. | `Call` |
-| `VulkanResultException`, `VulkanResultRefusal.PresentationCloseInconclusive` | Keeps the device and host lease live for owner-thread retry when a window close stays incomplete, because presentation completion was not established or the post-drain detach failed. | `Call`, `ResultCode`, `ResultToken`, `DeviceHandle`, `WindowKind`. A failed detach reports `Call` `detach_device` with null `ResultCode` and `ResultToken`. |
+| `VulkanResultException`, `VulkanResultRefusal.PresentationCloseInconclusive` | Keeps the device and borrowed window live when close cannot establish completion or candidate detach fails. | `Call`, `ResultCode`, `ResultToken`, `DeviceHandle`, `WindowKind`. A failed detach reports `Call` `detach_device` with null `ResultCode` and `ResultToken`. |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.NativeLibraryUnavailable` | Refuses candidate creation when the shared native asset cannot load, fails ABI negotiation or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CandidateHeadlessOnly` | Refuses a swapchain after candidate surface and queue admission. | `WindowKind` |
 | `VulkanBackendCreationUnsupportedException`, `WindowInstanceExtensionMissing` | Refuses native instance creation when a required window-system extension is missing. | `WindowKind`, `RequiredExtension` |

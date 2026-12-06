@@ -218,6 +218,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             Device device = CreateDevice(vk, handles[chosen], read.GraphicsQueueFamily, features, windowed,
                 nativeCapture, presentFenceExtension, out var windowFeatures);
             var liveness = profile.Liveness;
+            // VK_ERROR_DEVICE_LOST ends work on a windowed device while its native children still require destruction.
+            var ownership = windowed ? new DeviceLiveness() : liveness;
             var loss = profile.Loss;
 
             try
@@ -251,27 +253,27 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 // a second one and silently splitting the deferred destroys across two.
                 var created = new VulkanGpuDevice(lease, device, graphicsQueue, read.GraphicsQueueFamily,
                     ReadCapabilities(read, features), candidates[chosen].IsSoftwareRasterizer, liveness, loss,
-                    timeline, new VulkanDeviceMemoryApi(vk, device, loss, liveness), read.Memory,
+                    timeline, new VulkanDeviceMemoryApi(vk, device, loss, ownership), read.Memory,
                     new VulkanCommandApi(vk, device, graphicsQueue, read.GraphicsQueueFamily, semaphore.Handle,
-                        loss, liveness),
+                        loss, liveness, ownership),
                     // THE RESOURCE SEAMS (row 9). Both are pure driver-call adapters: everything that decides
                     // anything about a resource sits above them in device-free types, which is what lets the
                     // usage derivation, the eager view set, the resting layouts, the staging arithmetic and the
                     // sampler mapping all run under dotnet test with no loader.
-                    new VulkanResourceApi(vk, device, loss, liveness, features.ImageCubeArray,
+                    new VulkanResourceApi(vk, device, loss, ownership, features.ImageCubeArray,
                         new VulkanImageAdmission(vk, handles[chosen])),
                     new VulkanSetupSink(vk),
                     // THE DESCRIPTOR SEAM (row 10), a pure driver-call adapter for the same reason the two above
                     // are: the type mapping, the content dedup, the pool sizing, the per-type accounting and the
                     // bind window all sit above it in device-free types.
-                    new VulkanDescriptorApi(vk, device, loss, liveness),
+                    new VulkanDescriptorApi(vk, device, loss, ownership),
                     // THE SHADER SEAM (row 16), two driver calls wide, because Vulkan consumes SPIR-V and the
                     // whole shader path above it is the engine's existing front end plus a hash-keyed dedup.
-                    new VulkanShaderApi(vk, device, loss, liveness),
+                    new VulkanShaderApi(vk, device, loss, ownership),
                     // THE PIPELINE SEAM (row 13), a pure driver-call adapter like the four above it: the vertex
                     // input derivation, the blend attachment count, the dynamic state list and the whole disk
                     // cache all sit above it in device-free types.
-                    new VulkanPipelineApi(vk, device, loss, liveness, pipelineDiagnostics, nativeCapture),
+                    new VulkanPipelineApi(vk, device, loss, liveness, pipelineDiagnostics, nativeCapture, ownership),
                     // THE DISK PIPELINE CACHE, OPENED HERE rather than inside the constructor, and keyed on the
                     // device's own identity off the SAME physical-device read, so the file the cache is seeded
                     // from belongs to the device that was actually selected (V-S7). The open also PRUNES stale
@@ -296,12 +298,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                         : new VulkanWindowedParts(
                             surfaces!,
                             new VulkanSwapchainApi(vk, instance.Handle, device, graphicsQueue, loss, liveness,
-                                presentFenceExtension is not null),
+                                presentFenceExtension is not null, ownership),
                             surface,
                             new VulkanExtent(window.Request.Width, window.Request.Height),
                             window.Request.SyncToVerticalBlank,
-                            window.Acquire),
-                    createTimestampApi: () => new VulkanTimestampApi(vk, device, loss, liveness),
+                            window.Acquire, window.Request.Window.Kind, ownership),
+                    createTimestampApi: () => new VulkanTimestampApi(vk, device, loss, liveness, ownership),
                     timestamps: new VulkanTimestampSupport(read.TimestampValidBits, read.TimestampPeriodNanoseconds),
                     compileCache: settings is null ? null : new SpirvCompileCache(settings.CompileCache, SpirvCompileCache.DefaultCapacity));
 
@@ -322,6 +324,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 // layer sees, so an error raised by the create-info above is caught here rather than surviving
                 // until whatever the next call happens to be.
                 instance.Messenger?.Pump.ThrowIfLatched("vkCreateDevice");
+                if (windowed && presentFenceExtension is null)
+                    log.Warn("Vulkan swapchain maintenance is unavailable. Present retirement uses best-effort "
+                        + "present queue idle, which cannot guarantee presentation engine completion.");
 
                 // No threading probe and no threading failure. That pair exists because a natively created
                 // Direct3D 11 device has no device object of its own for D3D11ThreadingProbe to read a raw pointer
@@ -427,7 +432,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 VulkanResultCodes.Require(vk.CreateDevice(physicalDevice, in createInfo, null, out Device device),
                     "vkCreateDevice");
                 windowFeatures = new(extensions.Contains(VulkanInstanceLayout.SwapchainDeviceExtension),
-                    features13.DynamicRendering, features13.Synchronization2, features12.TimelineSemaphore);
+                    features13.DynamicRendering, features13.Synchronization2, features12.TimelineSemaphore, presentFenceExtension);
                 return device;
             }
             finally

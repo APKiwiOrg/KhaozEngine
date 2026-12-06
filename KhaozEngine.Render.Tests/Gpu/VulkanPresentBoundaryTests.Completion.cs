@@ -7,22 +7,30 @@ namespace KhaozEngine.Tests.Gpu
     {
         [Theory]
         [Trait("Issue", "2120")]
-        [InlineData(false, false)]
-        [InlineData(true, false)]
-        [InlineData(false, true)]
-        [InlineData(true, true)]
-        public void PresentCompletionProtectsSwapchainResourcesAtRetirementAndClose(bool close, bool fences)
+        [InlineData(false, false, (int)VulkanPresentOutcome.Success)]
+        [InlineData(true, false, (int)VulkanPresentOutcome.Success)]
+        [InlineData(false, true, (int)VulkanPresentOutcome.Success)]
+        [InlineData(true, true, (int)VulkanPresentOutcome.Success)]
+        [InlineData(false, true, (int)VulkanPresentOutcome.Suboptimal)]
+        [InlineData(false, true, (int)VulkanPresentOutcome.OutOfDate)]
+        [InlineData(true, true, (int)VulkanPresentOutcome.SurfaceLost)]
+        [InlineData(false, true, (int)VulkanPresentOutcome.Failed)]
+        public void PresentCompletionProtectsSwapchainResourcesAtRetirementAndClose(bool close, bool fences, int result)
         {
             using var rig = new Rig(supportsPresentFences: fences);
             rig.Swapchains.HoldPresentation = true;
             ulong first = Assert.Single(rig.Swapchains.LiveSwapchains);
 
             rig.Frame();
+            rig.Swapchains.ScriptPresents((VulkanPresentOutcome)result);
             rig.Frame();
             if (!close)
             {
-                rig.Boundary.QueueResize(800, 600);
-                rig.Boundary.Present();
+                if (rig.Swapchains.LiveSwapchains.Contains(first))
+                {
+                    rig.Boundary.QueueResize(800, 600);
+                    rig.Boundary.Present();
+                }
                 Assert.DoesNotContain(first, rig.Swapchains.LiveSwapchains);
             }
 

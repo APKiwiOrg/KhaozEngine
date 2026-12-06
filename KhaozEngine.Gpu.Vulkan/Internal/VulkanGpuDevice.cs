@@ -119,12 +119,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// <c>SupportedMsaaSampleCounts</c> now preserves the per-format mask intersection. The compatibility
     /// <c>MaxMsaaSampleCount</c> is its highest member. See <see cref="VulkanMsaaLimit"/>.
     /// </para>
-    /// <para>
-    /// <b>TEARDOWN CALLS <c>vkDeviceWaitIdle</c> FIRST</b> (V-F10), unlike the incumbent, which destroyed the
-    /// memory manager and the pools and only then waited. Everything the device owns is destroyed after that wait
-    /// and before the liveness token flips, and only then is the real device destroyed, so no wrapper can observe
-    /// "alive" after the object it would destroy has gone. <see cref="Dispose"/> carries the full order.
-    /// </para>
     /// </summary>
     internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     {
@@ -136,6 +130,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // name rather than by a NullReferenceException. See VulkanGpuDevice.OverSeams.cs.
         readonly VulkanInstanceLease<VulkanInstance>? _instance;
         readonly DeviceLiveness _liveness;
+        readonly DeviceLiveness _ownership;
+        readonly GpuWindowKind? _windowKind;
         readonly VulkanDeviceLossLatch _loss;
         readonly VulkanTimeline _timeline;
         readonly VulkanRetireList _retired = new();
@@ -208,6 +204,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             GraphicsQueueFamily = graphicsQueueFamily;
             _softwareAdapter = softwareAdapter;
             _liveness = liveness;
+            _ownership = windowed?.Ownership ?? liveness;
+            _windowKind = windowed?.Kind;
             _loss = loss;
             _timeline = timeline;
             _maps = stagingMaps ?? new();
@@ -241,7 +239,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             // one timeline and the one retire list), and a resource created against a second allocator or a second
             // retire list would free memory into a pool nobody drains.
             _resources = new VulkanResourceOwner(resourceApi, _memory, timeline, _retired);
-            _staging = new VulkanStagingSource(_resources, liveness);
+            _staging = new VulkanStagingSource(_resources, _ownership);
 
             // THE SETUP COMMAND BUFFER (V-M10) AND ITS OWN LOCK (V-W8), on the device's frame depth, its own
             // command pools and its own staging arena. Its flush takes the submit lock UNDER its own lock, which
@@ -483,203 +481,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             => UpdateOffTimeline(b, offsetBytes,
                 MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref Unsafe.AsRef(in data), 1)));
 
-        /// <summary>
-        /// Destroy the device, in the ONE order V-F10 permits: <c>vkDeviceWaitIdle</c> FIRST, then the retire
-        /// list's teardown drain, then the block suballocator's chunks, then a second drain, then the timeline
-        /// semaphore, then the liveness flip, then <c>vkDestroyDevice</c>, then the instance lease.
-        /// <para>
-        /// The incumbent destroyed its memory manager and its pools and only THEN waited, which destroyed objects
-        /// the GPU may still have been reading. Waiting first is the whole fix, and it is why the wait was written here at
-        /// row 4 rather than left to whichever later row added the first destroyable resource: a teardown order
-        /// established once is an order every later row inherits. This row is the first to add to it, and it slots
-        /// its two entries into the WINDOW BETWEEN THE WAIT AND THE FLIP, which is the only window in which
-        /// destroying a child object of the device is both safe and legal. Before the wait it would be a destroy
-        /// of something the GPU may still be reading, and after the flip every native destroy is skipped by
-        /// contract, so anything the device itself owns would leak until <c>vkDestroyDevice</c> collected it.
-        /// </para>
-        /// <para>
-        /// THE RETIRE LIST GOES BEFORE THE SEMAPHORE, and the order of those two is the one edit here that could
-        /// look arbitrary. The held destroys are gated on timeline VALUES, and the teardown drain runs them all
-        /// regardless because the wait above already made every value passed. Draining them first keeps the rule
-        /// intact anyway: nothing that reads the timeline runs after the timeline has gone.
-        /// </para>
-        /// <para>
-        /// THE ALLOCATOR GOES AFTER THE RETIRE LIST'S DRAIN, because objects are destroyed before the memory they
-        /// are bound into. Freeing a chunk while a <c>VkBuffer</c> or <c>VkImage</c> is still bound into it is the
-        /// hazard, and row 9 (https://github.com/APKiwiOrg/KhaozEngine/issues/519) is where those objects started
-        /// existing, so the order was settled here rather than by the row that first trips it. The chunks are then
-        /// freed IMMEDIATELY rather than retired: the wait above already made the GPU idle, so retiring them would
-        /// only mean the same calls one line later.
-        /// </para>
-        /// <para>
-        /// THE SECOND DRAIN IS NOT BELT AND BRACES. A resource destroy running in the first drain may free its own
-        /// allocation, and freeing the last allocation in a chunk RETIRES that chunk, appending to a list the
-        /// drain has already taken its entries from. Without the second drain that chunk is never freed, and the
-        /// leak is one that only appears once resources exist, which is to say in somebody else's row. A drain on
-        /// an empty list is one length read.
-        /// </para>
-        /// <para>
-        /// A DEAD DEVICE ABANDONS THE RETIRE LIST INSTEAD OF DRAINING IT, on BOTH of the paths that reach one. The
-        /// device can be dead when this method is entered, and it can be lost BY the wait above, which is the
-        /// easier one to miss: the loss flips liveness mid-teardown, and from that moment every wrapper-level
-        /// destroy is skipped by contract, so a drain that ran anyway would make exactly the calls that contract
-        /// exists to stop. Running a destroy against a lost device is a call against freed memory, which aborts
-        /// the process through the Vulkan loader rather than failing quietly.
-        /// </para>
-        /// <para>
-        /// The lease goes LAST and always, including when the wait or the destroy failed. A device that leaked its
-        /// lease would hold the process instance alive for the rest of the run, and every later device would
-        /// share an instance whose first holder is gone.
-        /// </para>
-        /// <para>
-        /// A DEVICE WITH NO INSTANCE TAKES THE SECOND PATH WHATEVER ITS LIVENESS TOKEN SAYS. The first path's
-        /// first statement reads <see cref="Instance"/>, so on the test hook's device it would throw out of
-        /// Dispose with <c>_disposed</c> already set, which makes the next call a silent no-op and leaves the
-        /// maps, the setup buffer, the descriptors, the modules, the pipelines and the timeline unreleased.
-        /// </para>
-        /// <para>
-        /// The order below is held by nothing more than the sequence of statements: no test asserts it, because
-        /// there is no seam that can observe teardown order device-free. An edit that reorders these lines must
-        /// re-read this block rather than trust a green suite to catch the regression.
-        /// </para>
-        /// </summary>
-        public void Dispose()
-        {
-            lock (_lifecycle)
-            {
-                if (_disposed) return;
-                _disposed = true;
-
-                try
-                {
-                    if (_instance is not null && !_liveness.IsDead) _present?.Dispose();
-                }
-                catch
-                {
-                    _disposed = false;
-                    throw;
-                }
-
-                try
-                {
-                    // THE FIRST PATH NEEDS AN INSTANCE AS MUCH AS IT NEEDS A LIVE DEVICE. Every native call in it
-                    // goes through Instance, which a device the test hook built does not have.
-                    if (_instance is not null && !_liveness.IsDead)
-                    {
-                        Vk vk = Instance.Api;
-
-                        // FIRST. A device destroyed with work in flight takes the driver down with it on some
-                        // implementations and corrupts silently on others.
-                        Result waited = vk.DeviceWaitIdle(_device);
-                        bool lost = _loss.Check(waited, "vkDeviceWaitIdle (teardown)");
-                        if (!lost && waited != Result.Success)
-                        {
-                            log.Warn("vkDeviceWaitIdle returned "
-                                + $"{VulkanResultCodes.Token(waited)} during native Vulkan device teardown. The "
-                                + "device is destroyed anyway, because there is no recovery available at "
-                                + "teardown and leaving it alive would leak everything behind it.");
-                        }
-
-                        // THE DRAIN IS GATED ON THE WAIT HAVING ACTUALLY HAPPENED. A loss latched by the wait
-                        // above flipped liveness, and from that moment every wrapper-level destroy is skipped by
-                        // contract, because the objects went with the device. Draining anyway would run exactly
-                        // the calls that contract exists to stop. Otherwise the wait is what makes an
-                        // unconditional drain correct: the GPU is idle, so every recorded timeline value has been
-                        // passed and the values have nothing left to say.
-                        // EVERY OPEN MAPPING IS FORGOTTEN rather than closed. After the flip the memory behind one
-                        // does not exist, so a later Unmap is a caller error about a resource with nothing under
-                        // it, and there is no vkUnmapMemory to make anyway (V-M3).
-                        ReportForgottenMaps(_maps.Forget());
-
-                        if (lost)
-                        {
-                            // The setup buffer still hands over on this path: its arena's blocks go through the
-                            // staging source, which ABANDONS on a dead device rather than freeing, and its pools
-                            // land in a list the abandon below empties.
-                            _setup.Retire(_retired);
-                            ReportAbandoned(_retired.Abandon(), _memory.Abandon());
-                        }
-                        else
-                        {
-                            // THE SHARED SAMPLER PAIR IS DESTROYED DIRECTLY rather than retired. The wait above
-                            // already made the GPU idle, so retiring them would mean the same two calls one line
-                            // later, and their wrappers deliberately refuse to destroy themselves so a consumer
-                            // cannot.
-                            _pointSampler.DestroyShared();
-                            _linearSampler.DestroyShared();
-
-                            // THE SETUP BUFFER'S POOLS AND ITS ARENA, before the first drain, so both generations
-                            // of what they retire are covered by the two drains below.
-                            _setup.Retire(_retired);
-
-                            // Objects first, then the memory they are bound into, then anything the object
-                            // destroys retired on their way out. See the doc block above for both orderings.
-                            _retired.DrainAll();
-                            _memory.Dispose();
-                            _retired.DrainAll();
-                        }
-
-                        // THE DESCRIPTOR SUBSYSTEM GOES AFTER BOTH DRAINS, and the order is the one thing here
-                        // that could look arbitrary. A resource set's disposal is a DEFERRED free, so the
-                        // vkFreeDescriptorSets calls are entries in the retire list: destroying the pools before
-                        // the drains would leave those calls naming a pool that no longer exists. After them,
-                        // every free has run against a live pool and destroying a pool only collects whatever a
-                        // consumer never disposed. Skipped natively on a dead device by the same liveness token
-                        // as every other destroy.
-                        ReportDescriptorTeardown(_descriptors.DestroyAll());
-
-                        // THE SHADER MODULES GO HERE TOO, and their position carries no constraint of its own: a
-                        // VkShaderModule may legally be destroyed while pipelines built from it are still alive,
-                        // because the pipeline consumed the code at creation. They are grouped with the descriptor
-                        // teardown because both are caches of SHARED handles that no wrapper's Dispose can end,
-                        // and both are skipped natively on a dead device by the same liveness token.
-                        ReportShaderTeardown(_modules.DestroyAll());
-
-                        // THE PIPELINE CACHE IS WRITTEN BACK HERE, while the device is still ALIVE and before the
-                        // liveness flip below, because vkGetPipelineCacheData is a real call against a real device
-                        // (V-S7). Best effort at every step, so a read or a write that fails is a colder next
-                        // launch and nothing else. On the dead path below the same call persists NOTHING, because
-                        // vkGetPipelineCacheData is gated on the liveness token like every other real call, and a
-                        // lost device has nothing worth writing to disk anyway.
-                        ReportPipelineTeardown();
-
-                        // Skips its own native destroy on the lost path, for the same reason, through the same
-                        // liveness token.
-                        _timeline.Dispose();
-
-                        // Flipped BEFORE the destroy and after the wait, so no wrapper can observe "alive" after
-                        // the object it would destroy has gone, and so a wrapper disposed on another thread mid
-                        // teardown becomes a no-op rather than a call against freed memory.
-                        _liveness.MarkDead();
-                        vk.DestroyDevice(_device, null);
-                    }
-                    else
-                    {
-                        // A DEVICE WITH NOTHING NATIVE LEFT TO DESTROY, which is two entrants: one that was
-                        // already dead when Dispose arrived, and one the test hook built, which never had a
-                        // loader under it at all. Its children went with it (or were never real), so the held
-                        // destroys are dropped rather than run, every memory chunk is forgotten rather than
-                        // freed, and each subsystem below releases only what its own seam can still be asked
-                        // for, which on a dead liveness token is nothing.
-                        ReportForgottenMaps(_maps.Forget());
-                        _setup.Retire(_retired);
-                        ReportAbandoned(_retired.Abandon(), _memory.Abandon());
-                        ReportDescriptorTeardown(_descriptors.DestroyAll());
-                        ReportShaderTeardown(_modules.DestroyAll());
-                        ReportPipelineTeardown();
-                        _timeline.Dispose();
-                    }
-                }
-                finally
-                {
-                    // ALWAYS, including the device-lost path where the destroy above was skipped. The instance
-                    // survives a lost device, and the next device created on it is the recovery such as it is.
-                    // Null only on a device the test hook built, which took no lease to give back.
-                    _instance?.Dispose();
-                }
-            }
-        }
-
         // Says how many mappings were still open when the device was torn down. A correct consumer closes every
         // one, and a non-zero count is a readback that held a pointer across teardown.
         static void ReportForgottenMaps(int open)
@@ -726,16 +527,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 + "this is a count of distinct modules rather than of shader sets.");
         }
 
-        // Says how many deferred destroys and how many memory chunks went unfreed on a dead device. A report
-        // rather than a leak, since both went with the device, and worth a line because a large number of either
-        // says the consumer was still creating and disposing resources after the device had gone.
         static void ReportAbandoned(int dropped, int chunks)
         {
             if (dropped == 0 && chunks == 0) return;
 
             log.Warn($"{dropped} deferred native Vulkan destroys and {chunks} device memory chunks were dropped "
-                + "without running, because the device they belonged to was dead by the time it was disposed. "
-                + "Both went with the device, so this is a report rather than a leak.");
+                + "without running native releases on the non-presenting teardown path.");
         }
 
         // NOTHING ON THIS TYPE REFUSES BY NAMING A ROW ANY MORE. The swapchain pair was the last pair that did,

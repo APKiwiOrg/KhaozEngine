@@ -43,10 +43,11 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly Device _device;
         readonly VulkanDeviceLossLatch _loss;
         readonly IDeviceLiveness _liveness;
+        readonly IDeviceLiveness _ownership;
 
         /// <summary>Binds the pipeline driver and the capture flags enabled on its logical device.</summary>
         internal VulkanPipelineApi(Vk vk, Device device, VulkanDeviceLossLatch loss,
-            IDeviceLiveness liveness, VulkanPipelineDiagnostics diagnostics, PipelineCreateFlags nativeCapture)
+            IDeviceLiveness liveness, VulkanPipelineDiagnostics diagnostics, PipelineCreateFlags nativeCapture, IDeviceLiveness? ownership = null)
         {
             ArgumentNullException.ThrowIfNull(vk);
             ArgumentNullException.ThrowIfNull(loss);
@@ -56,6 +57,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _device = device;
             _loss = loss;
             _liveness = liveness;
+            _ownership = ownership ?? liveness;
             Diagnostics = diagnostics;
             _nativeCapture = nativeCapture;
         }
@@ -112,7 +114,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         public void DestroyCache(ulong cache)
         {
-            if (cache == 0 || _liveness.IsDead) return;
+            if (cache == 0 || _ownership.IsDead) return;
 
             _vk.DestroyPipelineCache(_device, new PipelineCache(cache), null);
         }
@@ -271,7 +273,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <inheritdoc/>
         public void DestroyPipeline(ulong pipeline)
         {
-            if (pipeline == 0 || _liveness.IsDead) return;
+            if (pipeline == 0 || _ownership.IsDead) return;
 
             _vk.DestroyPipeline(_device, new Pipeline(pipeline), null);
         }

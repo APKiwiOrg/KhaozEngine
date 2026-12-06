@@ -47,6 +47,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // the point at which a real image is provably bound.
         bool _orphanLive;
         bool _disposed;
+        bool _surfaceReleased;
         bool _saidNothingRendered;
         bool _saidUndecidable;
 
@@ -268,29 +269,40 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             PublishAttachment();
         }
 
-        /// <summary>
-        /// Destroy the generation, the acquire ring, the orphan target and the surface. The framebuffer wrapper
-        /// survives holding a view that no longer exists, which is safe for the same reason every other wrapper's
-        /// post-death state is: the device is going away with it and nothing will bind it again.
-        /// </summary>
+        /// <summary>Drains and releases the presentation objects and their surface.</summary>
         public void Dispose()
+        {
+            CloseDeviceObjects();
+            ReleaseSurface();
+        }
+
+        internal void CloseDeviceObjects(Action? waitForDevice = null)
         {
             lock (_submitLock)
             {
                 if (_disposed) return;
 
                 DrainForRetirement();
+                waitForDevice?.Invoke();
                 RetireGeneration();
                 _ring.Dispose();
                 (_swapchains as IDisposable)?.Dispose();
                 _disposed = true;
             }
 
-            // OUTSIDE THE LOCK, because releasing the orphan disposes an engine texture and a resource destroy is
-            // a deferred entry on the retire list rather than a queue operation.
             _orphan.Release();
             _orphanLive = false;
-            _surfaces.DestroySurface(_surface);
+        }
+
+        internal void ReleaseSurface()
+        {
+            lock (_submitLock)
+            {
+                if (_surfaceReleased) return;
+
+                _surfaces.DestroySurface(_surface);
+                _surfaceReleased = true;
+            }
         }
 
         // ---- The three phases ----

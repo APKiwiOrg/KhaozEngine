@@ -105,7 +105,13 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         /// <inheritdoc/>
-        public void DestroySurface(ulong surface) => Destroyed.Add(surface);
+        internal Action? OnDestroySurface { get; init; }
+
+        public void DestroySurface(ulong surface)
+        {
+            OnDestroySurface?.Invoke();
+            Destroyed.Add(surface);
+        }
     }
 
     /// <summary>

@@ -22,7 +22,7 @@ internal sealed unsafe partial class VulkanSwapchainApi
 
     public void DestroyPresentFence(ulong fence)
     {
-        if (fence != 0 && !_liveness.IsDead) _vk.DestroyFence(_device, new Fence(fence), null);
+        if (fence != 0 && !_ownership.IsDead) _vk.DestroyFence(_device, new Fence(fence), null);
     }
 
     public void WaitForPresentQueueIdle()

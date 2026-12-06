@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Windowing;
 using Silk.NET.Maths;
 using Silk.NET.Windowing;
@@ -25,6 +26,24 @@ public sealed class SilkWindowLifecycleTests
     }
 
     [Fact]
+    public void InconclusiveGpuCloseSurfacesBeforeTheBorrowedWindowIsDestroyed()
+    {
+        var failure = new VulkanResultException(VulkanResultRefusal.PresentationCloseInconclusive, "Injected close result")
+        {
+            Call = "vkWaitForFences (present)",
+            ResultCode = -1,
+        };
+        var host = new Host { GpuCloseFailure = failure };
+        var window = host.Open();
+        window.Run(_ => throw new InvalidOperationException());
+
+        Assert.Same(failure, Assert.Throws<VulkanResultException>(window.Dispose));
+        Assert.True(host.Alive);
+        Assert.True(host.GpuClosedWhileWindowAlive);
+        Assert.Equal(GpuBackendKind.VulkanNative, window.BackendSelection.Backend);
+    }
+
+    [Fact]
     public void ShowPublishesFramebufferPixelsWithoutAResizeEvent()
     {
         var host = new Host();
@@ -46,6 +65,7 @@ public sealed class SilkWindowLifecycleTests
         internal bool GpuClosedWhileWindowAlive { get; private set; }
         internal (uint, uint)? Drawable { get; private set; }
 
+        internal VulkanResultException? GpuCloseFailure { get; init; }
         internal AppWindow Open() => new(CallbackProxy.Create<IWindow>(WindowCall),
             CallbackProxy.Create<IGpuDevice>(GpuCall));
 
@@ -78,7 +98,10 @@ public sealed class SilkWindowLifecycleTests
                     ? CallbackProxy.Create<IGpuCommandList>((_, _) => null)
                     : throw new InvalidOperationException(name));
                 case "ResizeSwapchain": Drawable = ((uint)args[0]!, (uint)args[1]!); return null;
-                case "Dispose": GpuClosedWhileWindowAlive = Alive; return null;
+                case "Dispose":
+                    GpuClosedWhileWindowAlive = Alive;
+                    if (GpuCloseFailure is not null) throw GpuCloseFailure;
+                    return null;
                 default: throw new InvalidOperationException(member);
             }
         }

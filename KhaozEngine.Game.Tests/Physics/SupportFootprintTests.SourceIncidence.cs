@@ -1,9 +1,7 @@
 using System;
 using System.Linq;
 using System.Numerics;
-using BepuPhysics;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Locomotion.Contacts;
 using Xunit;
 using StaticHandle = KhaozEngine.Physics.StaticHandle;
@@ -17,7 +15,7 @@ public partial class SupportFootprintTests
     [InlineData(0.37f)]
     public void BatchedSourceFanKeepsEveryReleasedRawPairVerdict(float yaw)
     {
-        var pose = new RigidPose(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));
+        var pose = new Pose(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw));
         var polygons = new SupportPolygon[96];
         for (int i = 0; i < polygons.Length; i++)
         {
@@ -72,7 +70,7 @@ public partial class SupportFootprintTests
     [Fact]
     public void BatchedSourceIncidenceKeepsCracksRemoteMeetingsAndCreaseVerdicts()
     {
-        RigidPose identity = new(Vector3.Zero, Quaternion.Identity);
+        Pose identity = new(Vector3.Zero, Quaternion.Identity);
         Vector3[] floor = [new(-1, 0, -1), new(1, 0, -1), new(1, 0, 1), new(-1, 0, 1)];
         Vector3[][] shapes =
         [
@@ -89,9 +87,9 @@ public partial class SupportFootprintTests
         var polygons = shapes.Select((s, i) => IncidencePolygon((Vector3[])s.Clone(), identity, i + 1)).ToList();
         foreach (float crack in new[] { MathF.BitDecrement(0.0001f), MathF.BitIncrement(0.0001f) })
             polygons.Add(IncidencePolygon([new(1, 0, -1), new(2, 0, -1), new(2, 0, 1), new(1, 0, 1)],
-                new RigidPose(new(crack, 0, 0), Quaternion.Identity), polygons.Count + 1));
+                new Pose(new(crack, 0, 0), Quaternion.Identity), polygons.Count + 1));
         polygons.Add(IncidencePolygon([new(-1, 0, 0), new(0, 0, 1), new(0, 0, -1)],
-            new RigidPose(Vector3.UnitX, Quaternion.Identity), polygons.Count + 1));
+            new Pose(Vector3.UnitX, Quaternion.Identity), polygons.Count + 1));
         var incidence = new SupportSourceIncidence();
         var kernel = new SupportSegmentPolygon();
         foreach (SupportPolygon[] ordered in new[] { polygons.ToArray(), polygons.AsEnumerable().Reverse().ToArray(), polygons.ToArray() })
@@ -115,7 +113,7 @@ public partial class SupportFootprintTests
     [Fact]
     public void WarmBatchedSourceIncidenceAndResolutionAllocateNothing()
     {
-        RigidPose pose = new(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f));
+        Pose pose = new(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.37f));
         SupportPolygon?[] polygons =
         [
             IncidencePolygon([Vector3.Zero, new(1, 0, 0), new(1, 0, 1)], pose, 1),
@@ -136,10 +134,10 @@ public partial class SupportFootprintTests
         Assert.Equal(0, bytes);
     }
 
-    static SupportPolygon IncidencePolygon(Vector3[] local, in RigidPose pose, int owner)
+    static SupportPolygon IncidencePolygon(Vector3[] local, in Pose pose, int owner)
     {
         if (Vector3.Cross(local[1] - local[0], local[2] - local[0]).Y < 0) Array.Reverse(local);
-        Assert.True(BepuInstalledPose.TryCreateSupport(pose, out var map));
+        var map = SupportFootprintSourceFixture.Map(pose);
         var polygon = new SupportPolygon();
         polygon.Begin(new StaticHandle(owner), 0, local.Length);
         polygon.BeginSource(map);

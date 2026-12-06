@@ -114,6 +114,74 @@ public sealed class JoltEvidenceTests
         Assert.Equal(2, complete.RequiredCapacity);
         Assert.Contains(destination, c => c.BodyHandle == wall.Value && c.Separation < 0 && c.Normal == Vector3.UnitX);
         Assert.Contains(destination, c => c.BodyHandle == floor.Value && c.Separation > 0 && c.Normal == Vector3.UnitY);
+
+        AssertUnprovedConvexSideRefusesContactReceipt(destination, sentinel);
+    }
+
+    private static void AssertUnprovedConvexSideRefusesContactReceipt(CapsuleContact[] destination, CapsuleContact sentinel)
+    {
+        var boxPose = new Pose(Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.Atan(0.5f)));
+        var basis = JoltRepresentedBasis.From(boxPose.Orientation);
+        Assert.True(InstalledPoseOperator.TryCreateRepresented(boxPose, basis, out var exact));
+        var lessCertain = exact.Z with
+        {
+            Z = FeatureNumber.Enclosed(GeometryInterval.Enclose(Math.BitDecrement(exact.Z.Z.Value),
+                Math.BitIncrement(exact.Z.Z.Value))),
+        };
+        var enclosed = InstalledPoseOperator.CreateForTests(exact.X, exact.Y, lessCertain, boxPose.Position,
+            exact.RepresentedX, exact.RepresentedY, exact.RepresentedZ);
+        Assert.True(enclosed.IsResolved);
+
+        var leaf = new InstalledColliderLeaf(1, 0, 0, boxPose, Box, default, new(-1), new(1), 0, true);
+        var workspace = new JoltContactWorkspace();
+        var complete = Query(exact);
+        Assert.True(complete.Complete);
+        Assert.Contains(destination[..complete.Written], contact => contact.BodyHandle == leaf.LogicalBodyId);
+
+        Array.Fill(destination, sentinel);
+        var refused = Query(enclosed);
+        Assert.False(refused.Complete);
+        Assert.Equal(0, refused.Written);
+        Assert.Equal(0, refused.RequiredCapacity);
+        Assert.Equal(new[] { sentinel, sentinel }, destination);
+
+        CapsuleContactResult Query(InstalledPoseOperator map)
+        {
+            Assert.True(PhysicsEvidenceSnapshot.TryCreate(1, [leaf with { ExactMap = map }], [leaf.Key], out var snapshot));
+            return JoltContactEvidence.Query(new(snapshot, new PhysicsSelection(1)),
+                new CapsuleQueryDimensions(0.25f, 0), Pose.At(new(-0.25f, 0.625f, 0.125f)), 0.075f, destination,
+                workspace);
+        }
+    }
+
+    [NativeFact]
+    public void ContactFeaturesStayOnTheRequestedSubnormalAxis()
+    {
+        using var world = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
+        var queries = (IPhysicsCapsuleGeometryQueries)world;
+        world.AddStatic(new BoxShape(new(0.5f, 0.5f, 0.6f)), Pose.At(new(0, -0.5f, 0)));
+        var destination = new CapsuleContact[8];
+        var face = queries.QueryCapsuleContacts(new CapsuleQueryDimensions(0.25f, 0),
+            Pose.At(new(0.75f, -0.25f, 0.125f)), 0.01f, destination);
+        Assert.True(face.Complete);
+        var interior = Assert.Single(destination[..face.Written]);
+
+        // The entire 3e axis ends below the box top. Only the same side face can support its contacts.
+        var sentinel = new CapsuleContact(Vector3.UnitZ, 7, false, 99, 1, 2);
+        Array.Fill(destination, sentinel);
+        var result = queries.QueryCapsuleContacts(new CapsuleQueryDimensions(0.25f, 3 * float.Epsilon),
+            Pose.At(new(0.75f, -2 * float.Epsilon, 0.125f)), 0.01f, destination);
+        if (!result.Complete)
+        {
+            Assert.Equal(0, result.Written);
+            Assert.Equal(0, result.RequiredCapacity);
+            Assert.All(destination, contact => Assert.Equal(sentinel, contact));
+            return;
+        }
+
+        var contacts = destination[..result.Written];
+        Assert.NotEmpty(contacts);
+        Assert.All(contacts, contact => Assert.Equal(interior.FeatureId, contact.FeatureId));
     }
 
     [NativeTheory]
@@ -174,7 +242,7 @@ public sealed class JoltEvidenceTests
 
         int Intercept(bool shape, uint kind, void* payload, int status, ref khaoz_counts counts)
         {
-            if (!inject || shape || kind != (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS)
+            if (!inject || shape || kind != (uint)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_EVIDENCE)
                 return status;
             if (fault == "missing")
             {
@@ -183,13 +251,13 @@ public sealed class JoltEvidenceTests
                     counts.required--;
                     return status;
                 }
-                ((khaoz_leaf_bounds*)payload)[0] = currentRows[0];
+                ((khaoz_leaf_evidence*)payload)[0].bounds = currentRows[0];
                 counts.required = counts.written = 1;
                 return 0;
             }
             if (payload is not null && status == 0)
             {
-                ref var first = ref ((khaoz_leaf_bounds*)payload)[0];
+                ref var first = ref ((khaoz_leaf_evidence*)payload)[0].bounds;
                 if (fault == "inward") first.minimum.x = 0;
                 else if (fault == "stale") first.generation--;
             }

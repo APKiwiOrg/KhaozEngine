@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -5,7 +6,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 using static KhaozEngine.Tests.Movement.GroundNavigationBakeRoundTripTests;
 
@@ -35,7 +35,7 @@ public class WaterCaptureTests
     [Fact]
     public void MediumWithoutTheOptInCapturesIdenticalOutput()
     {
-        using BepuPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
+        using IPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
         int calls = 0;
         var plain = new GroundMoveContext((_, _) => 0f, physics: world);
         var withMedium = new GroundMoveContext((_, _) => 0f, physics: world, medium: (x, z, feetY) =>
@@ -72,7 +72,7 @@ public class WaterCaptureTests
     [Fact]
     public void SampleWaterWithoutAMediumIsRefused()
     {
-        using BepuPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
+        using IPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
         var context = new GroundMoveContext((_, _) => 0f, physics: world);
 
         ArgumentException refused = Assert.Throws<ArgumentException>(() => PhysicsNavBake.Capture(context, Wet, Classify));
@@ -82,7 +82,7 @@ public class WaterCaptureTests
     [Fact]
     public void WetColumnsRecordTheSurfaceAndClassifierAreas()
     {
-        using BepuPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
+        using IPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
         var classified = new List<Vector3>();
         using PhysicsNavBake bake = PhysicsNavBake.Capture(Context(world, out _), Wet, feet =>
         {
@@ -109,7 +109,7 @@ public class WaterCaptureTests
     [Fact]
     public void MediumIsSampledAtTheLowestSurface()
     {
-        using BepuPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
+        using IPhysicsWorld world = GroundTraversalProbeTests.FlatWorld();
         world.AddStatic(new BoxShape(new Vector3(4f, 0.1f, 4f)), Pose.At(new Vector3(0f, 2.9f, 0f)));
         using PhysicsNavBake bake = PhysicsNavBake.Capture(Context(world, out List<Vector3> sampled), Wet, Classify);
 
@@ -132,7 +132,7 @@ public class WaterCaptureTests
     [Fact]
     public void EmptyColumnSamplesTheProbeFloor()
     {
-        using var world = new BepuPhysicsWorld();
+        using var world = PhysicsBackendWorlds.CreateDefault();
         // Floor over x in [-2, 1], so the column at x 1.5 has no surface.
         world.AddStatic(new BoxShape(new Vector3(1.5f, 0.1f, 8f)), Pose.At(new Vector3(-0.5f, -0.1f, 0f)));
         using PhysicsNavBake bake = PhysicsNavBake.Capture(Context(world, out List<Vector3> sampled), Wet, Classify);

@@ -10,12 +10,30 @@ namespace KhaozEngine.Tests.Physics;
 
 public sealed class SupportFootprintProofReuseTests(ITestOutputHelper output)
 {
-    [Fact]
-    public void WorldDeclaresExactFootprintReuseCapability()
+    [Theory, MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    [Trait("Category", "PhysicsParity")]
+    public void WorldDeclaresExactFootprintReuseCapability(bool candidate)
     {
-        using var world = new BepuPhysicsWorld(Vector3.Zero);
-        Assert.Contains(world.GetType().GetInterfaces(),
-            type => type.FullName == "KhaozEngine.Physics.IPhysicsSupportFootprintReuseSource");
+        using var fixture = new SupportFootprintProofReuseFixture(candidate: candidate);
+        var world = fixture.Physics;
+        Assert.Equal(!candidate, world is IPhysicsSupportFootprintReuseSource);
+        var leases = Assert.IsAssignableFrom<IPhysicsQueryLeaseSource>(world);
+        long[] first;
+        using (var lease = leases.AcquireQueryReadLease())
+        {
+            var result = fixture.Query(lease);
+            Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+            Assert.NotEmpty(fixture.Members.Take(result.Members));
+            first = fixture.Bits(result);
+        }
+        using (var lease = leases.AcquireQueryReadLease())
+        {
+            var result = fixture.Query(lease);
+            Assert.Equal(CapsuleFeatureStatus.Complete, result.Status);
+            Assert.Same(world, result.QueryWorld);
+            Assert.Same(lease, result.Lease);
+            Assert.Equal(first, fixture.Bits(result));
+        }
     }
 
     [Fact]

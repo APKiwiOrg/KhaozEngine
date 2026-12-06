@@ -20,7 +20,7 @@ public sealed class ContactNavigationProofReuseScheduleTests
     [InlineData(ContactNavigationReuseMode.Combined)]
     public void ReuseFailureSelectionMatchesSerialAfterRealHitsUnderForcedBands(ContactNavigationReuseMode mode)
     {
-        using var fixture = new ContactNavigationReuseFixture();
+        using var fixture = new ContactNavigationReuseFixture(candidate: false);
         using var laterThrown = new ManualResetEventSlim();
         var timeout = TimeSpan.FromSeconds(30);
         bool coordinate = false;
@@ -103,7 +103,7 @@ public sealed class ContactNavigationProofReuseScheduleTests
     [InlineData(true)]
     public void WorkerPhaseThreadChangeCannotInheritAReuseSession(bool changeThread)
     {
-        using var fixture = new ContactNavigationReuseFixture();
+        using var fixture = new ContactNavigationReuseFixture(candidate: false);
         using var source = fixture.Context.CreateNavigationBakeBinding(Tuning);
         using var firstThread = new ProofThread();
         using var secondThread = changeThread ? new ProofThread() : null;
@@ -243,7 +243,7 @@ public sealed class ContactNavigationProofReuseScheduleTests
     [Fact]
     public void ReferencePolicyPropagatesToEveryPhaseWithoutSeeding()
     {
-        using var fixture = new ContactNavigationReuseFixture();
+        using var fixture = new ContactNavigationReuseFixture(candidate: false);
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
         try
         {

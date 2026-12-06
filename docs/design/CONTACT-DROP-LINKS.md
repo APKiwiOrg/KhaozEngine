@@ -63,7 +63,9 @@ recipe. The height band certifies ground inside the exact doubled-radius capsule
 circular caps. Height limits stay fixed. Coverage, source identity, overlap, exact ground area and every
 obstruction gate keep their whole-cell scope. Exact coverage and occupancy checks provide a corridor prerequisite.
 They do not replace the actual motion certificate. Publication also requires the explicit profile permission and
-authenticated KENB 4 workload. See the
+authenticated KENB 4 workload. A stored certificate also requires the live installed representation of its
+frozen faces to equal the retained evidence, because a backend change, a repack or a rebase can move represented
+geometry while every authored vertex stays the same. See the
 [internal evidence contract](../../KhaozEngine.Movement/README.md#internal-terrain-descent-evidence).
 
 The internal terrain proof uses one `ContactTerrainDropPolicy` with LaunchPrefix, Descending, LandingFringe and

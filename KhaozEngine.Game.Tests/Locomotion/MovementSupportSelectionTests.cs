@@ -1,8 +1,8 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Tests.Locomotion.Fixtures;
 using Xunit;
@@ -180,7 +180,7 @@ public partial class MovementSupportSelectionTests
 
     sealed class Scene : IDisposable
     {
-        public BepuPhysicsWorld World { get; } = new(Vector3.Zero);
+        public IPhysicsWorld World { get; } = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
         public MovementSupportCandidate[] Candidates = [];
         public void Floor(float y) => World.AddStatic(new BoxShape(new Vector3(3f, 0.05f, 3f)), Pose.At(new Vector3(0f, y - 0.05f, 0f)));
         public Capture Select(float rise = 0.5f, MovementSupportKey? current = null, MoveTuning? tuning = null)

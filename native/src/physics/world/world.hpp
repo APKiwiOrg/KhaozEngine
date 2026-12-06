@@ -13,6 +13,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <string>
 #include <unordered_map>
@@ -92,6 +93,7 @@ struct BodyEntry {
     float sleep_threshold = -1;
     float mass = 0;
     uint64_t insertion_order = 0;
+    std::shared_ptr<const InstallPlacement> installation;
 
     PlacedGeometry place(const JPH::Body& body, khaoz_token token) const;
 };
@@ -101,9 +103,13 @@ bool capture_body_record(const JPH::Body& body, khaoz_body_record& record);
 enum class RecordKind : uint8_t {
     unsupported = 0,
     body = KHAOZ_RECORD_BODY,
+    live_origin = KHAOZ_RECORD_LIVE_ORIGIN,
     contact = KHAOZ_RECORD_CONTACT,
     leaf_bounds = KHAOZ_RECORD_LEAF_BOUNDS,
     live_leaf_bounds = KHAOZ_RECORD_LIVE_LEAF_BOUNDS,
+    leaf_evidence = KHAOZ_RECORD_LEAF_EVIDENCE,
+    live_leaf_evidence = KHAOZ_RECORD_LIVE_LEAF_EVIDENCE,
+    rebase_leaf_evidence = KHAOZ_RECORD_REBASE_LEAF_EVIDENCE,
 };
 
 enum class CheckpointShapeRecord : uint8_t {
@@ -160,9 +166,15 @@ class World {
                                   uint32_t unavailable_identity = 0);
     static void register_world(std::shared_ptr<World> world, khaoz_token& token);
     void save_topology(CheckpointWriter& out) const;
-    void restore_topology(CheckpointReader& in);
+    struct StaticCheckpointPose {
+        JPH::BodyID id;
+        khaoz_vec3 body_position;
+        khaoz_vec3 center;
+        JPH::Quat rotation;
+    };
+    void restore_topology(CheckpointReader& in, std::vector<StaticCheckpointPose>& statics);
     void save_bodies(CheckpointWriter& out) const;
-    void restore_bodies(CheckpointReader& in);
+    void restore_bodies(CheckpointReader& in, std::vector<StaticCheckpointPose>& statics);
     void save_constraints(CheckpointWriter& out) const;
     void restore_constraints(CheckpointReader& in);
     bool restored_spring_motors_match() const;
@@ -179,10 +191,11 @@ class World {
     void remove_body_constraints(khaoz_token body);
     bool capture_bodies();
     bool capture_solve_order();
-    bool capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation,
+    bool capture_leaves(std::vector<khaoz_leaf_evidence>& records, uint64_t generation,
                         std::vector<PlacedGeometry>* placements = nullptr) const;
-    khaoz_status stage_rebased_bodies(JPH::Vec3Arg delta, JPH::BodyIDVector* ids,
-                                      std::vector<khaoz_leaf_bounds>* leaves) const;
+    khaoz_status stage_rebased_bodies(khaoz_vec3 origin, JPH::Vec3Arg delta, JPH::BodyIDVector* ids,
+                                      std::vector<khaoz_leaf_evidence>* leaves) const;
+    khaoz_status preview_rebase_rows(khaoz_vec3 origin, std::vector<khaoz_leaf_evidence>& leaves) const;
     const BodyEntry* find_body(uint64_t logical_id) const noexcept;
     khaoz_token install_body(const PreparedShape& shape, const BodyInstall& install, const khaoz_rigid_motion* motion);
 
@@ -194,7 +207,7 @@ class World {
         size_t solve_order_count = 0;
 
         auto solved_contacts() const noexcept { return std::span(solve_order).first(solve_order_count); }
-        std::vector<khaoz_leaf_bounds> leaves;
+        std::vector<khaoz_leaf_evidence> leaves;
         std::vector<PlacedGeometry> leaf_placements;
     };
 
@@ -206,6 +219,8 @@ class World {
     HandleTable<BodyEntry, HandleKind::body> bodies_;
     HandleTable<std::shared_ptr<ConstraintEntry>, HandleKind::constraint> constraints_;
     khaoz_vec3 origin_{};
+    khaoz_vec3 tick_origin_{};
+    std::optional<khaoz_vec3> tick_rebase_;
     std::vector<std::pair<JPH::BodyID, JPH::Vec3>> incoming_bounces_;
     std::unordered_map<uint64_t, khaoz_token> logical_ids_;
     std::vector<PartitionedBody> partitioned_bodies_;

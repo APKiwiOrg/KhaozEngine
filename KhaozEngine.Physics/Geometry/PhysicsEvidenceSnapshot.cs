@@ -9,13 +9,14 @@ internal sealed class PhysicsEvidenceSnapshot
     AdmittedColliderLeaf[] _leaves;
     int _count;
 
-    PhysicsEvidenceSnapshot(long generation, AdmittedColliderLeaf[] leaves, IPhysicsWorld? sourceWorld = null)
+    PhysicsEvidenceSnapshot(long generation, AdmittedColliderLeaf[] leaves, IPhysicsWorld? sourceWorld = null,
+        bool indexAuthoredBounds = false)
     {
         SourceWorld = sourceWorld;
         Generation = generation;
         _leaves = leaves;
         _count = leaves.Length;
-        Index = new(this);
+        Index = new(this, indexAuthoredBounds);
     }
 
     internal IPhysicsWorld? SourceWorld { get; }
@@ -23,7 +24,7 @@ internal sealed class PhysicsEvidenceSnapshot
     internal PhysicsCandidateIndex Index { get; }
     internal ReadOnlySpan<AdmittedColliderLeaf> Leaves => _leaves.AsSpan(0, _count);
 
-    internal static PhysicsEvidenceSnapshot CreateStaging(IPhysicsWorld sourceWorld) => new(0, [], sourceWorld);
+    internal static PhysicsEvidenceSnapshot CreateStaging(IPhysicsWorld sourceWorld) => new(0, [], sourceWorld, indexAuthoredBounds: true);
 
     internal void Reserve(int count)
     {

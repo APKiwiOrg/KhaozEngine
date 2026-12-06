@@ -13,6 +13,7 @@ internal sealed partial class OrdinaryMovementEnvironmentPin : IMovementEnvironm
     readonly IPhysicsQueryLease _physics;
     readonly (long Physics, long Registration, long Water) _tuple;
     bool _disposed;
+    internal OrdinaryMovementRegistration Registration => _owner.Registration;
     public IPhysicsWorldQueryView PhysicsView => _owner.Physics;
     public long GeometryGeneration { get; }
     public long EnvironmentGeneration { get; }

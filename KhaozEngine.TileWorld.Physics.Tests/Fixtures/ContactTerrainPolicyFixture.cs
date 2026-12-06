@@ -1,3 +1,4 @@
+using KhaozEngine.Physics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -6,7 +7,6 @@ using KhaozEngine.Locomotion;
 using KhaozEngine.Locomotion.Contacts;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.TileWorld;
 
 namespace KhaozEngine.Tests.TileWorld.Physics.Fixtures;
@@ -23,7 +23,7 @@ public sealed class ContactTerrainPolicyFixture : IDisposable
     public ContactTerrainPolicyFixture() : this(4) { }
     internal ContactTerrainPolicyFixture(float height, TileWorldDocument? document = null,
         NavAreaClassifier? classify = null, IMovementWaterField? water = null,
-        Action<BepuPhysicsWorld, OrdinaryMovementRegistration.Builder>? extra = null, Vector3? target = null)
+        Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? extra = null, Vector3? target = null)
     {
         Scene = new(height, document: document, water: water, extra: extra);
         var options = new PhysicsNavBakeOptions(0, -3, 5, 0, 0.25f, 10, 14,

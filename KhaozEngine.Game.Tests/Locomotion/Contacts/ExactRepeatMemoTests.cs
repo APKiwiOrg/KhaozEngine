@@ -54,7 +54,7 @@ public sealed class ExactRepeatMemoTests(ITestOutputHelper output)
     {
         SupportCostRow seat = Row("pushed seat");
         using SupportFootprintScene scene = SupportGateCostScenes.Build(seat);
-        using IPhysicsWorldQueryView other = scene.World.CreateQueryViewExcludingStatics([]);
+        using IPhysicsWorldQueryView other = scene.Physics.CreateQueryViewExcludingStatics([]);
         var memo = new SupportRequestMemo();
         var query = new FootSupportQuery(new(0.10000001f, 0), 0, 0.2f, 0.4f, 0.4f, CosMaxSlope);
         // The look-ahead read the guard refuses, so a refusal is held for its interval only.
@@ -65,51 +65,51 @@ public sealed class ExactRepeatMemoTests(ITestOutputHelper output)
         try
         {
             SupportSample first, refusal;
-            using (IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease())
+            using (IPhysicsQueryLease lease = scene.AcquireQueryReadLease())
             {
                 memo.Open(lease);
-                first = Read(analytic, scene.World, lease, query, scope, memo, hit: false);
-                Assert.Equal(first, Read(analytic, scene.World, lease, query, scope, memo, hit: true));
-                refusal = Read(analytic, scene.World, lease, refused, scope, memo, hit: false);
+                first = Read(analytic, scene.Physics, lease, query, scope, memo, hit: false);
+                Assert.Equal(first, Read(analytic, scene.Physics, lease, query, scope, memo, hit: true));
+                refusal = Read(analytic, scene.Physics, lease, refused, scope, memo, hit: false);
                 Assert.Equal(SupportStatus.Refused, refusal.Status);
-                Assert.Equal(refusal, Read(analytic, scene.World, lease, refused, scope, memo, hit: true));
+                Assert.Equal(refusal, Read(analytic, scene.Physics, lease, refused, scope, memo, hit: true));
 
                 // Every request bit is in the key, a signed zero and one ulp included.
                 foreach (FootSupportQuery changed in Changed(query))
-                    Read(analytic, scene.World, lease, changed, scope, memo, hit: false);
-                Read(analytic with { Height = MathF.BitIncrement(-10) }, scene.World, lease, query, scope, memo, hit: false);
-                Read(analytic with { Normal = Vector3.Normalize(new(0.001f, 1, 0)) }, scene.World, lease, query, scope, memo,
+                    Read(analytic, scene.Physics, lease, changed, scope, memo, hit: false);
+                Read(analytic with { Height = MathF.BitIncrement(-10) }, scene.Physics, lease, query, scope, memo, hit: false);
+                Read(analytic with { Normal = Vector3.Normalize(new(0.001f, 1, 0)) }, scene.Physics, lease, query, scope, memo,
                     hit: false);
-                Read(null, scene.World, lease, query, scope, memo, hit: false);
-                Read(analytic, scene.World, lease, query, null, memo, hit: false);
-                Read(analytic, scene.World, lease, query, scope with { Maximum = new(30, 30, MathF.BitIncrement(30)) }, memo,
+                Read(null, scene.Physics, lease, query, scope, memo, hit: false);
+                Read(analytic, scene.Physics, lease, query, null, memo, hit: false);
+                Read(analytic, scene.Physics, lease, query, scope with { Maximum = new(30, 30, MathF.BitIncrement(30)) }, memo,
                     hit: false);
                 // The view is part of the identity, even over the same owner and lease.
                 Read(analytic, other, lease, query, scope, memo, hit: false);
                 Assert.Equal(15, memo.Count);
-                Read(analytic, scene.World, lease, query with { FeetY = 0.05f }, scope, memo, hit: false);
+                Read(analytic, scene.Physics, lease, query with { FeetY = 0.05f }, scope, memo, hit: false);
                 Assert.Equal(SupportRequestMemo.Capacity, memo.Count);
                 // A full memo stops remembering and still answers every read uncached.
-                Read(analytic, scene.World, lease, query with { FeetY = 0.25f }, scope, memo, hit: false);
-                Read(analytic, scene.World, lease, query with { FeetY = 0.25f }, scope, memo, hit: false);
+                Read(analytic, scene.Physics, lease, query with { FeetY = 0.25f }, scope, memo, hit: false);
+                Read(analytic, scene.Physics, lease, query with { FeetY = 0.25f }, scope, memo, hit: false);
 
                 // Closing ends the interval even while the same lease stays live, as a borrowed lease does across
                 // ticks. A memo open for another lease never serves this one.
                 memo.Close();
                 Assert.Equal(0, memo.Count);
-                Read(analytic, scene.World, lease, query, scope, memo, hit: false);
+                Read(analytic, scene.Physics, lease, query, scope, memo, hit: false);
                 Assert.Equal(0, memo.Count);
             }
 
-            using (IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease())
+            using (IPhysicsQueryLease lease = scene.AcquireQueryReadLease())
             {
                 memo.Open(lease);
-                Assert.Equal(first, Read(analytic, scene.World, lease, query, scope, memo, hit: false));
-                Assert.Equal(refusal, Read(analytic, scene.World, lease, refused, scope, memo, hit: false));
-                Assert.Equal(first, Read(analytic, scene.World, lease, query, scope, memo, hit: true));
+                Assert.Equal(first, Read(analytic, scene.Physics, lease, query, scope, memo, hit: false));
+                Assert.Equal(refusal, Read(analytic, scene.Physics, lease, refused, scope, memo, hit: false));
+                Assert.Equal(first, Read(analytic, scene.Physics, lease, query, scope, memo, hit: true));
                 memo.Close();
             }
-            using (IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease())
+            using (IPhysicsQueryLease lease = scene.AcquireQueryReadLease())
             {
                 memo.Open(lease);
                 Assert.Throws<InvalidOperationException>(() => memo.Open(lease));
@@ -144,17 +144,17 @@ public sealed class ExactRepeatMemoTests(ITestOutputHelper output)
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(true));
         try
         {
-            using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+            using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
             memo.Open(lease);
             SupportSample first;
             using (SupportReferenceEvaluation.Begin())
             {
-                first = Read(analytic, scene.World, lease, query, scope, memo, hit: false);
-                Assert.Equal(first, Read(analytic, scene.World, lease, query, scope, memo, hit: false));
+                first = Read(analytic, scene.Physics, lease, query, scope, memo, hit: false);
+                Assert.Equal(first, Read(analytic, scene.Physics, lease, query, scope, memo, hit: false));
                 Assert.Equal(0, memo.Count);
             }
-            Assert.Equal(first, Read(analytic, scene.World, lease, query, scope, memo, hit: false));
-            Assert.Equal(first, Read(analytic, scene.World, lease, query, scope, memo, hit: true));
+            Assert.Equal(first, Read(analytic, scene.Physics, lease, query, scope, memo, hit: false));
+            Assert.Equal(first, Read(analytic, scene.Physics, lease, query, scope, memo, hit: true));
             memo.Close();
         }
         finally { SupportQueryDiagnostics.Exchange(prior); }
@@ -217,7 +217,7 @@ public sealed class ExactRepeatMemoTests(ITestOutputHelper output)
         SupportRequestMemo? mine = null, theirs = null;
         var worker = BoundedThread.Start(() =>
         {
-            using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+            using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
             theirs = SupportRequestMemo.OpenDry(lease);
             opened.Set();
             BoundedThread.Await(release);
@@ -226,7 +226,7 @@ public sealed class ExactRepeatMemoTests(ITestOutputHelper output)
         try
         {
             BoundedThread.Await(opened);
-            using IPhysicsQueryLease lease = scene.World.AcquireQueryReadLease();
+            using IPhysicsQueryLease lease = scene.AcquireQueryReadLease();
             mine = SupportRequestMemo.OpenDry(lease);
             Assert.NotNull(mine);
             Assert.NotNull(theirs);

@@ -185,7 +185,7 @@ public class SupportQueryWorkerRestorationTests
     [InlineData(true)]
     public void WorkerScopesPreservePhysicalRetentionAndRestoreCallbacks(bool enabled)
     {
-        using var fixture = new ContactNavigationReuseFixture();
+        using var fixture = new ContactNavigationReuseFixture(candidate: false);
         using var proof = fixture.Proof();
         var prior = SupportQueryDiagnostics.Exchange(SupportQueryDiagnostics.ThreadState.Fresh(false));
         Action<ContactAllocationPhase, bool> observer = (_, _) => { };

@@ -131,17 +131,27 @@ public sealed partial class JoltPhysicsWorld
         }
     }
 
-    private void RestoreCheckpointMetadata(BinaryReader reader)
+    private unsafe void RestoreCheckpointMetadata(BinaryReader reader)
     {
         ulong tick = reader.ReadUInt64();
         _geometryGeneration = reader.ReadInt64();
         _staticGeneration = reader.ReadInt64();
-        _origin = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+        var savedOrigin = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
         _nextBodyId = reader.ReadInt32();
         _nextConstraintId = reader.ReadInt32();
         if (_geometryGeneration < 0 || _staticGeneration < 0 || _staticGeneration > _geometryGeneration ||
-            tick > (ulong)_geometryGeneration || _nextBodyId <= 0 || _nextConstraintId <= 0 || !PhysicsAabb.Finite(_origin))
+            tick > (ulong)_geometryGeneration || _nextBodyId <= 0 || _nextConstraintId <= 0 || !PhysicsAabb.Finite(savedOrigin))
             throw Corrupt();
+
+        khaoz_vec3 nativeOrigin = default;
+        khaoz_counts counts = default;
+        int originStatus = _native.Read((ulong)_geometryGeneration, khaoz_record_kind.KHAOZ_RECORD_LIVE_ORIGIN,
+            &nativeOrigin, 1, &counts);
+        if (originStatus == (int)khaoz_status_code.KHAOZ_ERROR_STALE_HANDLE) throw Corrupt();
+        PhysicsBatch.Check(originStatus);
+        if (counts.written != 1 || counts.required != 1 || Vector(nativeOrigin) != savedOrigin)
+            throw Corrupt();
+        _origin = Vector(nativeOrigin);
 
         int statics = ReadCount(28);
         for (int row = 0; row < statics; row++)
@@ -181,7 +191,7 @@ public sealed partial class JoltPhysicsWorld
         if (reader.BaseStream.Position != reader.BaseStream.Length)
             throw Corrupt();
         RestoreAuthoredSources();
-        if (!_proofEvidence.TryStageRows(CopyLiveLeafBounds(), _geometryGeneration, out var staged))
+        if (!_proofEvidence.TryStageRows(CopyLiveLeafEvidence(), _geometryGeneration, out var staged))
             throw new PhysicsEvidencePublicationException(tick, _geometryGeneration);
         var bodies = CopyTick(tick, khaoz_record_kind.KHAOZ_RECORD_BODY, ref _completedReadback.Bodies);
         var contacts = CopyTick(tick, khaoz_record_kind.KHAOZ_RECORD_CONTACT, ref _completedReadback.Contacts);

@@ -112,13 +112,6 @@ public sealed partial class JoltPhysicsWorld
         return records;
     }
 
-    internal ReadOnlySpan<khaoz_leaf_bounds> CopyLiveLeafBounds(ref khaoz_leaf_bounds[] records)
-    {
-        using var read = EnterQuery();
-        return CopyTick((ulong)_geometryGeneration,
-            (khaoz_record_kind)khaoz_leaf_record_kind.KHAOZ_RECORD_LIVE_LEAF_BOUNDS, ref records).Span;
-    }
-
     private khaoz_operation_result Apply<T>(khaoz_operation_tag tag, T payload) where T : unmanaged
     {
         try

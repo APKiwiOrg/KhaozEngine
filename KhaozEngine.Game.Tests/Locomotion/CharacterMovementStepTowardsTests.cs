@@ -4,7 +4,6 @@ using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.NetWorld;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using KhaozEngine.Tests.Physics;
 using Xunit;
 
@@ -55,7 +54,7 @@ public class CharacterMovementStepTowardsTests
     [Fact]
     public void SteeredStraightAtAStaticCollider_StopsInsteadOfPenetrating()
     {
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(BlacksmithProxy(), Pose.At(Vector3.Zero));
         world.Step(Dt);
         CapsuleShape cap = CharacterMovement.CapsuleFor(Tuning);
@@ -74,11 +73,11 @@ public class CharacterMovementStepTowardsTests
     }
 
     [Theory, Trait("Category", "PhysicsParity")]
-    [MemberData(nameof(BepuCertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(BepuCertifiedCapsuleSweepTests))]
+    [MemberData(nameof(CertifiedCapsuleSweepTests.SweepBackends), MemberType = typeof(CertifiedCapsuleSweepTests))]
     public void RestingAgentSettlesPositiveOverlapWithPartitionedHull(bool jolt)
     {
-        using var world = BepuCertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
-        BepuCertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
+        using var world = CertifiedCapsuleSweepTests.CreateSweepWorld(jolt);
+        CertifiedCapsuleSweepTests.InstallOverFaceCapHull(world, Pose.Identity);
         var tuning = Tuning with { CapsuleRadius = 0.25f, CapsuleHalfHeight = 0.5f };
         var embedded = new MoveState { Position = new(1.125f, 0, 0), Grounded = true };
 
@@ -94,7 +93,7 @@ public class CharacterMovementStepTowardsTests
         // Parity by construction: an axis-aligned world direction (-1,0) resolves to the SAME unit direction and
         // full speed fraction as a pure-strafe command at yaw 0, so player Step and AI StepTowards must produce
         // byte-identical state every tick, INCLUDING through the collider - proving one shared collision core.
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(BlacksmithProxy(), Pose.At(Vector3.Zero));
         world.Step(Dt);
 

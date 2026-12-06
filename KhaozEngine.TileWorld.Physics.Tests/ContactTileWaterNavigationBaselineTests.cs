@@ -1,13 +1,14 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
-using KhaozEngine.Physics.Bepu;
+using KhaozEngine.Navigation;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Physics;
 using Xunit;
@@ -15,9 +16,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.TileWorld.Physics;
 
-/// <summary>Full-file goldens of serial Contact navigation bakes over the tile medium sampler, the producer that
-/// implements the water boundary reach certificate. A bake always takes the full water solve, so these files must not
-/// change when runtime movement answers a proof from the certificate.</summary>
+/// <summary>Checks full-file Bepu goldens and Jolt bake determinism over the tile medium sampler.</summary>
 public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
 {
     const string World = "probe-world";
@@ -27,8 +26,8 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
     // version and a terrain Drop payload binds a digest of that block, so the test rebinds both to 24.2.0 before
     // hashing and the pins stay the base commit's raw file hashes across version bumps. A failing row means the bake
     // or one of these fixtures changed. Do not re-pin it to the new output. Restore the fixture, or treat the row as a
-    // bake change. The 30 rows without terrain Drops are one file on Arm64 and x64. A terrain Drop row holds its Arm64
-    // file here and its x64 file in X64TerrainDrops.
+    // bake change. The 30 rows without terrain Drops are one file on every platform. A terrain Drop row holds its macOS
+    // file here and its Linux file in LinuxTerrainDrops.
     const string BaseEngineVersion = "24.2.0";
     public static TheoryData<string, WaterTraversalMode, string, string> Baselines => new()
     {
@@ -80,9 +79,9 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
     };
 
     // A bake payload carries the baking machine's float decisions, and a terrain Drop payload adds canonical physical
-    // evidence, so the 15 terrain Drop files differ between Arm64 and x64 while the other 30 do not. These are the x64
-    // files, baked at the same commit e937df491 as the Arm64 rows above.
-    static readonly Dictionary<(string World, WaterTraversalMode Mode), string> X64TerrainDrops = new()
+    // evidence, so the 15 terrain Drop files differ between macOS and Linux while the other 30 do not. Linux bakes the
+    // same files on Arm64 and x64. These are the Linux files, baked at the same commit e937df491 as the macOS rows above.
+    static readonly Dictionary<(string World, WaterTraversalMode Mode), string> LinuxTerrainDrops = new()
     {
         [("census-bank", WaterTraversalMode.SurfaceSwimmer)] = "d8eb923011e42b58bdb2a9ef48a947147a968cc3a308e448808b943137fda2fb",
         [("census-bank", WaterTraversalMode.WadeOnly)] = "d3c98c1c9dcff17fbeb457e2e44f545a53d08a7c279af2a83270e4df9b1bb485",
@@ -101,17 +100,24 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
         [("terrain-pool", WaterTraversalMode.DryOnly)] = "df4e84735bd3d01ee94146f605bb7752c1214f163c68e59a30f6259ceb9f512e",
     };
 
-    static string TerrainDropPin(string world, WaterTraversalMode mode, string arm64) =>
-        RuntimeInformation.ProcessArchitecture switch
+    static string TerrainDropPin(string world, WaterTraversalMode mode, string macOS) =>
+        OperatingSystem.IsMacOS() ? macOS : LinuxTerrainDrops[(world, mode)];
+
+    public static IEnumerable<object[]> BakeCases()
+    {
+        foreach (object[] baseline in Baselines)
         {
-            Architecture.Arm64 => arm64,
-            Architecture.X64 => X64TerrainDrops[(world, mode)],
-            var other => throw new InvalidOperationException($"No terrain Drop bake is pinned for {other}."),
-        };
+            yield return [.. baseline, false];
+            if (PhysicsBackendWorlds.CandidateEnabled &&
+                ((string)baseline[2] != "terrain-drop" || PhysicsBackendWorlds.DefaultIsCandidate))
+                yield return [.. baseline, true];
+        }
+    }
 
     [Theory]
-    [MemberData(nameof(Baselines))]
-    public void SerialBakeMatchesTheBaseCommitFullFile(string world, WaterTraversalMode mode, string drops, string sha256)
+    [Trait("Category", "PhysicsParity")]
+    [MemberData(nameof(BakeCases))]
+    public void BakePreservesTheBackendBaseline(string world, WaterTraversalMode mode, string drops, string sha256, bool candidate)
     {
         (TileWorldDocument document, PhysicsNavBakeOptions options, MovementBoundary boundary) = Create(world);
         float maxDrop = drops == "no-drop" ? 0 : 6;
@@ -120,19 +126,67 @@ public class ContactTileWaterNavigationBaselineTests(ITestOutputHelper output)
         var profiles = new[] { new NavBakeProfile("probe", Tuning(mode), default)
             { MaxDropMetres = maxDrop, AllowTerrainDescents = terrain } };
 
-        using var physics = new BepuPhysicsWorld(Vector3.Zero);
+        using var physics = PhysicsBackendWorlds.Create(candidate, Vector3.Zero);
         var colliders = TileWorldColliders.Build(document, TileWorldPhysicsTestData.Catalogs(), World);
         using var installed = colliders.AddTo(physics);
         using var context = new GroundMoveContext(colliders.MovementGroundHeight, colliders.MovementGroundNormal, physics,
             null, colliders.Medium.MediumDelegate, null, colliders.Medium, installed.CreateMovementRegistration(World), boundary);
         var expectation = new NavBakeExpectation(options, new NavBakeSources().Add("colliders", colliders.Hash), profiles);
-        GroundNavigationBake bake;
-        using (var capture = PhysicsNavBake.Capture(context, options, _ => 0))
-            bake = GroundNavigationBake.Create(capture, expectation.Sources, profiles, null);
+        using var capture = PhysicsNavBake.Capture(context, options, _ => 0);
+        var bake = GroundNavigationBake.Create(capture, expectation.Sources, profiles, null);
+        if (candidate)
+        {
+            var parallel = GroundNavigationBake.Create(capture, expectation.Sources, profiles, new(2));
+            byte[] serialBytes = Bytes(bake);
+            output.WriteLine($"Jolt {world} {mode} {drops}: {Convert.ToHexStringLower(SHA256.HashData(serialBytes))}");
+            Assert.Equal(serialBytes, Bytes(parallel));
+            using var stream = new MemoryStream(serialBytes);
+            var loaded = GroundNavigationBake.Load(stream, expectation);
+            Assert.Equal(NavBakeLoadStatus.Loaded, loaded.Status);
+            Assert.Equal(serialBytes, Bytes(loaded.Bake!));
+            AssertAdmissions(loaded.Bake!, world, mode, profiles[0]);
+            return;
+        }
 
         string actualHash = Convert.ToHexStringLower(SHA256.HashData(AtBaseVersion(bake, expectation, "probe")));
         output.WriteLine($"{world} {mode} {drops}: {actualHash}");
         Assert.Equal(terrain ? TerrainDropPin(world, mode, sha256) : sha256, actualHash);
+    }
+
+    static void AssertAdmissions(GroundNavigationBake bake, string world, WaterTraversalMode mode, NavBakeProfile profile)
+    {
+        var name = Assert.Single(bake.ProfileNames);
+        Assert.Equal(profile.Name, name);
+        var navigation = bake.GetProfile(name);
+        Assert.Equal(profile.MaxDropMetres, navigation.MaxDropMetres);
+        Assert.Equal(profile.AllowTerrainDescents, navigation.AllowTerrainDescents);
+        if (profile.MaxDropMetres == 0)
+            Assert.DoesNotContain(navigation.Space.Links, link => link.Kind == NavLinkKind.Drop);
+
+        (Vector2 dry, Vector2 wet, bool isShallow) = world switch
+        {
+            "census-bank" => (new Vector2(110.25f, -234.25f), new Vector2(110.25f, -239.25f), true),
+            // The shore rim reaches 0 m at x=102, which makes the -1.30 m shelf swim-deep.
+            "shore-1697" => (new Vector2(97.75f, -299.25f), new Vector2(98.75f, -295.75f), false),
+            "drawn-bed-sloped" or "drawn-bed-level" => (new Vector2(6.75f, -7.75f), new Vector2(8.75f, -8.75f), true),
+            "terrain-pool" => (new Vector2(0.625f, -1.375f), new Vector2(3.625f, -1.375f), true),
+            _ => throw new ArgumentOutOfRangeException(nameof(world)),
+        };
+        Assert.True(Admits(dry), $"The dry anchor {dry} must admit the ground profile.");
+        Assert.Equal(isShallow && mode != WaterTraversalMode.DryOnly, Admits(wet));
+
+        bool Admits(Vector2 anchor) => navigation.Space.Layers.Any(grid =>
+        {
+            var (x, z) = grid.CellOf(anchor.X, anchor.Y);
+            return grid.RestingHeightAt(x, z).HasValue;
+        });
+    }
+
+    static byte[] Bytes(GroundNavigationBake bake)
+    {
+        using var stream = new MemoryStream();
+        bake.WriteTo(stream);
+        return stream.ToArray();
     }
 
     static byte[] AtBaseVersion(GroundNavigationBake bake, NavBakeExpectation expectation, string profile)

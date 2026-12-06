@@ -17,22 +17,28 @@ internal static class SupportPolygons
     {
         for (int face = 0; face < leaf.Faces.Length; face++)
         {
-            int[] indices = leaf.Faces[face];
             SupportPolygon polygon = pool.Rent();
-            polygon.Begin(owner, ElementId(leaf.LeafId, leaf.FaceId(face)), indices.Length);
-            int authoredFace = leaf.AuthoredId(face);
-            polygon.AuthoredElementId = ElementId(leaf.LeafId, authoredFace);
-            polygon.BeginSource(leaf.SourceMap);
-            for (int i = 0; i < indices.Length; i++)
-            {
-                polygon.SetSource(i, leaf.LocalVertices[indices[i]]);
-                polygon.Set(i, footprint ? leaf.FootprintVertex(indices[i]) : leaf.Vertices[indices[i]],
-                    leaf.EdgeDirection(indices[i], indices[(i + 1) % indices.Length], footprint));
-            }
-            polygon.Finish(footprint ? FeaturePoint.Cross(leaf.EdgeDirection(indices[0], indices[1], true),
-                leaf.EdgeDirection(indices[0], indices[2], true), exactZeroProducts: true) : leaf.Normals[face]);
+            WritePolygon(owner, leaf, face, polygon, footprint);
             output.Add(polygon);
         }
+    }
+
+    internal static void WritePolygon(StaticHandle owner, CapsuleFeaturePolyhedron leaf, int face,
+        SupportPolygon polygon, bool footprint)
+    {
+        int[] indices = leaf.Faces[face];
+        polygon.Begin(owner, ElementId(leaf.LeafId, leaf.FaceId(face)), indices.Length);
+        int authoredFace = leaf.AuthoredId(face);
+        polygon.AuthoredElementId = ElementId(leaf.LeafId, authoredFace);
+        polygon.BeginSource(leaf.SourceMap);
+        for (int i = 0; i < indices.Length; i++)
+        {
+            polygon.SetSource(i, leaf.LocalVertices[indices[i]]);
+            polygon.Set(i, footprint ? leaf.FootprintVertex(indices[i]) : leaf.Vertices[indices[i]],
+                leaf.EdgeDirection(indices[i], indices[(i + 1) % indices.Length], footprint));
+        }
+        polygon.Finish(footprint ? FeaturePoint.Cross(leaf.EdgeDirection(indices[0], indices[1], true),
+            leaf.EdgeDirection(indices[0], indices[2], true), exactZeroProducts: true) : leaf.Normals[face]);
     }
 
 }

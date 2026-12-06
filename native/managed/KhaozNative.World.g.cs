@@ -18,6 +18,7 @@ internal enum khaoz_record_kind
 {
     KHAOZ_RECORD_BODY = 1,
     KHAOZ_RECORD_CONTACT = 2,
+    KHAOZ_RECORD_LIVE_ORIGIN = 8,
 }
 
 internal partial struct khaoz_vec3

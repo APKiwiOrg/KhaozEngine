@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Movement;
 using KhaozEngine.Navigation;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Movement;
@@ -34,7 +34,7 @@ public class SlopeArrivalTests
     [InlineData(0.25f, 0.3f, Heading.Sideways)]
     public void Issue1265_LegacyBakeAcceptsEdgesOnASmoothSlope(float grade, float radius, Heading heading)
     {
-        using BepuPhysicsWorld world = SlopeWorld(grade);
+        using IPhysicsWorld world = SlopeWorld(grade);
         MoveTuning tuning = GroundTraversalProbeTests.Tuning with { CapsuleRadius = radius };
         using GroundMoveContext context = Context(world);
         using PhysicsNavBake bake = PhysicsNavBake.Capture(context, Options, _ => 0u);
@@ -57,7 +57,7 @@ public class SlopeArrivalTests
     public void Issue1265_LegacyRouteFollowerClimbsAndCrossesTheSlopeToItsGoal(float grade)
     {
         const float dt = 1f / 30f, range = 0.25f;
-        using BepuPhysicsWorld world = SlopeWorld(grade);
+        using IPhysicsWorld world = SlopeWorld(grade);
         MoveTuning tuning = GroundTraversalProbeTests.Tuning with { WalkSpeed = 2f, RunSpeed = 5f };
         using GroundMoveContext context = Context(world);
         using PhysicsNavBake bake = PhysicsNavBake.Capture(context, Options, _ => 0u);
@@ -97,7 +97,7 @@ public class SlopeArrivalTests
         float entryDepth = 2f * tuning.CapsuleHalfHeight * tuning.SwimEnterDepthFraction;
         // The deep shore crosses swim entry between the start and the first point in reach of the target.
         float waterY = deep ? entryDepth - grade * 0.20f : 0f;
-        using BepuPhysicsWorld world = SlopeWorld(grade);
+        using IPhysicsWorld world = SlopeWorld(grade);
         using var context = new GroundMoveContext((_, _) => -10f, physics: world,
             medium: (_, _, feetY) => new MovementMedium(waterY, feetY < waterY));
         using PhysicsNavBake bake = PhysicsNavBake.Capture(context, Options, _ => 0u);
@@ -121,7 +121,7 @@ public class SlopeArrivalTests
     public void Issue1265_LegacyProbeRefusesAParallelFloorWithinTheSameMesh()
     {
         const float grade = 0.25f, separation = 0.0125f;
-        using BepuPhysicsWorld world = SlopeWorld(grade, separation);
+        using IPhysicsWorld world = SlopeWorld(grade, separation);
         using GroundMoveContext context = Context(world);
         MoveTuning tuning = GroundTraversalProbeTests.Tuning with { CapsuleRadius = 0.3f };
         Vector3 upper = Surface(grade, Row, -Row);
@@ -135,7 +135,7 @@ public class SlopeArrivalTests
     public void Issue1265_LegacyProbeRefusesAClampedHorizontalMissOnASlope()
     {
         const float grade = 0.25f;
-        using BepuPhysicsWorld world = SlopeWorld(grade);
+        using IPhysicsWorld world = SlopeWorld(grade);
         Vector3 from = Surface(grade, Row, Row), to = Surface(grade, Row + 0.25f, Row);
         Vector3 limit = to - new Vector3(0.002f, 0f, 0f);
         using var context = new GroundMoveContext((_, _) => -10f, physics: world,
@@ -147,7 +147,7 @@ public class SlopeArrivalTests
 
     // A slope rising toward -Z, y = -grade z, as one two-triangle mesh. The analytic ground lies far below, so the mesh
     // is the only support, as for a physics-only slope.
-    private static BepuPhysicsWorld SlopeWorld(float grade, float separation = 0)
+    private static IPhysicsWorld SlopeWorld(float grade, float separation = 0)
     {
         const float half = 4f;
         Vector3[] vertices =
@@ -163,12 +163,12 @@ public class SlopeArrivalTests
             vertices = [.. vertices, vertices[0] - lower, vertices[1] - lower, vertices[2] - lower, vertices[3] - lower];
             indices = [.. indices, 4, 6, 5, 4, 7, 6];
         }
-        var world = new BepuPhysicsWorld();
+        var world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(new TriangleMeshShape(vertices, indices), Pose.At(Vector3.Zero));
         return world;
     }
 
-    private static GroundMoveContext Context(BepuPhysicsWorld world) => new((_, _) => -10f, physics: world);
+    private static GroundMoveContext Context(IPhysicsWorld world) => new((_, _) => -10f, physics: world);
 
     private static Vector3 Surface(float grade, float x, float z) => new(x, -grade * z, z);
 }

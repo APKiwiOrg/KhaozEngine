@@ -1,10 +1,10 @@
+using KhaozEngine.Tests.Physics;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Physics;
 using KhaozEngine.MapDoc.Water;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc.Physics;
@@ -15,7 +15,7 @@ public class MapWaterMovementInputsTests
     public void LegacyContext_WadesBelowTheGlobalLevelOnlyWhenAsked()
     {
         MapBuiltWorld world = NativeWorldFixtures.BuildLegacyStripWithWaterLevel(0.5f);
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var registration = MapPhysicsRegistration.Register(world, physics);
         Assert.Null(registration.CreateLegacyMoveContext().Medium);
         Assert.Null(registration.CreateLegacyMoveContext(legacyGlobalWater: false).Medium);
@@ -36,7 +36,7 @@ public class MapWaterMovementInputsTests
     [Fact]
     public void NativeWorld_RefusesTheLegacyMedium()
     {
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var registration = MapPhysicsRegistration.Register(NativeWorldFixtures.BuildBridgeOverRiver(), physics);
         Assert.Null(registration.World.LegacyWaterLevel);
         Assert.Throws<MapDocumentException>(() => registration.CreateLegacyMoveContext(legacyGlobalWater: true));
@@ -47,7 +47,7 @@ public class MapWaterMovementInputsTests
     {
         WaterWorldFixture fixture = NativeWorldFixtures.BridgeOverRiver();
         MapBuiltWorld world = NativeWorldFixtures.Build(fixture);
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         using var registration = MapPhysicsRegistration.Register(world, physics);
         using var lease = ((IPhysicsQueryLeaseSource)physics).AcquireQueryReadLease();
         var water = new MapWaterQuery(world.Surfaces, fixture.Document.Water!);

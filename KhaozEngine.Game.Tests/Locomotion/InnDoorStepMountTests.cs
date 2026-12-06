@@ -1,9 +1,9 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.IO;
 using System.Numerics;
 using KhaozEngine.Locomotion;
 using KhaozEngine.Physics;
-using KhaozEngine.Physics.Bepu;
 using Xunit;
 
 namespace KhaozEngine.Tests.Locomotion;
@@ -35,7 +35,7 @@ public class InnDoorStepMountTests
     static float[] DriveY(int ticks)
     {
         var t = Tuning;
-        using IPhysicsWorld world = new BepuPhysicsWorld();
+        using IPhysicsWorld world = PhysicsBackendWorlds.CreateDefault();
         world.AddStatic(InnProxy(), Pose.At(Vector3.Zero));
         world.Step(Dt);
         float Ground(float x, float z) => 0f;

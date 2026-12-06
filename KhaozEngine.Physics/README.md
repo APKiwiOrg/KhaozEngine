@@ -34,6 +34,8 @@ and tilted cylinders use circumscribed 32-sided caps. These helpers have no worl
 `Begin(string label)` enables fresh counters on the calling managed thread and suspends prior recorder
 callbacks. Closing restores its exact prior enablement, counters, routes, observations and callbacks, while
 preserving physical live retention balance across the scope boundary. Other threads are not enabled by this scope.
+Successful world and selected-view read leases count toward `PhysicsLeases` in the active capture.
+The counter includes transient leases used by the direct controller.
 
 These consumer-supplied functions run synchronously and close each complete source/reuse lifetime:
 
@@ -131,6 +133,18 @@ Hosted timing, allocation and world-bake acceptance gates still require their se
 lease. The caller supplies an aperture, a feature cap and a callback. `Complete` certifies the whole aperture,
 not a callback prefix. `Unavailable`, `Unsupported`, `Unresolved` and `CapacityExceeded` refuse it explicitly.
 The callback receives exact represented polygon coordinates or the installed curved primitive definition.
+`PhysicsEvidenceFace.AuthoredDriftMetres` gives the audited distance from authored to represented geometry,
+with zero for exact installations. The aperture uses authored bounds. Jolt's possible-touch set compares
+the combined gap between represented triangle bounds and the aperture with the audited drift. Float expansion is
+confined to the broad search.
+`MayDriftFromAuthored` tells a consumer whether evidence captured as exact can go stale without an authored
+change. A provider that can report a non-zero `AuthoredDriftMetres`, or that can repack installed geometry so
+represented coordinates move, must return true. The default is false, which is correct only for a provider that
+installs authored coordinates exactly, as Bepu does. Jolt worlds and their query views return true. A consumer
+holding exact evidence may skip a live representation read only when the member is false.
+Jolt selects from its installed static bounds tree and represented mesh bounds indexes. Its capture budget bounds
+index construction, visited nodes and geometry work independently of the capsule sweep budget. The caller's
+feature cap applies to selected geometry. Exceeding it returns `CapacityExceeded` before publishing any faces.
 Local static addresses and callback spans stay inside the interval and never become portable source identity.
 Navigation binds them to its installer's canonical provenance before retaining data.
 
@@ -139,9 +153,11 @@ including borrowed views whose selection differs from registration metadata. A s
 capture are different proofs. Foreign or disposed intervals and disposed views retain their normal refusals.
 
 `IPhysicsStaticEvidenceRaycast` optionally preserves the installed leaf selected by a static column ray in the
-same authenticated lease. A complete miss returns a null hit and leaf -1. Bepu uses its ordinary nearest-hit
-rule, including compound child selection. The leaf resolves curved raw support to the captured primitive without
-inventing a plane. It does not identify a convex polygon face and is not portable outside its source interval.
+same authenticated lease. The feature overload also returns the selected mesh triangle's feature within its leaf
+when the provider supplies it. Jolt supplies this feature. Leaf-only providers return feature -1, and a complete
+miss returns a null hit, leaf -1 and feature -1. Bepu uses its ordinary nearest-hit rule, including compound child
+selection. The leaf resolves curved raw support to the captured primitive without inventing a plane. Ray evidence
+addresses are local to the source interval.
 
 The Bepu implementation validates the installed registry and broad-phase coverage. It retains all faces of an
 intersecting solid, including faces outside the vertical aperture, and every relevant mesh triangle independent
@@ -182,9 +198,10 @@ Ordinary column probes, support admission and movement do not request this capab
 - **`IPhysicsStaticGeometrySource.StaticGeometryGeneration`** - optional installer provenance marker.
   Bepu and its restricted views expose the existing static-support version. Static installation and
   live removal each advance it exactly once, before mutation. Removing a missing static preserves it.
-  Failed installation may conservatively advance it. Steps, dynamics, constraints and pure rebases preserve
-  the Bepu marker. Jolt advances its marker on static installation, live removal and rebases. This marker
-  does not replace the read lease's current `GeometryGeneration`.
+  Failed Bepu installation may conservatively advance it. Jolt advances its marker on successful
+  installation and live removal. Steps, dynamics, constraints and pure rebases
+  preserve the marker on both backends. A rebase advances the read lease's current
+  `GeometryGeneration` and publishes evidence in the new local frame.
 - **`IPhysicsStaticMutationSource` / `IPhysicsStaticMutationLease`** - optional exclusive writer intervals
   over a complete physics owner. `AcquireStaticMutationLease()` captures the exact owner and origin without
   advancing either geometry generation. Other readers and writers wait until disposal. The acquiring thread
@@ -205,6 +222,11 @@ Ordinary column probes, support admission and movement do not request this capab
   returned `CertifiedErrorMetres` against the caller's tolerance before using a complete result. Uncertain
   boundary contacts may appear within that error beyond the requested margin. Unsupported filters must
   be refused, never silently ignored. Use a query lease when composing several queries into one result.
+  Jolt discards lateral witnesses on proved coplanar interior seams and can publish lateral constraints
+  at exposed boundaries. For a closest pair strictly inside both segments, the seam edge lies in the
+  face by construction. Jolt tests the capsule axis against the face normal and resolves uncertain
+  signs from the represented axis, mesh vertices and placement. Endpoint witnesses use the undivided
+  edge projection when the divided witness leaves perpendicularity uncertain.
 - **`IPhysicsCapsuleSweep` / `SweepCapsuleCertified`** - optional closed-path sweep contract. Bepu has a
   [certified installed-family implementation](../KhaozEngine.Physics.Bepu/README.md), with bounded
   numerical/work domains and atomic refusal outside its proved cases. `CapsuleSweepResult` defaults to `Unresolved`
@@ -231,7 +253,8 @@ Ordinary column probes, support admission and movement do not request this capab
   names the need when known). A result is bound to its receiver and its original lease. Call
   `AssertFeatureCurrent(result, lease)` before publishing from it, and never consume it after the lease is
   disposed. A later lease of the same generation cannot revive it. Structural fields alone do not permit
-  movement. Support eligibility is the caller's decision.
+  movement. Support eligibility is the caller's decision. The
+  [mesh proof](../docs/design/CAPSULE-FEATURE-MESH-PROOF-2026-10-07.md) describes each backend's candidate ordering.
 - **`IPhysicsSupportNeighborhood`** - optional support neighborhood capability, separate from
   `IPhysicsCapsuleFeatures` and bound to leases and receivers the same way.
   `QuerySupportNeighborhood(lease, probe, pose, bandMetres, elements, joins, filter)` publishes every front-facing element of every selected static whose separation from an upright probe may be

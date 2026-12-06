@@ -1,3 +1,4 @@
+using KhaozEngine.Tests.Physics;
 using System;
 using System.Linq;
 using System.Numerics;
@@ -169,7 +170,7 @@ public class MapPrefabResidencyTests
         var world = MapWorldBuilder.Build(f.Document, f.Assets, NativeWorldFixtures.Options());
         var box = world.Placements.Single().ColliderBounds!.Value;
         var origin = new Vector3(x, y, z);
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         physics.Rebase(origin);
         using var registration = MapPhysicsRegistration.Register(world, physics);
         // Independent calculation of the API's documented frame-local origin, followed by a real backend ray.
@@ -219,7 +220,7 @@ public class MapPrefabResidencyTests
     {
         var world = NativeWorldFixtures.BuildNestedCompound(levels);
         var bounds = world.Placements.Single().ColliderBounds!.Value;
-        using var physics = new BepuPhysicsWorld();
+        using var physics = PhysicsBackendWorlds.CreateDefault();
         physics.Rebase(new(originX, 0, 0));
         using var registration = MapPhysicsRegistration.Register(world, physics);
         Assert.True(physics.Raycast(new(65 - originX, 0, 0), -Vector3.UnitX, 2, out var hit));

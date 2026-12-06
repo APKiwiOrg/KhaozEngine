@@ -241,18 +241,18 @@ concurrency:
   group: >-
     ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
         format('cross-platform-gpu-{0}-{1}', github.event_name, github.ref) ||
-        (github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1 &&
-        format('cross-platform-gpu-pr-{0}', github.event.pull_request.number) ||
-        format('cross-platform-gpu-{0}-{1}', github.event_name, github.run_id)) }}
+        format('cross-platform-gpu-{0}-{1}-{2}', github.event_name, github.run_id, github.run_attempt) }}
   cancel-in-progress: >-
-    ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-        (github.event_name == 'pull_request' && github.event.action != 'unlabeled' && github.run_attempt == 1) }}
+    ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 
 on:
   push:
     branches: [main]
-  pull_request:
-    types: [opened, synchronize, reopened, unlabeled]
+  workflow_call:
+    inputs:
+      pr-stage-source:
+        type: string
+        required: true
   # Weekly full suite on all backends, including both Vulkan validation tiers.
   schedule:
     - cron: '0 18 * * 0'
@@ -376,12 +376,6 @@ jobs:
   # The leg table supplies the backend and shard combinations. The Scope step on push and pull_request
   # publishes whether the matrix should run. GitHub evaluates the job condition before expanding the matrix.
   legs:
-    if: >-
-      github.event_name != 'pull_request' ||
-      (!contains(github.event.pull_request.labels.*.name, 'ci/product-only') &&
-       !contains(github.event.pull_request.labels.*.name, 'ci/gpu-by-dispatch') &&
-       (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' ||
-        github.event.label.name == 'ci/gpu-by-dispatch'))
     name: select legs
     runs-on: ubuntu-26.04
     # Takes seconds. Five minutes is the floor for a job this short.
@@ -393,6 +387,7 @@ jobs:
       selected: ${{ steps.scope.outputs.selected || 'true' }}
       matrix: ${{ steps.pick.outputs.matrix }}
       vulkan_sync: ${{ steps.pick.outputs.sync }}
+      gpu_disk_cache: ${{ env.GPU_DISK_CACHE }}
       vulkan_candidate: ${{ steps.pick.outputs.candidate }}
       physics_rids: ${{ steps.pick.outputs.physics-rids }}
       metal_candidate: ${{ steps.pick.outputs.metal_candidate }}
@@ -412,7 +407,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Scope
         id: scope
-        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        if: github.event_name == 'push'
         uses: ./.github/actions/native-ci-scope
         with:
           segments: '["map-editor", "render", "tile-edit", "world-map-gui"]'
@@ -666,12 +661,15 @@ jobs:
 
   gpu-golden:
     needs: [legs, vulkan-stage, metal-stage, macos-physics-stage, windows-physics-stage]
-    if: always() && needs.legs.result == 'success' && needs.legs.outputs.selected == 'true'
+    if: ${{ !cancelled() && needs.legs.result == 'success' && needs.legs.outputs.selected == 'true' }}
     # An unsharded leg keeps its historical name, so every push-path check reads as it did before #1438, Metal's
     # `macos-26 / metal-native` included (#1460). A shard appends its own name. The
     # `macos-26 / metal-native / full suite` job combines the shard results.
     name: ${{ matrix.os }} / ${{ matrix.backend }}${{ matrix.providerSuffix }}${{ matrix.shard != '' && format(' / {0}', matrix.shard) || '' }}
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      actions: read
     # Twice the slowest completed job in the newest 100 runs, read 2026-11-19 (163 minutes, an unsharded Vulkan dispatch).
     timeout-minutes: 330
     # All three legs are blocking, with no continue-on-error on any of them. Each verifies its OWN golden
@@ -697,7 +695,7 @@ jobs:
       # full suite (#1438) is one combination per shard of the same leg, identical but for those two.
       matrix: ${{ fromJSON(needs.legs.outputs.matrix) }}
     env:
-      PHYSICS_STAGE_REQUIRED: ${{ github.event_name != 'pull_request' && (matrix.shard != 'projects-1' || matrix.backend == 'vulkan-native') }}
+      PHYSICS_STAGE_REQUIRED: ${{ matrix.shard != 'projects-1' || matrix.backend == 'vulkan-native' }}
       # Appended to every per-run artifact name, so the shards of one leg cannot collide. Empty on an
       # unsharded run, which keeps every artifact name that run had before #1438.
       SHARD_SUFFIX: ${{ matrix.shard != '' && format('-{0}', matrix.shard) || '' }}
@@ -989,14 +987,20 @@ jobs:
           key: ${{ steps.nuget-cache.outputs.cache-primary-key }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: env.PHYSICS_STAGE_REQUIRED == 'true'
+        if: env.PHYSICS_STAGE_REQUIRED == 'true' && inputs.pr-stage-source == ''
         with:
           name: ${{ matrix.backend == 'metal-native' && 'macos-physics-stage-osx-arm64' || matrix.backend == 'direct3d11-native' && 'windows-physics-stage-win-x64' || 'vulkan-physics-stage-linux-x64' }}
           path: ${{ runner.temp }}/suite-physics-stage
       - uses: ./.github/actions/physics-test-stage
-        if: env.PHYSICS_STAGE_REQUIRED == 'true'
+        if: env.PHYSICS_STAGE_REQUIRED == 'true' && inputs.pr-stage-source == ''
         with:
           stage: ${{ runner.temp }}/suite-physics-stage
+      - uses: ./.github/actions/physics-test-stage
+        if: inputs.pr-stage-source != ''
+        with:
+          source: ${{ inputs.pr-stage-source }}
+          rid: ${{ matrix.backend == 'metal-native' && 'osx-arm64' || matrix.backend == 'direct3d11-native' && 'win-x64' || 'linux-x64' }}
+          attest: 'true'
 
       # Build the shard's test roots and their references, never another shard's test projects (#1472).
       - name: Build the shard in Release
@@ -2055,268 +2059,13 @@ jobs:
   # matrix leg is the one that bakes that family. Running it on a bake would verify a subset against grids being
   # rewritten beside it and could contribute nothing either way.
   gpu-vulkan-sync:
+    name: Vulkan sync workflow
     needs: [legs, vulkan-stage]
-    name: ubuntu-latest / vulkan-native${{ matrix.providerSuffix }} (sync validation)
-    # Frozen at what ubuntu-latest resolved to when the goldens were baked. Every other hosted job in
-    # this repo moved to ubuntu-26.04; the Vulkan legs did not, because the image carries Mesa and
-    # llvmpipe IS the device under test here. Promoting it is a golden re-bake, not a runner bump, and
-    # it gets its own change. Same reasoning as the macos-26 pin above.
-    runs-on: ubuntu-24.04
-    # Twice the slowest completed job in the newest 100 runs, read 2026-11-19 (20 minutes).
-    timeout-minutes: 45
-    if: always() && needs.legs.result == 'success' && needs.legs.outputs.vulkan_sync != '[]'
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.legs.outputs.vulkan_sync) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          filter: blob:none
-
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        with:
-          dotnet-version: '10.0.x'
-
-      - uses: ./.github/actions/slangc-cache
-
-      # local-feed is git-ignored (dev inner-loop), so create it for the nuget.config 'local' source to resolve.
-      - run: mkdir -p local-feed
-        shell: bash
-
-      # No NuGet cache on Linux: restoring it measured slower than restoring from nuget.org (see the matrix job).
-      - run: dotnet restore
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: vulkan-physics-stage-linux-x64
-          path: ${{ runner.temp }}/suite-physics-stage
-      - uses: ./.github/actions/physics-test-stage
-        with:
-          stage: ${{ runner.temp }}/suite-physics-stage
-      - run: sh scripts/build-release-tests.sh KhaozEngine.slnx --no-restore
-
-      - name: 'Test: native physics canary'
-        run: sh scripts/test-native-physics-stage.sh
-
-      - name: Prepare Vulkan provider evidence
-        if: matrix.vulkanEvidence
-        uses: ./.github/actions/vulkan-suite-setup
-        with:
-          provider: ${{ matrix.provider }}
-          validation: sync
-          native-digest: ${{ needs.vulkan-stage.outputs.digest }}
-
-      # The same lavapipe install and the same ICD lookup as the matrix job, for the same reasons.
-      - name: Install software Vulkan (lavapipe)
-        if: matrix.vulkanEvidence == false
-        run: |
-          set -x
-          sudo apt-get update
-          sudo apt-get install -y mesa-vulkan-drivers vulkan-tools libvulkan1
-          echo "--- ICD manifests on disk ---"
-          ls -la /usr/share/vulkan/icd.d/ /etc/vulkan/icd.d/ 2>/dev/null || true
-
-      - name: Point Vulkan loader at lavapipe
-        if: matrix.vulkanEvidence == false
-        run: |
-          set -x
-          icd=$(dpkg -L mesa-vulkan-drivers | grep -E '/lvp_icd[^/]*\.json$' | head -1)
-          if [ -z "$icd" ] || [ ! -f "$icd" ]; then
-            echo "::error::lavapipe ICD manifest not found in the mesa-vulkan-drivers file list"
-            dpkg -L mesa-vulkan-drivers | grep -E '_icd[^/]*\.json$' || true
-            exit 1
-          fi
-          echo "lavapipe ICD: $icd"
-          { echo "VK_ICD_FILENAMES=$icd"; echo "VK_DRIVER_FILES=$icd"; } >> "$GITHUB_ENV"
-
-      # The layer check matters more here than anywhere: this whole job IS the layer. Without it the run would
-      # be a second, slower copy of the golden subset, passing and proving nothing.
-      - name: Install the Khronos validation layer
-        if: matrix.vulkanEvidence == false
-        run: |
-          set -x
-          sudo apt-get install -y vulkan-validationlayers
-          layer=$(grep -rl VK_LAYER_KHRONOS_validation /usr/share/vulkan /etc/vulkan 2>/dev/null | head -1)
-          if [ -z "$layer" ]; then
-            echo "::error::VK_LAYER_KHRONOS_validation is not on this runner after installing vulkan-validationlayers, so this job would run the golden subset a second time and validate nothing"
-            exit 1
-          fi
-          echo "Khronos validation layer manifest: $layer"
-
-      # THE SUBSET IS THE GOLDEN FAMILY PLUS THE COMPUTE SUITE, and the naming contract is what selects it
-      # (design section 15). `FullyQualifiedName~Golden` is the same substring the matrix job's push path uses,
-      # so every scene that renders under the barrier model is here. `FullyQualifiedName~Compute` adds the
-      # dispatch paths, which is where the compute rule 1 image transition and the dependent-dispatch barrier
-      # live, and those two are the exact shapes synchronisation validation was installed to judge.
-      #
-      # NO KE_UPDATE_GOLDENS on any trigger. It used to be refused by design, because this job's backend was a
-      # guest in the vulkan family. Since 17.41.0 vulkan-native owns its family and a bake here WOULD write, so
-      # the exclusion above is what keeps this job off a bake dispatch and this variable is not set at all
-      # rather than set empty, because there is no trigger on which this job wants it.
-      - name: Run the golden and compute suite under synchronisation validation
-        # Named, because the gate step below runs exactly when THIS step ran, pass or fail, and not when an
-        # earlier step took the job down before any log existed.
-        id: suite
-        env:
-          KE_VULKAN_TEST_PROVIDER: ${{ matrix.vulkanEvidence && matrix.provider || '' }}
-          KE_VULKAN_SUITE_EVIDENCE: ${{ matrix.vulkanEvidence && format('{0}/TestResults/vulkan-observations', github.workspace) || '' }}
-          KE_GPU_TESTS: '1'
-          KE_GRAPHICS_BACKEND: vulkan-native
-          VULKAN_SUITE: ${{ matrix.vulkanEvidence && '1' || '' }}
-          KE_VULKAN_DEVICE: llvmpipe
-          KE_VULKAN_REQUIRED: '1'
-          KE_VULKAN_VALIDATION: sync
-          KE_VULKAN_PIPELINE_CACHE: ${{ env.GPU_DISK_CACHE }}
-        # pipefail explicitly, for the reason the matrix job's test step states: this is a gating command and
-        # its exit code must not depend on an implicit shell option.
-        #
-        # DETAILED CONSOLE VERBOSITY, unconditionally here because this job is armed on every trigger that runs
-        # it at all (#565). The test host configures a console sink when KE_VULKAN_VALIDATION arms a rung, and
-        # vstest forwards the test host's stdout only at this verbosity, so at the default the engine's own
-        # formatted validation lines are written into a stream the runner discards and the gate step below
-        # scans a log that structurally cannot contain them. It also prints one `Passed <TestName>` line per
-        # test, which is what puts each message next to the test that provoked it.
-        run: |
-          set -o pipefail
-          mkdir -p TestResults
-          logger=()
-          if [ "$VULKAN_SUITE" = 1 ]; then
-            mkdir -p "$KE_VULKAN_SUITE_EVIDENCE"
-            logger=(--logger trx)
-          fi
-          filter='(FullyQualifiedName~Golden|FullyQualifiedName~Compute|FullyQualifiedName~FoliageGpuTests)&Category!=Diagnostic'
-          if [ "$VULKAN_SUITE" = 1 ]; then
-            filter=$(python3 scripts/gpu-test-shards.py comparison-filter "$filter")
-            sh scripts/vulkan-suite-discover.sh TestResults/vulkan-discovery.jsonl "$filter" || exit $?
-          fi
-          blame=(--blame)
-          if [ "$KE_VULKAN_TEST_PROVIDER" = candidate ]; then
-            blame=(--blame-crash --blame-crash-dump-type mini --diag 'TestResults/sync-vstest.log;tracelevel=info')
-            awk '$1 == "oom_kill" { print "oom_kill_before=" $2 }' /proc/vmstat > TestResults/sync-memory.log
-          fi
-          suite_status=0
-          dotnet test -c Release --no-build --filter "$filter" "${blame[@]}" --results-directory TestResults --logger "console;verbosity=detailed" "${logger[@]}" 2>&1 | tee TestResults/sync-validation.log || suite_status=$?
-          if [ "$KE_VULKAN_TEST_PROVIDER" = candidate ]; then
-            awk '$1 == "oom_kill" { print "oom_kill_after=" $2 }' /proc/vmstat >> TestResults/sync-memory.log
-          fi
-          exit "$suite_status"
-        shell: bash
-
-      - name: Validate the Vulkan suite receipt
-        id: suite_receipt
-        if: always() && matrix.vulkanEvidence && steps.suite.conclusion != 'skipped'
-        shell: bash
-        env:
-          PROVIDER: ${{ matrix.provider }}
-        run: |
-          library=()
-          if [ "$PROVIDER" = candidate ]; then library=(--library "$VULKAN_SUITE_NATIVE"); fi
-          python3 scripts/vulkan-suite-evidence.py check "$PROVIDER" TestResults/vulkan-observations TestResults \
-            TestResults/vulkan-suite.json --validation sync --scope sync \
-            --discovery TestResults/vulkan-discovery.jsonl "${library[@]}"
-
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: always() && matrix.vulkanEvidence
-        with:
-          name: vulkan-suite-sync${{ matrix.providerSuffix }}
-          path: |
-            TestResults/vulkan-suite.json
-            TestResults/vulkan-discovery.jsonl
-            TestResults/vulkan-observations
-            TestResults/vulkan-probe
-            TestResults/*.trx
-          if-no-files-found: error
-
-      # WHAT MAKES TIER TWO A GATE. The engine does not fail a sync run on an error (the job header says why,
-      # and it is deliberate), so without this step an error-severity hazard lands in the artifact and the job
-      # reports green, which is the reading rollout gate 3 and MV6's VMA decline would then be taken from.
-      #
-      # TWO SHAPES ARE MATCHED, because two producers can put an error-severity line in this log and neither is
-      # guaranteed to be the one that speaks first.
-      #   * `Vulkan validation [Error]` is the ENGINE's, exactly. VulkanValidationPump.Format writes every
-      #     message it logs as `Vulkan validation [<Severity>] <VUID>: <text>`, with the severity spelled by
-      #     VulkanValidationSeverity, so the Error rung is that literal and the Warning rung cannot collide
-      #     with it. This arm could not fire at all before #565: the pump logged through a facade nothing in
-      #     the test process had configured, so it wrote to a no-op logger on every leg. It is a real arm now.
-      #   * `Validation Error:` is the LAYER's own, and it is the more important of the two here. The Khronos
-      #     layer reports on its own account as well as through the application messenger, and its message body
-      #     opens with `Validation Error:` at error severity and `Validation Warning:` at warning severity. The
-      #     same prefix also sits INSIDE the engine's formatted line, because the text the pump formats IS the
-      #     layer's pMessage, so this arm covers both producers and the first arm covers the case where the
-      #     engine's own formatting is all that reached the log.
-      #
-      # A SCAN THAT SEES NOTHING SAYS SO OUT LOUD, which is the property #423 is about. A gate whose pattern
-      # quietly stops matching looks identical to a clean run, so the total number of validation lines at ANY
-      # severity is printed on every run and a total of zero prints a notice naming both shapes. Zero is not
-      # evidence of a clean sweep on its own: it is equally what this scan looks like after it loses its
-      # producer, and the two have to be tellable apart from the log alone.
-      #
-      # The artifact upload below stays on always(), so a run this step reds still keeps the log that explains
-      # why. That ordering is the whole point: the gate goes red and the triage evidence survives it.
-      - name: Gate on error-severity validation messages
-        if: always() && !matrix.vulkanEvidence && steps.suite.conclusion != 'skipped'
-        shell: bash
-        run: |
-          set -euo pipefail
-          log=TestResults/sync-validation.log
-          if [ ! -f "$log" ]; then
-            echo "::error::$log does not exist, so tier two scanned nothing at all. The suite step tees it, so a missing file means the run never reached the tee and this job's validation gate proved nothing."
-            exit 1
-          fi
-
-          # grep -c exits 1 on zero matches, which set -e would take as a failure, so each count absorbs it and
-          # keeps the printed 0.
-          errors=$(grep -cE 'Vulkan validation \[Error\]|Validation Error:' "$log" || true)
-          total=$(grep -cE 'Vulkan validation \[(Error|Warning)\]|Validation (Error|Warning):' "$log" || true)
-          echo "validation lines in $log: $total at any severity, $errors at error severity"
-
-          if [ "$total" -eq 0 ]; then
-            echo "::notice::No validation line of any severity was found in $log. On a genuinely clean sweep that is the right answer, but it is also exactly what this scan looks like if it lost its producer, so treat it as a reading to confirm rather than as a pass. The shapes it looks for are 'Vulkan validation [<Severity>]' (the engine pump's format) and 'Validation Error:' or 'Validation Warning:' (the Khronos layer's own message body). To tell the two cases apart, grep the log for 'VulkanValidationLogHost': that line is written once per armed run by the test host that configures the sink the engine pump writes to, so its ABSENCE means the engine half could not have reported anything whatever the layer saw (#565)."
-          fi
-
-          if [ "$errors" -gt 0 ]; then
-            echo "::error::Synchronisation validation reported $errors error-severity line(s). KE_VULKAN_VALIDATION=sync does not latch or throw by design, so the suite passed and this gate is what fails the job. The full interleaving with test names is in the vulkan-validation-sync artifact, which uploads on always() and is where each hazard reads next to the test that provoked it."
-            grep -nE 'Vulkan validation \[Error\]|Validation Error:' "$log" | head -20
-            exit 1
-          fi
-
-      # always(), because the non-fatal half of what this job produces is the half worth keeping: warning and
-      # performance severities never fail a run, and a hazard the layer reports as a warning is still the thing
-      # this job was installed to find.
-      - name: Upload validation log (sync tier)
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: vulkan-validation-sync${{ matrix.providerSuffix }}
-          path: TestResults/sync-validation.log
-          if-no-files-found: ignore
-
-      - name: Upload crash-sequence evidence
-        if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: crash-sequence-vulkan-native-sync${{ matrix.providerSuffix }}
-          path: TestResults/**/Sequence_*.xml
-          if-no-files-found: ignore
-
-      - name: Upload candidate crash diagnostics
-        if: failure() && matrix.provider == 'candidate'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: vulkan-sync-crash-candidate
-          path: |
-            TestResults/**/*.dmp
-            TestResults/sync-vstest*.log
-            TestResults/sync-memory.log
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Upload golden failure evidence
-        if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: golden-evidence-vulkan-native-sync${{ matrix.providerSuffix }}
-          path: KhaozEngine.Render.Tests/Gpu/goldens-evidence/
-          if-no-files-found: ignore
+    if: >-
+      always() && github.event_name != 'pull_request' &&
+      needs.legs.result == 'success' && needs.legs.outputs.vulkan_sync != '[]'
+    uses: ./.github/workflows/gpu-vulkan-sync.yml
+    with:
+      matrix: ${{ needs.legs.outputs.vulkan_sync }}
+      native-digest: ${{ needs.vulkan-stage.outputs.digest }}
+      gpu-disk-cache: ${{ needs.legs.outputs.gpu_disk_cache }}

@@ -388,7 +388,7 @@ public partial class ContactControllerTests
                 float.IsFinite(s.StepDeltaY), Show(s));
             stopped = true;
         }
-        Assert.True(climbed && stopped, Show(s));
+        Assert.True(climbed && stopped, $"Climbed {climbed}, stopped {stopped}. {Show(s)}");
     }
 
     [Theory]

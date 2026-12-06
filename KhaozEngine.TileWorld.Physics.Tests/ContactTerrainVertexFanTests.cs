@@ -61,6 +61,7 @@ public class ContactTerrainVertexFanTests
     [InlineData("unresolved", false)]
     [InlineData("duplicate", true)]
     [InlineData("gap", true)]
+    [Trait("Issue", "2118")]
     public void MalformedOrUnresolvedIncidentFansRemainAmbiguous(string fault, bool shiftedRayAxis)
     {
         // #1709: admitting an incident component must preserve each independent refusal.

@@ -12,6 +12,8 @@ internal sealed class ContactVertexFanScene : IDisposable
 {
     internal static PhysicsNavBakeOptions Options => new(0, -4, 0.25f, -3.75f, 0.25f, 2, 4,
         ContactTerrainScene.Tuning.MaxSlopeRadians, 4, 64);
+    static readonly MovementSupportKey Ground = new("world", "ground");
+    static readonly MovementSupportKey DuplicateGround = new("world", "duplicate-ground");
     readonly IPhysicsWorld _world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
     internal GroundMoveContext Context { get; }
 
@@ -19,10 +21,15 @@ internal sealed class ContactVertexFanScene : IDisposable
     {
         var source = new FanSource(fault);
         var vertices = source.Installed.SelectMany(f => new[] { f.C, f.B, f.A }).ToArray();
-        var mesh = _world.AddStatic(new TriangleMeshShape(vertices, Enumerable.Range(0, vertices.Length).ToArray()), Pose.Identity);
         var builder = OrdinaryMovementRegistration.CreateBuilder("world", _world,
-            new(new(-1, -1, -5), new(1, 3, -3), -1, 3)).WithAnalyticSupport(source)
-            .Add(mesh, 0, int.MaxValue, new("world", "ground"), new(0, 0, -4), new(0.25f, 0, -3.75f)).Exclude(mesh);
+            new(new(-1, -1, -5), new(1, 3, -3), -1, 3)).WithAnalyticSupport(source);
+        if (source.SplitDuplicate)
+        {
+            // Jolt omits exact duplicates within one mesh, so give the extra incidence its own static address.
+            Install(vertices[..^3], Ground);
+            Install(vertices[^3..], DuplicateGround);
+        }
+        else Install(vertices, Ground);
         OrdinaryMovementRegistration registration;
         using (var lease = ((IPhysicsQueryLeaseSource)_world).AcquireQueryReadLease()) registration = builder.Build(lease);
         Context = new(source.Height, source.Normal, _world, null, null, null, null, registration, null);
@@ -37,6 +44,12 @@ internal sealed class ContactVertexFanScene : IDisposable
             });
         if (status != PhysicsEvidenceStatus.Complete)
             throw new PhysicsNavDescentEvidenceException(PhysicsNavDescentEvidenceReason.BackendRefused, status);
+
+        void Install(Vector3[] points, MovementSupportKey owner)
+        {
+            var mesh = _world.AddStatic(new TriangleMeshShape(points, Enumerable.Range(0, points.Length).ToArray()), Pose.Identity);
+            builder.Add(mesh, 0, int.MaxValue, owner, new(0, 0, -4), new(0.25f, 0, -3.75f)).Exclude(mesh);
+        }
     }
 
     public void Dispose() { Context.Dispose(); _world.Dispose(); }
@@ -47,6 +60,7 @@ internal sealed class ContactVertexFanScene : IDisposable
         readonly MovementSurfaceFeature[] _features;
         readonly string? _fault;
         internal MovementSurfaceFeature[] Installed { get; }
+        internal bool SplitDuplicate => _fault == "duplicate" && PhysicsBackendWorlds.DefaultIsCandidate;
         internal float AuthoredDriftMetres { get; set; }
         internal readonly Func<float, float, float> Height = (_, _) => 0;
         internal readonly Func<float, float, Vector3> Normal = (_, _) => Vector3.UnitY;
@@ -114,9 +128,13 @@ internal sealed class ContactVertexFanScene : IDisposable
         public MovementAvailability VisitCaptureCandidates(MovementSupportKey installedOwner, int feature,
             MovementAnalyticSupportCandidateVisitor visitor)
         {
-            if (installedOwner != new MovementSupportKey("world", "ground") || (uint)feature >= Installed.Length)
-                return MovementAvailability.Unresolved;
-            return visitor(Installed[feature].Key) ? MovementAvailability.Known : MovementAvailability.CapacityExceeded;
+            MovementSurfaceFeatureKey key;
+            if (SplitDuplicate && installedOwner == DuplicateGround && feature == 0)
+                key = Installed[^1].Key;
+            else if (installedOwner == Ground && (uint)feature < Installed.Length - (SplitDuplicate ? 1 : 0))
+                key = Installed[feature].Key;
+            else return MovementAvailability.Unresolved;
+            return visitor(key) ? MovementAvailability.Known : MovementAvailability.CapacityExceeded;
         }
     }
 }

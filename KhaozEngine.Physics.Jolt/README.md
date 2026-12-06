@@ -33,9 +33,13 @@ world bounds at that magnitude, the 1 mm primitive placement allowance and the f
 stored cube rotation. Each query also confirms that Jolt's cached bound for the body lies within
 the pad of its ideal box envelope, and treats a body that fails as outside the domain. No world state
 feeds the pad, so a distant body cannot widen a local query.
-Each face decision carries a bound on its binary64 rounding, below 6.4e-12 m inside the domain and
-zero for exact arithmetic. A decision inside its bound leaves the leaf to Jolt, as do edge and corner
-contacts. [The physics pipeline](../docs/PHYSICS-PIPELINE.md#jolt-box-faces) gives the derivation.
+Each face decision carries a bound on its binary64 rounding. An operation whose result is exact adds
+nothing, so a contact built from exact operations is classified even on its boundary. The comparisons
+along the face normal (separation, closing within the sweep and a touching start) stay below
+6.4e-12 m inside the domain. The interior test projects the contact onto the face, so a shallow
+approach amplifies its bound by the ratio of the tangential to the closing component of the
+direction. A decision inside its bound leaves the leaf to Jolt, as do edge and corner contacts.
+[The physics pipeline](../docs/PHYSICS-PIPELINE.md#jolt-box-faces) gives the derivation.
 In certified sweeps, the general radius, half-length and query coordinate limits apply when a
 selected leaf requires the general proof.
 An identity-box-only selection retains its wider query domain after removal or exclusion of general

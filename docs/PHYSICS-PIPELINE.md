@@ -79,8 +79,9 @@ only inside a declared numeric domain of 4,096 m. Each query checks it from live
 - Jolt's cached world bound for the body lies within the discovery pad of that envelope at the live
   pose.
 
-A body or request outside the domain keeps Jolt's result for every leaf, both from the solver
-contact and from face discovery, so each leaf has exactly one route.
+Both envelopes round outward by one binary64 step, so an envelope that reaches exactly 4,096 m is
+outside the domain. A body or request outside the domain keeps Jolt's result for every leaf, both
+from the solver contact and from face discovery, so each leaf has exactly one route.
 
 Inside the domain the query composes the two ideal rotations exactly and forms the leaf centre
 relative to the capsule in binary64. A classified face supplies the sole hit or clearance for that
@@ -98,12 +99,20 @@ Both binary32 neighbours of a quarter turn's 0.70710678 meet that. A body whose 
 falls further inside its ideal envelope fails the last domain check, so the pad always reaches every
 body the face path answers for.
 
-Every face decision carries a bound on its binary64 rounding: whether an axis separates the capsule,
-whether the gap closes within the sweep, whether the contact projects into the face interior and
-whether a start exactly touches. Exact operations contribute nothing, so a start that touches a face
-exactly is still classified. A decision inside its bound leaves the leaf unclassified. Inside the
-domain the separation, travel and touch bounds stay below 6.4e-12 m. Unclassified leaves, edge and
-corner contacts use Jolt's represented geometry.
+Every face decision carries a bound on its binary64 rounding. Each sum recovers its own rounding
+exactly, and a product or quotient whose fused residual is zero adds none. A decision built from
+exact operations is therefore settled even on its boundary, such as a start that exactly touches a
+face or a contact that lands at the closed sweep endpoint. Inherited operand error always
+propagates. A decision inside its bound leaves the leaf unclassified.
+
+Three comparisons run along the face normal: whether an axis separates the capsule, whether the gap
+closes within the sweep and whether a start touches. Inside the domain their bounds stay below
+6.4e-12 m. The interior test has no such fixed bound. It projects the contact onto the face, which
+divides the gap bound by the closing component of the direction and multiplies it by the tangential
+component, so a shallow approach amplifies the bound in that ratio. A start rounding of 2^-44 m on a
+sweep whose closing component is 2^-20 becomes about 6e-8 m along the face. That bound matters only
+this close to a face edge, where the leaf goes to Jolt. Unclassified leaves, edge and corner
+contacts use Jolt's represented geometry.
 
 ## Evidence and certification
 

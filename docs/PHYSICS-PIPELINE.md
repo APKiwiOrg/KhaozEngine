@@ -211,7 +211,8 @@ or uncertain axis still needs the stationary sweep proof. Raw mesh rays retain t
 When a Jolt mesh exceeds the footprint's source cache capacity, the proposal and member passes query
 its represented bounds index before constructing polygons. Each phase bounds the work spent on visited
 nodes and candidate triangles. The member phase shares its allowance across both column passes and
-still refuses at the footprint's member limit.
+still refuses at the footprint's member limit. The uncached equivalence evaluator uses the same indexed
+admission and work allowances for these meshes before evaluating the retained faces without shortcuts.
 
 ## Rigid bodies and constraints
 

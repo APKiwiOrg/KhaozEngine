@@ -154,9 +154,14 @@ internal static partial class PhysicsProofQueries
         scratch.RepresentedWalk.ReusesGeometry || SupportReferenceEvaluation.Active
             ? null : scratch.RepresentedWalk.AcquireForm(leaf);
 
-    static bool StreamsUncachedFaces(in AdmittedColliderLeaf leaf, SupportFootprintProof scratch) =>
-        !scratch.RepresentedWalk.ReusesGeometry && !SupportReferenceEvaluation.Active &&
-        !PhysicsLeafGeometry.TryCurved(leaf.Represented, out _, out _, out _);
+    static bool StreamsUncachedFaces(in AdmittedColliderLeaf leaf, SupportFootprintProof scratch)
+    {
+        // Large meshes use indexed admission even when evaluating each retained face without shortcuts.
+        if (SupportReferenceEvaluation.Active)
+            return leaf.Represented is SnapshotMeshShape mesh && mesh.Indices.Length / 3 > SupportFootprintResult.MaximumElements;
+        return !scratch.RepresentedWalk.ReusesGeometry &&
+            !PhysicsLeafGeometry.TryCurved(leaf.Represented, out _, out _, out _);
+    }
 
     static CapsuleFeatureStatus ReadFootprintSource(int index, in AdmittedColliderLeaf leaf,
         SupportFootprintProof scratch, CapsuleFeatureCaptureScratch geometry,

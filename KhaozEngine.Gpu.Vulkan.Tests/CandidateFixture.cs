@@ -162,5 +162,21 @@ internal sealed partial class CandidateFixture : IDisposable
         return ((GpuShaderStages)modes.Observed, (GpuShaderStages)modes.Precise);
     }
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    unsafe delegate nuint ReadComputeModule(byte* bytes, nuint capacity);
+
+    internal unsafe byte[] ComputeModule()
+    {
+        var read = Marshal.GetDelegateForFunctionPointer<ReadComputeModule>(
+            NativeLibrary.GetExport(_library, "gpu_fixture_compute_module"));
+        byte[] bytes = new byte[checked((int)read(null, 0))];
+        fixed (byte* buffer = bytes)
+        {
+            if (read(buffer, (nuint)bytes.Length) != (nuint)bytes.Length)
+                throw new InvalidOperationException("The observed compute module changed during the read.");
+        }
+        return bytes;
+    }
+
     public void Dispose() => NativeLibrary.Free(_library);
 }

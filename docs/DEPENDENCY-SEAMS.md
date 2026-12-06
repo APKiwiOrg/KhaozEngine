@@ -1941,7 +1941,9 @@ package.
 The Direct3D 11, Vulkan and Metal backends consume the compiled graphics and compute records defined
 by `KhaozEngine.Gpu`. Vulkan loads bundled SPIR-V, Metal compiles bundled MSL and Direct3D 11 passes
 bundled HLSL to FXC. Each backend uses the bundle's binding table and validated compute workgroup
-dimensions. [Shader loading](SHADERS.md#loading-a-program) covers the target-specific checks.
+dimensions. Both Vulkan providers and the managed Metal and Direct3D 11 providers apply the bundle's
+[precise compute policy](SHADERS.md#precise-compute-math) at native compilation.
+[Shader loading](SHADERS.md#loading-a-program) covers the target-specific checks.
 
 `GpuPublicApiTests.PackageableRuntimeAssemblies_DoNotReferenceSourceShaderCompilers` checks packageable runtime assemblies for source-compiler references. The factory contract in
 `VulkanResourceCreationTests` requires the two typed shader creators.

@@ -9,7 +9,8 @@ using KhaozEngine.Physics;
 namespace KhaozEngine.Movement;
 
 /// <summary>Requires the live installed geometry behind a certificate's frozen faces to equal the retained represented evidence in absolute coordinates.</summary>
-internal sealed class ContactTerrainRepresentation(PhysicsNavDescentEvidence evidence, IReadOnlyCollection<int> projected)
+internal sealed class ContactTerrainRepresentation(PhysicsNavDescentEvidence evidence, IReadOnlyCollection<int> projected,
+    (int X0, int X1, int Z0, int Z1) columns)
 {
     sealed record Frozen(int[] Faces, PhysicsEvidencePoint Minimum, PhysicsEvidencePoint Maximum);
     readonly record struct Live(PhysicsEvidenceFace Face, MovementSupportKey Owner, bool Analytic, PhysicsEvidencePoint[] Points);
@@ -85,23 +86,34 @@ internal sealed class ContactTerrainRepresentation(PhysicsNavDescentEvidence evi
 
     Frozen Freeze()
     {
+        // Every projected face touches the projected columns, so their XZ rectangle bounds the read however far a face extends.
+        var o = evidence.Options;
+        double minX = o.MinX + columns.X0 * (double)o.CellSize, maxX = o.MinX + (columns.X1 + 1) * (double)o.CellSize;
+        double minZ = o.MinZ + columns.Z0 * (double)o.CellSize, maxZ = o.MinZ + (columns.Z1 + 1) * (double)o.CellSize;
+        double minY = double.PositiveInfinity, maxY = double.NegativeInfinity;
         var faces = new SortedSet<int>(projected);
-        foreach (int face in projected)
-            foreach (int member in evidence.SolidInterval(face).Members) faces.Add(member);
-        double minX = double.PositiveInfinity, minY = minX, minZ = minX, maxX = double.NegativeInfinity, maxY = maxX, maxZ = maxX;
-        foreach (int index in faces)
+        foreach (int index in projected)
         {
-            var face = evidence.Face(index);
-            foreach (var p in face.Points) Include(p.X, p.Y, p.Z, 0);
-            if (face.Points.Length == 0)
-                Include(face.Pose.Position.X, face.Pose.Position.Y, face.Pose.Position.Z, (double)face.Radius + face.HalfLength);
+            Include(evidence.Face(index), false);
+            // A solid group is read whole, so members outside the columns widen the read to their own extent.
+            foreach (int member in evidence.SolidInterval(index).Members)
+                if (faces.Add(member)) Include(evidence.Face(member), true);
         }
         return new([.. faces], new(minX, minY, minZ), new(maxX, maxY, maxZ));
 
-        void Include(double x, double y, double z, double reach)
+        void Include(DescentFace face, bool horizontally)
         {
-            minX = Math.Min(minX, x - reach); minY = Math.Min(minY, y - reach); minZ = Math.Min(minZ, z - reach);
-            maxX = Math.Max(maxX, x + reach); maxY = Math.Max(maxY, y + reach); maxZ = Math.Max(maxZ, z + reach);
+            double reach = (double)face.Radius + face.HalfLength;
+            if (face.Points.Length == 0) Extend(face.Pose.Position.X, face.Pose.Position.Y, face.Pose.Position.Z);
+            foreach (var p in face.Points) Extend(p.X, p.Y, p.Z);
+
+            void Extend(double x, double y, double z)
+            {
+                minY = Math.Min(minY, y - reach); maxY = Math.Max(maxY, y + reach);
+                if (!horizontally) return;
+                minX = Math.Min(minX, x - reach); maxX = Math.Max(maxX, x + reach);
+                minZ = Math.Min(minZ, z - reach); maxZ = Math.Max(maxZ, z + reach);
+            }
         }
     }
 

@@ -1752,13 +1752,14 @@ obstruction proofs read it. The aggregate limit is `DescentReferenceBudget.Refer
 and pairwise overlap work stay inside the bound exact evidence already allows. Capture, the subset, the union
 and the decoder all enforce both limits and reserve 16 bytes per reference in the checked index byte budget.
 Exceeding either limit reports `CapacityExceeded`. `MaxLayerCells` still bounds captured features and grounded
-layer extraction. The factor comes from the 150 drifted captures of the terrain and tile water suites in
-`KhaozEngine.TileWorld.Physics.Tests`, run with Jolt as the default backend on macOS ARM64 at commit
-`bd8becdc3` plus this encoding. The worst capture, a 20 by 12 grid of quarter-metre tiles with 480 faces, held
-1,515 represented references against 480 with authored overlap, a ratio of 3.16, and 1.48 times its
-`MaxLayerCells` of 1,024. The widest column held 17 references. A factor of 8 leaves 2.5 times headroom over
-the measured ratio and equals the geometric worst case of that tile topology, 16 references in a cell with 2
-authored ones.
+layer extraction. The factor comes from the 198 drifted captures made by the whole `KhaozEngine.TileWorld.Physics.Tests`,
+`KhaozEngine.Movement.Tests` and `KhaozEngine.Server.Tests` suites, run with Jolt as the default backend on macOS
+ARM64 at commit `291d23637` plus this encoding. That run includes the 15 Jolt terrain-drop water bakes and a
+whole 8,192-triangle region mesh. The worst capture, a 20 by 12 grid of quarter-metre tiles with 480 faces, held
+1,515 represented references against 480 with authored overlap, a ratio of 3.16. The region mesh held 12,107
+against 8,192, a ratio of 1.48, with the widest column of the run at 70 references. A factor of 8 leaves 2.5
+times headroom over the worst measured ratio and equals the geometric worst case of the two-triangle tile
+topology, 16 references in a cell with 2 authored ones.
 Frozen evidence builds exact raw-address and full-solid interval lookups once. Raw lookup preserves height bits
 and the original duplicate ambiguity result. Solid ranges retain every matching Source/Address part, including
 roofs outside the aperture. Their queries record only contributing group dependencies. Receipts share privately
@@ -1799,17 +1800,22 @@ retained authored triangle instead and requires all three to correspond one to o
 support, the policy also requires the live representation of every frozen dependency to equal the retained
 represented evidence in absolute coordinates. The dependencies are every face in the columns the transition
 projects onto, which includes the selected support and its neighbours, and the complete solid groups those
-columns touch. `ContactTerrainRepresentation` reads the installed geometry in their bounds under its own world
-lease, because a movement lease cannot read the analytic statics its view excludes. A drifted face must be
+columns touch. `ContactTerrainRepresentation` reads the installed geometry under its own world lease, because a
+movement lease cannot read the analytic statics its view excludes. The read box is the XZ rectangle of the
+projected columns over the dependencies' height range, widened only by solid group members outside those
+columns. Every projected face touches a projected column, so a face that reaches far beyond them cannot pull
+unrelated statics into the read and exhaust its `MaxLayerCells` feature limit. A drifted face must be
 found at its retained installed owner, leaf and feature with the same drift and coordinates. An exact face,
 which stores no installed address, is matched on kind and coordinates. One read is trusted for the world,
 mutation generation and origin it ran under, and each observed support must come from that same state, so a
 mutation or rebase triggers a new read on the next tick. A capture is its own read for the state it captured.
-A mismatch refuses the attempt, and the route needs a fresh bake. This refuses a certificate on another
-backend in both directions, a reinstall that repacks the mesh, since Jolt packs relative to mesh-wide bounds and
-an edit elsewhere in the mesh moves the support, and a rebase that changes represented geometry. A rebase that
-leaves absolute represented geometry identical keeps the certificate. Backend identity or a current lease is
-never sufficient alone. Exact evidence on a backend whose `IPhysicsStaticEvidence.MayDriftFromAuthored` is
+A mismatch refuses the attempt, and the route needs a fresh bake. A certificate is tied to represented geometry
+and installed addresses, never to a backend name. Running it on another backend refuses whenever that backend
+represents a frozen face differently or installs it at another address, which is the case between Bepu and a
+Jolt world with packed meshes in both directions. A reinstall that repacks the mesh refuses, since Jolt packs
+relative to mesh-wide bounds and an edit elsewhere in the mesh moves the support, and so does a rebase that
+changes represented geometry. Identical absolute represented geometry keeps the certificate, across a rebase
+and across backends alike. Backend identity or a current lease is never sufficient alone. Exact evidence on a backend whose `IPhysicsStaticEvidence.MayDriftFromAuthored` is
 false, which is every Bepu world, skips the read and behaves as before. The live motion, obstruction, water and
 landing checks stay mandatory in every case.
 

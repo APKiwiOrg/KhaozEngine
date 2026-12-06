@@ -22,10 +22,11 @@ internal sealed class ContactTerrainDropAttempt
         bool initial, bool hold, out MovementStepResult result)
     {
         Policy.BeginTick();
-        Policy.Represent(context.MovementRegistration);
         var frame = context.NavigationFrame;
-        result = context.PredictContactStep(new(body with { Position = body.Position - frame.PhysicsOrigin }, frame, null),
-            command, run, dt, tuning, basis, Policy.Corridor, input, _witness);
+        var start = new FramedMovementState(body with { Position = body.Position - frame.PhysicsOrigin }, frame, null);
+        result = new(start, MovementStepOutcome.PlacementRefused);
+        if (!Policy.Represent(context.MovementRegistration)) return false;
+        result = context.PredictContactStep(start, command, run, dt, tuning, basis, Policy.Corridor, input, _witness);
         return Policy.AcceptTick(result, _witness.Summary, initial, hold);
     }
 }

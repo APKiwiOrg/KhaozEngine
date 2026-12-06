@@ -28,9 +28,10 @@ internal sealed class ContactTerrainScene : IDisposable
         Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? extra = null, TileWorldDocument? document = null,
         MovementBoundary? boundary = null, IMovementWaterField? water = null,
         Func<float, float, Vector2>? clampXz = null, PhysicsBackend backend = PhysicsBackendWorlds.Default,
-        bool stableKeys = false, Vector3 origin = default)
+        bool stableKeys = false, Vector3 origin = default, IPhysicsWorld? world = null)
     {
-        World = PhysicsBackendWorlds.Create(backend, Vector3.Zero);
+        _stableKeys = stableKeys;
+        World = world ?? PhysicsBackendWorlds.Create(backend, Vector3.Zero);
         From = new(0.625f, height, -1.375f);
         var doc = document ?? Document(height);
         var catalogs = TileWorldCatalogs.LoadJson("{\"materials\":[],\"archetypes\":[]}", "contact-terrain-tests");
@@ -62,5 +63,20 @@ internal sealed class ContactTerrainScene : IDisposable
         return doc;
     }
 
-    public void Dispose() { Context.Dispose(); Installed.Dispose(); World.Dispose(); }
+    readonly bool _stableKeys;
+    bool _replaced;
+
+    /// <summary>Removes this scene's colliders and installs another document in the same world.</summary>
+    internal ContactTerrainScene Reinstall(TileWorldDocument document)
+    {
+        Context.Dispose(); Installed.Dispose();
+        _replaced = true;
+        return new(From.Y, document: document, stableKeys: _stableKeys, world: World);
+    }
+
+    public void Dispose()
+    {
+        if (_replaced) return;
+        Context.Dispose(); Installed.Dispose(); World.Dispose();
+    }
 }

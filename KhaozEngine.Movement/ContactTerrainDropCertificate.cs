@@ -51,7 +51,7 @@ internal sealed class ContactTerrainDropCertificate
         _fringe = new(evidence, [steep.ToArray()], tuning);
         Corridor = new(evidence, ground, tuning, from, to, allowance);
         foreach (int face in faces) _keys.Add(evidence.Face(face).Key, face);
-        Representation = new(evidence, faces);
+        Representation = new(evidence, faces, ProjectedRange(evidence, tuning, from, to));
     }
 
     internal static bool HasSteep(PhysicsNavDescentEvidence evidence, MoveTuning tuning, Vector3 from, Vector3 to, float? slopeCos = null) =>
@@ -149,15 +149,20 @@ internal sealed class ContactTerrainDropCertificate
                 if (allowed.Contains(joined) && result.Add(joined)) queue.Enqueue(joined);
         return result;
     }
-    static HashSet<int> ProjectedFaces(PhysicsNavDescentEvidence evidence, MoveTuning tuning, Vector3 from, Vector3 to)
+    static (int X0, int X1, int Z0, int Z1) ProjectedRange(PhysicsNavDescentEvidence evidence, MoveTuning tuning, Vector3 from, Vector3 to)
     {
         var o = evidence.Options;
         double radius = 2d * tuning.CapsuleRadius;
         int Cell(double p, float origin, int count) => (int)Math.Clamp(Math.Floor((p - origin) / o.CellSize), 0, count - 1);
-        int x0 = Cell(Math.Min(from.X, to.X) - radius, o.MinX, evidence.Width);
-        int x1 = Cell(Math.Max(from.X, to.X) + radius, o.MinX, evidence.Width);
-        int z0 = Cell(Math.Min(from.Z, to.Z) - radius, o.MinZ, evidence.Height);
-        int z1 = Cell(Math.Max(from.Z, to.Z) + radius, o.MinZ, evidence.Height);
+        return (Cell(Math.Min(from.X, to.X) - radius, o.MinX, evidence.Width), Cell(Math.Max(from.X, to.X) + radius, o.MinX, evidence.Width),
+            Cell(Math.Min(from.Z, to.Z) - radius, o.MinZ, evidence.Height), Cell(Math.Max(from.Z, to.Z) + radius, o.MinZ, evidence.Height));
+    }
+
+    static HashSet<int> ProjectedFaces(PhysicsNavDescentEvidence evidence, MoveTuning tuning, Vector3 from, Vector3 to)
+    {
+        var o = evidence.Options;
+        double radius = 2d * tuning.CapsuleRadius;
+        var (x0, x1, z0, z1) = ProjectedRange(evidence, tuning, from, to);
         var result = new HashSet<int>();
         for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++)
         {

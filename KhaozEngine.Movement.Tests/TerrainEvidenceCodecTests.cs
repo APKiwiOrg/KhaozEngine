@@ -78,6 +78,32 @@ public class TerrainEvidenceCodecTests
         Assert.True(loaded.StrictDependencies);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DriftedEvidenceDecodesOnlyWhileEachAuthoredVertexIsWithinItsAudit(bool outside)
+    {
+        const float drift = 1f / 1024;
+        var (e, columns) = Fixture(drift, outside ? 2 * drift : drift / 2);
+        byte[] bytes = TerrainEvidenceWriter.Encode(e, columns);
+        if (outside)
+        {
+            Assert.Throws<InvalidDataException>(() => TerrainEvidenceDecoder.Decode(bytes, e.Options, columns, versioned: true));
+            return;
+        }
+        var loaded = TerrainEvidenceDecoder.Decode(bytes, e.Options, columns, versioned: true);
+        Assert.Equal(bytes, TerrainEvidenceWriter.Encode(loaded, columns));
+        Assert.Equal(e.Face(0).Authored.ToArray(), loaded.Face(0).Authored.ToArray());
+    }
+
+    [Fact]
+    public void TheWorkloadDigestBindsTheVersionedEvidenceFlag()
+    {
+        byte[] identity = [1], evidence = [2], profile = [3], facts = [4];
+        Assert.NotEqual(TerrainWorkload.Digest(identity, evidence, "player", profile, facts, versionedEvidence: false),
+            TerrainWorkload.Digest(identity, evidence, "player", profile, facts, versionedEvidence: true));
+    }
+
     static Dictionary<string, int> Offsets(byte[] payload)
     {
         var r = new TerrainEvidenceReader(payload); var result = new Dictionary<string, int>();
@@ -104,12 +130,17 @@ public class TerrainEvidenceCodecTests
         return result;
     }
 
-    static (PhysicsNavDescentEvidence, PhysicsNavColumns) Fixture()
+    static (PhysicsNavDescentEvidence, PhysicsNavColumns) Fixture(float? drift = null, float authoredOffset = 0)
     {
         var options = new PhysicsNavBakeOptions(0, 0, 1, 1, 1, 10, 14, 0.7f, 1, 16) { CaptureTerrainDescentEvidence = true };
         var columns = new PhysicsNavColumns(options, 1, 1, [0, 1], [new(0, float.PositiveInfinity, 0)], []);
         DescentFace[] faces = [new(new("ground", 0, 0), new("world", "ground"), true, PhysicsEvidenceKind.Triangle,
-            [new(0, 0, 0), new(0, 0, 1), new(1, 0, 0)], default, 0, 0)];
-        return (new(options, 1, 1, faces, [0, 1], [new(0, 0)], [DescentCoverage.Complete], [new(0, 0, 0, 0, 0)], [[]]), columns);
+            [new(0, 0, 0), new(0, 0, 1), new(1, 0, 0)], default, 0, 0)
+        {
+            AuthoredDriftMetres = drift ?? 0,
+            Installed = drift is null ? null : new(0, 0, [new(authoredOffset, 0, 0), new(0, 0, 1), new(1, 0, 0)]),
+        }];
+        return (new(options, 1, 1, faces, [0, 1], [new(0, 0)], [DescentCoverage.Complete], [new(0, 0, 0, 0, 0)], [[]], null,
+            drift is not null), columns);
     }
 }

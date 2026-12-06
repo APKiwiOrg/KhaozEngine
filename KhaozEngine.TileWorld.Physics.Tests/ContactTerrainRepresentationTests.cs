@@ -69,10 +69,46 @@ public class ContactTerrainRepresentationTests
         var navigation = Navigation(baked, reload);
         using var same = Scene(candidate, stableKeys: true);
         Assert.Equal(RangeMoveStatus.Dropping, Preview(navigation, same));
-        var document = ContactTerrainScene.Document(4);
-        document.SetCornerHeightCm(5, 0, 0, 600);
-        using var edited = Scene(candidate, stableKeys: true, document: document);
+        using var edited = Scene(candidate, stableKeys: true, document: EditedElsewhere());
         Assert.Equal(candidate ? RangeMoveStatus.Blocked : RangeMoveStatus.Dropping, Preview(navigation, edited));
+    }
+
+    // Each row first runs the certificate on the world it was baked in, so the capture's own read and the shared
+    // read both describe that world before it changes.
+    [Theory]
+    [InlineData("rebase-changed", false, RangeMoveStatus.Blocked)]
+    [InlineData("rebase-changed", true, RangeMoveStatus.Blocked)]
+    [InlineData("rebase-unchanged", false, RangeMoveStatus.Dropping)]
+    [InlineData("rebase-unchanged", true, RangeMoveStatus.Dropping)]
+    [InlineData("reinstall-edited", false, RangeMoveStatus.Blocked)]
+    [InlineData("reinstall-edited", true, RangeMoveStatus.Blocked)]
+    [InlineData("reinstall-same", false, RangeMoveStatus.Dropping)]
+    [InlineData("reinstall-same", true, RangeMoveStatus.Dropping)]
+    public void AChangeToTheBakedWorldInvalidatesItsEarlierRead(string change, bool reload, RangeMoveStatus expected)
+    {
+        if (!PhysicsBackendWorlds.CandidateEnabled) return;
+        bool rebase = change.StartsWith("rebase", StringComparison.Ordinal);
+        var baked = Scene(candidate: true, stableKeys: !rebase, canopy: rebase);
+        var live = baked;
+        try
+        {
+            var navigation = Navigation(baked, reload);
+            Assert.Equal(RangeMoveStatus.Dropping, Preview(navigation, baked));
+            if (rebase) baked.World.Rebase(change == "rebase-changed" ? ChangedOrigin : UnchangedOrigin);
+            else live = baked.Reinstall(change == "reinstall-edited" ? EditedElsewhere() : ContactTerrainScene.Document(4));
+            Assert.Equal(expected, Preview(navigation, live));
+        }
+        finally { live.Dispose(); }
+    }
+
+    [Theory]
+    [MemberData(nameof(BackendsBeforeAndAfterReload))]
+    public void AFaceReachingFarBeyondTheColumnsDoesNotWidenTheRead(bool candidate, bool reload)
+    {
+        using var baked = Scene(candidate, extra: LongFaceOverACrowd);
+        var navigation = Navigation(baked, reload);
+        using var live = Scene(candidate, extra: LongFaceOverACrowd);
+        Assert.Equal(RangeMoveStatus.Dropping, Preview(navigation, live));
     }
 
     [Theory]
@@ -91,7 +127,7 @@ public class ContactTerrainRepresentationTests
         Assert.Equal(bytes, rewritten.ToArray());
     }
 
-    // T-6. Packed neighbours add sliver references, so only exact evidence charges references to the layer cell limit.
+    // Packed neighbours add sliver references, so only exact evidence charges references to the layer cell limit.
     [Theory]
     [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
     public void DriftedReferencesAreBudgetedApartFromTheLayerCellLimit(bool candidate)
@@ -109,44 +145,36 @@ public class ContactTerrainRepresentationTests
         Assert.Equal(PhysicsNavDescentEvidenceReason.CapacityExceeded, refusal.Reason);
     }
 
+    // Each row reseals the workload digest and the payload checksum, so only the named decoder check can refuse it.
     [Theory]
-    [InlineData("flag-cleared")]
-    [InlineData("encoding")]
-    [InlineData("trailing")]
-    [InlineData("authored")]
-    public void TheVersionedEvidenceReaderRefusesAChangedEncoding(string mutation)
+    [InlineData("encoding", NavBakeLoadStatus.UnsupportedFormat)]
+    [InlineData("trailing", NavBakeLoadStatus.Corrupt)]
+    public void AResealedVersionedEvidenceBlockIsRefusedByItsDecoderCheck(string mutation, NavBakeLoadStatus expected)
     {
         if (!PhysicsBackendWorlds.CandidateEnabled) return;
         using var scene = Scene(candidate: true);
         byte[] bytes = Bytes(scene);
-        int payload = GroundNavigationBake.HeaderLength + (int)BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(8));
-        var (evidence, length) = EvidenceBlock(bytes, payload);
-        switch (mutation)
+        Assert.Equal(NavBakeLoadStatus.Loaded, Load(Resealed(bytes)));
+        var (evidence, length) = EvidenceBlock(bytes);
+        if (mutation == "encoding") bytes[evidence]++;
+        else
         {
-            case "flag-cleared": bytes[FlagsOffset] = 0; break;
-            case "encoding": bytes[evidence]++; break;
-            case "authored": bytes[evidence + length - 1] ^= 1; break;
-            default:
-                bytes = [.. bytes[..(evidence + length)], 0, .. bytes[(evidence + length)..]];
-                BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(evidence - 4), length + 1);
-                BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(12), (ulong)(bytes.Length - payload));
-                break;
+            bytes = [.. bytes[..(evidence + length)], 0, .. bytes[(evidence + length)..]];
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(evidence - 4), length + 1);
+            BinaryPrimitives.WriteUInt64LittleEndian(bytes.AsSpan(12), (ulong)(bytes.Length - Payload(bytes)));
         }
-        SHA256.HashData(bytes.AsSpan(payload), bytes.AsSpan(20, 32));
-        using var stream = new MemoryStream(bytes);
-        var status = GroundNavigationBake.Load(stream, new(Options, Sources(), Profiles)).Status;
-        Assert.Contains(status, new[] { NavBakeLoadStatus.Corrupt, NavBakeLoadStatus.UnsupportedFormat });
+        Assert.Equal(expected, Load(Resealed(bytes)));
     }
 
-    [Fact]
-    public void AnExactBakeWithTheVersionedEvidenceFlagIsRefused()
+    // The evidence layout and the digest each refuse a flipped flag. TerrainEvidenceCodecTests isolates the digest binding.
+    [Theory]
+    [MemberData(nameof(PhysicsBackendWorlds.Backends), MemberType = typeof(PhysicsBackendWorlds))]
+    public void AHeaderFlagThatDisagreesWithItsEvidenceNeverLoads(bool candidate)
     {
-        using var scene = Scene(candidate: false);
+        using var scene = Scene(candidate);
         byte[] bytes = Bytes(scene);
-        bytes[FlagsOffset] = 1;
-        using var stream = new MemoryStream(bytes);
-        var status = GroundNavigationBake.Load(stream, new(Options, Sources(), Profiles)).Status;
-        Assert.Contains(status, new[] { NavBakeLoadStatus.Corrupt, NavBakeLoadStatus.UnsupportedFormat });
+        bytes[FlagsOffset] ^= 1;
+        Assert.Equal(candidate ? NavBakeLoadStatus.Corrupt : NavBakeLoadStatus.UnsupportedFormat, Load(bytes));
     }
 
     // The canopy's pose minus the first origin is exact in single precision. Minus the second it rounds.
@@ -155,8 +183,34 @@ public class ContactTerrainRepresentationTests
     static readonly Vector3 ChangedOrigin = new(0.1f, 0.3f, 0.7f);
 
     static ContactTerrainScene Scene(bool candidate, bool stableKeys = false, TileWorldDocument? document = null,
-        Vector3 origin = default, bool canopy = false) => new(4, backend: candidate ? PhysicsBackend.Jolt : PhysicsBackend.Bepu,
-            stableKeys: stableKeys, document: document, origin: origin, extra: canopy ? Canopy : null);
+        Vector3 origin = default, bool canopy = false, Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? extra = null) =>
+        new(4, backend: candidate ? PhysicsBackend.Jolt : PhysicsBackend.Bepu, stableKeys: stableKeys, document: document,
+            origin: origin, extra: extra ?? (canopy ? Canopy : null));
+
+    static TileWorldDocument EditedElsewhere()
+    {
+        var document = ContactTerrainScene.Document(4);
+        document.SetCornerHeightCm(5, 0, 0, 600);
+        return document;
+    }
+
+    // One vertical face starts inside the certificate's columns and runs 20 m past them, above more far statics
+    // than the read may visit. Column rays miss vertical faces, and all of it clears the drop.
+    static void LongFaceOverACrowd(IPhysicsWorld world, OrdinaryMovementRegistration.Builder builder)
+    {
+        const int crowd = 1100;
+        var longFace = world.AddStatic(new TriangleMeshShape([new(1.5f, 8, -1.5f), new(1.5f, 9, -1.5f), new(1.5f, 9, 19)], [0, 1, 2]),
+            Pose.Identity);
+        builder.Add(longFace, 0, 0, new("world", "long-face"), new(1.5f, 8, -1.5f), new(1.5f, 9, 19));
+        var vertices = new Vector3[3 * crowd];
+        for (int i = 0; i < crowd; i++)
+        {
+            float z = 10 + i / 128f;
+            vertices[3 * i] = new(1.5f, 8, z); vertices[3 * i + 1] = new(1.5f, 8.5f, z); vertices[3 * i + 2] = new(1.75f, 8.5f, z);
+        }
+        var far = world.AddStatic(new TriangleMeshShape(vertices, Enumerable.Range(0, vertices.Length).ToArray()), Pose.Identity);
+        builder.Add(far, 0, crowd - 1, new("world", "far-crowd"), new(1.5f, 8, 10), new(1.75f, 8.5f, 19));
+    }
 
     // A vertical face above the body: inside the certificate's columns, unseen by column rays and clear of the drop.
     static void Canopy(IPhysicsWorld world, OrdinaryMovementRegistration.Builder builder)
@@ -210,8 +264,32 @@ public class ContactTerrainRepresentationTests
             ContactTerrainScene.Tuning, false, ContactTerrainScene.Dt, live.Context, new(), new PlayerPathInput(0.7f));
     }
 
-    static (int Start, int Length) EvidenceBlock(byte[] bytes, int payload)
+    static NavBakeLoadStatus Load(byte[] bytes)
     {
+        using var stream = new MemoryStream(bytes);
+        return GroundNavigationBake.Load(stream, new(Options, Sources(), Profiles)).Status;
+    }
+
+    static int Payload(byte[] bytes) => GroundNavigationBake.HeaderLength + (int)BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(8));
+
+    // Rewrites the single profile's workload digest for the current bytes and flag, then the payload checksum.
+    static byte[] Resealed(byte[] bytes)
+    {
+        int payload = Payload(bytes);
+        var (evidence, length) = EvidenceBlock(bytes);
+        var reader = new NavBakeReader(bytes.AsSpan(evidence + length));
+        Assert.True(reader.TryReadInt32(out int dataLength)); Assert.True(reader.TryReadBytes(dataLength, out var data));
+        Assert.True(reader.TryReadInt32(out int factsLength)); Assert.True(reader.TryReadBytes(factsLength, out var facts));
+        byte[] digest = TerrainWorkload.Digest(bytes.AsSpan(GroundNavigationBake.HeaderLength, payload - GroundNavigationBake.HeaderLength),
+            bytes.AsSpan(evidence, length), Profiles[0].Name, data, facts, bytes[FlagsOffset] == 1);
+        digest.CopyTo(bytes.AsSpan(evidence + length + reader.Position));
+        SHA256.HashData(bytes.AsSpan(payload), bytes.AsSpan(20, 32));
+        return bytes;
+    }
+
+    static (int Start, int Length) EvidenceBlock(byte[] bytes)
+    {
+        int payload = Payload(bytes);
         var reader = new NavBakeReader(bytes.AsSpan(payload));
         Assert.True(reader.TryReadInt32(out int width)); Assert.True(reader.TryReadInt32(out int height));
         Assert.True(reader.TryReadBytes(12, out _)); Assert.True(reader.TryReadInt32(out int surfaces));

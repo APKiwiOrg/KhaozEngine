@@ -137,6 +137,11 @@ The callback receives exact represented polygon coordinates or the installed cur
 with zero for exact installations. The aperture uses authored bounds. Jolt's possible-touch set compares
 the combined gap between represented triangle bounds and the aperture with the audited drift. Float expansion is
 confined to the broad search.
+`MayDriftFromAuthored` tells a consumer whether evidence captured as exact can go stale without an authored
+change. A provider that can report a non-zero `AuthoredDriftMetres`, or that can repack installed geometry so
+represented coordinates move, must return true. The default is false, which is correct only for a provider that
+installs authored coordinates exactly, as Bepu does. Jolt worlds and their query views return true. A consumer
+holding exact evidence may skip a live representation read only when the member is false.
 Jolt selects from its installed static bounds tree and represented mesh bounds indexes. Its capture budget bounds
 index construction, visited nodes and geometry work independently of the capsule sweep budget. The caller's
 feature cap applies to selected geometry. Exceeding it returns `CapacityExceeded` before publishing any faces.

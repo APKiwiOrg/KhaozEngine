@@ -128,7 +128,7 @@ internal static class TerrainEvidenceDecoder
             coverage[cell] = (DescentCoverage)tag;
             int n = r.Count(drifted ? Math.Min(options.MaxLayerCells, DescentReferenceBudget.Maximum(options) - references.Count)
                 : options.MaxLayerCells - references.Count, 2);
-            budget.Reserve(n, 16);
+            if (!drifted) budget.Reserve(n, 16);
             if (coverage[cell] == DescentCoverage.Complete ? n == 0 : n != 0) throw Corrupt();
             var unique = new HashSet<int>();
             for (int j = 0; j < n; j++)

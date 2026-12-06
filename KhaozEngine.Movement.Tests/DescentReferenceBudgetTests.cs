@@ -9,7 +9,6 @@ public class DescentReferenceBudgetTests
 {
     const int LayerCells = 9, Cells = 9;
 
-    // T-6. Drifted evidence admits eight references per layer cell in aggregate and one layer-cell budget per column.
     [Theory]
     [InlineData(8, 0, true)]
     [InlineData(8, 1, false)]

@@ -21,7 +21,7 @@ public delegate bool PhysicsEvidenceVisitor(in PhysicsEvidenceFace face, ReadOnl
 /// <summary>Captures complete selected static geometry in an authenticated read interval, including possible authored boundary touches.</summary>
 public interface IPhysicsStaticEvidence
 {
-    /// <summary>Whether installed geometry can differ from authored geometry within an audited drift. False by default.</summary>
+    /// <summary>True for a provider that can report non-zero authored drift or repack installed geometry. False by default.</summary>
     bool MayDriftFromAuthored => false;
 
     PhysicsEvidenceStatus CaptureStaticEvidence(IPhysicsQueryLease lease, Vector3 minimum, Vector3 maximum,

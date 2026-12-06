@@ -2,31 +2,7 @@ using Silk.NET.Vulkan;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
-    /// <summary>
-    /// EXACTLY WHAT A <c>VkSwapchainCreateInfoKHR</c> WILL SAY, decided above the driver by
-    /// <see cref="VulkanSwapchainPolicy"/> and handed down to one seam call that copies it into the create-info
-    /// field for field.
-    /// <para>
-    /// <b>THE POINT OF THE SPLIT IS THAT V-W1'S DEFAULT POLICY IS ASSERTABLE WITH NO LOADER.</b>
-    /// The present path is visible only to a human eye, so a value that drifted would be found by a tester at a
-    /// window or not at all (MV9). Deciding them in a pure function makes each one a plain assertion in a
-    /// <c>[Fact]</c> instead.
-    /// </para>
-    /// </summary>
-    /// <param name="ImageCount">How many images the swapchain is asked for:
-    /// <c>min(maxImageCount, minImageCount + 1)</c>, with a maximum of 0 read as no limit.</param>
-    /// <param name="Format">The image format, <c>B8G8R8A8_UNORM</c> on the shipped path.</param>
-    /// <param name="ColourSpace">Its colour space, <c>SRGB_NONLINEAR</c>.</param>
-    /// <param name="Extent">The image extent, clamped to the surface's reported minimum and maximum.</param>
-    /// <param name="PresentMode">The present mode chosen by the vsync ladder.</param>
-    /// <param name="PreTransform">The surface's own <c>currentTransform</c>, which is departure one of V-W2. The
-    /// incumbent hardcodes <c>IDENTITY</c>, which is wrong on any surface reporting a rotation.</param>
-    /// <param name="CompositeAlpha">Always <c>OPAQUE</c>, reproduced.</param>
-    /// <param name="Usage"><c>COLOR_ATTACHMENT | TRANSFER_DST</c>, reproduced. Rendering goes DIRECTLY into the
-    /// swapchain image, and <c>TRANSFER_DST</c> lets a copy or a clear write into one. Copying one OUT needs
-    /// <c>TRANSFER_SRC</c>, which is added only while a frame capture is requested and the surface supports it
-    /// (<see cref="ColourTransferDstAndSrc"/>).</param>
-    /// <param name="Clipped">True unless transfer-source usage was granted for capture.</param>
+    /// <summary>The create-info values <see cref="VulkanSwapchainPolicy"/> decides for one swapchain.</summary>
     internal readonly record struct VulkanSwapchainSpec(
         uint ImageCount,
         Format Format,

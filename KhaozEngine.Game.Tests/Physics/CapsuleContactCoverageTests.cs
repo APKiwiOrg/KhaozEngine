@@ -304,16 +304,17 @@ public class CapsuleContactCoverageTests
     public void MeshBeyondTheSmoothingLimitRefusesWithoutAPrefix()
     {
         using var world = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
-        Vector3[] vertices = [new(-1f, 0f, -1f), new(1f, 0f, 1f), new(-1f, 0f, 1f)];
-        var indices = new int[1025 * 3];
-        for (int i = 0; i < 1025; i++)
+        if (world is JoltPhysicsWorld)
         {
-            indices[i * 3] = 0;
-            indices[i * 3 + 1] = 1;
-            indices[i * 3 + 2] = 2;
+            StaticHandle control = world.AddStatic(CapsuleContactMeshCoverageFixture.AtJoltWorkLimit(overLimit: false), Pose.Identity);
+            Captured covered = Query(world, Capsule, AtBed);
+            Complete(covered);
+            Assert.Contains(covered.Contacts, contact => contact.BodyHandle == control.Value);
+            world.RemoveStatic(control);
+            world.AddStatic(CapsuleContactMeshCoverageFixture.AtJoltWorkLimit(overLimit: true), Pose.Identity);
         }
-        world.AddStatic(new TriangleMeshShape(vertices, indices), Pose.Identity);
-        Captured result = Query(world, Capsule, Pose.At(new Vector3(0f, 0.75f, 0f)));
+        else world.AddStatic(CapsuleContactMeshCoverageFixture.OverBepuSmoothingLimit(), Pose.Identity);
+        Captured result = Query(world, Capsule, AtBed);
         Assert.False(result.Complete);
         Assert.Equal(0, result.Written);
         Assert.True(result.DestinationUntouched);

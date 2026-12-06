@@ -98,6 +98,7 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData("hlsl")]
         [InlineData("entry point")]
         [InlineData("precise vertex")]
+        [InlineData("profile")]
         [InlineData("flags")]
         public void ABundledStageKey_ChangesWithEachInputItsDxbcDependsOn(string changed)
         {
@@ -106,6 +107,7 @@ namespace KhaozEngine.Tests.Gpu
             string variant = changed switch
             {
                 "hlsl" => D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, 0u, default, "vertexMain", hlsl + "\n"),
+                "profile" => D3D11ShaderKey.ForBundle(D3D11ShaderStage.Fragment, 0u, default, "vertexMain", hlsl),
                 "entry point" => D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, 0u, default, "otherMain", hlsl),
                 "precise vertex" => D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, 0u, new GpuShaderCompileOptions(true), "vertexMain", hlsl),
                 _ => D3D11ShaderKey.ForBundle(D3D11ShaderStage.Vertex, D3D11ShaderDebug.DebugBuild, default, "vertexMain", hlsl),

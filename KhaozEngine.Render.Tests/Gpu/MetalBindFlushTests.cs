@@ -330,6 +330,41 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(0, records.StagedEntries);
         }
 
+        [Fact]
+        public void ARingBackedBufferDisposedBetweenTwoDrawsFallsBackToTheFullArm()
+        {
+            using var harness = new MetalRingHarness();
+            MetalBoundSet set = MetalBindProgram.Set(harness);
+            var frame = Assert.IsType<MetalBuffer>(set.Resources[MetalBindProgram.FrameBinding].Resource);
+
+            var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
+            records.SetIndexTable(MetalBindProgram.BundledTable());
+            var activation = new FakeMetalEncoderCalls();
+            var sink = new FakeMetalEncoderSink(activation);
+
+            records.Record(0, set, 0);
+            records.Flush(ref sink, Encoder, Epoch, segment: 0);
+
+            IntPtr frameHandle = set.Resources[MetalBindProgram.FrameBinding].Handle;
+            IntPtr materialHandle = set.Resources[MetalBindProgram.MaterialBinding].Handle;
+            Assert.NotEqual(IntPtr.Zero, frameHandle);
+            Assert.NotNull(frame.Ring);
+            AssertBufferWrite(activation, MetalShaderStage.Vertex, frameHandle, materialHandle);
+            AssertBufferWrite(activation, MetalShaderStage.Fragment, frameHandle, materialHandle);
+
+            harness.DisposeWithoutRelease(frame);
+            Assert.Null(frame.Ring);
+
+            var rebind = new FakeMetalEncoderCalls();
+            sink = new FakeMetalEncoderSink(rebind);
+            records.Record(0, set, 128);
+            records.Flush(ref sink, Encoder, Epoch, segment: 0);
+
+            Assert.Empty(rebind.OffsetWrites);
+            AssertBufferWrite(rebind, MetalShaderStage.Vertex, IntPtr.Zero, materialHandle);
+            AssertBufferWrite(rebind, MetalShaderStage.Fragment, IntPtr.Zero, materialHandle);
+        }
+
         /// <summary>
         /// A NIL IN THE MIDDLE OF A RUN DOES NOT SPLIT IT, which is the deliberate half of the disposal
         /// degradation and the half nothing exercised. A HOLE cuts a run because the index is not being written

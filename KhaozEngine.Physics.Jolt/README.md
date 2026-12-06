@@ -41,5 +41,6 @@ Contact normals and separation still come from the bounded closest pair. For an 
 edge, the proof can cross-multiply the edge projection. Exposed mesh boundaries can produce lateral contacts.
 
 Convex contact witnesses use interval bounds first to certify which side of the contact plane the
-solid occupies. If those bounds straddle zero, the proof recovers the sign from exact represented
-axis and collider operands. It clears the projection denominators before testing the sign.
+solid occupies. When the interval sign is undecided, Jolt attempts an exact proof from represented
+axis and collider operands. It clears the projection denominators before testing the sign. Contact
+output uses the bounded closest pair. If the proof remains undecided, Jolt refuses the whole receipt.

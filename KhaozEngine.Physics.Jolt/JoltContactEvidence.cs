@@ -19,9 +19,10 @@ internal static class JoltContactEvidence
         Span<int> candidates = stackalloc int[Math.Min(input.Leaves.Length, PhysicsCandidateIndex.MaximumWork)];
         if (input.Collect(bounds, candidates, out int count) != PhysicsEvidenceStatus.Complete) return refused;
 
-        float halfLength = capsule.Length * 0.5f;
-        var lower = probeMap.Point(new(0, -halfLength, 0), exactZeroProducts: true);
-        var upper = probeMap.Point(new(0, halfLength, 0), exactZeroProducts: true);
+        double halfLength = capsule.Length * 0.5;
+        var halfAxis = FeaturePoint.Scale(probeMap.Y, FeatureNumber.Exact(halfLength), exactZeroProducts: true);
+        var lower = FeaturePoint.Subtract(probeMap.Translation, halfAxis);
+        var upper = FeaturePoint.Add(probeMap.Translation, halfAxis);
         var reach = FeatureNumber.Exact(capsule.Radius).Add(FeatureNumber.Exact(separation))
             .Add(FeatureNumber.Exact(CapsuleContactProof.MaximumErrorMetres));
         if (!lower.IsResolved || !upper.IsResolved || !reach.IsResolved) return refused;
@@ -53,7 +54,7 @@ internal static class JoltContactEvidence
     };
 
     private static bool Collect(in AdmittedColliderLeaf leaf, in InstalledPoseOperator map,
-        in InstalledPoseOperator probeMap, FeaturePoint lower, FeaturePoint upper, float halfLength, float radius,
+        in InstalledPoseOperator probeMap, FeaturePoint lower, FeaturePoint upper, double halfLength, float radius,
         FeatureNumber reach, JoltContactWorkspace workspace, List<PhysicsContactSample> samples, ref float error)
     {
         FeatureNumber queryRadius = FeatureNumber.Exact(radius);

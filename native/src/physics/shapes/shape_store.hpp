@@ -77,7 +77,7 @@ enum class GeometryRecordKind : uint8_t {
 
 struct PreparedShape {
     JPH::RefConst<JPH::Shape> solver;
-    std::shared_ptr<const RepresentedGeometry> geometry;
+    std::shared_ptr<RepresentedGeometry> geometry;
 };
 
 struct PlacedGeometry {
@@ -123,7 +123,7 @@ khaoz_token shape_token(khaoz_token body) noexcept;
 PreparedShape prepare_box(khaoz_vec3 half_extents);
 khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output,
                            khaoz_shape_refusal_reason* detail = nullptr);
-UnassignedBody stage_body(JPH::BodyInterface& bodies, const PreparedShape& shape, const BodyInstall& install,
+UnassignedBody stage_body(JPH::BodyInterface& bodies, PreparedShape& shape, const BodyInstall& install,
                           const khaoz_rigid_motion* motion = nullptr);
 bool capture_leaf_bounds(std::vector<khaoz_leaf_bounds>* records, const PlacedGeometry& placed, uint64_t generation);
 
@@ -136,10 +136,12 @@ struct PartitionedHullCook {
 
 PartitionedHullCook cook_partitioned_hull(std::span<const khaoz_vec3> points, RepresentedGeometry& geometry);
 bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const khaoz_pose& represented, float& error);
+bool audit_primitive_placement(const PlacedGeometry& placed, const khaoz_pose& authored_body,
+                               std::span<khaoz_geometry_leaf> records);
 bool audit_hull(const JPH::ConvexHullShape& hull, std::span<const khaoz_vec3> points, RepresentedGeometry& geometry,
                 float& error);
 bool audit_mesh(const JPH::MeshShape& mesh, std::span<const khaoz_vec3> points, std::span<const uint32_t> indices,
-                RepresentedGeometry& geometry, float& error);
+                std::vector<bool> expected, size_t count, RepresentedGeometry& geometry, float& error);
 
 template <class Record>
 khaoz_status copy_records(std::span<const Record> records, void* dst, uint32_t cap, khaoz_counts& counts) {

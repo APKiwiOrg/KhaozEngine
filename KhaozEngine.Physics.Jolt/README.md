@@ -24,6 +24,11 @@ half-length and query coordinate limits apply when a selected leaf requires the 
 An identity-box-only selection retains its wider query domain after removal or exclusion of general
 leaves. Selected leaf coordinates still have to be within the stored coordinate limit.
 
+Static evidence reports mesh packing and primitive placement drift through `PhysicsEvidenceFace.AuthoredDriftMetres`.
+Mesh feature IDs follow the authored triangle indices across omitted zero-area triangles and exact duplicates.
+See [Evidence and certification](../docs/PHYSICS-PIPELINE.md#evidence-and-certification) for how to compare
+authored geometry to an installed proof.
+
 Rebasing advances the query geometry generation and publishes evidence in the new local frame. The
 static geometry generation describes installed statics and stays stable across that frame change.
 Rebase staging checks translated bounds against cached local box and mesh extents when their

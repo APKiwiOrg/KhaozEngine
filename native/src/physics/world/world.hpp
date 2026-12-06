@@ -184,7 +184,7 @@ class World {
     khaoz_status stage_rebased_bodies(JPH::Vec3Arg delta, JPH::BodyIDVector* ids,
                                       std::vector<khaoz_leaf_bounds>* leaves) const;
     const BodyEntry* find_body(uint64_t logical_id) const noexcept;
-    khaoz_token install_body(const PreparedShape& shape, const BodyInstall& install, const khaoz_rigid_motion* motion);
+    khaoz_token install_body(PreparedShape& shape, const BodyInstall& install, const khaoz_rigid_motion* motion);
 
     struct Tick {
         uint64_t id = 0;

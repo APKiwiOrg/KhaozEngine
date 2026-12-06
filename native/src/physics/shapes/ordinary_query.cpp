@@ -231,13 +231,20 @@ bool separates_from_triangle(const khaoz_query& request, const BodyEntry& entry,
                              const QueryIdentity& feature, JPH::Vec3Arg reported_normal, float half_height) {
     const auto& geometry = *entry.shape.geometry;
     const auto& leaf = geometry.leaves[feature.leaf];
-    if (geometry.leaves.size() != 1 || feature.feature >= geometry.triangles.size() ||
-        body.GetRotation() != JPH::Quat::sIdentity() || leaf.rotation != JPH::Quat::sIdentity() ||
-        leaf.position_com != JPH::Vec3::sZero() || to_quat(request.pose.orientation) != JPH::Quat::sIdentity())
+    if (geometry.leaves.size() != 1 || body.GetRotation() != JPH::Quat::sIdentity() ||
+        leaf.rotation != JPH::Quat::sIdentity() || leaf.position_com != JPH::Vec3::sZero() ||
+        to_quat(request.pose.orientation) != JPH::Quat::sIdentity())
         return false;
 
-    return mesh_cast_has_clearance(request, geometry.triangles[feature.feature],
-                                   JPH::DVec3(body.GetCenterOfMassPosition()), reported_normal, half_height);
+    const auto& triangles = geometry.triangles;
+    const auto triangle = feature.feature < triangles.size() && triangles[feature.feature].feature_id == feature.feature
+                              ? triangles.begin() + feature.feature
+                              : std::lower_bound(
+                                    triangles.begin(), triangles.end(), feature.feature,
+                                    [](const auto& row, uint32_t id) { return row.feature_id < id; });
+    return triangle != triangles.end() && triangle->feature_id == feature.feature &&
+           mesh_cast_has_clearance(request, *triangle, JPH::DVec3(body.GetCenterOfMassPosition()), reported_normal,
+                                   half_height);
 }
 
 auto result_key(const khaoz_query_result& hit) {

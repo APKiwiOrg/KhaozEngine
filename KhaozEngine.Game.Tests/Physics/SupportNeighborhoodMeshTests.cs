@@ -216,6 +216,11 @@ public class SupportNeighborhoodMeshTests
         using (var control = new Scene())
             AssertOnlyAuthoredFloor(control, AddMesh(control, triangles[..3]), pose);
         AssertOnlyAuthoredFloor(scene, AddMesh(scene, triangles), pose);
+        if (scene.World is JoltPhysicsWorld)
+        {
+            using var sparse = new Scene();
+            AssertOnlyAuthoredFloor(sparse, AddMesh(sparse, [.. triangles[3..], .. triangles[..3]]), pose, featureId: 1);
+        }
     }
 
     [Theory]
@@ -269,13 +274,13 @@ public class SupportNeighborhoodMeshTests
             new(span, y, 0), new(0, y, span), new(span / 2 - width, y, span / 2 - width)];
     }
 
-    static void AssertOnlyAuthoredFloor(Scene scene, StaticHandle mesh, Pose pose)
+    static void AssertOnlyAuthoredFloor(Scene scene, StaticHandle mesh, Pose pose, int featureId = 0)
     {
         Query query = scene.Query(scene.World, pose, probe: FootProbe);
         Assert.Equal(CapsuleFeatureStatus.Complete, query.Result.Status);
         SupportElement floor = Assert.Single(query.Elements);
         Assert.Equal(mesh, floor.Static);
-        Assert.Equal(0, floor.ElementId);
+        Assert.Equal(featureId, floor.ElementId);
     }
 
     [Fact]

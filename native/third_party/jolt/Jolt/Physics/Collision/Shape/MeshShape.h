@@ -67,6 +67,7 @@ public:
 	/// Can be retrieved using MeshShape::GetTriangleUserData.
 	/// Turning this on increases the memory used by the MeshShape by roughly 25%.
 	bool							mPerTriangleUserData = false;
+	bool							mCheckTriangleArea = true;
 
 	enum class EBuildQuality
 	{

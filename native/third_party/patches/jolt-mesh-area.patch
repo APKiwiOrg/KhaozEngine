@@ -1,0 +1,13 @@
+diff --git a/jolt/Jolt/Physics/Collision/Shape/MeshShape.cpp b/jolt/Jolt/Physics/Collision/Shape/MeshShape.cpp
+index 3c95a61af..8c857f757 100644
+--- a/jolt/Jolt/Physics/Collision/Shape/MeshShape.cpp
++++ b/jolt/Jolt/Physics/Collision/Shape/MeshShape.cpp
+@@ -138 +138 @@ MeshShape::MeshShape(const MeshShapeSettings &inSettings, ShapeResult &outResult
+-		if (triangle.IsDegenerate(inSettings.mTriangleVertices)
++		if ((inSettings.mCheckTriangleArea && triangle.IsDegenerate(inSettings.mTriangleVertices))
+diff --git a/jolt/Jolt/Physics/Collision/Shape/MeshShape.h b/jolt/Jolt/Physics/Collision/Shape/MeshShape.h
+index dc24b7a9e..ba31f8f05 100644
+--- a/jolt/Jolt/Physics/Collision/Shape/MeshShape.h
++++ b/jolt/Jolt/Physics/Collision/Shape/MeshShape.h
+@@ -69,0 +70 @@ public:
++	bool							mCheckTriangleArea = true;

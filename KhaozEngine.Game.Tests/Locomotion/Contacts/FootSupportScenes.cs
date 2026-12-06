@@ -61,7 +61,8 @@ internal sealed class FootSupportScene : IDisposable
             var half = new Vector3(halfLength, thickness / 2, halfWidth);
             StaticHandle box = Physics.AddStatic(new BoxShape(half), new Pose(centre, tilt));
             _statics.Add(name, box);
-            _faces.Add(name, () => SupportNeighborhoodOracle.Box(box, half, new Pose(centre, tilt)));
+            _faces.Add(name, () => Physics is JoltPhysicsWorld jolt ? JoltFaces(jolt, box)
+                : SupportNeighborhoodOracle.Box(box, half, new Pose(centre, tilt)));
             // Support uses the represented binary32 matrix, followed by exact affine arithmetic.
             var matrix = Physics is BepuPhysicsWorld ? InstalledPoseOracle.Represented(tilt) :
                 InstalledPoseOracle.JoltRepresented(tilt);
@@ -149,6 +150,12 @@ internal sealed class FootSupportScene : IDisposable
     /// static.</summary>
     internal List<OracleFace> InstalledFaces(string name) => _faces[name]();
 
+    internal float InstallationDrift(StaticHandle handle)
+    {
+        var jolt = Assert.IsType<JoltPhysicsWorld>(Physics);
+        return Assert.Single(jolt.CopyShapeLeaves(jolt.InstalledStatics[handle.Value].shape)).max_vertex_error;
+    }
+
     internal FootSupportScene CaptureFacesBeforeQueries()
     {
         if (Physics is JoltPhysicsWorld)
@@ -170,7 +177,10 @@ internal sealed class FootSupportScene : IDisposable
     /// <summary>Any shape installed at <paramref name="pose"/>. The pose is kept for <see cref="PoseOf"/>.</summary>
     internal FootSupportScene Add(string name, PhysicsShape shape, Pose pose)
     {
-        _statics.Add(name, Physics.AddStatic(shape, pose));
+        StaticHandle handle = Physics.AddStatic(shape, pose);
+        _statics.Add(name, handle);
+        if (shape is BoxShape && Physics is JoltPhysicsWorld jolt)
+            _faces.Add(name, () => JoltFaces(jolt, handle));
         _poses.Add(name, pose);
         return this;
     }

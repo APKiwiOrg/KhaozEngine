@@ -194,12 +194,22 @@ public partial class SupportFootprintTests
                 new(ringX, 0.05f + 0.00001f, 0.001f)], [0, 1, 2]), Pose.Identity);
         FootSupportQuery query = PlateQuery();
         SupportFootprintRequest request = FootSupport.DescribeFootprint(query);
-        SupportPolygon ring = CapturedPolygons(scene, request).Single(p => p.Static == context);
-        Assert.NotEqual(GeometrySign.Zero, ring.Normal.Z.Sign);
-        Assert.Equal(GeometrySign.Positive, SupportProjectedPolygonSeparation.Certify(ring, zero, zero,
-            FeatureNumber.Exact(request.Radius)));
-        Assert.Equal(GeometrySign.Negative, SupportProjectedPolygonSeparation.Certify(ring, zero, zero,
-            FeatureNumber.Exact((double)request.Radius + request.ContactBand)));
+        if (scene.Physics is BepuPhysicsWorld)
+        {
+            SupportPolygon ring = CapturedPolygons(scene, request).Single(p => p.Static == context);
+            Assert.NotEqual(GeometrySign.Zero, ring.Normal.Z.Sign);
+            Assert.Equal(GeometrySign.Positive, SupportProjectedPolygonSeparation.Certify(ring, zero, zero,
+                FeatureNumber.Exact(request.Radius)));
+            Assert.Equal(GeometrySign.Negative, SupportProjectedPolygonSeparation.Certify(ring, zero, zero,
+                FeatureNumber.Exact((double)request.Radius + request.ContactBand)));
+        }
+        else
+        {
+            OracleFace ring = Assert.Single(scene.Faces, face => face.Static == context);
+            Assert.NotEqual(R.Zero, SupportFootprintExactOracle.Normal(SupportFootprintExactOracle.Vertices(ring)).Z);
+            Assert.Null(SupportFootprintExactOracle.Disc(ring, 0, 0, R.From(request.Radius)));
+            Assert.NotNull(SupportFootprintExactOracle.Disc(ring, 0, 0, R.From((double)request.Radius + request.ContactBand)));
+        }
         var expectedSupport = SupportFootprintOracle.Select(Members(scene, request), request);
         Assert.Equal(SupportStatus.Walkable, expectedSupport.Status);
         Assert.InRange(expectedSupport.Height, (double)0.05f - 1e-8, (double)0.05f + 1e-8);

@@ -32,6 +32,16 @@ public sealed partial class CandidateTests
     public Task ManagedWindowDetachAllocationFailureRetainsDeviceForRetry()
         => RunWindowFrameFixture("window-detach-fixture");
 
+    [NativeFact]
+    [Trait("VulkanFixture", "Window")]
+    public Task ManagedWindowCaptureSeparatesRequestedSupportAndCurrentImage()
+        => RunWindowFrameFixture("window-capture-fixture");
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Window")]
+    public Task ManagedWindowCopyReportsTheRefusingRuleAndIdentifiers()
+        => RunWindowFrameFixture("window-copy-refusals-fixture");
+
     static async Task RunWindowFrameFixture(string scenario)
     {
         var probe = Directory.CreateTempSubdirectory("ke-gpu-window-frame-");
@@ -56,7 +66,7 @@ public sealed partial class CandidateTests
         }
     }
 
-    static unsafe int VerifyWindowFrameFixture(WindowFrameFixture scenario)
+    static unsafe int VerifyWindowFrameFixture(WindowFrameFixture scenario, Action<IGpuDevice>? verify = null)
     {
         nint fixture = NativeLibraryGate.Require();
         var begin = (delegate* unmanaged[Cdecl]<uint, void>)
@@ -69,7 +79,12 @@ public sealed partial class CandidateTests
         {
             var provider = new CppVulkanProvider(createWindow: (request, device, refusal) => open(request, device, refusal));
             var request = new GpuWindowHostRequest(WindowRequest());
-            using var device = Assert.IsType<CppGpuDevice>(provider.OpenWindowFixture(in request).Device);
+            using var device = Assert.IsAssignableFrom<CppGpuDevice>(provider.OpenWindowFixture(in request).Device);
+            if (verify is not null)
+            {
+                verify(device);
+                return 0;
+            }
             if (scenario != WindowFrameFixture.Rendering)
             {
                 VerifyWindowCloseRetry(device, fixture, scenario == WindowFrameFixture.HeldAcquire);
@@ -121,6 +136,81 @@ public sealed partial class CandidateTests
         {
             end();
         }
+    }
+
+    static void VerifyWindowCapture(IGpuDevice device)
+    {
+        var capture = Assert.IsAssignableFrom<IGpuSwapchainCapture>(device);
+        Assert.True(capture.SwapchainCopySupported);
+        Assert.False(capture.SwapchainCopySourceRequested);
+        Assert.False(capture.SwapchainCopyable);
+        capture.SwapchainCopySourceRequested = true;
+        Assert.True(capture.SwapchainCopySourceRequested);
+        Assert.False(capture.SwapchainCopyable);
+        device.Present();
+        Assert.True(capture.SwapchainCopyable);
+
+        var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(device.SwapchainFramebuffer);
+        uint width = framebuffer.Width;
+        uint height = framebuffer.Height;
+        device.ResizeSwapchain(0, 0);
+        device.Present();
+        Assert.True(capture.SwapchainCopySupported);
+        Assert.True(capture.SwapchainCopySourceRequested);
+        Assert.False(capture.SwapchainCopyable);
+
+        device.ResizeSwapchain(width, height);
+        device.Present();
+        Assert.True(capture.SwapchainCopyable);
+        capture.SwapchainCopySourceRequested = false;
+        Assert.False(capture.SwapchainCopySourceRequested);
+        Assert.True(capture.SwapchainCopyable);
+        device.Present();
+        Assert.False(capture.SwapchainCopyable);
+    }
+
+    static void VerifyWindowCopyRefusals(IGpuDevice device)
+    {
+        var capture = Assert.IsAssignableFrom<IGpuSwapchainCapture>(device);
+        var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(device.SwapchainFramebuffer);
+        GpuPixelFormat format = Assert.Single(framebuffer.Outputs.Colour);
+        var description = new GpuTextureDescription(framebuffer.Width, framebuffer.Height, format,
+            GpuTextureUsage.RenderTarget);
+        using var destination = device.Factory.CreateTexture(description);
+        using var narrower = device.Factory.CreateTexture(new GpuTextureDescription(
+            description.Width - 1, description.Height, format, GpuTextureUsage.RenderTarget));
+        using var commands = device.Factory.CreateCommandList();
+        commands.Begin();
+        commands.SetFramebuffer(framebuffer);
+        AssertCopyState(GpuSwapchainCopyRefusal.SwapchainNotCopyable, capture, commands, destination);
+        commands.End();
+
+        capture.SwapchainCopySourceRequested = true;
+        device.Present();
+        commands.Begin();
+        AssertCopyState(GpuSwapchainCopyRefusal.SwapchainNotBound, capture, commands, destination);
+        commands.SetFramebuffer(framebuffer);
+        var shape = Assert.Throws<GpuSwapchainCopyArgumentException>(() => capture.CopySwapchainColor(commands, narrower));
+        Assert.Equal(GpuSwapchainCopyRefusal.DestinationShapeMismatch, shape.Reason);
+        Assert.Equal("destination", shape.ParamName);
+        Assert.Equal(description.Width, shape.SourceWidth);
+        Assert.Equal(description.Height, shape.SourceHeight);
+        Assert.Equal(format, shape.SourceFormat);
+        Assert.Equal(narrower.Width, shape.DestinationWidth);
+        Assert.Equal(description.Height, shape.DestinationHeight);
+        Assert.Equal(format, shape.DestinationFormat);
+        Assert.Equal(1u, shape.DestinationMipLevels);
+        Assert.Equal(1u, shape.DestinationSampleCount);
+        capture.CopySwapchainColor(commands, destination);
+        commands.End();
+    }
+
+    static void AssertCopyState(GpuSwapchainCopyRefusal reason, IGpuSwapchainCapture capture,
+        IGpuCommandList commands, IGpuTexture destination)
+    {
+        var refusal = Assert.Throws<GpuSwapchainCopyStateException>(() => capture.CopySwapchainColor(commands, destination));
+        Assert.Equal(reason, refusal.Reason);
+        Assert.Equal(nameof(IGpuSwapchainCapture.CopySwapchainColor), refusal.Command);
     }
 
     static unsafe void VerifyWindowCloseRetry(CppGpuDevice device, nint fixture, bool heldAcquire)

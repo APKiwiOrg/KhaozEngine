@@ -24,11 +24,12 @@ struct presentation_frame {
 struct window_options {
     gpu::drawable_pixels pixels{};
     bool vsync{};
+    bool capture{};
 
     bool operator==(const window_options& other) const noexcept {
         return pixels.width == other.pixels.width && pixels.height == other.pixels.height &&
                pixels.available == other.pixels.available && pixels.sequence == other.pixels.sequence &&
-               vsync == other.vsync;
+               vsync == other.vsync && capture == other.capture;
     }
 };
 
@@ -52,12 +53,15 @@ struct window_frames {
     std::optional<uint32_t> format;
     bool invalidated{};
     bool surface_lost{};
+    bool capture_supported{};
     bool present_signal_queued{};
     std::atomic_bool close_pending{};
     bool owner_call_active{};
     bool queue_present_active{};
 
     bool recreate_pending() const noexcept { return !surface_lost && (invalidated || requested != applied); }
+    bool drawable() const noexcept { return current != nullptr && !present_signal_queued && !close_pending; }
+    bool copyable() const noexcept;
 };
 
 struct frame_submit_sync {

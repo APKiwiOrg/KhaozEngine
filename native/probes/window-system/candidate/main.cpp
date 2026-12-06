@@ -1,12 +1,17 @@
 #include "gpu/vulkan/dispatch.hpp"
 #include "probe.hpp"
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
+#include <span>
 
 namespace {
+
+constexpr int frame_failure_exit = 3;
 
 struct validation_sink {
     std::atomic_uint warnings{};
@@ -83,7 +88,7 @@ void close_window_device(khaoz_gpu_handle token) noexcept {
         report_native(status, refusal, operation);
         std::cerr << "candidate-close=abandoned" << std::endl;
         // The live Vulkan borrower still holds the SDL window and validation context.
-        std::_Exit(EXIT_FAILURE);
+        std::_Exit(frame_failure_exit);
     }
 }
 
@@ -102,12 +107,123 @@ void resize(khaoz_gpu_handle device, VkExtent2D extent) {
                                                KHAOZ_GPU_PRESENTATION_FIELD_EXTENT,
                                                extent.width,
                                                extent.height,
+                                               0,
                                                0};
     khaoz_gpu_refusal refusal{};
     check_native(khaoz_gpu_device_configure_presentation(device, &config, &refusal), refusal,
                  "configure window extent");
     check_native(khaoz_gpu_device_frame_boundary(device, &refusal), refusal, "apply window extent");
 }
+
+void enable_capture(khaoz_gpu_handle device, const khaoz_gpu_presentation_snapshot& initial) {
+    require((initial.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_SUPPORTED) != 0, "Surface lacks transfer source usage");
+    require((initial.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED) == 0, "Capture was enabled before the request");
+    const khaoz_gpu_presentation_config config{
+        sizeof(config), KHAOZ_GPU_DESCRIPTOR_VERSION, KHAOZ_GPU_PRESENTATION_FIELD_CAPTURE, 0, 0, 0, 1};
+    khaoz_gpu_refusal refusal{};
+    check_native(khaoz_gpu_device_configure_presentation(device, &config, &refusal), refusal, "request capture");
+    const auto pending = read_presentation(device);
+    require((pending.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_REQUESTED) != 0 &&
+                (pending.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED) == 0,
+            "The capture request changed the held image");
+    check_native(khaoz_gpu_device_frame_boundary(device, &refusal), refusal, "apply capture request");
+}
+
+using rgba = std::array<uint8_t, 4>;
+
+class frame_capture {
+  public:
+    frame_capture(khaoz_gpu_handle device, const khaoz_gpu_presentation_snapshot& frame, bool via_image)
+        : device_(device), width_(frame.width), height_(frame.height), format_(frame.format) {
+        require((frame.flags & KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED) != 0, "Candidate frame is not copyable");
+        khaoz_gpu_refusal refusal{};
+        try {
+            check_native(khaoz_gpu_fence_create(device_, &fence, &refusal), refusal, "create capture fence");
+            staging_ = texture(KHAOZ_GPU_TEXTURE_STAGING);
+            if (via_image)
+                image_ = texture(KHAOZ_GPU_TEXTURE_SAMPLED);
+        } catch (...) {
+            release();
+            throw;
+        }
+    }
+
+    ~frame_capture() { release(); }
+    frame_capture(const frame_capture&) = delete;
+    frame_capture& operator=(const frame_capture&) = delete;
+
+    void record(khaoz_gpu_handle list, const frame_capture* prior) const {
+        khaoz_gpu_refusal refusal{};
+        if (prior != nullptr) {
+            const auto status = khaoz_gpu_commands_copy_swapchain_color(device_, list, prior->staging_, &refusal);
+            require(status == KHAOZ_ERROR_INVALID_ARGUMENT && refusal.reason == KHAOZ_GPU_REASON_SWAPCHAIN_COPY_SHAPE &&
+                        refusal.subject == prior->staging_ && refusal.limit == width_ &&
+                        refusal.invalid_value == height_ && refusal.actual_kind == format_,
+                    "Capture did not refuse the previous generation's extent");
+        }
+        const auto target = image_ == 0 ? staging_ : image_;
+        check_native(khaoz_gpu_commands_copy_swapchain_color(device_, list, target, &refusal), refusal,
+                     "record swapchain capture");
+        if (image_ != 0) {
+            check_native(khaoz_gpu_commands_copy_texture(device_, list, image_, staging_, nullptr, &refusal), refusal,
+                         "record capture image to staging");
+        }
+    }
+
+    void verify(rgba expected, const char* phase) const {
+        khaoz_gpu_refusal refusal{};
+        khaoz_gpu_texture_mapping mapped{};
+        check_native(khaoz_gpu_texture_try_map(device_, staging_, fence, KHAOZ_GPU_MAP_READ, &mapped, &refusal),
+                     refusal, "map fenced capture");
+        require(mapped.data != nullptr, "Capture fence did not make staging readable");
+        const auto row_bytes = uint64_t{width_} * expected.size();
+        const bool layout_ok =
+            mapped.row_pitch == row_bytes && mapped.size_bytes == uint64_t{mapped.row_pitch} * height_;
+        const bool named_format = format_ == KHAOZ_GPU_FORMAT_BGRA8_UNORM || format_ == KHAOZ_GPU_FORMAT_RGBA8_UNORM;
+        if (format_ == KHAOZ_GPU_FORMAT_BGRA8_UNORM)
+            std::swap(expected[0], expected[2]);
+        bool pixels_match = named_format && layout_ok;
+        const auto* bytes = static_cast<const uint8_t*>(mapped.data);
+        for (uint32_t y = 0; pixels_match && y < height_; ++y) {
+            const auto* row = bytes + uint64_t{y} * mapped.row_pitch;
+            for (uint32_t x = 0; pixels_match && x < width_; ++x)
+                pixels_match = std::ranges::equal(expected, std::span{row + x * expected.size(), expected.size()});
+        }
+        check_native(khaoz_gpu_texture_unmap(device_, staging_, &refusal), refusal, "unmap fenced capture");
+        require(layout_ok, "Capture staging layout did not match the framebuffer");
+        require(pixels_match, "Captured pixels did not match the clear");
+        std::cout << "candidate-capture=" << phase << " pixels=" << width_ << 'x' << height_ << " format=" << format_
+                  << " row-pitch=" << mapped.row_pitch << " bytes=" << mapped.size_bytes
+                  << " first-texel=" << unsigned{expected[0]} << ',' << unsigned{expected[1]} << ','
+                  << unsigned{expected[2]} << ',' << unsigned{expected[3]} << std::endl;
+    }
+
+    khaoz_gpu_handle fence{};
+
+  private:
+    khaoz_gpu_handle texture(khaoz_gpu_texture_usage usage) const {
+        const khaoz_gpu_texture_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, width_, height_, 1, 1,
+                                          format_,      static_cast<uint32_t>(usage), 1,      0};
+        khaoz_gpu_handle handle{};
+        khaoz_gpu_refusal refusal{};
+        check_native(khaoz_gpu_texture_create(device_, &desc, &handle, &refusal), refusal, "create capture texture");
+        return handle;
+    }
+
+    void release() const noexcept {
+        for (const auto handle : {image_, staging_, fence}) {
+            if (handle != 0)
+                static_cast<void>(khaoz_gpu_resource_destroy(device_, handle, nullptr));
+        }
+    }
+
+    khaoz_gpu_handle device_;
+    uint32_t width_;
+    uint32_t height_;
+    uint32_t format_;
+    khaoz_gpu_handle staging_{};
+    khaoz_gpu_handle image_{};
+};
 
 VkExtent2D drawable_pixels(const window& wnd) {
     int width{}, height{};
@@ -117,7 +233,7 @@ VkExtent2D drawable_pixels(const window& wnd) {
 }
 
 void clear_and_present(khaoz_gpu_handle device, khaoz_gpu_handle list, const khaoz_gpu_presentation_snapshot& frame,
-                       float red) {
+                       rgba color, const frame_capture* capture = nullptr, const frame_capture* prior = nullptr) {
     require(frame.framebuffer != 0 && frame.width > 0 && frame.height > 0 && frame.generation > 0 &&
                 (frame.flags & KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0,
             "The candidate did not acquire a sized drawable");
@@ -126,10 +242,23 @@ void clear_and_present(khaoz_gpu_handle device, khaoz_gpu_handle list, const kha
     check_native(khaoz_gpu_commands_set_framebuffer(device, list, frame.framebuffer, nullptr, &refusal), refusal,
                  "bind presentation framebuffer");
     const khaoz_gpu_color_clear_desc clear{
-        sizeof(khaoz_gpu_color_clear_desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 0, red, 0.5f, 1.0f, 1.0f};
+        sizeof(clear),    KHAOZ_GPU_DESCRIPTOR_VERSION, 0, color[0] / 255.0f, color[1] / 255.0f, color[2] / 255.0f,
+        color[3] / 255.0f};
     check_native(khaoz_gpu_commands_clear_color(device, list, &clear, &refusal), refusal, "record shader-free clear");
+    if (capture != nullptr)
+        capture->record(list, prior);
     check_native(khaoz_gpu_commands_end(device, list, &refusal), refusal, "seal frame recording");
-    check_native(khaoz_gpu_submit(device, list, nullptr, 0, &refusal), refusal, "submit frame");
+    check_native(khaoz_gpu_submit(device, list, capture != nullptr ? &capture->fence : nullptr,
+                                  capture != nullptr ? 1u : 0u, &refusal),
+                 refusal, "submit frame");
+    if (capture != nullptr) {
+        uint32_t completed{};
+        check_native(khaoz_gpu_device_wait(device, 5'000'000'000, &completed, &refusal), refusal,
+                     "wait for the probe's graphics work");
+        require(completed != 0 && read_presentation(device).presents == frame.presents,
+                "Capture evidence must precede presentation");
+        capture->verify(color, "before-present");
+    }
     check_native(khaoz_gpu_device_frame_boundary(device, &refusal), refusal, "present frame");
     const auto presented = read_presentation(device);
     require(presented.presents > frame.presents && presented.image_submissions > frame.image_submissions,
@@ -143,16 +272,19 @@ void print_frame(const char* phase, const khaoz_gpu_presentation_snapshot& frame
 }
 
 void recover_window(const window& wnd, khaoz_gpu_handle device) {
+    enable_capture(device, read_presentation(device));
     const auto initial = read_presentation(device);
     const auto starting_pixels = drawable_pixels(wnd);
     khaoz_gpu_handle list{};
     khaoz_gpu_refusal refusal{};
     check_native(khaoz_gpu_commands_create(device, &list, &refusal), refusal, "create command list");
-    clear_and_present(device, list, initial, 0.25f);
+    constexpr rgba first_color{255, 0, 0, 255};
+    const frame_capture first(device, initial, false);
+    clear_and_present(device, list, initial, first_color, &first);
     print_frame("initial", read_presentation(device));
 
-    constexpr int wider = 480;
-    constexpr int taller = 360;
+    constexpr int wider = 479;
+    constexpr int taller = 359;
     require(SDL_SetWindowSize(wnd.handle, wider, taller), SDL_GetError());
     require(SDL_SyncWindow(wnd.handle), SDL_GetError());
     SDL_PumpEvents();
@@ -164,7 +296,9 @@ void recover_window(const window& wnd, khaoz_gpu_handle device) {
     require(resized.width == new_pixels.width && resized.height == new_pixels.height &&
                 resized.framebuffer == initial.framebuffer && resized.generation > initial.generation,
             "The candidate did not publish the resized swapchain");
-    clear_and_present(device, list, resized, 0.5f);
+    const frame_capture second(device, resized, true);
+    clear_and_present(device, list, resized, {0, 255, 255, 255}, &second, &first);
+    first.verify(first_color, "after-resize");
     print_frame("resized", read_presentation(device));
 
     // xdg-shell has no client restore request for a minimized toplevel.
@@ -199,7 +333,7 @@ void recover_window(const window& wnd, khaoz_gpu_handle device) {
     require(restored.framebuffer == initial.framebuffer && restored.generation > resized.generation &&
                 restored.width == restored_pixels.width && restored.height == restored_pixels.height,
             "The candidate did not publish the restored swapchain");
-    clear_and_present(device, list, restored, 0.75f);
+    clear_and_present(device, list, restored, {0, 255, 0, 255});
     print_frame("restored", read_presentation(device));
     check_native(khaoz_gpu_resource_destroy(device, list, &refusal), refusal, "release frame command list");
 }
@@ -234,6 +368,7 @@ int main(int argc, char** argv) {
         return 2;
     const auto expected = argc == 3 ? VK_DRIVER_ID_GOOGLE_SWIFTSHADER : VK_DRIVER_ID_MESA_LLVMPIPE;
     validation_sink sink;
+    bool admitted{};
     try {
         const window wnd(argv[1]);
         const auto request = request_for(wnd, sink);
@@ -245,6 +380,7 @@ int main(int argc, char** argv) {
                      "khaoz_gpu_device_create_windowed");
         try {
             print_admission(token, expected);
+            admitted = true;
             recover_window(wnd, token);
         } catch (...) {
             close_window_device(token);
@@ -253,12 +389,13 @@ int main(int argc, char** argv) {
         close_window_device(token);
         std::cout << "candidate-close=completed" << std::endl;
         require(sink.errors == 0, "Vulkan validation reported errors during candidate teardown");
+        std::cout << "candidate-capture-present-completion=observed" << std::endl;
         std::cout << "candidate-admission=observed validation-errors=" << sink.errors.load()
                   << " validation-warnings=" << sink.warnings.load() << std::endl;
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "candidate-admission=unqualified " << error.what() << " validation-errors=" << sink.errors.load()
                   << std::endl;
-        return 1;
+        return admitted ? frame_failure_exit : EXIT_FAILURE;
     }
 }

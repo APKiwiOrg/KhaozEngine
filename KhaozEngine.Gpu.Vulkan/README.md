@@ -1988,8 +1988,12 @@ single-sample color output. It binds the acquired image at recording time and us
 an earlier image raises `VulkanPresentationException` with its recorded and current publication
 sequences, even when the framebuffer object and dimensions are unchanged.
 
-The frame route coalesces resize and VSync changes, including zero extent and same-size restore.
+The frame route coalesces resize, VSync and capture requests, including zero extent and same-size restore.
 It uses an orphan of the same color format while the drawable is suspended or the surface is lost.
+The internal windowed device implements [`IGpuSwapchainCapture`](../KhaozEngine.Gpu/README.md#igpuswapchaincapture).
+Window frame taps request transfer source usage, then record a copy of the image bound by the frame's
+own list. The candidate materializes a pending clear before copying. A superseded binding reports
+`SwapchainNotBound`. Taps use the normal fenced staging path to read the copy.
 Close retains all outstanding presentation ownership until the matching fences and graphics work
 complete. `VulkanResultRefusal.PresentationCloseInconclusive` leaves the device and host lease
 live for owner-thread retry. `GpuDeviceContext.Dispose` exposes that exception in the

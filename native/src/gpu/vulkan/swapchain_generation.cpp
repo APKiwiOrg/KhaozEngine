@@ -97,6 +97,8 @@ void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurface
     VkSurfaceCapabilitiesKHR caps{0, 0, {}, {}, {}, 0, 0, VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR, 0, 0};
     check(instance_api.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(adapter, surface, &caps),
           {"vkGetPhysicalDeviceSurfaceCapabilitiesKHR", "Could not query the swapchain capabilities"});
+    constexpr VkImageUsageFlags capture = VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    capture_supported = (caps.supportedUsageFlags & capture) != 0;
     extent = choose_extent(caps, options.pixels);
     const bool drawable = options.pixels.available && extent.width != 0 && extent.height != 0;
     if (!drawable && stable_format) {
@@ -125,7 +127,7 @@ void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurface
         gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE,
                     "The surface lacks the required image usage or a usable extent");
 
-    capture_supported = (caps.supportedUsageFlags & abi_u32(VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) != 0;
+    capture_enabled = options.capture && *capture_supported;
     const auto& admission = owner_.physical.presentation;
     if (!admission)
         gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE,
@@ -144,7 +146,7 @@ void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurface
         .imageColorSpace = selected.surface.colorSpace,
         .imageExtent = extent,
         .imageArrayLayers = 1,
-        .imageUsage = required,
+        .imageUsage = required | (capture_enabled ? capture : VkImageUsageFlags{}),
         .imageSharingMode = split ? VK_SHARING_MODE_CONCURRENT : VK_SHARING_MODE_EXCLUSIVE,
         .queueFamilyIndexCount = split ? static_cast<uint32_t>(families.size()) : 0u,
         .pQueueFamilyIndices = split ? families.data() : nullptr,

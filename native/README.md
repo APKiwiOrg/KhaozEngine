@@ -221,16 +221,25 @@ releases its unpublished device and lease. Admission submits no work.
 
 The internal frame route opens a swapchain on an available foreign window. It uses a fixed surface
 extent or clamps the requested pixels to the surface bounds, and prefers linear BGRA8 in the
-sRGB nonlinear color space. It requests color attachment and transfer destination usage. Capture
-support is reported from the surface's transfer source usage. The frame route keeps capture disabled.
+sRGB nonlinear color space. It requests color attachment and transfer destination usage. A capture
+request adds transfer source usage on the next generation if the surface supports it.
 A generation owns its swapchain, image views and synchronization, and borrows the swapchain images.
 If initial acquisition fails, startup revokes its reserved framebuffer and device tokens without allocating,
 then releases the generation, surface and host lease outside the registry lock.
 `khaoz_gpu_device_read_presentation` reports the borrowed device-owned framebuffer, extent, color
 format, applied VSync, drawable, recovery and capture flags, generation and publication sequence,
-acquire, writer and present counts, and the last recovery result. Headless and admission-only
-devices have no presentation framebuffer. `khaoz_gpu_device_configure_presentation` publishes
-extent and VSync independently for the owner thread to apply at the next frame boundary.
+acquire, writer and present counts, and the last recovery result. The capture flags separately report
+the latest request, the most recently queried surface support, and whether the acquired image is
+copyable. An orphan is uncopyable. Headless and admission-only devices have no presentation
+framebuffer. `khaoz_gpu_device_configure_presentation` publishes extent, VSync and capture intent
+independently for the owner thread to apply at the next frame boundary.
+
+`khaoz_gpu_commands_copy_swapchain_color` copies the acquired image bound by that recording.
+The list and destination belong to the same device. The destination matches the image's extent
+and color format and has one mip and one sample. The copy ends rendering and applies any pending
+clear first. Sealing restores the image's present layout. A list that bound a superseded image
+cannot copy the new acquire. The existing submission fence and fenced staging map deliver the
+bytes, including when the frame's swapchain generation has been replaced.
 
 Binding that framebuffer retains an acquired image and its generation or the renderable orphan with
 the recording. Binding while neither exists and submitting a recording after its acquired image was
@@ -285,7 +294,12 @@ The standalone probe records the selected WSI extension, adapter and queues, acq
 matching completion and validation sink evidence. The engine probe calls the windowed native export
 and records the selected adapter, actual surface support results, queue indices, format and mode
 counts, shader-free clears and presents across resize and restore, a minimize transition when the
-session reports one, clean close, frame counters and validation status. The probe keeps its window
+session reports one, clean close, frame counters and validation status. It verifies two known
+colors from fenced staging before present, including the sampled-image route used by frame taps,
+and proves that refusing the old staging extent after resize leaves its pixels intact. It reports
+row pitch and channel bytes separately from present progress and matching completion at close.
+A failure after candidate admission
+fails the hosted job independently of other driver profiles. The probe keeps its window
 and validation sink alive for one owner-thread close retry. If retry fails, the process exits before
 unwinding its SDL host. Headless Weston does a round
 trip resize because xdg-shell leaves unminimize to the compositor. The deterministic fixtures cover

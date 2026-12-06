@@ -32,6 +32,8 @@ void device::update_window_config(const khaoz_gpu_presentation_config& config) {
     }
     if (has_field(KHAOZ_GPU_PRESENTATION_FIELD_VSYNC))
         frames.requested.vsync = config.vsync != 0;
+    if (has_field(KHAOZ_GPU_PRESENTATION_FIELD_CAPTURE))
+        frames.requested.capture = config.capture != 0;
 }
 
 void device::apply_window_result(VkResult result, driver_call call) {
@@ -90,6 +92,8 @@ void device::recreate_window_generation(const window_options& options, bool init
             return;
         }
         const std::lock_guard state(mutex);
+        if (generation->capture_supported)
+            frames.capture_supported = *generation->capture_supported;
         frames.invalidated = true;
         frames.driver_result = result;
         return;
@@ -98,6 +102,7 @@ void device::recreate_window_generation(const window_options& options, bool init
     const std::lock_guard state(mutex);
     frames.applied = options;
     frames.format = generation->format;
+    frames.capture_supported = generation->capture_supported.value_or(frames.capture_supported);
     frames.invalidated = options.pixels.available && generation->handle == VK_NULL_HANDLE;
     frames.driver_result = VK_SUCCESS;
     if (generation->handle != VK_NULL_HANDLE) {
@@ -275,9 +280,11 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_configure_presentation(khaoz_gpu_handle
         const auto& config = descriptor(request);
         constexpr auto extent = abi_u32(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT);
         constexpr auto vsync = abi_u32(KHAOZ_GPU_PRESENTATION_FIELD_VSYNC);
-        if (config.fields == 0 || (config.fields & ~(extent | vsync)) != 0 ||
+        constexpr auto capture = abi_u32(KHAOZ_GPU_PRESENTATION_FIELD_CAPTURE);
+        if (config.fields == 0 || (config.fields & ~(extent | vsync | capture)) != 0 ||
             ((config.fields & extent) == 0 && (config.width != 0 || config.height != 0)) ||
-            config.vsync > ((config.fields & vsync) != 0 ? 1u : 0u))
+            config.vsync > ((config.fields & vsync) != 0 ? 1u : 0u) ||
+            config.capture > ((config.fields & capture) != 0 ? 1u : 0u))
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Invalid presentation fields");
         if (backend->backend() != backend_kind::vulkan) {
             backend->require_call(owner);

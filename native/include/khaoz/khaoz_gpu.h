@@ -248,7 +248,12 @@ enum khaoz_gpu_reason {
     /* The device and window lease remain live. */
     /* subject is the device. actual_kind, driver_call and driver_result identify the close failure. */
     /* After a registry allocation failure, driver_call is detach_device and driver_result is zero. */
-    KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE = 144
+    KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE = 144,
+    KHAOZ_GPU_REASON_SWAPCHAIN_NOT_COPYABLE = 145,
+    /* subject is the command list that has not bound the currently acquired image. */
+    KHAOZ_GPU_REASON_SWAPCHAIN_NOT_BOUND = 146,
+    /* subject is the destination. limit, invalid_value and actual_kind are the source width, height and format. */
+    KHAOZ_GPU_REASON_SWAPCHAIN_COPY_SHAPE = 147
 };
 
 enum khaoz_gpu_loader_entry_point {
@@ -1148,12 +1153,18 @@ enum khaoz_gpu_presentation_flag {
     KHAOZ_GPU_PRESENTATION_VSYNC = 1,
     KHAOZ_GPU_PRESENTATION_DRAWABLE = 2,
     KHAOZ_GPU_PRESENTATION_CAPTURE_SUPPORTED = 4,
+    /* The current drawable was created with transfer-source usage. */
     KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED = 8,
     KHAOZ_GPU_PRESENTATION_RECREATE_PENDING = 16,
-    KHAOZ_GPU_PRESENTATION_SURFACE_LOST = 32
+    KHAOZ_GPU_PRESENTATION_SURFACE_LOST = 32,
+    KHAOZ_GPU_PRESENTATION_CAPTURE_REQUESTED = 64
 };
 
-enum khaoz_gpu_presentation_field { KHAOZ_GPU_PRESENTATION_FIELD_EXTENT = 1, KHAOZ_GPU_PRESENTATION_FIELD_VSYNC = 2 };
+enum khaoz_gpu_presentation_field {
+    KHAOZ_GPU_PRESENTATION_FIELD_EXTENT = 1,
+    KHAOZ_GPU_PRESENTATION_FIELD_VSYNC = 2,
+    KHAOZ_GPU_PRESENTATION_FIELD_CAPTURE = 4
+};
 
 typedef struct khaoz_gpu_presentation_config {
     uint32_t size;
@@ -1162,6 +1173,7 @@ typedef struct khaoz_gpu_presentation_config {
     uint32_t width;
     uint32_t height;
     uint32_t vsync;
+    uint32_t capture;
 } khaoz_gpu_presentation_config;
 
 /* framebuffer is borrowed. format is a khaoz_gpu_pixel_format. A zero framebuffer signals no presentation. */
@@ -1326,6 +1338,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_presentation(khaoz_gpu_h
 /* Publishes the requested fields for the next boundary. Either zero extent axis marks drawable unavailable. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_configure_presentation(khaoz_gpu_handle device,
                                                                           const khaoz_gpu_presentation_config* request,
+                                                                          khaoz_gpu_refusal* refusal);
+/* Records the held frame bound by the open list into mip zero and layer zero of a matching texture. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_commands_copy_swapchain_color(khaoz_gpu_handle device,
+                                                                          khaoz_gpu_handle commands,
+                                                                          khaoz_gpu_handle destination,
                                                                           khaoz_gpu_refusal* refusal);
 /* Call on the window owner thread and keep the borrowed handles live through device destruction. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_create_windowed(const khaoz_gpu_device_windowed_desc* request,

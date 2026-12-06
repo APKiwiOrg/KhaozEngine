@@ -5,7 +5,7 @@ using static KhaozEngine.Native.Interop.khaoz_gpu_presentation_field;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe partial class CppGpuDevice
+internal unsafe partial class CppGpuDevice
 {
     volatile bool _syncToVerticalBlank;
 
@@ -30,8 +30,8 @@ internal sealed unsafe partial class CppGpuDevice
             ConfigurePresentation(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT, nameof(ResizeSwapchain), w, h);
     }
 
-    void ConfigurePresentation(khaoz_gpu_presentation_field field, string operation, uint width = 0, uint height = 0,
-        bool vsync = false)
+    protected void ConfigurePresentation(khaoz_gpu_presentation_field field, string operation, uint width = 0, uint height = 0,
+        bool vsync = false, bool capture = false)
     {
         var request = new khaoz_gpu_presentation_config
         {
@@ -41,6 +41,7 @@ internal sealed unsafe partial class CppGpuDevice
             width = width,
             height = height,
             vsync = vsync ? 1u : 0u,
+            capture = capture ? 1u : 0u,
         };
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_device_configure_presentation(Handle, &request, &refusal), in refusal, operation);

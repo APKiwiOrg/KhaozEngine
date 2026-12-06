@@ -369,8 +369,8 @@ def check_gpu_call_layouts(include_root, target):
             "image_submissions": 40, "presents": 48, "width": 56, "height": 60, "format": 64, "flags": 68,
             "driver_result": 72, "reserved": 76,
         }),
-        "khaoz_gpu_presentation_config": (24, {
-            "size": 0, "version": 4, "fields": 8, "width": 12, "height": 16, "vsync": 20,
+        "khaoz_gpu_presentation_config": (28, {
+            "size": 0, "version": 4, "fields": 8, "width": 12, "height": 16, "vsync": 20, "capture": 24,
         }),
         "khaoz_gpu_timestamp_pool_desc": (12, {
             "size": 0,
@@ -473,8 +473,12 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED == 8, "gpu-presentation-capture-enabled");',
         '_Static_assert(KHAOZ_GPU_PRESENTATION_RECREATE_PENDING == 16, "gpu-presentation-recreate-pending");',
         '_Static_assert(KHAOZ_GPU_PRESENTATION_SURFACE_LOST == 32, "gpu-presentation-surface-lost");',
+        '_Static_assert(KHAOZ_GPU_PRESENTATION_CAPTURE_REQUESTED == 64, "gpu-presentation-capture-requested");',
         '_Static_assert(KHAOZ_GPU_PRESENTATION_FIELD_EXTENT == 1, "gpu-presentation-field-extent");',
         '_Static_assert(KHAOZ_GPU_PRESENTATION_FIELD_VSYNC == 2, "gpu-presentation-field-vsync");',
+        '_Static_assert(KHAOZ_GPU_PRESENTATION_FIELD_CAPTURE == 4, "gpu-presentation-field-capture");',
+        '_Static_assert(_Generic(((khaoz_gpu_presentation_config*)0)->capture, uint32_t: 1, default: 0), '
+        '"gpu-presentation-config-capture-type");',
         '_Static_assert(_Generic(((khaoz_gpu_presentation_snapshot*)0)->driver_result, int32_t: 1, default: 0), '
         '"gpu-presentation-driver-result-signed");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_FRAME_UNAVAILABLE == 139, "gpu-reason-window-frame-unavailable");',
@@ -483,6 +487,9 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_QUEUE_BUSY == 142, "gpu-reason-window-queue-busy");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION == 143, "gpu-reason-window-present-completion");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE == 144, "gpu-reason-window-close-inconclusive");',
+        '_Static_assert(KHAOZ_GPU_REASON_SWAPCHAIN_NOT_COPYABLE == 145, "gpu-reason-swapchain-not-copyable");',
+        '_Static_assert(KHAOZ_GPU_REASON_SWAPCHAIN_NOT_BOUND == 146, "gpu-reason-swapchain-not-bound");',
+        '_Static_assert(KHAOZ_GPU_REASON_SWAPCHAIN_COPY_SHAPE == 147, "gpu-reason-swapchain-copy-shape");',
         '_Static_assert(KHAOZ_GPU_WINDOW_VSYNC == 1, "gpu-window-vsync");',
         '_Static_assert(KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE == 2, "gpu-window-drawable-available");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_KIND == 125, "gpu-reason-window-kind");',
@@ -521,6 +528,9 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(_Generic(&khaoz_gpu_device_configure_presentation, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, const khaoz_gpu_presentation_config*, khaoz_gpu_refusal*): 1, '
         'default: 0), "gpu-device-configure-presentation-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_commands_copy_swapchain_color, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, uint64_t, uint64_t, khaoz_gpu_refusal*): 1, '
+        'default: 0), "gpu-commands-copy-swapchain-signature");',
         '_Static_assert(_Generic(&khaoz_gpu_timestamp_pool_create, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, const khaoz_gpu_timestamp_pool_desc*, uint64_t*, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-timestamp_pool_create-signature");',

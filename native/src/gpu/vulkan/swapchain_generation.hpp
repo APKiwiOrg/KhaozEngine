@@ -41,7 +41,8 @@ class swapchain_generation {
     VkSwapchainKHR handle{};
     VkExtent2D extent{};
     uint32_t format{};
-    bool capture_supported{};
+    std::optional<bool> capture_supported;
+    bool capture_enabled{};
     bool driver_retired{};
     uint64_t graphics_through{};
     std::vector<swapchain_image> images;

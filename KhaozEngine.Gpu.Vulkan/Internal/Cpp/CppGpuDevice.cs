@@ -9,7 +9,7 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback
+internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback
 {
     ulong _handle;
     Queue<ulong>? _deferredChildReleases;

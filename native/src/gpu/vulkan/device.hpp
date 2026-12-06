@@ -108,6 +108,7 @@ class recording {
     void generate_mipmaps(const std::shared_ptr<texture>& target);
     void copy_texture(const texture& source, texture_plane source_plane, const texture& target,
                       texture_plane target_plane, VkExtent2D extent);
+    void copy_swapchain_color(const std::shared_ptr<texture>& target);
     void recycle_uploads() noexcept;
     uint32_t uniform_segments() const noexcept { return uniform_segments_; }
     bool updates_all_uniform_frames() const noexcept { return updates_all_uniform_frames_; }
@@ -121,6 +122,8 @@ class recording {
     void copy_region(const std::shared_ptr<buffer>& source, const std::shared_ptr<buffer>& target,
                      const VkBufferCopy& range);
     void transfer_barrier();
+    void copy_image_to_texture(VkImage source, VkImageSubresourceLayers source_plane, const texture& target,
+                               texture_plane target_plane, VkExtent2D extent);
     const framebuffer& require_framebuffer() const;
     void clear_active_attachment(const VkClearAttachment& clear, VkExtent2D extent);
     void begin_rendering();
@@ -206,6 +209,7 @@ class device final : public gpu::backend_device {
     void configure_window_frames(bool vsync);
     void start_window_frames();
     khaoz_gpu_presentation_snapshot presentation_snapshot() const;
+    const framebuffer& require_copyable_frame() const;
     void update_window_config(const khaoz_gpu_presentation_config& config);
     bool owns_presentation_framebuffer(khaoz_gpu_handle id) const noexcept;
     std::shared_ptr<const framebuffer> resolve_framebuffer(khaoz_gpu_handle id) const;

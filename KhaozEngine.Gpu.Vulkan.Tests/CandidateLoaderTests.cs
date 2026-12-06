@@ -126,6 +126,10 @@ public sealed partial class CandidateTests
             return VerifyTextureAdmission(args[0]);
         if (args[0] == "window-frame-fixture")
             return VerifyWindowFrameFixture(WindowFrameFixture.Rendering);
+        if (args[0] == "window-capture-fixture")
+            return VerifyWindowFrameFixture(WindowFrameFixture.Rendering, VerifyWindowCapture);
+        if (args[0] == "window-copy-refusals-fixture")
+            return VerifyWindowFrameFixture(WindowFrameFixture.Rendering, VerifyWindowCopyRefusals);
         if (args[0] == "window-close-fixture")
             return VerifyWindowFrameFixture(WindowFrameFixture.HeldAcquire);
         if (args[0] == "window-detach-fixture")

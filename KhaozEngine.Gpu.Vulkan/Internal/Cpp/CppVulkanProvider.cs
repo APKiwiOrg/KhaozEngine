@@ -143,8 +143,11 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
             validation?.ThrowIfLatched(operation);
             if (window is { } admitted && !frameFixture)
                 throw CppVulkanWindowedDevice.PresentationUnavailable(admitted.Device.Window.Kind);
-            return new(new CppGpuDevice(handle, validation, diagnostics ?? new(false, false), mode, frameFixture),
-                new GpuThreadingCaps(true, false), null);
+            var diagnosticRequest = diagnostics ?? new(false, false);
+            var device = frameFixture
+                ? new CppGpuWindowDevice(handle, validation, diagnosticRequest, mode)
+                : new CppGpuDevice(handle, validation, diagnosticRequest, mode);
+            return new(device, new GpuThreadingCaps(true, false), null);
         }
         catch
         {

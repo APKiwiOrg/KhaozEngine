@@ -12,6 +12,10 @@ struct frame_commands {
     VkImage transitioned{};
     VkImageView view{};
     VkImageLayout final_layout{};
+    VkImage copied{};
+    VkClearColorValue clear_color{};
+    VkClearColorValue copied_color{};
+    bool pass_active{};
     bool cleared{};
 };
 
@@ -22,6 +26,7 @@ struct frame_driver {
     std::vector<uint32_t> acquired;
     std::vector<uint32_t> presented;
     std::vector<VkImageView> written;
+    std::vector<std::pair<VkImage, VkClearColorValue>> captured;
     std::vector<VkImageView> destroyed_views;
     std::vector<uint64_t> acquire_timeouts;
     std::vector<uint32_t> sharing_families;
@@ -208,21 +213,36 @@ struct frame_driver {
         for (const auto& change : std::span{deps->pImageMemoryBarriers, deps->imageMemoryBarrierCount}) {
             if (change.oldLayout == VK_IMAGE_LAYOUT_UNDEFINED)
                 commands.initialized = change.image;
-            if (change.newLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+            if (change.newLayout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL && change.image != orphan_image())
                 commands.transitioned = change.image;
-            commands.final_layout = change.newLayout;
+            if (change.image == commands.transitioned || change.image == commands.copied)
+                commands.final_layout = change.newLayout;
         }
     }
 
     static VKAPI_ATTR void VKAPI_CALL begin_rendering(VkCommandBuffer list, const VkRenderingInfo* rendering) {
         auto& commands = active->recordings.at(list);
+        commands.pass_active = true;
         if (rendering->colorAttachmentCount != 1)
             return;
         commands.view = rendering->pColorAttachments[0].imageView;
         commands.cleared = rendering->pColorAttachments[0].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR;
+        if (commands.cleared)
+            commands.clear_color = rendering->pColorAttachments[0].clearValue.color;
     }
 
-    static VKAPI_ATTR void VKAPI_CALL end_rendering(VkCommandBuffer) {}
+    static VKAPI_ATTR void VKAPI_CALL end_rendering(VkCommandBuffer list) {
+        active->recordings.at(list).pass_active = false;
+    }
+
+    static VKAPI_ATTR void VKAPI_CALL copy_image(VkCommandBuffer list, VkImage source, VkImageLayout layout, VkImage,
+                                                 VkImageLayout, uint32_t, const VkImageCopy*) {
+        auto& commands = active->recordings.at(list);
+        commands.copied = source;
+        if (!commands.pass_active && commands.cleared && commands.transitioned == source &&
+            commands.final_layout == layout && layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+            commands.copied_color = commands.clear_color;
+    }
 
     static VKAPI_ATTR VkResult VKAPI_CALL create_sampler(VkDevice, const VkSamplerCreateInfo*,
                                                          const VkAllocationCallbacks*, VkSampler* out) {
@@ -386,6 +406,8 @@ struct frame_driver {
                 self.pending_acquire_waits.insert_or_assign(waited, signal_value);
             self.final_writer = signal_value;
             self.written.push_back(render.view);
+            if (render.copied != VK_NULL_HANDLE)
+                self.captured.emplace_back(render.copied, render.copied_color);
         } else if (waited != VK_NULL_HANDLE) {
             return VK_ERROR_INITIALIZATION_FAILED;
         }
@@ -503,6 +525,7 @@ struct frame_driver {
             {"vkCmdPipelineBarrier2", window_driver::command(barrier)},
             {"vkCmdBeginRendering", window_driver::command(begin_rendering)},
             {"vkCmdEndRendering", window_driver::command(end_rendering)},
+            {"vkCmdCopyImage", window_driver::command(copy_image)},
             {"vkCreateSampler", window_driver::command(create_sampler)},
             {"vkDestroySampler", window_driver::command(destroy_sampler)},
             {"vkCreateImage", window_driver::command(create_orphan)},

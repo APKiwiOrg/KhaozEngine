@@ -21,6 +21,12 @@ _Static_assert(_Generic(&khaoz_gpu_device_configure_presentation,
                    default: 0),
                "presentation config signature");
 
+_Static_assert(_Generic(&khaoz_gpu_commands_copy_swapchain_color,
+                   khaoz_status(KHAOZ_CALL*)(khaoz_gpu_handle, khaoz_gpu_handle, khaoz_gpu_handle,
+                                             khaoz_gpu_refusal*): 1,
+                   default: 0),
+               "swapchain color copy signature");
+
 _Static_assert(_Generic(((khaoz_gpu_presentation_snapshot*)0)->driver_result, int32_t: 1, default: 0),
                "signed presentation driver result");
 
@@ -180,6 +186,7 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_gpu_abi_layout(uint32_t member) {
         offsetof(khaoz_gpu_presentation_config, width),
         offsetof(khaoz_gpu_presentation_config, height),
         offsetof(khaoz_gpu_presentation_config, vsync),
+        offsetof(khaoz_gpu_presentation_config, capture),
         sizeof(khaoz_gpu_timestamp_pool_desc),
         offsetof(khaoz_gpu_timestamp_pool_desc, size),
         offsetof(khaoz_gpu_timestamp_pool_desc, version),

@@ -76,10 +76,14 @@ khaoz_gpu_presentation_snapshot device::presentation_snapshot() const {
     uint32_t flags{};
     if (frames.applied.vsync)
         flags |= KHAOZ_GPU_PRESENTATION_VSYNC;
-    if (frames.current != nullptr && !frames.present_signal_queued && !frames.close_pending)
+    if (frames.drawable())
         flags |= KHAOZ_GPU_PRESENTATION_DRAWABLE;
-    if (generation != nullptr && generation->capture_supported)
+    if (frames.capture_supported)
         flags |= KHAOZ_GPU_PRESENTATION_CAPTURE_SUPPORTED;
+    if (frames.copyable())
+        flags |= KHAOZ_GPU_PRESENTATION_CAPTURE_ENABLED;
+    if (frames.requested.capture)
+        flags |= KHAOZ_GPU_PRESENTATION_CAPTURE_REQUESTED;
     if (frames.recreate_pending())
         flags |= KHAOZ_GPU_PRESENTATION_RECREATE_PENDING;
     if (frames.surface_lost)

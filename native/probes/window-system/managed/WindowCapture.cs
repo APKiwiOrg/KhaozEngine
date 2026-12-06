@@ -11,6 +11,7 @@ sealed record CapturedFrame(string Phase, uint Width, uint Height, bool Vsync, u
     public string? Present { get; set; }
     public int? DriverResult { get; set; }
     public int? PresentMode { get; set; }
+    public int[]? SupportedPresentModes { get; set; }
     public ulong Generation { get; set; }
 }
 

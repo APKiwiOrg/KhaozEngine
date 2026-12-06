@@ -40,7 +40,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         bool _disposed;
 
         VulkanInstance(Vk api, Instance handle, uint apiVersion, VulkanInstanceValidation validation,
-            VulkanDebugMessenger? messenger)
+            VulkanDebugMessenger? messenger, string[] extensions)
         {
             Api = api;
             Handle = handle;
@@ -48,6 +48,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             Validation = validation.RequestedMode;
             ValidationConfiguration = validation;
             Messenger = messenger;
+            EnabledExtensions = Array.AsReadOnly(extensions);
         }
 
         /// <summary>The loaded Vulkan entry points. One <c>Vk</c> for the instance, shared by every device on
@@ -59,6 +60,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
         /// <summary>The Vulkan API version requested when creating the instance.</summary>
         internal uint ApiVersion { get; }
+
+        internal IReadOnlyList<string> EnabledExtensions { get; }
 
         /// <summary>The requested validation rung. An unavailable layer is dropped during creation.</summary>
         internal VulkanValidationMode Validation { get; }
@@ -175,7 +178,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 if (messenger is not null) log.Info("Vulkan validation debug-utils messenger created.");
                 if (validation != VulkanValidationMode.Off) log.Info(VulkanValidation.ActiveDescription(validation));
 
-                return new VulkanInstance(vk, handle, apiVersion, configuration, messenger);
+                return new VulkanInstance(vk, handle, apiVersion, configuration, messenger, extensions);
             }
             catch
             {

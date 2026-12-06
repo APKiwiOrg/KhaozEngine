@@ -211,7 +211,12 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_presentation_snapshot_v2.driver_id),
                  nameof(khaoz_gpu_presentation_snapshot_v2.api_version),
                  nameof(khaoz_gpu_presentation_snapshot_v2.present_mode),
-                 nameof(khaoz_gpu_presentation_snapshot_v2.driver_uuid)]);
+                 nameof(khaoz_gpu_presentation_snapshot_v2.driver_uuid),
+                 nameof(khaoz_gpu_presentation_snapshot_v2.instance_api_version),
+                 nameof(khaoz_gpu_presentation_snapshot_v2.instance_features),
+                 nameof(khaoz_gpu_presentation_snapshot_v2.device_features),
+                 nameof(khaoz_gpu_presentation_snapshot_v2.supported_mode_count),
+                 nameof(khaoz_gpu_presentation_snapshot_v2.supported_modes)]);
             CheckGpuLayout<khaoz_gpu_presentation_config>(native, ref member,
                 [nameof(khaoz_gpu_presentation_config.size),
                  nameof(khaoz_gpu_presentation_config.version),

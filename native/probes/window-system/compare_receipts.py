@@ -15,6 +15,14 @@ PHASES = {
 }
 UNMINIMIZED = (320, 240, False, "ff0000ff")
 LAYER = "VK_LAYER_KHRONOS_validation"
+VULKAN_13 = (1 << 22) | (3 << 12)
+SURFACE_EXTENSIONS = {"Win32": "VK_KHR_win32_surface", "X11": "VK_KHR_xlib_surface",
+                      "Wayland": "VK_KHR_wayland_surface"}
+PRESENT_FENCES = ("VK_KHR_swapchain_maintenance1", "VK_EXT_swapchain_maintenance1")
+RUN_KEYS = ("commit", "nativeInputs", "abi", "session", "os", "compositor", "artifacts")
+DRIVER_KEYS = ("driverVersion", "deviceUuid", "driverUuid", "driverId", "apiVersion")
+ARTIFACTS = ("smoke", "native", "loader", "icd", "icdManifest", "validation",
+             "validationManifest", "vulkanManaged", "windowing")
 
 
 def digest(value, length):
@@ -27,13 +35,71 @@ def integer(value, minimum):
     return type(value) is int and value >= minimum
 
 
+def record(value):
+    return value if isinstance(value, dict) else {}
+
+
+def profile_rid(profile, kind):
+    return "win-x64" if kind == "Win32" else profile.rsplit("-", 1)[0]
+
+
+def checked_stage(expected, profile, kind):
+    stage = record(expected.get("stage"))
+    producer = record(stage.get("producer"))
+    rid = profile_rid(profile, kind)
+    artifact = record(record(producer.get("rid_artifacts")).get(f"khaoz-native-stage-{rid}"))
+    source = record(stage.get("consumer_source"))
+    origin = record(stage.get("producer_source"))
+    return (expected.get("profile") == profile and stage.get("rid") == rid and stage.get("abi") == expected.get("abi")
+            and integer(stage.get("abi"), 1) and integer(stage.get("size"), 1)
+            and digest(stage.get("sha256"), 64) and stage["sha256"] == record(expected.get("artifacts")).get("native")
+            and producer.get("repository") == "APKiwiOrg/KhaozEngine" and producer.get("workflow") == "product-ci.yml"
+            and integer(producer.get("run"), 1) and integer(producer.get("attempt"), 1)
+            and integer(artifact.get("id"), 1) and digest(artifact.get("sha256"), 64)
+            and source.get("commit") == expected.get("commit") and source.get("native_inputs") == expected.get("nativeInputs")
+            and all(digest(row.get(key), 40) for row in (source, origin) for key in ("commit", "tree", "native_inputs"))
+            and origin["native_inputs"] == source["native_inputs"])
+
+
+def matches_inputs(receipt, expected, profile, kind):
+    loaded = record(receipt.get("loadedNative"))
+    native = record(receipt.get("artifacts")).get("native")
+    rid = profile_rid(profile, kind)
+    return (all(key in expected and receipt.get(key) == expected[key] for key in RUN_KEYS)
+            and (loaded.get("rid"), loaded.get("abi"), loaded.get("sha256")) == (rid, expected["abi"], native)
+            and all(digest(receipt["artifacts"].get(key), 64) for key in ARTIFACTS)
+            and all(isinstance(receipt.get(key), str) and receipt[key] for key in ("os", "compositor", "session"))
+            and digest(receipt.get("commit"), 40) and digest(receipt.get("nativeInputs"), 40)
+            and integer(receipt.get("driverVersion"), 0) and digest(receipt.get("deviceUuid"), 32)
+            and digest(receipt.get("driverUuid"), 32)
+            and receipt.get("driverId") == (10 if profile.endswith("swiftshader") else 13)
+            and integer(receipt.get("apiVersion"), VULKAN_13))
+
+
+def check_features(receipt, provider, kind):
+    instance = receipt.get("instanceFeatures") or {}
+    if (not integer(instance.get("apiVersion"), VULKAN_13)
+            or instance.get("surfaceExtension") != SURFACE_EXTENSIONS[kind]
+            or instance.get("surface") is not True or instance.get("syncValidation") is not True):
+        yield "instance-features"
+    device = receipt.get("deviceFeatures") or {}
+    if (any(device.get(key) is not True for key in ("swapchain", "dynamicRendering", "synchronization2", "timelineSemaphore"))
+            or (provider == "cpp" and device.get("presentFence") not in PRESENT_FENCES)):
+        yield "device-features"
+
+
 def check_frame(frame, extent):
     width, height, vsync, rgba = extent
     if (frame.get("width"), frame.get("height"), frame.get("vsync")) != (width, height, vsync):
         yield "transition"
     if frame.get("present") != "accepted" or frame.get("driverResult") not in (0, 1000001003):
         yield "present"
-    if frame.get("presentMode") not in ((2, 3) if vsync else (0, 1, 2)):
+    modes = frame.get("supportedPresentModes")
+    ladder = (3, 2) if vsync else (1, 0, 2)
+    if (not isinstance(modes, list) or not all(integer(mode, 0) for mode in modes)
+            or 2 not in modes or len(modes) != len(set(modes))):
+        yield "supported-modes"
+    elif not integer(frame.get("presentMode"), 0) or frame["presentMode"] != next(mode for mode in ladder if mode in modes):
         yield "mode"
     expected_digest = hashlib.sha256(bytes.fromhex(rgba) * (width * height)).hexdigest()
     if (not integer(frame.get("rowPitch"), width * 4) or frame.get("order") not in ("RGBA", "BGRA")
@@ -42,23 +108,24 @@ def check_frame(frame, extent):
         yield "capture"
 
 
-def check_receipt(receipt, provider, profile, kind, minimize):
+def check_receipt(receipt, provider, profile, kind, minimize, expected):
+    if type(receipt.get("processExit")) is not int or receipt["processExit"] != 0:
+        yield "process-exit"
+    error = receipt.get("error")
+    if error:
+        yield error.get("operation") or "receipt-error"
+    if not matches_inputs(receipt, expected, profile, kind):
+        yield "inputs"
+    if error:
+        if (receipt.get("validation") or {}).get("errors"):
+            yield "validation"
+        return
     if (receipt.get("provider"), receipt.get("actualProvider"), receipt.get("pinned")) != (provider, provider, True):
         yield "provider"
     tag = {"Win32": 1, "X11": 2, "Wayland": 3}[kind]
     if (receipt.get("profile"), receipt.get("windowKind"), receipt.get("windowHandleTag")) != (profile, kind, tag):
         yield "window"
-    if not (all(isinstance(receipt.get(key), str) and receipt[key] for key in ("os", "compositor", "session"))
-            and integer(receipt.get("driverVersion"), 0) and digest(receipt.get("deviceUuid"), 32)
-            and digest(receipt.get("driverUuid"), 32) and integer(receipt.get("abi"), 1)
-            and digest(receipt.get("commit"), 40)
-            and receipt.get("driverId") == (10 if profile.endswith("swiftshader") else 13)
-            and integer(receipt.get("apiVersion"), (1 << 22) | (3 << 12))):
-        yield "inputs"
-    artifacts = receipt.get("artifacts", {})
-    if not all(digest(artifacts.get(key), 64) for key in ("smoke", "native", "loader", "icd", "icdManifest", "validation",
-                   "validationManifest", "vulkanManaged", "windowing")):
-        yield "inputs"
+    yield from check_features(receipt, provider, kind)
     if not all(integer(receipt.get(key), 0) and receipt[key] < 0xffffffff for key in ("graphicsQueue", "presentQueue")):
         yield "queues"
     if receipt.get("validation") != {"mode": "Sync", "layer": LAYER, "closed": True, "errors": 0}:
@@ -96,31 +163,57 @@ def check_receipt(receipt, provider, profile, kind, minimize):
             yield f"{failure}:{phase}"
 
 
-def compare(control, candidate, profile, kind, minimize):
-    managed_error = control.get("error")
-    cpp_error = candidate.get("error")
-    if (managed_error and cpp_error and all(managed_error.get(key) == cpp_error.get(key)
-                                           for key in ("operation", "call"))):
-        return [f"shared:{managed_error['operation']}"]
-    if cpp_error and not managed_error:
-        control_failures = [f"managed:{failure}" for failure in check_receipt(control, "managed", profile, kind, minimize)]
-        return [f"candidate-only:{cpp_error['operation']}", *control_failures]
-    if managed_error:
-        return [f"managed:{managed_error['operation']}"] + ([f"cpp:{cpp_error['operation']}"] if cpp_error else [])
+def outcome(receipt):
+    error = record(receipt.get("error"))
+    status = receipt.get("processExit")
+    return (error.get("operation"), error.get("call"), error.get("result"), (type(status), status), error.get("type"))
 
-    failures = [f"{provider}:{failure}" for provider, receipt in (("managed", control), ("cpp", candidate))
-                for failure in check_receipt(receipt, provider, profile, kind, minimize)]
-    keys = ("commit", "session", "os", "compositor", "driverVersion", "deviceUuid", "driverUuid", "driverId", "apiVersion", "abi", "artifacts")
-    if any(control.get(key) != candidate.get(key) for key in keys):
-        failures.append("cpp:inputs")
-    if (control.get("graphicsQueue"), control.get("presentQueue")) != (
-        candidate.get("graphicsQueue"), candidate.get("presentQueue")
-    ):
-        failures.append("cpp:queues")
-    managed_modes = {frame["phase"]: frame.get("presentMode") for frame in control.get("frames", [])}
-    for frame in candidate.get("frames", []):
-        if frame.get("phase") in managed_modes and managed_modes[frame["phase"]] != frame.get("presentMode"):
-            failures.append(f"cpp:mode:{frame['phase']}")
+
+def compare(control, candidate, profile, kind, minimize, expected):
+    control, candidate, expected = map(record, (control, candidate, expected))
+    stage_verified = checked_stage(expected, profile, kind)
+    failures = [] if stage_verified else ["harness:unverified-stage"]
+    rows = {}
+    for provider, receipt in (("managed", control), ("cpp", candidate)):
+        try:
+            rows[provider] = list(check_receipt(receipt, provider, profile, kind, minimize, expected))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            rows[provider] = ["receipt"]
+
+    same_inputs = (stage_verified and all(not {"inputs", "receipt", "provider", "window"} & set(row) for row in rows.values())
+                   and (control.get("profile"), candidate.get("profile")) == (profile, profile)
+                   and all(control.get(key) == candidate.get(key) for key in DRIVER_KEYS)
+                   and control.get("windowHandleTag") == candidate.get("windowHandleTag")
+                   == {"Win32": 1, "X11": 2, "Wayland": 3}[kind]
+                   and control.get("windowKind") == candidate.get("windowKind") == kind
+                   and control.get("pinned") is candidate.get("pinned") is True
+                   and (control.get("provider"), candidate.get("provider")) == ("managed", "cpp")
+                   and (control.get("actualProvider"), candidate.get("actualProvider")) == ("managed", "cpp"))
+    if not same_inputs and not control.get("error") and not candidate.get("error"):
+        if any(control.get(key) != candidate.get(key) for key in DRIVER_KEYS):
+            rows["cpp"].append("inputs")
+    managed_outcome, cpp_outcome = outcome(control), outcome(candidate)
+    if same_inputs and managed_outcome[0] and managed_outcome == cpp_outcome:
+        failures.append(f"shared:{managed_outcome[0]}")
+        rows["managed"].remove(managed_outcome[0])
+        rows["cpp"].remove(cpp_outcome[0])
+    elif same_inputs and cpp_outcome[0] and not rows["managed"]:
+        failures.append(f"candidate-only:{cpp_outcome[0]}")
+        rows["cpp"].remove(cpp_outcome[0])
+
+    if same_inputs and not any(row.get("error") for row in (control, candidate)):
+        if (control.get("graphicsQueue"), control.get("presentQueue")) != (
+            candidate.get("graphicsQueue"), candidate.get("presentQueue")
+        ):
+            rows["cpp"].append("queues")
+        managed_modes = {frame.get("phase"): frame.get("presentMode") for frame in control.get("frames", [])}
+        for frame in candidate.get("frames", []):
+            phase = frame.get("phase")
+            mode = frame.get("presentMode")
+            reference = managed_modes.get(phase)
+            if phase is not None and integer(mode, 0) and integer(reference, 0) and mode != reference:
+                rows["cpp"].append(f"mode:{phase}")
+    failures.extend(f"{provider}:{failure}" for provider, row in rows.items() for failure in row)
     return list(dict.fromkeys(failures))
 
 
@@ -130,13 +223,20 @@ def main():
     parser.add_argument("kind", choices=("X11", "Wayland", "Win32"))
     parser.add_argument("control", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("expected", type=Path)
     args = parser.parse_args()
-    try:
-        control, candidate = (json.loads(path.read_text(encoding="utf-8")) for path in (args.control, args.candidate))
-        failures = compare(control, candidate, args.profile, args.kind, args.kind == "Win32")
-    except (OSError, ValueError, TypeError, AttributeError, KeyError) as error:
-        print(f"harness:receipt: {error}")
-        return 1
+
+    def read(path, provider):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            print(f"{provider}:receipt: {error}")
+            return {"error": {"operation": "receipt"}}
+
+    control = read(args.control, "managed")
+    candidate = read(args.candidate, "cpp")
+    expected = read(args.expected, "harness")
+    failures = compare(control, candidate, args.profile, args.kind, args.kind == "Win32", expected)
     print(f"profile={args.profile} comparison={' '.join(failures) if failures else 'qualified'}")
     return int(bool(failures))
 

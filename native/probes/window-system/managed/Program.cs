@@ -10,7 +10,6 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
-using KhaozEngine.Native.Interop;
 using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Probes.VulkanWindow;
@@ -24,7 +23,10 @@ sealed class SmokeReceipt(string provider)
     public int WindowHandleTag { get; set; }
     public string? Minimize { get; set; }
     public object? MinimizeObservation { get; set; }
-    public uint Abi { get; set; }
+    public uint Abi => LoadedNative?.Abi ?? 0;
+    public NativeImage? LoadedNative { get; set; }
+    public VulkanWindowInstanceFeatures? InstanceFeatures { get; set; }
+    public VulkanWindowDeviceFeatures? DeviceFeatures { get; set; }
     public uint DriverVersion { get; set; }
     public uint DriverId { get; set; }
     public uint ApiVersion { get; set; }
@@ -41,6 +43,13 @@ sealed class SmokeReceipt(string provider)
 static class Program
 {
     static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    static void Save(string path, SmokeReceipt receipt)
+    {
+        string staged = path + ".tmp";
+        File.WriteAllText(staged, JsonSerializer.Serialize(receipt, Json));
+        File.Move(staged, path, overwrite: true);
+    }
 
     static int Main(string[] args)
     {
@@ -65,8 +74,8 @@ static class Program
         bool layer = false;
         try
         {
-            receipt.Abi = KhaozNative.khaoz_native_abi_version();
             Console.WriteLine("operation=open");
+            receipt.LoadedNative = NativeImage.Read();
             if (args[0] == "cpp")
                 GpuBackendProviders.Register(GpuBackendKind.VulkanNative, new CppVulkanProvider(qualifyWindows: true));
             else
@@ -90,6 +99,8 @@ static class Program
                         receipt.DriverId = driver.DriverId;
                         receipt.ApiVersion = driver.ApiVersion;
                         receipt.GraphicsQueue = receipt.PresentQueue = managed.GraphicsQueueFamily;
+                        receipt.InstanceFeatures = managed.WindowInstanceFeatures;
+                        receipt.DeviceFeatures = managed.WindowDeviceFeatures;
                         layer = managed.EnabledValidationPump is not null;
                         break;
                     case CppGpuWindowDevice cpp:
@@ -104,6 +115,8 @@ static class Program
                         receipt.DriverUuid = Convert.ToHexStringLower(driverUuid);
                         receipt.DriverId = observation.driver_id;
                         receipt.ApiVersion = observation.api_version;
+                        receipt.InstanceFeatures = WindowFeatures.ReadInstance(observation);
+                        receipt.DeviceFeatures = WindowFeatures.ReadDevice(observation);
                         layer = cpp.ValidationState.Armed;
                         break;
                 }
@@ -111,9 +124,11 @@ static class Program
                 if (!receipt.Pinned || receipt.Provider != receipt.ActualProvider || receipt.WindowKind != args[1])
                     throw new InvalidOperationException("The requested provider and actual window route disagreed.");
 
+                Save(args[2], receipt);
                 if (physical)
                 {
                     operation = "physical-window";
+                    Console.WriteLine("operation=physical-window");
                     new PhysicalWindowSmoke(window).Run();
                 }
                 else
@@ -122,6 +137,8 @@ static class Program
                     smoke.Run();
                 }
                 operation = "close";
+                if (physical) Console.WriteLine("operation=close");
+                Save(args[2], receipt);
             }
             receipt.Closed = pump?.TestClosed == true;
         }
@@ -143,7 +160,7 @@ static class Program
                 closed = pump?.TestClosed ?? false,
                 errors = pump?.ErrorCount
             };
-            File.WriteAllText(args[2], JsonSerializer.Serialize(receipt, Json));
+            Save(args[2], receipt);
         }
         return receipt.Error is null && receipt.Closed ? 0 : 1;
     }

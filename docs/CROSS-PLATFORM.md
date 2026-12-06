@@ -592,8 +592,13 @@ a seat. The bundled GLFW crashes during startup on compositors without one. Wayl
 only the Wayland socket.
 [GLFW issue #2517](https://github.com/glfw/glfw/issues/2517)
 
-The app drives capture, resize, restore, a VSync change and close. Win32 also requires observed iconification and a real present after
-restore. Xvfb without a window manager and Weston supply no portable iconification witness. The job
+Stage the branch in Product CI before dispatching the probe. Each hosted application job resolves its verified
+RID part for the committed native inputs. Both receipts must match the expected checkout, ABI, loaded library digest
+and pinned driver. A local diagnostic build can exercise the same path. Qualification requires the verified stage.
+The comparison records instance and device features, captured pixels and an accepted present for each designated frame.
+It checks the active mode against the supported modes of that generation, including the preference for mailbox or
+immediate when VSync is off. Silk keeps the borrowed host live through final GPU close.
+Win32 also requires observed iconification and a real present after restore. Xvfb without a window manager and Weston supply no portable iconification witness. The job
 records that gap and relies on the native fixture for zero extent and same-size restore. Display
 refresh changes, per-monitor DPI and scale changes, hardware ICDs, fullscreen and display reconfiguration
 still require physical desktop checks.

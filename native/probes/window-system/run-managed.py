@@ -7,9 +7,17 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+import sys
 import uuid
 
 from compare_receipts import compare
+
+REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO / "scripts"))
+from gpu_suite_stage import check_qualification
+from native_host_stage import host_rid
+from native_source import source_identity
+from native_stage import LIBRARIES, abi_version
 
 
 def hash_file(path):
@@ -33,15 +41,22 @@ def run_provider(binary, root, suffix, kind, provider, provenance):
                                     check=False, timeout=45).returncode
         except subprocess.TimeoutExpired:
             pass
+        except OSError as error:
+            status = "launch-error"
+            stream.write(str(error).encode("utf-8"))
+    read_receipt = True
     try:
         receipt = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(receipt, dict):
+            raise ValueError("Expected an object receipt.")
     except (OSError, ValueError):
+        receipt = {"provider": provider}
+        read_receipt = False
+    if (status != 0 or not read_receipt) and not receipt.get("error"):
         launches = [line.removeprefix("operation=") for line in log.read_text(errors="replace").splitlines()
                     if line.startswith("operation=")]
-        receipt = {"provider": provider, "error": {"operation": launches[-1] if launches else "open",
-                                                   "type": "missing-receipt"}}
-    if status != 0 and not receipt.get("error"):
-        receipt["error"] = {"operation": "process-exit", "type": "unexpected-status"}
+        receipt["error"] = {"operation": launches[-1] if launches else "open",
+                            "type": "process-exit" if read_receipt else "missing-receipt"}
     receipt.update(provenance, processExit=status)
     path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     return receipt
@@ -56,8 +71,8 @@ def main():
     args = parser.parse_args()
     root = args.root.resolve()
     binary = (args.smoke or root / "wsi-managed/VulkanWindowSmoke.dll").resolve(strict=True)
-    native_name = "khaoz_native.dll" if args.kind == "Win32" else "libkhaoz_native.so"
-    rid = "win-x64" if args.kind == "Win32" else ("linux-arm64" if platform.machine() == "aarch64" else "linux-x64")
+    rid = host_rid()
+    native_name = LIBRARIES[rid]
     staged = binary.parent / "runtimes" / rid / "native" / native_name
     native_digest = hash_file(staged)
     if native_digest != hash_file(binary.parent / native_name):
@@ -80,12 +95,22 @@ def main():
         "windowing": hash_file(binary.parent / "KhaozEngine.Windowing.dll"),
     }
     compositor = {"X11": "Xvfb", "Wayland": "Weston nested on Xvfb", "Win32": "Win32 desktop"}[args.kind]
-    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    provenance = {"commit": commit, "profile": args.profile, "session": uuid.uuid4().hex, "os": platform.platform(),
-                  "compositor": compositor, "artifacts": artifacts}
+    source = source_identity()
+    provenance = {"commit": source["commit"], "nativeInputs": source["native_inputs"], "profile": args.profile,
+                  "session": uuid.uuid4().hex, "os": platform.platform(), "compositor": compositor,
+                  "artifacts": artifacts}
+    qualification = None
+    try:
+        record = json.loads((root / "profile-stage.json").read_text(encoding="utf-8"))
+        check_qualification(record, source, staged, rid)
+        qualification = record
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"stage unavailable for qualification: {error}", flush=True)
+    expected = dict(provenance, abi=abi_version(), stage=qualification)
+    (root / f"profile-{args.profile}-expected.json").write_text(json.dumps(expected, indent=2) + "\n", encoding="utf-8")
     control, candidate = [run_provider(binary, root, args.profile, args.kind, provider, provenance)
                           for provider in ("managed", "cpp")]
-    failures = compare(control, candidate, args.profile, args.kind, args.kind == "Win32")
+    failures = compare(control, candidate, args.profile, args.kind, args.kind == "Win32", expected)
     print(f"profile={args.profile} comparison={' '.join(failures) if failures else 'qualified'}", flush=True)
     return int(bool(failures))
 

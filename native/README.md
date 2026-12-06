@@ -312,8 +312,10 @@ manifest at a time and the pinned Khronos validation manifest in the 64-bit regi
 the elevated loader ignores path overrides. The loader witness uses a headless instance and
 device, so it can prove the manifest, loaded driver DLL and active validation layer even when WSI
 discovery refuses. The same session then runs the [matched AppWindow comparison](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification).
-Profile qualification requires both native probes and the application comparison. The Windows
-profiles also require the loader witness under the same registration. Every pinned profile must qualify.
+Profile qualification requires both native probes and the application comparison against the verified Product CI RID
+part. The Windows profiles also require the loader witness under the same registration. Every pinned profile must qualify.
+The artifacts include both provider receipts and the expected run record. Replay with `compare_receipts.py` and pass the
+profile, window kind, managed receipt, candidate receipt and expected run record in that order.
 
 On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
 system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or

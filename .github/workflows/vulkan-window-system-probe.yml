@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   probe:
@@ -23,6 +24,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
@@ -43,15 +46,37 @@ jobs:
             Out-File "$env:RUNNER_TEMP/profile-inputs.txt" -Append
           native/probes/window-system/setup-windows.ps1 "$env:RUNNER_TEMP/wsi-dependencies" |
             Tee-Object -FilePath "$env:RUNNER_TEMP/profile-inputs.txt" -Append
+      - name: Resolve the verified Product CI stage
+        id: stage
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WSI_RID: ${{ matrix.profile }}
+        run: |
+          python_cmd=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python_cmd=python; fi
+          qualification="$RUNNER_TEMP/profile-stage.json"
+          if stage=$("$python_cmd" -B scripts/resolve-native-stage.py --hosted-only --single-rid \
+              --gpu-suite-rid "$WSI_RID" --gpu-suite-qualification "$qualification" 2>"$RUNNER_TEMP/profile-stage.txt"); then
+            echo "directory=$stage/lib/$WSI_RID" >> "$GITHUB_OUTPUT"
+          else
+            rm -f "$qualification"
+            echo "::warning::Verified Product CI stage unavailable. This run can only produce diagnostics."
+          fi
+          cat "$RUNNER_TEMP/profile-stage.txt"
       - name: Build
         if: runner.os == 'Linux'
         shell: bash
+        env:
+          WSI_STAGE: ${{ steps.stage.outputs.directory }}
         run: |
           cmake -S native/probes/window-system -B "$RUNNER_TEMP/wsi" -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build "$RUNNER_TEMP/wsi"
           cmake -S native -B "$RUNNER_TEMP/wsi-candidate" -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTING=OFF -DKHAOZ_NATIVE_DOMAINS=gpu -DKHAOZ_NATIVE_BUILD_WINDOW_PROBE=ON
-          cmake --build "$RUNNER_TEMP/wsi-candidate" --target window-system-candidate khaoz_native
+          targets=(window-system-candidate)
+          if [[ -z "$WSI_STAGE" ]]; then targets+=(khaoz_native); fi
+          cmake --build "$RUNNER_TEMP/wsi-candidate" --target "${targets[@]}"
           loader=$(ldd "$RUNNER_TEMP/wsi/window-system-probe" | awk '$1 == "libvulkan.so.1" && $2 == "=>" {print $3}')
           test -n "$loader"
           test "$(readlink -f "$loader")" = "$KE_WSI_VULKAN_LOADER"
@@ -60,6 +85,8 @@ jobs:
       - name: Build
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          WSI_STAGE: ${{ steps.stage.outputs.directory }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -71,16 +98,20 @@ jobs:
           cmake --build "$env:RUNNER_TEMP/wsi"
           cmake -S native -B "$env:RUNNER_TEMP/wsi-candidate" -G Ninja -DCMAKE_BUILD_TYPE=Release `
             -DBUILD_TESTING=OFF -DKHAOZ_NATIVE_DOMAINS=gpu -DKHAOZ_NATIVE_BUILD_WINDOW_PROBE=ON "-DSDL3_DIR=$env:SDL3_DIR"
-          cmake --build "$env:RUNNER_TEMP/wsi-candidate" --target window-system-candidate khaoz_native
+          $targets = @('window-system-candidate')
+          if (-not $env:WSI_STAGE) { $targets += 'khaoz_native' }
+          cmake --build "$env:RUNNER_TEMP/wsi-candidate" --target @targets
           Get-FileHash "$env:RUNNER_TEMP/wsi/window-system-probe.exe", "$env:RUNNER_TEMP/wsi-candidate/window-system-candidate.exe" |
             Format-List | Out-File "$env:RUNNER_TEMP/profile-inputs.txt" -Append
       - name: Build AppWindow smoke
         id: managed-build
         shell: bash
+        env:
+          WSI_STAGE: ${{ steps.stage.outputs.directory }}
         run: |
           mkdir -p local-feed
           dotnet build native/probes/window-system/managed/VulkanWindowSmoke.csproj -c Release \
-            -p:KhaozNativeLibPath="$RUNNER_TEMP/wsi-candidate" -o "$RUNNER_TEMP/wsi-managed"
+            -p:KhaozNativeLibPath="${WSI_STAGE:-$RUNNER_TEMP/wsi-candidate}" -o "$RUNNER_TEMP/wsi-managed"
           python_cmd=python3
           if [[ "$RUNNER_OS" == Windows ]]; then python_cmd=python; fi
           "$python_cmd" -B -m unittest discover -s native/probes/window-system -p test_compare_receipts.py

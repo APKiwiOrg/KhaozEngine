@@ -1194,6 +1194,25 @@ typedef struct khaoz_gpu_presentation_snapshot {
     uint32_t reserved;
 } khaoz_gpu_presentation_snapshot;
 
+enum khaoz_gpu_window_instance_feature {
+    KHAOZ_GPU_WINDOW_INSTANCE_SURFACE = 1,
+    KHAOZ_GPU_WINDOW_INSTANCE_WIN32 = 2,
+    KHAOZ_GPU_WINDOW_INSTANCE_XLIB = 4,
+    KHAOZ_GPU_WINDOW_INSTANCE_WAYLAND = 8,
+    KHAOZ_GPU_WINDOW_INSTANCE_SYNC_VALIDATION = 16
+};
+
+enum khaoz_gpu_window_device_feature {
+    KHAOZ_GPU_WINDOW_DEVICE_SWAPCHAIN = 1,
+    KHAOZ_GPU_WINDOW_DEVICE_DYNAMIC_RENDERING = 2,
+    KHAOZ_GPU_WINDOW_DEVICE_SYNCHRONIZATION_2 = 4,
+    KHAOZ_GPU_WINDOW_DEVICE_TIMELINE_SEMAPHORE = 8,
+    KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE = 16,
+    KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE = 32
+};
+
+#define KHAOZ_GPU_PRESENTATION_MODE_CAPACITY 8
+
 typedef struct khaoz_gpu_presentation_snapshot_v2 {
     khaoz_gpu_presentation_snapshot legacy;
     uint64_t present_attempts;
@@ -1204,6 +1223,12 @@ typedef struct khaoz_gpu_presentation_snapshot_v2 {
     uint32_t api_version;
     uint32_t present_mode;
     uint8_t driver_uuid[16];
+    uint32_t instance_api_version;
+    uint32_t instance_features;
+    uint32_t device_features;
+    /* Full surface mode count. A count above capacity means the returned prefix is incomplete. */
+    uint32_t supported_mode_count;
+    uint32_t supported_modes[KHAOZ_GPU_PRESENTATION_MODE_CAPACITY];
 } khaoz_gpu_presentation_snapshot_v2;
 
 typedef struct khaoz_gpu_timestamp_pool_desc {

@@ -121,14 +121,25 @@ khaoz_gpu_presentation_snapshot_v2 device::presentation_observation() const {
         .api_version = physical.properties.apiVersion,
         .present_mode = UINT32_MAX,
         .driver_uuid = {},
+        .instance_api_version = instance_api_version_,
+        .instance_features = instance_features_,
+        .device_features = device_features_,
+        .supported_mode_count = 0,
+        .supported_modes = {},
     };
     observation.legacy.size = sizeof(observation);
     if (physical.presentation) {
         observation.graphics_queue_family = physical.presentation->graphics_family;
         observation.present_queue_family = physical.presentation->present_family;
     }
-    if (window_frames_.generation)
-        observation.present_mode = abi_u32(window_frames_.generation->present_mode);
+    if (const auto& generation = window_frames_.generation) {
+        observation.present_mode = abi_u32(generation->present_mode);
+        const auto& modes = generation->supported_modes;
+        observation.supported_mode_count = static_cast<uint32_t>(modes.size());
+        const auto count = std::min(modes.size(), std::size(observation.supported_modes));
+        std::ranges::transform(std::span{modes}.first(count), observation.supported_modes,
+                               [](VkPresentModeKHR mode) { return abi_u32(mode); });
+    }
     std::ranges::copy(physical.driver_uuid, observation.driver_uuid);
     return observation;
 }

@@ -29,12 +29,14 @@ sealed class WindowSmoke(AppWindow window, SmokeReceipt receipt, bool minimize)
     int _iconify;
     ulong _before;
     int? _mode;
+    int[]? _supportedModes;
     ulong _generation;
 
     internal string Operation { get; private set; } = "initial";
 
     internal void Run()
     {
+        SetOperation("initial");
         _source.SwapchainCopySourceRequested = true;
         window.AddCaptureTap(_capture);
         window.RendererInitializesSwapchain = true;
@@ -59,6 +61,7 @@ sealed class WindowSmoke(AppWindow window, SmokeReceipt receipt, bool minimize)
             captured.DriverResult = attempted ? present.Result : null;
             captured.Present = !attempted ? "missing" : present.Result is 0 or 1000001003 ? "accepted" : "rejected";
             captured.PresentMode = _mode;
+            captured.SupportedPresentModes = _supportedModes;
             captured.Generation = _generation;
             receipt.Frames.Add(captured);
             Console.WriteLine($"capture={captured.Phase} present={captured.Present} result={captured.DriverResult} "
@@ -79,7 +82,7 @@ sealed class WindowSmoke(AppWindow window, SmokeReceipt receipt, bool minimize)
         int steps = minimize ? Steps.Length : Steps.Length - 1;
         if (_step == steps)
         {
-            Operation = "close";
+            SetOperation("close");
             window.Close();
             return;
         }
@@ -111,22 +114,19 @@ sealed class WindowSmoke(AppWindow window, SmokeReceipt receipt, bool minimize)
             CppGpuWindowDevice native => (native.ReadPresentation().flags & (uint)KHAOZ_GPU_PRESENTATION_VSYNC) != 0,
             _ => window.GpuDevice.SyncToVerticalBlank,
         };
-        var (count, _, mode, generation) = ObservePresent();
+        var (count, _, mode, generation, supportedModes) = ObservePresent();
         if (vsync != step.Vsync || mode is null || generation == 0
             || (_step is >= 1 and <= 3 && generation <= _generation)) return;
         _capture.Phase = step.Phase;
         _capture.Vsync = vsync;
-        (_before, _mode, _generation) = (count, mode, generation);
+        (_before, _mode, _generation, _supportedModes) = (count, mode, generation, supportedModes);
     }
 
     void Advance()
     {
         ++_step;
-        if (_step < Steps.Length)
-        {
-            Operation = Steps[_step].Phase;
-            Console.WriteLine($"operation={Operation}");
-        }
+        if (_step < (minimize ? Steps.Length : Steps.Length - 1))
+            SetOperation(Steps[_step].Phase);
         switch (_step)
         {
             case 1: window.Resize(480, 360); break;
@@ -139,12 +139,30 @@ sealed class WindowSmoke(AppWindow window, SmokeReceipt receipt, bool minimize)
         }
     }
 
-    (ulong Count, int? Result, int? Mode, ulong Generation) ObservePresent()
+    void SetOperation(string operation)
     {
-        if (window.GpuDevice is VulkanGpuDevice managed) return managed.WindowPresent;
+        Operation = operation;
+        Console.WriteLine($"operation={Operation}");
+    }
+
+    (ulong Count, int? Result, int? Mode, ulong Generation, int[]? SupportedModes) ObservePresent()
+    {
+        if (window.GpuDevice is VulkanGpuDevice managed)
+        {
+            var (count, result, mode, generation) = managed.WindowPresent;
+            return (count, result, mode, generation, managed.WindowSupportedPresentModes);
+        }
+
         var snapshot = ((CppGpuWindowDevice)window.GpuDevice).ReadPresentationObservation();
+        ReadOnlySpan<uint> supported = snapshot.supported_modes;
+        int[]? modes = null;
+        if (snapshot.supported_mode_count <= supported.Length)
+        {
+            modes = new int[snapshot.supported_mode_count];
+            for (int i = 0; i < modes.Length; ++i) modes[i] = (int)supported[i];
+        }
         return (snapshot.present_attempts, snapshot.present_result,
-            snapshot.present_mode == uint.MaxValue ? null : (int)snapshot.present_mode, snapshot.legacy.generation);
+            snapshot.present_mode == uint.MaxValue ? null : (int)snapshot.present_mode, snapshot.legacy.generation, modes);
     }
 
     sealed record Step(string Phase, int Width, int Height, bool Vsync, Color Color);

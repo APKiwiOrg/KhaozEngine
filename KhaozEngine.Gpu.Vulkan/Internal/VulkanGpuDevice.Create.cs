@@ -212,7 +212,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             pipelineDiagnostics = pipelineDiagnostics.WithConfiguration(effective);
             // An injected executable API supplies its own statistics without a driver capture flag.
             var nativeCapture = pipelineDiagnostics.HasExecutableApi ? 0 : pipelineDiagnostics.CaptureFlags;
-            Device device = CreateDevice(vk, handles[chosen], read.GraphicsQueueFamily, features, windowed, nativeCapture);
+            Device device = CreateDevice(vk, handles[chosen], read.GraphicsQueueFamily, features, windowed, nativeCapture,
+                out var windowFeatures);
             var liveness = profile.Liveness;
             var loss = profile.Loss;
 
@@ -302,7 +303,12 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
                 pipelineDiagnostics.BindOwner(created.RequireCompilerOwner);
                 if (window is not null && VulkanValidationPump.TestPumps is not null)
+                {
                     created.WindowDriver = VulkanWindowDriver.Read(vk, handles[chosen]);
+                    created.WindowInstanceFeatures = VulkanWindowInstanceFeatures.Read(instance);
+                    created.WindowDeviceFeatures = windowFeatures;
+                    created._observedWindowSurface = surfaces;
+                }
                 created.DiagnosticAdapterIdentity = read.PipelineCacheIdentity;
                 created.DiagnosticValidationRequest = instance.Validation;
                 created._diagnosticConfiguration = effective;
@@ -341,7 +347,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // incumbent's cross-family path is not reproduced because its queue-create loop writes the graphics family
         // index for every entry instead of the loop variable, which is a spec violation validation flags.
         static Device CreateDevice(Vk vk, PhysicalDevice physicalDevice, uint queueFamily,
-            in VulkanFeatureSelection features, bool windowed, PipelineCreateFlags nativeCapture)
+            in VulkanFeatureSelection features, bool windowed, PipelineCreateFlags nativeCapture,
+            out VulkanWindowDeviceFeatures windowFeatures)
         {
             float priority = 1.0f;
             var queueInfo = new DeviceQueueCreateInfo(
@@ -406,6 +413,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
                 VulkanResultCodes.Require(vk.CreateDevice(physicalDevice, in createInfo, null, out Device device),
                     "vkCreateDevice");
+                windowFeatures = new(extensions.Contains(VulkanInstanceLayout.SwapchainDeviceExtension),
+                    features13.DynamicRendering, features13.Synchronization2, features12.TimelineSemaphore);
                 return device;
             }
             finally

@@ -42,6 +42,7 @@ class swapchain_generation {
     VkExtent2D extent{};
     uint32_t format{};
     VkPresentModeKHR present_mode{};
+    std::vector<VkPresentModeKHR> supported_modes;
     std::optional<bool> capture_supported;
     bool capture_enabled{};
     bool driver_retired{};

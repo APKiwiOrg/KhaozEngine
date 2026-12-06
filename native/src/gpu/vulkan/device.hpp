@@ -376,6 +376,9 @@ class device final : public gpu::backend_device {
     std::unique_ptr<gpu::window_lease> window_lease_;
     std::thread::id window_owner_;
     uint32_t window_kind_{};
+    uint32_t instance_api_version_{};
+    uint32_t instance_features_{};
+    uint32_t device_features_{};
     present_fence_support present_fences_{};
     loader module_;
     PFN_vkGetInstanceProcAddr get_instance_proc_{};

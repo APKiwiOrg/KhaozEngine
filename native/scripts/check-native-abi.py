@@ -369,9 +369,11 @@ def check_gpu_call_layouts(include_root, target):
             "image_submissions": 40, "presents": 48, "width": 56, "height": 60, "format": 64, "flags": 68,
             "driver_result": 72, "reserved": 76,
         }),
-        "khaoz_gpu_presentation_snapshot_v2": (128, {
+        "khaoz_gpu_presentation_snapshot_v2": (176, {
             "legacy": 0, "present_attempts": 80, "present_result": 88, "graphics_queue_family": 92,
             "present_queue_family": 96, "driver_id": 100, "api_version": 104, "present_mode": 108, "driver_uuid": 112,
+            "instance_api_version": 128, "instance_features": 132, "device_features": 136,
+            "supported_mode_count": 140, "supported_modes": 144,
         }),
         "khaoz_gpu_presentation_config": (28, {
             "size": 0, "version": 4, "fields": 8, "width": 12, "height": 16, "vsync": 20, "capture": 24,

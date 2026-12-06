@@ -177,6 +177,8 @@ class World {
     void update_drives(float dt);
     void remove_constraint(const ConstraintEntry& entry);
     void remove_body_constraints(khaoz_token body);
+    void include_box_query_bounds(const RepresentedGeometry& geometry, const JPH::Body& body);
+    void refresh_box_query_bounds();
     bool capture_bodies();
     bool capture_solve_order();
     bool capture_leaves(std::vector<khaoz_leaf_bounds>& records, uint64_t generation,
@@ -209,6 +211,7 @@ class World {
     std::vector<std::pair<JPH::BodyID, JPH::Vec3>> incoming_bounces_;
     std::unordered_map<uint64_t, khaoz_token> logical_ids_;
     std::vector<PartitionedBody> partitioned_bodies_;
+    double box_query_padding_ = 0;
     uint32_t identity_;
     uint64_t generation_ = 0;
     JPH::BodyIDVector body_ids_;

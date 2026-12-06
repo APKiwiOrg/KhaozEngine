@@ -340,6 +340,7 @@ khaoz_status prepare_shape(const khaoz_shape_desc& desc, PreparedShape& output, 
             refusal = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED;
             return KHAOZ_ERROR_UNSUPPORTED;
         }
+        geometry->box_faces.include(leaf);
         row.pose = represented;
     }
     geometry->source.leaves.assign(desc.leaves, desc.leaves + desc.leaf_count);
@@ -465,6 +466,7 @@ khaoz_token World::install_body(const PreparedShape& shape, const BodyInstall& i
         if (token != reserved)
             throw BodyInstallRefusal{KHAOZ_ERROR_INTERNAL};
         solver.AddBody(id, initial ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+        include_box_query_bounds(*shape.geometry, *body);
         if (partitioned)
             partitioned_bodies_.push_back(
                 {install.logical_id, install.pose, body->GetCenterOfMassPosition(), body->GetRotation()});

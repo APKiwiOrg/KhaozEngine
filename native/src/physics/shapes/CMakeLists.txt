@@ -6,6 +6,7 @@ set(shapes_fp_boundaries
 target_sources(khaoz_native_physics_objects PRIVATE
     "${PROJECT_SOURCE_DIR}/src/abi/shapes_abi.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/represented_geometry.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/box_face_bounds.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/authored_hull.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/hull_correspondence.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/hull_feature_touch.cpp"
@@ -33,7 +34,7 @@ if(BUILD_TESTING)
         Jolt khaoz_native_doctest khaoz_native_warnings Threads::Threads)
     target_compile_options(khaoz_native_physics_shape_tests PRIVATE ${physics_precise_options} ${shapes_fp_options})
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_physics_shape_tests>)
-    khaoz_add_doctest(physics.Shapes 19 --case-sensitive=true --test-suite=physics_shapes)
+    khaoz_add_doctest(physics.Shapes 20 --case-sensitive=true --test-suite=physics_shapes)
     khaoz_add_doctest(physics.ShapeStorage 1 --case-sensitive=true --test-suite=physics_shape_storage)
     target_sources(khaoz_native_abi_layout_fixture PRIVATE "${PROJECT_SOURCE_DIR}/tests/shapes_layout_fixture.c")
 endif()

@@ -62,6 +62,33 @@ khaoz_selection shifted_compound(const ShapeWorld& world, float shift) {
     return {nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
 }
 
+void check_compound_face(const ShapeWorld& world, uint64_t generation, khaoz_vec3 face, float penetration_x) {
+    const khaoz_selection selection{nullptr, generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+    const khaoz_query sweep{KHAOZ_QUERY_CAPSULE_SWEEP,
+                            0,
+                            {{face.x + 0.5f, face.y, face.z}, identity.orientation},
+                            {-1, 0, 0},
+                            0.25f,
+                            0.25f,
+                            0.5f};
+    auto penetration = sweep;
+    penetration.kind = KHAOZ_QUERY_CAPSULE_PENETRATION;
+    penetration.pose.position.x = penetration_x;
+    const std::array requests{sweep, penetration};
+    std::array<khaoz_query_result, 2> hits{};
+    khaoz_counts counts{};
+    REQUIRE(khaoz_physics_query(world.token, &selection, requests.data(), 2, hits.data(), 2, &counts) == KHAOZ_OK);
+    for (const auto& hit : hits) {
+        CHECK((hit.fields & KHAOZ_HIT_NORMAL) != 0);
+        CHECK(hit.leaf_id == 0);
+        CHECK(hit.normal.x == 1);
+        CHECK(hit.normal.y == 0);
+        CHECK(hit.normal.z == 0);
+    }
+    CHECK(hits[0].distance == sweep.max_distance);
+    CHECK(hits[1].distance == (face.x + sweep.radius) - penetration.pose.position.x);
+}
+
 void check_only_existing_leaf(const ShapeWorld& world, const khaoz_installed_shape& existing) {
     khaoz_counts counts{};
     khaoz_leaf_bounds row{};
@@ -615,25 +642,24 @@ TEST_SUITE("physics_shapes") {
                 KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {{-offset.x, 0, -offset.z}, identity.orientation}, {0.5f, 4, 0.5f}},
         };
         const auto placed = add_leaves(world, body(1, transform), leaves);
-        const khaoz_selection selection{nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
-        const khaoz_query sweep{
-            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{5, 0, -2048}, identity.orientation}, {-1, 0, 0}, 0.25f, 0.25f, 0.5f};
-        auto penetration = sweep;
-        penetration.kind = KHAOZ_QUERY_CAPSULE_PENETRATION;
-        penetration.pose.position.x = 4.7499f;
-        const std::array requests{sweep, penetration};
-        std::array<khaoz_query_result, 2> hits{};
-        khaoz_counts counts{};
-        REQUIRE(khaoz_physics_query(world.token, &selection, requests.data(), 2, hits.data(), 2, &counts) == KHAOZ_OK);
-        for (const auto& hit : hits) {
-            CHECK((hit.fields & KHAOZ_HIT_NORMAL) != 0);
-            CHECK(hit.leaf_id == 0);
-            CHECK(hit.normal.x == 1);
-            CHECK(hit.normal.y == 0);
-            CHECK(hit.normal.z == 0);
+        check_compound_face(world, placed.generation, {4.5f, 0, -2048}, 4.7499f);
+    }
+
+    TEST_CASE("TranslatedCompoundCachedBoundsRetainIdealFaceContacts") {
+        ShapeWorld world;
+        float offset = 0;
+        SUBCASE("untranslated control") {}
+        SUBCASE("translated compound") { offset = 65536; }
+        constexpr float half_x = 1.001953125f;
+        std::array<khaoz_shape_leaf_desc, 12> leaves{};
+        for (size_t i = 0; i < leaves.size() / 2; ++i) {
+            const float z = 16 * static_cast<float>(i);
+            leaves[2 * i] = {KHAOZ_SHAPE_BOX, 0, 0, 0, 0, {{offset, 0, z}, identity.orientation}, {half_x, 4, 0.5f}};
+            leaves[2 * i + 1] = {KHAOZ_SHAPE_BOX,  0, 0, 0, 0, {{-offset, 0, -z - 8}, identity.orientation},
+                                 {half_x, 4, 0.5f}};
         }
-        CHECK(hits[0].distance == sweep.max_distance);
-        CHECK(hits[1].distance == 4.75f - penetration.pose.position.x);
+        const auto placed = add_leaves(world, body(1, {{-offset, 0, 0}, identity.orientation}), leaves);
+        check_compound_face(world, placed.generation, {half_x, 0, 0}, 1.251708984375f);
     }
 
     TEST_CASE("QuarterTurnBoxKeepsTangentClearanceOnItsAlignedFace") {

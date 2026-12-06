@@ -64,7 +64,12 @@ centre relative to the capsule in binary64 and uses the ideal face planes throug
 endpoint. The full sweep or overlap bounds include the 1 mm primitive placement allowance. It
 covers both the composed float axes acting on the box extents and the body's float matrix rotating
 the leaf offset from the centre of mass. Either contribution can persist when the ideal rotations
-cancel. A classified face supplies the sole hit or clearance for that leaf. A positive-range sweep
+cancel. A compound can also round its local bounds inward before the body transform moves the box
+close to the query. The engine encloses eligible leaves in body-local coordinates and compares that
+envelope at the live pose with Jolt's cached world bounds. The largest inward shortfall across
+bodies expands the search on every axis. Installation and stepping update it. Rebasing and
+checkpoint restoration recompute it from the new poses.
+A classified face supplies the sole hit or clearance for that leaf. A positive-range sweep
 skips an initial face touch for tangent or separating motion and keeps genuine initial penetration.
 Unclassified edge and corner contacts use Jolt's represented geometry. For an upright Jolt cast
 against an aligned mesh, a separating zero-distance candidate is discarded when a triangle support

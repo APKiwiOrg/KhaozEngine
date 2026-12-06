@@ -97,6 +97,10 @@ bool World::capture_bodies() {
         khaoz_body_record record;
         if (!capture_body_record(body, record))
             return false;
+        if (!body.IsStatic()) {
+            if (const auto* entry = find_body(record.logical_id))
+                include_box_query_bounds(*entry->shape.geometry, body);
+        }
         pending_.bodies.push_back(record);
     }
     std::sort(pending_.bodies.begin(), pending_.bodies.end(),

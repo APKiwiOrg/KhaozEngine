@@ -18,7 +18,6 @@
 #include <Jolt/Physics/Collision/ShapeCast.h>
 
 #include <algorithm>
-#include <array>
 #include <bit>
 #include <cmath>
 #include <limits>
@@ -98,37 +97,6 @@ struct BoxFaceHit {
     JPH::Vec3 normal = JPH::Vec3::sZero();
 };
 
-std::optional<JPH::Mat44> cube_rotation(JPH::QuatArg rotation) {
-    if (rotation == JPH::Quat::sIdentity())
-        return JPH::Mat44::sIdentity();
-
-    constexpr uint32_t sign_bit = 0x80000000u;
-    const auto stored = rotation.GetXYZW();
-    std::array<float, 4> signs{};
-    uint32_t magnitude = 0;
-    uint32_t count = 0;
-    for (uint32_t i = 0; i < signs.size(); ++i) {
-        const auto bits = std::bit_cast<uint32_t>(stored[i]);
-        const auto absolute = bits & ~sign_bit;
-        if (absolute == 0)
-            continue;
-        if (count != 0 && absolute != magnitude)
-            return {};
-        magnitude = absolute;
-        signs[i] = (bits & sign_bit) == 0 ? 1.0f : -1.0f;
-        ++count;
-    }
-    if (count == 0 || count == 3)
-        return {};
-
-    // The common magnitude cancels. Products of the signs divided by the squared norm are dyadic.
-    const auto [x, y, z, w] = signs;
-    const float k = 2.0f / static_cast<float>(count);
-    return JPH::Mat44({1 - k * (y * y + z * z), k * (x * y + z * w), k * (x * z - y * w), 0},
-                      {k * (x * y - z * w), 1 - k * (x * x + z * z), k * (y * z + x * w), 0},
-                      {k * (x * z + y * w), k * (y * z - x * w), 1 - k * (x * x + y * y), 0}, {0, 0, 0, 1});
-}
-
 bool upright_box_probe(const khaoz_query& request) {
     return request.kind != KHAOZ_QUERY_RAY &&
            (request.length == 0 || (request.pose.orientation.x == 0 && request.pose.orientation.z == 0));
@@ -190,16 +158,17 @@ BoxFaceHit box_face_hit(const khaoz_query& request, const JPH::Body& body, const
     return {};
 }
 
-JPH::AABox box_candidate_bounds(const khaoz_query& request, float half_height) {
+JPH::AABox box_candidate_bounds(const khaoz_query& request, double body_padding) {
     const auto start = JPH::DVec3(to_vec(request.pose.position));
     const auto end = request.kind == KHAOZ_QUERY_CAPSULE_PENETRATION
                          ? start
                          : start + JPH::DVec3(to_vec(request.direction)) * double(request.max_distance);
-    // The primitive installation cap covers displacement of the ideal box from Jolt's represented bounds.
     constexpr double placement_pad = 0.001;
-    const auto half = JPH::DVec3::sReplicate(double(request.radius) + placement_pad) + JPH::DVec3(0, half_height, 0);
-    auto lower = (JPH::DVec3::sMin(start, end) - half).ToVec3RoundDown();
-    auto upper = (JPH::DVec3::sMax(start, end) + half).ToVec3RoundUp();
+    const auto half =
+        JPH::DVec3::sReplicate(double(request.radius) + placement_pad) + JPH::DVec3(0, 0.5f * request.length, 0);
+    const auto padding = JPH::DVec3::sReplicate(body_padding);
+    auto lower = (JPH::DVec3::sMin(start, end) - half - padding).ToVec3RoundDown();
+    auto upper = (JPH::DVec3::sMax(start, end) + half + padding).ToVec3RoundUp();
     constexpr float limit = std::numeric_limits<float>::max();
     for (uint32_t axis = 0; axis < 3; ++axis) {
         lower.SetComponent(axis, std::nextafter(lower[axis], -limit));
@@ -476,8 +445,8 @@ bool valid_query(const khaoz_query& query) {
 
 template <class FindBody>
 bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, const FindBody& lookup,
-               SelectionFilter<FindBody>& selection, std::span<const PartitionedBody> partitioned_bodies,
-               uint64_t generation, khaoz_query_result& output) {
+               SelectionFilter<FindBody>& selection, double box_padding,
+               std::span<const PartitionedBody> partitioned_bodies, uint64_t generation, khaoz_query_result& output) {
     NearestHit nearest(request, generation);
     const auto origin = to_vec(request.pose.position);
     const auto direction = to_vec(request.direction);
@@ -534,7 +503,7 @@ bool run_query(const JPH::PhysicsSystem& physics, const khaoz_query& request, co
         }
         if (upright_box_probe(request)) {
             BoxFaceCollector boxes(nearest, physics.GetBodyLockInterface(), lookup, selection);
-            physics.GetBroadPhaseQuery().CollideAABox(box_candidate_bounds(request, nearest.half_height()), boxes);
+            physics.GetBroadPhaseQuery().CollideAABox(box_candidate_bounds(request, box_padding), boxes);
         }
     }
     output = nearest.result;
@@ -571,7 +540,8 @@ khaoz_status World::query(const khaoz_selection& selection, std::span<const khao
         bulk.resize(requests.size());
     const auto output = bulk.empty() ? std::span(&immediate, 1) : std::span(bulk);
     for (size_t index = 0; index < requests.size(); ++index) {
-        if (!run_query(physics_, requests[index], lookup, filter, partitioned_bodies_, generation_, output[index]))
+        if (!run_query(physics_, requests[index], lookup, filter, box_query_padding_, partitioned_bodies_, generation_,
+                       output[index]))
             return KHAOZ_ERROR_INTERNAL;
     }
     return copy_records(std::span<const khaoz_query_result>(output), dst, cap, counts);

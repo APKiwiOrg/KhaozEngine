@@ -1,6 +1,7 @@
 #pragma once
 
 #include "khaoz/khaoz_dynamics.h"
+#include "physics/shapes/box_face_bounds.hpp"
 
 #include <Jolt/Jolt.h>
 #include <Jolt/Physics/Collision/Shape/Shape.h>
@@ -55,6 +56,7 @@ struct AuthoredShape {
 };
 
 struct RepresentedGeometry {
+    BoxFaceBounds box_faces;
     AuthoredShape source;
 
     std::vector<RepresentedLeaf> leaves;

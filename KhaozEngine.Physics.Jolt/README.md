@@ -23,6 +23,8 @@ body and leaf quaternions each describe a cube rotation. The query searches the 
 overlap, including a closing contact at the sweep endpoint. Its candidate bounds include the 1 mm
 primitive placement allowance for both sources of float displacement. The composed float axes act
 on the box extents, and the body's float rotation acts on the leaf offset from the centre of mass.
+The search also covers any part of an ideal box that extends beyond Jolt's cached body bounds
+after compound assembly, a pose change or a world rebase.
 An authored quarter turn qualifies only if its stored nonzero components have equal magnitudes.
 Jolt stores compound child rotations as XYZ and reconstructs W, which can make the magnitudes
 unequal. Such boxes and unclassified edge or corner contacts use Jolt's contact result.

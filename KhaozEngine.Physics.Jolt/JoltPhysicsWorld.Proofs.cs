@@ -255,6 +255,8 @@ public sealed partial class JoltPhysicsWorld : IPhysicsCapsuleGeometryQueries, I
         AssertEvidence(view, lease, result.Status, result.QueryWorld, result.SourceWorld,
             result.Lease, result.Origin, result.GeometryGeneration);
 
+    public bool MayDriftFromAuthored => true;
+
     public PhysicsEvidenceStatus CaptureStaticEvidence(IPhysicsQueryLease lease, Vector3 minimum, Vector3 maximum,
         int maximumFeatures, PhysicsEvidenceVisitor visitor) =>
         CaptureProof(null, lease, minimum, maximum, maximumFeatures, visitor);

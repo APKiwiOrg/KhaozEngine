@@ -15,7 +15,7 @@ internal sealed class ContactTerrainScene : IDisposable
     internal static MoveTuning Tuning => new(2, 5, 0.75f, MathF.PI / 4, CapsuleRadius: 0.3f)
     { Controller = MovementControllerKind.Contact, Water = new(WaterTraversalMode.SurfaceSwimmer) };
     internal const float Dt = 1f / 30;
-    internal IPhysicsWorld World { get; } = PhysicsBackendWorlds.CreateDefault(Vector3.Zero);
+    internal IPhysicsWorld World { get; }
     internal TileWorldColliders Colliders { get; }
     internal TileColliderRegistration Installed { get; }
     internal OrdinaryMovementRegistration Registration { get; }
@@ -27,8 +27,10 @@ internal sealed class ContactTerrainScene : IDisposable
     internal ContactTerrainScene(float height, bool identity = true,
         Action<IPhysicsWorld, OrdinaryMovementRegistration.Builder>? extra = null, TileWorldDocument? document = null,
         MovementBoundary? boundary = null, IMovementWaterField? water = null,
-        Func<float, float, Vector2>? clampXz = null)
+        Func<float, float, Vector2>? clampXz = null, PhysicsBackend backend = PhysicsBackendWorlds.Default,
+        bool stableKeys = false, Vector3 origin = default)
     {
+        World = PhysicsBackendWorlds.Create(backend, Vector3.Zero);
         From = new(0.625f, height, -1.375f);
         var doc = document ?? Document(height);
         var catalogs = TileWorldCatalogs.LoadJson("{\"materials\":[],\"archetypes\":[]}", "contact-terrain-tests");
@@ -37,6 +39,8 @@ internal sealed class ContactTerrainScene : IDisposable
         var builder = Installed.CreateMovementRegistrationBuilder("world",
             new(new(-20, -120, -20), new(20, 20, 20), -101, 10));
         extra?.Invoke(World, builder);
+        if (stableKeys) builder.WithAnalyticSupport(new ContactTerrainStableKeySource(builder.AnalyticSupport!));
+        if (origin != default) World.Rebase(origin);
         using (var lease = ((IPhysicsQueryLeaseSource)World).AcquireQueryReadLease()) Registration = builder.Build(lease);
         Context = new(identity ? Colliders.MovementGroundHeight : (x, z) => Colliders.MovementGroundHeight(x, z), Colliders.MovementGroundNormal, World, clampXz, null, null,
             water, Registration, boundary ?? MovementBoundary.Rectangle(0, -3, 5, 0));

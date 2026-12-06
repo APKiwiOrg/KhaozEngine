@@ -51,6 +51,8 @@ internal sealed partial class JoltQueryView : IPhysicsCapsuleGeometryQueries, IP
     public void AssertFootprintCurrent(in SupportFootprintResult result, IPhysicsQueryLease lease) =>
         owner.AssertFootprintProof(this, result, lease);
 
+    public bool MayDriftFromAuthored => true;
+
     public PhysicsEvidenceStatus CaptureStaticEvidence(IPhysicsQueryLease lease, Vector3 minimum, Vector3 maximum,
         int maximumFeatures, PhysicsEvidenceVisitor visitor) =>
         owner.CaptureProof(this, lease, minimum, maximum, maximumFeatures, visitor);

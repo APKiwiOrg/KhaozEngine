@@ -889,7 +889,7 @@ without `SampleWater` is refused there.
 | 1 | All profiles are Legacy with zero Drop allowance | Original supported tuning and Stair recipe |
 | 2 | Contact exists and every Drop allowance is zero | Format 1 plus effective kind, foot fraction, water policy and zero placement offset |
 | 3 | Evidence capture is off and any profile has positive `MaxDropMetres` | Format 2 plus f32 allowance, f32 walk speed, f32 run speed and u8 air momentum per profile. Ordered Stair candidates precede Drop candidates |
-| 4 | `CaptureTerrainDescentEvidence` is true | Format 3 identity plus explicit capture/profile terrain flags, canonical physical evidence and authenticated per-profile ordered workloads |
+| 4 | `CaptureTerrainDescentEvidence` is true | Format 3 identity plus explicit capture/profile terrain flags, canonical physical evidence and authenticated per-profile ordered workloads. Header flag 1 marks drifted evidence in versioned encoding 5 |
 
 `PhysicsNavBakeOptions.CaptureTerrainDescentEvidence` and per-profile `AllowTerrainDescents` are non-positional,
 explicit opt-ins, both false by default. An enabled terrain profile requires non-aquatic OrdinaryContact, positive
@@ -908,7 +908,21 @@ accepted Drop on an enabled profile. The workload digest binds the full identity
 profile name, frozen profile bytes and exact facts bytes. Loading validates counts against remaining bytes and
 storage capacity, canonical integers, bounds, duplicate endpoints, endpoint admission, routes and the digest.
 Disabled profiles must match their frozen candidate recipe and order, using scalar arithmetic without terrain
-regeneration. Enabled profiles require legal Stair/Drop shapes and positive non-aquatic OrdinaryContact Drop
+regeneration.
+
+The evidence block has two layouts under format 4. Exact evidence, from a capture with no drift, keeps the
+unversioned layout and header flags 0, so its bytes are unchanged. Drifted evidence sets header flag 1 and its
+block starts with an encoding version byte, currently 5. Encoding 5 is the exact layout with four additions. Each
+face adds its installed owner, leaf and feature address and its audited drift as f32, and an analytic face adds
+the three vertex-table indices of its authored triangle in represented vertex order. Each bound raw row adds
+one byte and, when the canonical authored face is another face, that face's key. The name and vertex tables
+include the added owners, key sources and authored points under the same sorted and first-use rules. The decoder
+requires every authored vertex to be a single-precision triple within the stored drift of its represented vertex,
+bounds references by the represented reference budget below, and rejects unused table rows and unconsumed bytes
+as before. The workload digest also binds the flag, so a versioned block cannot be read as the unversioned
+layout. A flagged file with another encoding version loads as `UnsupportedFormat`, and an engine without
+encoding 5 refuses flag 1 the same way. A drifted bake made before encoding 5 has no accepted terrain links
+and needs a rebake. Enabled profiles require legal Stair/Drop shapes and positive non-aquatic OrdinaryContact Drop
 permission. Their candidates are never regenerated. Loading never replays refused verdicts. Refusals remain
 authenticated bake-time facts.
 
@@ -1712,7 +1726,9 @@ Every callback consumes one path visit, including triangles outside the registra
 selection. Only selected triangles bind to installed feature addresses in this query. Rows on other handles
 and rows that are not triangles cannot be authored faces of the field, so they never enter an authored fan.
 The raw binding retains the bound represented witness with a separate canonical key, or the proved canonical
-member itself when it is in the witness's exact-height raw fan. Format four stores the represented face ordinal.
+member itself when it is in the witness's exact-height raw fan. Both evidence layouts store the represented face
+ordinal, and encoding 5 also stores the separate canonical key. The dependency subset keeps that canonical face
+when the capture retained it.
 `ContactTerrainProfileEvidence` associates admitted original layer/cell addresses with those raw sources, without
 looking up a layer by resting-height proximity. Missing capability, source identity, ambiguous raw support or
 capacity has a structured `PhysicsNavDescentEvidenceException` reason. No partial evidence is published.
@@ -1725,7 +1741,24 @@ the test-only all-face/all-pairs oracle uses the same installation authenticatio
 for the represented witness and canonical key.
 Index arrays and conservative bookkeeping share a checked aggregate byte budget bounded
 by `Array.MaxLength`. `IndexStorageExceeded` reports requested and maximum bytes before unsupported storage is
-allocated. Existing feature, reference, sweep and proof budgets are unchanged.
+allocated. Existing feature, sweep and proof budgets are unchanged, and so is the reference budget of exact
+evidence, where references count against `MaxLayerCells`.
+
+Drifted evidence budgets its represented references apart from `MaxLayerCells`. A packed neighbouring triangle
+can clip into a cell as a sliver of positive represented area although its authored triangle has none there.
+Every such reference is kept explicitly, with its area classification, because coverage, overlap, height and
+obstruction proofs read it. The aggregate limit is `DescentReferenceBudget.ReferencesPerLayerCell` (8) times
+`MaxLayerCells`, and one column holds at most `MaxLayerCells` references, so a column's candidate enumeration
+and pairwise overlap work stay inside the bound exact evidence already allows. Capture, the subset, the union
+and the decoder all enforce both limits and reserve 16 bytes per reference in the checked index byte budget.
+Exceeding either limit reports `CapacityExceeded`. `MaxLayerCells` still bounds captured features and grounded
+layer extraction. The factor comes from the 150 drifted captures of the terrain and tile water suites in
+`KhaozEngine.TileWorld.Physics.Tests`, run with Jolt as the default backend on macOS ARM64 at commit
+`bd8becdc3` plus this encoding. The worst capture, a 20 by 12 grid of quarter-metre tiles with 480 faces, held
+1,515 represented references against 480 with authored overlap, a ratio of 3.16, and 1.48 times its
+`MaxLayerCells` of 1,024. The widest column held 17 references. A factor of 8 leaves 2.5 times headroom over
+the measured ratio and equals the geometric worst case of that tile topology, 16 references in a cell with 2
+authored ones.
 Frozen evidence builds exact raw-address and full-solid interval lookups once. Raw lookup preserves height bits
 and the original duplicate ambiguity result. Solid ranges retain every matching Source/Address part, including
 roofs outside the aperture. Their queries record only contributing group dependencies. Receipts share privately
@@ -1760,6 +1793,26 @@ The internal fresh-bake proof opts in through `ContactNavigationProof.EnableTerr
 It keeps the full actual walk/run tuning, original raw target layer, ordinary terminal footprint, 1 mm sphere,
 original boundary and 64-slice duration. Selected support binds canonical feature geometry and owner separately
 from the ordinary adapter's selector owner, which must remain unchanged after the real source Hold.
+A certificate over exact evidence compares the selected support's live authored vertices with the retained
+represented vertices, which are the authored ones. A certificate over drifted evidence compares them with the
+retained authored triangle instead and requires all three to correspond one to one. Before a tick observes any
+support, the policy also requires the live representation of every frozen dependency to equal the retained
+represented evidence in absolute coordinates. The dependencies are every face in the columns the transition
+projects onto, which includes the selected support and its neighbours, and the complete solid groups those
+columns touch. `ContactTerrainRepresentation` reads the installed geometry in their bounds under its own world
+lease, because a movement lease cannot read the analytic statics its view excludes. A drifted face must be
+found at its retained installed owner, leaf and feature with the same drift and coordinates. An exact face,
+which stores no installed address, is matched on kind and coordinates. One read is trusted for the world,
+mutation generation and origin it ran under, and each observed support must come from that same state, so a
+mutation or rebase triggers a new read on the next tick. A capture is its own read for the state it captured.
+A mismatch refuses the attempt, and the route needs a fresh bake. This refuses a certificate on another
+backend in both directions, a reinstall that repacks the mesh, since Jolt packs relative to mesh-wide bounds and
+an edit elsewhere in the mesh moves the support, and a rebase that changes represented geometry. A rebase that
+leaves absolute represented geometry identical keeps the certificate. Backend identity or a current lease is
+never sufficient alone. Exact evidence on a backend whose `IPhysicsStaticEvidence.MayDriftFromAuthored` is
+false, which is every Bepu world, skips the read and behaves as before. The live motion, obstruction, water and
+landing checks stay mandatory in every case.
+
 Explicit capture/profile flags publish these certified links and retain their evidence in KENB 4. Runtime preview
 and following use this same policy, selected by the stored route. Supported alignment and launch preparation stay
 reversible. The first accepted command entering descent commits the transition through the supported lower fringe

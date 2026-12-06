@@ -94,6 +94,14 @@ face can have upward authored support even when its represented plane is vertica
 analytic triangle resolves each of them by installed address. Its physical gates read represented geometry and
 its authored gates read authenticated features, as the Movement README describes.
 
+`IPhysicsStaticEvidence.MayDriftFromAuthored` states whether a backend can install geometry away from its
+authored coordinates. It is false by default and true for Jolt worlds and views. A stored terrain certificate
+uses it to decide whether exact evidence needs a live representation read, and drifted evidence always takes
+one. The read compares installed coordinates in absolute world space, so a rebase is harmless only when the
+published coordinates plus the origin are unchanged. Under Jolt a static whose pose minus the new origin is exact
+in single precision keeps its absolute coordinates across a rebase, and one whose difference rounds reports
+changed coordinates. `ContactTerrainRepresentationTests` pins both cases.
+
 Only the owning `JoltPhysicsWorld` can create its evidence publisher or read its live rows. Inside an
 authenticated operation, the world checks the lease and selected view, then attaches the receiver, source,
 lease, origin and generation to the output. The shared snapshot proofs have no lease or receiver and

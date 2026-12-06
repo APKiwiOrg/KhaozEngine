@@ -108,6 +108,22 @@ internal static class DescentAnalyticIdentity
         return a && b && c;
     }
 
+    /// <summary>Whether each authored vertex is a float triple within the audit of its represented vertex.</summary>
+    internal static bool WithinAudit(ReadOnlySpan<PhysicsEvidencePoint> represented, ReadOnlySpan<PhysicsEvidencePoint> authored, float audit)
+    {
+        if (authored.Length == 0) return true;
+        if (represented.Length != authored.Length) return false;
+        var bound = new DescentNumber(audit);
+        var squared = bound * bound;
+        for (int i = 0; i < authored.Length; i++)
+        {
+            var a = authored[i];
+            if (!TerrainEvidenceBinary.SingleExact(a.X) || !TerrainEvidenceBinary.SingleExact(a.Y) || !TerrainEvidenceBinary.SingleExact(a.Z) ||
+                !Within(represented[i], new((float)a.X, (float)a.Y, (float)a.Z), squared)) return false;
+        }
+        return true;
+    }
+
     private static bool SamePoint(PhysicsEvidencePoint point, Vector3 authored) =>
         point.X == authored.X && point.Y == authored.Y && point.Z == authored.Z;
 

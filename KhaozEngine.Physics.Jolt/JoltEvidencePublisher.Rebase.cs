@@ -10,8 +10,8 @@ public sealed partial class JoltPhysicsWorld
     private sealed partial class JoltEvidencePublisher
     {
         private bool TryStageReusedRows(ReadOnlySpan<khaoz_leaf_bounds> rows, ReadOnlySpan<ExpectedLeaf> inventory,
-            ReadOnlySpan<int> order, long generation, [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot,
-            out JoltRebaseWork work)
+            ReadOnlySpan<int> order, long generation, ref JoltRebaseProfile profile,
+            [NotNullWhen(true)] out PhysicsEvidenceSnapshot? snapshot, out JoltRebaseWork work)
         {
             snapshot = null;
             work = default;
@@ -20,6 +20,7 @@ public sealed partial class JoltPhysicsWorld
             for (int i = 0; i < rows.Length; i++)
                 if (!TryPlace(inventory[i], rows[order[i]], out leaves[i], ref fullPlacements, rebasing: true))
                     return false;
+            profile.PlacedEvidence = profile.Timestamp();
             _staging.Index.Prepare(_liveSnapshot.Index);
             work = new(fullPlacements, 0);
             snapshot = _staging;

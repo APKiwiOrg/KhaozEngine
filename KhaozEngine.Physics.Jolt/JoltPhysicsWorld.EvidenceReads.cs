@@ -31,17 +31,22 @@ public sealed partial class JoltPhysicsWorld
     {
         const int shortBuffer = (int)khaoz_status_code.KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
         khaoz_counts counts = default;
-        int status = ReadEvidence(address, kind, shapeGeometry, null, 0, ref counts, previewOrigin);
+        // A rebase preview visits all bodies even for a size probe.
+        uint capacity = previewOrigin.HasValue ? (uint)records.Length : 0;
+        int status;
+        fixed (T* destination = records)
+            status = ReadEvidence(address, kind, shapeGeometry, capacity == 0 ? null : destination, capacity, ref counts, previewOrigin);
         if (status == 0)
         {
-            RequireCopyCounts(0, counts);
-            return default;
+            if (counts.written != counts.required || counts.written > capacity)
+                throw new PhysicsEvidencePublicationException(capacity, counts.written, counts.required);
+            return counts.written == 0 ? default : records.AsMemory(0, (int)counts.written);
         }
         if (status != shortBuffer) PhysicsBatch.Check(status);
-        if (counts.written != 0 || counts.required == 0 || counts.required > Array.MaxLength)
-            throw new PhysicsEvidencePublicationException(0, counts.written, counts.required);
+        if (counts.written != 0 || counts.required <= capacity || counts.required > Array.MaxLength)
+            throw new PhysicsEvidencePublicationException(capacity, counts.written, counts.required);
 
-        uint capacity = counts.required;
+        capacity = counts.required;
         if (records.Length < capacity)
             records = new T[capacity];
         counts = default;

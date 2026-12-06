@@ -7,6 +7,7 @@ internal struct JoltRebaseProfile
     internal long Started;
     internal long Previewed;
     internal long MatchedInventory;
+    internal long PlacedEvidence;
     internal long StagedEvidence;
     internal long CommittedNative;
     internal long PublishedEvidence;

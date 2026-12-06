@@ -78,7 +78,7 @@ public sealed partial class JoltPhysicsWorld
                 _rebaseInventory.TryReuse(rows, generation, out var inventory, out var order))
             {
                 profile.MatchedInventory = profile.Timestamp();
-                return TryStageReusedRows(rows, inventory, order, generation, out snapshot, out work);
+                return TryStageReusedRows(rows, inventory, order, generation, ref profile, out snapshot, out work);
             }
             profile.MatchedInventory = profile.Timestamp();
             return TryStageRows(rows, generation, out snapshot, out work, rebasing: true);

@@ -80,7 +80,7 @@ public sealed class PhysicsRebasePerfTests(ITestOutputHelper output)
         string diagnostics = world is JoltPhysicsWorld jolt ? Profile(jolt) : "";
         // Publish before the assertion so regressions retain the ratio and each original paired sample.
         File.AppendAllText(summaryPath, result.Summary + diagnostics);
-        output.WriteLine(result.Summary + diagnostics);
+        if (world is JoltPhysicsWorld) output.WriteLine(result.Summary + diagnostics);
         Assert.True(result.Passed, result.Summary);
     }
 
@@ -98,6 +98,9 @@ public sealed class PhysicsRebasePerfTests(ITestOutputHelper output)
             return $"\nJolt rebase profile unavailable ({exception.GetType().Name}).\n";
         }
         allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        string placement = profile.PlacedEvidence == 0
+            ? FormattableString.Invariant($"| Managed inventory rebuild, placement and index refresh | {Ms(profile.MatchedInventory, profile.StagedEvidence):F6} |")
+            : FormattableString.Invariant($"| Managed placement | {Ms(profile.MatchedInventory, profile.PlacedEvidence):F6} |\n| Managed index refresh | {Ms(profile.PlacedEvidence, profile.StagedEvidence):F6} |");
         return FormattableString.Invariant($"""
 
 
@@ -107,7 +110,7 @@ public sealed class PhysicsRebasePerfTests(ITestOutputHelper output)
             | --- | ---: |
             | Native preview and leaf readback | {Ms(profile.Started, profile.Previewed):F6} |
             | Inventory match | {Ms(profile.Previewed, profile.MatchedInventory):F6} |
-            | Managed placement and index refresh | {Ms(profile.MatchedInventory, profile.StagedEvidence):F6} |
+            {placement}
             | Native commit, broadphase and tick readback | {Ms(profile.StagedEvidence, profile.CommittedNative):F6} |
             | Managed publication | {Ms(profile.CommittedNative, profile.PublishedEvidence):F6} |
 

@@ -24,6 +24,7 @@ Rebase staging checks translated bounds against cached local box and mesh extent
 orientation stays fixed. Repeated rebases reuse the outward extent projection for a rotated leaf until
 its orientation changes. A binary64 comparison checks axis-aligned extents with outward rounding.
 Staging performs full placement admission when these bounds cannot prove enclosure.
+The native preview fills the retained readback buffer directly and retries with a larger buffer when needed.
 When translated rows match the current evidence inventory, the rebase stages those rows in the
 published leaf order. A stale inventory or a row mismatch takes the ordinary inventory admission path.
 Successful world and view read leases contribute to the active support query capture.

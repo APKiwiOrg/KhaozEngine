@@ -6,6 +6,7 @@
 #include <array>
 #include <bit>
 #include <cstdio>
+#include <ostream>
 #include <string_view>
 
 namespace {

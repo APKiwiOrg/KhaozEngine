@@ -21,6 +21,7 @@
     <KhaozShaderStrictDiagnostics>true</KhaozShaderStrictDiagnostics>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="KhaozFullPackageBoundary" Value="true" Condition="'$(SolutionFileName)' == 'KhaozEngine.slnx'" />
     <Compile Include="../test-shared/FrozenRender3DShaders/*.cs" Link="FrozenRender3DShaders/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>

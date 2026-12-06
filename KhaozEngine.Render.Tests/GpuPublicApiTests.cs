@@ -113,9 +113,12 @@ public class GpuPublicApiTests
     [Fact]
     public void PackageableRuntimeAssemblies_DoNotReferenceSourceShaderCompilers()
     {
-        var configuration = typeof(GpuPublicApiTests).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>();
+        var tests = typeof(GpuPublicApiTests).Assembly;
+        var configuration = tests.GetCustomAttribute<AssemblyConfigurationAttribute>();
         Assert.NotNull(configuration);
-        PackageableShaderCompilerBoundary.AssertClean(configuration.Configuration);
+        bool fullSolution = tests.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Any(attribute => attribute is { Key: "KhaozFullPackageBoundary", Value: "true" });
+        PackageableShaderCompilerBoundary.AssertClean(configuration.Configuration, fullSolution);
     }
 
     /// <summary>

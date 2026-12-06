@@ -6,8 +6,6 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -15,9 +13,12 @@ namespace KhaozEngine.Tests.Gpu;
 internal static class PackageableShaderCompilerBoundary
 {
     static readonly string[] CompilerAssemblies = ["Veldrid", "Silk.NET.Shaderc", "Silk.NET.SPIRV"];
+    static readonly string[] RequiredRuntimeAssemblies =
+        ["KhaozEngine.Gpu", "KhaozEngine.Gpu.D3D11", "KhaozEngine.Gpu.Metal", "KhaozEngine.Gpu.Vulkan",
+            "KhaozEngine.Render2D", "KhaozEngine.Render3D"];
     const string FrontEndType = "KhaozEngine.Gpu.Internal.SpirvFrontEnd";
 
-    internal static void AssertClean(string configuration)
+    internal static void AssertClean(string configuration, bool fullSolution)
     {
         string root = RepoRoot();
         var packages = Directory.EnumerateDirectories(root)
@@ -26,10 +27,10 @@ internal static class PackageableShaderCompilerBoundary
             .Where(item => IsRuntimePackage(item.Project))
             .ToArray();
         string[] names = packages.Select(item => Path.GetFileNameWithoutExtension(item.Path)).ToArray();
-        Assert.All(new[] { "KhaozEngine.Gpu", "KhaozEngine.Gpu.D3D11", "KhaozEngine.Gpu.Metal",
-                "KhaozEngine.Gpu.Vulkan", "KhaozEngine.Render2D", "KhaozEngine.Render3D" },
-            name => Assert.Contains(name, names));
+        Assert.All(RequiredRuntimeAssemblies, name => Assert.Contains(name, names));
 
+        string defaultFramework = XDocument.Load(Path.Combine(root, "Directory.Build.props"))
+            .Descendants("TargetFramework").First().Value;
         var offenders = new List<string>();
         foreach (var (path, project) in packages)
         {
@@ -39,14 +40,26 @@ internal static class PackageableShaderCompilerBoundary
             string[] artifacts = Directory.Exists(output)
                 ? Directory.GetFiles(output, name + ".dll", SearchOption.AllDirectories)
                 : [];
-            if (artifacts.Length == 0)
+            if (fullSolution)
             {
-                // Selective builds omit some runtime projects. Their source still has to respect the boundary.
-                offenders.AddRange(FindSourceReferences(directory).Select(file => Path.GetRelativePath(root, file)));
+                foreach (string framework in TargetFrameworks(project, defaultFramework))
+                    if (!File.Exists(Path.Combine(output, framework, name + ".dll")))
+                        offenders.Add($"{name} has no {configuration}/{framework} assembly. Build the complete solution for the package boundary check.");
+            }
+            else if (artifacts.Length == 0)
+            {
+                string local = Path.Combine(AppContext.BaseDirectory, name + ".dll");
+                if (File.Exists(local))
+                    artifacts = [local];
+                else if (RequiredRuntimeAssemblies.Contains(name, StringComparer.Ordinal))
+                    offenders.Add($"{name} has no {configuration} assembly for the render package boundary check.");
             }
             foreach (string artifact in artifacts)
-                offenders.AddRange(FindMetadataReferences(artifact).Select(reference =>
-                    $"{Path.GetRelativePath(root, artifact)} names {reference}"));
+            {
+                using var stream = File.OpenRead(artifact);
+                offenders.AddRange(FindMetadataReferences(stream)
+                    .Select(reference => $"{Path.GetRelativePath(root, artifact)} names {reference}"));
+            }
         }
         Assert.True(offenders.Count == 0, string.Join(Environment.NewLine, offenders));
     }
@@ -60,10 +73,14 @@ internal static class PackageableShaderCompilerBoundary
         && !project.Descendants("IncludeBuildOutput").Any(element => element.Value == "false")
         && !project.Descendants("OutputType").Any(element => element.Value is "Exe" or "WinExe");
 
-    static IEnumerable<string> FindMetadataReferences(string artifact)
+    static string[] TargetFrameworks(XDocument project, string defaultFramework)
+        => (project.Descendants("TargetFrameworks").FirstOrDefault()?.Value
+            ?? project.Descendants("TargetFramework").FirstOrDefault()?.Value
+            ?? defaultFramework).Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    internal static IEnumerable<string> FindMetadataReferences(Stream artifact)
     {
-        using var file = File.OpenRead(artifact);
-        using var pe = new PEReader(file);
+        using var pe = new PEReader(artifact, PEStreamOptions.LeaveOpen);
         MetadataReader metadata = pe.GetMetadataReader();
         foreach (var handle in metadata.AssemblyReferences)
         {
@@ -77,26 +94,6 @@ internal static class PackageableShaderCompilerBoundary
                 && metadata.GetString(type.Namespace) == "KhaozEngine.Gpu.Internal")
                 yield return FrontEndType;
         }
-    }
-
-    static IEnumerable<string> FindSourceReferences(string directory)
-    {
-        foreach (string file in Directory.EnumerateFiles(directory, "*.cs"))
-        {
-            string source = File.ReadAllText(file);
-            if (!source.Contains("Silk", StringComparison.Ordinal) && !source.Contains("Veldrid", StringComparison.Ordinal)
-                && !source.Contains("SpirvFrontEnd", StringComparison.Ordinal)) continue;
-            if (CSharpSyntaxTree.ParseText(source).GetRoot().DescendantNodes()
-                .Where(node => node is QualifiedNameSyntax or MemberAccessExpressionSyntax)
-                .Select(node => string.Concat(node.DescendantTokens().Select(token => token.Text))
-                    .Replace("global::", "", StringComparison.Ordinal))
-                .Any(name => IsCompiler(name) || name == FrontEndType))
-                yield return file;
-        }
-        foreach (string child in Directory.EnumerateDirectories(directory))
-            if (Path.GetFileName(child) is not ("bin" or "obj"))
-                foreach (string file in FindSourceReferences(child))
-                    yield return file;
     }
 
     static bool IsCompiler(string name)

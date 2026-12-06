@@ -42,19 +42,10 @@ These graph rules are not just prose. Headless architecture tests in `KhaozEngin
   carries `Gpu` must carry all three, since 18.0.0), `Render3D` staying seams-only and ECS-free, and the repository-wide
   one-shader-toolchain rule (`NoTwoShaderToolchains`, which since 18.0.0 subsumes the narrower per-backend
   no-`Veldrid`-package guard it replaced).
-- `GpuPublicApiTests.cs` - reflection guards that walk the public and protected surface of `KhaozEngine.Gpu` and
-  fail if a toolchain type leaks through it, proving the GPU seam keeps the SHADER TOOLCHAIN contained. Keeping
-  the toolchain off the seam is the whole of what the rule guards since 18.0.0: the backend that used to sit
-  behind the seam was deleted, and the toolchain it left behind was swapped for `Silk.NET.Shaderc` plus
-  `Silk.NET.SPIRV.Cross`, so the walk that names Veldrid types can no longer fail and is kept as the pattern for
-  whatever the toolchain is. `ArchitectureTests.NoTwoShaderToolchains` is the live half, and it refuses the
-  package rather than the type. The same walk runs over `KhaozEngine.Gpu.D3D11` for `Veldrid`, `Vortice` and
-  `SharpGen`, and the live half of that one is `Vortice` and `SharpGen`: a Direct3D type in a public signature
-  would load a Windows-only assembly on a platform that has none. A third guard reads each native backend's own
-  assembly references, which is the only way to catch a type crossing through an INTERNAL API that no surface
-  scan looks at. Its `Veldrid` rows are kept deliberately even though nothing in the graph can fail them now,
-  because the walk is the pattern a future toolchain leak is caught by and rewriting it from scratch later is
-  the expensive half.
+- `GpuPublicApiTests.cs` checks the public GPU interface and backend types. The packageable
+  assembly guard inspects compiled metadata for source-compiler references. Full-solution builds
+  require every managed runtime package's artifact. Selective builds check the available artifacts
+  and require the GPU and rendering assemblies needed by the render test host.
 
 **"The incumbent", throughout the GPU packages and the GPU test assembly, means the Veldrid backend deleted in
 `18.0.0`.** Each of the four GPU package READMEs says so at its head. `KhaozEngine.Render.Tests` has no README
@@ -82,7 +73,7 @@ asset with Jolt linked inside the physics domain. Only engine-owned records and 
 
 | Area | Seam (dependency-free) | Backend(s) | Third-party library |
 |---|---|---|---|
-| GPU / rendering | `KhaozEngine.Gpu` (`GpuDeviceContext` + `GpuInterfaces`, `GpuBackendSelector`, `GpuBackendProviders` / `IGpuBackendProvider`, and `GpuRecording`, the mandatory open-recording gate described below). It builds NO device of its own since 18.0.0 | THREE engine-owned native backends, all of which ship outside the seam and all of which are carried by the `Game2D` / `Game3D` umbrellas since 18.0.0: `KhaozEngine.Gpu.D3D11` (`KhaozEngineD3D11.Register()`), `KhaozEngine.Gpu.Vulkan` (`KhaozEngineVulkan.Register()`) and `KhaozEngine.Gpu.Metal` (`KhaozEngineMetal.Register()`), plus any other registered out-of-package provider. `KhaozEngine.Windowing.GpuBackends` registers the running platform's one, and `AppWindow` calls it at boot | Silk.NET.Shaderc and Silk.NET.SPIRV.Cross (+ their `.Native` blobs and the shared Silk.NET.SPIRV enums) in the seam, as the SHADER TOOLCHAIN and nothing else, replacing Veldrid.SPIRV in 18.0.0, plus Vortice.Direct3D11 for the driver-threading probe. Vortice.Direct3D11 + Vortice.D3DCompiler in the D3D11 backend and Silk.NET.Vulkan (+ its KHR and EXT extension packages) in the Vulkan one. The Metal backend declares NO third-party binding at all: its Objective-C interop is engine-owned `libobjc` and `Metal.framework` P/Invoke. None of the three declares a shader toolchain package of its own |
+| GPU / rendering | `KhaozEngine.Gpu` (`GpuDeviceContext` + `GpuInterfaces`, `GpuBackendSelector`, `GpuBackendProviders` / `IGpuBackendProvider`, and `GpuRecording`, the mandatory open-recording gate described below). It builds NO device of its own since 18.0.0 | THREE engine-owned native backends, all of which ship outside the seam and all of which are carried by the `Game2D` / `Game3D` umbrellas since 18.0.0: `KhaozEngine.Gpu.D3D11` (`KhaozEngineD3D11.Register()`), `KhaozEngine.Gpu.Vulkan` (`KhaozEngineVulkan.Register()`) and `KhaozEngine.Gpu.Metal` (`KhaozEngineMetal.Register()`), plus any other registered out-of-package provider. `KhaozEngine.Windowing.GpuBackends` registers the running platform's one, and `AppWindow` calls it at boot | The runtime consumes [build-time shader bundles](SHADERS.md). The GPU seam uses Vortice.Direct3D11 for its driver-threading probe. Its declared package graph includes the legacy Silk.NET shader compiler packages. Vortice.Direct3D11 + Vortice.D3DCompiler in the D3D11 backend and Silk.NET.Vulkan (+ its KHR and EXT extension packages) in the Vulkan one. The Metal backend declares NO third-party binding at all: its Objective-C interop is engine-owned `libobjc` and `Metal.framework` P/Invoke. None of the three declares a shader toolchain package of its own |
 | 3D physics | `KhaozEngine.Physics` (`IPhysicsWorld`, value-type shapes/poses/queries, and since the floating-origin release also the default-method `Origin` / `CanRebase` / `Rebase(newOrigin)`, so an existing implementer keeps compiling and correctly reports that it cannot rebase - the seam learns a plain `Vector3`, never a frame type, and keeps its zero project references) | `KhaozEngine.Physics.Bepu` (`BepuPhysicsWorld`, which overrides all three: bulk direct pose writes plus broadphase refits over every allocated body set and the statics, so sleeping bodies, contacts and constraints all survive a shift) | BepuPhysics v2 |
 | Native 3D physics | `KhaozEngine.Physics` (`IPhysicsWorld`) | Opt-in `KhaozEngine.Physics.Jolt` references `KhaozEngine.Native` for the [native physics domain](../native/README.md#physics-domain) and its RID assets | Jolt, statically linked into the native runtime |
 | Netcode transport | `KhaozEngine.Netcode` (`INetTransport` incl. the default-method `Stats` -> `NetTransportStats`, `LoopbackTransport`). `Send` BORROWS its payload span for the call only, so an implementation that needs the bytes afterwards copies them, which is what lets `NetServer.Broadcast` frame once and hand the same span to every peer. `Disconnect(id, reason)` is implemented by both in-tree transports rather than left to its reason-dropping default | `KhaozEngine.Netcode.LiteNetLib` (fills `Stats` via `EnableStatistics`, passes the span to `NetPeer.Send`, which copies) | LiteNetLib |
@@ -1904,8 +1895,8 @@ through `KhaozEngineMetal.Register()` under `GpuBackendKind.MetalNative`, which 
 `metal-native` and `mtl-native` tokens, so the backend is selectable by name
 (`KE_GRAPHICS_BACKEND=metal-native`) and a machine that cannot run it arrives through the reported fallback.
 Neither `IGpuDevice` nor `IGpuCommandList` has an unbuilt member left: it creates devices headless and windowed,
-compiles GLSL through SPIR-V to MSL, builds pipelines from a per-program binding table whose indices it AUTHORED
-into that MSL, records and submits against an `MTLSharedEvent` timeline, draws, dispatches, and presents through a
+compiles bundled MSL and builds pipelines using the stored Metal argument indices, records and submits
+against an `MTLSharedEvent` timeline, draws, dispatches, and presents through a
 `CAMetalLayer`. **Since 17.40.0 the OS probe selects it on macOS**, and since 18.0.0 there is nothing behind
 it: a process that has not referenced the package has no provider to select and fails to create a device. The
 `metal-native` CI leg verifies the committed `metal-native` goldens on real Apple hardware, a family this

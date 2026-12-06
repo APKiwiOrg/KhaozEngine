@@ -487,8 +487,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 ReadOnlySpan<MetalBoundResource> bindings = record.Bound.Resources;
                 for (int binding = 0; binding < bindings.Length; binding++)
                 {
-                    // FALSE MEANS DO NOT BIND IT FOR THIS STAGE, which is 2.2b's rule and not a miss to work
-                    // around. The emission omits an argument the stage does not reference.
+                    // A resource set can stay recorded across a switch to a program with fewer bindings.
                     if (!table.TryGetIndex(slot, binding, stage, out MetalIndexTableEntry entry)) continue;
 
                     RequireSpaceAgrees(entry, bindings[binding], slot, binding, stage);

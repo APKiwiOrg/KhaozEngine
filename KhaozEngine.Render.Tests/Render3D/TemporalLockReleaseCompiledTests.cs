@@ -37,8 +37,6 @@ internal static class TemporalLockReleaseSpirv
     const int OpTypeInt = 21, OpConstant = 43, OpDecorate = 71, OpShiftRightLogical = 194, OpBitwiseOr = 197;
     const int NoContraction = 42;
 
-    internal static byte[] Fragment(string glsl) => SpirvFrontEnd.ToSpirv(glsl, GpuShaderStages.Fragment, "lock release count");
-
     /// <summary>Result IDs with an explicit NoContraction decoration.</summary>
     internal static IEnumerable<uint> NoContractions(IEnumerable<Instruction> instructions)
         => instructions.Where(i => i.Op == OpDecorate && i.Words[2] == NoContraction).Select(i => i.Words[1]);
@@ -176,19 +174,6 @@ public sealed class TemporalLockReleaseCompiledTests
         }
         Assert.Equal(TemporalLockReleaseSpirv.BarriersPerRelease * releases,
             TemporalLockReleaseSpirv.Barriers(program.Fragment.Spirv.ToArray()));
-    }
-
-    [Fact]
-    public void HistoricalShippedDKeepsItsContractionControls()
-    {
-        string shippedD = TemporalVisibilityFrozenD.ToShippedD(ShaderSources.TemporalAccumulateFrag);
-        byte[] fragment = TemporalLockReleaseSpirv.Fragment(shippedD);
-        Assert.NotEmpty(TemporalLockReleaseSpirv.NoContractions(TemporalLockReleaseSpirv.Instructions(fragment)));
-        Assert.Matches(@"\bprecise\b", SpirvCrossCompile.GlslPairToHlsl(ShaderSources.FullscreenVert, shippedD,
-            "shipped D").FragmentSource);
-        Assert.Matches(@"\bspvF[A-Z]\w*", SpirvCrossCompile.VertexFragmentToMsl(
-            SpirvFrontEnd.ToSpirv(ShaderSources.FullscreenVert, GpuShaderStages.Vertex, "shipped D"),
-            fragment, "shipped D").FragmentSource);
     }
 
     [Fact]

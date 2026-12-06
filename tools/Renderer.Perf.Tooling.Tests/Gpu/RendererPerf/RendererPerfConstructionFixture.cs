@@ -69,14 +69,12 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
     void Attempt() { ColdAction?.Invoke("factory"); FactoryAttempts++; if (FactoryFailure is { } failure) throw failure; }
     public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d)
     { LayoutAttempts++; ColdAction?.Invoke("layout"); Attempt(); return new Layout((GpuResourceLayoutElement[])d.Elements.Clone()) { Owner = this }; }
-    public IGpuShaderSet CreateShadersFromSpirv(string v, string f) => throw new NotSupportedException();
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
         ShaderAttempts++; ColdAction?.Invoke("shader"); Attempt();
         GpuShaderRequestObservation.Observe(Backend, program);
         return new Shaders(program) { Owner = this };
     }
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => throw new NotSupportedException();
     public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
     {
         ShaderAttempts++; ColdAction?.Invoke("shader"); Attempt();

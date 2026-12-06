@@ -21,6 +21,10 @@
     <KhaozShaderStrictDiagnostics>true</KhaozShaderStrictDiagnostics>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="KhaozFullPackageBoundary" Value="true" Condition="'$(SolutionFileName)' == 'KhaozEngine.slnx'" />
+    <Compile Include="../test-shared/FrozenRender3DShaders/*.cs" Link="FrozenRender3DShaders/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../KhaozEngine.TestSupport.Gpu/VulkanSuiteTestHost.cs" Link="VulkanSuiteTestHost.cs" />
     <RenderShaderFixture Include="Gpu/Shaders/**/*.slang;Gpu/Shaders/**/programs.json">
       <FixturePath>%(RecursiveDir)%(Filename)%(Extension)</FixturePath>

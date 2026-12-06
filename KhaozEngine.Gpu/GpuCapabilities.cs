@@ -71,7 +71,7 @@ namespace KhaozEngine.Gpu
         /// <c>Features.ComputeShader</c>). Metal,
         /// Vulkan and Direct3D11 all report true; an OpenGL / GLES device below the compute-capable version does
         /// not. Gate any compute path on this and degrade to a non-compute fallback rather than crashing:
-        /// <c>CreateComputeShaderFromSpirv</c> / <c>CreateComputePipeline</c> throw on a device without it.</summary>
+        /// <c>CreateComputeShader</c> / <c>CreateComputePipeline</c> throw on a device without it.</summary>
         public bool SupportsCompute { get; }
 
         /// <summary>Maximum admitted whole storage-buffer binding in bytes, or zero when unknown.

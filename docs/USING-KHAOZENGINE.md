@@ -103,7 +103,7 @@ or grep it: every section is an `##` heading named after the package or feature 
 - [Batched async writes (`BatchedWriter<T>`)](#batched-async-writes-batchedwritert)
 - [Deterministic floating point (`KhaozEngine.Determinism`)](#deterministic-floating-point-khaozenginedeterminism)
 - [Testing your game headlessly](#testing-your-game-headlessly)
-- [Device-free shader validation (`KhaozEngine.Gpu.ShaderValidation`)](#device-free-shader-validation-khaozenginegpushadervalidation)
+- [Shader validation](#shader-validation)
 - [GPU compute shaders (`KhaozEngine.Gpu`, 15.2.0)](#gpu-compute-shaders-khaozenginegpu-1520)
 - [Deferred GPU resource disposal (`IGpuDevice.WaitForIdle` and completion fences)](#deferred-gpu-resource-disposal-igpudevicewaitforidle-and-completion-fences)
 - [Headless snapshots / screenshots (`KhaozEngine.Snapshot`)](#headless-snapshots--screenshots-khaozenginesnapshot)
@@ -239,8 +239,8 @@ the window opens, so the richer path is wired in the reference head too.
 ### Publishing (self-contained, single-file)
 
 Publish each game **self-contained** for its RID (`dotnet publish -c Release -r <rid> --self-contained`): the
-game ships its own pinned .NET runtime plus the native libs (GLFW, the platform's own graphics loader, the
-`libshaderc_shared` and `libspirv-cross` shader toolchain, OpenAL, and `khaoz_native` with its
+game ships its own pinned .NET runtime plus native assets such as GLFW, the graphics loader,
+OpenAL and `khaoz_native` with its
 adjacent `THIRD-PARTY-NOTICES.txt`) so a runtime or
 native-lib CVE is patched by re-publishing, not by waiting on an engine package bump. See
 [SECURITY-BASELINE.md](SECURITY-BASELINE.md).
@@ -254,7 +254,7 @@ payloads (`osx-arm64`, `win-x64`, `linux-x64`, `linux-arm64`). See the
 [Showcase source staging](../KhaozEngine.Showcase/README.md).
 
 If you also single-file publish (`PublishSingleFile=true`), the native libs **must stay loose** next to the
-exe. KhaozEngine reaches GLFW, the graphics loaders, `libshaderc_shared`, `libspirv-cross`, OpenAL and `khaoz_native` through
+exe. KhaozEngine reaches GLFW, the graphics loaders, OpenAL and `khaoz_native` through
 native libraries the runtime locates by probing the apphost
 directory. .NET's default for single-file is `IncludeNativeLibrariesForSelfExtract=true`, which packs them into
 the self-extracting exe where Silk.NET's loader can't find them, so the game dies at boot with *"Couldn't find a
@@ -264,15 +264,9 @@ inherited. The default is a no-op unless you set `PublishSingleFile=true`.
 
 ### Linux: the natives land next to your assemblies (18.0.0)
 
-Nothing to do, but worth knowing why your Linux `bin/` has a few `.so` files loose in it. Silk.NET does not
-reach GLFW, OpenAL Soft, `libshaderc_shared` or `libspirv-cross` through `[DllImport]`, so the .NET host's own
-`deps.json` native resolution never runs for them. `Silk.NET.Core` probes `runtimes/<rid>/native` itself, and on
-Linux the rid it asks for is the DISTRO one (`ubuntu.24.04-x64`), never the portable `linux-x64` the packages
-ship under. Both bridges are gone: `deps.json` has carried no rid fallback graph since .NET 8, and Silk's own
-fallback guess only understands rids beginning `osx` or `win`. So a Linux app built the ordinary way finds
-none of them, and dies at the first shader compile with `Could not load from any of the possible library names`
-out of `SpirvFrontEnd`'s static constructor
-([#722](https://github.com/APKiwiOrg/KhaozEngine/issues/722)).
+Silk.NET resolves GLFW and OpenAL Soft through its own native-context search. On Linux, Silk
+probes `runtimes/<distro rid>/native`, while the packages ship assets under portable RIDs such as
+`linux-x64`. Copying the native files beside the apphost gives its resolver a matching path.
 
 `KhaozEngine.Foundation` ships a targets file that copies the host rid's native assets flat into your output
 directory, which is the first place Silk's resolver looks. It rides in on `Game2D`, `Game3D`, `Server` or a
@@ -21852,11 +21846,8 @@ work end to end, and since https://github.com/APKiwiOrg/KhaozEngine/issues/519 i
 `IGpuResourceFactory` behind it: buffers, textures, samplers, staging `Map` and `Unmap`, and both
 `UpdateTexture` overloads. Since https://github.com/APKiwiOrg/KhaozEngine/issues/520 that factory also builds
 resource layouts and resource sets, so a set is a real `VkDescriptorSet` allocated and written once at creation.
-Since https://github.com/APKiwiOrg/KhaozEngine/issues/526 it builds SHADER SETS and COMPUTE SHADERS too:
-`CreateShadersFromSpirv` compiles each GLSL 450 source to SPIR-V through the same front end the other backends
-use and hands the bytes to `vkCreateShaderModule` verbatim, with no cross-compilation anywhere on the path, and
-`CreateComputeShaderFromSpirv` reports the workgroup size it read out of the module. Modules are shared by
-SPIR-V hash, so disposing an `IGpuShaderSet` releases nothing and the device ends them all at teardown.
+The shader factory loads bundled SPIR-V and shares native modules by byte hash. Compute shaders report
+the validated workgroup dimensions from the bundle. The device owns the shared modules until teardown.
 Since https://github.com/APKiwiOrg/KhaozEngine/issues/523 it builds both PIPELINES as well, which is the row
 that empties its refusal list: every member of `IGpuResourceFactory` is live on this backend now.
 Since https://github.com/APKiwiOrg/KhaozEngine/issues/524 its command lists track IMAGE LAYOUTS as well:
@@ -22100,8 +22091,8 @@ holds an `MTLDevice` and one `MTLCommandQueue`, answers `Backend`, the whole of 
 `Diagnostics`, both `Submit` overloads, `WaitForIdle` and `Dispose`, records and submits a command list, creates
 real resources through `Factory` (buffers, textures, samplers, fences and framebuffers), exposes the shared
 `PointSampler` and `LinearSampler` pair, takes the device-level `UpdateBuffer` and `UpdateTexture`, answers
-`Map` and `Unmap` for staging resources, COMPILES SHADERS through `CreateShadersFromSpirv` and
-`CreateComputeShaderFromSpirv`, creates the RESOURCE LAYOUTS and RESOURCE SETS a pipeline binds through, and
+`Map` and `Unmap` for staging resources, loads compiled programs through the shader factory, creates the
+resource layouts and sets a pipeline binds through, and
 builds GRAPHICS AND COMPUTE PIPELINES. A recording can BIND either pipeline, BIND a framebuffer and clear it,
 with the clear landing on the attachment it names, and BIND RESOURCE SETS through all four `Set*ResourceSet`
 overloads. Every member of the resource FACTORY is now live, and since
@@ -22161,28 +22152,14 @@ checks the native formats of two Private images before encoding a copy.
 **A resource-set bind RECORDS and the next draw emits it**, which is worth knowing only because of what it
 means for a per-draw dynamic offset. Re-binding the same set with the same offset costs nothing at all, so a
 renderer that binds its sets on every draw pays for the first one and nothing after it. Moving only the offset
-costs one `setBufferOffset:` per stage that actually reads the buffer, which is the cheapest rebind Metal has.
-And an element the emitted shader does not reference in a stage is NOT bound for that stage, which is the same
-"where the resource actually went" rule the shader section above describes, applied to visibility instead of to
-indices: `GpuResourceLayoutElement`'s `Stages` is what you declared and the emission is what the compiler did,
-and this backend binds on the second.
+costs one `setBufferOffset:` per stage with an entry in the compiled table. Bundled graphics tables
+provide both stage entries for each binding. The encoder skips resource set slots and elements that
+the currently bound pipeline has no entry for.
 
-The backend loads bundled MSL directly and cross-compiles GLSL through SPIRV-Cross. Both paths create an
-`MTLLibrary` and an `MTLFunction` per stage, and compute shaders report their declared thread-group sizes.
-Bundled programs use their reflected Metal indices. The GLSL path assigns indices from `(set, binding)`
-through `MslIndexRemap` and installs the mapping in SPIRV-Cross.
-
-Texture sampling can be conditional and can occur in a different order from resource declarations.
-`MetalConditionalTextureOrderGpuTests` proves this on the native device by reading a higher binding first
-inside a runtime branch and checking both branch outcomes through pixel readback. The old requirement to
-sample every texture up front in binding order belonged to the removed Veldrid backend. Existing shaders
-may retain that shape, but new shaders do not need it. `ShaderValidation.ValidatePair` and `ValidateCompute`
-still check that the authored indices reached the emitted MSL.
-
-A shader whose emission cannot be read fails at `CreateShadersFromSpirv` with `ShaderValidationException`.
-Its `Reason` distinguishes a missing entry point, missing or unclosed arguments and an unreadable function
-name. `Label` and `Stage` identify the emission. Binding-table refusals also carry `Set` and `Binding` where
-applicable. These checks involve no device and surface in a headless test run.
+Metal compiles each stage's bundled MSL to an `MTLLibrary` and looks up the stored entry point.
+The compiled binding table supplies Metal argument indices, regardless of the order in which the
+shader reads resources. `MetalConditionalTextureOrderGpuTests` exercises a conditional read of a
+higher binding first and checks both branch outcomes in the pixel readback.
 
 Native Metal failures carry `MetalLibraryRejected`, `MetalLibraryFunctionMissing`,
 `MetalGraphicsPipelineRejected` or `MetalComputePipelineRejected` on the same exception. `Stage` and
@@ -22197,36 +22174,11 @@ colors through `MetalResourceUnsupportedException`, derived from `NotSupportedEx
 `Backend` identifies Metal. `MetalResourceUnsupportedRefusal.TextureFormatUsage` carries the
 requested `Format` and `Usage`. `SamplerBorderColor` carries the requested description in `Sampler`.
 
-The Objective-C Metal provider relies on macOS for compiled-library caching.
-`KE_METAL_MSL_CACHE` controls that provider's emission cache. The internal C++ candidate draws with Slang
-v3 graphics programs and keeps a device-owned cache of compiled stages keyed by source, entry name,
-stage and effective compile options. It refuses compiled compute programs with
-`CompiledProgramsUnavailable`. See the [Metal package README](../KhaozEngine.Gpu.Metal/README.md)
-for its rendering and readback limits. The Objective-C emission cache stores the engine's GLSL to SPIR-V
-and SPIR-V to MSL work, which cost 3,443 ms across the shipped set of 42 programs when measured.
-One file per program lands under
-`<local-app-data>/KhaozEngine/metal-msl/<engine version>/`, keyed on the shader sources, the pinned compile
-options, the engine version, the `Silk.NET.Shaderc` and `Silk.NET.SPIRV.Cross` versions that emitted the MSL
-and the module version ids of the two engine assemblies that produce the payload, and holds every stage's
-emitted MSL, its entry-point name, which resources each stage's emission carries an argument for and a compute
-kernel's workgroup size. A warm start reads all 42 back in 13 ms from 333 KiB. The binding INDICES are not in
-the payload: since `18.0.0` the engine authors them, so they are a pure function of the layouts the payload
-already holds and are recomputed on every read. Those two module ids are in the key
-because several of those fields are read OUT of the emission by engine code the pinned options do not cover, so
-within one engine version an edit to any of them would otherwise keep serving the payload the previous build
-wrote. It costs an engine DEVELOPER one re-emission of the corpus per rebuild, about 3.4 seconds, and costs a
-consumer of a release nothing at all, since a release's assemblies are built once. The `Silk.NET.Shaderc` and
-`Silk.NET.SPIRV.Cross` versions are in the key for the neighbouring reason: the pinned options freeze what
-SPIRV-Cross is ASKED for and not what it emits, so bumping either package without bumping the engine would
-otherwise keep serving the previous emission.
-Point the variable at a directory to relocate it, or set it to any of `off`, `0`, `false`, `no` or `none` to emit
-fresh every time, which is what to do when you are chasing a binding or shader problem and want to be sure of
-what ran. Any other value is a directory path, which is why the disable words are a set rather than `off` alone.
-Every failure is a miss and a cache that cannot be read or written is a slower start and nothing else, and an
-entry that does not authenticate, does not restate its own key, is not this payload format or describes a binding
-table that fails its structural checks is deleted rather than used. Opening the cache also sweeps the OTHER
-engine versions' folders beside it, so the tree holds the running version's folder rather than one per version
-the machine has ever run. Only the default location is swept, never a directory you named yourself.
+The Objective-C Metal provider relies on macOS to cache native library compilation. The internal
+C++ candidate draws with compiled graphics programs and keeps a device-owned cache of compiled stages
+keyed by source, entry name, stage and effective options. It refuses compiled compute programs with
+`CompiledProgramsUnavailable`. See the [Metal package README](../KhaozEngine.Gpu.Metal/README.md) for
+its rendering and readback limits.
 
 **Layouts and sets are the same code you already write**, and like the other native backends this one refuses
 `GpuResourceLayoutElement`'s `dynamic: true` on a texture or a sampler element. The per-draw offset
@@ -22796,32 +22748,13 @@ dynamic buffer today, which is why the divergence is safe to have.
 
 ### Shaders on the native Direct3D 11 backend (17.32.0)
 
-The backend reads bundled HLSL directly and uses SPIRV-Cross to emit HLSL for GLSL programs.
-FXC compiles both paths to `vs_5_0`, `ps_5_0` or `cs_5_0`.
+FXC compiles bundled HLSL to `vs_5_0`, `ps_5_0` or `cs_5_0`.
 
-**Validate your own shaders through FXC too, not only through `ShaderValidation`.**
-`ShaderValidation.ValidatePair` cross-compiles to HLSL and MSL and stops there: it has never
-COMPILED the HLSL it produced. That gap is real rather than theoretical, and this engine fell through it twice on
-Direct3D 11 and WARP specifically, once badly enough that a whole scene rendered with no colour in it. If you
-reference `KhaozEngine.Gpu.D3D11`, add the second half in your own test suite:
-
-```csharp
-[Fact]
-public void WaterCompilesEverywhere()
-{
-    ShaderValidation.ValidatePair(MyShaders.WaterVert, MyShaders.WaterFrag, "Water");
-    if (KhaozEngineD3D11.IsPlatformSupported)
-        KhaozEngineD3D11.ValidateShaderPair(MyShaders.WaterVert, MyShaders.WaterFrag, "Water");
-}
-```
-
-`KhaozEngineD3D11.ValidateComputeShader(computeGlsl, label?)` is the compute sibling. Both need no device and no
-GPU. Both throw `ShaderValidationException` with `Reason` and `Label`. `D3D11FxcRejected` also carries
-`Profile`, native `HResult` and `Diagnostic`. `D3D11UserSemanticHole` carries `Semantic`, `FirstMissingIndex`
-when applicable and a read-only `RepairSourcePaths` snapshot. Off Windows they throw
-`D3D11ShaderPlatformException`, derived from `PlatformNotSupportedException`, with
-`D3D11ShaderPlatformRefusal.FxcUnavailableOnPlatform`, `Compiler`, `RequiredOperatingSystem`, `SupportProbe`
-and `PortableValidator`. FXC is `d3dcompiler` and exists nowhere else. Hence the `IsPlatformSupported` gate.
+The backend passes bundled HLSL and its entry points to FXC and checks that the compiled vertex
+signature has contiguous user semantics. Use a Windows device test for custom shaders that need Direct3D 11
+coverage. `D3D11FxcRejected` reports `Label`, `Stage`, `Profile`, the native `HResult` and `Diagnostic`.
+`D3D11UserSemanticHole` reports `Semantic`, `FirstMissingIndex` when applicable and an immutable
+`RepairSourcePaths` list.
 
 D3D11 compiler-report failure events retain `D3D11CompilerEvidenceStateException` for `ReadProfileMismatch`,
 `ReflectionNotCaptured`, `ConstructionIdentityInvalid`, `FailureOriginMissing` and `CombinedFlagsTooLarge`.
@@ -22829,27 +22762,21 @@ They carry the requested and required profiles, missing stage flags, or field an
 `D3D11CompilerEvidenceDisposedException` carries `PipelineUnavailable` and `ObjectName`. The original exception
 base types and the actual native failure occurrences remain available.
 
-What they add over the seam's validator is the FXC compile itself plus one assertion FXC makes possible: the
-compiled vertex input signature must have contiguous `TEXCOORD` indices from 0. SPIRV-Cross DROPS a vertex input
-your vertex stage never reads, so declaring locations 0 to 11 and reading only 0 and 5 to 8 emits a holed
-signature, and FXC plus WARP miscompile a holed signature without saying so. The fixes are in the GLSL and there
-are two shapes: read every declared input with a negligible live weight so none is dropped, or order your
-interpolants so the fragment-used ones form a gap-free prefix. The same check runs at pipeline creation on that
-backend, so a shader that gets past you fails by name rather than by rendering wrongly.
+Author the vertex input and fragment interpolant layouts in Slang with contiguous Direct3D 11
+user semantics. Keep any intermediate inputs live or place unused interpolants beyond the fragment's
+live prefix. A hole in the historical terrain signature produced a flat white image on WARP.
+The backend checks the FXC vertex signature at compilation and when admitting it to a pipeline.
+See the [Direct3D 11 varying rules](SHADERS.md#direct3d-11-varyings).
 
 **`KE_D3D11_DEBUG=1` changes how shaders are compiled.** It compiles every shader with debug information and no
 optimization, so a RenderDoc or PIX capture's disassembly maps back to the emitted HLSL instead of to optimized
 instructions. Expect slower shaders. It is a capture lever, not a setting. **The same variable also switches on
 the Direct3D debug layer** (see the diagnostics section below), so one variable gets you both halves of a
-diagnostic session rather than two names to remember. Shader compilation is still the only half with an
-observable effect today, because nothing creates a native device yet.
+diagnostic session. The debug layer enables validation when the native device is created.
 
-**`KE_D3D11_SHADER_CACHE` controls the compiled-shader cache.** Compiled modules are cached on disk under
-`<local-app-data>/KhaozEngine/d3d11-dxbc/<engine version>/`, keyed on the shader sources, the compile target, the
-compile flags, the `Silk.NET.Shaderc` and `Silk.NET.SPIRV.Cross` versions that cross-compiled them and the
-engine version, so only the first start on a given engine version pays for the compile. The toolchain's own
-versions are in the key because the pinned options freeze what it is ASKED for and not what it emits, so bumping
-either package without bumping the engine would otherwise keep serving the previous cross-compiler's bytes.
+**`KE_D3D11_SHADER_CACHE` controls the compiled-shader cache.** Direct3D 11 saves DXBC under
+`<local-app-data>/KhaozEngine/d3d11-dxbc/<engine version>/`. Each stage key covers its bundled HLSL,
+entry point, FXC target profile, effective flags and engine version.
 Point the variable at a directory to relocate it (a CI workspace, or a machine whose local app data is not
 writable), or set it to any of `off`, `0`, `false`, `no` or `none` to compile fresh every time, which is what to
 do when you are chasing a shader miscompile and want to be sure of what ran. Any other value is a directory path,
@@ -27338,7 +27265,7 @@ Custom renderers and factory decorators can use the same API without a shader to
 var bundle = GpuShaderBundle.FromAssembly(typeof(SpriteBatch).Assembly);
 GpuShaderProgram program = bundle.Get("sprite");            // Get(id, variant), "" is the default variant
 using IGpuShaderSet shaders = device.Factory.CreateShaders(program);
-// Name `shaders` in a GpuPipelineDescription like any GLSL shader set.
+// Use shaders in the graphics pipeline description.
 ```
 
 Resolve compute with `bundle.GetCompute(id, variant)` and pass its `GpuComputeProgram` to
@@ -27362,167 +27289,17 @@ The returned shader reports the workgroup dimensions.
   `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`, with reason
   `CompiledProgramsUnavailable`, `ProgramId`, `Variant` and `FactoryType`. A factory that can
   identify its backend and the operation includes `Backend` and `Command`.
-- Custom GLSL continues through `CreateShadersFromSpirv` or `CreateComputeShaderFromSpirv`.
+- Custom shaders use the same Slang manifest and compiled factory calls. Existing GLSL sources need to be ported to Slang.
 
 [docs/SHADERS.md](SHADERS.md) covers authoring, the manifest, the build step and per-backend loading.
 
-## Device-free shader validation (`KhaozEngine.Gpu.ShaderValidation`)
+## Shader validation
 
-A custom GLSL shader that has a syntax error or miscompiles on one backend normally only blows up at first run on
-a real device of that backend. `ShaderValidation.ValidatePair` catches it on the CPU, with no `GraphicsDevice`, so
-it runs in the fast GPU-free test lane on every push: it compiles a GLSL 450 vertex/fragment pair to SPIR-V and
-cross-compiles the pair to every backend target (HLSL and MSL). A compile failure throws
-`ShaderValidationException` with a nullable `Reason`, `Label`, `Stage` and `Target`. Engine callers always
-supply a reason. Message-only constructors remain available to consumers and leave `Reason` null.
-`FrontEndCompileFailed` keeps the native cause in `InnerException` and its text in `Diagnostic`.
-`CrossCompileFailed` keeps the inner validation refusal, whose own reason and identifiers describe the failing
-rule. SPIR-V module refusals carry byte lengths, magic values or instruction offsets and word counts.
-The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists every shader reason and its identifiers.
-`ShaderValidationArgumentException`, `ShaderValidationRangeException` and `ShaderValidationStateException`
-share `ShaderValidationRefusal` while
-preserving their original BCL bases. Metal vertex-stream range refusals retain `ParamName` and `ActualValue`,
-plus `Label`, `StreamCount` and `BufferTableSize`. Vulkan module-cache admission carries `SpirvLengthInvalid`
-on `ShaderValidationArgumentException`, with `ParamName`, `ByteLength` and `WordBytes`. Vulkan vertex-input
-refusals use `VulkanVertexInputException` with `InstanceDivisorUnsupported`, `ParamName`, `InstanceStepRate`,
-`Slot` and `MaximumStepRate`. Vertex-buffer collisions retain the resource `Set` and
-`Binding`, `ArgumentIndex`, stream bounds and policy M-B2.
-
-```csharp
-[Fact]
-public void MyShaderCompilesEverywhere()
-    => ShaderValidation.ValidatePair(MyShaders.WaterVert, MyShaders.WaterFrag, "Water");
-```
-
-A plain `[Fact]` can validate custom GLSL without a GPU. The engine's compiled shader tests use the
-[shader build step](SHADERS.md#the-build-step) for source diagnostics and
-[bundle hash tests](SHADERS.md#bundle-hashes) for shipped payloads.
-
-`ShaderValidation.ValidateCompute(computeGlsl, label?)` is the single-stage sibling for a compute shader
-(see the next section).
-
-### Precise compute and vertex arithmetic
-
-Use both authored GLSL `precise` qualifiers and the per-shader compile option when an algorithm depends on
-separate multiply and add operations:
-
-```csharp
-var precise = new GpuShaderCompileOptions(PreciseMath: true);
-ShaderValidation.ValidateCompute(computeGlsl, precise, "simulation kernel");
-ShaderValidation.ValidatePair(vertexGlsl, fragmentGlsl, precise, "precise vertex pair");
-using IGpuComputeShader compute = factory.CreateComputeShaderFromSpirv(computeGlsl, precise);
-using IGpuShaderSet pair = factory.CreateShadersFromSpirv(vertexGlsl, fragmentGlsl, precise);
-```
-
-Factories may return owners whose CPU compilation is still pending. For an optional feature, queue its
-complete cold batch, then call `EnsureCompilationReady()` on the compute shaders and graphics shader sets
-inside the feature's refusal transaction. The join delivers compiler failures before readiness or publication,
-without realizing native device objects or adding a GPU wait. It is a no-op for synchronously compiled
-backends. Do not repeat it on a ready warm draw or dispatch path.
-
-For example, `precise float p = a * b; precise float q = p + c;` preserves the authored operations. Precise
-mode selects shaderc optimization Zero while retaining Vulkan 1.0, SPIR-V 1.0 and entry point `main`.
-The compiler declares `SignedZeroInfNanPreserve 32` with `SPV_KHR_float_controls` on precise entry points.
-Vulkan requires `shaderSignedZeroInfNanPreserveFloat32` and reports it through the Vulkan-specific
-`GpuCapabilities.SupportsShaderFloatControls`. A precise shader request without support fails with
-`GpuShaderPolicyUnsupportedException`, derived from `NotSupportedException`, with reason
-`FloatControlsUnavailable` and `Stage` naming the requested compute or vertex stage. Float controls are core
-below the backend's Vulkan 1.3 floor, with no device enable bit. Other APIs leave that capability false.
-The resulting `NoContraction` decorations survive into HLSL `precise` and MSL `spvFMul` and `spvFAdd` helpers.
-Metal's guarded SPIRV-Cross 2.23.0 backport uses `T(-0.0)` multiplication-helper seeds so negative-zero
-products keep their sign. An unfamiliar helper fails compilation, tracked for removal in
-[#1495](https://github.com/APKiwiOrg/KhaozEngine/issues/1495).
-The pinned add, subtract and multiply templates use `[[clang::always_inline]]` instead of
-`[[clang::optnone]]`. Inlining avoids an unoptimized call at each precise operation. Metal's disabled
-fast math preserves the arithmetic policy, while helper bodies and signed-zero corrections stay fixed.
-FXC adds IEEE strictness to compute and vertex compilation. Metal disables fast math for those precise stages
-while retaining MSL language 3.2 and the existing preserve-invariance policy. Graphics fragments still compile
-with their default options. The process memo and SPIR-V, DXBC and MSL disk caches keep the two policies separate,
-including the whole paired-program identity where stages are emitted together.
-
-The default overloads retain optimized compilation. Author the GLSL qualifiers wherever the algorithm
-requires separate operations. Transcendental and denormal behavior varies by device. External factories
-that support only default compilation refuse a precise request with `NotSupportedException`.
-
-Slang programs can opt in to [precise compute math](SHADERS.md#precise-compute-math) or
-[precise vertex math](SHADERS.md#precise-vertex-math) in the manifest. Pass the loaded program to
-`CreateComputeShader(program)` or `CreateShaders(program)` to apply its per-stage policy.
-Equipment coverage uses both policies in its compiled [carry and pulled graphics programs](SHADERS.md#pulled-coverage).
-
-### A shader source is compiled to SPIR-V once per process (17.37.0)
-
-The engine memoizes GLSL-to-SPIR-V compilation across backends for `CreateShadersFromSpirv`,
-`CreateComputeShaderFromSpirv` and `ShaderValidation`. The key includes the source, stage and compile
-options. Bundled programs load their build-time payloads.
-
-`Scene3D` loads bundled programs at construction, so the first and later scenes compile zero GLSL sources
-even with the memo disabled. Runtime GLSL callers share memo entries across devices because the SPIR-V
-depends on the source and compile options.
-
-- **A cold cache still pays once.** This memo is memory-only. Native backends check their disk caches before
-  reaching it, including Vulkan's GLSL-to-SPIR-V byte cache, so a warm disk cache can avoid the first compile
-  in a new process as well.
-- **`KE_SPIRV_CACHE=off` turns it off** for the run, taking the same five disable words the disk caches take
-  (`off`, `0`, `false`, `no`, `none`). Disable the backend disk cache alongside it to force runtime GLSL requests
-  through the compiler.
-
-**On a native backend, that switch alone does not buy you a fresh compile.** Each native backend answers a repeat out of its own shader disk cache before the front end is reached, so with a warm cache
-they compile nothing whether or not this memo is off, and the run is not the fresh one you asked for. Set the
-backend's own variable alongside it:
-
-```bash
-KE_SPIRV_CACHE=off KE_METAL_MSL_CACHE=off      # native Metal
-KE_SPIRV_CACHE=off KE_D3D11_SHADER_CACHE=off   # native Direct3D 11
-KE_SPIRV_CACHE=off KE_VULKAN_SPIRV_CACHE=off  # native Vulkan
-```
-
-`KE_VULKAN_SPIRV_CACHE` accepts a cache directory or the same disable words. The cache validates stored
-SPIR-V bytes and keys them by source, stage, engine and compiler identity. Invalid entries compile again.
-Vulkan's separate pipeline cache is later in the path. `cross-platform-gpu.yml`'s `disableGpuDiskCache`
-dispatch disables all of these caches together.
-
-The cache holds 512 distinct modules and then stops inserting, which is far above what any engine-owned run
-reaches. If your game GENERATES shader sources at runtime rather than shipping them as constants, that bound is
-the one to know about: past it, compilation behaves exactly as it did before this existed.
-
-### It also checks the Metal binding order (17.36.0)
-
-This is the half that is not a compile failure anywhere. Metal has no binding decorations: the cross-compiler
-assigns each resource an index of its own, per stage, in FIRST-REFERENCE order, while the deleted Veldrid Metal
-backend bound a resource set by counting the layout in binding order. Where those two disagree Metal reads the wrong
-resource and returns zero rather than failing, with Vulkan and Direct3D 11 perfectly correct, so the symptom is
-a wrong picture on one backend and there is nothing in the GLSL that looks wrong. This engine shipped that bug
-three times before the guard existed, and found it by image golden or bisect every time.
-
-`ValidatePair` and `ValidateCompute` both run one check per stage over the emitted Metal, and it throws
-`ShaderValidationException` with `ShaderValidationRefusal.MetalBindingOrderMismatch`. Its identifiers are
-`Label`, `Stage`, `Space`, `ArgumentIndex`, `DeclaredSet`, `DeclaredBinding`, `EmittedSet`, `EmittedBinding`
-and `ExpectedIndex`. These point back to the GLSL declarations:
-
-- **Index order, per stage, over buffers AND textures AND samplers.** Each emitted argument is joined back to
-  the `(set, binding)` you wrote through that stage's own SPIR-V decorations, so a swap between two resources of
-  the SAME KIND is caught too. Since 18.0.0 the engine AUTHORS every Metal argument index by walking the
-  reflected layout in binding order, and the native Metal backend binds against that same scheme, so this is the
-  check that the authored scheme reached the emission rather than a constraint on how you write the shader.
-
-**There was a second, pair-wide check here, and it is gone.** It required every stage's resources
-to be a PREFIX of the layout's per index space, which is what the retired Veldrid Metal backend's
-one-counter-per-kind-over-the-whole-layout numbering needed: a vertex-only texture placed after a fragment-only
-one could not be made to work at any binding number. That backend was deleted in 18.0.0 and the check retired
-with the one-uniform-buffer-per-pipeline rule it served
-(https://github.com/APKiwiOrg/KhaozEngine/issues/604). A layout whose two stages read disjoint resources
-validates clean now, and you can order your `GpuResourceLayoutDescription` however the pipeline reads best.
-
-It degrades rather than false-positives. An index space carrying an argument the join cannot resolve is dropped
-silently instead of guessed at, so the guard can miss a swap but will not fail a correct shader.
-
-**It stops at the cross-compile, and that is a real gap on Direct3D 11.** It produces HLSL and never compiles
-it, so HLSL that SPIRV-Cross emits happily and FXC rejects sails straight through, as does a vertex input
-signature with a hole in it. Both have cost this engine a production incident. If you reference
-`KhaozEngine.Gpu.D3D11`, pair each call here with `KhaozEngineD3D11.ValidateShaderPair` behind
-`KhaozEngineD3D11.IsPlatformSupported` (see "Shaders on the native Direct3D 11 backend" above), which runs FXC
-over the emitted HLSL and asserts the signature.
-
----
+The build compiles each manifest program to all three runtime targets and validates the reflected layout and
+stage interface. Tests can load the resulting bundle with `GpuShaderBundle.FromAssembly` to verify keys,
+bindings and workgroup dimensions without a device. Backend shader and pipeline creation report structured
+failures through `ShaderValidationException` or its documented BCL refusal family.
+The [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists the reasons and fields.
 
 ## GPU compute shaders (`KhaozEngine.Gpu`, 15.2.0)
 
@@ -27538,22 +27315,13 @@ if (!gd.Capabilities.SupportsCompute)
     return;   // fall back to a non-compute path
 ```
 
-A compute pass uses a shader, a pipeline, a resource layout and set, and a dispatch. The shader comes
-from GLSL or a [compiled program](#compiled-shader-bundles-gpushaderbundle-createshaders-24120). A GLSL example follows.
+A compute pass uses a shader, a pipeline, a resource layout and set, and a dispatch. This example
+loads a program named `blur` from the application's [compiled bundle](SHADERS.md#loading-a-program).
 
 ```csharp
-const string Blur = @"#version 450
-layout(local_size_x = 8, local_size_y = 8) in;
-layout(set = 0, binding = 0, rgba8) uniform writeonly image2D Dst;
-layout(set = 0, binding = 1) uniform Params { uint Size; uint Pad0; uint Pad1; uint Pad2; };
-void main() {
-    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-    if (p.x >= int(Size) || p.y >= int(Size)) { return; }
-    imageStore(Dst, p, vec4(float(p.x) / 255.0, float(p.y) / 255.0, 0.0, 1.0));
-}";
-
 IGpuResourceFactory f = gd.Factory;
-using IGpuComputeShader shader = f.CreateComputeShaderFromSpirv(Blur);
+GpuComputeProgram program = GpuShaderBundle.FromAssembly(typeof(MyGame).Assembly).GetCompute("blur");
+using IGpuComputeShader shader = f.CreateComputeShader(program);
 using IGpuResourceLayout layout = f.CreateResourceLayout(new GpuResourceLayoutDescription(
     new GpuResourceLayoutElement("Dst",    GpuResourceKind.TextureReadWrite, GpuShaderStages.Compute),
     new GpuResourceLayoutElement("Params", GpuResourceKind.UniformBuffer,    GpuShaderStages.Compute)));
@@ -27569,11 +27337,7 @@ cl.Dispatch(groups, groups, 1);
 
 `Dispatch` takes WORKGROUP counts, not thread counts, so divide by the workgroup size and bounds-check in the
 shader (the tail group runs on out-of-range indices). **You never restate the workgroup size in C#**:
-`IGpuComputeShader.ThreadGroupSizeX/Y/Z` reports the compiled shader's size. For Slang this is the bundle's
-validated literal triple. For GLSL it comes from `layout(local_size_x = ...)`. Omitting the
-layout is legal GLSL, and the 1x1x1 default it compiles in dispatches one invocation per group, so the shader
-is quietly hundreds of times slower rather than broken. Nothing can flag that for you, since a deliberate 1x1x1
-is legal.
+`IGpuComputeShader.ThreadGroupSizeX/Y/Z` reports the bundle's validated workgroup dimensions.
 
 Resources. A texture a compute shader writes needs `GpuTextureUsage.Storage`, and one a later graphics pass
 samples needs `Sampled` as well. A storage buffer is `GpuBufferUsage.StructuredBufferReadWrite` (or
@@ -28245,17 +28009,8 @@ draw's bases portably: Vulkan's `gl_VertexIndex` includes them and Direct3D11's 
 which is the same gap `SV_InstanceID` has for the first instance. `ComputeVertexPullingGpuTests` pins both draws
 reading from a uniform base of 3, before and after a dispatch in the same list rewrites the entries.
 
-Validate compute sources device-free in your fast test lane, the same way as a graphics pair:
-
-```csharp
-[Fact]
-public void MyComputeShaderCompilesEverywhere()
-    => ShaderValidation.ValidateCompute(MyShaders.SpectrumBake, "SpectrumBake");
-```
-
-That call also runs the Metal binding-order check described under device-free shader validation above, which is
-worth more on a compute kernel than anywhere else: a kernel typically binds several storage buffers of the same
-kind, and a helper function defined above `main` that touches a later binding first swaps them on Metal alone.
+Build the manifest in the fast test lane to validate the compute source and binding layout. Use a device
+test to check dispatch and readback.
 
 ---
 

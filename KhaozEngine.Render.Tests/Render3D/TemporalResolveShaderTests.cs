@@ -149,9 +149,9 @@ namespace KhaozEngine.Tests.Render3D
         [Fact]
         public void Both_uniform_blocks_declare_exactly_the_members_of_their_CSharp_structs()
         {
-            Assert.Contains("layout(set=0, binding=8) uniform Resolve {" + TemporalResolveUniforms.GlslMembers + "};",
+            Assert.Contains("layout(set=0, binding=8) uniform Resolve {" + FrozenTemporalUniformDeclarations.Resolve + "};",
                 ShaderSources.TemporalResolveCoreGlsl, StringComparison.Ordinal);
-            Assert.Contains("layout(set=0, binding=3) uniform DepthStore {" + TemporalDepthStoreUniforms.GlslMembers + "};",
+            Assert.Contains("layout(set=0, binding=3) uniform DepthStore {" + FrozenTemporalUniformDeclarations.DepthStore + "};",
                 ShaderSources.TemporalDepthStoreFrag, StringComparison.Ordinal);
         }
 

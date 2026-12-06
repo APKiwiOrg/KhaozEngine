@@ -375,11 +375,7 @@ internal sealed class ShadowAtlasTrackingGpuDevice : IGpuDevice
         public IGpuResourceLayout CreateResourceLayout(in GpuResourceLayoutDescription d) =>
             _inner.CreateResourceLayout(in d);
         public IGpuResourceSet CreateResourceSet(in GpuResourceSetDescription d) => _inner.CreateResourceSet(in d);
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl) =>
-            _inner.CreateShadersFromSpirv(vertGlsl, fragGlsl);
         public IGpuShaderSet CreateShaders(GpuShaderProgram program) => _inner.CreateShaders(program);
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl) =>
-            _inner.CreateComputeShaderFromSpirv(computeGlsl);
         public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d) =>
             _inner.CreateGraphicsPipeline(in d);
         public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d) =>

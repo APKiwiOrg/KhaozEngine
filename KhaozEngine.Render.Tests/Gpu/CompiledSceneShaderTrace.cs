@@ -50,8 +50,6 @@ internal sealed class CompiledSceneShaderTrace(GpuBackendKind expectedBackend)
         _requests.Enqueue(request);
         if (request.Backend != expectedBackend)
             Refuse(CompiledSceneShaderRefusal.UnexpectedBackend, request);
-        if (request.Route == GpuShaderRequestRoute.LegacyGlsl)
-            Refuse(CompiledSceneShaderRefusal.LegacyGlsl, request);
         if (!MatchesEmbeddedProgram(request))
             Refuse(CompiledSceneShaderRefusal.EmbeddedPayloadMismatch, request);
     }
@@ -71,7 +69,7 @@ internal sealed class CompiledSceneShaderTrace(GpuBackendKind expectedBackend)
         {
             return ShippedBundles.Value.SelectMany(bundle => bundle.ComputePrograms).Any(program =>
                 program.Id == request.ProgramId && program.Variant == request.Variant
-                && request.Options == default
+                && request.Options == new GpuShaderCompileOptions(program.PreciseMath)
                 && request.Stages[0] == GpuShaderRequestObservation.BundleStage(request.Backend, GpuShaderStages.Compute, program.Compute));
         }
 
@@ -87,7 +85,6 @@ internal sealed class CompiledSceneShaderTrace(GpuBackendKind expectedBackend)
 public enum CompiledSceneShaderRefusal
 {
     UnexpectedBackend,
-    LegacyGlsl,
     EmbeddedPayloadMismatch,
 }
 

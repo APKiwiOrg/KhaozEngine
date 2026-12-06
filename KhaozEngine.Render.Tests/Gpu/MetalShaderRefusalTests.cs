@@ -9,7 +9,7 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class MetalShaderRefusalTests
 {
-    static MetalShaderIndexTable EmptyTable() => MetalShaderIndexTable.Build([], [], "empty");
+    static MetalShaderIndexTable EmptyTable() => MetalShaderIndexTable.FromEntries([], "empty");
 
     [Fact]
     public void MissingAndReleasedFunctionsAreDistinctWithoutADevice()
@@ -65,22 +65,6 @@ public sealed class MetalShaderRefusalTests
         var error = Assert.Throws<ShaderValidationStateException>(() => MetalShaderNativeValidation.RequireDepthStateAvailable(false));
         Assert.Equal(ShaderValidationRefusal.MetalDepthStateUnavailable, error.Reason);
         Assert.Equal("MTLDepthStencilState", error.NativeClass);
-    }
-
-    [Fact]
-    public void ProgramAndResourceUseStagesMustExist()
-    {
-        var program = new MetalMslProgram([new(MetalShaderStage.Vertex, "main0", "vertex void main0() {}")], EmptyTable());
-        Assert.Equal(MetalShaderStage.Vertex, program.StageOf(MetalShaderStage.Vertex).Stage);
-        var missing = Assert.Throws<ShaderValidationException>(() => program.StageOf(MetalShaderStage.Fragment));
-        Assert.Equal(ShaderValidationRefusal.MetalProgramStageMissing, missing.Reason);
-        Assert.Equal(GpuShaderStages.Fragment, missing.Stage);
-
-        Assert.Empty(MetalShaderBuild.UseFor([new(GpuShaderStages.Vertex, [])], MetalShaderStage.Vertex, "uses"));
-        var use = Assert.Throws<ShaderValidationException>(() => MetalShaderBuild.UseFor([], MetalShaderStage.Vertex, "uses"));
-        Assert.Equal(ShaderValidationRefusal.MetalResourceUseListMissing, use.Reason);
-        Assert.Equal("uses", use.Label);
-        Assert.Equal(GpuShaderStages.Vertex, use.Stage);
     }
 
     [Theory]

@@ -15,7 +15,7 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
     [InlineData(D3D11CompilerEvidenceRefusal.FailureOriginMissing)]
     public void CompilerReadsKeepDistinctValidationFailures(D3D11CompilerEvidenceRefusal reason)
     {
-        var evidence = D3D11ShaderEvidence.Capture("compute", new byte[] { 1, 2, 3 }, "compute", 0,
+        var evidence = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "compute"), new byte[] { 1, 2, 3 }, "compute", 0,
             new(true, D3D11RecordMode.Deferred, false, false), new ReflectionApi());
         var control = new D3D11PipelineDiagnostics([evidence], new('a', 64), new('b', 64));
         Assert.True(control.Read(false, D3D11PipelineDiagnostics.Request, _ => { }, default).Complete);

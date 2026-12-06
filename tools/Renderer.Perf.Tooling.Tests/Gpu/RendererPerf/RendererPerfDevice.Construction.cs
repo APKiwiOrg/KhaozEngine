@@ -20,7 +20,6 @@ internal partial class RendererPerfDevice
         catch (Exception e) { _capture?.Failed(token, e); throw; }
         Created(); CaptureSuccess(token, resource, RendererPerfFactoryKind.Layout); return resource;
     }
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) => throw new NotSupportedException();
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
         int token = _capture?.Program(program, Backend) ?? -1;
@@ -30,7 +29,6 @@ internal partial class RendererPerfDevice
         catch (Exception e) { _capture?.Failed(token, e); throw; }
         Created(); CaptureSuccess(token, resource, RendererPerfFactoryKind.Shader); return resource;
     }
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => throw new NotSupportedException();
     public IGpuComputeShader CreateComputeShader(GpuComputeProgram program)
     {
         int token = _capture?.Program(program, Backend) ?? -1;

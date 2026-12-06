@@ -58,20 +58,6 @@ namespace KhaozEngine.Tests.Gpu
             Assert.All(slots, slot => Assert.Matches($@"\b{Regex.Escape(slot.Name)}(?:_\d+)?\s*:\s*register\({slot.Register}\)", hlsl));
         }
 
-        [Fact]
-        public void EveryHistoricalTemporalGraphicsProgram_EmitsTheRegistersTheRegisterSchemeAssigns()
-        {
-            var problems = new List<string>();
-            foreach (ShippedGraphicsProgram program in HistoricalTemporalVisibilityPrograms.GraphicsPrograms())
-            {
-                CrossCompiledPair pair = SpirvCrossCompile.GlslPairToHlsl(
-                    program.VertexGlsl, program.FragmentGlsl, program.Name);
-                Compare(program.Name, pair.Reflection, problems, pair.VertexSource, pair.FragmentSource);
-            }
-
-            Assert.True(problems.Count == 0, Report(problems));
-        }
-
         [Theory]
         [MemberData(nameof(TemporalVisibilityDxbcRealProgramTests.ActiveFragments), MemberType = typeof(TemporalVisibilityDxbcRealProgramTests))]
         public void BundledTemporalRegistersMatchTheNativeLayoutScheme(string programId, string variant)
@@ -93,21 +79,6 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(SchemeRegisters(layouts).Where(register => register != unused), emitted);
         }
 
-        static void Compare(string name, ShaderReflection reflection, List<string> problems, params string[] stages)
-        {
-            var emitted = new SortedSet<string>(StringComparer.Ordinal);
-            foreach (string stage in stages)
-                foreach (Match match in RegisterPattern.Matches(stage))
-                    emitted.Add(match.Groups[1].Value);
-
-            SortedSet<string> assigned = SchemeRegisters(reflection.ResourceLayouts);
-            if (emitted.SetEquals(assigned)) return;
-
-            problems.Add($"  {name}:\n"
-                + $"    emitted   {string.Join(" ", emitted)}\n"
-                + $"    assigned  {string.Join(" ", assigned)}");
-        }
-
         // Every register the CPU side would bind for this program, through the real numbering function. The
         // layouts arrive in set order and the scheme's per-set base is the running total of the earlier ones,
         // which is the same accumulation a pipeline does over its ResourceLayouts array.
@@ -126,13 +97,6 @@ namespace KhaozEngine.Tests.Gpu
 
             return registers;
         }
-
-        static string Report(List<string> problems) =>
-            "The emitted HLSL names registers the Direct3D 11 register scheme does not assign, or misses ones it "
-            + "does. Every shader still compiles and every pixel is wrong, so this is the failure the golden "
-            + "suite reports as a black frame on the Windows leg alone. Either HlslRegisterRemap stopped "
-            + "installing the numbering, or a SPIRV-Cross upgrade stopped consulting it.\n"
-            + string.Join("\n", problems);
 
         static readonly Regex RegisterPattern =
             new(@"register\(([btsu]\d+)\)", RegexOptions.Compiled | RegexOptions.CultureInvariant);

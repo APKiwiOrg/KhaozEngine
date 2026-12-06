@@ -24,7 +24,6 @@ public sealed partial class RendererPerfDiagnosticConfigurationTests
         Assert.True(replay.Diagnostics.CompilerMetadata);
         Assert.False(replay.Diagnostics.RuntimeInvocations);
         Assert.Equal(production.FramesInFlight, replay.FramesInFlight);
-        Assert.Equal(production.SpirvCache, replay.SpirvCache);
         Assert.Equal(count, reads.Count);
         Assert.All(reads.Values, n => Assert.Equal(1, n));
     }
@@ -112,17 +111,13 @@ public sealed partial class RendererPerfDiagnosticConfigurationTests
         var settings = MetalHeadlessDiagnosticSettings.Resolve(new(false, false), _ => null, default);
         var replay = (MetalHeadlessDiagnosticSettings)settings.WithDiagnostics(new(true, false));
         Assert.Equal(settings.Device, replay.Device); Assert.Equal(settings.Validation, replay.Validation);
-        Assert.Equal(settings.MslCache, replay.MslCache); Assert.Equal(settings.FramesInFlight, replay.FramesInFlight);
+        Assert.Equal(settings.FramesInFlight, replay.FramesInFlight);
         Assert.Throws<NotSupportedException>(() => settings.WithDiagnostics(new(false, true)));
     }
 
     sealed class CompilerApi : ID3D11ShaderCompilerApi
     {
         internal uint Flags;
-        public D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache)
-            => throw new NotSupportedException();
-        public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache)
-            => throw new NotSupportedException();
         public D3D11CompiledCompute Compute(GpuComputeProgram program, uint flags, D3D11DxbcCache? cache)
         {
             Flags = flags;

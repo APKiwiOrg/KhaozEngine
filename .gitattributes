@@ -17,7 +17,7 @@ KhaozEngine.Game.Tests/Physics/Fixtures/*.jsonl text eol=lf
 tools/Renderer.Perf.Tooling.Tests/Gpu/RendererPerf/controls/*.glsl text eol=lf
 # Multiline C# shader literals retain checkout line endings in exact compiler-input hashes.
 # Pin complete programs and shared fragments so Windows builds preserve the approved LF bytes.
-KhaozEngine.Render3D/Internal/ShaderSources*.cs text eol=lf
+test-shared/FrozenRender3DShaders/*.cs text eol=lf
 KhaozEngine.Render3D/Internal/TemporalResolveUniforms.cs text eol=lf
 KhaozEngine.Render3D/Internal/TemporalDetailMath.Glsl.cs text eol=lf
 KhaozEngine.Render3D/Internal/CascadeShadowSelectionSource.cs text eol=lf

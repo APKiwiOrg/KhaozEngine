@@ -66,9 +66,6 @@ internal sealed class OutlineShaderFixtureDevice(IGpuDevice device, bool useProd
         return device.Factory.CreateResourceSet(d);
     }
 
-    public IGpuShaderSet CreateShadersFromSpirv(string vertex, string fragment) =>
-        device.Factory.CreateShadersFromSpirv(vertex, fragment);
-
     public IGpuShaderSet CreateShaders(GpuShaderProgram program)
     {
         if (!program.Id.StartsWith("outline.", StringComparison.Ordinal)) return device.Factory.CreateShaders(program);
@@ -80,7 +77,6 @@ internal sealed class OutlineShaderFixtureDevice(IGpuDevice device, bool useProd
         return set;
     }
 
-    public IGpuComputeShader CreateComputeShaderFromSpirv(string source) => device.Factory.CreateComputeShaderFromSpirv(source);
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
     {
         var pipeline = device.Factory.CreateGraphicsPipeline(d);

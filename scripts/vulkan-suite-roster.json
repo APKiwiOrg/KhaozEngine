@@ -647,14 +647,6 @@
     },
     {
       "assembly": "KhaozEngine.Render.Tests",
-      "reason": "Water compile phase proof requires Windows FXC.",
-      "methods": [
-        "KhaozEngine.Tests.Gpu.WaterOpticsCompilePhaseTests.BundledWaterPair_RecordsFxCompilation",
-        "KhaozEngine.Tests.Gpu.WaterOpticsCompilePhaseTests.LegacyGlslWaterPair_RecordsCompilerPhases"
-      ]
-    },
-    {
-      "assembly": "KhaozEngine.Render.Tests",
       "reason": "the visibility DXBC dump needs FXC, which runs on Windows only",
       "methods": [
         "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpVisibilityDisassembly"

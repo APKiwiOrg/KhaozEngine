@@ -44,7 +44,7 @@ bytes in the same staging subresource.
 Headless `Present` checks disposal, `ResizeSwapchain` is a no-op, and `SyncToVerticalBlank` stores the
 requested value. Windowed drawable handling uses the managed provider.
 
-Raw GLSL, compute, timestamps and pipeline diagnostics have typed refusals. Compiled compute programs
+Compute, timestamps and pipeline diagnostics have typed refusals. Compiled compute programs
 refuse with `GpuCompiledShaderUnsupportedException` and reason `CompiledProgramsUnavailable`. Combined depth and
 stencil transfers between a Private image and a staging buffer require a separate plane path.
 `MetalQueueException` identifies the refused command and carries the relevant fence, command-list
@@ -420,11 +420,11 @@ HardwareLimit provenance. They are not sampled counter values. The independent t
 requires the actual timestamp counter and a usable sample buffer, and retains unsupported/error reasons.
 A hosted device without that route remains usable for correctness and CPU work but cannot supply GPU timing.
 
-Reports retain exact input GLSL hashes, emitted MSL source hashes, entry points, local sizes, resolved
+Reports retain bundled MSL hashes, entry points, local sizes, resolved
 layouts/render state and compile/configuration identity. Identity includes the pinned MSL language,
 fast-math and invariance options, front-end/cross-compiler pins, loaded SPIR-V toolchain identity,
 launch validation state and OS version. No native compiler version is exposed here. MSL source is not
-a native compiler artifact. Its `GpuDiagnosticDigest` has null Sha256, Unsupported status, provenance and a cause. GLSL and emitted MSL remain source evidence. Stage aggregates use `khaozengine.pipeline-stage-set/1` without substituting source hashes for native artifacts.
+a native compiler artifact. Its `GpuDiagnosticDigest` has null Sha256, Unsupported status, provenance and a cause. Bundled MSL remains source evidence. Stage aggregates use `khaozengine.pipeline-stage-set/1` without substituting source hashes for native artifacts.
 Physical registers, spills and achieved occupancy also remain unsupported. Cold compute reads expose
 `threadExecutionWidth` and `maxTotalThreadsPerThreadgroup` as hardware limits with UInt64 values.
 They never populate achieved occupancy. Failed queries retain Invalid status and their native cause.
@@ -726,102 +726,12 @@ A rejected library and an admitted library missing its named function have disti
 functions throws `MetalShaderFunctionException` with `FunctionReleased`, `Stage` and `ResourceKind`.
 `StageMissing` identifies an absent stage.
 
-### Runtime GLSL emission
+### Native compilation and binding
 
-`CreateShadersFromSpirv` takes two GLSL 450 sources and gives back a shader set. On the way it compiles each
-stage to SPIR-V, cross-compiles the pair to MSL under a pinned option set, reads each stage's emitted entry
-point, compiles each stage's MSL into its own `MTLLibrary`, and looks up the entry-point function by the name
-the emission gave it. `CreateComputeShaderFromSpirv` is the single-stage sibling and also reports the workgroup
-size read out of the module, because MSL does not carry it and `dispatchThreadgroups` needs those exact numbers.
-
-SPIRV-Cross emits each graphics stage as its own translation unit and names both entry points `main0`.
-Metal compiles them into separate libraries because the two definitions would collide in one library.
-The raw path reads the entry-point name from the emitted MSL.
-
-**Metal has no binding decorations, so where a resource landed is a fact about the emitted text. This backend
-AUTHORS that fact.** There is no `register(t3)` and no `layout(binding = 3)` on the far side. Left to itself the
-cross-compiler assigns each resource an index of its own, per stage, in an order that follows first reference
-rather than the shader's declarations, and counting declarations on the CPU and hoping the two agree is what
-produced three recorded incidents in this engine (a model pass reading the normal texture through the albedo
-sampler, a crease term reading depth data, and the splat terrain reading one uniform buffer's bytes through
-another). Since `18.0.0` the engine states the index before the emission instead
-([#693](https://github.com/APKiwiOrg/KhaozEngine/issues/693)): `MslIndexRemap` walks every resource the program
-declares in ascending `(set, binding)`, hands each one the next index from the counter its argument table
-chooses, runs the three counters across the whole program so one element has one index in both stages, and
-installs the result through `spvc_compiler_msl_add_resource_binding`. The binding table is then BUILT from that
-same scheme over the reflected layouts, so the writer's number and the reader's number are one number rather
-than two that agree.
-
-The raw Metal index table uses `spvc_compiler_msl_is_resource_used` to record the bindings each stage uses.
-The encoder skips a binding for a stage when that table has no entry. The legacy tests compare this sparse
-table with its emitted MSL.
-
-**Nothing falls back to a count.** A `(set, binding)` outside the declared layout array, a binding outside that
-set's elements, or two entries landing on one `(set, binding, stage)`: each throws `ShaderValidationException`
-at shader-set creation. `Reason` is `MetalSetIndexInvalid`, `MetalBindingIndexInvalid` or
-`MetalResourceUseDuplicate`, with `Label`, `Stage`, `Set` and `Binding`. An emission needing one of
-SPIRV-Cross's own helper buffers throws with `Reason` = `CrossCompileFailed`. Its `InnerException` has
-`Reason` = `MetalHelperBufferUnnumbered`, with `Label`, `Stage`, `HelperKind` and `Policy` = M-B2. These helpers
-are numbered from the top of the buffer table where the vertex streams are pinned and carry no `(set, binding)`
-for anything to see them by. All of it happens with no device involved, so a shader the backend cannot number
-fails on a CI leg that has no GPU rather than as a wrong pixel on one that does.
-
-The GLSL path pins the SPIRV-Cross options and the versions of `Silk.NET.Shaderc` and
-`Silk.NET.SPIRV.Cross` that determine the emitted names and indices. It keys the raw emission cache on the
-versions of the loaded assemblies so a package update gets a separate cache partition. Metal compiles MSL
-with the pinned `MTLCompileOptions`, which default to language version 3.2, fast math on and preserve-invariance
-off. [Cache identity](https://github.com/APKiwiOrg/KhaozEngine/issues/610) records the toolchain version rule.
-
-`GpuShaderCompileOptions(PreciseMath: true)` selects invariant MSL arithmetic helpers and disables fast math
-only for the requested compute or vertex stage. Author the corresponding GLSL arithmetic as `precise` too.
-Fragment compilation, language version and preserve-invariance policy retain their defaults. The program cache
-identity includes the option and IEEE-preservation revision before lookup, so default and precise programs
-never share an emission entry. The guarded SPIRV-Cross 2.23.0 backport changes every multiplication-helper
-zero seed to `T(-0.0)`. It accepts only the pinned helper or the already-corrected form and preserves the
-pinned matrix dimensions. A changed helper fails compilation. Removal is tracked in
-[#1495](https://github.com/APKiwiOrg/KhaozEngine/issues/1495).
-
-**The runtime GLSL disk cache holds emitted MSL.** macOS already caches the MSL-to-library compile across
-processes (0.02 ms for a source it has seen before, against 68 to 98 ms cold, both taken with the compiler
-service warmed first so neither number is startup cost), and no public API can serialize a source-compiled
-`MTLLibrary` anyway, so caching one was measured, refused and written down. The cost the OS does not touch is the
-engine's own half, GLSL to SPIR-V and then SPIR-V to MSL, and that is what is cached
-([#592](https://github.com/APKiwiOrg/KhaozEngine/issues/592)). One file per program under
-`<local-app-data>/KhaozEngine/metal-msl/<engine version>/`, keyed on the shader sources, all three pinned option
-sets, the engine version, the `Silk.NET.Shaderc` and `Silk.NET.SPIRV.Cross` versions that emitted it and the
-module version ids of the two assemblies that PRODUCE the payload, holding every stage's MSL, every stage's
-entry-point name, the `(set, binding, stage)` triples each stage's emission carries an argument for and a
-compute kernel's workgroup size. The INDICES are not in the payload since format 2: they are a pure function of
-the layouts it already holds, so storing them would only create a second authority able to disagree with the
-scheme. Over the
-shipped corpus of 42 programs that is 333 KiB and turns 3,443 ms of cold emission into
-13 ms.
-
-**Old engine versions' folders are swept at cache open** ([#611](https://github.com/APKiwiOrg/KhaozEngine/issues/611)).
-The engine version is a path segment so an upgrade leaves one obviously prunable folder, and nothing used to
-prune one, so a machine kept a folder per engine version it had ever run. Opening the cache now deletes every
-sibling version folder under `<local-app-data>/KhaozEngine/metal-msl/`, running-version folder excepted, best
-effort: one that will not delete is skipped on its own and nothing propagates. Only the DEFAULT location is
-swept, never a directory `KE_METAL_MSL_CACHE` names, which is taken verbatim with no version segment and whose
-neighbours are the caller's own files.
-
-**Why the producing assemblies are in the key, and what it costs you.** The pins name the toolchain, and four of
-those payload fields are read OUT of the emission by engine code the pins do not cover: the entry-point name and
-the argument list, the binding table, the reflected layouts and the workgroup size. Within one engine version,
-editing any of them would otherwise keep serving the payload the previous build wrote, with no error anywhere. So
-`KhaozEngine.Gpu.Metal` and `KhaozEngine.Gpu` are in the hash by their MVID, which the compiler rewrites on every
-build and which therefore cannot be forgotten the way a hand-bumped constant can. If you are DEVELOPING the
-engine, a rebuild of either assembly invalidates the cache and re-emits the corpus once, about 3.4 seconds. If
-you are CONSUMING a release, its assemblies were built once, so nothing changes for you.
-
-**`KE_METAL_MSL_CACHE` relocates it or turns it off.** Point it at a directory to move it (a CI workspace, or a
-machine whose local app data is not writable), or set it to any of `off`, `0`, `false`, `no` or `none` to emit
-fresh every time, which is what to do when you are chasing a binding or a shader problem and want to be sure of
-what ran. Any other value is a directory path, which is why the disable words are a set rather than `off` alone.
-A cache that cannot be read or written is a slower start and nothing else: every failure is a miss. A file that
-is present but does not authenticate, does not restate its own key, is not this payload format, or describes a
-binding table that fails its structural checks is a miss AND a delete, because a wrong table is the one thing
-this backend must never accept quietly.
+Metal compiles each bundled stage using MSL 3.2 and its stored entry point. Fast math is enabled by
+default and disabled for a precise vertex or compute stage. The binding table uses the argument
+indices stored in the bundle. Graphics gives each declared binding a vertex and fragment entry.
+Compute carries one stage and the workgroup size from the bundle.
 
 ## Layouts, sets, and the table two pipelines can share
 

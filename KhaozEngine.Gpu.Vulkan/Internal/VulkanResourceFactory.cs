@@ -53,8 +53,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         readonly VulkanSetupCommands _setup;
         readonly VulkanDescriptors _descriptors;
         readonly VulkanShaderModuleCache _modules;
-        readonly SpirvBytesCache? _spirvBytes;
-        readonly SpirvCompileCache? _compileCache;
         readonly VulkanPipelines _pipelines;
         readonly Func<IGpuCommandList> _createCommandList;
         readonly Func<IGpuFence> _createFence;
@@ -87,17 +85,15 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// rather than those two numbers so a factory that has to validate against a third later needs no signature
         /// change.</param>
         /// <param name="minUniformBufferOffsetAlignment">The device limit the ring stride is rounded to.</param>
-        /// <param name="spirvBytes">The opened front-end disk cache, or null for no cache.</param>
         /// <param name="createTimestampApi">Creates a separate native adapter and scratch for each pool.</param>
-        /// <param name="compileCache">An explicit device-owned frontend memo.</param>
         /// <param name="timestamps">The selected queue's timestamp probe.</param>
         internal VulkanResourceFactory(VulkanResourceOwner owner, VulkanRingAllocator rings,
             VulkanSetupCommands setup, VulkanDescriptors descriptors, VulkanShaderModuleCache modules,
             VulkanPipelines pipelines, Func<IGpuCommandList> createCommandList, Func<IGpuFence> createFence,
             in GpuCapabilities capabilities,
             ulong minUniformBufferOffsetAlignment = VulkanRingStride.OffsetAlignmentFloor,
-            SpirvBytesCache? spirvBytes = null, Func<IVulkanTimestampApi>? createTimestampApi = null,
-            VulkanTimestampSupport timestamps = default, SpirvCompileCache? compileCache = null)
+            Func<IVulkanTimestampApi>? createTimestampApi = null,
+            VulkanTimestampSupport timestamps = default)
         {
             ArgumentNullException.ThrowIfNull(owner);
             ArgumentNullException.ThrowIfNull(rings);
@@ -113,8 +109,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             _setup = setup;
             _descriptors = descriptors;
             _modules = modules;
-            _spirvBytes = spirvBytes;
-            _compileCache = compileCache;
             _pipelines = pipelines;
             _createCommandList = createCommandList;
             _createFence = createFence;
@@ -243,29 +237,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             => _descriptors.CreateSet(d);
 
         /// <inheritdoc/>
-        /// <remarks>
-        /// THERE IS NO CROSS-COMPILATION HERE AND THAT IS THE HEADLINE (V-S1). The seam's name says "FromSpirv"
-        /// and on this backend it is literal: the engine's own front end turns each GLSL 450 source into SPIR-V
-        /// and <c>vkCreateShaderModule</c> takes the bytes verbatim. No HLSL, no FXC, no register numbering and no
-        /// reflection read back off the module.
-        /// <para>
-        /// THE MODULES ARE SHARED BY SPIR-V HASH (V-S7), so eleven fullscreen post programs name ONE vertex
-        /// module, and <c>IGpuShaderSet.Dispose</c> destroys nothing. See <see cref="VulkanShaderModuleCache"/>.
-        /// </para>
-        /// </remarks>
-        /// <exception cref="ShaderValidationException">A source failed to compile to SPIR-V.</exception>
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
-            => CreateShadersFromSpirv(vertGlsl, fragGlsl, default);
-
-        /// <inheritdoc/>
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions vertexOptions)
-        {
-            GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, vertGlsl, fragGlsl, vertexOptions);
-            RequirePrecise(vertexOptions, GpuShaderStages.Vertex);
-            return new VulkanShaderSet(_modules, vertGlsl, fragGlsl, bytesCache: _spirvBytes, compileCache: _compileCache, options: vertexOptions);
-        }
-
-        /// <inheritdoc/>
         public IGpuShaderSet CreateShaders(GpuShaderProgram program)
         {
             ArgumentNullException.ThrowIfNull(program);
@@ -281,24 +252,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, program);
             RequirePrecise(new GpuShaderCompileOptions(program.PreciseMath), GpuShaderStages.Compute);
             return VulkanComputeShader.FromSpirv(_modules, program);
-        }
-
-        /// <inheritdoc/>
-        /// <remarks>The compute twin, with the workgroup size read out of the module itself rather than taken
-        /// from a caller. There is no capability gate in front of it, because this backend's
-        /// <see cref="GpuCapabilities.SupportsCompute"/> is unconditionally true, for the same reason
-        /// <see cref="CreateFence"/> has none.</remarks>
-        /// <exception cref="ShaderValidationException">The source failed to compile to SPIR-V, or declares no
-        /// resolvable workgroup size.</exception>
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
-            => CreateComputeShaderFromSpirv(computeGlsl, default);
-
-        /// <inheritdoc/>
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl, GpuShaderCompileOptions options)
-        {
-            GpuShaderRequestObservation.Observe(GpuBackendKind.VulkanNative, computeGlsl, options);
-            RequirePrecise(options, GpuShaderStages.Compute);
-            return new VulkanComputeShader(_modules, computeGlsl, bytesCache: _spirvBytes, compileCache: _compileCache, options: options);
         }
 
         void RequirePrecise(GpuShaderCompileOptions options, GpuShaderStages stage)

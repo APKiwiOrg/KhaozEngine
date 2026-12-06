@@ -286,8 +286,7 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void TrailingEmptyDeclaredLayouts_AreTheSameShapeAsNone()
         {
-            MetalShaderIndexTable resourceFree = MetalShaderIndexTable.Build(
-                [], Array.Empty<MetalStageResourceUse>(), "resource-free");
+            MetalShaderIndexTable resourceFree = MetalShaderIndexTable.FromEntries([], "resource-free");
             MetalShaderIndexTable oneBuffer = OneEntry(GpuResourceKind.UniformBuffer);
 
             resourceFree.RequireLayoutShape([], "nothing declared");
@@ -310,13 +309,7 @@ namespace KhaozEngine.Tests.Gpu
             => OneEntry(Layout(prefix, kinds));
 
         static MetalShaderIndexTable OneEntry(GpuResourceLayoutDescription[] layouts)
-            => MetalShaderIndexTable.Build(
-                layouts,
-                new[]
-                {
-                    new MetalStageResourceUse(MetalShaderStage.Fragment, new[] { new MslResourceRef(0, 0) }),
-                },
-                "hand-built");
+            => MetalBindProgram.BufferTable(layouts, (0, 0, MetalShaderStage.Fragment, 0));
 
         static GpuResourceLayoutDescription[] Layout(params GpuResourceKind[] kinds) => Layout("e", kinds);
 

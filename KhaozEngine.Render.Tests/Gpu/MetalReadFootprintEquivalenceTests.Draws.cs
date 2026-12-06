@@ -18,8 +18,7 @@ public sealed partial class MetalReadFootprintEquivalenceTests
         var table = f.Pipeline.Table;
         var layouts = new GpuResourceLayoutDescription[table.Layouts.Count];
         for (int i = 0; i < layouts.Length; i++) layouts[i] = table.Layouts[i];
-        var frameOnly = MetalShaderIndexTable.Build(layouts,
-            [new(MetalShaderStage.Vertex, [new(0, 0)])], "read coverage");
+        var frameOnly = MetalBindProgram.BufferTable(layouts, (0, 0, MetalShaderStage.Vertex, 0));
         var binds = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
         var reads = new MetalRecordedReads();
         var set = MetalBindProgram.Set(new MetalBoundResource(MetalIndexSpace.Buffer, f.Uniform, 0, 64, true),

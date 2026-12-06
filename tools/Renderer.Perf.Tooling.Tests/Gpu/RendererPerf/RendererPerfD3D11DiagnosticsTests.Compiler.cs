@@ -65,14 +65,14 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
     {
         var options = new D3D11DiagnosticOptions(true, D3D11RecordMode.Deferred, false, false);
         var api = new ReflectionApi();
-        var evidence = D3D11ShaderEvidence.Capture("source", new byte[] { 1, 2, 3 }, "compute", 0x8000, options, api);
+        var evidence = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "source"), new byte[] { 1, 2, 3 }, "compute", 0x8000, options, api);
         using var shader = new D3D11ComputeShader(new DeviceLiveness(), new NativeHandle(), new byte[] { 1, 2, 3 }, 8, 4, 2, evidence);
         using var pipeline = new D3D11ComputePipeline(new GpuComputePipelineDescription(shader));
         var baseline = pipeline.ReadCompilerReport();
         foreach (var changed in new[] { options with { RecordMode = D3D11RecordMode.Immediate },
             options with { DebugLayer = true }, options with { Invocations = true } })
         {
-            var alternate = D3D11ShaderEvidence.Capture("source", new byte[] { 1, 2, 3 }, "compute", 0x8000, changed, api);
+            var alternate = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "source"), new byte[] { 1, 2, 3 }, "compute", 0x8000, changed, api);
             using var second = new D3D11ComputeShader(new DeviceLiveness(), new NativeHandle(), new byte[] { 1, 2, 3 }, 8, 4, 2, alternate);
             using var secondPipeline = new D3D11ComputePipeline(new GpuComputePipelineDescription(second));
             var report = secondPipeline.ReadCompilerReport();
@@ -91,8 +91,8 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
         var original = new AggregateException(new InvalidOperationException("native aggregate"));
         var reflection = new ReflectionApi { Failure = original };
         var options = new D3D11DiagnosticOptions(true, D3D11RecordMode.Deferred, false, false);
-        var vertex = D3D11ShaderEvidence.Capture("vertex", new byte[] { 1, 2, 3 }, "vertex", 0, options, reflection);
-        var pixel = D3D11ShaderEvidence.Capture("pixel", new byte[] { 1, 2, 3 }, "pixel", 0, options, reflection);
+        var vertex = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "vertex"), new byte[] { 1, 2, 3 }, "vertex", 0, options, reflection);
+        var pixel = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "pixel"), new byte[] { 1, 2, 3 }, "pixel", 0, options, reflection);
         var owner = new D3D11PipelineDiagnostics([vertex, pixel], new('a', 64), new('b', 64));
         var result = owner.Read(false, D3D11PipelineDiagnostics.Request, _ => { }, default);
         Assert.False(result.Complete);
@@ -102,7 +102,7 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
         Assert.NotSame(result.Failures[0], result.Failures[1]);
         var transport = new GpuDiagnosticFailureException(result.Failures);
         reflection.Failure = transport;
-        var carried = D3D11ShaderEvidence.Capture("source", new byte[] { 1, 2, 3 }, "compute", 0, options, reflection);
+        var carried = D3D11ShaderEvidence.Bundled("diagnostic-fixture", "", new("main", default, "", "source"), new byte[] { 1, 2, 3 }, "compute", 0, options, reflection);
         Assert.Same(result.Failures[0], carried.Failures[0]);
         Assert.Same(result.Failures[1], carried.Failures[1]);
     }
@@ -112,8 +112,6 @@ public sealed partial class RendererPerfD3D11DiagnosticsTests
         internal string? LastCompute, LastVertex, LastPixel;
         internal bool FailPixel;
         internal readonly List<NativeHandle> Handles = [];
-        public D3D11CompiledPair Pair(string vertex, string pixel, uint flags, D3D11DxbcCache? cache) => throw new NotSupportedException();
-        public D3D11CompiledCompute Compute(string source, uint flags, D3D11DxbcCache? cache) => throw new NotSupportedException();
         public D3D11CompiledPair Program(GpuShaderProgram program, uint flags, D3D11DxbcCache? cache)
         {
             LastVertex = program.Vertex.Hlsl;

@@ -4,8 +4,7 @@ using KhaozEngine.Gpu.Internal;
 namespace KhaozEngine.Gpu.Metal.Internal;
 
 internal sealed record MetalHeadlessDiagnosticSettings(GpuPipelineDiagnosticRequest Diagnostics,
-    MetalDeviceRequest Device, string? AdapterKey, int FramesInFlight, string? MslCache,
-    bool CompileCache, MetalValidationArming Validation) : IGpuHeadlessDiagnosticSettings
+    MetalDeviceRequest Device, string? AdapterKey, int FramesInFlight, MetalValidationArming Validation) : IGpuHeadlessDiagnosticSettings
 {
     public GpuBackendKind Backend => GpuBackendKind.MetalNative;
     public IGpuHeadlessDiagnosticSettings WithDiagnostics(GpuPipelineDiagnosticRequest request)
@@ -23,7 +22,6 @@ internal sealed record MetalHeadlessDiagnosticSettings(GpuPipelineDiagnosticRequ
         }
         if (request.RuntimeInvocations) throw new NotSupportedException("Metal has no runtime invocation route.");
         return new(request, MetalDeviceSelection.Parse(Read(MetalDeviceSelection.EnvVarName)), null,
-            MetalFramesInFlight.Resolve(Read(MetalFramesInFlight.EnvVarName), out _), Read(MetalMslCache.EnvVarName),
-            SpirvCompileCache.IsEnabled(Read(SpirvCompileCache.DisableVariable)), validation);
+            MetalFramesInFlight.Resolve(Read(MetalFramesInFlight.EnvVarName), out _), validation);
     }
 }

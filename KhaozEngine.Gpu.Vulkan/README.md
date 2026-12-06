@@ -290,8 +290,8 @@ if (pipeline is IGpuPipelineDiagnostics diagnostics)
 
 Reports identify the source, actual SPIR-V artifacts, entry points, resolved compute local size, resource
 layout, graphics state, compiler options and diagnostic configuration. Pipeline hashes exclude native
-handles. GLSL entry points are `main` and the backend supplies no specialization constants. Graphics
-source and artifact aggregates use `khaozengine.pipeline-stage-set/1` over ordered vertex and fragment stage identities. Each member retains the exact GLSL or compiled SPIR-V digest. The configuration
+handles. SPIR-V entry points are `main` and the backend supplies no specialization constants. Graphics
+source and artifact aggregates use `khaozengine.pipeline-stage-set/1` over ordered vertex and fragment stage identities. Each member retains the digest of the bundled SPIR-V. The configuration
 digest includes capture flags, the requested validation mode, the enabled instance layers and the enabled
 validation features. A missing validation layer produces a different identity for the same request.
 Disposed pipelines refuse native queries.
@@ -1112,71 +1112,17 @@ bound framebuffer carries for each attachment. The pre-draw hook is called first
 and the end-before-illegal-command helper is called by `End`, by the staged upload path above, by the compute
 pipeline bind, and by every dispatch, copy, resolve and mip generation.
 
-## Shaders: there is no cross-compilation, and that is the headline
+## Loading compiled SPIR-V
 
-**Vulkan consumes SPIR-V, so the whole shader path is three steps.** The engine's GLSL 450 source goes through
-the same front end every backend already uses, `vkCreateShaderModule` takes the resulting bytes verbatim, and
-the handles are held on the shader set for the pipeline row to name. No HLSL, no FXC, no register numbering to
-invent, no `local_size` hand-parse over a cross-compiler's output, no emitted-intermediate hash pin and no
-signature workarounds. The Direct3D 11 package's shader section is seventy lines of hazard and this one is
-eight, which is not luck: that phase confined the cross-compile edge to one file in `KhaozEngine.Gpu` precisely
-so a later backend could take the half it needs.
+`CreateShaders(GpuShaderProgram)` and `CreateComputeShader(GpuComputeProgram)` load bundled SPIR-V
+into `VkShaderModule` with entry point `main`. The managed provider declares
+`SignedZeroInfNanPreserve 32` before module creation for a precise vertex or compute stage.
+Compute reports the workgroup dimensions that the bundle reader validated against SPIR-V.
 
-Bundled graphics and compute programs send their build-time SPIR-V to `vkCreateShaderModule` through the
-same module cache with entry point `main`. The managed provider declares `SignedZeroInfNanPreserve 32`
-before module creation for a precise vertex or compute stage. Pipeline creation checks the program's
-binding table against its layouts. [Shader loading](../docs/SHADERS.md#loading-a-program) describes that path.
-
-**So this backend takes the FRONT END only, and that split is the whole Metal-facing carrying cost of the
-phase.** `SpirvCrossCompile` was split along the seam it already had: `SpirvFrontEnd` is glslang (GLSL to
-SPIR-V) and `SpirvCrossCompile` keeps SPIRV-Cross (SPIR-V to HLSL). This package reaches the front end across
-`InternalsVisibleTo` and names no member of the back end at all, asserted over the built IL rather than over the
-source text, because a `using` alias would walk past a grep. When Metal arrives it changes the BACK end to add
-an MSL target, so the eventual direct-SPIRV-Cross migration
-([#462](https://github.com/APKiwiOrg/KhaozEngine/issues/462)) becomes a change to one half of one file with one
-consumer family, evaluated against Metal's own fresh goldens rather than against Direct3D 11's committed ones.
-**SPIRV-Cross is deliberately not touched in this phase**: swapping it here would put those 36 goldens and both
-documented WARP corruption incidents in play at once, for a backend that consumes none of its output, in the
-phase whose CI leg cannot see any of it.
-
-**The parity claim is TWO artefacts and neither substitutes for the other.** `SpirvFrontEndPin` states the
-front-end options as constants with an identity derived from them, so a pin change moves every derived cache key
-by construction. Separately, a ONE-OFF in-process measurement compiled every shipped program through both this
-path and a faithful replication of the incumbent's own SPIR-V production and compared the modules byte for byte:
-**76 of 76 stages identical, 0 mismatches, taken 2026-08-08 before the first golden run** and recorded in
-section 12.1 of the design. THAT is what licensed the committed `vulkan` goldens carrying over unmodified, and
-those bytes are what the `vulkan-native` family was seeded from in 17.41.0. `VulkanSpirvByteEqualityTests` is a
-different thing and its header says so: its table is baked from this path's own emission, so what it detects is
-DRIFT, and a wrong emission baked once would pass forever. Reading a green run there as parity evidence reads it
-backwards.
-
-**`VkShaderModule`s are deduplicated by SPIR-V hash within a device.** The pre-migration GLSL set above
-had 76 stage emissions and 59 distinct modules. The cache shares handles for matching SPIR-V from both
-GLSL and bundled Slang programs. `IGpuShaderSet.Dispose` releases nothing and the cache ends every module
-in the device's teardown window, the same rule a shared `VkDescriptorSetLayout` follows. The key is a hash of the bytes
-and nothing else, with no options token in it, because these bytes ARE the emission: two equal SPIR-V modules are
-the same module to the driver whatever produced them.
-
-`CreateShaders(GpuShaderProgram)` and `CreateComputeShader(GpuComputeProgram)` load bundled SPIR-V through
-that same cache and use entry point `main`. Bundled compute reports the literal workgroup dimensions the
-bundle reader validated against SPIR-V. Pipeline creation checks the declared resource layouts against the
-bundled binding table before creating native pipeline objects.
-
-**A program's `set` and `binding` are its layout and element indices.** The backend uses the indices
-declared by GLSL or recorded in a compiled bundle. `VulkanShaderBindingTableTests` checks the indices and
-resource kinds in both paths against the pipeline layouts. For example, `SpriteBatch` uses set 1 for its
-uniform block and set 0 for its texture and sampler.
-
-**One thing this backend must NOT "fix", stated because it will be proposed, and one that expired.** The Direct3D 11 backend's
-holed-signature sinks stay: SPIRV-Cross drops an unread vertex input and a holed `TEXCOORD` sequence miscompiles
-under FXC on WARP, both incidents were tolerated by Metal and Vulkan, and that leg ships indefinitely, so
-removing a sink because Vulkan tolerates it corrupts WARP. The second one has since expired: the Metal-driven
-shader-shape invariant, one uniform buffer per pipeline at set 0 binding 0, was written because a Vulkan-only
-author would naturally spread uniforms across sets and break a backend that was not there yet to defend itself.
-That backend arrived, authors its own argument indices, and binds every multi-buffer shape correctly, so the
-invariant retired with [#604](https://github.com/APKiwiOrg/KhaozEngine/issues/604) along with the
-pair-wide half of the Metal-only shader validation check. Per-mesh textures at set 1 and up is still the
-convention every shipped pass follows, and the sample-in-binding-order discipline is untouched.
+Modules are deduplicated by byte hash within the device. Shader set disposal leaves shared modules
+available to other programs, and the device releases them at teardown. Before native pipeline
+creation, the backend checks that each bundle set and binding matches the pipeline's layouts by
+position and resource kind. [Shader loading](../docs/SHADERS.md#loading-a-program) covers the common contract.
 
 ## Pipelines: no render pass, two dynamic states, and a disk cache that validates its own header
 
@@ -1191,14 +1137,12 @@ splits them and both of the seam's depth formats are combined ones. The sample c
 `VkPipelineMultisampleStateCreateInfo.rasterizationSamples`, because the rendering create-info has no
 sample-count field.
 
-**Vertex input comes from the caller's own layouts and nothing is reflected off the module.** The Direct3D 11
-backend has to reflect its compiled vertex signature, because SPIRV-Cross invents a `TEXCOORD<location>` semantic
-per location and drops any input the shader never reads. Here the `GpuVertexLayoutDescription` list IS the input
-state, so there is one source of truth. Two rules are worth knowing:
+**Managed Vulkan takes vertex input state from the caller's layouts.**
+The `GpuVertexLayoutDescription` list supplies the locations, formats and strides. The Direct3D 11 backend
+also checks the vertex signature FXC compiled from the bundled HLSL.
 
 - **Locations count across ALL slots, not within one.** Slot 1's first element continues where slot 0's last one
-  left off, because a GLSL `location` is a flat sequence over every vertex input the shader declares and knows
-  nothing about which buffer an attribute arrives in. Restarting per slot reads the instance stream's first
+  left off. Vertex locations form one sequence across the stream bindings. Restarting per slot reads the instance stream's first
   attribute as the vertex buffer's second, which renders plausible garbage rather than throwing.
 - **Offsets pack within their own slot, and a declared stride wins.** The seam has no per-element offset, so an
   element sits immediately after the one before it in the same slot. A non-zero `Stride` is kept, which is how an
@@ -1227,13 +1171,6 @@ declared state past the last colour output throws away a state the caller wrote 
 `GpuPipelineDescription.BlendAttachments` is already documented as one per colour output and every shipped call
 site declares exactly that, so enforcing the contract costs nothing and only fires on a description that was
 already wrong.
-
-**GLSL to SPIR-V is cached across processes.** Each compiled stage is stored under
-`<local-app-data>/KhaozEngine/vulkan-spirv/<engine version>`. The key covers the source, stage, engine version,
-shaderc package version and pinned front-end options. Each entry carries an authenticated payload and a checked
-SPIR-V header. A missing, unreadable or corrupt entry compiles normally, and a corrupt file is removed before
-the replacement is written. `KE_VULKAN_SPIRV_CACHE=<directory>` relocates the cache and
-`KE_VULKAN_SPIRV_CACHE=off` disables it for cache diagnosis.
 
 **The `VkPipelineCache` is persisted, and a corrupt file cannot crash a launch.** The incumbent passed
 `VkPipelineCache.Null` at both of its creation sites, so every launch recompiled every pipeline from SPIR-V,
@@ -1916,43 +1853,12 @@ unverified until the `vulkaninfo` record in
 [#541](https://github.com/APKiwiOrg/KhaozEngine/issues/541) lands. Neither caveat changes the conclusion about
 the symlink step, and both are worth stating before somebody cites this section as a CI result.
 
-## What the package may reference, and the one edge it may not
+## Vulkan package dependencies
 
-`KhaozEngine.Gpu.Vulkan` references `KhaozEngine.Gpu` and the three Silk.NET Vulkan packages. It declares NO
-shader-toolchain package, and that is decision V-P3 rather than an accident of ordering: the shader path needs
-glslang, which arrives as `Silk.NET.Shaderc`, and referencing it from a backend that owns no compile path of its
-own is a bad signal no guard reading package ids would catch. The edge stays in
-`KhaozEngine.Gpu` behind its internal `SpirvFrontEnd` helper, whose signatures are engine types, and which this
-package reaches across `InternalsVisibleTo`.
-
-That is asserted TWO ways, and the second one is the load-bearing half:
-
-- `ArchitectureTests.ThirdPartyHomes` reads the project file, which catches the deliberate edit: the
-  shader-toolchain package ids are mapped to `KhaozEngine.Gpu` alone, and `ArchitectureTests.NoTwoShaderToolchains`
-  rejects a `Veldrid` package id anywhere in the tree.
-- `GpuPublicApiTests.NativeGpuBackend_ReferencesNoVeldridAssembly` reflects over the BUILT assembly's
-  references. Veldrid was in this package's transitive closure through `KhaozEngine.Gpu` until 18.0.0 whatever
-  the project file said, so an internal helper signature naming a Veldrid type would compile, would put a
-  Veldrid assembly reference in this assembly's IL, and would be invisible to every public-surface scan there is.
-
-`GpuPublicApiTests.GpuVulkanPublicApi_DoesNotLeakBackendTypes` adds the third rule: no `Silk` type on the
-externally visible surface either. Not for load-path reasons, which V-P1 removes, but for the seam's own: a
-`Silk.NET.Vulkan` type in a public signature makes a consumer that merely reads that signature compile against
-the Vulkan binding, which turns a backend package into a second GPU vocabulary the engine would then
-owe stability to.
-
-`GpuPublicApiTests.GpuVulkanPublicSurface_IsExactlyTheApprovedMembers` is the fourth, and it catches what none
-of the three above can. They ask what the surface exposes and say nothing about how much of it there is, so a
-new public member that happens to name no forbidden type is invisible to every one of them. That row pins the
-surface member by member at one exported type carrying one method, so widening it is a deliberate edit somebody
-had to read the reasoning to make.
-
-`VulkanShaderFrontEndOnlyTests` is the fifth, and it guards decision V-S3's split. Both halves of the shader
-toolchain live in `KhaozEngine.Gpu`, so every scan above reads identically whether this package calls
-`SpirvFrontEnd` or `SpirvCrossCompile`, and the tempting shortcut is one line that would compile. It reads this
-assembly's `TypeRef` table off disk and asserts it names the front end and no back-end type, plus the mirror
-assertion that the walk really does find the front end, so a metadata read that quietly found nothing cannot
-pass forever.
+The backend uses Silk.NET Vulkan bindings and the engine GPU interfaces. The public API guard checks
+the registration surface and prevents backend types from appearing in consumer signatures.
+`GpuPublicApiTests.PackageableRuntimeAssemblies_DoNotReferenceSourceShaderCompilers` checks the runtime
+assemblies for source-compiler references.
 
 ## Layering
 

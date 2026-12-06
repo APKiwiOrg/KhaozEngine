@@ -4,9 +4,7 @@ namespace KhaozEngine.Render3D.Internal
 {
     /// <summary>
     /// Pure, GPU-free mirror of the depth-driven half of the water surface: the per-cascade shoaling taper, the
-    /// breaker criterion, the surf band's depth ramp and the crest-phase surge. The GLSL in
-    /// <see cref="ShaderSources"/> (the <c>WaterShore</c> partial) MUST mirror this exactly, the same contract
-    /// <see cref="WaterMath"/> holds against <c>WaterFrag</c> and <see cref="GerstnerWaves"/> against the swell.
+    /// breaker criterion, the surf band's depth ramp and the crest-phase surge.
     /// <para>
     /// All of it is keyed on ONE input the surface never had: the local water depth, supplied by the consumer as
     /// <see cref="WaterBathymetry"/>. With no depth field bound every function here returns its identity by an

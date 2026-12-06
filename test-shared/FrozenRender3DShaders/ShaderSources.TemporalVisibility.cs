@@ -5,12 +5,12 @@ internal static partial class ShaderSources
 {
     internal const string TemporalResolveVisibilityBindingsGlsl = @"layout(set=0, binding=9) uniform texture2D KeyShadowVisibility;
 layout(set=0, binding=10) uniform texture2D PreviousKeyShadowVisibility;
-layout(set=0, binding=11) uniform VisibilityHistory {" + KhaozEngine.Render3D.Rendering.TemporalVisibilityUniforms.GlslMembers + @"};
+layout(set=0, binding=11) uniform VisibilityHistory {" + FrozenTemporalUniformDeclarations.Visibility + @"};
 ";
 
     internal const string TemporalAccumulateVisibilityBindingsGlsl = @"layout(set=0, binding=12) uniform texture2D KeyShadowVisibility;
 layout(set=0, binding=13) uniform texture2D PreviousKeyShadowVisibility;
-layout(set=0, binding=14) uniform VisibilityHistory {" + KhaozEngine.Render3D.Rendering.TemporalVisibilityUniforms.GlslMembers + @"};
+layout(set=0, binding=14) uniform VisibilityHistory {" + FrozenTemporalUniformDeclarations.Visibility + @"};
 ";
 
     internal const string TemporalVisibilityGlsl = @"

@@ -159,44 +159,12 @@ namespace KhaozEngine.Gpu.Metal.Internal
             => new MetalResourceSet(_device.Liveness, d);
 
         /// <inheritdoc/>
-        /// <remarks>
-        /// GLSL in, an <c>MTLLibrary</c> and an <c>MTLFunction</c> per stage out, plus the binding table read off
-        /// the emission (M-B1, section 2.2b). Everything except the two native calls is device-free and asserted
-        /// over every shipped program on every leg. See <see cref="MetalShaderBuild"/> and
-        /// <see cref="MetalShaderIndexTable"/>.
-        /// </remarks>
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
-            => CreateShadersFromSpirv(vertGlsl, fragGlsl, default);
-
-        /// <inheritdoc/>
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl, GpuShaderCompileOptions vertexOptions)
-        {
-            GpuShaderRequestObservation.Observe(GpuBackendKind.MetalNative, vertGlsl, fragGlsl, vertexOptions);
-            if (!KhaozEngineMetal.IsPlatformSupported) throw PlatformRefusalForTests("A GPU shader set");
-            return CreateShaderSetOnMacOs(vertGlsl, fragGlsl, vertexOptions);
-        }
-
-        /// <inheritdoc/>
         public IGpuShaderSet CreateShaders(GpuShaderProgram program)
         {
             ArgumentNullException.ThrowIfNull(program);
             GpuShaderRequestObservation.Observe(GpuBackendKind.MetalNative, program);
             if (!KhaozEngineMetal.IsPlatformSupported) throw PlatformRefusalForTests("A GPU shader set");
             return CreateShaderSetOnMacOs(program);
-        }
-
-        /// <inheritdoc/>
-        /// <remarks>The compute sibling, with the workgroup size read out of the SPIR-V module rather than taken
-        /// from a description nothing validates.</remarks>
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
-            => CreateComputeShaderFromSpirv(computeGlsl, default);
-
-        /// <inheritdoc/>
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl, GpuShaderCompileOptions options)
-        {
-            GpuShaderRequestObservation.Observe(GpuBackendKind.MetalNative, computeGlsl, options);
-            if (!KhaozEngineMetal.IsPlatformSupported) throw PlatformRefusalForTests("A GPU compute shader");
-            return CreateComputeShaderOnMacOs(computeGlsl, options);
         }
 
         /// <inheritdoc/>
@@ -275,22 +243,10 @@ namespace KhaozEngine.Gpu.Metal.Internal
             return MetalSampler.Create(_device.Handle, _device.Liveness, d, _device.SupportsBorderColor);
         }
 
-        // No pool at these two, unlike every other body here, and that is not an oversight: the compiler opens
-        // one around the native half itself, because the device-free emission in front of it is the expensive
-        // part and holding a pool across four seconds of glslang and SPIRV-Cross would be holding it for nothing.
-        [SupportedOSPlatform("macos")]
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        IGpuShaderSet CreateShaderSetOnMacOs(string vertGlsl, string fragGlsl, GpuShaderCompileOptions options)
-            => Shaders.CreateShaderSet(vertGlsl, fragGlsl, options);
-
+        // MetalShaderCompiler owns the autorelease pool for native shader compilation.
         [SupportedOSPlatform("macos")]
         [MethodImpl(MethodImplOptions.NoInlining)]
         IGpuShaderSet CreateShaderSetOnMacOs(GpuShaderProgram program) => Shaders.CreateShaderSet(program);
-
-        [SupportedOSPlatform("macos")]
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        IGpuComputeShader CreateComputeShaderOnMacOs(string computeGlsl, GpuShaderCompileOptions options)
-            => Shaders.CreateComputeShader(computeGlsl, options);
 
         [SupportedOSPlatform("macos")]
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -323,12 +279,12 @@ namespace KhaozEngine.Gpu.Metal.Internal
         // identically. A lock here would buy one avoided allocation, once, at the cost of putting a lock on the
         // path M-W8 says has none.
         [SupportedOSPlatform("macos")]
-        internal void Configure(MetalHeadlessDiagnosticSettings settings, GpuEffectiveDiagnosticConfiguration effective, MetalMslCache? cache)
+        internal void Configure(GpuEffectiveDiagnosticConfiguration effective)
         {
             // Internal construction invariant. Device creation freezes shader settings once, before use.
             if (_shaders is not null) throw new InvalidOperationException("Shader settings were already frozen for this Metal device.");
             _shaders = new MetalShaderCompiler(_device.Handle, _device.Liveness, _device.IndexTables,
-                cache, new SpirvCompileCache(settings.CompileCache, SpirvCompileCache.DefaultCapacity), effective);
+                effective);
         }
 
         MetalShaderCompiler Shaders =>

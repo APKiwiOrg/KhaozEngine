@@ -38,27 +38,6 @@ namespace KhaozEngine.Tests.Gpu
         public MetalBindBudgetTests(ITestOutputHelper output) => _output = output;
 
         /// <summary>
-        /// THE NUMBER SECTION 6.3 NAMES, FROZEN: a full activation of the engine's model-shaped set is ONE buffer
-        /// call, ONE texture call and ONE sampler call on the fragment stage plus ONE buffer call on the vertex
-        /// stage. Four native calls where the incumbent's per-element shape pays one per element per referencing
-        /// stage, which for this set is five.
-        /// </summary>
-        [Fact]
-        public void AFullActivationOfTheModelShapedSetIsFourNativeCalls()
-        {
-            using var harness = new MetalRingHarness();
-            var records = MetalBindRecords.ForGraphics(MetalBindProgram.DeviceOffsetAlignment);
-            var calls = new FakeMetalEncoderCalls();
-            var sink = new FakeMetalEncoderSink(calls);
-
-            records.SetIndexTable(MetalBindProgram.Table());
-            records.Record(0, MetalBindProgram.Set(harness), 0);
-            records.Flush(ref sink, Encoder, Epoch, segment: 0);
-
-            Assert.Equal(4, calls.ArgumentTableWrites);
-        }
-
-        /// <summary>
         /// THE STEADY STATE IS ZERO. A draw that follows a draw with nothing rebound emits no argument-table
         /// write at all, which is what makes clause 7's collapse worth having: a renderer that re-binds its sets
         /// every draw pays for the first one and nothing after it.

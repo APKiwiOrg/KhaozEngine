@@ -12,27 +12,7 @@ namespace KhaozEngine.Tests.Gpu;
 /// <summary>Emitted MSL ends the fragment at a discard to prevent stale colour attachments on Apple GPUs.</summary>
 public sealed class MslDiscardTerminationTests
 {
-    const string Helper = "void cut() { discard_fragment(); }\n";
     const string Discard = @"\bdiscard_fragment\s*\(\s*\)\s*;";
-
-    [Theory]
-    [InlineData("fragment main0_out main0(main0_in in [[stage_in]])\n{\n    main0_out out = {};\n    if (a) { discard_fragment(); }\n    return out;\n}\n",
-        "{ discard_fragment(); return out; }")]
-    [InlineData("fragment void main0(main0_in in [[stage_in]])\n{\n    if (a) { discard_fragment(); }\n}\n",
-        "{ discard_fragment(); return; }")]
-    public void EntryPointDiscardReturnsAndHelpersAreLeftAlone(string entry, string terminated)
-    {
-        string applied = MslDiscardTermination.Apply(Helper + entry);
-        Assert.StartsWith(Helper, applied, StringComparison.Ordinal);
-        Assert.Contains(terminated, applied, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void SourceWithoutAFragmentEntryIsUnchanged()
-    {
-        const string vertex = "vertex main0_out main0(main0_in in [[stage_in]])\n{\n    discard_fragment();\n}\n";
-        Assert.Equal(vertex, MslDiscardTermination.Apply(vertex));
-    }
 
     public static IEnumerable<object[]> FragmentKeys
     {

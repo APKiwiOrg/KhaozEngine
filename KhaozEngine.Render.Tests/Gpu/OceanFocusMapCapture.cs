@@ -17,7 +17,7 @@ internal sealed class OceanFocusMapCapture
     readonly ConditionalWeakTable<IGpuResourceSet, MapResource> _sets = new();
     readonly ConditionalWeakTable<IGpuPipeline, MapSetSlot> _samplePipelines = new();
 
-    internal IGpuDevice Observe(IGpuDevice device) => new ShaderOverrideGpuDevice(device, static source => source,
+    internal IGpuDevice Observe(IGpuDevice device) => new ShaderOverrideGpuDevice(device,
         layoutCreated: NoteLayout, setCreated: NoteSet, pipelineCreated: NotePipeline);
 
     void NoteLayout(GpuResourceLayoutDescription description, IGpuResourceLayout layout)

@@ -42,10 +42,9 @@ internal sealed class MetalReadFootprintDrawFixture : IDisposable
         {
             var staticLayout = new GpuResourceLayoutDescription(
                 new GpuResourceLayoutElement("Static", GpuResourceKind.UniformBuffer, GpuShaderStages.Vertex));
-            // The fresh-slices budget includes a vertex-only static slot and a fragment-only material slot.
-            table = MetalShaderIndexTable.Build([BundledTable.Layouts[0], staticLayout],
-                [new(MetalShaderStage.Vertex, [new(0, 0), new(1, 0)]),
-                    new(MetalShaderStage.Fragment, [new(0, 0), new(0, 1)])], "fresh ring slices");
+            table = MetalBindProgram.BufferTable([BundledTable.Layouts[0], staticLayout],
+                (0, 0, MetalShaderStage.Vertex, 0), (1, 0, MetalShaderStage.Vertex, 2),
+                (0, 0, MetalShaderStage.Fragment, 0), (0, 1, MetalShaderStage.Fragment, 1));
             var buffer = Harness.NewBuffer(1024, GpuBufferUsage.UniformBuffer);
             StaticSets = [MetalBindProgram.Set(new MetalBoundResource(MetalIndexSpace.Buffer, buffer, 0, 64, false)),
                 MetalBindProgram.Set(new MetalBoundResource(MetalIndexSpace.Buffer, buffer, 256, 64, false))];

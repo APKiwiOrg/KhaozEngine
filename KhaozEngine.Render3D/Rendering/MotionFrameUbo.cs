@@ -3,8 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace KhaozEngine.Render3D.Rendering;
 
-/// <summary>The per-frame uniforms every temporal variant's vertex stage reads, the <c>MotionFrame</c> block of
-/// <see cref="Internal.ShaderSources.MotionFrameMembersGlsl"/>. 144 bytes, uploaded whole once per temporal frame.</summary>
+/// <summary>The 144-byte MotionFrame uniform block shared by temporal vertex stages.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct MotionFrameUbo
 {

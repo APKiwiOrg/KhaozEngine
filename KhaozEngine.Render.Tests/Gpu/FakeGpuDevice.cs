@@ -276,16 +276,6 @@ namespace KhaozEngine.Tests.Gpu
             ResourceSets.Add(set);
             return set;
         }
-        public IGpuShaderSet CreateShadersFromSpirv(string vertGlsl, string fragGlsl)
-        {
-            if (FragmentShaderCreationFailure?.Invoke(fragGlsl) is { } failure) throw failure;
-            ShaderRequests.Add(new FakeShaderRequest(vertGlsl, fragGlsl));
-            if (ThrowOnShaderCreate == ShaderRequests.Count)
-                throw new InvalidOperationException("planned shader creation failure");
-            var shaders = new FakeShaderSet(vertGlsl, fragGlsl);
-            ShaderSets.Add(shaders);
-            return shaders;
-        }
         public IGpuShaderSet CreateShaders(GpuShaderProgram program)
         {
             if (CompiledShaderCreationFailure?.Invoke(program) is { } failure) throw failure;
@@ -337,11 +327,6 @@ namespace KhaozEngine.Tests.Gpu
         /// generations.</summary>
         internal List<NullGpuCommandList> CommandLists { get; } = new();
 
-        // The three the fake device reports it cannot do. Each throws the same way the real factory does, so a
-        // renderer that forgot to gate on the capability fails here rather than silently taking a path the
-        // counting harness was never meant to measure.
-        public IGpuComputeShader CreateComputeShaderFromSpirv(string computeGlsl)
-            => throw new NotSupportedException("FakeGpuDevice reports SupportsCompute = false.");
         public IGpuComputePipeline CreateComputePipeline(in GpuComputePipelineDescription d)
             => throw new NotSupportedException("FakeGpuDevice reports SupportsCompute = false.");
         public IGpuFence CreateFence()

@@ -16,34 +16,6 @@ namespace KhaozEngine.Tests.Gpu
         const int Capacity = 128;
         const float Tolerance = 1e-6f;
 
-        const string KernelHeader = @"#version 450
-layout(set = 0, binding = 0) uniform texture2D ShadowAtlas;
-layout(set = 0, binding = 1) uniform sampler ShadowSamp;
-layout(set = 0, binding = 2) uniform Cases { vec4 Items[384]; };
-layout(location = 0) out vec4 oColor;
-";
-
-        const string KernelMain = @"
-void main() {
-    int i = int(gl_FragCoord.x) * 3;
-    vec4 lookup = Items[i];
-    vec4 select = Items[i + 1];
-    vec4 next = Items[i + 2];
-    int cascade = int(select.x + 0.5);
-    int count = int(select.y + 0.5);
-    float lit = pcfCascade(ShadowAtlas, ShadowSamp, cascade, count, lookup.xy, lookup.z, lookup.w);
-    if (select.z > 0.5) {
-        float lit2 = pcfCascade(ShadowAtlas, ShadowSamp, cascade + 1, count, next.xy, next.z, lookup.w);
-        lit = mix(lit2, lit, select.w);
-    }
-    uint bits = floatBitsToUint(lit);
-    oColor = vec4(float(bits & 255u), float((bits >> 8) & 255u), float((bits >> 16) & 255u), float(bits >> 24)) / 255.0;
-}
-";
-
-        /// <summary>The readback kernel around <paramref name="filterGlsl"/>, which must define <c>pcfCascade</c>.</summary>
-        internal static string Kernel(string filterGlsl) => KernelHeader + filterGlsl + KernelMain;
-
         [GpuFact]
         public void The_cascade_filter_matches_the_sixteen_comparison_oracle()
             => AssertMatchesOracle("cascade", "shipped cascade filter");

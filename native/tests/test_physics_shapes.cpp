@@ -38,8 +38,8 @@ khaoz_body_install body(uint64_t id, khaoz_pose pose = identity) {
     return {id, pose, KHAOZ_MOBILITY_STATIC, 1, 1, 0, 0};
 }
 
-khaoz_installed_shape add_box(const ShapeWorld& world, const khaoz_body_install& install) {
-    const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, identity, {1, 1, 1}};
+khaoz_installed_shape add_box(const ShapeWorld& world, const khaoz_body_install& install, khaoz_vec3 half = {1, 1, 1}) {
+    const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, identity, half};
     const khaoz_shape_desc desc{&leaf, nullptr, nullptr, 1, 0, 0};
     khaoz_installed_shape result{};
     khaoz_operation_error error{};
@@ -447,6 +447,67 @@ TEST_SUITE("physics_shapes") {
         cast.pose.position.y = std::nextafter(touching, std::numeric_limits<float>::infinity());
         CHECK(khaoz::physics::mesh_cast_has_clearance(cast, triangle, JPH::DVec3::sZero(), JPH::Vec3::sAxisY(),
                                                       half_height));
+    }
+
+    TEST_CASE("BoxFaceSweepIncludesItsClosedEndpoint") {
+        ShapeWorld world;
+        const auto placed =
+            add_box(world, body(1, {{0.275f, 4.9f, 0}, identity.orientation}), {0.225f, 0.099999905f, 1});
+        const khaoz_selection selection{nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        const float contact = 0.049999997f;
+        khaoz_query sweep{KHAOZ_QUERY_CAPSULE_SWEEP,
+                          0,
+                          {{-0.19999999f, 4.95f, 0}, identity.orientation},
+                          {1, 0, 0},
+                          contact,
+                          0.2f,
+                          0.70000005f};
+        khaoz_counts counts{};
+        khaoz_query_result hit{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+        REQUIRE((hit.fields & KHAOZ_HIT_NORMAL) != 0);
+        CHECK(hit.distance == contact);
+        CHECK(hit.normal.x == -1);
+        sweep.max_distance = std::nextafter(contact, 0.0f);
+        REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+        CHECK(hit.fields == 0);
+    }
+
+    TEST_CASE("TangentBoxSweepSkipsTouchAndRetainsPenetration") {
+        ShapeWorld world;
+        const auto placed = add_box(world, body(1));
+        const khaoz_selection selection{nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        khaoz_query sweep{
+            KHAOZ_QUERY_CAPSULE_SWEEP, 0, {{1.25f, 0, 0}, identity.orientation}, {0, 0, 1}, 0.25f, 0.25f, 0.5f};
+        khaoz_counts counts{};
+        khaoz_query_result hit{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+        CHECK(hit.fields == 0);
+        sweep.pose.position.x = 1.24f;
+        REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+        REQUIRE((hit.fields & KHAOZ_HIT_NORMAL) != 0);
+        CHECK(hit.distance == 0);
+        CHECK(hit.normal.x == 1);
+    }
+
+    TEST_CASE("BoxPenetrationPublishesTheInteriorFaceDirection") {
+        ShapeWorld world;
+        const auto placed = add_box(world, body(1, {{0, -0.1f, 0}, identity.orientation}), {8, 0.1f, 8});
+        const khaoz_selection selection{nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        const khaoz_query overlap{KHAOZ_QUERY_CAPSULE_PENETRATION,
+                                  0,
+                                  {{-0.25000682f, 0.20076923f, 0.24999265f}, identity.orientation},
+                                  {},
+                                  0,
+                                  0.04f + 0.01f,
+                                  2 * (0.2f - 0.04f)};
+        khaoz_counts counts{};
+        khaoz_query_result hit{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &overlap, 1, &hit, 1, &counts) == KHAOZ_OK);
+        REQUIRE((hit.fields & KHAOZ_HIT_NORMAL) != 0);
+        CHECK(hit.normal.x == 0);
+        CHECK(hit.normal.y == 1);
+        CHECK(hit.normal.z == 0);
     }
 }
 

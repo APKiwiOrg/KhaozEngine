@@ -675,6 +675,8 @@ static IDs before comparing distance or penetration depth. Ordinary capsule swee
 side of a mesh by default and report the contact normal toward the capsule. Explicit back-face
 culling tests the authored front normal against the sweep direction. Equal results prefer stable logical body,
 authored leaf and feature IDs, followed by witness and normal ordering.
+[The physics pipeline](../docs/PHYSICS-PIPELINE.md) describes upright capsule contact at box faces and
+when tangential sweeps continue past an initial touch.
 
 Positive-mass rigid bodies use convex collision shapes. Nonpositive mass selects a kinematic
 body that moves by velocity and appears in nonstatic queries, including when its shape is a mesh.
@@ -732,9 +734,11 @@ visits validated faces using one temporary polygon and retains storage only for 
 Axis-aligned contact faces keep their exact plane coordinate when projecting a witness.
 Mesh contacts retain the source topology decision for the life of the installed shape. Admitted meshes
 update vertices and normals in place and recheck the placement when the mesh moves. Contact and feature
-readers of the same placement share the validated capture. The sweep
-coordinate limits apply to every selected leaf. The prepared bounds index checks unproved registrations against
-the selection within a separate examination ceiling. Its closed aperture prunes before leaf filtering. Node
+readers of the same placement share the validated capture. The stored coordinate limit applies to
+every selected sweep leaf. The general query limits apply when the selection contains general-family
+leaves. A selection of only identity boxes uses the identity-box query domain. The prepared bounds
+index checks unproved registrations against the selection within a separate examination ceiling.
+Its closed aperture prunes before leaf filtering. Node
 visits and intersecting leaf callbacks are capped independently of the 4,096 selected candidates. Inventory
 scans, including unbounded queries, refuse when they exceed their scan budget.
 A prepared step or rebase stages the matching evidence before publishing the new generation. A live

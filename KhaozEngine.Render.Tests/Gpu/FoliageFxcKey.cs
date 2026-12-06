@@ -10,13 +10,13 @@ namespace KhaozEngine.Tests.Gpu;
 
 internal readonly record struct FoliageFxcKey(string Id, string Variant)
 {
-    internal static IEnumerable<FoliageFxcKey> All => BundledFragmentDerivativeTests.FoliageKeys()
+    internal static IEnumerable<FoliageFxcKey> All => BundledRender3DFragmentKeys.FoliageKeys()
         .Select(key => new FoliageFxcKey(key.Id, key.Variant));
 
     internal static IEnumerable<FoliageFxcKey> Opaque => All.Where(key => key.IsOpaque);
     internal bool IsOpaque => Id is "foliage.opaque" or "foliage.opaque-motion"
         or "foliage.prepared-opaque" or "foliage.prepared-opaque-motion";
-    internal bool IsCaster => BundledFragmentDerivativeTests.FoliageCasterIds.Contains(Id);
+    internal bool IsCaster => BundledRender3DFragmentKeys.FoliageCasterIds.Contains(Id);
     internal bool HasMotion => Id.EndsWith("-motion", StringComparison.Ordinal);
     internal string FixtureName => Variant.Length == 0 ? Id : Id + "." + Variant;
 

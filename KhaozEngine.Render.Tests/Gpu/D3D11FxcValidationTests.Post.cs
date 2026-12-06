@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
@@ -24,6 +26,43 @@ public sealed partial class D3D11FxcValidationTests
         if (!KhaozEngineD3D11.IsPlatformSupported) return;
 
         VerifyFullscreenSignature(programId, "", pixelInputCount, targetCount);
+    }
+
+    static IEnumerable<object[]> FineFixtureKeys()
+    {
+        yield return ["transport", ""];
+        yield return ["classify-export", ""];
+        yield return ["children", ""];
+        yield return ["result", ""];
+        yield return ["motion-display", "checked"];
+        yield return ["motion-display", "certified"];
+        yield return ["motion-fine", ""];
+        foreach (string role in new[] { "paths-resolve", "paths-accumulate", "paths-accumulate-display" })
+        {
+            yield return [role, "reasons"];
+            yield return [role, "decision"];
+            yield return [role, "footprint"];
+        }
+        foreach (string role in new[] { "no-barriers-resolve", "no-barriers-accumulate", "no-barriers-accumulate-display" })
+            yield return [role, ""];
+        foreach (string role in new[] { "shimmer-resolve", "shimmer-accumulate", "shimmer-accumulate-display", "shimmer-debug" })
+            yield return [role, ""];
+        yield return ["resolve", "nearest"];
+        yield return ["resolve", "markers"];
+        yield return ["update", "copy-up"];
+        foreach (string pass in new[] { "classify", "classify-store", "resolve", "transport", "motion-fine", "debug", "probe" })
+            foreach (string gate in new[] { "narrower", "wider", "original", "marks-only" })
+                yield return [pass, gate];
+    }
+
+    [Fact]
+    public void FineFixtureRosterCoversAllCompiledVariants()
+    {
+        var actual = TemporalDetailFixturePrograms.Bundle.Programs
+            .Where(program => program.Id.StartsWith(TemporalDetailFixturePrograms.Prefix, StringComparison.Ordinal))
+            .Select(program => (program.Id, program.Variant));
+        Assert.Equal(FineFixtureKeys().Select(row => (TemporalDetailFixturePrograms.Prefix + (string)row[0], (string)row[1])).Order(),
+            actual.Order());
     }
 
     public static TheoryData<string, string, int, int> TemporalSignatures()
@@ -55,7 +94,7 @@ public sealed partial class D3D11FxcValidationTests
         cases.Add("temporalVisibilityProbe.mask", "", 2, 1);
         cases.Add("temporalVisibilityProbe.lock", "", 2, 1);
         cases.Add("temporalVisibilityProbe.release", "", 2, 1);
-        foreach (var key in BundledFragmentDerivativeTests.FineFixtureKeys())
+        foreach (var key in FineFixtureKeys())
         {
             string pass = (string)key[0];
             int targets = pass switch
@@ -89,8 +128,8 @@ public sealed partial class D3D11FxcValidationTests
     [SupportedOSPlatform("windows")]
     static void VerifyFullscreenSignature(string programId, string variant, int pixelInputCount, int targetCount)
     {
-        GpuShaderProgram program = programId.StartsWith(TemporalDetailFixturePrograms.Prefix, System.StringComparison.Ordinal)
-            || programId.StartsWith("temporalVisibilityProbe.", System.StringComparison.Ordinal)
+        GpuShaderProgram program = programId.StartsWith(TemporalDetailFixturePrograms.Prefix, StringComparison.Ordinal)
+            || programId.StartsWith("temporalVisibilityProbe.", StringComparison.Ordinal)
             ? TemporalDetailFixturePrograms.Bundle.Get(programId, variant) : Render3DShaderBundle.Get(programId, variant);
         bool captureRole = TemporalDxbcCapture.Roster().Contains((programId, variant));
         var compiled = captureRole ? CompileTemporalWithEvidence(program).Compiled

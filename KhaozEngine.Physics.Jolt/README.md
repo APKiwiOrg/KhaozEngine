@@ -11,11 +11,11 @@ using KhaozEngine.Physics.Jolt;
 using IPhysicsWorld physics = JoltPhysicsWorld.Create(JoltWorldOptions.Default);
 ```
 
-The factory requires the native library, the matching ABI, the physics exports and support for
-the completed tick, live and rebase preview leaf evidence records and the live origin record that checkpoint
-restore reads. It probes all four on the empty world and reports
-unavailable backends through `PhysicsBackendUnavailableException`. The world supports selected
-query views, authenticated read leases, floating-origin rebases and certified collision queries.
+The factory requires the native library, ABI 20 and the physics exports. It probes the tick, live and rebase
+preview leaf evidence records and the live origin record on the empty world. If that probe fails it reports
+`PhysicsBackendUnavailableReason.MissingEvidenceRecords` through `PhysicsBackendUnavailableException`.
+The world supports selected query views, authenticated read leases, floating-origin rebases and certified
+collision queries.
 The [consumer guide](../docs/USING-KHAOZENGINE.md#choose-a-physics-backend) lists the refusal reasons
 and NativeAOT support. See the [native physics contract](../native/README.md#physics-domain) for
 query behavior, installation limits and same-build checkpoint tooling. Restore checks the envelope origin against
@@ -52,7 +52,15 @@ leaves. Selected leaf coordinates still have to be within the stored coordinate 
 Static evidence reports mesh packing and placement drift in the current frame through
 `PhysicsEvidenceFace.AuthoredDriftMetres`. A rebase measures the translation from the installation
 frame. The static evidence tree widens each leaf by its drift, including bounds above 1 mm.
-Mesh feature IDs follow the authored triangle indices across omitted zero-area triangles and exact duplicates.
+The world and its views return true for `IPhysicsStaticEvidence.MayDriftFromAuthored`. The feature overload of
+`RaycastStaticEvidence` supplies the selected authored mesh triangle within its installed leaf.
+Static ray evidence validates that hit against the installed inventory without collecting capsule sweep candidates.
+
+Installation audits primitive placement against the exact normalized authored rotations, including compound
+leaves and cylinder recentering. A bound above 1 mm refuses with `PhysicsWorldFailureReason.ShapeGeometryAuditFailed`.
+Mesh cooking keeps authored triangle indices across omitted exact zero-area triangles and same-winding duplicates.
+If all faces are omitted or Jolt treats a remaining face as degenerate before or after packing, the whole mesh
+refuses with `PhysicsWorldFailureReason.MeshCookingTriangleLoss`.
 See [Evidence and certification](../docs/PHYSICS-PIPELINE.md#evidence-and-certification) for how to compare
 authored geometry to an installed proof.
 

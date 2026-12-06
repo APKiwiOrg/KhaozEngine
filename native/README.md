@@ -760,8 +760,11 @@ loses its identity or winding.
 Raw queries operate at the scale of the decoded triangle. Let `N` be its edge cross product and
 `h = |N| / longest edge` its smallest altitude.
 
-- A ray can miss the interior when `range * abs(dot(unit direction, N)) < 1e-12`. At normal
-  incidence this is the range times the cross length. Shorter rays and grazing angles reduce it.
+- A ray with a positive range can miss the interior when Jolt's binary32 determinant, about
+  `range * abs(dot(unit direction, N))`, falls below 1e-12. At normal incidence this is the range
+  times the cross length. Shorter rays and grazing angles reduce it. An admitted face has `|N|`
+  above 1e-6, so a ray clears the limit whenever its range times the cosine of its angle to `N`
+  exceeds 1e-6. A zero-range ray is tested with a unit direction and reports only a hit at its start.
 - A moving sphere can pass the plane and still get only an edge or vertex hit. Jolt skips the
   plane test for cross length below 1e-6 or normal sweep displacement at most 1e-6. On a skinny
   face its barycentric test can also reject the interior when the binary32 Gram determinant of its
@@ -773,8 +776,9 @@ Raw queries operate at the scale of the decoded triangle. Let `N` be its edge cr
   closest point restricted to the nearest perimeter, the geometric distance overestimate is at
   most the inradius, which is less than `h`. A perimeter contact can also change the normal.
 
-Certified support evidence and geometric proofs use the represented triangles directly and do
-not depend on raw face-interior hits.
+Certified support footprints and capsule geometry proofs use the represented triangles directly and
+do not depend on raw face-interior hits. Static ray evidence (`RaycastStaticEvidence`) runs the
+ordinary ray query, so it and the descent column bindings built from it inherit the ray limit above.
 
 The primitive installation audit uses the exact rotations of the normalized authored body and leaf
 quaternions. It encloses displacement to both the published pose and Jolt's composed collision transform,

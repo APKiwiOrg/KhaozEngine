@@ -21,4 +21,12 @@ public enum VulkanBackendCreationRefusal
     NativeLibraryUnavailable,
     /// <summary>Refuses windowed creation on the headless candidate.</summary>
     CandidateHeadlessOnly,
+    /// <summary>Refuses a malformed borrowed native window handle pair.</summary>
+    InvalidWindowHandles,
+    /// <summary>Refuses acquisition or use from outside the window owner thread.</summary>
+    WindowOwnerThreadRequired,
+    /// <summary>Refuses invalid windowed startup options.</summary>
+    InvalidWindowedOptions,
+    /// <summary>Refuses a host whose Vulkan surface operations are unavailable.</summary>
+    WindowSurfaceUnavailable,
 }

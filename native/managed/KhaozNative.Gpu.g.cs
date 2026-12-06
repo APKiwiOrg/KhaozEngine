@@ -130,6 +130,14 @@ internal enum khaoz_gpu_reason
     KHAOZ_GPU_REASON_METAL_LIBRARY_REJECTED = 122,
     KHAOZ_GPU_REASON_METAL_FUNCTION_MISSING = 123,
     KHAOZ_GPU_REASON_METAL_RENDER_PIPELINE_REJECTED = 124,
+    KHAOZ_GPU_REASON_WINDOW_KIND = 125,
+    KHAOZ_GPU_REASON_WINDOW_HANDLES = 126,
+    KHAOZ_GPU_REASON_WINDOW_KIND_UNSUPPORTED = 127,
+    KHAOZ_GPU_REASON_WINDOW_THREAD = 128,
+    KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE = 129,
+    KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE = 130,
+    KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE = 131,
+    KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE = 132,
 }
 
 internal enum khaoz_gpu_loader_entry_point
@@ -1410,6 +1418,67 @@ internal partial struct khaoz_gpu_device_diagnostic_desc
     public uint frames_in_flight;
 }
 
+internal enum khaoz_gpu_window_kind
+{
+    KHAOZ_GPU_WINDOW_WIN32 = 1,
+    KHAOZ_GPU_WINDOW_XLIB = 2,
+    KHAOZ_GPU_WINDOW_WAYLAND = 3,
+    KHAOZ_GPU_WINDOW_COCOA = 4,
+    KHAOZ_GPU_WINDOW_PLATFORM = 5,
+}
+
+internal enum khaoz_gpu_window_flag
+{
+    KHAOZ_GPU_WINDOW_VSYNC = 1,
+    KHAOZ_GPU_WINDOW_DRAWABLE_AVAILABLE = 2,
+}
+
+internal partial struct khaoz_gpu_borrowed_window_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint kind;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [NativeTypeName("uint64_t")]
+    public ulong window;
+
+    [NativeTypeName("uint64_t")]
+    public ulong display_or_module;
+}
+
+internal partial struct khaoz_gpu_device_windowed_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint width;
+
+    [NativeTypeName("uint32_t")]
+    public uint height;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    public khaoz_gpu_borrowed_window_desc window;
+
+    public khaoz_gpu_device_diagnostic_desc startup;
+}
+
 internal partial struct khaoz_gpu_timestamp_pool_desc
 {
     [NativeTypeName("uint32_t")]
@@ -1876,6 +1945,10 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_gpu_device_create_v2([NativeTypeName("const khaoz_gpu_device_diagnostic_desc *")] khaoz_gpu_device_diagnostic_desc* request, [NativeTypeName("khaoz_gpu_handle *")] ulong* device, khaoz_gpu_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_gpu_device_create_windowed([NativeTypeName("const khaoz_gpu_device_windowed_desc *")] khaoz_gpu_device_windowed_desc* request, [NativeTypeName("khaoz_gpu_handle *")] ulong* device, khaoz_gpu_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

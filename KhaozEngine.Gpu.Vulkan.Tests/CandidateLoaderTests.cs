@@ -157,6 +157,12 @@ public sealed partial class CandidateTests
             "missing-pipeline-export" => ExpectedAbi,
             _ => throw new ArgumentOutOfRangeException(nameof(args)),
         }, error.ActualAbi);
+        var windowed = Assert.Throws<VulkanBackendCreationUnsupportedException>(() =>
+            provider.CreateForWindow(new(new(GpuWindowKind.Cocoa, 1), 320, 240, true)));
+        Assert.Equal(error.Reason, windowed.Reason);
+        Assert.Equal(error.RuntimeIdentifier, windowed.RuntimeIdentifier);
+        Assert.Equal(error.ExpectedAbi, windowed.ExpectedAbi);
+        Assert.Equal(error.ActualAbi, windowed.ActualAbi);
         return 0;
     }
     static void PointSilkAt(string loader)

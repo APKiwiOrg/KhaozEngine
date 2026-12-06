@@ -1,0 +1,58 @@
+param([Parameter(Mandatory)][string]$Destination)
+
+$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force $Destination | Out-Null
+
+function Receive-VerifiedArchive {
+    param([string]$Uri, [string]$Name, [string]$Sha256)
+    $path = Join-Path $Destination $Name
+    Invoke-WebRequest -Uri $Uri -OutFile $path
+    if ((Get-FileHash -Algorithm SHA256 $path).Hash -ne $Sha256) {
+        throw "SHA-256 mismatch for $Name"
+    }
+    $path
+}
+
+$sdk = Receive-VerifiedArchive `
+    'https://sdk.lunarg.com/sdk/download/1.4.363.1/windows/vulkansdk-windows-X64-1.4.363.1.exe' `
+    'vulkan-sdk.exe' 'c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a'
+$runtime = Receive-VerifiedArchive `
+    'https://sdk.lunarg.com/sdk/download/1.4.363.0/windows/VulkanRT-X64-1.4.363.0-Installer.exe' `
+    'vulkan-runtime.exe' '3f03bda2522d1d10d05461ce8a47364f9af6f5dc8642b7c45e43943dba164303'
+$mesa = Receive-VerifiedArchive `
+    'https://github.com/jakoch/rasterizers/releases/download/20261006/lavapipe-x64-26.2.4.zip' `
+    'lavapipe.zip' 'dd6d69c0df698bacf6633711912e8eb1cf6e70b2796d46240c7ee3708e27a438'
+$sdl = Receive-VerifiedArchive `
+    'https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-devel-3.4.22-VC.zip' `
+    'sdl.zip' '8e2abf2c6a0d91593b1cc9af6da5368f916da7fc8defae1bb1921247ba30954b'
+
+$sdkRoot = Join-Path $Destination 'sdk'
+$installer = Start-Process -FilePath $sdk -ArgumentList @('--root', "`"$sdkRoot`"", '--accept-licenses',
+    '--default-answer', '--confirm-command', 'install', 'copy_only=1') -Wait -PassThru
+if ($installer.ExitCode -ne 0) { throw "Vulkan SDK installer exited $($installer.ExitCode)" }
+$installer = Start-Process -FilePath $runtime -ArgumentList '/S' -Wait -PassThru
+if ($installer.ExitCode -ne 0) { throw "Vulkan runtime installer exited $($installer.ExitCode)" }
+
+$mesaRoot = Join-Path $Destination 'mesa'
+Expand-Archive $mesa $mesaRoot
+Expand-Archive $sdl (Join-Path $Destination 'sdl')
+$driver = Join-Path $mesaRoot 'bin/vulkan_lvp.dll'
+if (-not (Test-Path $driver)) { throw 'The lavapipe ICD binary is missing' }
+$icd = Join-Path $mesaRoot 'lavapipe.json'
+@{
+    file_format_version = '1.0.0'
+    ICD = @{ library_path = './bin/vulkan_lvp.dll'; api_version = '1.3.0' }
+} | ConvertTo-Json -Depth 2 | Out-File -FilePath $icd -Encoding ascii
+$sdlConfig = @(Get-ChildItem -Path (Join-Path $Destination 'sdl') -Recurse -Filter 'SDL3Config.cmake')
+if ($sdlConfig.Count -ne 1) { throw "Expected one SDL3 CMake package, found $($sdlConfig.Count)" }
+
+$bin = Join-Path $sdkRoot 'Bin'
+$layer = Join-Path $bin 'VkLayer_khronos_validation.json'
+if (-not (Test-Path $layer)) { throw 'The Vulkan validation layer manifest is missing' }
+$loader = Join-Path $env:SystemRoot 'System32/vulkan-1.dll'
+if (-not (Test-Path $loader)) { throw 'The Vulkan loader is missing' }
+"VULKAN_SDK=$sdkRoot", "VK_LAYER_PATH=$bin", "VK_DRIVER_FILES=$icd", "SDL3_DIR=$($sdlConfig[0].DirectoryName)" |
+    Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+$bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+Get-FileHash $sdk, $runtime, $mesa, $sdl, $layer, $loader, $driver, $icd | Format-List
+Get-Content $icd

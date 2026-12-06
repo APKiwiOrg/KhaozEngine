@@ -10,6 +10,7 @@ target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
 target_sources(khaoz_native_objects PRIVATE
     shader_api.cpp compute_api.cpp frame_boundary_api.cpp capability_api.cpp resolve_api.cpp
     timestamp_api.cpp diagnostics_api.cpp diagnostic_json.cpp device_api.cpp legacy_api.cpp
+    presentation/window_host.cpp presentation/windowed_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp
     vulkan/adapter.cpp vulkan/device.cpp vulkan/device_activity.cpp vulkan/loader.cpp vulkan/memory.cpp vulkan/recording.cpp
     vulkan/submission.cpp vulkan/frame_boundary.cpp vulkan/validation.cpp
@@ -42,7 +43,24 @@ if(BUILD_TESTING)
         ../../tests/test_gpu_shader_contract.cpp ../../tests/test_gpu_compute_contract.cpp
         ../../tests/test_gpu_frame_boundary.cpp ../../tests/test_gpu_capability_contract.cpp
         ../../tests/test_gpu_counter_contract.cpp ../../tests/test_gpu_query_contract.cpp ../../tests/test_gpu_resolve_lifetime.cpp
-        ../../tests/test_gpu_staging_cleanup.cpp)
+        ../../tests/test_gpu_staging_cleanup.cpp ../../tests/test_gpu_windowed_contract.cpp)
+    foreach(case
+        WindowedHeadersRejectSizeAndVersionSeparately
+        WindowedRejectsUnassignedFlagsAndReservedFields
+        WindowedRejectsUnknownKindAndIncorrectHandlePairs
+        WindowedReusesValidatedStartupOptions
+        WindowedExportIdentifiesUnavailableRoutes
+        WindowLeaseRetainsOnlyProviderOwnedWindows
+        WindowLeaseRejectsTheWrongOwnerThread
+        WindowLeaseRejectsAProviderKindMismatch
+        WindowLeasePublishesASameSizeRestore
+        WindowLeaseAcceptsACocoaViewOrLayer
+        WindowSurfaceUnwindsBeforeInstanceAndLease
+        WindowSurfaceCanUseInstanceDestroy
+    )
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuWindowedContract "--test-case=${case}")
+    endforeach()
     foreach(case FrameBoundaryRoutesToTheOwningBackend FrameBoundaryRejectsAStaleDevice
         FrameBoundaryRejectsAResourceHandle)
         khaoz_add_doctest("gpu.Abi.${case}" 1

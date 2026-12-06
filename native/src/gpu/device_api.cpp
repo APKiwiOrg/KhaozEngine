@@ -46,6 +46,19 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_create(const khaoz_gpu_device_desc* des
     });
 }
 
+device_open_options khaoz::gpu::validated_device_options(const khaoz_gpu_device_diagnostic_desc& request) {
+    auto features = abi_u32(KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA) | abi_u32(KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS);
+    if (request.backend == abi_u32(KHAOZ_GPU_BACKEND_METAL))
+        features |= abi_u32(KHAOZ_GPU_DIAGNOSTIC_METAL_EXPLICIT_SETTINGS);
+    if (request.legacy.validation > abi_u32(KHAOZ_GPU_VALIDATION_PROBE) ||
+        request.backend > abi_u32(KHAOZ_GPU_BACKEND_METAL) || (request.diagnostic_features & ~features) != 0)
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Invalid diagnostic device options");
+    const auto frames_in_flight = request.frames_in_flight == 0 ? default_frames_in_flight : request.frames_in_flight;
+    if (!valid_frames_in_flight(frames_in_flight))
+        refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT, "Invalid GPU device frame settings");
+    return {frames_in_flight, request.diagnostic_features};
+}
+
 khaoz_status khaoz::gpu::create_device_v2(const khaoz_gpu_device_diagnostic_desc* input, khaoz_gpu_handle* id,
                                           khaoz_gpu_refusal* refusal, device_creator open_metal) noexcept {
     return call(refusal, [&] {
@@ -53,20 +66,7 @@ khaoz_status khaoz::gpu::create_device_v2(const khaoz_gpu_device_diagnostic_desc
         static_cast<void>(descriptor(&request.legacy));
         auto& token = output(id);
         token = 0;
-        auto features =
-            abi_u32(KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA) | abi_u32(KHAOZ_GPU_DIAGNOSTIC_RUNTIME_INVOCATIONS);
-        if (request.backend == abi_u32(KHAOZ_GPU_BACKEND_METAL))
-            features |= abi_u32(KHAOZ_GPU_DIAGNOSTIC_METAL_EXPLICIT_SETTINGS);
-        if (request.legacy.validation > abi_u32(KHAOZ_GPU_VALIDATION_PROBE) ||
-            request.backend > abi_u32(KHAOZ_GPU_BACKEND_METAL) || (request.diagnostic_features & ~features) != 0)
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
-                   "Invalid diagnostic device options");
-        const auto frames_in_flight =
-            request.frames_in_flight == 0 ? default_frames_in_flight : request.frames_in_flight;
-        if (!valid_frames_in_flight(frames_in_flight))
-            refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
-                   "Invalid GPU device frame settings");
-        const device_open_options options{frames_in_flight, request.diagnostic_features};
+        const auto options = validated_device_options(request);
         token = request.backend == abi_u32(KHAOZ_GPU_BACKEND_VULKAN)
                     ? khaoz::vulkan::open_gpu_device(request.legacy, options)
                     : open_metal(request.legacy, options);

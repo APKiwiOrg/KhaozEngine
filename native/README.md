@@ -203,6 +203,28 @@ The sized `khaoz_gpu_device_describe_v2` record reports the adapter's
 `maxPerStageDescriptorStorageBuffers` for fragment layouts. Initialize its size and version
 before calling. The legacy describe entry keeps its original output layout.
 
+`khaoz_gpu_device_create_windowed` validates its descriptor, borrowed-window record, and nested startup
+options before handing the request to a backend. It takes framebuffer pixels, initial VSync, and a separate
+drawable-availability flag. Reserved fields must be zero. The window record carries an HWND and its HINSTANCE,
+an Xlib Display and XID, a Wayland display and surface, a Cocoa window, or a checked platform window token.
+The last two routes return typed unavailable results. Vulkan windowed creation also returns a typed refusal
+while the presentation adapter is unavailable. These routes publish no device or windowed capability.
+
+The private window lease belongs to the window owner thread. The GPU holds it until the instance surface and
+its dependent GPU resources have been released. A borrowed host keeps its own window alive. A window provider
+can defer destruction through the paired private retain and release hooks. Its published snapshot carries pixel
+extent, drawable availability, and a sequence that advances on expose, restore, and pixel-size changes.
+A same-size restore can advance the sequence. A hidden Wayland host stays unavailable through its first
+show/configure. The surface operations use the GPU instance's loader and allocator, with a provider destroy
+hook or the instance's destroy command.
+
+The [dispatch-only Vulkan window-system probe](../.github/workflows/vulkan-window-system-probe.yml) checks
+Xlib/Xvfb and Wayland/headless Weston on hosted Linux x64 and ARM64, and a pinned lavapipe candidate on
+hosted Windows. Select `vulkan-window-system-probe` in the `legs` input to `cross-platform-gpu.yml`.
+Each leg records the selected WSI extension, adapter and queues, acquire/present results,
+matching completion where available, and validation sink evidence. The probe is independent of GPU
+device creation in the engine. Its receipts qualify the host profile for further investigation.
+
 On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
 system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or
 per-device validation receive typed refusals. Apple API validation is a process launch setting.

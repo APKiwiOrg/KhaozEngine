@@ -52,6 +52,7 @@ REQUIRED = {
     "managed-gpu": {
         GPU_CLASS + case for case in (
             "HeadlessCreationUsesTheCandidate",
+            "CandidateWindowedRefusalIdentifiesTheCocoaRouteAndMalformedPair",
             "ResourceSetCreatesGraphicsDescriptors",
             'GraphicsLayoutAdmitsWritableDescriptors(kind: StructuredBufferReadWrite)',
             'GraphicsLayoutAdmitsWritableDescriptors(kind: TextureReadWrite)',

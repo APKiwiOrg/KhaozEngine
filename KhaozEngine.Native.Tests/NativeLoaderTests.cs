@@ -170,6 +170,22 @@ public sealed class NativeLoaderTests
                  nameof(khaoz_gpu_device_diagnostic_desc.backend),
                  nameof(khaoz_gpu_device_diagnostic_desc.diagnostic_features),
                  nameof(khaoz_gpu_device_diagnostic_desc.frames_in_flight)]);
+            CheckGpuLayout<khaoz_gpu_borrowed_window_desc>(native, ref member,
+                [nameof(khaoz_gpu_borrowed_window_desc.size),
+                 nameof(khaoz_gpu_borrowed_window_desc.version),
+                 nameof(khaoz_gpu_borrowed_window_desc.kind),
+                 nameof(khaoz_gpu_borrowed_window_desc.reserved),
+                 nameof(khaoz_gpu_borrowed_window_desc.window),
+                 nameof(khaoz_gpu_borrowed_window_desc.display_or_module)]);
+            CheckGpuLayout<khaoz_gpu_device_windowed_desc>(native, ref member,
+                [nameof(khaoz_gpu_device_windowed_desc.size),
+                 nameof(khaoz_gpu_device_windowed_desc.version),
+                 nameof(khaoz_gpu_device_windowed_desc.width),
+                 nameof(khaoz_gpu_device_windowed_desc.height),
+                 nameof(khaoz_gpu_device_windowed_desc.flags),
+                 nameof(khaoz_gpu_device_windowed_desc.reserved),
+                 nameof(khaoz_gpu_device_windowed_desc.window),
+                 nameof(khaoz_gpu_device_windowed_desc.startup)]);
             CheckGpuLayout<khaoz_gpu_timestamp_pool_desc>(native, ref member,
                 [nameof(khaoz_gpu_timestamp_pool_desc.size),
                  nameof(khaoz_gpu_timestamp_pool_desc.version),

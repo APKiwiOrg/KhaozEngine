@@ -275,10 +275,10 @@ on:
       # `metal` is just another hosted leg here now that it runs on macos-26, so a metal dispatch carries no
       # machine access with it, and starting any dispatch already needs write access to this repo.
       legs:
-        description: 'Which legs to run. Pick one backend when debugging it, "all" for the full matrix.'
+        description: 'Pick a backend, "all" for the full matrix, or the diagnostic Vulkan window-system probe.'
         type: choice
         default: all
-        options: [all, metal-native, direct3d11-native, vulkan-native]
+        options: [all, metal-native, direct3d11-native, vulkan-native, vulkan-window-system-probe]
       vulkanImplementation:
         description: 'Vulkan implementation for the vulkan-native leg. Candidate and both compare against checked-in goldens.'
         type: choice
@@ -405,15 +405,20 @@ env:
   GPU_DISK_CACHE: ${{ (github.event_name == 'workflow_dispatch' && inputs.disableGpuDiskCache) && 'off' || '' }}
 
 jobs:
+  vulkan-window-system-probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-window-system-probe'
+    uses: ./.github/workflows/vulkan-window-system-probe.yml
+
   # The leg table supplies the backend and shard combinations. The Scope step on push and pull_request
   # publishes whether the matrix should run. GitHub evaluates the job condition before expanding the matrix.
   legs:
     if: >-
-      github.event_name != 'pull_request' ||
+      !(github.event_name == 'workflow_dispatch' && inputs.legs == 'vulkan-window-system-probe') &&
+      (github.event_name != 'pull_request' ||
       (!contains(github.event.pull_request.labels.*.name, 'ci/product-only') &&
        !contains(github.event.pull_request.labels.*.name, 'ci/gpu-by-dispatch') &&
        (github.event.action != 'unlabeled' || github.event.label.name == 'ci/product-only' ||
-        github.event.label.name == 'ci/gpu-by-dispatch'))
+        github.event.label.name == 'ci/gpu-by-dispatch')))
     name: select legs
     runs-on: ubuntu-26.04
     # Takes seconds. Five minutes is the floor for a job this short.

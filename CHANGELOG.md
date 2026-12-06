@@ -7171,7 +7171,7 @@ Radial menus keep their fills inside the wheel and show distinct disabled colour
 Native Metal foliage pipeline creation works again after the shared Model fragment interface gained its LOD
 dissolve-complement input (#859).
 
-- A real the tile-grid MMO window on native Metal crashed because the foliage vertex shader omitted the shared Model
+- A tile-grid MMO window on native Metal crashed because the foliage vertex shader omitted the shared Model
   fragment shader's location-10 dissolve-complement output. Foliage now writes the ordinary non-complement `0.0`
   value on every vertex without changing its layout, wind, density, material, shadow or LOD behaviour.
 - A real native Metal foliage-pipeline test constructs and draws the shipped `FoliageInstanceData` layout through
@@ -8645,7 +8645,7 @@ z-stacked context menu) is the consumer this ships for.
 
 ## 18.6.0
 
-18.6.0 is swing-based aggression in TileWorld.Netcode, a the tile-grid MMO playtest ruling: a splashed miss and a
+18.6.0 adds swing-based aggression in TileWorld.Netcode after a tile-grid MMO playtest. A splashed miss and a
 blocked zero draw the same blue splat, and a monster that answered one while standing politely through the
 other read as broken. Its own minor because v18.5.0 was released by a concurrent chat while this landed.
 
@@ -8793,7 +8793,7 @@ Core and tools:
 - The PixelLab sheet assembler deletes its extraction directory when a load throws, so failed runs stop
   orphaning temp directories ([#188](https://github.com/APKiwiOrg/KhaozEngine/issues/188)).
 
-TileWorld.Netcode also gains the actor stand-your-ground rule, a the tile-grid MMO playtest fix (a monster kept
+TileWorld.Netcode also gains the actor stand-your-ground rule, a tile-grid MMO playtest fix (a monster kept
 walking one more wander leg after the attack click and engaged mid-stride):
 
 - `TileActorContext.TargetedBy` (additive, defaulted, so existing construction compiles): who holds this
@@ -26242,7 +26242,7 @@ readers or writers of either, so no known consumer is affected by pinning this v
 
 ### Updater sibling-instance hardening + opt-in single-instance guard
 
-Fixed a real tester-reported update failure: a the 2D reference game tester's update failed because a SIBLING game
+Fixed a real tester-reported update failure: an update for a tester of the 2D reference game failed because a SIBLING game
 instance (a second copy started separately) held the install exe open the whole time, invisible to
 `UpdateApplier`'s parent-pid exit barrier (which only watches the ONE pid that launched the updater). Every
 `ReplaceFile` failed `ERROR_ACCESS_DENIED` for the full retry budget, the rollback restore then failed too
@@ -28511,7 +28511,7 @@ Fixes a data-loss race in `WorldPersistence` (`KhaozEngine.NetWorld`) where a pe
 
 ## 9.30.0
 
-`PrimitiveRenderer` (`KhaozEngine.Render2D`) can now stroke a PARTIAL ring - `DrawArc` for a general arc outline and `DrawRadialProgress` for a 0..1 fill-fraction ring (countdown / cooldown / progress dials, the immediate ask being a the 2D reference game ore-respawn countdown). This fills the gap where `DrawCircle` / `DrawRing` only strokes a FULL circle and `DrawFilledSector` / `DrawFilledArcBand` only FILL a wedge - nothing strokes a partial arc. Purely additive. Existing API and behaviour stay the same.
+`PrimitiveRenderer` (`KhaozEngine.Render2D`) can now stroke a PARTIAL ring - `DrawArc` for a general arc outline and `DrawRadialProgress` for a 0..1 fill-fraction ring (countdown / cooldown / progress dials, the immediate ask being a 2D reference game ore-respawn countdown). This fills the gap where `DrawCircle` / `DrawRing` only strokes a FULL circle and `DrawFilledSector` / `DrawFilledArcBand` only FILL a wedge - nothing strokes a partial arc. Purely additive. Existing API and behaviour stay the same.
 
 - **`PrimitiveRenderer.DrawArc(batch, center, radius, thickness, startAngleRadians, sweepAngleRadians, color, segments = 64)`** (`KhaozEngine.Render2D`). Strokes an arc outline as `thickness`-width line segments the same way `DrawCircle` strokes a full circle (each a rotated quad via `DrawLine`). Angles are radians in screen space (+Y down, so a positive sweep goes clockwise); `-PI/2` is 12 o'clock. The sweep is arbitrary - it may exceed 2PI or be negative for the other direction - and the number of segments actually drawn scales with the arc's fraction of a full turn (`ceil(segments * |sweep| / 2PI)`, floored at 1) so a thin sweep stays smooth instead of spending the whole `segments` budget on it. No-op (draws nothing, never throws) when radius, thickness, or segments is non-positive.
 - **`PrimitiveRenderer.DrawRadialProgress(batch, center, radius, thickness, fraction, color, segments = 64, startAngleRadians = -PI/2, clockwise = true)`** (`KhaozEngine.Render2D`). Convenience over `DrawArc`: strokes `clamp(fraction, 0, 1)` of a full ring from 12 o'clock, clockwise by default - `0` draws nothing, `1` a full ring. Internally computes `sweep = clamp(fraction,0,1) * 2PI` (negated when `clockwise` is false) and delegates to `DrawArc`. For a countdown ring feed the remaining fraction.

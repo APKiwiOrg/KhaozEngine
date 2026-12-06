@@ -62,10 +62,9 @@ The other 36 modules also changed code: the newer glslang contracts multiply-add
 moves 183 `OpFMul` to 156 and 207 `OpExtInst` to 241). Total emission across the whole set grew 368
 bytes, 0.09 %.
 
-That is a compiler version difference and **not** an optimisation level difference. Optimisation is
-pinned explicitly at `OptimizationLevel.Performance` on `SpirvFrontEndPin`, which is the level
-section 2.3 result 3 measured the incumbent to have been using all along. Two different levels cannot
-leave 42 of 78 modules byte-identical apart from one header word.
+Both archived captures used performance optimisation. The Shaderc path explicitly selected
+`OptimizationLevel.Performance`, which section 2.3 result 3 also measured for the incumbent. The compiler
+version change left 42 of 78 modules byte-identical apart from one header word.
 
 **MSL.** 36 of 78 unchanged, and the split is by stage rather than by program: vertex text carries
 over byte-identical while fragment text moves a few bytes either way (`Beam.fragment` MSL 1523 to

@@ -899,6 +899,31 @@ TEST_SUITE("physics_shapes") {
         check_compound_face(world, placed.generation, {4.5f, 0, -2048}, 4.7499f);
     }
 
+    TEST_CASE("CapsuleAxisInsideBoxEscapesThroughTheNearestFace") {
+        ShapeWorld world;
+        constexpr khaoz_vec3 center{0.5f, 1, 0};
+        constexpr khaoz_vec3 half{0.2f, 0.3f, 2};
+        const auto placed = add_box(world, body(1, {center, identity.orientation}), half);
+        const khaoz_selection selection{nullptr, placed.generation, 0, KHAOZ_MOBILITY_STATIC, 0};
+        const khaoz_query overlap{KHAOZ_QUERY_CAPSULE_PENETRATION,
+                                  0,
+                                  {{0.7f, 0.90099996f, 0}, identity.orientation},
+                                  {},
+                                  0,
+                                  0.25f,
+                                  0.70000005f};
+        const double clearance = double(center.x) + half.x - overlap.pose.position.x;
+        REQUIRE(clearance > 0);
+        khaoz_query_result hit{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &overlap, 1, &hit, 1, &counts) == KHAOZ_OK);
+        REQUIRE((hit.fields & KHAOZ_HIT_NORMAL) != 0);
+        CHECK(hit.distance == static_cast<float>(clearance + overlap.radius));
+        CHECK(hit.normal.x == 1);
+        CHECK(hit.normal.y == 0);
+        CHECK(hit.normal.z == 0);
+    }
+
     TEST_CASE("TranslatedCompoundCachedBoundsRetainIdealFaceContacts") {
         ShapeWorld world;
         constexpr float half_x = 1 + 0x1p-14f;

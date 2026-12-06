@@ -88,6 +88,11 @@ relative to the capsule in binary64. A classified face supplies the sole hit or 
 leaf through the closed sweep endpoint. A positive-range sweep skips an initial face touch for tangent
 or separating motion and keeps genuine initial penetration.
 
+For penetration with the capsule centre strictly inside the box expanded by the capsule's axial
+half-length, the nearest exit is the face with the least clearance. The capsule radius adds equally
+to each exit distance. A provably unique nearest face supplies the axis normal and depth. Tied or
+uncertain exits retain the solver result.
+
 Face candidates come from one broadphase query over the capsule envelope widened by a fixed pad of
 15.625 mm (2^-6 m). The pad depends on no world state, so a distant body cannot widen a local query.
 Jolt builds a body's cached bound in binary32 and can round it inward, both in the compound-local

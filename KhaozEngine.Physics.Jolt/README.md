@@ -27,7 +27,8 @@ values. The request's swept capsule envelope, the body's centre of mass and the 
 eligible box leaves around that centre must each lie within 4,096 m on every axis. Outside the
 domain Jolt's contact result stands for every leaf of the body.
 Inside the domain a classified face is the only answer for its leaf, including a closing contact at
-the sweep endpoint. Face candidates come from one broadphase query over the capsule envelope widened
+the sweep endpoint or a unique nearest exit from inside the axially expanded box during penetration.
+Face candidates come from one broadphase query over the capsule envelope widened
 by a fixed 15.625 mm pad. The pad covers the binary32 rounding of Jolt's cached compound-local and
 world bounds at that magnitude, the 1 mm primitive placement allowance and the float residue of a
 stored cube rotation. Each query also confirms that Jolt's cached bound for the body lies within

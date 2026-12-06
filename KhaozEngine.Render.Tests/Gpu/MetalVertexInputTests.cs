@@ -11,30 +11,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// DECISION M-B2 AND THE PLAN IT NUMBERS, device-free, on every <c>dotnet test</c>. Section 8.3 of
-    /// <c>docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md</c>, work-breakdown row 11
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/577).
-    ///
-    /// <para><b>THE CORPUS ROW IS THE ONE THE DESIGN NAMES, and it is a MEASUREMENT rather than a
-    /// restatement.</b> 8.3 argues that vertex streams pinned at the top cannot collide with resource buffers
-    /// growing from 0, and that argument is easy to believe from the arithmetic, which is exactly how an
-    /// inherited assumption survives the change that breaks it. So the assertion is taken against the indices the
-    /// emission actually chose, over every shipped program, and it REPORTS the headroom so a corpus creeping
-    /// upward is visible before it collides rather than after.</para>
-    ///
-    /// <para><b>THE INDICES COME OUT OF THE TABLE AND NEVER OUT OF DECLARED VISIBILITY.</b>
-    /// <c>GpuResourceLayoutElement.Stages</c> says which stages an element is MEANT to be visible to, and
-    /// SPIRV-Cross omits an argument a stage never references, so an element declared vertex-visible and never
-    /// read contributes no index and cannot collide with anything. Row 10's handoff pins that distinction and
-    /// this file is where it is honoured.</para>
-    ///
-    /// <para><b>THE PLAN ROWS BELOW ARE THE OTHER HALF OF THE SAME PROPERTY.</b> The scheme only works if the
-    /// <c>MTLVertexDescriptor</c>'s layout index and the index a stream is bound at are the same number, so the
-    /// plan is asserted to produce ONE buffer index per slot that both the attribute and the stream carry. The
-    /// incumbent computes it twice from <c>NonVertexBufferCount</c>, and getting the two out of step is what
-    /// binds a vertex buffer where a uniform should be.</para>
-    /// </summary>
+    /// <summary>Checks that Metal vertex streams agree with the vertex descriptor and avoid the bundled resource slots.</summary>
     public sealed class MetalVertexInputTests
     {
         readonly ITestOutputHelper _output;

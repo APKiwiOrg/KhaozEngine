@@ -221,11 +221,7 @@ namespace KhaozEngine.Tests.Gpu
         public void AnEmptySignature_Passes()
             => Assert.Null(D3D11ShaderSignature.DescribeHole(Array.Empty<D3D11ShaderInputSemantic>()));
 
-        /// <summary>
-        /// THE SHADOW INCIDENT'S EXACT SHAPE. The shadow depth vertex reads only Position and IModel0 to 3, so
-        /// without its sink SPIRV-Cross drops locations 1 to 4 and 9 to 11 and emits TEXCOORD0 then TEXCOORD5 to
-        /// 8. Building that pipeline corrupted WARP so the main model and splat passes rendered no colour.
-        /// </summary>
+        /// <summary>The historical shadow signature had holes that corrupted WARP, so its bundled replacement keeps contiguous TEXCOORD inputs.</summary>
         [Fact]
         public void TheShadowIncidentsHoledSignature_IsRejectedAndDiagnosed()
         {

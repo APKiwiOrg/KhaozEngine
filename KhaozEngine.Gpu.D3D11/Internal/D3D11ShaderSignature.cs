@@ -33,7 +33,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     /// <summary>Rejects gaps in user vertex semantics that FXC and WARP can miscompile.</summary>
     internal static class D3D11ShaderSignature
     {
-        /// <summary>The semantic SPIRV-Cross emits for a user vertex input.</summary>
+        /// <summary>The semantic expected for a bundled vertex attribute.</summary>
         internal const string UserSemantic = "TEXCOORD";
 
         /// <summary>

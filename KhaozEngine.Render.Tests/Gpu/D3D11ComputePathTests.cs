@@ -677,16 +677,7 @@ namespace KhaozEngine.Tests.Gpu
 
         // ---- Decision C2: verified where it lives, which is the view policy ----------------------------------
 
-        /// <summary>
-        /// DECISION C2, CITED RATHER THAN REBUILT. The RAW byte-address treatment of structured buffers is created
-        /// by the resource row in <see cref="D3D11ViewPolicy.ForBuffer"/> and <c>D3D11Buffer</c>
-        /// (<c>R32_Typeless</c> plus the raw view flag, counted in 4-byte elements, over a
-        /// <c>BufferAllowRawViews</c> resource). This asserts the policy the compute bind path rides on: both
-        /// structured kinds carry raw views, a read-write one carries BOTH so a read-write storage block is still
-        /// readable, and the stride stays advisory. Keeping it identical to the incumbent was why the ocean's
-        /// existing kernels work, because SPIRV-Cross emits a GLSL storage block as a <c>ByteAddressBuffer</c> and
-        /// never as a <c>StructuredBuffer&lt;T&gt;</c>.
-        /// </summary>
+        /// <summary>Checks that compute storage buffers use views compatible with the bundled HLSL byte-address ABI.</summary>
         [Fact]
         public void StructuredBuffers_KeepTheRawByteAddressViews()
         {

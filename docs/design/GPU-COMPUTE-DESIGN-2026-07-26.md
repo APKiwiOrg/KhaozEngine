@@ -1,5 +1,7 @@
 # GPU compute in the KhaozEngine.Gpu seam
 
+> Historical design. The runtime GLSL route described here was retired. See the [current shader path](../SHADERS.md).
+
 Design rationale for the 15.2.0 compute release. Issue: [#309](https://github.com/APKiwiOrg/KhaozEngine/issues/309).
 Consumer program: [#310](https://github.com/APKiwiOrg/KhaozEngine/issues/310), the Tessendorf FFT ocean.
 

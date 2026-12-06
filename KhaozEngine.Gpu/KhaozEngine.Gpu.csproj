@@ -16,19 +16,6 @@
     <ProjectReference Include="../KhaozEngine.Diagnostics/KhaozEngine.Diagnostics.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The SHADER TOOLCHAIN, and the only package edge in the engine that reaches glslang or SPIRV-Cross.
-         Silk.NET.Shaderc compiles GLSL 450 to SPIR-V (Internal/SpirvFrontEnd) and Silk.NET.SPIRV.Cross emits
-         MSL and HLSL and hands back the reflection the backends bind against (Internal/SpirvCrossCompile,
-         ShaderValidation). The two .Native packages carry the per-RID binaries, and Silk.NET.SPIRV carries the
-         SPIR-V enums both bindings name in their signatures.
-         ONE SEAT, decision P2: no backend package declares a toolchain reference of its own, and all three
-         consume toolchain-free signatures across InternalsVisibleTo. That is what made row
-         8's swap a change to one package instead of three. -->
-    <PackageReference Include="Silk.NET.Shaderc" />
-    <PackageReference Include="Silk.NET.Shaderc.Native" />
-    <PackageReference Include="Silk.NET.SPIRV" />
-    <PackageReference Include="Silk.NET.SPIRV.Cross" />
-    <PackageReference Include="Silk.NET.SPIRV.Cross.Native" />
     <!-- The D3D11 binding, so the driver-threading probe (Internal/D3D11ThreadingProbe) can call
          ID3D11Device::CheckFeatureSupport on the raw device pointer the native Direct3D 11 backend hands it.
          Loaded only on Windows, only on Direct3D 11. -->
@@ -50,44 +37,8 @@
          off an Internal/WaitTotals. Both are internal here, so the adapters cannot name them without this. It
          reads nothing else of this package's internals. -->
     <InternalsVisibleTo Include="KhaozEngine.TestSupport.Gpu" />
-    <!-- The native Direct3D11 backend package (decision P2). It reads three internals of this package and
-         nothing else: the toolchain-free SPIRV cross-compile helper (Internal/SpirvCrossCompile), which is what
-         keeps the shader-toolchain package edge out of a backend that declares none of its own, IGpuDeviceLifecycle,
-         the disposal hook a natively created device implements so it gets a liveness latch, and
-         Internal/DeviceLiveness, which IS that latch: row 18 of the Metal design extracted the
-         three per-backend copies into one shared token here (#531). All three are internal on purpose: none of
-         them is API a consumer should see. -->
     <InternalsVisibleTo Include="KhaozEngine.Gpu.D3D11" />
-    <!-- The native Vulkan backend package (decision V-P3). It reads the FRONT END of the shader toolchain
-         (Internal/SpirvFrontEnd plus its pin), SpirvLocalSize, IGpuDeviceLifecycle and the shared
-         Internal/DeviceLiveness latch (#531). It deliberately does NOT
-         read Internal/SpirvCrossCompile: Vulkan consumes SPIR-V, so nothing on its shader path is cross-compiled,
-         and decision V-S3 split the two halves apart so that stays true. VulkanShaderFrontEndOnlyTests asserts it
-         over the built IL. -->
     <InternalsVisibleTo Include="KhaozEngine.Gpu.Vulkan" />
-    <!-- The native Metal backend package (decision M-P2, M-S1). It reads BOTH halves of the shader toolchain,
-         which is the Direct3D 11 shape rather than the Vulkan one: the front end (Internal/SpirvFrontEnd plus its
-         pin) because its sources are GLSL, and Internal/SpirvCrossCompile's MSL half because Metal consumes MSL.
-         It also reads SpirvResourceDecorations, which is the key its binding table joins on (section 2.2b), and
-         SpirvLocalSize, IGpuDeviceLifecycle and the shared Internal/DeviceLiveness latch (#531) like its
-         siblings. MetalShaderArchitectureTests asserts over the built IL that it names the MSL members and
-         NEVER an HLSL one.
-         It reads ONE thing no sibling does: Internal/MetalFrameCapture, plus GpuFrameCapture's internal
-         arm-consume pair. That is decision M-G5 rather than an extra edge for convenience: the capture drives
-         MTLCaptureManager through this package's own objc_msgSend declarations, and the backend owns its
-         MTLCommandQueue, so it hands the pointer straight in. -->
     <InternalsVisibleTo Include="KhaozEngine.Gpu.Metal" />
-  </ItemGroup>
-  <!-- THE LINUX HOST-NATIVE FLATTEN, shipped by this package as well as by KhaozEngine.Foundation
-       (https://github.com/APKiwiOrg/KhaozEngine/issues/723). This package carries Silk.NET natives, so a
-       consumer that references it on its own and takes no umbrella needs the rule, and Foundation is not in
-       its dependency closure. The file is the ONE copy under KhaozEngine.Foundation/build, packed here under
-       this package's own PackageId so NuGet auto-imports it with no Import line: only <PackageId>.props and
-       <PackageId>.targets are picked up automatically. A consumer that takes both this and an umbrella lands
-       two copies, which is an override rather than an error, because the two are the same bytes. No
-       PrivateAssets moved anywhere, so asset flow is unchanged. -->
-  <ItemGroup>
-    <None Include="../KhaozEngine.Foundation/build/KhaozEngine.HostNatives.targets" Pack="true" PackagePath="build/KhaozEngine.Gpu.targets" />
-    <None Include="../KhaozEngine.Foundation/build/KhaozEngine.HostNatives.targets" Pack="true" PackagePath="buildTransitive/KhaozEngine.Gpu.targets" />
   </ItemGroup>
 </Project>

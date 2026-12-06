@@ -303,13 +303,13 @@ held per-pass frame by the 2 GiB unit budget divided by 16,944 frames.
 The recorder builds its metric keys once per recorder, and the codec encodes each layout's sorted order once,
 so report bytes are identical to encoding the same metrics as a map.
 
-Shader identities hash the exact UTF-8 bytes of the remaining GLSL providers and live Slang control sources,
+Shader identities hash the exact UTF-8 bytes of the recorded source witnesses and live Slang control sources
 and the raw embedded bundle bytes for SpriteBatch (`bundle.KhaozEngine.Render2D`), Render3D
 (`bundle.KhaozEngine.Render3D`) and the renderer tooling assembly. The tooling bundle owns the executable
 control programs and the construction and replay fixtures. Each live control work hash includes its
 corpus digest, which records the Slang sources and the selected SPIR-V, HLSL and MSL payloads.
 Multiline C# literals retain their source file's checkout line endings when compiled.
-GLSL providers, temporal uniform declarations and approvals use `text eol=lf` in `.gitattributes`.
+Frozen shader witnesses, temporal uniform declarations and approvals use `text eol=lf` in `.gitattributes`.
 The `*.slang` rule and the build step's LF normalization make the bundle bytes match across hosts.
 Normalizing only the hash would hide source changes and detach the identity from the compiler input.
 New exact-byte providers must join the attributes and `RendererPerfIdentityCheckoutTests` inventory.
@@ -642,7 +642,7 @@ share this codec and its production-to-replay correspondence checks.
 Bundled recipes retain the program id, variant and backend in their content identity. Cold replay
 resolves that key from the Render3D or sprite bundle and verifies each entry point and its decoded
 SPIR-V bytes or exact MSL or HLSL text before creating the shader. For compute, it also verifies all
-three workgroup dimensions. GLSL recipes omit the bundle reference and retain their existing identity.
+three workgroup dimensions. Archived GLSL recipes use their original identity without a bundle reference.
 
 `GpuDiagnosticDigest` carries a nullable SHA-256, provenance, status and reason. Available identities
 require a lowercase 64-digit hash of actual nonempty bytes. Unsupported or Invalid identities require

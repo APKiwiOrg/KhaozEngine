@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace KhaozEngine.Gpu;
 
-/// <summary>A structured ShaderValidation refusal.</summary>
+/// <summary>A structured shader bundle, shader creation or pipeline layout refusal.</summary>
 public sealed partial class ShaderValidationException : Exception
 {
     readonly IReadOnlyList<string>? _repairSourcePaths;
@@ -38,10 +38,10 @@ public sealed partial class ShaderValidationException : Exception
     /// <summary>The compile target, such as SPIR-V, HLSL or MSL.</summary>
     public string? Target { get; init; }
 
-    /// <summary>The failed native cross-compiler operation.</summary>
+    /// <summary>The operation that failed, when available.</summary>
     public string? Operation { get; init; }
 
-    /// <summary>The native SPIRV-Cross result code, when available.</summary>
+    /// <summary>The native result code, when available.</summary>
     public int? ResultCode { get; init; }
 
     /// <summary>The native compiler or driver diagnostic, when available.</summary>

@@ -41,7 +41,6 @@
       "MetalShaderGpuTests.EveryBundledComputeVariant_CompilesAndReportsItsOwnWorkgroupSize",
       "MetalShaderGpuTests.MslMetalRejects_CarriesMetalsOwnDiagnostic",
       "MetalShaderGpuTests.AnEntryPointNameTheLibraryDoesNotCarry_IsItsOwnFailure",
-      "MetalShaderGpuTests.GlslTheFrontEndRejects_NeverReachesTheDevice",
       "MetalShaderGpuTests.ADisposedShaderSet_RefusesRatherThanHandingBackAReleasedFunction",
       "MetalDrawPathGpuTests.ADispatchRunsTheKernelWithTheGroupSizeReadOffTheShader",
       "MetalDrawPathGpuTests.TwoDependentDispatchesInOneEncoderAreOrderedBySerialDispatch",
@@ -334,14 +333,11 @@
       "owner": "T6 S7",
       "reason": [
         "CompiledProgramsUnavailable",
-        "GraphicsShaderNotImplemented",
         "ComputeNotImplemented"
       ],
       "operation": [
         "CreateShaders",
-        "CreateShadersFromSpirv",
-        "CreateComputeShader",
-        "CreateComputeShaderFromSpirv"
+        "CreateComputeShader"
       ],
       "caller_prefix": [
         "KhaozEngine.Render3D.Rendering.ModelRenderer.EnsureFoliage",
@@ -355,9 +351,7 @@
       "owner": "T6 S7",
       "operation": [
         "CreateShaders",
-        "CreateShadersFromSpirv",
-        "CreateComputeShader",
-        "CreateComputeShaderFromSpirv"
+        "CreateComputeShader"
       ],
       "caller_prefix": [
         "KhaozEngine.Render3D.Rendering.ModelRenderer.BuildFoliageColourPipeline",
@@ -370,7 +364,6 @@
       ],
       "reason": [
         "CompiledProgramsUnavailable",
-        "GraphicsShaderNotImplemented",
         "ComputeNotImplemented"
       ]
     },
@@ -379,14 +372,11 @@
       "owner": "T6 S7",
       "reason": [
         "CompiledProgramsUnavailable",
-        "GraphicsShaderNotImplemented",
         "ComputeNotImplemented"
       ],
       "operation": [
         "CreateShaders",
-        "CreateShadersFromSpirv",
-        "CreateComputeShader",
-        "CreateComputeShaderFromSpirv"
+        "CreateComputeShader"
       ],
       "caller_prefix": [
         "KhaozEngine.Render3D.Rendering.Temporal"
@@ -397,14 +387,11 @@
       "owner": "T6 S7",
       "reason": [
         "CompiledProgramsUnavailable",
-        "GraphicsShaderNotImplemented",
         "ComputeNotImplemented"
       ],
       "operation": [
         "CreateShaders",
-        "CreateShadersFromSpirv",
-        "CreateComputeShader",
-        "CreateComputeShaderFromSpirv"
+        "CreateComputeShader"
       ],
       "caller_prefix": [
         "KhaozEngine.Render3D.Coverage",
@@ -437,16 +424,6 @@
       ],
       "family": "bundled-graphics",
       "owner": "T6 S3"
-    },
-    {
-      "reason": [
-        "GraphicsShaderNotImplemented"
-      ],
-      "operation": [
-        "CreateShadersFromSpirv"
-      ],
-      "family": "legacy-shader-producers",
-      "owner": "M0 L12"
     },
     {
       "reason": [
@@ -518,8 +495,7 @@
   "shared_shader_helpers": [
     "KhaozEngine.Render3D.Rendering.CompiledModelOutputShaders.Select",
     "KhaozEngine.Render3D.Rendering.ModelVisibilityShaders.TrySelect",
-    "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShaders",
-    "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShadersFromSpirv"
+    "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShaders"
   ],
   "candidate_positive": [
     [
@@ -536,7 +512,7 @@
     ],
     [
       "KhaozEngine.Render.Tests",
-      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand"
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.StorageTextureRefusalReportsItsFamilyAndCommand"
     ],
     [
       "KhaozEngine.Render.Tests",
@@ -577,7 +553,7 @@
       ],
       [
         "KhaozEngine.Render.Tests",
-        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand"
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.StorageTextureRefusalReportsItsFamilyAndCommand"
       ],
       [
         "KhaozEngine.Render.Tests",
@@ -632,11 +608,6 @@
     "KhaozEngine.Tests.Gpu.TemporalFollowLinesGpuTests.A_still_line_keeps_its_energy_beside_a_box_the_orthographic_camera_follows": [
       "(detail: Display)",
       "(detail: Fine)"
-    ],
-    "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand": [
-      "(command: \"CreateTexture\", reason: ComputeNotImplemented)",
-      "(command: \"CreateShadersFromSpirv\", reason: GraphicsShaderNotImplemented)",
-      "(command: \"CreateComputeShaderFromSpirv\", reason: ComputeNotImplemented)"
     ],
     "KhaozEngine.Tests.Gpu.MetalShaderGpuTests.BundledGraphicsRefusalNamesTheStageAndEntry": [
       "(expected: MetalLibraryRejected)",

@@ -275,13 +275,9 @@ and macOS (both resolve out of `runtimes/` fine) and on `publish -r <rid>` (the 
 A project that references no native package copies nothing. Set
 `<KhaozEngineFlattenHostNatives>false</KhaozEngineFlattenHostNatives>` if you lay the natives out yourself.
 
-**And the three packages that carry the natives ship the same rule themselves**, so a project that takes one of
-them on its own and no umbrella is covered too
-([#723](https://github.com/APKiwiOrg/KhaozEngine/issues/723)). `KhaozEngine.Gpu`, `KhaozEngine.Windowing` and
-`KhaozEngine.Audio` each pack the one physical rule file under their own package name, which NuGet auto-imports.
-That is the case a Linux shader tool on `Gpu` alone, or a headless audio tool on `Audio` alone, used to miss:
-`Foundation` is not in any of their dependency closures. Taking both a package and an umbrella lands two copies
-of identical targets, which MSBuild treats as a redefinition rather than an error.
+`KhaozEngine.Windowing` and `KhaozEngine.Audio` also ship the rule under their package names, which NuGet
+auto-imports for direct references. The identical Foundation and leaf targets can coexist in a build.
+[#723](https://github.com/APKiwiOrg/KhaozEngine/issues/723)
 
 The [packaged .NET tools](PACKAGES.md#development) load their natives from `runtimes/<rid>/native`.
 On glibc Linux they probe the portable RID for their process architecture even when .NET reports a
@@ -6215,8 +6211,7 @@ are reported by `scene.AmbientOcclusionFailure` and `scene.ColorGradeFailure`. S
     read or upload, so a frame with no opted-in water renders exactly as before. Every lit program reads
     `WaterVolumes` at appended set 0 binding 15 for rigid, foliage and CPU-skinned, 7 for GPU-skinned, or 6 for
     splat and tile ground, with `CausticMap` and `CausticSampler` on the next two bindings.
-    A layout gains a binding with its first shader reader because optimization removes
-    unread declarations and shifts Direct3D11 registers. Shaderc preserve-bindings stays unchanged.
+    The compiled program and the pipeline layout must agree on the set, binding and resource kind.
     Scene and standalone lit renderer construction require `GpuCapabilities.MaxFragmentStorageBuffers >= 3`
     before GPU allocation, including when water is disabled. Both Vulkan providers expose the
     selected adapter's per-stage storage buffer limit. Lower reports throw
@@ -10097,7 +10092,7 @@ outside every umbrella and carries no physics backend, input or
 rendering dependency:
 
 ```xml
-<PackageReference Include="KhaozEngine.Movement" Version="24.12.0" />
+<PackageReference Include="KhaozEngine.Movement" Version="25.0.0" />
 ```
 
 The package composes `KhaozEngine.Locomotion`, `KhaozEngine.Navigation` and `KhaozEngine.Physics`. It does not
@@ -10706,7 +10701,7 @@ See the [Movement arrival contract](../KhaozEngine.Movement/README.md#range-stee
 Round 2 D adds the driver layer in the same opt-in package. Keep the package reference explicit:
 
 ```xml
-<PackageReference Include="KhaozEngine.Movement" Version="24.12.0" />
+<PackageReference Include="KhaozEngine.Movement" Version="25.0.0" />
 ```
 
 `MoveToRange` consumes a `GroundNavigation` profile or an equivalent guarded `IRegionPathPlanner` composition.
@@ -11745,7 +11740,7 @@ required annotations to `Activator.CreateInstance`. The Bepu configuration is ex
 **Backend (`KhaozEngine.Physics.Bepu`)** - add this package to your game head / server:
 
 ```xml
-<PackageReference Include="KhaozEngine.Physics.Bepu" Version="24.12.0" />
+<PackageReference Include="KhaozEngine.Physics.Bepu" Version="25.0.0" />
 ```
 
 ```csharp
@@ -21356,9 +21351,9 @@ Dispose the block after reading. An unsupported block does not call the callback
 is automatically inserted into the production pipeline or timestamp path. See the
 [D3D11 package reference](../KhaozEngine.Gpu.D3D11/README.md#optional-compiler-and-memory-diagnostics).
 
-For Metal, the same optional reads need no capture switch. Reports retain exact GLSL/emitted MSL
-source identity, resolved pipeline state and the active compile/validation configuration. Counter
-names and sampling points are advertised capabilities, not sampled runtime values. Compute execution
+For Metal, the same optional reads need no capture switch. Reports retain the bundled program id, variant,
+MSL stage identity, resolved pipeline state and active compile and validation configuration. Counter
+names and sampling points are advertised capabilities. Compute execution
 width and maximum threadgroup size are limits. Native compiler artifacts, physical registers, spills
 and achieved occupancy remain unsupported. Memory snapshots distinguish logical payload and ring/staging
 capacity from device-wide `currentAllocatedSize`. `hasUnifiedMemory` identifies shared CPU/GPU memory.
@@ -21791,7 +21786,7 @@ Carried by the `KhaozEngine.Game2D` and `KhaozEngine.Game3D` umbrellas since 18.
 already has it. Reference it explicitly only where the umbrellas are not used:
 
 ```xml
-<PackageReference Include="KhaozEngine.Gpu.D3D11" Version="24.12.0" />
+<PackageReference Include="KhaozEngine.Gpu.D3D11" Version="25.0.0" />
 ```
 
 ```csharp
@@ -21827,7 +21822,7 @@ Carried by the `KhaozEngine.Game2D` and `KhaozEngine.Game3D` umbrellas since 18.
 already has it. Reference it explicitly only where the umbrellas are not used:
 
 ```xml
-<PackageReference Include="KhaozEngine.Gpu.Vulkan" Version="24.12.0" />
+<PackageReference Include="KhaozEngine.Gpu.Vulkan" Version="25.0.0" />
 ```
 
 ```csharp
@@ -22076,7 +22071,7 @@ Carried by the `KhaozEngine.Game2D` and `KhaozEngine.Game3D` umbrellas since 18.
 already has it. Reference it explicitly only where the umbrellas are not used:
 
 ```xml
-<PackageReference Include="KhaozEngine.Gpu.Metal" Version="24.12.0" />
+<PackageReference Include="KhaozEngine.Gpu.Metal" Version="25.0.0" />
 ```
 
 ```csharp
@@ -27026,7 +27021,7 @@ socket a shipping build does not contain. It is in NO umbrella, and a game head 
 
 ```xml
 <ItemGroup Condition="'$(Configuration)' == 'Debug'">
-  <PackageReference Include="KhaozEngine.Automation" Version="24.12.0" />
+  <PackageReference Include="KhaozEngine.Automation" Version="25.0.0" />
 </ItemGroup>
 ```
 
@@ -27253,7 +27248,7 @@ overload `AssertComplete(IEnumerable<string> keys, rm, cultures...)` takes an ex
 
 ---
 
-## Compiled shader bundles (`GpuShaderBundle`, `CreateShaders`, 24.12.0)
+## Compiled shader bundles
 
 `SpriteBatch` and `GpuScaledCopy` use Slang programs, as do the post passes in `Render3DSurface`,
 `Render3DPreview` and `Render3DSnapshot`. The same Render3D bundle supplies the atmosphere LUTs, sky,
@@ -27994,23 +27989,42 @@ encoder and its buffers are hazard-tracked.
 `Submit` on the first and a wait before the second is submitted: `WaitForIdle`, or a completion fence when the
 device supports one. Nothing a backend does inside a list carries across that boundary.
 
-**Vertex pulling.** A draw can fetch its own vertices from a read-only storage buffer by `gl_VertexIndex`, with no
-vertex layout and no vertex buffer bound:
+**Vertex pulling.** A draw can use the vertex index to fetch from a read-only storage buffer with
+no vertex layout or vertex buffer. This Slang vertex stage reads an XY position at the start of a
+32-byte record and adds the storage base supplied in set 0, binding 0.
 
-```glsl
-layout(set = 0, binding = 0) uniform Params { uvec4 Base; };
-layout(std430, set = 0, binding = 1) readonly buffer EntryBuf { Entry E[]; };
-void main() { Entry e = E[Base.x + uint(gl_VertexIndex)]; /* ... */ }
+```slang
+struct PullParams { uint4 Base; };
+
+[[vk::binding(0, 0)]] ConstantBuffer<PullParams> Params;
+[[vk::binding(1, 0)]] ByteAddressBuffer EntryBuf;
+
+[ForceInline]
+uint vertexIndex(uint vertexId)
+{
+    __target_switch
+    {
+    case spirv:
+        return spirv_asm { result:$$uint = OpLoad builtin(VertexIndex:uint); };
+    default:
+        return vertexId;
+    }
+}
+
+[shader("vertex")]
+float4 vertexMain(uint vertexId : SV_VertexID) : SV_Position
+{
+    uint offset = (Params.Base.x + vertexIndex(vertexId)) * 32u;
+    return float4(asfloat(EntryBuf.Load2(offset)), 0.0, 1.0);
+}
 ```
 
-Issue a pulled draw with first vertex 0, and a pulled `DrawIndexed` with base vertex 0 as well, and pass any
-storage base as an explicit per-draw uniform the shader adds to the index. The vertex index does not carry the
-draw's bases portably: Vulkan's `gl_VertexIndex` includes them and Direct3D11's `SV_VertexID` leaves them out,
-which is the same gap `SV_InstanceID` has for the first instance. `ComputeVertexPullingGpuTests` pins both draws
-reading from a uniform base of 3, before and after a dispatch in the same list rewrites the entries.
-
-Build the manifest in the fast test lane to validate the compute source and binding layout. Use a device
-test to check dispatch and readback.
+Bind a `UniformBuffer` and a `StructuredBufferReadOnly` in that order. Use first vertex 0 for `Draw`
+and base vertex 0 for `DrawIndexed` so the explicit storage base works across backends. The SPIR-V
+branch uses Vulkan's `VertexIndex` directly, avoiding the `DrawParameters` capability that Slang's
+standard lowering would require. Add the vertex and fragment entry points to the
+[shader manifest](SHADERS.md#writing-a-program). `ComputeVertexPullingGpuTests` checks both draws
+before and after a dispatch rewrites the entries.
 
 ---
 

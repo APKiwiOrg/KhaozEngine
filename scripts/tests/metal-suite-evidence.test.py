@@ -260,16 +260,13 @@ class ReceiptTests(unittest.TestCase):
         self.assertFalse(any(missing["census"].values()))
         self.assertIn("REQUIRED_METAL_ORACLE_MISSING", missing["problems"])
 
-    def test_dropping_the_candidate_storage_texture_refusal_row_fails_the_receipt(self):
-        method = "MetalCandidateRefusalTests.UnimplementedOperationReportsItsFamilyAndCommand"
-        cases = [(method, f'(command: "{command}", reason: {reason})') for command, reason in (
-            ("CreateTexture", "ComputeNotImplemented"), ("CreateShadersFromSpirv", "GraphicsShaderNotImplemented"),
-            ("CreateComputeShaderFromSpirv", "ComputeNotImplemented"))]
-        self.assertEqual([], self.replay("focused", cases)["problems"])
-        without_storage = [case for case in cases if '"CreateTexture"' not in case[1]]
-        missing = self.replay("focused", without_storage)
+    def test_candidate_render_shard_requires_the_storage_texture_refusal(self):
+        storage = ("MetalCandidateRefusalTests.StorageTextureRefusalReportsItsFamilyAndCommand", "")
+        present = self.replay("render-2", [(self.live, ""), storage])
+        missing = self.replay("render-2", [(self.live, "")])
         self.assertFalse(any(missing["census"].values()))
-        self.assertIn("REQUIRED_METAL_ORACLE_MISSING", missing["problems"])
+        self.assertEqual({(self.assembly, "KhaozEngine.Tests.Gpu." + storage[0])},
+                         set(map(tuple, missing["missing"])) - set(map(tuple, present["missing"])))
 
     def test_checker_requires_the_bundled_shader_trace(self):
         self.assertNotIn("REQUIRED_METAL_ORACLE_MISSING",

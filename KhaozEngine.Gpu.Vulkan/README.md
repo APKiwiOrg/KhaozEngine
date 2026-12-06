@@ -49,9 +49,8 @@ reasoning is what makes the code readable. Nothing selects it any more.
 > first draw so a clear folds into `loadOp = CLEAR` instead of costing a call, a pass that collected clears and
 > saw no draw is still flushed through a begin and end pair, and the viewport a framebuffer CHANGE emits carries
 > NEGATIVE height so the engine's clip space matches Direct3D's. And since
-> [#526](https://github.com/APKiwiOrg/KhaozEngine/issues/526) it has a SHADER PATH: GLSL 450 through the engine's
-> own front end to SPIR-V, then `vkCreateShaderModule` over the bytes verbatim, with no cross-compilation
-> anywhere and the modules shared by SPIR-V hash. And since
+> [#526](https://github.com/APKiwiOrg/KhaozEngine/issues/526) it has a shader path through `vkCreateShaderModule`.
+> Today it consumes the bundle's SPIR-V bytes and shares modules by hash. And since
 > [#523](https://github.com/APKiwiOrg/KhaozEngine/issues/523) it has PIPELINES, which closes the resource
 > factory's refusal list entirely: graphics and compute pipelines built with no `VkRenderPass` at all (the
 > target's formats ride a `VkPipelineRenderingCreateInfo` off the seam's own `GpuOutputDescription`, and its
@@ -849,9 +848,8 @@ device-local memory and is written through the staging path like any other. Read
 pipeline's layout array IS a `VkPipelineLayout`, `SetGraphicsResourceSet(slot, set)` IS
 `vkCmdBindDescriptorSets(firstSet: slot, ...)`, and `GpuResourceLayoutElement.Dynamic` IS the dynamic uniform
 buffer. Binding index equals element index, `descriptorCount` is always 1, sampled images bind
-`SHADER_READ_ONLY_OPTIMAL` and storage images bind `GENERAL`, and `SAMPLED_IMAGE` and `SAMPLER` are separate and
-never `COMBINED_IMAGE_SAMPLER`, which the shared GLSL sources already assume by declaring `texture2D` and
-`sampler` separately. Structured read-only and read-write both map to `STORAGE_BUFFER`. **The write-once
+`SHADER_READ_ONLY_OPTIMAL` and storage images bind `GENERAL`, and `SAMPLED_IMAGE` and `SAMPLER` use
+separate `Texture2D` and `SamplerState` declarations in Slang. Structured read-only and read-write both map to `STORAGE_BUFFER`. **The write-once
 immutable set is a PORT rather than an invention** and the incumbent already did it. What is new is the
 enforcement below, and that it now holds by construction.
 
@@ -934,8 +932,7 @@ and a pool behind it would be invisible to the walk.
 rather than omitted** because descriptor indexing is core in 1.2 and the CI rasterizer clears it. There is no
 consumer: bindless exists to remove per-material set switching from renderers binding hundreds of distinct
 material sets per frame, and this engine's per-frame traffic is dominated by offsets-only rebinds of ONE set,
-which already cost one call each. Every route to it changes the SHARED GLSL, which puts all three backends'
-pixels in play at once and weakens the byte-identical-SPIR-V parity claim the whole golden gate rests on. Push
+which already cost one call each. A change to the shared Slang layout affects the bundled programs on all three backends. Push
 constants additionally have no seam concept, so using them means inventing seam API with one backend behind it
 or silently promoting some uniform buffer and diverging from what the other two do. Their absence is also what
 keeps the pipeline-layout compatibility computation a pure set-layout prefix compare. **The trigger that reopens

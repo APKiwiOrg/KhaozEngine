@@ -5,10 +5,10 @@ different toolchains in separate processes.
 
 - `corpus.veldrid-spirv.txt` is the **outgoing** toolchain: `Veldrid.SPIRV` 1.0.15, taken at commit
   `5d839de4` while it was still referenced.
-- `corpus.khaoz-shaders-migration.txt` is the **incoming** toolchain: `Silk.NET.Shaderc` + `Silk.NET.SPIRV.Cross` 2.23.0.
+- `corpus.khaoz-shaders-migration.txt` records the second historical toolchain: `Silk.NET.Shaderc` + `Silk.NET.SPIRV.Cross` 2.23.0.
 
-`corpus.txt` retains the archived temporal GLSL and the raw compute corpus. Historical SPIRV-Cross
-MSL pins still use the archived pulled graphics GLSL pairs. Slang payloads use the
+`corpus.txt` retains the archived temporal GLSL and the historical compute corpus. Historical SPIRV-Cross
+MSL pins have archived pulled graphics GLSL pairs as provenance. Slang payloads use the
 [bundle hash tables](../shader-bundle-hashes) by assembly and family. Render3D's ground table covers
 splat, plain tile, relief and hex relief. Its foliage table covers ordinary and prepared colour with reduced
 opaque and motion variants, both cascade caster pairs and the prepared point caster. The Windows opaque
@@ -62,10 +62,9 @@ The other 36 modules also changed code: the newer glslang contracts multiply-add
 moves 183 `OpFMul` to 156 and 207 `OpExtInst` to 241). Total emission across the whole set grew 368
 bytes, 0.09 %.
 
-That is a compiler version difference and **not** an optimisation level difference. Optimisation is
-pinned explicitly at `OptimizationLevel.Performance` on `SpirvFrontEndPin`, which is the level
-section 2.3 result 3 measured the incumbent to have been using all along. Two different levels cannot
-leave 42 of 78 modules byte-identical apart from one header word.
+Both archived captures used performance optimisation. The Shaderc path explicitly selected
+`OptimizationLevel.Performance`, which section 2.3 result 3 also measured for the incumbent. The compiler
+version change left 42 of 78 modules byte-identical apart from one header word.
 
 **MSL.** 36 of 78 unchanged, and the split is by stage rather than by program: vertex text carries
 over byte-identical while fragment text moves a few bytes either way (`Beam.fragment` MSL 1523 to
@@ -81,9 +80,9 @@ decoration, so `Water`'s uniform block at `binding = 6` emitted as `register(b6)
 `s1`, `s3`, `s5`. The outgoing toolchain re-numbered every resource into a per-file counter first
 (`b0`, and `s0`, `s1`, `s2`), which is what `D3D11RegisterScheme` binds against, so the swap left the
 CPU side binding a texture at `t0` that the shader reads at `t1`. Every shader still compiled and the
-Windows leg went black: 165 pixel assertions, no compile error. `HlslRegisterRemap` installs the
-per-file numbering explicitly, and `D3D11HlslRegisterAgreementTests` now compares the registers the
-emitted text names against the ones the register scheme assigns, over every shipped program.
+Windows leg went black: 165 pixel assertions with no compile error. The historical fix used
+`HlslRegisterRemap` to assign the per-file numbering. Today `D3D11HlslRegisterAgreementTests` checks the
+registers in bundled HLSL against the backend's register scheme.
 
 **Layout.** All 86 hashes moved and not one shape did.
 `ShaderCorpusTests.TheLayoutsReflectedByBothToolchains_HaveTheSameShapeOnceNamesAreStripped` asserts

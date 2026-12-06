@@ -7,21 +7,23 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed class ShaderCompilerBoundaryTests
 {
-    [Fact]
-    public void MetadataGuardDetectsAnAliasedCompilerReference()
+    [Theory]
+    [InlineData("Silk.NET.Shaderc")]
+    [InlineData("KhaozEngine.ShaderBuild")]
+    public void MetadataGuardDetectsAnAliasedCompilerReference(string compilerName)
     {
         MetadataReference core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
-        using var compiler = Emit("Silk.NET.Shaderc", "namespace Silk.NET.Shaderc { public sealed class Shaderc { } }", core);
+        using var compiler = Emit(compilerName, "namespace CompilerApi { public sealed class ShaderCompiler { } }", core);
         MetadataReference compilerReference = MetadataReference.CreateFromImage(compiler.ToArray());
         using var renderer = Emit("RenderAliasProbe", """
-            using Bindings = Silk.NET;
+            using Bindings = CompilerApi;
             internal static class Probe
             {
-                internal static System.Type Compiler => typeof(Bindings.Shaderc.Shaderc);
+                internal static System.Type Compiler => typeof(Bindings.ShaderCompiler);
             }
             """, core, compilerReference);
 
-        Assert.Equal("Silk.NET.Shaderc", Assert.Single(PackageableShaderCompilerBoundary.FindMetadataReferences(renderer)));
+        Assert.Equal(compilerName, Assert.Single(PackageableShaderCompilerBoundary.FindMetadataReferences(renderer)));
     }
 
     static MemoryStream Emit(string name, string source, params MetadataReference[] references)

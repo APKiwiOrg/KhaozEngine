@@ -12,7 +12,8 @@ namespace KhaozEngine.Tests.Gpu;
 
 internal static class PackageableShaderCompilerBoundary
 {
-    static readonly string[] CompilerAssemblies = ["Veldrid", "Silk.NET.Shaderc", "Silk.NET.SPIRV"];
+    static readonly string[] CompilerAssemblies =
+        ["Veldrid", "Silk.NET.Shaderc", "Silk.NET.SPIRV", "KhaozEngine.ShaderBuild"];
     static readonly string[] RequiredRuntimeAssemblies =
         ["KhaozEngine.Gpu", "KhaozEngine.Gpu.D3D11", "KhaozEngine.Gpu.Metal", "KhaozEngine.Gpu.Vulkan",
             "KhaozEngine.Render2D", "KhaozEngine.Render3D"];
@@ -97,5 +98,6 @@ internal static class PackageableShaderCompilerBoundary
     }
 
     static bool IsCompiler(string name)
-        => CompilerAssemblies.Any(prefix => name == prefix || name.StartsWith(prefix + ".", StringComparison.Ordinal));
+        => CompilerAssemblies.Any(prefix => name.Equals(prefix, StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith(prefix + ".", StringComparison.OrdinalIgnoreCase));
 }

@@ -175,7 +175,7 @@ namespace KhaozEngine.Tests.Gpu
         internal bool StrictBufferDisposal { get; set; }
         internal List<FakeFramebuffer> Framebuffers { get; } = new();
 
-        /// <summary>Every graphics pipeline request with the GLSL source carried by its real shader-set handle.</summary>
+        /// <summary>Every graphics pipeline request with the identity carried by its shader-set handle.</summary>
         internal List<FakeGraphicsPipelineRequest> GraphicsPipelines { get; } = new();
         /// <summary>Every sampler this factory has handed out, in creation order. See <see cref="Textures"/>.</summary>
         internal List<FakeSampler> Samplers { get; } = new();
@@ -288,7 +288,7 @@ namespace KhaozEngine.Tests.Gpu
             return shaders;
         }
 
-        // A compiled program has no GLSL, so its request carries a label no GLSL source can equal.
+        // Include the stage in the request label so graphics stages remain distinct.
         static string ProgramLabel(GpuShaderProgram program, GpuShaderStageCode stage) => $"program {program.Id} {stage.EntryPoint}";
 
         /// <summary>Every shader set handed out, in request order, so a test can ask whether its owner freed it.</summary>

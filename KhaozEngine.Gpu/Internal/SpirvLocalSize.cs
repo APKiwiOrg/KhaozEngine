@@ -34,7 +34,7 @@ namespace KhaozEngine.Gpu.Internal
         const uint BuiltInWorkgroupSize = 25;
         const uint MainNameWord = 0x6e69616d;
 
-        /// <summary>Reads the first literal <c>LocalSize</c> in a GLSL-derived SPIR-V module.</summary>
+        /// <summary>Reads the first literal <c>LocalSize</c> in a SPIR-V module.</summary>
         public static (uint X, uint Y, uint Z) Parse(byte[] spirv, string label)
         {
             ArgumentNullException.ThrowIfNull(spirv);
@@ -159,8 +159,7 @@ namespace KhaozEngine.Gpu.Internal
         static uint[] ToWords(ReadOnlySpan<byte> spirv)
         {
             var words = new uint[spirv.Length / 4];
-            // SPIR-V words are little-endian in every module glslang / shaderc emits, and the magic check above
-            // rejects a byte-reversed module before this is used.
+            // The bundle loader rejects byte-reversed SPIR-V modules by checking the magic word.
             for (int w = 0; w < words.Length; w++)
             {
                 int b = w * 4;

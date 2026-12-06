@@ -16,7 +16,7 @@ namespace KhaozEngine.Gpu.Internal
 
         /// <summary>Every id in the module carrying both a <c>DescriptorSet</c> and a <c>Binding</c>
         /// decoration, keyed by id.</summary>
-        /// <param name="spirv">The module bytes, little-endian words as every glslang emission is.</param>
+        /// <param name="spirv">The module bytes encoded as little-endian words.</param>
         /// <param name="label">A name for the module, carried in <see cref="ShaderValidationException.Label"/>.</param>
         /// <exception cref="ShaderValidationException">The bytes are not a SPIR-V module, or the instruction
         /// stream is truncated. Reason distinguishes SpirvLengthInvalid, SpirvMagicInvalid and

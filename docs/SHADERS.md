@@ -3,6 +3,9 @@
 Engine and custom programs are authored in Slang and compiled at build time. Each owning assembly
 embeds a bundle with SPIR-V, MSL, HLSL and the reflected binding table. Load it with
 `GpuShaderBundle.FromAssembly` and pass a typed graphics or compute program to the factory.
+Port legacy GLSL to Slang and rebuild the assembly that embeds it. The shader build tool and its pinned
+Slang compiler run on the build host. Vulkan loads the bundled SPIR-V, while Direct3D 11 and Metal compile
+the bundled HLSL and MSL with their native compilers.
 
 ## Engine programs
 

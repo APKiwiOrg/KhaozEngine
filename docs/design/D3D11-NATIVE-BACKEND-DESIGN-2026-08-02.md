@@ -1,5 +1,7 @@
 # KhaozEngine.Gpu.D3D11: native Direct3D11 backend design (2026-08-02)
 
+> Historical design. The runtime GLSL route described here was retired. See the [current shader path](../SHADERS.md).
+
 **Status: spec complete, implementation not started.** Phase 2 of the staged native GPU backend program
 ([#420](https://github.com/APKiwiOrg/KhaozEngine/issues/420)), specified by
 [#421](https://github.com/APKiwiOrg/KhaozEngine/issues/421). This document is the deliverable for #421.

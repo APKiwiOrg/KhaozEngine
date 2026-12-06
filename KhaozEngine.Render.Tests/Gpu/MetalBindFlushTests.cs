@@ -8,26 +8,7 @@ using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// WHAT THE BIND FLUSH ACTUALLY EMITS, DEVICE-FREE: which calls, at which indices, with which handles and
-    /// which offsets. Decisions M-R6, M-R7 and M-M4 of
-    /// <c>docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md</c>, work-breakdown row 13
-    /// (https://github.com/APKiwiOrg/KhaozEngine/issues/579).
-    ///
-    /// <para>
-    /// IT BINDS THROUGH A REAL INDEX TABLE READ OUT OF A REAL MSL EMISSION (2.2b), which is the whole reason
-    /// these can be device-free and still mean something. <c>MetalShaderBuild</c> is the device-free half of the
-    /// shader path, so the table here is built by the shipped mechanism from the shipped cross-compiler, and the
-    /// partial-stage case the flush has to get right (a stage with no entry for an element) arrives from the
-    /// emission rather than from a fixture that decided it.
-    /// </para>
-    /// <para>
-    /// THE FAILURE THIS CATCHES IS A WRONG PIXEL WITH NO ERROR ATTACHED. Metal reports nothing when a resource is
-    /// bound at the wrong index, when a stage is bound something it does not read, or when a composed offset
-    /// walks into the next frame's segment: the first two are the class that produced 7.25.0, 7.51.2 and the
-    /// splat terrain, and the third is silent by construction because <c>setBufferOffset:</c> carries no length.
-    /// </para>
-    /// </summary>
+    /// <summary>Checks emitted Metal bindings and offsets using bundled index tables.</summary>
     public sealed class MetalBindFlushTests
     {
         readonly ITestOutputHelper _output;

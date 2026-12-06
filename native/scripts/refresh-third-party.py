@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 
 
 ROOT = Path(__file__).resolve().parents[1] / "third_party"
-JOLT_PATCHES = ("patches/jolt-rebase", "patches/jolt-solver-trace", "patches/jolt-mesh-area")
+JOLT_PATCHES = ("patches/jolt-rebase", "patches/jolt-solver-trace")
 SHA256 = r"[a-f0-9]{64}"
 NAME = r"[a-z0-9][a-z0-9_-]*"
 PIN = re.compile(

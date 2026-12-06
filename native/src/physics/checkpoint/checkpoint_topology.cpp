@@ -154,6 +154,9 @@ void World::save_bodies(CheckpointWriter& out) const {
         out(token, entry->id.GetIndex(), entry->insertion_order, entry->sleep_threshold);
         body_install(out, install);
         save_shape(out, entry->shape.geometry->source);
+        out.count(entry->primitive_placement_errors.size());
+        for (float drift : entry->primitive_placement_errors)
+            out(drift);
         if (!entry->shape.geometry->partitions.empty()) {
             const auto partition =
                 std::ranges::find(partitioned_bodies_, entry->logical_id, &PartitionedBody::logical_id);
@@ -208,8 +211,13 @@ void World::restore_bodies(CheckpointReader& in) {
         entry.layer_mask = install.layer_mask;
         entry.mass = install.mass;
         entry.shape = restore_shape(in);
+        entry.primitive_placement_errors.resize(in.count(sizeof(float), entry.shape.geometry->records.size()));
+        for (float& drift : entry.primitive_placement_errors)
+            in(drift);
+        if (!valid_primitive_placement(*entry.shape.geometry, entry.primitive_placement_errors))
+            throw InvalidCheckpoint{};
         const khaoz_rigid_motion motion{{}, {}, entry.sleep_threshold};
-        auto body = stage_body(solver, entry.shape, install, &motion);
+        auto body = stage_body(solver, entry.shape, install, &motion, BodyPoseSource::checkpoint);
         if (!solver.AssignBodyID(body.get(), entry.id))
             throw InvalidCheckpoint{};
         solver.AddBody(body.release()->GetID(), JPH::EActivation::DontActivate);
@@ -217,17 +225,17 @@ void World::restore_bodies(CheckpointReader& in) {
         auto* slot = bodies_.restore_slot(token);
         if (!slot || !logical_ids_.emplace(entry.logical_id, token).second)
             throw InvalidCheckpoint{};
-        *slot = entry;
+        *slot = std::move(entry);
         checkpoint_bindings_.emplace(source, token);
         checkpoint_bindings_.emplace(shape_token(source), shape_token(token));
-        if (!entry.shape.geometry->partitions.empty()) {
+        if (!slot->shape.geometry->partitions.empty()) {
             khaoz_pose install_pose;
             khaoz_pose solver_pose;
             in(install_pose, solver_pose);
             if (!valid_pose(install_pose) || !valid_pose(solver_pose))
                 throw InvalidCheckpoint{};
             partitioned_bodies_.push_back(
-                {entry.logical_id, install_pose, to_vec(solver_pose.position), to_quat(solver_pose.orientation)});
+                {slot->logical_id, install_pose, to_vec(solver_pose.position), to_quat(solver_pose.orientation)});
         }
     }
 

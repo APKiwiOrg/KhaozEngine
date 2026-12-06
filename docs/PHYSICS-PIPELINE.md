@@ -74,9 +74,9 @@ against its own trees and preserves exact authored containment where its represe
 
 Jolt mesh cooking omits exactly collinear triangles and same-winding duplicates with identical vertices.
 Each retained triangle keeps its original authored triangle index, including across gaps left by omission.
-Positive-area triangles survive the area filter regardless of size. The packed-coordinate validation
-and decoded mesh audit must still preserve their geometry and winding, or installation refuses before
-publishing any part of the mesh.
+Every remaining triangle must pass Jolt's face-area rule before and after packing. The codec must
+preserve its corners and the decoded mesh audit must preserve its winding, or installation refuses
+before publishing any part of the mesh.
 
 For closest mesh features, Jolt excludes strictly more distant candidates using their squared-distance
 bounds. Bepu retains its source-order reduction policy. See the

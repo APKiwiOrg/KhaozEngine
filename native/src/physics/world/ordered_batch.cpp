@@ -20,6 +20,7 @@ constexpr uint32_t default_layer = 1;
 struct AddBox {
     UnassignedBody body;
     PreparedShape shape;
+    std::vector<float> primitive_placement_errors;
     LogicalBodies::node_type logical_key;
 };
 
@@ -139,8 +140,10 @@ struct BatchPreflight {
         try {
             auto shape = prepare_box(payload.half_extents);
             auto body = stage_body(bodies, shape, install);
+            auto placement_errors = certify_primitive_placement(shape, install, *body);
             auto node = detached_keys.extract(detached_keys.emplace(payload.logical_id, token).first);
-            staged.emplace_back(AddBox{std::move(body), std::move(shape), std::move(node)});
+            staged.emplace_back(
+                AddBox{std::move(body), std::move(shape), std::move(placement_errors), std::move(node)});
         } catch (const BodyInstallRefusal& refusal) {
             error.reason = refusal.reason;
             return refusal.status;
@@ -366,7 +369,8 @@ khaoz_status execute_add(JPH::BodyInterface& bodies, HandleTable<BodyEntry, Hand
     const auto logical_id = add.logical_key.key();
     bodies.AddBody(id, JPH::EActivation::DontActivate);
     order.added(id);
-    const auto token = installed.insert({id, logical_id, std::move(add.shape), default_layer, -1, 0, insertion_order});
+    const auto token = installed.insert({id, logical_id, std::move(add.shape), default_layer, -1, 0, insertion_order,
+                                         std::move(add.primitive_placement_errors)});
     if (token != add.logical_key.mapped() || !logical_ids.insert(std::move(add.logical_key)).inserted)
         return KHAOZ_ERROR_INTERNAL;
     output = {token, logical_id};

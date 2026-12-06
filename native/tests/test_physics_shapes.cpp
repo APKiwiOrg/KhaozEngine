@@ -221,7 +221,7 @@ TEST_SUITE("physics_shapes") {
 
     TEST_CASE("SmallMeshTriangleKeepsItsAuthoredAddressAndCollides") {
         ShapeWorld world;
-        constexpr float leg = 0x1p-11f;
+        constexpr float leg = 0x1.1p-10f;
         const std::array points{khaoz_vec3{0, 0, 0},   khaoz_vec3{leg, 0, 0}, khaoz_vec3{0, 0, leg},
                                 khaoz_vec3{leg, 0, 0}, khaoz_vec3{0, 0, leg}, khaoz_vec3{0, 0, 0}};
         const std::array<uint32_t, 9> indices{0, 0, 1, 0, 1, 2, 3, 4, 5};
@@ -253,6 +253,34 @@ TEST_SUITE("physics_shapes") {
         CHECK(hit.feature_id == triangle.feature_id);
         CHECK(hit.distance == doctest::Approx(1));
         CHECK(hit.normal.y == doctest::Approx(1));
+
+        constexpr float radius = leg / 8;
+        const khaoz_query sweep{KHAOZ_QUERY_CAPSULE_SWEEP,
+                                KHAOZ_QUERY_CULL_BACK_FACES,
+                                {{leg / 4, 2 * radius, leg / 4}, identity.orientation},
+                                {0, -1, 0},
+                                4 * radius,
+                                radius,
+                                0};
+        REQUIRE(khaoz_physics_query(world.token, &selection, &sweep, 1, &hit, 1, &counts) == KHAOZ_OK);
+        REQUIRE(hit.fields != 0);
+        CHECK(hit.feature_id == triangle.feature_id);
+        CHECK(hit.distance == doctest::Approx(radius));
+
+        auto smaller = points;
+        for (auto& point : smaller) {
+            point.x *= 0.5f;
+            point.z *= 0.5f;
+        }
+        const khaoz_shape_desc below_threshold{&leaf, smaller.data(), indices.data(), 1, 6, 9};
+        const auto other = body(4);
+        const auto existing = installed;
+        REQUIRE(khaoz_physics_install_shape(world.token, &below_threshold, &other, &installed, &error) ==
+                KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(error.reason == KHAOZ_SHAPE_REFUSAL_COOKING_TRIANGLE_LOSS);
+        CHECK(installed.shape == existing.shape);
+        CHECK(installed.generation == existing.generation);
+        check_only_existing_leaf(world, existing);
     }
 
     TEST_CASE("BaseAuthoredPrimitivePublishesItsPlacementDrift") {
@@ -276,6 +304,35 @@ TEST_SUITE("physics_shapes") {
         const float x = -(2 * z) * w, y = 1 - (2 * z) * z;
         const double drift = std::hypot(double(x) - live.pose.position.x, double(y) - live.pose.position.y);
         CHECK(geometry.max_vertex_error >= drift);
+    }
+
+    TEST_CASE("PrimitiveDriftEnclosesTheCompoundCollisionTransform") {
+        ShapeWorld world;
+        constexpr khaoz_pose tilt{{}, {0, 0, 0.04361938685178757f, 0.9990482330322266f}};
+        constexpr khaoz_pose child{{}, {0, 0, 0.2164396196603775f, 0.9762960076332092f}};
+        const std::array leaves{khaoz_shape_leaf_desc{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, identity, {1, 1, 1}},
+                                khaoz_shape_leaf_desc{KHAOZ_SHAPE_BOX, 0, 0, 0, 0, child, {1, 1, 1}}};
+        const khaoz_shape_desc desc{leaves.data(), nullptr, nullptr, 2, 0, 0};
+        const auto box = body(3, tilt);
+        khaoz_installed_shape installed{};
+        khaoz_operation_error error{};
+        REQUIRE(khaoz_physics_install_shape(world.token, &desc, &box, &installed, &error) == KHAOZ_OK);
+
+        khaoz_counts counts{};
+        std::array<khaoz_geometry_leaf, 2> geometry{};
+        REQUIRE(khaoz_physics_shape_geometry(world.token, installed.shape, KHAOZ_GEOMETRY_LEAF, geometry.data(), 2,
+                                             &counts) == KHAOZ_OK);
+        std::array<khaoz_leaf_bounds, 2> live{};
+        REQUIRE(khaoz_physics_read(world.token, installed.generation, KHAOZ_RECORD_LIVE_LEAF_BOUNDS, live.data(), 2,
+                                   &counts) == KHAOZ_OK);
+        const auto basis = [](khaoz_quat q) { return std::array{1 - (2 * q.z) * q.z, (2 * q.z) * q.w}; };
+        const auto parent = basis(tilt.orientation), local = basis(child.orientation);
+        const auto body_basis = basis(live[0].pose.orientation), leaf_basis = basis(geometry[1].pose.orientation);
+        const float collision_x = body_basis[0] * leaf_basis[0] - body_basis[1] * leaf_basis[1];
+        const float collision_y = body_basis[1] * leaf_basis[0] + body_basis[0] * leaf_basis[1];
+        const double authored_x = double(parent[0]) * local[0] - double(parent[1]) * local[1];
+        const double authored_y = double(parent[1]) * local[0] + double(parent[0]) * local[1];
+        CHECK(geometry[1].max_vertex_error >= std::hypot(authored_x - collision_x, authored_y - collision_y));
     }
 
     TEST_CASE("DecodedMeshAuditRefusesDriftWithoutPublishing") {

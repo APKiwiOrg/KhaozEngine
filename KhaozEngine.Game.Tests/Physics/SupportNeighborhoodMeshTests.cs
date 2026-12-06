@@ -231,6 +231,12 @@ public class SupportNeighborhoodMeshTests
         using var scene = new Scene();
         var triangles = FarSliverTriangles(width);
         var pose = Lowest(0, FootProbe.Radius, 0);
+        if (width > 0 && scene.World is JoltPhysicsWorld jolt)
+        {
+            JoltFootprintOracle.AssertAtomicMeshCookingRefusal(jolt, () => AddMesh(scene, triangles));
+            AssertOnlyAuthoredFloor(scene, AddMesh(scene, triangles[..3]), pose);
+            return;
+        }
         if (width == 0)
         {
             using var control = new Scene();

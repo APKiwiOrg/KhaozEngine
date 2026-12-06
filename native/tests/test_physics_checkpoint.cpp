@@ -176,6 +176,40 @@ TEST_SUITE("physics_checkpoint") {
         CHECK(counts.written == 0);
     }
 
+    TEST_CASE("RebasedTiltedCylinderRestoresItsInstallationEvidence") {
+        const CheckpointWorld source;
+        const khaoz_shape_leaf_desc leaf{KHAOZ_SHAPE_CYLINDER, 0, 0, 0, 0, {{}, {0, 0, 0, 1}}, {0.5f, 2, 0}};
+        const khaoz_shape_desc desc{&leaf, nullptr, nullptr, 1, 0, 0};
+        const khaoz_body_install body{11, {{}, {0, 0, 0.17364818f, 0.98480775f}}, KHAOZ_MOBILITY_STATIC, 1, 1, 0, 0};
+        khaoz_installed_shape installed{};
+        khaoz_operation_error error{};
+        REQUIRE(khaoz_physics_install_shape(source.token, &desc, &body, &installed, &error) == KHAOZ_OK);
+        REQUIRE(khaoz_physics_rebase(source.token, {65536, 0, 0}) == KHAOZ_OK);
+
+        const auto bytes = read_checkpoint(source.token);
+        khaoz_token rebound_world = 0;
+        REQUIRE(khaoz_physics_checkpoint_restore(bytes.data(), uint32_t(bytes.size()), &rebound_world) == KHAOZ_OK);
+        const CheckpointWorld restored(rebound_world);
+        khaoz_token rebound_shape = 0;
+        REQUIRE(khaoz_physics_checkpoint_rebind(restored.token, installed.shape, &rebound_shape) == KHAOZ_OK);
+        khaoz_geometry_leaf original{}, round_trip{};
+        khaoz_counts counts{};
+        REQUIRE(khaoz_physics_shape_geometry(source.token, installed.shape, KHAOZ_GEOMETRY_LEAF, &original, 1,
+                                             &counts) == KHAOZ_OK);
+        REQUIRE(khaoz_physics_shape_geometry(restored.token, rebound_shape, KHAOZ_GEOMETRY_LEAF, &round_trip, 1,
+                                             &counts) == KHAOZ_OK);
+        CHECK(round_trip.max_vertex_error == original.max_vertex_error);
+
+        khaoz_leaf_bounds actual{}, recovered{};
+        REQUIRE(khaoz_physics_read(source.token, installed.generation + 1, KHAOZ_RECORD_LIVE_LEAF_BOUNDS, &actual, 1,
+                                   &counts) == KHAOZ_OK);
+        REQUIRE(khaoz_physics_read(restored.token, installed.generation + 1, KHAOZ_RECORD_LIVE_LEAF_BOUNDS, &recovered,
+                                   1, &counts) == KHAOZ_OK);
+        CHECK(recovered.pose.position.x == actual.pose.position.x);
+        CHECK(recovered.pose.position.y == actual.pose.position.y);
+        CHECK(recovered.pose.position.z == actual.pose.position.z);
+    }
+
     TEST_CASE("RecorderAllocationFailureReleasesJoltBodyLocks") {
         const CheckpointWorld world;
         REQUIRE(world.add_box(11) != 0);

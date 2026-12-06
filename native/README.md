@@ -749,15 +749,24 @@ capsule-feature address. Public records and locomotion continue to use represent
 [Evidence and certification](../docs/PHYSICS-PIPELINE.md#evidence-and-certification)
 
 Jolt publishes the original authored triangle index for each retained mesh face. Exact zero-area faces and
-same-winding duplicates are omitted before packing. A positive-area face that the codec collapses causes an
-atomic cooking refusal. The primitive installation audit includes the staged body and leaf rotations and
-the centre shift for base-authored cylinders.
+same-winding duplicates are omitted before packing. A remaining face below Jolt's mesh area threshold,
+or one lost during packing, causes an atomic cooking refusal. Between the mesh area threshold and the
+closest-point threshold (squared cross-product lengths of 1e-12 and 1e-10), rays and sphere casts test
+face interiors. Jolt's closest-point paths fall back to edges and vertices. For sphere-triangle contact,
+restricting the closest point to the perimeter can overestimate the distance by up to the triangle's
+inradius, below 1 mm in this area range. This can change the contact normal or omit an interior contact
+with a small probe.
+
+The primitive installation audit encloses both the published pose and Jolt's composed collision transform,
+including the centre shift for base-authored cylinders.
 
 ### Checkpoint area
 
 The checkpoint area captures a world between steps for restore by the exact same native build and
 schema. It retains the logical topology, body and constraint order, material and drive settings, origin,
-the completed tick and Jolt solver state. This solver state is specific to the build that wrote it.
+the completed tick, the primitive installation bounds and Jolt solver state. This solver state is specific
+to the build that wrote it. Restore validates the saved bounds and reconstructs the solver at its saved
+pose without treating that pose as a new authored placement.
 Restore accepts only trusted snapshots the engine emitted. Keep restore outside untrusted network,
 content and save ingestion. Build and schema checks establish compatibility, and the unkeyed checksum
 detects corruption. The host establishes checkpoint provenance separately.

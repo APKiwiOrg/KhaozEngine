@@ -384,7 +384,13 @@ class ReceiptTests(unittest.TestCase):
         opaque = "KhaozEngine.Render3D.Rendering.ModelRenderer.OpaqueFoliagePipeline"
         override = "KhaozEngine.Tests.Gpu.ShaderOverrideGpuDevice.CreateShaders"
         temporal = "KhaozEngine.Render3D.Rendering.TemporalSplitResolve.Bind"
-        coverage = "KhaozEngine.Render3D.Rendering.ModelRenderer.CreateCoverageShaders"
+        coverage_producers = {
+            "CoverageModel": "ModelRenderer.ReserveCoverage",
+            "CoverageMotion": "ModelRenderer.BuildCoverageMotionPipelines",
+            "CoverageCascade": "ModelRenderer.ReserveCoverageShadows",
+            "CoveragePoint": "PointShadowRenderer.ReserveCoverage",
+            "CoverageOutline": "TargetOutlineRenderer.ReserveCoverage",
+        }
         compiled = "KhaozEngine.Render3D.Rendering.CompiledModelOutputShaders.Select"
         colour = "KhaozEngine.Render3D.Rendering.ModelRenderer.BuildFoliageColourPipeline"
         motion = "KhaozEngine.Render3D.Rendering.ModelMotionResources.get_FoliageShaders"
@@ -399,13 +405,15 @@ class ReceiptTests(unittest.TestCase):
             ("PreparedFoliage", "CreateShaders", "CandidateFeatureUnavailable", [shared, prepared], "foliage"),
             ("OpaqueFoliage", "CreateShaders", "CandidateFeatureUnavailable", [shared, opaque], "foliage"),
             ("Temporal", "CreateShaders", "CandidateFeatureUnavailable", [shared, override, temporal], "temporal"),
-            ("Coverage", "vkCreateShaderModule", "NativeCallFailed", [shared, coverage], "coverage"),
             ("BundledFoliage", "CreateShaders", "CandidateFeatureUnavailable", [compiled, colour], "foliage"),
             ("BundledFoliageMotion", "CreateShaders", "FloatControlsUnavailable", [motion, compiled, colour], "foliage"),
             ("BundledFoliageCascade", "CreateShaders", "VertexInputSpecializationUnsupported", [cascade], "foliage"),
             ("BundledFoliagePoint", "vkCreateShaderModule", "NativeCallFailed", [point], "foliage"),
             ("BundledModel", "CreateShaders", "CandidateFeatureUnavailable", [compiled, model], "unattributed"),
         ]
+        cases.extend((name, "vkCreateShaderModule", "NativeCallFailed",
+                      [shared, f"KhaozEngine.Render3D.Rendering.{producer}"], "coverage")
+                     for name, producer in coverage_producers.items())
         for name, operation, detail, callers, _ in cases:
             self.inventory.append(f"Example.{name}")
             bundled = operation in ("CreateComputeShader", "CreateShaders", "vkCreateShaderModule")
@@ -415,10 +423,13 @@ class ReceiptTests(unittest.TestCase):
                        "caller": callers[0] if callers else None, "callers": callers}
             self.row(f"Example.{name}", "Failed", boundary="KE_VULKAN_FAILURE " + json.dumps([refusal]))
         result = self.receipt()
-        actual = {row["test"]: row["family"] for row in result["failure_attribution"]}
+        actual = {row["test"]: row for row in result["failure_attribution"]}
         for name, _, _, _, family in cases:
             with self.subTest(test=name):
-                self.assertEqual(family, actual[f"Example.{name}"])
+                row = actual[f"Example.{name}"]
+                self.assertEqual(family, row["family"])
+                if name in coverage_producers:
+                    self.assertEqual("S7", row["owner"])
         self.assertEqual(len(cases), result["outcomes"]["Failed"])
 
     def test_unmatched_and_ambiguous_failures_are_retained(self):

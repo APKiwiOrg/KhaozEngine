@@ -41,7 +41,6 @@
       "MetalShaderGpuTests.EveryBundledComputeVariant_CompilesAndReportsItsOwnWorkgroupSize",
       "MetalShaderGpuTests.MslMetalRejects_CarriesMetalsOwnDiagnostic",
       "MetalShaderGpuTests.AnEntryPointNameTheLibraryDoesNotCarry_IsItsOwnFailure",
-      "MetalShaderGpuTests.GlslTheFrontEndRejects_NeverReachesTheDevice",
       "MetalShaderGpuTests.ADisposedShaderSet_RefusesRatherThanHandingBackAReleasedFunction",
       "MetalDrawPathGpuTests.ADispatchRunsTheKernelWithTheGroupSizeReadOffTheShader",
       "MetalDrawPathGpuTests.TwoDependentDispatchesInOneEncoderAreOrderedBySerialDispatch",

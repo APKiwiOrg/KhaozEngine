@@ -184,7 +184,18 @@
       ]
     },
     {"family": "temporal", "owner": "S7", "operation": ["CreateShaders", "vkCreateShaderModule"], "caller_prefix": ["KhaozEngine.Render3D.Rendering.Temporal"]},
-    {"family": "coverage", "owner": "S7", "operation": ["CreateShaders", "vkCreateShaderModule"], "caller_prefix": ["KhaozEngine.Render3D.Coverage", "KhaozEngine.Render3D.Rendering.ModelRenderer.CreateCoverage"]},
+    {
+      "family": "coverage",
+      "owner": "S7",
+      "operation": ["CreateShaders", "vkCreateShaderModule"],
+      "caller_prefix": [
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.ReserveCoverage",
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.ReserveCoverageShadows",
+        "KhaozEngine.Render3D.Rendering.ModelRenderer.BuildCoverageMotionPipelines",
+        "KhaozEngine.Render3D.Rendering.PointShadowRenderer.ReserveCoverage",
+        "KhaozEngine.Render3D.Rendering.TargetOutlineRenderer.ReserveCoverage"
+      ]
+    },
     {"family": "metal", "owner": "Task 6", "reason": ["CandidateFeatureUnavailable"], "feature": ["Metal", "MetalNative"]}
   ],
   "skips": [

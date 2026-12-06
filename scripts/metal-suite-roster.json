@@ -858,13 +858,13 @@
       "(dissolve: 0.400000006, invert: True, expectedCascade: \"coverage.cascade-dissolve-inverted\", expectedPoint: \"coverage.point-dissolve-inverted\")"
     ],
     "KhaozEngine.Tests.Gpu.CoverageProjectionGpuTests.Bundled_projection_rounds_each_product_before_cancellation": [
-      "(programId: \"coverage.cascade\")",
-      "(programId: \"coverage.cascade-dissolve\")",
-      "(programId: \"coverage.model\")",
-      "(programId: \"coverage.model-motion\")",
-      "(programId: \"coverage.outline-full\")",
-      "(programId: \"coverage.point\")",
-      "(programId: \"coverage.point-dissolve\")"
+      "(programId: \"coverage.cascade\", expectedVariant: \"cascade\")",
+      "(programId: \"coverage.cascade-dissolve\", expectedVariant: \"cascade-dissolve\")",
+      "(programId: \"coverage.model\", expectedVariant: \"model\")",
+      "(programId: \"coverage.model-motion\", expectedVariant: \"motion\")",
+      "(programId: \"coverage.outline-full\", expectedVariant: \"outline\")",
+      "(programId: \"coverage.point\", expectedVariant: \"point\")",
+      "(programId: \"coverage.point-dissolve\", expectedVariant: \"point-dissolve\")"
     ],
     "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.EscapedBundleVariantKeepsItsConstructionIdentity": [
       "(oversized: False)",

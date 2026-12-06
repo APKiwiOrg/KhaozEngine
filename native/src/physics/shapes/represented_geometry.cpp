@@ -1,3 +1,4 @@
+#include "physics/shapes/hull_contact_frame.hpp"
 #include "physics/shapes/hull_correspondence.hpp"
 #include "physics/world/world.hpp"
 
@@ -15,11 +16,13 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <optional>
 
 namespace khaoz::physics {
 namespace {
 
-constexpr double max_audit_error = 0.001;
+constexpr float millimetres_per_metre = 1000;
+constexpr double max_audit_error = 1.0 / millimetres_per_metre;
 
 double distance(khaoz_vec3 a, khaoz_vec3 b) {
     return std::hypot(double(a.x) - b.x, double(a.y) - b.y, double(a.z) - b.z);
@@ -176,6 +179,73 @@ bool is_primitive(const khaoz_geometry_leaf& row) {
     return row.kind != KHAOZ_SHAPE_HULL && row.kind != KHAOZ_SHAPE_MESH;
 }
 
+struct PrimitiveReference {
+    Dyadic scale;
+    ExactVector origin;
+    std::array<ExactVector, 3> axes;
+    ExactVector length_change;
+    bool independent_length_change;
+
+    PrimitiveReference(const ExactRotation& parent, JPH::Vec3Arg position, const khaoz_shape_leaf_desc& source,
+                       const khaoz_geometry_leaf& row)
+        : independent_length_change(row.kind == KHAOZ_SHAPE_CAPSULE && source.parameters.y != row.parameters.y) {
+        const ExactRotation local(to_quat(source.pose.orientation));
+        scale = parent.norm * local.norm;
+        const auto rotate = [&](JPH::Vec3Arg axis) { return parent.forward(local.forward(exact(axis))); };
+        axes = {rotate(JPH::Vec3::sAxisX()), rotate(JPH::Vec3::sAxisY()), rotate(JPH::Vec3::sAxisZ())};
+        origin = exact(position) * scale + parent.forward(exact(to_vec(source.pose.position))) * local.norm;
+        const Dyadic half(0.5f);
+        if (row.kind == KHAOZ_SHAPE_CYLINDER)
+            origin = origin + axes[1] * (Dyadic(source.parameters.y) * half);
+        if (row.kind == KHAOZ_SHAPE_CYLINDER || row.kind == KHAOZ_SHAPE_CAPSULE)
+            length_change = axes[1] * ((Dyadic(source.parameters.y) - Dyadic(row.parameters.y)) * half);
+    }
+
+    Dyadic squared_displacement(const JPH::Mat44& transform, const std::array<Dyadic, 3>& extents) const {
+        const auto translation = origin - exact(transform.GetTranslation()) * scale;
+        std::array<ExactVector, 3> offsets;
+        for (uint32_t axis = 0; axis < axes.size(); ++axis)
+            offsets[axis] = (axes[axis] - exact(transform.GetColumn3(axis)) * scale) * extents[axis];
+        if (!independent_length_change)
+            offsets[1] = offsets[1] + length_change;
+
+        Dyadic maximum;
+        const auto include = [&maximum](const ExactVector& offset) {
+            auto squared = dot(offset, offset);
+            if ((squared - maximum).sign() > 0)
+                maximum = std::move(squared);
+        };
+        for (uint32_t corner = 0; corner < 8; ++corner) {
+            auto offset = translation;
+            for (uint32_t axis = 0; axis < offsets.size(); ++axis)
+                offset = (corner & (1u << axis)) ? offset + offsets[axis] : offset - offsets[axis];
+            // A capsule's axial length offset varies independently of its radial surface offset.
+            if (independent_length_change) {
+                include(offset + length_change);
+                include(offset - length_change);
+            } else {
+                include(offset);
+            }
+        }
+        return maximum;
+    }
+};
+
+bool keep_primitive_error(const Dyadic& squared_distance, const Dyadic& scale, float& error) {
+    if (squared_distance.sign() == 0)
+        return true;
+    const auto scale_squared = scale * scale;
+    const Dyadic squared_millimetres(millimetres_per_metre * millimetres_per_metre);
+    if ((squared_distance * squared_millimetres - scale_squared).sign() > 0)
+        return false;
+    float rounded = float(std::sqrt(squared_distance.approximate_quotient(scale_squared)));
+    // The quotient seeds the bound. The exact square decides its outward rounding.
+    while ((squared_distance - Dyadic(rounded) * Dyadic(rounded) * scale_squared).sign() > 0)
+        rounded = std::nextafter(rounded, std::numeric_limits<float>::infinity());
+    error = std::max(error, rounded);
+    return true;
+}
+
 } // namespace
 
 bool valid_primitive_placement(const RepresentedGeometry& geometry, std::span<const float> errors) {
@@ -200,60 +270,44 @@ std::vector<float> certify_primitive_placement(const PreparedShape& shape, const
     const auto& geometry = *shape.geometry;
     if (std::ranges::none_of(geometry.records, is_primitive))
         return {};
-    const auto body_basis = JPH::Mat44::sRotation(to_quat(install.pose.orientation));
+    const auto source_rotation = to_quat(install.pose.orientation);
     const auto body_position = to_vec(install.pose.position);
     const auto body_rotation = body.GetRotation();
     const auto body_center = body.GetCenterOfMassPosition();
     const auto collision_body = JPH::Mat44::sRotationTranslation(body_rotation, body_center);
+    std::optional<ExactRotation> authored_body;
     std::vector<float> errors(geometry.records.size());
     for (const auto& row : geometry.records) {
         if (!is_primitive(row))
             continue;
         const auto& leaf = geometry.leaves[row.leaf_id];
         const auto& source = geometry.source.leaves[row.leaf_id];
-        const auto local_basis = JPH::Mat44::sRotation(to_quat(source.pose.orientation));
-        const auto local_position = to_vec(source.pose.position);
+        auto& error = errors[row.leaf_id];
+        error = row.max_vertex_error;
+        if (source_rotation == JPH::Quat::sIdentity() && body_rotation == source_rotation &&
+            to_quat(source.pose.orientation) == source_rotation && leaf.rotation == source_rotation &&
+            body_center == body_position && leaf.position_com == JPH::Vec3::sZero() &&
+            to_vec(source.pose.position) == JPH::Vec3::sZero() && source.parameters.y == row.parameters.y &&
+            row.kind != KHAOZ_SHAPE_CYLINDER)
+            continue;
+
+        if (!authored_body)
+            authored_body.emplace(source_rotation);
+        const PrimitiveReference reference(*authored_body, body_position, source, row);
         const auto center = body_center + body_rotation * leaf.position_com;
         const std::array transforms{JPH::Mat44::sRotationTranslation(body_rotation * leaf.rotation, center),
                                     collision_body *
                                         JPH::Mat44::sRotationTranslation(leaf.rotation, leaf.position_com)};
-        const auto bounds = leaf.solver->GetLocalBounds();
-        const double authored_half = double(source.parameters.y) * 0.5;
-        const double half_delta = authored_half - double(row.parameters.y) * 0.5;
-        std::array<std::array<double, 3>, 3> basis{};
-        std::array<double, 3> local_offset{};
-        for (uint32_t axis = 0; axis < 3; ++axis) {
-            for (uint32_t column = 0; column < 3; ++column) {
-                const double coefficient = body_basis.GetColumn3(column)[axis];
-                local_offset[axis] += coefficient * local_position[column];
-                for (uint32_t j = 0; j < 3; ++j)
-                    basis[axis][j] += coefficient * local_basis.GetColumn3(j)[column];
-            }
-            if (row.kind == KHAOZ_SHAPE_CYLINDER)
-                local_offset[axis] += basis[axis][1] * authored_half;
-        }
-        double drift = 0;
+        const auto upper = leaf.solver->GetLocalBounds().mMax;
+        std::array extents{Dyadic(upper.GetX()), Dyadic(upper.GetY()), Dyadic(upper.GetZ())};
+        if (row.kind == KHAOZ_SHAPE_CAPSULE)
+            extents[1] = Dyadic(row.parameters.x) + Dyadic(row.parameters.y) * Dyadic(0.5f);
         for (const auto& transform : transforms) {
-            for (uint32_t corner = 0; corner < 8; ++corner) {
-                std::array<double, 3> offset{};
-                for (uint32_t axis = 0; axis < 3; ++axis) {
-                    offset[axis] =
-                        (double(body_position[axis]) - transform.GetTranslation()[axis]) + local_offset[axis];
-                    for (uint32_t column = 0; column < 3; ++column) {
-                        const bool high = (corner & (1u << column)) != 0;
-                        const double extent = high ? bounds.mMax[column] : bounds.mMin[column];
-                        offset[axis] += (basis[axis][column] - transform.GetColumn3(column)[axis]) * extent;
-                    }
-                    offset[axis] += basis[axis][1] * ((corner & 2u) ? half_delta : -half_delta);
-                }
-                drift = std::max(drift, std::hypot(offset[0], offset[1], offset[2]));
-            }
+            if (!finite(from_vec(transform.GetTranslation())) ||
+                !keep_primitive_error(reference.squared_displacement(transform, extents), reference.scale, error))
+                throw BodyInstallRefusal{BodyInstallRefusal::Detail{
+                    .status = KHAOZ_ERROR_UNSUPPORTED, .reason = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED}};
         }
-        auto& error = errors[row.leaf_id];
-        error = row.max_vertex_error;
-        if (!keep_error(drift, error))
-            throw BodyInstallRefusal{BodyInstallRefusal::Detail{.status = KHAOZ_ERROR_UNSUPPORTED,
-                                                                .reason = KHAOZ_SHAPE_REFUSAL_GEOMETRY_AUDIT_FAILED}};
     }
     return errors;
 }
@@ -263,7 +317,7 @@ bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const
     if (!valid_pose(requested))
         return false;
     const auto bounds = shape.GetLocalBounds();
-    const auto authored = JPH::Mat44::sRotation(to_quat(requested.orientation));
+    const auto requested_basis = JPH::Mat44::sRotation(to_quat(requested.orientation));
     const auto installed = JPH::Mat44::sRotation(to_quat(represented.orientation));
     const auto translation = to_vec(requested.position);
     const auto stored_translation = to_vec(represented.position);
@@ -275,7 +329,7 @@ bool audit_leaf_pose(const JPH::Shape& shape, const khaoz_pose& requested, const
             for (uint32_t column = 0; column < 3; ++column) {
                 const auto extreme = (corner & (1u << column)) ? bounds.mMax[column] : bounds.mMin[column];
                 offset[axis] +=
-                    (double(authored.GetColumn3(column)[axis]) - installed.GetColumn3(column)[axis]) * extreme;
+                    (double(requested_basis.GetColumn3(column)[axis]) - installed.GetColumn3(column)[axis]) * extreme;
             }
         }
         max_drift = std::max(max_drift, std::hypot(offset[0], offset[1], offset[2]));

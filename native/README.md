@@ -757,8 +757,10 @@ restricting the closest point to the perimeter can overestimate the distance by 
 inradius, below 1 mm in this area range. This can change the contact normal or omit an interior contact
 with a small probe.
 
-The primitive installation audit encloses both the published pose and Jolt's composed collision transform,
-including the centre shift for base-authored cylinders.
+The primitive installation audit uses the exact rotations of the normalized authored body and leaf
+quaternions. It encloses displacement to both the published pose and Jolt's composed collision transform,
+including the centre shift for base-authored cylinders. The bound covers the float residue against
+ideal box face planes for every authored quarter turn.
 
 ### Checkpoint area
 

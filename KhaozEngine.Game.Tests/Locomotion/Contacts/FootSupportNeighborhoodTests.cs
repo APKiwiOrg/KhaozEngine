@@ -353,10 +353,12 @@ public class FootSupportNeighborhoodTests
         SupportSample sample = Find(leaning, Query(-0.25f, 0, 1));
         if (leaning.Physics is JoltPhysicsWorld)
         {
-            var shape = new CylinderShape(radius, length);
-            var basis = InstalledPoseOracle.JoltRepresented(pose.Orientation);
-            axis = new(basis.Y.AsSingle());
-            centre = new(SupportFootprintSourceFixture.PrimitiveCentre(shape, pose, basis).Position);
+            var basis = InstalledPoseOracle.NormalizedIdeal(pose.Orientation);
+            var authoredAxis = SupportNeighborhoodOracle.ToOracleVector(basis.Y);
+            var authoredCentre = SupportNeighborhoodOracle.ToOracleVector(InstalledPoseOracle.V.From(pose.Position) +
+                basis.Y * R.From(length / 2.0));
+            axis = new(authoredAxis.X, authoredAxis.Y, authoredAxis.Z);
+            centre = new(authoredCentre.X, authoredCentre.Y, authoredCentre.Z);
             var faces = new List<PhysicsEvidenceFace>();
             var evidence = (IPhysicsStaticEvidence)leaning.Physics;
             Assert.Equal(PhysicsEvidenceStatus.Complete, evidence.CaptureStaticEvidence(leaning.Lease, new(-2), new(2),

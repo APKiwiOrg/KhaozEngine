@@ -283,6 +283,35 @@ TEST_SUITE("physics_shapes") {
         check_only_existing_leaf(world, existing);
     }
 
+    TEST_CASE("QuarterTurnPlacementEnclosesTheIdealBoxCorner") {
+        constexpr float half_extent = 2048;
+        const khaoz_shape_leaf_desc leaf{
+            KHAOZ_SHAPE_BOX, 0, 0, 0, 0, identity, {half_extent, half_extent, half_extent}};
+        const khaoz_shape_desc desc{&leaf, nullptr, nullptr, 1, 0, 0};
+        for (float component : {0.707106769f, 0.707106829f}) {
+            CAPTURE(component);
+            ShapeWorld world;
+            const auto box = body(3, {{}, {0, 0, component, component}});
+            khaoz_installed_shape installed{};
+            khaoz_operation_error error{};
+            REQUIRE(khaoz_physics_install_shape(world.token, &desc, &box, &installed, &error) == KHAOZ_OK);
+
+            khaoz_counts counts{};
+            khaoz_geometry_leaf geometry{};
+            REQUIRE(khaoz_physics_shape_geometry(world.token, installed.shape, KHAOZ_GEOMETRY_LEAF, &geometry, 1,
+                                                 &counts) == KHAOZ_OK);
+            khaoz_leaf_bounds live{};
+            REQUIRE(khaoz_physics_read(world.token, installed.generation, KHAOZ_RECORD_LIVE_LEAF_BOUNDS, &live, 1,
+                                       &counts) == KHAOZ_OK);
+            const float z = live.pose.orientation.z, w = live.pose.orientation.w;
+            const float diagonal = 1 - (2 * z) * z, sine = (2 * z) * w;
+            const double x = (double(diagonal) - sine) * half_extent;
+            const double y = (double(diagonal) + sine) * half_extent;
+            const double displacement = std::hypot(x + half_extent, y - half_extent);
+            CHECK(geometry.max_vertex_error >= displacement);
+        }
+    }
+
     TEST_CASE("BaseAuthoredPrimitivePublishesItsPlacementDrift") {
         ShapeWorld world;
         constexpr khaoz_pose tilt{{0, 0, 0}, {0, 0, 0.25881904f, 0.965925f}};
@@ -300,9 +329,10 @@ TEST_SUITE("physics_shapes") {
         khaoz_leaf_bounds live{};
         REQUIRE(khaoz_physics_read(world.token, installed.generation, KHAOZ_RECORD_LIVE_LEAF_BOUNDS, &live, 1,
                                    &counts) == KHAOZ_OK);
-        const float z = tilt.orientation.z, w = tilt.orientation.w;
-        const float x = -(2 * z) * w, y = 1 - (2 * z) * z;
-        const double drift = std::hypot(double(x) - live.pose.position.x, double(y) - live.pose.position.y);
+        const double z = tilt.orientation.z, w = tilt.orientation.w;
+        const double norm = z * z + w * w;
+        const double x = -2 * z * w / norm, y = (w * w - z * z) / norm;
+        const double drift = std::hypot(x - live.pose.position.x, y - live.pose.position.y);
         CHECK(geometry.max_vertex_error >= drift);
     }
 
@@ -326,12 +356,17 @@ TEST_SUITE("physics_shapes") {
         REQUIRE(khaoz_physics_read(world.token, installed.generation, KHAOZ_RECORD_LIVE_LEAF_BOUNDS, live.data(), 2,
                                    &counts) == KHAOZ_OK);
         const auto basis = [](khaoz_quat q) { return std::array{1 - (2 * q.z) * q.z, (2 * q.z) * q.w}; };
-        const auto parent = basis(tilt.orientation), local = basis(child.orientation);
+        const auto ideal_basis = [](khaoz_quat q) {
+            const double z = q.z, w = q.w;
+            const double norm = z * z + w * w;
+            return std::array{(w * w - z * z) / norm, 2 * z * w / norm};
+        };
+        const auto parent = ideal_basis(tilt.orientation), local = ideal_basis(child.orientation);
         const auto body_basis = basis(live[0].pose.orientation), leaf_basis = basis(geometry[1].pose.orientation);
         const float collision_x = body_basis[0] * leaf_basis[0] - body_basis[1] * leaf_basis[1];
         const float collision_y = body_basis[1] * leaf_basis[0] + body_basis[0] * leaf_basis[1];
-        const double authored_x = double(parent[0]) * local[0] - double(parent[1]) * local[1];
-        const double authored_y = double(parent[1]) * local[0] + double(parent[0]) * local[1];
+        const double authored_x = parent[0] * local[0] - parent[1] * local[1];
+        const double authored_y = parent[1] * local[0] + parent[0] * local[1];
         CHECK(geometry[1].max_vertex_error >= std::hypot(authored_x - collision_x, authored_y - collision_y));
     }
 

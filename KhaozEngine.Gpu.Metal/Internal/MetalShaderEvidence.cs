@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.Gpu.Internal;
 
 namespace KhaozEngine.Gpu.Metal.Internal;
@@ -35,10 +36,18 @@ internal sealed record MetalShaderEvidence(MetalShaderStage Stage, string EntryP
         GpuEffectiveDiagnosticConfiguration? effective, string compileIdentity)
     {
         string configuration = compileIdentity
-            + ";khaozengine.shader-bundle/1,program=" + id + ",variant=" + variant + Observation(effective);
+            + ";khaozengine.shader-bundle/1,program=" + EscapeBundleName(id) + ",variant=" + EscapeBundleName(variant)
+            + Observation(effective);
         return new(stage.Stage, stage.EntryPointName, GpuDiagnosticIdentityEncoding.Text(stage.Msl, BundleEncoding).Sha256 ?? "",
             stage.Msl, configuration) { Effective = effective, SourceEncoding = BundleEncoding, CompileIdentity = compileIdentity };
     }
+
+    static string EscapeBundleName(string value)
+        => value.Replace("%", "%25", StringComparison.Ordinal)
+            .Replace(",", "%2C", StringComparison.Ordinal)
+            .Replace("=", "%3D", StringComparison.Ordinal)
+            .Replace(";", "%3B", StringComparison.Ordinal)
+            .Replace("|", "%7C", StringComparison.Ordinal);
 
     static string Observation(GpuEffectiveDiagnosticConfiguration? effective)
     {

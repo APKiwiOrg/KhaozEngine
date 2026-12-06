@@ -22,31 +22,8 @@ internal abstract unsafe class CppMetalDiagnosticPipeline(CppMetalDevice owner, 
         byte[] bytes = ArrayPool<byte>.Shared.Rent((int)KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES);
         try
         {
-            var result = new khaoz_gpu_diagnostic_read_result
-            {
-                size = (uint)sizeof(khaoz_gpu_diagnostic_read_result),
-                version = KHAOZ_GPU_DESCRIPTOR_VERSION,
-            };
-            khaoz_gpu_refusal refusal;
-            int status;
-            fixed (byte* output = bytes)
-            {
-                var request = new khaoz_gpu_diagnostic_read_desc
-                {
-                    size = (uint)sizeof(khaoz_gpu_diagnostic_read_desc),
-                    version = KHAOZ_GPU_DESCRIPTOR_VERSION,
-                    kind = (uint)KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA,
-                    bytes = output,
-                    byte_capacity = KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES,
-                    max_executables = 2,
-                    max_statistics_per_executable = 256,
-                    max_total_statistics = 512,
-                    max_text_utf8_bytes = 256,
-                    max_compiler_flags_utf8_bytes = 16384,
-                    max_enumeration_attempts = 1,
-                };
-                status = khaoz_gpu_pipeline_read_diagnostics(device, pipeline, &request, &result, &refusal);
-            }
+            var (status, result) = ReadNativeDiagnostic(device, pipeline, KHAOZ_GPU_DIAGNOSTIC_PIPELINE_METADATA,
+                bytes.AsSpan(0, (int)KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES));
             if (status != 0 || Owner.HandleOrZero == 0 || HandleOrZero == 0 || shader.IsDisposed)
                 return diagnostics.Read(invalid: true);
             if (result.status != (uint)GpuDiagnosticStatus.Available)
@@ -66,6 +43,45 @@ internal abstract unsafe class CppMetalDiagnosticPipeline(CppMetalDevice owner, 
         finally
         {
             ArrayPool<byte>.Shared.Return(bytes);
+        }
+    }
+
+    internal string? ReadNativeCompilerFlagsForTests()
+    {
+        var bytes = new byte[32_768];
+        var (status, result) = ReadNativeDiagnostic(Owner.RequireHandle(), RequireHandle(nameof(ReadNativeCompilerFlagsForTests)),
+            KHAOZ_GPU_DIAGNOSTIC_CONSTRUCTION_IDENTITY, bytes);
+        if (status != 0 || result.status != (uint)GpuDiagnosticStatus.Available) return null;
+        using var witness = JsonDocument.Parse(bytes.AsMemory(0, checked((int)result.written_bytes)));
+        return witness.RootElement.GetProperty(nameof(GpuPipelineConstructionIdentity.CompilerFlags)).GetString();
+    }
+
+    static (int Status, khaoz_gpu_diagnostic_read_result Result) ReadNativeDiagnostic(ulong device, ulong pipeline,
+        khaoz_gpu_diagnostic_read_kind readKind, Span<byte> bytes)
+    {
+        var result = new khaoz_gpu_diagnostic_read_result
+        {
+            size = (uint)sizeof(khaoz_gpu_diagnostic_read_result),
+            version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+        };
+        fixed (byte* output = bytes)
+        {
+            var request = new khaoz_gpu_diagnostic_read_desc
+            {
+                size = (uint)sizeof(khaoz_gpu_diagnostic_read_desc),
+                version = KHAOZ_GPU_DESCRIPTOR_VERSION,
+                kind = (uint)readKind,
+                bytes = output,
+                byte_capacity = (uint)bytes.Length,
+                max_executables = 2,
+                max_statistics_per_executable = 256,
+                max_total_statistics = 512,
+                max_text_utf8_bytes = 256,
+                max_compiler_flags_utf8_bytes = 16384,
+                max_enumeration_attempts = 1,
+            };
+            int status = khaoz_gpu_pipeline_read_diagnostics(device, pipeline, &request, &result, null);
+            return (status, result);
         }
     }
 

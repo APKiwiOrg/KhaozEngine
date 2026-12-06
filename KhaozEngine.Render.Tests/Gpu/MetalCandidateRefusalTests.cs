@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
@@ -132,21 +134,52 @@ public sealed class MetalCandidateRefusalTests
     [InlineData(true)]
     public void EscapedBundleVariantKeepsItsConstructionIdentity(bool oversized)
     {
-        const string id = "witness\"program";
-        string variant = "quoted \"variant\" \\ \n \u03a9 \U0001f600";
-        if (oversized) variant += new string('x', 18_000);
+        string suffix = " quoted \"variant\" \\ \n \u03a9 \U0001f600 %2C; | ";
+        if (oversized) suffix += new string('x', 18_000);
+        var firstName = (Id: "a,variant=b", Variant: "c" + suffix);
+        var secondName = (Id: "a", Variant: "b,variant=c" + suffix);
+        var first = LoadWitnessProgram(firstName);
+        var second = LoadWitnessProgram(secondName);
+
+        using var candidate = MetalTestProvider.CreateHeadless();
+        var candidateFirst = ReadGraphicsWitness(candidate, first);
+        var candidateSecond = ReadGraphicsWitness(candidate, second);
+        using var withoutObservation = MetalDeviceObservation.Use(null);
+        using var control = new MetalBackendProvider().CreateHeadless().Device;
+        var controlFirst = ReadGraphicsWitness(control, first).Identity;
+        var controlSecond = ReadGraphicsWitness(control, second).Identity;
+
+        Assert.Equal(controlFirst.PipelineSha256, candidateFirst.Identity.PipelineSha256);
+        Assert.Equal(controlSecond.PipelineSha256, candidateSecond.Identity.PipelineSha256);
+        Assert.Equal(controlFirst.CompilerFlags, candidateFirst.Identity.CompilerFlags);
+        Assert.Equal(controlSecond.CompilerFlags, candidateSecond.Identity.CompilerFlags);
+        Assert.Equal(controlFirst.SourceSha256, controlSecond.SourceSha256);
+        Assert.NotEqual(controlFirst.PipelineSha256, controlSecond.PipelineSha256);
+        Assert.NotEqual(candidateFirst.Identity.PipelineSha256, candidateSecond.Identity.PipelineSha256);
+        Assert.Equal(firstName, ReadBundleName(candidateFirst.Identity.CompilerFlags));
+        Assert.Equal(secondName, ReadBundleName(candidateSecond.Identity.CompilerFlags));
+        Assert.Equal(ExpectedNativeFlags(candidateFirst.Identity, oversized), candidateFirst.NativeFlags);
+        Assert.Equal(ExpectedNativeFlags(candidateSecond.Identity, oversized), candidateSecond.NativeFlags);
+        Assert.NotEqual(candidateFirst.NativeFlags, candidateSecond.NativeFlags);
+    }
+
+    static GpuShaderProgram LoadWitnessProgram((string Id, string Variant) name)
+    {
         var document = new
         {
             format = "khaoz-shader-bundle", version = 3, slangc = "2026.23",
             programs = new[] { new {
-                id, variant, kind = "graphics", vertexPreciseMath = false, bindings = Array.Empty<object>(),
+                id = name.Id, variant = name.Variant, kind = "graphics", vertexPreciseMath = false, bindings = Array.Empty<object>(),
                 vertex = new { entryPoint = "triangle", spirv = "AwIjBw==", msl = "vertex float4 triangle() { return float4(0, 0, 0, 1); }", hlsl = "vertex" },
                 fragment = new { entryPoint = "shade", spirv = "AwIjBw==", msl = "fragment float4 shade() { return float4(1); }", hlsl = "fragment" },
             } },
         };
         using var json = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document));
-        var program = GpuShaderBundle.Load(json, "escaped-witness").Get(id, variant);
-        using IGpuDevice device = MetalTestProvider.CreateHeadless();
+        return GpuShaderBundle.Load(json, "escaped-witness").Get(name.Id, name.Variant);
+    }
+
+    static (GpuPipelineConstructionIdentity Identity, string? NativeFlags) ReadGraphicsWitness(IGpuDevice device, GpuShaderProgram program)
+    {
         using IGpuShaderSet shaders = device.Factory.CreateShaders(program);
         using IGpuPipeline pipeline = device.Factory.CreateGraphicsPipeline(new GpuPipelineDescription
         {
@@ -161,9 +194,23 @@ public sealed class MetalCandidateRefusalTests
         });
         var identity = Assert.IsAssignableFrom<IGpuPipelineConstructionDiagnostics>(pipeline).ConstructionIdentity;
         Assert.Equal(GpuDiagnosticStatus.Available, identity.PipelineSha256.Status);
-        Assert.Contains(id, identity.CompilerFlags, StringComparison.Ordinal);
-        Assert.Contains(variant, identity.CompilerFlags, StringComparison.Ordinal);
+        return (identity, (pipeline as CppMetalDiagnosticPipeline)?.ReadNativeCompilerFlagsForTests());
     }
+
+    static (string Id, string Variant) ReadBundleName(string flags)
+    {
+        const string marker = "khaozengine.shader-bundle/1,program=";
+        int start = flags.IndexOf(marker, StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        string fields = flags[(start + marker.Length)..].Split(';', 2)[0];
+        var pair = fields.Split(",variant=", 2, StringSplitOptions.None);
+        Assert.Equal(2, pair.Length);
+        return (Uri.UnescapeDataString(pair[0]), Uri.UnescapeDataString(pair[1]));
+    }
+
+    static string ExpectedNativeFlags(GpuPipelineConstructionIdentity identity, bool oversized)
+        => oversized ? "metal.compiler-flags.sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(identity.CompilerFlags)))
+            : identity.CompilerFlags;
 
     [MetalCandidateFact]
     public void DisposedDeviceRevokesFactoryAdmission()

@@ -443,8 +443,9 @@ levels and a `CompilerFlags` string of at most 16,384 decoded UTF-8 bytes. Vulka
 The caller owns the schema
 and correspondence to the compiled pipeline. The managed Vulkan and Metal candidates supply a
 `GpuPipelineConstructionIdentity` for graphics creation. If the Metal flags exceed the wire budget,
-the native witness carries their SHA-256 reference. The managed construction identity keeps the full
-flags and bundle names. The Metal compute wrapper retains its identity in managed memory.
+the native witness uses `metal.compiler-flags.sha256:` followed by the SHA-256 of the managed flag text
+in UTF-8. The managed construction identity keeps the full flags and bundle names. The Metal compute
+wrapper retains its identity in managed memory.
 The legacy creation entry accepts no witness. Construction reads can report the required size
 without copying it. Vulkan compiler reads include the same witness and retain vendor statistic types and text.
 The reader reports `NotRequested`, `DeviceUnsupported`, `CaptureMissing`, `QueryFailed`

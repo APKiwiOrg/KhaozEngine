@@ -1210,11 +1210,6 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_diagnostics(khaoz_gpu_
                                                                       const khaoz_gpu_diagnostic_read_desc* request,
                                                                       khaoz_gpu_diagnostic_read_result* result,
                                                                       khaoz_gpu_refusal* refusal);
-/* Budgeted compiler read. Initialize all three headers and select PIPELINE_METADATA. */
-/* Vulkan can publish a partial report and counts before a device-loss refusal. */
-/* Vulkan's Available snapshot can contain an Invalid report. */
-/* Metal publishes complete hardware metadata and its counts together. A refused enumeration leaves bytes untouched. */
-
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_diagnostics(khaoz_gpu_handle device,
                                                                         khaoz_gpu_device_diagnostic_info* info,
                                                                         khaoz_gpu_refusal* refusal);
@@ -1225,6 +1220,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_graphics_pipeline_create_v2(khaoz_gp
                                                                         const khaoz_gpu_pipeline_witness_desc* witness,
                                                                         khaoz_gpu_handle* pipeline,
                                                                         khaoz_gpu_refusal* refusal);
+/* Budgeted compiler read. Initialize all three headers and select PIPELINE_METADATA. */
+/* Each backend uses the schema of its raw pipeline metadata read. */
+/* Vulkan can publish a partial report and counts before a device-loss refusal. */
+/* Vulkan's Available snapshot can contain an Invalid report. */
+/* Metal publishes complete hardware metadata and counts together. A refused enumeration leaves bytes untouched. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_pipeline_read_budgeted_diagnostics(
     khaoz_gpu_handle device, khaoz_gpu_handle pipeline, const khaoz_gpu_diagnostic_read_desc* request,
     khaoz_gpu_diagnostic_read_result* result, khaoz_gpu_compiler_read_counts* counts, khaoz_gpu_refusal* refusal);
